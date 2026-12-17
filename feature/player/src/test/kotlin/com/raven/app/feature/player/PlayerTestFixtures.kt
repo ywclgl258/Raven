@@ -61,6 +61,7 @@ import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.media.download.InMemoryPlaybackQueuePersistence
 import com.raven.app.core.media.download.OfflineMediaHandle
 import com.raven.app.core.media.download.PlaybackQueueStore
+import com.raven.app.core.media.playback.PendingQualityDowngrade
 import com.raven.app.core.media.playback.PlayerEngineState
 import com.raven.app.core.media.playback.PlayerSessionController
 import com.raven.app.core.media.playback.SeekPreviewController
@@ -321,7 +322,9 @@ internal class FakePlayerPlaybackPort(
     }
 
     override fun applyStallDowngrade(stream: VideoStream) {
-        switchStream(stream, preservePosition = true, notice = "网络波动，已自动降低清晰度")
+        val label = stream.label.ifBlank { stream.quality }
+        val notice = if (label.isNotBlank()) "已降低清晰度至 $label" else "已降低清晰度"
+        switchStream(stream, preservePosition = true, notice = notice)
         _state.update { it.copy(autoDowngradeCount = it.autoDowngradeCount + 1) }
     }
 
@@ -419,6 +422,14 @@ internal class FakePlayerPlaybackPort(
         return next.takeIf { it.url.isNotEmpty() && it.url != current.url }
     }
 
+    override fun clearPendingDowngrade() {
+        _state.update { it.copy(pendingDowngrade = null) }
+    }
+
+    fun simulatePendingDowngrade(stream: VideoStream, reason: String) {
+        _state.update { it.copy(pendingDowngrade = PendingQualityDowngrade(stream, reason)) }
+    }
+
     override fun pipAspectRatioPair(): Pair<Int, Int>? =
         PlayerSessionController.computePipAspectRatio(_state.value.videoWidth, _state.value.videoHeight)
 
@@ -488,6 +499,16 @@ internal class FakePlayerPlaybackPort(
                 isPlaying = false,
                 playbackState = Player.STATE_ENDED,
                 positionMs = it.durationMs.coerceAtLeast(it.positionMs),
+            )
+        }
+    }
+
+    fun simulateBuffering(isBuffering: Boolean, playWhenReady: Boolean = true) {
+        _state.update {
+            it.copy(
+                isBuffering = isBuffering,
+                playWhenReady = playWhenReady,
+                isPlaying = !isBuffering && playWhenReady,
             )
         }
     }

@@ -7,6 +7,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.model.SiteId
 import org.koin.androidx.compose.koinViewModel
@@ -66,6 +68,8 @@ fun LibraryHubScreen(
 
     val initialRequestKey = initialTab?.let { "${it.lowercase()}|${siteId?.value.orEmpty()}" }
     var tabChangedByUser by rememberSaveable(initialRequestKey) { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     HubInitialTabEffect(initialTab, initialRequestKey) { viewModel.selectTab(it) }
     HubContentHost(
         uiState = uiState,
@@ -76,7 +80,12 @@ fun LibraryHubScreen(
             topBarConfig = LibraryHubTopBarConfig(showBackButton, onBack ?: navigator::navigateBack, title, tabChangedByUser),
         ),
         librarySearchAction = hubLibrarySearchAction(navigator, searchState, searchViewModel),
-        onSelectTab = { tab -> tabChangedByUser = true; viewModel.selectTab(tab) },
+        onSelectTab = { tab ->
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+            tabChangedByUser = true
+            viewModel.selectTab(tab)
+        },
         shelfActions = LibraryHubShelfActions(
             onCreateShelf = viewModel::createShelf, onUpdateShelf = viewModel::updateShelf,
             onToggleShelfPinned = viewModel::toggleShelfPinned, onDeleteShelf = viewModel::deleteShelf,

@@ -12,6 +12,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -40,6 +42,18 @@ internal fun SearchDiscoveryPanel(
 ) {
     val crossSite = uiState.mode == SearchMode.CROSS_SITE
     val listState = rememberLazyListState()
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val hideIme = { focus.clearFocus(); keyboard?.hide() }
+    val savedWithDismiss = SavedSearchActions(
+        onSelectHistory = { hideIme(); saved.onSelectHistory(it) },
+        onRemoveHistory = saved.onRemoveHistory,
+        onClearHistory = saved.onClearHistory,
+        onSaveSearch = saved.onSaveSearch,
+        onApplySavedSearch = { hideIme(); saved.onApplySavedSearch(it) },
+        onDeleteSavedSearch = saved.onDeleteSavedSearch,
+        onDismissSavedNotice = saved.onDismissSavedNotice,
+    )
     RavenReselectScrollEffect(listState)
     LazyColumn(
         state = listState,
@@ -62,12 +76,12 @@ internal fun SearchDiscoveryPanel(
         }
         if (uiState.searchHistory.isNotEmpty()) {
             item(key = "history", contentType = "shortcuts") {
-                SearchHistorySection(uiState.searchHistory, saved)
+                SearchHistorySection(uiState.searchHistory, savedWithDismiss)
             }
         }
         if (uiState.savedSearches.isNotEmpty()) {
             item(key = "saved", contentType = "shortcuts") {
-                SavedSearchSection(uiState.savedSearches, saved)
+                SavedSearchSection(uiState.savedSearches, savedWithDismiss)
             }
         }
         if (shouldShowSiteTagRanking(uiState.mode, uiState.trendingTags.isNotEmpty())) {
@@ -79,7 +93,8 @@ internal fun SearchDiscoveryPanel(
             item(key = "works", contentType = "works") {
                 HotWorksShelf(
                     uiState.activeSite, uiState.hotWorksRanking, uiState.watchProgressMap, uiState.readingProgressMap,
-                    onOpenMedia, onLongClickMedia,
+                    onOpenMedia = { hideIme(); onOpenMedia(it) },
+                    onLongClickMedia = { hideIme(); onLongClickMedia(it) },
                 )
             }
         }

@@ -31,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -120,13 +122,20 @@ internal fun ChapterJumpBar(chapters: List<MediaItem>, onSelect: (MediaItem) -> 
     val hint = stringResource(R.string.gallery_chapter_jump_hint, chapters.size)
     val colors = LocalRavenColors.current
     val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val dismiss = {
+        focusManager.clearFocus()
+        keyboardController?.hide()
+        onDismiss()
+    }
     val read: () -> Unit = {
         if (target != null) {
-            onDismiss()
+            dismiss()
             onSelect(target)
         }
     }
-    BackHandler(onBack = onDismiss)
+    BackHandler(onBack = dismiss)
     LaunchedEffect(focus) { focus.requestFocus() }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Row(
@@ -162,7 +171,7 @@ internal fun ChapterJumpBar(chapters: List<MediaItem>, onSelect: (MediaItem) -> 
         RavenIconButton(
             icon = RavenIcons.Outlined.Close,
             contentDescription = stringResource(R.string.gallery_chapter_cancel_jump),
-            onClick = onDismiss,
+            onClick = dismiss,
             tint = colors.inkSecondary,
             modifier = Modifier.testTag("chapter_jump_cancel"),
         )

@@ -39,7 +39,13 @@ class RepositoryReaderPageLoader(
             preparedPage = preparedPage, upscaleMode = upscaleMode, maxDecodePixels = maxDecodePixels,
             allowAi = allowAi,
         )
-        return loadedPage(rendered.page, rendered.bitmap, rendered.fromCache, rendered.aiEnhanced)
+        return loadedPage(
+            rendered.page,
+            rendered.bitmap,
+            rendered.fromCache,
+            rendered.aiEnhanced,
+            rendered.fellBackFromOriginal,
+        )
     }
 
     override suspend fun enhancePreview(
@@ -52,10 +58,17 @@ class RepositoryReaderPageLoader(
         return loadedPage(preview.page, bitmap, preview.fromCache, aiEnhanced = true)
     }
 
-    private fun loadedPage(page: GalleryPage, bitmap: Bitmap, fromCache: Boolean, aiEnhanced: Boolean) =
+    private fun loadedPage(
+        page: GalleryPage,
+        bitmap: Bitmap,
+        fromCache: Boolean,
+        aiEnhanced: Boolean,
+        fellBackFromOriginal: Boolean = false,
+    ) =
         LoadedReaderPage(
             page, bitmap, bitmap.width, bitmap.height,
             maxOf(bitmap.allocationByteCount, bitmap.byteCount).toLong(), fromCache, aiEnhanced,
+            fellBackFromOriginal = fellBackFromOriginal,
         )
 
     override suspend fun resolvePageLink(detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean): GalleryPage =

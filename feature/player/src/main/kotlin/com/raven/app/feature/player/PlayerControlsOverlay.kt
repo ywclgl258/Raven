@@ -62,6 +62,10 @@ internal fun PlayerControlsOverlay(
             uiState, prompts.onExecuteSkipPrompt, prompts.onDismissSkipPrompt,
             activeError, showChrome, timelineHeight,
         )
+        PlayerDowngradePromptOverlay(
+            uiState, prompts.onConfirmDowngradePrompt, prompts.onDismissDowngradePrompt,
+            activeError, showChrome, timelineHeight,
+        )
 
         PlayerWaitingOverlay(waitingLabel)
         PlayerErrorOverlay(

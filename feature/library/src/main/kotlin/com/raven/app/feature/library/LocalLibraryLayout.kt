@@ -32,6 +32,7 @@ import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenSearchTopBarState
 import com.raven.app.core.designsystem.component.RavenSearchTopBarStyle
+import com.raven.app.core.designsystem.component.ravenDismissImeOnScroll
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.tabular
@@ -56,7 +57,7 @@ internal fun LocalLibraryLayout(
             append("设备可用 ${RavenFormatters.formatByteSize(available)}")
         }
     }
-    val pageModifier = modifier.fillMaxSize().background(colors.canvas).testTag("local_library_screen")
+    val pageModifier = modifier.fillMaxSize().background(colors.canvas).ravenDismissImeOnScroll().testTag("local_library_screen")
     if (!embedded) {
         val density = LocalDensity.current
         var topBarHeightPx by remember { mutableIntStateOf(0) }

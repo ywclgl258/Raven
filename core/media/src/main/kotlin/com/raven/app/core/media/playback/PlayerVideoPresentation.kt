@@ -12,13 +12,16 @@ internal class PlayerVideoPresentation(
     private val state: MutableStateFlow<PlayerEngineState>,
     private val clockMs: () -> Long,
     private val tryFallbackToCompatibleStream: (String) -> Boolean,
+    private val suggestDowngrade: (String) -> Boolean = { false },
 ) {
     private var noFrameSinceMs = -1L
     private var recoveryAttempted = false
+    private var fallbackSuggested = false
 
     fun reset() {
         resetWatchdog()
         recoveryAttempted = false
+        fallbackSuggested = false
         state.update { it.copy(isVideoFrameReady = false) }
     }
 
@@ -65,10 +68,17 @@ internal class PlayerVideoPresentation(
         }
         if (now - noFrameSinceMs < PlayerSessionController.NO_VIDEO_FRAME_WATCHDOG_MS) return
         noFrameSinceMs = now
-        if (!tryFallbackToCompatibleStream("当前画质长时间无画面") && !recoveryAttempted) {
+        if (!recoveryAttempted) {
             recoveryAttempted = true
             RavenLog.w("Player", "Black-screen watchdog triggered a surface rebind")
             state.update { it.copy(videoRecoveryGeneration = it.videoRecoveryGeneration + 1L) }
+            return
+        }
+        if (!fallbackSuggested) {
+            fallbackSuggested = true
+            if (!tryFallbackToCompatibleStream("当前画质长时间无画面")) {
+                suggestDowngrade("长时间无画面")
+            }
         }
     }
 }

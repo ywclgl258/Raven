@@ -39,11 +39,20 @@ internal class PlayerStreamRecovery(
         if (snapshot.isOffline || snapshot.isLocal) return false
         val current = snapshot.currentStream ?: return false
         recordSelection(current)
-        val fallback = chooseCompatibleFallbackStream(snapshot.availableStreams, current, attemptedUrls) ?: return false
+        val fallback = chooseSameTierFallbackStream(snapshot.availableStreams, current, attemptedUrls) ?: return false
         recordSelection(fallback)
-        val label = fallback.label.ifBlank { fallback.quality }
-        RavenLog.w("Player", "Switching to a compatible video stream")
-        switchStream(fallback, true, "$reason，已自动切换至 $label")
+        RavenLog.w("Player", "Switching to a same-tier compatible video stream")
+        switchStream(fallback, true, "$reason，已自动切换同清晰度备用源")
+        return true
+    }
+
+    fun suggestLowerStream(reason: String): Boolean {
+        val snapshot = state.value
+        if (snapshot.isOffline || snapshot.isLocal) return false
+        val current = snapshot.currentStream ?: return false
+        recordSelection(current)
+        val lower = chooseLowerFallbackStream(snapshot.availableStreams, current, attemptedUrls) ?: return false
+        state.update { it.copy(pendingDowngrade = PendingQualityDowngrade(lower, reason)) }
         return true
     }
 

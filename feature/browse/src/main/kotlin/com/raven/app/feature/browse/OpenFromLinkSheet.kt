@@ -10,6 +10,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import com.raven.app.core.designsystem.component.RavenLinkOpenSheet
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.SiteId
@@ -76,12 +78,23 @@ internal fun OpenFromLinkBottomSheet(
 ) {
     var inputText by rememberSaveable { mutableStateOf("") }
     var attempted by rememberSaveable { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val preview = remember(inputText) {
         if (inputText.isBlank()) null else onResolveLink(inputText)
     }
+    val dismiss = {
+        focusManager.clearFocus()
+        keyboardController?.hide()
+        onDismiss()
+    }
     val submit: () -> Unit = {
         attempted = true
-        preview?.let(onOpenResolved)
+        preview?.let {
+            focusManager.clearFocus()
+            keyboardController?.hide()
+            onOpenResolved(it)
+        }
     }
     RavenLinkOpenSheet(
         canSubmit = inputText.isNotBlank(),
@@ -90,7 +103,7 @@ internal fun OpenFromLinkBottomSheet(
             attempted = true
         },
         onSubmit = submit,
-        onDismiss = onDismiss,
+        onDismiss = dismiss,
         field = {
             CompactSheetTextField(
                 value = inputText,

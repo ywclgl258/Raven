@@ -9,15 +9,20 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
@@ -36,6 +41,16 @@ internal fun ColumnScope.SearchCollapsibleControls(
     headerExit: ExitTransition,
 ) {
     val colors = LocalRavenColors.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var wasVisible by remember { mutableStateOf(controlsVisible.value) }
+    LaunchedEffect(controlsVisible.value) {
+        if (!controlsVisible.value && wasVisible) {
+            focusManager.clearFocus()
+            keyboardController?.hide()
+        }
+        wasVisible = controlsVisible.value
+    }
     AnimatedVisibility(
         visible = controlsVisible.value,
         enter = headerEnter,

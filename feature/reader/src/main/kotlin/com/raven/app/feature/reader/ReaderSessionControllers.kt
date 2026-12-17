@@ -86,6 +86,7 @@ internal class ReaderSessionControllers(
         appendedBuffer = { appendedChapters.bufferFor(it) },
         onRatiosUpdated = ::maybeEvaluateAutoWebtoon,
         onAlbumPageReady = { page, offset -> progress.schedule(page, offset) },
+        onOriginalFallback = { session.notice("原站未提供原图，已显示标准图") },
     )
     private val scrubPreview = ReaderScrubPreviewController(
         scope = scope, dispatchers = dispatchers, pageLoader = pageLoader,

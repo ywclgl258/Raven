@@ -5,9 +5,15 @@ package com.raven.app.core.media.playback
 import android.content.Context
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.trackselection.ExoTrackSelection
+import androidx.media3.exoplayer.trackselection.FixedTrackSelection
+import androidx.media3.exoplayer.upstream.BandwidthMeter
 
 data class MediaTrackOption(
     val groupIndex: Int,
@@ -17,13 +23,37 @@ data class MediaTrackOption(
     val selected: Boolean,
 )
 
-internal object PlayerTrackSelectorBridge {
-    fun createSelector(context: Context): DefaultTrackSelector = DefaultTrackSelector(context).apply {
-        parameters = buildUponParameters()
-            .setExceedRendererCapabilitiesIfNecessary(true)
-            .setExceedVideoConstraintsIfNecessary(true)
-            .build()
+internal class NonDowngradingVideoTrackSelectionFactory(
+    private val delegate: ExoTrackSelection.Factory = AdaptiveTrackSelection.Factory(),
+) : ExoTrackSelection.Factory {
+    override fun createTrackSelections(
+        definitions: Array<out ExoTrackSelection.Definition?>,
+        bandwidthMeter: BandwidthMeter,
+        mediaPeriodId: MediaSource.MediaPeriodId,
+        timeline: Timeline,
+    ): Array<ExoTrackSelection?> {
+        val results = delegate.createTrackSelections(definitions, bandwidthMeter, mediaPeriodId, timeline)
+        for (index in definitions.indices) {
+            val def = definitions[index] ?: continue
+            if (def.tracks.isEmpty() || def.group.type != C.TRACK_TYPE_VIDEO) continue
+            val best = def.tracks.maxByOrNull { trackIndex ->
+                val format = def.group.getFormat(trackIndex)
+                (format.height.coerceAtLeast(0).toLong() shl 32) or format.bitrate.coerceAtLeast(0).toLong()
+            } ?: def.tracks[0]
+            results[index] = FixedTrackSelection(def.group, best, def.type)
+        }
+        return results
     }
+}
+
+internal object PlayerTrackSelectorBridge {
+    fun createSelector(context: Context): DefaultTrackSelector =
+        DefaultTrackSelector(context, NonDowngradingVideoTrackSelectionFactory()).apply {
+            parameters = buildUponParameters()
+                .setExceedRendererCapabilitiesIfNecessary(true)
+                .setExceedVideoConstraintsIfNecessary(true)
+                .build()
+        }
 
     fun select(player: Player, trackType: Int, groupIndex: Int, trackIndex: Int) {
         val group = player.currentTracks.groups.getOrNull(groupIndex) ?: return

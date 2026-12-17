@@ -82,6 +82,22 @@ internal fun buildPlayerUiState(
     val engineLoopRange = engine.loopRange.takeIfActive(currentEngine, VideoLoopRange.NONE)
     val engineSkipPrompt = local.activeSkipPrompt.takeIfActive(currentEngine, null)
     val engineOffline = currentEngine && engine.isOffline
+    val localDowngradePrompt = local.activeDowngradePrompt
+        .takeIfActive(currentEngine, null)
+        ?.takeIf { !engineOffline && !engine.isLocal && engineCurrentStream?.url == local.downgradePromptStreamUrl }
+    val enginePendingDowngrade = engine.pendingDowngrade
+        ?.takeIf { currentEngine && !engineOffline && !engine.isLocal && engineCurrentStream != null }
+        ?.takeIf { target == null || local.declinedDowngradeStreamKey != "${target.compositeKey}:${engineCurrentStream?.url}" }
+        ?.let { pending ->
+            val currentStream = requireNotNull(engineCurrentStream)
+            ActiveDowngradePrompt(
+                targetStream = pending.stream,
+                currentQualityLabel = currentStream.label.ifBlank { currentStream.quality },
+                targetQualityLabel = pending.stream.label.ifBlank { pending.stream.quality },
+                reasonLabel = pending.reason,
+            )
+        }
+    val engineDowngradePrompt = localDowngradePrompt ?: enginePendingDowngrade
     val combinedNotice = engine.lastNotice.takeIfActive(currentEngine, null) ?: local.localNotice
     return PlayerUiState(
         launchArgs = if (target?.watchLaterEpoch == local.ui.watchLaterOriginEpoch) target else target?.copy(watchLaterOrigin = null),
@@ -121,6 +137,7 @@ internal fun buildPlayerUiState(
         defaultResizeMode = appSettings.defaultResizeMode,
         volumeBoostPercent = appSettings.volumeBoostPercent,
         activeSkipPrompt = engineSkipPrompt,
+        activeDowngradePrompt = engineDowngradePrompt,
         audioTracks = engineAudioTracks,
         subtitleTracks = engineSubtitleTracks,
         canLoadExternalSubtitle = currentEngine,

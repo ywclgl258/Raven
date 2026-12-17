@@ -3,15 +3,16 @@ package com.raven.app.feature.browse
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import com.raven.app.core.designsystem.component.ravenDismissImeOnScroll
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun ColumnScope.SearchStageContent(
     actions: SearchScreenActions,
@@ -22,6 +23,8 @@ internal fun ColumnScope.SearchStageContent(
     navigator: BrowseNavigator,
 ) {
     val stageState = rememberSaveableStateHolder()
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val onAtTopChange: (Boolean) -> Unit = { atTop ->
         layout.controlsVisible.value = SearchControlsVisibility.shouldShow(false, atTop)
     }
@@ -29,7 +32,7 @@ internal fun ColumnScope.SearchStageContent(
         modifier = Modifier
             .weight(1f)
             .fillMaxWidth()
-            .imeNestedScroll()
+            .ravenDismissImeOnScroll()
             .nestedScroll(layout.autoHideScrollConnection),
     ) {
         val searchStage = when (uiState.mode) {
@@ -45,6 +48,8 @@ internal fun ColumnScope.SearchStageContent(
                     SearchDiscoveryPanel(
                         uiState, actions.saved, actions.sites, callbacks,
                         onSelectTagSlug = { slug ->
+                            focus.clearFocus()
+                            keyboard?.hide()
                             actions.query.onQueryChange(slug)
                             actions.query.onSubmitSearch()
                         },

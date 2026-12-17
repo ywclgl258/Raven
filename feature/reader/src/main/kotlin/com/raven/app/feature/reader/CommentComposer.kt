@@ -17,6 +17,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.LikeSelection
@@ -173,8 +175,11 @@ internal fun CommentEditor(
     onPublished: suspend () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val target = composer.reply
     val colors = LocalRavenColors.current
+    val hideIme = { focusManager.clearFocus(); keyboardController?.hide() }
     Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 12.dp)) {
         composer.message?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = colors.inkSecondary) }
         if (target == null && CommentAction.POST !in composer.supported) return@Column
@@ -185,7 +190,14 @@ internal fun CommentEditor(
                     color = colors.inkSecondary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 if (target != composer.thread) {
-                    RavenTextButton(text = "取消回复", enabled = !composer.sending, onClick = { composer.select(null) })
+                    RavenTextButton(
+                        text = "取消回复",
+                        enabled = !composer.sending,
+                        onClick = {
+                            hideIme()
+                            composer.select(null)
+                        },
+                    )
                 }
             }
         }
@@ -210,7 +222,10 @@ internal fun CommentEditor(
             RavenTextButton(
                 text = "发送",
                 enabled = !loading && !composer.sending && body.isNotEmpty(),
-                onClick = { scope.launch { composer.submit(subjectId = subjectId, onPublished = onPublished) } },
+                onClick = {
+                    hideIme()
+                    scope.launch { composer.submit(subjectId = subjectId, onPublished = onPublished) }
+                },
             )
         }
     }

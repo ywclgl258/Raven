@@ -415,7 +415,7 @@ class PlayerViewModelTest {
     }
 
     @Test
-    fun stallDowngradeLowersQualityAndIncrementsCounter() = runTest {
+    fun stallTickPromptsForConfirmationWithoutAutoDowngrading() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
         val (registry, _) = buildRegistry()
         val vm = harness.createViewModel(
@@ -424,18 +424,139 @@ class PlayerViewModelTest {
         )
         advanceUntilIdle()
         harness.playbackPort.syncSnapshot(clearError = true)
+        val initialQuality = harness.playbackPort.state.value.currentStream?.quality
         harness.playbackPort.nextStallDowngradeStream =
             VideoStream(quality = "480p", label = "480p", url = "https://cdn.example/480p.mp4")
 
-        val downgraded = harness.playbackPort.evaluateStallTick()
-        assertNotNull(downgraded)
-        harness.playbackPort.applyStallDowngrade(downgraded!!)
+        vm.lifecycle.evaluateStallPromptTick(harness.elapsedMs)
 
         vm.uiState.test {
             advanceUntilIdle()
             val state = expectMostRecentItem()
+            assertEquals("480p", state.activeDowngradePrompt?.targetStream?.quality)
+            assertEquals(initialQuality, state.currentStream?.quality)
+            assertEquals(0, state.autoDowngradeCount)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun confirmingDowngradePromptLowersQualityAndIncrementsCounter() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val (registry, _) = buildRegistry()
+        val vm = harness.createViewModel(
+            registry,
+            initialArgs = PlayerLaunchArgs(SiteId.R34V, "v-stall-confirm", "https://r34v.example/video/v-stall-confirm"),
+        )
+        advanceUntilIdle()
+        harness.playbackPort.syncSnapshot(clearError = true)
+        harness.playbackPort.nextStallDowngradeStream =
+            VideoStream(quality = "480p", label = "480p", url = "https://cdn.example/480p.mp4")
+
+        vm.lifecycle.evaluateStallPromptTick(harness.elapsedMs)
+        vm.confirmDowngradePrompt()
+
+        vm.uiState.test {
+            advanceUntilIdle()
+            val state = expectMostRecentItem()
+            assertNull(state.activeDowngradePrompt)
             assertEquals(1, state.autoDowngradeCount)
             assertEquals("480p", state.currentStream?.quality)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun dismissingDowngradePromptKeepsCurrentQualityAndSuppressesRepeatPromptForSameStream() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val (registry, _) = buildRegistry()
+        val vm = harness.createViewModel(
+            registry,
+            initialArgs = PlayerLaunchArgs(SiteId.R34V, "v-stall-dismiss", "https://r34v.example/video/v-stall-dismiss"),
+        )
+        advanceUntilIdle()
+        harness.playbackPort.syncSnapshot(clearError = true)
+        val initialQuality = harness.playbackPort.state.value.currentStream?.quality
+        harness.playbackPort.nextStallDowngradeStream =
+            VideoStream(quality = "480p", label = "480p", url = "https://cdn.example/480p.mp4")
+
+        vm.lifecycle.evaluateStallPromptTick(harness.elapsedMs)
+        vm.dismissDowngradePrompt()
+        vm.lifecycle.evaluateStallPromptTick(harness.elapsedMs + 25_000L)
+
+        vm.uiState.test {
+            advanceUntilIdle()
+            val state = expectMostRecentItem()
+            assertNull(state.activeDowngradePrompt)
+            assertEquals(initialQuality, state.currentStream?.quality)
+            assertEquals(0, state.autoDowngradeCount)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun downgradePromptAutoDismissesAfterPlaybackRecoveryKeepingCurrentQuality() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val (registry, _) = buildRegistry()
+        val vm = harness.createViewModel(
+            registry,
+            initialArgs = PlayerLaunchArgs(SiteId.R34V, "v-stall-recover", "https://r34v.example/video/v-stall-recover"),
+        )
+        advanceUntilIdle()
+        harness.playbackPort.syncSnapshot(clearError = true)
+        val initialQuality = harness.playbackPort.state.value.currentStream?.quality
+        harness.playbackPort.nextStallDowngradeStream =
+            VideoStream(quality = "480p", label = "480p", url = "https://cdn.example/480p.mp4")
+        harness.playbackPort.simulateBuffering(true)
+
+        vm.lifecycle.evaluateStallPromptTick(harness.elapsedMs)
+        assertNotNull(vm.localState.value.activeDowngradePrompt)
+
+        harness.playbackPort.simulateBuffering(false)
+        vm.lifecycle.evaluateStallPromptTick(harness.elapsedMs)
+        assertNotNull(vm.localState.value.activeDowngradePrompt)
+
+        vm.lifecycle.evaluateStallPromptTick(
+            harness.elapsedMs + PlayerLifecycle.DOWNGRADE_PROMPT_RECOVERY_DISMISS_MS,
+        )
+
+        vm.uiState.test {
+            advanceUntilIdle()
+            val state = expectMostRecentItem()
+            assertNull(state.activeDowngradePrompt)
+            assertEquals(initialQuality, state.currentStream?.quality)
+            assertEquals(0, state.autoDowngradeCount)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun manualQualitySelectionClearsActiveDowngradePrompt() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val (registry, _) = buildRegistry()
+        val vm = harness.createViewModel(
+            registry,
+            initialArgs = PlayerLaunchArgs(SiteId.R34V, "v-stall-manual", "https://r34v.example/video/v-stall-manual"),
+        )
+        advanceUntilIdle()
+        harness.playbackPort.syncSnapshot(clearError = true)
+        harness.playbackPort.nextStallDowngradeStream =
+            VideoStream(quality = "480p", label = "480p", url = "https://cdn.example/480p.mp4")
+
+        vm.lifecycle.evaluateStallPromptTick(harness.elapsedMs)
+        assertNotNull(vm.localState.value.activeDowngradePrompt)
+
+        vm.selectStream(
+            VideoStream(quality = "1080p", label = "1080p", url = "https://cdn.example/1080p.mp4"),
+            saveAsSiteDefault = false,
+        )
+
+        vm.uiState.test {
+            advanceUntilIdle()
+            val state = expectMostRecentItem()
+            assertNull(state.activeDowngradePrompt)
+            assertEquals("1080p", state.currentStream?.quality)
+            assertEquals(0, state.autoDowngradeCount)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -454,6 +575,39 @@ class PlayerViewModelTest {
 
         assertNull(harness.playbackPort.evaluateStallTick())
         assertEquals(0, harness.playbackPort.state.value.autoDowngradeCount)
+    }
+
+    @Test
+    fun pendingEngineDowngradePromptsWithoutSwitchingUntilUserConfirms() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val (registry, _) = buildRegistry()
+        val vm = harness.createViewModel(
+            registry,
+            initialArgs = PlayerLaunchArgs(SiteId.R34V, "v-watchdog", "https://r34v.example/video/v-watchdog"),
+        )
+        advanceUntilIdle()
+        harness.playbackPort.syncSnapshot(clearError = true)
+        val initialQuality = harness.playbackPort.state.value.currentStream?.quality
+        val lower = VideoStream(quality = "480p", label = "480p", url = "https://cdn.example/480p.mp4")
+
+        harness.playbackPort.simulatePendingDowngrade(lower, "长时间无画面")
+
+        vm.uiState.test {
+            advanceUntilIdle()
+            val prompted = expectMostRecentItem()
+            assertEquals("长时间无画面", prompted.activeDowngradePrompt?.reasonLabel)
+            assertEquals("480p", prompted.activeDowngradePrompt?.targetStream?.quality)
+            assertEquals(initialQuality, prompted.currentStream?.quality)
+            assertEquals(0, prompted.autoDowngradeCount)
+
+            vm.confirmDowngradePrompt()
+            advanceUntilIdle()
+            val confirmed = expectMostRecentItem()
+            assertNull(confirmed.activeDowngradePrompt)
+            assertEquals("480p", confirmed.currentStream?.quality)
+            assertEquals(1, confirmed.autoDowngradeCount)
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     @Test

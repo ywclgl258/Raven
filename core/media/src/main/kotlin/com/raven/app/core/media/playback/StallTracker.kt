@@ -14,12 +14,12 @@ sealed interface StallDecision {
 /**
  * Pure stall downgrade thresholds.
  *
- * Auto-downgrades on any of:
+ * Prompts for downgrade confirmation on any of:
  * - Startup stall `>= 6s` (while `positionMs < 5s`)
  * - Mid-playback single stall `>= 8s`
  * - `>= 3` stalls within a rolling `30s` window
  *
- * Stateful limits enforced by [StallTracker]: at most 2 downgrades per video and 20s cooldown.
+ * Stateful limits enforced by [StallTracker]: at most 2 confirmed downgrades per video and 20s cooldown.
  */
 object StallPolicy {
     const val STARTUP_MS: Long = 6_000L
@@ -42,7 +42,7 @@ object StallPolicy {
 }
 
 /**
- * Per-video stateful stall detector enforcing max 2 downgrades per video and 20s cooldown.
+ * Per-video stateful stall detector enforcing max 2 confirmed downgrades per video and 20s cooldown.
  */
 class StallTracker(
     private val clockMs: () -> Long = System::currentTimeMillis,
@@ -102,6 +102,15 @@ class StallTracker(
             stallsInWindow = stallEvents.size,
         )
         return if (reason != null) StallDecision.Downgrade(reason) else StallDecision.Hold
+    }
+
+    /**
+     * Records that a downgrade prompt was surfaced, starting the cooldown without consuming a downgrade slot.
+     */
+    fun recordPrompt(nowMs: Long = clockMs()) {
+        lastDowngradeAtMs = nowMs
+        stallEvents.clear()
+        bufferingStartedAtMs = null
     }
 
     /**

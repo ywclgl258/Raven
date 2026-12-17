@@ -57,5 +57,7 @@ internal data class PlayerControlsOverlayPromptActions(
     val onDismissNotice: () -> Unit,
     val onExecuteSkipPrompt: () -> Unit = {},
     val onDismissSkipPrompt: () -> Unit = {},
+    val onConfirmDowngradePrompt: () -> Unit = {},
+    val onDismissDowngradePrompt: () -> Unit = {},
     val onStopCast: () -> Unit = {},
 )

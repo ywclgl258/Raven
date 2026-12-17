@@ -172,6 +172,8 @@ private fun playerOverlayPrompts(
     onDismissNotice = { actions.prompts.clearNotice() },
     onExecuteSkipPrompt = { actions.prompts.executeSkipPrompt() },
     onDismissSkipPrompt = { actions.prompts.dismissSkipPrompt() },
+    onConfirmDowngradePrompt = { actions.prompts.confirmDowngradePrompt() },
+    onDismissDowngradePrompt = { actions.prompts.dismissDowngradePrompt() },
     onStopCast = { actions.prompts.stopCast() },
 )
 

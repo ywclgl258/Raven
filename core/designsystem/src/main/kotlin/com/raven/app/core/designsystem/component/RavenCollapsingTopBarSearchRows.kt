@@ -49,7 +49,7 @@ internal fun ExpandableSearchRestingRow(
     expandProgress: () -> Float,
     searchExpanded: Boolean,
     searchQuery: String,
-    onSearchExpandedChange: (Boolean) -> Unit,
+    onExpandSearch: () -> Unit,
     searchButtonTestTag: String,
     navigationIcon: (@Composable () -> Unit)?,
     actions: @Composable RowScope.() -> Unit,
@@ -91,7 +91,7 @@ internal fun ExpandableSearchRestingRow(
         ) {
             actions()
             RavenIconButton(
-                onClick = { onSearchExpandedChange(true) },
+                onClick = onExpandSearch,
                 enabled = !searchExpanded,
                 modifier = Modifier
                     .minimumInteractiveComponentSize()

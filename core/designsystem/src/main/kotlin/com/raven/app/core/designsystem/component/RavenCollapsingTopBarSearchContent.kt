@@ -55,7 +55,7 @@ internal fun ExpandableSearchContent(
                 expandProgress = ui.readExpandProgress,
                 searchExpanded = searchExpanded,
                 searchQuery = searchQuery,
-                onSearchExpandedChange = onSearchExpandedChange,
+                onExpandSearch = ui.expandSearchFromUser,
                 searchButtonTestTag = searchButtonTestTag,
                 navigationIcon = navigationIcon,
                 actions = actions,

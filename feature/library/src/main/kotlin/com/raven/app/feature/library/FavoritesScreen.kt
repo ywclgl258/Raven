@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.designsystem.component.RavenConfirmDialog
+import com.raven.app.core.designsystem.component.ravenDismissImeOnScroll
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.FavoriteItem
@@ -84,6 +85,7 @@ fun FavoritesScreen(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvas)
+            .ravenDismissImeOnScroll()
             .testTag("favorites_screen"),
     ) {
         val onSearchExpandedChange: (Boolean) -> Unit = { searchExpanded = it }

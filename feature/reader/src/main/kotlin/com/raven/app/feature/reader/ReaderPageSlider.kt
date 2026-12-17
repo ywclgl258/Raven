@@ -32,7 +32,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -142,6 +144,8 @@ private fun ReaderPageJumpField(
     var hasBeenFocused by remember(editing) { mutableStateOf(false) }
     var text by remember { mutableStateOf(currentPage.toString()) }
     val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val valid = resolvePageJump(text, pages, totalPages) != null
     // Keep the label in sync with external page changes only while idle: an in-progress edit must
     // never be wiped by a slider drag, swipe or auto-advance.
@@ -149,10 +153,14 @@ private fun ReaderPageJumpField(
         if (!editing) text = currentPage.toString()
     }
     val cancel = {
+        focusManager.clearFocus()
+        keyboardController?.hide()
         editing = false
         text = currentPage.toString()
     }
     val commit = {
+        focusManager.clearFocus()
+        keyboardController?.hide()
         val target = resolvePageJump(text, pages, totalPages)
         editing = false
         if (target != null && target != currentPage) onJumpToPage(target) else text = currentPage.toString()

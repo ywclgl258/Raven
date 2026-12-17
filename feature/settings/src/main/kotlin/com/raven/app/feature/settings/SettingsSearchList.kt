@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +29,7 @@ import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenSearchTopBarState
 import com.raven.app.core.designsystem.component.RavenSearchTopBarStyle
+import com.raven.app.core.designsystem.component.ravenDismissImeOnScroll
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -51,8 +51,8 @@ internal fun SettingsSearchList(
     val scrollFraction by rememberRavenTopBarScrollFraction(listState = listState)
     val defaultTopInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 60.dp
     var measuredBar by remember { mutableStateOf(0.dp) }
-    var expanded by rememberSaveable { mutableStateOf(state.query.isNotEmpty()) }
-    LaunchedEffect(state.query) { if (state.query.isNotEmpty()) expanded = true }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val effectiveExpanded = expanded || state.query.isNotEmpty()
 
     Box(modifier.fillMaxSize().background(colors.canvas).then(appearance.containerModifier)) {
         LazyColumn(
@@ -62,7 +62,7 @@ internal fun SettingsSearchList(
                 bottom = appearance.bottomPadding,
             ),
             verticalArrangement = Arrangement.spacedBy(appearance.spacing),
-            modifier = Modifier.fillMaxSize().then(appearance.listModifier),
+            modifier = Modifier.fillMaxSize().ravenDismissImeOnScroll().then(appearance.listModifier),
             content = content,
         )
         RavenExpandableSearchTopBar(
@@ -71,12 +71,12 @@ internal fun SettingsSearchList(
                 subtitle = state.subtitle,
                 searchQuery = state.query,
                 onSearchQueryChange = state.onQueryChange,
-                searchExpanded = expanded,
+                searchExpanded = effectiveExpanded,
                 onSearchExpandedChange = { expanded = it },
                 searchPlaceholder = state.placeholder,
             ),
             style = RavenSearchTopBarStyle(
-                frostedFraction = if (expanded) 1f else scrollFraction,
+                frostedFraction = if (effectiveExpanded) 1f else scrollFraction,
                 navigationIcon = {
                     RavenIconButton(
                         onClick = onBack,

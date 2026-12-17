@@ -15,23 +15,29 @@ data class RenderedGalleryPage(
     val bitmap: Bitmap,
     val fromCache: Boolean,
     val aiEnhanced: Boolean = false,
+    val fellBackFromOriginal: Boolean = false,
 )
 
 data class OriginalGalleryPage(
     val page: GalleryPage,
     val bytes: ByteArray,
     val fromCache: Boolean,
+    val fellBackFromOriginal: Boolean = false,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is OriginalGalleryPage) return false
-        return page == other.page && bytes.contentEquals(other.bytes) && fromCache == other.fromCache
+        return page == other.page &&
+            bytes.contentEquals(other.bytes) &&
+            fromCache == other.fromCache &&
+            fellBackFromOriginal == other.fellBackFromOriginal
     }
 
     override fun hashCode(): Int {
         var result = page.hashCode()
         result = 31 * result + bytes.contentHashCode()
         result = 31 * result + fromCache.hashCode()
+        result = 31 * result + fellBackFromOriginal.hashCode()
         return result
     }
 }

@@ -34,6 +34,8 @@ internal class PlayerViewportPromptActions(
     val unlockTemporarySpeed: () -> Unit,
     val executeSkipPrompt: () -> Unit,
     val dismissSkipPrompt: () -> Unit,
+    val confirmDowngradePrompt: () -> Unit,
+    val dismissDowngradePrompt: () -> Unit,
     val stopCast: () -> Unit,
     val cycleOrientationLock: () -> Unit,
 )
@@ -90,6 +92,8 @@ internal fun playerViewportActions(viewModel: PlayerViewModel) = PlayerViewportA
         unlockTemporarySpeed = viewModel::unlockTemporarySpeed,
         executeSkipPrompt = viewModel::executeSkipPrompt,
         dismissSkipPrompt = viewModel::dismissSkipPrompt,
+        confirmDowngradePrompt = viewModel::confirmDowngradePrompt,
+        dismissDowngradePrompt = viewModel::dismissDowngradePrompt,
         stopCast = { viewModel.cast.stop() },
         cycleOrientationLock = viewModel.playbackExtras::cycleOrientationLock,
     ),

@@ -25,6 +25,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.component.ravenDismissImeOnScroll
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.model.SiteId
 import org.koin.androidx.compose.koinViewModel
@@ -63,7 +64,7 @@ fun DownloadsScreen(
     BackHandler(enabled = uiState.selectionMode, onBack = viewModel::clearSelection)
 
     DownloadsContent(
-        navigator, modifier, embedded, actions, viewModel.actionFeedback, uiState, activeLayout,
+        navigator, modifier.ravenDismissImeOnScroll(), embedded, actions, viewModel.actionFeedback, uiState, activeLayout,
         scrollState = DownloadsScrollState(
             listState = scroll.listState,
             gridState = scroll.gridState,

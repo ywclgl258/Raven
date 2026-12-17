@@ -38,6 +38,10 @@ internal data class PlayerLocalState(
     val dismissedOutroForKey: String? = null,
     val autoSkippedIntroForKey: String? = null,
     val activeSkipPrompt: ActiveSkipPrompt? = null,
+    val activeDowngradePrompt: ActiveDowngradePrompt? = null,
+    val downgradePromptStreamUrl: String? = null,
+    val downgradePromptRecoveredAtElapsedMs: Long? = null,
+    val declinedDowngradeStreamKey: String? = null,
 ) {
     val hasLoadFailure: Boolean get() = ui.loadError != null || ui.isLocalVideoMissing
 }

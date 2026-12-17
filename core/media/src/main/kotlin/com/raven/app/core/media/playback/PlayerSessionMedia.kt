@@ -68,6 +68,7 @@ internal class PlayerSessionMedia(
                 loopRange = if (isNewMedia) VideoLoopRange.NONE else it.loopRange,
                 hasRefreshedExpiredStream = !isNewMedia && refreshWasUsed,
                 autoDowngradeCount = if (isNewMedia) 0 else it.autoDowngradeCount,
+                pendingDowngrade = null,
                 errorMessage = null,
                 errorCode = null,
                 lastNotice = null,
@@ -129,7 +130,14 @@ internal class PlayerSessionMedia(
         val exo = engine.ensurePlayer(speed)
         replace(exo, selected, resumePos, wasPlaying, incognito)
         state.update {
-            it.copy(currentStream = stream, activeBufferPlan = plan, errorMessage = null, errorCode = null, lastNotice = notice)
+            it.copy(
+                currentStream = stream,
+                activeBufferPlan = plan,
+                pendingDowngrade = null,
+                errorMessage = null,
+                errorCode = null,
+                lastNotice = notice,
+            )
         }
         engine.syncSnapshot()
     }
@@ -180,6 +188,7 @@ internal class PlayerSessionMedia(
                 isLocal = selected.localFile != null,
                 hasRefreshedExpiredStream = false,
                 autoDowngradeCount = 0,
+                pendingDowngrade = null,
                 errorMessage = null,
                 errorCode = null,
                 lastNotice = null,

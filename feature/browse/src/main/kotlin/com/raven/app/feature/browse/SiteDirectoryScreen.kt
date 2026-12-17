@@ -32,6 +32,7 @@ import com.raven.app.core.designsystem.component.RavenPullToRefreshBox
 import com.raven.app.core.designsystem.component.RavenSearchTopBarState
 import com.raven.app.core.designsystem.component.RavenSearchTopBarStyle
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.ravenDismissImeOnScroll
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -189,7 +190,8 @@ fun SiteDirectoryScreenContent(
             onRefresh = onRefresh,
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .ravenDismissImeOnScroll(),
         ) {
             SiteDirectoryStageContent(
                 uiState = uiState,

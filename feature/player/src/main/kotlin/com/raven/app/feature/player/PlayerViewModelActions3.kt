@@ -54,3 +54,7 @@ internal fun PlayerViewModel.executeSkipPrompt() = skipPrompts.executeSkipPrompt
 
 internal fun PlayerViewModel.dismissSkipPrompt() = skipPrompts.dismissSkipPrompt()
 
+internal fun PlayerViewModel.confirmDowngradePrompt() = lifecycle.confirmDowngradePrompt()
+
+internal fun PlayerViewModel.dismissDowngradePrompt() = lifecycle.dismissDowngradePrompt()
+

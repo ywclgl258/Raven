@@ -116,6 +116,8 @@ internal class Media3PlayerPlaybackSession(
 
     override fun evaluateStallTick(): VideoStream? = controller.evaluateStallTick()
 
+    override fun clearPendingDowngrade() = controller.clearPendingDowngrade()
+
     override fun pipAspectRatioPair(): Pair<Int, Int>? {
         val snapshot = controller.state.value
         return PlayerSessionController.computePipAspectRatio(snapshot.videoWidth, snapshot.videoHeight)

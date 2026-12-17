@@ -190,6 +190,53 @@ class GalleryOriginalImageFetcherTest {
         assertSame(cancellation, failure)
     }
 
+    @Test
+    fun `loadOriginalPage flags fellBackFromOriginal when preferOriginal lacks originalImageUrl`() = runTest {
+        val siteId = SiteId.EHENTAI
+        val item = MediaItem(siteId, "43", "https://e-hentai.org/g/43/test/", MediaKind.COMIC, "Gallery")
+        val pageWithoutOriginal = page.copy(originalImageUrl = null)
+        val detail = GalleryDetail(item, pageCount = 2, pages = listOf(pageWithoutOriginal, page.copy(index = 2)))
+        val plugin = object : SitePlugin {
+            override val descriptor = SiteDescriptor(
+                id = siteId, displayName = "Example Gallery", primaryKind = MediaKind.COMIC, defaultHost = "e-hentai.org",
+            )
+            override val gallerySource = object : GallerySource {
+                override suspend fun loadGalleryDetail(url: String): GalleryDetail = detail
+                override suspend fun loadGalleryPage(detail: GalleryDetail, pageIndex: Int, forceReload: Boolean): GalleryPage =
+                    detail.pages.first { it.index == pageIndex }
+                override suspend fun resolvePageImage(pageUrl: String, preferOriginal: Boolean, forceReload: Boolean): GalleryPage =
+                    detail.pages.first { it.pageUrl == pageUrl }
+            }
+        }
+        val dispatchers = CustomAppDispatchers(StandardTestDispatcher(testScheduler))
+        val repo = GalleryPageRepository(
+            context = null,
+            imageClient = OkHttpClient.Builder().addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(TestMediaFixtures.validPng("fallback").toResponseBody())
+                    .build()
+            }.build(),
+            storageRootManager = StorageRootManager(null, null, privateRootOverride = tempFolder.newFolder()),
+            localLibraryImporter = LocalLibraryImporter(null, tempFolder.newFolder()),
+            siteRegistryProvider = { SiteRegistry(listOf(plugin)) },
+            dispatchers = dispatchers,
+            options = GalleryPageOptions(
+                cacheRootOverride = tempFolder.newFolder(),
+                requireAndroidImageDecoder = false,
+            ),
+        )
+
+        val fallbackResult = repo.loadOriginalPage(detail, 1, preferOriginal = true)
+        assertTrue(fallbackResult.fellBackFromOriginal)
+
+        val originalResult = repo.loadOriginalPage(detail, 2, preferOriginal = true)
+        assertFalse(originalResult.fellBackFromOriginal)
+    }
+
     private fun fetcher(bytes: ByteArray, status: Int = 200): GalleryImageFetcher = GalleryImageFetcher(
         imageClient = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()

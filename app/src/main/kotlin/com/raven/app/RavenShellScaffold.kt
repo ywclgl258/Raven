@@ -23,6 +23,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraphBuilder
@@ -126,9 +128,17 @@ private fun rememberShellTransitionKey(
     entryId: String?,
     onTopLevel: (RavenTopDestination) -> Unit,
 ): String? {
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     var lastTransitionKey by remember { mutableStateOf<String?>(null) }
     var wasOnTopLevel by remember { mutableStateOf(true) }
+    var previousEntryId by remember { mutableStateOf(entryId) }
     LaunchedEffect(activeTopDestination, entryId) {
+        if (entryId != previousEntryId) {
+            previousEntryId = entryId
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+        }
         val isTopLevel = activeTopDestination != null
         if (activeTopDestination != null) onTopLevel(activeTopDestination)
         // Only boost refresh rate on push/pop route fades involving non-top-level destinations.

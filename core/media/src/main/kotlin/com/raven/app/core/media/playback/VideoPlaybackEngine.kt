@@ -23,13 +23,14 @@ internal class VideoPlaybackEngine(
     private val clockMs: () -> Long,
     fallback: (String) -> Boolean,
     fallbackFromSubtitleMerge: () -> Boolean,
+    suggestDowngrade: (String) -> Boolean = { false },
 ) {
     var player: ExoPlayer? = null
         private set
     private var repeatOne = false
     private val volumeBoost = PlayerVolumeBoost()
     val stallTracker = StallTracker(clockMs)
-    val presentation = PlayerVideoPresentation(state, clockMs, fallback)
+    val presentation = PlayerVideoPresentation(state, clockMs, fallback, suggestDowngrade)
     val loop = PlayerLoopController(state, { player }) { syncSnapshot() }
     val backgroundPlayback = PlayerBackgroundPlayback(
         context = appContext,
@@ -146,8 +147,8 @@ internal class VideoPlaybackEngine(
 
     /**
      * Observes buffering health and returns the next lower stream when a stall policy fires.
-     * Recovery stays on the current stream unless a strictly lower tier exists; the caller
-     * applies the downgrade through [PlayerSessionController.applyStallDowngrade].
+     * Playback stays on the current stream unless a strictly lower tier exists and the user
+     * confirms the downgrade through [PlayerSessionController.applyStallDowngrade].
      */
     fun evaluateStallTick(): VideoStream? {
         val snapshot = state.value
@@ -161,7 +162,7 @@ internal class VideoPlaybackEngine(
         if (decision !is StallDecision.Downgrade) return null
         val current = snapshot.currentStream ?: return null
         val lower = StreamSelector.lower(snapshot.availableStreams, current) ?: return null
-        stallTracker.recordDowngrade()
+        stallTracker.recordPrompt()
         return lower
     }
 

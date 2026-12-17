@@ -63,7 +63,10 @@ internal fun SearchModeHeader(
                     RavenIconButton(
                         icon = RavenIcons.Outlined.Link,
                         contentDescription = stringResource(R.string.browse_search_link),
-                        onClick = onOpenLink,
+                        onClick = {
+                            focus.clearFocus()
+                            onOpenLink()
+                        },
                         modifier = Modifier.testTag("search_open_link_button"),
                     )
                 },

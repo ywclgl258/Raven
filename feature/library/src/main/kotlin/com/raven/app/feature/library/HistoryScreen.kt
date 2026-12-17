@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenSnackbarHost
+import com.raven.app.core.designsystem.component.ravenDismissImeOnScroll
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import org.koin.androidx.compose.koinViewModel
@@ -64,6 +65,7 @@ fun HistoryScreen(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvas)
+            .ravenDismissImeOnScroll()
             .testTag("history_screen"),
     ) {
         HistoryList(navigator, actions, uiState, listState, listTopPadding, onPickShelf)

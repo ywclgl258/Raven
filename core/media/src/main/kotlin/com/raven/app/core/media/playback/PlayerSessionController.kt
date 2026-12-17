@@ -32,14 +32,15 @@ class PlayerSessionController(
     private val appContext = context.applicationContext
     private val _state = MutableStateFlow(PlayerEngineState())
     private val sources = PlayerMediaSourceAssembler(appContext, downloadCaches, transportFactory)
+    private val recovery = PlayerStreamRecovery(_state, dispatchers, linkSpeedEstimator, ::loadGeneration, ::switchStream)
     internal val engine = VideoPlaybackEngine(
         appContext, _state, linkSpeedEstimator, clockMs, ::tryCompatibleStream, ::fallbackFromSubtitleMerge,
+        suggestDowngrade = recovery::suggestLowerStream,
     )
     internal val subtitles = PlayerSubtitleSession(
         PlayerSubtitleDocuments(appContext), dispatchers, _state, ::currentPlayer, ::loadGeneration, ::reloadForSubtitle,
         remote = RemoteSubtitleLoader(seekPreviewHttp, dispatchers),
     )
-    private val recovery = PlayerStreamRecovery(_state, dispatchers, linkSpeedEstimator, ::loadGeneration, ::switchStream)
     private val media = PlayerSessionMedia(_state, engine, sources, subtitles, recovery, linkSpeedEstimator, isIncognito)
 
     val state: StateFlow<PlayerEngineState> = _state.asStateFlow()
@@ -149,9 +150,12 @@ class PlayerSessionController(
     fun switchStream(stream: VideoStream, preservePosition: Boolean = true, notice: String? = null): Unit =
         media.switchStream(stream, preservePosition, notice)
 
-    /** Applies a policy-driven quality downgrade and records it for the player HUD. */
+    /** Applies a user-confirmed stall quality downgrade and records it for the player HUD. */
     fun applyStallDowngrade(stream: VideoStream) {
-        media.switchStream(stream, preservePosition = true, notice = AUTO_DOWNGRADE_NOTICE)
+        engine.stallTracker.recordDowngrade()
+        val label = stream.label.ifBlank { stream.quality }
+        val notice = if (label.isNotBlank()) "已降低清晰度至 $label" else CONFIRMED_DOWNGRADE_NOTICE
+        media.switchStream(stream, preservePosition = true, notice = notice)
         _state.update { it.copy(autoDowngradeCount = it.autoDowngradeCount + 1) }
         engine.syncSnapshot()
     }
@@ -171,6 +175,8 @@ class PlayerSessionController(
     )
 
     fun clearNotice() = _state.update { it.copy(lastNotice = null) }
+
+    fun clearPendingDowngrade() = _state.update { it.copy(pendingDowngrade = null) }
 
     fun clearPlaybackError() = _state.update { it.copy(errorMessage = null, errorCode = null) }
 
@@ -201,7 +207,7 @@ class PlayerSessionController(
         const val MIN_PIP_RATIO: Float = 1f / 2.39f
         const val MAX_PIP_RATIO: Float = 2.39f
         const val NO_VIDEO_FRAME_WATCHDOG_MS: Long = 3_500L
-        const val AUTO_DOWNGRADE_NOTICE: String = "网络波动，已自动降低清晰度"
+        const val CONFIRMED_DOWNGRADE_NOTICE: String = "已降低清晰度"
 
         fun cacheKey(siteId: SiteId, mediaId: String, quality: String): String = "${siteId.value}:$mediaId:$quality"
 

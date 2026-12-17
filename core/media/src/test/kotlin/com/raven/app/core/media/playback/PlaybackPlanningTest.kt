@@ -2,7 +2,16 @@
 
 package com.raven.app.core.media.playback
 
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.Timeline
+import androidx.media3.common.TrackGroup
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.trackselection.ExoTrackSelection
+import androidx.media3.exoplayer.trackselection.FixedTrackSelection
+import androidx.media3.exoplayer.upstream.BandwidthMeter
 import com.raven.app.core.model.MediaKind
+import java.lang.reflect.Proxy
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
@@ -186,6 +195,38 @@ class PlaybackPlanningTest {
     }
 
     @Test
+    fun `stall tracker recordPrompt enforces 20s cooldown without consuming downgrade quota`() {
+        var now = 1_000L
+        val tracker = StallTracker(clockMs = { now })
+
+        tracker.onBufferingChanged(true, now)
+        now += 6_000L
+        assertEquals(
+            StallDecision.Downgrade(StallReason.STARTUP_STALL),
+            tracker.evaluate(positionMs = 0L, isBuffering = true, nowMs = now),
+        )
+        tracker.recordPrompt(now)
+        assertEquals(0, tracker.downgradeCount)
+
+        // Cooldown blocks another prompt for 20s
+        now += 10_000L
+        tracker.onBufferingChanged(true, now)
+        now += 8_000L
+        assertEquals(StallDecision.Hold, tracker.evaluate(positionMs = 10_000L, isBuffering = true, nowMs = now))
+
+        // After cooldown expires, two actual downgrades are still allowed
+        now += 15_000L
+        tracker.onBufferingChanged(true, now)
+        now += 8_000L
+        assertEquals(
+            StallDecision.Downgrade(StallReason.MID_PLAY_STALL),
+            tracker.evaluate(positionMs = 20_000L, isBuffering = true, nowMs = now),
+        )
+        tracker.recordDowngrade(now)
+        assertEquals(1, tracker.downgradeCount)
+    }
+
+    @Test
     fun `buffer planner configures 25s keyframe back-buffer and memory-class byte ceiling`() {
         assertEquals(25_000, BufferPlan.DEFAULT_BACK_BUFFER_MS)
         val defaultPlan = BufferPlan(
@@ -224,5 +265,43 @@ class PlaybackPlanningTest {
         }
         val refreshed = source.refreshDownloadStreams("https://rule34video.com/video/1/")
         assertEquals(listOf("https://cdn.example/dl.mp4", "https://cdn.example/view.m3u8"), refreshed.map { it.url })
+    }
+
+    @Test
+    fun `same-tier fallback never lowers resolution and lower-tier helper selects next lower stream`() {
+        val hls1080 = VideoStream("1080p", "1080p HLS", "https://cdn.example/1080.m3u8", isHls = true)
+        val mp41080 = VideoStream("1080p", "1080p MP4", "https://cdn.example/1080.mp4", isHls = false)
+        val mp4720 = VideoStream("720p", "720p", "https://cdn.example/720.mp4", isHls = false)
+        val mp4480 = VideoStream("480p", "480p", "https://cdn.example/480.mp4", isHls = false)
+        val streams = listOf(hls1080, mp41080, mp4720, mp4480)
+
+        assertEquals(mp41080, chooseSameTierFallbackStream(streams, hls1080, setOf(hls1080.url)))
+        assertNull(chooseSameTierFallbackStream(streams, hls1080, setOf(hls1080.url, mp41080.url)))
+        assertEquals(mp4720, chooseLowerFallbackStream(streams, mp41080, setOf(hls1080.url, mp41080.url)))
+    }
+
+    @Test
+    fun `non-downgrading track selection factory locks video track to highest resolution`() {
+        val group = TrackGroup(
+            Format.Builder().setSampleMimeType("video/avc").setWidth(854).setHeight(480).setAverageBitrate(800_000).build(),
+            Format.Builder().setSampleMimeType("video/avc").setWidth(1920).setHeight(1080).setAverageBitrate(4_500_000).build(),
+            Format.Builder().setSampleMimeType("video/avc").setWidth(1280).setHeight(720).setAverageBitrate(2_500_000).build(),
+        )
+        val factory = NonDowngradingVideoTrackSelectionFactory()
+        val bandwidthMeter = Proxy.newProxyInstance(
+            BandwidthMeter::class.java.classLoader,
+            arrayOf(BandwidthMeter::class.java),
+        ) { _, method, _ ->
+            if (method.returnType == Long::class.javaPrimitiveType) 1_000_000L else null
+        } as BandwidthMeter
+        val selections = factory.createTrackSelections(
+            arrayOf(ExoTrackSelection.Definition(group, 0, 1, 2)),
+            bandwidthMeter,
+            MediaSource.MediaPeriodId(Any()),
+            Timeline.EMPTY,
+        )
+        val selection = selections[0]
+        assertTrue(selection is FixedTrackSelection)
+        assertEquals(1, selection!!.selectedIndexInTrackGroup)
     }
 }

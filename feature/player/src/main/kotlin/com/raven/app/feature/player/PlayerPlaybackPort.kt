@@ -115,9 +115,11 @@ interface PlayerPlaybackSession {
         notice: String? = null,
     )
 
-    /** Applies a stall-driven quality downgrade (optionally shown as a notice) and reports it. */
+    /** Applies a user-confirmed stall quality downgrade (optionally shown as a notice) and reports it. */
     fun applyStallDowngrade(stream: VideoStream) {
-        switchStream(stream, preservePosition = true, notice = "网络波动，已自动降低清晰度")
+        val label = stream.label.ifBlank { stream.quality }
+        val notice = if (label.isNotBlank()) "已降低清晰度至 $label" else "已降低清晰度"
+        switchStream(stream, preservePosition = true, notice = notice)
     }
 
     suspend fun refreshExpiredStream(refresher: suspend () -> List<VideoStream>): Boolean
@@ -129,6 +131,8 @@ interface PlayerPlaybackSession {
     fun playbackDiagnostics(): PlayerPlaybackDiagnostics? = null
 
     fun evaluateStallTick(): VideoStream?
+
+    fun clearPendingDowngrade() {}
 
     fun pipAspectRatioPair(): Pair<Int, Int>?
 

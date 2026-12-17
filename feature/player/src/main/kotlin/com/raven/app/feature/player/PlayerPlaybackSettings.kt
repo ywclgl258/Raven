@@ -152,6 +152,14 @@ internal class PlayerPlaybackSettings(
         if (current?.sameSelectionAs(stream) == true) return
         val label = stream.label.ifBlank { stream.quality }
         playback.switchStream(stream, preservePosition = true, notice = "已切换至 $label")
+        playback.clearPendingDowngrade()
+        localState.update {
+            it.copy(
+                activeDowngradePrompt = null,
+                downgradePromptStreamUrl = null,
+                downgradePromptRecoveredAtElapsedMs = null,
+            )
+        }
         if (saveAsSiteDefault) {
             val qualityKey = stream.quality.ifBlank { stream.label }
             updateSitePlaybackPreferences { it.copy(preferredQuality = qualityKey) }

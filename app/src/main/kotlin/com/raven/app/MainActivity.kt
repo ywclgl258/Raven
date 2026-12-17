@@ -18,6 +18,8 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.UrlSanitizer
@@ -224,6 +226,8 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         startMediaActivity(GalleryUnlockActivity.createIntent(this, siteId, url.toASCIIString()))
     }
     private fun startMediaActivity(intent: Intent) {
+        currentFocus?.clearFocus()
+        WindowInsetsControllerCompat(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
         val noMotion = DisplayRefreshRateController.isSystemMotionReduced(this)
         val options = ActivityOptions.makeCustomAnimation(
             this,

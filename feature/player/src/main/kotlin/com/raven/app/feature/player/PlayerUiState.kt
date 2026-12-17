@@ -66,6 +66,15 @@ data class PlayerLocalUiState(
     val localCommentLikes: Boolean = false,
 )
 
+/** User-confirmable prompt offered when repeated buffering occurs and a lower tier is available. */
+@Immutable
+data class ActiveDowngradePrompt(
+    val targetStream: VideoStream,
+    val currentQualityLabel: String,
+    val targetQualityLabel: String,
+    val reasonLabel: String = "缓冲较慢",
+)
+
 /** Complete reactive UI state for [VideoPlayerScreen]. */
 @Immutable
 data class PlayerUiState(
@@ -109,6 +118,7 @@ data class PlayerUiState(
     val defaultResizeMode: String = AppSettings.DEFAULT_RESIZE_MODE,
     val volumeBoostPercent: Int = AppSettings.DEFAULT_VOLUME_BOOST_PERCENT,
     val activeSkipPrompt: ActiveSkipPrompt? = null,
+    val activeDowngradePrompt: ActiveDowngradePrompt? = null,
     // Tracks, custom shelves & LAN cast
     val audioTracks: List<MediaTrackOption> = emptyList(),
     val subtitleTracks: List<MediaTrackOption> = emptyList(),

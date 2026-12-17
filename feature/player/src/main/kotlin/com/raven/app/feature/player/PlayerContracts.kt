@@ -151,6 +151,9 @@ object PlayerTestTags {
     const val PLAYER_ACTION_CROSS_SITE: String = "player_action_cross_site"
     const val PLAYER_ADD_BOOKMARK_BUTTON: String = "player_add_bookmark_button"
     const val PLAYER_SKIP_PROMPT_PILL: String = "player_skip_prompt_pill"
+    const val PLAYER_DOWNGRADE_PROMPT_PILL: String = "player_downgrade_prompt_pill"
+    const val PLAYER_DOWNGRADE_CONFIRM_BUTTON: String = "player_downgrade_confirm_button"
+    const val PLAYER_DOWNGRADE_DISMISS_BUTTON: String = "player_downgrade_dismiss_button"
     const val PLAYER_ZOOM_RESET_PILL: String = "player_zoom_reset_pill"
     const val PLAYER_QUEUE_PILL: String = "player_queue_pill"
 }

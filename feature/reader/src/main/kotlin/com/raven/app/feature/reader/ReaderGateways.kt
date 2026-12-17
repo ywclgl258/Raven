@@ -30,6 +30,7 @@ data class LoadedReaderPage(
     val byteSize: Long,
     val fromCache: Boolean,
     val aiEnhanced: Boolean = false,
+    val fellBackFromOriginal: Boolean = false,
 ) {
     val aspectRatio: Float?
         get() = if (pixelWidth > 0 && pixelHeight > 0) {

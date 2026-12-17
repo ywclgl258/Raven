@@ -41,6 +41,12 @@ data class VideoLoopRange(
     }
 }
 
+/** Lower-resolution fallback waiting for explicit user confirmation instead of silent auto-downgrade. */
+data class PendingQualityDowngrade(
+    val stream: VideoStream,
+    val reason: String,
+)
+
 /** Immutable playback state projected to the player feature via [StateFlow]. */
 data class PlayerEngineState(
     val isInitialized: Boolean = false,
@@ -72,6 +78,7 @@ data class PlayerEngineState(
     val isLocal: Boolean = false,
     val hasRefreshedExpiredStream: Boolean = false,
     val autoDowngradeCount: Int = 0,
+    val pendingDowngrade: PendingQualityDowngrade? = null,
     val lastNotice: String? = null,
     val errorMessage: String? = null,
     val errorCode: Int? = null,

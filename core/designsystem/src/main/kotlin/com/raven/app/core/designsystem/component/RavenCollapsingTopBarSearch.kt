@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,6 +33,7 @@ internal data class ExpandableSearchUiState(
     val showRestingRow: Boolean,
     val showActiveRow: Boolean,
     val searchFocusRequester: FocusRequester,
+    val expandSearchFromUser: () -> Unit,
     val collapseSearch: () -> Unit,
     val clampedTitleAlpha: Float,
     val barMinHeight: androidx.compose.ui.unit.Dp,
@@ -52,6 +54,8 @@ private fun rememberExpandableSearchState(
     val keyboardController = LocalSoftwareKeyboardController.current
     val searchFocusRequester = remember { FocusRequester() }
     var wasExpanded by remember { mutableStateOf(searchExpanded) }
+    var userExpandTick by remember { mutableIntStateOf(0) }
+    var lastHandledExpandTick by remember { mutableIntStateOf(0) }
 
     val targetProgress = if (searchExpanded) 1f else 0f
     val expandProgressState = animateFloatAsState(
@@ -79,16 +83,26 @@ private fun rememberExpandableSearchState(
         onSearchExpandedChange(false)
     }
 
+    val expandSearchFromUser: () -> Unit = {
+        userExpandTick += 1
+        onSearchExpandedChange(true)
+    }
+
     BackHandler(enabled = searchExpanded) {
         collapseSearch()
     }
 
-    LaunchedEffect(searchExpanded) {
+    LaunchedEffect(searchExpanded, userExpandTick) {
         if (searchExpanded) {
+            val explicitUserExpand = userExpandTick != lastHandledExpandTick
+            val emptyExpandTransition = !wasExpanded && searchQuery.isEmpty()
             wasExpanded = true
-            yield()
-            runCatching { searchFocusRequester.requestFocus() }
-            keyboardController?.show()
+            lastHandledExpandTick = userExpandTick
+            if (explicitUserExpand || emptyExpandTransition) {
+                yield()
+                runCatching { searchFocusRequester.requestFocus() }
+                keyboardController?.show()
+            }
         } else if (wasExpanded) {
             wasExpanded = false
             focusManager.clearFocus()
@@ -103,6 +117,7 @@ private fun rememberExpandableSearchState(
         showRestingRow = showRestingRow,
         showActiveRow = showActiveRow,
         searchFocusRequester = searchFocusRequester,
+        expandSearchFromUser = expandSearchFromUser,
         collapseSearch = collapseSearch,
         clampedTitleAlpha = metrics.clampedTitleAlpha,
         barMinHeight = metrics.barMinHeight,

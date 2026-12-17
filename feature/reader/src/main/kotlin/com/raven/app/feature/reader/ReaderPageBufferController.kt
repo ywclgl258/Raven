@@ -40,6 +40,7 @@ internal class ReaderPageBufferController(
     private val appendedBuffer: (String) -> ReaderBuffer<LoadedReaderPage>? = { null },
     private val onRatiosUpdated: () -> Unit = {},
     private val onAlbumPageReady: (Int, Int) -> Unit = { _, _ -> },
+    private val onOriginalFallback: () -> Unit = {},
 ) {
     var preferOriginal: Boolean = false
     var upscaleMode: ImageUpscaleMode = ImageUpscaleMode.OFF
@@ -50,11 +51,14 @@ internal class ReaderPageBufferController(
     private var buffer: ReaderBuffer<LoadedReaderPage>? = null
     private var collectJob: Job? = null
     private var enhanceJob: Job? = null
+    @Volatile
+    private var notifiedOriginalFallback = false
 
     fun current(): ReaderBuffer<LoadedReaderPage>? = buffer
 
     /** Cancels the collector and releases the buffer (dispose / gallery switch). */
     fun close() {
+        notifiedOriginalFallback = false
         collectJob?.cancel()
         collectJob = null
         enhanceJob?.cancel()
@@ -77,6 +81,7 @@ internal class ReaderPageBufferController(
         collectJob?.cancel()
         enhanceJob?.cancel()
         buffer?.close()
+        notifiedOriginalFallback = false
         this.preferOriginal = preferOriginal
         this.upscaleMode = upscaleMode
         this.prefetchAhead = prefetchAhead
@@ -105,7 +110,13 @@ internal class ReaderPageBufferController(
                     maxDecodePixels = viewportDecodeBudget(),
                     allowAi = false,
                 )
-                    .also { autoTrim.onDecoded(state.value.mediaId, pageNumber, it) }
+                    .also { loaded ->
+                        if (loaded.fellBackFromOriginal && !offlineOnly && !notifiedOriginalFallback) {
+                            notifiedOriginalFallback = true
+                            onOriginalFallback()
+                        }
+                        autoTrim.onDecoded(state.value.mediaId, pageNumber, loaded)
+                    }
             },
         )
         this.buffer = buffer

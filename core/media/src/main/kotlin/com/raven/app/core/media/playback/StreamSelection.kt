@@ -154,3 +154,35 @@ internal fun chooseCompatibleFallbackStream(
     return candidates.filter { StreamSelector.extractHeight(it) in 1..1080 }
         .maxByOrNull(StreamSelector::extractHeight) ?: candidates.firstOrNull()
 }
+
+/** Returns an untried alternate stream at the exact same resolution tier; never drops quality. */
+internal fun chooseSameTierFallbackStream(
+    available: List<VideoStream>,
+    current: VideoStream,
+    attemptedUrls: Set<String>,
+): VideoStream? {
+    val currentHeight = StreamSelector.extractHeight(current)
+    if (currentHeight <= 0) return null
+    return available.firstOrNull { stream ->
+        stream.url != current.url &&
+            stream.url !in attemptedUrls &&
+            StreamSelector.extractHeight(stream) == currentHeight
+    }
+}
+
+/** Returns the highest untried stream strictly below [current] for user-confirmed downgrade. */
+internal fun chooseLowerFallbackStream(
+    available: List<VideoStream>,
+    current: VideoStream,
+    attemptedUrls: Set<String>,
+): VideoStream? {
+    val currentHeight = StreamSelector.extractHeight(current)
+    if (currentHeight <= 0) return null
+    return available
+        .filter { stream ->
+            stream.url != current.url &&
+                stream.url !in attemptedUrls &&
+                StreamSelector.extractHeight(stream) in 1 until currentHeight
+        }
+        .maxByOrNull(StreamSelector::extractHeight)
+}

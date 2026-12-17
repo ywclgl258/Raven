@@ -141,7 +141,13 @@ class GalleryPageRepository(
         val decoded = decodeSampledBitmap(original.bytes, budget)
         val ai = if (allowAi && upscaleMode.isEnabled) enhance(decoded, upscaleMode, budget, cacheKey, interactive = false) else null
         if (ai != null) decoded.recycle()
-        RenderedGalleryPage(original.page, ai ?: decoded, original.fromCache, aiEnhanced = ai != null)
+        RenderedGalleryPage(
+            page = original.page,
+            bitmap = ai ?: decoded,
+            fromCache = original.fromCache,
+            aiEnhanced = ai != null,
+            fellBackFromOriginal = original.fellBackFromOriginal,
+        )
     }
 
     /** The reader owns the visible bitmap. Never recycle it or download the same page again. */

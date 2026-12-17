@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,7 +38,7 @@ import kotlinx.coroutines.yield
 @Composable
 internal fun InlineSearchCollapsedRow(
     query: String,
-    onExpandedChange: (Boolean) -> Unit,
+    onExpandSearch: () -> Unit,
     searchButtonTestTag: String,
     searchButtonContainer: Boolean,
     leadingContent: @Composable RowScope.() -> Unit,
@@ -71,7 +72,7 @@ internal fun InlineSearchCollapsedRow(
                 searchButtonTestTag = searchButtonTestTag,
                 onClick = {
                     feedback.perform(RavenFeedbackEffect.TAP)
-                    onExpandedChange(true)
+                    onExpandSearch()
                 },
             )
             trailingActions()
@@ -83,7 +84,7 @@ internal fun InlineSearchCollapsedRow(
 internal fun LibrarySearchRow(
     query: String,
     onQueryChange: (String) -> Unit,
-    onExpandedChange: (Boolean) -> Unit,
+    onExpandSearch: () -> Unit,
     placeholder: String,
     modifier: Modifier,
     searchButtonTestTag: String,
@@ -103,7 +104,7 @@ internal fun LibrarySearchRow(
     ) {
         InlineSearchCollapsedRow(
             query = query,
-            onExpandedChange = onExpandedChange,
+            onExpandSearch = onExpandSearch,
             searchButtonTestTag = searchButtonTestTag,
             searchButtonContainer = searchButtonContainer,
             leadingContent = leadingContent,
@@ -161,6 +162,8 @@ internal fun LibraryExpandableInlineSearchRow(
     val searchFocusRequester = remember { FocusRequester() }
     val effectiveExpanded = expanded || query.isNotEmpty()
     var wasExpanded by remember { mutableStateOf(effectiveExpanded) }
+    var userExpandTick by remember { mutableIntStateOf(0) }
+    var lastHandledExpandTick by remember { mutableIntStateOf(0) }
 
     val targetProgress = if (effectiveExpanded) 1f else 0f
     val expandProgress by animateFloatAsState(
@@ -187,10 +190,13 @@ internal fun LibraryExpandableInlineSearchRow(
         collapseSearch()
     }
 
-    LaunchedEffect(effectiveExpanded) {
+    LaunchedEffect(effectiveExpanded, userExpandTick) {
         if (effectiveExpanded) {
-            if (!wasExpanded) {
-                wasExpanded = true
+            val explicitUserExpand = userExpandTick != lastHandledExpandTick
+            val emptyExpandTransition = !wasExpanded && query.isEmpty()
+            wasExpanded = true
+            lastHandledExpandTick = userExpandTick
+            if (explicitUserExpand || emptyExpandTransition) {
                 yield()
                 runCatching { searchFocusRequester.requestFocus() }
                 keyboardController?.show()
@@ -203,7 +209,7 @@ internal fun LibraryExpandableInlineSearchRow(
     }
 
     LibrarySearchRow(
-        query = query, onQueryChange = onQueryChange, onExpandedChange = onExpandedChange,
+        query = query, onQueryChange = onQueryChange, onExpandSearch = { userExpandTick += 1; onExpandedChange(true) },
         placeholder = placeholder, modifier = modifier, searchButtonTestTag = searchButtonTestTag,
         searchButtonContainer = searchButtonContainer, leadingContent = leadingContent, trailingActions = trailingActions,
         state = LibrarySearchRowState(effectiveExpanded = effectiveExpanded, expandProgress = expandProgress,

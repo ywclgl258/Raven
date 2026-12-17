@@ -195,7 +195,7 @@ class PlaybackControlsAndBoostTest {
         val player = source.asPlayer()
         val state = MutableStateFlow(PlayerEngineState())
         val clock = { source.currentPosition }
-        val presentation = PlayerVideoPresentation(state, clock) { false }
+        val presentation = PlayerVideoPresentation(state, clock, tryFallbackToCompatibleStream = { false })
         val listener = PlayerEngineListener(
             state, { player }, presentation, StallTracker(clock), clock,
             syncSnapshot = {}, fallback = { false }, repeatLoopAtEnd = { false }, fallbackFromSubtitleMerge = { false },
@@ -212,6 +212,41 @@ class PlaybackControlsAndBoostTest {
         presentation.snapshot(player, clearError = false, displayingVideo = true)
         assertTrue(state.value.isVideoFrameReady)
         assertEquals(1L, state.value.videoRecoveryGeneration)
+    }
+
+    @Test
+    fun `watchdog attempts lossless surface rebind before suggesting downgrade`() {
+        val source = FakePlayerState(playWhenReady = true, videoFormat = Format.Builder().setSampleMimeType("video/avc").build())
+        val player = source.asPlayer()
+        val state = MutableStateFlow(PlayerEngineState())
+        val clock = { source.currentPosition }
+        val fallbackReasons = mutableListOf<String>()
+        val downgradeReasons = mutableListOf<String>()
+        val presentation = PlayerVideoPresentation(
+            state = state,
+            clockMs = clock,
+            tryFallbackToCompatibleStream = { reason ->
+                fallbackReasons += reason
+                false
+            },
+            suggestDowngrade = { reason ->
+                downgradeReasons += reason
+                true
+            },
+        )
+        // First watchdog tick arms the start time; second tick triggers lossless Surface rebind first.
+        presentation.snapshot(player, clearError = false, displayingVideo = true)
+        source.currentPosition += PlayerSessionController.NO_VIDEO_FRAME_WATCHDOG_MS
+        presentation.snapshot(player, clearError = false, displayingVideo = true)
+        assertEquals(1L, state.value.videoRecoveryGeneration)
+        assertTrue(fallbackReasons.isEmpty())
+        assertTrue(downgradeReasons.isEmpty())
+
+        // Subsequent watchdog tick tries same-tier fallback, then suggests user-confirmed downgrade.
+        source.currentPosition += PlayerSessionController.NO_VIDEO_FRAME_WATCHDOG_MS
+        presentation.snapshot(player, clearError = false, displayingVideo = true)
+        assertEquals(listOf("当前画质长时间无画面"), fallbackReasons)
+        assertEquals(listOf("长时间无画面"), downgradeReasons)
     }
 
     @Test

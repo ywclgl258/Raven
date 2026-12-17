@@ -65,7 +65,9 @@ internal class GalleryPageLoader(
             val previous = if (hint.isNullOrBlank()) null else if (reload) {
                 cache.previousPage(item.siteId, hint, pageIndex, preferOriginal, incognito)
             } else {
-                cache.readPage(item.siteId, hint, pageIndex, preferOriginal, incognito, item.url)?.let { return it }
+                cache.readPage(item.siteId, hint, pageIndex, preferOriginal, incognito, item.url)?.let {
+                    return it.copy(fellBackFromOriginal = preferOriginal && it.page.originalImageUrl.isNullOrBlank())
+                }
                 null
             }
             val supplied = preparedPage?.takeIf { !reload && it.index == pageIndex && it.imageUrl.isNotBlank() }
@@ -166,6 +168,11 @@ internal class GalleryPageLoader(
         )
         val normalized = fetched.copy(pageUrl = canonicalUrl ?: fetched.pageUrl)
         cache.storePage(item.siteId, item.url, normalized, bytes, preferOriginal, incognito)
-        return OriginalGalleryPage(normalized, bytes, fromCache = false)
+        return OriginalGalleryPage(
+            page = normalized,
+            bytes = bytes,
+            fromCache = false,
+            fellBackFromOriginal = preferOriginal && normalized.originalImageUrl.isNullOrBlank(),
+        )
     }
 }

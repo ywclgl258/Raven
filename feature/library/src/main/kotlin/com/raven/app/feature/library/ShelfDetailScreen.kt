@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.database.PrivateLibraryVisibility
+import com.raven.app.core.designsystem.component.ravenDismissImeOnScroll
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import androidx.lifecycle.Lifecycle
@@ -141,7 +142,7 @@ internal fun ShelfDetailScreenBody(
         onSearchQueryChange = onSearchQueryChange, filterActions = filterActions,
         entryActions = entryActions,
         onStartOnlineQueue = queueActions.onStartOnlineQueue, onStartOfflineQueue = queueActions.onStartOfflineQueue,
-        onClearMessage = onClearMessage, modifier = modifier, scrollState = scrollState, controls = controls,
+        onClearMessage = onClearMessage, modifier = modifier.ravenDismissImeOnScroll(), scrollState = scrollState, controls = controls,
     )
 
     // View Sort Bottom Sheet (never overwrites manual order)
