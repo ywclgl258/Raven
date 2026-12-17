@@ -49,6 +49,7 @@ internal class VideoDownloadRequests(
             createdAt = clockMs(),
             headers = stream.headers,
             isSiteDownload = stream.isSiteDownload,
+            tags = item.tags,
         )
         return submit(meta, stream, expectedGeneration = null)
     }

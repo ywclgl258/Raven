@@ -12,6 +12,7 @@ import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
+import com.raven.app.core.model.TagRef
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
@@ -196,6 +197,32 @@ class FileDownloadEngineTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test
+    fun `enqueue persists work url and tags from spec instead of first unit url`() = runBlocking {
+        val dao = FakeDao()
+        val repo = DownloadStateRepository(dao)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val engine = FileDownloadEngine(storage(), repo, scope, listOf(RecordingSource(DownloadKind.NOVEL)))
+        val tags = listOf(TagRef("romance", "Romance", "tag"))
+        val spec = FileDownloadSpec(
+            siteId = SiteId.of("copynovel"),
+            mediaId = "novel-url",
+            kind = DownloadKind.NOVEL,
+            title = "小说",
+            url = "https://copynovel.example/book/9",
+            tags = tags,
+            units = listOf(FileUnit("c1", "ch1.json", url = "https://copynovel.example/chapter/1")),
+        )
+        val item = engine.enqueue(spec)
+        assertEquals("https://copynovel.example/book/9", item.url)
+        assertEquals(tags, item.tags)
+        waitFor { dao.rows[item.id]?.status == DownloadStatus.COMPLETED }
+        val saved = repo.getById(item.id)
+        assertEquals("https://copynovel.example/book/9", saved?.url)
+        assertEquals(tags, saved?.tags)
+        scope.cancel()
     }
 
     private suspend fun waitFor(condition: () -> Boolean) {

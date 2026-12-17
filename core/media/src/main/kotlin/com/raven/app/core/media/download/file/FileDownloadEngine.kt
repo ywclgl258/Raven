@@ -13,6 +13,7 @@ import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.StorageLocation
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.TagRef
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -42,6 +43,8 @@ private data class FileManifest(
     val title: String,
     val coverUrl: String = "",
     val groupName: String = "",
+    val url: String = "",
+    val tags: List<TagRef> = emptyList(),
     val units: List<ManifestUnit> = emptyList(),
 )
 
@@ -83,7 +86,7 @@ class FileDownloadEngine(
             id = downloadId(spec),
             siteId = spec.siteId,
             mediaId = spec.mediaId,
-            url = spec.units.firstOrNull()?.url.orEmpty(),
+            url = spec.url.ifBlank { spec.units.firstOrNull()?.url.orEmpty() },
             title = spec.title,
             coverUrl = spec.coverUrl,
             kind = spec.kind,
@@ -94,6 +97,7 @@ class FileDownloadEngine(
             storageLocation = storage.activeLocation(),
             createdAt = now,
             updatedAt = now,
+            tags = spec.tags,
         )
         jobs[item.id]?.cancelAndJoin()
         writeManifest(spec, item.storageLocation)
@@ -243,6 +247,8 @@ class FileDownloadEngine(
             title = spec.title,
             coverUrl = spec.coverUrl,
             groupName = spec.groupName,
+            url = spec.url,
+            tags = spec.tags,
             units = spec.units.map { ManifestUnit(it.key, it.fileName, it.url, it.expectedBytes) },
         )
         val file = File(folder, "raven-download.json")
@@ -271,6 +277,8 @@ class FileDownloadEngine(
             title = manifest.title,
             coverUrl = manifest.coverUrl,
             groupName = manifest.groupName,
+            url = manifest.url,
+            tags = manifest.tags,
             units = manifest.units.map { FileUnit(it.key, it.fileName, it.url, expectedBytes = it.expectedBytes) },
         )
     }

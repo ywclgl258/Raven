@@ -143,7 +143,7 @@ internal class GalleryDownloadPlanner(
         scope.launch(dispatchers.io) {
             try {
                 gateway.enqueueGallery(
-                    item = detail.item.copy(pageCount = detail.pageCount),
+                    item = detail.item.copy(pageCount = detail.pageCount, tags = detail.allWorkTags()),
                     selectedPages = selectedPages,
                     preferOriginal = sheet.preferOriginal.takeIf { state.supportsOriginalDownloads },
                 )

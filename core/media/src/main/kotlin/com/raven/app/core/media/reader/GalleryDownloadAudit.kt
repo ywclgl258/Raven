@@ -207,6 +207,7 @@ internal class GalleryDownloadAudit(
                 "已保存 ${audit.validPages.size} / ${audit.totalPages} 页"
             },
             sourceRoot = sourceRoot,
+            tags = item.tags,
             intactSelection = intactSelection,
             // Reported even when incomplete so a reinstall keeps the user's picked range instead
             // of silently widening the task to the whole book.

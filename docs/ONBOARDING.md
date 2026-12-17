@@ -143,7 +143,7 @@ flowchart TB
 
 ### 2.2 全部 21 模块清册
 
-> 源码静态计数为 **3,012 处 JVM `@Test`**（566 个文件）和 **155 处 `androidTest` `@Test`**（59 个文件）（`:app` 105 处、`:core:database` 29 处、`:core:media` 12 处、`:core:security` 6 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 18 个 Koin 模块（宿主 `allRavenKoinModules` 装配 `10` 个）。
+> 源码静态计数为 **3,024 处 JVM `@Test`**（568 个文件）和 **156 处 `androidTest` `@Test`**（59 个文件）（`:app` 105 处、`:core:database` 30 处、`:core:media` 12 处、`:core:security` 6 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 18 个 Koin 模块（宿主 `allRavenKoinModules` 装配 `10` 个）。
 
 | # | 模块 | 类型 | 包名 / Namespace | Koin 模块 | 核心源码入口文件 | 单模块测试命令 |
 |---|---|---|---|---|---|---|
@@ -152,7 +152,7 @@ flowchart TB
 | 3 | `:core:site-spi` | Pure JVM | `com.raven.app.core.sitespi` | — | `SitePlugin.kt`、`SiteCapabilities.kt`、`SiteRegistry.kt`、`SiteHttp.kt`、`SiteSessionStore.kt`、`MediaTransportHook.kt`、`ImageUnscrambler.kt` 与跨站通用工具 | `.\gradlew.bat :core:site-spi:test --no-daemon` |
 | 4 | `:core:security` | Android Lib | `com.raven.app.core.security` | `coreSecurityModule` | `CoreSecurityModule.kt`, `SessionVault.kt`, `VaultCipher.kt`, `BackupCodec.kt`, `BackupValidator.kt`, `LegacyR34vBackupAdapter.kt` | `.\gradlew.bat :core:security:testDebugUnitTest --no-daemon` |
 | 5 | `:core:network` | Android Lib | `com.raven.app.core.network` | `coreNetworkModule` | `CoreNetworkModule.kt`, `RavenOkHttpPool.kt`, `SiteHttpClient.kt`, `HostPacer.kt`, `SiteCookieJar.kt`, `Ipv4FirstDns.kt`, `SystemProxySelector.kt`, `NetworkMonitor.kt`, `RavenImageLoaderFactory.kt` | `.\gradlew.bat :core:network:testDebugUnitTest --no-daemon` |
-| 6 | `:core:database` | Android Lib (KSP) | `com.raven.app.core.database` | `coreDatabaseModule` | `CoreDatabaseModule.kt`, `RavenDatabase.kt` (35 表 / Schema v19), `LibraryFtsDao.kt`, `SettingsDataStore.kt`, `entity/*`, `dao/*`, `repository/*` (22 仓储) | `.\gradlew.bat :core:database:testDebugUnitTest --no-daemon` |
+| 6 | `:core:database` | Android Lib (KSP) | `com.raven.app.core.database` | `coreDatabaseModule` | `CoreDatabaseModule.kt`, `RavenDatabase.kt` (35 表 / Schema v20), `LibraryFtsDao.kt`, `SettingsDataStore.kt`, `entity/*`, `dao/*`, `repository/*` (22 仓储) | `.\gradlew.bat :core:database:testDebugUnitTest --no-daemon` |
 | 7 | `:core:designsystem` | Android Lib (Compose) | `com.raven.app.core.designsystem` | — | `theme/RavenTheme.kt`, `RavenColors.kt`, `RavenTypography.kt`, `RavenShapes.kt`, `RavenMotion.kt`, `component/*` | `.\gradlew.bat :core:designsystem:testDebugUnitTest --no-daemon` |
 | 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | `coreMediaModule` | `CoreMediaModule.kt`, `playback/PlayerSessionController.kt`, `reader/GalleryPageRepository.kt`, `reader/ReaderBuffer.kt`, `download/DownloadCoordinator.kt`, `storage/StorageRootManager.kt`, `LocalLibraryImporter.kt`, `DuplicateScanner.kt` | `.\gradlew.bat :core:media:testDebugUnitTest --no-daemon` |
 | 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | `videoSitesModule` | `VideoSitesModule.kt`, 14 个视频站点插件 | `.\gradlew.bat :sites:video:test --no-daemon` |
@@ -338,7 +338,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\local-gate.ps1 -Mode Quick
 | `screenshot-verify` | Push / PR 命中应用源码、设计系统、功能模块或相关构建配置（diff 失败时兜底），或每日夜间 `schedule`、手动 `workflow_dispatch`（`run_screenshots`，默认 `true`） | Ubuntu 24.04 下 `verifyRoborazziDebug` 截图回归 |
 | `r8-preflight` | 混淆规则、构建配置、生产 Kotlin 或 Manifest 等路径变更（diff 失败时兜底），或每日夜间 `schedule`、手动 `workflow_dispatch`（`run_r8`，默认 `true`） | 无模拟器运行空签名 `:app:minifyReleaseWithR8`，验证正式版 R8 混淆与裁剪规则；并对 R8 产物执行 dex `method_ids` 闸门（`audit-apk-size.ps1 -DexDirectory`，主 DEX ≤ 64,000 与单 DEX ≤ 65,536 硬失败，次级 DEX 超 64,000 仅 `[WARN]`） |
 | `r8-device-smoke` | 仅每日夜间 `schedule` 或手动 `workflow_dispatch`（`run_r8_smoke`，默认 `true`），不阻塞日常 `push` | 构建 `-Praven.r8Smoke=true` Debug 混淆包并在 Android 14 模拟器执行 `RavenR8SmokeInstrumentation` |
-| `database-migration` | 每日夜间 `schedule`、手动 `workflow_dispatch`（`run_device_tests = true`）或 `database_sensitive` 路径变更 | API 34 运行 `RavenDatabaseMigrationTest`（Schema v19 迁移链路） |
+| `database-migration` | 每日夜间 `schedule`、手动 `workflow_dispatch`（`run_device_tests = true`）或 `database_sensitive` 路径变更 | API 34 运行 `RavenDatabaseMigrationTest`（Schema v20 迁移链路） |
 | `device-pr-gate` | PR / push 且 `device_sensitive` 路径变更 | API 34 运行 `app`、`core:database`、`core:security`、`core:media` 仪器测试门禁 |
 | `device-tests` | 仅每日夜间 `schedule` 或手动 `workflow_dispatch`（`run_device_tests`，默认 `true`），不阻塞日常 `push` | API 34 分别运行导航与 Room、运行时与媒体用例；API 27 与 API 36 使用 Debug APK 验证系统验签路径与离线图库导入 |
 

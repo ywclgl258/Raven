@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.common.WorkTagSnapshot
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.model.DownloadStatus
@@ -45,6 +46,10 @@ internal fun MediaItem.toFavoriteItem(addedAt: Long): FavoriteItem = FavoriteIte
     url = url,
     coverUrl = coverUrl,
     addedAt = addedAt,
+    extra = WorkTagSnapshot.merge(
+        tags = tags,
+        authors = WorkTagSnapshot.authorTags(listOfNotNull(author)),
+    ),
 )
 
 /**

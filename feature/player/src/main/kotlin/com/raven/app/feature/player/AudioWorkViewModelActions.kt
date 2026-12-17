@@ -2,6 +2,7 @@ package com.raven.app.feature.player
 
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.WorkTagSnapshot
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.download.OfflineMediaHandle
@@ -144,7 +145,15 @@ private fun resolveAudioMediaItem(
 
 fun AudioWorkViewModel.toggleFavorite() {
     val repo = favoriteRepository ?: return
-    val item = resolveAudioMediaItem(contentState.value.detail?.item, siteId, route)
+    val detail = contentState.value.detail
+    val item = resolveAudioMediaItem(detail?.item, siteId, route)
+    val tags = WorkTagSnapshot.distinctByIdentity(
+        listOf(detail?.tags, detail?.characters, detail?.categories, detail?.item?.tags).filterNotNull().flatten(),
+    )
+    val extra = WorkTagSnapshot.merge(
+        tags = tags,
+        authors = WorkTagSnapshot.authorTags(detail?.authors.orEmpty(), item.author),
+    )
     viewModelScope.launch {
         val added = repo.toggle(
             FavoriteItem(
@@ -155,6 +164,7 @@ fun AudioWorkViewModel.toggleFavorite() {
                 url = item.url.ifBlank { route.url },
                 coverUrl = item.coverUrl.ifBlank { route.coverUrl },
                 addedAt = clockMs(),
+                extra = extra,
             ),
         )
         _messages.tryEmit(if (added) "已收藏音声作品" else "已取消收藏")

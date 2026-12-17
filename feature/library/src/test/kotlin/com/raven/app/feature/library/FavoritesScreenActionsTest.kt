@@ -211,7 +211,10 @@ class FavoritesScreenActionsTest {
 
             actions.folders.setFoldersForItems(listOf(videoFavorite), setOf(firstId))
             advanceUntilIdle()
-            assertTrue(expectMostRecentItem().foldersByKey.values.any { firstId in it })
+            val assigned = expectMostRecentItem()
+            assertTrue(assigned.foldersByKey.values.any { firstId in it })
+            assertEquals(1, assigned.folders.first { it.id == firstId }.count)
+            assertEquals(0, assigned.folders.first { it.id == secondId }.count)
 
             actions.folders.deleteFolder(firstId)
             advanceUntilIdle()
@@ -258,7 +261,7 @@ class FavoritesScreenActionsTest {
             val folderId = expectMostRecentItem().folders.single().id
             actions.folders.setFoldersForItems(listOf(videoFavorite), setOf(folderId))
             advanceUntilIdle()
-            assertTrue(folderId in expectMostRecentItem().foldersByKey[favoriteKey(videoFavorite)].orEmpty())
+            assertTrue(folderId in expectMostRecentItem().foldersByKey[videoFavorite.compositeKey].orEmpty())
 
             actions.item.removeFavorite(videoFavorite)
             advanceUntilIdle()
@@ -270,7 +273,7 @@ class FavoritesScreenActionsTest {
             advanceUntilIdle()
             val restored = expectMostRecentItem()
             assertEquals(2, restored.totalCount)
-            assertTrue(folderId in restored.foldersByKey[favoriteKey(videoFavorite)].orEmpty())
+            assertTrue(folderId in restored.foldersByKey[videoFavorite.compositeKey].orEmpty())
 
             actions.filters.updateSearchQuery("never-matches-anything")
             advanceUntilIdle()

@@ -84,6 +84,7 @@ internal class VideoDownloadProjection(
                         status = DownloadStatus.QUEUED,
                         quality = meta.quality,
                         isSiteDownload = meta.isSiteDownload,
+                        tags = meta.tags.ifEmpty { existing?.tags.orEmpty() },
                         groupName = existing?.groupName ?: meta.groupName,
                         priority = existing?.priority ?: meta.priority,
                         storageLocation = layout.location,
@@ -139,6 +140,7 @@ internal class VideoDownloadProjection(
             status = status,
             quality = meta.quality,
             isSiteDownload = meta.isSiteDownload ?: existing?.isSiteDownload,
+            tags = meta.tags.ifEmpty { existing?.tags.orEmpty() },
             groupName = existing?.groupName ?: meta.groupName,
             progressFraction = fraction,
             completedUnits = if (isCompleted) 1 else 0,
@@ -187,6 +189,7 @@ internal class VideoDownloadProjection(
             status = DownloadStatus.COMPLETED,
             sourceRoot = rootPath,
             isSiteDownload = meta.isSiteDownload,
+            tags = meta.tags.ifEmpty { existing?.tags.orEmpty() },
         )
         val unchanged = existing?.copy(
             updatedAt = record.updatedAt,

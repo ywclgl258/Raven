@@ -16,9 +16,11 @@ internal class ChapterBatchDownloader(
     private val snackbar: (String) -> Unit,
 ) {
     fun downloadChapter(chapter: MediaItem) {
-        val title = state().detail?.item?.title.orEmpty()
+        val detail = state().detail
+        val title = detail?.item?.title.orEmpty()
+        val tagged = chapter.copy(tags = chapter.tags.ifEmpty { detail?.allWorkTags().orEmpty() })
         scope.launch(dispatchers.io) {
-            runCatching { downloads.enqueueGallery(chapter, groupName = title) }
+            runCatching { downloads.enqueueGallery(tagged, groupName = title) }
                 .onSuccess { snackbar("已加入离线下载：${chapter.title}") }
                 .onFailure { snackbar(it.message?.takeIf(String::isNotBlank) ?: "加入下载失败") }
         }
@@ -42,10 +44,12 @@ internal class ChapterBatchDownloader(
             snackbar("没有可下载的后续章节")
             return
         }
+        val workTags = detail.allWorkTags()
         scope.launch(dispatchers.io) {
             var added = 0
             for (chapter in targets) {
-                runCatching { downloads.enqueueGallery(chapter, groupName = detail.item.title) }
+                val tagged = chapter.copy(tags = chapter.tags.ifEmpty { workTags })
+                runCatching { downloads.enqueueGallery(tagged, groupName = detail.item.title) }
                     .onSuccess { added++ }
                     .onFailure { RavenLog.w("GalleryChapter", "Batch chapter download failed", it) }
             }

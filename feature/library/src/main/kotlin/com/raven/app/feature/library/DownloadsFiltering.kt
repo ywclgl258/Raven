@@ -24,7 +24,8 @@ internal fun buildTagIndex(
     val metadata = LinkedHashMap<String, DownloadTagOption>()
     val counts = HashMap<String, Int>()
     for (item in downloads) {
-        val refs = cachedTags["${item.siteId.value}:${item.mediaId}"].orEmpty()
+        // Priority: user override (merged into cachedTags) > tag cache > download snapshot.
+        val refs = cachedTags["${item.siteId.value}:${item.mediaId}"].orEmpty().ifEmpty { item.tags }
         val itemTags = refs.mapNotNull { ref ->
             val (embeddedNamespace, rawBare) = TagDictionary.splitNamespace(ref.slug)
             val namespace = ref.namespace.trim().ifEmpty { embeddedNamespace }.lowercase(Locale.ROOT)
@@ -124,7 +125,7 @@ internal fun buildDownloadSections(
                 taggedSections + DownloadSection(
                     key = "TAG:special:untagged",
                     title = "未标记",
-                    subtitle = "这些下载项还没有可用的标签缓存",
+                    subtitle = "这些下载项还没有可用的标签",
                     items = untagged,
                 )
             }

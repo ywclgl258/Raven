@@ -103,10 +103,10 @@ coserslove.com 的 HTML 路由受 Cloudflare 安全验证保护：首次打开�
 | 应用 | :app | 主入口、3-Activity 壳承载 34 个类型安全的 Compose 导航目的地、资源与清单 |
 | 站点插件 | :sites:video（14 个视频站点插件）/ :sites:comic（12 个漫画站点插件）/ :sites:gallery（12 个写真和图集站点插件）/ :sites:audio（1 个音声站点插件）/ :sites:novel（2 个轻小说站点插件） | 合计 41 个 SitePlugin SPI 实现，由 VPS 分发，跨站公共协议与解析工具复用 :core:site-spi |
 | 功能模块 | :feature:browse / :feature:library / :feature:player / :feature:reader / :feature:settings / :feature:widget | 发现、鸦巢下载、播放、阅读、设置与 Glance 桌面小组件 |
-| 核心 | :core:model / :core:common / :core:site-spi / :core:security / :core:network / :core:database / :core:designsystem / :core:media | 领域模型、站点 SPI、加密会话库、OkHttp 连接池、Room 35 表（Schema v19）、设计系统令牌、Media3 播放与下载引擎 |
+| 核心 | :core:model / :core:common / :core:site-spi / :core:security / :core:network / :core:database / :core:designsystem / :core:media | 领域模型、站点 SPI、加密会话库、OkHttp 连接池、Room 35 表（Schema v20）、设计系统令牌、Media3 播放与下载引擎 |
 | 工具 | :tools:site-canary | 无登录态站点首页、搜索与详情可用性探测 |
 
-核心依赖包括 Kotlin `2.4.21`、AGP `9.5.3`、Compose BOM `2026.11.01`、Room `2.8.5`、Media3 `1.11.1`、Koin `4.2.2`、Coil 3 `3.6.3`、Glance `1.2.0`、DataStore `1.3.0`。源码含 3,012 处 JVM `@Test`（566 个文件）与 155 处 `androidTest` `@Test`（59 个文件）。JVM 注解统计涵盖各模块的 src/test 与 src/testDebug。Roborazzi 截图基线由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。
+核心依赖包括 Kotlin `2.4.21`、AGP `9.5.3`、Compose BOM `2026.11.01`、Room `2.8.5`、Media3 `1.11.1`、Koin `4.2.2`、Coil 3 `3.6.3`、Glance `1.2.0`、DataStore `1.3.0`。源码含 3,024 处 JVM `@Test`（568 个文件）与 156 处 `androidTest` `@Test`（59 个文件）。JVM 注解统计涵盖各模块的 src/test 与 src/testDebug。Roborazzi 截图基线由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。
 
 ---
 

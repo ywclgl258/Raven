@@ -70,6 +70,7 @@ internal fun DownloadsSources.toUiState(
             append(' ').append(item.groupName.lowercase(Locale.ROOT))
             append(' ').append(siteLabel.lowercase(Locale.ROOT))
             append(' ').append(item.siteId.value.lowercase(Locale.ROOT))
+            append(' ').append(item.url.lowercase(Locale.ROOT))
             item.quality?.let { append(' ').append(it.lowercase(Locale.ROOT)) }
             itemTags.forEach { tag ->
                 append(' ').append(tag.label.lowercase(Locale.ROOT))
@@ -109,6 +110,7 @@ internal fun DownloadsSources.toUiState(
         availableTags = availableTags,
         visibleTags = visibleTags,
         tagNamespaces = tagNamespaces,
+        tagsByItemId = tagIndex.tagsByItemId,
         sections = sections,
         groupSummaries = groupSummaries,
         allItems = sortDownloads(downloads, DownloadSort.RECENT),

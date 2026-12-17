@@ -95,6 +95,7 @@ data class DownloadsUiState(
     val availableTags: List<DownloadTagOption> = emptyList(),
     val visibleTags: List<DownloadTagOption> = emptyList(),
     val tagNamespaces: List<DownloadTagNamespace> = emptyList(),
+    val tagsByItemId: Map<String, List<DownloadTagOption>> = emptyMap(),
     val sections: List<DownloadSection> = emptyList(),
     val groupSummaries: List<DownloadGroupSummary> = emptyList(),
     val allItems: List<DownloadItem> = emptyList(),

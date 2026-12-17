@@ -20,9 +20,9 @@ internal fun rankSimilarWorksInternal(
     val sourceTitleTokens = titleTokens(normalizedSourceTitle)
 
     val likedWeightMap = signals.likedTagWeights.associate {
-        (LikeRecommendationEngine.canonicalTagKey(it.tag) ?: "") to it.weight
+        (LikeRecommendationEngine.scoringTagKey(it.tag) ?: "") to it.weight
     }
-    val sourceTagKeys = query.sourceTags.mapNotNull(LikeRecommendationEngine::canonicalTagKey).toSet()
+    val sourceTagKeys = query.sourceTags.mapNotNull(LikeRecommendationEngine::scoringTagKey).toSet()
 
     val sourceSitePrefix = query.sourceCompositeKey.substringBefore(':', "")
     val ranked = query.candidates
@@ -53,7 +53,7 @@ internal fun rankSimilarWorksInternal(
                 addAll(item.tags)
                 signals.cachedTagsByKey[item.compositeKey]?.let(::addAll)
             }
-            val itemTagKeys = combinedTags.mapNotNull(LikeRecommendationEngine::canonicalTagKey).toMutableSet()
+            val itemTagKeys = combinedTags.mapNotNull(LikeRecommendationEngine::scoringTagKey).toMutableSet()
             signals.tagHintKeysByItem[item.compositeKey]?.let(itemTagKeys::addAll)
 
             var tagScore = 0.0
@@ -105,7 +105,7 @@ internal fun rankSmartRecommendationsInternal(
         .groupingBy { it }
         .eachCount()
 
-    val weightByKey = tagWeights.associateBy { LikeRecommendationEngine.canonicalTagKey(it.tag) ?: "" }
+    val weightByKey = tagWeights.associateBy { LikeRecommendationEngine.scoringTagKey(it.tag) ?: "" }
 
     return candidates
         .asSequence()
@@ -116,7 +116,7 @@ internal fun rankSmartRecommendationsInternal(
                 addAll(item.tags)
                 cachedTagsByKey[item.compositeKey]?.let(::addAll)
             }
-            val keys = itemTags.mapNotNull(LikeRecommendationEngine::canonicalTagKey).toMutableSet()
+            val keys = itemTags.mapNotNull(LikeRecommendationEngine::scoringTagKey).toMutableSet()
             sourceTagHintByKey[item.compositeKey]?.let(keys::addAll)
 
             val matchedLabels = ArrayList<Pair<String, Double>>()

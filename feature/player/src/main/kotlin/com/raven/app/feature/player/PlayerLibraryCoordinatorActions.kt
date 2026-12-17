@@ -1,9 +1,10 @@
 package com.raven.app.feature.player
 
-import com.raven.app.core.database.domain.LikeRecommendationEngine
+import com.raven.app.core.common.WorkTagSnapshot
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.LikedMedia
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
@@ -87,6 +88,11 @@ internal fun PlayerLibraryCoordinator.createShelfAndAdd(name: String) {
 
 internal fun PlayerLibraryCoordinator.toggleFavorite() {
     val item = session.currentMediaItem() ?: return
+    val detail = session.localState.value.ui.detail
+    val extra = WorkTagSnapshot.merge(
+        tags = collectPlayerWorkTags(detail, item),
+        authors = WorkTagSnapshot.authorTags(detail?.authors.orEmpty(), item.author),
+    )
     session.scope.launch {
         val added = favorites.toggle(
             FavoriteItem(
@@ -97,6 +103,7 @@ internal fun PlayerLibraryCoordinator.toggleFavorite() {
                 url = item.url,
                 coverUrl = item.coverUrl,
                 addedAt = session.clockMs(),
+                extra = extra,
             ),
         )
         session.sideEffects.tryEmit(
@@ -111,13 +118,15 @@ internal fun PlayerLibraryCoordinator.enqueueDownload(stream: VideoStream? = nul
         session.sideEffects.tryEmit(PlayerSideEffect.ShowMessage("本地视频已在设备中"))
         return
     }
+    val detail = session.localState.value.ui.detail
+    val taggedItem = item.copy(tags = collectPlayerWorkTags(detail, item))
     session.scope.launch {
         runCatching {
-            val chosen = stream ?: preferredPlayerVideoDownloadOption(item, session, playback)
+            val chosen = stream ?: preferredPlayerVideoDownloadOption(taggedItem, session, playback)
             if (chosen != null) {
-                offline.enqueueVideo(item, chosen, groupName = groupName.trim())
+                offline.enqueueVideo(taggedItem, chosen, groupName = groupName.trim())
             } else {
-                offline.enqueueVideoWithPreferredQuality(item, groupName = groupName.trim())
+                offline.enqueueVideoWithPreferredQuality(taggedItem, groupName = groupName.trim())
             }
         }.onSuccess {
             session.sideEffects.tryEmit(PlayerSideEffect.ShowMessage("已加入下载队列"))
@@ -138,12 +147,7 @@ internal fun PlayerLibraryCoordinator.toggleLike() {
     val url = item?.url?.takeIf { it.isNotBlank() } ?: target.url
     val cover = item?.coverUrl?.takeIf { it.isNotBlank() } ?: target.coverUrl
     val authorName = (detail?.authors?.firstOrNull() ?: item?.author)?.name.orEmpty()
-    val allTags = buildList {
-        detail?.tags?.let(::addAll)
-        detail?.characters?.let(::addAll)
-        detail?.categories?.let(::addAll)
-        item?.tags?.let(::addAll)
-    }.distinctBy { LikeRecommendationEngine.canonicalTagKey(it) }
+    val allTags = collectPlayerWorkTags(detail, item)
 
     session.scope.launch {
         if (preferences.currentSettings().isIncognitoForSite(target.siteId) ||
@@ -176,6 +180,14 @@ internal fun PlayerLibraryCoordinator.toggleLike() {
         )
     }
 }
+
+private fun collectPlayerWorkTags(detail: VideoDetail?, item: MediaItem?): List<TagRef> = buildList {
+    detail?.tags?.let(::addAll)
+    detail?.characters?.let(::addAll)
+    detail?.categories?.let(::addAll)
+    detail?.item?.tags?.let(::addAll)
+    item?.tags?.let(::addAll)
+}.let(WorkTagSnapshot::distinctByIdentity)
 
 internal fun PlayerLibraryCoordinator.toggleTagSubscription(tag: TagRef) = tagActions.toggleSubscription(tag)
 

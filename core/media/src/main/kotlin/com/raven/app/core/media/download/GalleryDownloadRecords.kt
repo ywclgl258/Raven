@@ -57,6 +57,7 @@ internal fun DownloadItem.completedGallerySidecar(
     updatedAt = updatedAt,
     status = DownloadStatus.COMPLETED,
     sourceRoot = sourceRoot,
+    tags = tags,
 )
 
 internal fun StorageRootManager.saveGallerySidecar(
@@ -98,4 +99,5 @@ internal fun queuedGalleryDownload(
     localPath = layout.root.absolutePath,
     createdAt = previous?.createdAt ?: now,
     updatedAt = now,
+    tags = item.tags.ifEmpty { previous?.tags.orEmpty() },
 )

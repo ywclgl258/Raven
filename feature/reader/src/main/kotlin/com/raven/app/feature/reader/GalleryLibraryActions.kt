@@ -1,6 +1,7 @@
 package com.raven.app.feature.reader
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.WorkTagSnapshot
 import com.raven.app.core.database.domain.LikeRecommendationEngine
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.FavoriteRepository
@@ -32,7 +33,12 @@ internal class GalleryLibraryActions(
     private val snackbar: (String) -> Unit,
 ) {
     fun toggleFavorite() {
-        val item = state.value.detail?.item ?: return
+        val detail = state.value.detail ?: return
+        val item = detail.item
+        val extra = WorkTagSnapshot.merge(
+            tags = detail.allWorkTags(),
+            authors = WorkTagSnapshot.authorTags(detail.authors, item.author),
+        )
         scope.launch(dispatchers.io) {
             val added = favorites.toggle(
                 FavoriteItem(
@@ -43,6 +49,7 @@ internal class GalleryLibraryActions(
                     url = item.url,
                     coverUrl = item.coverUrl,
                     addedAt = clock(),
+                    extra = extra,
                 ),
             )
             snackbar(if (added) "已加入收藏" else "已取消收藏")
@@ -64,7 +71,7 @@ internal class GalleryLibraryActions(
         val repository = likes ?: return
         val detail = state.value.detail ?: return
         val item = detail.item
-        val tags = detail.allWorkTags().distinctBy { LikeRecommendationEngine.canonicalTagKey(it) }
+        val tags = detail.allWorkTags().distinctBy { LikeRecommendationEngine.scoringTagKey(it) }
         val authorName = (detail.authors.firstOrNull() ?: item.author)?.name.orEmpty()
         scope.launch(dispatchers.io) {
             if (preferences.currentSettings().isIncognitoForSite(item.siteId) ||

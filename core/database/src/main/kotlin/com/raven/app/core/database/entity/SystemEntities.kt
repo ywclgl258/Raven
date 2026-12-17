@@ -53,6 +53,7 @@ data class DownloadItemEntity(
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
     @ColumnInfo(name = "pinned_keep", defaultValue = "0") val pinnedKeep: Boolean = false,
     @ColumnInfo(name = "is_site_download") val isSiteDownload: Boolean? = null,
+    @ColumnInfo(name = "tags_json", defaultValue = "'[]'") val tagsJson: String = "[]",
 )
 
 @Entity(

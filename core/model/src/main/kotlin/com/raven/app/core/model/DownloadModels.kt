@@ -31,4 +31,6 @@ data class DownloadItem(
     val pinnedKeep: Boolean = false,
     /** Null for legacy video rows and downloads without a video source. */
     val isSiteDownload: Boolean? = null,
+    /** Snapshot of the work's tags captured when the download was enqueued. */
+    val tags: List<TagRef> = emptyList(),
 )

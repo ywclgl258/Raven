@@ -5,10 +5,12 @@ import com.raven.app.core.model.LikedTagWeight
 import com.raven.app.core.model.TagRef
 import java.util.Locale
 import kotlin.math.exp
+import kotlin.math.ln
 
 internal const val RECENCY_HALF_LIFE_DAYS: Double = 45.0
 internal const val MILLIS_PER_DAY: Double = 86_400_000.0
-internal const val MIN_RECENCY_FACTOR: Double = 0.35
+internal const val MIN_RECENCY_FACTOR: Double = 0.1
+private val LN_2: Double = ln(2.0)
 
 internal val LOW_SIGNAL_NAMESPACES: Set<String> = setOf(
     "language",
@@ -61,21 +63,21 @@ internal fun computeTagWeightsInternal(
     val byKey = LinkedHashMap<String, Accumulator>()
     for (like in likes) {
         val ageDays = ((nowMs - like.likedAt).coerceAtLeast(0L)).toDouble() / MILLIS_PER_DAY
-        val recency = exp(-ageDays / RECENCY_HALF_LIFE_DAYS).coerceIn(MIN_RECENCY_FACTOR, 1.0)
+        val recency = exp(-LN_2 * ageDays / RECENCY_HALF_LIFE_DAYS).coerceIn(MIN_RECENCY_FACTOR, 1.0)
         val seenInWork = HashSet<String>()
         for (tag in like.tags) {
-            val key = LikeRecommendationEngine.canonicalTagKey(tag) ?: continue
+            val key = LikeRecommendationEngine.scoringTagKey(tag) ?: continue
             if (!seenInWork.add(key)) continue
             val baseWeight = tagSignalMultiplier(tag)
             val contribution = baseWeight * recency
             val acc = byKey.getOrPut(key) { Accumulator(representative = tag) }
             acc.weight += contribution
             acc.count += 1
-            if (like.likedAt >= acc.lastLikedAt) {
+            if (like.likedAt > acc.lastLikedAt) {
                 acc.lastLikedAt = like.likedAt
-                if (tag.label.length >= acc.representative.label.length) {
-                    acc.representative = tag
-                }
+                acc.representative = tag
+            } else if (like.likedAt == acc.lastLikedAt && tag.label.length > acc.representative.label.length) {
+                acc.representative = tag
             }
         }
     }

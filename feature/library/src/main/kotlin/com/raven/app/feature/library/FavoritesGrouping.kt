@@ -2,6 +2,7 @@ package com.raven.app.feature.library
 
 import com.raven.app.core.common.EffectiveWorkTags
 import com.raven.app.core.common.NaturalSortComparator
+import com.raven.app.core.common.WorkTagSnapshot
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.SiteId
@@ -37,9 +38,11 @@ internal fun effectiveTags(
     siteAuthors: Map<String, List<TagRef>>,
 ): List<TagRef> {
     val key = favoriteKey(item)
-    val cached = tagOverrides[key] ?: cachedTags[key].orEmpty()
+    val snapshotTags = WorkTagSnapshot.tagsFromExtra(item.extra)
+    val cached = tagOverrides[key]?.takeIf { it.isNotEmpty() }
+        ?: cachedTags[key].orEmpty().ifEmpty { snapshotTags }
     val authors = EffectiveWorkTags.effectiveAuthorTags(
-        siteAuthors = siteAuthors[key].orEmpty(),
+        siteAuthors = effectiveSiteAuthors(item, siteAuthors, key),
         override = authorOverrides[key],
     )
     return EffectiveWorkTags.searchableTags(cached, authors)
@@ -53,7 +56,7 @@ internal fun effectiveAuthorLabels(
 ): List<String> {
     val key = favoriteKey(item)
     return EffectiveWorkTags.effectiveAuthorTags(
-        siteAuthors = siteAuthors[key].orEmpty(),
+        siteAuthors = effectiveSiteAuthors(item, siteAuthors, key),
         override = authorOverrides[key],
     ).map { it.label.ifBlank { it.slug } }.distinct()
 }
@@ -72,7 +75,7 @@ internal fun buildFavoriteTagIndex(
         val tags = effectiveTags(item, cachedTags, tagOverrides, authorOverrides, siteAuthors)
             .filterNot(EffectiveWorkTags::isAuthorTag)
             .distinctBy { "${it.namespace}:${it.slug.lowercase(Locale.ROOT)}" }
-        tagsByKey[favoriteKey(item)] = tags
+        tagsByKey[item.compositeKey] = tags
         tags.forEach { tag ->
             val key = "${tag.namespace}:${tag.slug.lowercase(Locale.ROOT)}"
             metadata.putIfAbsent(key, tag)
@@ -86,6 +89,12 @@ internal fun buildFavoriteTagIndex(
 }
 
 /** Local search text including effective tags/authors (author override respected). */
+private fun effectiveSiteAuthors(
+    item: FavoriteItem,
+    siteAuthors: Map<String, List<TagRef>>,
+    key: String,
+): List<TagRef> = siteAuthors[key].orEmpty().ifEmpty { WorkTagSnapshot.authorsFromExtra(item.extra) }
+
 internal fun favoriteSearchText(
     item: FavoriteItem,
     cachedTags: Map<String, List<TagRef>>,
@@ -95,7 +104,7 @@ internal fun favoriteSearchText(
     siteLabel: String,
 ): String = buildString {
     append(item.title).append(' ').append(item.targetId).append(' ').append(siteLabel).append(' ')
-    append(item.siteId.value)
+    append(item.siteId.value).append(' ').append(item.url)
     effectiveTags(item, cachedTags, tagOverrides, authorOverrides, siteAuthors).forEach {
         append(' ').append(it.slug).append(' ').append(it.label)
     }
@@ -136,7 +145,7 @@ private fun folderSections(
     val byFolder = HashMap<String, MutableList<FavoriteItem>>()
     val ungrouped = mutableListOf<FavoriteItem>()
     items.forEach { item ->
-        val ids = foldersByKey[favoriteKey(item)].orEmpty()
+        val ids = foldersByKey[item.compositeKey].orEmpty()
         if (ids.isEmpty()) ungrouped += item else ids.forEach { byFolder.getOrPut(it) { mutableListOf() } += item }
     }
     val named = folders.sortedBy { it.position }.map { folder ->
@@ -155,7 +164,7 @@ private fun tagSections(items: List<FavoriteItem>, tagIndex: FavoriteTagIndex): 
     val byTag = LinkedHashMap<String, MutableList<FavoriteItem>>()
     val untagged = mutableListOf<FavoriteItem>()
     items.forEach { item ->
-        val tags = tagIndex.tagsByKey[favoriteKey(item)].orEmpty()
+        val tags = tagIndex.tagsByKey[item.compositeKey].orEmpty()
         if (tags.isEmpty()) untagged += item
         else tags.forEach { tag ->
             byTag.getOrPut("${tag.namespace}:${tag.slug.lowercase(Locale.ROOT)}") { mutableListOf() } += item

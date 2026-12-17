@@ -133,12 +133,16 @@ internal class AudioWorkDownloads(
         val work = detail ?: return null
         val tracks = options(work)
         if (tracks.isEmpty()) return null
+        val workTags = (work.tags + work.characters + work.categories + work.item.tags)
+            .distinctBy { "${it.namespace.trim().lowercase(Locale.ROOT)}:${it.slug.trim().lowercase(Locale.ROOT)}" }
         return com.raven.app.core.media.download.file.FileDownloadSpec(
             siteId = siteId,
             mediaId = work.item.id,
             kind = DownloadKind.AUDIO,
             title = work.item.title,
             coverUrl = work.item.coverUrl,
+            url = work.item.url,
+            tags = workTags,
             units = tracks.map { track ->
                 com.raven.app.core.media.download.file.FileUnit(
                     key = track.listKey,

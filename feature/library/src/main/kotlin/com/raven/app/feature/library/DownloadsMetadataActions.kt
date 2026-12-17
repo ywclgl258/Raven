@@ -36,6 +36,7 @@ internal class DownloadsMetadataActions(
         scope.launch(dispatchers.io) {
             val tags = tagOverrides.get(item.siteId, item.mediaId)
                 .ifEmpty { tagCache.getTags(item.siteId, item.mediaId) }
+                .ifEmpty { item.tags }
             val authors = authorOverrides.get(item.siteId, item.mediaId)
             // The sheet may have been dismissed while loading; only publish for the same target.
             if (_state.value?.item?.id != item.id) return@launch

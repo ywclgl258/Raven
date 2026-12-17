@@ -19,6 +19,7 @@ internal fun DownloadPosterDetails(
     item: DownloadItem,
     siteLabel: String,
     detailLine: String,
+    tagLine: String = "",
 ) {
     val colors = LocalRavenColors.current
     val subtitle = "$siteLabel · ${item.kind.displayLabel()}"
@@ -46,6 +47,15 @@ internal fun DownloadPosterDetails(
                 text = detailLine,
                 style = MaterialTheme.typography.bodySmall.tabular(),
                 color = colors.inkSecondary,
+            )
+        }
+        if (tagLine.isNotEmpty()) {
+            Text(
+                text = tagLine,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (item.status == DownloadStatus.RETRY_WAIT) {

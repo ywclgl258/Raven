@@ -142,7 +142,7 @@ internal class GallerySimilarController(
             }
 
             val sourceTags = detail.allWorkTags()
-                .distinctBy { LikeRecommendationEngine.canonicalTagKey(it) }
+                .distinctBy { LikeRecommendationEngine.scoringTagKey(it) }
             val topTags = LikeRecommendationEngine.selectPrioritizedTags(
                 sourceTags = sourceTags,
                 likedTagWeights = likedTagWeights,
@@ -152,7 +152,7 @@ internal class GallerySimilarController(
             for (tag in topTags) {
                 val query = tag.slug.trim().ifEmpty { tag.label.trim() }
                 if (query.isEmpty()) continue
-                val hintKey = LikeRecommendationEngine.canonicalTagKey(tag)
+                val hintKey = LikeRecommendationEngine.scoringTagKey(tag)
                 val tagItems = runCatchingCancellable(emptyList()) {
                     feed.loadFeed(
                         FeedRequest(siteId = siteId, query = query, scope = tagScope, page = 1),

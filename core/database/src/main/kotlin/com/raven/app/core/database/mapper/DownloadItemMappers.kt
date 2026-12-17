@@ -1,5 +1,6 @@
 package com.raven.app.core.database.mapper
 
+import com.raven.app.core.database.converter.RavenTypeConverters
 import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.SiteId
@@ -31,6 +32,7 @@ fun DownloadItem.toEntity(): DownloadItemEntity = DownloadItemEntity(
     updatedAt = updatedAt,
     pinnedKeep = pinnedKeep,
     isSiteDownload = isSiteDownload,
+    tagsJson = RavenTypeConverters.encodeTagRefList(tags),
 )
 
 fun DownloadItemEntity.toDomain(): DownloadItem = DownloadItem(
@@ -60,4 +62,5 @@ fun DownloadItemEntity.toDomain(): DownloadItem = DownloadItem(
     updatedAt = updatedAt,
     pinnedKeep = pinnedKeep,
     isSiteDownload = isSiteDownload,
+    tags = RavenTypeConverters.decodeTagRefList(tagsJson),
 )

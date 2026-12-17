@@ -414,4 +414,30 @@ class RavenDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migrateFrom19AddsDownloadTagSnapshotColumn() {
+        val context = instrumentation.targetContext
+        val name = "download-tags-v19.db"
+        context.deleteDatabase(name)
+        try {
+            helper.createDatabase(name, 19).use { db ->
+                db.execSQL(
+                    "INSERT INTO download_items (id, site_id, media_id, url, title, cover_url, kind, status, " +
+                        "quality, group_name, progress_fraction, completed_units, total_units, downloaded_bytes, " +
+                        "selected_pages, priority, storage_location, created_at, updated_at) " +
+                        "VALUES ('r34v:v1:720p', 'r34v', 'v1', 'https://example/v1', 'Saved', '', 'VIDEO', 'COMPLETED', " +
+                        "'720p', '', 1, 1, 1, 1, '[]', 0, 'PRIVATE', 1, 1)",
+                )
+            }
+            helper.runMigrationsAndValidate(name, 20, true, MIGRATION_19_20).use { db ->
+                db.query("SELECT tags_json FROM download_items WHERE id = 'r34v:v1:720p'").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("[]", cursor.getString(0))
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
 }

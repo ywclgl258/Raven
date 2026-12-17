@@ -33,6 +33,7 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.SmartShelf
 import com.raven.app.core.model.SmartShelfFilterSpec
 import com.raven.app.core.model.SmartShelfRule
@@ -266,6 +267,7 @@ class EntityMappersTest {
             createdAt = 13_000L,
             updatedAt = 14_000L,
             pinnedKeep = true,
+            tags = listOf(TagRef("glasses", "Glasses", "tag")),
         )
         assertEquals(download, download.toEntity().toDomain())
 

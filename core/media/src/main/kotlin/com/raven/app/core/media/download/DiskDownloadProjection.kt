@@ -144,6 +144,7 @@ fun projectDiskDownload(
         localPath = record.sourceRoot.takeIf { it.isNotBlank() },
         createdAt = existing?.createdAt ?: record.updatedAt.takeIf { it > 0L } ?: now,
         updatedAt = record.updatedAt.takeIf { it > 0L } ?: now,
+        tags = existing?.tags.orEmpty().ifEmpty { record.tags },
     )
 }
 
@@ -172,6 +173,7 @@ internal suspend fun recoverVideoDownloadMeta(
             durationSeconds = record.durationSeconds,
             quality = record.quality.ifBlank { quality },
             isSiteDownload = dbItem?.isSiteDownload ?: record.isSiteDownload,
+            tags = record.tags.ifEmpty { dbItem?.tags.orEmpty() },
         )
     }
     if (dbItem == null) return null
@@ -183,5 +185,6 @@ internal suspend fun recoverVideoDownloadMeta(
         coverUrl = dbItem.coverUrl,
         quality = dbItem.quality.orEmpty().ifBlank { quality },
         isSiteDownload = dbItem.isSiteDownload,
+        tags = dbItem.tags,
     )
 }

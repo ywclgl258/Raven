@@ -3,6 +3,7 @@ package com.raven.app.core.media.storage
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.TagRef
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
@@ -30,6 +31,7 @@ data class DiskSidecarRecord(
     val status: DownloadStatus = DownloadStatus.COMPLETED,
     val detail: String = "",
     val versionCode: Int = 0,
+    val tags: List<TagRef> = emptyList(),
     @Transient val sourceRoot: String = "",
     @Transient val intactSelection: List<Int> = emptyList(),
     /** Pages the user explicitly picked, even when not all of them are on disk yet. */

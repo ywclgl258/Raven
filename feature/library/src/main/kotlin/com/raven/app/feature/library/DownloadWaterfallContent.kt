@@ -61,6 +61,7 @@ internal fun LazyStaggeredGridScope.downloadGridSections(
                 DownloadPosterCard(
                     item = item,
                     siteLabel = uiState.siteLabels[item.siteId] ?: item.siteId.value,
+                    tagLine = downloadTagLine(uiState.tagsByItemId[item.id]),
                     selectionMode = uiState.selectionMode,
                     selected = item.id in uiState.selectedIds,
                     onPrimaryClick = {

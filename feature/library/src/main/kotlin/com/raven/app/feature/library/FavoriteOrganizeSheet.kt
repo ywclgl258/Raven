@@ -44,7 +44,7 @@ internal fun FavoriteOrganizeSheet(
 ) {
     val single = items.size == 1
     val initialFolders = remember(items, foldersByKey) {
-        items.firstOrNull()?.let { foldersByKey[favoriteKey(it)].orEmpty() }.orEmpty()
+        items.firstOrNull()?.let { foldersByKey[it.compositeKey].orEmpty() }.orEmpty()
     }
     var selected by remember { mutableStateOf(initialFolders) }
     val initialTags = remember(items, currentTags) { formatWorkTags(currentTags) }

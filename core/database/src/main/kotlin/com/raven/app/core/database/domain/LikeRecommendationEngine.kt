@@ -53,10 +53,10 @@ object LikeRecommendationEngine {
         limit: Int = 3,
     ): List<TagRef> {
         if (sourceTags.isEmpty()) return emptyList()
-        val likedScoreByKey = likedTagWeights.associate { (canonicalTagKey(it.tag) ?: "") to it.weight }
+        val likedScoreByKey = likedTagWeights.associate { (scoringTagKey(it.tag) ?: "") to it.weight }
         return sourceTags
             .mapNotNull { tag ->
-                val key = canonicalTagKey(tag) ?: return@mapNotNull null
+                val key = scoringTagKey(tag) ?: return@mapNotNull null
                 val score = (likedScoreByKey[key] ?: 0.0) * 2.5 + tagSignalMultiplier(tag)
                 key to (tag to score)
             }
@@ -112,9 +112,33 @@ object LikeRecommendationEngine {
         limit = limit,
     )
 
+    /** Slug-based identity preserved for user preference keys and display lookups. */
     fun canonicalTagKey(tag: TagRef): String? {
         val raw = tag.slug.trim().ifEmpty { tag.label.trim() }.lowercase(Locale.ROOT)
         if (raw.isEmpty()) return null
         return WHITESPACE_RUN_REGEX.replace(raw.replace('_', ' '), " ")
+    }
+
+    /**
+     * Namespace-aware identity used for weight accumulation and work matching.
+     * Related content namespaces collapse into one bucket so cross-site tags still match, while
+     * creators, characters, series and generic tags no longer collide on identical slugs.
+     */
+    fun scoringTagKey(tag: TagRef): String? {
+        val bare = canonicalTagKey(tag) ?: return null
+        return "${namespaceBucket(tag.namespace)}:$bare"
+    }
+
+    internal fun namespaceBucket(raw: String): String {
+        val ns = raw.trim().lowercase(Locale.ROOT)
+        return when (ns) {
+            "", "tag", "female", "male", "mixed", "other" -> "tag"
+            "artist", "author", "group", "circle" -> "creator"
+            "character" -> "character"
+            "parody", "series" -> "series"
+            "language", "lang" -> "language"
+            "category", "reclass", "rows" -> "meta"
+            else -> ns
+        }
     }
 }

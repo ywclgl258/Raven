@@ -85,9 +85,10 @@ internal fun observeFavoritesState(
                 registry.displayNameFor(fav.siteId),
             ).contains(query))
     }
-    val foldersByKey = memberships.groupBy({ "${it.siteId}:${it.targetId}" }, { it.folderId }).mapValues { it.value.toSet() }
+    val foldersByKey = memberships.groupBy({ "${it.siteId}:${it.kind.name}:${it.targetId}" }, { it.folderId })
+        .mapValues { it.value.toSet() }
     val folderSummaries = folderEntities.map { f ->
-        FavoriteFolderSummary(f.id, f.name, f.position, filtered.count { favoriteKey(it) in foldersByKey[favoriteKey(it)].orEmpty() })
+        FavoriteFolderSummary(f.id, f.name, f.position, filtered.count { f.id in foldersByKey[it.compositeKey].orEmpty() })
     }
     val tagIndex = buildFavoriteTagIndex(filtered, cachedTags, tagOverrideMap, siteAuthors, overrideMap)
     val sections = buildFavoriteSections(
@@ -105,7 +106,7 @@ internal fun observeFavoritesState(
         sections = sections,
         folders = folderSummaries,
         foldersByKey = foldersByKey,
-        effectiveAuthors = filtered.associate { favoriteKey(it) to effectiveAuthorLabels(it, overrideMap, siteAuthors) },
+        effectiveAuthors = filtered.associate { it.compositeKey to effectiveAuthorLabels(it, overrideMap, siteAuthors) },
         tagsByKey = tagIndex.tagsByKey,
         tagOptions = tagIndex.options,
         siteOptions = registry.buildSiteFilterOptions(allFavorites.map { it.siteId }),

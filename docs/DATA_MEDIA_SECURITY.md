@@ -29,14 +29,14 @@ flowchart LR
 ### 1.1 `RavenDatabase` 与全部 35 张表结构
 
 - **实现路径**：`core/database/src/main/kotlin/com/raven/app/core/database/RavenDatabase.kt`
-- `raven.db` 使用 Room **Schema v19**，`build()` 注册从 v1 到 v19 的逐版确定性迁移（`MIGRATION_1_2` .. `MIGRATION_18_19`）。
+- `raven.db` 使用 Room **Schema v20**，`build()` 注册从 v1 到 v20 的逐版确定性迁移（`MIGRATION_1_2` .. `MIGRATION_19_20`）。
 - **建库种子回调**：`watchLaterSeedCallback` 在 `onCreate` 时安装全部 14 张源表的 FTS4 触发器，并通过 `INSERT OR IGNORE` 预置内置系统片单 `id = "watch-later"`（`Shelf.WATCH_LATER_ID`，名称 `"稍后看"`，`is_system = 1`）。该片单受业务层保护，禁止重命名或删除。
 
 | # | 表名 (`tableName`) | Entity 类 | 主键 (PK) | 外键 (FK) | 索引 (Indices) | 容量上限 / 语义备注 |
 | :-: | :--- | :--- | :--- | :--- | :--- | :--- |
 | 1 | `watch_progress` | `WatchProgressEntity` | `(site_id, media_id)` | 无 | `(updated_at DESC)`, `(site_id ASC, updated_at DESC)` | 每站点上限 **500** 条 (`WatchProgressDao.MAX_PER_SITE`) |
 | 2 | `reading_progress` | `ReadingProgressEntity` | `(site_id, media_id)` | 无 | `(updated_at DESC)`, `(site_id ASC, updated_at DESC)` | 每站保留最近阅读的 500 部作品；含 `series_id`/`series_title`/`series_url`，各集独立保留页码、滚动位置与已读状态 |
-| 3 | `favorites` | `FavoriteEntity` | `(site_id, kind, target_id)` | 无 | `(added_at DESC)`, `(kind ASC, added_at DESC)` | 支持作品/作者/角色/标签等 `FavoriteKind` |
+| 3 | `favorites` | `FavoriteEntity` | `(site_id, kind, target_id)` | 无 | `(added_at DESC)`, `(kind ASC, added_at DESC)` | 支持作品/作者/角色/标签等 `FavoriteKind`；作品收藏的 `extra` 保存标签与作者快照（`tags_json`/`authors_json`） |
 | 4 | `shelves` | `ShelfEntity` | `id` | 无 | `(is_pinned DESC, modified_at DESC)` | 内置 `watch-later` (`is_system = 1`)；含私密空间标志 `is_hidden`；名称 `<= 80`，备注 `<= 1000` |
 | 5 | `shelf_items` | `ShelfItemEntity` | `(shelf_id, site_id, media_id)` | **`shelf_id -> shelves(id) ON DELETE CASCADE`** | `(shelf_id ASC, position ASC)`, `(shelf_id ASC, added_at DESC)`, `(site_id, media_id)` | **全库唯一外键约束**；含 `completion_changed_at`；批量覆写时须先删子表再删父表、先插父表再插子表 |
 | 6 | `smart_shelves` | `SmartShelfEntity` | `id` | 无 | `(is_pinned DESC, created_at DESC)` | 动态规则片单（`UNFINISHED` / `OFFLINE_UNSEEN` / `RECENT`）+ 多站点/标签规则 `filter_json` |
@@ -48,7 +48,7 @@ flowchart LR
 | 12 | `update_inbox` | `UpdateInboxEntity` | `id` | 无 | `(is_read ASC, discovered_at DESC)`, `(source_kind, source_id)`, `(site_id ASC, discovered_at DESC)` | 订阅与保存搜索更新通知；覆盖写入时保留已读态 `is_read = true` |
 | 13 | `blocked_terms` | `BlockedTermEntity` | `(site_id, term)` | 无 | `(site_id)` | 保留旧版记录，供备份导出与恢复 |
 | 14 | `search_history` | `SearchHistoryEntity` | `(site_id, query, scope)` | 无 | `(site_id ASC, searched_at DESC)` | 每站点上限 **30** 条 (`SearchHistoryDao.MAX_PER_SITE`) |
-| 15 | `download_items` | `DownloadItemEntity` | `id` | 无 | `(status ASC, priority DESC, updated_at DESC)`, `(site_id, media_id)` | 视频与图集统一下载队列投影表，包含 `pinned_keep` 保留保护标志和视频下载来源 |
+| 15 | `download_items` | `DownloadItemEntity` | `id` | 无 | `(status ASC, priority DESC, updated_at DESC)`, `(site_id, media_id)` | 视频与图集统一下载队列投影表，包含 `pinned_keep` 保留保护标志、视频下载来源与离线标签快照 `tags_json` |
 | 16 | `playback_preferences` | `PlaybackPreferencesEntity` | `site_id` | 无 | 无 | 2 级覆盖：`site_id = "*"` 为全局默认，具体 `siteId` 为按站覆盖 |
 | 17 | `reader_preferences` | `ReaderPreferencesEntity` | `(site_id, media_id)` | 无 | `(site_id)` | 3 级覆盖：`("*", "")` 全局 → `("<site>", "")` 按站 → `("<site>", "<mediaId>")` 按本；含色彩滤镜/自动裁边/自动滚动速度/跨页偏移与校正/宽图单页/点击区预设 `tap_zone_preset`/条漫间距 `strip_page_gap_dp`/智能边缘融合色 `smart_edge_background`/自动条漫识别 `auto_webtoon_detect` |
 | 18 | `browse_positions` | `BrowsePositionEntity` | `position_key` | 无 | `(updated_at DESC)` | 全局上限 **32** 条，跨进程恢复列表浏览锚点 |
@@ -172,9 +172,9 @@ flowchart LR
 | D1 | `site_language_<siteId>` | `String`（动态前缀） | 键缺失 = `ALL` | 是（经 `siteLanguages` 字段） | 按站点语言偏好；设为 `ALL` 时移除该键 |
 | D2 | `site_explore_filter_<siteId>` | `String`（JSON，动态前缀） | 键缺失 = 空筛选 | 否 | 按站点保存 `ExploreFilterState`；无痕态仅保内存、为空时移除 |
 
-### 1.4 当前 Schema v19 与迁移链
+### 1.4 当前 Schema v20 与迁移链
 
-`RavenDatabase.build()` 为每个受支持的旧版本注册显式迁移。各版导出的表结构位于 `core/database/schemas/com.raven.app.core.database.RavenDatabase/`（`1.json` … `18.json`）。
+`RavenDatabase.build()` 为每个受支持的旧版本注册显式迁移。各版导出的表结构位于 `core/database/schemas/com.raven.app.core.database.RavenDatabase/`（`1.json` … `20.json`）。
 
 | 迁移 | 数据变化 |
 |---|---|
@@ -196,6 +196,7 @@ flowchart LR
 | 16 → 17 | 为 `download_items` 增加 `(status, priority, created_at)` 索引、为 `favorites` 增加 `(site_id, kind, added_at)` 索引，使查询排序与 DAO `ORDER BY` 对齐，避免临时 B-tree 排序。 |
 | 17 → 18 | 创建 `novel_annotations`（书签/划线/笔记）与 `reading_sessions`（前台阅读时长）及对应索引；为 `reader_preferences` 增加 `background_palette`、`page_animation` 与可空 `tap_zone_actions`，NOT NULL 列带默认值。 |
 | 18 → 19 | 创建 `feed_events` 端侧推荐事件流与 `(site_id, media_id)`、`(occurred_at)` 索引。新表仅追加、无历史行需要回填，且不进入加密备份载荷。 |
+| 19 → 20 | 为 `download_items` 增加 `tags_json`（`TEXT NOT NULL DEFAULT '[]'`）保存离线下载标签快照，旧行默认空数组，无需回填。 |
 
 后续表结构变更必须延续显式迁移，不得回退到破坏性重建：
 

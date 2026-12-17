@@ -65,6 +65,7 @@ internal fun DownloadPosterCard(
     selectionMode: Boolean = false,
     selected: Boolean = false,
     onLongClick: (() -> Unit)? = null,
+    tagLine: String = "",
 ) {
     val detailLine = remember(item) { downloadDetailLine(item) }
     Column(
@@ -72,9 +73,13 @@ internal fun DownloadPosterCard(
     ) {
         DownloadPosterCover(item, selectionMode, selected, onPrimaryClick, onMenuClick)
 
-        DownloadPosterDetails(item, siteLabel, detailLine)
+        DownloadPosterDetails(item, siteLabel, detailLine, tagLine)
     }
 }
+
+/** Compact one-line label preview for waterfall cards (first three effective tags). */
+internal fun downloadTagLine(tags: List<DownloadTagOption>?): String =
+    tags.orEmpty().take(3).joinToString(" · ") { it.label }
 
 private val DefaultDownloadRowStates: Map<DownloadStatus, RavenDownloadRowState> = mapOf(
     DownloadStatus.QUEUED to RavenDownloadRowState.QUEUED,

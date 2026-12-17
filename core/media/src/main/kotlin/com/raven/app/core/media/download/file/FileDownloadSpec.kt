@@ -2,6 +2,7 @@ package com.raven.app.core.media.download.file
 
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.TagRef
 
 /** One file (audio track) or one logical chapter (novel) inside a multi-unit offline download. */
 data class FileUnit(
@@ -21,6 +22,9 @@ data class FileDownloadSpec(
     val coverUrl: String = "",
     val groupName: String = "",
     val units: List<FileUnit>,
+    /** Canonical work page URL; [FileUnit.url] may be a chapter or stream URL. */
+    val url: String = "",
+    val tags: List<TagRef> = emptyList(),
 )
 
 /** Fetches one unit into [target]; returns false to mark the whole download failed. */

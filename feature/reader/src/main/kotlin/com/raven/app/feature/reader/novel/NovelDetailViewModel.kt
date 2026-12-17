@@ -3,6 +3,7 @@ package com.raven.app.feature.reader.novel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.WorkTagSnapshot
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
@@ -165,10 +166,14 @@ class NovelDetailViewModel(
                 // Local EPUB/TXT books are already fully on disk; nothing to download.
                 val coordinator = downloadCoordinator?.takeIf { !siteId.isLocal }
                 if (coordinator != null) {
-                    val item = _uiState.value.detail?.item
+                    val detail = _uiState.value.detail
+                    val item = detail?.item
                     if (item != null) {
+                        val workTags = WorkTagSnapshot.distinctByIdentity(detail.tags + item.tags)
                         withContext(dispatchers.io) {
-                            enqueueNovelDownload(coordinator, siteId, route.mediaId, item.title, item.coverUrl, pending)
+                            enqueueNovelDownload(
+                                coordinator, siteId, route.mediaId, item.title, item.coverUrl, item.url, workTags, pending,
+                            )
                         }
                     }
                     _uiState.update { it.copy(cachingLabel = null, actionMessage = "已加入离线下载 ${pending.size} 章，可在「资料库 · 下载」查看进度") }
@@ -225,13 +230,19 @@ class NovelDetailViewModel(
     }
     fun toggleFavorite() {
         val detail = _uiState.value.detail ?: return
+        val item = detail.item
+        val extra = WorkTagSnapshot.merge(
+            tags = WorkTagSnapshot.distinctByIdentity(detail.tags + item.tags),
+            authors = WorkTagSnapshot.authorTags(detail.authors, item.author),
+        )
         viewModelScope.launch {
-            val item = FavoriteItem(
-                siteId = siteId, targetId = detail.item.id, kind = FavoriteKind.NOVEL,
-                title = detail.item.title, url = detail.item.url, coverUrl = detail.item.coverUrl,
+            val favorite = FavoriteItem(
+                siteId = siteId, targetId = item.id, kind = FavoriteKind.NOVEL,
+                title = item.title, url = item.url, coverUrl = item.coverUrl,
                 addedAt = System.currentTimeMillis(),
+                extra = extra,
             )
-            withContext(dispatchers.io) { favoriteRepository.toggle(item) }
+            withContext(dispatchers.io) { favoriteRepository.toggle(favorite) }
         }
     }
 
