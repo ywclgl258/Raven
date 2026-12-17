@@ -53,6 +53,7 @@ class CosersloveSitePlugin(
 
     override val descriptor: SiteDescriptor = buildCosersloveDescriptor()
     override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.MIXED)
+    override val supportedScopes: Set<SearchScope> = descriptor.searchScopes.toSet()
     override val feedSource: FeedSource = this
     override suspend fun workFeatures() = mixedAlbumFeatures
     override val gallerySource: GallerySource = this

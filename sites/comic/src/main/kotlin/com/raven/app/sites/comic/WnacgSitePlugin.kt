@@ -138,7 +138,7 @@ class WnacgSitePlugin(
                 }
             },
             searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR),
-            supportedFilters = setOf(AdvancedFilterField.CATEGORY, AdvancedFilterField.LANGUAGE),
+            supportedFilters = emptySet(),
             networkProfile = SiteNetworkProfile(
                 userAgent = SiteNetworkProfile.DESKTOP_WINDOWS_UA,
                 referer = "https://www.wnacg.com/",

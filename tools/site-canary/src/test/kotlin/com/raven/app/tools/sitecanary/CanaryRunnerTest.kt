@@ -12,6 +12,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -56,7 +57,7 @@ class CanaryRunnerTest {
     }
 
     @Test
-    fun singleLetterSearch404RetriesOnceWithAWordAndReportsTheFallback() = runTest {
+    fun singleLetterSearch404IsReportedAsAnEmptySearchWithoutFallback() = runTest {
         val paths = mutableListOf<String>()
         val plugin = productionRegistry(FixtureHttp { request ->
             val path = URI(request.url).path
@@ -65,10 +66,10 @@ class CanaryRunnerTest {
             SiteHttpResponse(status, request.url, body = FEED_HTML.toByteArray())
         }).require(SiteId.R34V)
         val search = CanaryRunner(listOf(plugin)).run().sites.single().probes.single { it.stage == "search" }
-        assertEquals(listOf("/search/a/", "/search/love/"), paths.filter { it.startsWith("/search/") })
+        assertEquals(listOf("/search/a/"), paths.filter { it.startsWith("/search/") })
         assertEquals("passed", search.outcome)
-        assertEquals("alternate-query", search.reason)
-        assertEquals(listOf(404, 200), search.http.map { it.status })
+        assertNull(search.reason)
+        assertEquals(listOf(404), search.http.map { it.status })
     }
 
     @Test
