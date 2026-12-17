@@ -77,7 +77,7 @@ internal fun SearchDestination(
 
     SearchSaveSheet(actions.saved, uiState, overlays, activeSite)
 
-    SearchMediaSheet(actions.query, actions.media, uiState, pluginResolver, navigator, overlays)
+    SearchMediaSheet(actions.query, actions.tags, actions.media, uiState, pluginResolver, navigator, overlays)
 }
 
 /** 无可见站点时的空态占位。 */

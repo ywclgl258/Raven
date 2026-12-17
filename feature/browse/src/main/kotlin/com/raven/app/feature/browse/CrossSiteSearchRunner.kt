@@ -83,11 +83,19 @@ internal class CrossSiteSearchRunner(
                     defaultLanguage = submittedSiteLanguages[plugin.id] ?: ComicLanguage.ALL,
                     page = nextPage, cursor = existing.nextCursor,
                 )
-                    ?: return@launchSite
+                if (page == null) {
+                    // Epoch mismatch mid-flight: clear the optimistic spinner so the bucket stays retryable.
+                    markBucketIdle(siteId)
+                    return@launchSite
+                }
                 ensureActive()
-                if (!isCurrent(plugin, generation, epoch)) return@launchSite
+                if (!isCurrent(plugin, generation, epoch)) {
+                    markBucketIdle(siteId)
+                    return@launchSite
+                }
                 val merged = mergeUniqueMediaItems(existing.items, page.items)
-                val progressed = merged.size > existing.items.size ||
+                val emptyPageHasNext = page.items.isEmpty() && page.nextPage?.let { it > nextPage } == true
+                val progressed = merged.size > existing.items.size || emptyPageHasNext ||
                     (page.nextCursor != null && page.nextCursor != existing.nextCursor)
                 updateBucket(existing.copy(
                     status = CrossSiteStatus.SUCCESS,
@@ -198,6 +206,15 @@ internal class CrossSiteSearchRunner(
 
     private fun isCurrent(plugin: SitePlugin, generation: Long, epoch: Long): Boolean =
         generation == currentGeneration() && epoch == sessionStore.browseEpoch(plugin)
+
+    /** Flips only the loading flag so an abandoned request cannot regress a newer bucket snapshot. */
+    private fun markBucketIdle(siteId: SiteId) {
+        _state.update { current ->
+            val bucket = current.bucketsBySite[siteId] ?: return@update current
+            if (!bucket.isLoadingMore) return@update current
+            current.copy(bucketsBySite = current.bucketsBySite + (siteId to bucket.copy(isLoadingMore = false)))
+        }
+    }
 
     private fun updateBucket(bucket: CrossSiteBucketState) {
         _state.update { current ->

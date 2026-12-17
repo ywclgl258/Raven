@@ -21,7 +21,12 @@ internal fun GalleryTagAndAuthorSheets(
             onDismiss = actions.metadataActions.dismissTagActions,
             onSearchTag = { crossSite ->
                 actions.metadataActions.dismissTagActions()
-                navigator.openTagSearch(activeTagAction.tag, crossSite, sourceSiteId = uiState.siteId)
+                // 站内标签搜索直接进标签筛选页（TAG/CHARACTER scope 与直接点击一致）；只有显式跨站才退回关键词搜索。
+                if (crossSite) {
+                    navigator.openTagSearch(activeTagAction.tag, crossSite = true, sourceSiteId = uiState.siteId)
+                } else {
+                    navigator.openTagFeed(uiState.siteId, activeTagAction.tag)
+                }
             },
             onCopyTag = { text ->
                 actions.metadataActions.dismissTagActions()

@@ -24,7 +24,9 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenSpacing
+import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.TagRef
 
 @Composable
 internal fun AudioWorkCover(
@@ -68,7 +70,8 @@ internal fun AudioWorkCover(
 internal fun AudioWorkOverview(
     ui: AudioWorkUiState,
     actions: AudioWorkActions,
-    onOpenSearch: (String) -> Unit,
+    onOpenTag: (TagRef) -> Unit,
+    onOpenAuthor: (AuthorRef) -> Unit,
     onOpenSheet: (AudioWorkSheet) -> Unit,
     canDownloadAudio: Boolean,
 ) {
@@ -92,7 +95,7 @@ internal fun AudioWorkOverview(
                 onToggle = transport.playPrimaryAction,
             )
         },
-        creators = { AudioCreatorChips(ui, onOpenSearch) },
+        creators = { AudioCreatorChips(ui, onOpenAuthor) },
         metadata = {
             val metadata = remember(item, ui.tracks.size) { buildAudioWorkMetadata(ui) }
             RavenMetadataRow(pills = metadata.pills, details = metadata.details)
@@ -103,13 +106,13 @@ internal fun AudioWorkOverview(
             AudioWorkDetailActionBar(ui, canDownloadAudio, onOpenSheet, transport.openLyrics, actions.library.toggleFavorite)
         },
         tags = {
-            ExpandableTagChips(tags) { tag -> onOpenSearch(tag.slug.ifBlank { tag.label }) }
+            ExpandableTagChips(tags) { tag -> onOpenTag(tag) }
         },
     )
 }
 
 @Composable
-internal fun AudioCreatorChips(ui: AudioWorkUiState, onSearchQuery: (String) -> Unit) {
+internal fun AudioCreatorChips(ui: AudioWorkUiState, onOpenAuthor: (AuthorRef) -> Unit) {
     val creators = remember(ui.detail) { resolveCreatorNames(ui.detail) }
     val circle = creators.circle
     if (circle == null && creators.voiceActors.isEmpty()) return
@@ -118,14 +121,14 @@ internal fun AudioCreatorChips(ui: AudioWorkUiState, onSearchQuery: (String) -> 
             RavenCompactTagPill(
                 label = "社团 · $circle",
                 leadingIcon = RavenIcons.Outlined.Groups,
-                onClick = { onSearchQuery(circle) },
+                onClick = { onOpenAuthor(AuthorRef(id = circle, name = circle)) },
             )
         }
         creators.voiceActors.forEach { name ->
             RavenCompactTagPill(
                 label = "CV · $name",
                 leadingIcon = RavenIcons.Outlined.Mic,
-                onClick = { onSearchQuery(name) },
+                onClick = { onOpenAuthor(AuthorRef(id = name, name = name)) },
             )
         }
     }

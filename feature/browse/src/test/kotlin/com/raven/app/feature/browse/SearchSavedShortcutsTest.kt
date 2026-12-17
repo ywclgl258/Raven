@@ -328,7 +328,7 @@ class SearchSavedShortcutsTest {
         descriptor = SiteDescriptor(
             siteId, siteId.value, primaryKind = MediaKind.COMIC, defaultHost = "${siteId.value}.example",
             searchScopes = listOf(SearchScope.ALL, SearchScope.TAG),
-            supportedFilters = setOf(AdvancedFilterField.LANGUAGE),
+            supportedFilters = setOf(AdvancedFilterField.LANGUAGE, AdvancedFilterField.YEAR),
         ),
         supportedSearchSortsProvider = { listOf(FeedSort.NEWEST, FeedSort.POPULAR) },
         searchHandler = { FeedPage(emptyList()) },

@@ -131,17 +131,27 @@ internal fun extractLastQueryToken(query: String): String {
 internal fun applySuggestionToken(query: String, slug: String): String {
     val cleanSlug = slug.trim()
     if (cleanSlug.isEmpty()) return query
+    // Slugs with whitespace must be quoted, or a leading `-` would bind to the first word only:
+    // `-big breasts` parses as positive `breasts` plus exclusion `big`, reversing the intent.
+    val rendered = if (cleanSlug.any { it.isWhitespace() }) "\"$cleanSlug\"" else cleanSlug
     val trimmedEnd = query.trimEnd()
-    if (trimmedEnd.isEmpty()) return cleanSlug
+    if (trimmedEnd.isEmpty()) return rendered
     val lastSpace = query.lastIndexOf(' ')
-    if (lastSpace < 0) {
-        val prefix = if (query.trimStart().startsWith('-')) "-" else ""
-        return "$prefix$cleanSlug"
-    }
+    if (lastSpace < 0) return composeTypedToken(query.trimStart(), rendered)
     val head = query.substring(0, lastSpace + 1)
-    val tail = query.substring(lastSpace + 1)
-    val prefix = if (tail.startsWith('-')) "-" else ""
-    return "$head$prefix$cleanSlug"
+    return head + composeTypedToken(query.substring(lastSpace + 1), rendered)
+}
+
+/** Keeps a typed `-` exclusion marker and `namespace:` prefix ahead of the completed slug. */
+private fun composeTypedToken(typedTail: String, renderedSlug: String): String {
+    val token = typedTail.trimStart()
+    if (token.isEmpty()) return renderedSlug
+    val exclusion = if (token.startsWith('-')) "-" else ""
+    val bare = token.removePrefix("-")
+    val colon = bare.indexOf(':')
+    val prefix = if (colon > 0) bare.substring(0, colon) else ""
+    val namespace = if (prefix.isNotEmpty() && '"' !in prefix) "$prefix:" else ""
+    return "$exclusion$namespace$renderedSlug"
 }
 
 internal fun mergeUniqueMediaItems(existing: List<MediaItem>, incoming: List<MediaItem>): List<MediaItem> {
