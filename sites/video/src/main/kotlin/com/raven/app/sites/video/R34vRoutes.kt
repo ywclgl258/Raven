@@ -4,6 +4,7 @@ import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import java.util.Locale
 
 /**
  * Rule34Video feed URL construction and sort-parameter mapping.
@@ -16,6 +17,10 @@ internal object R34vRoutes {
     val accountPaths = mapOf("favorites" to "videos", "watch-later" to "videos-watch-later")
     private val tagSeparatorRegex = Regex("[_\\-\\s]+")
     private val searchTermRegex = Regex("""(?:[^\s"]|"[^"]*")+""")
+    private val slugWhitespaceRegex = Regex("\\s+")
+
+    private fun slugify(raw: String): String =
+        raw.trim().lowercase(Locale.ROOT).replace(slugWhitespaceRegex, "-")
 
     fun resolveFeedUrl(request: FeedRequest, baseUrl: String = R34vSitePlugin.BASE_URL): String {
         val page = request.page.coerceAtLeast(1)
@@ -48,10 +53,10 @@ internal object R34vRoutes {
                             val combinedQuery = appendIncludeTags(tagAnchor, formattedIncludes)
                             "/search/${HtmlUrlCleaner.encodePathSegment(combinedQuery)}/"
                         } else {
-                            "/tags/${HtmlUrlCleaner.encodePathSegment(query)}/"
+                            "/tags/${HtmlUrlCleaner.encodePathSegment(slugify(query))}/"
                         }
                     }
-                    SearchScope.AUTHOR -> "/models/${HtmlUrlCleaner.encodePathSegment(query)}/"
+                    SearchScope.AUTHOR -> "/models/${HtmlUrlCleaner.encodePathSegment(slugify(query))}/"
                 }
             }
             category.isNotEmpty() -> "/categories/${HtmlUrlCleaner.encodePathSegment(category)}/"

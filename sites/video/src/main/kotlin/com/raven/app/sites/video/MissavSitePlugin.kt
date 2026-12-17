@@ -85,10 +85,15 @@ class MissavSitePlugin @JvmOverloads constructor(
                     siteId = SiteId.MISSAV,
                     url = url,
                     rateLimitBackoffMs = rateLimitBackoffMs,
+                    recognizesPage = MissavParser::recognizesPage,
                 )
             } catch (notFound: SiteException.NotFound) {
-                if (request.scope == SearchScope.TAG && !request.query.isNullOrBlank()) {
+                val searchQuery = request.query?.trim().orEmpty()
+                if (searchQuery.isNotEmpty() && request.scope in setOf(SearchScope.TAG, SearchScope.AUTHOR)) {
                     return loadFeed(request.copy(scope = SearchScope.ALL))
+                }
+                if (searchQuery.isNotEmpty()) {
+                    return FeedPage(items = emptyList(), totalPages = 1, title = feedTitle(request))
                 }
                 throw notFound
             }
@@ -97,7 +102,7 @@ class MissavSitePlugin @JvmOverloads constructor(
             val items = parseCards(doc, assetOrigin, hostRouter.candidateHosts())
             val query = request.query?.trim().orEmpty()
             if (items.isEmpty() && query.isNotEmpty() && MissavRecombeeSearch.isRecombeeSearchPage(html)) {
-                val recombeeItems = recombeeSearch.search(
+                val recombee = recombeeSearch.searchPage(
                     query = query,
                     page = request.page.coerceAtLeast(1),
                     html = html,
@@ -105,14 +110,14 @@ class MissavSitePlugin @JvmOverloads constructor(
                     mirrors = hostRouter.candidateHosts(),
                 )
                 val filtered = VideoSiteSupport.applyLocalFilters(
-                    items = recombeeItems,
+                    items = recombee.items,
                     filters = request.advancedFilters,
                     filterDuration = true,
                     filterRating = false,
                     filterDateRange = true,
                 )
                 val current = request.page.coerceAtLeast(1)
-                val hasMore = recombeeItems.size >= MissavRecombeeSearch.PAGE_SIZE
+                val hasMore = recombee.hasMore
                 return FeedPage(
                     items = filtered,
                     nextPage = if (hasMore) current + 1 else null,

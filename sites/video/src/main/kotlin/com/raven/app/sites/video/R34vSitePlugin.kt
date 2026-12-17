@@ -100,16 +100,29 @@ class R34vSitePlugin @JvmOverloads constructor(
             if (request.isR34vRecommendation && request.page > 1) return FeedPage(emptyList(), totalPages = 1)
             val url = resolveFeedUrl(request)
             if (request.section?.trim() in R34vRoutes.accountPaths) return loadAccountPage(request, url)
-            val (response, html) = VideoSiteSupport.fetchHtml(
-                http = http,
-                siteId = SiteId.R34V,
-                url = url,
-                rateLimitBackoffMs = rateLimitBackoffMs,
+            val query = request.query?.trim().orEmpty()
+            val scoped = query.isNotEmpty() && request.scope in setOf(
+                SearchScope.TAG, SearchScope.AUTHOR, SearchScope.CHARACTER,
             )
+            val (response, html) = try {
+                fetchFeedHtml(url)
+            } catch (error: SiteException) {
+                when {
+                    scoped && isScopedSearchMiss(error) -> try {
+                        fetchFeedHtml(resolveFeedUrl(request.copy(scope = SearchScope.ALL)))
+                    } catch (_: SiteException.NotFound) {
+                        return FeedPage(items = emptyList(), totalPages = 1, title = query)
+                    }
+                    query.isNotEmpty() && error is SiteException.NotFound ->
+                        return FeedPage(items = emptyList(), totalPages = 1, title = query)
+                    else -> throw error
+                }
+            }
             inspectPageRestriction(
                 response = response,
                 html = html,
-                hasExpectedContent = html.contains("class=\"thumb") || html.contains("list-videos"),
+                hasExpectedContent = html.contains("class=\"thumb") ||
+                    html.contains("list-videos") || html.contains("empty-content"),
                 authRequiredMessage = "此页面需要登录，请在设置中登录",
             )?.let { throw it }
             val parsed = parseFeed(html, request, baseUrl = BASE_URL, fromCache = response.fromCache)
@@ -124,6 +137,14 @@ class R34vSitePlugin @JvmOverloads constructor(
 
         override fun supportedSorts(request: FeedRequest): List<FeedSort> =
             if (request.section in R34vRoutes.accountPaths) listOf(FeedSort.NEWEST) else descriptor.feedSorts
+
+        private suspend fun fetchFeedHtml(url: String) = VideoSiteSupport.fetchHtml(
+            http = http,
+            siteId = SiteId.R34V,
+            url = url,
+            rateLimitBackoffMs = rateLimitBackoffMs,
+            recognizesPage = R34vParser::recognizesPage,
+        )
     }
 
     override val searchSource: SearchSource = object : SearchSource {
@@ -161,6 +182,7 @@ class R34vSitePlugin @JvmOverloads constructor(
                 siteId = SiteId.R34V,
                 url = url,
                 rateLimitBackoffMs = rateLimitBackoffMs,
+                recognizesPage = R34vParser::recognizesPage,
             )
             val entries = when {
                 section == "works" -> parseWorksDirectory(html, BASE_URL)
@@ -199,6 +221,9 @@ class R34vSitePlugin @JvmOverloads constructor(
         private const val DEFAULT_RATE_LIMIT_COOLDOWN_MS: Long = 30_000L
 
         val DESCRIPTOR: SiteDescriptor = R34vModels.DESCRIPTOR
+
+        private fun isScopedSearchMiss(error: SiteException): Boolean =
+            error is SiteException.NotFound || (error is SiteException.Forbidden && !error.isChallenge)
 
         internal fun isRateLimitNotice(text: String): Boolean = R34vRestrictions.isRateLimitNotice(text)
 

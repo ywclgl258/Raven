@@ -12,6 +12,32 @@ import org.jsoup.nodes.Document
  */
 internal object PornhubParser {
     private val pageParamRegex = Regex("[?&]page=(\\d+)")
+    private val emptyMarkers = listOf(
+        "no results", "didn't match any", "no videos found", "nothing found",
+        "沒有找到", "没有找到", "找不到", "無結果", "无结果", "暫無", "暂无", "未找到",
+        "沒有符合", "没有符合",
+    )
+
+    fun recognizesPage(html: String): Boolean {
+        if (html.contains("Just a moment", ignoreCase = true) ||
+            html.contains("Checking your browser", ignoreCase = true) ||
+            html.contains("cf-mitigated", ignoreCase = true)
+        ) return false
+        return html.contains("pcVideoListItem", ignoreCase = true) ||
+            html.contains("data-video-vkey", ignoreCase = true) ||
+            html.contains("videoblock", ignoreCase = true) ||
+            html.contains("viewkey=", ignoreCase = true) ||
+            html.contains("videoSearchResult", ignoreCase = true) ||
+            html.contains("noVideos", ignoreCase = true) ||
+            html.contains("No results", ignoreCase = true) ||
+            html.contains("didn't match any", ignoreCase = true) ||
+            html.contains("/categories/", ignoreCase = true) ||
+            html.contains("/channels/", ignoreCase = true) ||
+            html.contains("/pornstar/", ignoreCase = true) ||
+            html.contains("category-wrapper", ignoreCase = true) ||
+            html.contains("channelCard", ignoreCase = true) ||
+            html.contains("performerCard", ignoreCase = true)
+    }
 
     fun parseCards(doc: Document, baseUrl: String = PornhubSitePlugin.BASE_URL): List<MediaItem> =
         PornhubCardParsers.parseCards(doc, baseUrl)
@@ -45,12 +71,8 @@ internal object PornhubParser {
     }
 
     fun looksEmpty(doc: Document): Boolean {
-        if (doc.select("li.pcVideoListItem, div.pcVideoListItem, li[data-video-vkey], div[data-video-vkey], li.videoblock").isNotEmpty()) {
-            return false
-        }
         val text = doc.text()
-        return text.contains("No results", ignoreCase = true) ||
-            text.contains("didn't match any", ignoreCase = true) ||
-            text.contains("No videos found", ignoreCase = true)
+        return emptyMarkers.any { text.contains(it, ignoreCase = true) } ||
+            doc.select(".noVideos, .no-videos, .no-results, .noResults").isNotEmpty()
     }
 }

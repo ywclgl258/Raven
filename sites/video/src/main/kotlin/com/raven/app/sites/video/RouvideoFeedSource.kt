@@ -6,6 +6,7 @@ import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSection
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.HomeFeed
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.FeedSource
@@ -75,13 +76,24 @@ internal class RouvideoFeedSource(
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         VideoSiteSupport.validateFilters(request.advancedFilters, SiteId.ROUVIDEO)
+        val query = request.query?.trim().orEmpty()
         val url = RouvideoSitePlugin.resolveFeedUrl(request)
-        val (response, html) = VideoSiteSupport.fetchHtml(
-            http = http,
-            siteId = SiteId.ROUVIDEO,
-            url = url,
-            rateLimitBackoffMs = rateLimitBackoffMs,
-        )
+        val tagFallbackUrl = query.takeIf {
+            request.scope == SearchScope.TAG && it.isNotEmpty() && RouvideoModels.seriesIdOnlyRegex.matches(it)
+        }?.let { RouvideoRoutes.resolveTagUrl(it, request.page) }
+        val (response, html) = try {
+            fetch(url)
+        } catch (notFound: SiteException.NotFound) {
+            when {
+                tagFallbackUrl != null -> try {
+                    fetch(tagFallbackUrl)
+                } catch (_: SiteException.NotFound) {
+                    return emptySearchPage(request)
+                }
+                query.isNotEmpty() -> return emptySearchPage(request)
+                else -> throw notFound
+            }
+        }
         val doc = Jsoup.parse(html, url)
         val items = RouvideoSitePlugin.parseCards(doc, RouvideoSitePlugin.BASE_URL)
         if (items.isEmpty() && !RouvideoSitePlugin.looksEmpty(doc)) {
@@ -104,6 +116,20 @@ internal class RouvideoFeedSource(
             fromCache = response.fromCache,
         )
     }
+
+    private suspend fun fetch(url: String) = VideoSiteSupport.fetchHtml(
+        http = http,
+        siteId = SiteId.ROUVIDEO,
+        url = url,
+        rateLimitBackoffMs = rateLimitBackoffMs,
+        recognizesPage = RouvideoRoutes::recognizesPage,
+    )
+
+    private fun emptySearchPage(request: FeedRequest) = FeedPage(
+        items = emptyList(),
+        totalPages = 1,
+        title = RouvideoSitePlugin.feedTitle(request),
+    )
 
     override fun supportedSorts(request: FeedRequest): List<FeedSort> = listOf(FeedSort.NEWEST)
 }

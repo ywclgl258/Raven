@@ -50,7 +50,14 @@ class LeakGallerySitePlugin(private val http: HttpClientAdapter) :
         } ?: "${HOME.title} · 当前公开结果"
         // The public HTML only exposes the first batch. Additional batches have no stable page links.
         if (request.page > 1) return FeedPage(items = emptyList(), totalPages = 1, title = title)
-        val (document, fromCache) = fetchPage(url)
+        val query = request.query?.trim().orEmpty()
+        val (document, fromCache) = try {
+            fetchPage(url)
+        } catch (notFound: SiteException.NotFound) {
+            if (query.isEmpty()) throw notFound
+            if (request.scope == SearchScope.TAG) return loadFeed(request.copy(scope = SearchScope.ALL))
+            return FeedPage(items = emptyList(), totalPages = 1, title = title)
+        }
         val cards = LeakGalleryParser.feed(document)
         cards.forEach { publicCards.put(it.item.url, it) }
         return numberedFeedPage(cards.map { it.item }, 1, 1, title, fromCache)
@@ -115,10 +122,12 @@ class LeakGallerySitePlugin(private val http: HttpClientAdapter) :
         val query = request.query?.trim().orEmpty()
         if (query.isEmpty()) return "${LeakGalleryParser.BASE_URL}/".takeIf { request.scope == SearchScope.ALL }
         val path = SCOPES_BY_PATH.entries.firstOrNull { it.value == request.scope }?.key ?: return null
-        return "${LeakGalleryParser.BASE_URL}/$path/${HtmlUrlCleaner.encodePathSegment(query)}"
+        val slug = if (request.scope == SearchScope.TAG) query.replace(whitespaceRegex, "-") else query
+        return "${LeakGalleryParser.BASE_URL}/$path/${HtmlUrlCleaner.encodePathSegment(slug)}"
     }
 
     companion object {
+        private val whitespaceRegex = Regex("\\s+")
         private val SCOPES_BY_PATH = mapOf("search" to SearchScope.ALL, "tag" to SearchScope.TAG)
         private val HOME = SiteSectionSpec("home", "首页视频", defaultSort = FeedSort.DEFAULT, mediaKind = MediaKind.VIDEO)
 

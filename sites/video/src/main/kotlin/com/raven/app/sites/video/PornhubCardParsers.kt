@@ -21,14 +21,20 @@ internal object PornhubCardParsers {
      * `li[data-video-vkey]` layout seamlessly.
      */
     fun parseCards(doc: Document, baseUrl: String = PornhubSitePlugin.BASE_URL): List<MediaItem> {
-        val desktop = doc.select("li.pcVideoListItem, div.pcVideoListItem")
+        val scope = resultScope(doc)
+        val desktop = scope.select("li.pcVideoListItem, div.pcVideoListItem")
             .mapNotNull { parseDesktopCard(it, baseUrl) }
             .distinctBy { it.id }
         if (desktop.isNotEmpty()) return desktop
-        return doc.select("li[data-video-vkey], div[data-video-vkey], li.videoblock")
+        return scope.select("li[data-video-vkey], div[data-video-vkey], li.videoblock")
             .mapNotNull { parseMobileCard(it, baseUrl) }
             .distinctBy { it.id }
     }
+
+    /** Keep listing cards inside the main results container so empty pages do not scrape recommendation shelves. */
+    private fun resultScope(doc: Document): Element =
+        doc.selectFirst("#videoSearchResult, .searchResults, .search-result, #videoCategorySection, #mostRecentVideoSection")
+            ?: doc
 
     private fun extractCardTitle(item: Element): String {
         val prioritized = item.selectFirst("span.title a[href*=viewkey], div.title a[href*=viewkey]")

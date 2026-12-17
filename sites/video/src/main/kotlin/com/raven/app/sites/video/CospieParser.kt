@@ -10,6 +10,7 @@ import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.ResolvedLink
 import java.net.URI
+import java.util.Locale
 import org.jsoup.nodes.Document
 
 internal object CospieParser {
@@ -19,7 +20,32 @@ internal object CospieParser {
     private const val AGE_HEADING = "成人内容提示"
     private const val AGE_CONFIRMATION = "我已满 18 岁，进入"
     private const val HIDDEN = "[hidden], template, noscript, iframe"
+    private const val DEFAULT_SORT = "new"
     private val watchPath = Regex("/watch/([1-9][0-9]*)")
+    private val emptyMarkers = listOf(
+        "没有找到", "沒有找到", "找不到", "无结果", "無結果", "暂无", "暫無", "no results", "nothing found",
+    )
+
+    fun recognizesPage(html: String): Boolean {
+        if (html.contains("Just a moment", ignoreCase = true) ||
+            html.contains("Checking your browser", ignoreCase = true) ||
+            html.contains("cf-mitigated", ignoreCase = true)
+        ) return false
+        return html.contains("class=\"grid", ignoreCase = true) ||
+            html.contains("/watch/", ignoreCase = true) ||
+            html.contains("q=", ignoreCase = true) ||
+            html.contains("page=", ignoreCase = true) ||
+            html.contains(AGE_HEADING, ignoreCase = true) ||
+            html.contains(AGE_CONFIRMATION, ignoreCase = true) ||
+            emptyMarkers.any { html.contains(it, ignoreCase = true) }
+    }
+
+    fun isEmptyListing(document: Document): Boolean {
+        if (cards(document).isNotEmpty()) return false
+        if (document.selectFirst(".grid") != null) return true
+        val text = document.text()
+        return emptyMarkers.any { text.contains(it, ignoreCase = true) }
+    }
 
     fun siteUri(url: String): URI? = UrlSanitizer.parseUriOrNull(url)?.takeIf { uri ->
         uri.scheme.equals("https", ignoreCase = true) && uri.host.equals(HOST, ignoreCase = true) &&
@@ -56,17 +82,23 @@ internal object CospieParser {
         val page = params["page"]?.let { it.singleOrNull()?.toIntOrNull() ?: return null } ?: 1
         if (page < 1 || page == Int.MAX_VALUE) return null
         val query = params["q"] ?: listOf("")
-        val sort = params["sort"] ?: listOf("")
-        if (query.size != 1 || sort.size != 1) return null
+        val sort = sortValue(params)
+        if (query.size != 1 || sort == null) return null
 
         val next = page + 1
         val hasNext = document.select("a[href]").any { anchor ->
             val uri = resolveSiteUri(location, anchor.attr("href"))?.takeIf(::isRoot) ?: return@any false
             val target = VideoSiteSupport.parseQueryParams(uri)
             target["page"]?.singleOrNull()?.toIntOrNull() == next &&
-                (target["q"] ?: listOf("")) == query && (target["sort"] ?: listOf("")) == sort
+                (target["q"] ?: listOf("")) == query && sortValue(target) == sort
         }
         return next.takeIf { hasNext }
+    }
+
+    private fun sortValue(params: Map<String, List<String>>): String? {
+        val raw = params["sort"] ?: return DEFAULT_SORT
+        val single = raw.singleOrNull() ?: return null
+        return single.trim().lowercase(Locale.ROOT).ifBlank { DEFAULT_SORT }
     }
 
     fun detail(document: Document, link: ResolvedLink.Video): VideoDetail {

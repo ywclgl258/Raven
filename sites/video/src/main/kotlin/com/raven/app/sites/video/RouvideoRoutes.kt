@@ -84,11 +84,27 @@ internal object RouvideoRoutes {
         }.maxOrNull()?.coerceAtLeast(currentPage) ?: currentPage
     }
 
+    fun resolveTagUrl(query: String, page: Int, baseUrl: String = RouvideoSitePlugin.BASE_URL): String =
+        appendPageQuery("${baseUrl.trimEnd('/')}/v?tag=${HtmlUrlCleaner.encodeQueryParam(query)}", page.coerceAtLeast(1))
+
+    private val emptyMarkers = listOf(
+        "沒有結果", "没有结果", "沒有找到", "没有找到", "找不到", "暫無影片", "暂无影片", "No results",
+    )
+
+    fun recognizesPage(html: String): Boolean {
+        if (html.contains("Just a moment", ignoreCase = true) ||
+            html.contains("Checking your browser", ignoreCase = true) ||
+            html.contains("cf-mitigated", ignoreCase = true)
+        ) return false
+        return html.contains("href=\"/v/") || html.contains("href='/v/") ||
+            html.contains("/s/") || html.contains("/cat") ||
+            html.contains("tag=") || html.contains("rou.video/v/") ||
+            emptyMarkers.any { html.contains(it, ignoreCase = true) }
+    }
+
     fun looksEmpty(doc: Document): Boolean {
-        if (doc.select("a[href^='/v/']").isNotEmpty()) return false
+        if (RouvideoParser.parseCards(doc, RouvideoSitePlugin.BASE_URL).isNotEmpty()) return false
         val text = doc.text()
-        return text.contains("沒有結果", ignoreCase = true) ||
-            text.contains("没有结果", ignoreCase = true) ||
-            text.contains("No results", ignoreCase = true)
+        return emptyMarkers.any { text.contains(it, ignoreCase = true) }
     }
 }

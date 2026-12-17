@@ -26,8 +26,10 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoCardFields
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.numberedFeedPage
+import com.raven.app.core.sitespi.pageUriOrNull
 import com.raven.app.core.sitespi.publicMediaUrl
 import java.net.URI
+import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -61,8 +63,42 @@ private abstract class VideoRoutes(
     ),
 ) {
     val base = descriptor.baseUrl
+    private val whitespaceRegex = Regex("\\s+")
+    protected val emptySearchMarkers = listOf(
+        "no results", "no videos", "nothing found", "nothing matched", "there is no data in this list",
+        "沒有找到", "没有找到", "找不到", "暫無", "暂无",
+    )
     open fun resolvePlayback(http: HttpClientAdapter, doc: Document, detail: VideoDetail, sourceId: String?) = flowOf(detail)
-    open fun acceptsEmptySearch(doc: Document): Boolean = true
+    open fun acceptsEmptySearch(doc: Document): Boolean {
+        val text = doc.text()
+        return emptySearchMarkers.any { text.contains(it, ignoreCase = true) }
+    }
+    open fun acceptsUrl(expected: String, actual: String): Boolean = resolve(actual) == resolve(expected)
+    open fun cardScopes(doc: Document): List<Element> = listOf(doc)
+
+    protected fun isInterstitial(html: String): Boolean =
+        html.contains("Just a moment", ignoreCase = true) ||
+            html.contains("Checking your browser", ignoreCase = true) ||
+            html.contains("cf-mitigated", ignoreCase = true)
+
+    protected fun normalizeSearchTerm(raw: String): String =
+        raw.trim().lowercase(Locale.ROOT).replace(whitespaceRegex, "-").trim('-')
+
+    open fun recognizesPage(html: String): Boolean {
+        if (isInterstitial(html)) return false
+        return html.contains("list-videos", ignoreCase = true) ||
+            html.contains("thumb-holder", ignoreCase = true) ||
+            html.contains("video-item", ignoreCase = true) ||
+            html.contains("grid1", ignoreCase = true) ||
+            html.contains("inside-article", ignoreCase = true) ||
+            html.contains("<article", ignoreCase = true) ||
+            html.contains("entry-title", ignoreCase = true) ||
+            html.contains("wp-content", ignoreCase = true) ||
+            html.contains("no-results", ignoreCase = true) ||
+            html.contains("empty-content", ignoreCase = true) ||
+            emptySearchMarkers.any { html.contains(it, ignoreCase = true) }
+    }
+
     fun video(url: String) = resolve(url) as? ResolvedLink.Video
     fun feed(section: String, page: Int, query: String? = null) =
         ResolvedLink.Feed(FeedRequest(descriptor.id, section, page = page, query = query))
@@ -85,6 +121,30 @@ private object GuruRoutes : VideoRoutes(
         return "$base/$page" + if (query.isBlank()) "" else "?s=${HtmlUrlCleaner.encodeQueryParam(query)}"
     }
 
+    override fun acceptsUrl(expected: String, actual: String): Boolean {
+        if (super.acceptsUrl(expected, actual)) return true
+        val expectedTerm = searchTerm(expected) ?: return false
+        val actualTerm = searchTerm(actual) ?: return false
+        return expectedTerm == actualTerm
+    }
+
+    private fun searchTerm(url: String): Pair<String, Int>? {
+        val uri = descriptor.pageUriOrNull(url) ?: return null
+        val path = uri.rawPath.trim('/').split('/').filter(String::isNotEmpty)
+        val query = VideoSiteSupport.queryParam(uri, "s")?.takeIf(String::isNotBlank)
+            ?: if (path.firstOrNull() == "search" && path.size >= 2) {
+                HtmlUrlCleaner.decodePathSegment(path[1])
+            } else {
+                null
+            }
+            ?: return null
+        val page = path.indexOf("page").takeIf { it >= 0 && it + 1 < path.size }
+            ?.let { path.getOrNull(it + 1)?.toIntOrNull() }
+            ?: path.lastOrNull()?.toIntOrNull()?.takeIf { path.size > 1 && path[path.size - 2] == "page" }
+            ?: 1
+        return normalizeSearchTerm(query) to page
+    }
+
     override fun parse(uri: URI): ResolvedLink? {
         val path = uri.rawPath.trim('/').split('/').filter(String::isNotEmpty)
         val query = VideoSiteSupport.queryParam(uri, "s")
@@ -105,9 +165,25 @@ private object XasiatRoutes : VideoRoutes(
     ".list-videos .item, .list-videos .video, .thumb-holder, .video-item, a[href*=/videos/]:has(img)",
     mediaDomains = setOf("pic.xascdn.li"),
 ) {
-    override fun acceptsEmptySearch(doc: Document): Boolean =
-        doc.select(".list-videos .empty, .no-results, .empty-content")
-            .any { notice -> listOf("no results", "no videos", "nothing found").any { notice.text().contains(it, true) } }
+    override fun acceptsEmptySearch(doc: Document): Boolean {
+        val text = doc.text()
+        return emptySearchMarkers.any { text.contains(it, ignoreCase = true) }
+    }
+
+    override fun cardScopes(doc: Document): List<Element> {
+        val lists = doc.select(".list-videos")
+        return if (lists.isEmpty()) listOf(doc) else lists.toList()
+    }
+
+    override fun acceptsUrl(expected: String, actual: String): Boolean {
+        if (super.acceptsUrl(expected, actual)) return true
+        val expectedFeed = resolve(expected) as? ResolvedLink.Feed ?: return false
+        val actualFeed = resolve(actual) as? ResolvedLink.Feed ?: return false
+        val expectedQuery = expectedFeed.request.query ?: return false
+        val actualQuery = actualFeed.request.query ?: return false
+        return expectedFeed.request.page == actualFeed.request.page &&
+            normalizeSearchTerm(expectedQuery) == normalizeSearchTerm(actualQuery)
+    }
 
     override fun feedUrl(request: FeedRequest): String? {
         val query = request.query?.trim().orEmpty()
@@ -150,12 +226,22 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val url = linkResolver.requireFeedUrl(request)
-        val (doc, cached) = http.fetchVideoDocument(
-            descriptor, url, true,
-            acceptsUrl = { linkResolver.resolve(it) == linkResolver.resolve(url) },
-        )
-        val items = cards(doc).toList()
-        if (items.isEmpty() && (request.query.isNullOrBlank() || !linkResolver.acceptsEmptySearch(doc))) {
+        val (doc, cached) = try {
+            http.fetchVideoDocument(
+                descriptor, url, true,
+                recognizesPage = linkResolver::recognizesPage,
+                acceptsUrl = { linkResolver.acceptsUrl(url, it) },
+            )
+        } catch (notFound: SiteException.NotFound) {
+            if (!request.query.isNullOrBlank()) {
+                return FeedPage(items = emptyList(), totalPages = 1, title = request.query)
+            }
+            throw notFound
+        }
+        val query = request.query?.trim().orEmpty()
+        val explicitEmpty = query.isNotEmpty() && linkResolver.acceptsEmptySearch(doc)
+        val items = if (explicitEmpty) emptyList() else cards(doc).toList()
+        if (items.isEmpty() && (query.isEmpty() || !linkResolver.acceptsEmptySearch(doc))) {
             throw SiteException.ParseError("未找到可识别的视频列表", id)
         }
         val links = doc.select("a[href]").eachAttr("abs:href")
@@ -168,7 +254,8 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
         if (request.query.isNullOrBlank()) FeedPage(items = emptyList()) else loadFeed(request)
 
     private fun cards(doc: Document, excludeId: String? = null) =
-        doc.select(linkResolver.cards).asSequence()
+        linkResolver.cardScopes(doc).asSequence()
+            .flatMap { it.select(linkResolver.cards).asSequence() }
             .filterNot { excludeId != null && it.selectFirst("h1") != null }
             .mapNotNull(::card)
             .filterNot { it.id == excludeId }
@@ -204,6 +291,7 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
         val work = linkResolver.video(url) ?: throw SiteException.Unsupported("无效的视频链接", id)
         val (doc, _) = http.fetchVideoDocument(
             descriptor, work.canonicalUrl, false,
+            recognizesPage = linkResolver::recognizesPage,
             acceptsUrl = { linkResolver.video(it)?.id == work.id },
         )
         val meta = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)

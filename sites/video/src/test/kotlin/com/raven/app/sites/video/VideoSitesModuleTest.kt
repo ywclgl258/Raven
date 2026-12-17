@@ -35,7 +35,7 @@ class VideoSitesModuleTest {
         val uri = java.net.URI("/a+b/c%2Bd/e%2Ff?tag=a+b&tag=%2B&flag&=ignored")
         assertEquals(mapOf("tag" to listOf("a b", "+"), "flag" to listOf("")), VideoSiteSupport.parseQueryParams(uri))
         assertEquals("a b", VideoSiteSupport.queryParam(uri, "tag"))
-        assertEquals(listOf("a b", "c+d", "e/f"), VideoSiteSupport.pathSegments(uri))
+        assertEquals(listOf("a+b", "c+d", "e/f"), VideoSiteSupport.pathSegments(uri))
     }
 
 

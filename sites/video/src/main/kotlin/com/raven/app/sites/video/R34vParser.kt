@@ -22,6 +22,33 @@ internal object R34vParser {
     private val pageOfRegex = Regex("Page\\s+([\\d,]+)\\s+of\\s+([\\d,]+)")
     private val pathPageRegex = Regex("/(\\d+)/?(?:\\?.*)?$")
     private val flashvarFieldRegex = Regex("""([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(['"])((?:\\.|(?!\2).)*)\2""")
+    private val emptyMarkers = listOf(
+        "no videos found", "no results", "nothing found", "沒有找到", "没有找到", "找不到", "暫無", "暂无",
+    )
+
+    fun recognizesPage(html: String): Boolean {
+        if (html.contains("Just a moment", ignoreCase = true) ||
+            html.contains("Checking your browser", ignoreCase = true) ||
+            html.contains("cf-mitigated", ignoreCase = true)
+        ) return false
+        return html.contains("data-video-card-id", ignoreCase = true) ||
+            html.contains("class=\"thumbs", ignoreCase = true) ||
+            html.contains("list-videos", ignoreCase = true) ||
+            html.contains("empty-content", ignoreCase = true) ||
+            html.contains("custom_list_videos", ignoreCase = true) ||
+            html.contains("list_categories_", ignoreCase = true) ||
+            html.contains("list_tags_", ignoreCase = true) ||
+            html.contains("list_models_", ignoreCase = true) ||
+            html.contains("list_channels_", ignoreCase = true) ||
+            html.contains("cs-row", ignoreCase = true) ||
+            html.contains("Top Artists", ignoreCase = true) ||
+            html.contains("fs-pager", ignoreCase = true) ||
+            html.contains("page-of", ignoreCase = true) ||
+            html.contains("/top-characters/", ignoreCase = true) ||
+            html.contains("/top-model/", ignoreCase = true) ||
+            html.contains("/models/", ignoreCase = true) ||
+            emptyMarkers.any { html.contains(it, ignoreCase = true) }
+    }
 
     fun extractThumb(img: Element?, baseUrl: String): String {
         if (img == null) return ""
@@ -96,6 +123,16 @@ internal object R34vParser {
         val doc = Jsoup.parse(html, baseUrl)
         val videos = parseCards(doc, baseUrl)
         if (videos.isEmpty() && doc.selectFirst(".thumbs") == null) {
+            if (doc.selectFirst(".empty-content") != null ||
+                emptyMarkers.any { doc.text().contains(it, ignoreCase = true) }
+            ) {
+                return FeedPage(
+                    items = emptyList(),
+                    totalPages = 1,
+                    title = doc.selectFirst("h1").r34vCleanText().ifBlank { null },
+                    fromCache = fromCache,
+                )
+            }
             throw SiteException.ParseError("列表页结构无法识别，可能触发站点限流或站点已改版，建议切换代理路线/节点后重试", siteId = SiteId.R34V)
         }
         if (videos.isEmpty() && feedScope(doc).select("div.item").isNotEmpty()) {

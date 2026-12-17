@@ -73,7 +73,7 @@ class CospieSitePlugin(
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val document = fetchPage(feedUrl(request))
         val items = CospieParser.cards(document)
-        if (items.isEmpty() && document.selectFirst(".grid") == null) {
+        if (items.isEmpty() && !CospieParser.isEmptyListing(document)) {
             throw SiteException.ParseError("Cospie 未返回可识别的视频列表", id)
         }
         val next = CospieParser.nextPage(document)
@@ -129,7 +129,9 @@ class CospieSitePlugin(
     }
 
     private suspend fun requestPage(url: String): Document {
-        val (response, html) = VideoSiteSupport.fetchHtml(http, id, url, allowCache = false)
+        val (response, html) = VideoSiteSupport.fetchHtml(
+            http, id, url, allowCache = false, recognizesPage = CospieParser::recognizesPage,
+        )
         return parseDocument(html, response.finalUrl.ifBlank { url })
     }
 
@@ -137,7 +139,10 @@ class CospieSitePlugin(
         val response = http.execute(
             SiteHttpRequest(url = AGE_CONFIRMATION_URL, siteId = id, allowCache = false, allowRetry = false),
         )
-        val document = parseDocument(VideoSiteSupport.ensureSuccess(response, id), response.finalUrl)
+        val document = parseDocument(
+            VideoSiteSupport.ensureSuccess(response, id, recognizesPage = CospieParser::recognizesPage),
+            response.finalUrl,
+        )
         if (CospieParser.isAgeGate(document)) throw ageRequired()
         if (CospieParser.cards(document).isEmpty()) throw SiteException.ParseError("Cospie 未确认目录访问权限", id)
     }

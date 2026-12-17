@@ -19,11 +19,11 @@ internal object R34vDirectoryParser {
         val pageSuffix = if (page > 1) "$page/" else ""
         return when {
             section in setOf("categories", "tags", "models", "channels") -> "$base/$section/$pageSuffix"
-            section == "works" -> "$base/top-characters/"
+            section == "works" && page == 1 -> "$base/top-characters/"
             section == "artists" && page == 1 -> "$base/top-model/?sort=az"
-            section.startsWith("work:") -> {
+            section.startsWith("work:") && page == 1 -> {
                 val slug = section.removePrefix("work:").trim()
-                if (slug.isEmpty()) null else "$base/top-characters/$slug/"
+                if (slug.isEmpty()) null else "$base/top-characters/${HtmlUrlCleaner.encodePathSegment(slug)}/"
             }
             else -> null
         }

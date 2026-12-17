@@ -20,7 +20,7 @@ class HanimeDetailTagsTest {
             """,
         )
         assertEquals(listOf("Series (2024)", "3D"), tags.map { it.label })
-        assertEquals(listOf("series-(2024)", "3d"), tags.map { it.slug })
+        assertEquals(listOf("Series (2024)", "3D"), tags.map { it.slug })
     }
 
     @Test

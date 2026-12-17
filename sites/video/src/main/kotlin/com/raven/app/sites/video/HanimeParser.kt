@@ -24,6 +24,22 @@ internal object HanimeParser {
 
     private const val VIDEO_LINK = "a.video-link"
     private const val WATCH_LINK = "$VIDEO_LINK[href*=watch]"
+    private val emptyMarkers = listOf("沒有找到", "没有找到", "找不到", "暫無", "暂无", "No results")
+
+    fun recognizesPage(html: String): Boolean {
+        if (html.contains("Just a moment", ignoreCase = true) ||
+            html.contains("Checking your browser", ignoreCase = true) ||
+            html.contains("cf-mitigated", ignoreCase = true)
+        ) return false
+        return html.contains("video-item-container", ignoreCase = true) ||
+            html.contains("name=\"query\"", ignoreCase = true) ||
+            html.contains("name='query'", ignoreCase = true) ||
+            html.contains("/search?", ignoreCase = true) ||
+            html.contains("hanime1.me/search", ignoreCase = true) ||
+            html.contains("id=\"shareBtn-title\"", ignoreCase = true) ||
+            html.contains("video-details-wrapper", ignoreCase = true) ||
+            emptyMarkers.any { html.contains(it, ignoreCase = true) }
+    }
 
     fun parseCards(doc: Document, baseUrl: String = HanimeSitePlugin.BASE_URL, accountList: Boolean = false): List<MediaItem> {
         val containers = doc.select("div.video-item-container")
@@ -59,7 +75,7 @@ internal object HanimeParser {
         )
         val author = authorName.takeIf { it.isNotBlank() }?.let { name ->
             AuthorRef(
-                id = hanimeSlug(name),
+                id = name,
                 name = name,
                 role = "brand",
                 url = "${baseUrl.trimEnd('/')}/search?brands[]=${HtmlUrlCleaner.encodeQueryParam(name)}",
@@ -252,5 +268,3 @@ internal object HanimeParser {
 
 }
 
-private val whitespaceRegex = Regex("\\s+")
-internal fun hanimeSlug(text: String): String = text.lowercase(Locale.ROOT).replace(whitespaceRegex, "-")

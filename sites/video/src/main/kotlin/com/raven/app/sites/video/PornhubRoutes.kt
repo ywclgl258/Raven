@@ -33,10 +33,12 @@ internal fun resolveFeedUrl(request: FeedRequest, baseUrl: String = PornhubSiteP
             minMinutes = request.advancedFilters.minDurationMinutes,
             maxMinutes = request.advancedFilters.maxDurationMinutes,
         )
-        if (request.scope == SearchScope.AUTHOR) return resolveAuthorCandidateUrls(request, base).first()
-        val tagParam = if (request.scope == SearchScope.TAG) "&t=tag" else ""
+        if (request.scope == SearchScope.AUTHOR) {
+            val candidates = resolveAuthorCandidateUrls(request, base)
+            if (candidates.isNotEmpty()) return candidates.first()
+        }
         val searchUrl = "$base/video/search?search=${HtmlUrlCleaner.encodeQueryParam(query)}"
-        return appendPageQuery("$searchUrl$tagParam$searchOrder$durationParams", page)
+        return appendPageQuery("$searchUrl$searchOrder$durationParams", page)
     }
     if (category.isNotEmpty()) {
         val categoryOrder = sortToOrderCode(request.sort)
@@ -110,7 +112,7 @@ internal fun resolveAuthorCandidateUrls(
     val query = request.query?.trim().orEmpty()
     val page = request.page.coerceAtLeast(1)
     val primarySlug = slugify(query)
-    if (primarySlug.isEmpty()) return listOf(appendPageQuery("$base/pornstars", page))
+    if (primarySlug.isEmpty()) return emptyList()
     val slugVariants = buildList {
         add(primarySlug)
         if ('_' in primarySlug) {

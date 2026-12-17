@@ -29,22 +29,37 @@ internal object LeakGalleryParser {
     private val routePrefixes = setOf("search", "tag", "tags")
     private val siteId get() = SiteId.LEAKGALLERY
     private val numericId = Regex("[1-9][0-9]*")
+    private val emptyMarkers = listOf(
+        "no results", "no videos", "nothing found", "沒有找到", "没有找到", "找不到", "暫無", "暂无",
+    )
 
-    fun recognizesPage(html: String): Boolean =
-        html.contains("id=\"ng-state\"") && (html.contains("<app-medias-album") || html.contains("<video") ||
-            html.contains("<app-search") && html.contains("<app-models-album"))
+    fun recognizesPage(html: String): Boolean {
+        if (html.contains("Just a moment", ignoreCase = true) ||
+            html.contains("Checking your browser", ignoreCase = true) ||
+            html.contains("cf-mitigated", ignoreCase = true)
+        ) return false
+        if (!html.contains("id=\"ng-state\"")) return false
+        return html.contains("<app-medias-album") || html.contains("<video") ||
+            html.contains("<app-search") || html.contains("<app-tag") ||
+            html.contains("<app-models-album") ||
+            emptyMarkers.any { html.contains(it, ignoreCase = true) }
+    }
 
     data class PublicCard(val item: MediaItem, val file: String?) {
         fun detail(): VideoDetail? = file?.let { VideoDetail(item = item, streams = listOf(mp4(it, "公开列表"))) }
     }
 
     fun feed(document: Document): List<PublicCard> {
-        val transfer = state(document)
         if (document.selectFirst("app-medias-album") == null) {
-            val search = siteUri(document.location())?.path?.startsWith("/search/") == true
-            if (search && document.selectFirst("app-search app-models-album") != null) return emptyList()
+            val path = siteUri(document.location())?.path.orEmpty()
+            val searchOrTag = path.startsWith("/search/") || path.startsWith("/tag/")
+            val angularShell = document.getElementById("ng-state") != null ||
+                document.selectFirst("app-search, app-tag, app-models-album") != null
+            val explicitEmpty = emptyMarkers.any { document.text().contains(it, ignoreCase = true) }
+            if (searchOrTag && (angularShell || explicitEmpty)) return emptyList()
             throw parseError("未找到视频列表")
         }
+        val transfer = state(document)
         val records = transfer.values.asSequence().flatMap { value ->
             val items = when (value) {
                 is JsonArray -> value

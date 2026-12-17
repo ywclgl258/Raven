@@ -32,6 +32,7 @@ internal class RouvideoDirectorySource(
             siteId = SiteId.ROUVIDEO,
             url = url,
             rateLimitBackoffMs = rateLimitBackoffMs,
+            recognizesPage = RouvideoRoutes::recognizesPage,
         )
         val doc = Jsoup.parse(html, url)
         val entries = if (section == "series") {

@@ -11,6 +11,7 @@ import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.JsExtractor
+import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.numberedFeedPage
 import com.raven.app.core.sitespi.pageUriOrNull
@@ -18,10 +19,39 @@ import com.raven.app.core.sitespi.publicMediaUrl
 import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeString
 import java.net.URI
+import java.util.Locale
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
-class MxFunsSitePlugin(http: HttpClientAdapter) : SitePlugin by MxFuns(http)
+class MxFunsSitePlugin(http: HttpClientAdapter) : SitePlugin by MxFuns(http) {
+    companion object {
+        internal val searchSlugRegex = Regex("^([^-]*(?:-(?!---------)[^-]*)*)----------(\\d*)---$")
+        internal val emptyMarkers = listOf(
+            "没有找到", "沒有找到", "找不到", "暂无", "暫無", "无结果", "無結果",
+            "no results", "nothing found", "not found",
+        )
+        private val whitespaceRegex = Regex("\\s+")
+
+        internal fun normalizeSearch(raw: String): String =
+            raw.trim().lowercase(Locale.ROOT).replace(whitespaceRegex, " ").replace(" ", "-").trim('-')
+
+        internal fun recognizesPage(html: String): Boolean {
+            if (html.contains("Just a moment", ignoreCase = true) ||
+                html.contains("Checking your browser", ignoreCase = true) ||
+                html.contains("cf-mitigated", ignoreCase = true) ||
+                html.contains("系统安全验证", ignoreCase = true)
+            ) return false
+            return html.contains("data-original", ignoreCase = true) ||
+                html.contains("/anime/", ignoreCase = true) ||
+                html.contains("/type/", ignoreCase = true) ||
+                html.contains("playlist", ignoreCase = true) ||
+                html.contains("player_aaaa", ignoreCase = true) ||
+                html.contains("class=\"pagination", ignoreCase = true) ||
+                html.contains("<h1", ignoreCase = true) ||
+                emptyMarkers.any { html.contains(it, ignoreCase = true) }
+        }
+    }
+}
 
 private class MxFuns(http: HttpClientAdapter) : AnimeSite(
     http, SiteId.MXFUNS, "MX动漫", "www.mxfuns.com",
@@ -38,7 +68,7 @@ private class MxFuns(http: HttpClientAdapter) : AnimeSite(
         val query = request.query?.trim().orEmpty()
         val page = request.page.takeIf { it > 1 }?.toString().orEmpty()
         if (query.isNotEmpty()) {
-            val term = HtmlUrlCleaner.encodeQueryParam(query).replace("+", "%20")
+            val term = HtmlUrlCleaner.encodePathSegment(query).replace("-", "%2D")
             return "$base/search/$term----------$page---.html"
         }
         val type = section(request.section)?.id ?: return null
@@ -47,16 +77,20 @@ private class MxFuns(http: HttpClientAdapter) : AnimeSite(
     }
 
     override fun listing(uri: URI): FeedRequest? {
-        val path = VideoSiteSupport.pathSegments(uri)
-        if (path.isEmpty()) return FeedRequest(id, descriptor.sections.first().id)
-        if (path.size != 2 || !path.last().endsWith(".html")) return null
-        val slug = path.last().removeSuffix(".html")
-        if (path.first() == "search" && "----------" in slug && slug.endsWith("---")) {
-            val term = slug.substringBefore("----------").ifBlank { return null }
-            val page = slug.substringAfter("----------").removeSuffix("---").ifBlank { "1" }
+        val raw = uri.rawPath.orEmpty().split('/').filter(String::isNotEmpty)
+        if (raw.isEmpty()) return FeedRequest(id, descriptor.sections.first().id)
+        if (raw.size != 2 || !raw[1].endsWith(".html")) return null
+        val rawSlug = raw[1].removeSuffix(".html")
+        if (raw[0] == "search") {
+            val match = MxFunsSitePlugin.searchSlugRegex.matchEntire(rawSlug) ?: return null
+            val term = HtmlUrlCleaner.decodeUrlComponent(match.groupValues[1]).trim()
+            if (term.isBlank()) return null
+            val page = match.groupValues[2].ifBlank { "1" }
             return FeedRequest(id, query = term, page = page.positiveInt() ?: return null)
         }
-        if (path.first() != "type") return null
+        if (raw[0] != "type") return null
+        val path = VideoSiteSupport.pathSegments(uri)
+        val slug = path.last().removeSuffix(".html")
         val type = section(slug.substringBefore('-')) ?: return null
         return FeedRequest(id, type.id, page = slug.substringAfter('-', "1").positiveInt() ?: return null)
     }
@@ -79,8 +113,22 @@ private class MxFuns(http: HttpClientAdapter) : AnimeSite(
         return "$base/anime/${link.series}$part.html"
     }
 
+    private fun acceptsUrl(expected: String, actual: String): Boolean {
+        if (resolve(actual) == resolve(expected)) return true
+        val expectedFeed = resolve(expected) as? ResolvedLink.Feed ?: return false
+        val actualFeed = resolve(actual) as? ResolvedLink.Feed ?: return false
+        val expectedQuery = expectedFeed.request.query ?: return false
+        val actualQuery = actualFeed.request.query ?: return false
+        return expectedFeed.request.page == actualFeed.request.page &&
+            MxFunsSitePlugin.normalizeSearch(expectedQuery) == MxFunsSitePlugin.normalizeSearch(actualQuery)
+    }
+
     private suspend fun document(url: String, cache: Boolean = true): Pair<Document, Boolean> {
-        val result = http.fetchVideoDocument(descriptor, url, cache, acceptsUrl = { resolve(it) == resolve(url) })
+        val result = http.fetchVideoDocument(
+            descriptor, url, cache,
+            recognizesPage = MxFunsSitePlugin::recognizesPage,
+            acceptsUrl = { actual -> acceptsUrl(url, actual) },
+        )
         if ("系统安全验证" in result.first.title()) throw SiteException.Forbidden(true, "MX动漫需要访问验证", id)
         return result
     }
@@ -88,8 +136,16 @@ private class MxFuns(http: HttpClientAdapter) : AnimeSite(
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val url = requireFeedUrl(request)
         val (doc, cached) = document(url)
-        val items = doc.select("a[href][data-original], a[href]:has(img)").mapNotNull(::card).distinctBy { it.id }
-        if (items.isEmpty() && (request.query.isNullOrBlank() || !doc.text().contains("没有找到"))) {
+        val query = request.query?.trim().orEmpty()
+        val explicitEmpty = query.isNotEmpty() &&
+            MxFunsSitePlugin.emptyMarkers.any { doc.text().contains(it, ignoreCase = true) }
+        val items = if (explicitEmpty) {
+            emptyList()
+        } else {
+            val scope = doc.selectFirst(".stui-vodlist, .myui-vodlist, .vodlist, main, #content") ?: doc
+            scope.select("a[href][data-original], a[href]:has(img)").mapNotNull(::card).distinctBy { it.id }
+        }
+        if (items.isEmpty() && (query.isEmpty() || !explicitEmpty)) {
             throw SiteException.ParseError("未找到 MX 动漫列表", id)
         }
         val pages = lastPage(doc.select("a[href]").eachAttr("abs:href"), request)

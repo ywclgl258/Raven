@@ -62,6 +62,7 @@ internal fun buildPornhubFeedSource(
             siteId = SiteId.PORNHUB,
             url = url,
             rateLimitBackoffMs = rateLimitBackoffMs,
+            recognizesPage = PornhubParser::recognizesPage,
         )
         val doc = Jsoup.parse(html, url)
         val items = PornhubSitePlugin.parseCards(doc, PornhubSitePlugin.BASE_URL)
@@ -87,7 +88,6 @@ internal fun buildPornhubFeedSource(
 
     private suspend fun loadAuthorFeed(request: FeedRequest, current: Int): FeedPage {
         val candidates = PornhubSitePlugin.resolveAuthorCandidateUrls(request, PornhubSitePlugin.BASE_URL)
-        var fallbackEmptyPage: FeedPage? = null
         for (candidateUrl in candidates) {
             val (response, html) = try {
                 VideoSiteSupport.fetchHtml(
@@ -95,6 +95,7 @@ internal fun buildPornhubFeedSource(
                     siteId = SiteId.PORNHUB,
                     url = candidateUrl,
                     rateLimitBackoffMs = rateLimitBackoffMs,
+                    recognizesPage = PornhubParser::recognizesPage,
                 )
             } catch (_: SiteException.NotFound) {
                 continue
@@ -106,8 +107,8 @@ internal fun buildPornhubFeedSource(
             }
             val doc = Jsoup.parse(html, candidateUrl)
             val items = PornhubSitePlugin.parseCards(doc, PornhubSitePlugin.BASE_URL)
-            val total = PornhubSitePlugin.totalPages(doc, current)
             if (items.isNotEmpty()) {
+                val total = PornhubSitePlugin.totalPages(doc, current)
                 val filtered = VideoSiteSupport.applyLocalFilters(
                     items = items,
                     filters = request.advancedFilters,
@@ -123,20 +124,23 @@ internal fun buildPornhubFeedSource(
                     fromCache = response.fromCache,
                 )
             }
-            if (PornhubSitePlugin.looksEmpty(doc) && fallbackEmptyPage == null) {
-                fallbackEmptyPage = FeedPage(
-                    items = emptyList(),
-                    nextPage = null,
-                    hasMore = false,
-                    totalPages = total,
-                    title = PornhubSitePlugin.feedTitle(request),
-                    fromCache = response.fromCache,
-                )
-            }
         }
-        return fallbackEmptyPage
-            ?: throw SiteException.ParseError("Pornhub 未返回可识别的列表，站点可能已改版或要求登录", siteId = SiteId.PORNHUB)
+        return fallbackKeywordSearch(request)
     }
+
+    private suspend fun fallbackKeywordSearch(request: FeedRequest): FeedPage = try {
+        loadFeed(request.copy(scope = SearchScope.ALL))
+    } catch (_: SiteException.NotFound) {
+        emptyAuthorPage(request)
+    } catch (_: SiteException.ParseError) {
+        emptyAuthorPage(request)
+    }
+
+    private fun emptyAuthorPage(request: FeedRequest) = FeedPage(
+        items = emptyList(),
+        totalPages = 1,
+        title = PornhubSitePlugin.feedTitle(request),
+    )
 
     override fun supportedSorts(request: FeedRequest): List<FeedSort> = when {
         !request.query.isNullOrBlank() -> if (request.scope == SearchScope.AUTHOR) {

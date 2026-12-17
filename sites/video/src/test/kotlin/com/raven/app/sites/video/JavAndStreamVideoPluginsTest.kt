@@ -463,6 +463,16 @@ class JavAndStreamVideoPluginsTest {
             PornhubSitePlugin::class.java,
             Class.forName("com.raven.app.sites.video.PornhubParser"),
             Class.forName("com.raven.app.sites.video.VideoSiteSupport"),
+            Class.forName("com.raven.app.sites.video.VideoSiteResponse"),
+            Class.forName("com.raven.app.sites.video.R34vRoutes"),
+            Class.forName("com.raven.app.sites.video.MissavParser"),
+            Class.forName("com.raven.app.sites.video.JavMenuParser"),
+            JavMenuSitePlugin::class.java,
+            Class.forName("com.raven.app.sites.video.LeakGalleryParser"),
+            LeakGallerySitePlugin::class.java,
+            MxFunsSitePlugin::class.java,
+            Class.forName("com.raven.app.sites.video.HohojParser"),
+            Class.forName("com.raven.app.sites.video.CospieParser"),
         )
         val violations = mutableListOf<String>()
         var checkedCount = 0

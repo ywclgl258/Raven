@@ -6,6 +6,7 @@ import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.HomeFeed
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
@@ -26,6 +27,7 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.appendPageQuery
 import com.raven.app.core.sitespi.numberedFeedPage
+import java.util.Locale
 import org.jsoup.nodes.Document
 
 class JavMenuSitePlugin(private val http: HttpClientAdapter) :
@@ -48,9 +50,16 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
             if (page <= 1) throw e
             return emptyList()
         }
-        if (resolve(doc.location()) != resolve(url)) throw SiteException.ParseError("JavMenu 目录跳转到了其他页面", id)
+        val actual = resolve(doc.location())
+        if (actual != resolve(url)) {
+            if (page > 1 && resolvedPage(actual)?.let { it < page } == true) return emptyList()
+            throw SiteException.ParseError("JavMenu 目录跳转到了其他页面", id)
+        }
         val entries = JavMenuParser.directory(doc, folder.targetPrefix)
-        if (entries.isEmpty()) throw SiteException.ParseError("未识别 JavMenu 目录条目", id)
+        if (entries.isEmpty()) {
+            if (page > 1) return emptyList()
+            throw SiteException.ParseError("未识别 JavMenu 目录条目", id)
+        }
         val term = query?.trim().orEmpty()
         return entries.filter { it.title.contains(term, true) || it.id.contains(term, true) }
     }
@@ -63,7 +72,21 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val url = feedUrl(request) ?: throw SiteException.Unsupported("JavMenu 列表路由不可用", id)
         val (document, fromCache) = fetchPage(url)
-        if (resolve(document.location()) != resolve(url)) throw SiteException.ParseError("JavMenu 返回的列表不匹配", id)
+        val query = request.query?.trim().orEmpty()
+        val expected = resolve(url)
+        val actual = resolve(document.location())
+        if (actual != expected) {
+            val normalizedRedirect = query.isNotEmpty() &&
+                expected is ResolvedLink.Feed && actual is ResolvedLink.Feed &&
+                expected.request.page == actual.request.page &&
+                normalizeQuery(expected.request.query) == normalizeQuery(actual.request.query)
+            if (!normalizedRedirect) {
+                if (query.isNotEmpty() && expected is ResolvedLink.Feed && actual is ResolvedLink.Video) {
+                    return searchRedirectPage(document, actual, request, fromCache)
+                }
+                throw SiteException.ParseError("JavMenu 返回的列表不匹配", id)
+            }
+        }
         val title = request.query?.trim()?.takeIf(String::isNotEmpty)
             ?: feeds[request.section ?: DEFAULT_SECTION]?.title
         val items = JavMenuParser.feed(document).map { item ->
@@ -140,7 +163,33 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
             acceptsUrl = { JavMenuParser.siteUri(it) != null }, allowCookies = false,
         )
 
+    private fun resolvedPage(link: ResolvedLink?): Int? = when (link) {
+        is ResolvedLink.Feed -> link.request.page
+        is ResolvedLink.Directory -> JavMenuParser.siteUri(link.canonicalUrl)
+            ?.let { VideoSiteSupport.queryParam(it, "page")?.toIntOrNull() ?: 1 }
+        else -> null
+    }
+
+    private fun searchRedirectPage(
+        document: Document,
+        link: ResolvedLink.Video,
+        request: FeedRequest,
+        fromCache: Boolean,
+    ): FeedPage {
+        val title = HtmlUrlCleaner.cleanText(document.selectFirst("h1")?.text().orEmpty()).ifBlank { link.id }
+        val cover = document.selectFirst("meta[property=og:image]")?.attr("content").orEmpty()
+        val item = MediaItem(
+            siteId = id, id = link.id, url = link.canonicalUrl, kind = MediaKind.VIDEO,
+            title = title, coverUrl = cover,
+        )
+        return numberedFeedPage(listOf(item), request.page, null, request.query?.trim(), fromCache)
+    }
+
+    private fun normalizeQuery(raw: String?): String =
+        raw.orEmpty().trim().replace(whitespaceRegex, " ").lowercase(Locale.ROOT)
+
     companion object {
+        private val whitespaceRegex = Regex("\\s+")
         private const val DEFAULT_SECTION = "censored"
         private const val SEARCH = "/search"
         private val SECTIONS = linkedMapOf("censored" to "有码", "uncensored" to "无码", "western" to "欧美", "fc2" to "FC2")

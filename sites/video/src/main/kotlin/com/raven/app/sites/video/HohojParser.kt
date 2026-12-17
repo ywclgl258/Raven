@@ -26,6 +26,23 @@ internal object HohojParser {
     private val hlsLoad = Regex("""\bhls\.loadSource\(\s*videoSrc\s*\)""")
     private val hlsAttach = Regex("""\bhls\.attachMedia\(\s*video\s*\)""")
     private val pageCall = Regex("""(?:javascript:\s*)?changePage\(\s*([0-9]+)\s*\)\s*;?""")
+    private val emptyMarkers = listOf(
+        "找不到", "沒有找到", "没有找到", "無結果", "无结果", "暫無", "暂无", "no results", "nothing found",
+    )
+
+    fun recognizesPage(html: String): Boolean {
+        if (html.contains("Just a moment", ignoreCase = true) ||
+            html.contains("Checking your browser", ignoreCase = true) ||
+            html.contains("cf-mitigated", ignoreCase = true)
+        ) return false
+        return html.contains("video-item", ignoreCase = true) ||
+            html.contains("video-list", ignoreCase = true) ||
+            html.contains("main_ctg", ignoreCase = true) ||
+            html.contains("pagination", ignoreCase = true) ||
+            html.contains("video?id=", ignoreCase = true) ||
+            html.contains("changePage(", ignoreCase = true) ||
+            emptyMarkers.any { html.contains(it, ignoreCase = true) }
+    }
 
     fun parseCards(doc: Document): List<MediaItem> = doc.select(".video-item > a[href]")
         .mapNotNull(::parseCard)
@@ -48,8 +65,12 @@ internal object HohojParser {
         )
     }
 
-    fun isEmptyListing(doc: Document): Boolean =
-        doc.selectFirst(".video-list") != null && doc.selectFirst(".video-item") == null
+    fun isEmptyListing(doc: Document): Boolean {
+        if (doc.selectFirst(".video-item") != null) return false
+        if (doc.selectFirst(".video-list") != null) return true
+        val text = doc.text()
+        return emptyMarkers.any { text.contains(it, ignoreCase = true) }
+    }
 
     fun lastPage(doc: Document): Int? = doc.select("ul.pagination a.page-link").mapNotNull { link ->
         listOf(link.attr("onclick"), link.attr("href")).firstNotNullOfOrNull { action ->

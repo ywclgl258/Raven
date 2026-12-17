@@ -34,7 +34,7 @@ internal object VideoSiteParsing {
         parseQueryParams(uri)[name]?.firstOrNull()
 
     fun pathSegments(uri: URI): List<String> =
-        HtmlUrlCleaner.decodePathSegments(uri.rawPath, plusAsSpace = true)
+        HtmlUrlCleaner.decodePathSegments(uri.rawPath, plusAsSpace = false)
 
     fun parseDurationSeconds(raw: String?): Int? {
         val text = HtmlUrlCleaner.cleanText(raw.orEmpty())

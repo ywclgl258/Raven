@@ -20,7 +20,7 @@ internal class HanimeDetailSections(private val doc: Document, private val baseU
         .distinct()
         .map { tag ->
             TagRef(
-                slug = hanimeSlug(tag),
+                slug = tag,
                 label = tag,
                 url = "${baseUrl.trimEnd('/')}/search?tags[]=${HtmlUrlCleaner.encodeQueryParam(tag)}",
             )
@@ -60,7 +60,7 @@ internal class HanimeDetailSections(private val doc: Document, private val baseU
             .ifBlank { "${baseUrl.trimEnd('/')}/search?brands[]=${HtmlUrlCleaner.encodeQueryParam(artistName)}" }
         return listOf(
             AuthorRef(
-                id = hanimeSlug(artistName),
+                id = artistName,
                 name = artistName,
                 role = "brand",
                 url = artistUrl,

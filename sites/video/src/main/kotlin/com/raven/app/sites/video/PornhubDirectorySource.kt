@@ -34,6 +34,7 @@ internal fun buildPornhubDirectorySource(
             siteId = SiteId.PORNHUB,
             url = url,
             rateLimitBackoffMs = rateLimitBackoffMs,
+            recognizesPage = PornhubParser::recognizesPage,
         )
         val doc = Jsoup.parse(html, url)
         val entries = doc.select("a[href*=$segment]").mapNotNull { a ->

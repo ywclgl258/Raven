@@ -23,14 +23,28 @@ internal object JavMenuParser {
     val coverHosts = setOf("c0.jdbstatic.com", "pp2.xbp261111.top", "666.9989641.xyz", "pic.sex8sex844.com", "fmtu.sl2025p.com")
     private const val CARD = ".video-list-item .card"
     private const val PLAYER = "#primary-player video#seo-main-video"
-    private val emptyResultText = setOf("no results", "no results found", "no videos found", "未找到影片", "未找到视频", "沒有搜尋結果")
+    private val emptyResultMarkers = listOf(
+        "没有找到", "沒有找到", "找不到", "无结果", "無結果", "暂无", "暫無",
+        "no results", "nothing found", "not found",
+    )
     val archiveKey = Regex("[A-Za-z0-9_-]{1,80}")
     private val workCode = Regex("[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+")
     private val siteId get() = SiteId.JAVMENU
 
-    fun recognizesPage(html: String): Boolean = html.contains("id=\"seo-main-video\"") ||
-        (html.contains("video-list-item") && (html.contains("card-title") || html.contains("rank-img-wrapper"))) ||
-        html.contains("series-card-text")
+    fun recognizesPage(html: String): Boolean {
+        if (html.contains("Just a moment", ignoreCase = true) ||
+            html.contains("Checking your browser", ignoreCase = true) ||
+            html.contains("cf-mitigated", ignoreCase = true)
+        ) return false
+        return html.contains("id=\"seo-main-video\"") ||
+            (html.contains("video-list-item") && (html.contains("card-title") || html.contains("rank-img-wrapper"))) ||
+            html.contains("series-card-text") ||
+            html.contains("page-content") ||
+            html.contains("name=\"wd\"") ||
+            html.contains("search?wd=") ||
+            html.contains("display-5") ||
+            html.contains("og:url")
+    }
 
     fun directory(doc: Document, prefix: String): List<DirectoryEntry> =
         doc.select(".page-content .card").mapNotNull { card ->
@@ -52,8 +66,11 @@ internal object JavMenuParser {
     fun feed(document: Document): List<MediaItem> {
         val cards = cards(document)
         if (cards.isNotEmpty()) return cards
-        val emptyResult = document.select(".page-content p, .page-content .alert, .page-content .no-results").any {
-            it.text().trim().trimEnd('.', '。').lowercase(Locale.ROOT) in emptyResultText
+        val emptyResult = document.select(
+            ".page-content p, .page-content .alert, .page-content .no-results, .page-content h1, .page-content h2, .page-content h3",
+        ).any { node ->
+            val text = node.text().trim().lowercase(Locale.ROOT)
+            emptyResultMarkers.any { text.contains(it) }
         }
         if (!emptyResult) {
             throw SiteException.ParseError("JavMenu 未返回可识别的视频列表", siteId)

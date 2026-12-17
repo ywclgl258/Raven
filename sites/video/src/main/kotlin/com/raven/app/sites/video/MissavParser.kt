@@ -13,6 +13,20 @@ import org.jsoup.nodes.Element
  */
 internal object MissavParser {
     private val pageParamRegex = Regex("[?&]page=(\\d+)")
+    private val emptyMarkers = listOf("沒有找到", "没有找到", "找不到", "暫無", "暂无", "No results")
+
+    fun recognizesPage(html: String): Boolean {
+        if (html.contains("Just a moment", ignoreCase = true) ||
+            html.contains("Checking your browser", ignoreCase = true) ||
+            html.contains("cf-mitigated", ignoreCase = true)
+        ) return false
+        return html.contains("thumbnail group", ignoreCase = true) ||
+            html.contains("window.searchQuery", ignoreCase = true) ||
+            MissavRecombeeSearch.isRecombeeSearchPage(html) ||
+            html.contains("/genres/", ignoreCase = true) ||
+            html.contains("<h1", ignoreCase = true) ||
+            emptyMarkers.any { html.contains(it, ignoreCase = true) }
+    }
 
     fun parseCards(
         doc: Document,
@@ -58,9 +72,7 @@ internal object MissavParser {
     fun looksEmpty(doc: Document): Boolean {
         if (parseCards(doc).isNotEmpty()) return false
         val text = doc.text()
-        return text.contains("沒有找到", ignoreCase = true) ||
-            text.contains("没有找到", ignoreCase = true) ||
-            text.contains("No results", ignoreCase = true) ||
+        return emptyMarkers.any { text.contains(it, ignoreCase = true) } ||
             MissavRecombeeSearch.isRecombeeSearchPage(doc.outerHtml()) ||
             doc.html().contains("window.searchQuery")
     }

@@ -74,6 +74,12 @@ private class Huazi(http: HttpClientAdapter) : AnimeSite(
     }
 
     private fun response(body: String): JsonObject {
+        if (body.trimStart().startsWith("<")) {
+            if (VideoSiteSupport.isChallengeHtml(body) || "验证码" in body || "系统安全验证" in body) {
+                throw SiteException.Forbidden(true, "花子动漫要求在原站完成验证", id)
+            }
+            throw SiteException.ParseError("番剧数据解析失败", id)
+        }
         val json = parseJson(body)
         if (json.safeInt("code") == 4001 || "验证码" in json.safeString("message")) {
             throw SiteException.Forbidden(true, "花子动漫要求在原站完成验证", id)
@@ -99,12 +105,15 @@ private class Huazi(http: HttpClientAdapter) : AnimeSite(
             if (type == null) "items?" else "items?typeId=$type&"
         }
         val (data, cached) = catalog("${route}page=$page&pageSize=24")
-        val list = data.safeArray("list") ?: throw SiteException.ParseError("未找到番剧列表", id)
+        val rawList = data.safeArray("list")
+        val total = data.safeInt("total") ?: rawList?.size ?: 0
+        if (rawList == null && total > 0) throw SiteException.ParseError("未找到番剧列表", id)
+        val list = rawList.orEmpty()
         val items = list.mapNotNull { (it as? JsonObject)?.let(::card) }.distinctBy { it.id }
         if (list.isNotEmpty() && items.isEmpty()) throw SiteException.ParseError("番剧列表格式异常", id)
         val size = data.safeInt("pageSize")?.takeIf { it > 0 } ?: 24
-        val total = data.safeInt("total") ?: list.size
-        return numberedFeedPage(items, page, (total - 1) / size + 1, query.ifBlank { section?.title }, cached)
+        val totalPages = if (total <= 0) 1 else (total - 1) / size + 1
+        return numberedFeedPage(items, page, totalPages, query.ifBlank { section?.title }, cached)
     }
 
     private fun card(data: JsonObject): MediaItem? {

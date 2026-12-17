@@ -16,9 +16,15 @@ internal object VideoSiteResponse {
         "class=\"content",
         "video-card",
         "video-item-container",
+        "video-item",
+        "video-list-item",
         "video-img-box",
         "pcVideoListItem",
         "thumbnail group",
+        "id=\"ng-state\"",
+        "<app-search",
+        "app-medias-album",
+        "class=\"grid",
     )
 
     private val regionNotice = Regex(
@@ -45,7 +51,7 @@ internal object VideoSiteResponse {
         if (body.contains("Checking your browser", ignoreCase = true)) return true
         if (body.contains("Just a moment", ignoreCase = true)) return true
         if (body.contains("cf-mitigated", ignoreCase = true)) return true
-        if (body.contains("DDoS-Guard", ignoreCase = true) && !body.contains("class=\"thumbs")) return true
+        if (body.contains("DDoS-Guard", ignoreCase = true) && !hasPageContent(body)) return true
         if (body.contains("challenge-platform", ignoreCase = true) && !hasPageContent(body)) return true
         return false
     }

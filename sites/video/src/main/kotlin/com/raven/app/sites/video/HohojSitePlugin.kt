@@ -7,6 +7,7 @@ import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
@@ -45,7 +46,9 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
         override suspend fun loadFeed(request: FeedRequest): FeedPage {
             val category = HohojParser.categoryFromKey(request.category)
             val url = feedUrl(request, category)
-            val (response, html) = VideoSiteSupport.fetchHtml(http, id, url)
+            val (response, html) = VideoSiteSupport.fetchHtml(
+                http, id, url, recognizesPage = HohojParser::recognizesPage,
+            )
             val doc = Jsoup.parse(html, url)
             val items = HohojParser.parseCards(doc)
             if (items.isEmpty() && !HohojParser.isEmptyListing(doc)) {
@@ -63,16 +66,18 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
             )
         }
 
-        override fun supportedSorts(request: FeedRequest): List<FeedSort> =
-            when (request.section) {
-                LATEST.id -> listOf(FeedSort.NEWEST)
-                in TYPES -> listOf(FeedSort.DEFAULT, FeedSort.NEWEST)
-                else -> listOf(FeedSort.DEFAULT)
-            }
+        override fun supportedSorts(request: FeedRequest): List<FeedSort> = when {
+            !request.query.isNullOrBlank() -> listOf(FeedSort.DEFAULT, FeedSort.NEWEST)
+            request.section == LATEST.id -> listOf(FeedSort.NEWEST)
+            request.section in TYPES -> listOf(FeedSort.DEFAULT, FeedSort.NEWEST)
+            else -> listOf(FeedSort.DEFAULT)
+        }
     }
 
     override val searchSource: SearchSource = object : SearchSource {
         override suspend fun search(request: FeedRequest): FeedPage = feedSource.loadFeed(request)
+        override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> =
+            listOf(FeedSort.DEFAULT, FeedSort.NEWEST)
     }
 
     override val directorySource: DirectorySource = object : DirectorySource {
@@ -80,7 +85,9 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
 
         override suspend fun loadDirectory(section: String, page: Int, query: String?): List<DirectoryEntry> {
             if (section != CATEGORIES.id || page > 1) return emptyList()
-            val (_, html) = VideoSiteSupport.fetchHtml(http, id, "$BASE_URL/")
+            val (_, html) = VideoSiteSupport.fetchHtml(
+                http, id, "$BASE_URL/", recognizesPage = HohojParser::recognizesPage,
+            )
             val entries = HohojParser.parseCategories(Jsoup.parse(html, BASE_URL))
             val keyword = query?.trim().orEmpty()
             return entries.filter { it.title.contains(keyword, ignoreCase = true) }

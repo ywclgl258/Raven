@@ -25,6 +25,8 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.add
 
+internal data class MissavRecombeePage(val items: List<MediaItem>, val hasMore: Boolean)
+
 /**
  * Fallback client-side Recombee search used by MissAV search pages when server-side HTML renders
  * only the Alpine.js/Recombee container (`window.recombeeClient.send(new recombee.SearchItems(...))`).
@@ -50,11 +52,20 @@ internal class MissavRecombeeSearch(
         html: String,
         assetOrigin: String,
         mirrors: List<String>,
-    ): List<MediaItem> = suspendRunCatching {
-        val config = resolveConfig(html, assetOrigin) ?: return@suspendRunCatching emptyList()
+    ): List<MediaItem> = searchPage(query, page, html, assetOrigin, mirrors).items
+
+    suspend fun searchPage(
+        query: String,
+        page: Int,
+        html: String,
+        assetOrigin: String,
+        mirrors: List<String>,
+    ): MissavRecombeePage = suspendRunCatching {
+        val config = resolveConfig(html, assetOrigin) ?: return@suspendRunCatching MissavRecombeePage(emptyList(), false)
         val normalizedQuery = query.trim()
-        if (normalizedQuery.isEmpty()) return@suspendRunCatching emptyList()
+        if (normalizedQuery.isEmpty()) return@suspendRunCatching MissavRecombeePage(emptyList(), false)
         val previousId = if (page > 1) synchronized(recommIds) { recommIds[normalizedQuery to (page - 1)] } else null
+        if (page > 1 && previousId.isNullOrBlank()) return@suspendRunCatching MissavRecombeePage(emptyList(), false)
         val (path, payload) = buildRequestSpec(config.database, normalizedQuery, previousId)
         val ts = (clockMs() / 1_000L).coerceAtLeast(1L)
         val unsigned = "$path?frontend_timestamp=$ts"
@@ -79,12 +90,12 @@ internal class MissavRecombeeSearch(
         )
         if (!response.isSuccessful) {
             RavenLog.w(TAG, "Recombee search HTTP ${response.code}")
-            return@suspendRunCatching emptyList()
+            return@suspendRunCatching MissavRecombeePage(emptyList(), false)
         }
         parseSearchResponse(response.bodyText(), normalizedQuery, page, extractCdnOrigin(html), mirrors)
     }.onFailure { error ->
         RavenLog.w(TAG, "Recombee search unavailable: ${error.javaClass.simpleName}")
-    }.getOrElse { emptyList() }
+    }.getOrElse { MissavRecombeePage(emptyList(), false) }
 
     private suspend fun resolveConfig(html: String, assetOrigin: String): RecombeeConfig? {
         cachedConfig?.let { return it }
@@ -145,14 +156,15 @@ internal class MissavRecombeeSearch(
         page: Int,
         cdnOrigin: String,
         mirrors: List<String>,
-    ): List<MediaItem> {
+    ): MissavRecombeePage {
         val root = json.parseToJsonElement(body).jsonObject
         val recommId = root["recommId"]?.jsonPrimitive?.content.orEmpty()
         if (recommId.isNotBlank()) {
             synchronized(recommIds) { recommIds[normalizedQuery to page] = recommId }
         }
-        val recomms = root["recomms"]?.jsonArray ?: return emptyList()
-        return recomms.mapNotNull { elem ->
+        val recomms = root["recomms"]?.jsonArray ?: return MissavRecombeePage(emptyList(), false)
+        val rawCount = recomms.size
+        val items = recomms.mapNotNull { elem ->
             val obj = elem.jsonObject
             val id = obj["id"]?.jsonPrimitive?.content?.trim().orEmpty()
             if (id.isBlank()) return@mapNotNull null
@@ -183,6 +195,7 @@ internal class MissavRecombeeSearch(
                 extra = buildMap { if (!badge.isNullOrBlank()) putVideoBadge(badge) },
             )
         }
+        return MissavRecombeePage(items, rawCount >= PAGE_SIZE)
     }
 
     private fun parseConfigFromText(text: String): RecombeeConfig? {

@@ -76,6 +76,7 @@ internal fun buildHanimeFeedSource(
             allowCache = account == null,
             authEpoch = account?.authEpoch,
             rateLimitBackoffMs = rateLimitBackoffMs,
+            recognizesPage = HanimeParser::recognizesPage,
         )
         val doc = Jsoup.parse(html, url)
         account?.verifyResponse(url, response, doc)
@@ -199,6 +200,7 @@ internal fun buildHanimeVideoSource(
             siteId = SiteId.HANIME1,
             url = target,
             rateLimitBackoffMs = rateLimitBackoffMs,
+            recognizesPage = HanimeParser::recognizesPage,
         )
         return HanimeSitePlugin.parseDetail(Jsoup.parse(html, target), target, HanimeSitePlugin.BASE_URL)
     }

@@ -72,7 +72,7 @@ private fun collectHanimeParams(
         params["genre"] = filterCategory
     }
     val filterBrand = f.brand?.trim().orEmpty()
-    if (filterBrand.isNotEmpty()) {
+    if (filterBrand.isNotEmpty() && params["brands[]"] == null) {
         params["brands[]"] = filterBrand
     }
     val filterYear = f.year
@@ -83,18 +83,22 @@ private fun collectHanimeParams(
     if (filterMonth != null && filterMonth > 0) {
         params["month"] = "$filterMonth 月"
     }
-    val minMinutes = f.minDurationMinutes ?: 0
-    val maxMinutes = f.maxDurationMinutes ?: 0
-    if (minMinutes > 0) {
-        params["duration"] = "$minMinutes 分鐘 +"
-    } else if (maxMinutes > 0) {
-        params["duration"] = "0 - $maxMinutes 分鐘"
+    val minMinutes = f.minDurationMinutes?.takeIf { it > 0 } ?: 0
+    val maxMinutes = f.maxDurationMinutes?.takeIf { it > 0 } ?: 0
+    when {
+        minMinutes > 0 && maxMinutes >= minMinutes -> params["duration"] = "$minMinutes - $maxMinutes 分鐘"
+        minMinutes > 0 -> params["duration"] = "$minMinutes 分鐘 +"
+        maxMinutes > 0 -> params["duration"] = "0 - $maxMinutes 分鐘"
     }
 
     f.includeTags.map { it.trim() }.filter { it.isNotEmpty() }.forEach { tagValues.add(it) }
 
     val mappedSort = sortToHanime(request.sort)
-    if (mappedSort.isNotEmpty() && (params["sort"] == null || section.isEmpty() || section == "recent")) {
+    val sectionDefaultSort = section.takeIf { it.isNotEmpty() }
+        ?.let { id -> HanimeSitePlugin.DESCRIPTOR.sections.firstOrNull { it.id == id }?.defaultSort }
+    val explicitSort = request.sort != FeedSort.DEFAULT &&
+        (sectionDefaultSort == null || request.sort != sectionDefaultSort)
+    if (mappedSort.isNotEmpty() && (explicitSort || params["sort"] == null || section.isEmpty() || section == "recent")) {
         params["sort"] = mappedSort
     }
     if (params["genre"] == null && params["query"] == null && tagValues.isEmpty() && params["sort"] == null) {
