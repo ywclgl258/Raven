@@ -8,6 +8,7 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SiteHttpResponse
 import kotlinx.coroutines.test.runTest
@@ -470,6 +471,7 @@ class HitomiSitePluginTest {
     @Test
     fun `hitomi formats multi-word and hyphenated excludeTags with underscores and declares capabilities`() {
         val plugin = HitomiSitePlugin(FakeHttpClientAdapter())
+        assertEquals(SiteNetworkProfile.DEFAULT_MOBILE_UA, plugin.descriptor.networkProfile.userAgent)
         assertTrue(plugin.descriptor.hasCapability(SiteCapability.LISTING_TAGS))
         assertTrue(plugin.descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS))
         assertTrue(SearchScope.entries.all { plugin.searchSource.supportsExcludeTags(it) })

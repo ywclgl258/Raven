@@ -81,7 +81,7 @@ flowchart LR
   - `sections: List<SiteSectionSpec>` 声明频道 ID、默认排序、分类、媒体类型与目录属性。`featuredSectionIds` 排列首页快捷入口，`requiresAuth` 标明单个频道的账号要求，`groupTitle` 为一组相关内容频道设置名称。
   - `feedSorts`、`searchScopes` 和 `supportedFilters` 提供排序、搜索范围与筛选选项。`accessNote` 说明访问条件。
   - `nativeTagSettingsUrl` 指向站点账号中的原站标签设置。E-Hentai 和 ExHentai 的账号入口打开各自的 `/mytags` 页面。单站搜索根据 `SearchSource.supportsExcludeTags(scope)` 提供排除标签，并由站点处理参数。
-  - `networkProfile: SiteNetworkProfile`：指定 `userAgent`（默认 `DEFAULT_MOBILE_UA`、桌面 `DESKTOP_WINDOWS_UA`、API `RAVEN_API_UA`）、`referer`、`mediaReferer`、`apiBase`、`apiHosts`、`mediaDomains`、`pageIntervalMs`（默认 `400L`）、`imageIntervalMs`（默认 `150L`）、`disableFeedSnapshot`（`ExHentai` 为 `true`）、`requiresAuthGate`。
+  - `networkProfile: SiteNetworkProfile`：指定 `userAgent`（默认 `DEFAULT_MOBILE_UA`、桌面 `DESKTOP_WINDOWS_UA`）、`referer`、`mediaReferer`、`apiBase`、`apiHosts`、`mediaDomains`、`pageIntervalMs`（默认 `400L`）、`imageIntervalMs`（默认 `150L`）、`disableFeedSnapshot`（`ExHentai` 为 `true`）、`requiresAuthGate`。
 
 ### 1.2 能力接口速查
 
@@ -319,7 +319,7 @@ JAV.GURU、Xasiat、Cospie、CosersLove 只读取详情 HTML 已有的作品卡�
 
 | `SiteId` | 实现 | 主机 | 认证模式 | 能力 | 维护要点 |
 |---|---|---|---|---|---|
-| `ehentai` | `EhentaiSitePlugin.kt` | `e-hentai.org`；媒体：`*.ehgt.org`, `*.hath.network` | `WebViewCookie`（可选登录） | `Feed`, `Gallery`, `Search`, `Link`, `Auth` | 共享 `EhSharedEngine`；UA 用 `RAVEN_API_UA`；默认注入 `nw=1`；分类采用位掩码 `f_cats = 1023 xor categoryBit`；列表强制 `inline_set=dm_l` 并通过 `a#unext[href]` 游标翻页；详情分页预览缓存（`previewPageCache` 64 桶）；支持 `fullimg.php` 原图、`509.gif` 配额检测、`rejectCrossHostImageRedirect = true` 与 `?nl=<token>` 换线自愈 |
+| `ehentai` | `EhentaiSitePlugin.kt` | `e-hentai.org`；媒体：`*.ehgt.org`, `*.hath.network` | `WebViewCookie`（可选登录） | `Feed`, `Gallery`, `Search`, `Link`, `Auth` | 共享 `EhSharedEngine`；UA 用标准移动浏览器 UA；默认注入 `nw=1`；分类采用位掩码 `f_cats = 1023 xor categoryBit`；列表强制 `inline_set=dm_l` 并通过 `a#unext[href]` 游标翻页；详情分页预览缓存（`previewPageCache` 64 桶）；支持 `fullimg.php` 原图、`509.gif` 配额检测、`rejectCrossHostImageRedirect = true` 与 `?nl=<token>` 换线自愈 |
 | `exhentai` | `ExhentaiSitePlugin.kt` | `exhentai.org`；媒体：`*.ehgt.org`, `*.hath.network` | `WebViewCookie`（要求本人登录） | `Feed`, `Gallery`, `Search`, `Link`, `Auth` | 共享 `EhSharedEngine`；导入 Cookie 前**必须实测能拉取并解析真实画廊列表**才持久化，防止 Sad Panda / 白屏脏会话写入；401/403、重定向循环（`ProtocolException("follow-up")`）或缺少 `.itg`/`#gn`/`#img` 均转为 `SiteException.AuthRequired`；详情预览与列表缩略图解析时将 `exhentai.org/t/` 与 `s.exhentai.org/t/` 改写为无需 Cookie 的 `ehgt.org` 镜像路径 |
 | `nhentai` | `NhentaiSitePlugin.kt` | `nhentai.net`；媒体：`*.nhentai.net`（动态下发） | `None` | `Feed`, `Gallery`, `Search`, `Link` | 评论使用单独的分页接口，列表保留日文原题。公共 `/api/v2/` REST API（`Cache-Control: no-cache`），使用标准移动浏览器 UA；API JSON 采用 60 秒 LRU 缓存与互斥串行请求，列表/图片按站点配置分别间隔 1 秒与 300ms（`paceImageHosts` 将 `*.nhentai.net` 图床纳入站点图片节流），429 冷却 60 秒；调用 `/api/v2/cdn`（30 分钟缓存）并严格正则白名单 `^[it]\\d*\\.nhentai\\.net$` 校验图片与缩略图主机；路径经 `HtmlUrlCleaner.deduplicateImageExtension` 消除 `.webp.webp` 并校验 `^galleries/<mediaId>/...`；`CHINESE_AND_JAPANESE` 通过 `DualLanguageMerger` 合并中文与 `-language:chinese` 日文流；图页换线/重试复用缓存的画廊与 CDN 列表，不再重复请求 API |
 | `hitomi` | `HitomiSitePlugin.kt` | `hitomi.la`；API/索引：`ltn.gold-usergeneratedcontent.net`；媒体：`*.gold-usergeneratedcontent.net` | `None` | `Feed`, `Gallery`, `Search`, `Link` | 纯二进制静态索引协议：**零远程 JS 执行**。分页通过 HTTP 206 `Range` 请求读取 4 字节大端 `.nozomi`（每次 `12 * 4 = 48B`，校验 `Content-Range`）；关键词检索使用 `SHA-256` 前 4 字节遍历 464B 磁盘 B-Tree（上限 16 层 + 环检测）；`gg.js` 仅用正则提取 `b` 前缀、`var o` 与 `case` 桶映射（10 分钟缓存），算出 `w{1+server}`/`atn` 或 `btn` URL；元数据并发 `Semaphore(3)` |

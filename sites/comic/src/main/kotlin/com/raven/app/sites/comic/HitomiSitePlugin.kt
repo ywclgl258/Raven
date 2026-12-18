@@ -178,7 +178,7 @@ class HitomiSitePlugin @JvmOverloads constructor(
             searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR, SearchScope.CHARACTER),
             supportedFilters = SUPPORTED_FILTERS,
             networkProfile = SiteNetworkProfile(
-                userAgent = SiteNetworkProfile.RAVEN_API_UA,
+                userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
                 referer = "https://hitomi.la/",
                 mediaReferer = "https://hitomi.la/",
                 apiBase = CDN_BASE,

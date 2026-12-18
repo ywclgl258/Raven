@@ -8,6 +8,7 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.ResolvedLink
@@ -115,6 +116,8 @@ class EhSitesPluginTest {
         assertTrue(eh.descriptor.hasCapability(SiteCapability.COOKIE_IMPORT))
         assertFalse(eh.authProvider.requiresAuthGate)
         assertTrue(ex.authProvider.requiresAuthGate)
+        assertEquals(SiteNetworkProfile.DEFAULT_MOBILE_UA, eh.descriptor.networkProfile.userAgent)
+        assertEquals(SiteNetworkProfile.DEFAULT_MOBILE_UA, ex.descriptor.networkProfile.userAgent)
         assertTrue(ex.descriptor.networkProfile.requiresAuthGate)
         assertTrue(ex.descriptor.networkProfile.disableFeedSnapshot)
         assertTrue(eh.gallerySource.rejectCrossHostImageRedirect)

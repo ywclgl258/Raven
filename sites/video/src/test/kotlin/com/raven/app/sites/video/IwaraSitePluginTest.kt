@@ -8,6 +8,7 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
@@ -104,6 +105,7 @@ class IwaraSitePluginTest {
         val store = InMemorySiteSessionStore()
         store.saveBearerToken(SiteId.IWARA, "jwt_secret_token", "alice")
         val plugin = IwaraSitePlugin(FakeHttpClientAdapter(), store)
+        assertEquals(SiteNetworkProfile.DEFAULT_MOBILE_UA, plugin.descriptor.networkProfile.userAgent)
 
         val apiHeaders = plugin.authProvider.decorateRequestHeaders(
             SiteHttpRequest(url = "https://apiq.iwara.tv/subscriptions/videos", siteId = SiteId.IWARA),

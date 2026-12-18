@@ -39,6 +39,14 @@ class SiteGuideContractTest {
     }
 
     @Test
+    fun allLivePluginsUseStandardBrowserUserAgent() {
+        plugins.forEach { plugin ->
+            val ua = plugin.descriptor.networkProfile.userAgent
+            assertTrue("${plugin.id.value} UA must look like a browser: $ua", ua.startsWith("Mozilla/5.0 "))
+        }
+    }
+
+    @Test
     fun allMediaAndSearchDeclarationsHaveMatchingProviders() {
         plugins.forEach { p ->
             val d = p.descriptor

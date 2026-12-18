@@ -144,7 +144,7 @@ class IwaraSitePlugin @JvmOverloads constructor(
                 AdvancedFilterField.MONTH,
             ),
             networkProfile = SiteNetworkProfile(
-                userAgent = SiteNetworkProfile.RAVEN_API_UA,
+                userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
                 referer = "$BASE_URL/",
                 mediaReferer = "$BASE_URL/",
                 apiBase = API_BASE,

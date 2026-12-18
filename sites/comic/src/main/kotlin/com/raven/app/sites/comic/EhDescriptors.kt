@@ -53,7 +53,7 @@ internal fun ehBuildDescriptor(
     searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR, SearchScope.CHARACTER),
     supportedFilters = EhSharedEngine.SUPPORTED_FILTERS,
     networkProfile = SiteNetworkProfile(
-        userAgent = SiteNetworkProfile.RAVEN_API_UA,
+        userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
         referer = "https://$defaultHost/",
         mediaReferer = "https://$defaultHost/",
         mediaDomains = setOf("ehgt.org", "hath.network"),

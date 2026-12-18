@@ -4,6 +4,7 @@ import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
@@ -143,7 +144,7 @@ internal class CopynovelApiClient(
             httpClient.execute(
                 SiteHttpRequest(
                     url = uri.toString(), siteId = SiteId.COPYNOVEL, kind = SiteRequestKind.MEDIA,
-                    headers = mapOf("User-Agent" to "COPY/${dynamicConfig.appVersion}", "Accept" to "*/*"),
+                    headers = mapOf("User-Agent" to SiteNetworkProfile.DEFAULT_MOBILE_UA, "Accept" to "*/*"),
                     followRedirects = false, allowCookies = false, allowCache = true,
                     sessionScope = RequestSessionScope.ISOLATED,
                 ),
