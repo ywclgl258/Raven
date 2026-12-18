@@ -4,12 +4,16 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 
 /** Time window applied before aggregating [StatsUiState]. */
-enum class StatsTimeRange(val label: String, private val lookbackMs: Long?, internal val bucketDays: Int) {
-    ALL("全部", null, 14),
-    LAST_7_DAYS("近 7 天", 7L * DAY_MILLIS, 7),
-    LAST_30_DAYS("近 30 天", 30L * DAY_MILLIS, 30);
+enum class StatsTimeRange(val label: String, internal val bucketDays: Int) {
+    ALL("全部", 14),
+    LAST_7_DAYS("近 7 天", 7),
+    LAST_30_DAYS("近 30 天", 30);
 
-    internal fun startEpochMs(nowMs: Long): Long? = lookbackMs?.let { nowMs - it }
+    /** Start of the oldest UTC day bucket this range charts; ranges match those buckets. */
+    internal fun chartWindowStartEpochMs(nowMs: Long): Long =
+        Math.floorDiv(nowMs, DAY_MILLIS) * DAY_MILLIS - (bucketDays - 1L) * DAY_MILLIS
+
+    internal fun startEpochMs(nowMs: Long): Long? = if (this == ALL) null else chartWindowStartEpochMs(nowMs)
 }
 
 /** Per-site activity breakdown shown in [StatsScreen]. */

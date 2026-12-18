@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.ravenCardSurface
-import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /** Line chart of daily reading duration with tap-to-inspect pages. */
 @Composable
@@ -45,7 +45,7 @@ internal fun StatsReadingTrendCard(
                 label = "阅读分钟",
                 values = values,
                 color = colors.success,
-                valueFormatter = { minutes -> formatReadingDuration((minutes * 60_000f).roundToInt().toLong()) },
+                valueFormatter = { minutes -> formatReadingDuration((minutes * 60_000f).roundToLong()) },
             ),
         )
     }
@@ -98,7 +98,7 @@ internal fun StatsReadingKindCard(
             slices = slices,
             centerValue = "阅读",
             centerCaption = "",
-            valueFormatter = { value -> formatReadingDuration(value.roundToInt().toLong()) },
+            valueFormatter = { value -> formatReadingDuration(value.roundToLong()) },
         )
     }
 }

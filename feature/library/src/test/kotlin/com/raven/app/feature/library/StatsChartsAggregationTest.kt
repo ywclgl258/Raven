@@ -63,6 +63,15 @@ class StatsChartsAggregationTest {
         assertTrue(buildReadingKindShares(emptyList()).isEmpty())
     }
 
+    @Test
+    fun `rolling ranges align with their utc day buckets`() {
+        val today = Math.floorDiv(now, DAY_MILLIS) * DAY_MILLIS
+        assertEquals(today - 6L * DAY_MILLIS, StatsTimeRange.LAST_7_DAYS.startEpochMs(now))
+        assertEquals(today - 29L * DAY_MILLIS, StatsTimeRange.LAST_30_DAYS.startEpochMs(now))
+        assertEquals(today - 13L * DAY_MILLIS, StatsTimeRange.ALL.chartWindowStartEpochMs(now))
+        assertEquals(null, StatsTimeRange.ALL.startEpochMs(now))
+    }
+
     private fun dailyRow(mediaId: String, mediaKind: String, dayStartMs: Long, durationMs: Long, pagesRead: Int) =
         ReadingSessionDailyRow(
             siteId = SiteId.MANGACOPY.value,

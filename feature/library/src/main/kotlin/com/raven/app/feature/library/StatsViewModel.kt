@@ -66,9 +66,13 @@ class StatsViewModel(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val readingTimes = selectedRange.flatMapLatest { range ->
-        val since = range.startEpochMs(clock()) ?: 0L
+        val nowMs = clock()
+        val since = range.startEpochMs(nowMs) ?: 0L
         val books = readingTimeFlow(readingSessionRepository, since)
-        val daily = readingSessionRepository?.dailyReading(since = since, dayMillis = DAY_MILLIS) ?: flowOf(emptyList())
+        val daily = readingSessionRepository?.dailyReading(
+            since = range.chartWindowStartEpochMs(nowMs),
+            dayMillis = DAY_MILLIS,
+        ) ?: flowOf(emptyList())
         combine(books, daily) { snapshot, rows -> ReadingTimeSlice(range, snapshot, rows) }
     }
 

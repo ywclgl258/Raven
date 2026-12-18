@@ -46,6 +46,7 @@ import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenTabularMediumTextStyle
 import com.raven.app.core.designsystem.theme.tabular
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /** One slice of the donut chart; [value] is relative to the summed slice values. */
 internal data class StatsDonutSlice(
@@ -117,7 +118,7 @@ internal fun StatsDonutChart(
 internal fun StatsDonutLegend(
     slices: List<StatsDonutSlice>,
     modifier: Modifier = Modifier,
-    valueFormatter: (Float) -> String = { formatReadingDuration(it.roundToInt().toLong()) },
+    valueFormatter: (Float) -> String = { formatReadingDuration(it.roundToLong()) },
 ) {
     val colors = LocalRavenColors.current
     val total = slices.sumOf { it.value.toDouble() }.toFloat()
@@ -220,7 +221,7 @@ internal fun StatsDonutSummary(
     centerValue: String,
     centerCaption: String,
     modifier: Modifier = Modifier,
-    valueFormatter: (Float) -> String = { formatReadingDuration(it.roundToInt().toLong()) },
+    valueFormatter: (Float) -> String = { formatReadingDuration(it.roundToLong()) },
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -332,11 +333,26 @@ private fun StatsLineCanvas(
                 }
             }
             .semantics {
-                contentDescription = series.joinToString("，") { it.label } + " 趋势 " + points.size + " 个数据点"
+                contentDescription = statsLineDescription(points, series, valuesBySeries)
             },
     ) {
         drawStatsLines(points, series, valuesBySeries, maxValue, progress, selectedIndex, colors)
     }
+}
+
+private fun statsLineDescription(
+    points: List<StatsLinePoint>,
+    series: List<StatsLineSeries>,
+    valuesBySeries: List<List<Float>>,
+): String {
+    val header = series.joinToString("、") { it.label } + " 趋势，共 ${points.size} 个数据点"
+    val detail = points.mapIndexed { index, point ->
+        val values = series.mapIndexedNotNull { seriesIndex, item ->
+            valuesBySeries.getOrNull(seriesIndex)?.getOrNull(index)?.let { "${item.label} ${item.valueFormatter(it)}" }
+        }
+        "${point.label} ${values.joinToString(" ")}"
+    }.joinToString("；")
+    return "$header：$detail"
 }
 
 private data class StatsLineGeometry(
