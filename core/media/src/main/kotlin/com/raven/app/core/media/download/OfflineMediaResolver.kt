@@ -173,7 +173,9 @@ internal class OfflineMediaResolver(
     }
 
     private fun offlineFileManifest(row: DownloadItem): OfflineFileManifest {
-        val decoded = readOfflineFileManifest(row.localPath)
+        val decoded = readOfflineFileManifest(row.localPath)?.takeIf {
+            it.siteId == row.siteId.value && it.mediaId == row.mediaId && it.kind == row.kind.name
+        }
         val base = decoded ?: OfflineFileManifest(
             siteId = row.siteId.value,
             mediaId = row.mediaId,

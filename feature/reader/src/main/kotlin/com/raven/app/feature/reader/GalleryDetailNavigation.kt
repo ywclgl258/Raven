@@ -18,11 +18,17 @@ internal class GalleryDetailNavigation(
             openChapterDetail(item)
             return
         }
+        val downloaded = uiState.downloadedPages
+        val targetPage = if (uiState.offlineOnly && downloaded.isNotEmpty() && page !in downloaded) {
+            downloaded.first()
+        } else {
+            page
+        }
         navigator.openReader(
             siteId = item.siteId,
             mediaId = item.id,
             url = item.url,
-            startPage = page,
+            startPage = targetPage,
             offlineOnly = uiState.offlineOnly || offline || item.siteId.isLocal,
             parent = parent,
         )
@@ -35,13 +41,7 @@ internal class GalleryDetailNavigation(
         val bound = if (!copy && item.id == uiState.workSeriesId) {
             uiState.chapters.boundSerialChapter(item, uiState.workSeriesId)
         } else null
-        val downloaded = uiState.downloadedPages
-        val targetPage = if (uiState.offlineOnly && downloaded.isNotEmpty() && page !in downloaded) {
-            downloaded.first()
-        } else {
-            page
-        }
-        read(bound ?: item, targetPage, copy)
+        read(bound ?: item, page, copy)
     }
 
     fun openPrimary() {

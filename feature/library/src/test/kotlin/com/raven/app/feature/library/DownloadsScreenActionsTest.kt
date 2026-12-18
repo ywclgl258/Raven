@@ -265,6 +265,7 @@ class DownloadsScreenActionsTest {
         openDownloadedItem(navigator, sampleDownload("p1", kind = DownloadKind.PHOTO, status = DownloadStatus.COMPLETED))
 
         assertTrue(navigator.videoOpens.single().offlineOnly)
+        assertFalse(navigator.videoOpens.single().autoplay)
         assertEquals(true, navigator.audioRoute?.offlineOnly)
         assertTrue(navigator.novelOpens.single().offlineOnly)
         assertEquals(listOf("c1", "p1"), navigator.galleryOpens.map { it.mediaId })

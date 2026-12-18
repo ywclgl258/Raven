@@ -221,21 +221,38 @@ class FileDownloadEngine(
     private fun writeManifest(spec: FileDownloadSpec, location: StorageLocation) {
         val layout = storage.ensure(location)
         val folder = folderFor(spec.siteId, spec.mediaId, spec.kind, layout).apply { mkdirs() }
+        val file = File(folder, "raven-download.json")
+        val existing = decodeManifest(file)
         val manifest = OfflineFileManifest(
             siteId = spec.siteId.value,
             mediaId = spec.mediaId,
             kind = spec.kind.name,
             title = spec.title,
-            coverUrl = spec.coverUrl,
+            coverUrl = spec.coverUrl.ifBlank { existing?.coverUrl.orEmpty() },
             groupName = spec.groupName,
-            url = spec.url,
-            description = spec.description,
-            authors = spec.authors,
-            tags = spec.tags,
-            units = spec.units.map { OfflineFileUnit(it.key, it.fileName, it.url, it.label, it.expectedBytes) },
+            url = spec.url.ifBlank { existing?.url.orEmpty() },
+            description = spec.description.ifBlank { existing?.description.orEmpty() },
+            authors = spec.authors.ifEmpty { existing?.authors.orEmpty() },
+            tags = spec.tags.ifEmpty { existing?.tags.orEmpty() },
+            units = mergeUnits(existing?.units.orEmpty(), spec.units),
         )
-        val file = File(folder, "raven-download.json")
         storage.atomicWriteText(file, json.encodeToString(OfflineFileManifest.serializer(), manifest))
+    }
+
+    private fun decodeManifest(file: File): OfflineFileManifest? {
+        if (!file.isFile) return null
+        return runCatching {
+            json.decodeFromString(OfflineFileManifest.serializer(), file.readText())
+        }.onFailure { RavenLog.w("FileDownload", "Unable to read download manifest", it) }.getOrNull()
+    }
+
+    private fun mergeUnits(existing: List<OfflineFileUnit>, incoming: List<FileUnit>): List<OfflineFileUnit> {
+        val merged = LinkedHashMap<String, OfflineFileUnit>()
+        existing.filter { validName(it.fileName) }.forEach { merged[it.key] = it }
+        incoming.forEach { unit ->
+            merged[unit.key] = OfflineFileUnit(unit.key, unit.fileName, unit.url, unit.label, unit.expectedBytes)
+        }
+        return merged.values.toList()
     }
 
     private fun validName(name: String): Boolean =
@@ -247,9 +264,7 @@ class FileDownloadEngine(
         if (kind != DownloadKind.AUDIO && kind != DownloadKind.NOVEL) return null
         val file = manifestFile(item.siteId, item.mediaId, kind, layout)
         if (!file.isFile) return null
-        val manifest = runCatching {
-            json.decodeFromString(OfflineFileManifest.serializer(), file.readText())
-        }.onFailure { RavenLog.w("FileDownload", "Unable to read download manifest", it) }.getOrNull() ?: return null
+        val manifest = decodeManifest(file) ?: return null
         if (manifest.siteId != item.siteId.value || manifest.mediaId != item.mediaId ||
             manifest.kind != kind.name || manifest.units.isEmpty() || manifest.units.any { !validName(it.fileName) }
         ) return null

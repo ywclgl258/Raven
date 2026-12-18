@@ -221,6 +221,7 @@ private val offlineDownloadOpeners: Map<DownloadKind, (LibraryNavigator, Downloa
             title = item.title,
             coverUrl = item.coverUrl,
             offlineOnly = true,
+            autoplay = false,
         )
     },
     DownloadKind.AUDIO to { navigator, item ->

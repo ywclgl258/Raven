@@ -48,6 +48,7 @@ private class RavenLibraryNavigator(
         offlineOnly: Boolean,
         queueToken: String?,
         startPositionMs: Long?,
+        autoplay: Boolean,
     ) {
         hostActions.launchPlayer(
             PlayerLaunchArgs(
@@ -56,6 +57,7 @@ private class RavenLibraryNavigator(
                 url = url,
                 title = title,
                 coverUrl = coverUrl,
+                autoplay = autoplay,
                 offlineOnly = offlineOnly,
                 queueToken = queueToken,
                 startPositionMs = startPositionMs,

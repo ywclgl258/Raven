@@ -266,6 +266,44 @@ class FileDownloadEngineTest {
         assertTrue(manifest?.units?.single()?.label.isNullOrEmpty())
     }
 
+    @Test
+    fun `enqueueing another volume keeps previously downloaded chapters in the manifest`() = runBlocking {
+        val dao = FakeDao()
+        val repo = DownloadStateRepository(dao)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val engine = FileDownloadEngine(storage(), repo, scope, listOf(RecordingSource(DownloadKind.NOVEL)))
+        val siteId = SiteId.of("copynovel")
+        val first = engine.enqueue(
+            FileDownloadSpec(
+                siteId = siteId,
+                mediaId = "multi-volume",
+                kind = DownloadKind.NOVEL,
+                title = "多卷小说",
+                url = "https://copynovel.example/book/multi",
+                units = listOf(FileUnit("c1", "ch_c1.json", label = "第一章")),
+            ),
+        )
+        waitFor { dao.rows[first.id]?.status == DownloadStatus.COMPLETED }
+        val second = engine.enqueue(
+            FileDownloadSpec(
+                siteId = siteId,
+                mediaId = "multi-volume",
+                kind = DownloadKind.NOVEL,
+                title = "多卷小说",
+                url = "https://copynovel.example/book/multi",
+                units = listOf(FileUnit("c2", "ch_c2.json", label = "第二章")),
+            ),
+        )
+        waitFor { dao.rows[second.id]?.status == DownloadStatus.COMPLETED }
+        val manifest = readOfflineFileManifest(repo.getById(second.id)?.localPath)
+        assertEquals(listOf("c1", "c2"), manifest?.units?.map { it.key })
+        assertEquals(listOf("第一章", "第二章"), manifest?.units?.map { it.label })
+        val folder = File(requireNotNull(repo.getById(second.id)?.localPath))
+        assertTrue(File(folder, "ch_c1.json").isFile)
+        assertTrue(File(folder, "ch_c2.json").isFile)
+        scope.cancel()
+    }
+
     private suspend fun waitFor(condition: () -> Boolean) {
         repeat(200) {
             if (condition()) return

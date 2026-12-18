@@ -13,6 +13,7 @@ internal class RecordingLibraryNavigator : LibraryNavigator {
         val offlineOnly: Boolean,
         val queueToken: String?,
         val startPositionMs: Long?,
+        val autoplay: Boolean = true,
     )
 
     data class ReaderOpen(
@@ -127,8 +128,9 @@ internal class RecordingLibraryNavigator : LibraryNavigator {
         offlineOnly: Boolean,
         queueToken: String?,
         startPositionMs: Long?,
+        autoplay: Boolean,
     ) {
-        videoOpens += VideoOpen(siteId, mediaId, url, title, coverUrl, offlineOnly, queueToken, startPositionMs)
+        videoOpens += VideoOpen(siteId, mediaId, url, title, coverUrl, offlineOnly, queueToken, startPositionMs, autoplay)
     }
 
     override fun openNovel(

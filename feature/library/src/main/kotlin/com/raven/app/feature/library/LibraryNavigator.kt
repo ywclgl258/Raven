@@ -24,6 +24,7 @@ interface LibraryNavigator {
         offlineOnly: Boolean = false,
         queueToken: String? = null,
         startPositionMs: Long? = null,
+        autoplay: Boolean = true,
     )
 
     /** 音声（ASMR）作品详情/播放页；离开页面可后台继续播放。 */
