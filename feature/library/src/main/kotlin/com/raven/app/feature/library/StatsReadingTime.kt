@@ -23,6 +23,27 @@ import com.raven.app.core.designsystem.theme.tabular
 /** Total recorded reading time + top works by accumulated time across comic and novel sessions. */
 internal fun LazyListScope.statsReadingTime(uiState: StatsUiState) {
     if (uiState.totalReadingDurationMs <= 0L && uiState.topReadBooks.isEmpty()) return
+    if (uiState.readingKindShares.isNotEmpty()) {
+        item(key = "stats_reading_kind_share") {
+            StatsReadingKindCard(
+                shares = uiState.readingKindShares,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .testTag("stats_reading_kind_chart"),
+            )
+        }
+    }
+    if (uiState.readingDaily.any { it.durationMs > 0L || it.pagesRead > 0 }) {
+        item(key = "stats_reading_daily_trend") {
+            StatsReadingTrendCard(
+                points = uiState.readingDaily,
+                range = uiState.selectedRange,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .testTag("stats_reading_daily_chart"),
+            )
+        }
+    }
     item(key = "stats_reading_time") {
         RavenGroupedSection(
             title = "阅读时长（漫画 / 小说）",

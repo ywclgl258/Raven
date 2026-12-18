@@ -33,7 +33,23 @@ data class TagFrequencyStat(val slug: String, val label: String, val count: Int)
 data class StatsMediaKindShare(val kind: MediaKind, val label: String, val count: Int, val fraction: Float)
 
 /** Daily interaction bucket for the activity chart on [StatsScreen]. */
-data class StatsDailyActivityPoint(val dayStartEpochMs: Long, val label: String, val count: Int)
+data class StatsDailyActivityPoint(
+    val dayStartEpochMs: Long,
+    val label: String,
+    val count: Int,
+    val readingDurationMs: Long = 0L,
+)
+
+/** Reading duration and page total for one day in the reading trend chart. */
+data class StatsReadingDailyPoint(
+    val dayStartEpochMs: Long,
+    val label: String,
+    val durationMs: Long,
+    val pagesRead: Int,
+)
+
+/** Reading-time split between comics and novels for the donut chart. */
+data class StatsReadingKindShare(val kind: ReadingTimeKind, val label: String, val durationMs: Long, val fraction: Float)
 
 data class StatsUiState(
     val isLoading: Boolean = true,
@@ -57,4 +73,6 @@ data class StatsUiState(
     val topTags: List<TagFrequencyStat> = emptyList(),
     val mediaKindShares: List<StatsMediaKindShare> = emptyList(),
     val dailyActivity: List<StatsDailyActivityPoint> = emptyList(),
+    val readingDaily: List<StatsReadingDailyPoint> = emptyList(),
+    val readingKindShares: List<StatsReadingKindShare> = emptyList(),
 )

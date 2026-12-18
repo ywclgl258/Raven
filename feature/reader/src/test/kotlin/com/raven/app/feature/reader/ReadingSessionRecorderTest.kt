@@ -24,6 +24,7 @@ class ReadingSessionRecorderTest {
 
             override fun observeTotalDurationMs(kind: String?) = error("Unexpected query")
             override fun observeTopBooks(kind: String?, limit: Int, since: Long) = error("Unexpected query")
+            override fun observeDailyReading(kind: String?, since: Long, dayMillis: Long) = error("Unexpected query")
             override suspend fun getAll() = rows.toList()
             override suspend fun upsertAll(entities: List<ReadingSessionEntity>) = error("Unexpected write")
             override suspend fun deleteAll() = error("Unexpected delete")

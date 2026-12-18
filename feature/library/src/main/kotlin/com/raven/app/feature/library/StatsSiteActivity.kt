@@ -6,6 +6,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -29,10 +30,13 @@ import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
+import kotlin.math.roundToInt
 import androidx.compose.foundation.lazy.LazyListScope
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 
@@ -115,8 +119,87 @@ internal fun SiteActivityRow(
     }
 }
 
+@Composable
+internal fun StatsSiteShareCard(
+    breakdowns: List<SiteActivityStat>,
+    modifier: Modifier = Modifier,
+) {
+    val total = breakdowns.sumOf { it.totalInteractions }
+    if (total <= 0) return
+    val colors = LocalRavenColors.current
+    val slices = siteShareSlices(breakdowns, colors)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .ravenCardSurface()
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "站点活跃占比",
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.inkPrimary,
+            )
+            Text(
+                text = "共 $total 项",
+                style = MaterialTheme.typography.bodySmall.tabular(),
+                color = colors.inkSecondary,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StatsDonutCenter(value = total.toString(), caption = "次互动") {
+                StatsDonutChart(slices = slices, diameter = 120.dp, strokeWidth = 16.dp)
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                StatsDonutLegend(
+                    slices = slices,
+                    valueFormatter = { value -> "${value.roundToInt()} 项" },
+                )
+            }
+        }
+    }
+}
+
+private fun siteShareSlices(breakdowns: List<SiteActivityStat>, colors: com.raven.app.core.designsystem.theme.RavenExtendedColors): List<StatsDonutSlice> {
+    val palette = listOf(colors.crimson, colors.warning, colors.success, colors.inkPrimary)
+    val top = breakdowns.take(4).mapIndexed { index, stat ->
+        StatsDonutSlice(
+            key = stat.siteId.value,
+            label = stat.siteName,
+            value = stat.totalInteractions.toFloat(),
+            color = palette[index % palette.size],
+        )
+    }
+    val rest = breakdowns.drop(4).sumOf { it.totalInteractions }
+    return if (rest > 0) {
+        top + StatsDonutSlice(key = "other", label = "其他", value = rest.toFloat(), color = colors.inkTertiary)
+    } else {
+        top
+    }
+}
+
 internal fun LazyListScope.siteActivity(colors: RavenExtendedColors, navigator: LibraryNavigator, uiState: StatsUiState) {
     if (uiState.siteBreakdowns.isNotEmpty()) {
+        item(key = "stats_site_share_chart") {
+            StatsSiteShareCard(
+                breakdowns = uiState.siteBreakdowns,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .testTag("stats_site_share_chart"),
+            )
+        }
         item(key = "stats_site_breakdown") {
             val maxInteractions = uiState.siteBreakdowns
                 .maxOf { it.totalInteractions }

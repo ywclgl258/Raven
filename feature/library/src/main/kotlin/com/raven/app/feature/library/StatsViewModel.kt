@@ -30,6 +30,12 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
+private data class ReadingTimeSlice(
+    val range: StatsTimeRange,
+    val snapshot: ReadingTimeSnapshot,
+    val dailyRows: List<com.raven.app.core.database.dao.ReadingSessionDailyRow>,
+)
+
 private data class StatsLibrarySnapshot(
     val shelves: List<ShelfWithSummary>,
     val downloads: List<DownloadItem>,
@@ -59,7 +65,10 @@ class StatsViewModel(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val readingTimes = selectedRange.flatMapLatest { range ->
-        readingTimeFlow(readingSessionRepository, range.startEpochMs(clock()) ?: 0L).map { range to it }
+        val since = range.startEpochMs(clock()) ?: 0L
+        val books = readingTimeFlow(readingSessionRepository, since)
+        val daily = readingSessionRepository?.dailyReading(since = since, dayMillis = DAY_MILLIS) ?: flowOf(emptyList())
+        combine(books, daily) { snapshot, rows -> ReadingTimeSlice(range, snapshot, rows) }
     }
 
     val uiState: StateFlow<StatsUiState> = combine(
@@ -84,7 +93,10 @@ class StatsViewModel(
             )
         },
         readingTimes,
-    ) { (watches, readingPair, favorites), library, (range, readingTime) ->
+    ) { (watches, readingPair, favorites), library, readingSlice ->
+        val range = readingSlice.range
+        val readingTime = readingSlice.snapshot
+        val readingRows = readingSlice.dailyRows
         val (rawReadings, workReadings) = readingPair
         val policy = library.visibility
         val visibleWatches = if (policy == null) watches else {
@@ -190,7 +202,9 @@ class StatsViewModel(
             rangedFavorites.forEach { add(it.addedAt) }
             completedDownloads.forEach { add(it.updatedAt) }
         }
-        val dailyActivity = buildDailyActivityBuckets(activityTimestamps, nowMs, range.bucketDays)
+        val dailyActivity = buildDailyActivityBuckets(activityTimestamps, nowMs, range.bucketDays, readingRows)
+        val readingDaily = buildReadingDailyPoints(readingRows, nowMs, range.bucketDays)
+        val readingKindShares = buildReadingKindShares(visibleTime.entries)
 
         StatsUiState(
             isLoading = false,
@@ -214,6 +228,8 @@ class StatsViewModel(
             topTags = topTags,
             mediaKindShares = mediaKindShares,
             dailyActivity = dailyActivity,
+            readingDaily = readingDaily,
+            readingKindShares = readingKindShares,
         )
     }.flowOn(dispatchers.default).stateIn(
         scope = viewModelScope,

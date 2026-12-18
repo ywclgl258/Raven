@@ -49,6 +49,12 @@ data class ReadingSessionAggregateRow(
     val mediaTitle: String,
 )
 
+data class ReadingSessionDailyRow(
+    val dayStartMs: Long,
+    val durationMs: Long,
+    val pagesRead: Int,
+)
+
 /** Reading-time sessions. */
 @Dao
 interface ReadingSessionDao {
@@ -80,6 +86,19 @@ interface ReadingSessionDao {
         """,
     )
     fun observeTopBooks(kind: String?, limit: Int, since: Long = 0L): Flow<List<ReadingSessionAggregateRow>>
+
+    @Query(
+        """
+        SELECT ((started_at / :dayMillis) * :dayMillis) AS dayStartMs,
+               COALESCE(SUM(duration_ms), 0) AS durationMs,
+               COALESCE(SUM(pages_read), 0) AS pagesRead
+        FROM reading_sessions
+        WHERE (:kind IS NULL OR media_kind = :kind) AND started_at >= :since
+        GROUP BY dayStartMs
+        ORDER BY dayStartMs ASC
+        """,
+    )
+    fun observeDailyReading(kind: String?, since: Long, dayMillis: Long): Flow<List<ReadingSessionDailyRow>>
 
     @Query("SELECT * FROM reading_sessions ORDER BY started_at DESC")
     suspend fun getAll(): List<ReadingSessionEntity>

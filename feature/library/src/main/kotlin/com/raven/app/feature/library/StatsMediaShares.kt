@@ -1,17 +1,11 @@
-@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-
 package com.raven.app.feature.library
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -22,17 +16,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
-import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularMediumTextStyle
-import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.model.MediaKind
 import kotlin.math.roundToInt
 
-private val mediaKindColors = mapOf<MediaKind, (RavenExtendedColors) -> Color>(
+internal val mediaKindColors = mapOf<MediaKind, (RavenExtendedColors) -> Color>(
     MediaKind.VIDEO to { it.crimson },
     MediaKind.COMIC to { it.inkPrimary },
     MediaKind.PHOTO to { it.inkSecondary },
@@ -40,40 +33,9 @@ private val mediaKindColors = mapOf<MediaKind, (RavenExtendedColors) -> Color>(
     MediaKind.NOVEL to { it.success },
 )
 
-private fun mediaKindColor(kind: MediaKind, colors: RavenExtendedColors): Color =
+internal fun mediaKindColor(kind: MediaKind, colors: RavenExtendedColors): Color =
     mediaKindColors[kind]?.invoke(colors) ?: colors.inkTertiary
 
-@Composable
-internal fun MediaShareLegend(colors: RavenExtendedColors, shares: List<StatsMediaKindShare>) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        shares.forEach { share ->
-            val dotColor = mediaKindColor(share.kind, colors)
-            val pct = (share.fraction * 100f).roundToInt()
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(dotColor),
-                )
-                Text(
-                    text = "${share.label} ${share.count} (${pct}%)",
-                    style = MaterialTheme.typography.bodySmall.tabular(),
-                    color = colors.inkSecondary,
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StatsMediaKindDistributionCard(
     shares: List<StatsMediaKindShare>,
@@ -105,23 +67,62 @@ internal fun StatsMediaKindDistributionCard(
             )
         }
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(10.dp)
-                .clip(RavenShapes.PillShape)
-                .background(colors.surface3),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            shares.forEach { share ->
-                val segmentColor = mediaKindColor(share.kind, colors)
+            StatsDonutCenter(value = totalCount.toString(), caption = "部作品") {
+                StatsDonutChart(
+                    slices = shares.map { share ->
+                        StatsDonutSlice(
+                            key = share.kind.name,
+                            label = share.label,
+                            value = share.count.toFloat(),
+                            color = mediaKindColor(share.kind, colors),
+                        )
+                    },
+                    diameter = 120.dp,
+                    strokeWidth = 16.dp,
+                )
+            }
+            MediaKindShareLegend(shares, colors, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun MediaKindShareLegend(
+    shares: List<StatsMediaKindShare>,
+    colors: RavenExtendedColors,
+    modifier: Modifier,
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        shares.forEach { share ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Box(
                     modifier = Modifier
-                        .weight(share.fraction.coerceAtLeast(0.02f))
-                        .fillMaxHeight()
-                        .background(segmentColor),
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(mediaKindColor(share.kind, colors)),
+                )
+                Text(
+                    text = share.label,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.inkPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${share.count} · ${(share.fraction * 100f).roundToInt()}%",
+                    style = RavenTabularMediumTextStyle,
+                    color = colors.inkSecondary,
                 )
             }
         }
-        MediaShareLegend(colors, shares)
     }
 }

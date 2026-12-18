@@ -1,6 +1,7 @@
 package com.raven.app.core.database.repository
 
 import com.raven.app.core.database.dao.ReadingSessionDao
+import com.raven.app.core.database.dao.ReadingSessionDailyRow
 import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.mapper.toEntity
 import com.raven.app.core.model.ReadingSession
@@ -56,6 +57,10 @@ class ReadingSessionRepository(
                 )
             }
         }
+
+    /** Daily reading duration and pages for trend charts; buckets are aligned to [dayMillis]. */
+    fun dailyReading(kind: String? = null, since: Long = 0L, dayMillis: Long = 86_400_000L): Flow<List<ReadingSessionDailyRow>> =
+        dao.observeDailyReading(kind, since, dayMillis)
 
     /** Export path: all sessions for the encrypted backup. */
     suspend fun getAllRows(): List<ReadingSession> = dao.getAll().map { it.toDomain() }

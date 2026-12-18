@@ -18,6 +18,7 @@ import com.raven.app.core.database.dao.PrivateLibraryIdentity
 import com.raven.app.core.database.dao.ReaderPreferencesDao
 import com.raven.app.core.database.dao.ReadingProgressDao
 import com.raven.app.core.database.dao.ReadingSessionAggregateRow
+import com.raven.app.core.database.dao.ReadingSessionDailyRow
 import com.raven.app.core.database.dao.ReadingSessionDao
 import com.raven.app.core.database.dao.SavedSearchDao
 import com.raven.app.core.database.dao.SeriesFollowDao
@@ -1180,6 +1181,20 @@ internal class InMemoryReadingSessionDao : ReadingSessionDao {
                 }
                 .sortedByDescending { it.totalDurationMs }
                 .take(limit)
+        }
+
+    override fun observeDailyReading(kind: String?, since: Long, dayMillis: Long): Flow<List<ReadingSessionDailyRow>> =
+        rows.map { list ->
+            list.filter { it.startedAt >= since && (kind == null || it.mediaKind == kind) && it.startedAt > 0L }
+                .groupBy { Math.floorDiv(it.startedAt, dayMillis) * dayMillis }
+                .map { (dayStartMs, sessions) ->
+                    ReadingSessionDailyRow(
+                        dayStartMs = dayStartMs,
+                        durationMs = sessions.sumOf { it.durationMs },
+                        pagesRead = sessions.sumOf { it.pagesRead },
+                    )
+                }
+                .sortedBy { it.dayStartMs }
         }
 
     override suspend fun getAll(): List<ReadingSessionEntity> = rows.value.sortedByDescending { it.startedAt }

@@ -8,6 +8,7 @@ import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.ReadingProgress
+import com.raven.app.core.model.ReadingSessionKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.WatchProgress
@@ -605,6 +606,47 @@ class StatsViewModelTest {
             val month = expectMostRecentItem()
             assertEquals(30, month.dailyActivity.size)
             assertEquals(4, month.dailyActivity.sumOf { it.count })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `reading sessions populate reading daily trend and reading kind shares`() = runTest {
+        val now = 1_700_000_000_000L
+        val harness = LibraryTestHarness(
+            dispatcher = mainRule.dispatcher,
+            localRootDir = tempFolder.newFolder("stats_reading_charts"),
+            nowMs = now,
+        )
+        harness.readingSessionRepository.record(
+            SiteId.MANGACOPY,
+            "comic-1",
+            "Comic",
+            ReadingSessionKind.COMIC,
+            startedAt = now - 1_000L,
+            durationMs = 300_000L,
+            pagesRead = 12,
+        )
+        harness.readingSessionRepository.record(
+            SiteId.MANGACOPY,
+            "novel-1",
+            "Novel",
+            ReadingSessionKind.NOVEL,
+            startedAt = now - DAY_MILLIS,
+            durationMs = 100_000L,
+            pagesRead = 0,
+        )
+
+        val vm = statsViewModel(harness)
+        vm.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            val stats = expectMostRecentItem()
+            assertEquals(14, stats.readingDaily.size)
+            assertEquals(300_000L, stats.readingDaily.last().durationMs)
+            assertEquals(12, stats.readingDaily.last().pagesRead)
+            assertEquals(listOf(ReadingTimeKind.COMIC, ReadingTimeKind.NOVEL), stats.readingKindShares.map { it.kind })
+            assertEquals(400_000L, stats.totalReadingDurationMs)
             cancelAndIgnoreRemainingEvents()
         }
     }

@@ -1,6 +1,7 @@
 package com.raven.app.feature.library
 
 import com.raven.app.core.database.PrivateLibraryVisibility
+import com.raven.app.core.database.dao.ReadingSessionDailyRow
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.FavoriteItem
@@ -95,7 +96,12 @@ internal fun buildMediaKindShares(
         }
 }
 
-internal fun buildDailyActivityBuckets(timestamps: List<Long>, nowMs: Long, bucketDays: Int): List<StatsDailyActivityPoint> {
+internal fun buildDailyActivityBuckets(
+    timestamps: List<Long>,
+    nowMs: Long,
+    bucketDays: Int,
+    readingRows: List<ReadingSessionDailyRow> = emptyList(),
+): List<StatsDailyActivityPoint> {
     if (bucketDays <= 0) return emptyList()
     val todayDayIndex = Math.floorDiv(nowMs, DAY_MILLIS)
     val startDayIndex = todayDayIndex - (bucketDays - 1)
@@ -105,12 +111,64 @@ internal fun buildDailyActivityBuckets(timestamps: List<Long>, nowMs: Long, buck
         val offset = (Math.floorDiv(timestamp, DAY_MILLIS) - startDayIndex).toInt()
         if (offset in 0 until bucketDays) counts[offset] += 1
     }
+    val readingByDay = readingRows.associateBy { Math.floorDiv(it.dayStartMs, DAY_MILLIS) }
     val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
     return List(bucketDays) { index ->
-        val dayStartMs = (startDayIndex + index) * DAY_MILLIS
+        val dayIndex = startDayIndex + index
+        val dayStartMs = dayIndex * DAY_MILLIS
         calendar.timeInMillis = dayStartMs
         val month = calendar.get(Calendar.MONTH) + 1
         val day = calendar.get(Calendar.DAY_OF_MONTH)
-        StatsDailyActivityPoint(dayStartEpochMs = dayStartMs, label = "$month/$day", count = counts[index])
+        StatsDailyActivityPoint(
+            dayStartEpochMs = dayStartMs,
+            label = "$month/$day",
+            count = counts[index],
+            readingDurationMs = readingByDay[dayIndex]?.durationMs ?: 0L,
+        )
+    }
+}
+
+/** Builds aligned reading trend points (duration + pages per day) for the reading line chart. */
+internal fun buildReadingDailyPoints(
+    rows: List<ReadingSessionDailyRow>,
+    nowMs: Long,
+    bucketDays: Int,
+): List<StatsReadingDailyPoint> {
+    if (bucketDays <= 0) return emptyList()
+    val todayDayIndex = Math.floorDiv(nowMs, DAY_MILLIS)
+    val startDayIndex = todayDayIndex - (bucketDays - 1)
+    val byDay = rows.associateBy { Math.floorDiv(it.dayStartMs, DAY_MILLIS) }
+    val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+    return List(bucketDays) { index ->
+        val dayIndex = startDayIndex + index
+        val dayStartMs = dayIndex * DAY_MILLIS
+        calendar.timeInMillis = dayStartMs
+        val month = calendar.get(Calendar.MONTH) + 1
+        val day = calendar.get(Calendar.DAY_OF_MONTH)
+        val row = byDay[dayIndex]
+        StatsReadingDailyPoint(
+            dayStartEpochMs = dayStartMs,
+            label = "$month/$day",
+            durationMs = row?.durationMs ?: 0L,
+            pagesRead = row?.pagesRead ?: 0,
+        )
+    }
+}
+
+/** Splits reading duration into comic and novel shares for the reading donut chart. */
+internal fun buildReadingKindShares(entries: List<ReadingBookEntry>): List<StatsReadingKindShare> {
+    val totals = ReadingTimeKind.entries.associateWith { kind ->
+        entries.filter { it.kind == kind }.sumOf { it.stat.totalDurationMs.coerceAtLeast(0L) }
+    }
+    val total = totals.values.sum()
+    if (total <= 0L) return emptyList()
+    return ReadingTimeKind.entries.mapNotNull { kind ->
+        val duration = totals.getValue(kind)
+        if (duration <= 0L) null else StatsReadingKindShare(
+            kind = kind,
+            label = kind.label,
+            durationMs = duration,
+            fraction = duration.toFloat() / total.toFloat(),
+        )
     }
 }
