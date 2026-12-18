@@ -10,10 +10,10 @@ import org.junit.Test
 
 class GalleryUnlockScriptsTest {
 
-    private val coserHosts = listOf("img.coserslove.com")
+    private val mediaHosts = listOf("img.example.test")
 
     @Test fun challengeRecoveryAndStablePagesPublishOnlyAfterTheLastPage() {
-        val site = SiteId.COSERSLOVE
+        val site = SiteId.BUONDUA
         for (pages in 1..2) {
             val progress = GalleryUnlockProgress()
             for (page in 1..pages) {
@@ -33,7 +33,7 @@ class GalleryUnlockScriptsTest {
     }
 
     @Test fun badPaginationAndCancellationIgnoreLateCallbacksAndRetryStartsClean() {
-        val site = SiteId.COSERSLOVE
+        val site = SiteId.BUONDUA
         val broken = GalleryUnlockProgress()
         assertEquals(Step.INVALID_PAGINATION, broken.discover(false, 0))
         val cancelled = GalleryUnlockProgress()
@@ -66,7 +66,7 @@ class GalleryUnlockScriptsTest {
     }
 
     @Test fun collectorReportsPendingExpansionInsteadOfAcceptingOnlyThePreview() {
-        val collect = GalleryUnlockScripts.collect(coserHosts)
+        val collect = GalleryUnlockScripts.collect(mediaHosts)
         assertTrue(collect.contains("pending:"))
         assertTrue(collect.contains("[data-reading-button]"))
         assertTrue(collect.contains("继续阅读"))
@@ -75,10 +75,10 @@ class GalleryUnlockScriptsTest {
 
     @Test
     fun `collector prefers article wrappers then falls back to media hosts`() {
-        val script = GalleryUnlockScripts.collect(coserHosts)
+        val script = GalleryUnlockScripts.collect(mediaHosts)
 
         assertTrue(script.contains("main article[data-photo-index]"))
-        assertTrue(script.contains("\"img.coserslove.com\""))
+        assertTrue(script.contains("\"img.example.test\""))
         assertTrue(script.contains("hosts.indexOf(host)"))
     }
 
@@ -92,7 +92,7 @@ class GalleryUnlockScriptsTest {
 
     @Test
     fun `collector is synchronous so evaluateJavascript can read it without awaiting`() {
-        val script = GalleryUnlockScripts.collect(coserHosts)
+        val script = GalleryUnlockScripts.collect(mediaHosts)
 
         assertFalse(script.contains("new Promise"))
         assertTrue(script.contains("JSON.stringify({items:"))
@@ -119,9 +119,9 @@ class GalleryUnlockScriptsTest {
 
     @Test
     fun `media hosts are lowercased and de-duplicated before injection`() {
-        val script = GalleryUnlockScripts.collect(listOf("IMG.Coserslove.com", " img.coserslove.com ", ""))
+        val script = GalleryUnlockScripts.collect(listOf("IMG.Example.test", " img.example.test ", ""))
 
-        assertTrue(script.contains("var hosts = [\"img.coserslove.com\"];"))
-        assertFalse(script.contains("IMG.Coserslove.com"))
+        assertTrue(script.contains("var hosts = [\"img.example.test\"];"))
+        assertFalse(script.contains("IMG.Example.test"))
     }
 }

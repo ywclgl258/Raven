@@ -69,7 +69,7 @@ class SearchSavedShortcutsTest {
         val h = BrowseTestHarness(mainDispatcherRule.dispatcher)
         val dual = mediaSearchSite()
         val albums = FakeSitePlugin(
-            descriptor = dual.descriptor.copy(id = SiteId.COSERSLOVE, primaryKind = MediaKind.PHOTO, defaultHost = "photo.invalid"),
+            descriptor = dual.descriptor.copy(id = SiteId.BUONDUA, primaryKind = MediaKind.PHOTO, defaultHost = "photo.invalid"),
             searchHandler = { FeedPage(emptyList()) },
         )
         for (kind in listOf(MediaKind.VIDEO, MediaKind.PHOTO)) {

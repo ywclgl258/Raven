@@ -7,7 +7,7 @@ import org.junit.Test
 
 class ChallengeAutoOpenGateTest {
 
-    private val site = SiteId.COSERSLOVE
+    private val site = SiteId.FOAMGIRL
     private val other = SiteId.JAVMENU
 
     @Test

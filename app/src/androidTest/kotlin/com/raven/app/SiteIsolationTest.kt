@@ -151,14 +151,7 @@ class SiteIsolationTest {
             val host = registry.require(id)
             val response = runner.call(host.descriptor, bundle, "inspect", "")
             val inspected = Json.decodeFromString<SiteDescriptor>(response)
-            val expected = if (id == SiteId.COSERSLOVE) {
-                val videos = host.descriptor.sections.single { it.id == "videos" }
-                assertEquals(MediaKind.PHOTO, videos.fallbackMediaKind)
-                assertEquals(null, inspected.sections.single { it.id == "videos" }.fallbackMediaKind)
-                host.descriptor.copy(sections = host.descriptor.sections.map {
-                    if (it == videos) it.copy(fallbackMediaKind = null) else it
-                })
-            } else host.descriptor
+            val expected = host.descriptor
             assertEquals(id.value, expected, inspected)
             registry.builtIns.firstOrNull { it.id == id }?.let { original ->
                 val actual = runner.call(host.descriptor, bundle, "inspect", WorkDeclaration.INSPECT)

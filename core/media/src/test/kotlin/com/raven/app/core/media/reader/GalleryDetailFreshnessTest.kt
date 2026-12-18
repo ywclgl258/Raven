@@ -28,7 +28,7 @@ import org.junit.Test
 
 class GalleryDetailFreshnessTest {
 
-    private val site = SiteId.COSERSLOVE
+    private val site = SiteId.BUONDUA
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val oneHour = 60L * 60L * 1_000L
 

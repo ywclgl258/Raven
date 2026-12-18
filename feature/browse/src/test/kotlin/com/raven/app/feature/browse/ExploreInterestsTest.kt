@@ -31,7 +31,7 @@ class ExploreInterestsTest {
 
     @Test fun albumFallbackCanSaveSiteAndChannelWithoutChangingVideoSelection() = runTest(dispatcher.dispatcher) {
         val h = BrowseTestHarness(dispatcher.dispatcher)
-        val id = SiteId.COSERSLOVE
+        val id = SiteId.BUONDUA
         val channel = SiteSectionSpec("videos", "视频", mediaKind = MediaKind.VIDEO, fallbackMediaKind = MediaKind.PHOTO)
         val descriptor = SiteDescriptor(id, "Fixture", primaryKind = MediaKind.PHOTO, defaultHost = "fixture.invalid",
             supportedKinds = setOf(MediaKind.PHOTO, MediaKind.VIDEO), sections = listOf(SiteSectionSpec("photos", "图集"), channel))

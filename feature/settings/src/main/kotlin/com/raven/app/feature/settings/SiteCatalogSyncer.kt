@@ -259,7 +259,11 @@ class SiteCatalogSyncer(
             assets[hash] = bytes
             remaining -= bytes.size
         }
-        val activeCode = index.entries.filter { it.entry != null && it.status == "active" && !index.inBase(it) }
+        val builtIns = registry.builtIns.mapTo(mutableSetOf()) { it.id }
+        val activeCode = index.entries.filter { entry ->
+            entry.entry != null && entry.status == "active" && !index.inBase(entry) &&
+                (SiteId(entry.id) in builtIns || entry.descriptor != null)
+        }
         if (enableCode && activeCode.isNotEmpty()) {
             fetch(requireNotNull(index.workerSha256), "dex", SiteWire.MAX_WORKER)
             activeCode.forEach { fetch(requireNotNull(it.sha256), "dex", SiteWire.MAX_SITE) }
@@ -294,7 +298,12 @@ class SiteCatalogSyncer(
             if (entry.entry != null) {
                 val original = entry.descriptor?.let { descriptor ->
                     codeIdentity(descriptor, plugins[id], id in signedOrigins).also { plugins[id] = it }
-                } ?: plugins.getValue(id)
+                } ?: plugins[id]
+                if (original == null) {
+                    // A delisted site keeps its signed identity but ships no implementation any more.
+                    require(id.isRetired) { "Unknown native site identity: ${id.value}" }
+                    continue
+                }
                 if (worker == null || entry.status != "active" || index.inBase(entry)) continue
                 val bundle = SiteCodeBundle(entry.entry, worker, packages.getValue(hash), id in signedOrigins)
                 plugins[id] = loadVerifiedCode(index, entry, original, bundle, restoring)
@@ -314,10 +323,11 @@ class SiteCatalogSyncer(
                 other.id != id && conflicts(descriptor, other.descriptor)
             }) { "Origin belongs to another site" }
         }
+        val installed = plugins.keys
         return SiteCatalog(
             plugins.values,
-            entries.mapValues { states.getValue(it.value.status) },
-            entries.mapValues { (_, entry) -> if (entry.entry != null && !enableCode) 0L else entry.version },
+            entries.filterKeys { it in installed }.mapValues { states.getValue(it.value.status) },
+            entries.filterKeys { it in installed }.mapValues { (_, entry) -> if (entry.entry != null && !enableCode) 0L else entry.version },
             signedOrigins,
         )
     }

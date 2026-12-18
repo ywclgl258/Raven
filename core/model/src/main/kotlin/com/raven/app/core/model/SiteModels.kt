@@ -85,7 +85,6 @@ value class SiteId(val value: String) {
         val FOAMGIRL = SiteId("foamgirl")
         val COSWIVES = SiteId("coswives")
         val COSBLAY = SiteId("cosblay")
-        val COSERSLOVE = SiteId("coserslove")
         val BUONDUA = SiteId("buondua")
         val PIXIBB = SiteId("pixibb")
 
@@ -120,6 +119,7 @@ value class SiteId(val value: String) {
         val RETIRED_ASMRPLEASURE = SiteId("asmrpleasure")
         val RETIRED_JABLE = SiteId("jable")
         val RETIRED_SFACG = SiteId("sfacg")
+        val RETIRED_COSERSLOVE = SiteId("coserslove")
 
         val AV_SITES: Set<SiteId> = setOf(MISSAV, HOHOJ, JAVMENU, JAV_GURU)
         val ANIME_SITES: Set<SiteId> = setOf(HUAZIDM, MXFUNS)
@@ -153,6 +153,7 @@ value class SiteId(val value: String) {
             RETIRED_ASMRPLEASURE to "asmrpleasure.com",
             RETIRED_JABLE to "jable.vip",
             RETIRED_SFACG to "sfacg.com",
+            RETIRED_COSERSLOVE to "coserslove.com",
         )
 
         fun of(raw: String): SiteId = SiteId(raw.trim().lowercase(Locale.ROOT))

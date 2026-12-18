@@ -1,4 +1,4 @@
-# Raven（渡鸦）站点插件架构、41 站维护手册与新站接入指南
+# Raven（渡鸦）站点插件架构、40 站维护手册与新站接入指南
 
 > 适用范围包括 `:core:model`、`:core:site-spi`、五个 `:sites:*` 模块及 `:app` 的 Koin 装配。
 > [站点频道与能力总表](SITE_CHANNELS.md) · [架构](ARCHITECTURE.md) · [接手指南](ONBOARDING.md) · [数据、媒体与安全](DATA_MEDIA_SECURITY.md) · [设计与界面](DESIGN_AND_UI_GUIDE.md)
@@ -23,7 +23,7 @@ flowchart LR
     subgraph Sites["Pure JVM 站点实现层 (:sites:*)"]
         SV[":sites:video (14 站)\nvideoSitesModule"]
         SC[":sites:comic (12 站 = 6 + 6)\ncomicSitesModule"]
-        SG[":sites:gallery (12 站)\ngallerySitesModule"]
+        SG[":sites:gallery (11 站)\ngallerySitesModule"]
         SA[":sites:audio (1 站)\naudioSitesModule"]
         SN[":sites:novel (2 站)\nnovelSitesModule"]
     end
@@ -73,9 +73,9 @@ flowchart LR
 
 - **`SiteDescriptor` 与 `SiteNetworkProfile`**（`core/model/src/main/kotlin/com/raven/app/core/model/SiteDescriptor.kt`）
   声明式描述一个站点的全部静态元信息，驱动站点切换器、探索分区、搜索过滤、网络限速与域名隔离：
-  - `id: SiteId`：`@JvmInline value class`，`ALL_LIVE` 包含 41 个原生站点（14 视频（含 2 个番剧站）、6 漫画、6 连载漫画、12 写真、1 音声、2 轻小说），首站为 `HANIME1`。`SiteId.LOCAL` 和 `RETIRED_HOSTS` 中的退役标识继续用于片库和备份识别。
+  - `id: SiteId`：`@JvmInline value class`，`ALL_LIVE` 包含 40 个原生站点（14 视频（含 2 个番剧站）、6 漫画、6 连载漫画、11 写真、1 音声、2 轻小说），首站为 `HANIME1`。`SiteId.LOCAL` 和 `RETIRED_HOSTS` 中的退役标识继续用于片库和备份识别。
   - **新站收录硬约束**：切站面板收录提供原生浏览及播放或阅读的站点。今后**不再收录必须登录才能浏览或阅读正文内容的站点**（此前如 `vomic` 因正文章节强制要求登录而被移除并迁入退役列表）。
-  - `primaryKind` 和 `supportedKinds` 描述视频、漫画、连载漫画、写真、音声或轻小说。Iwara、Cosplaytele、XXCosplay、CosersLove 和 PixiBB 同时支持 `VIDEO` 和 `PHOTO`。JMComic 主类型是漫画，也提供连载章节。
+  - `primaryKind` 和 `supportedKinds` 描述视频、漫画、连载漫画、写真、音声或轻小说。Iwara、Cosplaytele、XXCosplay 和 PixiBB 同时支持 `VIDEO` 和 `PHOTO`。JMComic 主类型是漫画，也提供连载章节。
   - `defaultHost` / `mirrorHosts` / `allHosts`：主域名与镜像域名列表；提供 `matchesHost(hostname)`、`matchesRequestHost(hostname)`（含 `apiHosts`）、`matchesMediaHost(hostname)`（含 `mediaDomains` 及其子域）。
   - `capabilities` 声明浏览、搜索、目录、标签、登录、原图和多媒体等能力。详情可展示解析得到的作者、角色、评论和相关推荐。
   - `sections: List<SiteSectionSpec>` 声明频道 ID、默认排序、分类、媒体类型与目录属性。`featuredSectionIds` 排列首页快捷入口，`requiresAuth` 标明单个频道的账号要求，`groupTitle` 为一组相关内容频道设置名称。
@@ -125,7 +125,7 @@ flowchart LR
   1. 五个站点模块各自通过 `bind SitePlugin::class` 注册单例。
      - `sites/video/src/main/kotlin/com/raven/app/sites/video/VideoSitesModule.kt`（`videoSitesModule`，14 站，首站默认 `hanime1`）
      - `sites/comic/src/main/kotlin/com/raven/app/sites/comic/ComicSitesModule.kt`（`comicSitesModule`，12 站：6 漫画 + 6 连载漫画）
-     - `sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/GallerySitesModule.kt`（`gallerySitesModule`，12 站）
+     - `sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/GallerySitesModule.kt`（`gallerySitesModule`，11 站）
      - `sites/audio/src/main/kotlin/com/raven/app/sites/audio/AudioSitesModule.kt`（`audioSitesModule`，1 站）
      - `sites/novel/src/main/kotlin/com/raven/app/sites/novel/NovelSitesModule.kt`（`novelSitesModule`，2 站）
   2. 从 v1.1.1 开始，五个模块在 VPS 分发的基础包中经 `SiteBase.create` 组装。宿主的 `SiteBootstrap` 验证 APK 固定的摘要，再由 `SiteRegistry.installBase` 一次安装全部插件，按 `SiteId.ALL_LIVE` 严格排序并校验**零缺失、零重复、顺序完全一致**。
@@ -135,7 +135,7 @@ flowchart LR
 
 ### 1.5 启动同步与站点热更新
 
-APK 固定 41 站基础包的索引和摘要。`SiteBootstrap` 通过 `SiteBaseCache` 校验本机缓存，缺失或损坏时才下载基础包。首次安装且没有可验证的缓存时，离线模式仅提供本地内容。加载基础包后再恢复可用目录。
+APK 固定 40 站基础包的索引和摘要。`SiteBootstrap` 通过 `SiteBaseCache` 校验本机缓存，缺失或损坏时才下载基础包。首次安装且没有可验证的缓存时，离线模式仅提供本地内容。加载基础包后再恢复可用目录。
 
 首帧后和应用重新进入前台时先检查 [GitHub 签名目录](https://github.com/ywclgl258/Raven-Plugins/tree/main/android/v1)，主源不可用或无法通过校验时，尝试 VPS 的 `/raven/sites/index.json`。清单未改动时使用 ETag 和本地缓存。只下载本地缺失或损坏的包，校验清单签名、版本和包摘要后，整批写入不参与备份的 DataStore，再更新 `SiteRegistry.catalog`。每次从同一个来源获取清单、签名和所需包，两个来源的 ETag 不混用。同步失败保留上次可用目录。
 
@@ -200,7 +200,7 @@ override suspend fun workFeatures() = WorkFeatures(
 | 瓜子漫画、热辣漫画 | 目录、阅读模式、排版与画面、双页偏移 |
 | 4KHD、Everia | 缩略图、色彩滤镜、导出、阅读模式 |
 | 4KUP | 缩略图、作品评论、自动翻页、阅读模式 |
-| Coserslove、XXCosplay、Cosplaytele | 缩略图、自动翻页、双页偏移、阅读模式 |
+| XXCosplay、Cosplaytele | 缩略图、自动翻页、双页偏移、阅读模式 |
 | GalleryEpic、FoamGirl、Cosblay、Coswives、BuonDua、PixiBB | 缩略图、自动翻页、导出、阅读模式 |
 | 哔哩轻小说 | 目录、排版、导出。首页的最近更新支持翻页，月榜、总榜和完结精选可分别展开。 |
 
@@ -259,7 +259,7 @@ override suspend fun workFeatures() = WorkFeatures(
 
 ### 1.8 详情页关联作品
 
-JAV.GURU、Xasiat、Cospie、CosersLove 只读取详情 HTML 已有的作品卡片。沿用列表的域名与作品地址校验，同一作品只保留一条，排除当前作品，最多展示 24 条。缺少可识别的卡片时隐藏推荐区。Cospie 的封面和时长可来自当前播放器和页面结构化数据，播放地址仍以同编号的站内 MP4 为准。
+JAV.GURU、Xasiat、Cospie 只读取详情 HTML 已有的作品卡片。沿用列表的域名与作品地址校验，同一作品只保留一条，排除当前作品，最多展示 24 条。缺少可识别的卡片时隐藏推荐区。Cospie 的封面和时长可来自当前播放器和页面结构化数据，播放地址仍以同编号的站内 MP4 为准。
 
 ## 2. `SiteKit` 公共协议工具库参考
 
@@ -290,7 +290,7 @@ JAV.GURU、Xasiat、Cospie、CosersLove 只读取详情 HTML 已有的作品卡�
 
 ---
 
-## 3. 全部 41 个在线站点维护总表
+## 3. 全部 40 个在线站点维护总表
 
 按 `SiteManifest.entries` 的次序排列。插件文件位于各模块的 `src/main/kotlin/com/raven/app/sites/<模块>/`。主机列给出默认主机及部分相关域名，完整授权范围由描述符和宿主共同约束。退役站点不计入现役表。
 
@@ -337,7 +337,7 @@ JAV.GURU、Xasiat、Cospie、CosersLove 只读取详情 HTML 已有的作品卡�
 | `hipmh` | `HipmhSitePlugin.kt` | `m.hipmh.com` / `hipmh.com`，API `hipapi1.s3file.top`，阅读器 `reader.hipmh.top` | `None` | `Feed`, `Gallery`, `Search`, `Series`, `Link` | 作者页读取作者作品卡片。标签与题材页读取各自编号再分页请求 `/v1/mangas`，列表展示作者和统计数据。关键词优先走 `/v1/search`。旧 `weekly` 请求继续走人气列表。章节目录可跨页读取，图源出错时可切换 `hip-tx-*` 与 `hip-cf-*` 线路 |
 | `guazimanhua` | `GuazimanhuaSitePlugin.kt` | `www.guazimanhua.com`；图源 `img.guazicdn.com` | `None` | `Feed`, `Gallery`, `Search`, `Series`, `Link` | 通过 `/top.php` 提供日、周、月、总人气和新作、收藏、畅销榜。列表 `/category.php` 支持大类 `cid`、细分标签 `tid` 与连载状态，搜索链接兼容 `/search.php`；详情 `/comic.php?id=` 用 `application/ld+json` 递归抽取章节目录；阅读页 `/chapter.php?id=` 图页 URL 内嵌 HTML，直接正则收集并按序分页 |
 
-### 3.4 写真站点（`:sites:gallery`，12 站）
+### 3.4 写真站点（`:sites:gallery`，11 站）
 
 | `SiteId` | 实现 | 主机 | 认证模式 | 能力 | 维护要点 |
 |---|---|---|---|---|---|
@@ -350,7 +350,6 @@ JAV.GURU、Xasiat、Cospie、CosersLove 只读取详情 HTML 已有的作品卡�
 | `xxcosplay` | `XxCosplaySitePlugin.kt` | `xxcosplay.com`，媒体域 `media.xxcosplay.com` | `None` | `Feed`, `Video`, `Gallery`, `Search`, `Directory`, `Link` | `/albums/<slug>` 作品：灯箱图片按原站顺序成为图页，灯箱内 `<video>` 成为 `GalleryDetail.embeddedVideos`。仅含视频的作品在列表中以 `VIDEO` 条目出现并带 `#video-N` 片段，经 `VideoSource` 在视频详情页播放（补 `Referer: https://xxcosplay.com/`）；图文混合作品保留图集入口并带「含视频」角标。`/search?q=` 支持分页。视频 ID 由作品标识和片段序号共同确定。 |
 | `coswives` | `CoswivesSitePlugin.kt` | `coswives.com`，图片 `media.coswives.com`、`coswives-cdn.b-cdn.net` | `None` | `Feed`, `Gallery`, `Search`, `Link` | 列表按 `?page=N` 翻页，`/popular` 为热门榜。关键词 `/?q=` 与标签 `/?tag=` 与 `/cosplayer/<slug>` 作者、`/character/<slug>` 角色各自独立。详情只启用有站内链接的署名，并保留关联作品。详情从 RSC `imagesArray` 读取正文，只接受两个媒体主机下的 HTTPS `/collections/` 图片。 |
 | `cosblay` | `CosblaySitePlugin.kt` | `cosblay.com`；媒体：`c1.cosblay.com` | `None` | `Feed`, `Gallery`, `Search`, `Link` | GeneratePress 写真站，列表 `div.inside-article` + `a.page-numbers` 翻页，分类 `/category/<slug>`。文章路径 `/<id>.html`，多内容页 `/<id>.html/<page>` 由 `.post-page-numbers` 驱动；正文图限定 `cosblay.com/wp-content/uploads/`。关键词搜索使用 `/?s=` 和 `/page/N/?s=`，不把文章分页当作搜索翻页。 |
-| `coserslove` | `CosersloveSitePlugin.kt` | `coserslove.com`；媒体：`img.coserslove.com` | `None`（Cloudflare 人工验证） | `Feed`, `Video`, `Gallery`, `Search`, `Link` | 区分写真与视频。图集只接受当前作品的图片路径。相关推荐按封面所属的图集编号去重，独立于阅读页。列表、关键词搜索及详情分别判断访问条件，遇到网页验证时保留人工入口。 |
 | `buondua` | `BuonDuaSitePlugin.kt` | `buondua.com` 及其图床子域 | `None` | `Feed`, `Gallery`, `Search`, `Link` | 最新、热门、`/?search=` 和 `/tag/<slug>` 各自按 `start` 翻页，详情提供标签和相关图集，按 `page` 分页。页数和张数匹配时按需加载正文，使用 `PhotoPageAddress` 恢复原图位置 |
 | `pixibb` | `PixiBBSitePlugin.kt` | `hub.pixibb.com`、`cosplay.pixibb.com`、`sexy.pixibb.com`、`www.pixieugirls.com` | `None` | `Feed`, `Video`, `Gallery`, `Search`, `Directory`, `Link` | 主分类为写真。`/models/` 支持目录翻页和完整名称查找。写真、视频详情保留模特、标签和相关作品，`/model/` 与 `/tag/` 分开翻页。作品按域名、路径和媒体类型区分。写真合并正文分页，视频从站点的播放列表提取外部分集入口 |
 
@@ -438,7 +437,7 @@ https://www.4khd.com/content/2026/sample.html/2#15-2-4
 3. 根据首页提供的请求或首个可用分区，用 `nextPage` 和 `nextCursor` 复核下一页是否产生新的有效条目。没有续页、没有可复用请求、遇到门槛分别记录。频道筛选和账号列表应另行测试。
 4. 登录、年龄确认和网页验证保留原有门槛。没有可播放源、只含元数据或图片的样本不能证明播放成功。若服务器直接拒绝详情请求，记录实际状态，禁止将空页视为成功。公开检查不验证媒体字节、登录态、私人列表、下载完成或后台播放。
 
-本次[逐站核验记录](archive/SITE_PLUGIN_AUDIT.md)保留具体样本结果，网站状态会随时间和网络环境变化。
+历史逐站核验明细已归档至仓外，当前各站路径与回归边界见 [39 站本地验收记录](archive/RAVEN_39_VALIDATION.md)；网站状态会随时间和网络环境变化。
 
 ### 5.2 LeakGallery 详情页返回浏览器验证
 

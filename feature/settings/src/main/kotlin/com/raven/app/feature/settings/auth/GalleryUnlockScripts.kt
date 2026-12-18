@@ -21,7 +21,7 @@ internal object GalleryUnlockScripts {
      * Returns `{"items":[{url,full}]}` for the whole page.
      *
      * Primary path reads `main article[data-photo-index]` wrappers. When a site instead renders a
-     * plain `<img>` grid under a media CDN (CosersLove), it falls back to every image whose host is
+     * plain `<img>` grid under a media CDN, it falls back to every image whose host is
      * one of [mediaHosts], deduplicated in DOM order.
      */
     private val expandProbe = """

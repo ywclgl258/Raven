@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "revision": 8,
+  "revision": 9,
   "entries": [
     {
       "id": "hanime1",
@@ -246,13 +246,6 @@
       "version": 4,
       "entry": "com.raven.app.sites.gallery.CosblaySitePlugin",
       "sha256": "a60445e390030da6327a8f0f56df21aec6cc963f338d3a8851841e16a5aa276e"
-    },
-    {
-      "id": "coserslove",
-      "status": "active",
-      "version": 4,
-      "entry": "com.raven.app.sites.gallery.CosersloveSitePlugin",
-      "sha256": "c0b66c9709461a508731b21745aac750ebeaa5282fbc38ffc05201eb2dcd8ba3"
     },
     {
       "id": "buondua",

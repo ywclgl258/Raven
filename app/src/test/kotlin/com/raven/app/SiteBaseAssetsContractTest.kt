@@ -15,7 +15,7 @@ import org.junit.Test
 
 /**
  * Guard for the shipped site-base artifacts: the pinned base DEX digest and the bundled
- * 41-site catalog must stay valid against the contracts enforced by [SiteCatalogSyncer]
+ * 40-site catalog must stay valid against the contracts enforced by [SiteCatalogSyncer]
  * and the update server (`deploy/update-server/publish_sites.py`).
  */
 class SiteBaseAssetsContractTest {

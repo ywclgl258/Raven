@@ -1,21 +1,21 @@
 # 全站模糊搜索实施方案（第 1 层 + 第 2 层）
 
-> 本文档定义 Raven 41 站插件在 **单站搜索** 与 **跨站搜索** 中解决“精确词索引、语种差异、多词过严及 slug/名录直达导致 0 结果”的演进方案，严格遵循 [AGENTS.md](../AGENTS.md) 架构红线（严禁在 `:sites:*` 之外编写 `when (siteId)`）。
+> 本文档定义 Raven 40 站插件在 **单站搜索** 与 **跨站搜索** 中解决“精确词索引、语种差异、多词过严及 slug/名录直达导致 0 结果”的演进方案，严格遵循 [AGENTS.md](../AGENTS.md) 架构红线（严禁在 `:sites:*` 之外编写 `when (siteId)`）。
 >
 > **修订要点**：① `SearchQueryProfile` 下沉到 `:core:common`，避免 `:core:common` 反向依赖 `:core:site-spi` 成环；② 复用并扩展现有 `ChineseScriptNormalizer`，不再新建简繁转换器；③ 第 2 层统一收进站点自己的 `search()`，删除游离的 `FuzzySearchSource` 接口并定义可重放契约；④ 修正 canary 验收口径（现有 canary 不经过 `:feature:browse`，测不到第 1 层）；⑤ 补齐统一触发谓词与网络级请求预算。
 
 ---
 
-## 1. 问题诊断与 41 站检索机制分类
+## 1. 问题诊断与 40 站检索机制分类
 
-当前 `SingleSiteSearchRunner` 与 `CrossSiteSearchRequests` 向目标站点透传同一段用户原始 `input.query`。面对不同技术栈的 41 个站点（与 `SiteManifest.kt` 实测一致），原始查询经常因站点服务端不支持跨语种、简繁体或模糊子串而直接返回 0 条结果：
+当前 `SingleSiteSearchRunner` 与 `CrossSiteSearchRequests` 向目标站点透传同一段用户原始 `input.query`。面对不同技术栈的 40 个站点（与 `SiteManifest.kt` 实测一致），原始查询经常因站点服务端不支持跨语种、简繁体或模糊子串而直接返回 0 条结果：
 
 | 类别 | 站点检索特征 | 典型代表站点 | 原始查询 0 命中常见原因 |
 |---|---|---|---|
 | **A. 精确词哈希 / B-Tree 索引站** | 按完整单词的静态索引或标签名查集 | `Hitomi`（`HitomiSearch.kt` 按 `SHA-256` 前 4 字节查 B-Tree） | 输入中文、词形偏差或片段（如 `巨乳`、`stocking` 少 `s`）完全不命中 B-Tree |
 | **B. 英文 / 日文标签与通配敏感站** | 英文关键词或带通配符查询 | `E-Hentai`、`ExHentai`、`Nhentai`、`R34V`、`Iwara`、`Pornhub`、`LeakGallery`、英文图库站 | 输入中文词未转规范英文；`E-Hentai` / `ExHentai` 未带 `%` 前缀通配符导致前缀漏召回；`ASMR100` 日文/DSL 别名未命中 |
 | **C. 简繁中文敏感站** | 繁体或简体站内全文检索（不自动简繁归一） | `WNACG`、`JMComic`、`嗨皮`、`拷贝/热辣`、`包子`、`瓜子`、`Hanime`、`MissAV`、`Hohoj`、`JavMenu`、`Rouvideo`、`Linovelib`、`Copynovel` | 简体输入搜繁体库（如“调教/調教”、“触手/觸手”、“丝袜/絲襪”）或繁体搜简体库导致 0 结果 |
-| **D. 名录 / Slug 强依赖站** | `ALL`/作者/角色需站内目录或真实 ID/Slug | `GalleryEpic`（Coser/Character/Parody 目录）、`CosersLove`、WordPress `TAG` 归档、`拷贝/热辣`作者 | 关键词含空格/标点偏差或未命中目录分页/精确 Slug |
+| **D. 名录 / Slug 强依赖站** | `ALL`/作者/角色需站内目录或真实 ID/Slug | `GalleryEpic`（Coser/Character/Parody 目录）、WordPress `TAG` 归档、`拷贝/热辣`作者 | 关键词含空格/标点偏差或未命中目录分页/精确 Slug |
 | **E. 多词严格 AND 站** | 空格分词按全部词严格交集 | WordPress Photo Engine 站点、`MissAV` | 含过多修饰词/括注（如汉化组名、`[中文字幕]`、年份后缀）导致整句 AND 为空 |
 
 ---
@@ -26,7 +26,7 @@
 
 1. **原查询优先**：任何站点首次请求都先发用户原始 `FeedRequest`；只有主查询正常返回（无网络/认证/解析异常、未被取消）且按统一谓词（见 3.3）判定为“真·零结果”时才触发回退。跨站模式按站点能力选择首选作用域：声明 `TAG` 的站点先搜标签，其余站点直接关键词搜索；标签零结果时先按关键词作用域尝试 1 个模糊改写候选，候选落空（或没有可用候选）时再补 1 次原词关键词检索，每次最多 +2 次。
 2. **SPI 声明驱动**：全部站点差异通过 `:core:site-spi` 的 `SearchSource` 能力字段声明（画像类型定义在 `:core:common`，见 3.1），`:feature:browse` 仅根据声明调度，严禁出现 `when (siteId)`。
-3. **请求预算封顶（按真实 HTTP 请求计，防 41 站雪崩）**：
+3. **请求预算封顶（按真实 HTTP 请求计，防 40 站雪崩）**：
    - **跨站模式（第 1 层）**：每站最多额外发起 **+2 次** `search()` 回退调用（1 次按画像挑得分最高的改写请求 + 改写落空时 1 次原词关键词请求），受现有并发信号量（`Semaphore`）与站点 `HostPacer` 节流约束；
    - **单站模式（第 1 层）**：第 1 页收集结束后零结果时，最多按优先级串联尝试 **+2 次** `search()` 回退调用，命中即停；
    - **第 2 层（插件内）**：每次 `search()` 调用内为第 2 层新增的 HTTP 请求 **≤ 3 次**（含目录/索引预解析页），目录类只抓前 ≤ 2–3 页或只用已载入的内存快照，**严禁全量遍历名录**；解析结果进会话级内存 `LruCache`；
@@ -38,7 +38,7 @@
 
 ---
 
-## 3. 第 1 层设计：通用查询改写与自动降级回退（全 41 站收益）
+## 3. 第 1 层设计：通用查询改写与自动降级回退（全 40 站收益）
 
 ### 3.1 契约扩展（依赖方向修正）
 
@@ -128,11 +128,10 @@ data class SearchQueryProfile(
 - **Phase 0 spike（已执行，结论保守）**：实网对比 `f_search=milf`（响应 67,568 B）与 `f_search=milf%`（响应 67,590 B）体量几乎一致，而无意义词仅返回 5,358 B 的空页——说明追加 `%` 未改变响应规模；但**未逐条比对条目**，因此“EH 原生支持子串匹配”未经证实，不能作为取消重查的唯一依据。
 - **改造策略（据此确定）**：仍**不实现** `%` 通配重查——它没有可验证的额外召回收益，却要付出一次额外请求与限流风险；EH/ExHentai 的模糊收益改由第 1 层提供（`ENGLISH_DOMINANT` 画像下的中文→英文标签映射与 ASCII 词形规范候选），零额外请求。若后续实网逐条比对证明 `%` 有额外召回，再按本节原策略补一次重查（预算 ≤ 3）。
 
-#### 4.3 API / Slug 依赖型站点（`Iwara`、`ASMR100`、`拷贝/热辣`、`CosersLove`）
+#### 4.3 API / Slug 依赖型站点（`Iwara`、`ASMR100`、`拷贝/热辣`）
 - **Iwara**（[IwaraFeedSource.kt](file:///D:/Raven/sites/video/src/main/kotlin/com/raven/app/sites/video/IwaraFeedSource.kt)）：`TAG`/`AUTHOR` 作用域或英文关键词 0 命中时，先调原站 `/autocomplete/tags?query=` 或 `/search?type=user&query=` 解析真实 tag `id` / user `username` 再查询列表；预算 ≤ 2 次 HTTP（联想 1 + 查询 1）。
 - **ASMR100**（[Asmr100Api.kt](file:///D:/Raven/sites/audio/src/main/kotlin/com/raven/app/sites/audio/Asmr100Api.kt)）：中文关键词 0 命中时，在会话级缓存的 `GET /api/tags/` / `/api/va/` / `/api/circles/` 索引快照中做子串模糊匹配出声优/社团/tag 的真实 ID，拼成 `$tag:` / `$va:` / `$circle:` 构造 `POST /api/search/`；或去括注降级重试；预算 ≤ 2 次 HTTP（索引缓存未命中时最多补 1 次索引拉取 + 1 次搜索），三类索引不并发全量拉取。
 - **拷贝 / 热辣**（[CopyHotApiSupport.kt](file:///D:/Raven/sites/comic/src/main/kotlin/com/raven/app/sites/comic/CopyHotApiSupport.kt)）：`AUTHOR` 精确同名找不到时，保留 `q_type=author` 取第 1 个模糊近似作者并结合关键词去重展示；简繁 0 命中时切繁简重查 1 次（总预算 ≤ 1）。
-- **CosersLove**（[CosersloveSitePlugin.kt](file:///D:/Raven/sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/CosersloveSitePlugin.kt)）：`/api/search.json` 为无挑战接口；`ALL` 零结果时仅在**已缓存**的 `coser` 名录快照里做子串筛选直达卡片，缓存未命中最多拉 1–2 页名录（预算 ≤ 2），禁止全量遍历。
 
 #### 4.4 目录直达型站点（`GalleryEpic` 等图库站）
 现状代码：[GalleryEpicConfig.kt](file:///D:/Raven/sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/GalleryEpicConfig.kt)、[WordPressPhotoEngineFeed.kt](file:///D:/Raven/sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/WordPressPhotoEngineFeed.kt)。
@@ -166,7 +165,7 @@ data class SearchQueryProfile(
 所有站点改造统一在各自插件的 `search()` 内完成，遵守第 4 节 5 条不变量与 ≤ 3 次 HTTP 预算：
 - **Worktree 2A（`:sites:comic`）**：声明全漫画站 `SearchQueryProfile`；Hitomi 目录标签/多词降级（视 Phase 0）、EH/ExHentai `%` 通配回退（视 Phase 0）、CopyHot / WNACG / JMComic / Manwa2 / Hipmh 简繁与模糊增强。
 - **Worktree 2B（`:sites:video`）**：声明全视频站画像；Iwara 标签/用户联想解析、MissAV / Hanime / Hohoj / JavMenu 简繁与宽松关键词回退。
-- **Worktree 2C（`:sites:gallery`）**：声明全图库站画像；GalleryEpic 目录首页并发匹配、CosersLove 缓存名录兜底、WordPress 引擎多词放宽与 slug 试探。
+- **Worktree 2C（`:sites:gallery`）**：声明全图库站画像；GalleryEpic 目录首页并发匹配、WordPress 引擎多词放宽与 slug 试探。
 - **Worktree 2D（`:sites:audio` + `:sites:novel`）**：声明音频/小说站画像；ASMR100 缓存索引解析为 Kikoeru DSL；Copynovel / Linovelib 简繁与去噪回退。
 
 ### Phase 3：全量验证与实网对比验收
@@ -187,7 +186,7 @@ data class SearchQueryProfile(
 | Phase 1A（`:core:common` + SPI） | 已完成 | `SearchQueryProfile` 下沉 `:core:common`；`ChineseScriptNormalizer` 扩展 `toTraditional` + 歧义短语表；新增 `SearchQueryRewriter`（简繁 / 词典中→英 / ASCII 词形规范 / 去噪与核心词） |
 | Phase 1B（`:feature:browse`） | 已完成 | 新增 `AdaptiveSearchFallback`；单站/跨站在收集循环收尾后按预算（单站改写 2 次、跨站改写 1 次 + 原词关键词 1 次）触发；命中锁定 `activeSubmittedRequest` / `effectiveQuery`；`loadMore` 沿用命中变体，`retry` 复位；UI 展示“已按「X」匹配” |
 | Phase 2 画像声明 | 已完成 | 具备搜索能力的站点已按脚本画像声明（英文标签站 / 繁体站 / 简体站 / 日文站 / 严格 AND 站），未声明者保持零改写 |
-| Phase 2 站点内解析 | 部分完成 | Iwara 标签联想（`/autocomplete/tags` 已实网验证）已落地并有单测；ASMR100 索引解析、GalleryEpic 目录匹配、CosersLove 名录兜底、拷贝作者近似需各自实网验证端点后按站点排期推进；EH 与 Hitomi 两项已按 spike 结论收敛 |
+| Phase 2 站点内解析 | 部分完成 | Iwara 标签联想（`/autocomplete/tags` 已实网验证）已落地并有单测；ASMR100 索引解析、GalleryEpic 目录匹配、拷贝作者近似需各自实网验证端点后按站点排期推进；EH 与 Hitomi 两项已按 spike 结论收敛 |
 | Phase 3 验收 | 本地部分已完成 | 全仓 `testDebugUnitTest`、`detekt`、`check-redlines.ps1`、`audit-stats.ps1 -Verify` 全绿，`app/site-base.sha256` 已随站点改动同步；canary 实网对比与真机 UI 走查待执行 |
 
 **回退预算落地口径**：第 1 层按 `search()` 调用计（单站改写 ≤ 2、跨站改写 ≤ 1 且落空后原词关键词 ≤ 1，翻页不触发）；第 2 层按单次 `search()` 内新增 HTTP 计（≤ 3），目录/索引类只抓首页或复用会话级缓存。

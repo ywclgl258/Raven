@@ -41,7 +41,7 @@ class SitePluginContractTest {
             val kind = plugin.descriptor.primaryKind
             (kind.isGallery || kind.isNovel) && plugin.id !in setOf(SiteId.MANGACOPY, SiteId.COPYNOVEL)
         }
-        assertEquals(24, readers.size)
+        assertEquals(23, readers.size)
         readers.forEach { plugin ->
             val toolbar = requireNotNull(plugin.workFeatures().layout.menu.toolbar) { plugin.id.value }
             assertTrue(plugin.id.value, ReaderSection.SETTINGS in toolbar)
@@ -54,20 +54,6 @@ class SitePluginContractTest {
             SiteId.EHENTAI, SiteId.EXHENTAI, SiteId.NHENTAI, SiteId.JMCOMIC, SiteId.FOURKUP,
             SiteId.IWARA, SiteId.R34V, SiteId.HANIME1, SiteId.PORNHUB,
         )))
-    }
-
-    @Test fun cosersloveHasTwoFeedTargetsButOnlyAlbumSearch() {
-        val site = requireNotNull(buildRegistry().get(SiteId.COSERSLOVE))
-        val descriptor = site.descriptor
-        assertEquals(MediaKind.PHOTO, descriptor.primaryKind)
-        assertEquals(setOf(MediaKind.PHOTO, MediaKind.VIDEO), descriptor.supportedKinds)
-        assertTrue(descriptor.hasCapability(SiteCapability.DUAL_MEDIA))
-        val channel = site.featuredSections().single { it.id == "videos" }
-        assertEquals("videos", channel.category)
-        assertEquals(MediaKind.VIDEO, channel.mediaKind)
-        assertFalse(MediaKind.VIDEO in requireNotNull(site.searchSource).supportedMediaKinds)
-        assertFalse(descriptor.matchesRequestHost("img.coserslove.com"))
-        assertTrue(descriptor.matchesMediaHost("img.coserslove.com"))
     }
 
     private fun buildRegistry(): SiteRegistry {
