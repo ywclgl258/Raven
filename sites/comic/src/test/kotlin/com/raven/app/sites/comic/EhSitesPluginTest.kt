@@ -684,4 +684,61 @@ class EhSitesPluginTest {
         assertEquals("2001000", pageTwoUrl.queryParameter("next"))
         assertEquals(nativeQuery, pageTwoUrl.queryParameter("f_search"))
     }
+
+    @Test
+    fun `exhentai detail and feed thumbnails normalize to the public ehgt mirror`() = runTest {
+        val http = FakeHttpClientAdapter()
+        val store = InMemorySiteSessionStore()
+        store.saveCookies(
+            SiteId.EHENTAI,
+            mapOf("ipb_member_id" to "42", "ipb_pass_hash" to "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+        )
+        val galleryUrl = "https://exhentai.org/g/3001001/abcdef1234/"
+        val detailHtml = """
+            <html><body>
+              <h1 id="gn">ExHentai Sample</h1>
+              <table id="gdd"><tr><td>Length:</td><td>3 pages</td></tr></table>
+              <div id="gdt">
+                <a href="https://exhentai.org/s/aaaa1111/3001001-1"><img src="https://exhentai.org/t/ab/cd/one.jpg" /></a>
+                <a href="https://exhentai.org/s/bbbb2222/3001001-2"><img data-src="https://s.exhentai.org/t/ef/01/two.webp" src="https://ehgt.org/g/blank.gif" /></a>
+                <a href="https://exhentai.org/s/cccc3333/3001001-3"><img src="https://ehgt.org/th/three.jpg" /></a>
+              </div>
+            </body></html>
+        """.trimIndent()
+        val listingHtml = """
+            <html><body>
+            <table class="itg gltc"><tr>
+              <td class="gl2c"><div class="glthumb"><img src="https://s.exhentai.org/t/12/34/cover.jpg" /></div></td>
+              <td class="gl3c glname"><a href="https://exhentai.org/g/3001001/abcdef1234/"><div class="glink">ExHentai Feed Sample</div></a></td>
+            </tr></table>
+            </body></html>
+        """.trimIndent()
+        http.onMatch({ req -> req.url.startsWith("https://exhentai.org/") && req.url != galleryUrl }) { req ->
+            FakeHttpClientAdapter.htmlResponse(req.url, listingHtml)
+        }
+        http.onUrlText(galleryUrl, detailHtml)
+        val ex = ExhentaiSitePlugin(http, store)
+
+        val detail = ex.gallerySource.loadGalleryDetail(galleryUrl)
+        assertEquals(listOf("1", "2", "3"), detail.pages.map { it.index.toString() })
+        assertEquals(
+            listOf(
+                "https://ehgt.org/ab/cd/one.jpg",
+                "https://ehgt.org/ef/01/two.webp",
+                "https://ehgt.org/th/three.jpg",
+            ),
+            detail.pages.map { it.thumbUrl },
+        )
+        assertEquals(
+            listOf(
+                "https://exhentai.org/s/aaaa1111/3001001-1",
+                "https://exhentai.org/s/bbbb2222/3001001-2",
+                "https://exhentai.org/s/cccc3333/3001001-3",
+            ),
+            detail.pages.map { it.pageUrl },
+        )
+
+        val feed = ex.feedSource.loadFeed(FeedRequest(SiteId.EXHENTAI))
+        assertEquals("https://ehgt.org/12/34/cover.jpg", feed.items.single().coverUrl)
+    }
 }

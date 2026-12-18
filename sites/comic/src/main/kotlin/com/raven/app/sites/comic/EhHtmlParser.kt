@@ -76,7 +76,7 @@ internal class EhHtmlParser(
             val href = anchor.absUrl("href")
             val index = ehExtractPageIndex(href, descriptor) ?: return@mapNotNull null
             val thumb = anchor.selectFirst("img")?.let { img ->
-                ehResolveHttps(img.attr("data-src").ifBlank { img.attr("src") }, href)
+                ehNormalizeThumbUrl(img.attr("data-src").ifBlank { img.attr("src") }, href)
             }
             GalleryPage(
                 index = index,

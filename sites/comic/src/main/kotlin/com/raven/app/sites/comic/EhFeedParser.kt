@@ -43,7 +43,7 @@ internal fun EhHtmlParser.ehParseFeed(
 
         val imageEl = row.selectFirst(".glthumb img, .gl3t img, img")
         val thumb = imageEl?.let { img ->
-            ehResolveHttps(img.attr("data-src").ifBlank { img.attr("src") }, baseUrl)
+            ehNormalizeThumbUrl(img.attr("data-src").ifBlank { img.attr("src") }, baseUrl)
         }.orEmpty()
         val width = extractImageDimension(imageEl, "width")
         val height = extractImageDimension(imageEl, "height")

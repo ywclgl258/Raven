@@ -61,3 +61,21 @@ internal fun ehResolveHttps(raw: String, baseUrl: String): String {
 
 internal fun ehExtractCssImageUrl(style: String, baseUrl: String): String =
         EhSharedEngine.CSS_URL_REGEX.find(style)?.groupValues?.get(1)?.let { ehResolveHttps(it, baseUrl) }.orEmpty()
+
+private val EH_THUMB_MIRROR_HOSTS = setOf("exhentai.org", "www.exhentai.org", "s.exhentai.org")
+
+/**
+ * ExHentai serves preview thumbnails from `exhentai.org/t/` or `s.exhentai.org/t/`, which require
+ * the site session cookie; Raven's image transport intentionally sends no credentials. The same
+ * thumbnail paths are published on the public `ehgt.org` image host without the `/t/` segment,
+ * so detail previews and feed covers are rewritten to that no-cookie mirror.
+ */
+internal fun ehNormalizeThumbUrl(raw: String, baseUrl: String): String {
+    val resolved = ehResolveHttps(raw, baseUrl)
+    if (resolved.isEmpty()) return ""
+    val parsed = ComicUrl.parseStrictHttps(resolved) ?: return ""
+    if (parsed.host.lowercase() !in EH_THUMB_MIRROR_HOSTS || !parsed.encodedPath.startsWith("/t/")) return resolved
+    val suffix = parsed.encodedPath.removePrefix("/t/").takeIf { it.isNotBlank() } ?: return resolved
+    val query = parsed.rawQuery?.let { "?$it" }.orEmpty()
+    return "https://ehgt.org/$suffix$query"
+}
