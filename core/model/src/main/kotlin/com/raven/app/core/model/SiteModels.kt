@@ -19,6 +19,9 @@ value class SiteId(val value: String) {
     val isLocal: Boolean get() = this == LOCAL
     val isGlobal: Boolean get() = this == GLOBAL
     val isRetired: Boolean get() = this in RETIRED_HOSTS
+
+    /** Retired site whose last implementation still ships in the base package. */
+    val isFrozen: Boolean get() = this in FROZEN_SET
     val isKnown: Boolean get() = isLive || isLocal || isRetired || isGlobal
 
     /**
@@ -121,6 +124,13 @@ value class SiteId(val value: String) {
         val RETIRED_SFACG = SiteId("sfacg")
         val RETIRED_COSERSLOVE = SiteId("coserslove")
 
+        /**
+         * Retired sites whose last implementation still ships inside the site base package.
+         * They stay resolvable for existing favourites, downloads and cached media, yet they are
+         * never listed as active sites and never take part in browsing or cross-site search.
+         */
+        val FROZEN: List<SiteId> = listOf(RETIRED_COSERSLOVE)
+
         val AV_SITES: Set<SiteId> = setOf(MISSAV, HOHOJ, JAVMENU, JAV_GURU)
         val ANIME_SITES: Set<SiteId> = setOf(HUAZIDM, MXFUNS)
 
@@ -155,6 +165,8 @@ value class SiteId(val value: String) {
             RETIRED_SFACG to "sfacg.com",
             RETIRED_COSERSLOVE to "coserslove.com",
         )
+
+        private val FROZEN_SET: Set<SiteId> = FROZEN.toSet()
 
         fun of(raw: String): SiteId = SiteId(raw.trim().lowercase(Locale.ROOT))
     }

@@ -262,6 +262,7 @@ class SiteCatalogSyncer(
         val builtIns = registry.builtIns.mapTo(mutableSetOf()) { it.id }
         val activeCode = index.entries.filter { entry ->
             entry.entry != null && entry.status == "active" && !index.inBase(entry) &&
+                SiteId(entry.id) !in SiteId.FROZEN &&
                 (SiteId(entry.id) in builtIns || entry.descriptor != null)
         }
         if (enableCode && activeCode.isNotEmpty()) {
@@ -295,10 +296,16 @@ class SiteCatalogSyncer(
         } else emptySet()
         for ((id, entry) in entries) {
             val hash = entry.sha256 ?: continue
+            val existing = plugins[id]
+            if (id.isFrozen) {
+                // A frozen site keeps the implementation shipped in the base package: it is never
+                // replaced by a signed identity and never fetched as an executable package.
+                continue
+            }
             if (entry.entry != null) {
                 val original = entry.descriptor?.let { descriptor ->
-                    codeIdentity(descriptor, plugins[id], id in signedOrigins).also { plugins[id] = it }
-                } ?: plugins[id]
+                    codeIdentity(descriptor, existing, id in signedOrigins).also { plugins[id] = it }
+                } ?: existing
                 if (original == null) {
                     // A delisted site keeps its signed identity but ships no implementation any more.
                     require(id.isRetired) { "Unknown native site identity: ${id.value}" }

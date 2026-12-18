@@ -52,6 +52,8 @@ Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原�
 | 轻小说 | 2 | 哔哩轻小说 · 拷贝轻小说（官方 3.1.1 签名通道、与拷贝漫画共享账号、分卷懒加载） |
 | 本地库 | 1 | SAF 导入本地 CBZ / ZIP 漫画包、图片目录与视频文件，离线管理与阅读 |
 
+> **冻结插件**：CosersLove 已下架、不再收录，但最后一版实现仍随站点基础包分发，只用于已收藏与已下载作品的历史渲染；该站不进入切站面板与跨站搜索，历史条目显示为「Coser (已归档)」。
+
 ---
 
 ## 下载与安装
@@ -99,12 +101,12 @@ Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原�
 | 分组 | 模块 | 职责 |
 |---|---|---|
 | 应用 | :app | 主入口、3-Activity 壳承载 34 个类型安全的 Compose 导航目的地、资源与清单 |
-| 站点插件 | :sites:video（14 个视频站点插件）/ :sites:comic（12 个漫画站点插件）/ :sites:gallery（11 个写真和图集站点插件）/ :sites:audio（1 个音声站点插件）/ :sites:novel（2 个轻小说站点插件） | 合计 40 个 SitePlugin SPI 实现，由 VPS 分发，跨站公共协议与解析工具复用 :core:site-spi |
+| 站点插件 | :sites:video（14 个视频站点插件）/ :sites:comic（12 个漫画站点插件）/ :sites:gallery（11 个写真和图集站点插件）/ :sites:audio（1 个音声站点插件）/ :sites:novel（2 个轻小说站点插件） | 合计 40 个 SitePlugin SPI 实现，由 VPS 分发，跨站公共协议与解析工具复用 :core:site-spi；基础包另带 1 个退役冻结插件（CosersLove），只服务历史记录渲染 |
 | 功能模块 | :feature:browse / :feature:library / :feature:player / :feature:reader / :feature:settings / :feature:widget | 发现、鸦巢下载、播放、阅读、设置与 Glance 桌面小组件 |
 | 核心 | :core:model / :core:common / :core:site-spi / :core:security / :core:network / :core:database / :core:designsystem / :core:media | 领域模型、站点 SPI、加密会话库、OkHttp 连接池、Room 35 表（Schema v20）、设计系统令牌、Media3 播放与下载引擎 |
 | 工具 | :tools:site-canary | 无登录态站点首页、搜索与详情可用性探测 |
 
-核心依赖包括 Kotlin `2.4.21`、AGP `9.5.3`、Compose BOM `2026.11.01`、Room `2.8.5`、Media3 `1.11.1`、Koin `4.2.2`、Coil 3 `3.6.3`、Glance `1.2.0`、DataStore `1.3.0`。源码含 3,003 处 JVM `@Test`（568 个文件）与 156 处 `androidTest` `@Test`（59 个文件）。JVM 注解统计涵盖各模块的 src/test 与 src/testDebug。Roborazzi 截图基线由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。
+核心依赖包括 Kotlin `2.4.21`、AGP `9.5.3`、Compose BOM `2026.11.01`、Room `2.8.5`、Media3 `1.11.1`、Koin `4.2.2`、Coil 3 `3.6.3`、Glance `1.2.0`、DataStore `1.3.0`。源码含 3,046 处 JVM `@Test`（575 个文件）与 156 处 `androidTest` `@Test`（59 个文件）。JVM 注解统计涵盖各模块的 src/test 与 src/testDebug。Roborazzi 截图基线由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。
 
 ---
 

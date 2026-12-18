@@ -1,7 +1,11 @@
 package com.raven.app
 
 import com.raven.app.core.database.model.AppSettings
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.SiteRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -62,5 +66,30 @@ class StartupDefaultSiteTest {
 
         assertNull(resolveStartupDefaultSite(settings, registeredSiteIds))
         assertTrue(settings.activeSiteId !in registeredSiteIds)
+    }
+
+    @Test
+    fun `frozen site never becomes the startup or active site`() {
+        val frozen = SiteId.RETIRED_COSERSLOVE
+        val registry = SiteRegistry(
+            listOf(
+                stubSitePlugin(SiteId.R34V),
+                stubSitePlugin(frozen),
+            ),
+        )
+        val visibleIds = registry.allPlugins().map { it.id }
+
+        assertTrue(frozen !in visibleIds)
+        val settings = AppSettings(activeSiteId = frozen, startupDefaultSiteId = frozen)
+        assertNull(resolveStartupDefaultSite(settings, visibleIds))
+    }
+
+    private fun stubSitePlugin(id: SiteId): SitePlugin = object : SitePlugin {
+        override val descriptor = SiteDescriptor(
+            id = id,
+            displayName = id.value,
+            primaryKind = MediaKind.VIDEO,
+            defaultHost = "${id.value}.example",
+        )
     }
 }

@@ -73,7 +73,7 @@ class AccountWriteAndroidTest {
             SiteId.HANIME1, SiteId.R34V, SiteId.IWARA, SiteId.EHENTAI, SiteId.EXHENTAI,
             SiteId.MANGACOPY, SiteId.RELAMANHUA, SiteId.COPYNOVEL, SiteId.ASMR100,
         )
-        assertEquals(SiteId.ALL_LIVE, registry.builtIns.map { it.id })
+        assertEquals(SiteId.ALL_LIVE + SiteId.FROZEN, registry.builtIns.map { it.id })
         val writers = registry.builtIns.mapNotNull { plugin ->
             plugin.accountWriter?.let {
                 assertEquals(plugin.id, it.site)

@@ -44,9 +44,9 @@ class MediaTransportDataSourceFactory(
 ) {
     fun resolvePlugin(siteId: SiteId?, url: String, cacheKey: String? = null): SitePlugin? {
         val registry = siteRegistryProvider()
-        siteId?.let { registry.get(it) }?.let { return it }
+        siteId?.let { registry.record(it) }?.let { return it }
         cacheKey?.substringBefore(':')?.takeIf { it.isNotBlank() }?.let { raw ->
-            runCatching { registry.get(SiteId.of(raw)) }.getOrNull()?.let { return it }
+            runCatching { registry.record(SiteId.of(raw)) }.getOrNull()?.let { return it }
         }
         val host = runCatching {
             // JVM tests need java.net.URI because the Android host parser is stubbed.

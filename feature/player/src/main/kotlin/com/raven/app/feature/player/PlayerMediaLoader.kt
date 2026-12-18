@@ -60,18 +60,18 @@ internal class PlayerMediaLoader(
 
     fun siteDisplayName(siteId: SiteId): String = when {
         siteId.isLocal -> "本地内容"
-        else -> siteRegistry.get(siteId)?.descriptor?.displayName ?: siteId.value
+        else -> siteRegistry.record(siteId)?.descriptor?.displayName ?: siteId.value
     }
 
     fun hasVideoDownloadSource(siteId: SiteId?): Boolean =
-        siteId != null && !siteId.isLocal && siteRegistry.get(siteId)?.videoSource != null
+        siteId != null && !siteId.isLocal && siteRegistry.record(siteId)?.videoSource != null
 
     fun usesAgeConfirmation(siteId: SiteId): Boolean =
-        siteRegistry.get(siteId)?.authProvider?.mode == com.raven.app.core.sitespi.AuthMode.AgeConfirmation
+        siteRegistry.record(siteId)?.authProvider?.mode == com.raven.app.core.sitespi.AuthMode.AgeConfirmation
 
     fun supportsChallengeVerification(siteId: SiteId): Boolean =
         !siteId.isLocal &&
-            siteRegistry.get(siteId)?.descriptor?.hasCapability(com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION) == true
+            siteRegistry.record(siteId)?.descriptor?.hasCapability(com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION) == true
 
     /** Cancels work that is only valid for the previous media target. */
     fun cancelPendingWork() {
@@ -109,7 +109,7 @@ internal class PlayerMediaLoader(
         if (tryLoadLocalOrOffline(args, effectiveArgs, resumePositionMs)) return onPrepared()
 
         // Branch 3: Online video detail + stream playback
-        val videoSource = siteRegistry.get(args.siteId)?.videoSource
+        val videoSource = siteRegistry.record(args.siteId)?.videoSource
         if (videoSource == null) {
             session.localState.update {
                 it.copy(

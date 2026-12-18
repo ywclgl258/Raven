@@ -14,6 +14,7 @@
 | **工具链红线** | 插件与依赖版本以 [版本目录](gradle/libs.versions.toml) 为准，Gradle 发行版以 [Wrapper 配置](gradle/wrapper/gradle-wrapper.properties) 为准。优先采用与批准 SDK 基线兼容的最新稳定版本，在目录中固定版本并核对上游兼容矩阵、AAR 元数据、Kotlin 元数据及传递依赖。Android 模块使用 AGP 内置 Kotlin，严禁启用 `org.jetbrains.kotlin.android` 与 `kotlin-kapt`。仅 `:core:database` 使用 KSP。升级核对项见 [接手指南](docs/ONBOARDING.md#13-四大环境与工具链避坑红线)。 |
 | **视觉与交互不变量** | 严格遵循 **Dark Obsidian（`#09090B`）× Apple Design (HIG) × Liquid Glass v4.0 × Netflix Cinema** 体系，唯一品牌强调色 **Raven Crimson `#FF4D58`**；严禁硬编码 `Color(0x...)` 或引入旧版粉红 `#FF8DB4`；严禁套娃 `AlertDialog` |
 | **运行时代码红线** | 严禁全局可变 `SiteRegistry.current` 与 `:sites:*` 外跨模块 `when (siteId)`；严禁 `Thread.sleep` 与每请求新建 `OkHttpClient`；`Regex(...)` 中字面量 `}` / `]` 必须显式转义为 `\}` / `\]`（规避 Android ART ICU `PatternNative` 崩溃）；**视频自动播放绝不自动全屏**；凭据统一由 `SessionVault` 加密，严禁外泄至 CDN/更新器/备份 |
+| **退役与冻结站点** | 退役站点须在 `SiteId.RETIRED_HOSTS` 保留身份并从 `SiteManifest` 移除；`SiteId.FROZEN` 名单中的站点最后一版实现仍随基础包分发，只能服务历史收藏与已下载作品，**严禁**进入切站面板、跨站搜索或 host 发现（浏览链路只允许用 `SiteRegistry.get()`，记录链路才用 `record()`） |
 | **Git 与发布边界** | **未经用户明确指令，严禁执行 `git push`、打版本 Tag、创建或修改 GitHub Release，或向外部渠道分发安装包** |
 
 ---

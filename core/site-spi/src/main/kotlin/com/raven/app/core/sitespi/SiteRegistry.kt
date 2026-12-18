@@ -22,9 +22,12 @@ class SiteCatalog(
     val statuses = statuses.toMap()
     val versions = versions.toMap()
     val signedOrigins = signedOrigins.toSet()
-    internal val active = plugins.filter { (statuses[it.id] ?: SiteStatus.ACTIVE) == SiteStatus.ACTIVE }
+    internal val active = plugins.filter { !it.id.isFrozen && (statuses[it.id] ?: SiteStatus.ACTIVE) == SiteStatus.ACTIVE }
     internal val byId = active.associateBy { it.id }
     internal val descriptors = active.map { it.descriptor }
+
+    /** Retired sites whose last implementation still ships in the base package. */
+    internal val frozen = plugins.filter { it.id.isFrozen }.associateBy { it.id }
 
     init {
         require(identities.size == plugins.size) { "Duplicate SitePlugin registered" }
@@ -42,7 +45,7 @@ class SiteRegistry(plugins: Collection<SitePlugin>) {
     @Synchronized
     fun installBase(plugins: List<SitePlugin>) {
         check(builtIns.isEmpty() && catalog.value.identities.isEmpty())
-        require(plugins.map { it.id } == SiteId.ALL_LIVE)
+        require(plugins.map { it.id } == SiteId.ALL_LIVE + SiteId.FROZEN)
         val base = SiteCatalog(plugins)
         builtIns = plugins.toList()
         install(base)
@@ -68,9 +71,16 @@ class SiteRegistry(plugins: Collection<SitePlugin>) {
 
     fun allDescriptors(): List<SiteDescriptor> = catalog.value.descriptors
 
+    /** Active site implementation. Frozen (retired but shipped) sites are never browsable. */
     fun get(siteId: SiteId): SitePlugin? = catalog.value.byId[siteId]
 
-    fun require(siteId: SiteId): SitePlugin = get(siteId) ?: throw when {
+    /**
+     * Implementation able to render an existing record, including frozen sites whose last
+     * implementation still ships in the base package. Browsing paths must keep using [get].
+     */
+    fun record(siteId: SiteId): SitePlugin? = get(siteId) ?: catalog.value.frozen[siteId]
+
+    fun require(siteId: SiteId): SitePlugin = record(siteId) ?: throw when {
         isRetired(siteId) -> SiteException.Unsupported(
             message = "Site '${siteId.value}' has been retired and is no longer supported",
             siteId = siteId,
@@ -106,7 +116,9 @@ class SiteRegistry(plugins: Collection<SitePlugin>) {
     fun forRequest(id: SiteId?, hostname: String): SitePlugin? {
         val snapshot = catalog.value
         if (id != null && (id in snapshot.identities || id.isRetired)) {
-            return snapshot.byId[id] ?: throw SiteException.Unsupported(message = "站点暂不可用", siteId = id)
+            // A frozen site may only serve its own requests; host discovery below stays active-only.
+            return snapshot.byId[id] ?: snapshot.frozen[id]
+                ?: throw SiteException.Unsupported(message = "站点暂不可用", siteId = id)
         }
         return snapshot.active.firstOrNull { it.descriptor.matchesRequestHost(hostname) }
             ?: snapshot.active.firstOrNull { it.descriptor.matchesMediaHost(hostname) }

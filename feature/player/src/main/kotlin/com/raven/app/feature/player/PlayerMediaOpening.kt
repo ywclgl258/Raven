@@ -90,7 +90,7 @@ internal class PlayerMediaOpening(
                     session.effectivePlaybackPrefs.value = PlaybackPreferences(siteId = normalizedArgs.siteId)
                 }
                 if (queueSelection != null && !queue.commitInPlace(queueSelection)) return@launch
-                val hasAccountList = mediaLoader.siteRegistry.get(normalizedArgs.siteId)?.descriptor?.hasAccountWatchLater == true
+                val hasAccountList = mediaLoader.siteRegistry.record(normalizedArgs.siteId)?.descriptor?.hasAccountWatchLater == true
                 val origin = normalizedArgs.watchLaterEpoch?.takeIf {
                     hasAccountList && it == session.siteSessions?.authEpoch(normalizedArgs.siteId)
                 }
@@ -149,7 +149,7 @@ internal class PlayerMediaOpening(
 
     private suspend fun loadWorkFeatures(args: PlayerLaunchArgs) {
         val features = suspendRunCatching {
-            mediaLoader.siteRegistry.get(args.siteId)?.workFeatures()
+            mediaLoader.siteRegistry.record(args.siteId)?.workFeatures()
         }.onFailure {
             RavenLog.w("Player", "Cannot inspect work features (${it.javaClass.simpleName})")
         }.getOrNull() ?: return

@@ -41,7 +41,7 @@ internal fun PlayerMediaLoader.retryPlaybackSource(id: String) {
     if (states[id] != PlaybackSourceState.FAILED || PlaybackSourceState.CHECKING in states.values ||
         target.offlineOnly || sourceRetryJob?.isActive == true || refreshStreamJob?.isActive == true
     ) return
-    val source = siteRegistry.get(target.siteId)?.videoSource ?: return
+    val source = siteRegistry.record(target.siteId)?.videoSource ?: return
     val pending = previous.withPlaybackSources(mapOf(id to PlaybackSourceState.CHECKING))
     session.localState.update { it.copy(ui = it.ui.copy(detail = pending)) }
     sourceRetryJob = session.scope.launch {

@@ -98,7 +98,7 @@ class FavoritesViewModel(
         initialValue = FavoritesUiState(),
     )
 
-    fun pluginFor(siteId: SiteId): SitePlugin? = siteRegistry.get(siteId)
+    fun pluginFor(siteId: SiteId): SitePlugin? = siteRegistry.record(siteId)
 
     fun updateSearchQuery(query: String) {
         controls.update { it.copy(searchQuery = query) }

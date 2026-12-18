@@ -60,7 +60,7 @@ internal class SiteRequestHeaderInterceptor(
 
     private fun resolvePlugin(tag: SiteRequestTag?, host: String): SitePlugin? {
         val registry = siteRegistryProvider()
-        val tagged = tag?.siteId?.let { registry.get(it) }
+        val tagged = tag?.siteId?.let { registry.record(it) }
         return tagged ?: registry.findForMediaHost(host)
     }
 

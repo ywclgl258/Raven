@@ -120,7 +120,7 @@ flowchart LR
 - **`SiteRegistry`**（`core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/SiteRegistry.kt`）：
   - 构造时构建有序不可变快照，检测到重复 `SiteId` 直接 `require` 失败。
   - **刻意不保存任何可变 `current` 站点**；当前激活站点由 `SettingsDataStore` 与 UI ViewModel 响应式状态管理。
-  - 提供查询：`allPlugins()`、`allDescriptors()`、`get(siteId)`、`require(siteId)`（对退役站点自动抛出带提示的 `SiteException.Unsupported`）、`byPrimaryKind(kind)`、`supportingKind(kind)`、`withCapability(cap)`、`findForHost`、`findForRequestHost`、`findForMediaHost`、`isRegisteredSiteHost`、`resolveLink(url)`、`resolveLinkFromText(text)`。
+  - 提供查询：`allPlugins()`、`allDescriptors()`、`get(siteId)`（仅活跃站点）、`record(siteId)`（含随基础包分发的冻结站点）、`require(siteId)`（对退役站点自动抛出带提示的 `SiteException.Unsupported`）、`byPrimaryKind(kind)`、`supportingKind(kind)`、`withCapability(cap)`、`findForHost`、`findForRequestHost`、`findForMediaHost`、`isRegisteredSiteHost`、`resolveLink(url)`、`resolveLinkFromText(text)`。
 - **Koin Multi-binding 自动装配**：
   1. 五个站点模块各自通过 `bind SitePlugin::class` 注册单例。
      - `sites/video/src/main/kotlin/com/raven/app/sites/video/VideoSitesModule.kt`（`videoSitesModule`，14 站，首站默认 `hanime1`）
@@ -260,6 +260,19 @@ override suspend fun workFeatures() = WorkFeatures(
 ### 1.8 详情页关联作品
 
 JAV.GURU、Xasiat、Cospie 只读取详情 HTML 已有的作品卡片。沿用列表的域名与作品地址校验，同一作品只保留一条，排除当前作品，最多展示 24 条。缺少可识别的卡片时隐藏推荐区。Cospie 的封面和时长可来自当前播放器和页面结构化数据，播放地址仍以同编号的站内 MP4 为准。
+
+### 1.9 退役站点与冻结插件
+
+已退役站点只剩身份（`SiteId.RETIRED_*` 与 `RETIRED_HOSTS`），实现全部移除：历史条目显示「已归档」，无法再打开。
+
+少数站点需要继续展示用户**已经收藏或下载**的作品（当前为 CosersLove）。这类站点登记在 `SiteId.FROZEN` 中，最后一版实现照常随基础包分发，但：
+
+- `SiteRegistry.get()` 只返回活跃站点，冻结站点**永远不会**进入切站面板、跨站搜索、host 发现与链接解析；
+- `SiteRegistry.record()` 额外返回冻结实现，仅供阅读器、片库与封面/媒体等**记录链路**按显式站点 ID 解析；
+- `SiteCatalog.active` 无条件排除冻结站点，因此离线未同步目录时同样不会被列出；
+- 远端目录中该站条目保持 `retired`，版本、摘要与历史包不再更新。
+
+冻结插件由所属模块以顶层工厂提供（例：`:sites:gallery` 的 `frozenGallerySitePlugins`），再由 `:tools:site-canary` 的 `SiteBase.create` 显式追加到基础包清单，**不进** `bind SitePlugin::class` 多绑定，也不计入在线站点数。
 
 ## 2. `SiteKit` 公共协议工具库参考
 

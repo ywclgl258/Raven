@@ -46,7 +46,7 @@ class LeakGalleryPlaybackAndroidTest {
             val state = withTimeout(45_000) { koin.get<SiteBootstrap>().state.first { it != SiteStartup.LOADING } }
             check(state == SiteStartup.READY) { "startup=$state" }
             val registry = koin.get<SiteRegistry>()
-            check(registry.builtIns.map { it.id } == SiteId.ALL_LIVE)
+            check(registry.builtIns.map { it.id } == SiteId.ALL_LIVE + SiteId.FROZEN)
             val site = registry.require(SiteId.LEAKGALLERY)
             val loader = site.javaClass.classLoader
             report("base=${BuildConfig.SITE_BASE_SHA256} sites=${registry.size} loader=${loader?.javaClass?.simpleName}")

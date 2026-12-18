@@ -115,7 +115,7 @@ class GalleryUnlockActivity : ComponentActivity() {
         albumUrl = intent.getStringExtra(EXTRA_ALBUM_URL)?.trim().orEmpty()
         if (!albumUrl.startsWith("https://")) return false
         val registry = runCatching { getKoin().get<SiteRegistry>() }.getOrNull() ?: return false
-        val descriptor = registry.get(siteId)?.descriptor ?: return false
+        val descriptor = registry.record(siteId)?.descriptor ?: return false
         if (!descriptor.matchesHost(albumUrl.hostLowercase())) return false
         // Main-frame navigation stays on the site's own hosts; Turnstile renders in a sub-frame.
         unlockHosts = buildSet {

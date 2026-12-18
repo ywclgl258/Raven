@@ -33,7 +33,7 @@ internal class ReaderSession(
     val isInvalidSiteId = parsedSiteId == null
     val mediaId = route.mediaId
     val offlineOnly = route.offlineOnly || siteId.isLocal
-    val plugin = if (isInvalidSiteId) null else siteRegistry.get(siteId)
+    val plugin = if (isInvalidSiteId) null else siteRegistry.record(siteId)
     private val descriptor = plugin?.descriptor
     val supportsOriginalImages = descriptor?.hasCapability(SiteCapability.ORIGINAL_IMAGES) == true
 

@@ -66,7 +66,7 @@ class SiteImageHeadersInterceptor(
         val host = UrlSanitizer.extractHost(urlString).orEmpty()
         val registry = siteRegistryProvider()
         val explicitSiteId = request.getExtra(RavenImageExtras.SiteIdKey)
-        val plugin: SitePlugin? = explicitSiteId?.let { registry.get(it) }
+        val plugin: SitePlugin? = explicitSiteId?.let { registry.record(it) }
             ?: host.takeIf { it.isNotEmpty() }?.let { registry.findForMediaHost(it) }
         val descriptor = plugin?.descriptor
 

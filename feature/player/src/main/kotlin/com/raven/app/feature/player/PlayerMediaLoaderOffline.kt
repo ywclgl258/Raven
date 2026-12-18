@@ -145,7 +145,7 @@ internal suspend fun PlayerMediaLoader.loadOfflineVideo(
 
     // Best-effort metadata enrichment when online mode is allowed (never interrupts offline playback)
     if (!args.offlineOnly) {
-        val videoSource = siteRegistry.get(args.siteId)?.videoSource ?: return
+        val videoSource = siteRegistry.record(args.siteId)?.videoSource ?: return
         metadataEnrichJob = session.scope.launch {
             val enriched = runCatchingCancellable {
                 withContext(session.dispatchers.io) { videoSource.loadVideoDetail(args.url) }
@@ -167,7 +167,7 @@ internal suspend fun PlayerMediaLoader.loadOfflineVideo(
 }
 
 internal fun PlayerMediaLoader.triggerExpiredStreamRefresh(target: PlayerLaunchArgs) {
-    val videoSource = siteRegistry.get(target.siteId)?.videoSource ?: return
+    val videoSource = siteRegistry.record(target.siteId)?.videoSource ?: return
     session.localState.update { it.copy(ui = it.ui.copy(isRefreshingExpiredStream = true)) }
     refreshStreamJob?.cancel()
     refreshStreamJob = session.scope.launch {

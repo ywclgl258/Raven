@@ -125,7 +125,7 @@ class GalleryDetailViewModel(
     private val persistenceScope = options.persistenceScope
 
     private val parsedSiteId = runCatching { SiteId.of(route.siteId) }.getOrNull()
-    private val plugin = parsedSiteId?.let(siteRegistry::get)
+    private val plugin = parsedSiteId?.let(siteRegistry::record)
     internal val work = plugin.readerWork(viewModelScope, route.url, dispatchers, route.offlineOnly)
     private val descriptor = plugin?.descriptor
     private val _uiState = MutableStateFlow(initialGalleryDetailState(route, parsedSiteId, descriptor))

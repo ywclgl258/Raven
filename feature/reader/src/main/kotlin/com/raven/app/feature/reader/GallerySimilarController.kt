@@ -62,16 +62,22 @@ internal class GallerySimilarController(
 
     fun cancel() { job?.cancel() }
 
-    /** Resets the merged candidate pool to the plugin-provided related list for a newly loaded work. */
+    /** Resets the candidate pool to the plugin-provided related list (empty for a frozen site). */
     fun resetFor(detail: GalleryDetail) {
-        rawCandidates = detail.related
+        rawCandidates = relatedOf(detail)
         authorCandidateKeys = emptySet()
         titleCandidateKeys = emptySet()
         tagHintKeysByItem = emptyMap()
     }
 
-    /** Ranking pool, falling back to the plugin-provided `related` list before discovery runs. */
-    fun candidates(detail: GalleryDetail): List<MediaItem> = rawCandidates.ifEmpty { detail.related }
+    /** Ranking pool, falling back to the plugin-provided `related` list (empty for a frozen site). */
+    fun candidates(detail: GalleryDetail): List<MediaItem> = rawCandidates.ifEmpty { relatedOf(detail) }
+
+    /**
+     * A frozen site may only show the work the user already saved: neither fresh discovery nor the
+     * cached related list may point at works the user never collected.
+     */
+    private fun relatedOf(detail: GalleryDetail): List<MediaItem> = if (siteId.isFrozen) emptyList() else detail.related
 
     /** Ranks the candidate pool using liked tags, authors, and titles. */
     fun rank(
@@ -98,6 +104,8 @@ internal class GallerySimilarController(
         job?.cancel()
         job = scope.launch(dispatchers.io) {
             val plugin = plugin() ?: return@launch
+            // A frozen (retired) site must not surface new works at all, not even its cached related list.
+            if (siteId.isFrozen) return@launch
             val feed = plugin.feedSource ?: return@launch
             val supportedScopes = plugin.descriptor.searchScopes.orEmpty()
             val merged = LinkedHashMap<String, MediaItem>()

@@ -223,7 +223,7 @@ internal class GalleryDetailLoader(
                 isLoading = false,
                 detail = detail,
                 workSeriesId = chapters.resolveWorkSeriesId(detail),
-                relatedItems = similar.rank(detail, detail.related),
+                relatedItems = similar.rank(detail, similar.candidates(detail)),
                 downloadedPages = snapshot.downloadedPages,
                 isOfflineComplete = snapshot.isComplete,
                 sourceRoot = snapshot.sourceRoot,

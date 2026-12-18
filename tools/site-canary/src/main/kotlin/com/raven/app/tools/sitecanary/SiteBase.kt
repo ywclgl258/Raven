@@ -8,6 +8,7 @@ import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.sites.audio.audioSitesModule
 import com.raven.app.sites.comic.comicSitesModule
+import com.raven.app.sites.gallery.frozenGallerySitePlugins
 import com.raven.app.sites.gallery.gallerySitesModule
 import com.raven.app.sites.novel.novelSitesModule
 import com.raven.app.sites.video.videoSitesModule
@@ -15,11 +16,16 @@ import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import com.raven.app.sites.gallery.photoRulePlugin
 
-/** Entry points for the APK-pinned baseline only. Independent updates never use this loader. */
+/**
+ * Entry points for the APK-pinned baseline only. Independent updates never use this loader.
+ *
+ * [create] returns every plugin shipped in the base package, including the frozen implementations
+ * of retired sites; the host keeps those out of the active site list.
+ */
 object SiteBase {
     @JvmStatic
     fun create(http: HttpClientAdapter, sessions: SiteSessionStore): List<SitePlugin> =
-        productionRegistry(http, sessions).allPlugins()
+        productionRegistry(http, sessions).builtIns
 
     @JvmStatic
     fun rule(id: String, bytes: ByteArray, http: HttpClientAdapter): SitePlugin =
@@ -44,11 +50,12 @@ internal fun productionRegistry(
         )
     }
     try {
-        val registry = SiteRegistry(app.koin.getAll<SitePlugin>())
+        val frozen = frozenGallerySitePlugins(http)
+        val registry = SiteRegistry(app.koin.getAll<SitePlugin>() + frozen)
         check(registry.allPlugins().map { it.id }.toSet() == SiteId.ALL_LIVE.toSet()) {
             "Production plugin registrations must match SiteId.ALL_LIVE"
         }
-        return SiteRegistry(SiteId.ALL_LIVE.map(registry::require))
+        return SiteRegistry(SiteId.ALL_LIVE.map(registry::require) + frozen)
     } finally {
         app.close()
     }

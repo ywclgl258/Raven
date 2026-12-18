@@ -92,7 +92,7 @@ class GalleryPageRepository(
         offline.isDownloadedDeep(siteId, mediaId, sourceRoot)
     /** Reads the per-site retention flag from the registry; absent or unknown sites keep the default. */
     private fun siteKeepsReadingCache(siteValue: String): Boolean = runCatching {
-        siteRegistryProvider().get(SiteId.of(siteValue))?.gallerySource?.keepsReadingCacheForever == true
+        siteRegistryProvider().record(SiteId.of(siteValue))?.gallerySource?.keepsReadingCacheForever == true
     }.getOrDefault(false)
 
     fun isCompleteBookDirectory(folder: File): Boolean = offline.readDiskBook(folder)?.isComplete() == true

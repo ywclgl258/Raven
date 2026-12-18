@@ -85,7 +85,7 @@ class RavenR8SmokeInstrumentation : Instrumentation() {
             check(sites.awaitNavigation() == SiteStartup.READY)
         }
         val registry = koin.get<com.raven.app.core.sitespi.SiteRegistry>()
-        check(registry.builtIns.map { it.id } == SiteId.ALL_LIVE)
+        check(registry.builtIns.map { it.id } == SiteId.ALL_LIVE + SiteId.FROZEN)
         registry.builtIns.forEach {
             check(it.javaClass.classLoader !== targetContext.classLoader)
             check(it.descriptor.displayName.isNotBlank())
