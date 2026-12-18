@@ -47,7 +47,17 @@ internal suspend fun NhentaiSitePlugin.fetchRelatedGalleries(
         }.filter { it.id != id }.distinctBy { it.id }
     }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
 
-internal suspend fun NhentaiSitePlugin.fetchJson(url: String, forceRefresh: Boolean = false): JsonElement {
+internal suspend fun NhentaiSitePlugin.fetchJson(url: String, forceRefresh: Boolean = false): JsonElement =
+    apiRequestMutex.withLock {
+        if (!forceRefresh) {
+            apiResponseCache.get(url)?.let { return@withLock it }
+        }
+        val element = requestJson(url, forceRefresh)
+        apiResponseCache.put(url, element)
+        element
+    }
+
+private suspend fun NhentaiSitePlugin.requestJson(url: String, forceRefresh: Boolean): JsonElement {
     val response = try {
         httpClient.getText(
             url = url,

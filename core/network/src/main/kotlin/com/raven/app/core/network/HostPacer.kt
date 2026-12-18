@@ -102,11 +102,14 @@ class HostPacer(
     suspend fun paceForImageWithJitter(
         host: String,
         descriptor: SiteDescriptor?,
+        pacingPolicy: SitePacingPolicy = SitePacingPolicy.Default,
     ): Long {
-        val baseGap = if (descriptor != null && descriptor.matchesRequestHost(host)) {
-            descriptor.networkProfile.imageIntervalMs.coerceAtLeast(MIN_BROWSER_IMAGE_GAP_MS)
-        } else {
-            DEFAULT_CDN_IMAGE_GAP_MS
+        val baseGap = when {
+            descriptor == null -> DEFAULT_CDN_IMAGE_GAP_MS
+            descriptor.matchesRequestHost(host) ||
+                (pacingPolicy.paceImageHosts && descriptor.matchesMediaHost(host)) ->
+                descriptor.networkProfile.imageIntervalMs.coerceAtLeast(MIN_BROWSER_IMAGE_GAP_MS)
+            else -> DEFAULT_CDN_IMAGE_GAP_MS
         }
         return paceWithJitter(host, baseGap)
     }
@@ -144,8 +147,10 @@ class HostPacer(
         descriptor: SiteDescriptor?,
         pacingPolicy: SitePacingPolicy = SitePacingPolicy.Default,
     ): Long {
-        if (kind == SiteRequestKind.PROBE) return 0L
-        if (descriptor == null || !descriptor.matchesRequestHost(host)) return 0L
+        if (kind == SiteRequestKind.PROBE || descriptor == null) return 0L
+        val imageHostRequested = (kind == SiteRequestKind.IMAGE || BrowserHeaders.isImagePath(encodedPath)) &&
+            pacingPolicy.paceImageHosts && descriptor.matchesMediaHost(host)
+        if (!descriptor.matchesRequestHost(host) && !imageHostRequested) return 0L
         if (kind == SiteRequestKind.MEDIA && !pacingPolicy.paceMediaRequests) return 0L
         val gapMs = when {
             kind == SiteRequestKind.MEDIA -> descriptor.networkProfile.pageIntervalMs

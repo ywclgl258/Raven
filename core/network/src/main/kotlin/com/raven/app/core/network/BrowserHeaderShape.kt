@@ -129,7 +129,7 @@ internal object BrowserHeaders {
             }
             kind == SiteRequestKind.API || isApiHost -> {
                 if (original.header("Accept") == null) builder.header("Accept", ACCEPT_API)
-                setFetchHeadersIfMissing(original, builder, dest = "empty", mode = "cors", site = "same-site")
+                setFetchHeadersIfMissing(original, builder, dest = "empty", mode = "cors", site = fetchSite)
             }
             kind == SiteRequestKind.IMAGE || isImagePath(original.url.encodedPath) -> {
                 if (original.header("Accept") == null) builder.header("Accept", ACCEPT_IMAGE)

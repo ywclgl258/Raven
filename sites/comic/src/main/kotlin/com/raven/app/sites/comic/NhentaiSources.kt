@@ -131,11 +131,11 @@ internal fun nhentaiGallerySource(plugin: NhentaiSitePlugin): GallerySource = ob
         val (id, page) = plugin.extractPageIdentity(pageUrl)
             ?: throw SiteException.ParseError("无法识别 nhentai 页码：$pageUrl", siteId = SiteId.NHENTAI)
         val parsedUrl = ComicUrl.parse(pageUrl)
-        val reloadQuery = parsedUrl?.queryParameter("reload") == "1"
         val cdnOffset = parsedUrl?.queryParameter("cdn")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-        val refresh = forceReload || reloadQuery
-        val info = plugin.fetchGalleryInfo(id, forceRefresh = refresh)
-        val cdn = plugin.fetchCdn(forceRefresh = refresh)
+        // Page retries rotate among the cached CDN servers; re-fetching gallery/CDN JSON here would
+        // multiply API calls exactly while the upstream is already throttling image traffic.
+        val info = plugin.fetchGalleryInfo(id, forceRefresh = false)
+        val cdn = plugin.fetchCdn(forceRefresh = false)
         return plugin.parsePageImage(info, page, cdn, cdnOffset)
     }
 

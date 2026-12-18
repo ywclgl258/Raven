@@ -41,6 +41,20 @@ class FetchSiteHeadersTest {
     }
 
 
+    @Test
+    fun apiRequestsUseResolvedFetchSiteAndJsonAccept() {
+        val site = descriptor(defaultHost = "nhentai.net", mediaDomains = setOf("nhentai.net"))
+        val url = "https://nhentai.net/api/v2/galleries?page=1"
+        val original = Request.Builder().url(url).build()
+        val builder = original.newBuilder()
+        BrowserHeaders.applyBrowserShape(builder, original, site, SiteRequestKind.API)
+        val request = builder.build()
+        assertEquals("application/json, text/plain, */*", request.header("Accept"))
+        assertEquals("empty", request.header("Sec-Fetch-Dest"))
+        assertEquals("cors", request.header("Sec-Fetch-Mode"))
+        assertEquals("same-origin", request.header("Sec-Fetch-Site"))
+    }
+
     private fun descriptor(
         id: String = "photosite",
         defaultHost: String = "photo.example",

@@ -21,6 +21,7 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.StreamSlice
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -34,7 +35,11 @@ class NhentaiSitePlugin @JvmOverloads constructor(
 ) : SitePlugin {
 
     override val descriptor: SiteDescriptor = DESCRIPTOR
-    override val pacingPolicy = SitePacingPolicy(rateLimitCooldownMs = 30_000L)
+    override val pacingPolicy = SitePacingPolicy(
+        paceMediaRequests = true,
+        rateLimitCooldownMs = RATE_LIMIT_COOLDOWN_MS,
+        paceImageHosts = true,
+    )
 
     internal val json = Json { ignoreUnknownKeys = true; isLenient = true }
     internal val cdnMutex = Mutex()
@@ -44,6 +49,12 @@ class NhentaiSitePlugin @JvmOverloads constructor(
         clockMs = clockMs,
     )
     internal val galleryCache = LruCache<String, JsonObject>(maxEntries = 32, clockMs = clockMs)
+    internal val apiResponseCache = LruCache<String, JsonElement>(
+        maxEntries = API_RESPONSE_CACHE_ENTRIES,
+        ttlMs = API_RESPONSE_CACHE_TTL_MS,
+        clockMs = clockMs,
+    )
+    internal val apiRequestMutex = Mutex()
     internal val dualStreamPageCache = LruCache<String, StreamSlice<MediaItem>>(
         maxEntries = 12,
         ttlMs = DUAL_STREAM_CACHE_TTL_MS,
@@ -65,6 +76,9 @@ class NhentaiSitePlugin @JvmOverloads constructor(
     companion object {
         internal const val CDN_CACHE_KEY = "cdn"
         internal const val CDN_CACHE_TTL_MS = 30 * 60 * 1000L
+        internal const val API_RESPONSE_CACHE_ENTRIES = 32
+        internal const val API_RESPONSE_CACHE_TTL_MS = 60_000L
+        internal const val RATE_LIMIT_COOLDOWN_MS = 60_000L
         internal const val DUAL_STREAM_CACHE_TTL_MS = 3 * 60 * 1000L
         internal const val DUAL_MERGE_PAGE_SIZE = 24
         internal const val MAX_CDN_ROTATION_ATTEMPTS = 3
@@ -147,10 +161,12 @@ class NhentaiSitePlugin @JvmOverloads constructor(
             searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR, SearchScope.CHARACTER),
             supportedFilters = SUPPORTED_FILTERS,
             networkProfile = SiteNetworkProfile(
-                userAgent = SiteNetworkProfile.RAVEN_API_UA,
+                userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
                 referer = "https://nhentai.net/",
                 mediaReferer = "https://nhentai.net/",
                 mediaDomains = setOf("nhentai.net"),
+                pageIntervalMs = 1_000L,
+                imageIntervalMs = 300L,
             ),
         )
     }

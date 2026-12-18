@@ -10,6 +10,11 @@ import com.raven.app.core.model.SiteId
 data class SitePacingPolicy(
     val paceMediaRequests: Boolean = false,
     val rateLimitCooldownMs: Long = DEFAULT_RATE_LIMIT_COOLDOWN_MS,
+    /**
+     * Paces IMAGE requests to hosts matched by [SiteDescriptor.networkProfile.mediaDomains] at the
+     * descriptor's image interval instead of the default light CDN stagger. Opt-in per site.
+     */
+    val paceImageHosts: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_RATE_LIMIT_COOLDOWN_MS: Long = 5_000L

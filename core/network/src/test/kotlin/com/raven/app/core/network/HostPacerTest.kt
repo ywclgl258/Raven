@@ -203,4 +203,18 @@ class HostPacerTest {
         val secondWait = pacer.paceForImageWithJitter("rule34video.com", r34Descriptor)
         assertTrue("Expected jittered wait >= 60ms, was $secondWait", secondWait >= 60L)
     }
+
+    @Test
+    fun `media domain images join pacing only when policy opts in`() = runTest {
+        val pacer = HostPacer(
+            clockMs = { currentTime },
+            delayFn = { ms -> delay(ms) },
+        )
+        val optIn = SitePacingPolicy(paceImageHosts = true)
+        assertEquals(0L, pacer.paceForRequest("cdn.example.com", "/cover.webp", SiteRequestKind.IMAGE, r34Descriptor))
+        assertEquals(0L, pacer.paceForRequest("cdn.example.com", "/cover.webp", SiteRequestKind.IMAGE, r34Descriptor, optIn))
+        assertEquals(150L, pacer.paceForRequest("cdn.example.com", "/cover2.webp", SiteRequestKind.IMAGE, r34Descriptor, optIn))
+        val jitterWait = pacer.paceForImageWithJitter("cdn.example.com", r34Descriptor, optIn)
+        assertTrue("Expected site image interval pacing, was $jitterWait", jitterWait >= 100L)
+    }
 }

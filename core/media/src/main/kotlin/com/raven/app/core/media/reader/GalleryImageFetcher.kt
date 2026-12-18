@@ -18,6 +18,7 @@ import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteOriginalImage
 import com.raven.app.core.sitespi.SiteOriginalImageSource
+import com.raven.app.core.sitespi.SitePacingPolicy
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteRegistry
 import java.io.IOException
@@ -190,7 +191,11 @@ internal class GalleryImageFetcher(
         imageRefererForTarget(referer, parsedTarget)?.let { reqBuilder.header("Referer", it) }
 
         val plugin = siteRegistryProvider().get(siteId)
-        hostPacer?.paceForImageWithJitter(parsedTarget.host, plugin?.descriptor)
+        hostPacer?.paceForImageWithJitter(
+            parsedTarget.host,
+            plugin?.descriptor,
+            plugin?.pacingPolicy ?: SitePacingPolicy.Default,
+        )
 
         val ctx = currentCoroutineContext()
         val result = imageClient.newCall(reqBuilder.build()).consumeResponse(

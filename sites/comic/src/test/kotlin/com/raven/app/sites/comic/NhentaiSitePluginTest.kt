@@ -8,6 +8,7 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.sitespi.ResolvedLink
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -70,6 +71,57 @@ class NhentaiSitePluginTest {
           ]
         }
     """.trimIndent()
+
+    @Test
+    fun `pacing uses the mobile browser profile and paces cdn image hosts`() = runTest {
+        val plugin = NhentaiSitePlugin(FakeHttpClientAdapter())
+        val profile = plugin.descriptor.networkProfile
+        assertEquals(SiteNetworkProfile.DEFAULT_MOBILE_UA, profile.userAgent)
+        assertEquals(1_000L, profile.pageIntervalMs)
+        assertEquals(300L, profile.imageIntervalMs)
+        assertTrue(plugin.pacingPolicy.paceImageHosts)
+        assertTrue(plugin.pacingPolicy.paceMediaRequests)
+        assertEquals(NhentaiSitePlugin.RATE_LIMIT_COOLDOWN_MS, plugin.pacingPolicy.rateLimitCooldownMs)
+    }
+
+    @Test
+    fun `feed pages reuse the short lived json cache and expire after ttl`() = runTest {
+        var now = 1_000_000L
+        val http = FakeHttpClientAdapter()
+        val feedUrl = "https://nhentai.net/api/v2/galleries?page=1"
+        http.onUrlText("https://nhentai.net/api/v2/cdn", cdnJson)
+        http.onUrlText(feedUrl, """{"num_pages": 2, "result": [${gallerySummaryJson(8101, 8102, "Cached Book")}]}""")
+        val plugin = NhentaiSitePlugin(http, clockMs = { now })
+        val request = FeedRequest(SiteId.NHENTAI, page = 1)
+        plugin.feedSource.loadFeed(request)
+        plugin.feedSource.loadFeed(request)
+        assertEquals(1, http.recordedRequests.count { it.url == feedUrl })
+        now += NhentaiSitePlugin.API_RESPONSE_CACHE_TTL_MS
+        plugin.feedSource.loadFeed(request)
+        assertEquals(2, http.recordedRequests.count { it.url == feedUrl })
+    }
+
+    @Test
+    fun `page reload rotates cached cdn servers without extra api calls`() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onUrlText("https://nhentai.net/api/v2/cdn", cdnJson)
+        http.onUrlText("https://nhentai.net/api/v2/galleries/550001", galleryDetailJson())
+        http.onMatch({ req -> req.url.endsWith("/related") }) { req ->
+            FakeHttpClientAdapter.htmlResponse(req.url, "[]")
+        }
+        val plugin = NhentaiSitePlugin(http)
+        val detail = plugin.gallerySource.loadGalleryDetail("https://nhentai.net/g/550001/")
+        val before = http.recordedRequests.size
+        val reloadUrl = requireNotNull(
+            plugin.gallerySource.reloadUrlOnError(
+                SiteException.Network("cdn timeout", siteId = SiteId.NHENTAI),
+                detail.pages[0],
+            ),
+        )
+        val rotated = plugin.gallerySource.resolvePageImage(reloadUrl, forceReload = true)
+        assertEquals(before, http.recordedRequests.size)
+        assertTrue(rotated.imageUrl != detail.pages[0].imageUrl)
+    }
 
     @Test
     fun `cdn allowlist filters untrusted hosts and caches for 30 minutes`() = runTest {
@@ -399,7 +451,8 @@ class NhentaiSitePluginTest {
             FeedRequest(SiteId.NHENTAI, advancedFilters = AdvancedSearchFilters(excludeTags = listOf("guro"))),
         )
         assertEquals(listOf("7001"), catalog.items.map { it.id })
-        assertEquals("https://nhentai.net/api/v2/galleries?page=1", http.recordedRequests.last().url)
+        val catalogUrl = "https://nhentai.net/api/v2/galleries?page=1"
+        assertEquals(1, http.recordedRequests.count { it.url == catalogUrl })
     }
 
     @Test
