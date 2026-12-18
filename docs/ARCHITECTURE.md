@@ -15,12 +15,12 @@
 | **Chinese Name** | `渡鸦` | `渡鸦 开发版` | `app/src/main/res/values-zh/strings.xml` / `app/src/debug/res/values-zh/strings.xml` |
 | **Application ID** | `com.raven.app` | `com.raven.app.debug` | `app/build.gradle.kts` (`applicationIdSuffix = ".debug"`) |
 | **Current Version** | `release.properties` (`versionName` / `versionCode`) | Same base version + `-debug` suffix | `release.properties` is the sole version metadata source |
-| **Launcher Icon** | Adaptive Icon (API 26+) + legacy mipmaps | Same | **02 绯红疾翼** (`docs/icon-concepts/02-crimson-wing-android/`): `adaptive-background.svg`, `adaptive-foreground.svg`, `adaptive-monochrome.svg` |
+| **Launcher Icon** | Adaptive Icon (API 26+) + legacy mipmaps | Same | **B 探头（高马尾头像）** (`app/src/main/res/drawable-xxxhdpi/raven_portrait_foreground.webp`, `raven_portrait_monochrome.webp`; lossless sources in `docs/icon-concepts/01-raven-portrait-android/`) |
 
-**Adaptive Icon Specification** (from `docs/icon-concepts/02-crimson-wing-android/source/`):
-- **Background layer**: Solid Dark Obsidian `#09090B` (`108dp × 108dp`, `viewport 1254×1254`).
-- **Foreground layer**: Stylized winged raven silhouette in Raven Crimson `#FF4D58` (`108dp × 108dp`, `viewport 1254×1254`, aligned inside Android Adaptive Icon safe zone).
-- **Monochrome layer**: Matching pure white `#FFFFFF` silhouette (`108dp × 108dp`, `viewport 1254×1254`) for Android 13+ themed icons.
+**Adaptive Icon Specification** (from `docs/icon-concepts/01-raven-portrait-android/`):
+- **Background layer**: Solid pure white `#FFFFFF` (`108dp × 108dp`, `viewport 108×108`, `ic_launcher_background.xml`).
+- **Foreground layer**: Portrait bust with dark hair, bean eyes, and Raven Crimson `#FF4D58` feather accessory (`108dp × 108dp`, `raven_portrait_foreground.webp`).
+- **Monochrome layer**: Matching white `#FFFFFF` cutout silhouette (`108dp × 108dp`, `raven_portrait_monochrome.webp`) for Android 13+ themed icons.
 
 ### 1.2 Toolchain Sources & SDK Baseline
 
@@ -180,56 +180,17 @@ The base entry point orders plugins by `SiteId.ALL_LIVE`. The host checks the co
 
 ## 4. Raven Design System v3.2 — Dark Obsidian × Apple HIG Precision × Netflix Cinema
 
-All visual tokens live exclusively in `:core:designsystem` (`package com.raven.app.core.designsystem`); the authoritative specification is [DESIGN_SYSTEM.md](../DESIGN_SYSTEM.md). Feature modules **must never** hardcode `Color(0x...)` or duplicate theme branches.
+All visual tokens, typography scales, shapes, motion timings, five-tier frosted materials, and restraint rules live exclusively in `:core:designsystem` (`package com.raven.app.core.designsystem`); the single authoritative specification is [DESIGN_SYSTEM.md](../DESIGN_SYSTEM.md), and component/navigation usage is documented in [DESIGN_AND_UI_GUIDE.md](DESIGN_AND_UI_GUIDE.md). Feature modules **must never** hardcode `Color(0x...)` or duplicate theme branches.
 
-### 4.1 Color Tokens (`RavenColors` — Dark Obsidian Route B)
-
-| Semantic Token | Hex / Value | Role & Usage Constraints |
-|---|---|---|
-| `Canvas` / `Background` | `#09090B` | Pure dark OLED canvas; maximizes poster contrast and battery savings |
-| `Surface1` (`Card`) | `#16151A` | Route B primary cards, grouped inset list containers, inactive chips, navigation base |
-| `Surface2` (`Sheet`) | `#23232B` | Route B `ModalBottomSheet`, floating menus, search/input fields, secondary buttons, Snackbar |
-| `Surface3` (`Elevated`) | `#33333E` | Route B selected chips, pressed containers, slider tracks, top-tier popovers (`InkTertiary` prohibited here) |
-| `Hairline` | `#FFFFFF` @ `8%` (`0x14FFFFFF`) | Crisp Apple HIG `0.5dp`–`1dp` decorative separators & card rims (not sole control border) |
-| `OutlineSubtle` | `#2A2A33` | Opaque decorative fallback border |
-| `ControlStroke` | `#72727E` | Mandatory interactive control borders (switches, text fields, checkboxes, radios, secondary buttons) |
-| `FocusRing` | `#FF4D58` @ `85%` | Global keyboard focus ring (`1.25dp` + `2dp` outset) paired with surface tint |
-| `InkPrimary` | `#F5F5F7` | Primary headlines, titles, active icons (Apple off-white avoids OLED halation) |
-| `InkSecondary` | `#9E9EA8` | Subtitles, metadata, inactive nav items, captions |
-| `InkTertiary` | `#8C8C98` | Timestamps, readable tertiary metadata (restricted to `Canvas` / `Surface1` / `Surface2`) |
-| `InkQuaternary` | `#6E6E7A` | Placeholders, disabled text/icons, drag handles, row chevrons, secondary HUD icons |
-| `Crimson` (`Accent`) | `#FF4D58` | **Raven Crimson** — strokes, icons, progress bars, `>=18sp` SemiBold+ headlines, brand eye accent. **Never** flood full-screen backgrounds |
-| `CrimsonFill` | `#D02835` | Deeper WCAG AA (`4.78:1`) filled-surface Crimson for primary Crimson buttons & unread `RavenPopBadge` |
-| `CrimsonText` | `#FF8A92` | High-contrast (`8.28:1` on `Surface1`) `12–16sp` Crimson labels, links, and text buttons |
-| `PrimaryCtaContainer` | `#F5F5F7` | High-contrast Netflix-style primary Play / Read CTA background |
-| `PrimaryCtaInk` | `#09090B` | High-contrast ink on primary white CTA |
-| `SecondaryCtaContainer` | `#23232B` @ `78%` | Frosted translucent secondary CTA (Watch Later / Info) with `RimHighlight`; opaque `#23232B` fallback |
-| `ScrimTop` / `ScrimBottom` | `#09090B` @ `0%` -> `100%` | Edge-to-edge Hero & player HUD vignette gradients |
-| `Success` / `Warning` / `Error` / `ErrorFill` | `#4AE89C` / `#E8B828` / `#FF6B4A` / `#D2281C` | Download complete, metered/rate-limit warning, error text/strokes, and WCAG AA (`4.75:1`) destructive button fill (`ErrorFill`) |
-| `ShimmerBase` / `ShimmerHighlight` | `#1A191F` / `#2A2933` | Dark skeleton shimmer gradient stops |
-| `LightRimTop` / `LightRimBottom` | `#FFFFFF` @ `18%` / `4%` | Optical top/bottom refraction edges |
-| `InteractiveGlow` / `AccentGlow` | `#FFFFFF` @ `18%` / `#FF4D58` @ `22%` | Pointer-origin interaction light and crimson focus halo |
-| `FrostedSurfaceOverlay` / `FrostedFallbackScrim` | `#16151A` @ `78%` / `#16151A` @ `92%` | Frosted optical surface tint and reduced-transparency fallback (replaces deprecated `FloatingBarScrim`) |
-
-> **Ambient Artwork Glow Rule**: Optional low-saturation ambient tint derived from Hero artwork is restricted to the top Hero/Detail backdrop at `alpha <= 0.18f`. It **never** mutates `MaterialTheme.colorScheme.primary` or replaces Raven Crimson `#FF4D58`.
+### 4.1 Core Visual & Material Architecture
+- **Dark Obsidian Route B & Dual-Track Brand Accent**: Pure OLED canvas `#09090B` with three dark surface steps (`Surface1 #16151A` → `Surface2 #23232B` → `Surface3 #33333E`), `surfaceTint = Color.Transparent`, and `ControlStroke #72727E` for interactive control borders. **Raven Crimson (`#FF4D58`)** (`Crimson` / `CrimsonFill #D02835` / `CrimsonText #FF8A92`) is the sole brand accent (≤ 8% viewport fill, never used as full-screen container background); `RavenLightColors` provides the corresponding 21 light-theme tokens. Full 36-token dark and 21-token light tables live in [DESIGN_SYSTEM.md](../DESIGN_SYSTEM.md#2-色彩体系深色-36-token--浅色-21-token).
+- **Ambient Artwork Glow Rule**: Optional low-saturation ambient tint derived from Hero artwork is restricted to the top Hero/Detail backdrop and allowlisted screens (`alpha <= 0.18f`). It **never** mutates `MaterialTheme.colorScheme.primary` or replaces Raven Crimson `#FF4D58`.
 
 ### 4.2 Typography, Geometry & Motion (Apple HIG Precision + HarmonyOS Readability)
-- **Typography Scale (`RavenTypography`)**:
-  - System `FontFamily.SansSerif` with HarmonyOS-readable tracking: body/title/display styles use `0.sp`, only `displayLarge` uses `-0.1.sp`, and small labels use `0.05.sp` / `0.1.sp`.
-  - **Tabular Numerals (`fontFeatureSettings = "tnum"`)** mandatory for all durations (`12:34`), page counters (`14 / 120`), view/like counts, download sizes, and timestamps so numbers never jitter while ticking.
-  - Full `200%` accessibility font scale support: cards and bars reflow cleanly without clipping; touch targets maintain `>= 48dp` minimum interactive bounds.
-- **Shape Geometry (`RavenShapes`)**:
-  - `MicroShape`: `4.dp`; `BadgeShape`: `6.dp`; `SmallShape`: `8.dp`; `ControlShape`: `12.dp`.
-  - `CardShape`: `RoundedCornerShape(16.dp)`; `ButtonShape`: `RoundedCornerShape(20.dp)`.
-  - `DialogShape`: `RoundedCornerShape(28.dp)`; `SheetShape`: `RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)`.
-  - `PillShape`: `CircleShape` (site switcher pill, filter chips, play/action pills).
-- **Tactile Motion (`RavenMotion`)**:
-  - Spring press feedback defaults to `scale = 0.968f`, driven by the responsive/interactive gravity spring specs; reduced-motion mode uses `snap()`.
-  - `HarmonyDecelerationEasing = CubicBezierEasing(0.2f, 0.0f, 0.1f, 1.0f)` for route/modal/sheet/tab transitions.
-  - Five-tier optical frosted materials use native API 31+ rendering when `reduceTransparency == false`; API 24–30 or reduced-transparency mode falls back to `#16151A @ 92%` plus `Hairline`. **Zero** third-party `backdrop` dependency.
-- **Grouped Inset Settings & Sheets**:
-  - All settings, advanced search filters, smart-shelf builders, playback preferences, and per-book reader overrides use **grouped inset rows** (`Surface1` `#16151A` rounded `16dp` containers with `Hairline` internal dividers) inside a single-screen `RavenBottomSheet` or sub-page.
-  - **Prohibited**: Chained / recursive `AlertDialog` workflows.
+- **Typography Scale (`RavenTypography`)**: System `FontFamily.SansSerif` across 15 styles (`displayLarge` uses `-0.8.sp`, `labelMedium`/`labelSmall` use `+0.05.sp`, all other styles `0.sp` — exact table in [DESIGN_SYSTEM.md](../DESIGN_SYSTEM.md#3-排版字阶15-样式--11-字号与大字体规则)). **Tabular Numerals (`fontFeatureSettings = "tnum"`)** are mandatory for dynamic/aligned counters; layouts support `200%` font scale and `>= 48dp` touch targets.
+- **Shape Geometry (`RavenShapes`)**: 9 corner tiers (`Micro 4dp` / `Badge 6dp` / `Small 8dp` / `Control 12dp` / `Card 16dp` / `Button 20dp` / `Dialog 28dp` / `Sheet 32dp top` / `Pill CircleShape`).
+- **Tactile Motion & Frosted Materials (`RavenMotion`, `RavenOpticalSurface`)**: Spring press feedback defaults to `SPRING_PRESSED_SCALE = 0.960f` (`LocalMotionReduced` degrades to `snap()` without disabling `LocalHapticEnabled`); `HarmonyDecelerationEasing = CubicBezierEasing(0.2f, 0.0f, 0.1f, 1.0f)`. Five-tier optical frosted materials use native API 31+ rendering when `reduceTransparency == false` and fall back to `FrostedFallbackScrim` (`#16151A @ 92%`) + `Hairline` with **zero** third-party `backdrop` dependency.
+- **Grouped Inset Settings & Sheets**: All settings, advanced filters, smart-shelf builders, playback preferences, and per-book reader overrides use **grouped inset rows** (`Surface1` `16dp` containers with `Hairline` dividers) inside a single-screen `RavenBottomSheet` or sub-page; chained / recursive `AlertDialog` workflows are prohibited.
 
 ### 4.3 Netflix Cinema & Gallery Showcase Patterns
 - **Video Site Home (`MediaKind.VIDEO`)**:

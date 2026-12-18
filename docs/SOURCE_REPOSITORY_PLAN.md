@@ -10,9 +10,9 @@
 
 | 路径 | 已跟踪字节数 | 处置 |
 | --- | ---: | --- |
-| docs/brand-ip | 30,977,750 | 归档非现役素材、保留被使用的源图或修改链接 |
-| docs/icon-concepts | 6,807,313 | 归档历史候选稿，保留现役图标源和说明 |
-| docs/verification | 2,481,232 | 区分长期基线与一次性导出 |
+| docs/brand-ip | 30,977,750 | 已完成仓外归档迁出（备份于 `D:\Raven-assets-archive\20261218\`） |
+| docs/icon-concepts | 6,807,313 | 非现役候选稿与冗余导出已完成仓外归档迁出；保留现役 `01-raven-portrait-android` 无损源稿与说明 |
+| docs/verification | 2,481,232 | 已完成仓外归档迁出（备份于 `D:\Raven-assets-archive\20261218\`） |
 | deploy/models/engine/libncnn-arm64-v8a.so | 11,059,264 | 改发布脚本输入并验证已发布产物后再迁出 |
 
 理论上限约 49 MiB，占基线目录树约 70%；实际可迁出量取决于需要保留的资源。APK/AAB/DEX 等当前未跟踪，已加忽略规则。其他原生库、Gradle Wrapper、公开证书和测试基线不自动移出。

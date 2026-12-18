@@ -115,7 +115,7 @@
 
 ### 4.2 窗口宽度与高度分级（P0）
 - **宽度 5 档**：`COMPACT (<600dp → Bar)` / `MEDIUM (600–839dp → Rail 72dp)` / `EXPANDED (840–1199dp → Extended Rail 96dp)` / `LARGE (1200–1599dp → Drawer 280–320dp)` / `EXTRA_LARGE (≥1600dp → 网格上限 8 列、Dialog 最大 480dp)`。
-- **高度 3 档 `RavenHeightClass`**：`SHORT (<480dp)` / `NORMAL (480–720dp)` / `TALL (>720dp)`。
+- **高度 3 档 `RavenHeightClass`**：`SHORT (<480dp)` / `NORMAL (480–719dp)` / `TALL (≥720dp)`。
   - **SHORT 档 5 项强制降级**：① Hero `heightIn(min=240.dp, max=0.6×viewportHeight)`；② Rail 紧凑 48dp 无标签且可滚；③ ListDetail 禁用双栏；④ TopBar Expanded 上限 56dp；⑤ BottomSheet 上限 90% 可滚。
 - **双栏主从固定列宽**：`<840` 单栏 / `840–1199 → 360dp` / `1200–1599 → 400dp` / `≥1600 → 440dp`（`SHORT` 档强制单栏）。
 - **网格列数公式（唯一源 `RavenGridColumns.kt`）**：
@@ -167,9 +167,9 @@
 ## 6. 组件家族、无障碍与核心状态机
 
 - **按钮 2 轴 × 8 组合**：`RavenButtonEmphasis(High / Medium / Low)` × `RavenButtonTone(Brand / Neutral / Inverse / Danger)`；`Medium + Neutral` 底色由容器推导；补 `loading`（锁宽 + >10s 显「取消」文字钮）、`selected` toggle、`Modifier.ravenFocusRing()`、`Modifier.ravenTouchTarget()`；原有 4 个包装函数保留薄委托并清理 4 个废弃枚举。
-- **控件与浮层**：`RavenTextField`（6 变体 × 7 态，`Surface2 + controlStroke`，错误 0 位移淡入 + `ErrorOutline` + `Assertive`）、`RavenRadioButton`（10dp 圆点 + 固定 1.5dp 外圈 + 状态层光晕）、`RavenFilterChip`（8dp 间距 + 仅垂直扩热区 + 可删除态）、`RavenSegmentedTabs`（10dp 水平内边距 + 200% 三级降级）、`RavenDownloadRow`（12 态 + 320dp 尾部折叠）、`RavenAvatar`（24/32/40/56dp）、`RavenTag`（不可点纯标签）、`RavenContinueWatchingRow`、6 类骨架屏（尺寸差 ≤2dp）、浮层成员（`Menu / ContextMenu`，`<600dp` 时降级 `BottomSheet`）。
+- **控件与浮层**：`RavenTextField`（6 变体 × 7 态，`Surface2 + controlStroke`，错误 0 位移淡入 + `ErrorOutline` + `Assertive`）、`RavenRadioButton`（10dp 圆点 + 固定 1.5dp 外圈 + 状态层光晕）、`RavenFilterChip`（8dp 间距 + 仅垂直扩热区 + 可删除态）、`RavenSegmentedTabs`（10dp 水平内边距 + 200% 三级降级）、`RavenDownloadRow`（13 态 + 320dp 尾部折叠）、`RavenAvatar`（24/32/40/56dp）、`RavenTag`（不可点纯标签）、`RavenContinueWatchingRow`、6 类骨架屏（尺寸差 ≤2dp）、浮层成员（`Menu / ContextMenu`，`<600dp` 时降级 `BottomSheet`）。
 - **无障碍（WCAG 2.2 P0）**：10 类语义标注齐备；18 行播报策略（Polite 报状态、Assertive 仅报错误/警告、500ms 去抖）；2.4.11 焦点不被浮层遮挡；2.5.7 6 处拖拽全有单指针替代（含 `DragMultiSelect` 长按进多选 + 点击勾选）；3.3.8 PIN 允许粘贴、禁自动提交、错误不清空；Hero TalkBack 下默认暂停（手动开启 12s）。
-- **三大跨页状态机**：站点切换 4 态（`Idle/Switching/Settled/Failed` + 原子回滚 + `CancellationException` 不报错 + `site_switch_state`）、下载 12 态（计费网络暂停 `WARNING` + 失败原因分类 + 2Hz 节流）、播放器 5 姿态（`Portrait/Landscape/Fullscreen/PiP/Tabletop` + TalkBack 控制条不隐藏 + scrubber 方向判断）。
+- **三大跨页状态机**：站点切换 4 态（`Idle/Switching/Settled/Failed` + 原子回滚 + `CancellationException` 不报错 + `site_switch_state`）、下载 13 态（计费网络暂停 `WARNING` + 失败原因分类 + 2Hz 节流）、播放器 5 姿态（`Portrait/Landscape/Fullscreen/PiP/Tabletop` + TalkBack 控制条不隐藏 + scrubber 方向判断）。
 - **自动化防线**：Detekt + `RavenDesignSystemRulesTest`（18 条静态规则）+ 8 组专项单元测试 + Roborazzi 核心抽样截图基线。
 
 ---

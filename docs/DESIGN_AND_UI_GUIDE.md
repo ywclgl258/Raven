@@ -1,7 +1,7 @@
 # Raven（渡鸦）设计系统与 UI 架构手册 (`DESIGN_AND_UI_GUIDE.md`)
 
 > **版本**：v3.2（同步根规范 [`DESIGN_SYSTEM.md`](../DESIGN_SYSTEM.md)）  
-> **适用范围**：`:core:designsystem`、`com.raven.app` 壳层（`MainActivity` / `PlayerActivity` / `RavenNavHost`）以及全部 5 个 `:feature:*` 模块的视觉规范、组件调用与导航开发  
+> **适用范围**：`:core:designsystem`、`com.raven.app` 壳层（`MainActivity` / `PlayerActivity` / `RavenNavHost`）以及全部 6 个 `:feature:*` 模块（含 `:feature:widget`）的视觉规范、组件调用与导航开发  
 > **单一事实来源**：根目录 [`DESIGN_SYSTEM.md`](../DESIGN_SYSTEM.md) · `core/designsystem/src/main/kotlin/com/raven/app/core/designsystem/**` · `core/model/.../RavenRoute.kt` · `app/src/main/kotlin/com/raven/app/**`
 
 ---
@@ -24,8 +24,8 @@ Raven 的启动图标采用 **B 探头**纯白底设计，自适应图标入口�
 | 图层 | 文件路径 | 画布与安全区参数 | 视觉定义 |
 |---|---|---|---|
 | **背景层** | `app/src/main/res/drawable/ic_launcher_background.xml` | `108dp × 108dp`（`viewport 108×108`） | 纯白 `#FFFFFF` 背景铺满画布 |
-| **前景层** | `app/src/main/res/drawable/ic_launcher_foreground.xml`（包裹 `app/src/main/res/drawable-xxxhdpi/raven_portrait_foreground.png`） | `108dp × 108dp` 位图包装（源图 `432×432px` 透明 PNG，主体宽约 `62dp`） | 保留高马尾、豆豆眼与绯红羽饰，头像上移以收紧顶部留白 |
-| **单色层** | `app/src/main/res/drawable/ic_launcher_monochrome.xml`（包裹 `app/src/main/res/drawable-xxxhdpi/raven_portrait_monochrome.png`） | `108dp × 108dp` 白色剪影，保留眼睛与笑脸镂空 | 适配 Android 13+ 系统主题图标着色 |
+| **前景层** | `app/src/main/res/drawable/ic_launcher_foreground.xml`（包裹 `app/src/main/res/drawable-xxxhdpi/raven_portrait_foreground.webp`） | `108dp × 108dp` 位图包装（源图无损 `432×432px` PNG 与 `1024px` 合成稿保留于 `docs/icon-concepts/01-raven-portrait-android/`） | 保留高马尾、豆豆眼与绯红羽饰，头像上移以收紧顶部留白 |
+| **单色层** | `app/src/main/res/drawable/ic_launcher_monochrome.xml`（包裹 `app/src/main/res/drawable-xxxhdpi/raven_portrait_monochrome.webp`） | `108dp × 108dp` 白色剪影，保留眼睛与笑脸镂空 | 适配 Android 13+ 系统主题图标着色 |
 
 ### 1.3 三大视觉原则：**Dark Obsidian × Apple HIG Precision × Netflix Cinema**
 
@@ -40,7 +40,7 @@ Raven 的启动图标采用 **B 探头**纯白底设计，自适应图标入口�
    - 交互元素附带物理弹簧按压微缩（`SPRING_PRESSED_SCALE = 0.960f`，按压 `900/0.90`、释放 `460/0.90`），原生兼容应用内 `reduce_motion` + 系统三项缩放减弱动效、独立 `haptic_feedback` 触感开关与降低透明度开关。
 3. **Netflix Cinema（流媒体影院氛围）**
    - **视频站点首页（`MediaKind.VIDEO`）**：全出血 Hero Banner 轮播（`430dp`）+ 顶部状态栏暗角与受限环境光（`alpha <= 0.18f`）+ 底部多段渐隐融黑 + 纯白高对比主 CTA「播放」与毛玻璃次 CTA「+ 稍后看」+「继续观看」横向货架（`2.5dp` 绯红底条）+ Top 10 超大排行货架 + 分类横向片单。
-   - **漫画 / 写真站点首页（`MediaKind.COMIC` / `MediaKind.PHOTO`）**：无边框原生宽高比瀑布流 `LazyVerticalStaggeredGrid`（按宽度自动 `2–6` 列）+ 置顶紧凑续读卡 + 多本未完成作品“继续阅读”横排 + 随滚动自动收起的单行语言筛选栏（`RavenLanguageBar`）。
+   - **漫画 / 写真站点首页（`MediaKind.COMIC` / `MediaKind.PHOTO`）**：无边框原生宽高比瀑布流 `LazyVerticalStaggeredGrid`（按宽度自动 `2–6` 列，`EXTRA_LARGE >= 1600dp` 上限 `8` 列）+ 置顶紧凑续读卡 + 多本未完成作品“继续阅读”横排 + 随滚动自动收起的单行语言筛选栏（`RavenLanguageBar`）。
    - **资料库统一呈现**：订阅更新、下载与收藏默认瀑布流，并共用 `LibraryCollectionLayoutButton` 切换为列表；标签与作者长按打开操作 Sheet（复制、订阅、编辑译名、屏蔽、单站/跨站搜索），作品详情末尾展示相似推荐。
 
 ---
@@ -80,55 +80,10 @@ RavenTheme(
 
 ### 2.2 色板令牌（`RavenColors.kt` · `RavenLightColors.kt`）
 
-#### 深色主题 · Dark Obsidian（路线 B · 36 Token）
-
-| `RavenColors` 常量 | `RavenExtendedColors` 字段 | 十六进制 / ARGB | 角色与使用约束 |
-|---|---|---|---|
-| `Canvas` / `Background` | `canvas` | `#FF09090B` | 纯黑曜石 OLED 画布背景 |
-| `Surface1` | `surface1` | `#FF16151A` | 一级容器（路线 B）：卡片底色、分组内嵌列表容器、未选 Chip、导航底面 |
-| `Surface2` | `surface2` | `#FF23232B` | 二级容器（路线 B）：`ModalBottomSheet`、搜索/输入框、次按钮、`RavenSnackbar` |
-| `Surface3` | `surface3` | `#FF33333E` | 三级高亮（路线 B）：已选容器、按压态/顶层浮层。**⚠ `InkTertiary` 禁止压在 `Surface3` 上（3.75:1）** |
-| `Hairline` | `hairline` | `#14FFFFFF`（`#FFFFFF @ 8%`） | Apple HIG `0.5dp`–`1dp` 装饰分割线与卡片描边；禁止作控件唯一边界 |
-| `RimHighlight` | `rimHighlight` | `#1FFFFFFF`（`#FFFFFF @ 12%`） | 毛玻璃表面顶部高光描边；降级时退为 `outlineSubtle` |
-| `OutlineSubtle` | `outlineSubtle` | `#FF2A2A33` | 装饰性不透明描边替身；禁止用于控件边界 |
-| `ControlStroke` | `controlStroke` | `#FF72727E` | **强制与路线 B 同批**：开关轨道、输入框、复选框、单选框、次按钮描边（s2 3.28:1）。禁止压在 `Surface3`（2.63:1）或作为 `Surface2` 上唯一标识 |
-| `FocusRing` | `focusRing` | `#D9FF4D58`（`#FF4D58 @ 85%`） | 全局键盘焦点环：`1.25dp + 2dp` 外偏移，必须配底色提亮 `6%` 双通道（`Modifier.ravenFocusRing()`） |
-| `InkPrimary` | `inkPrimary` | `#FFF5F5F7` | 主标题、主正文、激活图标（苹果柔白，减轻 OLED 炫光） |
-| `InkSecondary` | `inkSecondary` | `#FF9E9EA8` | 副标题、元数据、未选中导航项 |
-| `InkTertiary` | `inkTertiary` | `#FF8C8C98` | 时间戳与需阅读的三级文本（仅限 `Canvas`/`Surface1`/`Surface2`，禁压 `Surface3`） |
-| `InkQuaternary` | `inkQuaternary` | `#FF6E6E7A` | 仅限 placeholder、disabled 文字/图标、拖拽把手、分组行箭头、`VisualHud` 次要图标 |
-| `Crimson` | `crimson` | `#FFFF4D58` | **Raven Crimson** 品牌绯红（描边/图标/进度/≥18sp SemiBold+；单屏面积 ≤ 视口 8%，严禁铺满容器背景） |
-| `CrimsonFill` | `crimsonFill` | `#FFD02835` | **WCAG AA 填充绯红**（与 `InkPrimary #F5F5F7` 对比度 **`4.78:1` AA**），专用于填充绯红按钮与未读角标 |
-| `CrimsonText` | `crimsonText` | `#FFFF8A92` | **WCAG AA 绯红文字**（s1 `8.28:1`），专用于 12–16sp 绯红文字、链接与文本按钮 |
-| `PrimaryCtaContainer` / `PrimaryCtaInk` | `primaryCtaContainer` / `primaryCtaInk` | `#FFF5F5F7` / `#FF09090B` | Netflix 风格高对比主按钮（仅 Hero 主 CTA、重试、选中 Chip） |
-| `SecondaryCtaContainer` / `SecondaryCtaInk` | `secondaryCtaContainer` / `secondaryCtaInk` | `#FF23232B @ 78%` / `#FFF5F5F7` | Hero 次按钮半透底色（降级为不透明 `#23232B`） |
-| `FrostedSurfaceOverlay` / `FrostedFallbackScrim` | `frostedSurfaceOverlay` / `frostedFallbackScrim` | `#FF16151A @ 78%` / `#FF16151A @ 92%` | 路线 B 同步毛玻璃覆盖层与降级遮罩（旧 `FloatingBarScrim` 已 `@Deprecated`） |
-| `ScrimTop` / `ScrimBottom` / `BadgeBackdrop` | `scrimTop` / `scrimBottom` / `badgeBackdrop` | `#0009090B` / `#FF09090B` / `#CC09090B` | 顶部/底部融黑渐变与海报角标 `80%` 底色 |
-| `Success` | `success` | `#FF4AE89C` | 成功状态（s1 `11.85:1`，deutan 下与 Crimson ΔE `0.147`） |
-| `Warning` | `warning` | `#FFE8B828` | 警告状态（计费网络暂停、限速、待迁移） |
-| `Error` | `error` | `#FFFF6B4A` | 错误文字/描边（与 Crimson 感知分离 ΔE `0.060`） |
-| `ErrorFill` | `errorFill` | `#FFD2281C` | **WCAG AA 填充危险色**（与 `InkPrimary` 对比度 **`4.75:1` AA**），专用于填充危险按钮与错误语义图标 |
-| `ErrorContainer` / `OnErrorContainer` | `errorContainer` / `onErrorContainer` | `#FF3B1517` / `#FFFFB4AB` | 深色错误状态容器（`9.47:1`） |
-| `SuccessContainer` / `OnSuccessContainer` | `successContainer` / `onSuccessContainer` | `#FF0F3D26` / `#FF9CF5C8` | 深色成功状态容器（`9.50:1`） |
-| `WarningContainer` / `OnWarningContainer` | `warningContainer` / `onWarningContainer` | `#FF3D2E00` / `#FFFFD98A` | 深色警告状态容器（`9.78:1`） |
-| `ShimmerBase` / `ShimmerHighlight` | `shimmerBase` / `shimmerHighlight` | `#FF1A191F` / `#FF2A2933` | 暗色骨架屏微光起止色（略高于 `Surface1` 确保骨架清晰可见） |
-| `LightRimTop` / `LightRimBottom` | `lightRimTop` / `lightRimBottom` | `#2EFFFFFF` / `#0AFFFFFF` | 顶部/底部光学折射边（白色 18% / 4%，降级时关闭） |
-| `InteractiveGlow` / `AccentGlow` | `interactiveGlow` / `accentGlow` | `#2EFFFFFF` / `#38FF4D58` | 指针互动光（白色 18%）与绯红焦点光晕（22%，降级时关闭） |
-| `AMBIENT_GLOW_MAX_ALPHA` | —（常量） | **`0.18f`** | Hero/详情页顶部环境光不透明度硬上限 |
+- 完整深色 **36 Token（Dark Obsidian 路线 B）** 与浅色 **21 Token（`RavenLightColors`）** 色值及使用边界由根规范 [`DESIGN_SYSTEM.md`](../DESIGN_SYSTEM.md#2-色彩体系深色-36-token--浅色-21-token) 唯一定义。
+- 业务代码通过 `LocalRavenColors.current` / `RavenTheme.colors` 读取扩展语义色，严禁硬编码 `Color(0x...)` 或静态直引 `RavenColors.*`（`scripts/check-redlines.ps1` 与 `RavenDesignSystemRulesTest` 双重拦截）；`AMBIENT_GLOW_MAX_ALPHA = 0.18f` 为顶部环境光硬上限。
 
 > **Material 3 映射要点（`RavenDarkColorScheme`，已勘误 v3.0 `outline` 笔误）**：`primary = Crimson`、`onPrimary = Canvas`、`secondary = PrimaryCtaContainer`、`onSecondary = PrimaryCtaInk`、`background = Canvas`、`surface = Surface1`、`surfaceVariant = Surface2`、`surfaceTint = Color.Transparent`、**`outline = InkTertiary`**、`outlineVariant = Hairline`、`error = Error`、`errorContainer = ErrorContainer`、`onErrorContainer = OnErrorContainer`。
-
-#### 浅色主题 · `RavenLightColors`（21 Token）
-
-| 类别 | `RavenLightColors` 常量 | 十六进制 | 角色说明 |
-|---|---|---|---|
-| **表面** | `Canvas` / `Surface` / `SurfaceRaised` / `SurfaceHighest` | `#F8F7FA` / `#FFFFFF` / `#F0EFF3` / `#E6E4EB` | 四级冷紫微偏中性浅色表面（OKLCH `H ∈ [285°, 302°]`, `C ≤ 0.02`） |
-| **墨色** | `InkPrimary` / `InkSecondary` / `InkTertiary` / `InkQuaternary` | `#19191F` / `#484750` / `#5D5B65` / `#8A8794` | 浅色四级文字/图标墨色 |
-| **描边** | `Outline` (`= ControlStroke`) / `OutlineVariant` | `#76737F` / `#C8C5D0` | 控件描边与装饰细线 |
-| **品牌** | `Crimson` (`= CrimsonText`) / `CrimsonContainer` / `OnCrimsonContainer` / `CrimsonFixedDim` | `#A31C30` / `#FFD9DA` / `#560917` / `#FFB3B7` | 浅色高对比绯红与容器 |
-| **语义与容器** | `Success` / `SuccessContainer` / `OnSuccessContainer` | `#176336` / `#CFF5E0` / `#06391E` | 成功色与浅色容器 |
-| | `Warning` / `WarningContainer` / `OnWarningContainer` | `#765100` / `#FFEFC2` / `#3D2A00` | 警告色与浅色容器 |
-| | `Error` / `ErrorContainer` / `OnErrorContainer` | `#9E241D` / `#FFDAD6` / `#410002` | 错误色与浅色容器 |
 
 #### 色觉障碍（CVD）双通道硬规则（P0）
 
@@ -138,50 +93,15 @@ RavenTheme(
 
 ### 2.3 排版字阶与等宽数字（`RavenTypography.kt` · `RavenTypographyPresets.kt`）
 
-全站采用 **15 样式 · 11 字号** 阶梯与系统无衬线字体 `FontFamily.SansSerif`（零外挂字体文件），遵循 HarmonyOS 可读性字距策略（`displayLarge = -0.8.sp`，`labelMedium` / `labelSmall = +0.05.sp`，其余 `0.sp`），并配套可选长段落样式 `RavenBodyParagraphStyle`（`16.sp / 25.sp`）：
-
-| Material 3 样式 | `FontWeight` | `fontSize` | `lineHeight` | `letterSpacing` | 典型场景与边界约束 |
-|---|---|---:|---:|---:|---|
-| `displayLarge` | `Bold` | `40.sp` | `46.sp` | **`-0.8.sp`** | Top 10 排行大号数字基座 |
-| `displayMedium` | `Bold` | `32.sp` | `38.sp` | `0.sp` | 大屏展示标题 |
-| `displaySmall` | `Bold` | `28.sp` | `34.sp` | `0.sp` | 引导/总览主标（一页最多 1 处） |
-| `headlineLarge` | `Bold` | `26.sp` | `32.sp` | `0.sp` | 仅详情页主标题 |
-| `headlineMedium` | `Bold` | `22.sp` | `28.sp` | `0.sp` | Hero Banner 标题 |
-| `headlineSmall` | `SemiBold` | `19.sp` | `25.sp` | `0.sp` | 次级页主标（不得与 `titleLarge` 同屏） |
-| `titleLarge` | `SemiBold` | `18.sp` | `24.sp` | `0.sp` | `RavenTopBar`、`RavenSectionHeader`、`RavenBottomSheet` / `RavenDialog` 标题 |
-| `titleMedium` | `SemiBold` | **`16.sp`** | **`22.sp`** | `0.sp` | `RavenVideoCard` 标题（与 `bodyLarge` 靠字重 + 行高区分） |
-| `titleSmall` | `SemiBold` | **`14.sp`** | **`19.sp`** | `0.sp` | `RavenGalleryCard`、`RavenCompactMediaRow`、`RavenDownloadRow` 标题 |
-| `bodyLarge` | `Normal` | `16.sp` | `23.sp` | `0.sp` | `RavenGroupedRow` 主文案、正文 |
-| `bodyMedium` | `Normal` | `14.sp` | `20.sp` | `0.sp` | 输入框、空态/错误说明、弹窗正文、`RavenSnackbar` |
-| `bodySmall` | `Normal` | `12.sp` | `17.sp` | `0.sp` | 卡片元数据、分组副标题、脚注 |
-| `labelLarge` | `SemiBold` | `14.sp` | `18.sp` | `0.sp` | `RavenButton`、站点切换胶囊、筛选 Chip、滑块数值 |
-| `labelMedium` | `Medium` | `12.sp` | `16.sp` | `+0.05.sp` | 分组节标题、查看全部按钮、`RavenTabularTextStyle` 基础样式 |
-| `labelSmall` | `Medium` | `11.sp` | `14.sp` | **`+0.05.sp`** | 仅导航标签（`maxLines = 1` 且中文 ≤ 2 字） |
-| `RavenBodyParagraphStyle` | `Normal` | `16.sp` | `25.sp` | `0.sp` | 可选长段落专用（详情简介、更新日志，定义于 `RavenTypographyPresets.kt`） |
-
-**等宽数字强制规范（`RAVEN_TABULAR_FONT_FEATURE = "tnum"`）**：
-- 满足「动画/定时变化、纵向对齐、定宽容器、参与布局测量」任一条件的数字——视频时长（`12:34`）、阅读页码（`14 / 120`）、观看/收藏数、字节大小（`1.5 MB / 2.4 GB`）、下载进度、倍速/音量/亮度 HUD、未读角标、Top 10 排名及 PIN/数值输入框——**必须**使用 `RavenTabular*TextStyle` 或对任意样式调用 `.tabular()`。
-- **可变字体与光学行高（`RavenTypography.kt`）**：全站统一接入 `RavenLineHeightStyle`（光学居中不裁切）；提供 `RavenVariableFontSpec` 与带量化缓存的 `rememberRavenInterpolatedTextStyle` / `rememberRavenEmphasisTextStyle`（API 26+ 绑定系统可变字重/字宽轴，API < 26 或异常 ROM 优雅回退 `FontFamily.SansSerif`）。
+- **15 样式 · 11 字号** 阶梯、字重、行高、字距与大字体/320dp 折行约束的完整参数表见 [`DESIGN_SYSTEM.md`](../DESIGN_SYSTEM.md#3-排版字阶15-样式--11-字号与大字体规则)；全站使用系统无衬线字体 `FontFamily.SansSerif`（零外挂字体文件）。
+- **等宽数字强制规范（`RAVEN_TABULAR_FONT_FEATURE = "tnum"`）**：满足「动画/定时变化、纵向对齐、定宽容器、参与布局测量」任一条件的数字——视频时长（`12:34`）、阅读页码（`14 / 120`）、观看/收藏数、字节大小（`1.5 MB / 2.4 GB`）、下载进度、倍速/音量/亮度 HUD、未读角标、Top 10 排名及 PIN/数值输入框——**必须**使用 `RavenTabular*TextStyle` 或对任意样式调用 `.tabular()`。
+- **可变字体与光学行高（`RavenTypography.kt`）**：全站统一接入 `RavenLineHeightStyle`（光学居中不裁切）；提供 `RavenVariableFontSpec` 与带量化缓存的 `rememberRavenInterpolatedTextStyle` / `rememberRavenEmphasisTextStyle`（API 26+ 绑定系统可变字重/字宽轴，API < 26 或异常 ROM 优雅回退 `FontFamily.SansSerif`），长段落可选用 `RavenBodyParagraphStyle`（`16.sp / 25.sp`）。
 
 ### 2.4 形状几何（`RavenShapes.kt`）
 
-圆角按 **「容器尺寸 + 锚定 + 功能类型」** 选档（9 档数值不变）：
-
-| 常量 | 半径 / 形状 | 映射至 `MaterialShapes` | 适用组件 |
-|---|---|---|---|
-| `MicroRadius` / `MicroShape` | `4.dp` | — | 微小角标/进度细条/分割装饰 |
-| `BadgeRadius` / `BadgeShape` | `6.dp` | `extraSmall` | 封面角标（时长 / `42P` 页数） |
-| `SmallRadius` / `SmallShape` | `8.dp` | — | 紧凑缩略图/状态容器色块/次级标签 |
-| `ControlRadius` / `ControlShape` | `12.dp` | `small` | 列表缩略图、分组图标底框、多行输入框、`RavenSnackbar`、骨架屏条块 |
-| `CardRadius` / `CardShape` | `16.dp` | `medium` | 视频/图集卡片、`RavenCompactMediaRow`、`RavenDownloadRow`、`RavenGroupedSection` |
-| `ButtonRadius` / `ButtonShape` | `20.dp` | — | `RavenButton` 家族 |
-| `DialogRadius` / `DialogShape` | `28.dp` | `large` | `RavenDialog` 家族、宽屏居中 `RavenBottomSheet` |
-| `SheetRadius` / `SheetShape` | `32.dp`（仅 `topStart` / `topEnd`） | `extraLarge` | 底部锚定 `RavenBottomSheet`（`BindSheet`） |
-| `PillShape` | `CircleShape` | — | 站点切换胶囊、单行输入/搜索框、筛选 Chip、`RavenTag`、`RavenIconButton`、`RavenVisualHud`、`RavenStatusPill`、`RavenFloatingToolbar` |
-
+- 9 档圆角数值（`Micro 4dp` / `Badge 6dp` / `Small 8dp` / `Control 12dp` / `Card 16dp` / `Button 20dp` / `Dialog 28dp` / `Sheet 32dp` / `Pill CircleShape`）与 Snackbar 形态裁决（`ControlRadius 12dp` + 左侧 `3dp` 语义色条）见 [`DESIGN_SYSTEM.md`](../DESIGN_SYSTEM.md#41-圆角9-档数值不变--按容器尺寸--锚定--功能类型选档)。
 - **微层公式（高度 ≤ 20dp，`resolveMicroCornerRadius`）**：`clamp(h × 0.33, 4dp, 8dp)` 离散归入 `4 / 6 / 8dp`。
 - **同心软规则（`resolveConcentricCornerRadius`）**：当 `0 ≤ p < R` 时内层圆角取 `r = R − p`；当 `p ≥ R` 时返回 `null`（规则不适用）。
-- **Snackbar 形态裁决**：保留 `ControlRadius 12dp` + **左侧 `3dp` 语义色条**，与胶囊形 `RavenFloatingToolbar` 形成明确视觉区分。
 
 ### 2.5 动效、五档毛玻璃、环境光与口径 B 图标体系
 
@@ -200,27 +120,15 @@ RavenTheme(
 | `RavenShimmerText` / `RavenSlidingText` / `RavenHighlightContainer` / `RavenAnimatedCounter` | 扫光文字、逐字滑入滑出、共享弹簧滑块与逐位滚动里程表 | `LocalMotionReduced` 时直显终态；无障碍仅暴露最新完整文本 |
 | `extractAmbientCoverColor`（`RavenAmbientColor.kt`） | 纯 Kotlin 16×16 采样 + HCT 感知亮度（Tone `46..60`）与 WCAG 对比度护栏 | 仅驱动 `ambientHeroGlow`，绝不改写 `MaterialTheme.colorScheme.primary` |
 
-#### 五档光学毛玻璃 + `noBlurLook` + `1.5dp` 折射边（`RavenOpticalSurface.kt`）
+#### 五档光学毛玻璃（`RavenOpticalSurface.kt`）
 
-强度由 `tintAlpha` 主导而非 `blur`；`RavenFrostedBox` 默认折射边 **`1.5dp`**（普通容器保持 `0.5–1dp`），`RavenAdaptiveNavigation` 统一采用 **`REGULAR`** 档：
-
-| 档位 (`RavenMaterialTier`) | `blurRadius` | `saturation` | `tintAlpha` (`noBlurLook`) | 折射边 `top → bottom` (`noBlurTop`) | `minTextLevel` | 典型组件 |
-|---|---:|---:|---|---|---|---|
-| `ULTRA_THIN` | `10.dp` | `1.20` | `0.34` (`0.40`) | `0.14 → 0.03` (`0.16`) | `Primary` | `RavenVisualHud` |
-| `THIN` | `16.dp` | `1.40` | `0.48` (`0.54`) | `0.16 → 0.03` (`0.18`) | `Primary` | `RavenFloatingToolbar` / `CompactActionPill(Hud)` |
-| `REGULAR` | `22.dp` | `1.60` | `0.60` (`0.66`) | `0.18 → 0.04` (`0.20`) | `Secondary` | `RavenBottomSheet` / `RavenAdaptiveNavigation` |
-| `THICK` | `30.dp` | `1.80` | `0.72` (`0.78`) | `0.18 → 0.04` (`0.20`) | `Tertiary` | `RavenDialog` / `RavenSnackbar` |
-| `ULTRA_THICK` | `40.dp` | `2.00` | `0.82` (`0.88`) | `0.20 → 0.05` (`0.22`) | `Tertiary` | `RavenAppLockOverlay` / 登录与导入 Sheet |
-
+五档 `RavenMaterialTier`（`ULTRA_THIN` / `THIN` / `REGULAR` / `THICK` / `ULTRA_THICK`）的 `blurSigmaDp`、`saturation`、`tintAlpha`、`noBlurLook` 与折射边参数详见 [`DESIGN_SYSTEM.md`](../DESIGN_SYSTEM.md#53-毛玻璃五档--noblurlook--15dp-折射边)；`RavenFrostedBox` 默认折射边 **`1.5dp`**，`RavenAdaptiveNavigation` 统一采用 **`REGULAR`** 档。
 - API < 31 或不支持原生模糊时启用 `noBlurLook` 补偿（提高 `tintAlpha` 与顶部折射边）；`LocalReduceTransparency = true` 时降级为 `FrostedFallbackScrim`（`#16151A @ 92%`）+ 实线描边。
 
 #### 口径 B 图标体系（`RavenIcons.kt` · `RavenIcon.kt`）
 
-- 全仓**唯一**图标来源为 `RavenIcons`（禁止导入 `androidx.compose.material.icons`），共 **193 基名 / 260 图标**（v3.1 补齐 `FilterList` Filled、`VolumeUp` Filled、`RadioButtonChecked` Filled、`Downloading` Outlined）。
-- 统一 `24f × 24f` 视口（安全区 `2.5f..21.5f`），通过 `RavenIcon(imageVector, contentDescription, size)` / `ImageVector.withOpticalStroke(sizeDp)` 按 **口径 B 三档物理 dp 线宽** 动态补偿并缓存（缓存键含 `(name, strokeTier, sizeDp)`，上限 512 条）：
-  - **`BOLD`（`2.0dp`）**：`>= 22dp`（`24dp → 视口 2.0f`），用于导航栏与主顶栏。
-  - **`NORMAL`（`1.75dp`）**：`15..21dp`（`20 / 18 / 16dp → 视口 2.1f / 2.333f / 2.625f`），用于分组行与按钮。
-  - **`FINE`（`1.5dp`）**：`<= 14dp`（`14 / 12dp → 视口 2.571f / 3.0f`；`12dp` 优先使用 `Filled`），用于状态胶囊与角标。
+- 全仓**唯一**图标来源为 `RavenIcons`（禁止导入 `androidx.compose.material.icons`），共 **193 基名 / 260 图标**；三档线宽（`BOLD 2.0dp` / `NORMAL 1.75dp` / `FINE 1.5dp`）与 6 尺寸档视口映射见 [`DESIGN_SYSTEM.md`](../DESIGN_SYSTEM.md#51-图标体系口径-b--绝对-dp-线宽)。
+- 通过 `RavenIcon(imageVector, contentDescription, size)` / `ImageVector.withOpticalStroke(sizeDp)` 动态补偿并缓存（缓存键含 `(name, strokeTier, sizeDp)`，上限 512 条）。
 
 ### 2.6 纯 Kotlin 格式化工具（`RavenFormatters.kt`）
 
@@ -439,7 +347,7 @@ flowchart LR
 
     subgraph MAIN["MainActivity (singleTop · Edge-to-Edge)"]
         SHELL["RavenAppShell<br/>RavenAdaptiveScaffold (<600dp Bar / 600-1199dp Rail / >=1200dp Drawer)"]
-        NAV["Type-Safe NavHost (31 条 RavenRoute)<br/>Browse · Library · GalleryDetail · Reader · AudioWork · Settings"]
+        NAV["Type-Safe NavHost (34 个已注册 RavenRoute)<br/>Browse · Library · GalleryDetail · Reader · AudioWork · Novel · Settings"]
         SHEET["SharedLinkConfirmationSheet<br/>(SiteRegistry.resolveLinkFromText)"]
         SHELL --> NAV
     end
@@ -463,7 +371,7 @@ flowchart LR
 
 1. **`MainActivity`**（`app/src/main/kotlin/com/raven/app/MainActivity.kt`，`launchMode="singleTop"`、`windowSoftInputMode="adjustResize"`）：
    - `onCreate` 首行启用 `enableEdgeToEdge` 透明暗色状态栏与导航栏，根部挂载 `RavenTheme(reduceTransparency)` + `LocalRavenImageRequestDecorator provides ::ravenImageRequestDecorator`。
-   - 托管 `RavenAppShell`（31 条 Type-Safe `NavHost`）与实现 `MainActivityHostActions`：启动 `PlayerActivity` / `SiteAuthActivity`、SAF 文件创建/打开/目录授权（`ACTION_CREATE_DOCUMENT` / `OpenDocument` / `OpenDocumentTree`）、`FileProvider` 分享、`RavenUpdateInstaller` 未知来源权限与 APK 安装、以及阅读器窗口控制（沉浸系统栏、独立屏幕亮度、`FLAG_KEEP_SCREEN_ON`、硬件音量键短按/长按翻页）。
+   - 托管 `RavenAppShell`（34 个已注册目的地 Type-Safe `NavHost`）与实现 `MainActivityHostActions`：启动 `PlayerActivity` / `SiteAuthActivity`、SAF 文件创建/打开/目录授权（`ACTION_CREATE_DOCUMENT` / `OpenDocument` / `OpenDocumentTree`）、`FileProvider` 分享、`RavenUpdateInstaller` 未知来源权限与 APK 安装、以及阅读器窗口控制（沉浸系统栏、独立屏幕亮度、`FLAG_KEEP_SCREEN_ON`、硬件音量键短按/长按翻页）。
    - `onNewIntent` 按优先级消费：（1）来自 `PlayerActivity` 的 `EXTRA_NAVIGATE_ROUTE`（经 `MainActivityIntentContract` JSON 反序列化后导航至标签/作者/图集/账号）；（2）外部 `ACTION_SEND` `text/plain`，调用 `siteRegistry.resolveLinkFromText` 弹出 `SharedLinkConfirmationSheet` 确认后跳转，绝不堆叠重复 `MainActivity`。
 
 2. **`PlayerActivity`**（`app/src/main/kotlin/com/raven/app/PlayerActivity.kt`，`launchMode="singleTop"`、`supportsPictureInPicture="true"`、`resizeableActivity="true"`、`configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden"`）：
@@ -478,43 +386,46 @@ flowchart LR
    - 仅服务声明 `AuthMode.WebViewCookie` 的站点（E-Hentai / ExHentai），由 7 状态有限状态机 `SiteAuthPhase`（`RESETTING` → `FORUM` → `COPYING_IDENTITY` → `LOADING_TARGET` → `TARGET_READY` / `TARGET_FAILED` → `VERIFYING`）驱动。
    - 严格安全隔离：零 JS 桥接、`allowFileAccess = false`、`allowContentAccess = false`、`acceptThirdPartyCookies = false`、`MIXED_CONTENT_NEVER_ALLOW`、`LOAD_NO_CACHE`、`allowedHosts` HTTPS 白名单、所有 `onReceivedSslError` 无条件 `handler.cancel()`；退出时彻底清除 `WebStorage`、全部 WebView `CookieManager` 缓存、历史与表单数据。
 
-### 4.2 全部 31 条 Type-Safe `RavenRoute` 清单（`RavenRoute.kt`）
+### 4.2 全部 34 个已注册 Type-Safe `RavenRoute` 清单（`RavenRoute.kt`）
 
-所有 31 条页面路由定义于 `:core:model` 的 `@Serializable sealed interface RavenRoute`，由 `RavenNavHost.kt` 全部注册（31/31）。`AppDiGraphTest` 验证路由的 `kotlinx.serialization` 双向编解码；另有辅助嵌套参数类型 `ReaderParent`（不作为独立目的地）。
+`RavenRoute.kt` 共定义 36 个 `@Serializable` 类型，其中 **34 个已注册为 `NavHost` 目的地**（由 `BrowseDestinations.kt` / `LibraryDestinations.kt` / `MediaDestinations.kt` / `SettingsDestinations.kt` 注册，`AppDiGraphTest` 验证双向编解码）；另有 2 个非独立目的地辅助类型：**`ReaderParent`**（嵌套父作品信息）与 **`VideoLookup`**（`VideoDetail` 与 `LookupResults` 的内部跳转包装）。
 
 | 组别 | # | 路由类型 (`RavenRoute.*`) | 参数签名 | 目标 Screen（所属模块） | 显示主导航壳 |
 |---|---:|---|---|---|---|
 | **5 顶级入口** | 1 | `Home` | `data object` | `HomeScreen` (`:feature:browse`) | 是 |
 | | 2 | `Explore` | `data object` | `ExploreScreen` (`:feature:browse`) | 是 |
-| | 3 | `Search` | `initialQuery: String? = null, crossSite: Boolean = false, sourceSiteId: String? = null, initialMediaKind: String? = null` | `SearchScreen` (`:feature:browse`) | 是 |
-| | 4 | `Library` | `initialTab: String? = null, siteId: String? = null` | `LibraryHubScreen` (`:feature:library`) | 是 |
+| | 3 | `Search` | `initialQuery = null, crossSite = false, sourceSiteId = null, initialMediaKind = null, savedSearchId = null` | `SearchScreen` (`:feature:browse`) | 是 |
+| | 4 | `Library` | `data object` | `LibraryHubScreen` (`:feature:library`) | 是 |
 | | 5 | `Profile` | `data object` | `ProfileScreen` (`:feature:library`) | 是（带未读收件箱角标） |
 | **3 浏览子页** | 6 | `SiteFeed` | `siteId, section, category, query, scope = "ALL", title, sort, page, mediaKind, includeTags` | `SiteFeedScreen` (`:feature:browse`) | 否 |
-| | 7 | `SiteDirectory` | `siteId: String, section: String` | `SiteDirectoryScreen` (`:feature:browse`) | 否 |
+| | 7 | `SiteDirectory` | `siteId: String, section: String, parentTitle: String? = null` | `SiteDirectoryScreen` (`:feature:browse`) | 否 |
 | | 8 | `SiteFunctions` | `siteId: String` | `SiteFunctionsScreen` (`:feature:browse`) | 否 |
-| **3 图集/阅读/音声** | 9 | `GalleryDetail` | `siteId: String, mediaId: String, url: String, offlineOnly: Boolean = false, parent: ReaderParent? = null` | `GalleryDetailScreen` (`:feature:reader`) | 否 |
-| | 10 | `Reader` | `siteId: String, mediaId: String, url: String, startPage: Int = 1, offlineOnly: Boolean = false, queueToken: String? = null, parent: ReaderParent? = null` | `ReaderScreen` (`:feature:reader`) | 否（连读下一本时 `popUpTo<Reader>(inclusive = true)` 原地替换防栈堆积） |
-| | 11 | `AudioWork` | `siteId: String, mediaId: String, url: String, title: String = "", coverUrl: String = ""` | `AudioWorkScreen` (`:feature:player`) | 否（离开页面后可经 `AudioMiniBar` 后台续播） |
-| **10 资料库子页** | 12 | `Downloads` | `data class(siteId: String? = null, initialTab: String = "downloads")` | `DownloadsScreen` (`:feature:library`) | 否 |
-| | 13 | `ShelfDetail` | `shelfId: String` | `ShelfDetailScreen` (`:feature:library`) | 否 |
-| | 14 | `SmartShelfDetail` | `smartShelfId: String` | `SmartShelfDetailScreen` (`:feature:library`) | 否 |
-| | 15 | `Favorites` | `data class(siteId: String? = null)` | `FavoritesScreen` (`:feature:library`) | 否 |
-| | 16 | `History` | `data object` | `HistoryScreen` (`:feature:library`) | 否 |
-| | 17 | `ImageFavorites` | `data object` | `ImageFavoritesScreen` (`:feature:library`) | 否 |
-| | 18 | `Subscriptions` | `siteId: String? = null` | `SubscriptionsScreen` (`:feature:library`) | 否 |
-| | 19 | `GlobalInbox` | `data object` | `GlobalInboxScreen` (`:feature:library`) | 否 |
-| | 20 | `LocalLibrary` | `data object` | `LocalLibraryScreen` (`:feature:library`) | 否 |
-| | 21 | `Stats` | `data object` | `StatsScreen` (`:feature:library`) | 否 |
-| **10 设置子页** | 22 | `Settings` | `section: String? = null, diagnosticsSiteId: String? = null` | `SettingsScreen` (`:feature:settings`) | 否 |
-| | 23 | `SiteAccount` | `siteId: String` | `SiteAccountScreen` (`:feature:settings`) | 否 |
-| | 24 | `BlockedTerms` | `siteId: String` | `BlockedTermsScreen` (`:feature:settings`) | 否 |
-| | 25 | `TagDictionary` | `data object` | `TagDictionaryScreen` (`:feature:settings`) | 否 |
-| | 26 | `BackupRestore` | `showWebDav: Boolean = false` | `BackupRestoreScreen` (`:feature:settings`) | 否 |
-| | 27 | `LanSync` | `data object` | `LanSyncScreen` (`:feature:settings`) | 否 |
-| | 28 | `Feedback` | `data object` | `FeedbackScreen` (`:feature:settings`) | 否 |
-| | 29 | `StorageMigration` | `data object` | `StorageMigrationScreen` (`:feature:settings`) | 否 |
-| | 30 | `StorageHealth` | `data object` | `StorageHealthScreen` (`:feature:settings`) | 否 |
-| | 31 | `DuplicateScanner` | `data object` | `DuplicateScannerScreen` (`:feature:settings`) | 否 |
+| **6 图集/阅读/音声/视频/小说** | 9 | `GalleryDetail` | `siteId, mediaId, url, offlineOnly = false, parent: ReaderParent? = null` | `GalleryDetailScreen` (`:feature:reader`) | 否 |
+| | 10 | `Reader` | `siteId, mediaId, url, startPage = 0 (UNSPECIFIED_START_PAGE), offlineOnly = false, queueToken = null, parent: ReaderParent? = null` | `ReaderScreen` (`:feature:reader`) | 否（连读下一本时 `popUpTo<Reader>(inclusive = true)` 原地替换防栈堆积） |
+| | 11 | `VideoDetail` | `siteId, mediaId, url, title = "", coverUrl = "", offlineOnly = false, queueToken = null, positionMs = null` | `MediaDestinations` 恢复后拉起 `PlayerActivity` | 否（视频查标签/作者返回后恢复播放） |
+| | 12 | `AudioWork` | `siteId, mediaId, url, title = "", coverUrl = "", queueToken = null, showDownloadOptions = false, offlineOnly = false` | `AudioWorkScreen` (`:feature:player`) | 否（离开页面后可经 `AudioMiniBar` 后台续播） |
+| | 13 | `NovelDetail` | `siteId, mediaId, url, title = "", coverUrl = "", notice = "", offlineOnly = false` | `NovelDetailScreen` (`:feature:reader`) | 否 |
+| | 14 | `NovelReader` | `siteId, mediaId, novelUrl, chapterId, chapterUrl, novelTitle = "", coverUrl = "", offlineOnly = false` | `NovelReaderScreen` (`:feature:reader`) | 否 |
+| **10 资料库子页** | 15 | `Downloads` | `data class(siteId: String? = null)` | `Downloads` 标签页 / `LibraryHubScreen` (`:feature:library`) | 否 |
+| | 16 | `ShelfDetail` | `shelfId: String` | `ShelfDetailScreen` (`:feature:library`) | 否 |
+| | 17 | `SmartShelfDetail` | `smartShelfId: String` | `SmartShelfDetailScreen` (`:feature:library`) | 否 |
+| | 18 | `Favorites` | `data class(siteId: String? = null)` | `Favorites` 标签页 / `LibraryHubScreen` (`:feature:library`) | 否 |
+| | 19 | `History` | `data object` | `HistoryScreen` (`:feature:library`) | 否 |
+| | 20 | `ImageFavorites` | `data object` | `ImageFavorites` 标签页 / `LibraryHubScreen` (`:feature:library`) | 否 |
+| | 21 | `Subscriptions` | `siteId: String? = null` | `SubscriptionsUpdatesScreen` (`:feature:library`) | 否 |
+| | 22 | `GlobalInbox` | `data object` | `SubscriptionsUpdatesScreen` (`:feature:library`) | 否 |
+| | 23 | `LocalLibrary` | `data object` | `LocalLibrary` 标签页 / `LibraryHubScreen` (`:feature:library`) | 否 |
+| | 24 | `Stats` | `data object` | `StatsScreen` (`:feature:library`) | 否 |
+| **10 设置子页** | 25 | `Settings` | `section: String? = null, diagnosticsSiteId: String? = null` | `SettingsScreen` (`:feature:settings`) | 否 |
+| | 26 | `SiteAccount` | `siteId: String` | `SiteAccountScreen` (`:feature:settings`) | 否 |
+| | 27 | `BlockedTerms` | `siteId: String` | `BlockedTermsScreen` (`:feature:settings`) | 否（保留历史返回栈 ID） |
+| | 28 | `TagDictionary` | `data object` | `TagDictionaryScreen` (`:feature:settings`) | 否 |
+| | 29 | `BackupRestore` | `showWebDav: Boolean = false` | `BackupRestoreScreen` (`:feature:settings`) | 否 |
+| | 30 | `LanSync` | `data object` | `LanSyncScreen` (`:feature:settings`) | 否 |
+| | 31 | `Feedback` | `data object` | `FeedbackScreen` (`:feature:settings`) | 否 |
+| | 32 | `StorageMigration` | `data object` | `StorageMigrationScreen` (`:feature:settings`) | 否 |
+| | 33 | `StorageHealth` | `data object` | `StorageHealthScreen` (`:feature:settings`) | 否 |
+| | 34 | `DuplicateScanner` | `data object` | `DuplicateScannerScreen` (`:feature:settings`) | 否 |
 
 > **主导航壳自适应与状态保留（`RavenNavHost.kt`）**：
 > - `RavenAdaptiveScaffold` 通过 `currentWindowAdaptiveInfo(supportLargeAndXLargeWidth = true)` 联合窗口实测宽度，在 **`< 600dp` 底部导航栏**、**`600–1199dp` 左侧持久 `NavigationRail`** 与 **`>= 1200dp` 永久 `NavigationDrawer`** 之间自动切换。
@@ -561,7 +472,7 @@ Raven 严禁 Feature 模块互相依赖，也严禁向 Feature Screen 传递 `Na
 | 状态机 | 状态集合与流转约束 | 关键工程不变量 |
 |---|---|---|
 | **站点切换（4 态）** | `Idle → Switching → Settled / Failed` | 切换失败执行原子回滚保留原站点；`CancellationException` 静默取消不报错；通过 `site_switch_state` 统一同步导航栏与浏览页 |
-| **下载生命周期（12/13 态）** | `QUEUED` / `DOWNLOADING` / `PAUSED_USER` / `PAUSED_METERED` / `VERIFYING` / `EXTRACTING` / `COMPLETED` / `FAILED` / `NO_SPACE` / `PERMISSION_DENIED` / `RATE_LIMITED` / `FILE_MISSING` / `CANCELLED` | 计费网络暂停映射 `WARNING` 胶囊；失败原因细分可恢复与权限类；进度字节播报强制 **2Hz（`>= 500ms`）** 节流 |
+| **下载生命周期（13 态）** | `QUEUED` / `DOWNLOADING` / `PAUSED_USER` / `PAUSED_METERED` / `VERIFYING` / `EXTRACTING` / `COMPLETED` / `FAILED` / `NO_SPACE` / `PERMISSION_DENIED` / `RATE_LIMITED` / `FILE_MISSING` / `CANCELLED` | 计费网络暂停映射 `WARNING` 胶囊；失败原因细分可恢复与权限类；进度字节播报强制 **2Hz（`>= 500ms`）** 节流 |
 | **播放器姿态（5 态）** | `Portrait` / `Landscape` / `Fullscreen` / `PiP` / `Tabletop` | **自动播放绝不自动全屏**；TalkBack 开启时播放控制条不自动隐藏；scrubber 手势按水平/垂直方向准确判定避免误触 |
 
 ### 5.3 自动化质量防线（RulesTest + Roborazzi + Detekt + Redlines）
@@ -598,7 +509,7 @@ powershell -NoProfile -File .\scripts\check-redlines.ps1
 
 ## 6. 大屏文件分层与拆分约定
 
-`Screen` 超过约 1200 行时按「职责层」拆成同包多文件，本仓库当前固定使用下列命名与可见性规则（改代码后运行 `pwsh -File .\scripts\audit-stats.ps1` 会列出仍超过 1200 行的文件）：
+按照方案 B 有效行红线（`AGENTS.md` §2.1 与 `scripts/check-redlines.ps1`：`:core:designsystem` ≤ **350 有效行**，其余生产模块 ≤ **450 有效行**，单个 `@Composable` ≤ **80 行**；`scripts/audit-stats.ps1` 的 `> 1200 行` 巡检另用于排查超大测试与夹具文件），`Screen` 按「职责层」拆成同包多文件，本仓库固定使用下列命名与可见性规则：
 
 | 分层 | 典型文件 | 内容边界 |
 |---|---|---|
