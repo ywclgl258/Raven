@@ -113,7 +113,8 @@ Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原�
 | 文档 | 定位 |
 |---|---|
 | [AGENTS.md](AGENTS.md) | 仓库协作与发布红线（Agent / IDE / CI 必读）：签名指纹锁定、包名边界、Debug/Release 隔离、强制验签清单 |
-| [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) | 视觉语言与设计系统 v3.2 唯一权威规范 |
+| [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) | 视觉语言与设计系统 v4.0 唯一权威规范 |
+| [docs/UI_V4_TRANSFORMATION_PLAN.md](docs/UI_V4_TRANSFORMATION_PLAN.md) | 前端与 UI/UX v4.0 全面改造方案（Liquid Glass × Fluid Craft） |
 | [docs/ONBOARDING.md](docs/ONBOARDING.md) | 新开发者接手与日常开发指南（环境、AGP 9、API 37.1 红线、8 条代码红线） |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 系统架构与工程蓝图：21 模块依赖 DAG、Koin 装配、加密备份与站点协议 |
 | [docs/DESIGN_AND_UI_GUIDE.md](docs/DESIGN_AND_UI_GUIDE.md) | 设计系统与 UI 架构手册 |

@@ -12,7 +12,7 @@
 | **包名边界** | 正式版 `applicationId = com.raven.app`；开发版 Debug `applicationId = com.raven.app.debug`（可并存，禁止混发） |
 | **版本元数据唯一源** | 根目录 [release.properties](release.properties) 统一提供 `versionName`、`versionCode`、`releaseCertificate`；当前源码为 `1.1.15` / `versionCode = 56`（以 `release.properties` 为准）。**每次正式发布必须严格递增 `versionCode` 并更新 `versionName`** |
 | **工具链红线** | 插件与依赖版本以 [版本目录](gradle/libs.versions.toml) 为准，Gradle 发行版以 [Wrapper 配置](gradle/wrapper/gradle-wrapper.properties) 为准。优先采用与批准 SDK 基线兼容的最新稳定版本，在目录中固定版本并核对上游兼容矩阵、AAR 元数据、Kotlin 元数据及传递依赖。Android 模块使用 AGP 内置 Kotlin，严禁启用 `org.jetbrains.kotlin.android` 与 `kotlin-kapt`。仅 `:core:database` 使用 KSP。升级核对项见 [接手指南](docs/ONBOARDING.md#13-四大环境与工具链避坑红线)。 |
-| **视觉与交互不变量** | 严格遵循 **Dark Obsidian（`#09090B`）× Apple HIG Precision × Netflix Cinema** 体系，唯一品牌强调色 **Raven Crimson `#FF4D58`**；严禁硬编码 `Color(0x...)` 或引入旧版粉红 `#FF8DB4`；严禁套娃 `AlertDialog` |
+| **视觉与交互不变量** | 严格遵循 **Dark Obsidian（`#09090B`）× Apple Design (HIG) × Liquid Glass v4.0 × Netflix Cinema** 体系，唯一品牌强调色 **Raven Crimson `#FF4D58`**；严禁硬编码 `Color(0x...)` 或引入旧版粉红 `#FF8DB4`；严禁套娃 `AlertDialog` |
 | **运行时代码红线** | 严禁全局可变 `SiteRegistry.current` 与 `:sites:*` 外跨模块 `when (siteId)`；严禁 `Thread.sleep` 与每请求新建 `OkHttpClient`；`Regex(...)` 中字面量 `}` / `]` 必须显式转义为 `\}` / `\]`（规避 Android ART ICU `PatternNative` 崩溃）；**视频自动播放绝不自动全屏**；凭据统一由 `SessionVault` 加密，严禁外泄至 CDN/更新器/备份 |
 | **Git 与发布边界** | **未经用户明确指令，严禁执行 `git push`、打版本 Tag、创建或修改 GitHub Release，或向外部渠道分发安装包** |
 
@@ -133,7 +133,8 @@ apksigner verify --verbose --print-certs --min-sdk-version 23 --max-sdk-version 
 
 ## 4. 文档导航
 
-- 视觉语言与设计系统总规范（v3.2，根目录唯一权威入口）：[DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
+- 视觉语言与设计系统总规范（v4.0，根目录唯一权威入口）：[DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
+- UI v4.0 全面改造蓝图（Liquid Glass × Fluid Craft）：[docs/UI_V4_TRANSFORMATION_PLAN.md](docs/UI_V4_TRANSFORMATION_PLAN.md)
 - 签名配置、备份、CI 注入与验签实操：[docs/SIGNING.md](docs/SIGNING.md)
 - 新开发者接手、环境红线与日常开发命令：[docs/ONBOARDING.md](docs/ONBOARDING.md)
 - 21 模块系统架构与工程契约：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
