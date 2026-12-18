@@ -58,9 +58,9 @@ class ReadingSessionRepository(
             }
         }
 
-    /** Daily reading duration and pages for trend charts; buckets are aligned to [dayMillis]. */
-    fun dailyReading(kind: String? = null, since: Long = 0L, dayMillis: Long = 86_400_000L): Flow<List<ReadingSessionDailyRow>> =
-        dao.observeDailyReading(kind, since, dayMillis)
+    /** Per-work daily reading rows (comic/novel only); callers apply visibility before charting. */
+    fun dailyReading(since: Long = 0L, dayMillis: Long = 86_400_000L): Flow<List<ReadingSessionDailyRow>> =
+        dao.observeDailyReading(since, dayMillis)
 
     /** Export path: all sessions for the encrypted backup. */
     suspend fun getAllRows(): List<ReadingSession> = dao.getAll().map { it.toDomain() }

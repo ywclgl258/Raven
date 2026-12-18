@@ -135,40 +135,13 @@ internal fun StatsSiteShareCard(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "站点活跃占比",
-                style = MaterialTheme.typography.titleSmall,
-                color = colors.inkPrimary,
-            )
-            Text(
-                text = "共 $total 项",
-                style = MaterialTheme.typography.bodySmall.tabular(),
-                color = colors.inkSecondary,
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            StatsDonutCenter(value = total.toString(), caption = "次互动") {
-                StatsDonutChart(slices = slices, diameter = 120.dp, strokeWidth = 16.dp)
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                StatsDonutLegend(
-                    slices = slices,
-                    valueFormatter = { value -> "${value.roundToInt()} 项" },
-                )
-            }
-        }
+        StatsChartCardHeader(title = "站点活跃占比", summary = "共 $total 项")
+        StatsDonutSummary(
+            slices = slices,
+            centerValue = total.toString(),
+            centerCaption = "次互动",
+            valueFormatter = { value -> "${value.roundToInt()} 项" },
+        )
     }
 }
 

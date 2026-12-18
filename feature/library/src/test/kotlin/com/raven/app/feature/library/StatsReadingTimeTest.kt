@@ -56,20 +56,24 @@ class StatsReadingTimeTest {
     }
 
     @Test
-    fun `daily reading buckets sum duration and pages by utc day and kind`() = runTest {
+    fun `daily reading rows group by work day and keep only comic and novel`() = runTest {
         val repo = LibraryTestHarness(MainDispatcherRule().dispatcher, tempFolder.newFolder("reading_daily")).readingSessionRepository
         val day = 86_400_000L
         val base = 10L * day
         repo.record(SiteId.MANGACOPY, "c1", "Comic", ReadingSessionKind.COMIC, startedAt = base + 1_000L, durationMs = 60_000L, pagesRead = 3)
-        repo.record(SiteId.MANGACOPY, "c2", "Comic 2", ReadingSessionKind.COMIC, startedAt = base + 5_000L, durationMs = 30_000L, pagesRead = 2)
+        repo.record(SiteId.MANGACOPY, "c1", "Comic", ReadingSessionKind.COMIC, startedAt = base + 2_000L, durationMs = 30_000L, pagesRead = 2)
+        repo.record(SiteId.MANGACOPY, "c2", "Comic 2", ReadingSessionKind.COMIC, startedAt = base + 5_000L, durationMs = 15_000L, pagesRead = 1)
         repo.record(SiteId.MANGACOPY, "n1", "Novel", ReadingSessionKind.NOVEL, startedAt = base + day, durationMs = 120_000L, pagesRead = 0)
+        repo.record(SiteId.MANGACOPY, "s1", "Serial", ReadingSessionKind.SERIAL_COMIC, startedAt = base, durationMs = 500_000L, pagesRead = 0)
 
         val all = repo.dailyReading(since = 0L, dayMillis = day).first()
-        assertEquals(listOf(base, base + day), all.map { it.dayStartMs })
+        assertEquals(listOf(base, base, base + day), all.map { it.dayStartMs })
+        assertEquals(listOf("c1", "c2", "n1"), all.map { it.mediaId })
         assertEquals(90_000L, all[0].durationMs)
         assertEquals(5, all[0].pagesRead)
-        val novels = repo.dailyReading(kind = ReadingSessionKind.NOVEL, since = 0L, dayMillis = day).first()
-        assertEquals(listOf(base + day), novels.map { it.dayStartMs })
+        assertEquals(ReadingSessionKind.NOVEL, all[2].mediaKind)
+        val novels = repo.dailyReading(since = base + day, dayMillis = day).first()
+        assertEquals(listOf("n1"), novels.map { it.mediaId })
         assertEquals(120_000L, novels.single().durationMs)
     }
 

@@ -636,8 +636,23 @@ class StatsViewModelTest {
             durationMs = 100_000L,
             pagesRead = 0,
         )
+        harness.preferencesRepository.sites.setSiteHidden(SiteId.NHENTAI, true)
+        harness.readingSessionRepository.record(
+            SiteId.NHENTAI,
+            "hidden-1",
+            "Hidden",
+            ReadingSessionKind.COMIC,
+            startedAt = now - 500L,
+            durationMs = 999_000L,
+            pagesRead = 99,
+        )
+        val privateAccess = com.raven.app.core.database.PrivateLibraryAccess(
+            settings = harness.settingsDataStore,
+            dao = InMemoryPrivateLibraryDao(),
+            scope = backgroundScope,
+        )
 
-        val vm = statsViewModel(harness)
+        val vm = statsViewModel(harness, privateAccess)
         vm.uiState.test {
             awaitItem()
             advanceUntilIdle()
@@ -645,13 +660,17 @@ class StatsViewModelTest {
             assertEquals(14, stats.readingDaily.size)
             assertEquals(300_000L, stats.readingDaily.last().durationMs)
             assertEquals(12, stats.readingDaily.last().pagesRead)
+            assertEquals(100_000L, stats.readingDaily[stats.readingDaily.size - 2].durationMs)
             assertEquals(listOf(ReadingTimeKind.COMIC, ReadingTimeKind.NOVEL), stats.readingKindShares.map { it.kind })
             assertEquals(400_000L, stats.totalReadingDurationMs)
             cancelAndIgnoreRemainingEvents()
         }
     }
 
-    private fun statsViewModel(harness: LibraryTestHarness): StatsViewModel = StatsViewModel(
+    private fun statsViewModel(
+        harness: LibraryTestHarness,
+        privateLibrary: com.raven.app.core.database.PrivateLibraryAccess? = null,
+    ): StatsViewModel = StatsViewModel(
         historyRepository = harness.historyRepository,
         favoriteRepository = harness.favoriteRepository,
         shelfRepository = harness.shelfRepository,
@@ -661,5 +680,6 @@ class StatsViewModelTest {
         readingSessionRepository = harness.readingSessionRepository,
         clock = harness.clock,
         dispatchers = harness.dispatchers,
+        privateLibrary = privateLibrary,
     )
 }

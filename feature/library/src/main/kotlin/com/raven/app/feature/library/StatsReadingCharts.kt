@@ -1,26 +1,19 @@
 package com.raven.app.feature.library
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
-import com.raven.app.core.designsystem.theme.RavenTabularMediumTextStyle
 import com.raven.app.core.designsystem.theme.ravenCardSurface
 import kotlin.math.roundToInt
 
@@ -64,25 +57,7 @@ internal fun StatsReadingTrendCard(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = windowTitle,
-                style = MaterialTheme.typography.titleSmall,
-                color = colors.inkPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = "$activeDays 天阅读 · 共 $totalPages 页",
-                style = RavenTabularMediumTextStyle,
-                color = colors.inkSecondary,
-            )
-        }
+        StatsChartCardHeader(title = windowTitle, summary = "$activeDays 天阅读 · 共 $totalPages 页")
         StatsLineChart(
             points = linePoints,
             series = series,
@@ -118,49 +93,13 @@ internal fun StatsReadingKindCard(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "阅读类型占比",
-                style = MaterialTheme.typography.titleSmall,
-                color = colors.inkPrimary,
-            )
-            Text(
-                text = "共 ${formatReadingDuration(total)}",
-                style = RavenTabularMediumTextStyle,
-                color = colors.inkSecondary,
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                StatsDonutChart(
-                    slices = slices,
-                    diameter = 120.dp,
-                    strokeWidth = 16.dp,
-                )
-                Text(
-                    text = "阅读",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.inkPrimary,
-                )
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                StatsDonutLegend(
-                    slices = slices,
-                    valueFormatter = { value -> formatReadingDuration(value.roundToInt().toLong()) },
-                )
-            }
-        }
+        StatsChartCardHeader(title = "阅读类型占比", summary = "共 ${formatReadingDuration(total)}")
+        StatsDonutSummary(
+            slices = slices,
+            centerValue = "阅读",
+            centerCaption = "",
+            valueFormatter = { value -> formatReadingDuration(value.roundToInt().toLong()) },
+        )
     }
 }
 

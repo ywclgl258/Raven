@@ -96,6 +96,17 @@ internal fun buildMediaKindShares(
         }
 }
 
+private data class ReadingDayTotals(val durationMs: Long, val pagesRead: Int)
+
+/** Sums per-work daily rows into one duration/pages total per UTC day index. */
+private fun readingTotalsByDay(rows: List<ReadingSessionDailyRow>): Map<Long, ReadingDayTotals> =
+    rows.groupBy { Math.floorDiv(it.dayStartMs, DAY_MILLIS) }.mapValues { (_, dayRows) ->
+        ReadingDayTotals(
+            durationMs = dayRows.sumOf { it.durationMs },
+            pagesRead = dayRows.sumOf { it.pagesRead },
+        )
+    }
+
 internal fun buildDailyActivityBuckets(
     timestamps: List<Long>,
     nowMs: Long,
@@ -111,7 +122,7 @@ internal fun buildDailyActivityBuckets(
         val offset = (Math.floorDiv(timestamp, DAY_MILLIS) - startDayIndex).toInt()
         if (offset in 0 until bucketDays) counts[offset] += 1
     }
-    val readingByDay = readingRows.associateBy { Math.floorDiv(it.dayStartMs, DAY_MILLIS) }
+    val readingByDay = readingTotalsByDay(readingRows)
     val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
     return List(bucketDays) { index ->
         val dayIndex = startDayIndex + index
@@ -137,7 +148,7 @@ internal fun buildReadingDailyPoints(
     if (bucketDays <= 0) return emptyList()
     val todayDayIndex = Math.floorDiv(nowMs, DAY_MILLIS)
     val startDayIndex = todayDayIndex - (bucketDays - 1)
-    val byDay = rows.associateBy { Math.floorDiv(it.dayStartMs, DAY_MILLIS) }
+    val byDay = readingTotalsByDay(rows)
     val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
     return List(bucketDays) { index ->
         val dayIndex = startDayIndex + index
@@ -145,12 +156,12 @@ internal fun buildReadingDailyPoints(
         calendar.timeInMillis = dayStartMs
         val month = calendar.get(Calendar.MONTH) + 1
         val day = calendar.get(Calendar.DAY_OF_MONTH)
-        val row = byDay[dayIndex]
+        val totals = byDay[dayIndex]
         StatsReadingDailyPoint(
             dayStartEpochMs = dayStartMs,
             label = "$month/$day",
-            durationMs = row?.durationMs ?: 0L,
-            pagesRead = row?.pagesRead ?: 0,
+            durationMs = totals?.durationMs ?: 0L,
+            pagesRead = totals?.pagesRead ?: 0,
         )
     }
 }

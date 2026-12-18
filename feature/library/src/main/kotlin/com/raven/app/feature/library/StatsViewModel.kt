@@ -16,6 +16,7 @@ import com.raven.app.core.database.repository.ReadingSessionRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadStatus
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.sitespi.SiteRegistry
@@ -122,6 +123,9 @@ class StatsViewModel(
         val visibleTime = if (policy == null) readingTime else {
             readingTime.visibleTo { policy.allowsMedia(it.siteId, it.mediaId) }
         }
+        val visibleReadingRows = if (policy == null) readingRows else {
+            readingRows.filter { policy.allowsMedia(SiteId.of(it.siteId), it.mediaId) }
+        }
         val totalReadingDurationMs = visibleTime.totalDurationMs
         val visibleTopReadBooks = visibleTime.topBooks
 
@@ -202,8 +206,8 @@ class StatsViewModel(
             rangedFavorites.forEach { add(it.addedAt) }
             completedDownloads.forEach { add(it.updatedAt) }
         }
-        val dailyActivity = buildDailyActivityBuckets(activityTimestamps, nowMs, range.bucketDays, readingRows)
-        val readingDaily = buildReadingDailyPoints(readingRows, nowMs, range.bucketDays)
+        val dailyActivity = buildDailyActivityBuckets(activityTimestamps, nowMs, range.bucketDays, visibleReadingRows)
+        val readingDaily = buildReadingDailyPoints(visibleReadingRows, nowMs, range.bucketDays)
         val readingKindShares = buildReadingKindShares(visibleTime.entries)
 
         StatsUiState(

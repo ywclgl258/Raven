@@ -1183,18 +1183,25 @@ internal class InMemoryReadingSessionDao : ReadingSessionDao {
                 .take(limit)
         }
 
-    override fun observeDailyReading(kind: String?, since: Long, dayMillis: Long): Flow<List<ReadingSessionDailyRow>> =
+    override fun observeDailyReading(since: Long, dayMillis: Long): Flow<List<ReadingSessionDailyRow>> =
         rows.map { list ->
-            list.filter { it.startedAt >= since && (kind == null || it.mediaKind == kind) && it.startedAt > 0L }
-                .groupBy { Math.floorDiv(it.startedAt, dayMillis) * dayMillis }
-                .map { (dayStartMs, sessions) ->
+            list.filter {
+                it.startedAt >= since && it.startedAt > 0L &&
+                    (it.mediaKind == com.raven.app.core.model.ReadingSessionKind.COMIC ||
+                        it.mediaKind == com.raven.app.core.model.ReadingSessionKind.NOVEL)
+            }
+                .groupBy { Triple(it.siteId, it.mediaId, it.mediaKind) to Math.floorDiv(it.startedAt, dayMillis) * dayMillis }
+                .map { (key, sessions) ->
                     ReadingSessionDailyRow(
-                        dayStartMs = dayStartMs,
+                        siteId = key.first.first,
+                        mediaId = key.first.second,
+                        mediaKind = key.first.third,
+                        dayStartMs = key.second,
                         durationMs = sessions.sumOf { it.durationMs },
                         pagesRead = sessions.sumOf { it.pagesRead },
                     )
                 }
-                .sortedBy { it.dayStartMs }
+                .sortedWith(compareBy({ it.dayStartMs }, { it.siteId }, { it.mediaId }))
         }
 
     override suspend fun getAll(): List<ReadingSessionEntity> = rows.value.sortedByDescending { it.startedAt }

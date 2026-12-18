@@ -189,6 +189,55 @@ internal fun StatsDonutCenter(
     }
 }
 
+@Composable
+internal fun StatsChartCardHeader(title: String, summary: String, modifier: Modifier = Modifier) {
+    val colors = LocalRavenColors.current
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.inkPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = summary,
+            style = RavenTabularMediumTextStyle,
+            color = colors.inkSecondary,
+        )
+    }
+}
+
+/** Donut chart with centered caption plus its legend, shared by the distribution cards. */
+@Composable
+internal fun StatsDonutSummary(
+    slices: List<StatsDonutSlice>,
+    centerValue: String,
+    centerCaption: String,
+    modifier: Modifier = Modifier,
+    valueFormatter: (Float) -> String = { formatReadingDuration(it.roundToInt().toLong()) },
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StatsDonutCenter(value = centerValue, caption = centerCaption) {
+            StatsDonutChart(slices = slices, diameter = 120.dp, strokeWidth = 16.dp)
+        }
+        StatsDonutLegend(
+            slices = slices,
+            modifier = Modifier.weight(1f),
+            valueFormatter = valueFormatter,
+        )
+    }
+}
+
 private fun StatsDonutSlice.fractionOf(total: Float): Float =
     if (total > 0f) (value / total).coerceIn(0f, 1f) else 0f
 

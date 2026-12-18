@@ -1,6 +1,7 @@
 package com.raven.app.feature.library
 
 import com.raven.app.core.database.dao.ReadingSessionDailyRow
+import com.raven.app.core.model.ReadingSessionKind
 import com.raven.app.core.model.ReadingTimeStat
 import com.raven.app.core.model.SiteId
 import org.junit.Assert.assertEquals
@@ -14,29 +15,36 @@ class StatsChartsAggregationTest {
     @Test
     fun `daily activity buckets merge reading duration into matching day`() {
         val rows = listOf(
-            ReadingSessionDailyRow(dayStartMs = today, durationMs = 120_000L, pagesRead = 5),
-            ReadingSessionDailyRow(dayStartMs = today - 2L * DAY_MILLIS, durationMs = 60_000L, pagesRead = 2),
+            dailyRow("c1", ReadingSessionKind.COMIC, today, 120_000L, 5),
+            dailyRow("n1", ReadingSessionKind.NOVEL, today, 60_000L, 3),
+            dailyRow("c2", ReadingSessionKind.COMIC, today - 2L * DAY_MILLIS, 60_000L, 2),
         )
 
         val points = buildDailyActivityBuckets(listOf(now), now, 7, rows)
 
         assertEquals(7, points.size)
         assertEquals(1, points.last().count)
-        assertEquals(120_000L, points.last().readingDurationMs)
+        assertEquals(180_000L, points.last().readingDurationMs)
         assertEquals(60_000L, points[points.size - 3].readingDurationMs)
         assertEquals(0L, points.first().readingDurationMs)
     }
 
     @Test
     fun `reading daily points align the bucket window and keep pages`() {
-        val rows = listOf(ReadingSessionDailyRow(dayStartMs = today - DAY_MILLIS, durationMs = 90_000L, pagesRead = 4))
+        val rows = listOf(
+            dailyRow("c1", ReadingSessionKind.COMIC, today - DAY_MILLIS, 60_000L, 4),
+            dailyRow("c2", ReadingSessionKind.COMIC, today - DAY_MILLIS, 30_000L, 2),
+            dailyRow("n1", ReadingSessionKind.NOVEL, today, 20_000L, 1),
+        )
 
         val points = buildReadingDailyPoints(rows, now, 7)
 
         assertEquals(7, points.size)
         assertEquals(today, points.last().dayStartEpochMs)
+        assertEquals(20_000L, points.last().durationMs)
+        assertEquals(1, points.last().pagesRead)
         assertEquals(90_000L, points[points.size - 2].durationMs)
-        assertEquals(4, points[points.size - 2].pagesRead)
+        assertEquals(6, points[points.size - 2].pagesRead)
         assertEquals(0L, points.first().durationMs)
     }
 
@@ -54,4 +62,14 @@ class StatsChartsAggregationTest {
         assertEquals(100_000L, shares.last().durationMs)
         assertTrue(buildReadingKindShares(emptyList()).isEmpty())
     }
+
+    private fun dailyRow(mediaId: String, mediaKind: String, dayStartMs: Long, durationMs: Long, pagesRead: Int) =
+        ReadingSessionDailyRow(
+            siteId = SiteId.MANGACOPY.value,
+            mediaId = mediaId,
+            mediaKind = mediaKind,
+            dayStartMs = dayStartMs,
+            durationMs = durationMs,
+            pagesRead = pagesRead,
+        )
 }
