@@ -57,6 +57,18 @@ try {
             :shared:core-bridge:desktopTest `
             :shared:core-bridge:compileKotlinDesktop `
             :shared:core-bridge:compileAndroidMain `
+            :shared:feature-browse:desktopTest `
+            :shared:feature-browse:compileKotlinDesktop `
+            :shared:feature-browse:compileAndroidMain `
+            :shared:feature-reader:desktopTest `
+            :shared:feature-reader:compileKotlinDesktop `
+            :shared:feature-reader:compileAndroidMain `
+            :shared:feature-library:desktopTest `
+            :shared:feature-library:compileKotlinDesktop `
+            :shared:feature-library:compileAndroidMain `
+            :shared:feature-settings:desktopTest `
+            :shared:feature-settings:compileKotlinDesktop `
+            :shared:feature-settings:compileAndroidMain `
             :shared:ui-shell:compileKotlinDesktop `
             :shared:ui-shell:compileAndroidMain `
             :apps:windowsApp:compileKotlin `
