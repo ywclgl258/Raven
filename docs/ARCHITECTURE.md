@@ -178,13 +178,13 @@ The base entry point orders plugins by `SiteId.ALL_LIVE`. The host checks the co
 
 ---
 
-## 4. Design System & Adaptive Shell
+## 4. HarmonyOS Design System & Adaptive Shell
 
-All visual tokens, typography scales, shapes, motion timings, glass variants, and restraint rules live exclusively in `:core:designsystem` (`package com.raven.app.core.designsystem`). Feature modules **must never** hardcode `Color(0x...)` or duplicate theme branches. 旧版设计手册与视觉手册已移除；新版手册落地后在此补充入口，在此之前以 `:core:designsystem` 源码为唯一事实来源。
+All visual tokens, typography scales, shapes, spacing, motion timings, Immersive Light material tiers, and restraint rules live exclusively in `:core:designsystem` (`package com.raven.app.core.designsystem`) and follow the HarmonyOS Design language: **One · Harmonious · Universe**, HarmonyOS Sans SC typography, brand 宇宙蓝 `#0A59F7` / `#317AF7`, radius `4/8/16/20/32dp`, and five optical material tiers `ULTRA_THIN..ULTRA_THICK`. Feature modules **must never** hardcode `Color(0x...)` or duplicate theme branches. The authoritative specification is [DESIGN_GUIDE.md](../DESIGN_GUIDE.md); official resource provenance and font licensing live in [DESIGN_RESOURCES.md](DESIGN_RESOURCES.md).
 
 - **Adaptive Navigation (`RavenAdaptiveScaffold`)**:
   - 5 top-level destinations: **首页 (Home)** · **发现 (Explore)** · **搜索 (Search)** · **资料库 (Library)** · **我的 (Profile)**.
-  - `< 600dp` (`COMPACT`): Clean bottom bar (`Surface1` + top `Hairline`, crimson active indicator & icon tint).
+  - `< 600dp` (`COMPACT`): Clean bottom bar (`Surface1` + top `Hairline`, brand-blue active indicator & icon tint).
   - `600dp..839dp` (`MEDIUM`): Persistent `72dp` `NavigationRail` + top bar site switcher pill.
   - `840dp..1199dp` (`EXPANDED`): Persistent `96dp` Extended `NavigationRail` (collapsible via `rail_extended`).
   - `>= 1200dp` (`LARGE` / `EXTRA_LARGE`): Permanent `NavigationDrawer` enabled via Material 3 Adaptive V2 `currentWindowAdaptiveInfo(supportLargeAndXLargeWidth = true)`, paired with `RavenHeightClass` (`SHORT` / `NORMAL` / `TALL`) degradation for landscape/compact heights.

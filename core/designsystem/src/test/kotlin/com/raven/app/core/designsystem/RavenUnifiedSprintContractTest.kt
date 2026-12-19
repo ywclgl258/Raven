@@ -37,7 +37,7 @@ class RavenUnifiedSprintContractTest {
             assertEquals(colors.hairline, standard.border)
             assertEquals(colors.outlineSubtle, reduced.border)
             assertTrue(computeWcagContrastRatio(standard.messageInk, standard.container) >= 4.5f)
-            assertTrue(computeWcagContrastRatio(colors.crimson, standard.container) >= 4.5f)
+            assertTrue(computeWcagContrastRatio(colors.crimsonText, standard.container) >= 4.5f)
         }
     }
 
@@ -106,10 +106,10 @@ class RavenUnifiedSprintContractTest {
     @Test
     fun `tabular typography presets preserve matched line-height rhythm`() {
         val presets = listOf(
-            RavenTabularSmallTextStyle to (11f to 14f),
-            RavenTabularSmallStrongTextStyle to (11f to 14f),
-            RavenTabularMediumTextStyle to (12f to 16f),
-            RavenTabularLargeTextStyle to (14f to 18f),
+            RavenTabularSmallTextStyle to (10f to 14f),
+            RavenTabularSmallStrongTextStyle to (10f to 14f),
+            RavenTabularMediumTextStyle to (10f to 14f),
+            RavenTabularLargeTextStyle to (12f to 16f),
         )
         for ((style, expected) in presets) {
             assertEquals(RAVEN_TABULAR_FONT_FEATURE, style.fontFeatureSettings)

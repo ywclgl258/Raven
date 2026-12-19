@@ -16,9 +16,9 @@ object DownloadNotifications {
     const val CHANNEL_GALLERY_PROGRESS: String = GalleryDownloadService.NOTIFICATION_CHANNEL_ID
     const val CHANNEL_DOWNLOAD_EVENTS: String = "raven-download-events"
 
-    const val BRAND_ACCENT_COLOR: Int = 0xFFFF4D58.toInt()
-    const val ERROR_ACCENT_COLOR: Int = 0xFFEF4444.toInt()
-    const val PROGRESS_REMAINING_SEGMENT_COLOR: Int = 0xFF3F3F46.toInt()
+    const val BRAND_ACCENT_COLOR: Int = 0xFF317AF7.toInt() // HarmonyOS dark brand 宇宙蓝
+    const val ERROR_ACCENT_COLOR: Int = 0xFFFF6B5E.toInt() // HarmonyOS AA error on dark surfaces
+    const val PROGRESS_REMAINING_SEGMENT_COLOR: Int = 0xFF2E3033.toInt() // HarmonyOS background_fourth (dark)
     const val ANDROID_16_API_LEVEL: Int = 36
 
     const val ACTION_PAUSE_ALL_VIDEO_DOWNLOADS: String = "com.raven.app.action.PAUSE_ALL_VIDEO_DOWNLOADS"

@@ -115,6 +115,8 @@ Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原�
 | 文档 | 定位 |
 |---|---|
 | [AGENTS.md](AGENTS.md) | 仓库协作与发布红线（Agent / IDE / CI 必读）：签名指纹锁定、包名边界、Debug/Release 隔离、强制验签清单 |
+| [DESIGN_GUIDE.md](DESIGN_GUIDE.md) | 设计手册 v5.0（HarmonyOS 设计语言）：色彩、字阶、圆角、间隔、布局、沉浸光感、动效与红线 |
+| [docs/DESIGN_RESOURCES.md](docs/DESIGN_RESOURCES.md) | 设计资源指南：HarmonyOS 官方资源入口、已引入字体资源与许可、更新流程 |
 | [docs/ONBOARDING.md](docs/ONBOARDING.md) | 新开发者接手与日常开发指南（环境、AGP 9、API 37.1 红线、8 条代码红线） |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 系统架构与工程蓝图：21 模块依赖 DAG、Koin 装配、加密备份与站点协议 |
 | [docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md) | 40 站维护与新站接入：组合式 SitePlugin SPI 与可选能力、跨站工具、站点总表、排障与契约测试 |

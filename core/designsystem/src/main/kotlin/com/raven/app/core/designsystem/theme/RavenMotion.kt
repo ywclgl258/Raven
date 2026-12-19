@@ -70,18 +70,22 @@ object RavenMotion {
     /** v4.0 exit acceleration curve `(0.3, 0, 0.8, 0.15)`. */
     val FluidEaseInExit: CubicBezierEasing = HarmonyAccelerationEasing
 
-    /** Navigation choreography & rhythm timing constants. */
-    const val NAV_TRANSITION_DURATION_MS: Int = 180
-    const val TAB_TRANSITION_DURATION_MS: Int = 220
-    const val PUSH_TRANSITION_DURATION_MS: Int = 280
-    const val CHIP_TRANSITION_DURATION_MS: Int = 180
-    const val MICRO_TRANSITION_DURATION_MS: Int = 120
-    const val HUD_DISMISS_DURATION_MS: Int = 480
-    const val IMAGE_CROSSFADE_MILLIS: Int = 220
+    /**
+     * Navigation choreography & rhythm timing constants, aligned to the HarmonyOS motion guide:
+     * simple color 100ms · small-range 150ms · list row 200ms · route 250ms · full-screen 300ms ·
+     * long distance <= 350ms.
+     */
+    const val NAV_TRANSITION_DURATION_MS: Int = 200
+    const val TAB_TRANSITION_DURATION_MS: Int = 250
+    const val PUSH_TRANSITION_DURATION_MS: Int = 300
+    const val CHIP_TRANSITION_DURATION_MS: Int = 150
+    const val MICRO_TRANSITION_DURATION_MS: Int = 100
+    const val HUD_DISMISS_DURATION_MS: Int = 350
+    const val IMAGE_CROSSFADE_MILLIS: Int = 200
 
-    const val LABEL_EXIT_MS: Int = 110
-    const val LABEL_SWAP_MS: Int = 180
-    const val CONTENT_REVEAL_MS: Int = 260
+    const val LABEL_EXIT_MS: Int = 100
+    const val LABEL_SWAP_MS: Int = 150
+    const val CONTENT_REVEAL_MS: Int = 200
     const val STAGGER_STEP_MS: Int = 33
     const val RAVEN_FRAME_ALIGNED_STEP_MS: Float = 33.33f
     const val LABEL_SWAP_START_MS: Int = 70

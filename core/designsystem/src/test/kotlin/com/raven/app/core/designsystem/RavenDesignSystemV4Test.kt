@@ -85,14 +85,14 @@ class RavenDesignSystemV4Test {
     }
 
     @Test
-    fun `v4 typography adds optical negative tracking and emphasized weights`() {
-        assertEquals(-0.5f, RavenTypography.displayMedium.letterSpacing.value, 0.01f)
-        assertEquals(-0.4f, RavenTypography.displaySmall.letterSpacing.value, 0.01f)
-        assertEquals(-0.35f, RavenTypography.headlineLarge.letterSpacing.value, 0.01f)
-        assertEquals(-0.25f, RavenTypography.headlineMedium.letterSpacing.value, 0.01f)
-        assertEquals(-0.15f, RavenTypography.headlineSmall.letterSpacing.value, 0.01f)
+    fun `harmonyos typography uses neutral tracking and emphasized weights`() {
+        assertEquals(0f, RavenTypography.displayMedium.letterSpacing.value, 0.01f)
+        assertEquals(0f, RavenTypography.displaySmall.letterSpacing.value, 0.01f)
+        assertEquals(0f, RavenTypography.headlineLarge.letterSpacing.value, 0.01f)
+        assertEquals(0f, RavenTypography.headlineMedium.letterSpacing.value, 0.01f)
+        assertEquals(0f, RavenTypography.headlineSmall.letterSpacing.value, 0.01f)
         assertEquals(0f, RavenTypography.titleLarge.letterSpacing.value, 0.01f)
-        assertEquals(800, RavenTypography.titleLarge.ravenEmphasized().fontWeight?.weight)
+        assertEquals(600, RavenTypography.titleLarge.ravenEmphasized().fontWeight?.weight)
         assertEquals(600, RavenTypography.bodyLarge.ravenEmphasized().fontWeight?.weight)
     }
 

@@ -3,32 +3,36 @@ package com.raven.app.core.designsystem.theme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 
+/**
+ * HarmonyOS Design light-theme color tokens (官方浅色列，含 AA 校正).
+ * Canvas = background_secondary 雪域灰 #F1F3F5; Surface = background_primary #FFFFFF.
+ */
 internal object RavenLightColors {
-    val Canvas = Color(0xFFF8F7FA)
+    val Canvas = Color(0xFFF1F3F5)
     val Surface = Color(0xFFFFFFFF)
-    val SurfaceRaised = Color(0xFFF0EFF3)
-    val SurfaceHighest = Color(0xFFE6E4EB)
-    val InkPrimary = Color(0xFF19191F)
-    val InkSecondary = Color(0xFF484750)
-    val InkTertiary = Color(0xFF5D5B65)
-    val InkQuaternary = Color(0xFF8A8794)
-    val Outline = Color(0xFF76737F)
+    val SurfaceRaised = Color(0xFFE5E5EA)
+    val SurfaceHighest = Color(0xFFD1D1D6)
+    val InkPrimary = Color(0xE5000000)
+    val InkSecondary = Color(0x99000000)
+    val InkTertiary = Color(0x91000000) // Official 40% black fails AA; raised to 57% for 4.5:1 on raised surfaces
+    val InkQuaternary = Color(0x4D000000)
+    val Outline = Color(0x66000000)
     val ControlStroke = Outline
-    val OutlineVariant = Color(0xFFC8C5D0)
-    val Crimson = Color(0xFFA31C30)
-    val CrimsonText = Crimson
-    val CrimsonContainer = Color(0xFFFFD9DA)
-    val CrimsonFixedDim = Color(0xFFFFB3B7)
-    val OnCrimsonContainer = Color(0xFF560917)
-    val Success = Color(0xFF176336)
-    val Warning = Color(0xFF765100)
-    val Error = Color(0xFF9E241D)
+    val OutlineVariant = Color(0x33000000)
+    val Crimson = Color(0xFF0A59F7) // HarmonyOS light brand 宇宙蓝
+    val CrimsonText = Color(0xFF0842C4) // AA text variant on raised surfaces
+    val CrimsonContainer = Color(0xFFD6E2FF)
+    val CrimsonFixedDim = Color(0xFFA8C4FF)
+    val OnCrimsonContainer = Color(0xFF00306B)
+    val Success = Color(0xFF2E7D32)
+    val Warning = Color(0xFF9A4A00)
+    val Error = Color(0xFFB3261E)
     val ErrorContainer = Color(0xFFFFDAD6)
     val OnErrorContainer = Color(0xFF410002)
-    val SuccessContainer = Color(0xFFCFF5E0)
-    val OnSuccessContainer = Color(0xFF06391E)
-    val WarningContainer = Color(0xFFFFEFC2)
-    val OnWarningContainer = Color(0xFF3D2A00)
+    val SuccessContainer = Color(0xFFD7F2DC)
+    val OnSuccessContainer = Color(0xFF0B3B16)
+    val WarningContainer = Color(0xFFFFE3C7)
+    val OnWarningContainer = Color(0xFF4A2500)
 }
 
 val RavenLightColorScheme = with(RavenLightColors) {

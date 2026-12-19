@@ -107,7 +107,7 @@ class RavenNavigationAndWindowContractTest {
 
     @Test
     fun `unified motion presets honor reduced motion and HarmonyDecelerationEasing`() {
-        assertEquals(180, RavenMotion.NAV_TRANSITION_DURATION_MS)
+        assertEquals(200, RavenMotion.NAV_TRANSITION_DURATION_MS)
         assertEquals(EnterTransition.None, RavenMotion.overlayFadeEnter(motionReduced = true))
         assertEquals(ExitTransition.None, RavenMotion.overlayFadeExit(motionReduced = true))
         assertEquals(EnterTransition.None, RavenMotion.sectionExpandEnter(motionReduced = true))

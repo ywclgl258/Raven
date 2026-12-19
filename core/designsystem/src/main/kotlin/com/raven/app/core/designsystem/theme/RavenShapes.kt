@@ -12,13 +12,14 @@ import androidx.compose.ui.unit.dp
  * -> `20dp` buttons -> `32dp` sheets) shared across all Raven surfaces.
  */
 object RavenShapes {
+    // HarmonyOS 圆角参数: 4 / 8 / 16 / 20 / 32 vp (controls inherit the 20vp large radius).
     val MicroRadius: Dp = 4.dp
-    val BadgeRadius: Dp = 6.dp
+    val BadgeRadius: Dp = 4.dp
     val SmallRadius: Dp = 8.dp
-    val ControlRadius: Dp = 12.dp
+    val ControlRadius: Dp = 20.dp
     val CardRadius: Dp = 16.dp
     val ButtonRadius: Dp = 20.dp
-    val DialogRadius: Dp = 28.dp
+    val DialogRadius: Dp = 32.dp
     val SheetRadius: Dp = 32.dp
 
     // 4dp..16dp high-density scrolling items keep Outline.Rounded for zero-cost HWUI RenderNode clipping;

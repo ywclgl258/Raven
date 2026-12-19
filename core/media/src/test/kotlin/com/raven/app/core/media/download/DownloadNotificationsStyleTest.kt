@@ -152,9 +152,9 @@ class DownloadNotificationsStyleTest {
     }
 
     @Test
-    fun `accent color policy returns crimson or error normally and null when privacy-sensitive`() {
+    fun `accent color policy returns brand or error normally and null when privacy-sensitive`() {
         assertEquals(
-            0xFFFF4D58.toInt(),
+            0xFF317AF7.toInt(),
             DownloadNotifications.resolveNotificationAccentColor(privacySensitive = false, isError = false),
         )
         assertEquals(

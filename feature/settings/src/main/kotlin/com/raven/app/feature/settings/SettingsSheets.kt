@@ -84,6 +84,7 @@ internal fun LicensesAndDisclaimerSheet(
         "Jsoup" to "MIT",
         "Koin DI" to "Apache-2.0",
         "ZXing Core (Offline QR Codec)" to "Apache-2.0",
+        "HarmonyOS Sans Fonts (鸿蒙黑体)" to "HarmonyOS Sans Fonts License Agreement",
     )
 
     RavenBottomSheet(
