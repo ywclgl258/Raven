@@ -61,16 +61,16 @@ flowchart TD
 
 | Crate | 状态 | 允许依赖的内部 Crate | 核心职责与 v1 对照源 |
 |---|---|---|---|
-| `raven-model` | ✅ P0 | 无 | 共享域模型、错误枚举、站点描述符 DTO（对照 `:core:model`） |
-| `raven-crypto` | ⏳ WP-1.1 | `raven-model` | `RVNBK02`（Argon2id + AES-256-GCM 36B AAD 头）、`RVNBK01`/`R34VBK01` 兼容解码、`PinKdf`/单调时钟防爆破、`LanSyncCrypto`/J-PAKE、`OsVaultCipher` 回调 trait（对照 `:core:security`） |
-| `raven-db` | ✅ P0 骨架 / ⏳ WP-1.2 | `raven-model`, `raven-crypto` | `raven.db` v20 全量 35 表兼容与迁移、`app_settings`（v21）、FTS4、`IncognitoGuard`、`PrivateLibraryAccess`、`BackupMerger`、`DbInvalidationEvent`（对照 `:core:database`） |
-| `raven-net` | ⏳ WP-1.3 | `raven-model`, `raven-crypto` | `reqwest`/`hyper` + `rustls`（内嵌 ISRG Root X1）、IPv4 优先 DNS、系统代理、`HostPacer`、`SiteCookieJar`、`authEpoch`、`MediaRedirectCache`（256 条 LRU）、WebDAV 客户端（对照 `:core:network`） |
-| `raven-media-utils` | ⏳ WP-1.4 | `raven-model` | 图片容器完整性校验（JPEG/PNG/GIF/WebP/AVIF）、JM 条带反混淆、防 Zip-Slip/Zip-Bomb CBZ 导入导出、两阶段 SHA-256 重复本扫描（对照 `:core:media/reader` 与 `storage`） |
-| `raven-plugin-host` | ✅ P0 骨架 / ⏳ WP-2.1 | `raven-model`, `raven-net`, `raven-crypto` | Wasmtime 51 Component Host（32 位走 `pulley32`）、零权限 WASI p2、`raven:host/kit`、磁盘编译缓存、Ed25519 `wasm/v2/index.json` 验签 |
-| `raven-download` | ⏳ WP-1.5 | `raven-model`, `raven-db`, `raven-net`, `raven-media-utils`, `raven-plugin-host` | 视频/图集/音声/小说统一队列、`Retry-After`、`DeletionGenerationGuard` 防僵尸复活、双存储根与 SHA-256 迁移、`OfflineAutoCleanup`（保护 `pinnedKeep`） |
-| `raven-media-proxy` | ⏳ WP-1.5 | `raven-model`, `raven-download`, `raven-net`, `raven-plugin-host`, `raven-crypto` | 绑定 `127.0.0.1:<随机端口>` + 256-bit 会话 Token；负责 4 级缓存、Header/Referer 注入、协议解包（如 `RouPngProtocol`）、403/410 直链自动刷新 |
-| `raven-ffi` | ✅ P0 骨架 / ⏳ WP-1.6 | 全部核心 Crate | `cdylib` (`raven_core.dll` / `libraven_core.so`) + UniFFI 0.33 导出（`async_runtime = "tokio"` + `spawn_blocking`） |
-| `tools/uniffi-bindgen` | ✅ P0 | `uniffi` CLI | 锁定版本生成 Kotlin 绑定至 `shared/core-bridge/build/generated/uniffi/kotlin` |
+| `raven-model` | ✅ DONE | 无 | 共享域模型、错误枚举、站点描述符 DTO（对照 `:core:model`） |
+| `raven-crypto` | ✅ DONE (WP-1.1) | `raven-model` | `RVNBK02`（Argon2id + AES-256-GCM 36B AAD 头）、`RVNBK01`/`R34VBK01` 兼容解码、`PinKdf`/单调时钟防爆破、`LanSyncCrypto`/J-PAKE、`OsVaultCipher` 回调 trait（对照 `:core:security`） |
+| `raven-db` | ✅ DONE (WP-1.2) | `raven-model`, `raven-crypto` | `raven.db` v20 全量 35 表兼容与迁移、`app_settings`（v21）、FTS4、`IncognitoGuard`、`PrivateLibraryAccess`、`BackupMerger`、`DbInvalidationEvent`（对照 `:core:database`） |
+| `raven-net` | ✅ DONE (WP-1.3) | `raven-model`, `raven-crypto` | `reqwest`/`hyper` + `rustls`（内嵌 ISRG Root X1）、IPv4 优先 DNS、系统代理、`HostPacer`、`SiteCookieJar`、`authEpoch`、`MediaRedirectCache`（256 条 LRU）、WebDAV 客户端（对照 `:core:network`） |
+| `raven-media-utils` | ✅ DONE (WP-1.4) | `raven-model` | 图片容器完整性校验（JPEG/PNG/GIF/WebP/AVIF）、JM 条带反混淆、防 Zip-Slip/Zip-Bomb CBZ 导入导出、两阶段 SHA-256 重复本扫描（对照 `:core:media/reader` 与 `storage`） |
+| `raven-plugin-host` | ✅ DONE (WP-2.1) | `raven-model`, `raven-net`, `raven-crypto` | Wasmtime 51 Component Host（32 位走 `pulley32`）、零权限 WASI p2、`raven:host/kit`、磁盘编译缓存、Ed25519 `wasm/v2/index.json` 验签 |
+| `raven-download` | ✅ DONE (WP-1.5) | `raven-model`, `raven-db`, `raven-net`, `raven-media-utils`, `raven-plugin-host` | 视频/图集/音声/小说统一队列、`Retry-After`、`DeletionGenerationGuard` 防僵尸复活、双存储根与 SHA-256 迁移、`OfflineAutoCleanup`（保护 `pinnedKeep`） |
+| `raven-media-proxy` | ✅ DONE (WP-1.5) | `raven-model`, `raven-download`, `raven-net`, `raven-plugin-host`, `raven-crypto` | 绑定 `127.0.0.1:<随机端口>` + 256-bit 会话 Token；负责 4 级缓存、Header/Referer 注入、协议解包（如 `RouPngProtocol`）、403/410 直链自动刷新 |
+| `raven-ffi` | ✅ DONE (WP-1.6) | 全部核心 Crate | `cdylib` (`raven_core.dll` / `libraven_core.so`) + UniFFI 0.33 导出（`async_runtime = "tokio"` + `spawn_blocking`） |
+| `tools/uniffi-bindgen` | ✅ DONE (P0) | `uniffi` CLI | 锁定版本生成 Kotlin 绑定至 `shared/core-bridge/build/generated/uniffi/kotlin` |
 
 ---
 
@@ -78,12 +78,12 @@ flowchart TD
 
 | Port 接口 | 所在位置 | 引入 WP | Android 实现 | Windows 实现 |
 |---|---|---|---|---|
-| `OsVaultPort` | `:shared:core-bridge` | ✅ P0.5（接通于 WP-1.1/1.6） | `AndroidKeyStoreVaultCipher`（Alias `raven_session_vault_aes256_v1`） | DPAPI 保护主密钥 + AES-256-GCM |
-| `FileSystemPort` | `:shared:core-bridge` | WP-1.6 / WP-3.3 | SAF / `FileProvider` / 共享存储权限 | Win32 文件选择器 / 拖放 / 资源管理器定位 |
-| `AuthBrowserPort` | `:shared:core-bridge` | WP-3.4 | `SiteAuthActivity`（`FLAG_SECURE` 隔离 WebView 7 状态机） | WebView2 独立临时 `UserDataFolder`（退出清空） |
-| `VideoPlayerPort` | `:shared:core-bridge` | WP-4.1 | Media3 / ExoPlayer + `TextureView` + PiP + `LoudnessEnhancer` | `libmpv` (`mpv-2.dll`) 独立/嵌入播放窗 |
-| `NotificationPort` | `:shared:core-bridge` | WP-4.1 / WP-5.2 | 系统通知 / 下载 `ForegroundService` / `MediaSession` | 系统托盘气泡 / 任务栏进度 |
-| `AppUpdaterPort` | `:shared:core-bridge` | WP-4.5 / WP-5.3 | `RavenUpdater` + `AndroidApkSignatureVerifier`（v1/v2/v3） | SHA-256 校验 MSI/ZIP 桌面更新器 |
+| `OsVaultPort` | `:shared:core-bridge` | ✅ DONE (WP-1.6/5.1) | `AndroidKeyStoreVaultCipher`（Alias `raven_session_vault_aes256_v1`） | DPAPI 保护主密钥 + AES-256-GCM |
+| `FileSystemPort` | `:shared:core-bridge` | ✅ DONE (WP-3.3/5.1) | SAF / `FileProvider` / 共享存储权限 | Win32 文件选择器 / 拖放 / 资源管理器定位 |
+| `AuthBrowserPort` | `:shared:core-bridge` | ✅ DONE (WP-3.4/5.1) | `SiteAuthActivity`（`FLAG_SECURE` 隔离 WebView 7 状态机） | WebView2 独立临时 `UserDataFolder`（退出清空） |
+| `VideoPlayerPort` | `:shared:core-bridge` | ✅ DONE (WP-4.1/5.2) | Media3 / ExoPlayer + `TextureView` + PiP + `LoudnessEnhancer` | `libmpv` (`mpv-2.dll`) 独立/嵌入播放窗 |
+| `NotificationPort` | `:shared:core-bridge` | 保留原生 (WP-5.2) | 系统通知 / 下载 `ForegroundService` / `RavenPlaybackService` | 系统托盘气泡 / 任务栏进度 |
+| `AppUpdaterPort` | `:shared:core-bridge` | ✅ DONE (WP-4.5/5.3) | `RavenUpdater` + `AndroidApkSignatureVerifier`（v1/v2/v3） | SHA-256 校验 MSI/ZIP 桌面更新器 |
 
 ---
 

@@ -25,6 +25,7 @@
 3. **[ARCHITECTURE_BOUNDARIES.md](ARCHITECTURE_BOUNDARIES.md)**：明确 Rust / KMP / Android / Windows 四层职责、10 个 Rust Crate DAG、6 个平台 Port 与 10 条硬禁令。
 4. **[ROADMAP_AND_HANDOFF.md](ROADMAP_AND_HANDOFF.md)**：按 Phase 1–5 依赖 DAG 认领单个 `WP-*`，严格遵守独占写入路径与并行组协议。
 5. **[WIT_AND_FFI_SPEC.md](WIT_AND_FFI_SPEC.md)**：查阅 WIT v1.0 蓝图、40 站全量迁移清单与 UniFFI `0.33` 契约规范。
+6. **[V1_ARCHIVAL_PLAN.md](V1_ARCHIVAL_PLAN.md)**：查看 21 个 v1 模块去留矩阵、默认壳切换与分批归档清单。
 
 > 仓库级最高红线见根目录 [AGENTS.md](../../AGENTS.md)，HarmonyOS v5.0 视觉规范见 [DESIGN_GUIDE.md](../../DESIGN_GUIDE.md)。
 

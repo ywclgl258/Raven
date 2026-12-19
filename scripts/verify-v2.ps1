@@ -49,6 +49,13 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit code $LASTEXITCODE" }
     }
 
+    if (Get-Command python -ErrorAction SilentlyContinue) {
+        Invoke-Step "Windows Update Server Tests" {
+            & python -m unittest discover -s deploy/update-server/tests -p "test_publish_windows.py" -v
+            if ($LASTEXITCODE -ne 0) { throw "test_publish_windows.py failed with exit code $LASTEXITCODE" }
+        }
+    }
+
     Invoke-Step "KMP/CMP Compile & Contract/Bridge Tests" {
         & .\gradlew.bat `
             :shared:designsystem:desktopTest `
@@ -81,9 +88,15 @@ try {
     }
 
     if ($Full) {
-        Invoke-Step "Legacy Android App Compile (:app:compileDebugKotlin)" {
-            & .\gradlew.bat :app:compileDebugKotlin --no-daemon
-            if ($LASTEXITCODE -ne 0) { throw ":app:compileDebugKotlin failed with exit code $LASTEXITCODE" }
+        Invoke-Step "Android v2 Bridge, App Compile & Baseline Profile" {
+            & .\gradlew.bat `
+                :core:media:testDebugUnitTest --tests "com.raven.app.core.media.playback.LegacyMedia3OfflineBridgeTest" `
+                :app:compileDebugKotlin `
+                :app:testDebugUnitTest --tests "com.raven.app.v2.*" --tests "com.raven.app.AppDiGraphTest" `
+                :feature:widget:compileDebugKotlin `
+                :app:verifyBaselineProfile `
+                --no-daemon
+            if ($LASTEXITCODE -ne 0) { throw "Android v2 verification failed with exit code $LASTEXITCODE" }
         }
     }
 

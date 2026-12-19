@@ -455,17 +455,17 @@ $findings = @(foreach ($file in $files) {
             $cappedHits.Add($hit)
         }
     }
+    if ($file.Module -eq ':app' -or (($file.Module.StartsWith(':shared:') -or $file.Module.StartsWith(':apps:')) -and $file.Module -ne ':shared:core-bridge')) {
+        foreach ($match in [regex]::Matches($file.Code, '(?m)^\s*import\s+uniffi\.')) {
+            Write-Finding $file 'uniffi-leak' $match.Index
+        }
+    }
     if ($file.Module.StartsWith(':shared:') -or $file.Module.StartsWith(':apps:')) {
         foreach ($match in [regex]::Matches($file.WithLiterals, '(?i)(?:0x(?:FF)?(?:FF8DB4|09090B|FF4D58)\b|#(?:FF)?(?:FF8DB4|09090B|FF4D58)\b)')) {
             Write-Finding $file 'legacy-design-hex' $match.Index
         }
         foreach ($match in [regex]::Matches($file.Code, '\bandroidx\s*\.\s*compose\s*\.\s*material\s*\.\s*icons\b')) {
             Write-Finding $file 'material-icons-forbidden' $match.Index
-        }
-        if ($file.Module -ne ':shared:core-bridge') {
-            foreach ($match in [regex]::Matches($file.Code, '(?m)^\s*import\s+uniffi\.')) {
-                Write-Finding $file 'uniffi-leak' $match.Index
-            }
         }
         if ($file.Module -eq ':shared:designsystem') {
             if ($file.Path -notmatch '/theme/') {
@@ -540,6 +540,41 @@ $findings = @(foreach ($file in $files) {
         }
     }
 })
+
+# Rust production source redlines (crates + 40 WASM plugins; excludes #[cfg(test)] sections & target/).
+$rustRoots = @((Join-Path $root 'rust/crates'), (Join-Path $root 'rust/plugins')) | Where-Object { Test-Path -LiteralPath $_ -PathType Container }
+$rustFindings = @(foreach ($rustRoot in $rustRoots) {
+    $isPluginRoot = $rustRoot.Replace('\', '/').EndsWith('/rust/plugins')
+    foreach ($rsFile in Get-ChildItem -LiteralPath $rustRoot -Recurse -File -Filter '*.rs') {
+        $relRs = Get-RelativeUnixPath $rsFile.FullName
+        if ($relRs -notmatch '/src/' -or $relRs -match '/target/') { continue }
+        $lines = [System.IO.File]::ReadAllLines($rsFile.FullName)
+        $inTestModule = $false
+        $inBlockComment = $false
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            $raw = $lines[$i]
+            $trimmed = $raw.Trim()
+            if ($trimmed -match '^#\[cfg\(test\)\]') { $inTestModule = $true; continue }
+            if ($inTestModule) { continue }
+            if ($inBlockComment) {
+                if ($trimmed.Contains('*/')) { $inBlockComment = $false }
+                continue
+            }
+            if ($trimmed.StartsWith('/*')) {
+                if (-not $trimmed.Contains('*/')) { $inBlockComment = $true }
+                continue
+            }
+            if ($trimmed.StartsWith('//')) { continue }
+            $codePart = $raw -replace '//.*$', ''
+            $lineNo = $i + 1
+            if ($codePart -match '\.unwrap\s*\(') { "rust-unwrap-in-prod: ${relRs}:${lineNo}" }
+            if ($codePart -match '\bstd::thread::sleep\b') { "rust-thread-sleep: ${relRs}:${lineNo}" }
+            if ($codePart -match '(?i)#(?:FF)?(?:FF8DB4|09090B|FF4D58)\b') { "rust-legacy-design-hex: ${relRs}:${lineNo}" }
+            if ($isPluginRoot -and ($codePart -match '\b(?:std::net|reqwest)::')) { "rust-wasm-direct-net: ${relRs}:${lineNo}" }
+        }
+    }
+})
+$findings = @($findings + $rustFindings)
 
 $oversized = @(foreach ($file in $files) {
     if ($file.Path -cnotin $dataTables) {
