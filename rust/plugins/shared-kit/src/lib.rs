@@ -178,3 +178,156 @@ pub fn into_wit_strip_slice(slice: ParsedStripSlice) -> StripSlice {
         height: slice.height,
     }
 }
+
+/// Checks whether `url`'s host matches (or is a subdomain of) any entry in `allowed_hosts`.
+pub fn host_matches(url: &str, allowed_hosts: &[&str]) -> bool {
+    let trimmed = url.trim();
+    let rest = if let Some(r) = trimmed.strip_prefix("https://") {
+        r
+    } else if let Some(r) = trimmed.strip_prefix("http://") {
+        r
+    } else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = authority
+        .rsplit('@')
+        .next()
+        .unwrap_or(authority)
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if host.is_empty() {
+        return false;
+    }
+    allowed_hosts.iter().any(|allowed| {
+        host == *allowed
+            || (host.len() > allowed.len()
+                && host.ends_with(allowed)
+                && host.as_bytes()[host.len() - allowed.len() - 1] == b'.')
+    })
+}
+
+/// Returns the URL path component without scheme, authority, query, or fragment.
+pub fn url_path(url: &str) -> &str {
+    let trimmed = url.trim();
+    let rest = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .unwrap_or(trimmed);
+    let after_host = match rest.find('/') {
+        Some(idx) => &rest[idx..],
+        None => "/",
+    };
+    after_host.split(['?', '#']).next().unwrap_or("/")
+}
+
+/// Returns the last non-empty path segment of `url` (stripped of query/fragment).
+pub fn last_path_segment(url: &str) -> String {
+    url_path(url)
+        .trim_end_matches('/')
+        .rsplit('/')
+        .find(|s| !s.is_empty())
+        .unwrap_or("")
+        .to_string()
+}
+
+/// Standard `Referer: <base_url>/` header list.
+pub fn referer_header(base_url: &str) -> Vec<KvPair> {
+    vec![KvPair {
+        key: "Referer".to_string(),
+        value: format!("{}/", base_url.trim_end_matches('/')),
+    }]
+}
+
+/// Sends a POST request with JSON body via `host-http` and returns UTF-8 text.
+pub fn http_post_json(
+    url: &str,
+    body_json: &str,
+    mut headers: Vec<KvPair>,
+    profile: &str,
+) -> Result<String, PluginError> {
+    if !headers
+        .iter()
+        .any(|h| h.key.eq_ignore_ascii_case("content-type"))
+    {
+        headers.push(KvPair {
+            key: "Content-Type".to_string(),
+            value: "application/json".to_string(),
+        });
+    }
+    let resp = raven::plugin::host_http::send(&HttpRequest {
+        method: "POST".to_string(),
+        url: url.to_string(),
+        headers,
+        body: Some(body_json.as_bytes().to_vec()),
+        profile: profile.to_string(),
+        timeout_ms: Some(15_000),
+    })?;
+    Ok(String::from_utf8_lossy(&resp.body).into_owned())
+}
+
+/// Builds a WordPress photo [GalleryDetail] directly from `raven_shared_engine::wordpress`.
+pub fn build_wp_gallery_detail(
+    kit: &WitHostKit,
+    cfg: &raven_shared_engine::WordPressSiteConfig<'_>,
+    url: &str,
+    html: &str,
+) -> GalleryDetail {
+    let parsed = raven_shared_engine::parse_wp_gallery_pages(kit, cfg, html, url);
+    let title = kit
+        .html_select_first_text(html, "h1.entry-title, h1")
+        .map(|t| kit.clean_text(&kit.decode_html_entities(&t)))
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| last_path_segment(url));
+    let cover_url = parsed.image_urls.first().cloned().unwrap_or_default();
+    let tags = raven_shared_engine::parse_wp_tags(kit, html, "a[rel=\"tag\"], .tags a, .tagcloud a");
+    let pages: Vec<GalleryPageRef> = parsed
+        .image_urls
+        .iter()
+        .enumerate()
+        .map(|(i, img)| GalleryPageRef {
+            index: i as u32,
+            page_url: img.clone(),
+            thumbnail_url: Some(img.clone()),
+        })
+        .collect();
+    let total = pages.len() as u32;
+    GalleryDetail {
+        item: MediaCard {
+            site_id: cfg.site_id.to_string(),
+            id: last_path_segment(url),
+            title,
+            url: url.to_string(),
+            cover_url,
+            kind: MediaKind::Photo,
+            subtitle: None,
+            duration_seconds: None,
+            page_count: Some(total),
+            tags,
+            extra: Vec::new(),
+        },
+        description: String::new(),
+        authors: Vec::new(),
+        pages,
+        total_pages: total,
+        related: Vec::new(),
+    }
+}
+
+/// Minimal percent-encoding for URL query values (keeps RFC 3986 unreserved chars).
+pub fn url_encode_component(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for byte in raw.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push('%');
+            let hex = b"0123456789ABCDEF";
+            out.push(hex[(byte >> 4) as usize] as char);
+            out.push(hex[(byte & 0x0F) as usize] as char);
+        }
+    }
+    out
+}
