@@ -180,7 +180,7 @@ class SiteImageHeadersInterceptor(
  * Builds Raven's single global Coil 3 [ImageLoader], replacing R34V's 19-instance `ImageLoader` map.
  *
  * Uses the shared `IMAGE` [OkHttpClient], [SiteImageHeadersInterceptor], site-partitioned keyers,
- * 24 MiB memory cache, 64 MiB disk cache (`cacheDir/coil-covers`), and API-appropriate GIF decoder.
+ * 48 MiB memory cache, 64 MiB disk cache (`cacheDir/coil-covers`), and API-appropriate GIF decoder.
  */
 class RavenImageLoaderFactory(
     private val context: Context,
@@ -227,7 +227,7 @@ class RavenImageLoaderFactory(
 
     companion object {
         const val COVER_DISK_CACHE_DIR: String = "coil-covers"
-        const val DEFAULT_MEMORY_CACHE_BYTES: Long = 24L * 1024 * 1024
+        const val DEFAULT_MEMORY_CACHE_BYTES: Long = 48L * 1024 * 1024
         const val DEFAULT_DISK_CACHE_BYTES: Long = 64L * 1024 * 1024
     }
 }

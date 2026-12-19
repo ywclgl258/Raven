@@ -272,7 +272,7 @@ sequenceDiagram
 - **实现路径**：`core/network/src/main/kotlin/com/raven/app/core/network/RavenImageLoaderFactory.kt`
 - **单实例设计**：`RavenApplication` 实现 `SingletonImageLoader.Factory` 并注入 Koin 中唯一的 Coil 3 `ImageLoader`（彻底替代旧版 19 个按站重复创建的 ImageLoader Map）：
   - 网络层：复用 `NetworkQualifiers.IMAGE`（无全请求超时）。
-  - 缓存预算：内存缓存 **24 MiB**，磁盘缓存 **64 MiB**（`cacheDir/coil-covers`）。
+  - 缓存预算：内存缓存 **48 MiB**，磁盘缓存 **64 MiB**（`cacheDir/coil-covers`）。
   - 动图解码：API 28+ 自动使用 `AnimatedImageDecoder`，低版本回退 `GifDecoder`。
 - **站点分区与安全剥离**：
   - `SiteImageHeadersInterceptor` 读取 `RavenImageExtras.SiteIdKey`，为该站点自动注入 UA / `Referer` / `Sec-Fetch-*` 头，同时**显式剥离 `Authorization` 与 `Cookie`**，并将内存/磁盘缓存 Key 统一改写为 `"<siteId>|<url>"`（配合 `SitePartitionedUriKeyer` / `SitePartitionedStringKeyer`），杜绝跨站防盗链与缓存串图。
