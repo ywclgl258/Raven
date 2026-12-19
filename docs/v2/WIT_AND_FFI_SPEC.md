@@ -20,7 +20,7 @@
 | `raven:plugin/media` | Guest → Host | `MediaTransportHook` / `ImageUnscrambler` | 媒体流前缀探测/解包（如 `RouPngProtocol`）与图页条带反混淆几何计划（如 JMComic） |
 
 **体积与安全预算**：
-- 单站 `.wasm` 目标：`< 150 KB`（`wasm32-wasip2` + `opt-level="z"` + `lto=true` + `wasm-opt -Oz` + `strip=true`）。
+- 单站 `.wasm` 目标：稳定版 `wasm32-wasip2` + `opt-level="z"` + `lto=true` + `strip=true`（含 ~91 KB WASI p2 / `std` 基线，未跑 `wasm-opt`）未压缩 **`< 256 KB`**（硬上限 `512 KB`，试点 5 站实测 `131–247 KB` raw / `49–100 KB` gzip）。
 - 沙箱约束：`WasiCtx::builder().build()`（零 preopens / env / stdio / sockets）；每次调用独立 `Store`，未来 WP-2.1 增加 fuel / epoch 执行超时上限防止恶化死循环。
 - 热更新清单：`wasm/v2/index.json` + Ed25519 签名 + 单包 SHA-256；保留 GitHub (`Raven-Plugins`) 与 VPS 双源及 ETag 机制，**一份 `.wasm` 同时发给 Android 与 Windows**。
 

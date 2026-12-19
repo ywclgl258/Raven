@@ -33,8 +33,10 @@ bindgen!({
 });
 
 pub use raven::plugin::types::{
-    FeedRequest, HomeFeed, HomeSection, MediaCard, MediaKind as WitMediaKind, PluginError,
-    PluginErrorCode, SiteDescriptor, StripSlice,
+    AuthMode, CommentPage, DirectoryPage, FeedPage, FeedRequest, GalleryDetail, GalleryPageInfo,
+    HomeFeed, HomeSection, MediaCard, MediaKind as WitMediaKind, NovelChapterContent, NovelDetail,
+    PluginError, PluginErrorCode, ResolvedLink, SeriesDetail, SiteDescriptor, StripSlice,
+    VideoDetail,
 };
 
 struct HostState {
@@ -522,6 +524,18 @@ impl WasmPluginHost {
             .map_err(|e| CoreError::Plugin(format!("Plugin {site_id} ping failed: {e}")))
     }
 
+    pub fn call_resolve_link(
+        &self,
+        site_id: &str,
+        raw_url: &str,
+    ) -> Result<Result<Option<ResolvedLink>, PluginError>, CoreError> {
+        let (mut store, instance) = self.instantiate_plugin(site_id)?;
+        instance
+            .raven_plugin_core()
+            .call_resolve_link(&mut store, raw_url)
+            .map_err(|e| CoreError::Plugin(format!("Plugin {site_id} resolve_link trapped: {e}")))
+    }
+
     pub fn call_load_home(
         &self,
         site_id: &str,
@@ -533,6 +547,151 @@ impl WasmPluginHost {
             .raven_plugin_sources()
             .call_load_home(&mut store, language, media_kind)
             .map_err(|e| CoreError::Plugin(format!("Plugin {site_id} load_home trapped: {e}")))
+    }
+
+    pub fn call_load_feed(
+        &self,
+        site_id: &str,
+        req: &FeedRequest,
+    ) -> Result<Result<FeedPage, PluginError>, CoreError> {
+        let (mut store, instance) = self.instantiate_plugin(site_id)?;
+        instance
+            .raven_plugin_sources()
+            .call_load_feed(&mut store, req)
+            .map_err(|e| CoreError::Plugin(format!("Plugin {site_id} load_feed trapped: {e}")))
+    }
+
+    pub fn call_search(
+        &self,
+        site_id: &str,
+        req: &FeedRequest,
+    ) -> Result<Result<FeedPage, PluginError>, CoreError> {
+        let (mut store, instance) = self.instantiate_plugin(site_id)?;
+        instance
+            .raven_plugin_sources()
+            .call_search(&mut store, req)
+            .map_err(|e| CoreError::Plugin(format!("Plugin {site_id} search trapped: {e}")))
+    }
+
+    pub fn call_load_video_detail(
+        &self,
+        site_id: &str,
+        url: &str,
+    ) -> Result<Result<VideoDetail, PluginError>, CoreError> {
+        let (mut store, instance) = self.instantiate_plugin(site_id)?;
+        instance
+            .raven_plugin_sources()
+            .call_load_video_detail(&mut store, url)
+            .map_err(|e| CoreError::Plugin(format!("Plugin {site_id} load_video_detail trapped: {e}")))
+    }
+
+    pub fn call_load_gallery_detail(
+        &self,
+        site_id: &str,
+        url: &str,
+    ) -> Result<Result<GalleryDetail, PluginError>, CoreError> {
+        let (mut store, instance) = self.instantiate_plugin(site_id)?;
+        instance
+            .raven_plugin_sources()
+            .call_load_gallery_detail(&mut store, url)
+            .map_err(|e| CoreError::Plugin(format!("Plugin {site_id} load_gallery_detail trapped: {e}")))
+    }
+
+    pub fn call_load_gallery_page(
+        &self,
+        site_id: &str,
+        page_url: &str,
+        prefer_original: bool,
+        force_reload: bool,
+    ) -> Result<Result<GalleryPageInfo, PluginError>, CoreError> {
+        let (mut store, instance) = self.instantiate_plugin(site_id)?;
+        instance
+            .raven_plugin_sources()
+            .call_load_gallery_page(&mut store, page_url, prefer_original, force_reload)
+            .map_err(|e| CoreError::Plugin(format!("Plugin {site_id} load_gallery_page trapped: {e}")))
+    }
+
+    pub fn call_load_novel_detail(
+        &self,
+        site_id: &str,
+        url: &str,
+    ) -> Result<Result<NovelDetail, PluginError>, CoreError> {
+        let (mut store, instance) = self.instantiate_plugin(site_id)?;
+        instance
+            .raven_plugin_sources()
+            .call_load_novel_detail(&mut store, url)
+            .map_err(|e| CoreError::Plugin(format!("Plugin {site_id} load_novel_detail trapped: {e}")))
+    }
+
+    pub fn call_load_novel_chapter(
+        &self,
+        site_id: &str,
+        chapter_url: &str,
+    ) -> Result<Result<NovelChapterContent, PluginError>, CoreError> {
+        let (mut store, instance) = self.instantiate_plugin(site_id)?;
+        instance
+            .raven_plugin_sources()
+            .call_load_novel_chapter(&mut store, chapter_url)
+            .map_err(|e| CoreError::Plugin(format!("Plugin {site_id} load_novel_chapter trapped: {e}")))
+    }
+
+    pub fn call_load_directory(
+        &self,
+        site_id: &str,
+        scope: &str,
+        page: u32,
+    ) -> Result<Result<DirectoryPage, PluginError>, CoreError> {
+        let (mut store, instance) = self.instantiate_plugin(site_id)?;
+        instance
+            .raven_plugin_sources()
+            .call_load_directory(&mut store, scope, page)
+            .map_err(|e| CoreError::Plugin(format!("Plugin {site_id} load_directory trapped: {e}")))
+    }
+
+    pub fn call_load_series(
+        &self,
+        site_id: &str,
+        url: &str,
+    ) -> Result<Result<SeriesDetail, PluginError>, CoreError> {
+        let (mut store, instance) = self.instantiate_plugin(site_id)?;
+        instance
+            .raven_plugin_sources()
+            .call_load_series(&mut store, url)
+            .map_err(|e| CoreError::Plugin(format!("Plugin {site_id} load_series trapped: {e}")))
+    }
+
+    pub fn call_load_comments(
+        &self,
+        site_id: &str,
+        target_id: &str,
+        page: u32,
+    ) -> Result<Result<CommentPage, PluginError>, CoreError> {
+        let (mut store, instance) = self.instantiate_plugin(site_id)?;
+        instance
+            .raven_plugin_sources()
+            .call_load_comments(&mut store, target_id, page)
+            .map_err(|e| CoreError::Plugin(format!("Plugin {site_id} load_comments trapped: {e}")))
+    }
+
+    pub fn call_get_auth_mode(&self, site_id: &str) -> Result<AuthMode, CoreError> {
+        let (mut store, instance) = self.instantiate_plugin(site_id)?;
+        instance
+            .raven_plugin_auth()
+            .call_get_auth_mode(&mut store)
+            .map_err(|e| CoreError::Plugin(format!("Plugin {site_id} get_auth_mode trapped: {e}")))
+    }
+
+    pub fn call_reload_url_on_error(
+        &self,
+        site_id: &str,
+        page_url: &str,
+        status_code: u16,
+    ) -> Result<Option<String>, CoreError> {
+        let (mut store, instance) = self.instantiate_plugin(site_id)?;
+        instance
+            .raven_plugin_media()
+            .call_reload_url_on_error(&mut store, page_url, status_code)
+            .map_err(|e| CoreError::Plugin(format!("Plugin {site_id} reload_url_on_error trapped: {e}")))
     }
 
     pub fn call_default_cookies(

@@ -52,7 +52,7 @@ pub fn plan_jm_strip_slices(width: u32, height: u32, strip_count: u32) -> Vec<Pa
         } else {
             base_height
         };
-        let source_top = height - (i + 1) * base_height - if i == 0 { remainder } else { 0 };
+        let source_top = height - (i + 1) * base_height - remainder;
         let destination_top = if i == 0 {
             0
         } else {

@@ -4,7 +4,9 @@ use sha2::{Digest, Sha256};
 
 pub const PLUGIN_MANIFEST_SCHEMA_V2: u32 = 2;
 pub const WIT_CONTRACT_VERSION: &str = "1.0.0";
-pub const TARGET_PLUGIN_WASM_BYTES: usize = 150 * 1024;
+/// Stable `wasm32-wasip2` + WIT v1.0 carries a ~91 KB WASI p2 / `std` runtime floor
+/// (before optional `wasm-opt`); target uncompressed cap is 256 KB, hard cap stays 512 KB.
+pub const TARGET_PLUGIN_WASM_BYTES: usize = 256 * 1024;
 pub const MAX_PLUGIN_WASM_BYTES: usize = 512 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

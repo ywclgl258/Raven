@@ -17,6 +17,11 @@ members = [
 exclude = [
     "plugins/sample-echo",
     "plugins/shared-kit",
+    "plugins/hanime1",
+    "plugins/ehentai",
+    "plugins/jmcomic",
+    "plugins/asmr100",
+    "plugins/linovelib",
 ]
 
 [workspace.package]

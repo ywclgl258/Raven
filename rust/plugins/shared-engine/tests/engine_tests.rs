@@ -141,6 +141,8 @@ fn comic_jm_strip_math_chapters_and_dual_language_merge() {
     assert_eq!(slices[0].height, 15);
     assert_eq!(slices[0].destination_top, 0);
     assert_eq!(slices[0].source_top, 90);
+    assert_eq!(slices[1].source_top, 80);
+    assert_eq!(slices[9].source_top, 0);
     assert_eq!(slices.iter().map(|s| s.height).sum::<u32>(), 105);
 
     let chapters = dedup_chapters_in_order(vec![
