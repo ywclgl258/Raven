@@ -27,7 +27,7 @@ import com.raven.app.core.model.ThemeMode
 /**
  * Boss Key ("一键封面模糊 / 安全封面模式") switch consumed by [com.raven.app.core.designsystem.component.RavenImage].
  * When enabled, covers with `allowPrivacyBlur = true` are blurred (API 31+) or masked with an
- * opaque Dark Obsidian veil (API 24–30).
+ * opaque HarmonyOS Dark veil (API 24–30).
  */
 val LocalSafeCoverMode = compositionLocalOf { false }
 
@@ -37,7 +37,7 @@ val LocalSafeCoverMode = compositionLocalOf { false }
  */
 val LocalHapticEnabled = staticCompositionLocalOf { true }
 
-/** Root Material 3 theme for Raven. Dark Obsidian is the default appearance. */
+/** Root Material 3 theme for Raven. HarmonyOS Dark is the default appearance. */
 @Composable
 fun RavenTheme(
     reduceTransparency: Boolean = false,

@@ -35,7 +35,7 @@ private val DefaultLinearMinWidth = 120.dp
 private const val LINEAR_STATIC_REDUCED_TIME = 0.45f
 
 /**
- * Determinate cinema shimmer linear progress bar: obsidian groove + Raven Crimson luminous
+ * Determinate cinema shimmer linear progress bar: dark groove + HarmonyOS Brand luminous
  * gradient beam + leading specular highlight point.
  */
 @Composable

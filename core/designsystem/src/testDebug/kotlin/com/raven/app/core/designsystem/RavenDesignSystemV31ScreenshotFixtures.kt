@@ -42,7 +42,7 @@ import com.raven.app.core.designsystem.theme.RavenShapes
 internal fun SurfaceRampFixture() {
     val colors = LocalRavenColors.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Route B Surface Ramp", style = MaterialTheme.typography.titleLarge, color = colors.inkPrimary)
+        Text("HarmonyOS Surface Ramp", style = MaterialTheme.typography.titleLarge, color = colors.inkPrimary)
         SurfaceSwatch("Canvas", colors.canvas, colors.hairline, colors.inkPrimary)
         SurfaceSwatch("Surface 1 · Primary Card", colors.surface1, colors.hairline, colors.inkPrimary)
         SurfaceSwatch("Surface 2 · Input / Sheet", colors.surface2, colors.controlStroke, colors.inkPrimary)

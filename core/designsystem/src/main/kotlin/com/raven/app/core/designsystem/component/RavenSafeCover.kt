@@ -52,7 +52,7 @@ fun resolveSafeCoverVisualMode(
 /**
  * Lightweight Boss Key modifier for local [android.graphics.Bitmap] thumbnails, reader previews, and
  * custom image surfaces that cannot use [RavenImage]. Matches [RavenImage]'s API 31+ blur + scrim
- * and API 24–30 Dark Obsidian mask policy.
+ * and API 24–30 HarmonyOS Dark mask policy.
  */
 @Composable
 fun Modifier.ravenSafeCoverOverlay(
@@ -96,7 +96,7 @@ fun Modifier.ravenSafeCoverOverlay(
 /**
  * Drop-in Boss Key wrapper for local [android.graphics.Bitmap] thumbnails and scrubber previews.
  * Visual behavior is 100% aligned with [RavenImage] (API 31+ `18dp` blur + subtle canvas scrim +
- * `VisibilityOff` icon; API 24–30 opaque Dark Obsidian gradient veil + `VisibilityOff` icon).
+ * `VisibilityOff` icon; API 24–30 opaque HarmonyOS Dark gradient veil + `VisibilityOff` icon).
  */
 @Composable
 fun RavenSafeCoverBox(

@@ -160,7 +160,7 @@ class RavenTypographyAndLayoutTest {
     }
 
     @Test
-    fun `HCT perceptual ambient color harmonizes all hues cleanly for Dark Obsidian`() {
+    fun `HCT perceptual ambient color harmonizes all hues cleanly for HarmonyOS Dark`() {
         assertEquals(0f, computePerceptualTone(Color.Black), 0.1f)
         assertEquals(100f, computePerceptualTone(Color.White), 0.1f)
         assertTrue(computePerceptualTone(RavenColors.Canvas) < 5f)

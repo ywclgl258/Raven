@@ -41,11 +41,11 @@ import com.raven.app.core.designsystem.theme.tabular
 
 /**
  * Visual tone for [RavenCompactActionPill] and [RavenCompactTagPill].
- * Every tone enforces WCAG 2.1 AA (`>= 4.5:1`) foreground/background contrast across Dark Obsidian,
+ * Every tone enforces WCAG 2.1 AA (`>= 4.5:1`) foreground/background contrast across HarmonyOS Dark,
  * Light theme, and [LocalReduceTransparency] states.
  */
 enum class RavenCompactPillTone {
-    /** Standard Obsidian surface (`surface2`) with `inkPrimary`. */
+    /** Standard Dark surface (`surface2`) with `inkPrimary`. */
     Neutral,
     /** Translucent HUD backdrop (`badgeBackdrop`, or opaque `surface2` under reduced transparency). */
     Overlay,

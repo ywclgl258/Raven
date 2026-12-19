@@ -48,7 +48,7 @@ internal const val MAX_HALO_ALPHA = 0.22f
 internal const val STATIC_TIME_SEC = 0.35f
 
 /**
- * Raven's living Dark Obsidian × Raven Crimson morphing presence orb modeled after `bloub`
+ * Raven's living HarmonyOS Dark × HarmonyOS Brand morphing presence orb modeled after `bloub`
  * with expressive bean-eyes (`豆豆眼`), depth-sorted 3D orbital rings, and spiral vortex particles.
  *
  * Strictly honors [LocalMotionReduced]: when reduced motion is active, runs zero infinite frame

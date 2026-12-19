@@ -48,10 +48,10 @@ internal val SliderThumbHaloRadius = 17.dp
 internal val SliderHorizontalPad = 11.dp
 
 /**
- * Cinema-grade precision slider in Dark Obsidian × Netflix Cinema style.
+ * Cinema-grade precision slider in HarmonyOS Dark × Netflix Cinema style.
  *
- * - Recessed obsidian groove track with `0.5dp` hairline framing.
- * - Raven Crimson luminous gradient active beam with subtle glow aura and discrete micro-ticks.
+ * - Recessed dark groove track with `0.5dp` hairline framing.
+ * - HarmonyOS Brand luminous gradient active beam with subtle glow aura and discrete micro-ticks.
  * - Optical ring thumb that spring-expands with a crimson halo on touch/drag.
  * - Emits [PressInteraction] and [DragInteraction] (including [DragInteraction.Cancel] on abort)
  *   to [interactionSource] so scrubbing overlays (such as ReaderControls) cancel cleanly.

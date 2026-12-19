@@ -38,7 +38,7 @@ private const val CIRCULAR_STATIC_REDUCED_TIME = 0.42f
 /**
  * Indeterminate Raven optical-aperture circular progress indicator.
  *
- * - Dual-track obsidian base ring + fading Crimson precision gradient trail with leading specular dot.
+ * - Dual-track dark base ring + fading Crimson precision gradient trail with leading specular dot.
  * - Powered exclusively by [rememberRavenAmbientTime] inside an isolated `graphicsLayer` (zero
  *   `rememberInfiniteTransition`, zero parent recomposition, LTPO-friendly ~60fps ambient pacing).
  * - Freezes cleanly on a refined static arc under [com.raven.app.core.designsystem.theme.LocalMotionReduced].
@@ -90,7 +90,7 @@ fun RavenCircularProgress(
             )
         }
 
-        // 2. Gradient-trail Raven Crimson optical arc (read ambientTime strictly in draw scope)
+        // 2. Gradient-trail HarmonyOS Brand optical arc (read ambientTime strictly in draw scope)
         val arc = computeCircularIndeterminateArc(ambientTime.value)
         drawCircularTrail(color = color, arc = arc, topLeft = topLeft, arcSize = arcSize, strokePx = strokePx)
 

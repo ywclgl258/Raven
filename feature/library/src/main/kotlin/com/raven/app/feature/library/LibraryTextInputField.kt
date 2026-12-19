@@ -70,7 +70,7 @@ internal fun LibraryBasicInput(
 }
 
 /**
- * Obsidian Apple HIG text field matching [com.raven.app.core.designsystem.component.RavenSearchField]
+ * Dark Apple HIG text field matching [com.raven.app.core.designsystem.component.RavenSearchField]
  * geometry with zero hardcoded colors.
  */
 @Composable

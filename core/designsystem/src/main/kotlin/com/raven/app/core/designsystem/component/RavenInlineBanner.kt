@@ -28,7 +28,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 
 /**
- * Unified Obsidian inline banner (`ControlShape`, `Surface`/tinted fill, `0.5dp` hairline rim)
+ * Unified Dark inline banner (`ControlShape`, `Surface`/tinted fill, `0.5dp` hairline rim)
  * for non-blocking feedback: action results, import status, security reminders, and errors.
  *
  * Compact single-line notices should prefer [RavenCompactBanner]; multi-line callouts with an

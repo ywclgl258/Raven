@@ -41,7 +41,7 @@ import com.raven.app.core.designsystem.theme.ravenInteractiveLight
 // -----------------------------------------------------------------------------
 
 /**
- * Raven Dark Obsidian floating popup menu (`Surface2`, `16dp` corners, `0.75dp` optical rim,
+ * Raven HarmonyOS Dark floating popup menu (`Surface2`, `16dp` corners, `0.75dp` optical rim,
  * zero M3 tonal tint) replacing raw Material 3 `DropdownMenu`.
  */
 @Composable

@@ -67,7 +67,7 @@ class RavenAgslAndBlurTest {
     }
 
     @Test
-    fun `AGSL shader uniform clamping enforces Dark Obsidian glow and grain budgets`() {
+    fun `AGSL shader uniform clamping enforces HarmonyOS Dark glow and grain budgets`() {
         assertEquals(0f, clampFilmGrainIntensity(-0.2f), 0f)
         assertEquals(0f, clampFilmGrainIntensity(Float.NaN), 0f)
         assertEquals(0f, clampFilmGrainIntensity(Float.POSITIVE_INFINITY), 0f)

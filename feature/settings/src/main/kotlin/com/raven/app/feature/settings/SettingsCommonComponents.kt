@@ -90,7 +90,7 @@ internal fun SettingsSecondaryButton(
 }
 
 /**
- * Unified Obsidian text field for credentials, passwords, and cookie strings.
+ * Unified Dark text field for credentials, passwords, and cookie strings.
  */
 @Composable
 internal fun SettingsTextField(

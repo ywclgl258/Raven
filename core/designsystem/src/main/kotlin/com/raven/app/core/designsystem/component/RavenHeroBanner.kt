@@ -30,7 +30,7 @@ import com.raven.app.core.designsystem.theme.resolveRavenHeightClass
 import com.raven.app.core.model.MediaItem
 
 /**
- * Edge-to-edge Netflix-style Hero carousel with bottom obsidian vignette into [RavenColors.Canvas],
+ * Edge-to-edge Netflix-style Hero carousel with bottom dark vignette into [RavenColors.Canvas],
  * subtle ambient top glow (`alpha <= 0.18f`), metadata pills, solid white primary **Play** CTA,
  * frosted translucent **+ 稍后看** CTA, animated page dots, and auto-advance pause toggle.
  */

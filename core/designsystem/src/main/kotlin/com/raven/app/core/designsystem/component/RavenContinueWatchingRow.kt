@@ -39,7 +39,7 @@ private val ContinueThumbHeight = 68.dp
 
 /**
  * Stateless continue-watching media row (`118 x 68dp` thumbnail, title, `tnum` remaining time,
- * `2.5dp` Raven Crimson resume bar, and a separate `48dp` remove button that never overlaps
+ * `2.5dp` HarmonyOS Brand resume bar, and a separate `48dp` remove button that never overlaps
  * the progress bar).
  */
 @Composable

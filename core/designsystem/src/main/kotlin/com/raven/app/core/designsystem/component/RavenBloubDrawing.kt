@@ -97,7 +97,7 @@ internal fun Modifier.drawBloubPresence(
             }
         }
 
-        // 3. Catmull-Rom morphed Dark Obsidian glass body
+        // 3. Catmull-Rom morphed HarmonyOS Dark glass body
         val projectedCount = projectSilhouettePoints(
             silhouette = motion.blendedSilhouette,
             centerX = centerX,
@@ -131,7 +131,7 @@ internal fun Modifier.drawBloubPresence(
         val faceCenterX = centerX + motion.blendedSilhouette.cx * baseRadius
         val faceCenterY = centerY + effectiveCy * baseRadius
 
-        // 3b. Sleek Raven crimson feather-crest flick at top-left crown
+        // 3b. Sleek HarmonyOS Brand feather-crest flick at top-left crown
         drawFeatherCrest(
             centerX = faceCenterX,
             centerY = faceCenterY,

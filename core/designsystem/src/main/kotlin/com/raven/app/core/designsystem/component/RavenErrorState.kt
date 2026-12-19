@@ -25,7 +25,7 @@ private const val DEFAULT_ERROR_TITLE = "加载失败"
 private const val DEFAULT_RETRY_LABEL = "重试"
 
 /**
- * Centered Obsidian error state with high-contrast Retry CTA, optional [category] preset metadata,
+ * Centered Dark error state with high-contrast Retry CTA, optional [category] preset metadata,
  * assertive live-region announcement, and optional secondary action.
  */
 @OptIn(ExperimentalLayoutApi::class)

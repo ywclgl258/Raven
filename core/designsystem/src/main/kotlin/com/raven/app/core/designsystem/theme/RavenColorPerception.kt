@@ -53,7 +53,7 @@ fun toPerceptualHctApprox(color: Color): RavenPerceptualColor {
 }
 
 /**
- * Harmonizes any cover tint for Raven's Dark Obsidian `#09090B` canvas using HCT perceptual Tone
+ * Harmonizes any cover tint for Raven's HarmonyOS Dark `#09090B` canvas using HCT perceptual Tone
  * (`CIE L*`) rather than raw HSL lightness. Preserves dominant hue while clamping saturation into
  * `[minSaturation, maxSaturation]` and solving for the exact lightness that achieves perceptual
  * Tone inside `[minTone, maxTone]`.

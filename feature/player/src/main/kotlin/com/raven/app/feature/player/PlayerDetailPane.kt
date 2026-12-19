@@ -44,7 +44,7 @@ import com.raven.app.core.model.WorkSection
 
 /**
  * Clickable text rendering `HH:MM:SS` / `MM:SS` timestamps parsed by [TimestampParser] as direct
- * Raven Crimson seek links without using deprecated `ClickableText`.
+ * HarmonyOS Brand seek links without using deprecated `ClickableText`.
  */
 @Composable
 fun TimestampText(

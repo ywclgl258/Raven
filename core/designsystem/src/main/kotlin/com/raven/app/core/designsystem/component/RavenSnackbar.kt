@@ -132,7 +132,7 @@ internal fun resolveSnackbarToneIcon(tone: RavenSnackbarTone): ImageVector =
 val LocalRavenSnackbarBottomClearance = compositionLocalOf { 0.dp }
 
 /**
- * Unified Dark Obsidian snackbar host for `:app` and `:feature:*` screens, replacing bare Material 3
+ * Unified HarmonyOS Dark snackbar host for `:app` and `:feature:*` screens, replacing bare Material 3
  * `SnackbarHost` and light system `Toast` capsules.
  */
 @Composable
@@ -165,7 +165,7 @@ fun RavenSnackbarHost(
 }
 
 /**
- * Single Dark Obsidian snackbar surface (`surface2` fill, `0.5dp` hairline/outline rim, `12dp`
+ * Single HarmonyOS Dark snackbar surface (`surface2` fill, `0.5dp` hairline/outline rim, `12dp`
  * [RavenShapes.ControlShape], `3dp` left semantic color bar, `18dp` semantic icon, and AA copy).
  */
 @Composable

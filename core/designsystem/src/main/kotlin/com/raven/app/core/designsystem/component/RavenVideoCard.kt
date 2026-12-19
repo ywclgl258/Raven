@@ -41,7 +41,7 @@ import com.raven.app.core.model.MediaItem
 /**
  * Cinema card with the original artwork proportions for anime and 16:9 for other videos.
  * Renders poster, optional top-left badge, bottom-right tabular duration pill, optional `2.5dp`
- * Raven Crimson resume progress bar, crisp 2-line title, and metadata line.
+ * HarmonyOS Brand resume progress bar, crisp 2-line title, and metadata line.
  *
  * The metadata line never exceeds 2 segments (DESIGN_SYSTEM v3.2 §8.2), including when
  * [subtitleOverride] is supplied by a caller.

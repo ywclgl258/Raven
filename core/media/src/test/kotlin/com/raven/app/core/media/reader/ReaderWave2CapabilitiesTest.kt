@@ -189,7 +189,7 @@ class ReaderWave2CapabilitiesTest {
         val bb = sampledBlue and 0xFF
         assertTrue(bb > bg && bg > br && bb <= ReaderEdgeColorSampler.DEFAULT_MAX_CHANNEL)
 
-        // Empty / fully transparent falls back to Dark Obsidian
+        // Empty / fully transparent falls back to HarmonyOS Dark
         val transparent = IntArray(w * h) { 0x00000000 }
         assertEquals(
             ReaderEdgeColorSampler.DEFAULT_OLED_FALLBACK_ARGB,

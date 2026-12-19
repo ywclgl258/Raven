@@ -45,7 +45,7 @@ import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 
 /**
- * Obsidian filter pill chip with vertical `>= 48dp` touch bounds (preserving `8dp` horizontal
+ * Dark filter pill chip with vertical `>= 48dp` touch bounds (preserving `8dp` horizontal
  * spacing), optional long-press, and optional independent trailing dismiss button.
  */
 @Composable

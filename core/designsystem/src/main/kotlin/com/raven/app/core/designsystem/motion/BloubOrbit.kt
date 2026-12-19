@@ -64,7 +64,7 @@ fun computeOrbitArcs(
 
     val arcs = ArrayList<BloubOrbitArc>(4)
     val ringSpecs = arrayOf(
-        // Primary Raven Crimson orbit
+        // Primary HarmonyOS Brand orbit
         floatArrayOf(1.18f, 1.12f, -0.44f, 1.85f, 0.92f, 1.0f),
         // Secondary subtle counter-tilted ink/rim orbit
         floatArrayOf(1.34f, 1.04f, 0.58f, -1.35f, 0.54f, 0.78f),

@@ -41,7 +41,7 @@ private val PullOrbTravelDistance = 64.dp
 
 /**
  * Pure-Kotlin helper normalizing pull-to-refresh distance fraction into `0f..0.92f` for the
- * Raven obsidian pull orb arc before release.
+ * Raven dark pull orb arc before release.
  */
 internal fun computePullRefreshArcFraction(distanceFraction: Float): Float {
     if (!distanceFraction.isFinite()) return 0f
@@ -49,7 +49,7 @@ internal fun computePullRefreshArcFraction(distanceFraction: Float): Float {
 }
 
 /**
- * Pure-Kotlin rubber-band travel fraction for the Raven obsidian pull orb (`0f..1.25f`).
+ * Pure-Kotlin rubber-band travel fraction for the Raven dark pull orb (`0f..1.25f`).
  */
 internal fun computePullRefreshOrbTravel(distanceFraction: Float, isRefreshing: Boolean): Float {
     if (isRefreshing) return 1f
@@ -65,7 +65,7 @@ internal fun computePullRefreshOrbTravel(distanceFraction: Float, isRefreshing: 
  * Raven-styled pull-to-refresh container replacing raw Material 3 `PullToRefreshBox` +
  * `PullToRefreshDefaults.Indicator`.
  *
- * Uses a floating obsidian orb with vertical specular rim and [RavenCircularProgress]
+ * Uses a floating dark orb with vertical specular rim and [RavenCircularProgress]
  * (determinate pull arc transitioning smoothly into indeterminate Raven optical aperture).
  */
 @OptIn(ExperimentalMaterial3Api::class)

@@ -38,8 +38,8 @@ import kotlin.math.abs
 private val CheckboxBoxSize = 20.dp
 
 /**
- * Custom-drawn Dark Obsidian rounded checkbox (`6dp` radius, `1dp` optical rim) with
- * Raven Crimson fill and progressive [PathMeasure] checkmark stroke animation.
+ * Custom-drawn HarmonyOS Dark rounded checkbox (`6dp` radius, `1dp` optical rim) with
+ * HarmonyOS Brand fill and progressive [PathMeasure] checkmark stroke animation.
  * Guarantees a `>= 48dp` interactive touch target when [onCheckedChange] is provided.
  */
 @Composable
@@ -60,7 +60,7 @@ fun RavenCheckbox(
 }
 
 /**
- * Custom-drawn Dark Obsidian tri-state checkbox supporting [ToggleableState.Off],
+ * Custom-drawn HarmonyOS Dark tri-state checkbox supporting [ToggleableState.Off],
  * [ToggleableState.On], and [ToggleableState.Indeterminate] (precision horizontal bar).
  * Guarantees a `>= 48dp` interactive touch target when [onClick] is provided; when `null`,
  * renders as a pure visual indicator for parent full-row toggleables.

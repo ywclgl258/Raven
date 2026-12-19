@@ -32,7 +32,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 
 /**
- * Unified Dark Obsidian precision text field (`Surface2` default, `ControlStroke` border,
+ * Unified HarmonyOS Dark precision text field (`Surface2` default, `ControlStroke` border,
  * `ErrorFill` error ring, `InkPrimary` error text with `ErrorOutline` + `Assertive` live region).
  */
 @Composable

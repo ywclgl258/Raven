@@ -34,7 +34,7 @@ internal fun authorClipboardText(author: AuthorRef): String =
     author.name.trim().ifBlank { author.id.trim() }
 
 /**
- * Full Raven Obsidian × Apple HIG Gallery Detail screen supporting online & local books,
+ * Full Raven Dark × Apple HIG Gallery Detail screen supporting online & local books,
  * auth-gated sites (e.g., ExHentai), selective page download sheet, embedded videos
  * (e.g., Cosplaytele Cossora HLS), translated tags with long-press actions, page bookmarks,
  * and tap-to-jump preview thumbnails.

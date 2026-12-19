@@ -53,7 +53,7 @@ data class RavenShelfOption(
 )
 
 /**
- * Shared Dark Obsidian custom shelf picker bottom sheet (`ModalBottomSheet`) usable from
+ * Shared HarmonyOS Dark custom shelf picker bottom sheet (`ModalBottomSheet`) usable from
  * browse cards, video player, and gallery detail without nested `AlertDialog`s.
  */
 @OptIn(ExperimentalMaterial3Api::class)

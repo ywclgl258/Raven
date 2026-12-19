@@ -34,7 +34,7 @@ import com.raven.app.core.designsystem.motion.BloubMood
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 
 /**
- * Centered Obsidian empty state with ambient stardust backdrop, Bloub presence, headline,
+ * Centered Dark empty state with ambient stardust backdrop, Bloub presence, headline,
  * description, and optional CTA.
  */
 @Composable

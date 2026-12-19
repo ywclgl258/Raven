@@ -57,7 +57,7 @@ class BloubSilhouette(
 }
 
 /**
- * Precomputed smooth radial silhouettes aligned to Raven's Dark Obsidian × Raven Crimson visual tone.
+ * Precomputed smooth radial silhouettes aligned to Raven's HarmonyOS Dark × HarmonyOS Brand visual tone.
  */
 object BloubSilhouettes {
     val Squircle: BloubSilhouette = buildSuperellipse(

@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 
-// Dark Obsidian Silk Light-Wave palette (lives in /theme/ per RavenDesignSystemRulesTest).
+// HarmonyOS Dark Silk Light-Wave palette (lives in /theme/ per RavenDesignSystemRulesTest).
 private val SilkMidnightSapphire = Color(0xFF15223E)
 private val SilkSlateIndigo = Color(0xFF1B2B4B)
 private val SilkDeepOcean = Color(0xFF11192E)
@@ -24,8 +24,8 @@ private val LightSilkPearl = Color(0xFFEAF0FD)
 private val LightSilkRose = Color(0xFFF6E3E8)
 
 /**
- * Renders the Dark Obsidian Silk Light-Wave ambient canvas over [RavenExtendedColors.canvas] (`#09090B`):
- * - Preserves true `#09090B` obsidian depth in the valleys for OLED contrast and WCAG AAA ink legibility;
+ * Renders the HarmonyOS Dark Silk Light-Wave ambient canvas over [RavenExtendedColors.canvas] (`#09090B`):
+ * - Preserves true `#09090B` dark depth in the valleys for OLED contrast and WCAG AAA ink legibility;
  * - Adds sweeping satin silk light folds and delicate diagonal specular ridges (inspired by WWDC
  *   Liquid Glass `Glass Hours`) so floating drop shadows detach into 3D space and live AGSL spherical
  *   glass lenses have real light contours to bend and magnify on every screen;

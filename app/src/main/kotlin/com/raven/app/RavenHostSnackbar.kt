@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Host-level feedback notice replacing Android's light system `Toast` capsules so status
- * messages stay visually aligned with Dark Obsidian and never leak disguised launcher icons.
+ * messages stay visually aligned with HarmonyOS Dark and never leak disguised launcher icons.
  */
 internal data class HostNotice(
     val message: String,

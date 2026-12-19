@@ -17,7 +17,7 @@ private const val CIE_KAPPA: Double = 24389.0 / 27.0
 
 /**
  * Perceptual HCT Tone (`CIE L*`, `0..100`) bounds for cover ambient tints rendered over
- * Dark Obsidian `#09090B`. Keeps deep blues/violets luminous while taming glaring yellows/cyans.
+ * HarmonyOS Dark `#09090B`. Keeps deep blues/violets luminous while taming glaring yellows/cyans.
  */
 const val RAVEN_AMBIENT_MIN_TONE: Float = 46f
 const val RAVEN_AMBIENT_MAX_TONE: Float = 60f
@@ -26,7 +26,7 @@ const val RAVEN_AMBIENT_MAX_TONE: Float = 60f
 const val RAVEN_AMBIENT_MIN_SATURATION: Float = 0.24f
 const val RAVEN_AMBIENT_MAX_SATURATION: Float = 0.50f
 
-/** Minimum perceptual contrast on Dark Obsidian Canvas guaranteed by the ambient Tone floor. */
+/** Minimum perceptual contrast on HarmonyOS Dark Canvas guaranteed by the ambient Tone floor. */
 const val RAVEN_AMBIENT_MIN_CONTRAST_ON_CANVAS: Float = 3.5f
 
 /**
@@ -46,7 +46,7 @@ data class RavenPerceptualColor(
  * Samples a 16×16 grid from [bitmap] without allocating an intermediate scaled bitmap or pulling
  * any third-party Palette library, then harmonizes the dominant hue through HCT perceptual Tone
  * (`CIE L*`) and chroma constraints so the resulting tint pairs cleanly with [ambientHeroGlow]
- * (`alpha <= 0.18f`) on Dark Obsidian `#09090B` without ever polluting the global color scheme.
+ * (`alpha <= 0.18f`) on HarmonyOS Dark `#09090B` without ever polluting the global color scheme.
  *
  * Falls back to [fallback] when [bitmap] is null, recycled, empty, or purely grayscale.
  */

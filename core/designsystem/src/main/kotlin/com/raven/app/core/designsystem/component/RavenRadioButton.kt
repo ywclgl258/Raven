@@ -41,7 +41,7 @@ private val RadioOuterSize = 20.dp
 private val RadioRingStrokeWidth = 1.5.dp
 
 /**
- * Custom-drawn Dark Obsidian precision radio button with fixed `1.5dp` outer ring, `10dp`
+ * Custom-drawn HarmonyOS Dark precision radio button with fixed `1.5dp` outer ring, `10dp`
  * spring-scaled core dot, and interactive-only Crimson state halo (`hover` / `focus` / `press`).
  */
 @Composable

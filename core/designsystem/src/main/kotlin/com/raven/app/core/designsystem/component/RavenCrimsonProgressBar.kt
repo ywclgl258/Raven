@@ -20,7 +20,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
 
 /**
- * `2.5dp` Raven Crimson progress bar for video resume & comic/photo reading progress.
+ * `2.5dp` HarmonyOS Brand progress bar for video resume & comic/photo reading progress.
  */
 @Composable
 fun RavenCrimsonProgressBar(

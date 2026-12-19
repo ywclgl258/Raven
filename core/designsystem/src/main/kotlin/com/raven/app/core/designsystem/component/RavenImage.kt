@@ -47,7 +47,7 @@ val LocalRavenImageRequestDecorator =
     }
 
 /**
- * Thin Coil 3 [AsyncImage] wrapper with Obsidian matte placeholder, reduced-motion aware crossfade,
+ * Thin Coil 3 [AsyncImage] wrapper with Dark matte placeholder, reduced-motion aware crossfade,
  * per-site [LocalRavenImageRequestDecorator] decoration, [LocalSafeCoverMode] Boss Key privacy blur,
  * and optional aspect-ratio callback.
  */

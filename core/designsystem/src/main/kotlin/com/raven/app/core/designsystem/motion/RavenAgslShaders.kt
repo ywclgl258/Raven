@@ -10,7 +10,7 @@ import com.raven.app.core.designsystem.theme.RavenMotion
 /** Minimum Android SDK supporting AGSL [RuntimeShader] (Android 13 / API 33). */
 const val RAVEN_AGSL_MIN_SDK: Int = Build.VERSION_CODES.TIRAMISU
 
-/** Default subtle cinema film-grain amplitude for OLED anti-banding on Dark Obsidian backdrops. */
+/** Default subtle cinema film-grain amplitude for OLED anti-banding on HarmonyOS Dark backdrops. */
 const val RAVEN_FILM_GRAIN_DEFAULT: Float = 0.022f
 
 /** Hard ceiling for film-grain amplitude so pure OLED blacks remain clean and quiet. */
@@ -80,7 +80,7 @@ data class RavenFluidGlowUniforms(
     val counterColor: Color,
 )
 
-/** Clamps and sanitizes all parameters for the Dark Obsidian × Raven Crimson fluid glow shader. */
+/** Clamps and sanitizes all parameters for the HarmonyOS Dark × HarmonyOS Brand fluid glow shader. */
 fun resolveFluidGlowUniforms(
     width: Float,
     height: Float,

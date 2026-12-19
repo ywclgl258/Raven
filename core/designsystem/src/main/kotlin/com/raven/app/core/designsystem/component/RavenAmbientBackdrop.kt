@@ -68,7 +68,7 @@ internal fun shouldRenderAmbientStardust(
     reduceTransparency: Boolean,
 ): Boolean = stardust && !reduceTransparency
 
-/** Visual tuning for [RavenAmbientBackdrop]. Defaults stay inside the Dark Obsidian glow budget. */
+/** Visual tuning for [RavenAmbientBackdrop]. Defaults stay inside the HarmonyOS Dark glow budget. */
 @Immutable
 data class RavenAmbientBackdropStyle(
     val stardust: Boolean = true,
@@ -88,7 +88,7 @@ data class RavenAmbientBackdropStyle(
 
 /**
  * Decorative "stardust + breathing glow" backdrop inspired by animate-ui's stars background,
- * re-tuned for Dark Obsidian: neutral ink stars with a sparse Raven Crimson accent, slow upward
+ * re-tuned for HarmonyOS Dark: neutral ink stars with a sparse HarmonyOS Brand accent, slow upward
  * parallax drift, twinkling, and a crimson halo that breathes on a 7s cycle.
  *
  * On Android 13+ (API 33+) when [LocalReduceTransparency] is `false`, the breathing halo upgrades

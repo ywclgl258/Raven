@@ -1,7 +1,7 @@
 package com.raven.app.core.designsystem.motion
 
 /**
- * AGSL program for Dark Obsidian × Raven Crimson low-saturation diffuse fluid halo with subtle
+ * AGSL program for HarmonyOS Dark × HarmonyOS Brand low-saturation diffuse fluid halo with subtle
  * interleaved gradient noise film grain (prevents 8-bit OLED banding).
  *
  * Outputs premultiplied `half4` strictly bounded to the Raven ambient glow budget (`<= 0.18`).
@@ -64,7 +64,7 @@ half4 main(float2 fragCoord) {
 
 /**
  * Optional AGSL program for a soft specular micro-glow border sweep (top rim highlight plus
- * slow traveling Raven Crimson glint). Outputs premultiplied `half4`.
+ * slow traveling HarmonyOS Brand glint). Outputs premultiplied `half4`.
  */
 internal const val RAVEN_SHIMMER_BORDER_AGSL: String = """
 uniform float2 uResolution;

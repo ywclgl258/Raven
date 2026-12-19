@@ -76,7 +76,7 @@ internal fun AccessGateActions(
 }
 
 /**
- * Clean Obsidian Auth Gate card displayed when a plugin requires authentication
+ * Clean Dark Auth Gate card displayed when a plugin requires authentication
  * (`plugin.authProvider.requiresAuthGate && !isAuthenticated`) or throws [SiteException.AuthRequired].
  */
 @Composable

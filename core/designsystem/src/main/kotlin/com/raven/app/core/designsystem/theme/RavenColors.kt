@@ -152,7 +152,7 @@ internal fun RavenExtendedColors.selectionInkOn(fill: Color, enabled: Boolean): 
 }
 
 /**
- * Material 3 dark [ColorScheme] mapped strictly to Raven Obsidian tokens.
+ * Material 3 dark [ColorScheme] mapped strictly to Raven Dark tokens.
  * `surfaceTint = Color.Transparent` prevents tonal elevation overlays from muddying OLED surfaces.
  */
 val RavenDarkColorScheme: ColorScheme = darkColorScheme(

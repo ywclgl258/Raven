@@ -37,7 +37,7 @@ import com.raven.app.core.designsystem.theme.RavenExtendedColors
 private const val BRAND_DOT_HALF_PERIOD_SEC = 2.2f
 
 /**
- * Compact `ORBIT` loading indicator with Dark Obsidian core and 3D depth-sorted Raven Crimson
+ * Compact `ORBIT` loading indicator with HarmonyOS Dark core and 3D depth-sorted HarmonyOS Brand
  * orbital rings for player buffering and async loading states.
  */
 @Composable

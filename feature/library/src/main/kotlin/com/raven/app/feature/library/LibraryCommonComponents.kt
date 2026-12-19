@@ -28,7 +28,7 @@ enum class LibraryMediaFilter(val label: String, val mediaKind: MediaKind?) {
 }
 
 /**
- * Compact Obsidian banner used for transient action results, import status, or network alerts.
+ * Compact Dark banner used for transient action results, import status, or network alerts.
  */
 @Composable
 internal fun LibraryFeedbackBanner(

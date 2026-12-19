@@ -38,7 +38,7 @@ internal fun sanitizePastedPin(raw: String, maxPinLength: Int): String =
     raw.filter { it.isDigit() }.take(maxPinLength.coerceAtLeast(0))
 
 /**
- * Full-screen Dark Obsidian PIN lock overlay preventing underlying app content from appearing
+ * Full-screen HarmonyOS Dark PIN lock overlay preventing underlying app content from appearing
  * until verified. Supports 4–8 digit PINs, clipboard paste (WCAG 3.3.8), manual confirmation,
  * non-clearing error preservation, failure/lockout feedback, and optional biometric trigger.
  */

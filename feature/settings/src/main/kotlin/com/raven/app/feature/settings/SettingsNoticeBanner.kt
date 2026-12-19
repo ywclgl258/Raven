@@ -7,7 +7,7 @@ import com.raven.app.core.designsystem.component.RavenInlineBanner
 import com.raven.app.core.designsystem.component.RavenStatusTone
 
 /**
- * Obsidian semantic callout banner (info / success / warning / error) for non-blocking status
+ * Dark semantic callout banner (info / success / warning / error) for non-blocking status
  * feedback, security reminders, and deferred cold-start notices. Delegates to the shared
  * [RavenInlineBanner] so all features render one callout structure.
  */

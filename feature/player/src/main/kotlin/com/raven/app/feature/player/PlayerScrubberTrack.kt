@@ -71,7 +71,7 @@ internal fun PlayerScrubberTrack(
         // Local intro/outro skip segments (subtle translucent guide)
         drawSkipRegions(durationMs, skipRule, colors, trackHeight, topY, corner)
 
-        // Played progress track (Raven Crimson)
+        // Played progress track (HarmonyOS Brand)
         if (playedFraction > 0f) {
             drawRoundRect(
                 color = colors.crimson,
@@ -84,7 +84,7 @@ internal fun PlayerScrubberTrack(
         // A-B loop range & markers
         drawLoopRange(durationMs, loopRange, colors, trackHeight, centerY, topY, corner)
 
-        // TimeBookmark visual markers (4dp soft white / Raven Crimson dots)
+        // TimeBookmark visual markers (4dp soft white / HarmonyOS Brand dots)
         drawBookmarks(durationMs, timeBookmarks, colors, centerY)
 
         val thumbX = (size.width * playedFraction).coerceIn(thumbRadius, (size.width - thumbRadius).coerceAtLeast(thumbRadius))

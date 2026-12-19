@@ -38,7 +38,7 @@ internal fun snapToNearestBookmark(
 }
 
 /**
- * Custom cinema scrubber rendering buffered track, Raven Crimson played progress, active thumb,
+ * Custom cinema scrubber rendering buffered track, HarmonyOS Brand played progress, active thumb,
  * A-B loop range span + A/B markers, TimeBookmark visual dots with magnetic snapping, and local
  * intro/outro skip segments.
  *

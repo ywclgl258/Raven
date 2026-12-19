@@ -19,7 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
 
 /**
- * Full-featured Dark Obsidian × Apple HIG × Netflix Cinema video player screen.
+ * Full-featured HarmonyOS Dark × Apple HIG × Netflix Cinema video player screen.
  *
  * - Strictly binds active progress/A-B loop/sleep-timer/stall polling to
  *   `repeatOnLifecycle(Lifecycle.State.STARTED)` (zero background idle polling).
