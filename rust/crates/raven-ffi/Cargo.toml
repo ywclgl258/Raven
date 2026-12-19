@@ -1,0 +1,16 @@
+[package]
+name = "raven-ffi"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "raven_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+raven-model.workspace = true
+raven-db.workspace = true
+raven-plugin-host.workspace = true
+uniffi = { workspace = true, features = ["tokio"] }
+tokio.workspace = true
+thiserror.workspace = true

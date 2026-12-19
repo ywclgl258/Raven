@@ -49,4 +49,8 @@ include(
     ":feature:settings",
     ":feature:widget",
     ":tools:site-canary",
+    ":shared:core-bridge",
+    ":shared:designsystem",
+    ":shared:ui-shell",
+    ":apps:windowsApp",
 )

@@ -12,7 +12,7 @@
 | **包名边界** | 正式版 `applicationId = com.raven.app`；开发版 Debug `applicationId = com.raven.app.debug`（可并存，禁止混发） |
 | **版本元数据唯一源** | 根目录 [release.properties](release.properties) 统一提供 `versionName`、`versionCode`、`releaseCertificate`；当前源码为 `1.1.15` / `versionCode = 56`（以 `release.properties` 为准）。**每次正式发布必须严格递增 `versionCode` 并更新 `versionName`** |
 | **工具链红线** | 插件与依赖版本以 [版本目录](gradle/libs.versions.toml) 为准，Gradle 发行版以 [Wrapper 配置](gradle/wrapper/gradle-wrapper.properties) 为准。优先采用与批准 SDK 基线兼容的最新稳定版本，在目录中固定版本并核对上游兼容矩阵、AAR 元数据、Kotlin 元数据及传递依赖。Android 模块使用 AGP 内置 Kotlin，严禁启用 `org.jetbrains.kotlin.android` 与 `kotlin-kapt`。仅 `:core:database` 使用 KSP。升级核对项见 [接手指南](docs/ONBOARDING.md#13-四大环境与工具链避坑红线)。 |
-| **视觉与交互不变量** | 严格遵循 **HarmonyOS 设计语言**（One · Harmonious · Universe，沉浸光感 Immersive Light，HarmonyOS Sans 鸿蒙黑体）：深色背景阶梯 `#000000` / `#191A1C` / `#202224` / `#2E3033`，浅色雪域灰 `#F1F3F5`，唯一品牌色 **宇宙蓝 `#0A59F7`（浅）/ `#317AF7`（深）**，圆角 `4/8/16/20/32dp`；严禁硬编码 `Color(0x...)`、引入旧版粉红 `#FF8DB4` 或旧 Dark Obsidian / Crimson `#FF4D58` 色值；严禁套娃 `AlertDialog`。完整规范见 [DESIGN_GUIDE.md](DESIGN_GUIDE.md) |
+| **视觉与交互不变量** | 严格遵循 **HarmonyOS 设计语言**（One · Harmonious · Universe，沉浸光感 Immersive Light，HarmonyOS Sans 鸿蒙黑体）：深色背景阶梯 `#000000` / `#191A1C` / `#202224` / `#2E3033`，浅色雪域灰 `#F1F3F5`，唯一品牌色 **宇宙蓝 `#0A59F7`（浅）/ `#317AF7`（深）**，圆角 `4/8/16/20/32dp`；严禁硬编码 `Color(0x...)`、引入旧版粉红 `#FF8DB4` 或旧 Dark Obsidian / Crimson `#FF4D58` 色值；严禁套娃 `AlertDialog`。该标准同时强制约束 v1（`:core:designsystem` / `:feature:*` / `:app`）与 v2（`:shared:designsystem` / `:shared:*` / `:apps:*`），从基础框架起由 `scripts/check-redlines.ps1`、`RavenDesignSystemV5RulesTest` 与 `scripts/verify-v2.ps1` 自动拦截。完整规范见 [DESIGN_GUIDE.md](DESIGN_GUIDE.md) |
 | **运行时代码红线** | 严禁全局可变 `SiteRegistry.current` 与 `:sites:*` 外跨模块 `when (siteId)`；严禁 `Thread.sleep` 与每请求新建 `OkHttpClient`；`Regex(...)` 中字面量 `}` / `]` 必须显式转义为 `\}` / `\]`（规避 Android ART ICU `PatternNative` 崩溃）；**视频自动播放绝不自动全屏**；凭据统一由 `SessionVault` 加密，严禁外泄至 CDN/更新器/备份 |
 | **退役与冻结站点** | 退役站点须在 `SiteId.RETIRED_HOSTS` 保留身份并从 `SiteManifest` 移除；`SiteId.FROZEN` 名单中的站点最后一版实现仍随基础包分发，只能服务历史收藏与已下载作品，**严禁**进入切站面板、跨站搜索或 host 发现（浏览链路只允许用 `SiteRegistry.get()`，记录链路才用 `record()`） |
 | **Git 与发布边界** | **未经用户明确指令，严禁执行 `git push`、打版本 Tag、创建或修改 GitHub Release，或向外部渠道分发安装包** |
@@ -141,3 +141,4 @@ apksigner verify --verbose --print-certs --min-sdk-version 23 --max-sdk-version 
 - 21 模块系统架构与工程契约：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - 40 站插件架构与新站接入：[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)
 - 数据、媒体内核、加密备份与更新器：[docs/DATA_MEDIA_SECURITY.md](docs/DATA_MEDIA_SECURITY.md)
+- v2 多平台重构蓝图与多工具交接入口（Kotlin/CMP + Rust + WASM）：[docs/v2/README.md](docs/v2/README.md)

@@ -53,19 +53,22 @@ $maskComment = [System.Text.RegularExpressions.MatchEvaluator]{
 }
 
 $settings = Get-Content -Raw -LiteralPath (Join-Path $root 'settings.gradle.kts')
+$mainSourceRoots = @('src/main', 'src/commonMain', 'src/androidMain', 'src/desktopMain', 'src/jvmSharedMain')
 $files = @(foreach ($module in [regex]::Matches($settings, '"(:[^"]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique) {
     $modulePath = $module.TrimStart(':').Replace(':', '/')
-    $source = Join-Path $root "$modulePath/src/main"
-    if (!(Test-Path -LiteralPath $source -PathType Container)) { continue }
-    foreach ($file in Get-ChildItem -LiteralPath $source -Recurse -File -Filter '*.kt') {
-        $text = [System.IO.File]::ReadAllText($file.FullName)
-        [pscustomobject]@{
-            Path = Get-RelativeUnixPath $file.FullName
-            Module = $module
-            Code = $tokens.Replace($text, $mask)
-            WithLiterals = $tokens.Replace($text, $maskComment)
-            LineCount = [regex]::Matches($text, '\n').Count + [int]($text.Length -gt 0 -and !$text.EndsWith("`n"))
-            EffectiveLineCount = Measure-EffectiveLines $text
+    foreach ($relSource in $mainSourceRoots) {
+        $source = Join-Path $root "$modulePath/$relSource"
+        if (!(Test-Path -LiteralPath $source -PathType Container)) { continue }
+        foreach ($file in Get-ChildItem -LiteralPath $source -Recurse -File -Filter '*.kt') {
+            $text = [System.IO.File]::ReadAllText($file.FullName)
+            [pscustomobject]@{
+                Path = Get-RelativeUnixPath $file.FullName
+                Module = $module
+                Code = $tokens.Replace($text, $mask)
+                WithLiterals = $tokens.Replace($text, $maskComment)
+                LineCount = [regex]::Matches($text, '\n').Count + [int]($text.Length -gt 0 -and !$text.EndsWith("`n"))
+                EffectiveLineCount = Measure-EffectiveLines $text
+            }
         }
     }
 })
@@ -452,6 +455,35 @@ $findings = @(foreach ($file in $files) {
             $cappedHits.Add($hit)
         }
     }
+    if ($file.Module.StartsWith(':shared:') -or $file.Module.StartsWith(':apps:')) {
+        foreach ($match in [regex]::Matches($file.WithLiterals, '(?i)(?:0x(?:FF)?(?:FF8DB4|09090B|FF4D58)\b|#(?:FF)?(?:FF8DB4|09090B|FF4D58)\b)')) {
+            Write-Finding $file 'legacy-design-hex' $match.Index
+        }
+        foreach ($match in [regex]::Matches($file.Code, '\bandroidx\s*\.\s*compose\s*\.\s*material\s*\.\s*icons\b')) {
+            Write-Finding $file 'material-icons-forbidden' $match.Index
+        }
+        if ($file.Module -ne ':shared:core-bridge') {
+            foreach ($match in [regex]::Matches($file.Code, '(?m)^\s*import\s+uniffi\.')) {
+                Write-Finding $file 'uniffi-leak' $match.Index
+            }
+        }
+        if ($file.Module -eq ':shared:designsystem') {
+            if ($file.Path -notmatch '/theme/') {
+                Find-Calls $file 'hardcoded-color' 'Color' '\s*(?:color\s*=\s*)?0[xX][0-9a-fA-F]'
+            }
+        } else {
+            Find-Calls $file 'hardcoded-color' 'Color' '\s*(?:color\s*=\s*)?0[xX][0-9a-fA-F]'
+            Find-Calls $file 'bare-alert-dialog' 'AlertDialog'
+            Find-Calls $file 'bare-m3-button' 'Button|OutlinedButton|TextButton'
+            Find-Calls $file 'bare-m3-textfield' 'OutlinedTextField|TextField'
+            foreach ($match in [regex]::Matches($file.Code, '\b(?:RavenColors|RavenLightColors)\s*\.')) {
+                Write-Finding $file 'static-raven-colors' $match.Index
+            }
+            foreach ($match in [regex]::Matches($file.Code, '\bSurface\s*\([^)]*\bcolor\s*=\s*[^,)]*\bbrand\b')) {
+                Write-Finding $file 'brand-surface-background' $match.Index
+            }
+        }
+    }
     foreach ($hit in (Find-SilentCatchBlocks $file)) {
         if ($hit.Rule -eq 'silent-catch') { $cappedHits.Add($hit) } else { $warningHits.Add($hit) }
     }
@@ -511,7 +543,7 @@ $findings = @(foreach ($file in $files) {
 
 $oversized = @(foreach ($file in $files) {
     if ($file.Path -cnotin $dataTables) {
-        $limit = if ($file.Module -eq ':core:designsystem') { $designSystemLineLimit } else { $defaultFileLineLimit }
+        $limit = if ($file.Module -eq ':core:designsystem' -or $file.Module -eq ':shared:designsystem') { $designSystemLineLimit } else { $defaultFileLineLimit }
         if ($file.EffectiveLineCount -gt $limit) {
             [pscustomobject]@{ Id = $file.Path; Location = $file.Path; Lines = $file.EffectiveLineCount; Limit = $limit }
         }

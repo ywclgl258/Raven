@@ -1,0 +1,60 @@
+# Raven v2 进度板与实测基线（STATUS）
+
+> **当前分支**：`refactor/kmp-rust-v2`（基于 `main` HEAD `6b960bd0`）  
+> **规则**：任何工具开始 WP 时改为 `IN_PROGRESS`，完成后改为 `DONE` 并填入实测证据。
+
+---
+
+## 1. 实测二进制产物体积基线（Release）
+
+| 产物 | P0 基线（未设 `strip`/`lto`） | P0.5 优化后（`opt-level="s"`, `lto="thin"`, `strip="symbols"`） | 变化 |
+|---|---:|---:|---|
+| `shared/core-bridge/build/generated/wasm/sample_echo.wasm` | 49.63 KB | **49.63 KB** | —（插件本身已启用 `opt-level="z"` + `lto` + `strip`） |
+| `shared/core-bridge/build/native/desktop/win32-x86-64/raven_core.dll` | 23.16 MB | **16.06 MB** (`16,444.00 KB`) | **−30.7%** |
+| `shared/core-bridge/build/native/android/jniLibs/arm64-v8a/libraven_core.so` | 30.62 MB | **14.31 MB** (`14,652.74 KB`) | **−53.3%** |
+| `shared/core-bridge/build/native/android/jniLibs/armeabi-v7a/libraven_core.so` | 21.89 MB | **9.05 MB** (`9,269.57 KB`) | **−58.7%** |
+| `shared/core-bridge/build/native/android/jniLibs/x86_64/libraven_core.so` | 33.02 MB | **16.86 MB** (`17,264.79 KB`) | **−48.9%** |
+
+---
+
+## 2. 工作包状态表
+
+| WP | 名称 | 状态 | 负责人 / 工具 | 验证证据 / 备注 |
+|---|---|---|---|---|
+| **WP-0** | P0 垂直切片（Rust + SQLite + Wasmtime + UniFFI + CMP + Win） | `DONE` | AGY | `cargo test` 5/5；`build-rust-core.ps1 -Android` EXIT 0；`RavenCoreBridgeTest` PASS；`:app:compileDebugKotlin` PASS |
+| **WP-0.5** | 工程底座加固（release 裁剪、HarmonyOS Token、Gradle DSL、`OsVaultPort`、`verify-v2.ps1`、`docs/v2/*`） | `DONE` | AGY | `.\scripts\verify-v2.ps1 -Full` EXIT 0（823.3s）：Rust Build PASS、Rust Tests PASS (1.4s)、KMP/CMP & `RavenCoreBridgeTest` PASS (37.5s)、`:app:compileDebugKotlin` PASS (24.9s) |
+| **WP-0.6** | `:shared:designsystem` HarmonyOS v5.0 底座接入（深浅 Token、零重复同步 `harmonyos_sans_sc.ttf` + `HarmonyOS-Sans-LICENSE.txt`、G2 圆角、多设备断点、动效、`RavenTheme`、对比度契约单测） | `DONE` | AGY | `.\scripts\verify-v2.ps1 -SkipRustBuild` EXIT 0（256.9s）：`cargo test` 5/5、`:shared:designsystem:desktopTest` PASS（WCAG AA/禁用色/圆角/间隔/断点/动效/字阶/未修改字体与许可字节数校验）、Android & Desktop 全目标编译 PASS；`:app:compileDebugKotlin` PASS (25s) |
+| **WP-0.7** | 全项目 HarmonyOS v5.0 强制标准与基础框架组件（`RavenFocusAndTouchModifiers` / `RavenButtons` / `RavenTextField` / `RavenSurfaceCard` / `RavenResponsiveContainer` + `check-redlines.ps1` v2 扩展 + `RavenDesignSystemV5RulesTest` + `verify-v2.ps1` 前置门禁 + `AGENTS.md` 固化） | `DONE` | AGY | `.\scripts\verify-v2.ps1 -SkipRustBuild` EXIT 0（44.4s）：`check-redlines.ps1` PASS (4.7s，v1+v2 零违规，baseline 未改)、`cargo test` 5/5 PASS (1.2s)、`RavenDesignSystemV5ContractTest` + `RavenDesignSystemV5RulesTest` + `RavenCoreBridgeTest` + Android/Desktop 全目标编译 PASS (38.6s) |
+| **WP-1.1** | `raven-crypto`（`RVNBK02` + `OsVault` + `PinKdf` + LAN Sync v2） | `TODO` | — | 可与 WP-1.2/1.3/1.4 并行 |
+| **WP-1.2** | `raven-db`（v20 35 表兼容 + v21 `app_settings` + FTS4 + 无痕守卫） | `TODO` | — | 可与 WP-1.1/1.3/1.4 并行 |
+| **WP-1.3** | `raven-net`（`reqwest`/`rustls` + `HostPacer` + `CookieJar` + WebDAV） | `TODO` | — | 轻量依赖 WP-1.1 会话 trait |
+| **WP-1.4** | `raven-media-utils`（容器校验 + JM 反混淆 + CBZ + 重复本扫描） | `TODO` | — | 可与 WP-1.1/1.2/1.3 并行 |
+| **WP-1.5** | `raven-download` + `raven-media-proxy` | `TODO` | — | 依赖 WP-1.2/1.3/1.4 |
+| **WP-1.6** | `raven-ffi` + `core-bridge` P1 门面 & 黄金测试 | `TODO` | — | 依赖 WP-1.1–1.5 |
+| **WP-2.1** | WIT v1.0 & Host Kit & 磁盘缓存 & Ed25519 验签 | `TODO` | — | 依赖 WP-1.1/1.3 |
+| **WP-2.2** | 共享解析引擎 & WASM 编译签发 CLI | `TODO` | — | 依赖 WP-2.1 |
+| **WP-2.3** | 试点 5 站 `.wasm`（`hanime1`, `ehentai`, `jmcomic`, `asmr100`, `linovelib`） | `TODO` | — | 依赖 WP-2.2 |
+| **WP-3.1** | `:shared:designsystem` 组件、`RavenIcons` 与 AGSL/SKSL 光学材质 | `TODO` | — | 基于 WP-0.6 底座补齐，依赖 WP-1.6 |
+| **WP-3.2** | `:shared:feature-browse` + `:shared:feature-reader` | `TODO` | — | 可与 WP-3.3 并行 |
+| **WP-3.3** | `:shared:feature-library` + `:shared:feature-settings` | `TODO` | — | 可与 WP-3.2 并行 |
+| **WP-3.4** | Windows MVP 桌面壳（标题栏/键鼠/拖放/WebView2/DPAPI） | `TODO` | — | 依赖 WP-3.2/3.3 |
+| **WP-4.1** | `VideoPlayerPort` + `:shared:feature-player` + Windows `libmpv` | `TODO` | — | 依赖 WP-1.5/3.4 |
+| **WP-4.2** | 剩余 11 写真 + 1 小说 `.wasm` | `TODO` | — | 可与 WP-4.3/4.4 并行 |
+| **WP-4.3** | 剩余 10 漫画/连载 `.wasm` | `TODO` | — | 可与 WP-4.2/4.4 并行 |
+| **WP-4.4** | 剩余 13 视频/番剧 `.wasm` | `TODO` | — | 可与 WP-4.2/4.3 并行 |
+| **WP-4.5** | Windows MSI 打包 + 更新通道 + 40 站 Canary | `TODO` | — | 依赖 WP-4.1–4.4 |
+| **WP-5.1** | Android 壳切换 + `LegacyDataStoreImporter` + `OsVaultPort` | `TODO` | — | 依赖 WP-1.6/3.2/3.3/4.1 |
+| **WP-5.2** | Media3 切代理 + `LegacyMedia3OfflineBridge` + PiP/Glance | `TODO` | — | 依赖 WP-5.1 |
+| **WP-5.3** | 真机覆盖升级回归 + `apksigner` v1/v2/v3 验签 | `TODO` | — | 依赖 WP-5.2 |
+| **WP-5.4** | 归档 v1 旧模块 + 红线检查 + 全量门禁 | `TODO` | — | 依赖 WP-5.3 |
+
+---
+
+## 3. 工作区注意事项与已知待办
+
+- **工作区干净度**：当前 `refactor/kmp-rust-v2` 的 `git status -sb` 仅包含本次 Phase 0 / 0.5 文件（`release.properties` 未修改）；接手工具仍须先跑 `git status -sb`，禁止 `git add -A`。
+- **后续体积优化候选**：
+  - 当前 `raven-plugin-host` 默认编入 Cranelift + Pulley + WASI；WP-2.1 时可评估 Android `arm64-v8a` 是否按需裁剪 `wasmtime` 可选调试/符号表 feature（`wasmtime` 默认开启 `debug-builtins` / `coredump` / `profiling` 等）。
+  - 当前 `uniffi-bindgen` 运行模式为 `cargo run`（debug 编译）；仅在本地工具链使用，不进入安装包。
+- **Android 打包接线备注**：
+  - `shared/core-bridge/build/native/android/jniLibs/{arm64-v8a,armeabi-v7a,x86_64}/libraven_core.so` 已按 ABI 产出；WP-5.1 时将此目录挂入 Android app 的 `sourceSets.main.jniLibs`（或通过 Gradle 任务复制）。

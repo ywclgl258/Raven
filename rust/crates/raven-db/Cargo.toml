@@ -1,0 +1,8 @@
+[package]
+name = "raven-db"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+raven-model.workspace = true
+rusqlite.workspace = true

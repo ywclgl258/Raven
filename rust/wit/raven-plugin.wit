@@ -1,0 +1,23 @@
+package raven:plugin@0.1.0;
+
+interface host-kit {
+    normalize-url: func(raw: string) -> string;
+    sha256-hex: func(input: string) -> string;
+}
+
+interface site-plugin {
+    record site-descriptor {
+        id: string,
+        name: string,
+        primary-kind: string,
+        version: string,
+    }
+
+    descriptor: func() -> site-descriptor;
+    ping: func(input: string) -> string;
+}
+
+world site-world {
+    import host-kit;
+    export site-plugin;
+}

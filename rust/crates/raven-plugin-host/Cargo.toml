@@ -1,0 +1,12 @@
+[package]
+name = "raven-plugin-host"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+raven-model.workspace = true
+wasmtime.workspace = true
+wasmtime-wasi.workspace = true
+sha2.workspace = true
+hex.workspace = true
+url.workspace = true
