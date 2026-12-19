@@ -1,5 +1,7 @@
 package com.raven.app.core.designsystem.component
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
@@ -17,7 +18,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -26,10 +29,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenGlassSurface
+import com.raven.app.core.designsystem.theme.RavenGlassVariant
 import com.raven.app.core.designsystem.theme.RavenHeightClass
 import com.raven.app.core.designsystem.theme.RavenLayout
+import com.raven.app.core.designsystem.theme.RavenMaterialTier
+import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.rememberRavenInterpolatedTextStyle
 import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
 import com.raven.app.core.designsystem.theme.resolveRavenHeightClass
@@ -51,6 +58,9 @@ internal fun resolveTopBarMinHeight(
     RAVEN_TOP_BAR_MIN_HEIGHT_SHORT
 }
 
+/** Shared default empty trailing-actions sentinel avoiding unused glass-capsule allocation. */
+internal val EmptyRavenTopBarActions: @Composable RowScope.() -> Unit = {}
+
 /** App bar with a scroll-linked backdrop, interpolated title and optional slots. */
 @Composable
 fun RavenTopBar(
@@ -59,7 +69,7 @@ fun RavenTopBar(
     subtitle: String? = null,
     navigationIcon: (@Composable () -> Unit)? = null,
     titleContent: (@Composable () -> Unit)? = null,
-    actions: @Composable RowScope.() -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = EmptyRavenTopBarActions,
     style: RavenTopBarStyle = RavenTopBarStyle(),
 ) {
     val clampedCollapse = if (style.collapseFraction.isFinite()) style.collapseFraction.coerceIn(0f, 1f) else 0f
@@ -106,13 +116,56 @@ fun RavenTopBar(
                     )
                 }
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                content = actions,
-            )
+            RavenTopBarActionsCapsule(actions = actions)
         }
-        // v4.0: trailing actions render directly on the glass bar without boxed outlines.
+    }
+}
+
+/**
+ * iOS 26 unified Liquid Glass trailing-action capsule: wraps non-empty top-bar actions into one
+ * refractive floating glass pill in a single composition pass and collapses cleanly to `0×0`
+ * whenever [actions] emits no visible children.
+ */
+@Composable
+private fun RavenTopBarActionsCapsule(actions: @Composable RowScope.() -> Unit) {
+    if (actions === EmptyRavenTopBarActions) return
+    val colors = LocalRavenColors.current
+    val reduceTransparency = LocalReduceTransparency.current
+    val collapseWhenEmpty = Modifier.layout { measurable, constraints ->
+        val p = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        if (p.width <= 0 || p.height <= 0) {
+            layout(0, 0) {}
+        } else {
+            val pad = 2.dp.roundToPx()
+            layout(p.width + pad * 2, p.height) { p.placeRelative(pad, 0) }
+        }
+    }
+    val innerRow: @Composable () -> Unit = {
+        Row(
+            modifier = collapseWhenEmpty,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(0.dp),
+            content = actions,
+        )
+    }
+    if (reduceTransparency) {
+        Box(
+            modifier = Modifier
+                .clip(RavenShapes.CapsuleShape)
+                .background(colors.surface2, RavenShapes.CapsuleShape)
+                .border(1.dp, colors.outlineSubtle, RavenShapes.CapsuleShape),
+            contentAlignment = Alignment.Center,
+        ) { innerRow() }
+    } else {
+        RavenGlassSurface(
+            variant = RavenGlassVariant.Regular,
+            tier = RavenMaterialTier.REGULAR,
+            shape = RavenShapes.CapsuleShape,
+            borderColor = colors.lightRimTop,
+            borderWidth = 0.55.dp,
+            contentAlignment = Alignment.Center,
+            refractionCornerRadius = 24.dp,
+        ) { innerRow() }
     }
 }
 

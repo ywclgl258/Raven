@@ -1,7 +1,6 @@
 package com.raven.app.core.designsystem.component
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -22,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import com.raven.app.core.designsystem.theme.LocalRavenDarkTheme
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -125,14 +126,26 @@ private fun RavenVideoCardPoster(
     progressFraction: Float?,
 ) {
     val colors = LocalRavenColors.current
+    val darkTheme = LocalRavenDarkTheme.current
+    val reduceTransparency = LocalReduceTransparency.current
+    val hasProgress = progressFraction != null && progressFraction > 0f
+    val surfaceLayerMod = rememberPosterSurfaceLayer(darkTheme, reduceTransparency)
     RavenCoverFrame(
         siteId = item.siteId,
         url = item.coverUrl,
         coverAspectRatio = item.coverAspectRatio,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RavenShapes.CardShape)
-            .background(colors.surface1),
+            .then(surfaceLayerMod)
+            .background(colors.surface1)
+            .posterForegroundFrame(
+                darkTheme = darkTheme,
+                reduceTransparency = reduceTransparency,
+                showBottomVignette = false,
+                hairline = colors.hairline,
+                lightRimTop = colors.lightRimTop,
+                outlineSubtle = colors.outlineSubtle,
+            ),
     ) {
         // Subtle bottom contrast gradient behind duration pill / progress bar (cinema dark scrim across themes)
         Box(
@@ -157,28 +170,21 @@ private fun RavenVideoCardPoster(
                 text = durationLabel,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(
-                        end = 8.dp,
-                        bottom = if (progressFraction != null && progressFraction > 0f) 9.dp else 7.dp,
-                    ),
+                    .padding(end = 8.dp, bottom = if (hasProgress) 13.dp else 7.5.dp),
             )
         }
 
-        if (progressFraction != null && progressFraction > 0f) {
+        if (hasProgress && progressFraction != null) {
             RavenCrimsonProgressBar(
                 fraction = progressFraction,
+                trackHeight = 3.dp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .fillMaxWidth(),
+                    .padding(start = 8.dp, end = 8.dp, bottom = 6.dp)
+                    .fillMaxWidth()
+                    .clip(RavenShapes.PillShape),
             )
         }
-
-        // Subtle static 0.5dp hairline over poster artwork keeps dark cards distinct without rim glare
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .border(0.5.dp, colors.hairline, RavenShapes.CardShape),
-        )
     }
 }
 

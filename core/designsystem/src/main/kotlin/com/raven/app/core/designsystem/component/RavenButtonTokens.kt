@@ -81,7 +81,7 @@ data class RavenButtonConfig(
     val containerSurface: RavenContainerSurface = RavenContainerSurface.Canvas,
     val leadingIcon: ImageVector? = null,
     val trailingIcon: ImageVector? = null,
-    val shape: Shape = RavenShapes.ButtonShape,
+    val shape: Shape = RavenShapes.CapsuleShape,
     val contentPadding: PaddingValues? = null,
     val maxLines: Int = 1,
     val onCancelLoading: (() -> Unit)? = null,

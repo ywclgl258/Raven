@@ -2,9 +2,15 @@ package com.raven.app.core.designsystem.theme
 
 import android.os.Build
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,7 +19,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -139,36 +147,107 @@ internal fun Modifier.ravenGlassRefractionLayer(
 }
 
 /**
- * Draws the signature Liquid Glass specular dome + diagonal crystal sheen so curved glass surfaces
- * read unmistakably as translucent optical glass even over dark obsidian backgrounds.
+ * Draws a convex Liquid Glass surface volume: subtle top inner depth shadow + `BlendMode.Plus`
+ * additive 45-degree dual-opposite specular gleam + bottom inner meniscus cushion (Kyant0 style).
  */
-internal fun Modifier.liquidGlassSpecularSheen(frosted: Boolean, darkTheme: Boolean): Modifier {
+internal fun Modifier.liquidGlassSpecularSheen(
+    frosted: Boolean,
+    darkTheme: Boolean,
+    @Suppress("UNUSED_PARAMETER") cornerRadius: Dp = 24.dp,
+): Modifier {
     if (!frosted) return this
     return drawWithCache {
-        val domeAlpha = if (darkTheme) 0.045f else 0.28f
-        val sheenAlpha = if (darkTheme) 0.032f else 0.20f
-        val bounceAlpha = if (darkTheme) 0.030f else 0.14f
-        val topDome = Brush.radialGradient(
-            colors = listOf(
-                Color.White.copy(alpha = domeAlpha),
-                Color.White.copy(alpha = domeAlpha * 0.22f),
-                Color.Transparent,
-            ),
-            center = Offset(size.width * 0.30f, 0f),
-            radius = maxOf(size.width * 0.55f, size.height * 0.34f, 1f),
+        val innerDepth = Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = if (darkTheme) 0.11f else 0.04f),
+            0.22f to Color.Transparent,
+            0.78f to Color.Transparent,
+            1f to Color.White.copy(alpha = if (darkTheme) 0.045f else 0.12f),
         )
-        val diagonalSheen = Brush.linearGradient(
-            0f to Color.White.copy(alpha = sheenAlpha),
-            0.25f to Color.White.copy(alpha = sheenAlpha * 0.22f),
-            0.55f to Color.Transparent,
-            0.88f to Color.White.copy(alpha = bounceAlpha * 0.40f),
-            1f to Color.White.copy(alpha = bounceAlpha),
+        val topHorizon = Brush.verticalGradient(
+            0f to Color.White.copy(alpha = if (darkTheme) 0.10f else 0.28f),
+            0.26f to Color.White.copy(alpha = if (darkTheme) 0.024f else 0.08f),
+            0.58f to Color.Transparent,
+        )
+        val diagonalAdditiveGleam = Brush.linearGradient(
+            0f to Color.White.copy(alpha = if (darkTheme) 0.085f else 0.18f),
+            0.34f to Color.Transparent,
+            0.74f to Color.Transparent,
+            1f to Color.White.copy(alpha = if (darkTheme) 0.060f else 0.12f),
             start = Offset.Zero,
             end = Offset(size.width, size.height),
         )
         onDrawBehind {
-            drawRect(brush = topDome)
-            drawRect(brush = diagonalSheen)
+            drawRect(brush = innerDepth)
+            drawRect(brush = topHorizon, blendMode = BlendMode.Plus)
+            drawRect(brush = diagonalAdditiveGleam, blendMode = BlendMode.Plus)
         }
     }
 }
+
+/**
+ * iOS 26 / Kyant0 Liquid Glass water-droplet tactile response: anisotropic jelly swell +
+ * pointer-centered radial `BlendMode.Plus` crystal bloom on press (instant no-op under [LocalMotionReduced]).
+ */
+@Composable
+fun Modifier.ravenLiquidGlassPress(
+    interactionSource: InteractionSource,
+    enabled: Boolean = true,
+    swellScale: Float = 1.045f,
+): Modifier {
+    if (!enabled) return this
+    val motionReduced = LocalMotionReduced.current
+    val reduceTransparency = LocalReduceTransparency.current
+    val pressed by interactionSource.collectIsPressedAsState()
+    var pressOffset by remember { mutableStateOf(Offset.Unspecified) }
+    LaunchedEffect(interactionSource) {
+        interactionSource.interactions.collect { interaction ->
+            if (interaction is PressInteraction.Press) pressOffset = interaction.pressPosition
+        }
+    }
+    val progress by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = if (motionReduced) {
+            snap()
+        } else if (pressed) {
+            spring(dampingRatio = 0.64f, stiffness = 680f, visibilityThreshold = 0.0005f)
+        } else {
+            spring(dampingRatio = 0.76f, stiffness = 430f, visibilityThreshold = 0.0005f)
+        },
+        label = "ravenLiquidGlassPress",
+    )
+    return this.applyLiquidGlassPressGraphics(progress, swellScale, pressOffset, motionReduced, reduceTransparency)
+}
+
+private fun Modifier.applyLiquidGlassPressGraphics(
+    progress: Float,
+    swellScale: Float,
+    pressOffset: Offset,
+    motionReduced: Boolean,
+    reduceTransparency: Boolean,
+): Modifier = this
+    .graphicsLayer {
+        if (!motionReduced) {
+            val delta = (swellScale - 1f) * progress
+            scaleX = 1f + delta * 1.12f
+            scaleY = 1f + delta * 0.88f
+        }
+    }
+    .drawWithContent {
+        drawContent()
+        if (!reduceTransparency && progress > 0.005f) {
+            val center = if (pressOffset != Offset.Unspecified) pressOffset else Offset(size.width * 0.5f, size.height * 0.5f)
+            val radius = maxOf(size.width, size.height).coerceAtLeast(1f) * 0.95f
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.22f * progress),
+                        Color.White.copy(alpha = 0.07f * progress),
+                        Color.Transparent,
+                    ),
+                    center = center,
+                    radius = radius,
+                ),
+                blendMode = BlendMode.Plus,
+            )
+        }
+    }

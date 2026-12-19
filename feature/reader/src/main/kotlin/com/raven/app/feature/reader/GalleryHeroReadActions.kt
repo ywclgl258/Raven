@@ -3,8 +3,12 @@ package com.raven.app.feature.reader
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import com.raven.app.core.designsystem.component.RavenButton
+import com.raven.app.core.designsystem.component.RavenButtonConfig
+import com.raven.app.core.designsystem.component.RavenButtonEmphasis
 import com.raven.app.core.designsystem.component.RavenButtonSize
-import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.component.RavenButtonTone
+import com.raven.app.core.designsystem.component.RavenGlassButtonStyle
 import com.raven.app.core.designsystem.component.RavenWorkPrimaryAction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.GalleryDetail
@@ -18,11 +22,16 @@ internal fun GalleryReadActions(
 ) {
     val offline: (@Composable () -> Unit)? = if (!uiState.isLocal && !uiState.offlineOnly && uiState.canOpenOffline) {
         {
-            RavenSecondaryButton(
+            RavenButton(
                 text = "离线读",
-                leadingIcon = RavenIcons.Outlined.OfflinePin,
-                size = RavenButtonSize.Large,
                 onClick = { onOpenReader(uiState.offlineOpenPage, true) },
+                emphasis = RavenButtonEmphasis.Medium,
+                tone = RavenButtonTone.Neutral,
+                size = RavenButtonSize.Large,
+                config = RavenButtonConfig(
+                    leadingIcon = RavenIcons.Outlined.OfflinePin,
+                    glassStyle = RavenGlassButtonStyle.Glass,
+                ),
             )
         }
     } else null

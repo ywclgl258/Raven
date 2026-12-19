@@ -11,17 +11,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
-import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenSegmentedTabs
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.RavenTopBarStyle
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 
@@ -70,23 +70,18 @@ internal fun LazyListScope.backupOverview(
 }
 
 @Composable
-internal fun BackupTopBar(navigator: SettingsNavigator, colors: RavenExtendedColors) {
+internal fun BackupTopBar(navigator: SettingsNavigator) {
     RavenTopBar(
         title = "加密备份与恢复",
         subtitle = "兼容旧版 Raven 和 R34V 备份",
         navigationIcon = {
-            RavenIconButton(
+            RavenBackAction(
                 onClick = navigator::navigateBack,
                 modifier = Modifier.testTag("backup_restore_back_button"),
                 contentDescription = "返回",
-            ) {
-                Icon(
-                    imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = null,
-                    tint = colors.inkPrimary,
-                )
-            }
+            )
         },
+        style = RavenTopBarStyle(frosted = true),
     )
 }
 
@@ -109,7 +104,7 @@ internal fun BackupRestoreLayout(
             .imePadding()
             .testTag("backup_restore_screen"),
     ) {
-        BackupTopBar(navigator, colors)
+        BackupTopBar(navigator)
 
         LazyColumn(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),

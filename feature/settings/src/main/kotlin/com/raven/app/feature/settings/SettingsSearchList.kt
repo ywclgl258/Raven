@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,13 +24,12 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
-import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenSearchTopBarState
 import com.raven.app.core.designsystem.component.RavenSearchTopBarStyle
 import com.raven.app.core.designsystem.component.ravenDismissImeOnScroll
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
-import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.layout.RowScope
@@ -78,13 +76,11 @@ internal fun SettingsSearchList(
             style = RavenSearchTopBarStyle(
                 frostedFraction = if (effectiveExpanded) 1f else scrollFraction,
                 navigationIcon = {
-                    RavenIconButton(
+                    RavenBackAction(
                         onClick = onBack,
                         modifier = Modifier.testTag(appearance.backTag),
                         contentDescription = "返回",
-                    ) {
-                        Icon(RavenIcons.AutoMirrored.ArrowBack, contentDescription = null, tint = colors.inkPrimary)
-                    }
+                    )
                 },
                 actions = actions,
             ),

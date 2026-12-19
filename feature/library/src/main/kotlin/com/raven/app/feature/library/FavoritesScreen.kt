@@ -1,7 +1,6 @@
 package com.raven.app.feature.library
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -30,7 +29,7 @@ import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.ravenDismissImeOnScroll
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
-import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.ravenSilkAmbientCanvas
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.SiteId
@@ -55,7 +54,6 @@ fun FavoritesScreen(
     val currentVisibility = viewModel.currentVisibility()
     val uiState = resolveVisibleFavoritesState(cachedState, visibility, currentVisibility)
     val actions = remember(viewModel) { favoritesScreenActions(viewModel) }
-    val colors = LocalRavenColors.current
     var shelfPickerTargets by remember { mutableStateOf<List<FavoriteItem>?>(null) }
     var organizeTargets by remember { mutableStateOf<List<FavoriteItem>?>(null) }
     var showFolderManager by rememberSaveable { mutableStateOf(false) }
@@ -84,7 +82,7 @@ fun FavoritesScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.canvas)
+            .then(if (embedded) Modifier else Modifier.ravenSilkAmbientCanvas())
             .ravenDismissImeOnScroll()
             .testTag("favorites_screen"),
     ) {

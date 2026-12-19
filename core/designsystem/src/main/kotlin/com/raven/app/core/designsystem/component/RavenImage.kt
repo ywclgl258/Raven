@@ -28,6 +28,7 @@ import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Precision
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -84,6 +85,7 @@ fun RavenImage(
             .data(url.ifBlank { null })
             // Keep small analysis bitmaps from replacing covers while sharing the encoded disk entry.
             .memoryCacheKeyExtra("raven-display", "true")
+            .precision(Precision.INEXACT)
             .crossfade(effectiveCrossfade)
         decorator(builder, siteId).build()
     }

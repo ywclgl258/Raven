@@ -5,7 +5,9 @@ import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -15,6 +17,7 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenColors
 import kotlin.math.roundToInt
 
@@ -22,7 +25,7 @@ import kotlin.math.roundToInt
 const val RAVEN_GLASS_REFRACTION_MAX_STRENGTH: Float = 0.9f
 
 /** Default displacement strength of the live Liquid Glass edge lens. */
-const val RAVEN_GLASS_REFRACTION_DEFAULT_STRENGTH: Float = 0.65f
+const val RAVEN_GLASS_REFRACTION_DEFAULT_STRENGTH: Float = 0.82f
 
 /** Hard ceiling for the pointer-contact specular highlight alpha. */
 const val RAVEN_GLASS_TOUCH_HIGHLIGHT_MAX_ALPHA: Float = 0.32f
@@ -31,7 +34,7 @@ const val RAVEN_GLASS_TOUCH_HIGHLIGHT_MAX_ALPHA: Float = 0.32f
 const val RAVEN_GLASS_FRESNEL_MAX_ALPHA: Float = 0.35f
 
 /** GPU-friendly blur radius cap for live scrolling backdrop passes (120Hz budget). */
-val RAVEN_LIVE_BACKDROP_MAX_BLUR: Dp = 20.dp
+val RAVEN_LIVE_BACKDROP_MAX_BLUR: Dp = 24.dp
 
 /** Maximum dynamic blur radius allowed for transient state-swap bridges (`<= 2dp`). */
 val RAVEN_TRANSIENT_BRIDGE_MAX_BLUR: Dp = 2.dp
@@ -42,12 +45,11 @@ private const val TOUCH_STRENGTH_EPSILON: Float = 0.002f
 private const val TOUCH_STRENGTH_QUANTIZE: Float = 200f
 
 /**
- * AGSL program for the live Liquid Glass surface pass:
- * - samples the glass backdrop layer (`content`) and bends it along the rounded-rect SDF normal
- *   near the rim with subtle chromatic edge dispersion (prismatic liquid lens);
- * - adds a directional 360-degree Fresnel rim (stronger top/bottom reflections, softer sides) plus
- *   a soft upper caustic sheen;
- * - adds a pointer-contact radial specular highlight at `uTouchPos`.
+ * AGSL program for the live Liquid Glass surface pass (Kyant0 spherical meniscus + WWDC dispersion):
+ * - analytical rounded-rect SDF + extended `1.5x` normal field + `circleMap` spherical convex lens;
+ * - 4-corner 7-band spectral chromatic dispersion (`red..purple`) with zero center color fringing;
+ * - `1.54x` vibrancy boost + soft highlight roll-off + 45-degree dual-opposite SDF normal rim glow;
+ * - smooth radial pointer-contact light at `uTouchPos`.
  */
 internal const val RAVEN_GLASS_REFRACTION_AGSL: String = """
 uniform shader content;
@@ -59,55 +61,118 @@ uniform float uTouchStrength;
 uniform float4 uHighlightColor;
 uniform float uFresnelAlpha;
 
-float ravenGlassSdf(float2 p, float2 halfSize, float radius) {
-    float2 q = abs(p) - halfSize + radius;
-    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
+float sdRoundedRect(float2 coord, float2 halfSize, float radius) {
+    float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
+    float outside = length(max(cornerCoord, 0.0)) - radius;
+    float inside = min(max(cornerCoord.x, cornerCoord.y), 0.0);
+    return outside + inside;
+}
+
+float2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {
+    float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
+    if (cornerCoord.x >= 0.0 || cornerCoord.y >= 0.0) {
+        float2 m = max(cornerCoord, 0.0);
+        return sign(coord) * (m / max(length(m), 1e-5));
+    } else {
+        float gradX = step(cornerCoord.y, cornerCoord.x);
+        return sign(coord) * float2(gradX, 1.0 - gradX);
+    }
+}
+
+float circleMap(float x) {
+    float cx = clamp(x, 0.0, 1.0);
+    return 1.0 - sqrt(max(1.0 - cx * cx, 0.0));
 }
 
 half4 main(float2 fragCoord) {
     float2 size = max(uSize, float2(1.0));
-    float2 center = size * 0.5;
-    float2 p = fragCoord - center;
-    float radius = clamp(uCornerRadius, 0.0, min(size.x, size.y) * 0.5);
-    float dist = ravenGlassSdf(p, center, radius);
-    float bandWidth = max(min(radius, min(size.x, size.y) * 0.42), 1.0);
-    float edgeBand = clamp(-dist / bandWidth, 0.0, 1.0);
+    float2 halfSize = size * 0.5;
+    float2 p = fragCoord - halfSize;
+    float minHalf = min(halfSize.x, halfSize.y);
+    float radius = clamp(uCornerRadius, 0.0, minHalf);
+    float sd = sdRoundedRect(p, halfSize, radius);
+    float sdClamped = min(sd, 0.0);
 
-    float2 grad = float2(
-        ravenGlassSdf(p + float2(1.0, 0.0), center, radius) - ravenGlassSdf(p - float2(1.0, 0.0), center, radius),
-        ravenGlassSdf(p + float2(0.0, 1.0), center, radius) - ravenGlassSdf(p - float2(0.0, 1.0), center, radius)
-    );
-    float2 normal = grad / max(length(grad), 1e-5);
-
-    float lens = pow(1.0 - edgeBand, 1.65) * clamp(uRefractionStrength, 0.0, 0.9);
-    float2 displace = normal * lens * bandWidth * 0.24;
+    float refractionHeight = clamp(min(max(radius * 0.78, minHalf * 0.58), minHalf * 0.88), 2.0, 96.0);
+    float strength = clamp(uRefractionStrength, 0.0, 0.9) / 0.82;
+    float refractionAmount = -refractionHeight * 0.96 * strength;
+    float gradRadius = min(radius * 1.5, minHalf);
+    float2 baseGrad = gradSdRoundedRect(p, halfSize, gradRadius);
+    float2 radialDir = p / max(length(p), 1e-4);
+    float2 lensVec = baseGrad + 0.26 * radialDir;
+    float2 grad = lensVec / max(length(lensVec), 1e-5);
     float2 maxCoord = max(size - float2(1.0), float2(0.0));
-    float2 samplePos = clamp(fragCoord - displace, float2(0.0), maxCoord);
-    float2 samplePosR = clamp(fragCoord - displace * 1.12, float2(0.0), maxCoord);
-    float2 samplePosB = clamp(fragCoord - displace * 0.88, float2(0.0), maxCoord);
 
-    half4 base = content.eval(samplePos);
-    half rChan = content.eval(samplePosR).r;
-    half bChan = content.eval(samplePosB).b;
-    float3 refracted = float3(mix(float(base.r), float(rChan), 0.60), float(base.g), mix(float(base.b), float(bChan), 0.60));
+    half4 sampled = half4(0.0);
+    if (-sdClamped >= refractionHeight) {
+        sampled = content.eval(clamp(fragCoord, float2(0.0), maxCoord));
+    } else {
+        float d = circleMap(1.0 - (-sdClamped / refractionHeight)) * refractionAmount;
+        float2 refractedCoord = fragCoord + d * grad;
+        float cornerFactor = (p.x * p.y) / max(halfSize.x * halfSize.y, 1.0);
+        if (abs(cornerFactor) < 0.08) {
+            sampled = content.eval(clamp(refractedCoord, float2(0.0), maxCoord));
+        } else {
+            float2 disp = d * grad * (0.44 * cornerFactor);
+
+            half4 red = content.eval(clamp(refractedCoord + disp, float2(0.0), maxCoord));
+            sampled.r += red.r / 3.5;
+            sampled.a += red.a / 7.0;
+
+            half4 orange = content.eval(clamp(refractedCoord + disp * 0.6667, float2(0.0), maxCoord));
+            sampled.r += orange.r / 3.5;
+            sampled.g += orange.g / 7.0;
+            sampled.a += orange.a / 7.0;
+
+            half4 yellow = content.eval(clamp(refractedCoord + disp * 0.3333, float2(0.0), maxCoord));
+            sampled.r += yellow.r / 3.5;
+            sampled.g += yellow.g / 3.5;
+            sampled.a += yellow.a / 7.0;
+
+            half4 green = content.eval(clamp(refractedCoord, float2(0.0), maxCoord));
+            sampled.g += green.g / 3.5;
+            sampled.a += green.a / 7.0;
+
+            half4 cyan = content.eval(clamp(refractedCoord - disp * 0.3333, float2(0.0), maxCoord));
+            sampled.g += cyan.g / 3.5;
+            sampled.b += cyan.b / 3.0;
+            sampled.a += cyan.a / 7.0;
+
+            half4 blue = content.eval(clamp(refractedCoord - disp * 0.6667, float2(0.0), maxCoord));
+            sampled.b += blue.b / 3.0;
+            sampled.a += blue.a / 7.0;
+
+            half4 purple = content.eval(clamp(refractedCoord - disp, float2(0.0), maxCoord));
+            sampled.r += purple.r / 7.0;
+            sampled.b += purple.b / 3.0;
+            sampled.a += purple.a / 7.0;
+        }
+    }
+
+    float3 refracted = float3(sampled.rgb);
+    float baseAlpha = float(sampled.a);
     float luma = dot(refracted, float3(0.2126, 0.7152, 0.0722));
-    refracted = clamp(mix(float3(luma), refracted, 1.50) + float3(0.012 * float(base.a)), float3(0.0), float3(1.0));
+    refracted = clamp(mix(float3(luma), refracted, 1.54) + float3(0.014, 0.019, 0.030) * baseAlpha, float3(0.0), float3(1.0));
+    float outLuma = dot(refracted, float3(0.2126, 0.7152, 0.0722));
+    if (outLuma > 0.50) {
+        refracted *= (0.50 + (outLuma - 0.50) * 0.34) / outLuma;
+    }
 
-    float rimBand = clamp(min(bandWidth, 22.0), 1.0, bandWidth);
-    float rimEdge = clamp(-dist / rimBand, 0.0, 1.0);
-    float diagLight = clamp(dot(normalize(float2(-0.55, -0.83)), normal) * 0.5 + 0.5, 0.0, 1.0);
-    float rim = pow(1.0 - rimEdge, 3.2) * clamp(uFresnelAlpha, 0.0, 0.35) * mix(0.35, 1.15, diagLight);
+    float d45 = dot(baseGrad, float2(0.70710678, 0.70710678));
+    float angleGlow = pow(abs(d45), 1.35);
+    float rimDepth = clamp(-sdClamped / 8.0, 0.0, 1.0);
+    float rim = pow(1.0 - rimDepth, 2.25) * clamp(uFresnelAlpha, 0.0, 0.35) * (0.20 + 1.28 * angleGlow);
 
     float yFrac = clamp(fragCoord.y / size.y, 0.0, 1.0);
-    float topCaustic = pow(max(0.0, 1.0 - yFrac * 4.5), 2.6) * clamp(uFresnelAlpha, 0.0, 0.35) * 0.06;
+    float topCaustic = pow(max(0.0, 1.0 - yFrac * 3.2), 2.1) * clamp(uFresnelAlpha, 0.0, 0.35) * 0.08;
 
-    float2 touchDelta = fragCoord - uTouchPos;
-    float touchDist = length(touchDelta) / max(min(size.x, size.y) * 0.65, 1.0);
-    float touch = exp(-touchDist * touchDist * 4.2) * clamp(uTouchStrength, 0.0, 0.32);
+    float touchRadius = max(min(size.x, size.y) * 1.15, 1.0);
+    float touchDist = length(fragCoord - uTouchPos);
+    float touch = pow(1.0 - clamp(touchDist / touchRadius, 0.0, 1.0), 1.8) * clamp(uTouchStrength, 0.0, 0.32);
 
-    float spec = clamp(rim + topCaustic + touch, 0.0, 0.58);
+    float spec = clamp(rim + topCaustic + touch, 0.0, 0.64);
     float3 rgb = refracted + uHighlightColor.rgb * spec;
-    float alpha = clamp(float(base.a) + spec * 0.85, 0.0, 1.0);
+    float alpha = clamp(baseAlpha + spec * 0.88, 0.0, 1.0);
     return half4(clamp(rgb, float3(0.0), float3(alpha)), alpha);
 }
 """
@@ -283,6 +348,23 @@ fun Modifier.ravenTransientBlur(blurDp: Dp, motionReduced: Boolean): Modifier {
             renderEffect = RenderEffect
                 .createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP)
                 .asComposeRenderEffect()
+        }
+    }
+}
+
+/**
+ * Cached static atmospheric blur for full-bleed ambient hero/detail artwork backdrops (API 31+;
+ * zero-allocation no-op on API < 31 or when [LocalReduceTransparency] is enabled).
+ */
+@Composable
+fun Modifier.ravenAmbientArtworkBlur(radius: Dp = 28.dp): Modifier {
+    val reduceTransparency = LocalReduceTransparency.current
+    if (reduceTransparency || radius <= 0.dp || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return this
+    val cache = remember { RavenBackdropBlurCache() }
+    val clamped = radius.coerceAtMost(40.dp)
+    return graphicsLayer {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            renderEffect = cache.resolve(clamped.toPx())
         }
     }
 }

@@ -50,13 +50,14 @@ internal fun BrowseGridEffects(
         }
     }
     if (onSaveBrowsePosition != null) {
-        val currentItems by rememberUpdatedState(items)
+        val idByBrowseKey = remember(items) { items.associate { it.browseKey to it.id } }
+        val currentIdMap by rememberUpdatedState(idByBrowseKey)
         val currentPageNum by rememberUpdatedState(paging.currentPage)
         val savePosition by rememberUpdatedState(onSaveBrowsePosition)
         LaunchedEffect(gridState) {
             snapshotFlow(firstVisibleKey).distinctUntilChanged().collect { key ->
-                val anchor = currentItems.firstOrNull { it.browseKey == key } ?: return@collect
-                savePosition(anchor.id, currentPageNum)
+                val anchorId = key?.let(currentIdMap::get) ?: return@collect
+                savePosition(anchorId, currentPageNum)
             }
         }
     }

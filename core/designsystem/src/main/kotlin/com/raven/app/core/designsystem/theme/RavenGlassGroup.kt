@@ -1,6 +1,7 @@
 package com.raven.app.core.designsystem.theme
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
@@ -12,8 +13,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onLayoutRectChanged
 
 const val RAVEN_GLASS_MAX_CONCURRENT: Int = 2
 
@@ -71,7 +71,10 @@ fun Modifier.ravenGlassBackdropSource(
 ): Modifier {
     if (!enabled) return this
     return this
-        .onGloballyPositioned { coords -> state.originInRoot = coords.positionInRoot() }
+        .onLayoutRectChanged(throttleMillis = 0, debounceMillis = 0) { rect ->
+            val p = rect.positionInRoot
+            state.originInRoot = Offset(p.x.toFloat(), p.y.toFloat())
+        }
         .drawWithContent {
             state.layer.record { this@drawWithContent.drawContent() }
             state.hasRecordedContent = true
@@ -88,6 +91,36 @@ fun RavenGlassGroup(
     val budget = remember(maxActive) { RavenGlassBudget(maxActive) }
     CompositionLocalProvider(LocalRavenGlassBudget provides budget) {
         if (modifier === Modifier) content() else Box(modifier = modifier) { content() }
+    }
+}
+
+/**
+ * Records [content] into a dedicated [RavenGlassBackdropState] and exposes it exclusively to
+ * sibling floating [overlay] chrome (such as floating top bars and glass pills), guaranteeing real
+ * live backdrop refraction with zero self-layer recursion.
+ */
+@Composable
+fun RavenGlassBackdropHost(
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    silkCanvas: Boolean = true,
+    content: @Composable BoxScope.() -> Unit,
+    overlay: @Composable BoxScope.() -> Unit,
+) {
+    val reduceTransparency = LocalReduceTransparency.current
+    val backdrop = rememberRavenGlassBackdropState()
+    val active = enabled && !reduceTransparency
+    Box(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .ravenGlassBackdropSource(backdrop, active)
+                .then(if (silkCanvas) Modifier.ravenSilkAmbientCanvas() else Modifier),
+            content = content,
+        )
+        CompositionLocalProvider(LocalRavenGlassBackdrop provides if (active) backdrop else null) {
+            overlay()
+        }
     }
 }
 

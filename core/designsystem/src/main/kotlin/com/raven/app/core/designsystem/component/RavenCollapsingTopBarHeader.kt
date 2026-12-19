@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.rememberRavenVariableFontFamily
 import com.raven.app.core.designsystem.theme.tabular
 
 /**
@@ -104,13 +105,19 @@ private fun RowScope.LargeTitleTextColumn(
     subtitle: String?,
 ) {
     val colors = LocalRavenColors.current
+    val baseHeadline = MaterialTheme.typography.headlineLarge
+    val displayFamily = rememberRavenVariableFontFamily(
+        weight = (baseHeadline.fontWeight?.weight ?: 700),
+        opticalSizeSp = if (baseHeadline.fontSize.isSp) baseHeadline.fontSize.value else 26f,
+    )
+    val headlineStyle = remember(baseHeadline, displayFamily) { baseHeadline.copy(fontFamily = displayFamily) }
     Column(
         modifier = Modifier.weight(1f),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.headlineLarge,
+            style = headlineStyle,
             color = colors.inkPrimary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -144,7 +151,7 @@ fun RavenCollapsingLargeTitleTopBar(
     ambientGlowAlpha: Float = 0.12f,
     collapseFractionProvider: (() -> Float)? = null,
     navigationIcon: (@Composable () -> Unit)? = null,
-    actions: @Composable RowScope.() -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = EmptyRavenTopBarActions,
 ) {
     val readCollapse: () -> Float = {
         val raw = collapseFractionProvider?.invoke() ?: collapseFraction

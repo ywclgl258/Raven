@@ -140,7 +140,7 @@ private fun SectionHeaderAction(
         },
         interactionSource = actionInteraction,
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-        colors = ButtonDefaults.textButtonColors(contentColor = colors.inkSecondary),
+        colors = ButtonDefaults.textButtonColors(contentColor = colors.inkSecondary.copy(alpha = 0.88f)),
         modifier = Modifier
             .heightIn(min = 48.dp)
             .ravenSpringPress(interactionSource = actionInteraction),
@@ -155,7 +155,7 @@ private fun SectionHeaderAction(
             Icon(
                 imageVector = RavenIcons.AutoMirrored.KeyboardArrowRight,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(16.dp),
             )
         }
     }

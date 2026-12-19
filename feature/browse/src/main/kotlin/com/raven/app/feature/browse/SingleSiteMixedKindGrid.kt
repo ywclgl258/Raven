@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,7 +39,7 @@ internal fun SingleSiteMixedKindGrid(
     onAtTopChange: ((Boolean) -> Unit)? = null,
 ) {
     val gridState = rememberLazyStaggeredGridState()
-    val aspectRatioCache = remember(siteId) { mutableStateMapOf<String, Float>() }
+    val aspectRatioCache = remember(siteId) { LinkedHashMap<String, Float>() }
     RavenReselectScrollEffect(gridState)
     BrowseGridEffects(
         gridState, scrollResetKey = null, items, paging, onLoadNextPage, onAtTopChange,

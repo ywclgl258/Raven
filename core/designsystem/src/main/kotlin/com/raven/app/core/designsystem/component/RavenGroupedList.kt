@@ -83,7 +83,7 @@ fun RavenGroupedDivider(
 ) {
     val colors = LocalRavenColors.current
     HorizontalDivider(
-        modifier = modifier.padding(start = if (insetWithIcon) 56.dp else 16.dp),
+        modifier = modifier.padding(start = if (insetWithIcon) 60.dp else 16.dp),
         thickness = 0.5.dp,
         color = colors.hairline,
     )

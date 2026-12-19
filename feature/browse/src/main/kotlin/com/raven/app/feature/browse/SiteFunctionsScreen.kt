@@ -21,12 +21,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.RavenTopBarStyle
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.RavenRoute
@@ -109,10 +111,9 @@ private fun SiteChannelsTopBar(
         title = siteName ?: stringResource(R.string.browse_site_channels),
         subtitle = if (siteName != null) stringResource(R.string.browse_site_all_channels) else null,
         navigationIcon = {
-            RavenIconButton(onClick = navigator::navigateBack, contentDescription = stringResource(R.string.browse_site_back)) {
-                Icon(RavenIcons.AutoMirrored.ArrowBack, contentDescription = null, tint = ink)
-            }
+            RavenBackAction(onClick = navigator::navigateBack, contentDescription = stringResource(R.string.browse_site_back))
         },
+        style = RavenTopBarStyle(frosted = true),
         actions = {
             if (siteId != null && canSearch) {
                 RavenIconButton(

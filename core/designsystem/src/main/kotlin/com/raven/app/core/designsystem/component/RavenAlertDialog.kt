@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -18,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.heading
@@ -25,6 +25,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenContinuousRoundedShape
+
+private val AlertIconBadgeShape = RavenContinuousRoundedShape(15.dp)
 
 /** Modal for critical notices, prerequisite warnings, and high-risk confirmations. */
 @Composable
@@ -99,10 +102,14 @@ fun RavenAlertDialog(
 private fun RavenAlertIcon(icon: ImageVector, tint: Color, modifier: Modifier) {
     Box(
         modifier = modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .background(tint.copy(alpha = 0.14f))
-            .border(0.75.dp, tint.copy(alpha = 0.30f), CircleShape),
+            .size(50.dp)
+            .clip(AlertIconBadgeShape)
+            .background(Brush.verticalGradient(listOf(tint.copy(alpha = 0.22f), tint.copy(alpha = 0.10f))), AlertIconBadgeShape)
+            .border(
+                width = 0.6.dp,
+                brush = Brush.verticalGradient(listOf(tint.copy(alpha = 0.44f), tint.copy(alpha = 0.16f))),
+                shape = AlertIconBadgeShape,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))

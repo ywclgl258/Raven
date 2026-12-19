@@ -215,17 +215,17 @@ private fun RavenCompactPillVisualRow(
     bold: Boolean,
 ) {
     val borderModifier = if (palette.border != Color.Transparent) {
-        Modifier.border(0.5.dp, palette.border, RavenShapes.PillShape)
+        Modifier.border(0.55.dp, palette.border, RavenShapes.CapsuleShape)
     } else {
         Modifier
     }
     Row(
         modifier = Modifier
             .heightIn(min = 28.dp)
-            .clip(RavenShapes.PillShape)
+            .clip(RavenShapes.CapsuleShape)
             .background(palette.container)
             .then(borderModifier)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = 11.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {

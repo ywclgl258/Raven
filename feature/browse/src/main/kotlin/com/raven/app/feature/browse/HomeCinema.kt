@@ -36,6 +36,7 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
+import com.raven.app.core.designsystem.theme.RavenGlassBackdropHost
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteCapability
@@ -89,35 +90,26 @@ internal fun CinemaVideoHome(
             sectionCount = uiState.sections.size,
         )
     }
-    Box(modifier = Modifier.fillMaxSize()) {
-        CinemaStream(
-            actions, uiState, activeSite, navigator, listState, activeHeroIndex,
-            showSiteSwitchCard, isAudioSite, heroAmbientTint, onRestore,
-        )
-
-        // Floating frosted top bar overlaying the full-bleed Hero Banner cleanly
-        CinemaTopBar(
-            actions, uiState, activeSite, navigator, safeCoverMode, onToggleSafeCoverMode,
-            showQuickPrefsSheet, heroAmbientTint, readScrollFraction,
-        )
-
-        RavenScrollToTopButton(
-            listState = listState,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 96.dp),
-        )
-    }
-
-    if (showQuickPrefsSheet.value) {
-        val quickPrefsModel = LocalSiteQuickPrefsProvider.current?.invoke()
-        if (quickPrefsModel != null) {
-            SiteQuickPrefsSheetHost(
-                model = quickPrefsModel,
-                onDismiss = { showQuickPrefsSheet.value = false },
+    RavenGlassBackdropHost(
+        modifier = Modifier.fillMaxSize(),
+        content = {
+            CinemaStream(
+                actions, uiState, activeSite, navigator, listState, activeHeroIndex,
+                showSiteSwitchCard, isAudioSite, heroAmbientTint, onRestore,
             )
-        }
-    }
+        },
+        overlay = {
+            CinemaTopBar(
+                actions, uiState, activeSite, navigator, safeCoverMode, onToggleSafeCoverMode,
+                showQuickPrefsSheet, heroAmbientTint, readScrollFraction,
+            )
+            RavenScrollToTopButton(
+                listState = listState,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 96.dp),
+            )
+        },
+    )
+    HomeQuickPrefsSheetSlot(showQuickPrefsSheet)
 }
 
 @Composable

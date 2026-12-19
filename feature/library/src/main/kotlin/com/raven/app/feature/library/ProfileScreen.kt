@@ -1,6 +1,5 @@
 package com.raven.app.feature.library
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,6 +22,7 @@ import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 import com.raven.app.core.designsystem.component.rememberRavenLargeTitleCollapseFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenGlassBackdropHost
 import com.raven.app.core.designsystem.theme.RavenSpacing
 import org.koin.androidx.compose.koinViewModel
 
@@ -56,53 +56,54 @@ fun ProfileScreenContent(
     val readCollapseFraction: () -> Float = remember(collapseFractionState) { { collapseFractionState.value } }
     val profileSubtitle = if (uiState.isIncognito) "无痕模式" else null
 
-    Box(
+    RavenGlassBackdropHost(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.canvas)
             .testTag("profile_screen"),
-    ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("profile_list"),
-            contentPadding = PaddingValues(bottom = RavenSpacing.PageBottom + 72.dp),
-            verticalArrangement = Arrangement.spacedBy(RavenSpacing.Section),
-        ) {
-            item(key = "profile_large_title") {
-                RavenLargeTitleHeader(
-                    title = "我的",
-                    subtitle = profileSubtitle,
-                    collapseFractionProvider = readCollapseFraction,
-                )
-            }
-
-            profileActivityItems(uiState, navigator)
-        }
-
-        RavenCollapsingLargeTitleTopBar(
-            title = "我的",
-            subtitle = profileSubtitle,
-            collapseFractionProvider = readCollapseFraction,
-            ambientTint = if (uiState.isIncognito) null else colors.crimson,
-            ambientGlowAlpha = 0.10f,
-            actions = {
-                RavenIconButton(
-                    onClick = navigator::openSettings,
-                    modifier = Modifier.testTag("profile_settings_button"),
-                    contentDescription = "设置",
-                ) {
-                    Icon(
-                        imageVector = RavenIcons.Outlined.Settings,
-                        contentDescription = null,
-                        tint = colors.inkPrimary,
+        content = {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("profile_list"),
+                contentPadding = PaddingValues(bottom = RavenSpacing.PageBottom + 72.dp),
+                verticalArrangement = Arrangement.spacedBy(RavenSpacing.Section),
+            ) {
+                item(key = "profile_large_title") {
+                    RavenLargeTitleHeader(
+                        title = "我的",
+                        subtitle = profileSubtitle,
+                        collapseFractionProvider = readCollapseFraction,
                     )
                 }
-            },
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
-    }
+
+                profileActivityItems(uiState, navigator)
+            }
+        },
+        overlay = {
+            RavenCollapsingLargeTitleTopBar(
+                title = "我的",
+                subtitle = profileSubtitle,
+                collapseFractionProvider = readCollapseFraction,
+                ambientTint = if (uiState.isIncognito) null else colors.crimson,
+                ambientGlowAlpha = 0.10f,
+                actions = {
+                    RavenIconButton(
+                        onClick = navigator::openSettings,
+                        modifier = Modifier.testTag("profile_settings_button"),
+                        contentDescription = "设置",
+                    ) {
+                        Icon(
+                            imageVector = RavenIcons.Outlined.Settings,
+                            contentDescription = null,
+                            tint = colors.inkPrimary,
+                        )
+                    }
+                },
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        },
+    )
 }
 
 internal fun LibraryNavigator.continueProfileHero(hero: ProfileHeroItem) {

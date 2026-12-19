@@ -20,10 +20,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onLayoutRectChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
@@ -44,13 +44,7 @@ fun RavenGlassVariant.allowedTiers(): Set<RavenMaterialTier> = when (this) {
 }
 
 /** Optical material levels, from the most translucent to the most opaque. */
-enum class RavenMaterialTier {
-    ULTRA_THIN,
-    THIN,
-    REGULAR,
-    THICK,
-    ULTRA_THICK,
-}
+enum class RavenMaterialTier { ULTRA_THIN, THIN, REGULAR, THICK, ULTRA_THICK }
 
 /** Minimum readable ink level guaranteed over a [RavenMaterialTier] frosted surface. */
 enum class RavenInkLevel { Primary, Secondary, Tertiary }
@@ -58,16 +52,9 @@ enum class RavenInkLevel { Primary, Secondary, Tertiary }
 /** Optical gradient stops, rim alphas, blur sigma, saturation and no-blur compensation for a [RavenMaterialTier]. */
 @Immutable
 data class RavenMaterialSpec(
-    val topAlpha: Float,
-    val bottomAlpha: Float,
-    val rimTopAlpha: Float,
-    val rimBottomAlpha: Float,
-    val blurRadius: Dp,
-    val saturation: Float,
-    val tintAlpha: Float,
-    val noBlurTintAlpha: Float,
-    val noBlurRimTopAlpha: Float,
-    val minTextLevel: RavenInkLevel,
+    val topAlpha: Float, val bottomAlpha: Float, val rimTopAlpha: Float, val rimBottomAlpha: Float,
+    val blurRadius: Dp, val saturation: Float, val tintAlpha: Float, val noBlurTintAlpha: Float,
+    val noBlurRimTopAlpha: Float, val minTextLevel: RavenInkLevel,
 )
 
 @Composable
@@ -115,14 +102,7 @@ fun Modifier.ravenFrostedBackdropLayer(
     val frosted = RavenMotion.supportsOpticalFrost(reduceTransparency)
     val darkTheme = LocalRavenDarkTheme.current
     return clip(shape)
-        .opticalBackground(
-            colors = colors,
-            shape = shape,
-            spec = RavenMotion.materialSpec(tier),
-            frosted = frosted,
-            darkTheme = darkTheme,
-            noBlurLook = !RavenMotion.supportsNativeBlur(reduceTransparency = reduceTransparency),
-        )
+        .opticalBackground(colors, shape, RavenMotion.materialSpec(tier), frosted, darkTheme, !RavenMotion.supportsNativeBlur(reduceTransparency = reduceTransparency))
         .liquidGlassSpecularSheen(frosted, darkTheme)
 }
 
@@ -145,18 +125,10 @@ fun RavenFrostedBox(
     val darkTheme = LocalRavenDarkTheme.current
     val spec = RavenMotion.materialSpec(tier)
     Box(
-        modifier = modifier.clip(shape)
-            .opticalBorder(colors, shape, spec, frosted, darkTheme, borderColor, borderWidth, noBlurLook),
+        modifier = modifier.clip(shape).opticalBorder(colors, shape, spec, frosted, darkTheme, borderColor, borderWidth, noBlurLook),
         contentAlignment = contentAlignment,
     ) {
-        Box(
-            modifier = Modifier.matchParentSize().ravenFrostedBackdropLayer(
-                reduceTransparency = reduceTransparency,
-                shape = shape,
-                blurRadius = blurRadius,
-                tier = tier,
-            ),
-        )
+        Box(Modifier.matchParentSize().ravenFrostedBackdropLayer(reduceTransparency, shape, blurRadius, tier))
         content()
     }
 }
@@ -188,27 +160,48 @@ private fun Modifier.opticalBackground(
 
     val (rawTop, rawBottom) = resolveOpticalBackdropAlphas(spec, darkTheme, noBlurLook)
     val backdropScale = when {
-        !liveBackdropActive || !darkTheme -> 1f
-        variant == RavenGlassVariant.Clear -> 0.58f
-        else -> 0.72f
+        !darkTheme -> 1f
+        liveBackdropActive && variant == RavenGlassVariant.Clear -> 0.18f
+        liveBackdropActive -> 0.28f
+        variant == RavenGlassVariant.Clear -> 0.44f
+        else -> 0.56f
     }
     val topAlpha = rawTop * backdropScale
     val bottomAlpha = rawBottom * backdropScale
     val dimAlpha = resolveClearVariantDimAlpha(variant, brightBackdrop)
-    val topSurface = if (darkTheme) colors.surface2 else colors.surface3
-    val midSurface = if (darkTheme) colors.surface1 else colors.surface2
-    val base = background(
-        brush = RavenEasedGradient.vertical(
-            listOf(
-                topSurface.copy(alpha = (topAlpha * 0.88f).coerceIn(0f, 1f)),
-                midSurface.copy(alpha = topAlpha),
-                colors.surface1.copy(alpha = (topAlpha + bottomAlpha) * 0.5f),
-                colors.surface1.copy(alpha = bottomAlpha),
-                colors.canvas.copy(alpha = (bottomAlpha * 0.94f).coerceIn(0f, 1f)),
+    val base = if (darkTheme) {
+        // Smoked crystal quartz: translucent obsidian veil + subtle frosted-white meniscus luminance.
+        val frostAlpha = if (liveBackdropActive) 0.052f else 0.072f
+        background(
+            brush = RavenEasedGradient.vertical(
+                listOf(
+                    colors.canvas.copy(alpha = (topAlpha * 0.88f).coerceIn(0f, 1f)),
+                    colors.surface1.copy(alpha = topAlpha),
+                    colors.canvas.copy(alpha = (topAlpha + bottomAlpha) * 0.5f),
+                    colors.canvas.copy(alpha = bottomAlpha),
+                ),
             ),
-        ),
-        shape = shape,
-    )
+            shape = shape,
+        ).background(
+            brush = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = frostAlpha),
+                0.55f to Color.White.copy(alpha = frostAlpha * 0.48f),
+                1f to Color.White.copy(alpha = frostAlpha * 0.68f),
+            ),
+            shape = shape,
+        )
+    } else {
+        background(
+            brush = RavenEasedGradient.vertical(
+                listOf(
+                    colors.surface3.copy(alpha = (topAlpha * 0.84f).coerceIn(0f, 1f)),
+                    colors.surface2.copy(alpha = topAlpha),
+                    colors.surface1.copy(alpha = bottomAlpha),
+                ),
+            ),
+            shape = shape,
+        )
+    }
     return if (dimAlpha > 0f) base.background(colors.canvas.copy(alpha = dimAlpha), shape) else base
 }
 
@@ -260,7 +253,10 @@ fun RavenGlassSurface(
     val hasBackdrop = liveGlass && frosted && backdrop != null
     Box(
         modifier = modifier
-            .onGloballyPositioned { surfaceOriginHolder.value = it.positionInRoot() }
+            .onLayoutRectChanged(throttleMillis = 0, debounceMillis = 0) { rect ->
+                val p = rect.positionInRoot
+                surfaceOriginHolder.value = Offset(p.x.toFloat(), p.y.toFloat())
+            }
             .ravenMotionFrameRate(active = !motionReduced && refraction.isAnimating(), withLayer = false)
             .then(if (liveGlass) Modifier.ravenElevation(RavenElevationLevel.Chrome, cornerRadius = refractionCornerRadius) else Modifier)
             .clip(shape)
@@ -268,27 +264,16 @@ fun RavenGlassSurface(
         contentAlignment = contentAlignment,
     ) {
         if (liveGlass) {
-            val sampledBackdrop = if (frosted && backdrop != null) {
-                Modifier.clipToBounds().drawBehind {
-                    if (!backdrop.hasRecordedContent) return@drawBehind
-                    val origin = surfaceOriginHolder.value
-                    clipRect(0f, 0f, size.width, size.height) {
-                        translate(left = backdrop.originInRoot.x - origin.x, top = backdrop.originInRoot.y - origin.y) {
-                            drawLayer(backdrop.layer)
-                        }
-                    }
-                }
-            } else {
-                Modifier
-            }
+            val sampledBackdrop = rememberSampledBackdropModifier(frosted, backdrop, surfaceOriginHolder)
+            val lensBlur = if (hasBackdrop) resolveLiveLensBlurRadius(variant, tier) else 0.dp
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .ravenGlassRefractionLayer(refraction, refractionCornerRadius, colors.lightRimTop, blurRadius = if (hasBackdrop) spec.blurRadius else 0.dp)
+                    .ravenGlassRefractionLayer(refraction, refractionCornerRadius, colors.lightRimTop, lensBlur)
                     .clip(shape)
                     .then(sampledBackdrop)
                     .opticalBackground(colors, shape, spec, frosted, darkTheme, noBlurLook, variant, brightBackdrop, hasBackdrop)
-                    .liquidGlassSpecularSheen(frosted, darkTheme)
+                    .liquidGlassSpecularSheen(frosted, darkTheme, cornerRadius = refractionCornerRadius)
                     .opticalBorder(colors, shape, spec, frosted, darkTheme, borderColor, borderWidth, noBlurLook),
             )
         } else {
@@ -298,9 +283,38 @@ fun RavenGlassSurface(
     }
 }
 
+private fun rememberSampledBackdropModifier(
+    frosted: Boolean,
+    backdrop: RavenGlassBackdropState?,
+    originHolder: OffsetHolder,
+): Modifier {
+    if (!frosted || backdrop == null) return Modifier
+    return Modifier.clipToBounds().drawBehind {
+        if (!backdrop.hasRecordedContent) return@drawBehind
+        val origin = originHolder.value
+        val dx = backdrop.originInRoot.x - origin.x
+        val dy = backdrop.originInRoot.y - origin.y
+        clipRect(0f, 0f, size.width, size.height) {
+            if (dx >= size.width * 0.5f) {
+                // Floating side-rail island: mirror-bleed live content past its 28dp screen margin.
+                translate(left = size.width + 28.dp.toPx(), top = dy) {
+                    scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero) { drawLayer(backdrop.layer) }
+                }
+            } else {
+                translate(left = dx, top = dy) { drawLayer(backdrop.layer) }
+            }
+        }
+    }
+}
+
+private fun resolveLiveLensBlurRadius(variant: RavenGlassVariant, tier: RavenMaterialTier): Dp = when {
+    variant == RavenGlassVariant.Clear -> 3.dp
+    tier == RavenMaterialTier.THICK || tier == RavenMaterialTier.ULTRA_THICK -> 12.dp
+    else -> 6.5.dp
+}
+
 private class OffsetHolder {
-    @Volatile
-    var value: Offset = Offset.Zero
+    @Volatile var value: Offset = Offset.Zero
 }
 
 @Immutable
@@ -342,10 +356,10 @@ private fun Modifier.opticalBorder(
     return if (stops.top == stops.bottom) {
         border(borderWidth, stops.top, shape)
     } else {
-        val mid = stops.top.copy(alpha = (stops.bottom.alpha * 0.65f).coerceAtLeast(0.05f))
+        val sideFade = stops.top.copy(alpha = (stops.bottom.alpha * 0.28f).coerceAtLeast(0.03f))
         border(
             width = borderWidth,
-            brush = Brush.verticalGradient(0f to stops.top, 0.45f to mid, 0.80f to mid, 1f to stops.bottom),
+            brush = Brush.linearGradient(0f to stops.top, 0.38f to sideFade, 0.72f to sideFade, 1f to stops.bottom),
             shape = shape,
         )
     }
@@ -380,11 +394,7 @@ internal fun ambientHeroGlowBrush(
     val clampedAlpha = RavenMotion.clampAmbientGlowAlpha(alpha)
     if (reduceTransparency || motionReduced || tint == null || clampedAlpha <= 0f) return null
     return Brush.radialGradient(
-        colors = listOf(
-            tint.copy(alpha = clampedAlpha),
-            tint.copy(alpha = clampedAlpha * 0.35f),
-            Color.Transparent,
-        ),
+        colors = listOf(tint.copy(alpha = clampedAlpha), tint.copy(alpha = clampedAlpha * 0.35f), Color.Transparent),
         center = Offset(x = size.width * ambientHeroGlowCenterXFraction(pageIndex), y = size.height * 0.18f),
         radius = maxOf(size.width, size.height).coerceAtLeast(1f) * 0.85f,
     )

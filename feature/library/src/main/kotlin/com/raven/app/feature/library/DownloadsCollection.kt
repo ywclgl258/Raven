@@ -1,6 +1,5 @@
 package com.raven.app.feature.library
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,7 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import com.raven.app.core.designsystem.component.RavenDownloadListSkeleton
-import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.ravenSilkAmbientCanvas
 import kotlinx.coroutines.flow.Flow
 import java.io.Serializable
 
@@ -91,11 +90,10 @@ internal fun DownloadsContent(
     scrollState: DownloadsScrollState,
     controls: DownloadsScreenControls,
 ) {
-    val colors = LocalRavenColors.current
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.canvas)
+            .then(if (embedded) Modifier else Modifier.ravenSilkAmbientCanvas())
             .testTag("downloads_screen"),
     ) {
         DownloadsCollection(

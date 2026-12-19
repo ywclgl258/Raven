@@ -3,12 +3,11 @@ package com.raven.app.feature.browse
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import com.raven.app.core.designsystem.component.RavenIconButton
+import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.RavenTopBarStyle
-import com.raven.app.core.designsystem.icon.RavenIcons
 
 @Composable
 internal fun ExploreToolbar(
@@ -26,7 +25,7 @@ internal fun ExploreToolbar(
     RavenTopBar(
         title = titleOverride ?: site?.displayName ?: "探索站点",
         navigationIcon = if (state.isBrowsing) {
-            { RavenIconButton(icon = RavenIcons.AutoMirrored.ArrowBack, contentDescription = "返回发现", onClick = actions.onCloseResults) }
+            { RavenBackAction(contentDescription = "返回发现", onClick = actions.onCloseResults) }
         } else null,
         titleContent = site?.takeUnless { expanded || titleOverride != null }?.let {
             {

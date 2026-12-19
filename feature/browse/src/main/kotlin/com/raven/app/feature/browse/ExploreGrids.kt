@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -116,7 +115,7 @@ internal fun ExploreGalleryGrid(
     gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
     topContentPadding: Dp = 12.dp,
 ) {
-    val aspectRatioCache = remember(siteId) { mutableStateMapOf<String, Float>() }
+    val aspectRatioCache = remember(siteId) { LinkedHashMap<String, Float>() }
     RavenReselectScrollEffect(gridState)
     BrowseGridEffects(
         gridState, scrollResetKey, items, paging,

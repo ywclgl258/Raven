@@ -2,6 +2,7 @@ package com.raven.app.core.designsystem.component
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -39,8 +40,6 @@ import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
-import com.raven.app.core.designsystem.theme.selectionFill
-import com.raven.app.core.designsystem.theme.selectionInkOn
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.sqrt
@@ -138,9 +137,16 @@ private fun RavenSwitchTrack(checked: Boolean, enabled: Boolean, interactionSour
     val target = if (checked) 1f else 0f
     val position = remember { Animatable(target) }
     val stretch = remember { Animatable(0f) }
+    val pressStretch by animateFloatAsState(
+        targetValue = if (pressed && enabled && !motionReduced) 0.52f else 0f,
+        animationSpec = if (motionReduced) snap() else spring(dampingRatio = 0.80f, stiffness = 680f),
+        label = "ravenSwitchPressStretch",
+    )
+    val activeTrackFill = if (enabled) colors.crimsonFill else colors.crimsonFill.copy(alpha = 0.42f)
+    val inactiveTrackFill = if (enabled) colors.surface2 else colors.surface1
     val trackColor = animateColorAsState(
-        targetValue = colors.selectionFill(active = checked, enabled = enabled, inactiveFill = colors.surface2),
-        animationSpec = if (motionReduced) snap() else tween(SWITCH_TRACK_DURATION_MS),
+        targetValue = if (checked) activeTrackFill else inactiveTrackFill,
+        animationSpec = if (motionReduced) snap() else tween(SWITCH_TRACK_DURATION_MS, easing = RavenMotion.FluidEaseOut),
         label = "ravenSwitchTrack",
     )
     LaunchedEffect(target, motionReduced) {
@@ -151,8 +157,8 @@ private fun RavenSwitchTrack(checked: Boolean, enabled: Boolean, interactionSour
         }
         if (position.value != target) {
             coroutineScope {
-                launch { stretch.animateTo(1f, tween(SWITCH_STRETCH_DURATION_MS)) }
-                position.animateTo(target, tween(SWITCH_TRAVEL_DURATION_MS, easing = RavenMotion.HarmonyStandardEasing))
+                launch { stretch.animateTo(1f, tween(SWITCH_STRETCH_DURATION_MS, easing = RavenMotion.FluidEaseOut)) }
+                position.animateTo(target, spring(dampingRatio = 0.82f, stiffness = 520f, visibilityThreshold = 0.002f))
             }
         }
         if (stretch.value != 0f) stretch.animateTo(0f, switchRecoil)
@@ -161,70 +167,78 @@ private fun RavenSwitchTrack(checked: Boolean, enabled: Boolean, interactionSour
     Canvas(
         modifier = Modifier
             .size(SwitchTrackWidth, SwitchTrackHeight)
-            .ravenMotionFrameRate(active = !motionReduced && (position.isRunning || stretch.isRunning)),
+            .ravenMotionFrameRate(active = !motionReduced && (position.isRunning || stretch.isRunning || pressStretch > 0.01f)),
     ) {
         val progress = if (motionReduced) target else position.value
         val border = when {
             !enabled -> colors.hairline
             focused -> colors.inkPrimary
-            checked -> colors.crimson
+            checked -> colors.crimson.copy(alpha = 0.55f)
             else -> colors.controlStroke
         }
         val fill = trackColor.value
         drawSwitchTrack(fill, border, focused && enabled)
+        val combinedStretch = if (motionReduced) 0f else maxOf(stretch.value, pressStretch)
         val thumb = computeRavenSwitchThumbBounds(
             trackWidthPx = size.width,
             trackHeightPx = size.height,
             insetPx = SwitchThumbInset.toPx(),
             checkedProgress = if (isRtl) 1f - progress else progress,
-            stretchFraction = if (motionReduced) 0f else stretch.value,
+            stretchFraction = combinedStretch,
         )
-        drawSwitchThumb(thumb, fill, enabled, pressed && !reduceTransparency, colors)
+        drawSwitchThumb(thumb, enabled, pressed && !reduceTransparency, reduceTransparency, colors)
     }
 }
 
 private fun DrawScope.drawSwitchThumb(
     thumb: RavenSwitchThumbGeometry,
-    fill: Color,
     enabled: Boolean,
     transientClearGlass: Boolean,
+    reduceTransparency: Boolean,
     colors: com.raven.app.core.designsystem.theme.RavenExtendedColors,
 ) {
-    if (!transientClearGlass) {
+    val topLeft = Offset(thumb.leftPx, thumb.topPx)
+    val thumbSize = Size(thumb.widthPx, thumb.heightPx)
+    val corner = CornerRadius(thumb.cornerRadiusPx)
+    if (enabled && !reduceTransparency) {
         drawRoundRect(
-            color = colors.selectionInkOn(fill, enabled),
-            topLeft = Offset(thumb.leftPx, thumb.topPx),
-            size = Size(thumb.widthPx, thumb.heightPx),
-            cornerRadius = CornerRadius(thumb.cornerRadiusPx),
+            color = Color.Black.copy(alpha = if (transientClearGlass) 0.20f else 0.28f),
+            topLeft = Offset(thumb.leftPx, thumb.topPx + 1.2.dp.toPx()),
+            size = thumbSize,
+            cornerRadius = corner,
         )
+    }
+    if (!transientClearGlass) {
+        val beadColor = if (enabled) Color.White else colors.inkTertiary
+        drawRoundRect(color = beadColor, topLeft = topLeft, size = thumbSize, cornerRadius = corner)
         return
     }
     drawRoundRect(
         brush = Brush.verticalGradient(
             colors = listOf(
-                colors.surface3.copy(alpha = 0.44f),
-                colors.surface2.copy(alpha = 0.30f),
-                colors.surface1.copy(alpha = 0.40f),
+                Color.White.copy(alpha = 0.78f),
+                Color.White.copy(alpha = 0.44f),
+                Color.White.copy(alpha = 0.58f),
             ),
             startY = thumb.topPx,
             endY = thumb.topPx + thumb.heightPx,
         ),
-        topLeft = Offset(thumb.leftPx, thumb.topPx),
-        size = Size(thumb.widthPx, thumb.heightPx),
-        cornerRadius = CornerRadius(thumb.cornerRadiusPx),
+        topLeft = topLeft,
+        size = thumbSize,
+        cornerRadius = corner,
     )
     drawRoundRect(
-        color = colors.lightRimTop.copy(alpha = 0.20f),
-        topLeft = Offset(thumb.leftPx + 0.75.dp.toPx(), thumb.topPx + 0.75.dp.toPx()),
-        size = Size(thumb.widthPx - 1.5.dp.toPx(), thumb.heightPx - 1.5.dp.toPx()),
-        cornerRadius = CornerRadius(thumb.cornerRadiusPx),
-        style = Stroke(1.dp.toPx()),
+        color = Color.White.copy(alpha = 0.65f),
+        topLeft = Offset(thumb.leftPx + 0.4.dp.toPx(), thumb.topPx + 0.4.dp.toPx()),
+        size = Size((thumb.widthPx - 0.8.dp.toPx()).coerceAtLeast(0f), (thumb.heightPx - 0.8.dp.toPx()).coerceAtLeast(0f)),
+        cornerRadius = corner,
+        style = Stroke(0.8.dp.toPx()),
     )
 }
 
 private fun DrawScope.drawSwitchTrack(fill: Color, border: Color, focused: Boolean) {
     drawRoundRect(color = fill, cornerRadius = CornerRadius(size.minDimension * 0.5f))
-    val stroke = (if (focused) 1.5.dp else 1.dp).toPx()
+    val stroke = (if (focused) 1.5.dp else 0.75.dp).toPx()
     if (size.minDimension <= stroke) return
     drawRoundRect(
         color = border,

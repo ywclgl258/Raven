@@ -1,6 +1,5 @@
 package com.raven.app.feature.browse
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -27,7 +26,6 @@ import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.RavenSnackbarTone
 import com.raven.app.core.designsystem.component.RavenTutorialStep
 import com.raven.app.core.designsystem.icon.RavenIcons
-import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -66,11 +64,9 @@ internal fun HomeDestination(
     actionMessage: BrowseActionMessage?,
     onDismissActionMessage: (Long) -> Unit,
 ) {
-    val colors = LocalRavenColors.current
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.canvas)
             .testTag("browse_home_screen"),
     ) {
         HomeActionMessage(actionMessage, onDismissActionMessage)

@@ -93,7 +93,7 @@ fun RavenStyledTextField(
     val isError = !config.errorText.isNullOrBlank() || config.state == RavenTextFieldState.Error
     var passwordVisible by rememberSaveable(variant) { mutableStateOf(false) }
 
-    val shape = if (variant == RavenTextFieldVariant.SingleLine) RavenShapes.PillShape else RavenShapes.ControlShape
+    val shape = if (variant == RavenTextFieldVariant.SingleLine) RavenShapes.CapsuleShape else RavenShapes.ControlShape
     val containerColor = if (isDisabled || isReadOnly) colors.surface1 else colors.surface2
     val stateSemantics = Modifier.semantics {
         if (isDisabled) stateDescription = "不可编辑" else if (isReadOnly) stateDescription = "只读"

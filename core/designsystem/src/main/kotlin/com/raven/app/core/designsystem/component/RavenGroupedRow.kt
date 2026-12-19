@@ -30,6 +30,7 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
+import com.raven.app.core.designsystem.theme.RavenMotion
 
 /**
  * Apple HIG inset grouped list row supporting optional leading icon badge, title, subtitle,
@@ -101,7 +102,7 @@ private fun rememberGroupedRowBackdropColor(
             hovered || focused -> colors.surface2.copy(alpha = 0.42f)
             else -> Color.Transparent
         },
-        animationSpec = if (motionReduced) snap() else tween(durationMillis = 120),
+        animationSpec = if (motionReduced) snap() else tween(durationMillis = 135, easing = RavenMotion.FluidEaseOut),
         label = "ravenGroupedRowPressHighlight",
     )
 }

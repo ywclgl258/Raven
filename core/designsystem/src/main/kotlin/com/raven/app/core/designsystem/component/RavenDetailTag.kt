@@ -8,11 +8,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.style.TextOverflow
@@ -21,7 +25,6 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.designsystem.theme.RavenTypography
 import com.raven.app.core.model.TagRef
 
@@ -44,22 +47,35 @@ fun RavenDetailTag(
     val colors = LocalRavenColors.current
     val marker = colors.tagMarker(tag)
     val active = selected == true
-    val background = if (active) colors.primaryCtaContainer else marker.copy(alpha = 0.14f).compositeOver(colors.surface1)
+    val background = if (active) colors.primaryCtaContainer else marker.copy(alpha = 0.11f).compositeOver(colors.surface1)
     val ink = if (active) colors.primaryCtaInk else colors.inkPrimary
-    val shape = RavenShapes.BadgeShape
+    val shape = RavenShapes.PillShape
+    val borderBrush = remember(active, marker, background, colors.lightRimTop) {
+        if (active) {
+            Brush.verticalGradient(listOf(colors.lightRimTop, colors.lightRimTop))
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    marker.copy(alpha = 0.36f).compositeOver(background),
+                    marker.copy(alpha = 0.16f).compositeOver(background),
+                ),
+            )
+        }
+    }
     val face = @Composable {
         Row(
             modifier = Modifier.heightIn(min = 34.dp)
+                .clip(shape)
                 .background(background, shape)
-                .border(0.5.dp, marker.copy(alpha = 0.48f).compositeOver(background), shape)
-                .padding(horizontal = 10.dp, vertical = 7.dp),
+                .border(0.6.dp, borderBrush, shape)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             if (active) {
                 Icon(RavenIcons.Filled.NotificationsActive, contentDescription = null, Modifier.size(15.dp), tint = ink)
             } else {
-                Box(Modifier.size(8.dp).background(marker))
+                Box(Modifier.size(6.5.dp).clip(CircleShape).background(marker))
             }
             Text(
                 text = label.ifBlank { tag.slug },

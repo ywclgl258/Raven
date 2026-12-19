@@ -1,7 +1,6 @@
 package com.raven.app.feature.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -49,6 +48,7 @@ import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.rememberRavenListDetailMetrics
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.ravenSilkAmbientCanvas
 import com.raven.app.core.designsystem.theme.RavenSpacing
 import java.util.Locale
 import kotlinx.coroutines.flow.filterNotNull
@@ -85,7 +85,7 @@ internal fun SettingsPageLayout(
         detailState.requestScrollToItem(0)
     }
     SettingsFeedbackEffect(content)
-    BoxWithConstraints(modifier.fillMaxSize().background(LocalRavenColors.current.canvas).testTag("settings_screen")) {
+    BoxWithConstraints(modifier.fillMaxSize().ravenSilkAmbientCanvas().testTag("settings_screen")) {
         val expanded = rememberRavenListDetailMetrics().expanded
         val compactGroup = selectedGroup.takeUnless { expanded || query.isNotBlank() }
         val active = if (expanded) selectedGroup?.takeIf { it in groups } ?: groups.firstOrNull() else compactGroup

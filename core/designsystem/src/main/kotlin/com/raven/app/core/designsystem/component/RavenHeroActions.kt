@@ -35,11 +35,13 @@ import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenElevationLevel
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenFrostedBox
 import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenElevation
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 
 @Composable
@@ -72,7 +74,7 @@ private fun RowScope.HeroPlayButton(label: String, onClick: () -> Unit) {
             onClick()
         },
         interactionSource = interaction,
-        shape = RavenShapes.PillShape,
+        shape = RavenShapes.CapsuleShape,
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = colors.primaryCtaContainer,
@@ -104,7 +106,7 @@ private fun RowScope.HeroWatchLaterButton(label: String, saved: Boolean, onClick
     val feedback = LocalRavenFeedback.current
     val interaction = remember { MutableInteractionSource() }
     RavenFrostedBox(
-        shape = RavenShapes.PillShape,
+        shape = RavenShapes.CapsuleShape,
         reduceTransparency = LocalReduceTransparency.current,
         borderColor = colors.rimHighlight,
         borderWidth = 0.75.dp,
@@ -156,6 +158,7 @@ private fun Modifier.heroActionModifier(interaction: MutableInteractionSource): 
     val focused by interaction.collectIsFocusedAsState()
     return this
         .heightIn(min = 48.dp)
-        .ravenFocusRing(focused = focused, shape = RavenShapes.PillShape)
+        .ravenElevation(RavenElevationLevel.Control, cornerRadius = 24.dp)
+        .ravenFocusRing(focused = focused, shape = RavenShapes.CapsuleShape)
         .ravenSpringPress(interactionSource = interaction)
 }

@@ -26,10 +26,12 @@ import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphGlyph
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
-import com.raven.app.core.designsystem.theme.RavenFrostedBox
+import com.raven.app.core.designsystem.theme.RavenGlassSurface
+import com.raven.app.core.designsystem.theme.RavenGlassVariant
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenInteractiveLight
+import com.raven.app.core.designsystem.theme.ravenLiquidGlassPress
 
 @Composable
 internal fun SiteSwitcherPillContent(
@@ -40,21 +42,21 @@ internal fun SiteSwitcherPillContent(
 ) {
     Row(
         modifier = Modifier
-            .heightIn(min = 36.dp)
+            .heightIn(min = 38.dp)
             .clearAndSetSemantics {}
-            .padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 12.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(6.dp)
+                .size(6.5.dp)
                 .clip(CircleShape)
                 .background(kindDotColor),
         )
         RavenMorphIcon(
             glyph = kindGlyph,
-            tint = colors.inkSecondary,
+            tint = colors.inkPrimary.copy(alpha = 0.85f),
             size = 15.dp,
             strokeWidth = 1.5.dp,
             springPreset = MorphSpringPreset.SNAPPY,
@@ -69,7 +71,7 @@ internal fun SiteSwitcherPillContent(
         )
         RavenMorphIcon(
             glyph = RavenMorphIcons.ChevronDown,
-            tint = colors.inkSecondary,
+            tint = colors.inkPrimary.copy(alpha = 0.78f),
             size = 18.dp,
         )
     }
@@ -83,56 +85,30 @@ internal fun SiteSwitcherPillSurface(
     colors: RavenExtendedColors,
     content: @Composable () -> Unit,
 ) {
-    if (frosted) {
-        RavenFrostedBox(
-            shape = RavenShapes.PillShape,
-            reduceTransparency = reduceTransparency,
-            borderColor = colors.lightRimTop,
-            tier = RavenMaterialTier.ULTRA_THIN,
-        ) {
-            Box(
-                modifier = Modifier.ravenInteractiveLight(
-                    interactionSource = interactionSource,
-                    shape = RavenShapes.PillShape,
-                    glowColor = colors.interactiveGlow,
-                ),
-            ) {
-                content()
-            }
-        }
-    } else {
-        val pillSurfaceBrush = remember(colors.surface3, colors.surface2, colors.surface1, reduceTransparency) {
-            if (reduceTransparency) {
-                Brush.verticalGradient(listOf(colors.surface2, colors.surface2))
-            } else {
-                Brush.linearGradient(
-                    0f to colors.surface3.copy(alpha = 0.72f),
-                    0.5f to colors.surface2.copy(alpha = 0.62f),
-                    1f to colors.surface1.copy(alpha = 0.76f),
-                )
-            }
-        }
-        val pillRimBrush = remember(colors.outlineSubtle, reduceTransparency) {
-            if (reduceTransparency) {
-                Brush.verticalGradient(listOf(colors.outlineSubtle, colors.outlineSubtle))
-            } else {
-                Brush.linearGradient(
-                    0f to Color.White.copy(alpha = 0.44f),
-                    0.48f to Color.White.copy(alpha = 0.12f),
-                    1f to Color.White.copy(alpha = 0.24f),
-                )
-            }
-        }
+    if (reduceTransparency) {
         Box(
             modifier = Modifier
-                .clip(RavenShapes.PillShape)
-                .background(pillSurfaceBrush)
-                .ravenInteractiveLight(
-                    interactionSource = interactionSource,
-                    shape = RavenShapes.PillShape,
-                    glowColor = colors.interactiveGlow,
-                )
-                .border(width = 0.75.dp, brush = pillRimBrush, shape = RavenShapes.PillShape),
+                .clip(RavenShapes.CapsuleShape)
+                .background(colors.surface2, RavenShapes.CapsuleShape)
+                .border(1.dp, colors.outlineSubtle, RavenShapes.CapsuleShape),
+        ) { content() }
+        return
+    }
+    RavenGlassSurface(
+        modifier = Modifier.ravenLiquidGlassPress(interactionSource = interactionSource, swellScale = 1.045f),
+        variant = if (frosted) RavenGlassVariant.Clear else RavenGlassVariant.Regular,
+        tier = if (frosted) RavenMaterialTier.THIN else RavenMaterialTier.REGULAR,
+        shape = RavenShapes.CapsuleShape,
+        borderColor = colors.lightRimTop,
+        borderWidth = 0.55.dp,
+        refractionCornerRadius = 24.dp,
+    ) {
+        Box(
+            modifier = Modifier.ravenInteractiveLight(
+                interactionSource = interactionSource,
+                shape = RavenShapes.CapsuleShape,
+                glowColor = colors.interactiveGlow,
+            ),
         ) {
             content()
         }

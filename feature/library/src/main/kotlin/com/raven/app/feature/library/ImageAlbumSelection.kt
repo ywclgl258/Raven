@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenFloatingToolbar
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenToolbarAction
@@ -89,11 +90,7 @@ internal fun ImageAlbumContent(
                 RavenTopBar(
                     title = "单图收藏",
                     subtitle = "共 ${uiState.items.size} / ${uiState.totalCount} 张",
-                    navigationIcon = {
-                        RavenIconButton(onClick = navigator::navigateBack, contentDescription = "返回") {
-                            Icon(RavenIcons.AutoMirrored.ArrowBack, contentDescription = null, tint = colors.inkPrimary)
-                        }
-                    },
+                    navigationIcon = { RavenBackAction(onClick = navigator::navigateBack) },
                     actions = {
                         if (uiState.totalCount > 0) ImageFavoritesClearButton(confirmClear, enabled = !isExporting)
                     },

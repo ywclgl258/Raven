@@ -1,11 +1,15 @@
 package com.raven.app.core.designsystem.component
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.captionBar
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -22,17 +26,14 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteDefaul
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItemColors
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
@@ -50,6 +52,7 @@ import com.raven.app.core.designsystem.theme.RavenGlassSurface
 import com.raven.app.core.designsystem.theme.RavenGlassVariant
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.ravenFrostedBackdropLayer
+import com.raven.app.core.designsystem.theme.rememberRavenVariableFontFamily
 import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
 
 @Composable
@@ -116,15 +119,15 @@ private fun RavenFloatingGlassRailHost(
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
     Box(
-        modifier = safetyModifier.padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 12.dp),
-        contentAlignment = Alignment.TopCenter,
+        modifier = safetyModifier.fillMaxHeight().padding(start = 12.dp, end = 6.dp, top = 16.dp, bottom = 16.dp),
+        contentAlignment = Alignment.Center,
     ) {
         RavenGlassSurface(
             variant = RavenGlassVariant.Regular,
             tier = RavenMaterialTier.REGULAR,
             shape = FloatingNavCapsuleShape,
             borderColor = if (reduceTransparency) colors.outlineSubtle else colors.lightRimTop,
-            borderWidth = 0.85.dp,
+            borderWidth = 0.55.dp,
             refractionCornerRadius = 32.dp,
         ) {
             content()
@@ -215,11 +218,20 @@ private fun ravenNavigationItemColors(
 
 @Composable
 internal fun RavenNavDestinationLabel(label: String, selected: Boolean) {
+    val base = MaterialTheme.typography.labelSmall
+    val family = rememberRavenVariableFontFamily(
+        weight = if (selected) 625 else 500,
+        opticalSizeSp = if (base.fontSize.isSp) base.fontSize.value else 11f,
+    )
+    val style = remember(base, family, selected) {
+        base.copy(
+            fontFamily = family,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+        )
+    }
     Text(
         text = label,
-        style = MaterialTheme.typography.labelSmall.copy(
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-        ),
+        style = style,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
@@ -251,73 +263,31 @@ internal fun Modifier.ravenNavItemModifier(
 internal fun RavenNavDestinationIcon(
     destination: RavenTopDestination,
     selected: Boolean,
-    layoutType: NavigationSuiteType,
-    indicatorBorderColor: Color,
+    @Suppress("UNUSED_PARAMETER") layoutType: NavigationSuiteType,
+    @Suppress("UNUSED_PARAMETER") indicatorBorderColor: Color,
 ) {
-    val colors = LocalRavenColors.current
-    val reduceTransparency = LocalReduceTransparency.current
+    val motionReduced = LocalMotionReduced.current
     val (outline, active) = navigationGlyphs.getValue(destination)
-    val showDroplet = selected &&
-        layoutType != NavigationSuiteType.NavigationDrawer &&
-        (!reduceTransparency || indicatorBorderColor != Color.Transparent)
-    val capsuleBorderModifier = if (showDroplet) {
-        Modifier.navActiveDropletDecoration(colors, layoutType, reduceTransparency, indicatorBorderColor)
-    } else {
-        Modifier
-    }
+    val activePop by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = if (motionReduced) snap() else spring(dampingRatio = 0.58f, stiffness = 520f),
+        label = "ravenNavIconPop",
+    )
     RavenMorphIcon(
         glyph = if (selected) active else outline,
-        size = 24.dp,
-        strokeWidth = 2.dp,
+        size = 22.dp,
+        strokeWidth = 1.9.dp,
         springPreset = MorphSpringPreset.SNAPPY,
         contentDescription = null,
-        modifier = capsuleBorderModifier,
-    )
-}
-
-private fun Modifier.navActiveDropletDecoration(
-    colors: RavenExtendedColors,
-    layoutType: NavigationSuiteType,
-    reduceTransparency: Boolean,
-    indicatorBorderColor: Color,
-): Modifier {
-    val pillWidth = if (layoutType == NavigationSuiteType.NavigationBar) 60.dp else 56.dp
-    return drawWithCache {
-        val w = pillWidth.toPx()
-        val h = 32.dp.toPx()
-        val strokePx = (if (reduceTransparency) 1.dp else 0.75.dp).toPx()
-        val topLeft = Offset((size.width - w) * 0.5f, (size.height - h) * 0.5f)
-        val pillSize = Size(w, h)
-        val corner = CornerRadius(h * 0.5f, h * 0.5f)
-        val dropletSheen = if (reduceTransparency) null else Brush.linearGradient(
-            0f to Color.White.copy(alpha = 0.26f),
-            0.55f to Color.White.copy(alpha = 0.06f),
-            1f to Color.Transparent,
-            start = topLeft,
-            end = Offset(topLeft.x + w, topLeft.y + h),
-        )
-        val rimBrush = if (reduceTransparency) null else Brush.linearGradient(
-            0f to Color.White.copy(alpha = 0.52f),
-            0.45f to Color.White.copy(alpha = 0.14f),
-            1f to Color.White.copy(alpha = 0.28f),
-            start = topLeft,
-            end = Offset(topLeft.x + w, topLeft.y + h),
-        )
-        onDrawBehind {
-            if (reduceTransparency) {
-                if (layoutType == NavigationSuiteType.NavigationBar) {
-                    drawRoundRect(color = colors.surface3, topLeft = topLeft, size = pillSize, cornerRadius = corner)
-                }
-                drawRoundRect(indicatorBorderColor, topLeft, pillSize, corner, style = Stroke(width = strokePx))
-            } else {
-                if (layoutType == NavigationSuiteType.NavigationBar) {
-                    drawRoundRect(Color.White.copy(alpha = 0.14f), topLeft, pillSize, corner)
-                }
-                dropletSheen?.let { drawRoundRect(brush = it, topLeft = topLeft, size = pillSize, cornerRadius = corner) }
-                rimBrush?.let { drawRoundRect(brush = it, topLeft = topLeft, size = pillSize, cornerRadius = corner, style = Stroke(width = strokePx)) }
+        modifier = Modifier.graphicsLayer {
+            if (!motionReduced) {
+                val s = 1f + 0.08f * activePop
+                scaleX = s
+                scaleY = s
+                translationY = -0.8.dp.toPx() * activePop
             }
-        }
-    }
+        },
+    )
 }
 
 private val navigationGlyphs = mapOf(

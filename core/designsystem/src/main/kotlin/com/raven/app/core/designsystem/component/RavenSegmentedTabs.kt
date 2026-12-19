@@ -81,9 +81,9 @@ fun <T> RavenSegmentedTabs(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RavenShapes.PillShape)
-            .background(if (reduceTransparency) colors.surface1 else colors.surface1.copy(alpha = 0.76f))
-            .border(0.6.dp, trackBorderBrush, RavenShapes.PillShape),
+            .clip(RavenShapes.CapsuleShape)
+            .background(if (reduceTransparency) colors.surface1 else Color.White.copy(alpha = 0.055f))
+            .border(0.55.dp, trackBorderBrush, RavenShapes.CapsuleShape),
     ) {
         val viewportPx = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
         val canUseCompactWidth = items.size == 2 || (items.size >= 5 && density.fontScale <= 1.15f)

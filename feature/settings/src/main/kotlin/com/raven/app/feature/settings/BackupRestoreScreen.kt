@@ -148,7 +148,7 @@ private fun rememberBackupDocumentActions(viewModel: BackupRestoreViewModel, rev
 private fun BackupOwnerRequired(navigator: SettingsNavigator, modifier: Modifier) {
     val colors = LocalRavenColors.current
     Column(modifier.fillMaxSize().background(colors.canvas)) {
-        BackupTopBar(navigator, colors)
+        BackupTopBar(navigator)
         SettingsNoticeBanner(
             title = "需要主 PIN 解锁",
             message = "请以机主身份解锁后使用加密备份与 WebDAV 云同步。",

@@ -1,12 +1,17 @@
 package com.raven.app.core.designsystem.component
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,8 +26,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -34,9 +44,11 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenElevationLevel
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
+import com.raven.app.core.designsystem.theme.ravenElevation
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import kotlinx.coroutines.delay
 
@@ -141,12 +153,14 @@ private fun RavenButtonCore(
         modifier = Modifier
             .ravenButtonTouchGuard(modifier, size.minHeight)
             .then(lockedWidthModifier)
+            .highEmphasisButtonLift(emphasis, interactive)
             .ravenFocusRing(focused = isFocused && interactive, shape = config.shape, enabled = interactive)
             .semantics {
                 if (config.loading) contentDescription = "$text，加载中"
                 config.selected?.let { role = Role.Checkbox; selected = it }
             }
-            .ravenSpringPress(interactionSource = interactionSource, enabled = interactive),
+            .ravenSpringPress(interactionSource = interactionSource, enabled = interactive)
+            .ravenButtonLiquidSheen(emphasis, tone, config.shape, interactionSource, interactive, reduceTransparency),
     ) {
         if (content != null) {
             content()
@@ -162,6 +176,64 @@ private fun RavenButtonCore(
                 indicatorColor = palette.contentColor,
                 fontWeight = palette.fontWeight,
                 maxLines = config.maxLines,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Modifier.highEmphasisButtonLift(emphasis: RavenButtonEmphasis, interactive: Boolean): Modifier =
+    when {
+        !interactive || emphasis == RavenButtonEmphasis.Low -> this
+        emphasis == RavenButtonEmphasis.High -> ravenElevation(RavenElevationLevel.Control, cornerRadius = 26.dp)
+        else -> ravenElevation(RavenElevationLevel.Content, cornerRadius = 26.dp)
+    }
+
+@Composable
+private fun Modifier.ravenButtonLiquidSheen(
+    emphasis: RavenButtonEmphasis,
+    tone: RavenButtonTone,
+    shape: Shape,
+    interactionSource: InteractionSource,
+    interactive: Boolean,
+    reduceTransparency: Boolean,
+): Modifier {
+    if (reduceTransparency || emphasis == RavenButtonEmphasis.Low) return this
+    val motionReduced = LocalMotionReduced.current
+    val pressed by interactionSource.collectIsPressedAsState()
+    var pressPos by remember { mutableStateOf(Offset.Unspecified) }
+    LaunchedEffect(interactionSource) {
+        interactionSource.interactions.collect { if (it is PressInteraction.Press) pressPos = it.pressPosition }
+    }
+    val glowProgress by animateFloatAsState(
+        targetValue = if (interactive && pressed) 1f else 0f,
+        animationSpec = if (motionReduced) snap() else spring(dampingRatio = 0.72f, stiffness = 560f),
+        label = "ravenButtonPressGlow",
+    )
+    val topSheenAlpha = when {
+        emphasis == RavenButtonEmphasis.High && tone == RavenButtonTone.Inverse -> 0.22f
+        emphasis == RavenButtonEmphasis.High -> 0.16f
+        else -> 0.075f
+    }
+    return this.clip(shape).drawWithContent {
+        drawContent()
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = topSheenAlpha),
+                0.38f to Color.Transparent,
+                0.82f to Color.Transparent,
+                1f to Color.White.copy(alpha = topSheenAlpha * 0.32f),
+            ),
+        )
+        if (glowProgress > 0.005f) {
+            val center = if (pressPos != Offset.Unspecified) pressPos else Offset(size.width * 0.5f, size.height * 0.5f)
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.24f * glowProgress), Color.Transparent),
+                    center = center,
+                    radius = maxOf(size.width, size.height).coerceAtLeast(1f) * 0.85f,
+                ),
+                blendMode = BlendMode.Plus,
             )
         }
     }
@@ -189,11 +261,19 @@ private fun resolveRavenButtonBorder(
     }
     val explicitBorder = palette.borderColor
     if (explicitBorder != null) {
-        return BorderStroke(0.75.dp, explicitBorder)
+        if (!reduceTransparency && emphasis == RavenButtonEmphasis.Medium) {
+            val top = Color.White.copy(alpha = 0.22f)
+            return BorderStroke(0.6.dp, Brush.linearGradient(listOf(top, explicitBorder, explicitBorder.copy(alpha = 0.55f))))
+        }
+        return BorderStroke(0.55.dp, explicitBorder)
     }
     if (emphasis == RavenButtonEmphasis.High && !reduceTransparency) {
-        val top = if (tone == RavenButtonTone.Inverse) Color.White.copy(alpha = 0.36f) else colors.lightRimTop
-        return BorderStroke(0.75.dp, Brush.verticalGradient(listOf(top, colors.lightRimBottom)))
+        val top = if (tone == RavenButtonTone.Inverse) Color.White.copy(alpha = 0.52f) else Color.White.copy(alpha = 0.36f)
+        val bottom = if (tone == RavenButtonTone.Inverse) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.14f)
+        return BorderStroke(
+            0.65.dp,
+            Brush.linearGradient(listOf(top, Color.White.copy(alpha = 0.06f), bottom)),
+        )
     }
     return null
 }

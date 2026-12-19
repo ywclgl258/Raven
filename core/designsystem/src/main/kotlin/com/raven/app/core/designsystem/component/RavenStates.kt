@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,21 +88,23 @@ fun RavenStatusPill(
         tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing)
     }
     val animatedAccentState = animateColorAsState(accent, colorSpec, label = "ravenStatusPillAccent")
-    val containerState = animateColorAsState(
-        if (tone == RavenStatusTone.NEUTRAL) colors.surface2 else accent.copy(alpha = 0.14f),
-        colorSpec,
-        label = "ravenStatusPillContainer",
-    )
+    val resolvedContainer = when {
+        tone == RavenStatusTone.NEUTRAL -> if (reduceTransparency) colors.surface2 else colors.surface2.copy(alpha = 0.90f)
+        reduceTransparency -> accent.copy(alpha = 0.18f).compositeOver(colors.surface1)
+        else -> accent.copy(alpha = 0.20f).compositeOver(colors.surface1.copy(alpha = 0.88f))
+    }
+    val containerState = animateColorAsState(resolvedContainer, colorSpec, label = "ravenStatusPillContainer")
     val borderColorState = animateColorAsState(
-        if (tone == RavenStatusTone.NEUTRAL) colors.hairline else accent.copy(alpha = 0.34f),
+        if (tone == RavenStatusTone.NEUTRAL) colors.hairline else accent.copy(alpha = 0.38f),
         colorSpec,
         label = "ravenStatusPillBorder",
     )
-    val contentColorState = animateColorAsState(
-        if (tone == RavenStatusTone.NEUTRAL) colors.inkPrimary else accent,
-        colorSpec,
-        label = "ravenStatusPillContent",
-    )
+    val contentTarget = when (tone) {
+        RavenStatusTone.NEUTRAL -> colors.inkPrimary
+        RavenStatusTone.ACCENT -> colors.crimsonText
+        else -> accent
+    }
+    val contentColorState = animateColorAsState(contentTarget, colorSpec, label = "ravenStatusPillContent")
 
     StatusPillSurface(
         text = text,

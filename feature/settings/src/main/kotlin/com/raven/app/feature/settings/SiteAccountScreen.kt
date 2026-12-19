@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,10 +26,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenEmptyState
-import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.RavenTopBarStyle
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.state.nullableEnumStateSaver
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -44,7 +44,6 @@ import org.koin.core.parameter.parametersOf
 
 @Composable
 internal fun AccountToolbar(
-    colors: RavenExtendedColors,
     uiState: SiteAccountUiState,
     navigator: SettingsNavigator,
     site: SiteDescriptor?,
@@ -57,18 +56,13 @@ internal fun AccountToolbar(
         },
         subtitle = site?.defaultHost ?: uiState.siteId.value,
         navigationIcon = {
-            RavenIconButton(
+            RavenBackAction(
                 onClick = navigator::navigateBack,
                 modifier = Modifier.testTag("site_account_back_button"),
                 contentDescription = stringResource(R.string.site_account_back),
-            ) {
-                Icon(
-                    imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = null,
-                    tint = colors.inkPrimary,
-                )
-            }
+            )
         },
+        style = RavenTopBarStyle(frosted = true),
     )
 }
 
@@ -130,7 +124,7 @@ fun SiteAccountScreenContent(
             .background(colors.canvas)
             .testTag("site_account_screen"),
     ) {
-        AccountToolbar(colors, uiState, navigator, site)
+        AccountToolbar(uiState, navigator, site)
 
         when {
             site == null || uiState.authMode == AuthMode.None -> UnavailableAccount(uiState, site)

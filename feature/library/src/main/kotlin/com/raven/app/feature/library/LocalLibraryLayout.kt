@@ -1,6 +1,8 @@
 package com.raven.app.feature.library
 
-import androidx.compose.foundation.background
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.ravenSilkAmbientCanvas
+import com.raven.app.core.designsystem.theme.tabular
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -34,8 +36,6 @@ import com.raven.app.core.designsystem.component.RavenSearchTopBarState
 import com.raven.app.core.designsystem.component.RavenSearchTopBarStyle
 import com.raven.app.core.designsystem.component.ravenDismissImeOnScroll
 import com.raven.app.core.designsystem.icon.RavenIcons
-import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.tabular
 
 @Composable
 internal fun LocalLibraryLayout(
@@ -47,7 +47,6 @@ internal fun LocalLibraryLayout(
     modifier: Modifier,
     content: @Composable (Dp, Modifier) -> Unit,
 ) {
-    val colors = LocalRavenColors.current
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     val effectiveSearchExpanded = searchExpanded || uiState.searchQuery.isNotEmpty()
     val capacitySummary = buildString {
@@ -57,7 +56,11 @@ internal fun LocalLibraryLayout(
             append("设备可用 ${RavenFormatters.formatByteSize(available)}")
         }
     }
-    val pageModifier = modifier.fillMaxSize().background(colors.canvas).ravenDismissImeOnScroll().testTag("local_library_screen")
+    val pageModifier = modifier
+        .fillMaxSize()
+        .then(if (embedded) Modifier else Modifier.ravenSilkAmbientCanvas())
+        .ravenDismissImeOnScroll()
+        .testTag("local_library_screen")
     if (!embedded) {
         val density = LocalDensity.current
         var topBarHeightPx by remember { mutableIntStateOf(0) }

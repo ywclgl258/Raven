@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -163,7 +164,19 @@ private fun FilterChipContent(
                     state = if (usesSharedHighlight) highlightState else null,
                     key = if (usesSharedHighlight) highlightKey else null,
                 )
-                .clip(RavenShapes.PillShape)
+                .then(
+                    if (selected && enabled && !usesSharedHighlight) {
+                        Modifier.graphicsLayer {
+                            shadowElevation = 5.dp.toPx()
+                            shape = RavenShapes.PillShape
+                            clip = true
+                            ambientShadowColor = Color.Black.copy(alpha = 0.36f)
+                            spotShadowColor = Color.Black.copy(alpha = 0.48f)
+                        }
+                    } else {
+                        Modifier.clip(RavenShapes.PillShape)
+                    },
+                )
                 .drawBehind {
                     val bg = containerColorState.value
                     if (bg != Color.Transparent) drawRect(bg)

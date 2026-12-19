@@ -1,14 +1,14 @@
 package com.raven.app.feature.library
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -23,11 +23,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenListDetailItem
 import com.raven.app.core.designsystem.component.RavenListDetailLayout
 import com.raven.app.core.designsystem.component.RavenSegmentedTabs
-import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.ravenSilkAmbientCanvas
 import com.raven.app.core.model.SiteId
 
 @Composable
@@ -37,15 +36,22 @@ internal fun ShelfHubNavigation(
     expanded: Boolean,
 ) {
     if (!expanded) {
-        RavenSegmentedTabs(
-            items = LibraryHubTab.entries,
-            selectedItem = selectedTab,
-            labelProvider = LibraryHubTab::label,
-            onItemSelected = onSelectTab,
+        Box(
             modifier = Modifier
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-                .testTag("library_hub_tabs"),
-        )
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            RavenSegmentedTabs(
+                items = LibraryHubTab.entries,
+                selectedItem = selectedTab,
+                labelProvider = LibraryHubTab::label,
+                onItemSelected = onSelectTab,
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .testTag("library_hub_tabs"),
+            )
+        }
     }
 }
 
@@ -109,11 +115,10 @@ internal fun LibraryHubLayout(
     val scrollSink: (Float) -> Unit = remember(selectedTab) {
         { fraction -> activeScrollFraction = fraction }
     }
-    val colors = LocalRavenColors.current
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.canvas)
+            .ravenSilkAmbientCanvas()
             .testTag("library_hub_screen"),
     ) {
         LibraryHubTopBar(

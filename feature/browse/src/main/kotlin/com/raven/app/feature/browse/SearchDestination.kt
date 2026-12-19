@@ -1,6 +1,5 @@
 package com.raven.app.feature.browse
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,7 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
-import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.ravenSilkAmbientCanvas
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
 
@@ -88,9 +87,8 @@ private fun SearchEmptySites(
     loading: Boolean,
     openSettings: () -> Unit,
 ) {
-    val colors = LocalRavenColors.current
     Box(
-        modifier = modifier.fillMaxSize().background(colors.canvas).testTag("browse_search_screen"),
+        modifier = modifier.fillMaxSize().ravenSilkAmbientCanvas().testTag("browse_search_screen"),
         contentAlignment = Alignment.Center,
     ) {
         BrowseSiteAvailability(loading, openSettings)
@@ -111,11 +109,10 @@ internal fun SearchPageLayout(
     navigator: BrowseNavigator,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalRavenColors.current
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.canvas)
+            .ravenSilkAmbientCanvas()
             .statusBarsPadding()
             .testTag("browse_search_screen"),
     ) {

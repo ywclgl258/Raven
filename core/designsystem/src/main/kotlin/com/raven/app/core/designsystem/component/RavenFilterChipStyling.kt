@@ -86,15 +86,25 @@ internal fun Modifier.filterChipRimModifier(
     borderColorState: State<Color>,
 ): Modifier = drawWithCache {
     val corner = CornerRadius(size.height * 0.5f, size.height * 0.5f)
-    val strokePx = 0.5.dp.toPx()
+    val strokePx = 0.55.dp.toPx()
+    val sheenBrush = if (!selected && enabled && !reduceTransparency) {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.038f), Color.Transparent))
+    } else {
+        null
+    }
     val staticBrush = when {
         selected && !usesSharedHighlight && !reduceTransparency ->
-            Brush.verticalGradient(listOf(colors.lightRimTop, Color.Transparent))
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.38f), Color.Transparent))
         !selected && enabled && !reduceTransparency ->
-            Brush.verticalGradient(listOf(colors.lightRimTop, colors.hairline))
+            Brush.linearGradient(
+                0f to Color.White.copy(alpha = 0.16f),
+                0.45f to Color.White.copy(alpha = 0.04f),
+                1f to Color.White.copy(alpha = 0.08f),
+            )
         else -> null
     }
     onDrawWithContent {
+        sheenBrush?.let { drawRoundRect(brush = it, cornerRadius = corner) }
         drawContent()
         if (staticBrush != null) {
             drawRoundRect(brush = staticBrush, cornerRadius = corner, style = Stroke(strokePx))

@@ -14,10 +14,10 @@ import androidx.compose.ui.graphics.Color
 import kotlin.math.roundToInt
 
 internal fun ravenMediaChromeEnter(motionReduced: Boolean): EnterTransition =
-    if (motionReduced) EnterTransition.None else fadeIn(tween(160, easing = RavenMotion.HarmonyDecelerationEasing))
+    if (motionReduced) EnterTransition.None else fadeIn(tween(150, easing = RavenMotion.FluidEaseOut))
 
 internal fun ravenMediaChromeExit(motionReduced: Boolean): ExitTransition =
-    if (motionReduced) ExitTransition.None else fadeOut(tween(120, easing = RavenMotion.HarmonyDecelerationEasing))
+    if (motionReduced) ExitTransition.None else fadeOut(tween(115, easing = RavenMotion.HarmonyDecelerationEasing))
 
 internal fun ravenOverlayFadeEnter(
     motionReduced: Boolean,
@@ -25,7 +25,7 @@ internal fun ravenOverlayFadeEnter(
 ): EnterTransition = if (motionReduced) {
     EnterTransition.None
 } else {
-    fadeIn(tween(durationMillis = durationMillis.coerceAtLeast(1), easing = RavenMotion.HarmonyDecelerationEasing))
+    fadeIn(tween(durationMillis = durationMillis.coerceAtLeast(1), easing = RavenMotion.FluidEaseOut))
 }
 
 internal fun ravenOverlayFadeExit(
@@ -45,9 +45,9 @@ internal fun ravenSectionExpandEnter(
 } else {
     val safeDuration = durationMillis.coerceAtLeast(1)
     expandVertically(
-        animationSpec = tween(durationMillis = safeDuration, easing = RavenMotion.HarmonyDecelerationEasing),
+        animationSpec = tween(durationMillis = safeDuration, easing = RavenMotion.FluidEaseOut),
     ) + fadeIn(
-        animationSpec = tween(durationMillis = safeDuration, easing = RavenMotion.HarmonyDecelerationEasing),
+        animationSpec = tween(durationMillis = safeDuration, easing = RavenMotion.FluidEaseOut),
     )
 }
 

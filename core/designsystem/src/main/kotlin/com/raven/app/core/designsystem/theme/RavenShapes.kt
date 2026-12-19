@@ -1,14 +1,15 @@
 package com.raven.app.core.designsystem.theme
 
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * HarmonyOS Design Z-depth corner geometry (`4dp` micro -> `16dp` cards -> `20dp` buttons -> `32dp` sheets)
- * shared across all Raven surfaces.
+ * Apple HIG / Liquid Glass v4.0 G2 continuous-curvature corner geometry (`4dp` micro -> `16dp` cards
+ * -> `20dp` buttons -> `32dp` sheets) shared across all Raven surfaces.
  */
 object RavenShapes {
     val MicroRadius: Dp = 4.dp
@@ -20,14 +21,17 @@ object RavenShapes {
     val DialogRadius: Dp = 28.dp
     val SheetRadius: Dp = 32.dp
 
-    val MicroShape: RoundedCornerShape = RoundedCornerShape(MicroRadius)
-    val BadgeShape: RoundedCornerShape = RoundedCornerShape(BadgeRadius)
-    val SmallShape: RoundedCornerShape = RoundedCornerShape(SmallRadius)
-    val ControlShape: RoundedCornerShape = RoundedCornerShape(ControlRadius)
-    val CardShape: RoundedCornerShape = RoundedCornerShape(CardRadius)
-    val ButtonShape: RoundedCornerShape = RoundedCornerShape(ButtonRadius)
-    val DialogShape: RoundedCornerShape = RoundedCornerShape(DialogRadius)
-    val SheetShape: RoundedCornerShape = RoundedCornerShape(topStart = SheetRadius, topEnd = SheetRadius)
+    // 4dp..16dp high-density scrolling items keep Outline.Rounded for zero-cost HWUI RenderNode clipping;
+    // 20dp+ buttons, capsules, dialogs, sheets, and floating docks use G2 curvature-continuous paths.
+    val MicroShape: CornerBasedShape = RoundedCornerShape(MicroRadius)
+    val BadgeShape: CornerBasedShape = RoundedCornerShape(BadgeRadius)
+    val SmallShape: CornerBasedShape = RoundedCornerShape(SmallRadius)
+    val ControlShape: CornerBasedShape = RoundedCornerShape(ControlRadius)
+    val CardShape: CornerBasedShape = RoundedCornerShape(CardRadius)
+    val ButtonShape: CornerBasedShape = RavenContinuousRoundedShape(ButtonRadius)
+    val DialogShape: CornerBasedShape = RavenContinuousRoundedShape(DialogRadius)
+    val SheetShape: CornerBasedShape = RavenContinuousRoundedShape(topStart = SheetRadius, topEnd = SheetRadius)
+    val CapsuleShape: CornerBasedShape = RavenContinuousCapsuleShape
     val PillShape: RoundedCornerShape = CircleShape
 
     val MaterialShapes: Shapes = Shapes(

@@ -3,7 +3,6 @@ package com.raven.app.core.designsystem.component
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -30,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -41,14 +41,19 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.motion.ravenAmbientArtworkBlur
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenGlassBackdrop
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenGlassGroup
 import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenSpacing
+import com.raven.app.core.designsystem.theme.ravenGlassBackdropSource
+import com.raven.app.core.designsystem.theme.ravenSilkAmbientCanvas
+import com.raven.app.core.designsystem.theme.rememberRavenGlassBackdropState
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.model.WorkSection
@@ -72,13 +77,12 @@ fun RavenWorkDetailScaffold(
     notice: @Composable () -> Unit = {},
     content: @Composable BoxScope.(RavenWorkDetailLayout) -> Unit,
 ) {
-    val colors = LocalRavenColors.current
     val density = LocalDensity.current
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val listState = rememberLazyListState()
     val overviewScroll = rememberScrollState()
     val tint = rememberWorkTint(item)
-    BoxWithConstraints(modifier.fillMaxSize().background(colors.canvas)) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = maxWidth >= RavenLayout.BREAKPOINT_LG_DP.dp && maxHeight >= RavenLayout.HEIGHT_SHORT_MAX_DP.dp
         val leadingWidth = if (wide) (maxWidth * 0.4f).coerceIn(336.dp, 420.dp) else 0.dp
         val headerWidth = (if (wide) leadingWidth else maxWidth) - RavenSpacing.ScreenHorizontal * 2
@@ -91,17 +95,31 @@ fun RavenWorkDetailScaffold(
         val layout = remember(maxWidth, leadingWidth, listState, overviewScroll) {
             RavenWorkDetailLayout(listState, maxWidth - leadingWidth, leadingWidth, overviewScroll)
         }
-        if (tint != null && item != null) WorkAmbientBand(item, tint, statusBar + 56.dp, leadingWidth, scroll)
+        val reduceTransparency = LocalReduceTransparency.current
+        val backdrop = rememberRavenGlassBackdropState()
+        val hasAmbientBackdrop = !reduceTransparency
+        Box(
+            Modifier
+                .matchParentSize()
+                .ravenGlassBackdropSource(backdrop, hasAmbientBackdrop)
+                .ravenSilkAmbientCanvas(),
+        ) {
+            if (tint != null && item != null) {
+                WorkAmbientBand(item, tint, statusBar + 56.dp, leadingWidth, scroll)
+            }
+        }
         // v4.0: one glass group per detail page keeps the live optical regions inside the budget.
         RavenGlassGroup {
             Column(Modifier.fillMaxSize()) {
-                RavenCollapsingLargeTitleTopBar(
-                    title = item?.title.orEmpty(),
-                    navigationIcon = { RavenBackAction(onClick = onBack) },
-                    actions = actions,
-                    ambientTint = tint,
-                    collapseFractionProvider = scroll,
-                )
+                CompositionLocalProvider(LocalRavenGlassBackdrop provides if (hasAmbientBackdrop) backdrop else null) {
+                    RavenCollapsingLargeTitleTopBar(
+                        title = item?.title.orEmpty(),
+                        navigationIcon = { RavenBackAction(onClick = onBack) },
+                        actions = actions,
+                        ambientTint = tint,
+                        collapseFractionProvider = scroll,
+                    )
+                }
                 notice()
                 Box(Modifier.weight(1f).fillMaxWidth()) { content(layout) }
             }
@@ -136,11 +154,11 @@ private fun WorkAmbientBand(item: MediaItem, tint: Color, topInset: Dp, leadingW
             url = item.coverUrl,
             siteId = item.siteId,
             showErrorIcon = false,
-            modifier = Modifier.fillMaxSize().drawWithCache {
+            modifier = Modifier.fillMaxSize().ravenAmbientArtworkBlur(32.dp).drawWithCache {
                 val shade = Brush.verticalGradient(
-                    0f to canvas.copy(alpha = 0.86f),
-                    0.38f to canvas.copy(alpha = 0.76f),
-                    0.72f to canvas.copy(alpha = 0.92f),
+                    0f to canvas.copy(alpha = 0.72f),
+                    0.38f to canvas.copy(alpha = 0.68f),
+                    0.74f to canvas.copy(alpha = 0.90f),
                     1f to canvas,
                 )
                 val glow = Brush.verticalGradient(

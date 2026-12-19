@@ -53,12 +53,12 @@ internal fun GroupedRowContent(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = metrics.horizontalPadding, vertical = 8.dp),
+            .padding(horizontal = metrics.horizontalPadding, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
             RavenGroupedRowIconBadge(icon, resolvedIconTint, resolvedIconBg, destructive, metrics.iconBadgeSize, metrics.iconSize)
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(12.dp))
         }
         RavenGroupedRowLabels(title, subtitle, resolvedTitleColor, enabled, subtitleMaxLines, if (stackValue) value else null)
         RavenGroupedRowTrailing(if (stackValue) null else value, metrics, trailingContent, showChevron)
@@ -92,13 +92,13 @@ internal fun RavenGroupedRowTrailing(
         Icon(
             imageVector = RavenIcons.AutoMirrored.KeyboardArrowRight,
             contentDescription = null,
-            tint = colors.inkQuaternary,
+            tint = colors.inkTertiary,
             modifier = Modifier.size(metrics.chevronSize),
         )
     }
 }
 
-private val GroupedIconBadgeShape = RoundedCornerShape(9.dp)
+private val GroupedIconBadgeShape = RoundedCornerShape(9.5.dp)
 
 @Composable
 internal fun RavenGroupedRowIconBadge(
@@ -110,11 +110,14 @@ internal fun RavenGroupedRowIconBadge(
     iconSize: Dp = 18.dp,
 ) {
     val colors = LocalRavenColors.current
-    val rimBrush = remember(destructive, colors.error, colors.lightRimTop, colors.hairline) {
+    val sheenBrush = remember {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.055f), Color.Transparent))
+    }
+    val rimBrush = remember(destructive, colors.error) {
         if (destructive) {
-            Brush.verticalGradient(listOf(colors.error.copy(alpha = 0.42f), colors.error.copy(alpha = 0.22f)))
+            Brush.verticalGradient(listOf(colors.error.copy(alpha = 0.42f), colors.error.copy(alpha = 0.16f)))
         } else {
-            Brush.verticalGradient(listOf(colors.lightRimTop, colors.hairline))
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.03f)))
         }
     }
     Box(
@@ -122,7 +125,8 @@ internal fun RavenGroupedRowIconBadge(
             .size(badgeSize)
             .clip(GroupedIconBadgeShape)
             .background(iconBg)
-            .border(0.6.dp, rimBrush, GroupedIconBadgeShape),
+            .background(sheenBrush)
+            .border(0.5.dp, rimBrush, GroupedIconBadgeShape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

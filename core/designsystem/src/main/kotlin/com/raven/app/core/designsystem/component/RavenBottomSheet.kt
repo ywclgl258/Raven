@@ -1,6 +1,7 @@
 package com.raven.app.core.designsystem.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
@@ -30,14 +30,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -270,6 +265,8 @@ private fun Modifier.anchoredSheetDetent(detent: RavenSheetDetent, shortMaxHeigh
 @Composable
 private fun RavenSheetDragHandle(onClick: (() -> Unit)? = null) {
     val colors = LocalRavenColors.current
+    val darkTheme = LocalRavenDarkTheme.current
+    val pillColor = if (darkTheme) Color.White.copy(alpha = 0.28f) else colors.inkTertiary
     val handleModifier = if (onClick != null) {
         Modifier
             .fillMaxWidth()
@@ -280,7 +277,13 @@ private fun RavenSheetDragHandle(onClick: (() -> Unit)? = null) {
         Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp)
     }
     Box(handleModifier, contentAlignment = Alignment.Center) {
-        Box(Modifier.width(44.dp).height(4.5.dp).clip(CircleShape).background(colors.inkQuaternary))
+        Box(
+            Modifier
+                .width(38.dp)
+                .height(4.5.dp)
+                .clip(RavenShapes.CapsuleShape)
+                .background(pillColor, RavenShapes.CapsuleShape),
+        )
     }
 }
 
@@ -318,26 +321,12 @@ private fun sheetBackdropModifier(
     } else {
         base.ravenFrostedBackdropLayer(shape = RavenShapes.SheetShape, tier = tier)
     }
-    return surfaceBackdrop
-        .drawWithCache {
-            val radius = RavenShapes.SheetRadius.toPx().coerceAtMost(size.minDimension * 0.5f)
-            val strokePx = 0.75.dp.toPx()
-            val rimBrush = Brush.linearGradient(
-                0f to Color.White.copy(alpha = if (darkTheme) 0.34f else 0.65f),
-                0.28f to Color.White.copy(alpha = if (darkTheme) 0.10f else 0.25f),
-                1f to Color.Transparent,
-                start = Offset.Zero,
-                end = Offset(size.width * 0.6f, size.height * 0.30f),
-            )
-            onDrawWithContent {
-                drawContent()
-                drawRoundRect(
-                    brush = rimBrush,
-                    topLeft = Offset(strokePx * 0.5f, strokePx * 0.5f),
-                    size = Size(size.width - strokePx, size.height - strokePx),
-                    cornerRadius = CornerRadius(radius, radius),
-                    style = Stroke(strokePx),
-                )
-            }
-        }
+    val rimBrush = remember(darkTheme) {
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = if (darkTheme) 0.34f else 0.62f),
+            0.22f to Color.White.copy(alpha = if (darkTheme) 0.08f else 0.22f),
+            0.55f to Color.Transparent,
+        )
+    }
+    return surfaceBackdrop.border(width = 0.6.dp, brush = rimBrush, shape = RavenShapes.SheetShape)
 }

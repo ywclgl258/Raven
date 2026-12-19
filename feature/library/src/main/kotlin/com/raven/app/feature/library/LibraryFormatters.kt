@@ -190,6 +190,6 @@ fun formatRetryCountdown(retryAtEpochMs: Long?, nowMs: Long = System.currentTime
 fun computeLibraryGridColumns(widthDp: Int): Int = when {
     widthDp >= 1200 -> 5
     widthDp >= 840 -> 4
-    widthDp >= 600 -> 3
+    widthDp >= 536 -> 3
     else -> 2
 }

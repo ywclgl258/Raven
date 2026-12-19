@@ -141,7 +141,7 @@ private fun resolveLazyListEdgeFadeFractions(
 @Composable
 fun Modifier.ravenHorizontalEdgeFade(
     scrollState: ScrollState,
-    maxFadeWidth: Dp = 28.dp,
+    maxFadeWidth: Dp = 36.dp,
     enabled: Boolean = true,
 ): Modifier {
     if (!enabled || maxFadeWidth <= 0.dp || LocalReduceTransparency.current) return this
@@ -170,7 +170,7 @@ fun Modifier.ravenHorizontalEdgeFade(
 @Composable
 fun Modifier.ravenHorizontalEdgeFade(
     listState: LazyListState,
-    maxFadeWidth: Dp = 28.dp,
+    maxFadeWidth: Dp = 36.dp,
     enabled: Boolean = true,
 ): Modifier {
     if (!enabled || maxFadeWidth <= 0.dp || LocalReduceTransparency.current) return this
@@ -202,10 +202,14 @@ private fun Modifier.ravenHorizontalEdgeFadeMask(
 
         val fractions = fractionsProvider(maxFadePx, layoutDirection)
         if (fractions.left > EDGE_FADE_EPSILON) {
-            val leftEdgeAlpha = (1f - fractions.left).coerceIn(0f, 1f)
+            val e = (1f - fractions.left).coerceIn(0f, 1f)
             drawRect(
                 brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Black.copy(alpha = leftEdgeAlpha), Color.Black),
+                    0.00f to Color.Black.copy(alpha = e),
+                    0.24f to Color.Black.copy(alpha = e + (1f - e) * 0.14f),
+                    0.52f to Color.Black.copy(alpha = e + (1f - e) * 0.48f),
+                    0.78f to Color.Black.copy(alpha = e + (1f - e) * 0.84f),
+                    1.00f to Color.Black,
                     startX = 0f,
                     endX = maxFadePx,
                 ),
@@ -215,11 +219,15 @@ private fun Modifier.ravenHorizontalEdgeFadeMask(
             )
         }
         if (fractions.right > EDGE_FADE_EPSILON) {
-            val rightEdgeAlpha = (1f - fractions.right).coerceIn(0f, 1f)
+            val e = (1f - fractions.right).coerceIn(0f, 1f)
             val startX = widthPx - maxFadePx
             drawRect(
                 brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Black, Color.Black.copy(alpha = rightEdgeAlpha)),
+                    0.00f to Color.Black,
+                    0.22f to Color.Black.copy(alpha = e + (1f - e) * 0.84f),
+                    0.48f to Color.Black.copy(alpha = e + (1f - e) * 0.48f),
+                    0.76f to Color.Black.copy(alpha = e + (1f - e) * 0.14f),
+                    1.00f to Color.Black.copy(alpha = e),
                     startX = startX,
                     endX = widthPx,
                 ),

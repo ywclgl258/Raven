@@ -1,7 +1,6 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.model.FeedSection
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -19,7 +18,6 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -38,8 +36,8 @@ import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.RavenTopBarStyle
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
-import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
+import com.raven.app.core.designsystem.theme.RavenGlassBackdropHost
 import com.raven.app.core.model.SiteDescriptor
 
 /** 漫画/连载漫画/写真/音声全比例瀑布流首页：自适应列宽、置顶续读与多本继续阅读。 */
@@ -55,12 +53,11 @@ internal fun GalleryMasonryHome(
     safeCoverMode: Boolean = LocalSafeCoverMode.current,
     onToggleSafeCoverMode: (() -> Unit)? = null,
 ) {
-    val colors = LocalRavenColors.current
     val gridState = key(activeSite.id, uiState.comicLanguage) { rememberLazyStaggeredGridState() }
     RavenReselectScrollEffect(gridState)
     val showQuickPrefsSheet = rememberSaveable { mutableStateOf(false) }
     val restoring = remember(activeSite.id, uiState.comicLanguage) { mutableStateOf(false) }
-    val aspectRatioCache = remember(activeSite.id) { mutableStateMapOf<String, Float>() }
+    val aspectRatioCache = remember(activeSite.id) { LinkedHashMap<String, Float>() }
     val showSiteSwitchCard = uiState.showSiteSwitchTutorial && !uiState.showHomeTutorial
     val sectionPreviews = remember(uiState.sections, uiState.primaryFeedRequest, uiState.followedUpdates) {
         val updates = uiState.followedUpdates.takeIf { it.isNotEmpty() }?.let {
@@ -98,32 +95,29 @@ internal fun GalleryMasonryHome(
         { if (galleryStage == HomeStreamStage.CONTENT) scrollFractionState.value else 0f }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.canvas),
-    ) {
-        GalleryStream(
-            actions, uiState, activeSite, navigator, gridState, showSiteSwitchCard, galleryStage,
-            aspectRatioCache, chrome, onRestore, sectionPreviews,
-        )
-
-        // Floating frosted top bar and collapsible language strip overlaying the masonry grid
-        GalleryTopBar(
-            actions, uiState, activeSite, navigator, safeCoverMode, onToggleSafeCoverMode,
-            showQuickPrefsSheet, chrome, languageBarVisible, effectiveScrollFractionProvider,
-        )
-    }
-
-    if (showQuickPrefsSheet.value) {
-        val quickPrefsModel = LocalSiteQuickPrefsProvider.current?.invoke()
-        if (quickPrefsModel != null) {
-            SiteQuickPrefsSheetHost(
-                model = quickPrefsModel,
-                onDismiss = { showQuickPrefsSheet.value = false },
+    RavenGlassBackdropHost(
+        modifier = Modifier.fillMaxSize(),
+        content = {
+            GalleryStream(
+                actions, uiState, activeSite, navigator, gridState, showSiteSwitchCard, galleryStage,
+                aspectRatioCache, chrome, onRestore, sectionPreviews,
             )
-        }
-    }
+        },
+        overlay = {
+            GalleryTopBar(
+                actions, uiState, activeSite, navigator, safeCoverMode, onToggleSafeCoverMode,
+                showQuickPrefsSheet, chrome, languageBarVisible, effectiveScrollFractionProvider,
+            )
+        },
+    )
+    HomeQuickPrefsSheetSlot(showQuickPrefsSheet)
+}
+
+@Composable
+internal fun HomeQuickPrefsSheetSlot(showQuickPrefsSheet: MutableState<Boolean>) {
+    if (!showQuickPrefsSheet.value) return
+    val quickPrefsModel = LocalSiteQuickPrefsProvider.current?.invoke() ?: return
+    SiteQuickPrefsSheetHost(model = quickPrefsModel, onDismiss = { showQuickPrefsSheet.value = false })
 }
 
 @Composable

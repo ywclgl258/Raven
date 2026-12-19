@@ -1,7 +1,6 @@
 package com.raven.app.core.designsystem.component
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -21,18 +20,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import kotlin.math.abs
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenDarkTheme
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.MediaItem
@@ -68,7 +79,7 @@ fun RavenGalleryCard(
             RavenFormatters.formatPageCount(item.pageCount)
         }
     }
-    val metadataLine = remember(item) { buildMediaMetadataLine(item) }
+    val caption = remember(item, badgeText) { resolveGalleryCardCaption(item, badgeText) }
 
     Column(
         modifier = modifier
@@ -92,7 +103,7 @@ fun RavenGalleryCard(
                 },
             )
             .testTag("raven_gallery_card_${item.id}"),
-        verticalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         RavenGalleryCardPoster(
             item = item,
@@ -103,13 +114,19 @@ fun RavenGalleryCard(
             progressFraction = progressFraction,
             onRatioResolved = { ratio ->
                 val clamped = RavenFormatters.clampAspectRatio(ratio)
-                resolvedRatio = clamped
-                onAspectRatioResolved?.invoke(clamped)
+                if (resolvedRatio == null && abs(effectiveRatio - clamped) <= 0.015f) {
+                    onAspectRatioResolved?.invoke(effectiveRatio)
+                } else {
+                    if (resolvedRatio == null || abs((resolvedRatio ?: effectiveRatio) - clamped) > 0.015f) {
+                        resolvedRatio = clamped
+                    }
+                    onAspectRatioResolved?.invoke(clamped)
+                }
             },
         )
 
         if (showCaption) {
-            RavenGalleryCardCaption(item = item, metadataLine = metadataLine)
+            RavenGalleryCardCaption(caption = caption)
         }
     }
 }
@@ -125,11 +142,15 @@ private fun RavenGalleryCardPoster(
     onRatioResolved: (Float) -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    val darkTheme = LocalRavenDarkTheme.current
+    val reduceTransparency = LocalReduceTransparency.current
+    val hasProgress = progressFraction != null && progressFraction > 0f
+    val surfaceLayerMod = rememberPosterSurfaceLayer(darkTheme, reduceTransparency)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(effectiveRatio)
-            .clip(RavenShapes.CardShape)
+            .then(surfaceLayerMod)
             .background(colors.surface1),
     ) {
         RavenImage(
@@ -137,70 +158,115 @@ private fun RavenGalleryCardPoster(
             siteId = item.siteId,
             contentDescription = if (showCaption) null else item.title,
             contentScale = ContentScale.Crop,
-            onAspectRatioResolved = { ratio ->
-                onRatioResolved(ratio)
-            },
-            modifier = Modifier.fillMaxSize(),
+            onAspectRatioResolved = onRatioResolved,
+            modifier = Modifier
+                .fillMaxSize()
+                .posterForegroundFrame(
+                    darkTheme = darkTheme,
+                    reduceTransparency = reduceTransparency,
+                    showBottomVignette = cornerLabel.isNotEmpty() || hasProgress,
+                    hairline = colors.hairline,
+                    lightRimTop = colors.lightRimTop,
+                    outlineSubtle = colors.outlineSubtle,
+                ),
         )
-
         if (!badgeText.isNullOrBlank()) {
-            OverlayMicroBadge(
-                text = badgeText,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(7.dp),
-            )
+            OverlayMicroBadge(text = badgeText, modifier = Modifier.align(Alignment.TopStart).padding(7.5.dp))
         }
-
         if (cornerLabel.isNotEmpty()) {
             OverlayMicroBadge(
                 text = cornerLabel,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(
-                        end = 7.dp,
-                        bottom = if (progressFraction != null && progressFraction > 0f) 9.dp else 7.dp,
-                    ),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 7.5.dp, bottom = if (hasProgress) 13.dp else 7.5.dp),
             )
         }
-
-        if (progressFraction != null && progressFraction > 0f) {
+        if (hasProgress && progressFraction != null) {
             RavenCrimsonProgressBar(
                 fraction = progressFraction,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth(),
+                trackHeight = 3.dp,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(start = 8.dp, end = 8.dp, bottom = 6.dp).fillMaxWidth().graphicsLayer { shape = RavenShapes.PillShape; clip = true },
             )
         }
-
-        // Subtle static 0.5dp hairline over poster artwork
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .border(0.5.dp, colors.hairline, RavenShapes.CardShape),
-        )
     }
 }
 
 @Composable
-private fun RavenGalleryCardCaption(
-    item: MediaItem,
-    metadataLine: String,
-) {
+internal fun rememberPosterSurfaceLayer(darkTheme: Boolean, reduceTransparency: Boolean): Modifier =
+    remember(darkTheme, reduceTransparency) {
+        if (reduceTransparency) {
+            Modifier.graphicsLayer {
+                shape = RavenShapes.CardShape
+                clip = true
+            }
+        } else {
+            val ambient = Color.Black.copy(alpha = if (darkTheme) 0.48f else 0.10f)
+            val spot = Color.Black.copy(alpha = if (darkTheme) 0.64f else 0.16f)
+            Modifier.graphicsLayer {
+                shadowElevation = (if (darkTheme) 8.dp else 4.dp).toPx()
+                shape = RavenShapes.CardShape
+                clip = true
+                ambientShadowColor = ambient
+                spotShadowColor = spot
+            }
+        }
+    }
+
+internal fun Modifier.posterForegroundFrame(
+    darkTheme: Boolean,
+    reduceTransparency: Boolean,
+    showBottomVignette: Boolean,
+    hairline: Color,
+    lightRimTop: Color,
+    outlineSubtle: Color,
+): Modifier = drawWithCache {
+    val radius = RavenShapes.CardRadius.toPx().coerceIn(0f, size.minDimension * 0.5f)
+    val strokePx = (if (reduceTransparency) 1.dp else 0.55.dp).toPx()
+    val half = strokePx * 0.5f
+    val arcSize = Size((size.width - strokePx).coerceAtLeast(0f), (size.height - strokePx).coerceAtLeast(0f))
+    val rimCorner = CornerRadius((radius - half).coerceAtLeast(0f))
+    val rimBrush = if (reduceTransparency) {
+        SolidColor(outlineSubtle)
+    } else {
+        Brush.linearGradient(
+            0f to if (darkTheme) Color.White.copy(alpha = 0.22f) else lightRimTop,
+            0.38f to hairline,
+            0.74f to hairline.copy(alpha = hairline.alpha * 0.5f),
+            1f to if (darkTheme) Color.White.copy(alpha = 0.11f) else hairline,
+        )
+    }
+    val topH = 22.dp.toPx().coerceAtMost(size.height)
+    val botH = 36.dp.toPx().coerceAtMost(size.height)
+    val topBrush = if (!reduceTransparency && darkTheme) {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.055f), Color.Transparent), startY = 0f, endY = topH)
+    } else null
+    val botBrush = if (!reduceTransparency && showBottomVignette) {
+        Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.34f)), startY = size.height - botH, endY = size.height)
+    } else null
+    onDrawWithContent {
+        drawContent()
+        topBrush?.let { drawRect(brush = it, size = Size(size.width, topH)) }
+        botBrush?.let { drawRect(brush = it, topLeft = Offset(0f, size.height - botH), size = Size(size.width, botH)) }
+        if (arcSize.width > 0f && arcSize.height > 0f) {
+            drawRoundRect(brush = rimBrush, topLeft = Offset(half, half), size = arcSize, cornerRadius = rimCorner, style = Stroke(strokePx))
+        }
+    }
+}
+
+@Composable
+private fun RavenGalleryCardCaption(caption: GalleryCardCaptionText) {
     val colors = LocalRavenColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
         Text(
-            text = item.title,
-            style = MaterialTheme.typography.titleSmall,
+            text = caption.title,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, lineHeight = 19.sp),
             color = colors.inkPrimary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        if (metadataLine.isNotEmpty()) {
+        if (caption.metadataLine.isNotEmpty()) {
             Text(
-                text = metadataLine,
-                style = MaterialTheme.typography.bodySmall.tabular(),
-                color = colors.inkSecondary,
+                text = caption.metadataLine,
+                style = MaterialTheme.typography.labelSmall.tabular(),
+                color = colors.inkSecondary.copy(alpha = 0.88f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

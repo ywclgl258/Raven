@@ -1,7 +1,6 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.TagDictionary
-import com.raven.app.core.designsystem.component.MANGA_MIN_CARD_WIDTH_DP
 import com.raven.app.core.designsystem.component.VIDEO_MIN_CARD_WIDTH_DP
 import com.raven.app.core.designsystem.component.resolveGridColumns
 import com.raven.app.core.designsystem.component.resolveMaxGridColumns
@@ -60,9 +59,16 @@ private val siteSwitcherColumns = listOf(720 to 4, 480 to 3)
 private fun columnsFor(widthDp: Int, breakpoints: List<Pair<Int, Int>>): Int =
     breakpoints.firstOrNull { widthDp >= it.first }?.second ?: 2
 
+/**
+ * Editorial waterfall minimum card width (`162dp`): preserves 2 columns on phones (`320..480dp`)
+ * while naturally unlocking 3 balanced columns on tablet portrait (`~542..599dp` content width
+ * beside the floating start-side navigation rail).
+ */
+private const val GALLERY_WATERFALL_MIN_CARD_WIDTH_DP: Int = 162
+
 fun computeGalleryGridColumns(widthDp: Int): Int = resolveGridColumns(
     availableWidthDp = widthDp,
-    minCardWidthDp = MANGA_MIN_CARD_WIDTH_DP,
+    minCardWidthDp = GALLERY_WATERFALL_MIN_CARD_WIDTH_DP,
     maxColumns = resolveMaxGridColumns(widthDp),
 )
 

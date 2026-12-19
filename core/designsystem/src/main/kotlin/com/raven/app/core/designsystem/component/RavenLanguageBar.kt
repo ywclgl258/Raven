@@ -32,6 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -149,10 +151,23 @@ private fun ExpandedLanguageBarContent(
     reduceTransparency: Boolean,
 ) {
     val colors = LocalRavenColors.current
+    val stripBrush = remember(colors.canvas, reduceTransparency) {
+        if (reduceTransparency) {
+            SolidColor(colors.canvas)
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    colors.canvas.copy(alpha = 0.58f),
+                    colors.canvas.copy(alpha = 0.32f),
+                    Color.Transparent,
+                ),
+            )
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (reduceTransparency) colors.canvas else colors.canvas.copy(alpha = 0.96f))
+            .background(stripBrush)
             .testTag("raven_language_bar"),
     ) {
         LazyRow(
@@ -172,7 +187,7 @@ private fun ExpandedLanguageBarContent(
                 )
             }
         }
-        if (showBottomHairline) LanguageBarBottomHairline(reduceTransparency)
+        if (showBottomHairline && reduceTransparency) LanguageBarBottomHairline(reduceTransparency)
     }
 }
 
@@ -184,10 +199,17 @@ private fun CollapsedLanguageFilterStrip(
     reduceTransparency: Boolean,
 ) {
     val colors = LocalRavenColors.current
+    val stripBrush = remember(colors.canvas, reduceTransparency) {
+        if (reduceTransparency) {
+            SolidColor(colors.canvas)
+        } else {
+            Brush.verticalGradient(listOf(colors.canvas.copy(alpha = 0.52f), Color.Transparent))
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (reduceTransparency) colors.canvas else colors.canvas.copy(alpha = 0.96f))
+            .background(stripBrush)
             .testTag("raven_language_bar_collapsed_pill"),
     ) {
         Row(
@@ -215,7 +237,7 @@ private fun CollapsedLanguageFilterStrip(
                 )
             }
         }
-        if (showBottomHairline) LanguageBarBottomHairline(reduceTransparency)
+        if (showBottomHairline && reduceTransparency) LanguageBarBottomHairline(reduceTransparency)
     }
 }
 

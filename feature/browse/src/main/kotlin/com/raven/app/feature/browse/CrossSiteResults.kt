@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -38,7 +37,7 @@ internal fun CrossSiteResultsBody(
     val gridState = key(uiState.submittedQuery, uiState.crossSiteFilterSiteId?.value, uiState.sort) {
         rememberLazyStaggeredGridState()
     }
-    val aspectRatioCache = remember { mutableStateMapOf<String, Float>() }
+    val aspectRatioCache = remember { LinkedHashMap<String, Float>() }
     CrossSiteGridScroll(onAtTopChange, gridState)
     val siteShortNames = remember(uiState.allSites) {
         uiState.allSites.associate { it.id to it.shortName }

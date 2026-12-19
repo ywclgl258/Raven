@@ -28,8 +28,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -41,8 +45,12 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenContinuousRoundedShape
+import com.raven.app.core.designsystem.theme.RavenElevationLevel
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
-import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenElevation
+
+private val SnackbarShape = RavenContinuousRoundedShape(16.dp)
 
 /**
  * Semantic tone for [RavenSnackbar] driving the 3dp left semantic bar and prefix icon.
@@ -166,9 +174,10 @@ fun RavenSnackbar(
     modifier: Modifier = Modifier,
     tone: RavenSnackbarTone = RavenSnackbarTone.NEUTRAL,
 ) {
+    val reduceTransparency = LocalReduceTransparency.current
     val palette = resolveRavenSnackbarColors(
         colors = LocalRavenColors.current,
-        reduceTransparency = LocalReduceTransparency.current,
+        reduceTransparency = reduceTransparency,
         tone = tone,
     )
     val liveMode = if (tone == RavenSnackbarTone.ERROR || tone == RavenSnackbarTone.WARNING) {
@@ -178,16 +187,40 @@ fun RavenSnackbar(
     }
     val actionLabel = snackbarData.visuals.actionLabel
     val fontScale = LocalDensity.current.fontScale
+    val rimBrush = if (reduceTransparency) {
+        SolidColor(palette.border)
+    } else {
+        Brush.linearGradient(
+            0f to Color.White.copy(alpha = 0.22f),
+            0.42f to palette.border,
+            1f to Color.White.copy(alpha = 0.10f),
+        )
+    }
     BoxWithConstraints(
         modifier = modifier
             .widthIn(max = 460.dp)
             .fillMaxWidth()
-            .clip(RavenShapes.ControlShape)
+            .ravenElevation(RavenElevationLevel.Overlay, cornerRadius = 16.dp)
+            .clip(SnackbarShape)
             .background(palette.container)
-            .drawBehind { drawRect(color = palette.accent, size = Size(3.dp.toPx(), size.height)) }
-            .border(0.5.dp, palette.border, RavenShapes.ControlShape)
+            .then(
+                if (reduceTransparency) Modifier
+                else Modifier.background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.055f), Color.Transparent))),
+            )
+            .drawBehind {
+                val barW = 3.dp.toPx()
+                val insetY = 9.dp.toPx()
+                val barH = (size.height - insetY * 2f).coerceAtLeast(barW)
+                drawRoundRect(
+                    color = palette.accent,
+                    topLeft = Offset(5.dp.toPx(), (size.height - barH) * 0.5f),
+                    size = Size(barW, barH),
+                    cornerRadius = CornerRadius(barW * 0.5f, barW * 0.5f),
+                )
+            }
+            .border(if (reduceTransparency) 1.dp else 0.6.dp, rimBrush, SnackbarShape)
             .semantics { liveRegion = liveMode }
-            .padding(start = 15.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 17.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
     ) {
         val stackAction = !actionLabel.isNullOrBlank() && (fontScale >= 1.5f || maxWidth < 360.dp)
         if (stackAction) {

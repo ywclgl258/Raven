@@ -56,7 +56,7 @@ internal fun RavenAnimatedTopBarSurface(
             ),
     ) {
         content()
-        if (showBottomHairline) {
+        if (showBottomHairline && (!showFeather || !darkTheme)) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -86,30 +86,37 @@ private fun Modifier.drawTopBarBackdrop(
     val spec = RavenMotion.materialSpec(RavenMaterialTier.REGULAR)
     val frostedBrush = if (reduceTransparency) {
         null
-    } else {
-        val (topAlpha, bottomAlpha) = resolveOpticalBackdropAlphas(spec, darkTheme, noBlurLook)
-        val effectiveTop = if (darkTheme) topAlpha.coerceAtLeast(0.84f) else topAlpha
-        val effectiveBottom = if (darkTheme) bottomAlpha.coerceAtLeast(0.90f) else bottomAlpha
-        val topTint = if (darkTheme) colors.surface2 else colors.surface3
-        val midTint = if (darkTheme) colors.surface1 else colors.surface2
+    } else if (darkTheme) {
+        // iOS 26 scroll-edge legibility veil: protects status-bar & title contrast at top while
+        // melting cleanly to 0% at the bottom edge so floating Liquid Glass capsules float free.
         RavenEasedGradient.vertical(
             listOf(
-                topTint.copy(alpha = effectiveTop),
-                midTint.copy(alpha = (effectiveTop + effectiveBottom) * 0.5f),
-                colors.surface1.copy(alpha = effectiveBottom),
-                colors.canvas.copy(alpha = (effectiveBottom + 0.04f).coerceAtMost(0.96f)),
-                colors.canvas.copy(alpha = effectiveBottom),
+                colors.canvas.copy(alpha = 0.90f),
+                colors.canvas.copy(alpha = 0.64f),
+                colors.canvas.copy(alpha = 0.36f),
+                colors.canvas.copy(alpha = 0.12f),
+                Color.Transparent,
+            ),
+        )
+    } else {
+        val (topAlpha, bottomAlpha) = resolveOpticalBackdropAlphas(spec, darkTheme, noBlurLook)
+        RavenEasedGradient.vertical(
+            listOf(
+                colors.surface3.copy(alpha = topAlpha),
+                colors.surface2.copy(alpha = (topAlpha + bottomAlpha) * 0.5f),
+                colors.surface1.copy(alpha = bottomAlpha),
+                colors.canvas.copy(alpha = (bottomAlpha + 0.04f).coerceAtMost(0.96f)),
+                colors.canvas.copy(alpha = bottomAlpha),
             ),
         )
     }
-    val topSheenBrush = if (reduceTransparency) {
+    val topSheenBrush = if (reduceTransparency || darkTheme) {
         null
     } else {
-        val sheenAlpha = if (darkTheme) 0.045f else 0.24f
         Brush.verticalGradient(
-            0f to Color.White.copy(alpha = sheenAlpha),
+            0f to Color.White.copy(alpha = 0.24f),
             0.35f to Color.Transparent,
-            1f to Color.White.copy(alpha = sheenAlpha * 0.35f),
+            1f to Color.White.copy(alpha = 0.084f),
         )
     }
     val featherBrush = if (showStatusFeather) topBarStatusFeather(colors.canvas) else null

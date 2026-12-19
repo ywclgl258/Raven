@@ -1,7 +1,5 @@
 package com.raven.app.feature.browse
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,7 +8,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.raven.app.core.designsystem.component.RavenPullToRefreshBox
-import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenGlassBackdropHost
 import com.raven.app.core.model.SiteDescriptor
 
 @Composable
@@ -30,12 +28,10 @@ internal fun ExploreFeedLayout(
     chrome: ExploreFeedChromeState,
     filterLabels: ExploreFilterLabels,
 ) {
-    val colors = LocalRavenColors.current
     val hasActiveSummary = uiState.activeFilterSummary.isNotEmpty()
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.canvas)
             .testTag("browse_explore_screen"),
     ) {
         if (actionMessage != null) {
@@ -45,32 +41,34 @@ internal fun ExploreFeedLayout(
             )
         }
 
-        Box(
+        RavenGlassBackdropHost(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-        ) {
-            RavenPullToRefreshBox(
-                isRefreshing = uiState.isRefreshing,
-                onRefresh = feed.onRefresh,
-                applyStatusBarsPadding = false,
-                indicatorTopPadding = chrome.topChromeReservedHeightDp,
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                ExploreFeedStage(
-                    feed, uiState, navigator, overlays, activeSite, exploreStage, scroll, chrome,
+            content = {
+                RavenPullToRefreshBox(
+                    isRefreshing = uiState.isRefreshing,
+                    onRefresh = feed.onRefresh,
+                    applyStatusBarsPadding = false,
+                    indicatorTopPadding = chrome.topChromeReservedHeightDp,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    ExploreFeedStage(
+                        feed, uiState, navigator, overlays, activeSite, exploreStage, scroll, chrome,
+                    )
+                    BrowseRefreshFeedback(
+                        errorMessage = uiState.errorMessage.takeUnless { uiState.items.isEmpty() || uiState.authGateRequired },
+                        onRetry = feed.onRefresh,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            },
+            overlay = {
+                if (activeSite != null) ExploreFilterBar(
+                    filters, uiState, navigator, overlays, activeSite, motionReduced, reduceTransparency,
+                    hasActiveSummary, scroll, chrome, filterLabels,
                 )
-                BrowseRefreshFeedback(
-                    errorMessage = uiState.errorMessage.takeUnless { uiState.items.isEmpty() || uiState.authGateRequired },
-                    onRetry = feed.onRefresh,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
-            }
-
-            if (activeSite != null) ExploreFilterBar(
-                filters, uiState, navigator, overlays, activeSite, motionReduced, reduceTransparency,
-                hasActiveSummary, scroll, chrome, filterLabels,
-            )
-        }
+            },
+        )
     }
 }

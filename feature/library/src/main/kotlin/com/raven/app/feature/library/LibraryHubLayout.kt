@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTopBar
@@ -59,17 +60,10 @@ internal fun LibraryHubTopBar(
     )
     val backIcon: (@Composable () -> Unit)? = if (topBarConfig.showBackButton && topBarConfig.onBack != null) {
         {
-            RavenIconButton(
+            RavenBackAction(
                 onClick = topBarConfig.onBack,
                 modifier = Modifier.testTag("library_hub_back_button"),
-                contentDescription = "返回",
-            ) {
-                Icon(
-                    imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = null,
-                    tint = colors.inkPrimary,
-                )
-            }
+            )
         }
     } else {
         null

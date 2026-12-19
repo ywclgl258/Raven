@@ -43,14 +43,15 @@ internal fun ravenRailItemColors(
     colors: RavenExtendedColors,
     reduceTransparency: Boolean,
 ): NavigationRailItemColors {
-    val activeIndicator = if (reduceTransparency) colors.surface3 else Color.White.copy(alpha = 0.14f)
+    val activeIndicator = if (reduceTransparency) colors.surface3 else Color.White.copy(alpha = 0.16f)
     val selectedIcon = if (reduceTransparency) colors.inkPrimary else colors.crimson
+    val unselected = if (reduceTransparency) colors.inkSecondary else colors.inkPrimary.copy(alpha = 0.82f)
     return NavigationRailItemDefaults.colors(
         selectedIconColor = selectedIcon,
         selectedTextColor = colors.inkPrimary,
         indicatorColor = activeIndicator,
-        unselectedIconColor = colors.inkSecondary,
-        unselectedTextColor = colors.inkSecondary,
+        unselectedIconColor = unselected,
+        unselectedTextColor = unselected,
         disabledIconColor = colors.inkTertiary,
         disabledTextColor = colors.inkTertiary,
     )

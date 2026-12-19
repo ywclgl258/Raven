@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -27,7 +26,6 @@ import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
-import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenPullToRefreshBox
 import com.raven.app.core.designsystem.component.RavenSearchTopBarState
 import com.raven.app.core.designsystem.component.RavenSearchTopBarStyle
@@ -57,7 +55,6 @@ internal fun SiteDirectoryHeader(
     effectiveSearchExpanded: Boolean,
     userExpanded: MutableState<Boolean>,
 ) {
-    val colors = LocalRavenColors.current
     RavenExpandableSearchTopBar(
         state = RavenSearchTopBarState(
             title = activeSectionTitle,
@@ -75,17 +72,10 @@ internal fun SiteDirectoryHeader(
             frostedFraction = topBarScrollFraction,
             showBottomHairline = false,
             navigationIcon = {
-                RavenIconButton(
+                RavenBackAction(
                     onClick = navigator::navigateBack,
                     modifier = Modifier.testTag("site_directory_back_button"),
-                    contentDescription = "返回",
-                ) {
-                    Icon(
-                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                        contentDescription = null,
-                        tint = colors.inkPrimary,
-                    )
-                }
+                )
             },
         ),
     )

@@ -6,13 +6,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -52,11 +49,11 @@ fun resolveRavenShadowSpec(level: RavenElevationLevel, darkTheme: Boolean): Rave
 }
 
 private fun hardwareShadowDpFor(level: RavenElevationLevel, darkTheme: Boolean): Dp = when (level) {
-    RavenElevationLevel.Content -> if (darkTheme) 0.dp else 1.5.dp
-    RavenElevationLevel.Control -> 3.dp
-    RavenElevationLevel.Chrome -> 12.dp
-    RavenElevationLevel.Overlay -> 16.dp
-    RavenElevationLevel.Modal -> 24.dp
+    RavenElevationLevel.Content -> if (darkTheme) 0.dp else 2.dp
+    RavenElevationLevel.Control -> 7.dp
+    RavenElevationLevel.Chrome -> 20.dp
+    RavenElevationLevel.Overlay -> 26.dp
+    RavenElevationLevel.Modal -> 34.dp
 }
 
 /**
@@ -96,9 +93,11 @@ fun Modifier.ravenElevation(
     }
 
     val shadowModifier = if (shadowDp > 0.dp) {
+        // Use analytical Outline.Rounded for HWUI shadow casting (zero CPU path-shadow triangulation).
         val shadowShape = RoundedCornerShape(cornerRadius)
-        val ambientColor = Color.Black.copy(alpha = (spec.ambientAlpha.takeIf { it > 0f } ?: spec.contactAlpha).coerceIn(0f, 0.55f))
-        val spotColor = Color.Black.copy(alpha = (spec.contactAlpha * 1.4f).coerceIn(0f, 0.72f))
+        val baseAmbient = spec.ambientAlpha.takeIf { it > 0f } ?: spec.contactAlpha
+        val ambientColor = Color.Black.copy(alpha = (baseAmbient * if (darkTheme) 1.65f else 1.15f).coerceIn(0f, 0.72f))
+        val spotColor = Color.Black.copy(alpha = (spec.contactAlpha * if (darkTheme) 1.95f else 1.25f).coerceIn(0f, 0.82f))
         Modifier.graphicsLayer {
             shadowElevation = shadowDp.toPx()
             shape = shadowShape
@@ -115,21 +114,25 @@ fun Modifier.ravenElevation(
     return this
         .then(shadowModifier)
         .drawWithCache {
-            val radius = cornerRadius.toPx().coerceIn(0f, size.minDimension * 0.5f)
-            val clipRoundPath = Path().apply {
-                addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(radius)))
-            }
-            val topSpecularBrush = Brush.horizontalGradient(
-                0f to Color.White.copy(alpha = spec.rimHighlightAlpha * 0.22f),
-                0.18f to Color.White.copy(alpha = spec.rimHighlightAlpha * 0.85f),
-                0.5f to Color.White.copy(alpha = spec.rimHighlightAlpha),
-                0.82f to Color.White.copy(alpha = spec.rimHighlightAlpha * 0.72f),
-                1f to Color.White.copy(alpha = spec.rimHighlightAlpha * 0.16f),
+            val strokePx = 0.55.dp.toPx()
+            val half = strokePx * 0.5f
+            val radius = (cornerRadius.toPx() - half).coerceIn(0f, size.minDimension * 0.5f)
+            val arcSize = Size((size.width - strokePx).coerceAtLeast(0f), (size.height - strokePx).coerceAtLeast(0f))
+            val topSpecularArc = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = spec.rimHighlightAlpha * 0.52f),
+                0.28f to Color.White.copy(alpha = spec.rimHighlightAlpha * 0.10f),
+                0.52f to Color.Transparent,
             )
             onDrawWithContent {
                 drawContent()
-                clipPath(clipRoundPath) {
-                    drawRect(brush = topSpecularBrush, topLeft = Offset.Zero, size = Size(size.width, 1.25f))
+                if (arcSize.width > 0f && arcSize.height > 0f) {
+                    drawRoundRect(
+                        brush = topSpecularArc,
+                        topLeft = Offset(half, half),
+                        size = arcSize,
+                        cornerRadius = CornerRadius(radius, radius),
+                        style = Stroke(strokePx),
+                    )
                 }
             }
         }

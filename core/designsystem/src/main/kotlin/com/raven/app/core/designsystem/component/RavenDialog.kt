@@ -1,5 +1,7 @@
 package com.raven.app.core.designsystem.component
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -23,6 +25,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -38,10 +41,12 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenElevationLevel
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenElevation
 import com.raven.app.core.designsystem.theme.ravenFrostedBackdropLayer
 import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
 
@@ -57,16 +62,24 @@ fun RavenDialog(
 ) {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
+    val motionReduced = LocalMotionReduced.current
     val windowSize = rememberRavenWindowSize()
     val dialogWidth = RavenLayout.computeDialogWidth(windowSize.widthDp)
     val maxHeight = (windowSize.heightDp * RavenLayout.DIALOG_MAX_HEIGHT_FRACTION).dp
+    val enterProgress = remember { Animatable(if (motionReduced) 1f else 0f) }
+    LaunchedEffect(motionReduced) {
+        if (motionReduced) enterProgress.snapTo(1f)
+        else enterProgress.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 520f))
+    }
     val border = if (reduceTransparency) {
         Modifier.border(0.75.dp, colors.outlineSubtle, RavenShapes.DialogShape)
     } else {
         Modifier.border(
-            width = 0.75.dp,
-            brush = Brush.verticalGradient(
-                colors = listOf(colors.lightRimTop, colors.rimHighlight, colors.lightRimBottom),
+            width = 0.55.dp,
+            brush = Brush.linearGradient(
+                0f to Color.White.copy(alpha = 0.36f),
+                0.42f to Color.White.copy(alpha = 0.06f),
+                1f to Color.White.copy(alpha = 0.16f),
             ),
             shape = RavenShapes.DialogShape,
         )
@@ -78,6 +91,14 @@ fun RavenDialog(
                 .width(dialogWidth)
                 .heightIn(max = maxHeight)
                 .imePadding()
+                .graphicsLayer {
+                    val p = if (motionReduced) 1f else enterProgress.value
+                    val s = 0.94f + 0.06f * p
+                    scaleX = s
+                    scaleY = s
+                    alpha = (0.35f + 0.65f * p).coerceIn(0f, 1f)
+                }
+                .ravenElevation(RavenElevationLevel.Modal, cornerRadius = RavenShapes.DialogRadius)
                 .then(focusModifier)
                 .then(border)
                 .testTag("raven_dialog"),

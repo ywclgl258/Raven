@@ -40,7 +40,7 @@ internal fun LazyStaggeredGridScope.gallerySectionShelves(
                 items(section.items, key = { it.browseKey }, contentType = { "media" }) { item ->
                     RavenGalleryCard(
                         item = item,
-                        modifier = Modifier.width(144.dp),
+                        modifier = Modifier.width(156.dp),
                         onClick = { navigator.openMedia(item) },
                         onLongClick = { actions.onItemLongClick(item) },
                         progressFraction = uiState.galleryProgress(item),
