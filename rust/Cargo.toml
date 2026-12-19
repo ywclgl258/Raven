@@ -10,10 +10,13 @@ members = [
     "crates/raven-media-proxy",
     "crates/raven-plugin-host",
     "crates/raven-ffi",
+    "plugins/shared-engine",
+    "tools/plugin-pack",
     "tools/uniffi-bindgen",
 ]
 exclude = [
     "plugins/sample-echo",
+    "plugins/shared-kit",
 ]
 
 [workspace.package]
