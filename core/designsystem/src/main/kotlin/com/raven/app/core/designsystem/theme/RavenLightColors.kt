@@ -17,7 +17,7 @@ internal object RavenLightColors {
     val InkTertiary = Color(0x91000000) // Official 40% black fails AA; raised to 57% for 4.5:1 on raised surfaces
     val InkQuaternary = Color(0x4D000000)
     val Outline = Color(0x66000000)
-    val ControlStroke = Outline
+    val ControlStroke = Color(0x99000000) // composited >= 5.3:1 on white/raised surfaces (official 40% black fails 3:1)
     val OutlineVariant = Color(0x33000000)
     val Crimson = Color(0xFF0A59F7) // HarmonyOS light brand 宇宙蓝
     val CrimsonText = Color(0xFF0842C4) // AA text variant on raised surfaces

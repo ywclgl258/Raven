@@ -25,7 +25,8 @@
 | 鸿蒙黑体 | [font-0000001828772001](https://developer.huawei.com/consumer/cn/doc/doccenter-ux-design/font-0000001828772001) |
 | 文本排版 | [typography-0000002622688363](https://developer.huawei.com/consumer/cn/doc/doccenter-ux-design/typography-0000002622688363) |
 | 圆角参数 | [corner-radius-parameter-0000002556468705](https://developer.huawei.com/consumer/cn/doc/doccenter-ux-design/corner-radius-parameter-0000002556468705) |
-| 间隔参数 | [spacing-parameters-0000002202912577](https://developer.huawei.com/consumer/cn/doc/doccenter-ux-design/spacing-parameters-0000002202912577) |
+| 间隔参数（多设备表，手机/折叠/平板/PC/智慧屏/穿戴） | [interval-parameter-0000002562577161](https://developer.huawei.com/consumer/cn/doc/doccenter-ux-design/interval-parameter-0000002562577161) |
+| 间隔参数（旧版 · 穿戴为主） | [spacing-parameters-0000002202912577](https://developer.huawei.com/consumer/cn/doc/doccenter-ux-design/spacing-parameters-0000002202912577) |
 | 布局基础 / 响应式布局方法 | [design-layout-basics-0000001795579413](https://developer.huawei.com/consumer/cn/doc/doccenter-ux-design/design-layout-basics-0000001795579413) · [design-responsive-layout-method-0000001795698449](https://developer.huawei.com/consumer/cn/doc/doccenter-ux-design/design-responsive-layout-method-0000001795698449) |
 | 动效属性 / 动效设计原则 | [animation-attributes-0000001797117229](https://developer.huawei.com/consumer/cn/doc/doccenter-ux-design/animation-attributes-0000001797117229) · [animation-design-principles-0000001750237392](https://developer.huawei.com/consumer/cn/doc/doccenter-ux-design/animation-design-principles-0000001750237392) |
 | 沉浸光感 | [immersivelight-0000002612101053](https://developer.huawei.com/consumer/cn/doc/doccenter-ux-design/immersivelight-0000002612101053) |

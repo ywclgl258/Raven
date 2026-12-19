@@ -80,7 +80,7 @@
 - 品牌蓝只用于激活、进度、焦点、开关激活、未读角标、主 CTA 与品牌标识；**不得作为整屏/整卡背景**；单屏品牌色填充面积 ≤ 视口 8%。
 - 严禁旧版粉红 `#FF8DB4`；严禁恢复 Dark Obsidian `#09090B` / Raven Crimson `#FF4D58` 旧值。
 - 封面环境光仅限 Hero/详情顶部，`alpha ≤ 0.18f`，不得改写 `MaterialTheme.colorScheme.primary`。
-- 可交互控件边界用 `ControlStroke`（深 `#66FFFFFF` / 浅 `#66000000`），不得用 `Hairline` 作为唯一边界。
+- 可交互控件边界用 `ControlStroke`（深 `#66FFFFFF` / 浅 `#99000000`，真实叠加后 ≥3:1），不得用 `Hairline` 作为唯一边界。
 
 ---
 
@@ -139,16 +139,19 @@
 
 **间隔（8vp 网格，细粒度 4vp/2vp）**
 
+> 依据官方《间隔参数》多设备表（泛手机列）：屏幕边缘 **左右 16vp / 顶部 36vp / 底部 28vp**；卡片之间 12vp；控件间普通间隔 8vp、有明显边界 16vp；主次文本上下 2vp、左右 8vp。折叠屏/平板/PC/智慧屏/穿戴分别 24/32/40/48/26vp 左右边距。遵循 4vp/8vp 栅格体系，层级越高间距越大，同类元素间距一致。
+
 | Raven Token | 值 | 对应官方 |
 |---|---|---|
-| `Tight` | 4dp | 图标/小控件对齐 |
-| `TextTight` | 2dp | 文本间距 2vp |
-| `Inline` / `TextCompact` | 8dp / 6dp | 控件间距 8vp、文本间距 6vp |
-| `Item` | 12dp | 控件间距 12vp |
-| `GridRow` / `TextRelaxed` | 16dp | 文本间距 16vp、栅格间距 |
-| `ScreenHorizontal` | 20dp | 屏幕左右/顶部边距 20vp |
-| `Section` | 36dp | 页面区块留白 36vp |
-| `PageBottom` | 40dp | 页面底部留白 40vp |
+| `Tight` | 4dp | 图标/小控件对齐、8vp 网格细分 |
+| `TextTight` | 2dp | 主次文本上下间隔 2vp |
+| `Inline` / `TextCompact` | 8dp | 控件间普通间隔 8vp、文本左右间隔 8vp |
+| `Item` | 12dp | 卡片之间间隔 12vp |
+| `GridRow` / `TextRelaxed` | 16dp | 控件间较大间隔 16vp |
+| `ScreenHorizontal` | 16dp | 手机屏幕左右边距 16vp |
+| `ScreenTop` | 36dp | 手机屏幕顶部边距 36vp |
+| `Section` | 28dp | 页面区块留白（≥ 2×Item） |
+| `PageBottom` | 28dp | 手机屏幕底部边距 28vp |
 
 **断点与栅格（按窗口宽度）**
 - `0–599vp`：4 列栅格，margin 16vp，gutter 8vp（宽松型 gutter 16vp）
@@ -201,11 +204,13 @@
 | 复杂动画（路由 Push） | 300ms | `PUSH_TRANSITION_DURATION_MS` |
 | 全屏范围 / 退场 | 350ms | `HUD_DISMISS_DURATION_MS` |
 
-**曲线**
-- 标准曲线（前后都在视线内：缩放、Tab 切换、开关）：`cubic-bezier(0.40, 0.00, 0.20, 1.00)` → `RavenMotion.HarmonyStandardEasing`
-- 减速曲线（新出现元素：弹框入场）：`cubic-bezier(0.00, 0.00, 0.40, 1.00)` → `HarmonyDecelerationEasing`
-- 加速曲线（出场/消失）：`cubic-bezier(0.30, 0.00, 0.80, 0.15)` → `HarmonyAccelerationEasing`
+**曲线（官方定义）**
+- 标准曲线（前后都在视线内：缩放、Tab 切换、开关）：`cubic-bezier(0.40, 0.00, 0.20, 1.00)`
+- 减速曲线（新出现元素：弹框入场）：`cubic-bezier(0.00, 0.00, 0.40, 1.00)`
+- 加速曲线（出场/消失）：`cubic-bezier(0.30, 0.00, 0.80, 0.15)`
 - 弹性曲线（跟手/弹簧）：`interpolatingSpring(Stiffness 128, Damping 12, Mass 1, Velocity 0)` ≈ `springMotion(Response 0.555, DampingFraction 0.53)`；支持可打断、继承速度、自然时长。
+
+**Raven 代码现状（`RavenMotion.kt`）**：`HarmonyDecelerationEasing` = (0.2, 0.0, 0.1, 1.0) 用于转场/弹层/Chip 淡入淡出；`HarmonyAccelerationEasing` = (0.3, 0.0, 0.8, 0.15) 用于退场；`FluidEaseOut` = (0.23, 1, 0.32, 1) 用于内容入场与缩放；`SheetFluidCurve` = (0.32, 0.72, 0, 1) 用于半模态落位；`HarmonyStandardEasing` = (0.2, 0.0, 0.0, 1.0) 用于微强调淡入。上述曲线均落在官方三类贝塞尔（标准/减速/加速）的等效形态内，具体取值以代码常量为准。
 
 **红线**
 - 入场禁止 ease-in 曲线与 `scale(0f)`（起始 ≥0.90f）；高频键盘/翻页动作零动画。
