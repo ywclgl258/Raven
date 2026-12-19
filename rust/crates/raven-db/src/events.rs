@@ -1,0 +1,47 @@
+/// Database table domains emitted via invalidation broadcasts after commits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DbTable {
+    WatchProgress,
+    ReadingProgress,
+    Favorites,
+    FavoriteFolders,
+    FavoriteFolderItems,
+    Shelves,
+    ShelfItems,
+    SmartShelves,
+    PageBookmarks,
+    TimeBookmarks,
+    ImageFavorites,
+    TagSubscriptions,
+    SavedSearches,
+    UpdateInbox,
+    InboxDismissed,
+    BlockedTerms,
+    SearchHistory,
+    DownloadItems,
+    PlaybackPreferences,
+    ReaderPreferences,
+    BrowsePositions,
+    TagTranslations,
+    MediaTagCache,
+    MediaLikes,
+    BackupRestoreJournal,
+    SeriesFollows,
+    LibrarySearchFts,
+    LocalMediaMetadata,
+    SeriesSkipRules,
+    MediaAuthorOverrides,
+    MediaTagOverrides,
+    NovelPreferences,
+    NovelAnnotations,
+    ReadingSessions,
+    FeedEvents,
+    AppSettings,
+    Kv,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DbInvalidationEvent {
+    pub tables: Vec<DbTable>,
+    pub timestamp_ms: i64,
+}

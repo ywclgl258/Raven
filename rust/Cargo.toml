@@ -4,6 +4,8 @@ members = [
     "crates/raven-model",
     "crates/raven-crypto",
     "crates/raven-db",
+    "crates/raven-net",
+    "crates/raven-media-utils",
     "crates/raven-plugin-host",
     "crates/raven-ffi",
     "tools/uniffi-bindgen",
@@ -18,7 +20,7 @@ edition = "2021"
 
 [workspace.dependencies]
 uniffi = "0.33"
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time", "net", "io-util"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 wasmtime = { version = "51", features = ["component-model", "pulley"] }
 wasmtime-wasi = "51"
@@ -42,10 +44,22 @@ serde_json = "1"
 hex = "0.4"
 thiserror = "2"
 url = "2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "gzip", "brotli", "deflate", "stream", "json", "http2"] }
+http = "1"
+bytes = "1"
+futures-util = "0.3"
+httpdate = "1"
+quick-xml = "0.37"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+md-5 = "0.10"
+crc32fast = "1"
 
 raven-model = { path = "crates/raven-model" }
 raven-crypto = { path = "crates/raven-crypto" }
 raven-db = { path = "crates/raven-db" }
+raven-net = { path = "crates/raven-net" }
+raven-media-utils = { path = "crates/raven-media-utils" }
 raven-plugin-host = { path = "crates/raven-plugin-host" }
 
 [profile.release]
