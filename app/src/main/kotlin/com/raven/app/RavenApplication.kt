@@ -132,6 +132,11 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
             suspendRunCatching { koin.get<BackupDataRepository>().recoverPendingSettings() }
                 .onFailure { RavenLog.w(TAG, "Failed to recover pending backup restore settings", it) }
 
+            launch {
+                suspendRunCatching { koin.get<com.raven.app.v2.AndroidRavenV2Runtime>().initializeIfNeeded() }
+                    .onFailure { RavenLog.w(TAG, "Failed to initialize Raven v2 runtime on startup", it) }
+            }
+
             launch(dispatchers.main) {
                 preferencesRepository.settings.collect(lockCoordinator::onSettingsLoaded)
             }

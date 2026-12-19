@@ -158,6 +158,12 @@ android {
         sourceSets.named("androidTest") { assets.directories.add(folder) }
     }
 
+    // Package prebuilt libraven_core.so ABIs produced by scripts/build-rust-core.ps1 -Android.
+    // Release builds remain restricted to arm64-v8a via buildTypes.release.ndk.abiFilters.
+    sourceSets.named("main") {
+        jniLibs.directories.add(rootProject.file("shared/core-bridge/build/native/android/jniLibs").path)
+    }
+
     val r8Smoke = providers.gradleProperty("raven.r8Smoke").orNull == "true"
     if (r8Smoke) {
         sourceSets.named("debug") {
@@ -307,6 +313,10 @@ dependencies {
     implementation(project(":feature:reader"))
     implementation(project(":feature:settings"))
     implementation(project(":feature:widget"))
+    implementation(project(":shared:core-bridge"))
+    implementation(project(":shared:designsystem"))
+    implementation(project(":shared:ui-shell"))
+    implementation(libs.androidx.datastore.preferences)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

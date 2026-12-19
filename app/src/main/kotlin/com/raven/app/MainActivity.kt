@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     internal val galleryPageRepository: GalleryPageRepository by inject()
     private val launcherAppearance: LauncherAppearance by inject()
     internal val audioPlaybackController: AudioPlaybackController by inject()
+    internal val v2Runtime: com.raven.app.v2.AndroidRavenV2Runtime by inject()
 
     private val dispatchers: AppDispatchers by inject()
 

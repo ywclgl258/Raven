@@ -135,6 +135,16 @@ val appModule: Module = module {
         )
     }
 
+    single {
+        com.raven.app.v2.AndroidRavenV2Runtime(
+            context = androidContext(),
+            vaultCipher = get(),
+            legacyDataStore = get(),
+            okHttpPool = get(),
+            dispatchers = get(),
+        )
+    }
+
     workerOf(::RavenBackgroundMaintenanceWorker)
 }
 

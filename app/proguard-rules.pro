@@ -15,3 +15,8 @@
 -keep,includedescriptorclasses class com.raven.app.core.sitespi.GalleryUnlockCache {
     public com.raven.app.core.sitespi.UnlockedGallery peek-G_jrQb0(java.lang.String, java.lang.String);
 }
+
+# Keep JNA and UniFFI native bridge signatures for libraven_core.so.
+-keep class com.sun.jna.** { *; }
+-keepclassmembers class * extends com.sun.jna.** { *; }
+-keep class uniffi.raven_core.** { *; }

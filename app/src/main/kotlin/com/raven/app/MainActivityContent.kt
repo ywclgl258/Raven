@@ -34,6 +34,13 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun MainActivity.MainContent() {
+    if (com.raven.app.v2.AndroidRavenV2Runtime.shouldUseV2Shell(intent)) {
+        com.raven.app.v2.RavenV2AndroidHost(
+            runtime = v2Runtime,
+            onOpenSiteAuth = { siteId -> launchWebViewAuth(siteId) },
+        )
+        return
+    }
     val loadedSettings by preferencesRepository.settings.collectAsStateWithLifecycle(
         initialValue = null,
     )
