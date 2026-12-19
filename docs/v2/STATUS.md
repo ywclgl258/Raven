@@ -7,13 +7,13 @@
 
 ## 1. 实测二进制产物体积基线（Release）
 
-| 产物 | P0 基线（未设 `strip`/`lto`） | P0.5 优化后 | **P1 收口（全量 Phase 1 引擎）** |
+| 产物 | P0 基线 | P1 收口 | **P2.1（WIT v1.0 + Host Kit）** |
 |---|---:|---:|---:|
-| `shared/core-bridge/build/generated/wasm/sample_echo.wasm` | 49.63 KB | 49.63 KB | **49.63 KB** |
-| `shared/core-bridge/build/native/desktop/win32-x86-64/raven_core.dll` | 23.16 MB | 16.06 MB | **20.46 MB** (`20,956.00 KB`) |
-| `shared/core-bridge/build/native/android/jniLibs/arm64-v8a/libraven_core.so` | 30.62 MB | 14.31 MB | **18.42 MB** (`18,860.19 KB`) |
-| `shared/core-bridge/build/native/android/jniLibs/armeabi-v7a/libraven_core.so` | 21.89 MB | 9.05 MB | **11.64 MB** (`11,917.49 KB`) |
-| `shared/core-bridge/build/native/android/jniLibs/x86_64/libraven_core.so` | 33.02 MB | 16.86 MB | **21.40 MB** (`21,917.15 KB`) |
+| `shared/core-bridge/build/generated/wasm/sample_echo.wasm` | 49.63 KB | 49.63 KB | **91.18 KB**（远低于 150 KB 预算） |
+| `shared/core-bridge/build/native/desktop/win32-x86-64/raven_core.dll` | 23.16 MB | 20.46 MB | **22.71 MB** (`23,250.50 KB`) |
+| `shared/core-bridge/build/native/android/jniLibs/arm64-v8a/libraven_core.so` | 30.62 MB | 18.42 MB | 待下次 `-Full` 刷新 |
+| `shared/core-bridge/build/native/android/jniLibs/armeabi-v7a/libraven_core.so` | 21.89 MB | 11.64 MB | 待下次 `-Full` 刷新 |
+| `shared/core-bridge/build/native/android/jniLibs/x86_64/libraven_core.so` | 33.02 MB | 21.40 MB | 待下次 `-Full` 刷新 |
 
 ---
 
@@ -31,7 +31,7 @@
 | **WP-1.4** | `raven-media-utils`（容器校验 + JM 反混淆 + CBZ + 重复本扫描） | `DONE` | AGY (Group A) | `cargo test -p raven-media-utils` **19/19 PASS**（0.02s）：JPEG/PNG/GIF/WebP/BMP/AVIF/HEIF 零全量解码容器校验（24 MiB 上限）+ `JmcomicStripMath` 1:1 条带反混淆（12 MP 解码前预算守卫）+ `natural_cmp` + CBZ/ZIP 防 Zip-Slip 与防 Zip-Bomb（10k/2k/50MiB/1GiB 流式实测）+ 两阶段只读 `DuplicateScanner`（单元素桶零哈希跳过、前后 size/mtime 稳定性核对、整本 SHA-256） |
 | **WP-1.5** | `raven-download` + `raven-media-proxy` | `DONE` | AGY | `cargo test` **76/76 PASS**（新增 `raven-download` **7/7** + `raven-media-proxy` **20/20** [12 unit + 8 mock 集成]）；`.\scripts\verify-v2.ps1 -SkipRustBuild` EXIT 0（34.3s）。已实现：错误分类与 `Retry-After`（3 次/`1s→2s→4s`/30s/7d/TLS 区分）、`DeletionGenerationGuard` 防复活栅栏、双存储根 `migrate_private_to_shared`（SHA-256/`complete` 最后写/不删源文件/`.`nomedia）、`OfflineAutoCleanup`（三规则/`pinned_keep` 免疫/`source_root` 透传）、四类队列（网络门禁不覆盖手动暂停/图集定向修复/音声小说清单续传）；`127.0.0.1:0` + 256-bit 常量时间 Token 代理、4 级隔离缓存（离线零回源/512MiB/64MiB/32MiB+2MiB HLS VOD `#EXT-X-ENDLIST` 租约归零删前缀）、PNG 解包（8MiB 探测/64MiB 硬上限/Range 切片；注：压缩 `roUd` 块待 WP-1.6/4.4 接入 `flate2`）、403/410 单次自动刷链重试 |
 | **WP-1.6** | `raven-ffi` + `core-bridge` P1 门面 & 黄金测试 | `DONE` | AGY | **Phase 1 全部收口**。`verify-v2.ps1 -Full` 构建全量 Windows/WASM/Android 3 ABI `.so` PASS；`verify-v2.ps1 -SkipRustBuild` EXIT 0（42s）：`check-redlines.ps1` PASS、`cargo test` **76/76 PASS（零警告）**、`:shared:core-bridge:desktopTest` **5/5 PASS**（含真实 Windows DPAPI 双向加解密 & AAD 隔离、BouncyCastle `RVNBK02` 黄金样本、PIN v2、FTS4 CJK、`dbInvalidations` 失效流、PNG 校验与回环代理 200/403）、`:app:compileDebugKotlin` PASS (24s)；另补齐 `raven-media-proxy` 的 `flate2` 压缩 `roUd` 有界解压。下一顺位：**Phase 2 / WP-2.1** |
-| **WP-2.1** | WIT v1.0 & Host Kit & 磁盘缓存 & Ed25519 验签 | `TODO` | — | 依赖 WP-1.1/1.3 |
+| **WP-2.1** | WIT v1.0 & Host Kit & 磁盘缓存 & Ed25519 验签 | `DONE` | AGY | `.\scripts\build-rust-core.ps1` EXIT 0（`sample_echo.wasm` **91.18 KB** < 150 KB，`raven_core.dll` **22.71 MB**）；`.\scripts\verify-v2.ps1 -SkipRustBuild` EXIT 0（43.8s）：`check-redlines.ps1` PASS、`cargo test` **78/78 PASS**（`raven-plugin-host` **4/4**，`.cwasm` 暖加载实测 **3.688 ms** < 5 ms）、`:shared:core-bridge:desktopTest` **5/5 PASS**。已冻结 `raven:plugin@1.0.0`（`types`/`host-kit`/`host-http`/`host-session`/`core`/`sources`/`auth`/`media`），启用 Wasmtime fuel 限流 + 零能力 WASI p2 + 域白名单 + 共享账号桶隔离 + Ed25519 `wasm/v2/index.json` 验签 |
 | **WP-2.2** | 共享解析引擎 & WASM 编译签发 CLI | `TODO` | — | 依赖 WP-2.1 |
 | **WP-2.3** | 试点 5 站 `.wasm`（`hanime1`, `ehentai`, `jmcomic`, `asmr100`, `linovelib`） | `TODO` | — | 依赖 WP-2.2 |
 | **WP-3.1** | `:shared:designsystem` 组件、`RavenIcons` 与 AGSL/SKSL 光学材质 | `TODO` | — | 基于 WP-0.6 底座补齐，依赖 WP-1.6 |

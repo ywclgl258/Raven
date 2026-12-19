@@ -1,23 +1,401 @@
-package raven:plugin@0.1.0;
+package raven:plugin@1.0.0;
 
-interface host-kit {
-    normalize-url: func(raw: string) -> string;
-    sha256-hex: func(input: string) -> string;
-}
+interface types {
+    enum media-kind {
+        video,
+        comic,
+        serial-comic,
+        photo,
+        audio,
+        novel,
+    }
 
-interface site-plugin {
+    enum auth-mode {
+        none,
+        cookie-import,
+        webview-cookie,
+        credentials,
+        jwt,
+    }
+
+    enum plugin-error-code {
+        unsupported,
+        network,
+        rate-limited,
+        auth-required,
+        challenge-required,
+        not-found,
+        parse-failed,
+        host-not-allowed,
+        invalid-input,
+        internal,
+    }
+
+    record plugin-error {
+        code: plugin-error-code,
+        detail: string,
+        retry-after-secs: option<u64>,
+    }
+
+    record kv-pair {
+        key: string,
+        value: string,
+    }
+
+    record http-request {
+        method: string,
+        url: string,
+        headers: list<kv-pair>,
+        body: option<list<u8>>,
+        profile: string,
+        timeout-ms: option<u64>,
+    }
+
+    record http-response {
+        status: u16,
+        final-url: string,
+        headers: list<kv-pair>,
+        body: list<u8>,
+    }
+
+    record pacing-policy {
+        min-interval-ms: u64,
+        image-interval-ms: u64,
+        burst: u32,
+        rate-limit-cooldown-ms: u64,
+        pace-media-requests: bool,
+        pace-image-hosts: bool,
+    }
+
+    record capability-flags {
+        feed: bool,
+        video: bool,
+        gallery: bool,
+        novel: bool,
+        search: bool,
+        directory: bool,
+        series: bool,
+        comments: bool,
+        auth: bool,
+        media-unwrap: bool,
+        image-unscramble: bool,
+        link-resolve: bool,
+        account-write: bool,
+    }
+
     record site-descriptor {
         id: string,
         name: string,
-        primary-kind: string,
+        primary-kind: media-kind,
+        supported-kinds: list<media-kind>,
         version: string,
+        base-url: string,
+        allowed-hosts: list<string>,
+        media-hosts: list<string>,
+        account-bucket: string,
+        capabilities: capability-flags,
+        pacing: pacing-policy,
     }
+
+    record media-card {
+        site-id: string,
+        id: string,
+        title: string,
+        url: string,
+        cover-url: string,
+        kind: media-kind,
+        subtitle: option<string>,
+        duration-seconds: option<u32>,
+        page-count: option<u32>,
+        tags: list<string>,
+        extra: list<kv-pair>,
+    }
+
+    record home-section {
+        id: string,
+        title: string,
+        items: list<media-card>,
+    }
+
+    record home-feed {
+        sections: list<home-section>,
+        has-more: bool,
+    }
+
+    record feed-request {
+        section-id: string,
+        query: option<string>,
+        sort: string,
+        page: u32,
+        language: string,
+        media-kind: option<media-kind>,
+        filters: list<kv-pair>,
+    }
+
+    record feed-page {
+        items: list<media-card>,
+        page: u32,
+        has-next: bool,
+        next-cursor: option<string>,
+    }
+
+    record video-stream {
+        label: string,
+        url: string,
+        quality-height: option<u32>,
+        mime-type: option<string>,
+        is-hls: bool,
+        headers: list<kv-pair>,
+    }
+
+    record subtitle-track {
+        label: string,
+        language: string,
+        url: string,
+        mime-type: option<string>,
+    }
+
+    record video-detail {
+        item: media-card,
+        description: string,
+        authors: list<string>,
+        streams: list<video-stream>,
+        download-streams: list<video-stream>,
+        subtitles: list<subtitle-track>,
+        related: list<media-card>,
+    }
+
+    record gallery-page-ref {
+        index: u32,
+        page-url: string,
+        thumbnail-url: option<string>,
+    }
+
+    record gallery-detail {
+        item: media-card,
+        description: string,
+        authors: list<string>,
+        pages: list<gallery-page-ref>,
+        total-pages: u32,
+        related: list<media-card>,
+    }
+
+    record gallery-page-info {
+        index: u32,
+        page-url: string,
+        image-url: string,
+        original-url: option<string>,
+        headers: list<kv-pair>,
+    }
+
+    record novel-chapter-ref {
+        id: string,
+        title: string,
+        url: string,
+        order: u32,
+    }
+
+    record novel-volume {
+        id: string,
+        title: string,
+        chapters: list<novel-chapter-ref>,
+    }
+
+    record novel-detail {
+        item: media-card,
+        description: string,
+        authors: list<string>,
+        volumes: list<novel-volume>,
+    }
+
+    record novel-chapter-content {
+        chapter-id: string,
+        title: string,
+        paragraphs: list<string>,
+        image-urls: list<string>,
+        next-chapter-id: option<string>,
+        prev-chapter-id: option<string>,
+    }
+
+    record directory-entry {
+        id: string,
+        name: string,
+        slug: string,
+        url: string,
+        count: option<u32>,
+        cover-url: option<string>,
+    }
+
+    record directory-page {
+        entries: list<directory-entry>,
+        page: u32,
+        has-next: bool,
+    }
+
+    record series-chapter-ref {
+        id: string,
+        title: string,
+        url: string,
+        order: u32,
+        updated-label: option<string>,
+    }
+
+    record series-detail {
+        item: media-card,
+        description: string,
+        authors: list<string>,
+        chapters: list<series-chapter-ref>,
+        is-completed: bool,
+    }
+
+    record comment-item {
+        id: string,
+        author: string,
+        body: string,
+        created-label: string,
+        likes: u32,
+        parent-id: option<string>,
+    }
+
+    record comment-page {
+        comments: list<comment-item>,
+        page: u32,
+        has-next: bool,
+    }
+
+    record resolved-link {
+        site-id: string,
+        kind: media-kind,
+        target-id: string,
+        canonical-url: string,
+    }
+
+    record auth-session-info {
+        logged-in: bool,
+        account-label: option<string>,
+        expires-at-ms: option<s64>,
+    }
+
+    record strip-slice {
+        source-top: u32,
+        destination-top: u32,
+        height: u32,
+    }
+
+    record unwrapped-media {
+        payload: list<u8>,
+        content-type: option<string>,
+    }
+}
+
+interface host-kit {
+    normalize-url: func(raw: string) -> string;
+    resolve-url: func(base: string, relative: string) -> option<string>;
+    clean-text: func(raw: string) -> string;
+    decode-html-entities: func(raw: string) -> string;
+    encode-path-segment: func(raw: string) -> string;
+    encode-query-param: func(raw: string) -> string;
+    decode-url-component: func(raw: string) -> string;
+    deduplicate-image-ext: func(raw: string) -> string;
+    strip-fragment: func(raw: string) -> string;
+
+    html-select-text: func(html: string, selector: string) -> list<string>;
+    html-select-attr: func(html: string, selector: string, attr: string) -> list<string>;
+    html-select-html: func(html: string, selector: string) -> list<string>;
+    html-select-first-text: func(html: string, selector: string) -> option<string>;
+    html-select-first-attr: func(html: string, selector: string, attr: string) -> option<string>;
+
+    regex-find: func(pattern: string, input: string, group: u32) -> option<string>;
+    regex-find-all: func(pattern: string, input: string, group: u32) -> list<string>;
+    regex-replace-all: func(pattern: string, input: string, replacement: string) -> string;
+
+    base62-unpack: func(source: string) -> string;
+    base62-unpack-all: func(html: string) -> list<string>;
+    js-extract-brace-object: func(source: string, marker: string) -> option<string>;
+    js-extract-string-var: func(source: string, var-name: string) -> option<string>;
+    js-unescape-string: func(raw: string) -> string;
+
+    json-get-string: func(json: string, path: string) -> option<string>;
+    json-get-i64: func(json: string, path: string) -> option<s64>;
+    json-get-bool: func(json: string, path: string) -> option<bool>;
+    json-get-array: func(json: string, path: string) -> list<string>;
+
+    md5-hex: func(input: string) -> string;
+    sha256-hex: func(input: string) -> string;
+    hmac-sha256-hex: func(key: string, input: string) -> string;
+    base64-encode: func(input: list<u8>) -> string;
+    base64-decode: func(input: string) -> option<list<u8>>;
+    aes256-gcm-decrypt: func(key: list<u8>, nonce: list<u8>, ciphertext: list<u8>, aad: list<u8>) -> option<list<u8>>;
+}
+
+interface host-http {
+    use types.{http-request, http-response, plugin-error};
+
+    send: func(req: http-request) -> result<http-response, plugin-error>;
+}
+
+interface host-session {
+    use types.{plugin-error};
+
+    get-secret: func(key: string) -> option<string>;
+    put-secret: func(key: string, value: string) -> result<_, plugin-error>;
+    delete-secret: func(key: string) -> result<_, plugin-error>;
+}
+
+interface core {
+    use types.{plugin-error, resolved-link, site-descriptor};
 
     descriptor: func() -> site-descriptor;
     ping: func(input: string) -> string;
+    resolve-link: func(raw-url: string) -> result<option<resolved-link>, plugin-error>;
+}
+
+interface sources {
+    use types.{
+        comment-page, directory-page, feed-page, feed-request, gallery-detail,
+        gallery-page-info, home-feed, novel-chapter-content, novel-detail,
+        plugin-error, series-detail, video-detail,
+    };
+
+    load-home: func(language: string, media-kind: option<string>) -> result<home-feed, plugin-error>;
+    load-feed: func(req: feed-request) -> result<feed-page, plugin-error>;
+    search: func(req: feed-request) -> result<feed-page, plugin-error>;
+    load-video-detail: func(url: string) -> result<video-detail, plugin-error>;
+    load-gallery-detail: func(url: string) -> result<gallery-detail, plugin-error>;
+    load-gallery-page: func(page-url: string, prefer-original: bool, force-reload: bool) -> result<gallery-page-info, plugin-error>;
+    load-novel-detail: func(url: string) -> result<novel-detail, plugin-error>;
+    load-novel-chapter: func(chapter-url: string) -> result<novel-chapter-content, plugin-error>;
+    load-directory: func(scope: string, page: u32) -> result<directory-page, plugin-error>;
+    load-series: func(url: string) -> result<series-detail, plugin-error>;
+    load-comments: func(target-id: string, page: u32) -> result<comment-page, plugin-error>;
+}
+
+interface auth {
+    use types.{auth-mode, auth-session-info, kv-pair, plugin-error};
+
+    get-auth-mode: func() -> auth-mode;
+    default-cookies: func(host: string) -> list<kv-pair>;
+    validate-session: func() -> result<auth-session-info, plugin-error>;
+    login-with-credentials: func(username: string, password: string) -> result<auth-session-info, plugin-error>;
+}
+
+interface media {
+    use types.{plugin-error, strip-slice, unwrapped-media};
+
+    probe-media-bytes: func() -> u32;
+    should-buffer-media: func(prefix: list<u8>, content-length: option<u64>) -> bool;
+    unwrap-media: func(payload: list<u8>) -> result<unwrapped-media, plugin-error>;
+    plan-unscramble: func(chapter-id: s64, filename-stem: string, width: u32, height: u32) -> list<strip-slice>;
+    reload-url-on-error: func(page-url: string, status-code: u16) -> option<string>;
 }
 
 world site-world {
     import host-kit;
-    export site-plugin;
+    import host-http;
+    import host-session;
+
+    export core;
+    export sources;
+    export auth;
+    export media;
 }

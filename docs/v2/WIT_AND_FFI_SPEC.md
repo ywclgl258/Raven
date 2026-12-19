@@ -7,7 +7,7 @@
 
 ## 1. WIT v1.0 契约蓝图（路线 B：瘦插件 + 胖 Host Kit）
 
-当前 Phase 0 已落地最小契约 [raven-plugin.wit](../../rust/wit/raven-plugin.wit)（`raven:plugin@0.1.0`）。在 **WP-2.1** 冻结 `raven:plugin@1.0.0` 时，按以下接口拆解，**严禁把 `regex`/`scraper`/`html5ever`/`serde_json`/`aes`/`md5` 编入每个 `.wasm` 插件**：
+当前已冻结 **`raven:plugin@1.0.0`**（见 [raven-plugin.wit](../../rust/wit/raven-plugin.wit)，由 **WP-2.1** 交付，`sample_echo.wasm` 实测 **91.18 KB**，`.cwasm` 暖加载 **3.688 ms**）。按以下接口拆解，**严禁把 `regex`/`scraper`/`html5ever`/`serde_json`/`aes`/`md5` 编入每个 `.wasm` 插件**：
 
 | WIT 接口 | 方向 | 对应 v1 SPI / 基建 | 职责说明 |
 |---|---|---|---|
