@@ -520,7 +520,8 @@ fn load_plugin(host: &WasmPluginHost, id: &str) -> (PathBuf, usize) {
         bytes.len()
     );
     let summary = host.load_component(&bytes).expect("load component");
-    assert_eq!(summary.id, id);
+    let expected_id = if id == "jav_guru" { "javguru" } else { id };
+    assert_eq!(summary.id, expected_id);
     (path, bytes.len())
 }
 
@@ -782,14 +783,14 @@ fn all_13_wp44_video_anime_plugins_pass_equivalence() {
     let detail = host.call_load_video_detail("cospie", "https://cospie.xyz/watch/888").unwrap().unwrap();
     assert_eq!(detail.streams[0].url, "https://cospie.xyz/s/888.mp4");
 
-    // 10. jav_guru
-    let d = host.descriptor("jav_guru").unwrap();
+    // 10. jav_guru (canonical SiteId is "javguru")
+    let d = host.descriptor("javguru").unwrap();
     assert_eq!(d.base_url, "https://jav.guru");
-    let link = host.call_resolve_link("jav_guru", "https://jav.guru/77777/sample-code/").unwrap().unwrap().unwrap();
+    let link = host.call_resolve_link("javguru", "https://jav.guru/77777/sample-code/").unwrap().unwrap().unwrap();
     assert_eq!(link.target_id, "77777");
-    let feed = host.call_load_feed("jav_guru", &empty_req("latest")).unwrap().unwrap();
+    let feed = host.call_load_feed("javguru", &empty_req("latest")).unwrap().unwrap();
     assert_eq!(feed.items[0].id, "77777");
-    let detail = host.call_load_video_detail("jav_guru", "https://jav.guru/77777/sample-code/").unwrap().unwrap();
+    let detail = host.call_load_video_detail("javguru", "https://jav.guru/77777/sample-code/").unwrap().unwrap();
     assert!(detail.streams[0].is_hls);
 
     // 11. xasiat

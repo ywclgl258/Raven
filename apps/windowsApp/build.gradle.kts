@@ -33,6 +33,28 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
 }
 
+val stagedDesktopResources = layout.buildDirectory.dir("desktopAppResources")
+val rustDesktopDll = rootProject.file("shared/core-bridge/build/native/desktop/win32-x86-64/raven_core.dll")
+val sampleEchoWasm = rootProject.file("shared/core-bridge/build/generated/wasm/sample_echo.wasm")
+val explicitMpvDll = providers.gradleProperty("raven.mpvDll").orNull?.let { file(it) }
+val defaultMpvDll = project.file("native/mpv-2.dll")
+
+val stageDesktopNativeResources by tasks.registering(Sync::class) {
+    group = "distribution"
+    description = "Stage raven_core.dll, optional mpv-2.dll, and bundled WASM plugins for Windows packaging"
+    into(stagedDesktopResources.map { it.dir("windows") })
+    if (rustDesktopDll.isFile) {
+        from(rustDesktopDll)
+    }
+    val mpvCandidate = explicitMpvDll?.takeIf { it.isFile } ?: defaultMpvDll.takeIf { it.isFile }
+    if (mpvCandidate != null) {
+        from(mpvCandidate)
+    }
+    if (sampleEchoWasm.isFile) {
+        from(sampleEchoWasm) { into("plugins") }
+    }
+}
+
 compose.desktop {
     application {
         mainClass = "com.raven.app.desktop.MainKt"
@@ -40,9 +62,22 @@ compose.desktop {
             targetFormats(TargetFormat.Msi)
             packageName = "Raven"
             packageVersion = "2.0.0"
+            modules("java.base", "java.desktop", "java.logging", "java.net.http", "java.naming", "jdk.crypto.ec")
+            appResourcesRootDir.set(stagedDesktopResources)
             windows {
                 menuGroup = "Raven"
+                perUserInstall = true
+                shortcut = true
             }
         }
     }
+}
+
+tasks.register<Zip>("packagePortableZip") {
+    group = "distribution"
+    description = "Package Raven Windows x64 distributable image as a portable ZIP"
+    dependsOn(stageDesktopNativeResources, "createDistributable")
+    from(layout.buildDirectory.dir("compose/binaries/main/app/Raven"))
+    archiveFileName.set("Raven-windows-x64-portable.zip")
+    destinationDirectory.set(layout.buildDirectory.dir("compose/binaries/main/zip"))
 }

@@ -18,7 +18,7 @@ use raven_shared_kit::{
     SiteDescriptor, StripSlice, UnwrappedMedia, VideoDetail, WitHostKit,
 };
 
-const SITE_ID: &str = "jav_guru";
+const SITE_ID: &str = "javguru";
 const BASE_URL: &str = "https://jav.guru";
 const ALLOWED_HOSTS: &[&str] = &["jav.guru", "www.jav.guru"];
 const MEDIA_HOSTS: &[&str] = &["jav.guru", "cdn.javguru.cc"];
