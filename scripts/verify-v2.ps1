@@ -72,6 +72,7 @@ try {
             :shared:ui-shell:compileKotlinDesktop `
             :shared:ui-shell:compileAndroidMain `
             :apps:windowsApp:compileKotlin `
+            :apps:windowsApp:test `
             --no-daemon
         if ($LASTEXITCODE -ne 0) { throw "Gradle v2 check failed with exit code $LASTEXITCODE" }
     }

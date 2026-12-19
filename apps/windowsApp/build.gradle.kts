@@ -28,6 +28,8 @@ dependencies {
     implementation(project(":shared:core-bridge"))
     implementation(project(":shared:ui-shell"))
     implementation(compose.desktop.currentOs)
+    testImplementation(kotlin("test"))
+    testImplementation(libs.kotlinx.coroutines.test)
 }
 
 compose.desktop {

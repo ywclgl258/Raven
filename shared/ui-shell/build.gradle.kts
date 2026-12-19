@@ -27,6 +27,10 @@ kotlin {
         commonMain.dependencies {
             api(project(":shared:core-bridge"))
             api(project(":shared:designsystem"))
+            api(project(":shared:feature-browse"))
+            api(project(":shared:feature-reader"))
+            api(project(":shared:feature-library"))
+            api(project(":shared:feature-settings"))
         }
     }
 }
