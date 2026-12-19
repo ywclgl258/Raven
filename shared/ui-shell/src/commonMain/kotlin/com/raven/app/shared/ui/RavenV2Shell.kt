@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -64,6 +65,9 @@ import com.raven.app.shared.reader.ui.ReaderScreen
 import com.raven.app.shared.settings.data.BridgeSettingsGateway
 import com.raven.app.shared.settings.state.SettingsStateHolder
 import com.raven.app.shared.settings.ui.SettingsRoute
+
+/** Optional platform video output surface slot (Android `TextureView` / Desktop render surface). */
+val LocalRavenVideoSurfaceSlot = staticCompositionLocalOf<(@Composable (Modifier) -> Unit)?> { null }
 
 /** Top-level destinations shared across Android and Windows v2 shells. */
 enum class RavenTopTab(val label: String) {
@@ -285,16 +289,21 @@ private fun PlayerHostPane(
     val state by holder.state.collectAsState()
     val colors = LocalRavenColors.current
     val actions = remember(holder, onBack) { buildPlayerActions(holder, onBack) }
+    val platformSurface = LocalRavenVideoSurfaceSlot.current
     PlayerScreen(
         state = state,
         actions = actions,
         videoSurface = { surfaceMod ->
-            Box(modifier = surfaceMod.background(colors.canvas), contentAlignment = Alignment.Center) {
-                Text(
-                    text = if (state.playback.detachedWindow) "已在独立播放窗中运行" else "视频输出表面就绪",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.inkSecondary,
-                )
+            if (platformSurface != null) {
+                platformSurface(surfaceMod)
+            } else {
+                Box(modifier = surfaceMod.background(colors.canvas), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = if (state.playback.detachedWindow) "已在独立播放窗中运行" else "视频输出表面就绪",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkSecondary,
+                    )
+                }
             }
         },
     )

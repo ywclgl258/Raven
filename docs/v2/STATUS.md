@@ -11,9 +11,9 @@
 |---|---:|---:|---:|
 | `shared/core-bridge/build/generated/wasm/sample_echo.wasm` | 49.63 KB | 49.63 KB | **91.18 KB**（远低于 150 KB 预算） |
 | `shared/core-bridge/build/native/desktop/win32-x86-64/raven_core.dll` | 23.16 MB | 20.46 MB | **22.71 MB** (`23,250.50 KB`) |
-| `shared/core-bridge/build/native/android/jniLibs/arm64-v8a/libraven_core.so` | 30.62 MB | 18.42 MB | 待下次 `-Full` 刷新 |
-| `shared/core-bridge/build/native/android/jniLibs/armeabi-v7a/libraven_core.so` | 21.89 MB | 11.64 MB | 待下次 `-Full` 刷新 |
-| `shared/core-bridge/build/native/android/jniLibs/x86_64/libraven_core.so` | 33.02 MB | 21.40 MB | 待下次 `-Full` 刷新 |
+| `shared/core-bridge/build/native/android/jniLibs/arm64-v8a/libraven_core.so` | 30.62 MB | 18.42 MB | **20.85 MB** (`21,353.75 KB`，WP-5.3 重建) |
+| `shared/core-bridge/build/native/android/jniLibs/armeabi-v7a/libraven_core.so` | 21.89 MB | 11.64 MB | **13.14 MB** (`13,450.29 KB`，WP-5.3 重建) |
+| `shared/core-bridge/build/native/android/jniLibs/x86_64/libraven_core.so` | 33.02 MB | 21.40 MB | **24.01 MB** (`24,587.22 KB`，WP-5.3 重建) |
 
 ---
 
@@ -44,8 +44,8 @@
 | **WP-4.4** | 剩余 13 视频/番剧 `.wasm` | `DONE` | AGY (Group C) | `13/13` 零警告构建（`rust/target/wasm-wp44`，体积 **133.98–167.10 KB** `< 256 KB`），`wp44_video_anime_equivalence` **PASS**（含 `r34v` Cookie、`iwara` SHA-1 `X-Version`、`missav` Base62 HLS 解包、`rouvideo` PNG `IEND` 尾载 `roUd` 解包、`huazidm`/`mxfuns` 番剧选集）。**40/40 线上站点插件全部迁移完毕**。下一顺位：**WP-4.5 Windows 打包与 40 站 Canary** |
 | **WP-4.5** | Windows MSI 打包 + 更新通道 + 40 站 Canary | `DONE` | AGY | **Phase 4 全部完成**。`.\scripts\verify-v2.ps1 -SkipRustBuild` EXIT 0（110.3s）：`check-redlines.ps1` PASS (4.8s，零违规)、Rust **87/87 PASS** (32.2s，含 `canary_40_sites_contract` **40/40** 对齐 `SiteManifest.kt`/`SiteModels.kt` + Ed25519 签名清单验签与篡改拒绝)、KMP/CMP `desktopTest` **43/43 PASS** + `:apps:windowsApp:test` **10/10 PASS**（新增 `WindowsUpdaterTest` **3/3 PASS**）、`test_publish_windows.py` **2/2 PASS**、`package-windows.ps1 -DryRun` EXIT 0。修复 Canary 发现的 `jav_guru` 规范 ID 漂移（`jav_guru` → `javguru`）。下一顺位：**Phase 5（WP-5.1 Android 壳切换 + `LegacyDataStoreImporter` + `OsVaultPort`）** |
 | **WP-5.1** | Android 壳切换 + `LegacyDataStoreImporter` + `OsVaultPort` | `DONE` | AGY | `:app:compileDebugKotlin` + `:app:testDebugUnitTest`（`AppDiGraphTest` **7/7**、`LegacyDataStoreImporterTest` **3/3**、`AndroidVaultPortAdapterTest` **1/1**）PASS；`.\scripts\verify-v2.ps1 -SkipRustBuild` EXIT 0（56s：`check-redlines.ps1` PASS 5.1s 零违规、Rust Tests PASS 25.4s、KMP/CMP PASS 25.5s）。已接线 `:shared:core-bridge`/`:shared:designsystem`/`:shared:ui-shell`、3 ABI `libraven_core.so`、`VaultCipherOsVaultPort`、72+2 键幂等 `LegacyDataStoreImporter`、SAF `AndroidFileSystemPort`、`AndroidAuthBrowserPort`、`AndroidRavenV2Runtime` 与 `RavenV2AndroidHost`。下一顺位：**WP-5.2** |
-| **WP-5.2** | Media3 切代理 + `LegacyMedia3OfflineBridge` + PiP/Glance | `TODO` | — | 依赖 WP-5.1 |
-| **WP-5.3** | 真机覆盖升级回归 + `apksigner` v1/v2/v3 验签 | `TODO` | — | 依赖 WP-5.2 |
+| **WP-5.2** | Media3 切代理 + `LegacyMedia3OfflineBridge` + PiP/Glance | `DONE` | AGY | `:core:media:testDebugUnitTest`（`LegacyMedia3OfflineBridgeTest` **2/2**）、`:app:testDebugUnitTest`（`AppDiGraphTest` **7/7**、`AndroidMedia3PlayerPortTest` **2/2**、`LegacyDataStoreImporterTest` **3/3**、`AndroidVaultPortAdapterTest` **1/1**）、`:feature:widget:compileDebugKotlin`、`:app:compileDebugKotlin` 全部 PASS；`.\scripts\verify-v2.ps1 -SkipRustBuild` EXIT 0（72.5s：`check-redlines.ps1` PASS 4.8s 零违规、Rust Tests PASS 25.2s、KMP/CMP PASS 42.5s）。已新增 `127.0.0.1` 回环明文放行、只读 `LegacyMedia3OfflineBridge`、`ProxyLoopbackDataSourceFactory`、`LocalRavenVideoSurfaceSlot`、`AndroidMedia3PlayerPort`（`LoudnessEnhancer` `100..200%` + PiP 回调 + 永不自动全屏）与 `AndroidMedia3TextureSurface`；保留 `PlayerActivity`、`RavenPlaybackService` 与 `RavenWidget` 完整无损。下一顺位：**WP-5.3** |
+| **WP-5.3** | 真机覆盖升级回归 + `apksigner` v1/v2/v3 验签 | `IN_PROGRESS` | AGY | 已完成：① `build-rust-core.ps1 -Android` 重建最新 WIT v1.0 3-ABI `.so`（`arm64-v8a` 20.85 MB）；② 对齐全部 8 个 `:shared:*` 模块 `compileSdk` 至 API 37.1；③ 补齐 JNA `java.awt.*` `-dontwarn`；④ `:app:validateReleaseSigning :app:assembleRelease` **PASS**（**45.19 MB**，仅含 `arm64-v8a`）；⑤ `apksigner` 双范围验签 **v1/v2/v3=true**，SHA-256 精确匹配 `1F9407377D2D3AB5C04527CF6E587F0B789BA8B971D60AD8F99360D05CA52F3A`；⑥ `verify-v2.ps1 -SkipRustBuild` **EXIT 0（62.2s）**。待办：真机 `25079RPDCC - 17` 安装 `app-debug-androidTest.apk` 被系统拦截（`INSTALL_FAILED_USER_RESTRICTED`），需在手机端允许安装后重跑 `V2UpgradeCompatibilityAndroidTest`；`release.properties`（`1.1.15` / `versionCode=56`）尚未递增，待用户授权 |
 | **WP-5.4** | 归档 v1 旧模块 + 红线检查 + 全量门禁 | `TODO` | — | 依赖 WP-5.3 |
 
 ---

@@ -23,7 +23,11 @@ val syncHarmonyOsResources by tasks.registering(Sync::class) {
 kotlin {
     android {
         namespace = "com.raven.app.shared.designsystem"
-        compileSdk = 37
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 1
+            }
+        }
         minSdk = 24
         androidResources {
             enable = true

@@ -20,3 +20,8 @@
 -keep class com.sun.jna.** { *; }
 -keepclassmembers class * extends com.sun.jna.** { *; }
 -keep class uniffi.raven_core.** { *; }
+# JNA Native$AWT references desktop AWT classes absent from Android runtime.
+-dontwarn java.awt.Component
+-dontwarn java.awt.GraphicsEnvironment
+-dontwarn java.awt.HeadlessException
+-dontwarn java.awt.Window

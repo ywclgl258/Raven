@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -21,8 +23,11 @@ import com.raven.app.shared.designsystem.component.RavenErrorState
 import com.raven.app.shared.designsystem.component.RavenLoadingIndicator
 import com.raven.app.shared.designsystem.theme.LocalRavenColors
 import com.raven.app.shared.designsystem.theme.RavenTheme
+import com.raven.app.shared.ui.LocalRavenVideoSurfaceSlot
 import com.raven.app.shared.ui.RavenTopTab
 import com.raven.app.shared.ui.RavenV2Shell
+import com.raven.app.v2.player.AndroidMedia3PlayerPort
+import com.raven.app.v2.player.AndroidMedia3TextureSurface
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 
@@ -38,51 +43,29 @@ fun RavenV2AndroidHost(
 ) {
     val runtimeState by runtime.state.collectAsState()
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     var activeTab by remember { mutableStateOf(RavenTopTab.BROWSE) }
-
-    val pendingOpen = remember { mutableStateOf<CompletableDeferred<String?>?>(null) }
-    val pendingSave = remember { mutableStateOf<CompletableDeferred<String?>?>(null) }
-    val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        pendingOpen.value?.complete(uri?.toString())
-        pendingOpen.value = null
-    }
-    val saveLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream"),
-    ) { uri ->
-        pendingSave.value?.complete(uri?.toString())
-        pendingSave.value = null
-    }
-    val fileSystemPort = remember(context) {
-        AndroidFileSystemPort(
-            context = context,
-            openPicker = { mimeTypes ->
-                CompletableDeferred<String?>().also { deferred ->
-                    pendingOpen.value = deferred
-                    openLauncher.launch(mimeTypes)
-                }.await()
-            },
-            savePicker = { suggestedName ->
-                CompletableDeferred<String?>().also { deferred ->
-                    pendingSave.value = deferred
-                    saveLauncher.launch(suggestedName)
-                }.await()
-            },
-        )
-    }
+    val fileSystemPort = rememberAndroidFileSystemPort()
+    val playerPort = rememberAndroidPlayerPort(runtime)
 
     LaunchedEffect(runtime) { runtime.initializeIfNeeded() }
 
     when (val state = runtimeState) {
-        is AndroidV2RuntimeState.Ready -> RavenV2Shell(
-            bridge = state.bridge,
-            fileSystemPort = fileSystemPort,
-            imageLoader = state.imageLoader,
-            activeTab = activeTab,
-            onSelectTab = { activeTab = it },
-            onOpenSiteAuth = { siteId -> onOpenSiteAuth(SiteId(siteId)) },
-            modifier = modifier,
-        )
+        is AndroidV2RuntimeState.Ready -> CompositionLocalProvider(
+            LocalRavenVideoSurfaceSlot provides { surfaceMod ->
+                AndroidMedia3TextureSurface(playerPort = playerPort, modifier = surfaceMod)
+            },
+        ) {
+            RavenV2Shell(
+                bridge = state.bridge,
+                fileSystemPort = fileSystemPort,
+                imageLoader = state.imageLoader,
+                activeTab = activeTab,
+                onSelectTab = { activeTab = it },
+                onOpenSiteAuth = { siteId -> onOpenSiteAuth(SiteId(siteId)) },
+                playerPort = playerPort,
+                modifier = modifier,
+            )
+        }
         is AndroidV2RuntimeState.Unavailable -> RavenTheme {
             Box(
                 modifier = modifier.fillMaxSize().background(LocalRavenColors.current.canvas),
@@ -104,4 +87,50 @@ fun RavenV2AndroidHost(
             }
         }
     }
+}
+
+@Composable
+private fun rememberAndroidFileSystemPort(): AndroidFileSystemPort {
+    val context = LocalContext.current
+    val pendingOpen = remember { mutableStateOf<CompletableDeferred<String?>?>(null) }
+    val pendingSave = remember { mutableStateOf<CompletableDeferred<String?>?>(null) }
+    val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        pendingOpen.value?.complete(uri?.toString())
+        pendingOpen.value = null
+    }
+    val saveLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        pendingSave.value?.complete(uri?.toString())
+        pendingSave.value = null
+    }
+    return remember(context) {
+        AndroidFileSystemPort(
+            context = context,
+            openPicker = { mimeTypes ->
+                CompletableDeferred<String?>().also { deferred ->
+                    pendingOpen.value = deferred
+                    openLauncher.launch(mimeTypes)
+                }.await()
+            },
+            savePicker = { suggestedName ->
+                CompletableDeferred<String?>().also { deferred ->
+                    pendingSave.value = deferred
+                    saveLauncher.launch(suggestedName)
+                }.await()
+            },
+        )
+    }
+}
+
+@Composable
+private fun rememberAndroidPlayerPort(
+    runtime: AndroidRavenV2Runtime,
+    onRequestPip: (() -> Unit)? = null,
+): AndroidMedia3PlayerPort {
+    val playerPort = remember(runtime, onRequestPip) { runtime.createPlayerPort(onRequestPip) }
+    DisposableEffect(playerPort) {
+        onDispose { playerPort.close() }
+    }
+    return playerPort
 }

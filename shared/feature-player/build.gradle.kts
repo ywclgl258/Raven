@@ -10,7 +10,11 @@ plugins {
 kotlin {
     android {
         namespace = "com.raven.app.shared.player"
-        compileSdk = 37
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 1
+            }
+        }
         minSdk = 24
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)

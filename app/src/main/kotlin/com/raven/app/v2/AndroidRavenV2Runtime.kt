@@ -8,12 +8,15 @@ import coil3.ImageLoader
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.datastore.SettingsDataStore
+import com.raven.app.core.media.playback.LegacyMedia3OfflineBridge
+import com.raven.app.core.media.playback.ProxyLoopbackDataSourceFactory
 import com.raven.app.core.network.RavenOkHttpPool
 import com.raven.app.core.security.VaultCipher
 import com.raven.app.shared.bridge.RavenCoreBridge
 import com.raven.app.shared.browse.image.BridgeImagePostProcessor
 import com.raven.app.shared.browse.image.RavenImageBytesLoader
 import com.raven.app.shared.browse.image.buildRavenImageLoader
+import com.raven.app.v2.player.AndroidMedia3PlayerPort
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -50,8 +53,21 @@ class AndroidRavenV2Runtime(
     private val vaultCipher: VaultCipher,
     private val legacyDataStore: DataStore<Preferences>,
     private val okHttpPool: RavenOkHttpPool,
+    private val legacyOfflineBridge: LegacyMedia3OfflineBridge,
     private val dispatchers: AppDispatchers,
 ) {
+    fun createPlayerPort(onRequestPip: (() -> Unit)? = null): AndroidMedia3PlayerPort {
+        val factory = ProxyLoopbackDataSourceFactory(
+            context = context.applicationContext,
+            mediaHttpClient = okHttpPool.mediaClient,
+            legacyOfflineBridge = legacyOfflineBridge,
+        )
+        return AndroidMedia3PlayerPort(
+            context = context.applicationContext,
+            mediaSourceFactory = factory,
+            onRequestPip = onRequestPip,
+        )
+    }
     private val initMutex = Mutex()
     private val _state = MutableStateFlow<AndroidV2RuntimeState>(AndroidV2RuntimeState.Idle)
     val state: StateFlow<AndroidV2RuntimeState> = _state.asStateFlow()

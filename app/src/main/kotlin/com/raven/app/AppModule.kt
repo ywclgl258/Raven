@@ -141,6 +141,7 @@ val appModule: Module = module {
             vaultCipher = get(),
             legacyDataStore = get(),
             okHttpPool = get(),
+            legacyOfflineBridge = get(),
             dispatchers = get(),
         )
     }

@@ -37,6 +37,10 @@ internal fun Module.registerPlaybackBindings() {
     }
 
     single {
+        LegacyMedia3OfflineBridge(downloadCaches = get())
+    }
+
+    single {
         PlayerSessionController(
             context = androidContext(),
             downloadCaches = get(),
