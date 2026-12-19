@@ -134,11 +134,8 @@ apksigner verify --verbose --print-certs --min-sdk-version 23 --max-sdk-version 
 
 ## 4. 文档导航
 
-- 视觉语言与设计系统总规范（v4.0，根目录唯一权威入口）：[DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
-- UI v4.0 全面改造蓝图（Liquid Glass × Fluid Craft）：[docs/UI_V4_TRANSFORMATION_PLAN.md](docs/UI_V4_TRANSFORMATION_PLAN.md)
 - 签名配置、备份、CI 注入与验签实操：[docs/SIGNING.md](docs/SIGNING.md)
 - 新开发者接手、环境红线与日常开发命令：[docs/ONBOARDING.md](docs/ONBOARDING.md)
 - 21 模块系统架构与工程契约：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- 设计系统与 UI 架构手册：[docs/DESIGN_AND_UI_GUIDE.md](docs/DESIGN_AND_UI_GUIDE.md)
 - 40 站插件架构与新站接入：[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)
 - 数据、媒体内核、加密备份与更新器：[docs/DATA_MEDIA_SECURITY.md](docs/DATA_MEDIA_SECURITY.md)

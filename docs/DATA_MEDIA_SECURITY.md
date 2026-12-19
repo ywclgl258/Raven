@@ -1,7 +1,7 @@
 # Raven（渡鸦）数据持久化、媒体内核、下载存储与安全备份手册
 
 > 适用范围：`:core:database`、`:core:network`、`:core:media`、`:core:security`、`:feature:player`、`:feature:reader`、`:feature:settings`、`:app`。  
-> 关联文档：[ARCHITECTURE.md](ARCHITECTURE.md) · [ONBOARDING.md](ONBOARDING.md) · [SITE_PLUGIN_GUIDE.md](SITE_PLUGIN_GUIDE.md) · [DESIGN_AND_UI_GUIDE.md](DESIGN_AND_UI_GUIDE.md)
+> 关联文档：[ARCHITECTURE.md](ARCHITECTURE.md) · [ONBOARDING.md](ONBOARDING.md) · [SITE_PLUGIN_GUIDE.md](SITE_PLUGIN_GUIDE.md)
 
 ---
 

@@ -135,7 +135,7 @@ Write-Host "JVM @Test           : $unitTestCount（$($unitFiles.Count) 个文件
 Write-Host "androidTest @Test   : $androidTestCount（$($androidFiles.Count) 个文件）"
 Write-Host ""
 
-# 7. 全仓超大文件巡检（含测试与夹具，> 1200 行建议拆分；生产有效行硬红线 350/450 见 scripts/check-redlines.ps1 与 docs/DESIGN_AND_UI_GUIDE.md）
+# 7. 全仓超大文件巡检（含测试与夹具，> 1200 行建议拆分；生产有效行硬红线 350/450 见 scripts/check-redlines.ps1）
 $big = $allKt | ForEach-Object {
     [pscustomobject]@{ Lines = [System.IO.File]::ReadAllLines($_.FullName).Count; Path = $_.FullName.Replace($root + [System.IO.Path]::DirectorySeparatorChar, '') }
 } | Where-Object { $_.Lines -gt 1200 } | Sort-Object Lines -Descending

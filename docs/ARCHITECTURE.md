@@ -178,31 +178,10 @@ The base entry point orders plugins by `SiteId.ALL_LIVE`. The host checks the co
 
 ---
 
-## 4. Raven Design System v4.0 — Dark Obsidian × Liquid Glass × Fluid Craft × Netflix Cinema
+## 4. Design System & Adaptive Shell
 
-All visual tokens, typography scales, shapes, motion timings, Liquid Glass variants, and restraint rules live exclusively in `:core:designsystem` (`package com.raven.app.core.designsystem`); the single authoritative specification is [DESIGN_SYSTEM.md](../DESIGN_SYSTEM.md), component/navigation usage is documented in [DESIGN_AND_UI_GUIDE.md](DESIGN_AND_UI_GUIDE.md), and the v4.0 upgrade roadmap is in [UI_V4_TRANSFORMATION_PLAN.md](UI_V4_TRANSFORMATION_PLAN.md). Feature modules **must never** hardcode `Color(0x...)` or duplicate theme branches.
+All visual tokens, typography scales, shapes, motion timings, glass variants, and restraint rules live exclusively in `:core:designsystem` (`package com.raven.app.core.designsystem`). Feature modules **must never** hardcode `Color(0x...)` or duplicate theme branches. 旧版设计手册与视觉手册已移除；新版手册落地后在此补充入口，在此之前以 `:core:designsystem` 源码为唯一事实来源。
 
-### 4.1 Core Visual & Liquid Glass Two-Layer Architecture
-- **Dark Obsidian Route B & Dual-Track Brand Accent**: Pure OLED canvas `#09090B` with three dark surface steps (`Surface1 #16151A` → `Surface2 #23232B` → `Surface3 #33333E`), `surfaceTint = Color.Transparent`, and `ControlStroke #72727E` for interactive control borders. **Raven Crimson (`#FF4D58`)** (`Crimson` / `CrimsonFill #D02835` / `CrimsonText #FF8A92`) is the sole brand accent (≤ 8% viewport fill, never used as full-screen container background); `RavenLightColors` provides the corresponding 21 light-theme tokens. Full 36-token dark and 21-token light tables live in [DESIGN_SYSTEM.md](../DESIGN_SYSTEM.md#2-色彩体系深色-36-token--浅色-21-token).
-- **Strict Two-Layer Separation (Content vs Functional)**: Content-layer cards, feeds, and grouped settings remain opaque dark obsidian surfaces (only active slider/switch thumbs may briefly turn glassy during active drag). Functional overlays (floating pill navigation, top/search bars, toolbars, media HUDs, `AudioMiniBar`, sheets, menus, dialogs) adopt `Regular` or `Clear` Liquid Glass (`<= 2` concurrent active glass blur regions, `35%` dimming over bright media, Eased Gradients at scroll edges).
-- **Ambient Artwork Glow Rule**: Optional low-saturation ambient tint derived from Hero artwork is restricted to the top Hero/Detail backdrop and allowlisted screens (`alpha <= 0.18f`). It **never** mutates `MaterialTheme.colorScheme.primary` or replaces Raven Crimson `#FF4D58`.
-
-### 4.2 Typography, Elevation, Geometry & Fluid Motion (Apple HIG + Fluid Craft)
-- **Typography Scale (`RavenTypography`)**: System `FontFamily.SansSerif` across 15 styles with Apple optical tracking (`displayLarge -0.8sp` .. `headlineSmall -0.15sp`, body `0sp`, small labels `+0.05sp`) and emphasized weight pairings (`Normal -> SemiBold`, `SemiBold -> Bold`); `<= 14sp` forbids `Thin`/`ExtraLight`/`Light` weights. **Tabular Numerals (`fontFeatureSettings = "tnum"`)** are mandatory for dynamic/aligned counters; long-form prose caps at `<= 65ch` on wide screens; file paths/URLs/emails use `MiddleEllipsis`; layouts support `200%` font scale and `>= 48dp` touch targets with Zero CLS.
-- **Elevation & Concentric Geometry (`RavenElevation`, `RavenShapes`)**: 5 elevation tiers (Level 0 content opaque/zero heavy shadow; Level 1–4 floating glass uses contact + ambient dual-layer shadows + top `1px` specular rim; light mode favors translucent shadows over hard borders). 9 corner tiers follow concentric rule `r_inner = max(4dp, R_outer - p)`.
-- **Fluid Motion, Controls & Frosted Materials (`RavenMotion`, `RavenOpticalSurface`)**: High-frequency keyboard/paging actions use zero animation; UI entrances use strong `ease-out` (`FluidEaseOut` / `SheetFluidCurve`) and never `ease-in` or `scale(0f)`, with `blur(2dp)` transition bridging and Clip-based segmented color transitions. Functional-layer buttons distinguish `Glass` vs `GlassProminent` (`<= 2` prominent per screen, `Danger` never default primary). Spring press feedback defaults to `SPRING_PRESSED_SCALE = 0.960f` on pointer-down; drag gestures separate 1:1 tracking from velocity-seeded interruptible springs; `LocalMotionReduced` degrades transitions cleanly without disabling `LocalHapticEnabled`. Five-tier optical frosted materials degrade gracefully from API 33+ AGSL / API 31–32 native blur to `noBlurLook` (API 24–30) and `FrostedFallbackScrim` (`#16151A @ 92%`) with **zero** third-party `backdrop` dependency.
-- **Grouped Inset Settings & Sheets**: All settings, advanced filters, smart-shelf builders, playback preferences, and per-book reader overrides use **grouped inset rows** (`Surface1` `16dp` containers with `Hairline` dividers) inside a single-screen `RavenBottomSheet` (single sheet at a time, Cancel/Done bar, Grabber) or sub-page; chained / recursive `AlertDialog` workflows are prohibited.
-
-### 4.3 Netflix Cinema & Gallery Showcase Patterns
-- **Video Site Home (`MediaKind.VIDEO`)**:
-  1. Full-bleed edge-to-edge **Hero Banner** carousel with bottom vignette gradient (`transparent -> #09090B`), title, metadata pill row, solid white **Play** CTA (`#F5F5F7` / `#09090B`), and frosted **Watch Later** CTA.
-  2. **Continue Watching** horizontal shelf with `2.5dp` Raven Crimson (`#FF4D58`) resume progress bar along card bottom.
-  3. **Top 10 Ranked** horizontal shelf with large outlined/tabular rank numerals (`1`–`10`).
-  4. Horizontal category/latest shelves with `See All` action.
-- **Comic & Photo Site Home (`MediaKind.COMIC` / `MediaKind.PHOTO`)**:
-  - Frameless native-aspect-ratio `LazyVerticalStaggeredGrid` (2 cols phone / 3 cols `>=600dp` or compact comic / 4 cols `>=840dp` / 5 cols `>=1024dp` / 6 cols `>=1280dp`).
-  - Compact resume card pinned at top when an unfinished book exists.
-  - Collapsible single-row comic language filter bar (`全部 / 中文 / 日文 / 中＋日`) for sites declaring `SiteCapability.LANGUAGE_FILTER`.
 - **Adaptive Navigation (`RavenAdaptiveScaffold`)**:
   - 5 top-level destinations: **首页 (Home)** · **发现 (Explore)** · **搜索 (Search)** · **资料库 (Library)** · **我的 (Profile)**.
   - `< 600dp` (`COMPACT`): Clean bottom bar (`Surface1` + top `Hairline`, crimson active indicator & icon tint).
