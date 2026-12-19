@@ -115,6 +115,8 @@ private fun startHorizontalSeek(track: PlayerGestureTrack, dx: Float, widthPx: F
     val drag = track.drag
     if (state.durationMs <= 0L) return ActiveDragMode.NONE
     drag.seekStartMs = state.currentPositionMsProvider()
+    drag.seekVelocityTracker.reset()
+    drag.seekVelocityTracker.addSample(track.downPos.x, track.downTime)
     drag.cumulativeDeltaX = dx
     drag.lastSeekTargetMs = computeHorizontalSeekTargetMs(
         startPositionMs = drag.seekStartMs,

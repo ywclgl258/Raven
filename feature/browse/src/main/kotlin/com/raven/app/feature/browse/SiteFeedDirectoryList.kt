@@ -82,7 +82,7 @@ internal fun SiteFeedDirectoryList(
             listState = dirListState,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 22.dp),
+                .padding(end = 18.dp, bottom = 96.dp),
         )
     }
 }

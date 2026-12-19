@@ -28,6 +28,7 @@ import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenSheetDoneAction
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
@@ -111,6 +112,7 @@ internal fun ChallengeSessionsSheet(
         onDismissRequest = onClose,
         title = "站点安全验证会话",
         subtitle = "仅存储非身份 cf_clearance 凭证与对应 UA，绝不纳入备份或泄露至第三方",
+        trailingAction = { RavenSheetDoneAction(text = "完成", onClick = onClose) },
     ) {
         Column(
             modifier = Modifier

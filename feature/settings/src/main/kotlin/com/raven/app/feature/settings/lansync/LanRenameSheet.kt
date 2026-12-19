@@ -17,6 +17,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenConfirmDialog
+import com.raven.app.core.designsystem.component.RavenSheetCancelAction
+import com.raven.app.core.designsystem.component.RavenSheetDoneAction
 import com.raven.app.core.security.LanSyncCrypto
 import com.raven.app.core.security.LanSyncTrustStore
 import com.raven.app.core.security.TrustedLanPeer
@@ -35,6 +37,19 @@ internal fun LanRenameSheet(
         onDismissRequest = onDismiss,
         title = "修改本机同步名称",
         subtitle = "附近设备发现列表中会显示此名称",
+        leadingAction = { RavenSheetCancelAction(onClick = onDismiss) },
+        trailingAction = {
+            RavenSheetDoneAction(
+                text = "保存名称",
+                onClick = {
+                    val next = renameInput
+                    onDismiss()
+                    onUpdateDeviceName(next)
+                },
+                enabled = renameInput.trim().isNotEmpty(),
+                modifier = Modifier.testTag("lan_sync_rename_submit"),
+            )
+        },
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -49,18 +64,6 @@ internal fun LanRenameSheet(
                     placeholder = LanSyncTrustStore.DEFAULT_DEVICE_NAME,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 ),
-            )
-            SettingsPrimaryButton(
-                text = "保存名称",
-                enabled = renameInput.trim().isNotEmpty(),
-                onClick = {
-                    val next = renameInput
-                    onDismiss()
-                    onUpdateDeviceName(next)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("lan_sync_rename_submit"),
             )
         }
     }

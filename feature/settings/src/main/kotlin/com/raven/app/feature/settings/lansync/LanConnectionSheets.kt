@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
+import com.raven.app.core.designsystem.component.RavenSheetCancelAction
+import com.raven.app.core.designsystem.component.RavenSheetDoneAction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.security.LanSyncCrypto
 import com.raven.app.feature.settings.SettingsPrimaryButton
@@ -41,6 +43,21 @@ internal fun LanPeerPinSheet(
         onDismissRequest = onDismiss,
         title = "配对并同步：${pinTargetPeer.deviceName}",
         subtitle = "${pinTargetPeer.host}:${pinTargetPeer.port} · 指纹 ${pinTargetPeer.fingerprint}",
+        leadingAction = { RavenSheetCancelAction(onClick = onDismiss) },
+        trailingAction = {
+            RavenSheetDoneAction(
+                text = "立即${uiState.selectedSyncMode.displayLabel}",
+                onClick = {
+                    val target = pinTargetPeer
+                    val code = pinInput
+                    val remember = rememberPeerChecked
+                    onDismiss()
+                    onSyncWithPeer(target, code, remember)
+                },
+                enabled = pinInput.length == LanSyncCrypto.PIN_LENGTH && !uiState.isBusy,
+                modifier = Modifier.testTag("lan_sync_peer_pin_submit"),
+            )
+        },
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -82,21 +99,6 @@ internal fun LanPeerPinSheet(
                 )
             }
 
-            SettingsPrimaryButton(
-                text = "立即${uiState.selectedSyncMode.displayLabel}",
-                icon = RavenIcons.Outlined.Sync,
-                enabled = pinInput.length == LanSyncCrypto.PIN_LENGTH && !uiState.isBusy,
-                onClick = {
-                    val target = pinTargetPeer
-                    val code = pinInput
-                    val remember = rememberPeerChecked
-                    onDismiss()
-                    onSyncWithPeer(target, code, remember)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("lan_sync_peer_pin_submit"),
-            )
         }
     }
 }
@@ -115,6 +117,23 @@ internal fun LanManualConnectSheet(
         onDismissRequest = onDismiss,
         title = "手动输入局域网地址",
         subtitle = "仅接受 10.x / 172.16-31.x / 192.168.x 私有地址",
+        leadingAction = { RavenSheetCancelAction(onClick = onDismiss) },
+        trailingAction = {
+            RavenSheetDoneAction(
+                text = "连接并${uiState.selectedSyncMode.displayLabel}",
+                onClick = {
+                    val endpoint = manualEndpointInput
+                    val pin = manualPinInput
+                    val remember = manualRememberChecked
+                    onDismiss()
+                    onManualSync(endpoint, pin, remember)
+                },
+                enabled = manualEndpointInput.isNotBlank() &&
+                    manualPinInput.length == LanSyncCrypto.PIN_LENGTH &&
+                    !uiState.isBusy,
+                modifier = Modifier.testTag("lan_sync_manual_submit"),
+            )
+        },
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -156,23 +175,6 @@ internal fun LanManualConnectSheet(
                     onCheckedChange = { manualRememberChecked = it },
                 )
             }
-            SettingsPrimaryButton(
-                text = "连接并${uiState.selectedSyncMode.displayLabel}",
-                icon = RavenIcons.Outlined.AddLink,
-                enabled = manualEndpointInput.isNotBlank() &&
-                    manualPinInput.length == LanSyncCrypto.PIN_LENGTH &&
-                    !uiState.isBusy,
-                onClick = {
-                    val endpoint = manualEndpointInput
-                    val pin = manualPinInput
-                    val remember = manualRememberChecked
-                    onDismiss()
-                    onManualSync(endpoint, pin, remember)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("lan_sync_manual_submit"),
-            )
         }
     }
 }

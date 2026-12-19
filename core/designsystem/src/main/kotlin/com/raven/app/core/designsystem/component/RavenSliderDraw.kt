@@ -175,11 +175,34 @@ internal fun DrawScope.drawRavenSliderThumb(
     }
 
     val resolvedThumbFill = if (enabled) palette.thumb else palette.colors.inkTertiary.copy(alpha = 0.65f)
-    drawCircle(
-        color = resolvedThumbFill,
-        radius = thumbRadius,
-        center = thumbCenter,
-    )
+    if (enabled && emphasis > 0.05f && !reduceTransparency) {
+        // v4.0 transient Clear (ULTRA_THIN) glass thumb only while pressed/dragging.
+        drawCircle(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    palette.colors.surface3.copy(alpha = 0.44f),
+                    palette.colors.surface2.copy(alpha = 0.32f),
+                    palette.colors.surface1.copy(alpha = 0.40f),
+                ),
+                startY = thumbCenter.y - thumbRadius,
+                endY = thumbCenter.y + thumbRadius,
+            ),
+            radius = thumbRadius,
+            center = thumbCenter,
+        )
+        drawCircle(
+            color = palette.colors.lightRimTop.copy(alpha = 0.22f * emphasis),
+            radius = thumbRadius,
+            center = thumbCenter,
+            style = Stroke(width = 1.2.dp.toPx()),
+        )
+    } else {
+        drawCircle(
+            color = resolvedThumbFill,
+            radius = thumbRadius,
+            center = thumbCenter,
+        )
+    }
 
     val bezelColor = when {
         !enabled -> palette.colors.outlineSubtle

@@ -15,6 +15,8 @@ import kotlinx.coroutines.Job
 internal class PlayerOverlayState {
     var controlsVisible by mutableStateOf(true)
     var isScrubbing by mutableStateOf(false)
+    /** Average luminance (0f..1f) of the sampled video frame; drives the bright-frame dimming layer. */
+    var frameLuminance by mutableFloatStateOf(0f)
     var activeSheet by mutableStateOf<PlayerSheet?>(null)
     var gestureHudState by mutableStateOf<PlayerGestureHudState>(PlayerGestureHudState.Hidden)
     fun dismiss() { activeSheet = null }

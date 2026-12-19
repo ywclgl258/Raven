@@ -56,7 +56,7 @@ internal val widgetShortcuts = listOf(
     R.string.widget_search to "raven://shortcut/search",
 )
 
-private val widgetShortcutIcons: Map<Int, Int> = mapOf(
+internal val widgetShortcutIcons: Map<Int, Int> = mapOf(
     R.string.widget_continue to R.drawable.ic_widget_continue,
     R.string.widget_downloads to R.drawable.ic_widget_downloads,
     R.string.widget_search to R.drawable.ic_widget_search,
@@ -79,9 +79,9 @@ private fun RavenWidgetContent(shortcuts: List<Pair<Int, Intent>>) {
 
     Column(
         modifier = GlanceModifier.fillMaxSize()
-            .cornerRadius(16.dp)
+            .cornerRadius(RavenWidgetTokens.OuterCornerRadius)
             .background(canvasColor)
-            .padding(10.dp),
+            .padding(RavenWidgetTokens.OuterPadding),
     ) {
         if (showTitle) {
             Text(
@@ -138,7 +138,7 @@ private fun WidgetShortcutTile(
     if (compactHorizontal) {
         Column(
             modifier = modifier
-                .cornerRadius(12.dp)
+                .cornerRadius(RavenWidgetTokens.InnerCornerRadius)
                 .background(surfaceColor)
                 .clickable(actionStartActivity(intent))
                 .padding(horizontal = 6.dp, vertical = 8.dp),
@@ -149,7 +149,7 @@ private fun WidgetShortcutTile(
                 provider = ImageProvider(iconRes),
                 contentDescription = null,
                 colorFilter = ColorFilter.tint(inkColor),
-                modifier = GlanceModifier.size(18.dp),
+                modifier = GlanceModifier.size(RavenWidgetTokens.IconSize),
             )
             Spacer(modifier = GlanceModifier.height(4.dp))
             Text(
@@ -161,7 +161,7 @@ private fun WidgetShortcutTile(
     } else {
         Row(
             modifier = modifier
-                .cornerRadius(12.dp)
+                .cornerRadius(RavenWidgetTokens.InnerCornerRadius)
                 .background(surfaceColor)
                 .clickable(actionStartActivity(intent))
                 .padding(horizontal = 10.dp),
@@ -171,7 +171,7 @@ private fun WidgetShortcutTile(
                 provider = ImageProvider(iconRes),
                 contentDescription = null,
                 colorFilter = ColorFilter.tint(inkColor),
-                modifier = GlanceModifier.size(18.dp),
+                modifier = GlanceModifier.size(RavenWidgetTokens.IconSize),
             )
             Spacer(modifier = GlanceModifier.width(8.dp))
             Text(

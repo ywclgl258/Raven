@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.model.UpdateInboxItem
@@ -36,6 +37,11 @@ internal fun SubscriptionUpdatesWaterfall(
     uiState: SubscriptionsUiState,
     actions: InboxActions,
 ) {
+    if (uiState.isLoading) {
+        // v4.0: skeleton stays invisible for the first 200ms so <300ms loads never flash.
+        RavenLoadingSkeleton(rowCount = 6, modifier = Modifier.fillMaxSize())
+        return
+    }
     val gridState = rememberLazyStaggeredGridState()
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val columns = when {
@@ -50,7 +56,7 @@ internal fun SubscriptionUpdatesWaterfall(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("subscription_update_grid"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 104.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalItemSpacing = 12.dp,
         ) {
@@ -85,7 +91,7 @@ internal fun SubscriptionUpdatesWaterfall(
             staggeredGridState = gridState,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 22.dp),
+                .padding(end = 18.dp, bottom = 96.dp),
         )
     }
 }
@@ -95,6 +101,11 @@ internal fun SubscriptionUpdatesList(
     uiState: SubscriptionsUiState,
     actions: InboxActions,
 ) {
+    if (uiState.isLoading) {
+        // v4.0: skeleton stays invisible for the first 200ms so <300ms loads never flash.
+        RavenLoadingSkeleton(rowCount = 6, modifier = Modifier.fillMaxSize())
+        return
+    }
     val listState = rememberLazyListState()
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -102,7 +113,7 @@ internal fun SubscriptionUpdatesList(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("subscription_update_list"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(key = "inbox_header", contentType = "header") {
@@ -137,7 +148,7 @@ internal fun SubscriptionUpdatesList(
             listState = listState,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 22.dp),
+                .padding(end = 18.dp, bottom = 96.dp),
         )
     }
 }

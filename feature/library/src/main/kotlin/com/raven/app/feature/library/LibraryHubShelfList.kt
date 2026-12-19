@@ -114,7 +114,7 @@ internal fun LibraryShelfList(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (uiState.message != null) {

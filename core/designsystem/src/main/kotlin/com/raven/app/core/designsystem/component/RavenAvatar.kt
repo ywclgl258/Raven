@@ -4,7 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -72,7 +72,7 @@ fun RavenAvatar(
 
     Box(
         modifier = modifier
-            .size(size.dp)
+            .requiredSize(size.dp)
             .clip(CircleShape)
             .background(colors.surface3)
             .border(0.5.dp, colors.hairline, CircleShape),

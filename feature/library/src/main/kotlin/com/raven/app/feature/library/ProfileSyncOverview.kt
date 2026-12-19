@@ -13,9 +13,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenButton
+import com.raven.app.core.designsystem.component.RavenButtonConfig
+import com.raven.app.core.designsystem.component.RavenButtonEmphasis
 import com.raven.app.core.designsystem.component.RavenButtonSize
-import com.raven.app.core.designsystem.component.RavenSecondaryButton
-import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenButtonTone
+import com.raven.app.core.designsystem.component.RavenGlassButtonStyle
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -100,7 +103,7 @@ internal fun ProfileAccountSyncOverviewCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            RavenSecondaryButton(
+            RavenButton(
                 text = if (uiState.activeSiteSupportsAccount) "站点账号" else "账号与设置",
                 onClick = {
                     if (uiState.activeSiteSupportsAccount && uiState.activeSite != null) {
@@ -109,21 +112,29 @@ internal fun ProfileAccountSyncOverviewCard(
                         navigator.openSiteAccounts()
                     }
                 },
+                emphasis = RavenButtonEmphasis.Medium,
+                tone = RavenButtonTone.Neutral,
                 size = RavenButtonSize.Small,
-                variant = RavenSecondaryButtonVariant.Surface2,
-                leadingIcon = RavenIcons.Outlined.ManageAccounts,
+                config = RavenButtonConfig(
+                    leadingIcon = RavenIcons.Outlined.ManageAccounts,
+                    glassStyle = RavenGlassButtonStyle.Glass,
+                ),
                 modifier = Modifier.weight(1f),
             )
-            RavenSecondaryButton(
+            RavenButton(
                 text = if (uiState.webDavHasConflict) "处理同步冲突" else "备份与同步",
                 onClick = navigator::openBackupRestore,
+                emphasis = if (uiState.webDavHasConflict) RavenButtonEmphasis.High else RavenButtonEmphasis.Medium,
+                tone = if (uiState.webDavHasConflict) RavenButtonTone.Brand else RavenButtonTone.Neutral,
                 size = RavenButtonSize.Small,
-                variant = if (uiState.webDavHasConflict) {
-                    RavenSecondaryButtonVariant.CrimsonTint
-                } else {
-                    RavenSecondaryButtonVariant.Surface2
-                },
-                leadingIcon = if (uiState.webDavHasConflict) RavenIcons.Outlined.SyncProblem else RavenIcons.Outlined.CloudDone,
+                config = RavenButtonConfig(
+                    leadingIcon = if (uiState.webDavHasConflict) RavenIcons.Outlined.SyncProblem else RavenIcons.Outlined.CloudDone,
+                    glassStyle = if (uiState.webDavHasConflict) {
+                        RavenGlassButtonStyle.GlassProminent
+                    } else {
+                        RavenGlassButtonStyle.Glass
+                    },
+                ),
                 modifier = Modifier.weight(1f),
             )
         }

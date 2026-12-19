@@ -159,7 +159,7 @@ private fun SettingsDetailList(
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = state,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = RavenSpacing.PageBottom),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = RavenSpacing.PageBottom + 72.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize().testTag("settings_list"),
         ) {
@@ -185,7 +185,7 @@ private fun SettingsDetailList(
         }
         RavenScrollToTopButton(
             listState = state,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 22.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 96.dp),
         )
     }
 }

@@ -4,7 +4,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/** Optional long-form paragraph style (detail synopsis, release notes) with generous `25sp` leading. */
+/** v4.0 long-form paragraph style (`16sp / 25sp`) for detail synopsis, changelogs, and novel body. */
 val RavenBodyParagraphStyle: TextStyle = RavenTypography.bodyLarge.copy(lineHeight = 25.sp)
 
 /**

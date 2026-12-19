@@ -18,10 +18,22 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
 import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.MediaItem
 import kotlinx.coroutines.flow.distinctUntilChanged
+
+/** True when any discovery section already has content to render. */
+internal fun hasDiscoveryContent(uiState: SearchUiState): Boolean =
+    uiState.searchHistory.isNotEmpty() ||
+        uiState.savedSearches.isNotEmpty() ||
+        uiState.trendingTags.isNotEmpty() ||
+        uiState.hotWorksRanking.isNotEmpty()
+
+/** v4.0: show the discovery skeleton only while loading and nothing cached is available yet. */
+internal fun shouldShowDiscoverySkeleton(uiState: SearchUiState): Boolean =
+    uiState.isLoadingDiscovery && !hasDiscoveryContent(uiState)
 
 /**
  * 标签热度排行由单个站点的作品与缓存标签统计而来（[buildTrendingTags] 的 `siteId` 维度），
@@ -47,9 +59,14 @@ internal fun SearchDiscoveryPanel(
     val hideIme: () -> Unit = { focus.clearFocus(); keyboard?.hide() }
     val savedWithDismiss = saved.withImeDismiss(hideIme)
     RavenReselectScrollEffect(listState)
+    if (shouldShowDiscoverySkeleton(uiState)) {
+        // v4.0: skeleton stays invisible for the first 200ms so <300ms loads never flash.
+        RavenLoadingSkeleton(rowCount = 5, modifier = Modifier.fillMaxSize().testTag("search_discovery_skeleton"))
+        return
+    }
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(vertical = 12.dp),
+        contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 12.dp, bottom = 108.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxSize().testTag("search_discovery_panel"),
     ) {
@@ -91,9 +108,7 @@ internal fun SearchDiscoveryPanel(
             }
         }
         val noSites = crossSite && uiState.searchableSites.isEmpty()
-        if (noSites || (!crossSite && uiState.searchHistory.isEmpty() && uiState.savedSearches.isEmpty() &&
-            uiState.trendingTags.isEmpty() && uiState.hotWorksRanking.isEmpty())
-        ) {
+        if (noSites || (!crossSite && !hasDiscoveryContent(uiState))) {
             item(key = "empty", contentType = "empty") {
                 RavenEmptyState(
                     title = stringResource(if (noSites) R.string.browse_search_no_sites else R.string.browse_search_empty),

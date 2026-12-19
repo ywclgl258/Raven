@@ -26,6 +26,7 @@ import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
+import com.raven.app.core.designsystem.component.RavenSheetDoneAction
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.sitespi.SiteRegistry
@@ -115,46 +116,92 @@ private fun PrivateSpaceSheet(
         }
     }
 
-    RavenBottomSheet(title = "私密空间", onDismissRequest = onDismiss) {
+    RavenBottomSheet(
+        title = "私密空间",
+        onDismissRequest = onDismiss,
+        trailingAction = { RavenSheetDoneAction(text = "完成", onClick = onDismiss) },
+    ) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         DisposableEffect(window) {
             window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             onDispose { }
         }
-        Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            when {
-                !unlocked && !hasPin && !hasPrivateData -> {
-                    PrivateSpaceEnrollment(busy, onBusyChange, onMessage, onSetPin)
-                }
-                !unlocked -> PrivateSpaceAuthentication(
-                    coordinator = coordinator,
-                    hasPin = hasPin,
-                    busy = busy,
-                    onBusyChange = onBusyChange,
-                    onMessage = onMessage,
-                )
-                changingPin -> PrivateSpacePinForm(
-                    changingPin = true,
-                    busy = busy,
-                    onBusyChange = onBusyChange,
-                    onMessage = onMessage,
-                    onSubmit = onSetPin,
-                )
-                else -> {
-                    PrivateSpaceManagement(
-                        preferencesRepository = preferencesRepository,
-                        shelfRepository = shelfRepository,
-                        siteRegistry = siteRegistry,
-                        onMessage = { message = it },
-                    )
-                    SettingsSecondaryButton(if (hasPin) "修改独立 PIN" else "设置独立 PIN", onClick = { changingPin = true })
-                    SettingsPrimaryButton("锁定私密空间", onClick = coordinator::lock)
-                }
+        PrivateSpaceContent(
+            callbacks = PrivateSpaceSheetCallbacks(
+                coordinator = coordinator,
+                preferencesRepository = preferencesRepository,
+                shelfRepository = shelfRepository,
+                siteRegistry = siteRegistry,
+                onMessage = onMessage,
+                onBusyChange = onBusyChange,
+                onSetPin = onSetPin,
+            ),
+            unlocked = unlocked,
+            hasPin = hasPin,
+            hasPrivateData = hasPrivateData,
+            busy = busy,
+            changingExistingPin = changingExistingPin,
+            onChangePin = { changingPin = true },
+            message = message,
+        )
+    }
+}
+
+/** Callbacks shared by the private-space sheet body so the sheet keeps a readable parameter list. */
+private class PrivateSpaceSheetCallbacks(
+    val coordinator: PrivateSpaceCoordinator,
+    val preferencesRepository: PreferencesRepository,
+    val shelfRepository: ShelfRepository,
+    val siteRegistry: SiteRegistry,
+    val onMessage: (String?) -> Unit,
+    val onBusyChange: (Boolean) -> Unit,
+    val onSetPin: suspend (String) -> String?,
+)
+
+@Composable
+private fun PrivateSpaceContent(
+    callbacks: PrivateSpaceSheetCallbacks,
+    unlocked: Boolean,
+    hasPin: Boolean,
+    hasPrivateData: Boolean,
+    busy: Boolean,
+    changingExistingPin: Boolean,
+    onChangePin: () -> Unit,
+    message: String?,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        when {
+            !unlocked && !hasPin && !hasPrivateData -> {
+                PrivateSpaceEnrollment(busy, callbacks.onBusyChange, callbacks.onMessage, callbacks.onSetPin)
             }
-            message?.let { SettingsNoticeBanner(it, tone = RavenStatusTone.ERROR) }
+            !unlocked -> PrivateSpaceAuthentication(
+                coordinator = callbacks.coordinator,
+                hasPin = hasPin,
+                busy = busy,
+                onBusyChange = callbacks.onBusyChange,
+                onMessage = callbacks.onMessage,
+            )
+            changingExistingPin -> PrivateSpacePinForm(
+                changingPin = true,
+                busy = busy,
+                onBusyChange = callbacks.onBusyChange,
+                onMessage = callbacks.onMessage,
+                onSubmit = callbacks.onSetPin,
+            )
+            else -> {
+                PrivateSpaceManagement(
+                    preferencesRepository = callbacks.preferencesRepository,
+                    shelfRepository = callbacks.shelfRepository,
+                    siteRegistry = callbacks.siteRegistry,
+                    onMessage = callbacks.onMessage,
+                )
+                SettingsSecondaryButton(if (hasPin) "修改独立 PIN" else "设置独立 PIN", onClick = onChangePin)
+                SettingsPrimaryButton("锁定私密空间", onClick = callbacks.coordinator::lock)
+            }
         }
+        message?.let { SettingsNoticeBanner(it, tone = RavenStatusTone.ERROR) }
     }
 }

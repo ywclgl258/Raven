@@ -82,7 +82,7 @@ class DownloadsViewModel(
     }.flowOn(dispatchers.default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = DownloadsUiState(),
+        initialValue = DownloadsUiState(isLoading = true),
     )
 
     /** Structural list state plus a cheap per-item progress overlay; see [withLiveProgress]. */
@@ -99,7 +99,7 @@ class DownloadsViewModel(
     }.flowOn(dispatchers.default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = DownloadsUiState(),
+        initialValue = DownloadsUiState(isLoading = true),
     )
 
     init {

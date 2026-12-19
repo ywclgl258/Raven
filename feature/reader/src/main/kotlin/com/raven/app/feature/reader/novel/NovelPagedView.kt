@@ -8,8 +8,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
@@ -23,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontFamily
@@ -32,6 +36,7 @@ import com.raven.app.core.model.NovelAnnotation
 import com.raven.app.core.database.model.NovelReadingDirection
 import com.raven.app.core.database.model.NovelTypographySettings
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
+import com.raven.app.core.designsystem.theme.RAVEN_LONGFORM_MAX_WIDTH
 import com.raven.app.core.designsystem.theme.NovelReaderPalette
 import com.raven.app.core.model.NovelChapterContent
 import kotlinx.coroutines.flow.SharedFlow
@@ -60,8 +65,10 @@ internal fun NovelPagedContentView(
         .asPaddingValues()
     val topPadding = stableInsets.calculateTopPadding() + 16.dp
     val bottomPadding = stableInsets.calculateBottomPadding() + 28.dp
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val availWidth = (maxWidth.value - typography.horizontalMarginDp * 2f).coerceAtLeast(120f)
+    BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        // v4.0: long-form reading copy caps its line measure at 65ch on wide screens.
+        val pageWidth = maxWidth.coerceAtMost(RAVEN_LONGFORM_MAX_WIDTH)
+        val availWidth = (pageWidth.value - typography.horizontalMarginDp * 2f).coerceAtLeast(120f)
         val availHeight = (maxHeight.value - topPadding.value - bottomPadding.value).coerceAtLeast(180f)
         val charsPerLine = (availWidth / (typography.fontSizeSp * 1.04f)).toInt().coerceAtLeast(10)
         val lineHeightDp = typography.fontSizeSp * typography.lineHeight
@@ -217,10 +224,13 @@ private fun NovelSinglePageBody(
     topPadding: Dp = 20.dp,
     bottomPadding: Dp = 28.dp,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .widthIn(max = RAVEN_LONGFORM_MAX_WIDTH)
+                .fillMaxWidth()
+                .padding(
                 start = typography.horizontalMarginDp.dp,
                 end = typography.horizontalMarginDp.dp,
                 top = topPadding,
@@ -242,6 +252,7 @@ private fun NovelSinglePageBody(
                 blockIndex = item.blockIndex,
             )
         }
+    }
     }
 }
 

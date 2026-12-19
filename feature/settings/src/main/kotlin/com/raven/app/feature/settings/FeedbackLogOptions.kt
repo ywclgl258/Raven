@@ -23,6 +23,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenSheetContentColumn
 import com.raven.app.core.designsystem.component.RavenSheetDetent
+import com.raven.app.core.designsystem.component.RavenSheetDoneAction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
@@ -101,6 +102,7 @@ internal fun FeedbackLogPreview(
             detent = RavenSheetDetent.Large,
             title = "脱敏诊断日志预览",
             subtitle = "仅包含应用事件、异常摘要与匿名统计，不含任何账号或 Cookie",
+            trailingAction = { RavenSheetDoneAction(text = "关闭预览", onClick = onDismissLogPreview) },
             modifier = Modifier.testTag("feedback_log_preview_sheet"),
         ) {
             RavenSheetContentColumn {
@@ -115,11 +117,6 @@ internal fun FeedbackLogPreview(
                         .background(colors.surface2)
                         .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
                         .padding(12.dp),
-                )
-                SettingsPrimaryButton(
-                    text = "关闭预览",
-                    onClick = onDismissLogPreview,
-                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }

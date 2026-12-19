@@ -5,6 +5,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
@@ -69,7 +70,7 @@ val RavenTypography: Typography = Typography(
         fontWeight = FontWeight.Bold,
         fontSize = 32.sp,
         lineHeight = 38.sp,
-        letterSpacing = 0.sp,
+        letterSpacing = (-0.5).sp,
         lineHeightStyle = RavenLineHeightStyle,
     ),
     displaySmall = TextStyle(
@@ -77,7 +78,7 @@ val RavenTypography: Typography = Typography(
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 34.sp,
-        letterSpacing = 0.sp,
+        letterSpacing = (-0.4).sp,
         lineHeightStyle = RavenLineHeightStyle,
     ),
     headlineLarge = TextStyle(
@@ -85,7 +86,7 @@ val RavenTypography: Typography = Typography(
         fontWeight = FontWeight.Bold,
         fontSize = 26.sp,
         lineHeight = 32.sp,
-        letterSpacing = 0.sp,
+        letterSpacing = (-0.35).sp,
         lineHeightStyle = RavenLineHeightStyle,
     ),
     headlineMedium = TextStyle(
@@ -93,7 +94,7 @@ val RavenTypography: Typography = Typography(
         fontWeight = FontWeight.Bold,
         fontSize = 22.sp,
         lineHeight = 28.sp,
-        letterSpacing = 0.sp,
+        letterSpacing = (-0.25).sp,
         lineHeightStyle = RavenLineHeightStyle,
     ),
     headlineSmall = TextStyle(
@@ -101,7 +102,7 @@ val RavenTypography: Typography = Typography(
         fontWeight = FontWeight.SemiBold,
         fontSize = 19.sp,
         lineHeight = 25.sp,
-        letterSpacing = 0.sp,
+        letterSpacing = (-0.15).sp,
         lineHeightStyle = RavenLineHeightStyle,
     ),
     titleLarge = TextStyle(
@@ -183,6 +184,17 @@ val RavenTypography: Typography = Typography(
  */
 val RavenTabularTextStyle: TextStyle = RavenTypography.labelMedium.copy(
     fontFeatureSettings = RAVEN_TABULAR_FONT_FEATURE,
+)
+
+/** Max readable line width for long-form copy (approx. `65ch`, `640dp`). */
+val RAVEN_LONGFORM_MAX_WIDTH: androidx.compose.ui.unit.Dp = 640.dp
+
+/** Returns an emphasised (`Bold`/`ExtraBold`) copy of this style for optical pairing. */
+fun TextStyle.ravenEmphasized(): TextStyle = copy(
+    fontWeight = when (fontWeight) {
+        FontWeight.SemiBold, FontWeight.Bold -> FontWeight.ExtraBold
+        else -> FontWeight.SemiBold
+    },
 )
 
 /** Returns a copy of this [TextStyle] with `fontFeatureSettings = "tnum"`. */

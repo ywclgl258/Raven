@@ -16,8 +16,7 @@ import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.LocalReduceTransparency
-import com.raven.app.core.designsystem.theme.RavenFrostedBox
+import com.raven.app.core.designsystem.theme.RavenMediaHudGlass
 import com.raven.app.core.designsystem.theme.RavenMotion
 
 @Composable
@@ -59,7 +58,6 @@ internal fun BoxScope.PlayerPlayButtonOverlay(
     showChrome: Boolean,
 ) {
     val colors = LocalRavenColors.current
-    val reduceTransparency = LocalReduceTransparency.current
     val motionReduced = LocalMotionReduced.current
     AnimatedVisibility(
         visible = showChrome && waitingLabel == null && activeError == null,
@@ -67,13 +65,11 @@ internal fun BoxScope.PlayerPlayButtonOverlay(
         exit = RavenMotion.mediaChromeExit(motionReduced),
         modifier = Modifier.align(Alignment.Center),
     ) {
-        RavenFrostedBox(
+        RavenMediaHudGlass(
             shape = CircleShape,
-            reduceTransparency = reduceTransparency,
-            borderColor = colors.rimHighlight,
-            contentAlignment = Alignment.Center,
+            refractionCornerRadius = 31.dp,
             modifier = Modifier
-                .size(58.dp)
+                .size(62.dp)
                 .ravenSquashPress()
                 .clickable(role = Role.Button, onClick = onTogglePlayPause),
         ) {

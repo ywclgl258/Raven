@@ -29,7 +29,9 @@ import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.RAVEN_SUBTITLE_MIDDLE_ELLIPSIS_CHARS
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.middleEllipsis
 import com.raven.app.feature.settings.SettingsSecondaryButton
 import androidx.compose.foundation.lazy.LazyListScope
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
@@ -156,7 +158,7 @@ internal fun LanLocalHostSection(
         RavenGroupedDivider(insetWithIcon = true)
         RavenGroupedRow(
             title = "本机局域网地址",
-            subtitle = endpointSummary,
+            subtitle = middleEllipsis(endpointSummary, RAVEN_SUBTITLE_MIDDLE_ELLIPSIS_CHARS),
             icon = RavenIcons.Outlined.Devices,
             modifier = Modifier.testTag("lan_sync_endpoint_row"),
         )

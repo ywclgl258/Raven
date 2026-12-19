@@ -32,7 +32,8 @@ import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
-import com.raven.app.core.designsystem.theme.RavenFrostedBox
+import com.raven.app.core.designsystem.theme.RavenGlassSurface
+import com.raven.app.core.designsystem.theme.RavenGlassVariant
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.ravenInteractiveLight
 import com.raven.app.core.designsystem.theme.ravenSpringPress
@@ -138,14 +139,15 @@ private fun AudioMiniBarOrbBackdrop(
             )
         }
     } else {
-        RavenFrostedBox(
+        RavenGlassSurface(
             modifier = Modifier
                 .fillMaxSize()
                 .ravenInteractiveLight(interactionSource = interactionSource, shape = CircleShape),
+            variant = RavenGlassVariant.Clear,
+            tier = RavenMaterialTier.THIN,
             shape = CircleShape,
             borderColor = colors.hairline,
             borderWidth = 0.75.dp,
-            tier = RavenMaterialTier.THIN,
         ) {}
     }
 }

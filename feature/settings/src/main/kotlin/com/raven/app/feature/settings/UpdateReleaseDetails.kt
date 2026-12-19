@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,8 +35,11 @@ internal fun ReleaseNotes(release: RavenReleaseInfo) {
             )
             Text(
                 text = release.releaseNotes,
-                style = MaterialTheme.typography.bodySmall,
+                style = com.raven.app.core.designsystem.theme.RavenBodyParagraphStyle,
                 color = colors.inkPrimary,
+                modifier = Modifier.widthIn(
+                    max = com.raven.app.core.designsystem.theme.RAVEN_LONGFORM_MAX_WIDTH,
+                ),
             )
         }
     }

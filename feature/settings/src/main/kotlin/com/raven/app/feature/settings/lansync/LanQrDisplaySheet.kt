@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenSheetDoneAction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.feature.settings.SettingsPrimaryButton
@@ -46,6 +47,7 @@ internal fun LanQrDisplaySheet(
         onDismissRequest = onDismiss,
         title = "本机一次性配对二维码",
         subtitle = "请在另一台设备识别此二维码，配对后或 5 分钟后失效。",
+        trailingAction = { RavenSheetDoneAction(text = "完成", onClick = onDismiss) },
         modifier = Modifier.testTag("lan_sync_qr_display_sheet"),
     ) {
         Column(
@@ -90,22 +92,12 @@ internal fun LanQrDisplaySheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkSecondary,
             )
-            Row(
+            SettingsSecondaryButton(
+                text = "刷新配对码",
+                icon = RavenIcons.Outlined.Refresh,
+                onClick = onRegeneratePin,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                SettingsSecondaryButton(
-                    text = "刷新配对码",
-                    icon = RavenIcons.Outlined.Refresh,
-                    onClick = onRegeneratePin,
-                    modifier = Modifier.weight(1f),
-                )
-                SettingsPrimaryButton(
-                    text = "关闭",
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            )
         }
     }
 }

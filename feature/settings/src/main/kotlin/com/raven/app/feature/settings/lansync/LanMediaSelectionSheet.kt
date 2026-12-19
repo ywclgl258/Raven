@@ -25,6 +25,8 @@ import com.raven.app.core.designsystem.component.RavenCheckbox
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
+import com.raven.app.core.designsystem.component.RavenSheetCancelAction
+import com.raven.app.core.designsystem.component.RavenSheetDoneAction
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -114,46 +116,40 @@ internal fun LanMediaSelectionSheet(
 ) {
     var selectedOfferIds by selection
     val onSelectOffers: (Set<String>) -> Unit = { selectedOfferIds = it }
+    val offeredIds = uiState.mediaOffers.mapTo(HashSet()) { it.offerId }
+    val validSelection = selectedOfferIds intersect offeredIds
     RavenBottomSheet(
         onDismissRequest = onCancelMediaSelection,
         title = "选择要接收的离线媒体",
         subtitle = "逐块加密传输；完成后可直接离线打开",
+        leadingAction = {
+            RavenSheetCancelAction(
+                onClick = {
+                    selectedOfferIds = emptySet()
+                    onCancelMediaSelection()
+                },
+            )
+        },
+        trailingAction = {
+            RavenSheetDoneAction(
+                text = "接收 ${validSelection.size} 项",
+                onClick = {
+                    val ids = validSelection
+                    selectedOfferIds = emptySet()
+                    onConfirmMediaSelection(ids)
+                },
+                enabled = validSelection.isNotEmpty(),
+                modifier = Modifier.testTag("lan_sync_media_confirm_button"),
+            )
+        },
         modifier = Modifier.testTag("lan_sync_media_selection_sheet"),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            val offeredIds = uiState.mediaOffers.mapTo(HashSet()) { it.offerId }
-            val validSelection = selectedOfferIds intersect offeredIds
             LanMediaSelectionHeader(uiState, colors, onSelectOffers, validSelection, offeredIds)
             LanMediaOfferList(uiState, colors, selectedOfferIds, onSelectOffers, validSelection)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                SettingsSecondaryButton(
-                    text = "取消",
-                    onClick = {
-                        selectedOfferIds = emptySet()
-                        onCancelMediaSelection()
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                SettingsPrimaryButton(
-                    text = "接收 ${validSelection.size} 项",
-                    icon = RavenIcons.Outlined.Download,
-                    enabled = validSelection.isNotEmpty(),
-                    onClick = {
-                        val ids = validSelection
-                        selectedOfferIds = emptySet()
-                        onConfirmMediaSelection(ids)
-                    },
-                    modifier = Modifier
-                        .weight(1.5f)
-                        .testTag("lan_sync_media_confirm_button"),
-                )
-            }
         }
     }
 }

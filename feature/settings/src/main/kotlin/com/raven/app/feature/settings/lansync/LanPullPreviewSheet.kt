@@ -2,20 +2,16 @@
 
 package com.raven.app.feature.settings.lansync
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenSheetCancelAction
 import com.raven.app.core.designsystem.component.RavenSheetContentColumn
+import com.raven.app.core.designsystem.component.RavenSheetDoneAction
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.feature.settings.SettingsNoticeBanner
-import com.raven.app.feature.settings.SettingsPrimaryButton
-import com.raven.app.feature.settings.SettingsSecondaryButton
 
 @Composable
 internal fun LanPullPreviewSheet(
@@ -28,6 +24,16 @@ internal fun LanPullPreviewSheet(
         onDismissRequest = { if (!uiState.isBusy) onCancelPullPreview() },
         title = "待确认的拉取快照",
         subtitle = "来自 ${pullPreview.peerDeviceName} (${pullPreview.peerEndpoint})",
+        leadingAction = { RavenSheetCancelAction(onClick = onCancelPullPreview, enabled = !uiState.isBusy) },
+        trailingAction = {
+            RavenSheetDoneAction(
+                text = if (uiState.isManualSyncing) "合并中…" else "确认合并到本机",
+                onClick = onConfirmPullPreview,
+                loading = uiState.isManualSyncing,
+                enabled = !uiState.isBusy,
+                modifier = Modifier.testTag("lan_sync_confirm_pull_button"),
+            )
+        },
         modifier = Modifier.testTag("lan_sync_pull_preview_sheet"),
     ) {
         RavenSheetContentColumn {
@@ -41,27 +47,6 @@ internal fun LanPullPreviewSheet(
                 SettingsNoticeBanner(
                     message = warning,
                     tone = RavenStatusTone.WARNING,
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                SettingsSecondaryButton(
-                    text = "取消",
-                    enabled = !uiState.isBusy,
-                    onClick = onCancelPullPreview,
-                    modifier = Modifier.weight(1f),
-                )
-                SettingsPrimaryButton(
-                    text = if (uiState.isManualSyncing) "合并中…" else "确认合并到本机",
-                    icon = RavenIcons.Outlined.CheckCircle,
-                    loading = uiState.isManualSyncing,
-                    enabled = !uiState.isBusy,
-                    onClick = onConfirmPullPreview,
-                    modifier = Modifier
-                        .weight(1.6f)
-                        .testTag("lan_sync_confirm_pull_button"),
                 )
             }
         }

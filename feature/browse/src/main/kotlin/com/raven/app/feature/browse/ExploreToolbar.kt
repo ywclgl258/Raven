@@ -45,6 +45,7 @@ internal fun ExploreToolbar(
         },
         style = RavenTopBarStyle(
             applyStatusBarsPadding = false,
+            frosted = true,
         ),
     )
 }

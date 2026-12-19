@@ -27,6 +27,7 @@ import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularMediumTextStyle
+import com.raven.app.core.designsystem.theme.middleEllipsis
 
 @Composable
 internal fun MigrationFileProgress(colors: RavenExtendedColors, progress: MigrationProgressState) {
@@ -57,7 +58,7 @@ internal fun MigrationFileProgress(colors: RavenExtendedColors, progress: Migrat
 
     if (progress.currentFileName.isNotBlank()) {
         Text(
-            text = "当前文件：${progress.currentFileName}",
+            text = "当前文件：${middleEllipsis(progress.currentFileName, 48)}",
             style = MaterialTheme.typography.bodySmall,
             color = colors.inkTertiary,
         )

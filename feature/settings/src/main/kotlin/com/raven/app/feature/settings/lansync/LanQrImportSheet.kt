@@ -26,9 +26,11 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
+import com.raven.app.core.designsystem.component.RavenSheetCancelAction
 import com.raven.app.core.designsystem.component.RavenSheetContentColumn
+import com.raven.app.core.designsystem.component.RavenSheetDoneAction
 import com.raven.app.core.designsystem.icon.RavenIcons
-import com.raven.app.feature.settings.SettingsPrimaryButton
+import com.raven.app.feature.settings.SettingsSecondaryButton
 import com.raven.app.feature.settings.SettingsTextField
 import com.raven.app.feature.settings.SettingsTextFieldOptions
 import kotlinx.coroutines.Dispatchers
@@ -51,13 +53,21 @@ private fun LanQrImportForm(
         onDismissRequest = { if (!isDecodingQrImage) onDismiss() },
         title = "二维码配对连接",
         subtitle = "从相册选择对端刚生成的二维码，或粘贴配对链接",
+        leadingAction = { RavenSheetCancelAction(onClick = onDismiss, enabled = !isDecodingQrImage) },
+        trailingAction = {
+            RavenSheetDoneAction(
+                text = "解析并${uiState.selectedSyncMode.displayLabel}",
+                onClick = onSubmitQr,
+                enabled = qrUriInput.isNotBlank() && !isDecodingQrImage && !uiState.isBusy,
+                modifier = Modifier.testTag("lan_sync_qr_submit_button"),
+            )
+        },
         modifier = Modifier.testTag("lan_sync_qr_import_sheet"),
     ) {
         RavenSheetContentColumn {
-            SettingsPrimaryButton(
+            SettingsSecondaryButton(
                 text = if (isDecodingQrImage) "正在离线识别二维码…" else "从相册 / 截图识别二维码",
                 icon = RavenIcons.Outlined.ImageSearch,
-                loading = isDecodingQrImage,
                 enabled = !isDecodingQrImage && !uiState.isBusy,
                 onClick = onSelectImage,
                 modifier = Modifier
@@ -86,15 +96,6 @@ private fun LanQrImportForm(
                     onCheckedChange = onRememberQr,
                 )
             }
-            SettingsPrimaryButton(
-                text = "解析并${uiState.selectedSyncMode.displayLabel}",
-                icon = RavenIcons.Outlined.QrCodeScanner,
-                enabled = qrUriInput.isNotBlank() && !isDecodingQrImage && !uiState.isBusy,
-                onClick = onSubmitQr,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("lan_sync_qr_submit_button"),
-            )
         }
     }
 }

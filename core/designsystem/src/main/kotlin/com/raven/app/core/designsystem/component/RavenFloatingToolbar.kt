@@ -36,7 +36,8 @@ import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
-import com.raven.app.core.designsystem.theme.RavenFrostedBox
+import com.raven.app.core.designsystem.theme.RavenGlassSurface
+import com.raven.app.core.designsystem.theme.RavenGlassVariant
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
@@ -156,7 +157,7 @@ fun RavenFloatingToolbar(
         }
     }
 
-    RavenFrostedBox(
+    RavenGlassSurface(
         modifier = modifier
             .testTag("raven_floating_toolbar")
             .ravenMotionFrameRate(active = !motionReduced && enterProgress.isRunning, withLayer = false)
@@ -171,12 +172,13 @@ fun RavenFloatingToolbar(
                 shape = RavenShapes.PillShape
                 clip = false
             },
+        variant = RavenGlassVariant.Clear,
+        tier = RavenMaterialTier.THIN,
         shape = RavenShapes.PillShape,
-        reduceTransparency = reduceTransparency,
         borderColor = colors.lightRimTop,
         borderWidth = 1.5.dp,
-        tier = RavenMaterialTier.THIN,
         contentAlignment = Alignment.Center,
+        refractionCornerRadius = 64.dp,
     ) {
         Row(
             modifier = Modifier

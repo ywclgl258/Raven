@@ -1,6 +1,7 @@
 package com.raven.app.core.designsystem.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -29,29 +30,37 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenDarkTheme
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenEasedGradient
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenHeightClass
 import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
 import com.raven.app.core.designsystem.theme.ravenFrostedBackdropLayer
+import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
 import com.raven.app.core.designsystem.theme.resolveRavenHeightClass
 import kotlinx.coroutines.launch
 
 /**
  * Presentation container mode for [RavenBottomSheet].
- * - [Bottom]: Anchored to the bottom edge, capped at `480dp` in phone landscape.
- * - [Center]: Centered panel on wide viewports, with a bottom-anchored fallback on compact screens.
- * - [Auto]: Selects the presentation based on the available viewport.
  */
 enum class RavenSheetPresentation {
     Bottom,
@@ -61,10 +70,6 @@ enum class RavenSheetPresentation {
 
 /**
  * Height detent strategy for [RavenBottomSheet].
- * - [Auto]: Sizes to content and skips partial expansion.
- * - [Medium]: Allows partial expansion with drag-to-expand support.
- * - [Large]: Fills the available height under the status bar clearance.
- * - [Fixed]: Uses an explicit height.
  */
 sealed interface RavenSheetDetent {
     data object Auto : RavenSheetDetent
@@ -84,6 +89,7 @@ fun RavenBottomSheet(
     detent: RavenSheetDetent = RavenSheetDetent.Auto,
     title: String? = null,
     subtitle: String? = null,
+    leadingAction: (@Composable () -> Unit)? = null,
     trailingAction: (@Composable () -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     style: RavenBottomSheetStyle = RavenBottomSheetStyle(),
@@ -97,6 +103,7 @@ fun RavenBottomSheet(
             modifier = surfaceModifier,
             title = title,
             subtitle = subtitle,
+            leadingAction = leadingAction,
             trailingAction = trailingAction,
             contentPadding = contentPadding,
             applySystemBarPadding = systemBarPadding,
@@ -125,7 +132,8 @@ fun RavenBottomSheet(
             confirmValueChange = style.confirmValueChange,
             dismissOnBackPress = style.dismissOnBackPress,
             secure = style.secure,
-            tier = style.tier, opaque = style.opaque,
+            tier = style.tier,
+            opaque = style.opaque,
             enableWindowBlur = style.enableWindowBlur,
             scrimAlpha = style.scrimAlpha,
         ) { sheetContent(it, true) }
@@ -144,7 +152,10 @@ private fun RavenAnchoredSheet(
     confirmValueChange: (SheetValue) -> Boolean,
     dismissOnBackPress: Boolean,
     secure: Boolean,
-    tier: RavenMaterialTier, opaque: Boolean, enableWindowBlur: Boolean, scrimAlpha: Float?,
+    tier: RavenMaterialTier,
+    opaque: Boolean,
+    enableWindowBlur: Boolean,
+    scrimAlpha: Float?,
     content: @Composable (Modifier) -> Unit,
 ) {
     val colors = LocalRavenColors.current
@@ -153,9 +164,12 @@ private fun RavenAnchoredSheet(
     val windowBlurActive = if (enableWindowBlur) rememberCrossWindowBlurAvailable() else false
     val latestDismissOnScrimClick by rememberUpdatedState(dismissOnScrimClick)
     val latestConfirmValueChange by rememberUpdatedState(confirmValueChange)
-    val enabledSheetValues = if (detent == RavenSheetDetent.Large || detent == RavenSheetDetent.Auto) {
+    val supportsPartialExpand = detent != RavenSheetDetent.Large && detent != RavenSheetDetent.Auto
+    val enabledSheetValues = if (supportsPartialExpand) {
+        setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded)
+    } else {
         setOf(SheetValue.Hidden, SheetValue.Expanded)
-    } else setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded)
+    }
     val resolvedSheetState = sheetState ?: rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = enabledSheetValues,
@@ -184,7 +198,6 @@ private fun RavenAnchoredSheet(
         containerColor = if (frosted) Color.Transparent else colors.surface2,
         contentColor = colors.inkPrimary,
         tonalElevation = 0.dp,
-        // Default sheets skip FLAG_BLUR_BEHIND (jank); the opt-in sheet pairs blur with a lighter scrim.
         scrimColor = colors.canvas.copy(alpha = scrimAlpha?.coerceIn(0f, 1f) ?: resolveSheetScrimAlpha(windowBlurActive)),
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = dismissOnBackPress, shouldDismissOnClickOutside = dismissOnScrimClick),
@@ -196,14 +209,46 @@ private fun RavenAnchoredSheet(
             feedback.perform(RavenFeedbackEffect.SHEET_OPEN)
             runCatching { focusRequester.requestFocus() }
         }
-        val shortMaxHeight = resolveAnchoredSheetMaxHeight(rememberRavenWindowSize().heightDp)
-        val detentModifier = Modifier.anchoredSheetDetent(detent, shortMaxHeight)
-        val sheetBackdropModifier = if (frosted) Modifier.ravenFrostedBackdropLayer(shape = RavenShapes.SheetShape, tier = tier) else Modifier
-        val heightCapModifier = if (shortMaxHeight != null) Modifier.heightIn(max = shortMaxHeight) else Modifier
-        Column(modifier = Modifier.fillMaxWidth().then(heightCapModifier).then(sheetBackdropModifier)) {
-            RavenSheetDragHandle()
-            content(detentModifier)
-        }
+        RavenAnchoredSheetBody(
+            detent = detent,
+            resolvedSheetState = resolvedSheetState,
+            supportsPartialExpand = supportsPartialExpand,
+            frosted = frosted,
+            windowBlurActive = windowBlurActive,
+            tier = tier,
+            content = content,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RavenAnchoredSheetBody(
+    detent: RavenSheetDetent,
+    resolvedSheetState: SheetState,
+    supportsPartialExpand: Boolean,
+    frosted: Boolean,
+    windowBlurActive: Boolean,
+    tier: RavenMaterialTier,
+    content: @Composable (Modifier) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val shortMaxHeight = resolveAnchoredSheetMaxHeight(rememberRavenWindowSize().heightDp)
+    val detentModifier = Modifier.anchoredSheetDetent(detent, shortMaxHeight)
+    val isPartiallyExpanded = detent == RavenSheetDetent.Medium &&
+        resolvedSheetState.targetValue == SheetValue.PartiallyExpanded
+    val expanded = !isPartiallyExpanded
+    val sheetTier = resolveSheetSurfaceTier(tier, expanded)
+    val backdropModifier = sheetBackdropModifier(frosted, isPartiallyExpanded, windowBlurActive, sheetTier)
+    val heightCapModifier = if (shortMaxHeight != null) Modifier.heightIn(max = shortMaxHeight) else Modifier
+    val toggleDetent: (() -> Unit)? = if (supportsPartialExpand && resolvedSheetState.hasPartiallyExpandedState) {
+        { scope.launch { if (resolvedSheetState.currentValue == SheetValue.Expanded) resolvedSheetState.partialExpand() else resolvedSheetState.expand() } }
+    } else {
+        null
+    }
+    Column(modifier = Modifier.fillMaxWidth().then(heightCapModifier).then(backdropModifier)) {
+        RavenSheetDragHandle(onClick = toggleDetent)
+        content(detentModifier)
     }
 }
 
@@ -223,9 +268,76 @@ private fun Modifier.anchoredSheetDetent(detent: RavenSheetDetent, shortMaxHeigh
     }
 
 @Composable
-private fun RavenSheetDragHandle() {
+private fun RavenSheetDragHandle(onClick: (() -> Unit)? = null) {
     val colors = LocalRavenColors.current
-    Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
+    val handleModifier = if (onClick != null) {
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "切换半屏与全屏" }
+    } else {
+        Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp)
+    }
+    Box(handleModifier, contentAlignment = Alignment.Center) {
         Box(Modifier.width(44.dp).height(4.5.dp).clip(CircleShape).background(colors.inkQuaternary))
     }
+}
+
+internal fun resolveSheetSurfaceTier(base: RavenMaterialTier, expanded: Boolean): RavenMaterialTier =
+    if (expanded) RavenMaterialTier.ULTRA_THICK else base
+
+@Composable
+private fun sheetBackdropModifier(
+    frosted: Boolean,
+    partiallyExpanded: Boolean,
+    windowBlurActive: Boolean,
+    tier: RavenMaterialTier,
+): Modifier {
+    val colors = LocalRavenColors.current
+    val darkTheme = LocalRavenDarkTheme.current
+    val inset = if (partiallyExpanded && frosted) 8.dp else 0.dp
+    val base = if (inset > 0.dp) Modifier.padding(horizontal = inset) else Modifier
+    if (!frosted) return base
+    val surfaceBackdrop = if (darkTheme) {
+        val topAlpha = if (windowBlurActive) 0.91f else 0.97f
+        val midAlpha = if (windowBlurActive) 0.94f else 0.98f
+        val bottomAlpha = if (windowBlurActive) 0.97f else 0.99f
+        val darkSheetBrush = remember(colors.surface2, colors.surface1, colors.canvas, windowBlurActive) {
+            RavenEasedGradient.vertical(
+                listOf(
+                    colors.surface2.copy(alpha = topAlpha),
+                    colors.surface1.copy(alpha = midAlpha),
+                    colors.surface1.copy(alpha = bottomAlpha),
+                    colors.canvas.copy(alpha = bottomAlpha),
+                    colors.canvas.copy(alpha = bottomAlpha),
+                ),
+            )
+        }
+        base.clip(RavenShapes.SheetShape).background(darkSheetBrush, RavenShapes.SheetShape)
+    } else {
+        base.ravenFrostedBackdropLayer(shape = RavenShapes.SheetShape, tier = tier)
+    }
+    return surfaceBackdrop
+        .drawWithCache {
+            val radius = RavenShapes.SheetRadius.toPx().coerceAtMost(size.minDimension * 0.5f)
+            val strokePx = 0.75.dp.toPx()
+            val rimBrush = Brush.linearGradient(
+                0f to Color.White.copy(alpha = if (darkTheme) 0.34f else 0.65f),
+                0.28f to Color.White.copy(alpha = if (darkTheme) 0.10f else 0.25f),
+                1f to Color.Transparent,
+                start = Offset.Zero,
+                end = Offset(size.width * 0.6f, size.height * 0.30f),
+            )
+            onDrawWithContent {
+                drawContent()
+                drawRoundRect(
+                    brush = rimBrush,
+                    topLeft = Offset(strokePx * 0.5f, strokePx * 0.5f),
+                    size = Size(size.width - strokePx, size.height - strokePx),
+                    cornerRadius = CornerRadius(radius, radius),
+                    style = Stroke(strokePx),
+                )
+            }
+        }
 }

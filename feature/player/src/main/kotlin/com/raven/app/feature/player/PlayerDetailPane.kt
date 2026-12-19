@@ -180,7 +180,7 @@ private fun PlayerDetailList(modifier: Modifier, listState: LazyListState, conte
                 .fillMaxSize()
                 .navigationBarsPadding()
                 .testTag(PlayerTestTags.PLAYER_DETAIL_PANE),
-            contentPadding = PaddingValues(bottom = RavenSpacing.PageBottom),
+            contentPadding = PaddingValues(bottom = RavenSpacing.PageBottom + 72.dp),
             verticalArrangement = Arrangement.spacedBy(RavenSpacing.Section),
         ) {
             content()
@@ -191,7 +191,7 @@ private fun PlayerDetailList(modifier: Modifier, listState: LazyListState, conte
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 18.dp, bottom = 22.dp),
+                .padding(end = 18.dp, bottom = 96.dp),
         )
     }
 }

@@ -2,8 +2,6 @@
 
 package com.raven.app.feature.settings
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -18,48 +16,22 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenSheetCancelAction
 import com.raven.app.core.designsystem.component.RavenSheetContentColumn
+import com.raven.app.core.designsystem.component.RavenSheetDoneAction
 import com.raven.app.core.model.TagTranslationEntry
 
 @Composable
-internal fun TranslationEditorActions(
-    onDelete: (() -> Unit)?,
-    onDismiss: () -> Unit,
-    onSave: (rawSlug: String, namespace: String, chineseName: String) -> Unit,
-    rawSlug: String,
-    namespace: String,
-    chineseName: String,
-    canSave: Boolean,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        if (onDelete != null) {
-            SettingsSecondaryButton(
-                text = "删除",
-                destructive = true,
-                onClick = onDelete,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("tag_dictionary_editor_delete_button"),
-            )
-        } else {
-            SettingsSecondaryButton(
-                text = "取消",
-                onClick = onDismiss,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        SettingsPrimaryButton(
-            text = "保存译名",
-            enabled = canSave,
-            onClick = { onSave(rawSlug, namespace, chineseName) },
-            modifier = Modifier
-                .weight(1f)
-                .testTag("tag_dictionary_editor_save_button"),
-        )
-    }
+internal fun TranslationEditorActions(onDelete: (() -> Unit)?) {
+    if (onDelete == null) return
+    SettingsSecondaryButton(
+        text = "删除",
+        destructive = true,
+        onClick = onDelete,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("tag_dictionary_editor_delete_button"),
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -80,6 +52,15 @@ internal fun CustomTagTranslationEditorSheet(
         onDismissRequest = onDismiss,
         title = if (editing == null) "新增自定义译名" else "编辑自定义译名",
         subtitle = "自定义译名拥有最高优先级，保存后立即在全局标签与搜索联想生效",
+        leadingAction = { RavenSheetCancelAction(onClick = onDismiss) },
+        trailingAction = {
+            RavenSheetDoneAction(
+                text = "保存译名",
+                onClick = { onSave(rawSlug, namespace, chineseName) },
+                enabled = canSave,
+                modifier = Modifier.testTag("tag_dictionary_editor_save_button"),
+            )
+        },
         modifier = Modifier.testTag("tag_dictionary_editor_sheet"),
     ) {
         RavenSheetContentColumn {
@@ -121,7 +102,7 @@ internal fun CustomTagTranslationEditorSheet(
                 ),
             )
 
-            TranslationEditorActions(onDelete, onDismiss, onSave, rawSlug, namespace, chineseName, canSave)
+            TranslationEditorActions(onDelete)
         }
     }
 }

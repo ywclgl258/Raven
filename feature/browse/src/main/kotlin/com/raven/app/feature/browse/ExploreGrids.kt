@@ -76,7 +76,7 @@ internal fun ExploreVideoGrid(
             contentPadding = PaddingValues(
                 start = RavenSpacing.ScreenHorizontal, end = RavenSpacing.ScreenHorizontal,
                 top = topContentPadding,
-                bottom = RavenSpacing.PageBottom,
+                bottom = RavenSpacing.PageBottom + 72.dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
             verticalArrangement = Arrangement.spacedBy(RavenSpacing.GridRow),
@@ -137,7 +137,7 @@ internal fun ExploreGalleryGrid(
             contentPadding = PaddingValues(
                 start = RavenSpacing.ScreenHorizontal, end = RavenSpacing.ScreenHorizontal,
                 top = topContentPadding,
-                bottom = RavenSpacing.PageBottom,
+                bottom = RavenSpacing.PageBottom + 72.dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
             verticalItemSpacing = RavenSpacing.GridRow,
@@ -182,7 +182,7 @@ private fun ExploreGridFrame(
                 onRetry = onLoadNextPage,
             )
         }
-        scrollToTop(Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 22.dp))
+        scrollToTop(Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 96.dp))
     }
 }
 

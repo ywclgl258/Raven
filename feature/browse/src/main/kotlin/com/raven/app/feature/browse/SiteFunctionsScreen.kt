@@ -140,7 +140,7 @@ private fun SiteChannelList(site: SiteDescriptor, uiState: SiteFunctionsUiState,
     val feedGroups = remember(uiState.feedSections) { uiState.feedSections.groupBy { it.groupTitle } }
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("site_channel_list"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "site_downloads", contentType = "site_downloads") { SiteDownloadActions(site, uiState, navigator) }

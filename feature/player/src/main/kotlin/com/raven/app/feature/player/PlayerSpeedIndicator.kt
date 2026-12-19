@@ -29,9 +29,8 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
-import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
-import com.raven.app.core.designsystem.theme.RavenFrostedBox
+import com.raven.app.core.designsystem.theme.RavenMediaHudGlass
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
@@ -45,7 +44,6 @@ internal fun BoxScope.PlayerTemporarySpeedOverlay(
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
-    val reduceTransparency = LocalReduceTransparency.current
     val motionReduced = LocalMotionReduced.current
     // 3. Long-press temporary playback speed pill (supports upward-lock & click-to-cancel)
     AnimatedVisibility(
@@ -65,24 +63,19 @@ internal fun BoxScope.PlayerTemporarySpeedOverlay(
         val isLockedSpeed = uiState.local.isTemporarySpeedLocked
         val interactionSource = remember { MutableInteractionSource() }
         val indication = LocalIndication.current
-        RavenFrostedBox(
+        val pillClick = if (isLockedSpeed) {
+            Modifier.ravenSpringPress(interactionSource = interactionSource)
+                .clickable(interactionSource = interactionSource, indication = indication, role = Role.Button) {
+                    feedback.perform(RavenFeedbackEffect.TAP)
+                    onUnlockTempSpeed()
+                }
+        } else {
+            Modifier
+        }
+        RavenMediaHudGlass(
             shape = RavenShapes.PillShape,
-            reduceTransparency = reduceTransparency,
-            borderColor = if (isLockedSpeed) colors.crimson.copy(alpha = 0.65f) else colors.rimHighlight,
-            modifier = Modifier
-                .then(
-                    if (isLockedSpeed) {
-                        Modifier
-                            .ravenSpringPress(interactionSource = interactionSource)
-                            .clickable(interactionSource = interactionSource, indication = indication, role = Role.Button) {
-                                feedback.perform(RavenFeedbackEffect.TAP)
-                                onUnlockTempSpeed()
-                            }
-                    } else {
-                        Modifier
-                    },
-                )
-                .testTag(PlayerTestTags.PLAYER_TEMP_SPEED_PILL),
+            accentBorderColor = if (isLockedSpeed) colors.crimson.copy(alpha = 0.65f) else null,
+            modifier = pillClick.testTag(PlayerTestTags.PLAYER_TEMP_SPEED_PILL),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),

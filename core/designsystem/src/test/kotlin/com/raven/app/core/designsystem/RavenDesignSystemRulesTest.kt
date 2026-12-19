@@ -1,5 +1,7 @@
 package com.raven.app.core.designsystem
 
+import androidx.compose.ui.text.font.FontWeight
+import com.raven.app.core.designsystem.theme.RavenTypography
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -121,12 +123,18 @@ class RavenDesignSystemRulesTest {
 
     @Test
     fun renderEffectBlurGatedToAuthorizedFiles() {
-        val allowed = setOf("RavenImage.kt", "RavenSafeCover.kt", "RavenWindowBlur.kt", "RavenOpticalSurface.kt")
-        val pattern = Regex("""\bRenderEffect\s*\.\s*createBlurEffect\b""")
+        val allowed = setOf(
+            "RavenImage.kt",
+            "RavenSafeCover.kt",
+            "RavenWindowBlur.kt",
+            "RavenOpticalSurface.kt",
+            "RavenGlassRefractionShader.kt",
+        )
+        val pattern = Regex("""\bRenderEffect\s*\.\s*(?:createBlurEffect|createRuntimeShaderEffect)\b""")
         val violations = designSystemAndFeatureSources().filter { file ->
             file.name !in allowed && pattern.containsMatchIn(stripKotlinComments(file.readText()))
         }
-        assertNoViolations("RenderEffect.createBlurEffect outside authorized blur gate files", violations)
+        assertNoViolations("RenderEffect blur / runtime-shader effect outside authorized gate files", violations)
     }
 
     @Test
@@ -252,6 +260,104 @@ class RavenDesignSystemRulesTest {
             "Instructional operation manuals in header/sheet subtitle slots are forbidden by v3.2 8.4:\n" +
                 violations.joinToString("\n"),
             violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun noEaseInEnterEasingInDesignSystemOrFeatures() {
+        val pattern = Regex("""\b(?:EaseIn|FastOutSlowInEasing|LinearOutSlowInEasing)\b""")
+        val enterTokens = listOf("EnterTransition", "enterTransition", ".enter", "enter =", "slideIn", "fadeIn", "expandVertically", "expandHorizontally", "scaleIn")
+        val violations = designSystemAndFeatureSources().filter { file ->
+            val code = stripKotlinComments(file.readText())
+            pattern.containsMatchIn(code) && enterTokens.any { code.contains(it) }
+        }
+        assertNoViolations("Ease-in enter curves are forbidden by v4.0; use FluidEaseOut", violations)
+    }
+
+    @Test
+    fun noScaleZeroAnimationsInDesignSystemOrFeatures() {
+        val pattern = Regex("""scale(?:In|Out)\s*\([^)]*(?:initial|target)Scale\s*=\s*0(?:\.0+)?f""")
+        val violations = designSystemAndFeatureSources().filter {
+            pattern.containsMatchIn(stripKotlinComments(it.readText()))
+        }
+        assertNoViolations("scale(0f) animations are forbidden by v4.0; start at >= 0.90f", violations)
+    }
+
+    @Test
+    fun smallTypographyNeverUsesThinWeights() {
+        val thinWeights = setOf(
+            FontWeight.Thin,
+            FontWeight.ExtraLight,
+            FontWeight.Light,
+        )
+        val allStyles = listOf(
+            RavenTypography.displayLarge,
+            RavenTypography.displayMedium,
+            RavenTypography.displaySmall,
+            RavenTypography.headlineLarge,
+            RavenTypography.headlineMedium,
+            RavenTypography.headlineSmall,
+            RavenTypography.titleLarge,
+            RavenTypography.titleMedium,
+            RavenTypography.titleSmall,
+            RavenTypography.bodyLarge,
+            RavenTypography.bodyMedium,
+            RavenTypography.bodySmall,
+            RavenTypography.labelLarge,
+            RavenTypography.labelMedium,
+            RavenTypography.labelSmall,
+        )
+        val offenders = allStyles.filter { style ->
+            style.fontSize.value <= 14f && style.fontWeight in thinWeights
+        }
+        assertTrue("Typography <= 14sp must not use Thin/ExtraLight/Light: $offenders", offenders.isEmpty())
+    }
+
+    @Test
+    fun avatarUsesRequiredSizeToPreventSqueeze() {
+        val file = File(repoRoot, "$COMPONENT_DIR/RavenAvatar.kt")
+        assertTrue("RavenAvatar.kt must exist", file.isFile)
+        val code = stripKotlinComments(file.readText())
+        assertTrue("RavenAvatar must lock its size via Modifier.requiredSize(size.dp)", code.contains("requiredSize("))
+        assertTrue("RavenAvatar must not use Modifier.size(size.dp)", !code.contains(".size(size.dp)"))
+    }
+
+    @Test
+    fun glassLayerStaysConfinedToFunctionalChrome() {
+        val contentLayerFiles = setOf(
+            "RavenVideoCard.kt",
+            "RavenGalleryCard.kt",
+            "RavenMediaCard.kt",
+            "RavenMediaCardShared.kt",
+            "RavenCompactMediaRow.kt",
+            "RavenGroupedRow.kt",
+            "RavenDownloadRow.kt",
+        )
+        val violations = componentSources().filter { file ->
+            file.name in contentLayerFiles && Regex("""\b(?:ravenFrostedSurface|RavenFrostedBox|RavenGlassSurface)\b""")
+                .containsMatchIn(stripKotlinComments(file.readText()))
+        }
+        assertNoViolations("Liquid Glass is forbidden on Content Layer cards and list rows", violations)
+        val featureRoots = File(repoRoot, "feature").listFiles { it.isDirectory }.orEmpty()
+            .map { File(it, "src/main/kotlin") }.filter(File::isDirectory)
+        val adHocGlass = featureRoots.flatMap(::collectKotlinFiles).filter {
+            Regex("""\bRavenGlassSurface\s*\(""").containsMatchIn(stripKotlinComments(it.readText())) ||
+                Regex("""\bRavenGlassVariant\b""").containsMatchIn(stripKotlinComments(it.readText()))
+        }
+        assertNoViolations("Feature modules must consume design-system chrome instead of ad-hoc glass", adHocGlass)
+    }
+
+    @Test
+    fun dangerButtonsDefaultToDeleteOutlineIcon() {
+        val buttonFile = File(repoRoot, "$COMPONENT_DIR/RavenButton.kt")
+        val compatFile = File(repoRoot, "$COMPONENT_DIR/RavenButtonCompat.kt")
+        assertTrue(
+            "RavenButton.kt must supply DeleteOutline for Danger tone",
+            stripKotlinComments(buttonFile.readText()).contains("DeleteOutline"),
+        )
+        assertTrue(
+            "RavenDangerButton must supply DeleteOutline",
+            stripKotlinComments(compatFile.readText()).contains("DeleteOutline"),
         )
     }
 

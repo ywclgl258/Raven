@@ -1,6 +1,7 @@
 package com.raven.app.feature.player
 
 import androidx.compose.ui.geometry.Offset
+import com.raven.app.core.designsystem.motion.RavenVelocityTracker
 import kotlinx.coroutines.Job
 
 /** 手势判定所需的实时播放状态。 */
@@ -63,6 +64,7 @@ internal class PlayerDragSession(startMs: Long, downPos: Offset) {
     var pointerReleased = false
     var gestureCancelled = false
     var longPressAnchor = downPos
+    val seekVelocityTracker = RavenVelocityTracker()
 }
 
 internal enum class ActiveDragMode {

@@ -98,7 +98,7 @@ internal fun DownloadsListContent(
                     onSelectKeys = actions.selection.selectRange,
                 )
                 .testTag("downloads_list"),
-            contentPadding = PaddingValues(top = contentTopPadding, bottom = if (uiState.selectionMode) 96.dp else 28.dp),
+            contentPadding = PaddingValues(top = contentTopPadding, bottom = if (uiState.selectionMode) 96.dp else 104.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
         downloadHeaders(
@@ -113,7 +113,7 @@ internal fun DownloadsListContent(
                 listState = listState,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 18.dp, bottom = 22.dp),
+                    .padding(end = 18.dp, bottom = 96.dp),
             )
         }
     }

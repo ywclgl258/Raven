@@ -2,12 +2,15 @@ package com.raven.app.feature.browse
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -19,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -80,13 +84,7 @@ internal fun ExploreDestination(
                 titleOverride = if (explorePane == ExplorePane.FOR_YOU) "发现" else null,
             )
         }
-        if (!showResults) {
-            RavenSegmentedTabs(
-                items = ExplorePane.entries, selectedItem = explorePane, labelProvider = ExplorePane::label,
-                onItemSelected = { explorePane = it },
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("explore_pane_tabs"),
-            )
-        }
+        if (!showResults) ExplorePaneSwitcher(explorePane) { explorePane = it }
         if (explorePane == ExplorePane.FOR_YOU) {
             ExploreRecommendationSection(
                 recommendations, forYou.onOpenRecommendation, forYou.onRefreshRecommendations, forYou.onAdjustRecommendationTag,
@@ -118,6 +116,22 @@ internal fun ExploreDestination(
     ExploreSiteSwitcher(sites, uiState, safeCoverMode, onToggleSafeCoverMode, overlays, activeSite, discovery)
     key(overlays) { ExploreFilterSheetHost(filters, uiState, navigator, overlays, activeSite) }
     SiteFeedSessionScope(uiState.privateFeedEpoch) { ExploreMediaSheet(media, uiState, navigator, overlays) }
+}
+
+@Composable
+private fun ExplorePaneSwitcher(selected: ExplorePane, onSelect: (ExplorePane) -> Unit) {
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        RavenSegmentedTabs(
+            items = ExplorePane.entries,
+            selectedItem = selected,
+            labelProvider = ExplorePane::label,
+            onItemSelected = onSelect,
+            modifier = Modifier.widthIn(max = 360.dp).testTag("explore_pane_tabs"),
+        )
+    }
 }
 
 @Composable
@@ -157,7 +171,7 @@ internal fun ExploreSiteList(
             start = RavenSpacing.Item,
             top = RavenSpacing.Item,
             end = RavenSpacing.Item,
-            bottom = RavenSpacing.PageBottom,
+            bottom = RavenSpacing.PageBottom + 72.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
     ) {

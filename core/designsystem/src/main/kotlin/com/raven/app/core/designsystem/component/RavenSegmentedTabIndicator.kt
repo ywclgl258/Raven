@@ -1,8 +1,5 @@
 package com.raven.app.core.designsystem.component
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -10,13 +7,14 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
@@ -24,12 +22,14 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.motion.rememberRavenMotionBoost
-import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenDarkTheme
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenElevationLevel
+import com.raven.app.core.designsystem.theme.ravenElevation
 
 internal val SegmentInset = 3.dp
-internal val SegmentInnerShape = RoundedCornerShape(9.dp)
+internal val SegmentInnerShape = CircleShape
 
 internal fun segmentIndicatorTranslation(animatedIndex: Float, count: Int, segmentWidthPx: Float): Float {
     if (count <= 0 || !segmentWidthPx.isFinite() || segmentWidthPx <= 0f || !animatedIndex.isFinite()) return 0f
@@ -41,33 +41,39 @@ internal fun BoxScope.RavenSegmentedTabIndicator(
     segmentWidth: Dp,
     itemCount: Int,
     selectedIndex: Int,
+    animatedIndexProvider: () -> Float,
 ) {
     val colors = LocalRavenColors.current
-    val motionReduced = LocalMotionReduced.current
+    val darkTheme = LocalRavenDarkTheme.current
     val reduceTransparency = LocalReduceTransparency.current
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     val tabMotionBoost = rememberRavenMotionBoost(trigger = selectedIndex)
-    val indicatorIndexState = animateFloatAsState(
-        targetValue = selectedIndex.toFloat(),
-        animationSpec = if (motionReduced) snap() else spring(
-            dampingRatio = 0.92f,
-            stiffness = 560f,
-            visibilityThreshold = 0.001f,
-        ),
-        label = "ravenSegmentedTabsIndicator",
-    )
-    val indicatorBgBrush = remember(colors.surface3, colors.surface2, reduceTransparency) {
+    val indicatorBgBrush = remember(colors.surface3, colors.surface2, darkTheme, reduceTransparency) {
         if (reduceTransparency) {
             Brush.verticalGradient(colors = listOf(colors.surface3, colors.surface3))
+        } else if (darkTheme) {
+            Brush.linearGradient(
+                0f to Color.White.copy(alpha = 0.16f),
+                0.55f to Color.White.copy(alpha = 0.09f),
+                1f to Color.White.copy(alpha = 0.12f),
+            )
         } else {
-            Brush.verticalGradient(colors = listOf(colors.surface3, colors.surface2))
+            Brush.verticalGradient(
+                0f to colors.surface3,
+                0.55f to colors.surface2.copy(alpha = 0.94f),
+                1f to colors.surface2,
+            )
         }
     }
-    val indicatorRimBrush = remember(colors.lightRimTop, colors.lightRimBottom, colors.outlineSubtle, reduceTransparency) {
+    val indicatorRimBrush = remember(colors.lightRimBottom, colors.outlineSubtle, darkTheme, reduceTransparency) {
         if (reduceTransparency) {
             Brush.verticalGradient(colors = listOf(colors.outlineSubtle, colors.outlineSubtle))
         } else {
-            Brush.verticalGradient(colors = listOf(colors.lightRimTop, colors.lightRimBottom))
+            Brush.linearGradient(
+                0f to Color.White.copy(alpha = if (darkTheme) 0.42f else 0.72f),
+                0.48f to colors.lightRimBottom,
+                1f to Color.White.copy(alpha = if (darkTheme) 0.20f else 0.40f),
+            )
         }
     }
     Box(
@@ -77,12 +83,12 @@ internal fun BoxScope.RavenSegmentedTabIndicator(
             .fillMaxHeight()
             .ravenMotionFrameRate(active = tabMotionBoost, withLayer = false)
             .graphicsLayer {
-                val index = if (motionReduced) selectedIndex.toFloat() else indicatorIndexState.value
-                translationX = direction * segmentIndicatorTranslation(index, itemCount, size.width)
+                translationX = direction * segmentIndicatorTranslation(animatedIndexProvider(), itemCount, size.width)
             }
             .padding(SegmentInset)
+            .ravenElevation(RavenElevationLevel.Control, cornerRadius = 24.dp)
             .clip(SegmentInnerShape)
             .background(indicatorBgBrush)
-            .border(0.5.dp, indicatorRimBrush, SegmentInnerShape),
+            .border(0.75.dp, indicatorRimBrush, SegmentInnerShape),
     )
 }

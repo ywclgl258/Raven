@@ -116,7 +116,7 @@ internal fun DownloadsWaterfallContent(
                 start = RavenSpacing.ScreenHorizontal,
                 end = RavenSpacing.ScreenHorizontal,
                 top = contentTopPadding,
-                bottom = if (uiState.selectionMode) 96.dp else 28.dp,
+                bottom = if (uiState.selectionMode) 96.dp else 104.dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
             verticalItemSpacing = RavenSpacing.GridRow,
@@ -133,7 +133,7 @@ internal fun DownloadsWaterfallContent(
                 staggeredGridState = gridState,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 18.dp, bottom = 22.dp),
+                    .padding(end = 18.dp, bottom = 96.dp),
             )
         }
     }

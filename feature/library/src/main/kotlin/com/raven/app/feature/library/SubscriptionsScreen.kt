@@ -50,7 +50,7 @@ internal fun SubscriptionsScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("subscriptions_screen"),
-        contentPadding = PaddingValues(bottom = 28.dp),
+        contentPadding = PaddingValues(bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (uiState.showSubscriptionsTutorial) {

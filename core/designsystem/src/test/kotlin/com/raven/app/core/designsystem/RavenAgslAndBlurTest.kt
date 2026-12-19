@@ -9,6 +9,18 @@ import com.raven.app.core.designsystem.motion.RAVEN_BORDER_SWEEP_MAX_ALPHA
 import com.raven.app.core.designsystem.motion.RAVEN_FILM_GRAIN_DEFAULT
 import com.raven.app.core.designsystem.motion.RAVEN_FILM_GRAIN_MAX
 import com.raven.app.core.designsystem.motion.RAVEN_FLUID_GLOW_AGSL
+import com.raven.app.core.designsystem.motion.RAVEN_GLASS_FRESNEL_MAX_ALPHA
+import com.raven.app.core.designsystem.motion.RAVEN_GLASS_REFRACTION_AGSL
+import com.raven.app.core.designsystem.motion.RAVEN_GLASS_REFRACTION_MAX_STRENGTH
+import com.raven.app.core.designsystem.motion.RAVEN_GLASS_TOUCH_HIGHLIGHT_MAX_ALPHA
+import com.raven.app.core.designsystem.motion.RAVEN_LIVE_BACKDROP_MAX_BLUR
+import com.raven.app.core.designsystem.motion.clampGlassFresnelAlpha
+import com.raven.app.core.designsystem.motion.clampGlassRefractionStrength
+import com.raven.app.core.designsystem.motion.clampGlassTouchHighlight
+import com.raven.app.core.designsystem.motion.createRavenGlassRefractionShader
+import com.raven.app.core.designsystem.motion.quantizeGlassRefractionUniforms
+import com.raven.app.core.designsystem.motion.resolveGlassRefractionUniforms
+import com.raven.app.core.designsystem.motion.shouldUseLiveGlassRefraction
 import com.raven.app.core.designsystem.motion.RAVEN_FLUID_GLOW_RADIUS_DEFAULT
 import com.raven.app.core.designsystem.motion.RAVEN_FLUID_GLOW_RADIUS_MAX
 import com.raven.app.core.designsystem.motion.RAVEN_FLUID_GLOW_RADIUS_MIN
@@ -133,6 +145,98 @@ class RavenAgslAndBlurTest {
         assertTrue(RAVEN_SHIMMER_BORDER_AGSL.contains("uniform float2 uResolution;"))
         assertTrue(RAVEN_SHIMMER_BORDER_AGSL.contains("uniform float uTime;"))
         assertTrue(RAVEN_SHIMMER_BORDER_AGSL.contains("uniform float uPeakAlpha;"))
+    }
+
+    @Test
+    fun `glass refraction AGSL declares the content shader and capability gate`() {
+        listOf(
+            "uniform shader content;",
+            "half4 main(float2 fragCoord)",
+            "content.eval(",
+            "uniform float2 uSize;",
+            "uniform float uCornerRadius;",
+            "uniform float uRefractionStrength;",
+            "uniform float2 uTouchPos;",
+            "uniform float uTouchStrength;",
+            "uniform float4 uHighlightColor;",
+            "uniform float uFresnelAlpha;",
+        ).forEach { marker ->
+            assertTrue("glass refraction AGSL must declare $marker", RAVEN_GLASS_REFRACTION_AGSL.contains(marker))
+        }
+        assertNull(createRavenGlassRefractionShader(sdkInt = 32, reduceTransparency = false))
+        assertNull(createRavenGlassRefractionShader(sdkInt = 33, reduceTransparency = true))
+        assertFalse(shouldUseLiveGlassRefraction(sdkInt = 32, reduceTransparency = false, liveGlass = true))
+        assertTrue(shouldUseLiveGlassRefraction(sdkInt = 33, reduceTransparency = false, liveGlass = true))
+        assertFalse(shouldUseLiveGlassRefraction(sdkInt = 33, reduceTransparency = true, liveGlass = true))
+        assertFalse(shouldUseLiveGlassRefraction(sdkInt = 33, reduceTransparency = false, liveGlass = false))
+    }
+
+    @Test
+    fun `glass refraction uniforms clamp strength radius and touch highlight`() {
+        assertEquals(0f, clampGlassRefractionStrength(Float.NaN), 0f)
+        assertEquals(RAVEN_GLASS_REFRACTION_MAX_STRENGTH, clampGlassRefractionStrength(9f), 1e-6f)
+        assertEquals(0f, clampGlassTouchHighlight(-1f), 0f)
+        assertEquals(RAVEN_GLASS_TOUCH_HIGHLIGHT_MAX_ALPHA, clampGlassTouchHighlight(2f), 1e-6f)
+        assertEquals(0f, clampGlassFresnelAlpha(Float.NEGATIVE_INFINITY), 0f)
+        assertEquals(RAVEN_GLASS_FRESNEL_MAX_ALPHA, clampGlassFresnelAlpha(3f), 1e-6f)
+
+        val uniforms = resolveGlassRefractionUniforms(
+            width = -10f,
+            height = Float.NaN,
+            cornerRadiusPx = 999f,
+            refractionStrength = 5f,
+            touch = Offset(Float.NaN, -4f),
+            touchStrength = 3f,
+            fresnelAlpha = 2f,
+            highlightColor = RavenColors.OpticalRim,
+        )
+        assertEquals(1f, uniforms.width, 0f)
+        assertEquals(1f, uniforms.height, 0f)
+        assertEquals(0.5f, uniforms.cornerRadiusPx, 1e-6f)
+        assertEquals(RAVEN_GLASS_REFRACTION_MAX_STRENGTH, uniforms.refractionStrength, 1e-6f)
+        assertEquals(0f, uniforms.touchX, 0f)
+        assertEquals(0f, uniforms.touchY, 0f)
+        assertEquals(RAVEN_GLASS_TOUCH_HIGHLIGHT_MAX_ALPHA, uniforms.touchStrength, 1e-6f)
+        assertEquals(RAVEN_GLASS_FRESNEL_MAX_ALPHA, uniforms.fresnelAlpha, 1e-6f)
+        assertEquals(RavenColors.OpticalRim, uniforms.highlightColor)
+
+        val valid = resolveGlassRefractionUniforms(
+            width = 200f,
+            height = 80f,
+            cornerRadiusPx = 40f,
+            touch = Offset(120f, 40f),
+            touchStrength = 0.2f,
+        )
+        assertEquals(40f, valid.cornerRadiusPx, 0f)
+        assertEquals(120f, valid.touchX, 0f)
+        assertEquals(40f, valid.touchY, 0f)
+        assertEquals(0.2f, valid.touchStrength, 1e-6f)
+
+        val idleA = quantizeGlassRefractionUniforms(valid.copy(touchX = 12.2f, touchY = 18.8f, touchStrength = 0.0005f))
+        val idleB = quantizeGlassRefractionUniforms(valid.copy(touchX = 99.4f, touchY = 1.1f, touchStrength = 0f))
+        assertEquals(idleA, idleB)
+        assertEquals(0f, idleA.touchStrength, 0f)
+        assertTrue(RAVEN_LIVE_BACKDROP_MAX_BLUR.value in 12f..24f)
+    }
+
+    @Test
+    fun `glass surface wires the runtime shader layer and pointer observer`() {
+        val root = generateSequence(java.io.File(System.getProperty("user.dir") ?: ".").canonicalFile) { it.parentFile }
+            .first { java.io.File(it, "settings.gradle.kts").isFile }
+        val surface = java.io.File(
+            root,
+            "core/designsystem/src/main/kotlin/com/raven/app/core/designsystem/theme/RavenOpticalSurface.kt",
+        ).readText()
+        val layer = java.io.File(
+            root,
+            "core/designsystem/src/main/kotlin/com/raven/app/core/designsystem/theme/RavenGlassRefractionLayer.kt",
+        ).readText()
+        assertTrue("glass surface must remember the refraction state", surface.contains("rememberRavenGlassRefractionState("))
+        assertTrue("glass surface must attach the refraction layer", surface.contains("ravenGlassRefractionLayer("))
+        assertTrue("refraction layer must apply the RenderEffect", layer.contains("applyRavenGlassRefractionEffect("))
+        assertTrue("refraction layer must update uniforms in the draw phase", layer.contains("graphicsLayer"))
+        assertTrue("touch highlight must observe pointers in the initial pass", layer.contains("PointerEventPass.Initial"))
+        assertTrue("touch highlight must be observed without consuming", layer.contains("requireUnconsumed = false"))
     }
 
     @Test

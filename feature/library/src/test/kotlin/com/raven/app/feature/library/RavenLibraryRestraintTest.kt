@@ -13,6 +13,68 @@ import java.io.File
  */
 class RavenLibraryRestraintTest {
     @Test
+    fun relativeTimeSwitchesToAbsoluteDateAfterSevenDays() {
+        val dayMs = 86_400_000L
+        val now = 1_800_000_000_000L
+        assertEquals("刚刚", formatRelativeTime(now, now))
+        assertTrue(formatRelativeTime(now - 3 * dayMs, now).endsWith("天前"))
+        assertTrue(formatRelativeTime(now - 7 * dayMs, now).contains("7 天前"))
+        val absolute = formatRelativeTime(now - 8 * dayMs, now)
+        assertTrue("Beyond 7 days must render an absolute date, got $absolute", Regex("\\d{4}-\\d{2}-\\d{2}").matches(absolute))
+        assertEquals(absolute, formatAbsoluteDate(now - 8 * dayMs))
+    }
+
+    @Test
+    fun historyAndInboxTimeReadoutsAreNotEmbeddedInTruncatedSubtitles() {
+        listOf(
+            "HistoryRows.kt" to "readoutText = formatRelativeTime(entry.updatedAt)",
+            "InboxEntryCards.kt" to "readoutText = formatRelativeTime(entry.discoveredAt)",
+            "FavoritesListContent.kt" to "readoutText = formatRelativeTime(fav.addedAt)",
+            "ShelfEntryRow.kt" to "readoutText = entry.addedAt.takeIf { it > 0L }?.let { formatRelativeTime(it) }",
+        ).forEach { (fileName, anchor) ->
+            val source = librarySource(fileName)
+            assertTrue("$fileName must pass its relative time via readoutText (v4.0 §3.2)", source.contains(anchor))
+            val subtitleLines = source.lines().filter { it.contains("subtitle = ") }
+            subtitleLines.forEach { line ->
+                assertFalse(
+                    "$fileName must not embed a relative time in the truncated subtitle: $line",
+                    line.contains("formatRelativeTime"),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun downloadHistoryAndInboxListsShowSkeletonsWithAntiFlashGate() {
+        val downloads = librarySource("DownloadsCollection.kt")
+        assertTrue("Downloads list must render RavenDownloadListSkeleton while loading", downloads.contains("RavenDownloadListSkeleton"))
+        assertTrue("Downloads skeleton must be guarded by uiState.isLoading", downloads.contains("uiState.isLoading"))
+        val history = librarySource("HistoryRows.kt")
+        assertTrue("History list must render RavenLoadingSkeleton while loading", history.contains("RavenLoadingSkeleton"))
+        assertTrue("History skeleton must be guarded by uiState.isLoading", history.contains("uiState.isLoading"))
+        val inbox = librarySource("InboxCollection.kt")
+        assertTrue("Inbox must render RavenLoadingSkeleton while loading", inbox.contains("RavenLoadingSkeleton"))
+        assertTrue("Inbox skeleton must be guarded by uiState.isLoading", inbox.contains("uiState.isLoading"))
+    }
+
+    @Test
+    fun downloadCardsAllowTitlesToWrapInsteadOfSingleLineClipping() {
+        listOf("DownloadItemCard.kt", "DownloadPosterDetails.kt").forEach { fileName ->
+            val source = librarySource(fileName)
+            val titleBlock = source.substringAfter("text = item.title", "").substringBefore(")", "")
+            assertTrue("$fileName title should wrap up to 2 lines", titleBlock.contains("maxLines = 2"))
+        }
+        assertTrue(
+            "DownloadGroupManager group name should allow two lines",
+            librarySource("DownloadGroupManager.kt").contains("maxLines = 2"),
+        )
+        assertTrue(
+            "DownloadLayoutSheet section title should allow two lines",
+            librarySource("DownloadLayoutSheet.kt").contains("maxLines = 2"),
+        )
+    }
+
+    @Test
     fun favoriteWaterfallCardMetadataUsesAtMostTwoSegments() {
         val source = librarySource("FavoriteWaterfallCards.kt")
         val literals = SUBTITLE_OVERRIDE_PATTERN.findAll(source)

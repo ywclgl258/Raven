@@ -33,6 +33,11 @@ internal fun PlayerFrame(
         snackbarHostState = surface.snackbarHostState,
         scope = media.scope,
     )
+    val hudNeedsBrightnessSample = !media.isInPipMode &&
+        !surface.uiState.local.isLocked &&
+        (surface.overlay.controlsVisible ||
+            surface.overlay.isScrubbing ||
+            surface.overlay.gestureHudState !is PlayerGestureHudState.Hidden)
     val movableMediaSurface = rememberPlayerMediaSurface(
         currentPlayer = media.currentPlayer,
         uiState = surface.uiState,
@@ -43,6 +48,8 @@ internal fun PlayerFrame(
         subtitleAppearance = subtitleAppearance,
         subtitleOffsetMs = subtitleOffsetMs,
         externalSubtitle = externalSubtitle,
+        frameSamplingEnabled = hudNeedsBrightnessSample,
+        onFrameLuminance = { luminance -> surface.overlay.frameLuminance = luminance },
     )
     if (media.isInPipMode) {
         PlayerPipViewport(modifier, movableMediaSurface)

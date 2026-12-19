@@ -17,6 +17,7 @@ import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenSheetDoneAction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +50,18 @@ internal fun LauncherAppearanceSettings(appearance: LauncherAppearance = koinInj
                     open = false
                     failed = false
                 }
+            },
+            trailingAction = {
+                RavenSheetDoneAction(
+                    text = "完成",
+                    onClick = {
+                        if (!busy) {
+                            open = false
+                            failed = false
+                        }
+                    },
+                    enabled = !busy,
+                )
             },
         ) {
             RavenGroupedSection {

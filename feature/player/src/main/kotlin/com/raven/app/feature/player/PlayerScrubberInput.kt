@@ -24,6 +24,10 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.motion.RavenVelocityTracker
+import com.raven.app.core.designsystem.motion.applyRavenRubberBandRange
+import com.raven.app.core.designsystem.motion.projectRavenReleaseValue
+import com.raven.app.core.designsystem.motion.resolveRavenGrabOffsetPx
 import com.raven.app.core.designsystem.state.RAVEN_SCRUBBER_HORIZONTAL_THRESHOLD_DP
 import com.raven.app.core.designsystem.state.shouldTreatScrubberGestureAsSeek
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -38,6 +42,8 @@ internal fun resolveFineScrubMultiplier(liftDp: Float): Float = when {
     else -> 1f
 }
 
+private const val SCRUBBER_THUMB_GRAB_RADIUS_DP: Float = 24f
+
 /** State accessors shared by the scrubber gesture loop. */
 private class ScrubberSeekSession(
     val durationProvider: () -> Long,
@@ -46,6 +52,7 @@ private class ScrubberSeekSession(
     val onFractionUpdate: (Float) -> Unit,
     val resolveTargetAndSnap: (Float, Long) -> Pair<Long, TimeBookmark?>,
     val density: Float,
+    val grabRadiusPx: Float,
 )
 
 /** Outcome callbacks of a scrubber gesture. */
@@ -63,6 +70,9 @@ private class ScrubberDragState(
     var multiplier: Float = 1f,
     var boundaryEdge: Int = 0,
     var snappedMs: Long? = null,
+    var grabOffsetPx: Float = 0f,
+    var rawFraction: Float = 0f,
+    val velocityTracker: RavenVelocityTracker = RavenVelocityTracker(),
 )
 
 @Composable
@@ -78,6 +88,7 @@ internal fun Modifier.scrubberInput(
 ): Modifier {
     val feedback = LocalRavenFeedback.current
     val durationState by rememberUpdatedState(durationMs)
+    val playedFractionState by rememberUpdatedState(playedFraction)
     val bookmarksState by rememberUpdatedState(timeBookmarks)
     val startCb by rememberUpdatedState(onScrubStart)
     val moveCb by rememberUpdatedState(onScrubMove)
@@ -122,10 +133,11 @@ internal fun Modifier.scrubberInput(
                 session = ScrubberSeekSession(
                     durationProvider = { durationState },
                     trackWidthProvider = { trackWidthPx },
-                    fractionProvider = { dragFraction },
+                    fractionProvider = { playedFractionState.coerceIn(0f, 1f) },
                     onFractionUpdate = { dragFraction = it },
                     resolveTargetAndSnap = ::resolveTargetAndSnap,
                     density = density,
+                    grabRadiusPx = SCRUBBER_THUMB_GRAB_RADIUS_DP.dp.toPx(),
                 ),
                 callbacks = ScrubberSeekCallbacks(
                     onStart = {
@@ -153,6 +165,7 @@ private suspend fun PointerInputScope.detectScrubberSeekGesture(
         if (dur <= 0L) return@awaitEachGesture
         val downPos = down.position
         val state = ScrubberDragState()
+        state.velocityTracker.addSample(down.position.x, down.uptimeMillis)
         try {
             while (true) {
                 val event = awaitPointerEvent()
@@ -162,7 +175,7 @@ private suspend fun PointerInputScope.detectScrubberSeekGesture(
                     break
                 }
                 if (!change.pressed || change.changedToUpIgnoreConsumed()) {
-                    if (state.seeking) callbacks.onEnd(session.resolveTargetAndSnap(session.fractionProvider(), dur).first)
+                    if (state.seeking) callbacks.onEnd(resolveScrubberReleaseTarget(session, state, dur))
                     break
                 }
                 val keepGoing = if (state.seeking) {
@@ -194,11 +207,20 @@ private fun startScrubIfPastSlop(
         return !(abs(dyDp) >= RAVEN_SCRUBBER_HORIZONTAL_THRESHOLD_DP && abs(dyDp) > abs(dxDp))
     }
     state.seeking = true
-    val startFrac = (change.position.x / session.trackWidthProvider()).coerceIn(0f, 1f)
+    val trackWidth = session.trackWidthProvider()
+    state.grabOffsetPx = resolveRavenGrabOffsetPx(
+        pointerPx = downPos.x,
+        thumbPx = session.fractionProvider() * trackWidth,
+        grabRadiusPx = session.grabRadiusPx,
+    )
+    val startRaw = ((change.position.x - state.grabOffsetPx) / trackWidth)
+        .takeIf { it.isFinite() } ?: 0f
+    state.rawFraction = startRaw
+    val startFrac = startRaw.coerceIn(0f, 1f)
     val (targetMs, snapped) = session.resolveTargetAndSnap(startFrac, dur)
     state.boundaryEdge = resolveFractionBoundaryEdge(startFrac)
     state.snappedMs = snapped?.positionMs
-    session.onFractionUpdate(startFrac)
+    session.onFractionUpdate(applyRavenRubberBandRange(startRaw, 0f, 1f, trackWidth))
     callbacks.onSpeedChange(1f)
     callbacks.onStart(targetMs)
     change.consume()
@@ -224,7 +246,10 @@ private fun updateScrubDrag(
         feedback.perform(RavenFeedbackEffect.TAB_SWITCH)
     }
     change.consume()
-    val nextFrac = (session.fractionProvider() + (deltaX * multiplier) / session.trackWidthProvider()).coerceIn(0f, 1f)
+    state.velocityTracker.addSample(change.position.x, change.uptimeMillis)
+    val trackWidth = session.trackWidthProvider()
+    state.rawFraction += (deltaX * multiplier) / trackWidth
+    val nextFrac = state.rawFraction.coerceIn(0f, 1f)
     val edge = resolveFractionBoundaryEdge(nextFrac)
     if (edge != 0 && edge != state.boundaryEdge) {
         feedback.perform(RavenFeedbackEffect.TAP)
@@ -235,9 +260,28 @@ private fun updateScrubDrag(
         feedback.perform(RavenFeedbackEffect.TAP)
     }
     state.snappedMs = snapped?.positionMs
-    session.onFractionUpdate(nextFrac)
+    session.onFractionUpdate(applyRavenRubberBandRange(state.rawFraction, 0f, 1f, trackWidth))
     callbacks.onMove(targetMs)
     return true
+}
+
+/** Carries a flick forward by pointer velocity before committing the released position. */
+private fun resolveScrubberReleaseTarget(
+    session: ScrubberSeekSession,
+    state: ScrubberDragState,
+    dur: Long,
+): Long {
+    val releasedFraction = state.rawFraction.coerceIn(0f, 1f)
+    val projected = projectRavenReleaseValue(
+        currentValue = releasedFraction,
+        velocityPxPerSecond = state.velocityTracker.velocityPxPerSecond() * state.multiplier,
+        dimensionPx = session.trackWidthProvider(),
+        valueSpan = 1f,
+        minValue = 0f,
+        maxValue = 1f,
+    )
+    if (projected != releasedFraction) session.onFractionUpdate(projected)
+    return session.resolveTargetAndSnap(projected, dur).first
 }
 
 private fun resolveFractionBoundaryEdge(fraction: Float): Int = when {

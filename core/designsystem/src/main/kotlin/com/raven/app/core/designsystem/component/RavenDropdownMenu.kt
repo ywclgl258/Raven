@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -30,6 +31,7 @@ import androidx.compose.ui.window.PopupProperties
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.ravenMenuTransformOrigin
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenInteractiveLight
@@ -48,19 +50,24 @@ fun RavenDropdownMenu(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     offset: DpOffset = DpOffset(0.dp, 4.dp),
+    @Suppress("UNUSED_PARAMETER") origin: TransformOrigin = ravenMenuTransformOrigin(),
     properties: PopupProperties = PopupProperties(focusable = true),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
-    val containerColor = if (reduceTransparency) colors.frostedFallbackScrim else colors.surface2
+    val containerColor = if (reduceTransparency) colors.frostedFallbackScrim else colors.surface2.copy(alpha = 0.94f)
     val borderStroke = BorderStroke(
         width = 0.75.dp,
-        brush = Brush.verticalGradient(
-            colors = listOf(colors.lightRimTop, colors.lightRimBottom),
+        brush = Brush.linearGradient(
+            0f to Color.White.copy(alpha = if (reduceTransparency) 0.14f else 0.36f),
+            0.5f to colors.hairline,
+            1f to Color.White.copy(alpha = if (reduceTransparency) 0.10f else 0.18f),
         ),
     )
 
+    // Material3 DropdownMenu already drives its own anchor-aligned scale/fade transition; stacking
+    // a second graphicsLayer scale on top caused double-scale deformation and offset drift.
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,

@@ -28,9 +28,8 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
-import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
-import com.raven.app.core.designsystem.theme.RavenFrostedBox
+import com.raven.app.core.designsystem.theme.RavenMediaHudGlass
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
@@ -48,7 +47,6 @@ internal fun BoxScope.PlayerSkipOverlay(
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
-    val reduceTransparency = LocalReduceTransparency.current
     val motionReduced = LocalMotionReduced.current
     // 4c. Local offline Intro / Outro Skip Prompt pill (bottom-end frosted capsule, Phase 4)
     val skipPrompt = uiState.activeSkipPrompt
@@ -62,10 +60,8 @@ internal fun BoxScope.PlayerSkipOverlay(
             .padding(end = 14.dp, bottom = if (showChrome) timelineHeight + 8.dp else 18.dp),
     ) {
         if (skipPrompt != null) {
-            RavenFrostedBox(
+            RavenMediaHudGlass(
                 shape = RavenShapes.PillShape,
-                reduceTransparency = reduceTransparency,
-                borderColor = colors.rimHighlight,
                 modifier = Modifier.testTag(PlayerTestTags.PLAYER_SKIP_PROMPT_PILL),
             ) {
                 Row(

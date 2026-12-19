@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
+import com.raven.app.core.designsystem.theme.ravenMediaHudSurface
 
 @Composable
 internal fun SeekPreviewThumbnailCard(
@@ -59,8 +60,7 @@ internal fun SeekPreviewTimestampCapsule(timestampLabel: String, modifier: Modif
         color = colors.inkPrimary,
         maxLines = 1,
         modifier = modifier
-            .clip(RavenShapes.BadgeShape)
-            .background(colors.badgeBackdrop)
+            .ravenMediaHudSurface(brightBackdrop = true, shape = RavenShapes.BadgeShape)
             .padding(horizontal = 6.dp, vertical = 2.dp),
     )
 }

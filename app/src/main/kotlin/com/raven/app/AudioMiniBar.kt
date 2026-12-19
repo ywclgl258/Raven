@@ -37,8 +37,8 @@ import com.raven.app.feature.player.AudioQuickControlSheet
 import org.koin.compose.koinInject
 
 private const val AUDIO_MINI_BAR_MOTION_BOOST_MS = 420L
-private const val AUDIO_MINI_BAR_ORB_ENTER_SCALE = 0.45f
-private const val AUDIO_MINI_BAR_ORB_EXIT_SCALE = 0.45f
+private const val AUDIO_MINI_BAR_ORB_ENTER_SCALE = 0.92f
+private const val AUDIO_MINI_BAR_ORB_EXIT_SCALE = 0.90f
 
 /**
  * 音声后台播放的左下角悬浮播放球：离开音声页后浮驻内容区左下角，

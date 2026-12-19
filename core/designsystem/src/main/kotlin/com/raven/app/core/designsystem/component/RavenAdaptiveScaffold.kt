@@ -10,10 +10,13 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -22,6 +25,7 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -30,11 +34,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.motion.rememberRavenMotionBoost
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenGlassBackdrop
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenScrollEdge
+import com.raven.app.core.designsystem.theme.ravenGlassBackdropSource
+import com.raven.app.core.designsystem.theme.ravenScrollEdgeMask
+import com.raven.app.core.designsystem.theme.rememberRavenGlassBackdropState
 import com.raven.app.core.model.RavenRoute
 
 /** The 5 primary top-level navigation destinations in Raven. */
@@ -96,6 +107,9 @@ const val RAVEN_RAIL_BREAKPOINT_DP: Int = 600
 /** Breakpoint threshold in dp for a permanent navigation drawer. */
 const val RAVEN_DRAWER_BREAKPOINT_DP: Int = 1200
 
+/** Clearance applied to floating overlays (such as `AudioMiniBar`) above the compact glass capsule. */
+internal val RAVEN_FLOATING_NAV_OVERLAY_CLEARANCE = 76.dp
+
 fun isRavenRailWidth(widthDp: Int): Boolean = widthDp in RAVEN_RAIL_BREAKPOINT_DP until RAVEN_DRAWER_BREAKPOINT_DP
 
 fun isRavenDrawerWidth(widthDp: Int): Boolean = widthDp >= RAVEN_DRAWER_BREAKPOINT_DP
@@ -117,7 +131,7 @@ const val RAVEN_EDGE_FEATHER_HEIGHT_DP: Int = 14
 fun shouldRenderEdgeToEdgeFeather(reduceTransparency: Boolean, enabled: Boolean = true): Boolean =
     enabled && !reduceTransparency
 
-/** Adaptive primary navigation shell with a bottom bar, start rail, or permanent drawer. */
+/** Adaptive primary navigation shell with a floating Liquid Glass capsule bar, start rail, or drawer. */
 @Composable
 fun RavenAdaptiveScaffold(
     currentDestination: RavenTopDestination,
@@ -137,6 +151,7 @@ fun RavenAdaptiveScaffold(
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
+    val reduceTransparency = LocalReduceTransparency.current
     val adaptiveInfo = currentWindowAdaptiveInfoV2()
     val defaultType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(adaptiveInfo)
     val useSideNavigation = defaultType == NavigationSuiteType.NavigationRail
@@ -152,7 +167,8 @@ fun RavenAdaptiveScaffold(
     val navigationFraction = rememberNavigationVisibilityFraction(navigationVisible, motionReduced)
     val navigationHasAlpha by remember(navigationFraction) { derivedStateOf { navigationFraction() > 0f } }
     val renderNavigation = navigationVisible || navigationHasAlpha
-
+    val backdropState = rememberRavenGlassBackdropState()
+    val captureBackdrop = !reduceTransparency && renderNavigation && layoutType == NavigationSuiteType.NavigationBar
     Surface(
         modifier = modifier.ravenMotionFrameRate(active = layoutBoost).testTag("raven_adaptive_scaffold"),
         color = colors.canvas,
@@ -164,28 +180,25 @@ fun RavenAdaptiveScaffold(
             navigationFraction = navigationFraction,
             navigation = {
                 if (renderNavigation) {
-                    RavenAdaptiveNavigation(
-                        layoutType = layoutType,
-                        interactive = navigationVisible,
-                        currentDestination = currentDestination,
-                        badges = badges,
-                        onDestinationSelected = onDestinationSelected,
-                        railExtended = railExtended,
-                        onToggleRailExtended = onToggleRailExtended,
-                    )
+                    CompositionLocalProvider(LocalRavenGlassBackdrop provides if (captureBackdrop) backdropState else null) {
+                        RavenAdaptiveNavigation(
+                            layoutType, navigationVisible, currentDestination, badges,
+                            onDestinationSelected, railExtended, onToggleRailExtended,
+                        )
+                    }
                 }
             },
         ) { navigationSpace ->
-            val contentModifier = if (immersive) {
-                Modifier.captionBarPadding()
-            } else {
-                Modifier.ravenSafeWindowFrame(protectTopCutout = false).imePadding()
-            }
+            val contentModifier = if (immersive) Modifier.captionBarPadding() else Modifier.ravenSafeWindowFrame(false).imePadding()
+            val floatingBottomBarVisible = navigationVisible && layoutType == NavigationSuiteType.NavigationBar
             Box(Modifier.fillMaxSize().consumeWindowInsets(navigationSpace)) {
                 Box(Modifier.fillMaxSize().then(contentModifier)) {
-                    RavenScaffoldContent(isIncognito, motionReduced, onExitIncognito, bottomOverlay, content)
+                    RavenScaffoldContent(
+                        isIncognito, motionReduced, onExitIncognito, bottomOverlay, content,
+                        floatingBottomBarVisible, Modifier.ravenGlassBackdropSource(backdropState, captureBackdrop),
+                    )
                 }
-                if (renderNavigation) {
+                if (renderNavigation && layoutType == NavigationSuiteType.NavigationDrawer) {
                     Box(Modifier.matchParentSize().graphicsLayer { alpha = navigationFraction() }) {
                         RavenAdaptiveEdgeChrome(layoutType)
                     }
@@ -197,11 +210,6 @@ fun RavenAdaptiveScaffold(
 
 /**
  * Protects side cutouts, side navigation bars, and desktop captions; screens own the status bar.
- *
- * [protectTopCutout] keeps the top cutout inset too. The navigation shell passes `false` so every
- * route can paint its own backdrop to the screen's top edge: on punch-hole phones the top cutout
- * inset equals the status bar height, and consuming it left an opaque canvas strip above content
- * that already pads itself through `statusBarsPadding()`. Windowed player windows keep it `true`.
  */
 @Composable
 fun Modifier.ravenSafeWindowFrame(protectTopCutout: Boolean = true): Modifier {
@@ -223,6 +231,8 @@ private fun RavenScaffoldContent(
     onExitIncognito: (() -> Unit)?,
     bottomOverlay: (@Composable (Boolean) -> Unit)?,
     content: @Composable () -> Unit,
+    floatingBottomBarVisible: Boolean = false,
+    backdropModifier: Modifier = Modifier,
 ) {
     Column(Modifier.fillMaxSize()) {
         RavenIncognitoStrip(isIncognito, motionReduced, onExitIncognito)
@@ -231,12 +241,28 @@ private fun RavenScaffoldContent(
                 if (isIncognito) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier,
             ),
         ) {
-            content()
+            // Content flows full-bleed underneath the floating Liquid Glass capsule bar; lists own
+            // their bottom contentPadding so items scroll cleanly behind and past the glass chrome.
+            Box(Modifier.fillMaxSize().then(backdropModifier)) { content() }
+            if (floatingBottomBarVisible) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .ravenScrollEdgeMask(RavenScrollEdge.Bottom, heightDp = 44f),
+                )
+            }
             if (bottomOverlay != null) {
-                // Floats over the content so translucent overlays can show what scrolls beneath.
-                // Layout consumed any system-bar space already occupied by primary navigation.
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                    bottomOverlay(true)
+                val overlayModifier = if (floatingBottomBarVisible) {
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(bottom = RAVEN_FLOATING_NAV_OVERLAY_CLEARANCE)
+                } else {
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                }
+                Box(overlayModifier) {
+                    bottomOverlay(!floatingBottomBarVisible)
                 }
             }
         }

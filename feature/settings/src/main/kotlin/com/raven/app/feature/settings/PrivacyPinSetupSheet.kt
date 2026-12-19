@@ -2,7 +2,6 @@
 
 package com.raven.app.feature.settings
 
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -11,7 +10,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenBottomSheetStyle
+import com.raven.app.core.designsystem.component.RavenSheetCancelAction
 import com.raven.app.core.designsystem.component.RavenSheetContentColumn
+import com.raven.app.core.designsystem.component.RavenSheetDoneAction
 import com.raven.app.core.designsystem.component.RavenStatusTone
 
 @Composable
@@ -56,6 +57,18 @@ internal fun PrivacyPinSetupSheet(
         presentation = com.raven.app.core.designsystem.component.RavenSheetPresentation.Center,
         title = if (hasExistingPin) "管理应用解锁 PIN" else "设置应用解锁 PIN",
         subtitle = "4 至 8 位数字，经加盐 PBKDF2 与 AndroidKeyStore 加密保存",
+        leadingAction = {
+            RavenSheetCancelAction(onClick = handleDismiss, enabled = !form.busy)
+        },
+        trailingAction = {
+            RavenSheetDoneAction(
+                text = "保存并启用",
+                onClick = { submitMainPin(hasExistingPin, onSavePin, form) },
+                enabled = !form.busy,
+                loading = form.busy,
+                modifier = Modifier.testTag("settings_pin_save_button"),
+            )
+        },
         modifier = Modifier.testTag("settings_pin_setup_sheet"),
         style = RavenBottomSheetStyle(secure = true),
     ) {
@@ -73,7 +86,7 @@ internal fun PrivacyPinSetupSheet(
 
             PinErrorBanner(form.error)
 
-            MainPinActions(hasExistingPin, onSavePin, form, handleDismiss)
+            MainPinActions(hasExistingPin, form)
         }
     }
 

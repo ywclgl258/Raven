@@ -8,6 +8,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.size
@@ -34,6 +36,7 @@ import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.selectionFill
@@ -130,6 +133,8 @@ private fun RavenSwitchTrack(checked: Boolean, enabled: Boolean, interactionSour
     val motionReduced = LocalMotionReduced.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val focused by interactionSource.collectIsFocusedAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
+    val reduceTransparency = LocalReduceTransparency.current
     val target = if (checked) 1f else 0f
     val position = remember { Animatable(target) }
     val stretch = remember { Animatable(0f) }
@@ -174,13 +179,47 @@ private fun RavenSwitchTrack(checked: Boolean, enabled: Boolean, interactionSour
             checkedProgress = if (isRtl) 1f - progress else progress,
             stretchFraction = if (motionReduced) 0f else stretch.value,
         )
+        drawSwitchThumb(thumb, fill, enabled, pressed && !reduceTransparency, colors)
+    }
+}
+
+private fun DrawScope.drawSwitchThumb(
+    thumb: RavenSwitchThumbGeometry,
+    fill: Color,
+    enabled: Boolean,
+    transientClearGlass: Boolean,
+    colors: com.raven.app.core.designsystem.theme.RavenExtendedColors,
+) {
+    if (!transientClearGlass) {
         drawRoundRect(
             color = colors.selectionInkOn(fill, enabled),
             topLeft = Offset(thumb.leftPx, thumb.topPx),
             size = Size(thumb.widthPx, thumb.heightPx),
             cornerRadius = CornerRadius(thumb.cornerRadiusPx),
         )
+        return
     }
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                colors.surface3.copy(alpha = 0.44f),
+                colors.surface2.copy(alpha = 0.30f),
+                colors.surface1.copy(alpha = 0.40f),
+            ),
+            startY = thumb.topPx,
+            endY = thumb.topPx + thumb.heightPx,
+        ),
+        topLeft = Offset(thumb.leftPx, thumb.topPx),
+        size = Size(thumb.widthPx, thumb.heightPx),
+        cornerRadius = CornerRadius(thumb.cornerRadiusPx),
+    )
+    drawRoundRect(
+        color = colors.lightRimTop.copy(alpha = 0.20f),
+        topLeft = Offset(thumb.leftPx + 0.75.dp.toPx(), thumb.topPx + 0.75.dp.toPx()),
+        size = Size(thumb.widthPx - 1.5.dp.toPx(), thumb.heightPx - 1.5.dp.toPx()),
+        cornerRadius = CornerRadius(thumb.cornerRadiusPx),
+        style = Stroke(1.dp.toPx()),
+    )
 }
 
 private fun DrawScope.drawSwitchTrack(fill: Color, border: Color, focused: Boolean) {

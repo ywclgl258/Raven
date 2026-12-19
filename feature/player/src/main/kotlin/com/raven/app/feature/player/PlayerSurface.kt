@@ -10,6 +10,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -21,6 +26,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.raven.app.core.media.playback.PlayerExternalSubtitle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+
+private const val FRAME_SAMPLE_PLAYING_MS: Long = 600L
+private const val FRAME_SAMPLE_IDLE_MS: Long = 1_200L
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -35,8 +45,25 @@ internal fun Media3PlayerSurface(
     subtitlesEnabled: Boolean,
     subtitleAppearance: PlayerSubtitleAppearance,
     subtitleOffsetMs: Int,
+    frameSamplingEnabled: Boolean = true,
+    onFrameLuminance: (Float) -> Unit = {},
     transformProvider: () -> Pair<Float, Offset> = { 1f to Offset.Zero },
 ) {
+    val sampler = remember { PlayerFrameBrightnessSampler() }
+    val latestOnFrameLuminance by rememberUpdatedState(onFrameLuminance)
+    val latestPlaying by rememberUpdatedState(keepScreenOn)
+    DisposableEffect(Unit) { onDispose { sampler.release() } }
+    LaunchedEffect(player, frameSamplingEnabled) {
+        if (player == null) {
+            latestOnFrameLuminance(0f)
+            return@LaunchedEffect
+        }
+        if (!frameSamplingEnabled) return@LaunchedEffect
+        while (isActive) {
+            sampler.sample()?.let(latestOnFrameLuminance)
+            delay(if (latestPlaying) FRAME_SAMPLE_PLAYING_MS else FRAME_SAMPLE_IDLE_MS)
+        }
+    }
     BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val ratio = resizeMode.fixedRatio
         val surfaceModifier = if (ratio == null) {
@@ -53,6 +80,7 @@ internal fun Media3PlayerSurface(
                 resizeMode = resizeMode,
                 mirrored = mirrored,
                 transformProvider = transformProvider,
+                onViewReady = sampler::attach,
                 modifier = Modifier.matchParentSize(),
             )
         }
@@ -75,14 +103,10 @@ private fun Media3PlayerView(
     resizeMode: VideoResizeMode,
     mirrored: Boolean,
     transformProvider: () -> Pair<Float, Offset>,
+    onViewReady: (PlayerView) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val targetResizeMode = when (resizeMode) {
-        VideoResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-        VideoResizeMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-        VideoResizeMode.FILL, VideoResizeMode.RATIO_16_9, VideoResizeMode.RATIO_4_3 ->
-            AspectRatioFrameLayout.RESIZE_MODE_FILL
-    }
+    val targetResizeMode = resizeMode.toAspectRatioResizeMode()
     AndroidView(
         factory = { ctx ->
             val view = LayoutInflater.from(ctx).inflate(
@@ -107,6 +131,8 @@ private fun Media3PlayerView(
                 this.player = player
                 this.keepScreenOn = keepScreenOn
             }
+            onViewReady(view)
+            view
         },
         update = { view ->
             val lastRecoveryGen = view.getTag(R.id.player_recovery_generation_tag) as? Long
@@ -145,4 +171,11 @@ private fun Media3PlayerView(
             }
             .testTag(PlayerTestTags.PLAYER_SURFACE),
     )
+}
+
+private fun VideoResizeMode.toAspectRatioResizeMode(): Int = when (this) {
+    VideoResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+    VideoResizeMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+    VideoResizeMode.FILL, VideoResizeMode.RATIO_16_9, VideoResizeMode.RATIO_4_3 ->
+        AspectRatioFrameLayout.RESIZE_MODE_FILL
 }

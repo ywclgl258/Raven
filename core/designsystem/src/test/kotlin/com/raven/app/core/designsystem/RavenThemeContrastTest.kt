@@ -59,6 +59,7 @@ class RavenThemeContrastTest {
             val errorFieldContrast = computeWcagContrastRatio(colors.error, colors.surface2)
             assertTrue("error border on surface2, darkTheme=$darkTheme: $errorFieldContrast", errorFieldContrast >= 3f)
 
+
             val controlSurfaces = mapOf(
                 "canvas" to colors.canvas,
                 "surface1" to colors.surface1,

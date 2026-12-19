@@ -36,6 +36,7 @@ fun RavenSheetSurface(
     modifier: Modifier = Modifier,
     title: String? = null,
     subtitle: String? = null,
+    leadingAction: (@Composable () -> Unit)? = null,
     trailingAction: (@Composable () -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     applySystemBarPadding: Boolean = true,
@@ -48,8 +49,8 @@ fun RavenSheetSurface(
             .imePadding(),
     ) {
         RavenPanelRim()
-        if (!title.isNullOrBlank() || trailingAction != null) {
-            RavenSheetHeader(title, subtitle, trailingAction)
+        if (!title.isNullOrBlank() || leadingAction != null || trailingAction != null) {
+            RavenSheetHeader(title, subtitle, leadingAction, trailingAction)
         }
         Column(modifier = Modifier.fillMaxWidth().padding(contentPadding), content = content)
     }
@@ -59,14 +60,21 @@ fun RavenSheetSurface(
 private fun RavenSheetHeader(
     title: String?,
     subtitle: String?,
+    leadingAction: (@Composable () -> Unit)?,
     trailingAction: (@Composable () -> Unit)?,
 ) {
     val colors = LocalRavenColors.current
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, top = 8.dp, bottom = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(
+            start = if (leadingAction != null) 8.dp else 20.dp,
+            end = if (trailingAction != null) 8.dp else 20.dp,
+            top = 8.dp,
+            bottom = 12.dp,
+        ),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        leadingAction?.invoke()
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (!title.isNullOrBlank()) {
                 Text(

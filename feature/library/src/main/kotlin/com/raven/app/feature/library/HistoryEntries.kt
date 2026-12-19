@@ -43,6 +43,8 @@ data class HistoryEntryUi(
 }
 
 data class HistoryUiState(
+    /** True only until the first real snapshot arrives so the list can show a gated skeleton. */
+    val isLoading: Boolean = false,
     val searchQuery: String = "",
     val mediaFilter: LibraryMediaFilter = LibraryMediaFilter.ALL,
     val completionFilter: ShelfCompletionFilter = ShelfCompletionFilter.ALL,
@@ -169,5 +171,5 @@ internal fun observeHistory(
 }.flowOn(dispatchers.default).stateIn(
     scope = scope,
     started = SharingStarted.WhileSubscribed(5_000L),
-    initialValue = HistoryUiState(),
+    initialValue = HistoryUiState(isLoading = true),
 )

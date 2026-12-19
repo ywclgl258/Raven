@@ -74,11 +74,8 @@ internal fun ShelfEntryRow(
         item = entry.mediaItem,
         onClick = onClick,
         onLongClick = onLongClick,
-        subtitle = buildList {
-            add(entry.siteLabel)
-            add(entry.kind.displayLabel())
-            if (entry.addedAt > 0L) add(formatRelativeTime(entry.addedAt))
-        }.joinToString(" · "),
+        subtitle = "${entry.siteLabel} · ${entry.kind.displayLabel()}",
+        readoutText = entry.addedAt.takeIf { it > 0L }?.let { formatRelativeTime(it) },
         progressFraction = entry.progressFraction,
         badgeText = if (entry.isOfflineReady) "离线" else null,
         statusContent = {

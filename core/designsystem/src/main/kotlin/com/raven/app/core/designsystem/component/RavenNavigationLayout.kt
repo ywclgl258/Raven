@@ -61,10 +61,11 @@ internal fun RavenNavigationLayout(
         val navigationPlaceable = measurables[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
         val width = constraints.maxWidth
         val height = constraints.maxHeight
-        // Commit the viewport at the route change. Only the chrome moves during the fade.
+        // v4.0: edge-to-edge content for COMPACT bottom navigation — the floating glass capsule
+        // overlays content (which reserves its own bottom padding) so it floats over scrolling content.
         val startSpace = if (reserveNavigationSpace && !isBottomBar) navigationPlaceable.width else 0
-        val bottomSpace = if (reserveNavigationSpace && isBottomBar) navigationPlaceable.height else 0
-        val contentPlaceable = measurables[1].measure(Constraints.fixed(width - startSpace, height - bottomSpace))
+        val bottomSpace = 0
+        val contentPlaceable = measurables[1].measure(Constraints.fixed(width - startSpace, height))
 
         layout(width, height) {
             contentPlaceable.placeRelative(startSpace, 0)

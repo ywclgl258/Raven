@@ -2,9 +2,12 @@ package com.raven.app.feature.reader.novel
 
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
@@ -24,8 +27,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.theme.RAVEN_LONGFORM_MAX_WIDTH
 import com.raven.app.core.database.model.NovelTypographySettings
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.theme.NovelReaderPalette
@@ -54,9 +59,14 @@ internal fun NovelScrollContentView(
         .union(WindowInsets.displayCutout)
         .asPaddingValues()
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
+    // v4.0: long-form reading copy caps its line measure at 65ch on wide screens.
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxHeight()
+                .widthIn(max = RAVEN_LONGFORM_MAX_WIDTH)
+                .fillMaxWidth(),
         contentPadding = PaddingValues(
             start = typography.horizontalMarginDp.dp,
             end = typography.horizontalMarginDp.dp,
@@ -90,6 +100,7 @@ internal fun NovelScrollContentView(
         item(key = "footer_${content.chapterId}") {
             NovelChapterFooterNav(onPrevChapter = actions.onPrevChapter, onNextChapter = actions.onNextChapter)
         }
+    }
     }
 }
 

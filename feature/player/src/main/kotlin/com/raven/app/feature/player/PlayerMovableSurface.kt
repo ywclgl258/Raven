@@ -24,6 +24,8 @@ internal fun rememberPlayerMediaSurface(
     subtitleAppearance: PlayerSubtitleAppearance,
     subtitleOffsetMs: Int,
     externalSubtitle: PlayerExternalSubtitle?,
+    frameSamplingEnabled: Boolean,
+    onFrameLuminance: (Float) -> Unit,
 ): @Composable () -> Unit {
     val currentPipState by rememberUpdatedState(isInPipMode)
     // Observe active ExoPlayer instance (re-evaluated whenever initialization/stream changes)
@@ -46,6 +48,8 @@ internal fun rememberPlayerMediaSurface(
     val currentSubtitleAppearance by rememberUpdatedState(subtitleAppearance)
     val currentSubtitleOffsetMs by rememberUpdatedState(subtitleOffsetMs)
     val currentBoundsCallback by rememberUpdatedState(onVideoBoundsChanged)
+    val currentFrameSamplingEnabled by rememberUpdatedState(frameSamplingEnabled)
+    val currentOnFrameLuminance by rememberUpdatedState(onFrameLuminance)
 
     return remember {
         movableContentOf {
@@ -59,6 +63,8 @@ internal fun rememberPlayerMediaSurface(
                 subtitlesEnabled = currentSubtitlesEnabled,
                 subtitleAppearance = currentSubtitleAppearance,
                 subtitleOffsetMs = currentSubtitleOffsetMs,
+                frameSamplingEnabled = currentFrameSamplingEnabled,
+                onFrameLuminance = currentOnFrameLuminance,
                 transformProvider = { zoom.zoomScale to zoom.panOffset },
                 modifier = Modifier
                     .onGloballyPositioned { coords ->

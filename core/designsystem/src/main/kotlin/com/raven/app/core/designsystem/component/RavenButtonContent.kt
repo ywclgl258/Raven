@@ -2,6 +2,7 @@ package com.raven.app.core.designsystem.component
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -15,13 +16,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,7 +33,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.icon.RavenIcon
+import com.raven.app.core.designsystem.motion.RAVEN_TRANSIENT_BRIDGE_MAX_BLUR
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
+import com.raven.app.core.designsystem.motion.ravenTransientBlur
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.RavenMotion
@@ -106,6 +110,7 @@ internal fun RavenButtonContent(
     fontWeight: FontWeight,
     failure: Boolean = false,
     maxLines: Int = 1,
+    loadingText: String? = null,
 ) {
     val state = when {
         loading -> ButtonIconState.Loading
@@ -118,11 +123,12 @@ internal fun RavenButtonContent(
         leadingIcon != null -> RavenButtonIconSlot(state, leadingIcon, iconSize, indicatorColor, leadingSlot)
         trailingIcon == null -> RavenOptionalButtonIndicator(state, iconSize, indicatorColor, leadingSlot)
     }
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelLarge.copy(fontWeight = fontWeight),
+    val resolvedText = if (loading && !loadingText.isNullOrBlank()) loadingText else text
+    RavenButtonLabel(
+        text = resolvedText,
+        animateSwap = !loadingText.isNullOrBlank(),
+        fontWeight = fontWeight,
         maxLines = maxLines,
-        overflow = TextOverflow.Ellipsis,
     )
     if (trailingIcon != null) {
         val trailingState = when {
@@ -207,8 +213,42 @@ private fun RavenButtonIcon(
         ButtonIconState.Success -> RavenMorphIcon(RavenMorphIcons.Check, tint = indicatorColor, size = iconSize)
         ButtonIconState.Failure -> RavenMorphIcon(RavenMorphIcons.Close, tint = indicatorColor, size = iconSize)
         ButtonIconState.Idle -> idleIcon?.let {
-            Icon(it, contentDescription = null, modifier = Modifier.size(iconSize))
+            RavenIcon(imageVector = it, contentDescription = null, size = iconSize)
         }
         ButtonIconState.Hidden -> Unit
+    }
+}
+
+@Composable
+private fun RavenButtonLabel(text: String, animateSwap: Boolean, fontWeight: FontWeight, maxLines: Int) {
+    val motionReduced = LocalMotionReduced.current
+    val style = MaterialTheme.typography.labelLarge.copy(fontWeight = fontWeight)
+    if (motionReduced || !animateSwap) {
+        Text(text = text, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+        return
+    }
+    AnimatedContent(
+        targetState = text,
+        contentAlignment = Alignment.Center,
+        transitionSpec = {
+            val enter = fadeIn(tween(RavenMotion.LABEL_SWAP_MS, easing = RavenMotion.FluidEaseOut))
+            val exit = fadeOut(tween(RavenMotion.LABEL_EXIT_MS, easing = RavenMotion.FluidEaseInExit))
+            (enter togetherWith exit).using(null)
+        },
+        label = "ravenButtonLabelSwap",
+    ) { target ->
+        val swapping = transition.currentState != transition.targetState
+        val blurValue by animateFloatAsState(
+            targetValue = if (swapping) RAVEN_TRANSIENT_BRIDGE_MAX_BLUR.value else 0f,
+            animationSpec = tween(RavenMotion.LABEL_EXIT_MS, easing = RavenMotion.FluidEaseOut),
+            label = "ravenButtonLabelBlur",
+        )
+        Text(
+            text = target,
+            style = style,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.ravenTransientBlur(blurValue.dp, motionReduced = false),
+        )
     }
 }

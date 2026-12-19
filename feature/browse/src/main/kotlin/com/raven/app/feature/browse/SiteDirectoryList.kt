@@ -55,7 +55,7 @@ internal fun SiteDirectoryList(
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 100.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxSize()
@@ -88,7 +88,7 @@ internal fun SiteDirectoryList(
             listState = listState,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 22.dp),
+                .padding(end = 18.dp, bottom = 96.dp),
         )
     }
 }
@@ -124,7 +124,8 @@ internal fun SiteDirectoryStageContent(
                 )
             }
             DirectoryStage.Loading -> {
-                RavenLoadingSkeleton(rowCount = 6)
+                // v4.0: skeleton stays invisible for the first 200ms so <300ms loads never flash.
+                RavenLoadingSkeleton(rowCount = 6, modifier = Modifier.padding(top = 12.dp))
             }
             DirectoryStage.Error -> {
                 val canVerifyChallenge = site?.let {

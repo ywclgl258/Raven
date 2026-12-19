@@ -13,6 +13,8 @@ import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.RAVEN_SUBTITLE_MIDDLE_ELLIPSIS_CHARS
+import com.raven.app.core.designsystem.theme.middleEllipsis
 
 private val retentionOptions = listOf(0, 3, 5, 10, 20)
 
@@ -83,8 +85,11 @@ internal fun StorageToolRows(
 ) {
     RavenGroupedRow(
         title = "存储位置管理",
-        subtitle = uiState.storageStatus?.note?.ifBlank { uiState.storageStatus.activePath }
-            ?: "查看应用内与公共目录路径并执行校验迁移",
+        subtitle = middleEllipsis(
+            uiState.storageStatus?.note?.ifBlank { uiState.storageStatus.activePath }
+                ?: "查看应用内与公共目录路径并执行校验迁移",
+            RAVEN_SUBTITLE_MIDDLE_ELLIPSIS_CHARS,
+        ),
         icon = RavenIcons.Outlined.Folder,
         showChevron = true,
         onClick = onOpenStorageMigration,

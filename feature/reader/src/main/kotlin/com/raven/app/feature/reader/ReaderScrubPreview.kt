@@ -18,8 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.common.log.RavenLog
-import com.raven.app.core.designsystem.theme.LocalReduceTransparency
-import com.raven.app.core.designsystem.theme.RavenFrostedBox
+import com.raven.app.core.designsystem.theme.RavenMediaHudGlass
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularLargeTextStyle
 import com.raven.app.core.designsystem.theme.RavenTabularSmallTextStyle
@@ -150,12 +149,11 @@ internal fun ReaderScrubPreviewCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
-    val reduceTransparency = LocalReduceTransparency.current
     val bitmap = preview?.takeIf { it.pageNumber == displayPage }?.bitmap
-    RavenFrostedBox(
+    RavenMediaHudGlass(
         shape = RavenShapes.CardShape,
-        reduceTransparency = reduceTransparency,
-        borderColor = colors.rimHighlight,
+        borderWidth = 0.85.dp,
+        refractionCornerRadius = 18.dp,
         modifier = modifier.testTag(ReaderTestTags.READER_SCRUBBER_PILL),
     ) {
         Row(

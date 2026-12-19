@@ -50,6 +50,8 @@ data class InboxRefreshProgress(
 )
 
 data class SubscriptionsUiState(
+    /** True only until the first real snapshot arrives so the inbox can show a gated skeleton. */
+    val isLoading: Boolean = false,
     val selectedTab: SubscriptionsTab = SubscriptionsTab.SETTINGS,
     val selectedSiteId: SiteId? = null,
     val subscriptionGroups: List<SubscriptionGroup> = emptyList(),

@@ -9,7 +9,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.SiteId
@@ -49,7 +48,7 @@ class SiteAccountCookieImportTest {
         compose.onNodeWithTag("site_account_cookie_text_field").performTextInput(raw)
         compose.waitForIdle()
         assertEquals("", confirmed)
-        submit.performScrollTo().performClick()
+        submit.performClick()
         assertEquals(raw, confirmed)
     }
 }

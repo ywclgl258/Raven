@@ -9,7 +9,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -27,9 +26,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenBottomSheetStyle
+import com.raven.app.core.designsystem.component.RavenSheetCancelAction
+import com.raven.app.core.designsystem.component.RavenSheetDoneAction
 import com.raven.app.core.designsystem.component.RavenSheetPresentation
 import com.raven.app.core.designsystem.component.RavenStatusTone
-import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.sitespi.formatCookieHeader
 import java.io.IOException
@@ -119,6 +119,18 @@ internal fun AccountCookieImport(
         style = RavenBottomSheetStyle(secure = true),
         title = "导入 ${site.displayName} Cookie",
         subtitle = "浏览器登录后，选择导出的文件或粘贴内容。仅验证并保存本站会话。",
+        leadingAction = {
+            RavenSheetCancelAction(onClick = onDismiss, enabled = !uiState.isSubmitting)
+        },
+        trailingAction = {
+            RavenSheetDoneAction(
+                text = "导入",
+                onClick = onImportCookies,
+                enabled = !busy && uiState.cookieInput.isNotBlank(),
+                loading = uiState.isSubmitting,
+                modifier = Modifier.testTag("site_account_cookie_submit_button"),
+            )
+        },
         modifier = Modifier.testTag("site_account_cookie_import_sheet"),
     ) {
         Column(
@@ -141,27 +153,6 @@ internal fun AccountCookieImport(
                 fileError = null
                 onCookieInputChange(it)
             }
-            CookieImportActions(uiState, !busy && uiState.cookieInput.isNotBlank(), onDismiss, onImportCookies)
         }
-    }
-}
-
-@Composable
-private fun CookieImportActions(uiState: SiteAccountUiState, canSubmit: Boolean, onDismiss: () -> Unit, onSubmit: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        SettingsSecondaryButton(
-            text = "取消",
-            enabled = !uiState.isSubmitting,
-            onClick = onDismiss,
-            modifier = Modifier.weight(1f),
-        )
-        SettingsPrimaryButton(
-            text = "验证并导入",
-            icon = RavenIcons.Outlined.VerifiedUser,
-            loading = uiState.isSubmitting,
-            enabled = canSubmit,
-            onClick = onSubmit,
-            modifier = Modifier.weight(1f).testTag("site_account_cookie_submit_button"),
-        )
     }
 }

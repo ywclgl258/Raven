@@ -11,6 +11,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
@@ -18,16 +23,27 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -37,9 +53,15 @@ import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.motion.rememberRavenMotionBoost
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenDarkTheme
+import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenHeightClass
 import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.RavenMotion
+import com.raven.app.core.designsystem.theme.ravenInteractiveLight
+import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.rememberRavenEmphasisTextStyle
 import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
 import com.raven.app.core.designsystem.theme.resolveRavenHeightClass
@@ -195,7 +217,9 @@ private fun RavenListDetailPaneRow(
                             .width(resolvedWidth)
                             .fillMaxHeight()
                             .animateBounds(lookaheadScope = this@LookaheadScope, boundsTransform = boundsTransform)
-                            .background(colors.surface1),
+                            .background(
+                                if (LocalReduceTransparency.current) colors.surface1 else colors.surface1.copy(alpha = 0.45f),
+                            ),
                     ) {
                         listPane()
                     }
@@ -214,6 +238,8 @@ private fun RavenListDetailPaneRow(
     }
 }
 
+private val SidebarRowShape = RoundedCornerShape(14.dp)
+
 @Composable
 fun RavenListDetailItem(
     label: String,
@@ -221,41 +247,68 @@ fun RavenListDetailItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = LocalRavenColors.current
+    val darkTheme = LocalRavenDarkTheme.current
     val motionReduced = LocalMotionReduced.current
+    val reduceTransparency = LocalReduceTransparency.current
+    val feedback = LocalRavenFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
     val emphasisState = animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
-        animationSpec = if (motionReduced) {
-            snap()
-        } else {
-            tween(
-                durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
-                easing = RavenMotion.HarmonyStandardEasing,
-            )
-        },
+        animationSpec = if (motionReduced) snap() else tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyStandardEasing),
         label = "ravenListDetailItemEmphasis",
     )
     val labelStyle = rememberRavenEmphasisTextStyle(
-        baseStyle = MaterialTheme.typography.labelLarge,
+        baseStyle = MaterialTheme.typography.bodyLarge,
         emphasisProvider = { emphasisState.value },
         restWeight = FontWeight.Medium,
         emphasizedWeight = FontWeight.SemiBold,
     )
     val labelMaxLines = if (LocalDensity.current.fontScale >= 1.3f) Int.MAX_VALUE else 2
-    RavenSecondaryButton(
-        text = label,
-        onClick = onClick,
+    val selectedSurfaceModifier = if (selected) {
+        val fill = if (reduceTransparency || !darkTheme) colors.surface2 else Color.White.copy(alpha = 0.10f)
+        val borderBrush = if (reduceTransparency) {
+            Brush.verticalGradient(listOf(colors.outlineSubtle, colors.outlineSubtle))
+        } else {
+            Brush.linearGradient(
+                0f to Color.White.copy(alpha = if (darkTheme) 0.34f else 0.70f),
+                0.5f to Color.White.copy(alpha = if (darkTheme) 0.08f else 0.20f),
+                1f to Color.White.copy(alpha = if (darkTheme) 0.16f else 0.35f),
+            )
+        }
+        Modifier.background(fill, SidebarRowShape).border(0.75.dp, borderBrush, SidebarRowShape)
+    } else {
+        Modifier
+    }
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .semantics { this.selected = selected },
-        variant = if (selected) RavenSecondaryButtonVariant.CrimsonTint else RavenSecondaryButtonVariant.Surface1,
-        content = {
-            Text(
-                text = label,
-                style = labelStyle,
-                maxLines = labelMaxLines,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-        },
-    )
+            .heightIn(min = 48.dp)
+            .ravenFocusRing(focused = isFocused, shape = SidebarRowShape)
+            .ravenSpringPress(interactionSource = interactionSource)
+            .clip(SidebarRowShape)
+            .then(selectedSurfaceModifier)
+            .ravenInteractiveLight(interactionSource, SidebarRowShape, glowColor = colors.interactiveGlow)
+            .semantics { this.selected = selected }
+            .clickable(interactionSource = interactionSource, indication = null, role = Role.Tab) {
+                feedback.perform(if (selected) RavenFeedbackEffect.TAP else RavenFeedbackEffect.TAB_SWITCH)
+                onClick()
+            }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (selected) {
+            Box(Modifier.width(3.dp).height(16.dp).clip(CircleShape).background(colors.crimson))
+        }
+        Text(
+            text = label,
+            style = labelStyle,
+            color = if (selected) colors.inkPrimary else colors.inkSecondary,
+            maxLines = labelMaxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
 }

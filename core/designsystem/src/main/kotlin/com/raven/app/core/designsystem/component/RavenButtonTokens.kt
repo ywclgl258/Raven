@@ -27,8 +27,14 @@ enum class RavenButtonSize(
     Large(minHeight = 52.dp, horizontalPadding = 24.dp, verticalPadding = 14.dp, iconSize = 20.dp),
 }
 
+/** v4.0 Liquid Glass button styles for Functional Layer chrome. */
+enum class RavenGlassButtonStyle { Glass, GlassProminent }
+
 /** Visual prominence axis for [RavenButton]. */
 enum class RavenButtonEmphasis { High, Medium, Low }
+
+/** Hard budget of high-emphasis actions (High / GlassProminent) per screen or sheet (DESIGN_SYSTEM 6.1). */
+const val RAVEN_HIGH_EMPHASIS_ACTION_BUDGET: Int = 2
 
 /** Semantic color tone axis for [RavenButton]. */
 enum class RavenButtonTone { Brand, Neutral, Inverse, Danger }
@@ -79,9 +85,36 @@ data class RavenButtonConfig(
     val contentPadding: PaddingValues? = null,
     val maxLines: Int = 1,
     val onCancelLoading: (() -> Unit)? = null,
+    /** v4.0 Liquid Glass button style; null keeps the standard 2-axis material button. */
+    val glassStyle: RavenGlassButtonStyle? = null,
+    /** Present-progressive label shown while [loading] (e.g. "保存" -> "保存中…"). */
+    val loadingText: String? = null,
 )
 
 private const val FOCUS_CONTAINER_LIFT_ALPHA: Float = 0.06f
+
+internal fun resolveRavenButtonResolvedPalette(
+    emphasis: RavenButtonEmphasis,
+    tone: RavenButtonTone,
+    config: RavenButtonConfig,
+    colors: RavenExtendedColors,
+): RavenButtonPalette {
+    val base = resolveRavenButtonPalette(emphasis, tone, config.containerSurface, colors)
+    val glass = config.glassStyle?.let { style ->
+        when (style) {
+            RavenGlassButtonStyle.Glass -> base.copy(
+                containerColor = colors.surface3.copy(alpha = 0.42f),
+                contentColor = if (tone == RavenButtonTone.Danger) colors.error else colors.inkPrimary,
+                borderColor = colors.lightRimTop,
+                hoverContainerColor = colors.surface3.copy(alpha = 0.58f),
+            )
+            RavenGlassButtonStyle.GlassProminent -> base.copy(
+                borderColor = colors.lightRimTop,
+            )
+        }
+    }
+    return applySelectedToggleStyling(glass ?: base, emphasis, config.selected, colors)
+}
 
 internal fun liftContainerBy6Percent(base: Color, liftTint: Color): Color =
     if (base == Color.Transparent) {

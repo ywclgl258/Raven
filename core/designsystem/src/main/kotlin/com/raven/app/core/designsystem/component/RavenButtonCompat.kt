@@ -161,6 +161,49 @@ fun RavenDangerButton(
     )
 }
 
+/** v4.0 Liquid Glass button: `Glass` (transparent monochrome) or `GlassProminent` (high contrast / Crimson). */
+@Composable
+fun RavenGlassButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    style: RavenGlassButtonStyle = RavenGlassButtonStyle.Glass,
+    tone: RavenButtonTone = RavenButtonTone.Neutral,
+    size: RavenButtonSize = RavenButtonSize.Medium,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+    loadingText: String? = null,
+    leadingIcon: ImageVector? = null,
+    trailingIcon: ImageVector? = null,
+    shape: Shape = RavenShapes.ButtonShape,
+    contentPadding: PaddingValues? = null,
+    maxLines: Int = 1,
+) {
+    RavenButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        emphasis = if (style == RavenGlassButtonStyle.GlassProminent) {
+            RavenButtonEmphasis.High
+        } else {
+            RavenButtonEmphasis.Low
+        },
+        tone = tone,
+        size = size,
+        config = RavenButtonConfig(
+            enabled = enabled,
+            loading = loading,
+            loadingText = loadingText,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            shape = shape,
+            contentPadding = contentPadding,
+            maxLines = maxLines,
+            glassStyle = style,
+        ),
+    )
+}
+
 /**
  * HarmonyOS button group layout helper enforcing consistent geometry across sheets and dialogs:
  * - 1 button: single full-width button capped at `448dp`.

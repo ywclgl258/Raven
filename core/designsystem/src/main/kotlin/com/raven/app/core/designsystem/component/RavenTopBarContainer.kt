@@ -14,7 +14,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenDarkTheme
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenEasedGradient
 import com.raven.app.core.designsystem.theme.RavenFrostedBox
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.ambientHeroGlow
@@ -68,6 +70,7 @@ private fun RavenStaticTopBarSurface(
     content: @Composable () -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    val darkTheme = LocalRavenDarkTheme.current
     val reduceTransparency = LocalReduceTransparency.current
     val effectiveAmbientAlpha = resolveTopBarAmbientAlpha(
         ambientTintPresent = ambientTint != null,
@@ -77,6 +80,17 @@ private fun RavenStaticTopBarSurface(
     )
     val showFeather = shouldRenderEdgeToEdgeFeather(reduceTransparency = reduceTransparency, enabled = frosted)
     val topStatusScrim = remember(colors.canvas) { topBarStatusFeather(colors.canvas) }
+    val darkGlassBackdrop = remember(colors.surface1, colors.canvas) {
+        RavenEasedGradient.vertical(
+            listOf(
+                colors.surface1.copy(alpha = 0.72f),
+                colors.surface1.copy(alpha = 0.48f),
+                colors.canvas.copy(alpha = 0.88f),
+                colors.canvas.copy(alpha = 0.96f),
+                colors.canvas,
+            ),
+        )
+    }
     val ambientModifier = if (ambientTint != null && effectiveAmbientAlpha > 0.001f) {
         Modifier.ambientHeroGlow(tint = ambientTint, alpha = effectiveAmbientAlpha)
     } else {
@@ -95,19 +109,23 @@ private fun RavenStaticTopBarSurface(
         }
     }
 
-    if (frosted) {
-        RavenFrostedBox(
+    when {
+        frosted && darkTheme && !reduceTransparency -> Box(
+            modifier = modifier.fillMaxWidth().background(darkGlassBackdrop),
+        ) {
+            barBody()
+        }
+        frosted -> RavenFrostedBox(
             modifier = modifier.fillMaxWidth(),
             shape = RectangleShape,
             reduceTransparency = reduceTransparency,
             borderWidth = 0.dp,
             borderColor = Color.Transparent,
-            tier = RavenMaterialTier.THIN,
+            tier = RavenMaterialTier.REGULAR,
         ) {
             barBody()
         }
-    } else {
-        Box(modifier = modifier.fillMaxWidth().background(colors.canvas)) {
+        else -> Box(modifier = modifier.fillMaxWidth().background(colors.canvas)) {
             barBody()
         }
     }

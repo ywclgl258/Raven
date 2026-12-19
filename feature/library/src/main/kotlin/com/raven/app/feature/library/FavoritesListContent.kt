@@ -40,7 +40,7 @@ internal fun FavoritesListContent(
             modifier = Modifier
                 .fillMaxSize()
                 .libraryListDragSelect(listState = listState, orderedKeys = orderedKeys, onSelectKeys = actions.selection.selectRange),
-            contentPadding = PaddingValues(top = contentTopPadding, bottom = if (uiState.selectionMode) 96.dp else 24.dp),
+            contentPadding = PaddingValues(top = contentTopPadding, bottom = if (uiState.selectionMode) 96.dp else 104.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(key = "fav_grouping_bar") {
@@ -72,7 +72,7 @@ internal fun FavoritesListContent(
         if (!uiState.selectionMode) {
             RavenScrollToTopButton(
                 listState = listState,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 22.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 96.dp),
             )
         }
     }
@@ -98,7 +98,8 @@ private fun LazyItemScope.FavoriteListItem(
             item = mediaItem,
             onClick = { onClick(fav) },
             onLongClick = { onLongClick(fav) },
-            subtitle = "$siteLabel · ${fav.kind.displayLabel()} · ${formatRelativeTime(fav.addedAt)}",
+            subtitle = "$siteLabel · ${fav.kind.displayLabel()}",
+            readoutText = formatRelativeTime(fav.addedAt),
             trailingContent = {
                 FavoriteMediaRowTrailing(
                     selectionMode = uiState.selectionMode,

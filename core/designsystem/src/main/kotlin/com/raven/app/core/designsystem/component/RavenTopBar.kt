@@ -112,6 +112,7 @@ fun RavenTopBar(
                 content = actions,
             )
         }
+        // v4.0: trailing actions render directly on the glass bar without boxed outlines.
     }
 }
 

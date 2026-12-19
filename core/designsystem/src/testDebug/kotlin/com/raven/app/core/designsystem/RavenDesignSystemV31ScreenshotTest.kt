@@ -23,6 +23,7 @@ import androidx.test.core.app.ActivityScenario
 import com.dropbox.differ.SimpleImageComparator
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.raven.app.core.designsystem.component.RAVEN_SKELETON_DELAY_MS
 import com.raven.app.core.designsystem.component.RavenDetailSkeleton
 import com.raven.app.core.designsystem.component.RavenDownloadListSkeleton
 import com.raven.app.core.designsystem.component.RavenHeroSkeleton
@@ -132,7 +133,11 @@ class RavenDesignSystemV31ScreenshotTest {
     fun skeletonSettings() = captureBoard("ds-skeleton-settings") { RavenSettingsSkeleton() }
 
     @Test
-    fun skeletonShelfAndSearch() = captureBoard("ds-skeleton-shelf-search", padded = false) {
+    fun skeletonShelfAndSearch() = captureBoard(
+        name = "ds-skeleton-shelf-search",
+        padded = false,
+        advanceClockMs = RAVEN_SKELETON_DELAY_MS + 50L,
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(vertical = 16.dp)) {
             RavenShelfSkeleton(slotCount = 2)
             RavenSearchResultSkeleton(rowCount = 2)
@@ -140,7 +145,12 @@ class RavenDesignSystemV31ScreenshotTest {
     }
 
     @Test
-    fun skeletonDownloadList() = captureBoard("ds-skeleton-download-list") { RavenDownloadListSkeleton(rowCount = 3) }
+    fun skeletonDownloadList() = captureBoard(
+        name = "ds-skeleton-download-list",
+        advanceClockMs = RAVEN_SKELETON_DELAY_MS + 50L,
+    ) {
+        RavenDownloadListSkeleton(rowCount = 3)
+    }
 
     @Test
     fun selectionControlsDark() = captureBoard("ds-selection-controls-dark", themeMode = ThemeMode.DARK) {
@@ -164,6 +174,7 @@ class RavenDesignSystemV31ScreenshotTest {
         fontScale: Float = 1.0f,
         themeMode: ThemeMode = ThemeMode.DARK,
         padded: Boolean = true,
+        advanceClockMs: Long = 0L,
         verifySemantics: () -> Unit = {},
         content: @Composable () -> Unit,
     ) {
@@ -197,6 +208,10 @@ class RavenDesignSystemV31ScreenshotTest {
                 }
             }
 
+            if (advanceClockMs > 0L) {
+                compose.mainClock.advanceTimeBy(advanceClockMs)
+                compose.waitForIdle()
+            }
             compose.onNodeWithTag("ds_snapshot_root", useUnmergedTree = true).assertIsDisplayed()
             verifySemantics()
             compose.onRoot().captureRoboImage(

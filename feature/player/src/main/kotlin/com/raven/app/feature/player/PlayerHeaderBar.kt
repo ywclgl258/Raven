@@ -26,6 +26,9 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenMaterialTier
+import com.raven.app.core.designsystem.theme.RavenMediaHudGlass
+import com.raven.app.core.designsystem.theme.RavenShapes
 
 @Composable
 internal fun RowScope.PlayerHeaderActions(
@@ -115,22 +118,10 @@ internal fun PlayerTopBar(
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(
-                        colors.canvas.copy(alpha = 0.84f),
-                        colors.canvas.copy(alpha = 0.36f),
-                        Color.Transparent,
-                    ),
+                    listOf(colors.canvas.copy(alpha = 0.84f), colors.canvas.copy(alpha = 0.36f), Color.Transparent),
                 ),
             )
-            .then(
-                if (uiState.local.isFullscreen) {
-                    Modifier
-                        .displayCutoutPadding()
-                        .statusBarsPadding()
-                } else {
-                    Modifier
-                },
-            )
+            .then(if (uiState.local.isFullscreen) Modifier.displayCutoutPadding().statusBarsPadding() else Modifier)
             .padding(horizontal = 6.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -156,10 +147,22 @@ internal fun PlayerTopBar(
             modifier = Modifier.weight(1f),
         )
 
-        PlayerHeaderActions(
-            uiState, supportsPip, onToggleLock,
-            onRequestPip, onOpenSettingsSheet, onCycleOrientationLock,
-        )
+        RavenMediaHudGlass(
+            tier = RavenMaterialTier.ULTRA_THIN,
+            shape = RavenShapes.PillShape,
+            borderWidth = 0.75.dp,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.padding(horizontal = 2.dp),
+            ) {
+                PlayerHeaderActions(
+                    uiState, supportsPip, onToggleLock,
+                    onRequestPip, onOpenSettingsSheet, onCycleOrientationLock,
+                )
+            }
+        }
     }
 }
 

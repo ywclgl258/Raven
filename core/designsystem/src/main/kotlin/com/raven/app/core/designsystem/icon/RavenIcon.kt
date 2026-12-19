@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.VectorGroup
 import androidx.compose.ui.graphics.vector.VectorNode
@@ -129,6 +130,16 @@ private fun ImageVector.Builder.copyVectorNode(node: VectorNode, scaleFactor: Fl
     }
 }
 
+/** v4.0 asymmetric icon optical-centering offsets (in 24f viewport units) keyed by icon style name. */
+fun resolveIconOpticalOffset(name: String): Pair<Float, Float> = when {
+    name.contains("PlayArrow", ignoreCase = true) -> 1.0f to 0f
+    name.contains("Download", ignoreCase = true) -> 0f to 0.25f
+    name.contains("Share", ignoreCase = true) -> 0.25f to 0f
+    name.contains("Send", ignoreCase = true) -> 0.35f to 0f
+    name.contains("Search", ignoreCase = true) -> 0.25f to 0.1f
+    else -> 0f to 0f
+}
+
 /**
  * Renders a [RavenIcons] vector with Caliber B optical stroke compensation for [size].
  */
@@ -141,10 +152,19 @@ fun RavenIcon(
     tint: Color = LocalContentColor.current,
 ) {
     val opticallyScaled = remember(imageVector, size) { imageVector.withOpticalStroke(size) }
+    val offset = remember(imageVector) { resolveIconOpticalOffset(imageVector.name) }
+    val offsetModifier = if (offset.first != 0f || offset.second != 0f) {
+        Modifier.graphicsLayer {
+            translationX = offset.first * size.toPx() / RAVEN_VIEWPORT
+            translationY = offset.second * size.toPx() / RAVEN_VIEWPORT
+        }
+    } else {
+        Modifier
+    }
     Icon(
         imageVector = opticallyScaled,
         contentDescription = contentDescription,
-        modifier = modifier.size(size),
+        modifier = modifier.then(offsetModifier).size(size),
         tint = tint,
     )
 }

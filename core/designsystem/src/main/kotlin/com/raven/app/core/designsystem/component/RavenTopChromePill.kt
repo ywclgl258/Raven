@@ -101,18 +101,26 @@ internal fun SiteSwitcherPillSurface(
             }
         }
     } else {
-        val pillSurfaceBrush = remember(colors.surface2, colors.surface1, reduceTransparency) {
+        val pillSurfaceBrush = remember(colors.surface3, colors.surface2, colors.surface1, reduceTransparency) {
             if (reduceTransparency) {
                 Brush.verticalGradient(listOf(colors.surface2, colors.surface2))
             } else {
-                Brush.verticalGradient(listOf(colors.surface2, colors.surface1))
+                Brush.linearGradient(
+                    0f to colors.surface3.copy(alpha = 0.72f),
+                    0.5f to colors.surface2.copy(alpha = 0.62f),
+                    1f to colors.surface1.copy(alpha = 0.76f),
+                )
             }
         }
-        val pillRimBrush = remember(colors.lightRimTop, colors.hairline, reduceTransparency) {
+        val pillRimBrush = remember(colors.outlineSubtle, reduceTransparency) {
             if (reduceTransparency) {
                 Brush.verticalGradient(listOf(colors.outlineSubtle, colors.outlineSubtle))
             } else {
-                Brush.verticalGradient(listOf(colors.lightRimTop, colors.hairline))
+                Brush.linearGradient(
+                    0f to Color.White.copy(alpha = 0.44f),
+                    0.48f to Color.White.copy(alpha = 0.12f),
+                    1f to Color.White.copy(alpha = 0.24f),
+                )
             }
         }
         Box(
@@ -124,7 +132,7 @@ internal fun SiteSwitcherPillSurface(
                     shape = RavenShapes.PillShape,
                     glowColor = colors.interactiveGlow,
                 )
-                .border(width = 0.5.dp, brush = pillRimBrush, shape = RavenShapes.PillShape),
+                .border(width = 0.75.dp, brush = pillRimBrush, shape = RavenShapes.PillShape),
         ) {
             content()
         }

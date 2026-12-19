@@ -43,6 +43,7 @@ import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenIconButton
+import com.raven.app.core.designsystem.component.RavenSheetDetent
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -71,8 +72,10 @@ internal fun AudioPlaylistSheet(
     val visibleTracks = remember(tracks, selectedFolder) {
         filterAudioTracks(tracks, selectedFolder)
     }
+    // v4.0 Medium detent: half-screen inset Regular glass, expanded edge-to-edge ULTRA_THICK.
     RavenBottomSheet(
         onDismissRequest = onDismiss,
+        detent = RavenSheetDetent.Medium,
         title = "播放列表（${tracks.size}）",
         subtitle = when {
             activeIndex in tracks.indices -> "当前第 ${activeIndex + 1} / ${tracks.size} 轨"
@@ -106,6 +109,7 @@ internal fun AudioPlaylistSheet(
                     onSelect = onSelect,
                     onMove = onMoveTrack,
                     onRemove = onRemoveTrack,
+                    modifier = Modifier.weight(1f),
                 )
             } else {
                 AudioPlaylistReadOnlyList(
@@ -115,6 +119,7 @@ internal fun AudioPlaylistSheet(
                     isPlaying = isPlaying,
                     showFolder = selectedFolder == null,
                     onSelect = onSelect,
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
@@ -159,12 +164,13 @@ private fun AudioPlaylistEditList(
     onSelect: (Int) -> Unit,
     onMove: (Int, Int) -> Unit,
     onRemove: (Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
     AudioReorderList(
         items = tracks,
         onMove = onMove,
-        modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+        modifier = modifier.fillMaxWidth(),
     ) { _, track, handle ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             AudioTrackRowItem(
@@ -195,6 +201,7 @@ private fun AudioPlaylistReadOnlyList(
     isPlaying: Boolean,
     showFolder: Boolean,
     onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val initialPos = remember(visibleTracks, activeIndex) {
         visibleTracks.indexOfFirst { it.index == activeIndex }.let { if (it >= 0) (it - 1).coerceAtLeast(0) else 0 }
@@ -202,7 +209,7 @@ private fun AudioPlaylistReadOnlyList(
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialPos)
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
         contentPadding = PaddingValues(bottom = 16.dp),
     ) {
@@ -258,8 +265,10 @@ internal fun AudioQueueEditSheet(
     onRemove: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // v4.0 Medium detent: half-screen provides the inset glass handle; expanding reveals the full reorder list.
     RavenBottomSheet(
         onDismissRequest = onDismiss,
+        detent = RavenSheetDetent.Medium,
         title = "书架队列",
         subtitle = "当前播放项不可移除",
     ) {
@@ -276,7 +285,7 @@ internal fun AudioQueueEditSheet(
         AudioReorderList(
             items = queue.items,
             onMove = onMove,
-            modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f),
         ) { index, item, handle ->
             AudioQueueEditRow(
                 position = index,

@@ -86,7 +86,7 @@ internal fun GalleryFeedGrid(
                 start = GalleryGridInset,
                 end = GalleryGridInset,
                 top = chrome.reservedHeight + 10.dp,
-                bottom = RavenSpacing.PageBottom,
+                bottom = RavenSpacing.PageBottom + 72.dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
             verticalItemSpacing = RavenSpacing.GridRow,
@@ -116,7 +116,7 @@ internal fun GalleryFeedGrid(
             staggeredGridState = gridState,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 22.dp),
+                .padding(end = 18.dp, bottom = 96.dp),
         )
     }
 }

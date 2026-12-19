@@ -78,7 +78,7 @@ fun HistoryScreen(
                 listState = listState,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 18.dp, bottom = 22.dp),
+                    .padding(end = 18.dp, bottom = 96.dp),
             )
         }
         HistorySelectionToolbar(actions, uiState, onPickShelf, { confirmBulkRemove = true })

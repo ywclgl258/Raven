@@ -2,7 +2,6 @@
 
 package com.raven.app.feature.settings
 
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -11,7 +10,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenBottomSheetStyle
+import com.raven.app.core.designsystem.component.RavenSheetCancelAction
 import com.raven.app.core.designsystem.component.RavenSheetContentColumn
+import com.raven.app.core.designsystem.component.RavenSheetDoneAction
 import com.raven.app.core.designsystem.component.RavenStatusTone
 
 @Composable
@@ -54,6 +55,18 @@ internal fun DecoyPinSetupSheet(
         presentation = com.raven.app.core.designsystem.component.RavenSheetPresentation.Center,
         title = if (hasDecoyPin) "管理访客 / 伪装 PIN" else "设置访客 / 伪装 PIN",
         subtitle = "Decoy Vault · 与主 PIN 隔离存储，绝不纳入加密备份",
+        leadingAction = {
+            RavenSheetCancelAction(onClick = handleDismiss, enabled = !form.busy)
+        },
+        trailingAction = {
+            RavenSheetDoneAction(
+                text = "保存访客 PIN",
+                onClick = { submitDecoyPin(onSaveDecoyPin, form) },
+                enabled = !form.busy,
+                loading = form.busy,
+                modifier = Modifier.testTag("settings_decoy_save_button"),
+            )
+        },
         modifier = Modifier.testTag("settings_decoy_pin_sheet"),
         style = RavenBottomSheetStyle(secure = true),
     ) {
@@ -77,7 +90,7 @@ internal fun DecoyPinSetupSheet(
 
             PinErrorBanner(form.error)
 
-            DecoyPinActions(hasDecoyPin, onSaveDecoyPin, form, handleDismiss)
+            DecoyPinActions(hasDecoyPin, form)
         }
     }
 

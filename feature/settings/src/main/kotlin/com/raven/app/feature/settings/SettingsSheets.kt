@@ -16,6 +16,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenSheetContentColumn
+import com.raven.app.core.designsystem.component.RavenSheetDoneAction
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -36,6 +37,7 @@ internal fun SiteIncognitoSheet(
         detent = com.raven.app.core.designsystem.component.RavenSheetDetent.Large,
         title = "按站点自动无痕",
         subtitle = "开启后在该站点浏览、观看与阅读不写入历史记录与首页续看",
+        trailingAction = { RavenSheetDoneAction(text = "完成", onClick = onDismiss) },
         modifier = Modifier.testTag("settings_site_incognito_sheet"),
     ) {
         RavenSheetContentColumn {
@@ -89,6 +91,7 @@ internal fun LicensesAndDisclaimerSheet(
         presentation = com.raven.app.core.designsystem.component.RavenSheetPresentation.Center,
         title = "开源许可与免责说明",
         subtitle = "渡鸦 Raven v${appInfo.versionName}",
+        trailingAction = { RavenSheetDoneAction(text = "完成", onClick = onDismiss) },
         modifier = Modifier.testTag("settings_licenses_sheet"),
     ) {
         RavenSheetContentColumn(spacing = 14.dp) {
@@ -109,11 +112,6 @@ internal fun LicensesAndDisclaimerSheet(
             }
 
             Spacer(modifier = Modifier.height(4.dp))
-            SettingsPrimaryButton(
-                text = "关闭",
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
     }
 }

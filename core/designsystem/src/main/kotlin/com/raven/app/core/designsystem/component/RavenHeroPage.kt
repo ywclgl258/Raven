@@ -100,11 +100,13 @@ private fun BoxScope.HeroScrims(height: Dp, ambient: HeroAmbientConfig) {
         Brush.verticalGradient(colors = listOf(colors.canvas.copy(alpha = 0.65f), colors.scrimTop))
     }
     val bottomScrim = remember(colors.scrimTop, colors.canvas, colors.scrimBottom) {
+        // v4.0: >= 5 stop eased hero bottom fade to avoid OLED banding.
         Brush.verticalGradient(
             colorStops = arrayOf(
                 0.0f to colors.scrimTop,
-                0.38f to colors.canvas.copy(alpha = 0.48f),
-                0.72f to colors.canvas.copy(alpha = 0.88f),
+                0.16f to colors.canvas.copy(alpha = 0.18f),
+                0.42f to colors.canvas.copy(alpha = 0.52f),
+                0.72f to colors.canvas.copy(alpha = 0.86f),
                 1.0f to colors.scrimBottom,
             ),
         )

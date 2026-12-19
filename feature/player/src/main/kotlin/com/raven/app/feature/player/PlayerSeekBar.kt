@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -25,7 +26,10 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenElevationLevel
 import com.raven.app.core.designsystem.theme.RavenMotion
+import com.raven.app.core.designsystem.theme.ravenElevation
+import com.raven.app.core.designsystem.theme.ravenMediaHudSurface
 import com.raven.app.core.model.TimeBookmark
 
 @Composable
@@ -142,9 +146,26 @@ internal fun PlayerBottomBar(
     }
 }
 
+private val PlayerDockShape = RoundedCornerShape(22.dp)
+
 @Composable
 private fun Modifier.seekBarBackground(fullscreen: Boolean): Modifier {
     val colors = LocalRavenColors.current
+    if (fullscreen) {
+        return this
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, colors.canvas.copy(alpha = 0.56f)),
+                ),
+            )
+            .displayCutoutPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .ravenElevation(RavenElevationLevel.Chrome, cornerRadius = 22.dp)
+            .ravenMediaHudSurface(shape = PlayerDockShape, borderWidth = 0.85.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    }
     return this
         .fillMaxWidth()
         .background(
@@ -155,15 +176,6 @@ private fun Modifier.seekBarBackground(fullscreen: Boolean): Modifier {
                     colors.canvas.copy(alpha = 0.88f),
                 ),
             ),
-        )
-        .then(
-            if (fullscreen) {
-                Modifier
-                    .displayCutoutPadding()
-                    .navigationBarsPadding()
-            } else {
-                Modifier
-            },
         )
         .padding(horizontal = 10.dp, vertical = 6.dp)
 }

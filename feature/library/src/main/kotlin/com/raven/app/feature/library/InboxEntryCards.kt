@@ -47,7 +47,8 @@ internal fun SubscriptionUpdateListRow(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier,
-        subtitle = "$siteLabel · $sourcePrefix：${entry.sourceLabel} · ${formatRelativeTime(entry.discoveredAt)}",
+        subtitle = "$siteLabel · $sourcePrefix：${entry.sourceLabel}",
+        readoutText = formatRelativeTime(entry.discoveredAt),
         statusContent = {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -173,7 +174,7 @@ internal fun SubscriptionUpdateCard(
             text = formatRelativeTime(entry.discoveredAt),
             style = RavenTabularSmallTextStyle,
             color = colors.inkTertiary,
-            maxLines = 1,
+            maxLines = 2,
         )
     }
 }

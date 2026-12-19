@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCompactMediaRow
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenIconButton
+import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -65,7 +66,8 @@ internal fun LazyListScope.historyEntries(
                     }
                 },
                 onLongClick = { actions.selection.toggleSelectEntry(entry) },
-                subtitle = "${entry.siteLabel} · ${entry.statusCaption} · ${formatRelativeTime(entry.updatedAt)}",
+                subtitle = "${entry.siteLabel} · ${entry.statusCaption}",
+                readoutText = formatRelativeTime(entry.updatedAt),
                 progressFraction = entry.progressFraction.takeIf { it > 0f },
                 statusContent = {
                     if (entry.completed) {
@@ -95,10 +97,18 @@ internal fun HistoryList(
     listTopPadding: Dp,
     onPickShelf: (List<HistoryEntryUi>) -> Unit,
 ) {
+    if (uiState.isLoading) {
+        // v4.0: skeleton stays invisible for the first 200ms so <300ms loads never flash.
+        RavenLoadingSkeleton(
+            rowCount = 6,
+            modifier = Modifier.fillMaxSize().padding(top = listTopPadding),
+        )
+        return
+    }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = listTopPadding, bottom = if (uiState.selectionMode) 96.dp else 24.dp),
+        contentPadding = PaddingValues(top = listTopPadding, bottom = if (uiState.selectionMode) 96.dp else 104.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
     historyFilters(actions, uiState)

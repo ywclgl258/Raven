@@ -18,7 +18,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenFrostedBox
+import com.raven.app.core.designsystem.theme.RavenGlassSurface
+import com.raven.app.core.designsystem.theme.RavenGlassVariant
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.RavenShapes
 
@@ -38,14 +39,15 @@ internal fun RavenVisualHudShell(
             contentAlignment = Alignment.Center,
         ) { content() }
     } else {
-        RavenFrostedBox(
+        RavenGlassSurface(
             modifier = modifier,
+            variant = RavenGlassVariant.Clear,
+            tier = RavenMaterialTier.ULTRA_THIN,
             shape = RavenShapes.PillShape,
-            reduceTransparency = false,
             borderColor = colors.lightRimTop,
             borderWidth = 1.5.dp,
-            tier = RavenMaterialTier.ULTRA_THIN,
             contentAlignment = Alignment.Center,
+            refractionCornerRadius = 64.dp,
         ) { content() }
     }
 }

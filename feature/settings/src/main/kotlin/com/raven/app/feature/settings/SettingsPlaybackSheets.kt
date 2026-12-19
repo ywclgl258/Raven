@@ -14,6 +14,7 @@ import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenSheetDoneAction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 
@@ -29,6 +30,9 @@ internal fun StartupSiteSheet(
         detent = com.raven.app.core.designsystem.component.RavenSheetDetent.Large,
         title = "启动默认站点",
         subtitle = "每次冷启动进入首页时应用，不会在返回首页或配置变化时重置当前站点",
+        trailingAction = {
+            RavenSheetDoneAction(text = "完成", onClick = { onOpenSheet(SettingsSheetKind.NONE) })
+        },
         modifier = Modifier.testTag("settings_startup_default_site_sheet"),
     ) {
         Column(
@@ -101,6 +105,9 @@ internal fun QualitySelectionSheet(
         detent = com.raven.app.core.designsystem.component.RavenSheetDetent.Medium,
         title = "默认播放清晰度",
         subtitle = "若片源无对应分辨率，将自动回落至最接近画质",
+        trailingAction = {
+            RavenSheetDoneAction(text = "完成", onClick = { onOpenSheet(SettingsSheetKind.NONE) })
+        },
         modifier = Modifier.testTag("settings_quality_sheet"),
     ) {
         RavenGroupedSection {

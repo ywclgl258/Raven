@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -96,14 +97,14 @@ private fun rememberScrollToTopEnterTransition(motionReduced: Boolean): EnterTra
             EnterTransition.None
         } else {
             scaleIn(
-                initialScale = 0.45f,
+                initialScale = 0.90f,
                 animationSpec = spring(
-                    dampingRatio = 0.58f,
+                    dampingRatio = 0.78f,
                     stiffness = 460f,
                     visibilityThreshold = 0.001f,
                 ),
             ) + slideInVertically(
-                initialOffsetY = { (it * 0.7f).toInt() },
+                initialOffsetY = { (it * 0.45f).toInt() },
                 animationSpec = spring(
                     dampingRatio = 0.64f,
                     stiffness = 440f,
@@ -121,14 +122,14 @@ private fun rememberScrollToTopExitTransition(motionReduced: Boolean): ExitTrans
             ExitTransition.None
         } else {
             scaleOut(
-                targetScale = 0.45f,
+                targetScale = 0.90f,
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = 540f,
                     visibilityThreshold = 0.001f,
                 ),
             ) + slideOutVertically(
-                targetOffsetY = { (it * 0.65f).toInt() },
+                targetOffsetY = { (it * 0.40f).toInt() },
                 animationSpec = spring(
                     dampingRatio = 0.76f,
                     stiffness = 480f,
@@ -154,17 +155,21 @@ private fun ScrollToTopOrb(
         if (reduceTransparency) {
             SolidColor(colors.frostedFallbackScrim)
         } else {
-            Brush.verticalGradient(
-                colors = listOf(colors.surface3.copy(alpha = 0.94f), colors.surface1.copy(alpha = 0.96f)),
+            Brush.linearGradient(
+                0f to colors.surface3.copy(alpha = 0.80f),
+                0.5f to colors.surface2.copy(alpha = 0.72f),
+                1f to colors.surface1.copy(alpha = 0.86f),
             )
         }
     }
-    val orbRim = remember(colors.lightRimTop, colors.crimson, colors.hairline, reduceTransparency) {
+    val orbRim = remember(colors.crimson, reduceTransparency) {
         if (reduceTransparency) {
             SolidColor(colors.crimson.copy(alpha = 0.45f))
         } else {
-            Brush.verticalGradient(
-                colors = listOf(colors.lightRimTop, colors.crimson.copy(alpha = 0.48f), colors.hairline),
+            Brush.linearGradient(
+                0f to Color.White.copy(alpha = 0.52f),
+                0.48f to Color.White.copy(alpha = 0.14f),
+                1f to Color.White.copy(alpha = 0.28f),
             )
         }
     }

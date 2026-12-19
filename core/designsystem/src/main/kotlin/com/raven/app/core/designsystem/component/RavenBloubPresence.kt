@@ -1,7 +1,6 @@
 package com.raven.app.core.designsystem.component
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -124,12 +123,12 @@ internal class BloubMotion(initialMood: BloubMood) {
 
     fun animateTap(scope: CoroutineScope) {
         scope.launch {
-            tapSquash.animateTo(1f, tween(durationMillis = 70, easing = FastOutSlowInEasing))
+            tapSquash.animateTo(1f, tween(durationMillis = 70, easing = RavenMotion.FluidEaseOut))
             tapSquash.animateTo(0f, spring(dampingRatio = 0.58f, stiffness = 420f))
         }
         scope.launch {
-            winkProgress.animateTo(1f, tween(durationMillis = 70, easing = FastOutSlowInEasing))
-            winkProgress.animateTo(0f, tween(durationMillis = 260, easing = FastOutSlowInEasing))
+            winkProgress.animateTo(1f, tween(durationMillis = 70, easing = RavenMotion.FluidEaseOut))
+            winkProgress.animateTo(0f, tween(durationMillis = 260, easing = RavenMotion.FluidEaseOut))
         }
     }
 }

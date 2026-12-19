@@ -94,7 +94,7 @@ class SubscriptionsViewModel(
     }.flowOn(dispatchers.default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = SubscriptionsUiState(selectedSiteId = initialSiteId),
+        initialValue = SubscriptionsUiState(selectedSiteId = initialSiteId, isLoading = true),
     )
 
     fun selectTab(tab: SubscriptionsTab) {

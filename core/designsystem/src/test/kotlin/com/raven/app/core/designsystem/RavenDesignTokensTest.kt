@@ -140,12 +140,17 @@ class RavenDesignTokensTest {
         assertEquals(19f, RavenTypography.titleSmall.lineHeight.value, 0.001f)
         assertEquals(16f, RavenBodyParagraphStyle.fontSize.value, 0.001f)
         assertEquals(25f, RavenBodyParagraphStyle.lineHeight.value, 0.001f)
+        val opticalDisplayStyles = listOf(
+            RavenTypography.displayMedium to -0.5f,
+            RavenTypography.displaySmall to -0.4f,
+            RavenTypography.headlineLarge to -0.35f,
+            RavenTypography.headlineMedium to -0.25f,
+            RavenTypography.headlineSmall to -0.15f,
+        )
+        opticalDisplayStyles.forEach { (style, expected) ->
+            assertEquals("Expected v4.0 optical tracking $expected", expected, style.letterSpacing.value, 0.001f)
+        }
         val neutralStyles = listOf(
-            RavenTypography.displayMedium,
-            RavenTypography.displaySmall,
-            RavenTypography.headlineLarge,
-            RavenTypography.headlineMedium,
-            RavenTypography.headlineSmall,
             RavenTypography.titleLarge,
             RavenTypography.titleMedium,
             RavenTypography.titleSmall,

@@ -16,6 +16,7 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -42,9 +43,10 @@ internal fun ravenRailItemColors(
     colors: RavenExtendedColors,
     reduceTransparency: Boolean,
 ): NavigationRailItemColors {
-    val activeIndicator = if (reduceTransparency) colors.surface3 else colors.crimson.copy(alpha = 0.18f)
+    val activeIndicator = if (reduceTransparency) colors.surface3 else Color.White.copy(alpha = 0.14f)
+    val selectedIcon = if (reduceTransparency) colors.inkPrimary else colors.crimson
     return NavigationRailItemDefaults.colors(
-        selectedIconColor = colors.inkPrimary,
+        selectedIconColor = selectedIcon,
         selectedTextColor = colors.inkPrimary,
         indicatorColor = activeIndicator,
         unselectedIconColor = colors.inkSecondary,

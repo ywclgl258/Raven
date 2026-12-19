@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -169,7 +170,7 @@ fun RavenSearchResultSkeleton(
     progress: State<Float> = rememberRavenShimmerProgress(),
 ) {
     val fallbackWidth = rememberRavenWindowSize().widthDp
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier = modifier.ravenSkeletonGate().fillMaxWidth()) {
         val widthDp = if (constraints.hasBoundedWidth) maxWidth.value.roundToInt() else fallbackWidth
         val columns = resolveGridColumns(widthDp, minCardWidthDp, resolveMaxGridColumns(widthDp))
         Column(
@@ -199,7 +200,10 @@ fun RavenDownloadListSkeleton(
     progress: State<Float> = rememberRavenShimmerProgress(),
 ) {
     val colors = LocalRavenColors.current
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(
+        modifier = modifier.ravenSkeletonGate().fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         repeat(rowCount.coerceAtLeast(1)) {
             Column(
                 modifier = Modifier.fillMaxWidth().ravenCardSurface().padding(12.dp),

@@ -54,6 +54,8 @@ fun RavenCompactMediaRow(
     badgeText: String? = null,
     statusContent: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null,
+    /** v4.0 §3.2: relative-time / count readouts render untruncated in their own line. */
+    readoutText: String? = null,
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
@@ -109,6 +111,7 @@ fun RavenCompactMediaRow(
 
         RavenCompactRowText(
             item = item,
+            readoutText = readoutText,
             resolvedSubtitle = resolvedSubtitle,
             statusContent = statusContent,
         )
@@ -188,6 +191,7 @@ private fun RowScope.RavenCompactRowText(
     item: MediaItem,
     resolvedSubtitle: String,
     statusContent: (@Composable () -> Unit)?,
+    readoutText: String?,
 ) {
     val colors = LocalRavenColors.current
     Column(
@@ -208,6 +212,15 @@ private fun RowScope.RavenCompactRowText(
                 color = colors.inkSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (!readoutText.isNullOrBlank()) {
+            // v4.0 §3.2: time / count readouts must never be ellipsized, so they get their own line.
+            Text(
+                text = readoutText,
+                style = MaterialTheme.typography.bodySmall.tabular(),
+                color = colors.inkTertiary,
+                maxLines = 1,
             )
         }
         if (statusContent != null) {

@@ -16,8 +16,7 @@ import com.raven.app.core.designsystem.component.RavenCompactPillTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.LocalReduceTransparency
-import com.raven.app.core.designsystem.theme.RavenFrostedBox
+import com.raven.app.core.designsystem.theme.RavenMediaHudGlass
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 
@@ -29,7 +28,6 @@ internal fun BoxScope.PlayerLockedControls(
     activeError: String?,
 ) {
     val colors = LocalRavenColors.current
-    val reduceTransparency = LocalReduceTransparency.current
     val motionReduced = LocalMotionReduced.current
     AnimatedVisibility(
         visible = unlockPillVisible,
@@ -48,10 +46,8 @@ internal fun BoxScope.PlayerLockedControls(
     }
     // 锁屏时失败只表现为静止画面，给一个能解锁查看的最简提示。
     if (activeError != null) {
-        RavenFrostedBox(
+        RavenMediaHudGlass(
             shape = RavenShapes.PillShape,
-            reduceTransparency = reduceTransparency,
-            borderColor = colors.rimHighlight,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 28.dp),

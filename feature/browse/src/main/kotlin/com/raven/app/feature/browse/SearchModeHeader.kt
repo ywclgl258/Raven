@@ -70,7 +70,7 @@ internal fun SearchModeHeader(
                         modifier = Modifier.testTag("search_open_link_button"),
                     )
                 },
-                style = RavenTopBarStyle(applyStatusBarsPadding = false, showBottomHairline = false),
+                style = RavenTopBarStyle(applyStatusBarsPadding = false, showBottomHairline = false, frosted = true),
             )
             if (stacked) SearchModeTabs(mode, select, Modifier.padding(horizontal = 12.dp))
         }

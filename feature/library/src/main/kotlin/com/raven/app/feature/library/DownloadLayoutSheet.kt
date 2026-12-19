@@ -76,7 +76,7 @@ internal fun DownloadSectionHeader(
                 text = section.title,
                 style = MaterialTheme.typography.titleSmall,
                 color = colors.inkPrimary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },
             )

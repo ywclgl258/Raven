@@ -51,7 +51,7 @@ internal fun ExploreRecommendationSection(
             state = scrollState,
             columns = StaggeredGridCells.Fixed(columns),
             modifier = Modifier.fillMaxSize().testTag("explore_recommendation_section"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 104.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalItemSpacing = 14.dp,
         ) {

@@ -13,13 +13,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,6 +98,8 @@ internal fun RavenGroupedRowTrailing(
     }
 }
 
+private val GroupedIconBadgeShape = RoundedCornerShape(9.dp)
+
 @Composable
 internal fun RavenGroupedRowIconBadge(
     icon: ImageVector,
@@ -105,13 +110,19 @@ internal fun RavenGroupedRowIconBadge(
     iconSize: Dp = 18.dp,
 ) {
     val colors = LocalRavenColors.current
-    val border = if (destructive) colors.error.copy(alpha = 0.35f) else colors.hairline
+    val rimBrush = remember(destructive, colors.error, colors.lightRimTop, colors.hairline) {
+        if (destructive) {
+            Brush.verticalGradient(listOf(colors.error.copy(alpha = 0.42f), colors.error.copy(alpha = 0.22f)))
+        } else {
+            Brush.verticalGradient(listOf(colors.lightRimTop, colors.hairline))
+        }
+    }
     Box(
         modifier = Modifier
             .size(badgeSize)
-            .clip(RavenShapes.ControlShape)
+            .clip(GroupedIconBadgeShape)
             .background(iconBg)
-            .border(0.5.dp, border, RavenShapes.ControlShape),
+            .border(0.6.dp, rimBrush, GroupedIconBadgeShape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

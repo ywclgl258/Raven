@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,6 +47,7 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.RAVEN_LONGFORM_MAX_WIDTH
 import com.raven.app.core.designsystem.theme.RavenBodyParagraphStyle
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
@@ -257,7 +259,9 @@ fun RavenDetailDescription(description: AnnotatedString, modifier: Modifier = Mo
         )
         Text(
             text = description,
-            modifier = if (toggle != null) Modifier.clickable(onClickLabel = action, onClick = toggle) else Modifier,
+            modifier = Modifier.widthIn(max = RAVEN_LONGFORM_MAX_WIDTH).then(
+                if (toggle != null) Modifier.clickable(onClickLabel = action, onClick = toggle) else Modifier,
+            ),
             style = RavenBodyParagraphStyle,
             color = LocalRavenColors.current.inkSecondary,
             maxLines = if (expanded) Int.MAX_VALUE else 3,

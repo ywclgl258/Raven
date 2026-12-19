@@ -153,14 +153,23 @@ fun formatRelativeTime(epochMs: Long, nowMs: Long = System.currentTimeMillis()):
     val minutes = diffMs / 60_000L
     val hours = diffMs / 3_600_000L
     val days = diffMs / 86_400_000L
+    // v4.0: relative labels stay short-lived; beyond 7 days switch to an absolute date.
+    if (days > 7L) return formatAbsoluteDate(epochMs)
     return when {
         minutes < 1L -> "刚刚"
         minutes < 60L -> "${minutes} 分钟前"
         hours < 24L -> "${hours} 小时前"
-        days < 30L -> "${days} 天前"
-        days < 365L -> "${days / 30L} 个月前"
-        else -> "${days / 365L} 年前"
+        else -> "${days} 天前"
     }
+}
+
+/** Formats an epoch timestamp as `yyyy-MM-dd` in the device timezone without java.time APIs. */
+fun formatAbsoluteDate(epochMs: Long): String {
+    val calendar = java.util.Calendar.getInstance().apply { timeInMillis = epochMs }
+    val year = calendar.get(java.util.Calendar.YEAR)
+    val month = calendar.get(java.util.Calendar.MONTH) + 1
+    val day = calendar.get(java.util.Calendar.DAY_OF_MONTH)
+    return "%04d-%02d-%02d".format(java.util.Locale.ROOT, year, month, day)
 }
 
 fun formatRetryCountdown(retryAtEpochMs: Long?, nowMs: Long = System.currentTimeMillis()): String {

@@ -120,7 +120,7 @@ internal fun ShelfDetailList(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = listTopPadding, bottom = if (uiState.selectionMode) 96.dp else 28.dp),
+        contentPadding = PaddingValues(top = listTopPadding, bottom = if (uiState.selectionMode) 96.dp else 104.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (!uiState.message.isNullOrBlank()) {

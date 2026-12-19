@@ -67,7 +67,7 @@ fun ProfileScreenContent(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("profile_list"),
-            contentPadding = PaddingValues(bottom = RavenSpacing.PageBottom),
+            contentPadding = PaddingValues(bottom = RavenSpacing.PageBottom + 72.dp),
             verticalArrangement = Arrangement.spacedBy(RavenSpacing.Section),
         ) {
             item(key = "profile_large_title") {

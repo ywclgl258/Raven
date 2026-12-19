@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -77,11 +78,14 @@ internal fun PlayerTabletopControlDeck(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.canvas)
+            .background(colors.surface1)
             .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // v4.0: the folded lower half reads as its own surface, separated from the video half by a hairline.
+        HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+
         TabletopTimeHeading(uiState, durationMs, displayedPosMs)
 
         PlayerAbScrubber(

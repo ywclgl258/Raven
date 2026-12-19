@@ -58,6 +58,18 @@ object RavenMotion {
     /** HarmonyOS Design standard optical easing curve `(0.2, 0.0, 0.0, 1.0)` for micro-emphasis fades and highlights. */
     val HarmonyStandardEasing: CubicBezierEasing = CubicBezierEasing(0.20f, 0f, 0f, 1f)
 
+    /** v4.0 strong ease-out curve `(0.23, 1, 0.32, 1)` for UI entrances and expansions. */
+    val FluidEaseOut: CubicBezierEasing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+
+    /** v4.0 sheet drawer curve `(0.32, 0.72, 0, 1)` for bottom sheet settles. */
+    val SheetFluidCurve: CubicBezierEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+
+    /** v4.0 in-screen morph/translate curve `(0.77, 0, 0.175, 1)`. */
+    val FluidEaseInOut: CubicBezierEasing = CubicBezierEasing(0.77f, 0f, 0.175f, 1f)
+
+    /** v4.0 exit acceleration curve `(0.3, 0, 0.8, 0.15)`. */
+    val FluidEaseInExit: CubicBezierEasing = HarmonyAccelerationEasing
+
     /** Navigation choreography & rhythm timing constants. */
     const val NAV_TRANSITION_DURATION_MS: Int = 180
     const val TAB_TRANSITION_DURATION_MS: Int = 220

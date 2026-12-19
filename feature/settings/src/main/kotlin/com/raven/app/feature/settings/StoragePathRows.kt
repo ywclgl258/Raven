@@ -17,7 +17,9 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.StorageLocation
 import androidx.compose.foundation.lazy.LazyListScope
+import com.raven.app.core.designsystem.theme.RAVEN_SUBTITLE_MIDDLE_ELLIPSIS_CHARS
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
+import com.raven.app.core.designsystem.theme.middleEllipsis
 import com.raven.app.core.media.storage.StorageStatus
 
 internal fun LazyListScope.storagePathsAndPermission(
@@ -35,7 +37,10 @@ internal fun LazyListScope.storagePathsAndPermission(
         ) {
             RavenGroupedRow(
                 title = "应用内私有目录",
-                subtitle = uiState.privatePath.ifBlank { "应用沙盒 filesDir" },
+                subtitle = middleEllipsis(
+                    uiState.privatePath.ifBlank { "应用沙盒 filesDir" },
+                    RAVEN_SUBTITLE_MIDDLE_ELLIPSIS_CHARS,
+                ),
                 icon = RavenIcons.Outlined.Folder,
                 trailingContent = if (activeLocation == StorageLocation.PRIVATE) {
                     { RavenStatusPill(text = "使用中", tone = RavenStatusTone.ACCENT) }
@@ -47,7 +52,10 @@ internal fun LazyListScope.storagePathsAndPermission(
             RavenGroupedDivider(insetWithIcon = true)
             RavenGroupedRow(
                 title = "公共共享目录",
-                subtitle = status?.sharedPath ?: "设备未暴露外部共享目录",
+                subtitle = middleEllipsis(
+                    status?.sharedPath ?: "设备未暴露外部共享目录",
+                    RAVEN_SUBTITLE_MIDDLE_ELLIPSIS_CHARS,
+                ),
                 icon = RavenIcons.Outlined.FolderShared,
                 trailingContent = {
                     val permissionTone = when {

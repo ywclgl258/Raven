@@ -110,12 +110,7 @@ private fun RavenButtonCore(
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isFocused by interactionSource.collectIsFocusedAsState()
     val interactive = config.enabled && !config.loading
-    val palette = applySelectedToggleStyling(
-        resolveRavenButtonPalette(emphasis, tone, config.containerSurface, colors),
-        emphasis,
-        config.selected,
-        colors,
-    )
+    val palette = resolveRavenButtonResolvedPalette(emphasis, tone, config, colors)
     val containerColor by animateColorAsState(
         targetValue = if (interactive && (isHovered || isFocused)) palette.hoverContainerColor else palette.containerColor,
         animationSpec = if (motionReduced) {
@@ -159,6 +154,7 @@ private fun RavenButtonCore(
             RavenButtonContent(
                 text = text,
                 loading = config.loading,
+                loadingText = config.loadingText,
                 success = false,
                 leadingIcon = resolvedLeadingIcon,
                 trailingIcon = config.trailingIcon,

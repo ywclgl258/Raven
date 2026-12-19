@@ -1,7 +1,6 @@
 package com.raven.app.feature.reader.novel
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -30,7 +31,11 @@ import com.raven.app.core.designsystem.component.RavenSlider
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.NovelReaderTheme
+import com.raven.app.core.designsystem.theme.RavenElevationLevel
 import com.raven.app.core.designsystem.theme.RavenMotion
+import com.raven.app.core.designsystem.theme.ravenElevation
+import com.raven.app.core.designsystem.theme.ravenMediaHudSurface
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.NovelChapterContent
 import com.raven.app.core.model.ReaderSection
@@ -60,6 +65,10 @@ internal fun NovelReaderHudOverlay(
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
+    // v4.0: media HUD chrome uses Clear glass; bright reading pages trigger the 35% dimming layer.
+    val brightPage = NovelReaderTheme.fromId(uiState.typography.themeId)
+        .resolvePalette(colors).canvas.luminance() > 0.5f
+    val hudGlass = Modifier.ravenMediaHudSurface(brightBackdrop = brightPage)
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = uiState.showChrome,
@@ -68,7 +77,7 @@ internal fun NovelReaderHudOverlay(
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().background(colors.surface1).statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().then(hudGlass).statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RavenIconButton(onClick = onBack, icon = RavenIcons.AutoMirrored.ArrowBack, contentDescription = "返回")
@@ -87,11 +96,18 @@ internal fun NovelReaderHudOverlay(
             exit = RavenMotion.mediaChromeExit(motionReduced),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().background(colors.surface1).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                NovelBottomControls(uiState, actions, onExportTxt) {
-                    NovelHudProgressRow(uiState, pagedIndex, pagedTotal, onSeekPercent, onJumpPage)
+            val dockShape = RoundedCornerShape(26.dp)
+            Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .ravenElevation(RavenElevationLevel.Chrome, cornerRadius = 26.dp)
+                        .ravenMediaHudSurface(brightBackdrop = brightPage, shape = dockShape, borderWidth = 0.85.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    NovelBottomControls(uiState, actions, onExportTxt) {
+                        NovelHudProgressRow(uiState, pagedIndex, pagedTotal, onSeekPercent, onJumpPage)
+                    }
                 }
             }
         }

@@ -45,6 +45,7 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
+import com.raven.app.core.designsystem.theme.RavenGlassGroup
 import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenSpacing
@@ -91,16 +92,19 @@ fun RavenWorkDetailScaffold(
             RavenWorkDetailLayout(listState, maxWidth - leadingWidth, leadingWidth, overviewScroll)
         }
         if (tint != null && item != null) WorkAmbientBand(item, tint, statusBar + 56.dp, leadingWidth, scroll)
-        Column(Modifier.fillMaxSize()) {
-            RavenCollapsingLargeTitleTopBar(
-                title = item?.title.orEmpty(),
-                navigationIcon = { RavenBackAction(onClick = onBack) },
-                actions = actions,
-                ambientTint = tint,
-                collapseFractionProvider = scroll,
-            )
-            notice()
-            Box(Modifier.weight(1f).fillMaxWidth()) { content(layout) }
+        // v4.0: one glass group per detail page keeps the live optical regions inside the budget.
+        RavenGlassGroup {
+            Column(Modifier.fillMaxSize()) {
+                RavenCollapsingLargeTitleTopBar(
+                    title = item?.title.orEmpty(),
+                    navigationIcon = { RavenBackAction(onClick = onBack) },
+                    actions = actions,
+                    ambientTint = tint,
+                    collapseFractionProvider = scroll,
+                )
+                notice()
+                Box(Modifier.weight(1f).fillMaxWidth()) { content(layout) }
+            }
         }
     }
 }
@@ -201,7 +205,7 @@ fun RavenWorkDetailList(
                 RavenScrollToTopButton(
                     listState = layout.listState,
                     modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
-                        .padding(end = 18.dp, bottom = 22.dp),
+                        .padding(end = 18.dp, bottom = 96.dp),
                 )
             }
         }

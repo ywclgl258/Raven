@@ -71,6 +71,7 @@ internal fun SiteFeedTopBar(
             }
         },
         style = RavenTopBarStyle(
+            frosted = true,
             showBottomHairline = !uiState.supportsLanguageFilter && uiState.availableSorts.size <= 1,
         ),
     )

@@ -54,7 +54,7 @@ internal fun LocalLibraryContents(
                     start = 16.dp,
                     end = 16.dp,
                     top = contentTopPadding,
-                    bottom = if (uiState.selectionMode) 96.dp else 28.dp,
+                    bottom = if (uiState.selectionMode) 96.dp else 104.dp,
                 ),
                 verticalItemSpacing = 10.dp,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),

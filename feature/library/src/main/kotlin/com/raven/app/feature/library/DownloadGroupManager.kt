@@ -50,7 +50,7 @@ internal fun DownloadGroupRow(
                 text = group.name,
                 style = MaterialTheme.typography.titleSmall,
                 color = colors.inkPrimary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(

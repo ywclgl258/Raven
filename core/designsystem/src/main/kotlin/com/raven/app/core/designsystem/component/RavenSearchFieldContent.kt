@@ -79,9 +79,9 @@ internal fun RavenSearchFieldContent(
         if (reduceTransparency) {
             SolidColor(colors.surface2)
         } else if (focused) {
-            Brush.verticalGradient(colors = listOf(colors.surface2, colors.surface1.copy(alpha = 0.96f)))
+            Brush.verticalGradient(colors = listOf(colors.surface2.copy(alpha = 0.90f), colors.surface1.copy(alpha = 0.94f)))
         } else {
-            Brush.verticalGradient(colors = listOf(colors.surface2.copy(alpha = 0.94f), colors.surface1.copy(alpha = 0.90f)))
+            Brush.verticalGradient(colors = listOf(colors.surface2.copy(alpha = 0.66f), colors.surface1.copy(alpha = 0.78f)))
         }
     }
 
@@ -151,7 +151,15 @@ private fun Modifier.ravenSearchFieldBorder(
     focusBreathTime: State<Float>,
     colors: RavenExtendedColors,
 ): Modifier = drawWithCache {
-    val unfocusedBorderBrush = SolidColor(colors.controlStroke)
+    val unfocusedBorderBrush = if (reduceTransparency) {
+        SolidColor(colors.controlStroke)
+    } else {
+        Brush.verticalGradient(
+            0f to colors.lightRimTop,
+            0.5f to colors.hairline,
+            1f to colors.lightRimBottom,
+        )
+    }
     onDrawWithContent {
         val pulse = if (focused && !motionReduced) ambientPingPong(focusBreathTime.value, 1.8f) { it } else 0f
         if (focused && !reduceTransparency) {
@@ -165,7 +173,7 @@ private fun Modifier.ravenSearchFieldBorder(
             )
         }
         drawContent()
-        val strokePx = if (focused) 1.25.dp.toPx() else 1.dp.toPx()
+        val strokePx = if (focused) 1.25.dp.toPx() else if (reduceTransparency) 1.dp.toPx() else 0.75.dp.toPx()
         val inset = strokePx * 0.5f
         val borderSize = Size(size.width - strokePx, size.height - strokePx)
         val innerCorner = CornerRadius(borderSize.height * 0.5f)

@@ -240,6 +240,7 @@ fun RavenLoadingSkeleton(
     val progress = rememberRavenShimmerProgress()
     Column(
         modifier = modifier
+            .ravenSkeletonGate()
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag("raven_loading_skeleton"),

@@ -3,7 +3,6 @@ package com.raven.app.core.designsystem.component
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -80,11 +79,10 @@ internal fun RavenExtendedNavigationRail(
     val extendedTag = if (railExtended) Modifier.testTag(RAVEN_EXTENDED_RAIL_TAG) else Modifier
     Column(
         modifier = modifier
-            .fillMaxHeight()
             .width(railWidth)
             .then(extendedTag)
             .selectableGroup()
-            .padding(vertical = 8.dp),
+            .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {

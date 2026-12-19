@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,6 +38,7 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenSheetDetent
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -67,6 +67,7 @@ internal fun PlayerQueueSheet(
     val queue = uiState.queue
     RavenBottomSheet(
         onDismissRequest = onDismiss,
+        detent = RavenSheetDetent.Medium,
         title = "播放队列",
         subtitle = queue?.let { "当前 ${it.currentIndex + 1}/${it.totalCount} · 剩余 ${it.remainingCount} 项" },
     ) {
@@ -127,7 +128,7 @@ internal fun PlayerQueueSheet(
                 color = colors.inkSecondary,
             )
 
-            PlayerQueueItems(onSelectItem, onRemoveItem, queue)
+            PlayerQueueItems(onSelectItem, onRemoveItem, queue, Modifier.weight(1f))
         }
     }
 }
@@ -176,6 +177,7 @@ private fun PlayerQueueItems(
     onSelectItem: (Int) -> Unit,
     onRemoveItem: (Int) -> Unit,
     queue: PlayerQueueUiState,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
@@ -184,9 +186,7 @@ private fun PlayerQueueItems(
     )
     LazyColumn(
         state = queueListState,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 520.dp),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         itemsIndexed(

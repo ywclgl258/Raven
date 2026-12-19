@@ -4,12 +4,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
+import com.raven.app.core.designsystem.component.RavenDownloadListSkeleton
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import kotlinx.coroutines.flow.Flow
 import java.io.Serializable
@@ -32,6 +34,11 @@ internal fun DownloadsCollection(
     effectiveSearchExpanded: Boolean,
     controls: DownloadsScreenControls,
 ) {
+    if (uiState.isLoading) {
+        // v4.0: skeleton stays invisible for the first 200ms so <300ms loads never flash.
+        RavenDownloadListSkeleton(modifier = Modifier.fillMaxSize().padding(top = contentTopPadding))
+        return
+    }
     if (activeLayout == LibraryCollectionLayout.WATERFALL) {
         DownloadsWaterfallContent(
             uiState = uiState,

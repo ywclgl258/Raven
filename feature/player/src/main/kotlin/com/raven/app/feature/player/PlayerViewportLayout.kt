@@ -53,6 +53,12 @@ internal fun PlayerViewportLayout(
     ) {
         movableMediaSurface()
 
+        PlayerBrightFrameDimLayer(
+            overlay = overlay,
+            locked = uiState.local.isLocked,
+            motionReduced = motionReduced,
+        )
+
         PlayerGestureBindings(
             gestureActions, navigator, uiState, overlay,
             audioManager, brightness, scope, navigation.toggleFullscreen,

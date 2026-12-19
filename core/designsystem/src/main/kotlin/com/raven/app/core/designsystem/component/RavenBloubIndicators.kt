@@ -1,6 +1,6 @@
 package com.raven.app.core.designsystem.component
 
-import androidx.compose.animation.core.FastOutSlowInEasing
+import com.raven.app.core.designsystem.theme.RavenMotion
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -188,7 +188,7 @@ fun RavenLivingBrandDot(
                 pulsePhase.floatValue = ambientPingPong(
                     elapsedSeconds = elapsed,
                     halfPeriodSeconds = BRAND_DOT_HALF_PERIOD_SEC,
-                    easing = FastOutSlowInEasing::transform,
+                    easing = RavenMotion.FluidEaseOut::transform,
                 )
             }
         }

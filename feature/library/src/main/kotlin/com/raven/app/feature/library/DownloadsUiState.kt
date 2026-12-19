@@ -81,6 +81,8 @@ data class IntegrityAuditDialogState(
 )
 
 data class DownloadsUiState(
+    /** True only until the first real snapshot arrives so the list can show a gated skeleton. */
+    val isLoading: Boolean = false,
     val selectedTab: DownloadStatusTab = DownloadStatusTab.ALL,
     val searchQuery: String = "",
     val kindFilter: DownloadKindFilter = DownloadKindFilter.ALL,

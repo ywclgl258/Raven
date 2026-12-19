@@ -156,6 +156,14 @@
 
 ---
 
+## 3.1 落地进度记录（2026-12-18）
+
+- **第一至八批（Phase 0–4 全量收口）**：六个 feature 模块的逐屏改造已全部收口（首页/搜索/目录、下载/历史/收件箱、阅读器、播放器与详情页、鸦巢/片库、设置、微件）。
+  - **Phase 0–3 底座与壳层**：v4.0 规则测试与对比度测试补强；`RavenGlassVariant`（`Regular`/`Clear`）+ 35% 亮底暗化、`RavenElevation` 5 档（`BlurMaskFilter` 真实接触/环境双层柔影 + 前景 `1px` 镜面高光 + 浅色 `Content` 微影）、`RavenEasedGradient` 5 停点、`RavenGlassGroup` 并发预算 ≤2 + 实时 `GraphicsLayer` 背景穿透（`LocalRavenGlassBackdrop`）、`RavenScrollEdgeMask`、`RavenTextTruncation`（`middleEllipsis` 与 >7 天绝对日期）、光学追踪表与 `RavenBodyParagraphStyle` 65ch 限宽、`RavenIcon` 光学偏置（`PlayArrow +1dp`）；`RavenGlassButton`（`Glass`/`GlassProminent`）、按钮加载态进行时动词 + API 31+ `blur(2dp)` 交叉融合桥接、滑块/开关瞬态 Clear 玻璃、骨架屏 200ms 防闪门控、菜单源点 `origin` 0.94→1.0 展开、`RavenPopover`/`RavenTooltip`（含 `RavenTooltipGroup` 同组瞬时接力与 Esc 关闭）、`RavenSegmentedTabs` 真 `clipRect` 双层同步反色、Sheet 半屏微内嵌 + 全展 `ULTRA_THICK` + 安全 48dp 可点击 Grabber；COMPACT 悬浮 Liquid Glass 胶囊底栏（内容全幅穿透 + `AudioMiniBar` 智能避让 + 200% 字号无裁切 + 降透明完整适配）。
+  - **Phase 4 逐屏落地**：全部 16 处回顶按钮与列表底部避让（`ScrollEdgeClearanceTest`）；`RavenCompactMediaRow` 独立不截断 `readoutText` 行；下载/历史/收件箱/搜索发现防闪门控骨架；轻小说 65ch 限宽与漫画/小说阅读器 `Clear(THIN)` + 35% 亮页暗化 HUD；播放器 `RavenGesturePhysics` 1:1 抓取/橡皮筋/速度投影与 `TextureView` 亮画面 35% 暗化；详情页高强调预算 ≤2、队列 Sheet 双档材质、Tabletop 半折区；设置页 20 个 Sheet 顶栏全覆盖与路径 `middleEllipsis`；Glance 微件同心几何令牌。
+- **Phase 5 第一批（本机自动化审计、实时 AGSL 折射与视觉强化）**：`:detekt`、全量 `testDebugUnitTest`、四项专项审计门禁（`RavenBreakUiStressTest`、`RavenZeroLayoutShiftTest`、`RavenPerformanceBudgetTest`、`RavenHigAuditTest`）与 Roborazzi 视觉基线（骨架屏推进时钟 ≥ 200ms 拍摄真实几何）全部通过；API 33+ `RavenGlassRefractionShader` 升级为带边缘棱镜色散、360° 菲涅尔边光、顶部弧面高光与触点高光的 AGSL 透镜，并在 uniform 变更时动态重建 `RenderEffect.createRuntimeShaderEffect` 与 `createBlurEffect` 串联（API 31–32 同步支持实时 `createBlurEffect` 背景模糊），叠加 `RavenGlassSurface` 斜向镜面光泽与 360° 光学棱边强化 Liquid Glass 辨识度。
+- **Phase 5 仍需真机验收**：慢放逐帧审查（2×–5× 动画慢放）、LTPO 120Hz 帧率与 Perfetto 剖析、真机 320dp/1600dp 与 200% 字号的实机观感核对，以及 API 33+ 真机上的实时背景模糊 + AGSL 透镜折射/色散/触点高光实拍验收。
+
 ## 4. 单次改造标准执行卡（Prompt / Checklist 模板）
 
 后续每开启一个 Phase 或单屏改造时，按以下固定闭环执行：

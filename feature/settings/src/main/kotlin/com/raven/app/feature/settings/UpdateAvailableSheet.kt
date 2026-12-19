@@ -14,6 +14,7 @@ import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenBottomSheetStyle
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenSheetContentColumn
+import com.raven.app.core.designsystem.component.RavenSheetDoneAction
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -78,6 +79,7 @@ internal fun UpdateAvailableSheet(
         presentation = com.raven.app.core.designsystem.component.RavenSheetPresentation.Center,
         title = "发现新版本 ${release.tagName}",
         subtitle = "${release.asset.fileName} · ${RavenFormatters.formatByteSize(release.asset.sizeBytes)}",
+        trailingAction = { RavenSheetDoneAction(text = "完成", onClick = onDismiss) },
         modifier = Modifier.testTag("settings_update_sheet"),
         // 下载中误触背景会丢掉已下载的分块，必须走"取消下载"这个显式操作。
         style = RavenBottomSheetStyle(dismissOnScrimClick = !downloading),

@@ -61,7 +61,7 @@ internal fun SingleSiteMixedKindGrid(
                 start = RavenSpacing.ScreenHorizontal,
                 end = RavenSpacing.ScreenHorizontal,
                 top = RavenSpacing.Item,
-                bottom = RavenSpacing.PageBottom,
+                bottom = RavenSpacing.PageBottom + 72.dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
             verticalItemSpacing = RavenSpacing.GridRow,
@@ -88,7 +88,7 @@ internal fun SingleSiteMixedKindGrid(
         }
         RavenScrollToTopButton(
             staggeredGridState = gridState,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 22.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 96.dp),
         )
     }
 }

@@ -18,6 +18,7 @@ import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenSheetDoneAction
 import com.raven.app.core.media.download.OfflineAutoCleanup
 import com.raven.app.core.model.DownloadItem
 import kotlinx.coroutines.CancellationException
@@ -38,7 +39,11 @@ internal fun OfflineCleanupPreview(onDismiss: () -> Unit) {
             failed = true
         }
     }
-    RavenBottomSheet(onDismissRequest = onDismiss, title = "自动清理预览") {
+    RavenBottomSheet(
+        onDismissRequest = onDismiss,
+        title = "自动清理预览",
+        trailingAction = { RavenSheetDoneAction(text = "完成", onClick = onDismiss) },
+    ) {
         val loaded = records
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             RavenGroupedSection {
