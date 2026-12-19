@@ -1,6 +1,7 @@
 package com.raven.app.desktop
 
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,10 +19,15 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.raven.app.desktop.player.WindowsDetachedPlayerWindow
+import com.raven.app.shared.bridge.ProxyStreamRequest
 import com.raven.app.shared.bridge.port.AuthBrowserPhase
 import com.raven.app.shared.bridge.port.AuthBrowserResult
+import com.raven.app.shared.player.state.PlayerStateHolder
+import com.raven.app.shared.player.state.ProxyStreamRegistrar
 import com.raven.app.shared.ui.RavenTopTab
 import com.raven.app.shared.ui.RavenV2Shell
+import com.raven.app.shared.ui.buildPlayerActions
 import kotlinx.coroutines.launch
 
 fun main() = application {
@@ -39,6 +45,17 @@ fun main() = application {
     var authMessage by remember { mutableStateOf<String?>(null) }
     val bossKey = remember { BossKeyController { hidden -> windowState.isMinimized = hidden } }
     val fileSystemPort = remember { WindowsFileSystemPort() }
+    val playerHolder = remember(runtime, scope) {
+        val registrar = object : ProxyStreamRegistrar {
+            override suspend fun register(request: ProxyStreamRequest): String =
+                runtime.bridge.registerProxyStream(request)
+
+            override suspend fun unregister(streamId: String) =
+                runtime.bridge.unregisterProxyStream(streamId)
+        }
+        PlayerStateHolder(port = runtime.playerPort, scope = scope, proxyRegistrar = registrar)
+    }
+    val playerState by playerHolder.state.collectAsState()
 
     LaunchedEffect(runtime) {
         runtime.startServices()
@@ -112,6 +129,8 @@ fun main() = application {
                 authPhase = AuthBrowserPhase.FORUM
                 authMessage = null
             },
+            playerPort = runtime.playerPort,
+            playerHolderOverride = playerHolder,
             desktopTitleBar = {
                 WindowsTitleBar(
                     loadedPluginCount = pluginCount,
@@ -185,5 +204,21 @@ fun main() = application {
                 onDismiss = { authSiteId = null },
             )
         }
+    }
+
+    if (playerState.playback.detachedWindow) {
+        val detachedActions = remember(playerHolder) {
+            buildPlayerActions(playerHolder) { playerHolder.setDetachedWindow(false) }
+        }
+        WindowsDetachedPlayerWindow(
+            state = playerState,
+            actions = detachedActions,
+            nativeMpvLoaded = runtime.playerPort.isNativeMpvLoaded,
+            onDockBack = { playerHolder.setDetachedWindow(false) },
+            onClose = {
+                playerHolder.stop()
+                playerHolder.setDetachedWindow(false)
+            },
+        )
     }
 }

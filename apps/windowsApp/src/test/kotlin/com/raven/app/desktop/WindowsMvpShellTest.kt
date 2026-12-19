@@ -96,10 +96,10 @@ class WindowsMvpShellTest {
                 var capturedDir: File? = null
 
                 val okPort = WindowsWebView2AuthPort(rt.bridge, tempAuthBase) { profile, fsm, r ->
-                    capturedDir = profile.userDataDir.toFile()
-                    val marker = capturedDir!!.resolve("Cookies")
+                    val marker = profile.userDataDir.toFile().resolve("Cookies")
                     marker.writeText("temp-secret")
                     assertTrue(marker.isFile)
+                    capturedDir = profile.userDataDir.toFile()
                     val parsed = fsm.policy.extractAllowedCookies(
                         listOf("ipb_member_id=77; ipb_pass_hash=0123456789abcdef0123"),
                     )
@@ -119,8 +119,9 @@ class WindowsMvpShellTest {
 
                 var failedDir: File? = null
                 val throwingPort = WindowsWebView2AuthPort(rt.bridge, tempAuthBase) { profile, _, _ ->
-                    failedDir = profile.userDataDir.toFile()
-                    failedDir!!.resolve("Cache").writeText("transient")
+                    val dir = profile.userDataDir.toFile()
+                    failedDir = dir
+                    dir.resolve("Cache").writeText("transient")
                     throw IllegalStateException("simulated crash")
                 }
                 assertFailsWith<IllegalStateException> { throwingPort.authenticate(req) }

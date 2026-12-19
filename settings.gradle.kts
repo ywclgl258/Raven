@@ -54,6 +54,7 @@ include(
     ":shared:feature-browse",
     ":shared:feature-reader",
     ":shared:feature-library",
+    ":shared:feature-player",
     ":shared:feature-settings",
     ":shared:ui-shell",
     ":apps:windowsApp",

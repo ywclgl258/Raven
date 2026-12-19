@@ -2,6 +2,7 @@ package com.raven.app.desktop
 
 import coil3.ImageLoader
 import coil3.PlatformContext
+import com.raven.app.desktop.player.WindowsLibMpvPlayerPort
 import com.raven.app.shared.bridge.PluginSummaryModel
 import com.raven.app.shared.bridge.RavenCoreBridge
 import com.raven.app.shared.bridge.port.AuthBrowserRequest
@@ -60,6 +61,7 @@ class DesktopRuntime(
     val paths: DesktopPaths,
     val bridge: RavenCoreBridge,
     val imageLoader: ImageLoader,
+    val playerPort: WindowsLibMpvPlayerPort = WindowsLibMpvPlayerPort(),
 ) : AutoCloseable {
     var proxyPort: Int? = null
         private set
@@ -74,6 +76,7 @@ class DesktopRuntime(
     }
 
     override fun close() {
+        playerPort.close()
         bridge.close()
     }
 

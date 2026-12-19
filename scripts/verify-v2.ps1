@@ -66,6 +66,9 @@ try {
             :shared:feature-library:desktopTest `
             :shared:feature-library:compileKotlinDesktop `
             :shared:feature-library:compileAndroidMain `
+            :shared:feature-player:desktopTest `
+            :shared:feature-player:compileKotlinDesktop `
+            :shared:feature-player:compileAndroidMain `
             :shared:feature-settings:desktopTest `
             :shared:feature-settings:compileKotlinDesktop `
             :shared:feature-settings:compileAndroidMain `
