@@ -118,6 +118,56 @@ impl PluginSessionVault for InMemoryPluginSessionVault {
     }
 }
 
+/// Default browser User-Agent matching v1 `SiteNetworkProfile.DEFAULT_MOBILE_UA` / desktop UA.
+#[cfg(target_os = "android")]
+const DEFAULT_BROWSER_UA: &str =
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36";
+#[cfg(not(target_os = "android"))]
+const DEFAULT_BROWSER_UA: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
+
+const DEFAULT_ACCEPT_LANGUAGE: &str = "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7";
+const DEFAULT_ACCEPT_PAGE: &str =
+    "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8";
+const DEFAULT_ACCEPT_API: &str = "application/json, text/plain, */*";
+
+/// Joins an error and its full `source()` chain so transport failures retain actionable root causes.
+pub fn format_error_chain(err: &(dyn std::error::Error + 'static)) -> String {
+    let mut parts = vec![err.to_string()];
+    let mut current = err.source();
+    while let Some(cause) = current {
+        let text = cause.to_string();
+        if !text.is_empty() && parts.last().map(String::as_str) != Some(text.as_str()) {
+            parts.push(text);
+        }
+        current = cause.source();
+    }
+    parts.join(": ")
+}
+
+/// Inserts browser default headers only when absent (case-insensitive via `HeaderMap::contains_key`).
+pub fn apply_default_browser_headers(headers: &mut HeaderMap, profile: ClientProfile) {
+    if !headers.contains_key(http::header::USER_AGENT) {
+        headers.insert(
+            http::header::USER_AGENT,
+            HeaderValue::from_static(DEFAULT_BROWSER_UA),
+        );
+    }
+    if !headers.contains_key(http::header::ACCEPT) {
+        let accept = match profile {
+            ClientProfile::Api => DEFAULT_ACCEPT_API,
+            _ => DEFAULT_ACCEPT_PAGE,
+        };
+        headers.insert(http::header::ACCEPT, HeaderValue::from_static(accept));
+    }
+    if !headers.contains_key(http::header::ACCEPT_LANGUAGE) {
+        headers.insert(
+            http::header::ACCEPT_LANGUAGE,
+            HeaderValue::from_static(DEFAULT_ACCEPT_LANGUAGE),
+        );
+    }
+}
+
 /// Production HTTP transport delegating to `raven-net`'s shared `RavenHttpPool` and `HostPacer`.
 pub struct RavenNetPluginTransport {
     pool: Arc<RavenHttpPool>,
@@ -127,7 +177,8 @@ pub struct RavenNetPluginTransport {
 
 impl RavenNetPluginTransport {
     pub fn new(pool: Arc<RavenHttpPool>, pacer: Arc<HostPacer>) -> Result<Self, String> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
             .enable_all()
             .build()
             .map_err(|e| format!("Failed to create plugin HTTP runtime: {e}"))?;
@@ -165,6 +216,7 @@ impl PluginHttpTransport for RavenNetPluginTransport {
             }
         }
         raven_net::sanitize_headers_for_profile(profile, &mut headers);
+        apply_default_browser_headers(&mut headers, profile);
 
         let client = self.pool.client(profile).clone();
         let pacer = Arc::clone(&self.pacer);
@@ -186,7 +238,7 @@ impl PluginHttpTransport for RavenNetPluginTransport {
             let resp = builder
                 .send()
                 .await
-                .map_err(|e| TransportError::Network(e.to_string()))?;
+                .map_err(|e| TransportError::Network(format_error_chain(&e)))?;
             let status = resp.status().as_u16();
             if status == 429 || status == 503 {
                 let retry_hdr = resp
@@ -211,7 +263,7 @@ impl PluginHttpTransport for RavenNetPluginTransport {
             let bytes = resp
                 .bytes()
                 .await
-                .map_err(|e| TransportError::Network(e.to_string()))?
+                .map_err(|e| TransportError::Network(format_error_chain(&e)))?
                 .to_vec();
             Ok(HostHttpResponse {
                 status,
@@ -220,5 +272,69 @@ impl PluginHttpTransport for RavenNetPluginTransport {
                 body: bytes,
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fmt;
+
+    #[derive(Debug)]
+    struct NestedErr {
+        msg: &'static str,
+        cause: Option<Box<dyn std::error::Error + 'static>>,
+    }
+
+    impl fmt::Display for NestedErr {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str(self.msg)
+        }
+    }
+
+    impl std::error::Error for NestedErr {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.cause.as_deref()
+        }
+    }
+
+    #[test]
+    fn format_error_chain_joins_sources() {
+        let root = NestedErr {
+            msg: "connection reset by peer",
+            cause: None,
+        };
+        let outer = NestedErr {
+            msg: "error sending request for url (https://4kup.net/)",
+            cause: Some(Box::new(root)),
+        };
+        assert_eq!(
+            format_error_chain(&outer),
+            "error sending request for url (https://4kup.net/): connection reset by peer"
+        );
+    }
+
+    #[test]
+    fn apply_default_browser_headers_fills_missing_without_overriding() {
+        let mut headers = HeaderMap::new();
+        apply_default_browser_headers(&mut headers, ClientProfile::Page);
+        assert!(headers.contains_key(http::header::USER_AGENT));
+        assert_eq!(
+            headers.get(http::header::ACCEPT).and_then(|v| v.to_str().ok()),
+            Some(DEFAULT_ACCEPT_PAGE)
+        );
+        assert!(headers.contains_key(http::header::ACCEPT_LANGUAGE));
+
+        let mut custom = HeaderMap::new();
+        custom.insert(http::header::USER_AGENT, HeaderValue::from_static("CustomUA/1.0"));
+        apply_default_browser_headers(&mut custom, ClientProfile::Api);
+        assert_eq!(
+            custom.get(http::header::USER_AGENT).and_then(|v| v.to_str().ok()),
+            Some("CustomUA/1.0")
+        );
+        assert_eq!(
+            custom.get(http::header::ACCEPT).and_then(|v| v.to_str().ok()),
+            Some(DEFAULT_ACCEPT_API)
+        );
     }
 }

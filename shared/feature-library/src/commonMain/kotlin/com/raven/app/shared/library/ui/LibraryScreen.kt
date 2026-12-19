@@ -20,7 +20,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.raven.app.shared.bridge.LibrarySearchHitModel
+import com.raven.app.shared.designsystem.component.LocalRavenBreakpointSpec
 import com.raven.app.shared.designsystem.component.RavenBottomSheet
 import com.raven.app.shared.designsystem.component.RavenDivider
 import com.raven.app.shared.designsystem.component.RavenEmptyState
@@ -32,6 +34,7 @@ import com.raven.app.shared.designsystem.component.RavenLoadingIndicator
 import com.raven.app.shared.designsystem.component.RavenModalDialog
 import com.raven.app.shared.designsystem.component.RavenPrimaryButton
 import com.raven.app.shared.designsystem.component.RavenResponsiveContainer
+import com.raven.app.shared.designsystem.component.RavenSearchPill
 import com.raven.app.shared.designsystem.component.RavenSectionHeader
 import com.raven.app.shared.designsystem.component.RavenStatusPill
 import com.raven.app.shared.designsystem.component.RavenStatusTone
@@ -43,6 +46,7 @@ import com.raven.app.shared.designsystem.component.RavenTopBar
 import com.raven.app.shared.designsystem.icon.RavenIcons
 import com.raven.app.shared.designsystem.theme.LocalRavenColors
 import com.raven.app.shared.designsystem.theme.RavenSpacing
+import com.raven.app.shared.designsystem.theme.RavenWindowWidthClass
 import com.raven.app.shared.library.model.LibraryFavoriteItem
 import com.raven.app.shared.library.model.LibraryTab
 import com.raven.app.shared.library.state.LibraryStateHolder
@@ -142,6 +146,7 @@ private fun LibraryTopHeader(state: LibraryUiState, actions: LibraryActions) {
     RavenTopBar(
         title = "片库",
         subtitle = "收藏 ${state.stats.favoriteCount} · 未读订阅 ${state.stats.unreadSubscriptionCount}",
+        largeTitle = true,
         actions = {
             RavenIconButton(
                 icon = RavenIcons.Add,
@@ -216,33 +221,46 @@ private fun FavoritesTabContent(
     actions: LibraryActions,
     modifier: Modifier = Modifier,
 ) {
+    val bottomInset = if (LocalRavenBreakpointSpec.current.widthClass == RavenWindowWidthClass.COMPACT) {
+        96.dp
+    } else {
+        RavenSpacing.PageBottom
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = RavenSpacing.Inline),
+        contentPadding = PaddingValues(top = RavenSpacing.Inline, bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
     ) {
-        item {
-            SearchBarRow(
-                query = state.searchQuery,
-                onQueryChange = actions.onUpdateSearch,
-                onSearch = { actions.onSubmitSearch(state.searchQuery) },
+        item(key = "search-bar", contentType = "search-bar") {
+            RavenSearchPill(
+                value = state.searchQuery,
+                onValueChange = actions.onUpdateSearch,
+                onSubmit = { actions.onSubmitSearch(state.searchQuery) },
+                placeholder = "搜索片库标题、作者或关键词",
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         if (state.errorMessage != null && state.favorites.isEmpty()) {
-            item {
+            item(key = "error-state", contentType = "state") {
                 RavenErrorState(title = "加载失败", message = state.errorMessage, onRetry = actions.onRefresh)
             }
         } else if (state.searchQuery.isNotBlank()) {
-            item { RavenSectionHeader(title = "FTS4 检索结果", subtitle = "${state.searchHits.size} 条匹配") }
+            item(key = "search-header", contentType = "section-header") {
+                RavenSectionHeader(title = "FTS4 检索结果", subtitle = "${state.searchHits.size} 条匹配")
+            }
             if (state.searchHits.isEmpty()) {
-                item {
+                item(key = "search-empty", contentType = "state") {
                     RavenEmptyState(title = "未找到匹配内容", message = "换个关键词或尝试中文短词搜索。", icon = RavenIcons.Search)
                 }
             } else {
-                items(state.searchHits, key = { "${it.source}-${it.rowId}" }) { hit -> SearchHitCard(hit) }
+                items(
+                    items = state.searchHits,
+                    key = { "${it.source}-${it.rowId}" },
+                    contentType = { "search-hit" },
+                ) { hit -> SearchHitCard(hit) }
             }
         } else {
-            item {
+            item(key = "favorites-header", contentType = "section-header") {
                 RavenSectionHeader(
                     title = "全部收藏",
                     subtitle = "${state.favorites.size} 项作品",
@@ -251,7 +269,7 @@ private fun FavoritesTabContent(
                 )
             }
             if (state.favorites.isEmpty()) {
-                item {
+                item(key = "favorites-empty", contentType = "state") {
                     RavenEmptyState(
                         title = "还没有收藏作品",
                         message = "点击右上角添加收藏，支持 FTS4 全文检索与智能书架。",
@@ -261,29 +279,15 @@ private fun FavoritesTabContent(
                     )
                 }
             } else {
-                items(state.favorites, key = { it.key }) { fav ->
+                items(
+                    items = state.favorites,
+                    key = { it.key },
+                    contentType = { "favorite" },
+                ) { fav ->
                     FavoriteCard(fav = fav, onOpen = { actions.onOpenFavorite(fav) }, onRemove = { actions.onRemoveFavorite(fav) })
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SearchBarRow(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RavenTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            label = "搜索片库（FTS4）",
-            placeholder = "标题、作者或关键词",
-            modifier = Modifier.weight(1f),
-        )
-        RavenPrimaryButton(text = "搜索", onClick = onSearch)
     }
 }
 

@@ -1,7 +1,13 @@
+use std::collections::HashMap;
+
 use raven_db::{FavoriteRow, LibrarySearchHit};
 use raven_download::MigrationReport;
 use raven_media_utils::CbzMetadata;
 use raven_model::PluginSummary;
+use raven_plugin_host::{
+    FeedPage, GalleryDetail, GalleryPageInfo, HomeFeed, HomeSection, MediaCard, WitMediaKind,
+    VideoDetail,
+};
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiCoreHealth {
@@ -150,6 +156,225 @@ impl From<MigrationReport> for FfiMigrationSummary {
             total_bytes: r.total_bytes,
             verified_sha256: r.verified_sha256,
             gallery_dirs_completed: r.gallery_dirs_completed as u64,
+        }
+    }
+}
+
+fn wit_media_kind_label(kind: WitMediaKind) -> String {
+    match kind {
+        WitMediaKind::Video => "VIDEO",
+        WitMediaKind::Comic => "COMIC",
+        WitMediaKind::SerialComic => "SERIAL_COMIC",
+        WitMediaKind::Photo => "PHOTO",
+        WitMediaKind::Audio => "AUDIO",
+        WitMediaKind::Novel => "NOVEL",
+    }
+    .to_owned()
+}
+
+fn encode_kv_headers_json(pairs: &[raven_plugin_host::raven::plugin::types::KvPair]) -> String {
+    if pairs.is_empty() {
+        return "{}".to_owned();
+    }
+    let map: HashMap<&str, &str> = pairs
+        .iter()
+        .map(|kv| (kv.key.as_str(), kv.value.as_str()))
+        .collect();
+    serde_json::to_string(&map).unwrap_or_else(|_| "{}".to_owned())
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiMediaCard {
+    pub site_id: String,
+    pub id: String,
+    pub title: String,
+    pub url: String,
+    pub cover_url: String,
+    pub kind: String,
+    pub subtitle: Option<String>,
+    pub duration_seconds: Option<u32>,
+    pub page_count: Option<u32>,
+    pub tags: Vec<String>,
+}
+
+impl From<MediaCard> for FfiMediaCard {
+    fn from(c: MediaCard) -> Self {
+        Self {
+            site_id: c.site_id,
+            id: c.id,
+            title: c.title,
+            url: c.url,
+            cover_url: c.cover_url,
+            kind: wit_media_kind_label(c.kind),
+            subtitle: c.subtitle,
+            duration_seconds: c.duration_seconds,
+            page_count: c.page_count,
+            tags: c.tags,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiHomeSection {
+    pub id: String,
+    pub title: String,
+    pub items: Vec<FfiMediaCard>,
+}
+
+impl From<HomeSection> for FfiHomeSection {
+    fn from(s: HomeSection) -> Self {
+        Self {
+            id: s.id,
+            title: s.title,
+            items: s.items.into_iter().map(FfiMediaCard::from).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiHomeFeed {
+    pub sections: Vec<FfiHomeSection>,
+    pub has_more: bool,
+}
+
+impl From<HomeFeed> for FfiHomeFeed {
+    fn from(f: HomeFeed) -> Self {
+        Self {
+            sections: f.sections.into_iter().map(FfiHomeSection::from).collect(),
+            has_more: f.has_more,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiFeedPage {
+    pub items: Vec<FfiMediaCard>,
+    pub page: u32,
+    pub has_next: bool,
+}
+
+impl From<FeedPage> for FfiFeedPage {
+    fn from(p: FeedPage) -> Self {
+        Self {
+            items: p.items.into_iter().map(FfiMediaCard::from).collect(),
+            page: p.page,
+            has_next: p.has_next,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiVideoStream {
+    pub label: String,
+    pub url: String,
+    pub quality_height: Option<u32>,
+    pub mime_type: Option<String>,
+    pub is_hls: bool,
+    pub headers_json: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiSubtitleTrack {
+    pub label: String,
+    pub language: String,
+    pub url: String,
+    pub mime_type: Option<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiVideoDetail {
+    pub item: FfiMediaCard,
+    pub description: String,
+    pub authors: Vec<String>,
+    pub streams: Vec<FfiVideoStream>,
+    pub subtitles: Vec<FfiSubtitleTrack>,
+}
+
+impl From<VideoDetail> for FfiVideoDetail {
+    fn from(d: VideoDetail) -> Self {
+        Self {
+            item: FfiMediaCard::from(d.item),
+            description: d.description,
+            authors: d.authors,
+            streams: d
+                .streams
+                .into_iter()
+                .map(|s| FfiVideoStream {
+                    label: s.label,
+                    url: s.url,
+                    quality_height: s.quality_height,
+                    mime_type: s.mime_type,
+                    is_hls: s.is_hls,
+                    headers_json: encode_kv_headers_json(&s.headers),
+                })
+                .collect(),
+            subtitles: d
+                .subtitles
+                .into_iter()
+                .map(|t| FfiSubtitleTrack {
+                    label: t.label,
+                    language: t.language,
+                    url: t.url,
+                    mime_type: t.mime_type,
+                })
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiGalleryPageRef {
+    pub index: u32,
+    pub page_url: String,
+    pub thumbnail_url: Option<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiGalleryDetail {
+    pub item: FfiMediaCard,
+    pub description: String,
+    pub authors: Vec<String>,
+    pub pages: Vec<FfiGalleryPageRef>,
+    pub total_pages: u32,
+}
+
+impl From<GalleryDetail> for FfiGalleryDetail {
+    fn from(d: GalleryDetail) -> Self {
+        Self {
+            item: FfiMediaCard::from(d.item),
+            description: d.description,
+            authors: d.authors,
+            pages: d
+                .pages
+                .into_iter()
+                .map(|p| FfiGalleryPageRef {
+                    index: p.index,
+                    page_url: p.page_url,
+                    thumbnail_url: p.thumbnail_url,
+                })
+                .collect(),
+            total_pages: d.total_pages,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiGalleryPageInfo {
+    pub index: u32,
+    pub page_url: String,
+    pub image_url: String,
+    pub original_url: Option<String>,
+    pub headers_json: String,
+}
+
+impl From<GalleryPageInfo> for FfiGalleryPageInfo {
+    fn from(p: GalleryPageInfo) -> Self {
+        Self {
+            index: p.index,
+            page_url: p.page_url,
+            image_url: p.image_url,
+            original_url: p.original_url,
+            headers_json: encode_kv_headers_json(&p.headers),
         }
     }
 }

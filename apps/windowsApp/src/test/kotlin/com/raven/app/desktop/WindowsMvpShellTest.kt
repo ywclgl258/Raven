@@ -206,6 +206,26 @@ class WindowsMvpShellTest {
         }
     }
 
+    @Test
+    fun windowsRuntimeLoadsAll40StagedWasmPluginsWhenAvailable() = runTest {
+        val stagedDir = listOf(
+            File("shared/core-bridge/build/generated/wasm-plugins/v2-plugins"),
+            File("../shared/core-bridge/build/generated/wasm-plugins/v2-plugins"),
+            File("../../shared/core-bridge/build/generated/wasm-plugins/v2-plugins"),
+        ).firstOrNull { it.isDirectory }
+        if (stagedDir == null) return@runTest
+
+        val root = Files.createTempDirectory("raven-40plugins-rt-").toFile()
+        try {
+            DesktopRuntime.open(DesktopPaths.fromRoot(root)).use { rt ->
+                val loaded = DesktopRuntime.loadAvailablePlugins(rt.bridge, listOf(stagedDir))
+                assertEquals(40, loaded.size, "Expected all 40 staged WASM plugins loaded on Windows")
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     private fun createMinimalCbz(target: File) {
         // Minimal valid 1x1 PNG header + chunks
         val pngBytes = byteArrayOf(

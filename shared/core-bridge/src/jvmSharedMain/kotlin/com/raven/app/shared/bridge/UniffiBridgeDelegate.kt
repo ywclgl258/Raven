@@ -9,13 +9,23 @@ import uniffi.raven_core.FfiCoreHealth
 import uniffi.raven_core.FfiDbInvalidationEvent
 import uniffi.raven_core.FfiDbInvalidationListener
 import uniffi.raven_core.FfiFavoriteRecord
+import uniffi.raven_core.FfiFeedPage
+import uniffi.raven_core.FfiGalleryDetail
+import uniffi.raven_core.FfiGalleryPageInfo
+import uniffi.raven_core.FfiGalleryPageRef
+import uniffi.raven_core.FfiHomeFeed
+import uniffi.raven_core.FfiHomeSection
 import uniffi.raven_core.FfiImageValidationResult
 import uniffi.raven_core.FfiLibrarySearchHit
+import uniffi.raven_core.FfiMediaCard
 import uniffi.raven_core.FfiMigrationSummary
 import uniffi.raven_core.FfiOsVaultPort
 import uniffi.raven_core.FfiPluginSummary
 import uniffi.raven_core.FfiProxyStatus
 import uniffi.raven_core.FfiProxyStreamRegistration
+import uniffi.raven_core.FfiSubtitleTrack
+import uniffi.raven_core.FfiVideoDetail
+import uniffi.raven_core.FfiVideoStream
 import uniffi.raven_core.RavenCoreEngine
 
 internal fun FfiCoreHealth.toSnapshot(): CoreHealthSnapshot = CoreHealthSnapshot(
@@ -99,6 +109,82 @@ internal fun FfiMigrationSummary.toModel(): MigrationSummaryModel = MigrationSum
     galleryDirsCompleted = galleryDirsCompleted.toLong(),
 )
 
+internal fun FfiMediaCard.toModel(): SiteMediaCardModel = SiteMediaCardModel(
+    siteId = siteId,
+    id = id,
+    title = title,
+    url = url,
+    coverUrl = coverUrl,
+    kind = kind,
+    subtitle = subtitle,
+    durationSeconds = durationSeconds?.toInt(),
+    pageCount = pageCount?.toInt(),
+    tags = tags,
+)
+
+internal fun FfiHomeSection.toModel(): SiteHomeSectionModel = SiteHomeSectionModel(
+    id = id,
+    title = title,
+    items = items.map(FfiMediaCard::toModel),
+)
+
+internal fun FfiHomeFeed.toModel(): SiteHomeFeedModel = SiteHomeFeedModel(
+    sections = sections.map(FfiHomeSection::toModel),
+    hasMore = hasMore,
+)
+
+internal fun FfiFeedPage.toModel(): SiteFeedPageModel = SiteFeedPageModel(
+    items = items.map(FfiMediaCard::toModel),
+    page = page.toInt(),
+    hasNext = hasNext,
+)
+
+internal fun FfiVideoStream.toModel(): SiteVideoStreamModel = SiteVideoStreamModel(
+    label = label,
+    url = url,
+    qualityHeight = qualityHeight?.toInt(),
+    mimeType = mimeType,
+    isHls = isHls,
+    headersJson = headersJson,
+)
+
+internal fun FfiSubtitleTrack.toModel(): SiteSubtitleTrackModel = SiteSubtitleTrackModel(
+    label = label,
+    language = language,
+    url = url,
+    mimeType = mimeType,
+)
+
+internal fun FfiVideoDetail.toModel(): SiteVideoDetailModel = SiteVideoDetailModel(
+    item = item.toModel(),
+    description = description,
+    authors = authors,
+    streams = streams.map(FfiVideoStream::toModel),
+    subtitles = subtitles.map(FfiSubtitleTrack::toModel),
+)
+
+internal fun FfiGalleryPageRef.toModel(): SiteGalleryPageRefModel = SiteGalleryPageRefModel(
+    index = index.toInt(),
+    pageUrl = pageUrl,
+    thumbnailUrl = thumbnailUrl,
+)
+
+internal fun FfiGalleryDetail.toModel(): SiteGalleryDetailModel = SiteGalleryDetailModel(
+    item = item.toModel(),
+    description = description,
+    authors = authors,
+    pages = pages.map(FfiGalleryPageRef::toModel),
+    totalPages = totalPages.toInt(),
+)
+
+internal fun FfiGalleryPageInfo.toModel(): SiteGalleryPageInfoModel = SiteGalleryPageInfoModel(
+    index = index.toInt(),
+    pageUrl = pageUrl,
+    imageUrl = imageUrl,
+    originalUrl = originalUrl,
+    headersJson = headersJson,
+)
+
 internal class FfiVaultPortAdapter(
     private val port: OsVaultPort,
 ) : FfiOsVaultPort {
@@ -127,6 +213,8 @@ internal class UniffiBridgeDelegate(
     fun kvPut(key: String, value: String) = engine.kvPut(key, value)
     fun kvGet(key: String): String? = engine.kvGet(key)
     fun listPlugins(): List<PluginSummaryModel> = engine.listPlugins().map { it.toModel() }
+    fun setSystemProxy(proxyUrl: String?, bypassHosts: List<String>) =
+        engine.setSystemProxy(proxyUrl, bypassHosts)
 
     fun setVaultPort(vaultPort: OsVaultPort) = engine.setVaultPort(FfiVaultPortAdapter(vaultPort))
     fun hasVaultPort(): Boolean = engine.hasVaultPort()
@@ -173,6 +261,24 @@ internal class UniffiBridgeDelegate(
         engine.loadWasmPlugin(wasmBytes).toModel()
     suspend fun pingPlugin(siteId: String, input: String): String =
         engine.pingPlugin(siteId, input)
+    suspend fun pluginLoadHome(siteId: String, language: String): SiteHomeFeedModel =
+        engine.pluginLoadHome(siteId, language).toModel()
+    suspend fun pluginSearch(
+        siteId: String,
+        query: String,
+        sort: String,
+        page: Int,
+        language: String,
+    ): SiteFeedPageModel = engine.pluginSearch(siteId, query, sort, page.coerceAtLeast(1).toUInt(), language).toModel()
+    suspend fun pluginLoadVideoDetail(siteId: String, url: String): SiteVideoDetailModel =
+        engine.pluginLoadVideoDetail(siteId, url).toModel()
+    suspend fun pluginLoadGalleryDetail(siteId: String, url: String): SiteGalleryDetailModel =
+        engine.pluginLoadGalleryDetail(siteId, url).toModel()
+    suspend fun pluginLoadGalleryPage(
+        siteId: String,
+        pageUrl: String,
+        preferOriginal: Boolean,
+    ): SiteGalleryPageInfoModel = engine.pluginLoadGalleryPage(siteId, pageUrl, preferOriginal).toModel()
     suspend fun startMediaProxy(): ProxyStatusModel = engine.startMediaProxy().toModel()
     suspend fun stopMediaProxy() = engine.stopMediaProxy()
     suspend fun registerProxyStream(request: ProxyStreamRequest): String =

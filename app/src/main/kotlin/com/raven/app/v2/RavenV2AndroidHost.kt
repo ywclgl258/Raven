@@ -23,6 +23,7 @@ import com.raven.app.shared.designsystem.component.RavenErrorState
 import com.raven.app.shared.designsystem.component.RavenLoadingIndicator
 import com.raven.app.shared.designsystem.theme.LocalRavenColors
 import com.raven.app.shared.designsystem.theme.RavenTheme
+import com.raven.app.shared.ui.LocalRavenPluginCatalog
 import com.raven.app.shared.ui.LocalRavenVideoSurfaceSlot
 import com.raven.app.shared.ui.RavenTopTab
 import com.raven.app.shared.ui.RavenV2Shell
@@ -50,21 +51,28 @@ fun RavenV2AndroidHost(
     LaunchedEffect(runtime) { runtime.initializeIfNeeded() }
 
     when (val state = runtimeState) {
-        is AndroidV2RuntimeState.Ready -> CompositionLocalProvider(
-            LocalRavenVideoSurfaceSlot provides { surfaceMod ->
-                AndroidMedia3TextureSurface(playerPort = playerPort, modifier = surfaceMod)
-            },
-        ) {
-            RavenV2Shell(
-                bridge = state.bridge,
-                fileSystemPort = fileSystemPort,
-                imageLoader = state.imageLoader,
-                activeTab = activeTab,
-                onSelectTab = { activeTab = it },
-                onOpenSiteAuth = { siteId -> onOpenSiteAuth(SiteId(siteId)) },
-                playerPort = playerPort,
-                modifier = modifier,
-            )
+        is AndroidV2RuntimeState.Ready -> {
+            val lazyCatalog = remember(state) { runtime.buildLazyPluginCatalog() }
+            val videoSurfaceSlot: @Composable (Modifier) -> Unit = remember(playerPort) {
+                { surfaceMod ->
+                    AndroidMedia3TextureSurface(playerPort = playerPort, modifier = surfaceMod)
+                }
+            }
+            CompositionLocalProvider(
+                LocalRavenPluginCatalog provides lazyCatalog,
+                LocalRavenVideoSurfaceSlot provides videoSurfaceSlot,
+            ) {
+                RavenV2Shell(
+                    bridge = state.bridge,
+                    fileSystemPort = fileSystemPort,
+                    imageLoader = state.imageLoader,
+                    activeTab = activeTab,
+                    onSelectTab = { activeTab = it },
+                    onOpenSiteAuth = { siteId -> onOpenSiteAuth(SiteId(siteId)) },
+                    playerPort = playerPort,
+                    modifier = modifier,
+                )
+            }
         }
         is AndroidV2RuntimeState.Unavailable -> RavenTheme {
             Box(

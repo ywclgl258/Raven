@@ -36,6 +36,7 @@ kotlin {
             api(project(":shared:feature-library"))
             api(project(":shared:feature-player"))
             api(project(":shared:feature-settings"))
+            implementation(libs.kotlinx.serialization.json)
         }
     }
 }

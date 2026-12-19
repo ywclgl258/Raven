@@ -27,6 +27,8 @@ import com.raven.app.shared.designsystem.theme.RavenSpacing
 /**
  * Canonical HarmonyOS v5.0 top bar for mobile and desktop windows.
  * Uses opaque `canvas` by default; enables [frosted] only when floating over scrolling content.
+ * Supports [largeTitle] for root HarmonyOS bold display headers and an optional [middleContent] slot
+ * (such as an inline search pill on tablet/PC).
  */
 @Composable
 fun RavenTopBar(
@@ -37,6 +39,8 @@ fun RavenTopBar(
     onNavigationClick: (() -> Unit)? = null,
     navigationDescription: String? = null,
     frosted: Boolean = false,
+    largeTitle: Boolean = false,
+    middleContent: (@Composable RowScope.() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
@@ -57,9 +61,10 @@ fun RavenTopBar(
 
     Row(
         modifier = surfaceModifier
-            .heightIn(min = 56.dp)
+            .heightIn(min = if (largeTitle) 64.dp else 56.dp)
             .padding(horizontal = RavenSpacing.Inline, vertical = RavenSpacing.Tight),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
     ) {
         if (navigationIcon != null && onNavigationClick != null) {
             RavenIconButton(
@@ -67,14 +72,13 @@ fun RavenTopBar(
                 contentDescription = navigationDescription,
                 onClick = onNavigationClick,
             )
-            Spacer(Modifier.width(RavenSpacing.Tight))
         } else {
-            Spacer(Modifier.width(RavenSpacing.Inline))
+            Spacer(Modifier.width(RavenSpacing.Tight))
         }
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = if (middleContent == null) Modifier.weight(1f) else Modifier) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
+                style = if (largeTitle) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
                 color = colors.inkPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -89,6 +93,7 @@ fun RavenTopBar(
                 )
             }
         }
+        middleContent?.invoke(this)
         Row(
             horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Tight),
             verticalAlignment = Alignment.CenterVertically,

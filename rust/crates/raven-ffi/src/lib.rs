@@ -17,16 +17,18 @@ use raven_download::{migrate_private_to_shared, DeletionGenerationGuard, Storage
 use raven_media_proxy::{LocalMediaProxyServer, StreamRegistration};
 use raven_media_utils::{inspect_cbz, unscramble_image, validate_image_bytes, OutputImageFormat};
 use raven_net::{HostPacer, RavenHttpPool};
-use raven_plugin_host::WasmPluginHost;
+use raven_plugin_host::{FeedRequest, PluginError, RavenNetPluginTransport, WasmPluginHost};
 use tokio::sync::broadcast;
 
 pub use callbacks::{FfiDbInvalidationEvent, FfiDbInvalidationListener, FfiOsVaultPort};
 use callbacks::FfiVaultCipherAdapter;
 pub use error::CoreFfiError;
 pub use models::{
-    FfiCbzInspectResult, FfiCoreHealth, FfiFavoriteRecord, FfiImageValidationResult,
-    FfiLibrarySearchHit, FfiMigrationSummary, FfiPluginSummary, FfiProxyStatus,
-    FfiProxyStreamRegistration,
+    FfiCbzInspectResult, FfiCoreHealth, FfiFavoriteRecord, FfiFeedPage, FfiGalleryDetail,
+    FfiGalleryPageInfo, FfiGalleryPageRef, FfiHomeFeed, FfiHomeSection,
+    FfiImageValidationResult, FfiLibrarySearchHit, FfiMediaCard, FfiMigrationSummary,
+    FfiPluginSummary, FfiProxyStatus, FfiProxyStreamRegistration, FfiSubtitleTrack,
+    FfiVideoDetail, FfiVideoStream,
 };
 
 uniffi::setup_scaffolding!();
@@ -91,6 +93,12 @@ fn parse_output_format(name: &str) -> Result<OutputImageFormat, CoreFfiError> {
     }
 }
 
+fn map_plugin_error(err: PluginError) -> CoreFfiError {
+    CoreFfiError::Plugin {
+        detail: format!("{:?}: {}", err.code, err.detail),
+    }
+}
+
 fn parse_headers_json(raw: &str) -> Result<Vec<(String, String)>, CoreFfiError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed == "{}" {
@@ -107,7 +115,7 @@ fn parse_headers_json(raw: &str) -> Result<Vec<(String, String)>, CoreFfiError> 
 pub struct RavenCoreEngine {
     db: Arc<RavenDb>,
     plugin_host: Arc<WasmPluginHost>,
-    _http_pool: Arc<RavenHttpPool>,
+    http_pool: Arc<RavenHttpPool>,
     _host_pacer: Arc<HostPacer>,
     _deletion_guard: Arc<DeletionGenerationGuard>,
     vault: RwLock<Option<Arc<dyn OsVaultCipher>>>,
@@ -134,9 +142,17 @@ impl Drop for RavenCoreEngine {
 impl RavenCoreEngine {
     fn build(db_path: &str, vault: Option<Arc<dyn OsVaultCipher>>) -> Result<Arc<Self>, CoreFfiError> {
         let db = Arc::new(RavenDb::open(db_path)?);
-        let plugin_host = Arc::new(WasmPluginHost::new()?);
         let http_pool = Arc::new(RavenHttpPool::new()?);
         let host_pacer = Arc::new(HostPacer::default());
+        let cache_dir = Path::new(db_path)
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(|p| p.join("wasm-cache"));
+        let transport = Arc::new(
+            RavenNetPluginTransport::new(Arc::clone(&http_pool), Arc::clone(&host_pacer))
+                .map_err(|detail| CoreFfiError::Internal { detail })?,
+        );
+        let plugin_host = Arc::new(WasmPluginHost::with_options(cache_dir, Some(transport), None)?);
         let deletion_guard = Arc::new(DeletionGenerationGuard::new());
         let listeners: Arc<Mutex<HashMap<u64, Arc<dyn FfiDbInvalidationListener>>>> =
             Arc::new(Mutex::new(HashMap::new()));
@@ -184,7 +200,7 @@ impl RavenCoreEngine {
         Ok(Arc::new(Self {
             db,
             plugin_host,
-            _http_pool: http_pool,
+            http_pool,
             _host_pacer: host_pacer,
             _deletion_guard: deletion_guard,
             vault: RwLock::new(vault),
@@ -248,6 +264,16 @@ impl RavenCoreEngine {
             .into_iter()
             .map(FfiPluginSummary::from)
             .collect()
+    }
+
+    pub fn set_system_proxy(
+        &self,
+        proxy_url: Option<String>,
+        bypass_hosts: Vec<String>,
+    ) -> Result<(), CoreFfiError> {
+        self.http_pool
+            .set_system_proxy(proxy_url.as_deref(), bypass_hosts)?;
+        Ok(())
     }
 
     // ---- Vault & Crypto ----
@@ -485,6 +511,109 @@ impl RavenCoreEngine {
                 detail: format!("Plugin ping task failed: {e}"),
             })??;
         Ok(reply)
+    }
+
+    pub async fn plugin_load_home(
+        &self,
+        site_id: String,
+        language: String,
+    ) -> Result<FfiHomeFeed, CoreFfiError> {
+        let host = Arc::clone(&self.plugin_host);
+        let feed = tokio::task::spawn_blocking(move || {
+            host.call_load_home(&site_id, &language, None)
+        })
+        .await
+        .map_err(|e| CoreFfiError::Internal {
+            detail: format!("Plugin load_home task failed: {e}"),
+        })??
+        .map_err(map_plugin_error)?;
+        Ok(FfiHomeFeed::from(feed))
+    }
+
+    pub async fn plugin_search(
+        &self,
+        site_id: String,
+        query: String,
+        sort: String,
+        page: u32,
+        language: String,
+    ) -> Result<FfiFeedPage, CoreFfiError> {
+        let host = Arc::clone(&self.plugin_host);
+        let trimmed = query.trim().to_owned();
+        let req = FeedRequest {
+            section_id: String::new(),
+            query: if trimmed.is_empty() { None } else { Some(trimmed) },
+            sort,
+            page: page.max(1),
+            language,
+            media_kind: None,
+            filters: Vec::new(),
+        };
+        let page_result = tokio::task::spawn_blocking(move || {
+            if req.query.is_some() {
+                host.call_search(&site_id, &req)
+            } else {
+                host.call_load_feed(&site_id, &req)
+            }
+        })
+        .await
+        .map_err(|e| CoreFfiError::Internal {
+            detail: format!("Plugin search task failed: {e}"),
+        })??
+        .map_err(map_plugin_error)?;
+        Ok(FfiFeedPage::from(page_result))
+    }
+
+    pub async fn plugin_load_video_detail(
+        &self,
+        site_id: String,
+        url: String,
+    ) -> Result<FfiVideoDetail, CoreFfiError> {
+        let host = Arc::clone(&self.plugin_host);
+        let detail = tokio::task::spawn_blocking(move || {
+            host.call_load_video_detail(&site_id, &url)
+        })
+        .await
+        .map_err(|e| CoreFfiError::Internal {
+            detail: format!("Plugin load_video_detail task failed: {e}"),
+        })??
+        .map_err(map_plugin_error)?;
+        Ok(FfiVideoDetail::from(detail))
+    }
+
+    pub async fn plugin_load_gallery_detail(
+        &self,
+        site_id: String,
+        url: String,
+    ) -> Result<FfiGalleryDetail, CoreFfiError> {
+        let host = Arc::clone(&self.plugin_host);
+        let detail = tokio::task::spawn_blocking(move || {
+            host.call_load_gallery_detail(&site_id, &url)
+        })
+        .await
+        .map_err(|e| CoreFfiError::Internal {
+            detail: format!("Plugin load_gallery_detail task failed: {e}"),
+        })??
+        .map_err(map_plugin_error)?;
+        Ok(FfiGalleryDetail::from(detail))
+    }
+
+    pub async fn plugin_load_gallery_page(
+        &self,
+        site_id: String,
+        page_url: String,
+        prefer_original: bool,
+    ) -> Result<FfiGalleryPageInfo, CoreFfiError> {
+        let host = Arc::clone(&self.plugin_host);
+        let info = tokio::task::spawn_blocking(move || {
+            host.call_load_gallery_page(&site_id, &page_url, prefer_original, false)
+        })
+        .await
+        .map_err(|e| CoreFfiError::Internal {
+            detail: format!("Plugin load_gallery_page task failed: {e}"),
+        })??
+        .map_err(map_plugin_error)?;
+        Ok(FfiGalleryPageInfo::from(info))
     }
 
     pub async fn start_media_proxy(&self) -> Result<FfiProxyStatus, CoreFfiError> {

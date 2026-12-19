@@ -75,6 +75,8 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         get() = "$packageName.fileprovider"
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val useV2Shell = com.raven.app.v2.AndroidRavenV2Runtime.shouldUseV2Shell(intent)
+        (application as RavenApplication).selectShellMode(useV2Shell)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val restoredState = savedInstanceState?.takeUnless {
             it.getBoolean(STATE_PRIVATE_SESSION) && !privateLibrary.session.value.unlocked
@@ -85,9 +87,11 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         WindowColorModeController.applyWindowColorMode(this, role = WindowColorRole.STANDARD_UI)
         (application as RavenApplication).observeFirstFrame(window.decorView)
         systemActions.pendingInstallApk = savedInstanceState?.getString(STATE_INSTALL_APK)?.let(::File)
-        lifecycleScope.launch {
-            val mode = sites.awaitNavigation()
-            startLaunchRequests(savedInstanceState, mode)
+        if (!useV2Shell) {
+            lifecycleScope.launch {
+                val mode = sites.awaitNavigation()
+                startLaunchRequests(savedInstanceState, mode)
+            }
         }
         DisplayRefreshRateController.applyHighRefreshRate(this, allowVideoFrameRateMatching = false)
         lifecycle.addObserver(
@@ -173,9 +177,11 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        lifecycleScope.launch {
-            sites.awaitNavigation()
-            requests.handleIncomingIntent(intent, siteRegistry)
+        if (!com.raven.app.v2.AndroidRavenV2Runtime.shouldUseV2Shell(intent)) {
+            lifecycleScope.launch {
+                sites.awaitNavigation()
+                requests.handleIncomingIntent(intent, siteRegistry)
+            }
         }
     }
 

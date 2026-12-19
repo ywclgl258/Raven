@@ -1,5 +1,7 @@
 package com.raven.app.shared.designsystem.component
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -18,7 +20,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,17 +35,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.shared.designsystem.theme.LocalMotionReduced
 import com.raven.app.shared.designsystem.theme.LocalRavenColors
 import com.raven.app.shared.designsystem.theme.RavenBreakpoints
+import com.raven.app.shared.designsystem.theme.RavenDuration
 import com.raven.app.shared.designsystem.theme.RavenGlassVariant
 import com.raven.app.shared.designsystem.theme.RavenMaterialTier
 import com.raven.app.shared.designsystem.theme.RavenShapes
@@ -74,6 +80,7 @@ fun RavenNavigationScaffold(
     modifier: Modifier = Modifier,
     topBar: (@Composable () -> Unit)? = null,
     railHeader: (@Composable ColumnScope.() -> Unit)? = null,
+    showNavigation: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val colors = LocalRavenColors.current
@@ -81,17 +88,28 @@ fun RavenNavigationScaffold(
         val spec = RavenBreakpoints.specFor(maxWidth)
         CompositionLocalProvider(LocalRavenBreakpointSpec provides spec) {
             if (spec.widthClass == RavenWindowWidthClass.COMPACT) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    topBar?.invoke()
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) { content() }
-                    CompactBottomBar(destinations, selectedId, onSelect)
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        topBar?.invoke()
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) { content() }
+                    }
+                    if (showNavigation) {
+                        CompactFloatingDock(
+                            destinations = destinations,
+                            selectedId = selectedId,
+                            onSelect = onSelect,
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                        )
+                    }
                 }
             } else {
                 Row(modifier = Modifier.fillMaxSize()) {
-                    when (spec.widthClass) {
-                        RavenWindowWidthClass.LARGE -> DesktopNavSidebar(destinations, selectedId, onSelect, railHeader)
-                        RavenWindowWidthClass.EXPANDED -> SideNavRail(destinations, selectedId, onSelect, extended = true, railHeader)
-                        else -> SideNavRail(destinations, selectedId, onSelect, extended = false, railHeader)
+                    if (showNavigation) {
+                        when (spec.widthClass) {
+                            RavenWindowWidthClass.LARGE -> DesktopNavSidebar(destinations, selectedId, onSelect, railHeader)
+                            RavenWindowWidthClass.EXPANDED -> SideNavRail(destinations, selectedId, onSelect, extended = true, railHeader)
+                            else -> SideNavRail(destinations, selectedId, onSelect, extended = false, railHeader)
+                        }
                     }
                     Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         topBar?.invoke()
@@ -104,33 +122,49 @@ fun RavenNavigationScaffold(
 }
 
 @Composable
-private fun CompactBottomBar(
+private fun CompactFloatingDock(
     destinations: List<RavenNavDestination>,
     selectedId: String,
     onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = Modifier
+    val colors = LocalRavenColors.current
+    Box(
+        modifier = modifier
             .fillMaxWidth()
-            .ravenFrostedSurface(
-                shape = RectangleShape,
-                variant = RavenGlassVariant.Regular,
-                tier = RavenMaterialTier.THICK,
-                borderWidth = 0.dp,
-            )
-            .heightIn(min = 64.dp)
-            .padding(horizontal = RavenSpacing.Inline, vertical = RavenSpacing.Tight),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = RavenSpacing.ScreenHorizontal, vertical = RavenSpacing.Item),
+        contentAlignment = Alignment.Center,
     ) {
-        destinations.forEach { dest ->
-            VerticalNavItem(
-                destination = dest,
-                selected = dest.id == selectedId,
-                showLabel = true,
-                onClick = { onSelect(dest.id) },
-                modifier = Modifier.weight(1f),
-            )
+        RavenOpticalSurface(
+            shape = RavenShapes.CapsuleShape,
+            variant = RavenGlassVariant.Regular,
+            tier = RavenMaterialTier.THICK,
+            cornerRadius = RavenShapes.DialogRadius,
+            borderColor = colors.hairline.copy(alpha = 0.55f),
+            borderWidth = 1.dp,
+            modifier = Modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .shadow(elevation = 12.dp, shape = RavenShapes.CapsuleShape, clip = false),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 60.dp)
+                    .padding(horizontal = RavenSpacing.Inline, vertical = RavenSpacing.Tight),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                destinations.forEach { dest ->
+                    VerticalNavItem(
+                        destination = dest,
+                        selected = dest.id == selectedId,
+                        showLabel = true,
+                        onClick = { onSelect(dest.id) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
         }
     }
 }
@@ -144,25 +178,33 @@ private fun SideNavRail(
     header: (@Composable ColumnScope.() -> Unit)?,
 ) {
     val colors = LocalRavenColors.current
-    Column(
-        modifier = Modifier
-            .width(if (extended) 96.dp else 72.dp)
-            .fillMaxHeight()
-            .background(colors.surface1)
-            .padding(vertical = RavenSpacing.GridRow, horizontal = RavenSpacing.Tight),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
-    ) {
-        header?.invoke(this)
-        destinations.forEach { dest ->
-            VerticalNavItem(
-                destination = dest,
-                selected = dest.id == selectedId,
-                showLabel = extended,
-                onClick = { onSelect(dest.id) },
-                modifier = Modifier.fillMaxWidth(),
-            )
+    Row(modifier = Modifier.fillMaxHeight()) {
+        Column(
+            modifier = Modifier
+                .width(if (extended) 92.dp else 72.dp)
+                .fillMaxHeight()
+                .background(colors.surface1)
+                .padding(vertical = RavenSpacing.GridRow, horizontal = RavenSpacing.Tight),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
+        ) {
+            header?.invoke(this)
+            destinations.forEach { dest ->
+                VerticalNavItem(
+                    destination = dest,
+                    selected = dest.id == selectedId,
+                    showLabel = extended,
+                    onClick = { onSelect(dest.id) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .fillMaxHeight()
+                .background(colors.hairline.copy(alpha = 0.35f)),
+        )
     }
 }
 
@@ -174,23 +216,31 @@ private fun DesktopNavSidebar(
     header: (@Composable ColumnScope.() -> Unit)?,
 ) {
     val colors = LocalRavenColors.current
-    Column(
-        modifier = Modifier
-            .width(220.dp)
-            .fillMaxHeight()
-            .background(colors.surface1)
-            .padding(horizontal = RavenSpacing.Item, vertical = RavenSpacing.GridRow),
-        verticalArrangement = Arrangement.spacedBy(RavenSpacing.Tight),
-    ) {
-        header?.invoke(this)
-        if (header != null) Spacer(Modifier.height(RavenSpacing.Inline))
-        destinations.forEach { dest ->
-            SidebarNavRow(
-                destination = dest,
-                selected = dest.id == selectedId,
-                onClick = { onSelect(dest.id) },
-            )
+    Row(modifier = Modifier.fillMaxHeight()) {
+        Column(
+            modifier = Modifier
+                .width(220.dp)
+                .fillMaxHeight()
+                .background(colors.surface1)
+                .padding(horizontal = RavenSpacing.Item, vertical = RavenSpacing.GridRow),
+            verticalArrangement = Arrangement.spacedBy(RavenSpacing.Tight),
+        ) {
+            header?.invoke(this)
+            if (header != null) Spacer(Modifier.height(RavenSpacing.Inline))
+            destinations.forEach { dest ->
+                SidebarNavRow(
+                    destination = dest,
+                    selected = dest.id == selectedId,
+                    onClick = { onSelect(dest.id) },
+                )
+            }
         }
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .fillMaxHeight()
+                .background(colors.hairline.copy(alpha = 0.35f)),
+        )
     }
 }
 
@@ -203,21 +253,24 @@ private fun VerticalNavItem(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
+    val motionReduced = LocalMotionReduced.current
     var focused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
-    val tint = if (selected) colors.brandText else colors.inkSecondary
-    val pillColor = when {
+    val targetTint = if (selected) colors.brandText else colors.inkSecondary
+    val targetPill = when {
         selected -> colors.interactiveSelect
         hovered -> colors.interactiveHover
         else -> Color.Transparent
     }
+    val tint = if (motionReduced) targetTint else animateColorAsState(targetTint, tween(RavenDuration.Chip)).value
+    val pillColor = if (motionReduced) targetPill else animateColorAsState(targetPill, tween(RavenDuration.Chip)).value
     Column(
         modifier = modifier
             .ravenTouchTarget(48.dp)
             .onFocusChanged { focused = it.isFocused }
-            .ravenFocusRing(focused = focused, shape = RavenShapes.ControlShape)
-            .clip(RavenShapes.ControlShape)
+            .ravenFocusRing(focused = focused, shape = RavenShapes.CapsuleShape)
+            .clip(RavenShapes.CapsuleShape)
             .hoverable(interactionSource)
             .clickable(
                 interactionSource = interactionSource,
@@ -243,6 +296,15 @@ private fun VerticalNavItem(
                 tint = tint,
                 size = 22.dp,
             )
+            if (destination.badgeCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(6.dp)
+                        .clip(RavenShapes.PillShape)
+                        .background(colors.brandFill),
+                )
+            }
         }
         if (showLabel) {
             Text(
@@ -263,23 +325,26 @@ private fun SidebarNavRow(
     onClick: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    val motionReduced = LocalMotionReduced.current
     var focused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
-    val bgColor = when {
+    val targetBg = when {
         selected -> colors.interactiveSelect
         hovered -> colors.interactiveHover
         else -> Color.Transparent
     }
-    val tint = if (selected) colors.brandText else colors.inkPrimary
+    val targetTint = if (selected) colors.brandText else colors.inkPrimary
+    val bgColor = if (motionReduced) targetBg else animateColorAsState(targetBg, tween(RavenDuration.Chip)).value
+    val tint = if (motionReduced) targetTint else animateColorAsState(targetTint, tween(RavenDuration.Chip)).value
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 44.dp)
             .ravenTouchTarget(48.dp)
             .onFocusChanged { focused = it.isFocused }
-            .ravenFocusRing(focused = focused, shape = RavenShapes.ControlShape)
-            .clip(RavenShapes.ControlShape)
+            .ravenFocusRing(focused = focused, shape = RavenShapes.CapsuleShape)
+            .clip(RavenShapes.CapsuleShape)
             .background(bgColor)
             .hoverable(interactionSource)
             .clickable(

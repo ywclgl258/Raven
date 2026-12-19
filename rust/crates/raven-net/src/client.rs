@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -6,8 +6,46 @@ use reqwest::header::{
     HeaderMap, HeaderName, HeaderValue, CONTENT_LENGTH, CONTENT_TYPE, LOCATION, REFERER,
 };
 use reqwest::redirect::Policy;
-use reqwest::{Certificate, Client, Method, Response};
+use reqwest::{Certificate, Client, Method, Proxy, Response};
 use url::Url;
+
+/// Runtime-updatable system HTTP proxy configuration (for Android `ConnectivityManager.getDefaultProxy()`
+/// and Windows/VPN environments where env vars like `HTTPS_PROXY` are unset).
+#[derive(Debug, Clone)]
+pub struct DynamicProxyConfig {
+    pub proxy_url: Url,
+    pub bypass_hosts: Vec<String>,
+}
+
+/// Returns `true` when `host` matches any OS proxy bypass pattern (exact host, `*.domain` /
+/// `*domain` suffix, `.domain` suffix, or IP prefix wildcard like `127.*` / `192.168.*`).
+pub fn should_bypass_proxy(host: &str, patterns: &[String]) -> bool {
+    let normalized = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if normalized.is_empty() {
+        return false;
+    }
+    patterns.iter().any(|raw| {
+        let pat = raw.trim().to_ascii_lowercase();
+        if pat.is_empty() {
+            return false;
+        }
+        if let Some(prefix) = pat.strip_suffix('*') {
+            return !prefix.is_empty() && normalized.starts_with(prefix);
+        }
+        if let Some(suffix) = pat.strip_prefix("*.") {
+            return !suffix.is_empty()
+                && (normalized == suffix || normalized.ends_with(&format!(".{suffix}")));
+        }
+        if let Some(suffix) = pat.strip_prefix('*') {
+            return !suffix.is_empty() && normalized.ends_with(suffix);
+        }
+        if let Some(suffix) = pat.strip_prefix('.') {
+            return !suffix.is_empty()
+                && (normalized == suffix || normalized.ends_with(&format!(".{suffix}")));
+        }
+        normalized == pat
+    })
+}
 
 use crate::dns::Ipv4FirstResolver;
 use crate::error::NetError;
@@ -171,16 +209,16 @@ struct ProfileConfig {
 fn profile_config(profile: ClientProfile) -> ProfileConfig {
     match profile {
         ClientProfile::Page => ProfileConfig {
-            connect_timeout: Duration::from_secs(5),
-            read_timeout: Duration::from_secs(12),
-            call_timeout: Some(Duration::from_secs(25)),
+            connect_timeout: Duration::from_secs(10),
+            read_timeout: Duration::from_secs(15),
+            call_timeout: Some(Duration::from_secs(30)),
             follow_redirects: true,
             no_proxy: false,
         },
         ClientProfile::Api => ProfileConfig {
-            connect_timeout: Duration::from_secs(5),
+            connect_timeout: Duration::from_secs(10),
             read_timeout: Duration::from_secs(15),
-            call_timeout: Some(Duration::from_secs(25)),
+            call_timeout: Some(Duration::from_secs(30)),
             follow_redirects: true,
             no_proxy: false,
         },
@@ -233,6 +271,7 @@ fn build_client(
     cfg: ProfileConfig,
     isrg_cert: &Certificate,
     resolver: Arc<Ipv4FirstResolver>,
+    dynamic_proxy: Arc<RwLock<Option<DynamicProxyConfig>>>,
     force_no_redirect: bool,
 ) -> Result<Client, NetError> {
     let mut builder = Client::builder()
@@ -251,6 +290,16 @@ fn build_client(
     }
     if cfg.no_proxy {
         builder = builder.no_proxy();
+    } else {
+        builder = builder.proxy(Proxy::custom(move |url| {
+            let guard = dynamic_proxy.read().ok()?;
+            let proxy_cfg = guard.as_ref()?;
+            let host = url.host_str().unwrap_or_default();
+            if should_bypass_proxy(host, &proxy_cfg.bypass_hosts) {
+                return None;
+            }
+            Some(proxy_cfg.proxy_url.clone())
+        }));
     }
 
     builder
@@ -265,6 +314,7 @@ fn build_client(
 /// cookie management is strictly owned by [`crate::cookie_jar::SiteCookieJar`].
 #[derive(Clone)]
 pub struct RavenHttpPool {
+    dynamic_proxy: Arc<RwLock<Option<DynamicProxyConfig>>>,
     page: Client,
     api: Client,
     image: Client,
@@ -283,28 +333,55 @@ pub struct RavenHttpPool {
 
 impl RavenHttpPool {
     /// Builds all specialized client variants with embedded ISRG Root X1, IPv4-first DNS,
-    /// system proxy inheritance (except `Lan` which uses `no_proxy()`), and profile timeouts.
+    /// dynamic system proxy support (except `Lan` which uses `no_proxy()`), and profile timeouts.
     pub fn new() -> Result<Self, NetError> {
         let isrg_cert = Certificate::from_pem(ISRG_ROOT_X1_PEM)
             .map_err(|err| NetError::Tls(format!("Failed to parse ISRG Root X1 PEM: {err}")))?;
         let resolver = Arc::new(Ipv4FirstResolver);
+        let dynamic_proxy = Arc::new(RwLock::new(None));
 
         Ok(Self {
-            page: build_client(profile_config(ClientProfile::Page), &isrg_cert, Arc::clone(&resolver), false)?,
-            api: build_client(profile_config(ClientProfile::Api), &isrg_cert, Arc::clone(&resolver), false)?,
-            image: build_client(profile_config(ClientProfile::Image), &isrg_cert, Arc::clone(&resolver), false)?,
-            media: build_client(profile_config(ClientProfile::Media), &isrg_cert, Arc::clone(&resolver), false)?,
-            probe: build_client(profile_config(ClientProfile::Probe), &isrg_cert, Arc::clone(&resolver), true)?,
-            lan: build_client(profile_config(ClientProfile::Lan), &isrg_cert, Arc::clone(&resolver), true)?,
-            external_api: build_client(profile_config(ClientProfile::ExternalApi), &isrg_cert, Arc::clone(&resolver), false)?,
-            external_download: build_client(profile_config(ClientProfile::ExternalDownload), &isrg_cert, Arc::clone(&resolver), false)?,
-            page_no_redirect: build_client(profile_config(ClientProfile::Page), &isrg_cert, Arc::clone(&resolver), true)?,
-            api_no_redirect: build_client(profile_config(ClientProfile::Api), &isrg_cert, Arc::clone(&resolver), true)?,
-            image_no_redirect: build_client(profile_config(ClientProfile::Image), &isrg_cert, Arc::clone(&resolver), true)?,
-            media_no_redirect: build_client(profile_config(ClientProfile::Media), &isrg_cert, Arc::clone(&resolver), true)?,
-            external_api_no_redirect: build_client(profile_config(ClientProfile::ExternalApi), &isrg_cert, Arc::clone(&resolver), true)?,
-            external_download_no_redirect: build_client(profile_config(ClientProfile::ExternalDownload), &isrg_cert, Arc::clone(&resolver), true)?,
+            page: build_client(profile_config(ClientProfile::Page), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), false)?,
+            api: build_client(profile_config(ClientProfile::Api), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), false)?,
+            image: build_client(profile_config(ClientProfile::Image), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), false)?,
+            media: build_client(profile_config(ClientProfile::Media), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), false)?,
+            probe: build_client(profile_config(ClientProfile::Probe), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), true)?,
+            lan: build_client(profile_config(ClientProfile::Lan), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), true)?,
+            external_api: build_client(profile_config(ClientProfile::ExternalApi), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), false)?,
+            external_download: build_client(profile_config(ClientProfile::ExternalDownload), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), false)?,
+            page_no_redirect: build_client(profile_config(ClientProfile::Page), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), true)?,
+            api_no_redirect: build_client(profile_config(ClientProfile::Api), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), true)?,
+            image_no_redirect: build_client(profile_config(ClientProfile::Image), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), true)?,
+            media_no_redirect: build_client(profile_config(ClientProfile::Media), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), true)?,
+            external_api_no_redirect: build_client(profile_config(ClientProfile::ExternalApi), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), true)?,
+            external_download_no_redirect: build_client(profile_config(ClientProfile::ExternalDownload), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), true)?,
+            dynamic_proxy,
         })
+    }
+
+    /// Updates or clears the runtime OS proxy applied to all non-LAN clients without rebuilding them.
+    pub fn set_system_proxy(
+        &self,
+        proxy_url: Option<&str>,
+        bypass_hosts: Vec<String>,
+    ) -> Result<(), NetError> {
+        let next = match proxy_url.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(raw) => {
+                let parsed = Url::parse(raw)
+                    .map_err(|err| NetError::ClientBuild(format!("Invalid proxy URL '{raw}': {err}")))?;
+                Some(DynamicProxyConfig {
+                    proxy_url: parsed,
+                    bypass_hosts,
+                })
+            }
+            None => None,
+        };
+        let mut guard = self
+            .dynamic_proxy
+            .write()
+            .map_err(|_| NetError::ClientBuild("Dynamic proxy lock poisoned".to_owned()))?;
+        *guard = next;
+        Ok(())
     }
 
     /// Returns the shared pre-built client for `profile`.
@@ -437,5 +514,40 @@ pub async fn execute_with_redirect_guard(
 
         current_url = next_url;
         redirects_followed += 1;
+    }
+}
+
+#[cfg(test)]
+mod proxy_tests {
+    use super::*;
+
+    #[test]
+    fn should_bypass_proxy_matches_exact_wildcard_and_ip_prefixes() {
+        let patterns = vec![
+            "localhost".to_owned(),
+            "*.local".to_owned(),
+            "*zhihu.com".to_owned(),
+            "127.*".to_owned(),
+            "192.168.*".to_owned(),
+            ".internal.lan".to_owned(),
+        ];
+        assert!(should_bypass_proxy("localhost", &patterns));
+        assert!(should_bypass_proxy("my-nas.local", &patterns));
+        assert!(should_bypass_proxy("www.zhihu.com", &patterns));
+        assert!(should_bypass_proxy("zhihu.com", &patterns));
+        assert!(should_bypass_proxy("127.0.0.1", &patterns));
+        assert!(should_bypass_proxy("192.168.1.20", &patterns));
+        assert!(should_bypass_proxy("api.internal.lan", &patterns));
+        assert!(!should_bypass_proxy("4kup.net", &patterns));
+        assert!(!should_bypass_proxy("api.asmr-200.com", &patterns));
+    }
+
+    #[test]
+    fn set_system_proxy_accepts_clears_and_rejects_invalid_url() {
+        let pool = RavenHttpPool::new().expect("pool");
+        pool.set_system_proxy(Some("http://127.0.0.1:7890"), vec!["localhost".to_owned()])
+            .expect("set valid proxy");
+        pool.set_system_proxy(None, Vec::new()).expect("clear proxy");
+        assert!(pool.set_system_proxy(Some("not-a-valid-url"), Vec::new()).is_err());
     }
 }

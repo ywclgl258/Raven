@@ -161,6 +161,7 @@ private fun SettingsHeader(state: SettingsUiState, isTwoPane: Boolean, onBack: (
     RavenTopBar(
         title = if (showBack) state.selectedSection.label else "设置",
         subtitle = if (showBack) state.selectedSection.subtitle else "偏好、隐私、存储与同步",
+        largeTitle = !showBack,
         navigationIcon = if (showBack) RavenIcons.Back else null,
         navigationDescription = if (showBack) "返回设置列表" else null,
         onNavigationClick = if (showBack) onBack else null,
@@ -190,9 +191,14 @@ private fun SettingsSectionList(
     onSelect: (SettingsSection) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val bottomInset = if (LocalRavenBreakpointSpec.current.widthClass == RavenWindowWidthClass.COMPACT) {
+        96.dp
+    } else {
+        RavenSpacing.PageBottom
+    }
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(vertical = RavenSpacing.Inline),
+        contentPadding = PaddingValues(top = RavenSpacing.Inline, bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
     ) {
         items(SettingsSection.entries, key = { it.name }) { section ->
@@ -252,9 +258,14 @@ private fun GeneralSettingsPane(
     modifier: Modifier = Modifier,
 ) {
     var defaultSite by remember(state.general.defaultSiteId) { mutableStateOf(state.general.defaultSiteId) }
+    val bottomInset = if (LocalRavenBreakpointSpec.current.widthClass == RavenWindowWidthClass.COMPACT) {
+        96.dp
+    } else {
+        RavenSpacing.PageBottom
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = RavenSpacing.Inline),
+        contentPadding = PaddingValues(top = RavenSpacing.Inline, bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
     ) {
         item { RavenSectionHeader(title = "外观与体验", subtitle = "遵循 HarmonyOS v5.0 视觉规范") }
@@ -298,9 +309,14 @@ private fun ThemeModeSelector(selected: RavenThemeMode, onSelect: (RavenThemeMod
 @Composable
 private fun AboutSettingsPane(modifier: Modifier = Modifier) {
     val colors = LocalRavenColors.current
+    val bottomInset = if (LocalRavenBreakpointSpec.current.widthClass == RavenWindowWidthClass.COMPACT) {
+        96.dp
+    } else {
+        RavenSpacing.PageBottom
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = RavenSpacing.Inline),
+        contentPadding = PaddingValues(top = RavenSpacing.Inline, bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
     ) {
         item { RavenSectionHeader(title = "关于 Raven v2", subtitle = "Kotlin Multiplatform + Rust Core") }

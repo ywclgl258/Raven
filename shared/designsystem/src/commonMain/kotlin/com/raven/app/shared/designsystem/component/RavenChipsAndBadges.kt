@@ -1,5 +1,7 @@
 package com.raven.app.shared.designsystem.component
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,7 +30,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.shared.designsystem.theme.LocalMotionReduced
 import com.raven.app.shared.designsystem.theme.LocalRavenColors
+import com.raven.app.shared.designsystem.theme.RavenDuration
 import com.raven.app.shared.designsystem.theme.RavenShapes
 import com.raven.app.shared.designsystem.theme.RavenSpacing
 import com.raven.app.shared.designsystem.theme.tabular
@@ -43,8 +47,9 @@ enum class RavenStatusTone {
 }
 
 /**
- * Canonical HarmonyOS v5.0 capsule filter chip with `controlStroke`, `48dp` hit target,
- * hover feedback on Desktop, and keyboard focus ring.
+ * Canonical HarmonyOS v5.0 borderless tonal capsule filter chip with `48dp` hit target,
+ * subtle animated selection state (honoring [LocalMotionReduced]), hover feedback on Desktop,
+ * and keyboard focus ring.
  */
 @Composable
 fun RavenFilterChip(
@@ -56,29 +61,36 @@ fun RavenFilterChip(
     leadingIcon: ImageVector? = null,
 ) {
     val colors = LocalRavenColors.current
+    val motionReduced = LocalMotionReduced.current
     var focused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
-    val containerColor = when {
-        selected -> colors.interactiveSelect
+    val targetContainer = when {
+        selected -> colors.brandFill
         hovered && enabled -> colors.surface3
         else -> colors.surface2
     }
-    val borderColor = when {
-        selected -> colors.brand
-        enabled -> colors.controlStroke
-        else -> colors.hairline
-    }
-    val inkColor = when {
+    val targetInk = when {
         !enabled -> colors.inkTertiary
-        selected -> colors.brandText
+        selected -> colors.onBrandFill
         else -> colors.inkPrimary
     }
+    val containerColor = if (motionReduced) {
+        targetContainer
+    } else {
+        animateColorAsState(targetContainer, tween(RavenDuration.Chip)).value
+    }
+    val inkColor = if (motionReduced) {
+        targetInk
+    } else {
+        animateColorAsState(targetInk, tween(RavenDuration.Chip)).value
+    }
+    val border = if (hovered && enabled && !selected) BorderStroke(1.dp, colors.hairline) else null
 
     Surface(
         shape = RavenShapes.CapsuleShape,
         color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
+        border = border,
         modifier = modifier
             .heightIn(min = 36.dp)
             .ravenTouchTarget(48.dp)
@@ -96,7 +108,7 @@ fun RavenFilterChip(
             .semantics { this.selected = selected },
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = RavenSpacing.Item, vertical = RavenSpacing.Inline),
+            modifier = Modifier.padding(horizontal = RavenSpacing.GridRow, vertical = RavenSpacing.Inline),
             horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Tight),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -105,7 +117,7 @@ fun RavenFilterChip(
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelLarge,
                 color = inkColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

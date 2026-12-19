@@ -36,6 +36,7 @@ dependencies {
 val stagedDesktopResources = layout.buildDirectory.dir("desktopAppResources")
 val rustDesktopDll = rootProject.file("shared/core-bridge/build/native/desktop/win32-x86-64/raven_core.dll")
 val sampleEchoWasm = rootProject.file("shared/core-bridge/build/generated/wasm/sample_echo.wasm")
+val stagedWasmPluginsDir = rootProject.file("shared/core-bridge/build/generated/wasm-plugins/v2-plugins")
 val explicitMpvDll = providers.gradleProperty("raven.mpvDll").orNull?.let { file(it) }
 val defaultMpvDll = project.file("native/mpv-2.dll")
 
@@ -50,7 +51,12 @@ val stageDesktopNativeResources by tasks.registering(Sync::class) {
     if (mpvCandidate != null) {
         from(mpvCandidate)
     }
-    if (sampleEchoWasm.isFile) {
+    if (stagedWasmPluginsDir.isDirectory && stagedWasmPluginsDir.listFiles { f -> f.extension == "wasm" }.orEmpty().isNotEmpty()) {
+        from(stagedWasmPluginsDir) {
+            include("*.wasm", "manifest.sha256")
+            into("plugins")
+        }
+    } else if (sampleEchoWasm.isFile) {
         from(sampleEchoWasm) { into("plugins") }
     }
 }

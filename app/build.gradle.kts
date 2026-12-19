@@ -158,10 +158,12 @@ android {
         sourceSets.named("androidTest") { assets.directories.add(folder) }
     }
 
-    // Package prebuilt libraven_core.so ABIs produced by scripts/build-rust-core.ps1 -Android.
+    // Package prebuilt libraven_core.so ABIs produced by scripts/build-rust-core.ps1 -Android
+    // and all 40 staged WASM plugins produced by scripts/stage-wasm-plugins.ps1.
     // Release builds remain restricted to arm64-v8a via buildTypes.release.ndk.abiFilters.
     sourceSets.named("main") {
         jniLibs.directories.add(rootProject.file("shared/core-bridge/build/native/android/jniLibs").path)
+        assets.directories.add(rootProject.file("shared/core-bridge/build/generated/wasm-plugins").path)
     }
 
     val r8Smoke = providers.gradleProperty("raven.r8Smoke").orNull == "true"

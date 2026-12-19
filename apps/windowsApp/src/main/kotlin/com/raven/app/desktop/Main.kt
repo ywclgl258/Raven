@@ -1,5 +1,6 @@
 package com.raven.app.desktop
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -25,6 +26,7 @@ import com.raven.app.shared.bridge.port.AuthBrowserPhase
 import com.raven.app.shared.bridge.port.AuthBrowserResult
 import com.raven.app.shared.player.state.PlayerStateHolder
 import com.raven.app.shared.player.state.ProxyStreamRegistrar
+import com.raven.app.shared.ui.LocalRavenPluginCatalog
 import com.raven.app.shared.ui.RavenTopTab
 import com.raven.app.shared.ui.RavenV2Shell
 import com.raven.app.shared.ui.buildPlayerActions
@@ -58,8 +60,8 @@ fun main() = application {
     val playerState by playerHolder.state.collectAsState()
 
     LaunchedEffect(runtime) {
-        runtime.startServices()
-        pluginCount = runtime.loadedPlugins.size
+        runtime.startServicesLazy()
+        pluginCount = runtime.discoveredPluginCount()
         proxyPort = runtime.proxyPort
     }
 
@@ -111,53 +113,55 @@ fun main() = application {
             }
         }
 
-        RavenV2Shell(
-            bridge = runtime.bridge,
-            fileSystemPort = fileSystemPort,
-            imageLoader = runtime.imageLoader,
-            activeTab = activeTab,
-            onSelectTab = { activeTab = it },
-            bossKeyLocked = bossKeyLocked,
-            onUnlockBossKey = {
-                bossKey.unlock()
-                bossKeyLocked = false
-            },
-            statusBanner = statusBanner,
-            onDismissBanner = { statusBanner = null },
-            onOpenSiteAuth = { siteId ->
-                authSiteId = siteId
-                authPhase = AuthBrowserPhase.FORUM
-                authMessage = null
-            },
-            playerPort = runtime.playerPort,
-            playerHolderOverride = playerHolder,
-            desktopTitleBar = {
-                WindowsTitleBar(
-                    loadedPluginCount = pluginCount,
-                    proxyPort = proxyPort,
-                    isMaximized = windowState.placement == WindowPlacement.Maximized,
-                    bossKeyLocked = bossKeyLocked,
-                    onToggleBossKey = { bossKeyLocked = bossKey.toggle() },
-                    onOpenAuth = {
-                        authSiteId = "ehentai"
-                        authPhase = AuthBrowserPhase.FORUM
-                        authMessage = null
-                    },
-                    onMinimize = { windowState.isMinimized = true },
-                    onToggleMaximize = {
-                        windowState.placement = if (windowState.placement == WindowPlacement.Maximized) {
-                            WindowPlacement.Floating
-                        } else {
-                            WindowPlacement.Maximized
-                        }
-                    },
-                    onClose = {
-                        runtime.close()
-                        exitApplication()
-                    },
-                )
-            },
-        )
+        CompositionLocalProvider(LocalRavenPluginCatalog provides runtime.buildLazyPluginCatalog()) {
+            RavenV2Shell(
+                bridge = runtime.bridge,
+                fileSystemPort = fileSystemPort,
+                imageLoader = runtime.imageLoader,
+                activeTab = activeTab,
+                onSelectTab = { activeTab = it },
+                bossKeyLocked = bossKeyLocked,
+                onUnlockBossKey = {
+                    bossKey.unlock()
+                    bossKeyLocked = false
+                },
+                statusBanner = statusBanner,
+                onDismissBanner = { statusBanner = null },
+                onOpenSiteAuth = { siteId ->
+                    authSiteId = siteId
+                    authPhase = AuthBrowserPhase.FORUM
+                    authMessage = null
+                },
+                playerPort = runtime.playerPort,
+                playerHolderOverride = playerHolder,
+                desktopTitleBar = {
+                    WindowsTitleBar(
+                        loadedPluginCount = pluginCount,
+                        proxyPort = proxyPort,
+                        isMaximized = windowState.placement == WindowPlacement.Maximized,
+                        bossKeyLocked = bossKeyLocked,
+                        onToggleBossKey = { bossKeyLocked = bossKey.toggle() },
+                        onOpenAuth = {
+                            authSiteId = "ehentai"
+                            authPhase = AuthBrowserPhase.FORUM
+                            authMessage = null
+                        },
+                        onMinimize = { windowState.isMinimized = true },
+                        onToggleMaximize = {
+                            windowState.placement = if (windowState.placement == WindowPlacement.Maximized) {
+                                WindowPlacement.Floating
+                            } else {
+                                WindowPlacement.Maximized
+                            }
+                        },
+                        onClose = {
+                            runtime.close()
+                            exitApplication()
+                        },
+                    )
+                },
+            )
+        }
 
         authSiteId?.let { siteId ->
             WindowsSiteAuthDialog(

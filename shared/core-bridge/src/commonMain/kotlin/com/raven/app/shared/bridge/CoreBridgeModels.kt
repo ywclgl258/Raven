@@ -80,3 +80,79 @@ data class MigrationSummaryModel(
     val verifiedSha256: Boolean,
     val galleryDirsCompleted: Long,
 )
+
+data class SiteMediaCardModel(
+    val siteId: String,
+    val id: String,
+    val title: String,
+    val url: String,
+    val coverUrl: String,
+    val kind: String,
+    val subtitle: String? = null,
+    val durationSeconds: Int? = null,
+    val pageCount: Int? = null,
+    val tags: List<String> = emptyList(),
+)
+
+data class SiteHomeSectionModel(
+    val id: String,
+    val title: String,
+    val items: List<SiteMediaCardModel>,
+)
+
+data class SiteHomeFeedModel(
+    val sections: List<SiteHomeSectionModel>,
+    val hasMore: Boolean,
+)
+
+data class SiteFeedPageModel(
+    val items: List<SiteMediaCardModel>,
+    val page: Int,
+    val hasNext: Boolean,
+)
+
+data class SiteVideoStreamModel(
+    val label: String,
+    val url: String,
+    val qualityHeight: Int? = null,
+    val mimeType: String? = null,
+    val isHls: Boolean = false,
+    val headersJson: String = "{}",
+)
+
+data class SiteSubtitleTrackModel(
+    val label: String,
+    val language: String,
+    val url: String,
+    val mimeType: String? = null,
+)
+
+data class SiteVideoDetailModel(
+    val item: SiteMediaCardModel,
+    val description: String,
+    val authors: List<String>,
+    val streams: List<SiteVideoStreamModel>,
+    val subtitles: List<SiteSubtitleTrackModel>,
+)
+
+data class SiteGalleryPageRefModel(
+    val index: Int,
+    val pageUrl: String,
+    val thumbnailUrl: String? = null,
+)
+
+data class SiteGalleryDetailModel(
+    val item: SiteMediaCardModel,
+    val description: String,
+    val authors: List<String>,
+    val pages: List<SiteGalleryPageRefModel>,
+    val totalPages: Int,
+)
+
+data class SiteGalleryPageInfoModel(
+    val index: Int,
+    val pageUrl: String,
+    val imageUrl: String,
+    val originalUrl: String? = null,
+    val headersJson: String = "{}",
+)

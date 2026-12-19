@@ -60,6 +60,7 @@ class V2UpgradeCompatibilityAndroidTest {
             assertEquals(21, health.dbUserVersion)
             assertTrue(health.sqliteVersion.isNotBlank())
             assertTrue(bridge.hasVaultPort())
+            assertEquals(40, context.assets.list("v2-plugins")?.count { it.endsWith(".wasm") } ?: 0)
 
             val nineSites = listOf(
                 "ehentai", "exhentai", "hanime1", "jmcomic", "nhentai",

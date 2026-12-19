@@ -10,8 +10,13 @@ import com.raven.app.shared.bridge.port.WindowsDpapiVaultPort
 import com.raven.app.shared.browse.image.BridgeImagePostProcessor
 import com.raven.app.shared.browse.image.RavenImageBytesLoader
 import com.raven.app.shared.browse.image.buildRavenImageLoader
+import com.raven.app.shared.browse.model.BrowseMediaKind
+import com.raven.app.shared.browse.model.BrowseSiteTab
+import com.raven.app.shared.ui.RavenLazyPluginCatalog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.URI
@@ -19,8 +24,6 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.file.Path
-
-private val PILOT_PLUGIN_IDS = listOf("hanime1", "ehentai", "jmcomic", "asmr100", "linovelib")
 
 /** Resolved Windows runtime directories under `%LOCALAPPDATA%\Raven\` (or custom test root). */
 data class DesktopPaths(
@@ -63,6 +66,9 @@ class DesktopRuntime(
     val imageLoader: ImageLoader,
     val playerPort: WindowsLibMpvPlayerPort = WindowsLibMpvPlayerPort(),
 ) : AutoCloseable {
+    private val pluginLoadMutex = Mutex()
+    private var pluginFilesById: Map<String, File> = emptyMap()
+
     var proxyPort: Int? = null
         private set
 
@@ -73,6 +79,36 @@ class DesktopRuntime(
         loadedPlugins = loadAvailablePlugins(bridge, pluginSearchDirs)
         val status = bridge.startMediaProxy()
         proxyPort = if (status.running) status.port else null
+    }
+
+    suspend fun startServicesLazy(pluginSearchDirs: List<File> = defaultPluginSearchDirs()) {
+        pluginFilesById = discoverPluginFiles(pluginSearchDirs)
+        val status = bridge.startMediaProxy()
+        proxyPort = if (status.running) status.port else null
+    }
+
+    fun discoveredPluginCount(): Int = pluginFilesById.size.coerceAtLeast(loadedPlugins.size)
+
+    fun buildLazyPluginCatalog(): RavenLazyPluginCatalog = RavenLazyPluginCatalog(
+        sites = pluginFilesById.keys.sorted().map { id ->
+            BrowseSiteTab(id = id, name = id, primaryKind = BrowseMediaKind.COMIC)
+        },
+        ensureLoaded = ::ensurePluginLoaded,
+    )
+
+    suspend fun ensurePluginLoaded(siteId: String) = pluginLoadMutex.withLock {
+        if (bridge.listPlugins().any { it.id == siteId }) return@withLock
+        val wasmFile = pluginFilesById[siteId] ?: return@withLock
+        withContext(Dispatchers.IO) {
+            try {
+                bridge.loadWasmPlugin(wasmFile.readBytes())
+                loadedPlugins = bridge.listPlugins()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                System.err.println("Failed to lazy-load plugin $siteId from ${wasmFile.absolutePath}: ${e.message}")
+            }
+        }
     }
 
     override fun close() {
@@ -102,28 +138,44 @@ class DesktopRuntime(
 
         fun defaultPluginSearchDirs(): List<File> = listOf(
             File("plugins"),
+            File("shared/core-bridge/build/generated/wasm-plugins/v2-plugins"),
+            File("../shared/core-bridge/build/generated/wasm-plugins/v2-plugins"),
             File("rust/target/wasm32-wasip2/release"),
             File("../rust/target/wasm32-wasip2/release"),
         )
+
+        fun discoverPluginFiles(searchDirs: List<File>): Map<String, File> {
+            val found = linkedMapOf<String, File>()
+            for (dir in searchDirs) {
+                if (!dir.isDirectory) continue
+                dir.listFiles { file -> file.isFile && file.extension == "wasm" }
+                    ?.sortedBy(File::getName)
+                    ?.forEach { file -> found.putIfAbsent(file.nameWithoutExtension, file) }
+            }
+            return found
+        }
 
         suspend fun loadAvailablePlugins(
             bridge: RavenCoreBridge,
             searchDirs: List<File>,
         ): List<PluginSummaryModel> = withContext(Dispatchers.IO) {
             val loadedIds = bridge.listPlugins().mapTo(mutableSetOf()) { it.id }
-            for (siteId in PILOT_PLUGIN_IDS) {
-                if (siteId in loadedIds) continue
-                val wasmFile = searchDirs
-                    .map { File(it, "$siteId.wasm") }
-                    .firstOrNull { it.isFile }
-                    ?: continue
-                try {
-                    bridge.loadWasmPlugin(wasmFile.readBytes())
-                    loadedIds += siteId
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    System.err.println("Failed to load plugin $siteId from ${wasmFile.absolutePath}: ${e.message}")
+            for (dir in searchDirs) {
+                if (!dir.isDirectory) continue
+                val wasmFiles = dir.listFiles { file -> file.isFile && file.extension == "wasm" }
+                    ?.sortedBy(File::getName)
+                    .orEmpty()
+                for (wasmFile in wasmFiles) {
+                    val siteId = wasmFile.nameWithoutExtension
+                    if (siteId in loadedIds) continue
+                    try {
+                        bridge.loadWasmPlugin(wasmFile.readBytes())
+                        loadedIds += siteId
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        System.err.println("Failed to load plugin $siteId from ${wasmFile.absolutePath}: ${e.message}")
+                    }
                 }
             }
             if (loadedIds.isEmpty()) {

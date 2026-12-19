@@ -13,6 +13,8 @@ actual class RavenCoreBridge private constructor(
     actual fun kvPut(key: String, value: String) = delegate.kvPut(key, value)
     actual fun kvGet(key: String): String? = delegate.kvGet(key)
     actual fun listPlugins(): List<PluginSummaryModel> = delegate.listPlugins()
+    actual fun setSystemProxy(proxyUrl: String?, bypassHosts: List<String>) =
+        delegate.setSystemProxy(proxyUrl, bypassHosts)
 
     actual fun setVaultPort(vaultPort: OsVaultPort) = delegate.setVaultPort(vaultPort)
     actual fun hasVaultPort(): Boolean = delegate.hasVaultPort()
@@ -59,6 +61,24 @@ actual class RavenCoreBridge private constructor(
         delegate.loadWasmPlugin(wasmBytes)
     actual suspend fun pingPlugin(siteId: String, input: String): String =
         delegate.pingPlugin(siteId, input)
+    actual suspend fun pluginLoadHome(siteId: String, language: String): SiteHomeFeedModel =
+        delegate.pluginLoadHome(siteId, language)
+    actual suspend fun pluginSearch(
+        siteId: String,
+        query: String,
+        sort: String,
+        page: Int,
+        language: String,
+    ): SiteFeedPageModel = delegate.pluginSearch(siteId, query, sort, page, language)
+    actual suspend fun pluginLoadVideoDetail(siteId: String, url: String): SiteVideoDetailModel =
+        delegate.pluginLoadVideoDetail(siteId, url)
+    actual suspend fun pluginLoadGalleryDetail(siteId: String, url: String): SiteGalleryDetailModel =
+        delegate.pluginLoadGalleryDetail(siteId, url)
+    actual suspend fun pluginLoadGalleryPage(
+        siteId: String,
+        pageUrl: String,
+        preferOriginal: Boolean,
+    ): SiteGalleryPageInfoModel = delegate.pluginLoadGalleryPage(siteId, pageUrl, preferOriginal)
     actual suspend fun startMediaProxy(): ProxyStatusModel = delegate.startMediaProxy()
     actual suspend fun stopMediaProxy() = delegate.stopMediaProxy()
     actual suspend fun registerProxyStream(request: ProxyStreamRequest): String =

@@ -50,6 +50,11 @@ import org.koin.core.context.startKoin
  */
 class RavenApplication : Application(), SingletonImageLoader.Factory {
     private val firstFrame = CompletableDeferred<Unit>()
+    private val v1StartupGate = CompletableDeferred<Boolean>()
+
+    internal fun selectShellMode(useV2Shell: Boolean) {
+        v1StartupGate.complete(!useV2Shell)
+    }
 
     internal fun observeFirstFrame(view: View) {
         if (!firstFrame.isCompleted) {
@@ -98,6 +103,15 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
         val dispatchers = koin.get<AppDispatchers>()
 
         applicationScope.launch(dispatchers.io) {
+            // Wait for MainActivity shell selection so v1 Room (libsqlite.so) and v2 Rust
+            // (static rusqlite) never concurrently mmap raven.db-shm in the same process.
+            val runV1Startup = kotlinx.coroutines.withTimeoutOrNull(1_500L) {
+                v1StartupGate.await()
+            } ?: true
+            if (!runV1Startup) {
+                RavenLog.breadcrumb(TAG, "v2 shell active: skipping v1 Room startup")
+                return@launch
+            }
             // DB-backed and media singletons are resolved on IO so constructing Room, the site
             // registry, DownloadCoordinator, and TagDictionary never delays the first frame.
             val preferencesRepository = koin.get<PreferencesRepository>()
@@ -131,11 +145,6 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
             // anything reads AppSettings, so the app never boots with restored data + stale settings.
             suspendRunCatching { koin.get<BackupDataRepository>().recoverPendingSettings() }
                 .onFailure { RavenLog.w(TAG, "Failed to recover pending backup restore settings", it) }
-
-            launch {
-                suspendRunCatching { koin.get<com.raven.app.v2.AndroidRavenV2Runtime>().initializeIfNeeded() }
-                    .onFailure { RavenLog.w(TAG, "Failed to initialize Raven v2 runtime on startup", it) }
-            }
 
             launch(dispatchers.main) {
                 preferencesRepository.settings.collect(lockCoordinator::onSettingsLoaded)

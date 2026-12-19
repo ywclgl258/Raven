@@ -17,14 +17,16 @@ import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.raven.app.shared.designsystem.component.RavenIcon
-import com.raven.app.shared.designsystem.component.RavenShimmerBox
 import com.raven.app.shared.designsystem.icon.RavenIcons
+import com.raven.app.shared.designsystem.theme.LocalMotionReduced
 import com.raven.app.shared.designsystem.theme.LocalRavenColors
 
 /**
- * Renders a site-partitioned image via Coil 3 [AsyncImage], displaying [RavenShimmerBox] while
- * loading and a quiet themed fallback icon on decode/network failure.
+ * Renders a site-partitioned image via Coil 3 [AsyncImage] using a static tonal `surface2`
+ * placeholder instead of per-card infinite shimmer animations to keep multi-column tablet/PC
+ * scrolling lock-free at 60/120 Hz.
  */
 @Composable
 fun RavenSiteCoverImage(
@@ -37,22 +39,21 @@ fun RavenSiteCoverImage(
 ) {
     val context = LocalPlatformContext.current
     val colors = LocalRavenColors.current
+    val motionReduced = LocalMotionReduced.current
     val partitionKey = remember(request.siteId, request.url) {
         ravenImageCacheKey(request.siteId, request.url)
     }
-    val model = remember(context, request, partitionKey) {
+    val model = remember(context, request, partitionKey, motionReduced) {
         ImageRequest.Builder(context)
             .data(request)
             .memoryCacheKey(partitionKey)
             .diskCacheKey(partitionKey)
+            .crossfade(if (motionReduced) 0 else 160)
             .build()
     }
-    var loadState by remember(partitionKey) { mutableStateOf(CoverLoadState.LOADING) }
+    var loadFailed by remember(partitionKey) { mutableStateOf(false) }
 
-    Box(modifier = modifier) {
-        if (loadState == CoverLoadState.LOADING) {
-            RavenShimmerBox(modifier = Modifier.matchParentSize())
-        }
+    Box(modifier = modifier.background(colors.surface2)) {
         AsyncImage(
             model = model,
             contentDescription = contentDescription,
@@ -60,15 +61,12 @@ fun RavenSiteCoverImage(
             contentScale = contentScale,
             colorFilter = colorFilter,
             onState = { state ->
-                loadState = when (state) {
-                    is AsyncImagePainter.State.Success -> CoverLoadState.READY
-                    is AsyncImagePainter.State.Error -> CoverLoadState.ERROR
-                    else -> CoverLoadState.LOADING
-                }
+                val failed = state is AsyncImagePainter.State.Error
+                if (loadFailed != failed) loadFailed = failed
             },
             modifier = Modifier.matchParentSize(),
         )
-        if (loadState == CoverLoadState.ERROR) {
+        if (loadFailed) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -84,10 +82,4 @@ fun RavenSiteCoverImage(
             }
         }
     }
-}
-
-private enum class CoverLoadState {
-    LOADING,
-    READY,
-    ERROR,
 }

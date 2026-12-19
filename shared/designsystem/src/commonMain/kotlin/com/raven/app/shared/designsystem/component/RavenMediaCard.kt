@@ -1,6 +1,7 @@
 package com.raven.app.shared.designsystem.component
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -32,9 +34,9 @@ import com.raven.app.shared.designsystem.theme.RavenShapes
 import com.raven.app.shared.designsystem.theme.RavenSpacing
 
 /**
- * Canonical HarmonyOS v5.0 media poster card (`16dp` radius, opaque `surface1` — strictly NO
- * glass blur on content-layer cards per `DESIGN_GUIDE.md` §7). Accepts a composable [cover] slot
- * so `:shared:designsystem` stays decoupled from Coil 3.
+ * Canonical HarmonyOS v5.0 cover-first media poster card (`16dp` radius, borderless opaque
+ * `surface1` at rest — subtle stroke only on hover/focus; strictly NO glass blur on content-layer
+ * cards per `DESIGN_GUIDE.md` §7). Optional [trailingAction] keeps the cover pure artwork.
  */
 @Composable
 fun RavenMediaPosterCard(
@@ -45,18 +47,19 @@ fun RavenMediaPosterCard(
     aspectRatio: Float = 0.72f,
     badgeText: String? = null,
     footerBadgeText: String? = null,
+    trailingAction: (@Composable () -> Unit)? = null,
     cover: @Composable BoxScope.() -> Unit,
 ) {
     val colors = LocalRavenColors.current
     var focused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
-    val borderColor = if (hovered) colors.controlStroke else colors.hairline
+    val border = if (hovered || focused) BorderStroke(1.dp, colors.controlStroke) else null
 
     Surface(
         shape = RavenShapes.CardShape,
         color = colors.surface1,
-        border = BorderStroke(1.dp, borderColor),
+        border = border,
         modifier = modifier
             .fillMaxWidth()
             .onFocusChanged { focused = it.isFocused }
@@ -72,28 +75,56 @@ fun RavenMediaPosterCard(
     ) {
         Column {
             PosterCoverSlot(aspectRatio, badgeText, footerBadgeText, cover)
-            Column(
-                modifier = Modifier.padding(RavenSpacing.Item),
-                verticalArrangement = Arrangement.spacedBy(RavenSpacing.TextTight),
-            ) {
+            PosterMetadataRow(
+                title = title,
+                subtitle = subtitle,
+                trailingAction = trailingAction,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PosterMetadataRow(
+    title: String,
+    subtitle: String?,
+    trailingAction: (@Composable () -> Unit)?,
+) {
+    val colors = LocalRavenColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = RavenSpacing.Item,
+                end = if (trailingAction != null) RavenSpacing.Tight else RavenSpacing.Item,
+                top = RavenSpacing.Inline,
+                bottom = RavenSpacing.Item,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Tight),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(RavenSpacing.TextTight),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.inkPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
                 Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.inkPrimary,
-                    maxLines = 2,
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (!subtitle.isNullOrBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.inkSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
         }
+        trailingAction?.invoke()
     }
 }
 
@@ -104,10 +135,12 @@ private fun PosterCoverSlot(
     footerBadgeText: String?,
     cover: @Composable BoxScope.() -> Unit,
 ) {
+    val colors = LocalRavenColors.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(aspectRatio)
+            .background(colors.surface2)
             .clip(RavenShapes.CardShape),
     ) {
         cover()

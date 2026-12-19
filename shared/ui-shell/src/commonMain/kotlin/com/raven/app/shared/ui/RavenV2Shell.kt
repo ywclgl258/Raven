@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,8 +28,8 @@ import coil3.ImageLoader
 import com.raven.app.shared.bridge.ProxyStreamRequest
 import com.raven.app.shared.bridge.RavenCoreBridge
 import com.raven.app.shared.bridge.port.FileSystemPort
-import com.raven.app.shared.bridge.port.VideoMediaRequest
 import com.raven.app.shared.bridge.port.VideoPlayerPort
+import kotlinx.coroutines.launch
 import com.raven.app.shared.browse.data.BridgeBrowseGateway
 import com.raven.app.shared.browse.model.BrowseCardItem
 import com.raven.app.shared.browse.model.BrowseMediaKind
@@ -55,10 +56,6 @@ import com.raven.app.shared.player.state.PlayerStateHolder
 import com.raven.app.shared.player.state.ProxyStreamRegistrar
 import com.raven.app.shared.player.ui.PlayerActions
 import com.raven.app.shared.player.ui.PlayerScreen
-import com.raven.app.shared.reader.model.ReaderChapterItem
-import com.raven.app.shared.reader.model.ReaderPageItem
-import com.raven.app.shared.reader.model.ReaderWorkDetail
-import com.raven.app.shared.reader.state.ReaderGateway
 import com.raven.app.shared.reader.state.ReaderStateHolder
 import com.raven.app.shared.reader.ui.ReaderActions
 import com.raven.app.shared.reader.ui.ReaderScreen
@@ -77,40 +74,14 @@ enum class RavenTopTab(val label: String) {
     SETTINGS("设置"),
 }
 
-private class ShellReaderGateway(
-    private val selectedProvider: () -> BrowseCardItem?,
-) : ReaderGateway {
-    override suspend fun loadWork(siteId: String, workId: String, chapterId: String?): ReaderWorkDetail {
-        val card = selectedProvider()
-        val cover = card?.coverUrl.orEmpty()
-        val title = card?.title ?: workId
-        val pages = if (cover.isNotBlank()) {
-            listOf(ReaderPageItem(index = 0, url = cover))
-        } else {
-            emptyList()
-        }
-        return ReaderWorkDetail(
-            siteId = siteId,
-            workId = workId,
-            title = title,
-            chapters = listOf(ReaderChapterItem(id = "default", title = title, order = 0, pageCount = pages.size)),
-            activeChapterId = chapterId ?: "default",
-            pages = pages,
-        )
-    }
-
-    override suspend fun loadChapterPages(siteId: String, workId: String, chapterId: String): List<ReaderPageItem> =
-        loadWork(siteId, workId, chapterId).pages
-
-    override suspend fun saveProgress(siteId: String, workId: String, chapterId: String, pageIndex: Int) = Unit
-}
-
 private class ShellHolders(
     val browse: BrowseStateHolder,
     val reader: ReaderStateHolder,
     val player: PlayerStateHolder?,
     val library: LibraryStateHolder,
     val settings: SettingsStateHolder,
+    val scope: kotlinx.coroutines.CoroutineScope,
+    val ensurePluginLoaded: suspend (String) -> Unit,
 )
 
 @Composable
@@ -122,11 +93,20 @@ private fun rememberShellHolders(
     activeReaderCardProvider: () -> BrowseCardItem?,
 ): ShellHolders {
     val scope = rememberCoroutineScope()
-    val browse = remember(bridge, scope) {
-        BrowseStateHolder(BridgeBrowseGateway(bridge), scope).also { it.initialize() }
+    val lazyCatalog = LocalRavenPluginCatalog.current
+    val ensureLoaded: suspend (String) -> Unit = remember(lazyCatalog) {
+        lazyCatalog?.ensureLoaded ?: {}
     }
-    val reader = remember(scope) {
-        ReaderStateHolder(ShellReaderGateway(activeReaderCardProvider), scope)
+    val browse = remember(bridge, scope, lazyCatalog) {
+        val gateway = BridgeBrowseGateway(
+            bridge = bridge,
+            availableSitesProvider = { lazyCatalog?.sites.orEmpty() },
+            ensurePluginLoaded = ensureLoaded,
+        )
+        BrowseStateHolder(gateway, scope).also { it.initialize() }
+    }
+    val reader = remember(bridge, scope, ensureLoaded) {
+        ReaderStateHolder(BridgeReaderGateway(bridge, ensureLoaded, activeReaderCardProvider), scope)
     }
     val player = playerHolderOverride ?: remember(playerPort, bridge, scope) {
         playerPort?.let { port ->
@@ -146,8 +126,8 @@ private fun rememberShellHolders(
     val settings = remember(bridge, fileSystemPort, scope) {
         SettingsStateHolder(BridgeSettingsGateway(bridge, fileSystemPort), scope)
     }
-    return remember(browse, reader, player, library, settings) {
-        ShellHolders(browse, reader, player, library, settings)
+    return remember(browse, reader, player, library, settings, scope, ensureLoaded) {
+        ShellHolders(browse, reader, player, library, settings, scope, ensureLoaded)
     }
 }
 
@@ -191,38 +171,43 @@ fun RavenV2Shell(
         reduceTransparency = settingsState.general.reduceTransparency,
     ) {
         val colors = LocalRavenColors.current
-        Column(modifier = modifier.fillMaxSize().background(colors.canvas)) {
-            desktopTitleBar?.invoke()
-            if (bossKeyLocked) {
-                BossKeyPrivacyVeil(onUnlock = onUnlockBossKey)
-            } else {
-                statusBanner?.let { StatusBannerBar(message = it, onDismiss = onDismissBanner) }
-                ShellMainContent(
-                    activeTab = activeTab,
-                    onSelectTab = onSelectTab,
-                    holders = holders,
-                    imageLoader = imageLoader,
-                    activeReaderCard = activeReaderCard,
-                    activePlayerCard = activePlayerCard,
-                    onOpenItem = { card ->
-                        if (card.kind == BrowseMediaKind.VIDEO && holders.player != null) {
-                            activeReaderCard = null
-                            activePlayerCard = card
-                            holders.player.openMedia(VideoMediaRequest(card.url, card.title, siteId = card.siteId))
-                        } else {
+        Box(modifier = modifier.fillMaxSize().background(colors.canvas)) {
+            Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
+                desktopTitleBar?.invoke()
+                if (bossKeyLocked) {
+                    BossKeyPrivacyVeil(onUnlock = onUnlockBossKey)
+                } else {
+                    statusBanner?.let { StatusBannerBar(message = it, onDismiss = onDismissBanner) }
+                    ShellMainContent(
+                        activeTab = activeTab,
+                        onSelectTab = onSelectTab,
+                        holders = holders,
+                        imageLoader = imageLoader,
+                        activeReaderCard = activeReaderCard,
+                        activePlayerCard = activePlayerCard,
+                        onOpenItem = { card ->
+                            if (card.kind == BrowseMediaKind.VIDEO && holders.player != null) {
+                                activeReaderCard = null
+                                activePlayerCard = card
+                                holders.scope.launch {
+                                    val req = resolveLiveVideoRequest(bridge, holders.ensurePluginLoaded, card)
+                                    holders.player.openMedia(req)
+                                }
+                            } else {
+                                activePlayerCard = null
+                                activeReaderCard = card
+                                holders.reader.loadWork(card.siteId, card.id)
+                            }
+                        },
+                        onCloseReader = { activeReaderCard = null },
+                        onClosePlayer = {
+                            holders.player?.stop()
                             activePlayerCard = null
-                            activeReaderCard = card
-                            holders.reader.loadWork(card.siteId, card.id)
-                        }
-                    },
-                    onCloseReader = { activeReaderCard = null },
-                    onClosePlayer = {
-                        holders.player?.stop()
-                        activePlayerCard = null
-                    },
-                    onOpenSiteAuth = onOpenSiteAuth,
-                    modifier = Modifier.weight(1f),
-                )
+                        },
+                        onOpenSiteAuth = onOpenSiteAuth,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }
@@ -251,9 +236,11 @@ private fun ShellMainContent(
         )
     }
 
+    val showNavigation = !(activeTab == RavenTopTab.BROWSE && (activeReaderCard != null || activePlayerCard != null))
     RavenNavigationScaffold(
         destinations = destinations,
         selectedId = activeTab.name,
+        showNavigation = showNavigation,
         onSelect = { id ->
             val next = RavenTopTab.entries.firstOrNull { it.name == id } ?: return@RavenNavigationScaffold
             if (next != RavenTopTab.BROWSE) onCloseReader()

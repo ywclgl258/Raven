@@ -10,6 +10,7 @@ expect class RavenCoreBridge : AutoCloseable {
     fun kvPut(key: String, value: String)
     fun kvGet(key: String): String?
     fun listPlugins(): List<PluginSummaryModel>
+    fun setSystemProxy(proxyUrl: String?, bypassHosts: List<String> = emptyList())
 
     // Vault & Crypto
     fun setVaultPort(vaultPort: OsVaultPort)
@@ -51,6 +52,21 @@ expect class RavenCoreBridge : AutoCloseable {
     // Async WASM & Local Media Proxy
     suspend fun loadWasmPlugin(wasmBytes: ByteArray): PluginSummaryModel
     suspend fun pingPlugin(siteId: String, input: String): String
+    suspend fun pluginLoadHome(siteId: String, language: String = "zh"): SiteHomeFeedModel
+    suspend fun pluginSearch(
+        siteId: String,
+        query: String,
+        sort: String = "latest",
+        page: Int = 1,
+        language: String = "zh",
+    ): SiteFeedPageModel
+    suspend fun pluginLoadVideoDetail(siteId: String, url: String): SiteVideoDetailModel
+    suspend fun pluginLoadGalleryDetail(siteId: String, url: String): SiteGalleryDetailModel
+    suspend fun pluginLoadGalleryPage(
+        siteId: String,
+        pageUrl: String,
+        preferOriginal: Boolean = false,
+    ): SiteGalleryPageInfoModel
     suspend fun startMediaProxy(): ProxyStatusModel
     suspend fun stopMediaProxy()
     suspend fun registerProxyStream(request: ProxyStreamRequest): String
