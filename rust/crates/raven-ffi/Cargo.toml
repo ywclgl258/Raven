@@ -9,8 +9,16 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 raven-model.workspace = true
+raven-crypto.workspace = true
 raven-db.workspace = true
+raven-net.workspace = true
+raven-media-utils.workspace = true
+raven-download.workspace = true
+raven-media-proxy.workspace = true
 raven-plugin-host.workspace = true
 uniffi = { workspace = true, features = ["tokio"] }
 tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
+url.workspace = true

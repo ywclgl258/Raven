@@ -2239,12 +2239,20 @@ dependencies = [
 name = "raven-ffi"
 version = "0.1.0"
 dependencies = [
+ "raven-crypto",
  "raven-db",
+ "raven-download",
+ "raven-media-proxy",
+ "raven-media-utils",
  "raven-model",
+ "raven-net",
  "raven-plugin-host",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "uniffi",
+ "url",
 ]
 
 [[package]]
@@ -2252,6 +2260,7 @@ name = "raven-media-proxy"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "flate2",
  "futures-util",
  "hex",
  "http",

@@ -170,12 +170,29 @@ impl MediaTransportUnwrapper for PngHeaderUnwrapper {
 
             if &chunk_type == PNG_CHUNK_ROUD && length > 1 {
                 let flag = full_bytes[data_start];
-                if flag & ROUD_FLAG_DEFLATED != 0 {
-                    return Err(ProxyError::Unwrap(
-                        "Deflated PNG roUd chunk requires flate2 support".to_owned(),
-                    ));
-                }
-                let payload = &full_bytes[data_start + 1..data_end];
+                let raw = &full_bytes[data_start + 1..data_end];
+                let owned_payload;
+                let payload: &[u8] = if flag & ROUD_FLAG_DEFLATED != 0 {
+                    use std::io::Read;
+                    let decoder = flate2::read::ZlibDecoder::new(raw);
+                    let mut inflated = Vec::new();
+                    let limit = (self.max_buffered_bytes as u64).saturating_add(1);
+                    decoder
+                        .take(limit)
+                        .read_to_end(&mut inflated)
+                        .map_err(|err| {
+                            ProxyError::Unwrap(format!("Failed to inflate PNG roUd chunk: {err}"))
+                        })?;
+                    if inflated.len() > self.max_buffered_bytes {
+                        return Err(ProxyError::PayloadTooLarge {
+                            limit: self.max_buffered_bytes,
+                        });
+                    }
+                    owned_payload = inflated;
+                    &owned_payload
+                } else {
+                    raw
+                };
                 let content_type =
                     detect_media_content_type(payload).or_else(|| self.default_content_type.clone());
                 return Ok(UnwrapResult {
@@ -408,7 +425,9 @@ mod tests {
     }
 
     #[test]
-    fn unwraps_plain_roud_chunk_and_rejects_deflated_roud() {
+    fn unwraps_plain_and_deflated_roud_chunks_with_budget() {
+        use std::io::Write;
+
         let mut ts = vec![0x11u8; 376];
         ts[0] = 0x47;
         ts[188] = 0x47;
@@ -421,11 +440,22 @@ mod tests {
         assert_eq!(res.payload.as_ref(), ts.as_slice());
         assert_eq!(res.content_type.as_deref(), Some("video/mp2t"));
 
-        let deflated_roud = vec![ROUD_FLAG_DEFLATED, 0x78, 0x9C, 0x03, 0x00];
+        // Valid zlib-deflated roUd chunk
+        let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(&ts).unwrap();
+        let compressed = encoder.finish().unwrap();
+        let mut deflated_roud = vec![ROUD_FLAG_DEFLATED];
+        deflated_roud.extend_from_slice(&compressed);
         let wrapped_deflated = build_minimal_png(Some(&deflated_roud), &[]);
+        let res_deflated = unwrapper.unwrap_payload(&wrapped_deflated).unwrap();
+        assert_eq!(res_deflated.payload.as_ref(), ts.as_slice());
+        assert_eq!(res_deflated.content_type.as_deref(), Some("video/mp2t"));
+
+        // Inflated payload exceeding max_buffered_bytes must fail closed with PayloadTooLarge
+        let capped = PngHeaderUnwrapper::with_limits(None, 64);
         assert!(matches!(
-            unwrapper.unwrap_payload(&wrapped_deflated),
-            Err(ProxyError::Unwrap(_))
+            capped.unwrap_payload(&wrapped_deflated),
+            Err(ProxyError::PayloadTooLarge { limit: 64 })
         ));
     }
 
