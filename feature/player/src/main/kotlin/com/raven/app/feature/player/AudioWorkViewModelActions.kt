@@ -8,6 +8,8 @@ import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.download.OfflineMediaHandle
 import com.raven.app.core.media.playback.AudioWorkPlayback
+import com.raven.app.core.media.storage.DetailCacheAccess
+import com.raven.app.core.media.storage.resolveDetailCacheAccess
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.MediaItem
@@ -27,7 +29,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal fun AudioWorkViewModel.loadContent() {
+internal fun AudioWorkViewModel.loadContent(forceRefresh: Boolean = false) {
     loadJob?.cancel()
     loadJob = viewModelScope.launch {
         try {
@@ -37,33 +39,40 @@ internal fun AudioWorkViewModel.loadContent() {
                 }
                 return@launch
             }
+            val plugin = siteRegistry.get(siteId)
             launch(dispatchers.io) {
-                val layout = siteRegistry.get(siteId)?.workFeatures()?.layout
+                val layout = plugin?.workFeatures()?.layout
                 if (layout != null) contentState.update { it.copy(workLayout = layout) }
             }
-            val detail = withContext(dispatchers.io) { resolveAudioWorkDetail() }
-            val resolvedMediaId = detail.item.id.ifBlank { route.mediaId }
-            val emptyStreamError = if (detail.streams.isEmpty()) "该作品暂无可播放的音频轨" else null
-            // 音声详情默认保持待播/浏览态（绝不自动起播），仅预读历史听音进度供用户显式点击播放时续播。
-            val saved = if (detail.streams.isNotEmpty()) {
-                loadSavedAudioProgress(historyRepository, dispatchers, siteId, resolvedMediaId, route.mediaId)
-            } else {
-                null
-            }
-            contentState.update {
-                it.copy(
-                    isLoading = false,
-                    detail = detail,
-                    loadError = emptyStreamError,
-                    savedResume = AudioWorkViewModel.resolveAudioResumeTarget(saved, it.editedStreams ?: detail.streams),
-                )
-            }
-            cacheDetailTagsIfAllowed(resolvedMediaId, detail)
-            historyRepository?.observeWatchProgress(siteId, resolvedMediaId)?.collect { progress ->
-                contentState.update {
-                    it.copy(savedResume = AudioWorkViewModel.resolveAudioResumeTarget(progress, it.editedStreams ?: detail.streams))
+            val cache = detailCache
+            val eligibility = if (cache != null && !route.offlineOnly && !siteId.isLocal && route.url.isNotBlank()) {
+                audioCacheAccess()
+            } else null
+            if (!forceRefresh && cache != null && eligibility != null) {
+                val hit = withContext(dispatchers.io) {
+                    cache.read(
+                        siteId = siteId,
+                        url = route.url,
+                        authEpoch = eligibility.authEpoch,
+                        pluginVersion = eligibility.pluginVersion,
+                        incognito = eligibility.incognito,
+                        allowDisk = eligibility.allowDisk,
+                    )
+                }
+                when (hit) {
+                    is WorkDetailCache.Hit.StreamFresh -> {
+                        val detail = withContext(dispatchers.io) { libraryDownload.offlineDetail(hit.detail, siteId) }
+                        publishLoadedAudioDetail(detail)
+                        return@launch
+                    }
+                    is WorkDetailCache.Hit.MetadataOnly -> {
+                        contentState.update { it.copy(isLoading = true, detail = hit.detail, loadError = null) }
+                    }
+                    null -> Unit
                 }
             }
+            val detail = withContext(dispatchers.io) { resolveAudioWorkDetail(cache, eligibility) }
+            publishLoadedAudioDetail(detail)
         } catch (ce: CancellationException) {
             throw ce
         } catch (error: SiteException) {
@@ -78,7 +87,40 @@ internal fun AudioWorkViewModel.loadContent() {
     }
 }
 
-private suspend fun AudioWorkViewModel.resolveAudioWorkDetail(): VideoDetail {
+private suspend fun AudioWorkViewModel.publishLoadedAudioDetail(detail: VideoDetail) {
+    val resolvedMediaId = detail.item.id.ifBlank { route.mediaId }
+    val emptyStreamError = if (detail.streams.isEmpty()) "该作品暂无可播放的音频轨" else null
+    // 音声详情默认保持待播/浏览态（绝不自动起播），仅预读历史听音进度供用户显式点击播放时续播。
+    val saved = if (detail.streams.isNotEmpty()) {
+        loadSavedAudioProgress(historyRepository, dispatchers, siteId, resolvedMediaId, route.mediaId)
+    } else {
+        null
+    }
+    contentState.update {
+        it.copy(
+            isLoading = false,
+            detail = detail,
+            loadError = emptyStreamError,
+            savedResume = AudioWorkViewModel.resolveAudioResumeTarget(saved, it.editedStreams ?: detail.streams),
+        )
+    }
+    cacheDetailTagsIfAllowed(resolvedMediaId, detail)
+    historyRepository?.observeWatchProgress(siteId, resolvedMediaId)?.collect { progress ->
+        contentState.update {
+            it.copy(savedResume = AudioWorkViewModel.resolveAudioResumeTarget(progress, it.editedStreams ?: detail.streams))
+        }
+    }
+}
+
+private suspend fun AudioWorkViewModel.audioCacheAccess() = resolveDetailCacheAccess(
+    siteId, route.mediaId, siteRegistry.get(siteId), siteRegistry.version(siteId),
+    preferencesRepository?.currentSettings(), sessionStore, privateLibrary, dispatchers.io,
+)
+
+private suspend fun AudioWorkViewModel.resolveAudioWorkDetail(
+    cache: WorkDetailCache? = null,
+    eligibility: DetailCacheAccess? = null,
+): VideoDetail {
     if (route.offlineOnly) {
         return libraryDownload.offlineWorkDetail(siteId, route) ?: error("该作品尚无完整离线下载")
     }
@@ -92,6 +134,18 @@ private suspend fun AudioWorkViewModel.resolveAudioWorkDetail(): VideoDetail {
             return offline
         }
         throw error
+    }
+    val current = if (eligibility != null) audioCacheAccess() else null
+    if (cache != null && current != null && (current == eligibility || current.incognito)) {
+        cache.write(
+            siteId = siteId,
+            url = route.url,
+            authEpoch = current.authEpoch,
+            pluginVersion = current.pluginVersion,
+            detail = remote,
+            incognito = current.incognito,
+            allowDisk = current.allowDisk,
+        )
     }
     return libraryDownload.offlineDetail(remote, siteId)
 }

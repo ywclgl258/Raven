@@ -159,7 +159,14 @@ internal class RecordingLibraryNavigator : LibraryNavigator {
         )
     }
 
-    override fun openGallery(siteId: SiteId, mediaId: String, url: String, offlineOnly: Boolean) {
+    override fun openGallery(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        offlineOnly: Boolean,
+        title: String,
+        coverUrl: String,
+    ) {
         galleryOpens += GalleryOpen(siteId, mediaId, url, offlineOnly)
     }
 

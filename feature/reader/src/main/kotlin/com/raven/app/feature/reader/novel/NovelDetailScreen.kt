@@ -51,7 +51,7 @@ fun NovelDetailScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshLocalState() }
 
     RavenWorkDetailScaffold(
-        item = detail?.item,
+        item = detail?.item ?: viewModel.placeholderItem,
         onBack = onBack,
         actions = { if (detail != null) WorkCommentsAction(work) },
         notice = {
@@ -65,11 +65,11 @@ fun NovelDetailScreen(
         },
     ) { layout ->
         when {
-            uiState.isLoading && detail == null -> RavenWorkLoading(layout)
+            uiState.isLoading && detail == null -> RavenWorkLoading(layout, placeholderItem = viewModel.placeholderItem)
             uiState.errorMessage != null && detail == null -> RavenErrorState(
                 title = "无法打开轻小说",
                 message = uiState.errorMessage ?: "请稍后重试",
-                onRetry = viewModel::load,
+                onRetry = { viewModel.load(forceRefresh = true) },
                 modifier = Modifier.fillMaxSize(),
             )
             detail != null -> NovelDetailBody(

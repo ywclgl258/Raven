@@ -22,12 +22,39 @@ internal class GalleryPageCache(
 ) {
     private val memory = GalleryIncognitoCache()
     private val disk = GalleryReadingCacheStore(baseDir, legacyBaseDir, ::siteDir, keepsReadingCache)
+    private val hotDetails = object : LinkedHashMap<String, Pair<GalleryDetail, Long>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<GalleryDetail, Long>>?): Boolean =
+            size > MAX_HOT_DETAILS
+    }
 
     fun isPrivate(siteId: SiteId): Boolean = isIncognito(siteId)
 
     fun readDetail(siteId: SiteId, url: String, incognitoAtStart: Boolean): GalleryDetail? =
-        if (incognitoAtStart || isIncognito(siteId)) memory.getDetail(siteId, url)
-        else readJsonFile(detailFile(siteId, url), GalleryDetail.serializer(), MAX_BOOK_JSON_BYTES, json)
+        readDetailWithTimestamp(siteId, url, incognitoAtStart)?.first
+
+    fun readDetailWithTimestamp(
+        siteId: SiteId,
+        url: String,
+        incognitoAtStart: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Pair<GalleryDetail, Long>? {
+        if (incognitoAtStart || isIncognito(siteId)) {
+            return memory.getDetail(siteId, url)?.let { it to nowMs }
+        }
+        val file = detailFile(siteId, url)
+        if (!file.isFile) {
+            synchronized(hotDetails) { hotDetails.remove(hotDetailKey(siteId, url)) }
+            return null
+        }
+        val modified = file.lastModified()
+        if (modified <= 0L) return null
+        val key = hotDetailKey(siteId, url)
+        synchronized(hotDetails) { hotDetails[key]?.takeIf { it.second == modified } }?.let { return it }
+        val decoded = readJsonFile(file, GalleryDetail.serializer(), MAX_BOOK_JSON_BYTES, json) ?: return null
+        val entry = decoded to modified
+        synchronized(hotDetails) { hotDetails[key] = entry }
+        return entry
+    }
 
     /**
      * Reads a saved detail only while it is younger than [ttlMs]. Incognito sites never touch disk,
@@ -40,22 +67,30 @@ internal class GalleryPageCache(
         ttlMs: Long,
     ): GalleryDetail? {
         if (ttlMs <= 0L) return null
+        val now = System.currentTimeMillis()
         if (incognitoAtStart || isIncognito(siteId)) return memory.getDetail(siteId, url)
-        val file = detailFile(siteId, url)
-        val modified = if (file.isFile) file.lastModified() else 0L
-        if (!isCachedDetailFresh(modified, System.currentTimeMillis(), ttlMs)) return null
-        return readJsonFile(file, GalleryDetail.serializer(), MAX_BOOK_JSON_BYTES, json)
+        val (detail, modified) = readDetailWithTimestamp(siteId, url, incognitoAtStart = false, nowMs = now) ?: return null
+        if (!isCachedDetailFresh(modified, now, ttlMs)) return null
+        return detail
     }
 
     fun storeDetail(siteId: SiteId, url: String, detail: GalleryDetail, incognitoAtStart: Boolean) {
         if (incognitoAtStart || isIncognito(siteId)) {
+            synchronized(hotDetails) { hotDetails.remove(hotDetailKey(siteId, url)) }
             memory.putDetail(siteId, url, detail)
             return
         }
         cacheWrite("Unable to write gallery detail cache") {
             val bytes = json.encodeToString(GalleryDetail.serializer(), detail).toByteArray()
-            if (isIncognito(siteId)) memory.putDetail(siteId, url, detail)
-            else writeBytesAtomic(detailFile(siteId, url), bytes)
+            if (isIncognito(siteId)) {
+                synchronized(hotDetails) { hotDetails.remove(hotDetailKey(siteId, url)) }
+                memory.putDetail(siteId, url, detail)
+            } else {
+                val target = detailFile(siteId, url)
+                writeBytesAtomic(target, bytes)
+                val stamp = target.lastModified().takeIf { it > 0L } ?: System.currentTimeMillis()
+                synchronized(hotDetails) { hotDetails[hotDetailKey(siteId, url)] = detail to stamp }
+            }
         }
     }
 
@@ -133,10 +168,15 @@ internal class GalleryPageCache(
 
     fun stats(siteId: SiteId): Pair<Int, Long> = disk.stats(siteId)
     fun totalBytes(): Long = disk.totalBytes()
-    fun clearSite(siteId: SiteId) = disk.clearSite(siteId)
+    fun clearSite(siteId: SiteId) {
+        val prefix = "${siteId.value}\u0000"
+        synchronized(hotDetails) { hotDetails.keys.removeAll { it.startsWith(prefix) } }
+        disk.clearSite(siteId)
+    }
     fun clearIncognito() = memory.clear()
 
     fun clearAll() {
+        synchronized(hotDetails) { hotDetails.clear() }
         memory.clear()
         disk.clearAll()
     }
@@ -161,8 +201,14 @@ internal class GalleryPageCache(
     private fun detailFile(siteId: SiteId, url: String): File = File(siteDir(siteId), "${StorageRootManager.sha256Hex(url)}.gallery.json")
     private fun siteDir(siteId: SiteId): File = File(baseDir, siteId.value).apply { mkdirs() }
 
+    private fun hotDetailKey(siteId: SiteId, url: String): String = "${siteId.value}\u0000$url"
+
     private inline fun cacheWrite(message: String, write: () -> Unit) {
         suspendRunCatching(write).onFailure { RavenLog.w("GalleryPageCache", message, it) }
+    }
+
+    private companion object {
+        const val MAX_HOT_DETAILS = 32
     }
 }
 

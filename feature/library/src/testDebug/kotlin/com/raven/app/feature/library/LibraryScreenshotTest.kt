@@ -78,7 +78,14 @@ private object ScreenshotLibraryNavigator : LibraryNavigator {
         autoplay: Boolean,
     ) = Unit
 
-    override fun openGallery(siteId: SiteId, mediaId: String, url: String, offlineOnly: Boolean) = Unit
+    override fun openGallery(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        offlineOnly: Boolean,
+        title: String,
+        coverUrl: String,
+    ) = Unit
 
     override fun openNovel(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, notice: String, offlineOnly: Boolean) = Unit
 

@@ -8,6 +8,8 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import org.jsoup.Jsoup
 
 internal suspend fun BaozimhSitePlugin.loadNewReleasesFeed(): FeedPage = withMirror { host ->
@@ -46,17 +48,14 @@ internal suspend fun BaozimhSitePlugin.fetchComicDetail(
     comicId: String,
     forceRefresh: Boolean = false,
 ): BaozimhParser.ParsedComicDetail {
-    if (!forceRefresh) {
-        detailCache.get(comicId)?.let { return it }
+    return detailCache.getOrPutSuspend(comicId, forceRefresh) {
+        withMirror { host ->
+            val url = "https://$host/comic/$comicId"
+            val html = executeTextChecked(url, host, SiteRequestKind.PAGE)
+            val doc = Jsoup.parse(html, url)
+            parser.parseComicDetail(doc, comicId, host)
+        }
     }
-    val parsed = withMirror { host ->
-        val url = "https://$host/comic/$comicId"
-        val html = executeTextChecked(url, host, SiteRequestKind.PAGE)
-        val doc = Jsoup.parse(html, url)
-        parser.parseComicDetail(doc, comicId, host)
-    }
-    detailCache.put(comicId, parsed)
-    return parsed
 }
 
 internal suspend fun BaozimhSitePlugin.loadChapterFeed(comicId: String, forceRefresh: Boolean = false): FeedPage {
@@ -78,17 +77,21 @@ internal suspend fun BaozimhSitePlugin.loadChapterDetail(
     comicId: String,
     slot: String,
     rawUrl: String,
-): GalleryDetail {
-    val comicMeta = runCatching { fetchComicDetail(comicId) }
-        .onFailure { if (it is CancellationException) throw it }
-        .getOrNull()
-    val ch = comicMeta?.chapters?.firstOrNull { it.slot == slot }
+): GalleryDetail = coroutineScope {
     val cdnIdx = parseCdnIndex(rawUrl)
-    val pages = loadChapterPages(comicId, slot, cdnIdx)
+    val comicMetaDeferred = async {
+        runCatching { fetchComicDetail(comicId) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
+    }
+    val pagesDeferred = async { loadChapterPages(comicId, slot, cdnIdx) }
+    val pages = pagesDeferred.await()
+    val comicMeta = comicMetaDeferred.await()
+    val ch = comicMeta?.chapters?.firstOrNull { it.slot == slot }
     val title = listOfNotNull(comicMeta?.title, ch?.name ?: slot)
         .filter { it.isNotBlank() }
         .joinToString(" · ")
-    return GalleryDetail(
+    GalleryDetail(
         item = MediaItem(
             siteId = SiteId.BAOZIMH,
             id = "$comicId:$slot",

@@ -39,8 +39,8 @@ internal object MissavDetailParser {
         val dateLabel = VideoSiteSupport.extractDateLabel(
             doc.selectFirst("time[datetime]")?.attr("datetime")?.takeIf { it.isNotBlank() }
                 ?: doc.selectFirst("time")?.text()?.takeIf { it.isNotBlank() }
-                ?: doc.select("div.text-secondary, span.font-medium").map { it.text() }
-                    .firstOrNull { VideoSiteSupport.extractDateLabel(it) != null },
+                ?: doc.select("div.text-secondary, span.font-medium")
+                    .firstNotNullOfOrNull { VideoSiteSupport.extractDateLabel(it.text()) },
         ) ?: jsonLd?.uploadDate
 
         val authors = doc.select("a[href*=/actresses/]").mapNotNull { a ->
@@ -48,7 +48,12 @@ internal object MissavDetailParser {
             if (rawSlug.isBlank() || rawSlug == "ranking" || rawSlug.contains('/')) return@mapNotNull null
             val slug = HtmlUrlCleaner.decodeUrlComponent(rawSlug)
             val name = HtmlUrlCleaner.cleanText(a.text()).ifBlank { slug }
-            AuthorRef(id = slug, name = name, role = "actress", url = "${MissavSitePlugin.BASE_URL}/actresses/$rawSlug")
+            AuthorRef(
+                id = slug,
+                name = name,
+                role = "actress",
+                url = "${MissavSitePlugin.BASE_URL}/actresses/${HtmlUrlCleaner.encodePathSegment(slug)}",
+            )
         }.distinctBy { it.id }
 
         val genreTags = doc.select("a[href*=/genres/]").mapNotNull { a ->
@@ -56,14 +61,22 @@ internal object MissavDetailParser {
             if (rawSlug.isBlank() || rawSlug.contains('/')) return@mapNotNull null
             val slug = HtmlUrlCleaner.decodeUrlComponent(rawSlug)
             val label = HtmlUrlCleaner.cleanText(a.text()).ifBlank { slug }
-            TagRef(slug = slug, label = label, url = "${MissavSitePlugin.BASE_URL}/genres/$rawSlug")
+            TagRef(
+                slug = slug,
+                label = label,
+                url = "${MissavSitePlugin.BASE_URL}/genres/${HtmlUrlCleaner.encodePathSegment(slug)}",
+            )
         }
         val extraTags = doc.select("a[href*=/tags/]").mapNotNull { a ->
             val rawSlug = a.attr("href").substringAfter("/tags/").substringBefore('?').substringBefore('#').trimEnd('/')
             if (rawSlug.isBlank() || rawSlug.contains('/')) return@mapNotNull null
             val slug = HtmlUrlCleaner.decodeUrlComponent(rawSlug)
             val label = HtmlUrlCleaner.cleanText(a.text()).ifBlank { slug }
-            TagRef(slug = slug, label = label, url = "${MissavSitePlugin.BASE_URL}/tags/$rawSlug")
+            TagRef(
+                slug = slug,
+                label = label,
+                url = "${MissavSitePlugin.BASE_URL}/tags/${HtmlUrlCleaner.encodePathSegment(slug)}",
+            )
         }
         val tags = (genreTags + extraTags).distinctBy { it.slug }
 

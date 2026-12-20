@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.SiteId
 
@@ -45,5 +46,10 @@ class SiteFeedPageCache(
     }
 }
 
-/** One channel screen's view of [SiteFeedPageCache], pinned to the plugin build it was opened with. */
-internal class SiteFeedCacheScope(val cache: SiteFeedPageCache, val pluginVersion: Long)
+/** One channel screen's view of [SiteFeedPageCache] and optional disk [FeedPageSnapshotStore]. */
+internal class SiteFeedCacheScope(
+    val cache: SiteFeedPageCache? = null,
+    val pluginVersion: Long,
+    val snapshotStore: FeedPageSnapshotStore? = null,
+    val privateLibrary: PrivateLibraryAccess? = null,
+)

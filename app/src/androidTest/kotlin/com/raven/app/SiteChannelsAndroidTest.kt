@@ -247,7 +247,7 @@ class SiteChannelsAndroidTest {
         override fun openAudioWork(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, showDownloadOptions: Boolean) {
             last = RavenRoute.AudioWork(siteId.value, mediaId, url, title, coverUrl, showDownloadOptions = showDownloadOptions)
         }
-        override fun openGallery(siteId: SiteId, mediaId: String, url: String) {
+        override fun openGallery(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) {
             last = RavenRoute.GalleryDetail(siteId.value, mediaId, url)
         }
         override fun openNovel(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, notice: String) = unexpected()

@@ -10,9 +10,11 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.getHtmlPage
 import kotlinx.coroutines.CancellationException
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 
 /**
  * Network and chapter operations for the 瓜子漫画 plugin (guazimanhua).
@@ -22,6 +24,7 @@ internal class GuaziApi(
     private val descriptor: SiteDescriptor,
     private val parser: GuaziParser,
 ) {
+    private val chapterPagesCache = LruCache<String, List<GalleryPage>>(maxEntries = 64, ttlMs = 15 * 60_000L)
 
     suspend fun loadChapterDetail(url: String): GalleryDetail {
         val parsed = ComicUrl.parseStrictHttps(url)?.takeIf { descriptor.matchesHost(it.host) }
@@ -37,7 +40,7 @@ internal class GuaziApi(
             .orEmpty()
         val title = HtmlUrlCleaner.cleanText(doc.title().substringBefore("漫画在线阅读"))
             .ifBlank { "章节 $chapterId" }
-        val pages = loadChapterPages(chapterId, preloadedHtml = html)
+        val pages = loadChapterPages(chapterId, preloadedHtml = html, preloadedDoc = doc)
         return GalleryDetail(
             item = MediaItem(
                 siteId = SiteId.GUAZIMANHUA,
@@ -61,14 +64,21 @@ internal class GuaziApi(
     suspend fun loadChapterPages(
         chapterId: String,
         preloadedHtml: String? = null,
+        preloadedDoc: Document? = null,
         allowCache: Boolean = true,
         allowEmpty: Boolean = false,
     ): List<GalleryPage> {
         val url = "${descriptor.baseUrl}/chapter.php?id=$chapterId"
+        if (allowCache && preloadedHtml == null && preloadedDoc == null) {
+            chapterPagesCache.get(chapterId)?.let { return it }
+        }
         val html = preloadedHtml ?: fetchHtml(url, allowCache = allowCache)
-        val pages = parseGuaziChapterPages(html, url, descriptor)
+        val pages = parseGuaziChapterPages(html, url, descriptor, preloadedDoc)
         if (pages.isEmpty() && !allowEmpty) {
             throw SiteException.ParseError("瓜子漫画章节未找到可浏览的图片", SiteId.GUAZIMANHUA)
+        }
+        if (pages.isNotEmpty()) {
+            chapterPagesCache.put(chapterId, pages)
         }
         return pages
     }

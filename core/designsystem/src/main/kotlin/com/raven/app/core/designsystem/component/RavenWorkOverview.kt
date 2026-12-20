@@ -57,6 +57,7 @@ import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
 import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.model.WorkSection
@@ -272,24 +273,58 @@ fun RavenDetailDescription(description: AnnotatedString, modifier: Modifier = Mo
 }
 
 @Composable
-fun RavenWorkLoading(layout: RavenWorkDetailLayout) {
+fun RavenWorkLoading(
+    layout: RavenWorkDetailLayout,
+    placeholderItem: MediaItem? = null,
+    coverAspectRatio: Float? = null,
+    coverContentScale: ContentScale = ContentScale.Crop,
+) {
     Row(Modifier.fillMaxWidth()) {
-        WorkSummarySkeleton(if (layout.twoPane) Modifier.width(layout.overviewWidth) else Modifier.fillMaxWidth())
+        WorkSummarySkeleton(
+            modifier = if (layout.twoPane) Modifier.width(layout.overviewWidth) else Modifier.fillMaxWidth(),
+            placeholderItem = placeholderItem,
+            coverAspectRatio = coverAspectRatio ?: placeholderItem?.coverAspectRatio,
+            coverContentScale = coverContentScale,
+        )
         if (layout.twoPane) RavenLoadingSkeleton(modifier = Modifier.weight(1f))
     }
 }
 
 @Composable
-private fun WorkSummarySkeleton(modifier: Modifier) {
+private fun WorkSummarySkeleton(
+    modifier: Modifier,
+    placeholderItem: MediaItem?,
+    coverAspectRatio: Float?,
+    coverContentScale: ContentScale,
+) {
     val progress = rememberRavenShimmerProgress()
+    val hasCover = !placeholderItem?.coverUrl.isNullOrBlank()
+    val hasTitle = !placeholderItem?.title.isNullOrBlank()
     Column(
         modifier.padding(horizontal = RavenSpacing.ScreenHorizontal).padding(top = RavenSpacing.GridRow),
         verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
     ) {
-        RavenWorkSummary(cover = {
-            RavenSkeletonBox(Modifier.fillMaxSize(), RavenShapes.CardShape, progress = progress)
-        }) {
-            RavenSkeletonBox(Modifier.fillMaxWidth().height(28.dp), progress = progress)
+        RavenWorkSummary(
+            cover = {
+                if (hasCover && placeholderItem != null) {
+                    RavenWorkCover(
+                        url = placeholderItem.coverUrl,
+                        siteId = placeholderItem.siteId,
+                        title = placeholderItem.title,
+                        contentScale = coverContentScale,
+                        onClick = null,
+                    )
+                } else {
+                    RavenSkeletonBox(Modifier.fillMaxSize(), RavenShapes.CardShape, progress = progress)
+                }
+            },
+            coverAspectRatio = coverAspectRatio,
+        ) {
+            if (hasTitle && placeholderItem != null) {
+                RavenDetailTitle(placeholderItem.title)
+            } else {
+                RavenSkeletonBox(Modifier.fillMaxWidth().height(28.dp), progress = progress)
+            }
             RavenSkeletonBox(Modifier.fillMaxWidth(0.58f).height(20.dp), progress = progress)
             RavenSkeletonBox(Modifier.fillMaxWidth(0.82f).height(16.dp), progress = progress)
         }

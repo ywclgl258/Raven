@@ -70,6 +70,7 @@ class FrozenSiteSimilarDiscoveryTest {
             ),
         )
         val controller = GallerySimilarController(
+            preferences = harness.preferencesRepository,
             scope = backgroundScope,
             dispatchers = harness.dispatchers,
             siteId = SiteId.RETIRED_COSERSLOVE,

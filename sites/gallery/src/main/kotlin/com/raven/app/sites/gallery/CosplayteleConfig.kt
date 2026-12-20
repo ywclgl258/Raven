@@ -72,6 +72,7 @@ internal val COSPLAYTELE_DESCRIPTOR: SiteDescriptor = SiteDescriptor(
     networkProfile = SiteNetworkProfile(
         referer = "https://cosplaytele.com/",
         mediaReferer = "https://cosplaytele.com/",
+        apiHosts = setOf("cossora.stream", "www.cossora.stream"),
         mediaDomains = setOf("cossora.stream"),
     ),
 )

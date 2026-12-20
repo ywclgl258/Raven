@@ -13,6 +13,8 @@ import com.raven.app.core.sitespi.accountObject
 import com.raven.app.core.sitespi.safeBoolOrNull
 import com.raven.app.core.sitespi.safeObject
 import com.raven.app.core.sitespi.safeString
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 private val mediaPaths = mapOf(MediaKind.VIDEO to "video", MediaKind.PHOTO to "image")
 
@@ -25,9 +27,13 @@ internal fun iwaraWriter(http: HttpClientAdapter, store: SiteSessionStore) = Acc
 ) { item ->
     val token = store.getBearerToken(site)?.takeIf(String::isNotBlank) ?: invalid()
     val headers = mapOf("Authorization" to "Bearer $token", "Origin" to IwaraSitePlugin.BASE_URL, "x-site" to "www.iwara.tv")
-    val me = getObject("/user", headers).safeObject("user")?.safeString("id")?.takeIf(String::isNotBlank) ?: invalid()
     val path = "/${mediaPaths.getValue(item.kind)}/${item.id}"
-    val work = getObject(path, headers)
+    val (meObj, work) = coroutineScope {
+        val meDeferred = async { getObject("/user", headers) }
+        val workDeferred = async { getObject(path, headers) }
+        meDeferred.await() to workDeferred.await()
+    }
+    val me = meObj.safeObject("user")?.safeString("id")?.takeIf(String::isNotBlank) ?: invalid()
     if (work.safeString("id") != item.id) invalid()
     val user = work.safeObject("user") ?: invalid()
     val author = user.safeString("id").takeIf { it.isNotBlank() && it.all { c -> c.isLetterOrDigit() || c in "-_" } } ?: invalid()

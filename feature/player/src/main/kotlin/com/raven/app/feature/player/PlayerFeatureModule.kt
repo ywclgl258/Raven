@@ -5,7 +5,9 @@ import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.media.playback.AudioSubtitleLoader
 import com.raven.app.core.network.NetworkQualifiers
 import com.raven.app.core.network.RavenOkHttpPool
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
@@ -21,6 +23,7 @@ import org.koin.dsl.module
 val playerFeatureModule: Module = module {
     single { AudioSubtitleLoader(get(), get()) }
     single { DlsiteDetailClient(get<RavenOkHttpPool>().externalApiClient) }
+    single { WorkDetailCache(File(androidContext().cacheDir, "work-detail-snapshots")) }
     factory<PlayerPlaybackPort> { Media3PlayerPlaybackPort(controller = get()) }
     factory<PlayerOfflinePort> {
         CoordinatorPlayerOfflinePort(
@@ -69,6 +72,8 @@ val playerFeatureModule: Module = module {
                 preferencesRepository = preferences,
                 progress = progress,
                 library = library,
+                detailCache = getOrNull(),
+                privateLibrary = getOrNull(),
             ),
             library = library,
             progressPolicy = progress,
@@ -80,19 +85,24 @@ val playerFeatureModule: Module = module {
         )
     }
     viewModel { params ->
+        val coordinator = getOrNull<com.raven.app.core.media.download.DownloadCoordinator>()
         AudioWorkViewModel(
             route = params.get(),
             siteRegistry = get(),
-            audioController = get(),
+            playbackPort = ControllerAudioWorkPlaybackPort(get()),
             queueStore = get(),
             dispatchers = get(),
-            favoriteRepository = getOrNull(),
-            shelfRepository = getOrNull(),
-            historyRepository = getOrNull(),
-            privateLibrary = getOrNull(),
-            mediaTagCacheRepository = getOrNull(),
-            preferencesRepository = getOrNull(),
-            downloadCoordinator = getOrNull(),
+            repositories = AudioWorkRepositories(
+                favoriteRepository = getOrNull(),
+                shelfRepository = getOrNull(),
+                historyRepository = getOrNull(),
+                privateLibrary = getOrNull(),
+                mediaTagCacheRepository = getOrNull(),
+                preferencesRepository = getOrNull(),
+                sessionStore = getOrNull(),
+                detailCache = getOrNull(),
+            ),
+            downloadCoordinatorProvider = coordinator?.let { { it } },
         )
     }
 }

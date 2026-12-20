@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import com.raven.app.core.media.reader.CachedGalleryDetailSnapshot
 import com.raven.app.core.media.reader.ExportMode
 import com.raven.app.core.media.reader.OfflineGallerySnapshot
 import com.raven.app.core.media.reader.PreparedExport
@@ -15,6 +16,8 @@ import com.raven.app.core.model.ImageUpscaleMode
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.FeedSource
+import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.SiteRegistry
 
 /**
@@ -54,6 +57,12 @@ interface ReaderPageLoader {
         offlineOnly: Boolean = false,
         forceRefresh: Boolean = false,
     ): OfflineGallerySnapshot
+
+    suspend fun peekCachedDetail(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+    ): CachedGalleryDetailSnapshot? = null
 
     suspend fun loadRenderedPage(
         detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean, forceReload: Boolean,
@@ -107,6 +116,25 @@ fun interface SerialChapterLoader {
     suspend fun loadChapters(siteId: SiteId, detail: GalleryDetail): List<MediaItem>
 }
 
+internal object SerialChapterListCache {
+    private data class Key(val feedIdentity: Int, val siteId: SiteId, val comicId: String)
+
+    private val entries = LruCache<Key, List<MediaItem>>(maxEntries = 32, ttlMs = 10L * 60L * 1_000L)
+
+    suspend fun load(
+        feed: FeedSource,
+        siteId: SiteId,
+        comicId: String,
+        forceRefresh: Boolean = false,
+    ): List<MediaItem> {
+        val key = Key(System.identityHashCode(feed), siteId, comicId)
+        if (forceRefresh) entries.remove(key)
+        return entries.getOrPutSuspend(key) {
+            feed.loadFeed(FeedRequest(siteId = siteId, section = "chapters", category = comicId, page = 1)).items
+        }
+    }
+}
+
 internal class SiteRegistrySerialChapterLoader(
     private val siteRegistry: SiteRegistry,
 ) : SerialChapterLoader {
@@ -116,9 +144,7 @@ internal class SiteRegistrySerialChapterLoader(
         val comicId = detail.item.extra["comicId"]?.takeIf { it.isNotBlank() }
             ?: detail.item.id.substringBefore(':')
         if (comicId.isBlank()) return emptyList()
-        return feed.loadFeed(
-            FeedRequest(siteId = siteId, section = "chapters", category = comicId, page = 1),
-        ).items
+        return SerialChapterListCache.load(feed, siteId, comicId)
     }
 }
 

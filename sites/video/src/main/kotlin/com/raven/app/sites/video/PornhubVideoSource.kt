@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoDetail
@@ -7,6 +8,11 @@ import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.suspendRunCatching
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.jsoup.Jsoup
 
 internal fun buildPornhubVideoSource(
@@ -43,23 +49,33 @@ private suspend fun resolveGetMediaEndpoints(
     endpoints: List<VideoStream>,
     refererUrl: String,
 ): List<VideoStream> {
-    val resolved = mutableListOf<VideoStream>()
-    for (ep in endpoints) {
-        val parsed = suspendRunCatching {
-            val (_, body) = VideoSiteSupport.fetchApiText(
-                http = http,
-                siteId = SiteId.PORNHUB,
-                url = ep.url,
-                headers = mapOf("Referer" to refererUrl),
-                allowCache = false,
-                rateLimitBackoffMs = rateLimitBackoffMs,
-            )
-            PornhubParser.parseGetMediaJson(body)
-        }.getOrNull().orEmpty()
-        resolved.addAll(parsed)
+    val resolved = coroutineScope {
+        val permits = Semaphore(3)
+        endpoints.distinctBy { it.url }.map { ep ->
+            async { permits.withPermit { loadEndpoint(http, rateLimitBackoffMs, ep, refererUrl) } }
+        }.awaitAll().flatten()
     }
     return resolved.distinctBy { it.label }.sortedWith(
         compareByDescending<VideoStream> { it.isHls }
             .thenByDescending { VideoSiteSupport.parseStreamHeight(it.label) },
     )
 }
+
+private suspend fun loadEndpoint(
+    http: HttpClientAdapter,
+    rateLimitBackoffMs: Long,
+    ep: VideoStream,
+    refererUrl: String,
+): List<VideoStream> = suspendRunCatching {
+    val (_, body) = VideoSiteSupport.fetchApiText(
+        http = http,
+        siteId = SiteId.PORNHUB,
+        url = ep.url,
+        headers = mapOf("Referer" to refererUrl),
+        allowCache = false,
+        rateLimitBackoffMs = rateLimitBackoffMs,
+    )
+    PornhubParser.parseGetMediaJson(body)
+}.onFailure { error ->
+    RavenLog.w("VideoSource", "Stream endpoint unavailable (${error.javaClass.simpleName})")
+}.getOrNull().orEmpty()

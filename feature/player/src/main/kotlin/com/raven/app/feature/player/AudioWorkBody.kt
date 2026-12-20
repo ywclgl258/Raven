@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.component.RavenWorkDetailLayout
 import com.raven.app.core.designsystem.component.RavenWorkDetailList
@@ -40,7 +41,12 @@ internal fun AudioWorkBody(
     canDownloadAudio: Boolean,
 ) {
     when {
-        ui.isLoading && ui.detail == null -> RavenWorkLoading(layout)
+        ui.isLoading && ui.detail == null -> RavenWorkLoading(
+            layout = layout,
+            placeholderItem = ui.placeholderItem,
+            coverAspectRatio = 1.25f,
+            coverContentScale = ContentScale.Fit,
+        )
         ui.loadError != null && ui.detail == null -> RavenErrorState(
             title = "无法加载音声作品",
             message = ui.loadError.orEmpty(),

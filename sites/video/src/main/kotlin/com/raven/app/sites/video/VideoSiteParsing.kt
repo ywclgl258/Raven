@@ -31,7 +31,9 @@ internal object VideoSiteParsing {
             .groupBy({ it.first }, { it.second })
 
     fun queryParam(uri: URI, name: String): String? =
-        parseQueryParams(uri)[name]?.firstOrNull()
+        HtmlUrlCleaner.parseQueryPairs(uri.rawQuery)
+            .firstOrNull { it.first == name }
+            ?.second
 
     fun pathSegments(uri: URI): List<String> =
         HtmlUrlCleaner.decodePathSegments(uri.rawPath, plusAsSpace = false)
@@ -128,16 +130,7 @@ internal object VideoSiteParsing {
     fun parseStreamHeight(label: String): Int {
         val text = label.trim()
         if (text.isEmpty()) return 0
-        if (fourKRegex.containsMatchIn(text)) return 2160
-        if (twoKRegex.containsMatchIn(text)) return 1440
-        explicitHeightRegex.find(text)?.groupValues?.get(1)?.toIntOrNull()
-            ?.takeIf { it in 144..4320 }?.let { return it }
-        resolutionPairRegex.find(text)?.groupValues?.let { groups ->
-            val width = groups.getOrNull(1)?.toIntOrNull() ?: 0
-            val height = groups.getOrNull(2)?.toIntOrNull() ?: 0
-            if (height in 144..4320) return height
-            if (width in 144..4320) return width
-        }
+        parseStreamHeightFromFilename(text).takeIf { it > 0 }?.let { return it }
         return heightRegex.find(text)?.groupValues?.get(1)?.toIntOrNull()
             ?.takeIf { it in 144..4320 } ?: 0
     }

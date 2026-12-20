@@ -113,6 +113,21 @@ internal object CopynovelParsers {
         targetEntryIndex: Int?,
         openLast: Boolean,
         decodedTextProvider: suspend () -> String,
+    ): NovelChapterContent = buildChapterContentFromLines(
+        pathWord = pathWord,
+        detail = detail,
+        targetEntryIndex = targetEntryIndex,
+        openLast = openLast,
+    ) {
+        CopynovelTextDecoder.splitLinesPreservingEmpty(decodedTextProvider())
+    }
+
+    suspend fun buildChapterContentFromLines(
+        pathWord: String,
+        detail: CopyVolumeDetail,
+        targetEntryIndex: Int?,
+        openLast: Boolean,
+        decodedLinesProvider: suspend () -> List<String>,
     ): NovelChapterContent {
         val grouped = CopynovelModels.groupVolumeEntries(detail.volume)
         if (grouped.isEmpty()) throw SiteException.ParseError("该卷暂无可阅读章节", siteId = SiteId.COPYNOVEL)
@@ -127,7 +142,7 @@ internal object CopynovelParsers {
         } else {
             val textEntry = target.textEntry
                 ?: throw SiteException.ParseError("章节条目缺少正文信息（条目 ${target.entryIndex}）", siteId = SiteId.COPYNOVEL)
-            val lines = CopynovelTextDecoder.splitLinesPreservingEmpty(decodedTextProvider())
+            val lines = decodedLinesProvider()
             if (textEntry.startLines < 0 || textEntry.endLines < textEntry.startLines || textEntry.endLines > lines.size) {
                 throw SiteException.ParseError("正文目录行号超出范围（条目 ${target.entryIndex}）", siteId = SiteId.COPYNOVEL)
             }

@@ -8,6 +8,8 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonObject
 import com.raven.app.core.sitespi.safeString
 import com.raven.app.core.sitespi.safeInt
@@ -30,16 +32,27 @@ internal suspend fun Manwa2SitePlugin.loadChapterFeed(comicId: String, forceRefr
     return FeedPage(items = items, title = "全部章节")
 }
 
-internal suspend fun Manwa2SitePlugin.loadChapterDetail(comicId: String, chapterId: String, rawUrl: String): GalleryDetail {
-    val meta = runCatching { parser.parseComicMeta(fetchComicDetail(comicId), comicId) }
-        .onFailure { if (it is CancellationException) throw it }
-        .getOrNull()
-    val chapters = runCatching { fetchChapters(comicId) }
-        .onFailure { if (it is CancellationException) throw it }
-        .getOrDefault(emptyList())
+internal suspend fun Manwa2SitePlugin.loadChapterDetail(
+    comicId: String,
+    chapterId: String,
+    rawUrl: String,
+): GalleryDetail = coroutineScope {
+    val metaDeferred = async {
+        runCatching { parser.parseComicMeta(fetchComicDetail(comicId), comicId) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
+    }
+    val chaptersDeferred = async {
+        runCatching { fetchChapters(comicId) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrDefault(emptyList())
+    }
+    val imagesDeferred = async { loadChapterImages(chapterId, forceReload = false) }
+    val images = imagesDeferred.await()
+    val meta = metaDeferred.await()
+    val chapters = chaptersDeferred.await()
     val ch = chapters.firstOrNull { it.id == chapterId }
     val cdnIdx = parseCdnIndex(rawUrl)
-    val images = loadChapterImages(chapterId, forceReload = false)
     val pages = images.mapIndexed { index, rawImg ->
         GalleryPage(
             index = index + 1,
@@ -50,7 +63,7 @@ internal suspend fun Manwa2SitePlugin.loadChapterDetail(comicId: String, chapter
     val title = listOfNotNull(meta?.title, ch?.title ?: "章节 $chapterId")
         .filter { it.isNotBlank() }
         .joinToString(" · ")
-    return GalleryDetail(
+    GalleryDetail(
         item = MediaItem(
             siteId = SiteId.MANWA2,
             id = "$comicId:$chapterId",

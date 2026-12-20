@@ -30,6 +30,7 @@ class EveriaSitePlugin(
         httpClient = httpClient,
     )
 
+    override val requiresHostAdapter = true
     override val descriptor: SiteDescriptor = engine.descriptor
     override val feedSource: FeedSource = engine
     override suspend fun workFeatures() = photoEditFeatures

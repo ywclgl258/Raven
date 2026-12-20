@@ -31,6 +31,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.withTimeoutOrNull
+import org.jsoup.Jsoup
 
 class LinovelibSitePlugin(
     private val http: HttpClientAdapter,
@@ -53,7 +54,7 @@ class LinovelibSitePlugin(
         ): kotlinx.coroutines.flow.Flow<HomeFeed> {
             val updates = FeedRequest(id, section = "lastupdate", sort = FeedSort.NEWEST)
             return com.raven.app.core.sitespi.progressiveHomeFeed(
-                concurrent = false,
+                concurrent = true,
                 loadPrimary = { loadFeed(updates) },
                 loadSecondary = {
                     coroutineScope {
@@ -89,8 +90,9 @@ class LinovelibSitePlugin(
             val section = resolveSection(request)
             val page = request.page.coerceAtLeast(1)
             val html = fetchTopSectionHtml(section.id, page)
-            val items = LinovelibParsers.parseTopList(html)
-            val hasMore = LinovelibParsers.hasNextPageLink(html, page) ?: (items.size >= PAGE_THRESHOLD)
+            val doc = Jsoup.parse(html, LinovelibDescriptor.BASE_URL)
+            val items = LinovelibParsers.parseTopList(doc)
+            val hasMore = LinovelibParsers.hasNextPageLink(doc, page, html.isBlank()) ?: (items.size >= PAGE_THRESHOLD)
             return FeedPage(
                 title = section.title,
                 items = items,
@@ -104,12 +106,12 @@ class LinovelibSitePlugin(
     }
 
     override val novelSource: NovelSource = object : NovelSource {
-        override suspend fun loadNovelDetail(url: String): NovelDetail {
+        override suspend fun loadNovelDetail(url: String): NovelDetail = coroutineScope {
             val novelId = extractNovelId(url)
                 ?: throw SiteException.ParseError("无法解析轻小说 ID：$url", siteId = SiteId.LINOVELIB)
-            val detailHtml = getPageText("${LinovelibDescriptor.BASE_URL}/novel/$novelId.html")
-            val catalogHtml = getPageText("${LinovelibDescriptor.BASE_URL}/novel/$novelId/catalog")
-            return LinovelibParsers.parseNovelDetail(novelId, detailHtml, catalogHtml)
+            val detailDeferred = async { getPageText("${LinovelibDescriptor.BASE_URL}/novel/$novelId.html") }
+            val catalogDeferred = async { getPageText("${LinovelibDescriptor.BASE_URL}/novel/$novelId/catalog") }
+            LinovelibParsers.parseNovelDetail(novelId, detailDeferred.await(), catalogDeferred.await())
         }
 
         override suspend fun loadChapterContent(chapterUrl: String): NovelChapterContent {

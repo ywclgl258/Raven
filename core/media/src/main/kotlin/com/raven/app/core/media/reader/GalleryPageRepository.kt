@@ -108,6 +108,15 @@ class GalleryPageRepository(
         details.load(siteId, mediaId, url, offlineOnly, sourceRoot, forceRefresh)
     }
 
+    suspend fun peekCachedDetail(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        sourceRoot: String = "",
+    ): CachedGalleryDetailSnapshot? = withContext(dispatchers.io) {
+        details.peekCached(siteId, mediaId, url, sourceRoot)
+    }
+
     fun cachedPageUrl(siteId: SiteId, mediaId: String, galleryUrl: String, pageIndex: Int, sourceRoot: String = ""): String? =
         pages.cachedPageUrl(siteId, mediaId, galleryUrl, pageIndex, sourceRoot)
 

@@ -40,6 +40,22 @@ object AtomicFiles {
         }
     }
 
+    /** Use a dedicated snapshot directory so pruning cannot touch downloads or reading progress. */
+    fun writeSnapshot(target: File, text: String, maxBytes: Long, maxFiles: Int) {
+        val bytes = text.toByteArray()
+        if (bytes.size !in 1L..maxBytes) {
+            target.delete()
+            return
+        }
+        writeBytes(target, bytes)
+        val siblings = target.parentFile?.listFiles { file ->
+            file != target && file.isFile && file.extension == "json"
+        } ?: return
+        if (siblings.size >= maxFiles) {
+            siblings.sortedByDescending { it.lastModified() }.drop(maxFiles - 1).forEach { it.delete() }
+        }
+    }
+
     fun writeText(
         target: File,
         text: String,

@@ -9,6 +9,7 @@ import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.JsExtractor
+import com.raven.app.core.sitespi.publicMediaUrl
 import java.util.Locale
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -84,18 +85,14 @@ internal object HanimeParser {
         val dateLabel = VideoSiteSupport.extractDateLabel(
             card.selectFirst(".card-mobile-date, .upload-date, time")?.text(),
         )
-        val url = if (rawHref.startsWith("http://") || rawHref.startsWith("https://")) {
-            rawHref
-        } else {
-            "${baseUrl.trimEnd('/')}/watch?v=$id"
-        }
+        val url = "${baseUrl.trimEnd('/')}/watch?v=$id"
         return MediaItem(
             siteId = SiteId.HANIME1,
             id = id,
             url = url,
             kind = MediaKind.VIDEO,
             title = title,
-            coverUrl = VideoSiteSupport.resolveAbsolute(baseUrl, thumbRaw),
+            coverUrl = HanimeSitePlugin.DESCRIPTOR.publicMediaUrl(baseUrl, thumbRaw).orEmpty(),
             durationSeconds = VideoSiteSupport.parseDurationSeconds(durationLabel),
             views = VideoSiteSupport.parseCount(viewsLabel),
             rating = VideoSiteSupport.parseRatingStars(ratingLabel),
@@ -125,13 +122,13 @@ internal object HanimeParser {
                 .ifBlank { doc.selectFirst("h1")?.text().orEmpty() }
                 .ifBlank { jsonLd?.title.orEmpty() },
         )
-        val poster = VideoSiteSupport.resolveAbsolute(
+        val poster = HanimeSitePlugin.DESCRIPTOR.publicMediaUrl(
             baseUrl,
             doc.selectFirst("video#player")?.attr("poster")
                 ?.takeIf { it.isNotBlank() }
                 ?: doc.selectFirst("meta[property=og:image]")?.attr("content")?.takeIf { it.isNotBlank() }
                 ?: jsonLd?.thumbnailUrl,
-        )
+        ).orEmpty()
         val metaText = doc.select("div.video-details-wrapper")
             .firstOrNull { it.text().contains("觀看次數") }
             ?.text()
@@ -167,7 +164,7 @@ internal object HanimeParser {
         val item = MediaItem(
             siteId = SiteId.HANIME1,
             id = id,
-            url = fallbackUrl,
+            url = "${baseUrl.trimEnd('/')}/watch?v=$id",
             kind = MediaKind.VIDEO,
             title = heading.ifBlank { "视频 $id" },
             coverUrl = poster,
@@ -241,7 +238,7 @@ internal object HanimeParser {
     }
 
     private fun extractFallbackScriptStreams(doc: Document): List<VideoStream> {
-        val html = doc.outerHtml()
+        val html = doc.select("script").joinToString("\n") { it.data() }
         val scriptSource = JsExtractor.extractJsStringVar(html, "source")
             ?: sourceLiteralRegex.find(html)?.groupValues?.get(2)?.let { JsExtractor.unescapeJsString(it) }
         if (scriptSource.isNullOrBlank() || !scriptSource.startsWith("http")) return emptyList()

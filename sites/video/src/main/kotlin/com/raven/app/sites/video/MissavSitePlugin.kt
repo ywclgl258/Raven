@@ -135,7 +135,7 @@ class MissavSitePlugin @JvmOverloads constructor(
                     fromCache = false,
                 )
             }
-            if (items.isEmpty() && !looksEmpty(doc)) {
+            if (items.isEmpty() && !MissavParser.looksEmpty(doc, rawHtml = html, cardsAlreadyChecked = true)) {
                 throw SiteException.ParseError("MissAV 未返回可识别的列表，站点可能已改版", siteId = SiteId.MISSAV)
             }
             val filtered = VideoSiteSupport.applyLocalFilters(

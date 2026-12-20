@@ -180,7 +180,7 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
         fromCache: Boolean,
     ): FeedPage {
         val title = HtmlUrlCleaner.cleanText(document.selectFirst("h1")?.text().orEmpty()).ifBlank { link.id }
-        val cover = document.selectFirst("meta[property=og:image]")?.attr("content").orEmpty()
+        val cover = JavMenuParser.detailCover(document, null, null)
         val item = MediaItem(
             siteId = id, id = link.id, url = link.canonicalUrl, kind = MediaKind.VIDEO,
             title = title, coverUrl = cover,

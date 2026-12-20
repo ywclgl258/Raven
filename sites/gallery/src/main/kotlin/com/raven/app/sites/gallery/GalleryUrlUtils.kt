@@ -47,7 +47,10 @@ internal object GalleryUrlUtils {
         }
     }
 
-    fun queryParameter(uri: URI, name: String): String? = queryParameters(uri)[name]
+    fun queryParameter(uri: URI, name: String): String? =
+        HtmlUrlCleaner.parseQueryPairs(uri.rawQuery)
+            .firstOrNull { it.first == name }
+            ?.second
 
     fun pathSegments(uri: URI): List<String> =
         HtmlUrlCleaner.decodePathSegments(uri.rawPath, plusAsSpace = true)
@@ -59,13 +62,14 @@ internal object GalleryUrlUtils {
         if (lower.startsWith("data:") || lower.startsWith("javascript:") || lower.startsWith("blob:") || lower.startsWith("#")) {
             return null
         }
+        val normalized = if (' ' in trimmed) trimmed.replace(" ", "%20") else trimmed
         if (lower.startsWith("//")) {
-            return "https:$trimmed".takeIf { isSafeHttps(it) }
+            return "https:$normalized".takeIf { isSafeHttps(it) }
         }
         if (lower.startsWith("http://") || lower.startsWith("https://")) {
-            return trimmed.takeIf { isSafeHttpOrHttps(it) }
+            return normalized.takeIf { isSafeHttpOrHttps(it) }
         }
-        return runCatching { URI(baseUrl).resolve(trimmed).toString() }
+        return runCatching { URI(baseUrl).resolve(normalized).toString() }
             .getOrNull()
             ?.takeIf { isSafeHttpOrHttps(it) }
     }

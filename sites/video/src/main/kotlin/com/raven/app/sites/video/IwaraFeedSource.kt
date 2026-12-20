@@ -17,6 +17,7 @@ import com.raven.app.core.sitespi.AccountFolder
 import com.raven.app.core.sitespi.AccountFolderPage
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.progressiveHomeFeed
 import com.raven.app.core.sitespi.safeArray
@@ -29,6 +30,7 @@ import com.raven.app.sites.video.IwaraSitePlugin.Companion.API_BASE
 import com.raven.app.sites.video.IwaraSitePlugin.Companion.DESCRIPTOR
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.last
+import java.util.Locale
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
@@ -42,6 +44,7 @@ internal class IwaraFeedSource(
     override val supportedScopes: Set<SearchScope> = DESCRIPTOR.searchScopes.toSet()
     override val supportedFilters: Set<AdvancedFilterField> = DESCRIPTOR.supportedFilters
     override val supportsExcludeTags: Boolean = false
+    private val authorIdCache = LruCache<String, String>(maxEntries = 128, ttlMs = 30 * 60_000L)
 
     override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, DESCRIPTOR.primaryKind)
 
@@ -137,10 +140,11 @@ internal class IwaraFeedSource(
     private suspend fun resolveAuthor(request: FeedRequest): FeedRequest {
         val query = request.query?.trim().orEmpty()
         if (request.scope != SearchScope.AUTHOR || query.isEmpty() || IwaraPayloadParser.isUserId(query)) return request
-        val url = "$API_BASE/profile/${HtmlUrlCleaner.encodePathSegment(query)}"
-        val userId = api.fetchObject(url).obj("user")?.str("id").orEmpty()
-        if (userId.isBlank()) {
-            throw SiteException.NotFound("没有找到该作者，请输入准确的用户名", siteId = SiteId.IWARA)
+        val cacheKey = query.lowercase(Locale.ROOT)
+        val userId = authorIdCache.getOrPutSuspend(cacheKey) {
+            val url = "$API_BASE/profile/${HtmlUrlCleaner.encodePathSegment(query)}"
+            api.fetchObject(url).obj("user")?.str("id")?.takeIf(String::isNotBlank)
+                ?: throw SiteException.NotFound("没有找到该作者，请输入准确的用户名", siteId = SiteId.IWARA)
         }
         return request.copy(query = userId)
     }

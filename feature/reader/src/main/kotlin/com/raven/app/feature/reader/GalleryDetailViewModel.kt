@@ -139,6 +139,7 @@ class GalleryDetailViewModel(
     private fun emitSnackbar(message: String) = update { it.copy(snackbarMessage = message) }
 
     private val similar = GallerySimilarController(
+        preferences = preferencesRepository,
         scope = viewModelScope,
         dispatchers = dispatchers,
         siteId = siteId,

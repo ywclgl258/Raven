@@ -5,6 +5,7 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.sitespi.pageUriOrNull
 import java.util.Locale
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
@@ -132,10 +133,11 @@ internal fun extractCosplayteleMetadata(doc: Document, baseUrl: String): Extract
             val value = match.groupValues[2].trim()
             if (value.isBlank()) continue
             val lineAnchor = fragment.selectFirst("a[href]")
-            val lineHref = lineAnchor?.let { a ->
+            val rawLineHref = lineAnchor?.let { a ->
                 GalleryUrlUtils.resolveAbsoluteUrl(a.absUrl("href").ifBlank { a.attr("href") }, baseUrl)
             }.orEmpty()
-            val slug = lineHref.takeIf { it.isNotBlank() }
+            val lineHref = rawLineHref.takeIf { COSPLAYTELE_DESCRIPTOR.pageUriOrNull(it) != null }.orEmpty()
+            val slug = rawLineHref.takeIf { it.isNotBlank() }
                 ?.let { GalleryUrlUtils.parseUri(it) }
                 ?.let { GalleryUrlUtils.pathSegments(it).lastOrNull() }
                 ?.takeIf { it.isNotBlank() }
@@ -161,8 +163,9 @@ internal fun extractCosplayteleMetadata(doc: Document, baseUrl: String): Extract
     for (anchor in root.select("a[rel~=\"category\"], .cat-links a[href], a[href*=\"/category/\"]")) {
         val label = GalleryUrlUtils.cleanHtmlText(anchor.text())
         if (label.isBlank()) continue
-        val href = GalleryUrlUtils.resolveAbsoluteUrl(anchor.absUrl("href").ifBlank { anchor.attr("href") }, baseUrl).orEmpty()
-        val slug = GalleryUrlUtils.parseUri(href)?.let { GalleryUrlUtils.pathSegments(it).lastOrNull() }
+        val rawHref = GalleryUrlUtils.resolveAbsoluteUrl(anchor.absUrl("href").ifBlank { anchor.attr("href") }, baseUrl).orEmpty()
+        val href = rawHref.takeIf { COSPLAYTELE_DESCRIPTOR.pageUriOrNull(it) != null }.orEmpty()
+        val slug = GalleryUrlUtils.parseUri(rawHref)?.let { GalleryUrlUtils.pathSegments(it).lastOrNull() }
             ?: label.lowercase(Locale.ROOT).replace(COSPLAYTELE_WHITESPACE_REGEX, "-")
         categories += TagRef(slug = slug, label = label, namespace = "category", url = href)
     }
@@ -170,8 +173,9 @@ internal fun extractCosplayteleMetadata(doc: Document, baseUrl: String): Extract
     for (anchor in root.select("a[rel=\"tag\"], .tags-links a[href], a[href*=\"/tag/\"]")) {
         val label = GalleryUrlUtils.cleanHtmlText(anchor.text())
         if (label.isBlank()) continue
-        val href = GalleryUrlUtils.resolveAbsoluteUrl(anchor.absUrl("href").ifBlank { anchor.attr("href") }, baseUrl).orEmpty()
-        val slug = GalleryUrlUtils.parseUri(href)?.let { GalleryUrlUtils.pathSegments(it).lastOrNull() }
+        val rawHref = GalleryUrlUtils.resolveAbsoluteUrl(anchor.absUrl("href").ifBlank { anchor.attr("href") }, baseUrl).orEmpty()
+        val href = rawHref.takeIf { COSPLAYTELE_DESCRIPTOR.pageUriOrNull(it) != null }.orEmpty()
+        val slug = GalleryUrlUtils.parseUri(rawHref)?.let { GalleryUrlUtils.pathSegments(it).lastOrNull() }
             ?: label.lowercase(Locale.ROOT).replace(COSPLAYTELE_WHITESPACE_REGEX, "-")
         tags += TagRef(slug = slug, label = label, namespace = "tag", url = href)
     }

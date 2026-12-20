@@ -43,6 +43,8 @@ interface BrowseNavigator {
         siteId: SiteId,
         mediaId: String,
         url: String,
+        title: String = "",
+        coverUrl: String = "",
     )
 
     fun openNovel(
@@ -121,7 +123,7 @@ interface BrowseNavigator {
             MediaDestination.AUDIO -> openAudioWork(item.siteId, item.id, item.url, item.title, item.coverUrl)
             MediaDestination.NOVEL -> openNovel(item.siteId, item.id, item.url, item.title, item.coverUrl)
             MediaDestination.READER -> openReader(item.siteId, item.id, item.url)
-            MediaDestination.GALLERY -> openGallery(item.siteId, item.id, item.url)
+            MediaDestination.GALLERY -> openGallery(item.siteId, item.id, item.url, item.title, item.coverUrl)
         }
     }
 }

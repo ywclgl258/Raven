@@ -69,12 +69,13 @@ internal object MissavParser {
         )
     }
 
-    fun looksEmpty(doc: Document): Boolean {
-        if (parseCards(doc).isNotEmpty()) return false
+    fun looksEmpty(doc: Document, rawHtml: String? = null, cardsAlreadyChecked: Boolean = false): Boolean {
+        if (!cardsAlreadyChecked && parseCards(doc).isNotEmpty()) return false
         val text = doc.text()
-        return emptyMarkers.any { text.contains(it, ignoreCase = true) } ||
-            MissavRecombeeSearch.isRecombeeSearchPage(doc.outerHtml()) ||
-            doc.html().contains("window.searchQuery")
+        if (emptyMarkers.any { text.contains(it, ignoreCase = true) }) return true
+        val source = rawHtml ?: doc.select("script").joinToString("\n") { it.data() }.ifBlank { doc.html() }
+        return MissavRecombeeSearch.isRecombeeSearchPage(source) ||
+            source.contains("window.searchQuery")
     }
 
     fun lastPage(doc: Document): Int? =

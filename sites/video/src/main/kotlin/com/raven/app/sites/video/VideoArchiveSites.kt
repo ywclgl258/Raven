@@ -244,7 +244,7 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
         val query = request.query?.trim().orEmpty()
         val explicitEmpty = query.isNotEmpty() && linkResolver.acceptsEmptySearch(doc)
         val items = if (explicitEmpty) emptyList() else cards(doc).toList()
-        if (items.isEmpty() && (query.isEmpty() || !linkResolver.acceptsEmptySearch(doc))) {
+        if (items.isEmpty() && !explicitEmpty) {
             throw SiteException.ParseError("未找到可识别的视频列表", id)
         }
         val links = doc.select("a[href]").eachAttr("abs:href")

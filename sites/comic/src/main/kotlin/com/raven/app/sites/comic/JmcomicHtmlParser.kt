@@ -87,10 +87,10 @@ internal class JmcomicHtmlParser(
 
     fun hasCards(doc: Document): Boolean = parseCards(doc).isNotEmpty()
 
-    private fun hasEmptySearchMarker(doc: Document): Boolean {
-        val text = doc.text()
-        return EMPTY_SEARCH_MARKERS.any { text.contains(it) }
-    }
+    private fun hasEmptySearchMarker(doc: Document): Boolean =
+        EMPTY_SEARCH_MARKERS.any { marker ->
+            doc.getElementsContainingOwnText(marker).any { it.closest(".list-col") == null }
+        }
 
     private fun sameJmPaginationFeed(target: FeedRequest, expected: FeedRequest): Boolean {
         if (target == expected) return true

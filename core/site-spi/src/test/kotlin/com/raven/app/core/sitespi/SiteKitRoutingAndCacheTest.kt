@@ -3,6 +3,7 @@ package com.raven.app.core.sitespi
 import com.raven.app.core.model.SiteException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
@@ -158,6 +159,27 @@ class SiteKitRoutingAndCacheTest {
             // expected
         }
         assertTrue(router.diagnostics().coolingDownHosts.isEmpty())
+    }
+
+    @Test
+    fun `a slow miss cannot overwrite a later refresh or block other keys`() = runTest {
+        val cache = LruCache<String, String>(4)
+        val release = CompletableDeferred<Unit>()
+        val miss = async(start = CoroutineStart.UNDISPATCHED) {
+            cache.getOrPutSuspend("a") {
+                release.await()
+                "old"
+            }
+        }
+        val refresh = async(start = CoroutineStart.UNDISPATCHED) {
+            cache.getOrPutSuspend("a", forceRefresh = true) { "new" }
+        }
+        assertFalse(refresh.isCompleted)
+        assertEquals("other", cache.getOrPutSuspend("b") { "other" })
+        release.complete(Unit)
+        assertEquals("old", miss.await())
+        assertEquals("new", refresh.await())
+        assertEquals("new", cache.get("a"))
     }
 
     @Test

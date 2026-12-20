@@ -61,6 +61,8 @@ class AudioWorkViewModel internal constructor(
     internal val privateLibrary: PrivateLibraryAccess? = repositories.privateLibrary
     internal val mediaTagCacheRepository: MediaTagCacheRepository? = repositories.mediaTagCacheRepository
     internal val preferencesRepository: PreferencesRepository? = repositories.preferencesRepository
+    internal val sessionStore = repositories.sessionStore
+    internal val detailCache: WorkDetailCache? = repositories.detailCache
 
     constructor(
         route: RavenRoute.AudioWork,
@@ -225,7 +227,7 @@ class AudioWorkViewModel internal constructor(
 
     fun reload() {
         contentState.update { it.copy(isLoading = true, loadError = null) }
-        loadContent()
+        loadContent(forceRefresh = true)
     }
 
     companion object {

@@ -13,10 +13,11 @@ internal suspend fun BaozimhSitePlugin.loadChapterPages(
     forceReload: Boolean = false,
 ): List<GalleryPage> {
     val key = "$comicId:$slot"
-    val cached = if (forceReload) null else chapterImageCache.get(key)
-    val pages = cached ?: withChapterMirror(comicId, slot) { url, host ->
-        fetchAllChapterSubPages(url, host, comicId, slot)
-    }.also { chapterImageCache.put(key, it) }
+    val pages = chapterImageCache.getOrPutSuspend(key, forceReload) {
+        withChapterMirror(comicId, slot) { url, host ->
+            fetchAllChapterSubPages(url, host, comicId, slot)
+        }
+    }
     if (cdnIdx == 0) return pages
     return pages.map { page ->
         page.copy(

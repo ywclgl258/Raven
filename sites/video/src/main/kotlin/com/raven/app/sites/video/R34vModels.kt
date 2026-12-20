@@ -81,6 +81,7 @@ internal object R34vModels {
             userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
             referer = "${R34vSitePlugin.BASE_URL}/",
             mediaReferer = "${R34vSitePlugin.BASE_URL}/",
+            mediaDomains = setOf("rule34video.com"),
             pageIntervalMs = 1_200L,
             imageIntervalMs = 350L,
         ),

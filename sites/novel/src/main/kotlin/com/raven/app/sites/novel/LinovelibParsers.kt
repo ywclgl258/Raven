@@ -10,7 +10,9 @@ import com.raven.app.core.model.NovelVolume
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.pageUriOrNull
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
 internal object LinovelibParsers {
@@ -36,8 +38,10 @@ internal object LinovelibParsers {
         "連載" to "连载中", "連載中" to "连载中", "完結" to "已完结", "已完結" to "已完结",
     )
 
-    fun parseTopList(html: String): List<MediaItem> {
-        val doc = Jsoup.parse(html, LinovelibDescriptor.BASE_URL)
+    fun parseTopList(html: String): List<MediaItem> =
+        parseTopList(Jsoup.parse(html, LinovelibDescriptor.BASE_URL))
+
+    fun parseTopList(doc: Document): List<MediaItem> {
         return doc.select("div.rank_d_list").mapNotNull { card ->
             val nameAnchor = card.selectFirst("div.rank_d_b_name a[href]") ?: return@mapNotNull null
             val path = normalizePath(nameAnchor.attr("href")) ?: return@mapNotNull null
@@ -95,8 +99,12 @@ internal object LinovelibParsers {
             .trim()
         val volumes = parseCatalog(novelId, catalogHtml)
         val canonicalUrl = "${LinovelibDescriptor.BASE_URL}/novel/$novelId.html"
+        val safeAuthorUrl = authorUrl
+            .let { if (it.startsWith("/")) "${LinovelibDescriptor.BASE_URL}$it" else it }
+            .takeIf { LinovelibDescriptor.descriptor.pageUriOrNull(it) != null }
+            .orEmpty()
         val authorRef = authorName.takeIf { it.isNotEmpty() }?.let {
-            AuthorRef(id = it, name = it, url = authorUrl.ifBlank { authorProfileUrl(it) })
+            AuthorRef(id = it, name = it, url = safeAuthorUrl.ifBlank { authorProfileUrl(it) })
         }
         val item = MediaItem(
             siteId = SiteId.LINOVELIB,
@@ -165,7 +173,11 @@ internal object LinovelibParsers {
     /** Returns true/false when the page exposes pagination markup, or null when no pagination markup exists. */
     fun hasNextPageLink(html: String, currentPage: Int): Boolean? {
         if (html.isBlank()) return null
-        val doc = Jsoup.parse(html, LinovelibDescriptor.BASE_URL)
+        return hasNextPageLink(Jsoup.parse(html, LinovelibDescriptor.BASE_URL), currentPage, isBlank = false)
+    }
+
+    internal fun hasNextPageLink(doc: Document, currentPage: Int, isBlank: Boolean): Boolean? {
+        if (isBlank) return null
         val container = PAGINATION_SELECTORS.firstNotNullOfOrNull { doc.selectFirst(it) } ?: return null
         val anchors = container.select("a[href]")
         if (anchors.isEmpty()) return false

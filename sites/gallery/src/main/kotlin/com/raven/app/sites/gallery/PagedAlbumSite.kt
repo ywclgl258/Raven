@@ -134,7 +134,7 @@ internal open class PagedAlbumSite(
     private suspend fun images(
         url: String, canonical: String, reload: Boolean, index: AlbumIndexes.AlbumIndex? = null,
     ): List<String> {
-        suspend fun load() = linkResolver.images(document(url, canonical, reload = true))
+        suspend fun load() = linkResolver.images(document(url, canonical, reload = reload))
         if (index != null) return index.images(url, reload) { load() }
         if (!reload) imageCache.get(url)?.let { return it }
         val lock = synchronized(pageLocks) { pageLocks.getOrPut(url) { Mutex() } }

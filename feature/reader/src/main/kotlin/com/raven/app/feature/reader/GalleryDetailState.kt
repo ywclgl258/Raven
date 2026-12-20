@@ -7,6 +7,7 @@ import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReadingProgress
@@ -107,7 +108,22 @@ data class GalleryDetailUiState(
     val snackbarMessage: String? = null,
     val offlineOnly: Boolean = false,
     val readerMode: ReaderMode? = null,
+    val placeholderTitle: String = "",
+    val placeholderCoverUrl: String = "",
 ) {
+    val placeholderItem: MediaItem?
+        get() = if (placeholderTitle.isBlank() && placeholderCoverUrl.isBlank()) {
+            null
+        } else {
+            MediaItem(
+                siteId = siteId,
+                id = mediaId,
+                url = url,
+                kind = siteDescriptor?.primaryKind ?: MediaKind.COMIC,
+                title = placeholderTitle,
+                coverUrl = placeholderCoverUrl,
+            )
+        }
     val supportsOriginalDownloads: Boolean
         get() = siteDescriptor?.hasCapability(SiteCapability.ORIGINAL_IMAGES) == true
 

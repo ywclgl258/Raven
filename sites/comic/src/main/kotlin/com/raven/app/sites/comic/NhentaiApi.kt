@@ -5,57 +5,48 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
-internal suspend fun NhentaiSitePlugin.fetchCdn(forceRefresh: Boolean): NhentaiSitePlugin.NhentaiCdn =
-    cdnMutex.withLock {
-        if (!forceRefresh) {
-            cdnCache.get(NhentaiSitePlugin.CDN_CACHE_KEY)?.let { return@withLock it }
-        }
-        val element = fetchJson("${descriptor.baseUrl}/api/v2/cdn", forceRefresh)
-        val parsed = parseCdn(element.asObjectOrThrow("nhentai CDN 响应格式无效"))
-        cdnCache.put(NhentaiSitePlugin.CDN_CACHE_KEY, parsed)
-        parsed
+internal suspend fun NhentaiSitePlugin.fetchCdn(forceRefresh: Boolean): NhentaiSitePlugin.NhentaiCdn {
+    return cdnCache.getOrPutSuspend(NhentaiSitePlugin.CDN_CACHE_KEY, forceRefresh) {
+        val element = fetchJson("${descriptor.baseUrl}/api/v2/cdn", forceRefresh = forceRefresh)
+        parseCdn(element.asObjectOrThrow("nhentai CDN 响应格式无效"))
     }
-
-internal suspend fun NhentaiSitePlugin.fetchGalleryInfo(id: String, forceRefresh: Boolean): JsonObject {
-    if (!forceRefresh) {
-        galleryCache.get(id)?.let { return it }
-    }
-    val element = fetchJson("${descriptor.baseUrl}/api/v2/galleries/$id", forceRefresh)
-    val obj = element.asObjectOrThrow("nhentai 画廊详情格式无效")
-    galleryCache.put(id, obj)
-    return obj
 }
 
-internal suspend fun NhentaiSitePlugin.fetchRelatedGalleries(
-    id: String,
-    cdn: NhentaiSitePlugin.NhentaiCdn,
-): List<MediaItem> =
-    runCatching {
-        val element = fetchJson("${descriptor.baseUrl}/api/v2/galleries/$id/related")
-        val array = when (element) {
-            is JsonArray -> element
-            is JsonObject -> element["result"]?.asArrayOrNull()
-            else -> null
-        }.orEmpty()
-        array.mapNotNull { el ->
-            (el as? JsonObject)?.let { obj -> runCatching { parseMediaItem(obj, cdn) }.getOrNull() }
-        }.filter { it.id != id }.distinctBy { it.id }
-    }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
+internal suspend fun NhentaiSitePlugin.fetchGalleryInfo(id: String, forceRefresh: Boolean): JsonObject {
+    return fetchJson("${descriptor.baseUrl}/api/v2/galleries/$id", forceRefresh)
+        .asObjectOrThrow("nhentai 画廊详情格式无效")
+}
 
-internal suspend fun NhentaiSitePlugin.fetchJson(url: String, forceRefresh: Boolean = false): JsonElement =
-    apiRequestMutex.withLock {
-        if (!forceRefresh) {
-            apiResponseCache.get(url)?.let { return@withLock it }
-        }
-        val element = requestJson(url, forceRefresh)
-        apiResponseCache.put(url, element)
-        element
+internal suspend fun NhentaiSitePlugin.fetchRelatedJsonOrNull(id: String): JsonElement? =
+    runCatching { fetchJson("${descriptor.baseUrl}/api/v2/galleries/$id/related") }
+        .onFailure { if (it is CancellationException) throw it }
+        .getOrNull()
+
+internal fun NhentaiSitePlugin.parseRelatedGalleries(
+    id: String,
+    element: JsonElement?,
+    cdn: NhentaiSitePlugin.NhentaiCdn,
+): List<MediaItem> {
+    if (element == null) return emptyList()
+    val array = when (element) {
+        is JsonArray -> element
+        is JsonObject -> element["result"]?.asArrayOrNull()
+        else -> null
+    }.orEmpty()
+    return array.mapNotNull { el ->
+        (el as? JsonObject)?.let { obj -> runCatching { parseMediaItem(obj, cdn) }.getOrNull() }
+    }.filter { it.id != id }.distinctBy { it.id }
+}
+
+internal suspend fun NhentaiSitePlugin.fetchJson(url: String, forceRefresh: Boolean = false): JsonElement {
+    return apiResponseCache.getOrPutSuspend(url, forceRefresh) {
+        requestJson(url, forceRefresh = forceRefresh)
     }
+}
 
 private suspend fun NhentaiSitePlugin.requestJson(url: String, forceRefresh: Boolean): JsonElement {
     val response = try {

@@ -49,7 +49,10 @@ internal object PixiBBRoutes : AlbumRoutes(
             SiteSectionSpec(MODELS, "模特目录", subtitle = "按模特的完整名称查找", isDirectory = true),
         ),
         networkProfile = SiteNetworkProfile(
-            referer = "https://$HUB/", mediaReferer = "https://$HUB/", mediaDomains = setOf("pixibb.com", "pixieugirls.com"),
+            referer = "https://$HUB/",
+            mediaReferer = "https://$HUB/",
+            apiHosts = setOf("myvidplay.com"),
+            mediaDomains = setOf("pixibb.com", "pixieugirls.com"),
         ),
     ),
     ".entry-content .wp-block-image img, .entry-content figure img, .entry-content p > img",

@@ -32,6 +32,15 @@ internal fun asmrVideoSource(plugin: Asmr100SitePlugin): VideoSource = object : 
             )
         }
         val workJson = workDeferred.await()
+        val authors = Asmr100Parsers.voiceActorsFrom(workJson)
+        val parsedItem = Asmr100Parsers.workItemFromJson(workJson, preferMainCover = true)
+        val relatedDeferred = async {
+            plugin.loadRelatedWorks(
+                currentWorkId = workId,
+                primaryVa = authors.firstOrNull()?.name,
+                circleName = parsedItem?.author?.name,
+            )
+        }
         val tracksNodes = tracksDeferred.await()
 
         val trackSummary = Asmr100Parsers.parseTrackTree(tracksNodes)
@@ -43,7 +52,6 @@ internal fun asmrVideoSource(plugin: Asmr100SitePlugin): VideoSource = object : 
             )
         }
 
-        val parsedItem = Asmr100Parsers.workItemFromJson(workJson, preferMainCover = true)
         val baseExtra = buildMap<String, String> {
             parsedItem?.extra?.let(::putAll)
             put(Asmr100SitePlugin.EXTRA_API_ID, numericId.toString())
@@ -75,16 +83,11 @@ internal fun asmrVideoSource(plugin: Asmr100SitePlugin): VideoSource = object : 
                 extra = baseExtra,
             )
 
-        val authors = Asmr100Parsers.voiceActorsFrom(workJson)
         val displayTags = Asmr100Parsers.parseWorkTags(workJson.safeArray("tags"), includeI18nAliases = false)
         val categories = Asmr100Parsers.buildWorkCategories(workJson)
         val description = Asmr100Parsers.buildWorkDescription(workJson, workId, trackSummary)
         val editionRelated = Asmr100Parsers.parseRelatedEditions(workJson, workId)
-        val fetchedRelated = plugin.loadRelatedWorks(
-            currentWorkId = workId,
-            primaryVa = authors.firstOrNull()?.name,
-            circleName = item.author?.name,
-        )
+        val fetchedRelated = relatedDeferred.await()
         val related = (editionRelated + fetchedRelated)
             .filterNot { it.id.equals(workId, ignoreCase = true) }
             .distinctBy { it.id }

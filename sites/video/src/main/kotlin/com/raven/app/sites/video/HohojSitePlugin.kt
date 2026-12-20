@@ -22,6 +22,7 @@ import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
+import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SiteHttpRequest
@@ -84,16 +85,20 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
     }
 
     override val directorySource: DirectorySource = object : DirectorySource {
+        private val cache = LruCache<String, List<DirectoryEntry>>(maxEntries = 2, ttlMs = 15 * 60_000L)
+
         override fun loadedOnly(section: String) = true
 
         override suspend fun loadDirectory(section: String, page: Int, query: String?): List<DirectoryEntry> {
             if (section != CATEGORIES.id || page > 1) return emptyList()
-            val (_, html) = VideoSiteSupport.fetchHtml(
-                http, id, "$BASE_URL/", recognizesPage = HohojParser::recognizesPage,
-            )
-            val entries = HohojParser.parseCategories(Jsoup.parse(html, BASE_URL))
+            val entries = cache.getOrPutSuspend(section) {
+                val (_, html) = VideoSiteSupport.fetchHtml(
+                    http, id, "$BASE_URL/", recognizesPage = HohojParser::recognizesPage,
+                )
+                HohojParser.parseCategories(Jsoup.parse(html, BASE_URL))
+            }
             val keyword = query?.trim().orEmpty()
-            return entries.filter { it.title.contains(keyword, ignoreCase = true) }
+            return if (keyword.isEmpty()) entries else entries.filter { it.title.contains(keyword, ignoreCase = true) }
         }
 
         override fun directorySections(): List<SiteSectionSpec> = listOf(CATEGORIES)

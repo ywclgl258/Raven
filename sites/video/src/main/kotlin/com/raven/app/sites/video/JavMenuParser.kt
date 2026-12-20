@@ -169,7 +169,7 @@ internal object JavMenuParser {
         )
     }.distinctBy(MediaItem::id)
 
-    private fun detailCover(document: Document, player: Element?, thumbnail: String?): String = coverUrl(
+    internal fun detailCover(document: Document, player: Element?, thumbnail: String?): String = coverUrl(
         document, player?.attr("data-poster"), player?.attr("poster"), thumbnail,
         document.selectFirst("meta[property=og:image]")?.attr("content"),
         document.selectFirst("meta[name=twitter:image]")?.attr("content"),

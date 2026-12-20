@@ -92,7 +92,7 @@ internal class GalleryChapterController(
         val detail = state().detail ?: return
         if (state().chaptersLoading) return
         chaptersJob?.cancel()
-        chaptersJob = scope.launch(dispatchers.main) { loadChapters(detail) }
+        chaptersJob = scope.launch(dispatchers.main) { loadChapters(detail, forceRefresh = true) }
     }
 
     /**
@@ -121,7 +121,12 @@ internal class GalleryChapterController(
                 return@launch
             }
             val snapshot = try {
-                withContext(dispatchers.io) { pageLoader.loadDetail(siteId, chapter.id, chapter.url, offlineOnly = false) }
+                withContext(dispatchers.io) {
+                    pageLoader.peekCachedDetail(siteId, chapter.id, chapter.url)
+                        ?.takeIf { it.isFresh }
+                        ?.snapshot
+                        ?: pageLoader.loadDetail(siteId, chapter.id, chapter.url, offlineOnly = false)
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
@@ -157,9 +162,9 @@ internal class GalleryChapterController(
         }.also { autoResumeJob = it }
     }
 
-    private suspend fun loadChapters(detail: GalleryDetail): List<MediaItem>? {
+    private suspend fun loadChapters(detail: GalleryDetail, forceRefresh: Boolean = false): List<MediaItem>? {
         update { it.copy(chaptersLoading = true, chaptersError = null) }
-        val result = readerResult { withContext(dispatchers.io) { fetchChapters(detail) } }
+        val result = readerResult { withContext(dispatchers.io) { fetchChapters(detail, forceRefresh) } }
         val chapters = result.getOrNull()
         update {
             it.copy(
@@ -231,15 +236,13 @@ internal class GalleryChapterController(
         }
     }
 
-    private suspend fun fetchChapters(detail: GalleryDetail): List<MediaItem> {
+    private suspend fun fetchChapters(detail: GalleryDetail, forceRefresh: Boolean = false): List<MediaItem> {
         if (detail.chaptersUrl.isNullOrBlank()) return emptyList()
         val feed = siteRegistry.get(siteId)?.feedSource ?: return emptyList()
         val comicId = detail.item.extra["comicId"]?.takeIf { it.isNotBlank() }
             ?: detail.item.id.substringBefore(':')
         if (comicId.isBlank()) return emptyList()
-        val chapters = feed.loadFeed(
-            FeedRequest(siteId = siteId, section = "chapters", category = comicId, page = 1),
-        ).items
+        val chapters = SerialChapterListCache.load(feed, siteId, comicId, forceRefresh = forceRefresh)
         if (chapters.isNotEmpty()) {
             val title = if (detail.item.id == comicId) detail.item.title else detail.item.title.substringBefore(" · ", "")
             history.linkReadingChapters(

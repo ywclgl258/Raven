@@ -14,14 +14,13 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import java.io.IOException
 
-private const val MAX_RETRY_DELAY_MS: Long = 10_000L
 private const val EMPTY_SEARCH_RESPONSE: String = """{"works":[],"pagination":{"totalCount":0}}"""
 
 // ---- transport ----
 
 internal suspend fun Asmr100SitePlugin.getApiJson(url: String): String {
     var lastError: SiteException? = null
-    for (host in Asmr100SitePlugin.API_BASE_CANDIDATES) {
+    for (host in orderedApiBases()) {
         val target = if (host == Asmr100SitePlugin.API_BASE) {
             url
         } else {
@@ -39,7 +38,10 @@ internal suspend fun Asmr100SitePlugin.getApiJson(url: String): String {
             )
             if (response.isSuccessful) {
                 val text = response.bodyText()
-                if (Asmr100SitePlugin.looksLikeJson(text)) return text
+                if (Asmr100SitePlugin.looksLikeJson(text)) {
+                    preferredApiBase = host
+                    return text
+                }
                 RavenLog.w(
                     "Asmr100",
                     "non-JSON API response from $target: ${text.take(160)}",
@@ -75,7 +77,7 @@ internal suspend fun Asmr100SitePlugin.postApiJson(
 ): String {
     var lastError: SiteException? = null
     val isSearch = path == "/api/search/"
-    for (host in Asmr100SitePlugin.API_BASE_CANDIDATES) {
+    for (host in orderedApiBases()) {
         try {
             val response = http.execute(
                 SiteHttpRequest(
@@ -90,7 +92,10 @@ internal suspend fun Asmr100SitePlugin.postApiJson(
             )
             if (response.isSuccessful) {
                 val text = response.bodyText()
-                if (Asmr100SitePlugin.looksLikeJson(text)) return text
+                if (Asmr100SitePlugin.looksLikeJson(text)) {
+                    preferredApiBase = host
+                    return text
+                }
                 RavenLog.w(
                     "Asmr100",
                     "non-JSON POST response from $host$path: ${text.take(160)}",
@@ -123,12 +128,6 @@ internal suspend fun Asmr100SitePlugin.postApiJson(
     }
     if (isSearch && lastError is SiteException.NotFound) return EMPTY_SEARCH_RESPONSE
     throw lastError ?: SiteException.Network("音声 API 全部节点不可用", siteId = Asmr100SitePlugin.SITE_ID)
-}
-
-internal fun Asmr100SitePlugin.computeRetryDelayMs(retryAfterSeconds: Long?): Long {
-    if (rateLimitBackoffMs <= 0L) return 0L
-    val retryMs = retryAfterSeconds?.takeIf { it > 0L }?.times(1_000L)
-    return (retryMs ?: rateLimitBackoffMs).coerceAtMost(MAX_RETRY_DELAY_MS)
 }
 
 internal fun Asmr100SitePlugin.toSiteException(response: SiteHttpResponse): SiteException = when (response.code) {

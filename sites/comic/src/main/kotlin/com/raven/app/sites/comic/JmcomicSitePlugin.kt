@@ -219,7 +219,7 @@ class JmcomicSitePlugin @JvmOverloads constructor(
                 userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
                 referer = "https://${ALL_HOSTS.first()}/",
                 mediaReferer = "https://${ALL_HOSTS.first()}/",
-                mediaDomains = CDN_HOSTS + setOf("jmcomic-zzz.org", "18comic.vip"),
+                mediaDomains = CDN_HOSTS + ALL_HOSTS.toSet(),
             ),
         )
     }

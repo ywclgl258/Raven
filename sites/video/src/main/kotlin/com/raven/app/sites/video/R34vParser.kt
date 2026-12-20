@@ -123,8 +123,9 @@ internal object R34vParser {
         val doc = Jsoup.parse(html, baseUrl)
         val videos = parseCards(doc, baseUrl)
         if (videos.isEmpty() && doc.selectFirst(".thumbs") == null) {
+            val pageText by lazy(LazyThreadSafetyMode.NONE) { doc.text() }
             if (doc.selectFirst(".empty-content") != null ||
-                emptyMarkers.any { doc.text().contains(it, ignoreCase = true) }
+                emptyMarkers.any { pageText.contains(it, ignoreCase = true) }
             ) {
                 return FeedPage(
                     items = emptyList(),

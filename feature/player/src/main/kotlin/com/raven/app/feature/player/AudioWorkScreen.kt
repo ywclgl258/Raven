@@ -70,7 +70,7 @@ fun AudioWorkScreen(
     AudioWorkMessageEffect(viewModel, snackbarHostState)
 
     RavenWorkDetailScaffold(
-        item = ui.detail?.item,
+        item = ui.detail?.item ?: ui.placeholderItem,
         onBack = onBack,
         actions = {
             AudioQueueNextAction(queue?.hasNext == true) { actions.transport.advanceQueue(onOpenQueueItem) }

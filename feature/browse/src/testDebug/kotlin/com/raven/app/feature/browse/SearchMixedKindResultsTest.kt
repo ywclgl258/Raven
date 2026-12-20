@@ -36,7 +36,7 @@ class SearchMixedKindResultsTest {
     private val opened = mutableListOf<RavenRoute>()
     private val navigator = object : BrowseNavigator by ScreenshotBrowseNavigator {
         override fun openMedia(item: MediaItem) = super<BrowseNavigator>.openMedia(item)
-        override fun openGallery(siteId: SiteId, mediaId: String, url: String) {
+        override fun openGallery(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) {
             opened += RavenRoute.GalleryDetail(siteId.value, mediaId, url)
         }
         override fun openVideo(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) {

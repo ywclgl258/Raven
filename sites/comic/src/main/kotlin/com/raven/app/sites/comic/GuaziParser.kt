@@ -45,7 +45,10 @@ internal class GuaziParser(
             MediaItem(
                 siteId = descriptor.id, id = id, url = "${descriptor.baseUrl}/comic.php?id=$id",
                 kind = MediaKind.SERIAL_COMIC, title = title,
-                coverUrl = image?.guaziImageCandidates()?.firstOrNull().orEmpty(),
+                coverUrl = image?.guaziImageCandidates()
+                    ?.firstOrNull { candidate ->
+                        ComicUrl.parseStrictHttps(candidate)?.let { descriptor.matchesMediaHost(it.host) || descriptor.matchesHost(it.host) } == true
+                    }.orEmpty(),
                 author = meta.firstOrNull()?.let { AuthorRef(it, it) },
                 tags = labels.filter(String::isNotEmpty).distinct().map(::topic),
                 rating = score?.div(2f),
@@ -126,7 +129,13 @@ internal class GuaziParser(
             }
         doc.select(".comic-author a, .author a, a[href*='author']").forEach { anchor ->
             val name = HtmlUrlCleaner.cleanText(anchor.text())
-            if (name.isNotBlank()) authors.putIfAbsent(name, AuthorRef(id = name, name = name, url = anchor.absUrl("href")))
+            if (name.isNotBlank()) {
+                val safeUrl = ComicUrl.parseStrictHttps(anchor.absUrl("href"))
+                    ?.takeIf { descriptor.matchesHost(it.host) }
+                    ?.toString()
+                    .orEmpty()
+                authors.putIfAbsent(name, AuthorRef(id = name, name = name, url = safeUrl))
+            }
         }
         val infoText = doc.select(".comic-info, .detail-info, .comic-meta, .cinema-info .meta, .mobile-comic-hero-info").text()
         val statusLabel = when {

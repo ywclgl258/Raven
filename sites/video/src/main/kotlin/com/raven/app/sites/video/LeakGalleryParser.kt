@@ -55,7 +55,8 @@ internal object LeakGalleryParser {
             val searchOrTag = path.startsWith("/search/") || path.startsWith("/tag/")
             val angularShell = document.getElementById("ng-state") != null ||
                 document.selectFirst("app-search, app-tag, app-models-album") != null
-            val explicitEmpty = emptyMarkers.any { document.text().contains(it, ignoreCase = true) }
+            val docText = document.text()
+            val explicitEmpty = emptyMarkers.any { docText.contains(it, ignoreCase = true) }
             if (searchOrTag && (angularShell || explicitEmpty)) return emptyList()
             throw parseError("未找到视频列表")
         }

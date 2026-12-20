@@ -219,7 +219,11 @@ internal class PublicSitePlugin(
         return null
     }
 
-    private fun canUseWorker() = !needsHost() && !descriptor.networkProfile.requiresAuthGate && !authProvider.requiresAuthGate
+    private fun canUseWorker() = !needsHost() &&
+        !host.requiresHostAdapter &&
+        !descriptor.networkProfile.requiresAuthGate &&
+        !authProvider.requiresAuthGate &&
+        authProvider.mode != com.raven.app.core.sitespi.AuthMode.AgeConfirmation
 
     private fun workerInteractions(declaration: WorkDeclaration, fallback: WorkReplySource?): CommentInteractions? {
         val work = declaration.workActions.takeIf { declaration.pagedComments }.orEmpty()
@@ -347,10 +351,14 @@ internal class PublicSitePlugin(
             override suspend fun loadNovelDetail(url: String): NovelDetail =
                 source.attempt({ loadNovelDetail(url) }) { detail<NovelDetail>("novel", url).also(::checkNovel) }
 
-            override suspend fun loadChapterContent(chapterUrl: String): NovelChapterContent =
-                source.attempt({ loadChapterContent(chapterUrl) }) {
+            override suspend fun loadChapterContent(chapterUrl: String): NovelChapterContent {
+                if (source?.requiresHostChapterDecoder == true) {
+                    return source.loadChapterContent(chapterUrl)
+                }
+                return source.attempt({ loadChapterContent(chapterUrl) }) {
                     detail<NovelChapterContent>("chapter", chapterUrl).also(::checkContent)
                 }
+            }
 
             override suspend fun loadVolumeChapters(volumeUrl: String): List<NovelChapterRef> =
                 source.attempt({ loadVolumeChapters(volumeUrl) }) {
@@ -411,7 +419,9 @@ internal class PublicSitePlugin(
             media(item.coverUrl)
             media(item.previewUrl)
             item.extra.forEach { (key, value) ->
-                if (key.endsWith("Url", ignoreCase = true) || key == "imageReferer" || "://" in value) media(value)
+                if (key.endsWith("Url", ignoreCase = true) || key == "imageReferer" || (key != "summary" && "://" in value)) {
+                    media(value)
+                }
             }
             item.author?.let(::author)
             item.tags.forEach(::tag)

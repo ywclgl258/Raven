@@ -15,7 +15,15 @@ import org.jsoup.nodes.Document
 internal object RscUuidImageExtractor {
 
     fun extract(doc: Document, cdnPrefix: String): List<String> {
-        val rawHtml = doc.outerHtml()
+        val scriptText = doc.select("script").joinToString("\n") { it.data() }
+        if (scriptText.isNotEmpty()) {
+            val fromScripts = extractFromSource(scriptText, cdnPrefix)
+            if (fromScripts.isNotEmpty()) return fromScripts
+        }
+        return extractFromSource(doc.outerHtml(), cdnPrefix)
+    }
+
+    private fun extractFromSource(rawHtml: String, cdnPrefix: String): List<String> {
         val unescapedRsc = JsExtractor.extractNextRscFlightChunks(rawHtml)
 
         val matchedArrays = ArrayList<String>()

@@ -32,7 +32,12 @@ internal class GuaziGallerySource(
         val doc = Jsoup.parse(html, canonical)
         val title = HtmlUrlCleaner.cleanText(doc.selectFirst("h1")?.text().orEmpty())
             .ifBlank { "漫画 $comicId" }
-        val coverUrl = doc.selectFirst("meta[property=og:image]")?.attr("content").orEmpty()
+        val rawCover = doc.selectFirst("meta[property=og:image]")?.attr("content").orEmpty().trim()
+            .let { if (it.startsWith("//")) "https:$it" else it }
+        val coverUrl = ComicUrl.parseStrictHttps(rawCover)
+            ?.takeIf { descriptor.matchesMediaHost(it.host) || descriptor.matchesHost(it.host) }
+            ?.toString()
+            .orEmpty()
         val meta = parser.parseComicMetadata(doc)
         val chapters = parser.parseChapterEntries(doc)
         val firstChapter = chapters.firstOrNull()

@@ -19,6 +19,7 @@ val browseFeatureModule: Module = module {
     single { ExploreTastePreferences(androidContext()) }
     single { DiscoveryHomeFeed() }
     single { HomeFeedSnapshotStore(File(androidContext().cacheDir, "home-feed-snapshots")) }
+    single { FeedPageSnapshotStore(File(androidContext().cacheDir, "feed-page-snapshots")) }
     single { SiteFeedPageCache() }
 
     viewModel {
@@ -77,6 +78,7 @@ val browseFeatureModule: Module = module {
                 sessionStore = get(),
                 discoveryHome = get(),
                 connectionWarmer = getOrNull<SiteConnectionWarmer>(),
+                snapshotStore = get(),
             )
         )
     }
@@ -98,6 +100,8 @@ val browseFeatureModule: Module = module {
             downloadEnqueuer = CoordinatorBrowseDownloadEnqueuer(coordinator = get<com.raven.app.core.media.download.DownloadCoordinator>()),
                 sessionStore = get(),
                 pageCache = get(),
+                snapshotStore = get(),
+                privateLibrary = getOrNull(),
             )
         )
     }

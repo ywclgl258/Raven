@@ -170,13 +170,18 @@ internal class BaozimhParser(
         } else {
             doc.select(".comics-chapters")
         }
+        val base = ComicUrl.parse("https://$host")
         val parsed = LinkedHashMap<String, ChapterEntry>()
         elements.forEach { el ->
             val anchor = el.selectFirst("a[href]")
             val href = anchor?.attr("href")?.takeIf { it.isNotBlank() }
             val slot = when {
                 href != null -> {
-                    val abs = ComicUrl.parse("https://$host")?.resolve(href)?.toString() ?: href
+                    val abs = if (href.startsWith("/")) {
+                        "https://$host$href"
+                    } else {
+                        base?.resolve(href)?.toString() ?: href
+                    }
                     parseChapterIdentity(abs)?.second
                 }
                 else -> {
@@ -203,13 +208,13 @@ internal class BaozimhParser(
             val rawJson = script.data().trim()
             if (rawJson.isNotBlank()) {
                 val obj = runCatching { json.parseToJsonElement(rawJson).jsonObject }.getOrNull()
-                val u = obj?.safeString("url")?.takeIf(::isValidChapterImageUrl)
+                val u = obj?.safeString("url")?.let(::upgradeHttps)?.takeIf(::isValidChapterImageUrl)
                 if (u != null) urls.add(u)
             }
         }
         doc.select("div.chapter-img img.comic-contain__item, .comic-contain img, amp-img.comic-contain__item")
             .forEach { el ->
-                val raw = el.attr("data-src").ifBlank { el.attr("src") }.trim()
+                val raw = upgradeHttps(el.attr("data-src").ifBlank { el.attr("src") }.trim())
                 if (isValidChapterImageUrl(raw)) {
                     urls.add(raw)
                 }
@@ -221,9 +226,12 @@ internal class BaozimhParser(
         val trimmed = raw.trim()
         if (trimmed.isBlank()) return ""
         val nested = NESTED_COVER_REGEX.find(trimmed)?.groupValues?.getOrNull(1)
-        if (!nested.isNullOrBlank()) return nested
-        return if (trimmed.startsWith("/")) "$COVER_STATIC_BASE/${trimmed.trimStart('/')}" else trimmed
+        if (!nested.isNullOrBlank()) return upgradeHttps(nested)
+        return if (trimmed.startsWith("/")) "$COVER_STATIC_BASE/${trimmed.trimStart('/')}" else upgradeHttps(trimmed)
     }
+
+    private fun upgradeHttps(url: String): String =
+        if (url.startsWith("http://", ignoreCase = true)) "https://${url.substring(7)}" else url
 
     private fun isValidChapterImageUrl(raw: String): Boolean {
         if (raw.isBlank() || !raw.startsWith("http", ignoreCase = true)) return false

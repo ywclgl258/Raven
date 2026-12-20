@@ -119,7 +119,7 @@ class GuazimanhuaSitePlugin(
                 userAgent = SiteNetworkProfile.DESKTOP_WINDOWS_UA,
                 referer = "$BASE_URL/",
                 mediaReferer = "$BASE_URL/",
-                mediaDomains = setOf("img.guazicdn.com"),
+                mediaDomains = setOf("guazicdn.com"),
             ),
         )
     }

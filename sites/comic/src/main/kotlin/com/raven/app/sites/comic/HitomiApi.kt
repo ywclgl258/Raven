@@ -2,12 +2,12 @@ package com.raven.app.sites.comic
 
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.sites.comic.HitomiProtocol.MAX_INDEX_BYTES
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 
 // -------------------------------------------------------------------------
@@ -92,29 +92,28 @@ internal suspend fun HitomiSitePlugin.fetchBinary(
     return HitomiSitePlugin.BinaryPayload(bytes, totalBytes)
 }
 
-internal suspend fun HitomiSitePlugin.fetchRouting(forceRefresh: Boolean): HitomiSitePlugin.RoutingConfig =
-    routingMutex.withLock {
-        if (!forceRefresh) {
-            routingCache.get(HitomiSitePlugin.ROUTING_CACHE_KEY)?.let { return@withLock it }
-        }
+internal suspend fun HitomiSitePlugin.fetchRouting(forceRefresh: Boolean): HitomiSitePlugin.RoutingConfig {
+    return routingCache.getOrPutSuspend(HitomiSitePlugin.ROUTING_CACHE_KEY, forceRefresh) {
         val script = fetchBinary("${HitomiSitePlugin.CDN_BASE}/gg.js", forceRefresh = forceRefresh).bytes.toString(Charsets.UTF_8)
-        val parsed = HitomiSitePlugin.parseGgRouting(script)
-        routingCache.put(HitomiSitePlugin.ROUTING_CACHE_KEY, parsed)
-        parsed
+        HitomiSitePlugin.parseGgRouting(script)
     }
+}
 
 internal suspend fun HitomiSitePlugin.fetchGalleryInfo(id: String, forceRefresh: Boolean): JsonObject {
-    if (!forceRefresh) {
-        detailCache.get(id)?.let { return it }
+    return detailCache.getOrPutSuspend(id, forceRefresh) {
+        val script = fetchBinary("${HitomiSitePlugin.CDN_BASE}/galleries/$id.js", forceRefresh = forceRefresh).bytes.toString(Charsets.UTF_8)
+        parseGalleryInfoScript(script, id)
     }
-    val script = fetchBinary("${HitomiSitePlugin.CDN_BASE}/galleries/$id.js", forceRefresh = forceRefresh).bytes.toString(Charsets.UTF_8)
-    val parsed = parseGalleryInfoScript(script, id)
-    detailCache.put(id, parsed)
-    return parsed
 }
 
 internal fun HitomiSitePlugin.parseGalleryInfoScript(script: String, expectedId: String): JsonObject =
     parser.parseGalleryInfoScript(script, expectedId)
+
+internal fun HitomiSitePlugin.parseGallerySummary(
+    obj: JsonObject,
+    routing: HitomiSitePlugin.RoutingConfig,
+): MediaItem =
+    parser.parseGallerySummary(obj, routing)
 
 internal fun HitomiSitePlugin.parseGalleryDetail(
     obj: JsonObject,

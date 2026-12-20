@@ -124,7 +124,7 @@ class Manwa2SitePlugin @JvmOverloads constructor(
         if (trimmed.startsWith("/")) {
             return "https://$targetCdn$trimmed"
         }
-        val parsed = ComicUrl.parse(trimmed) ?: return trimmed
+        val parsed = ComicUrl.parse(trimmed) ?: return ""
         // Strip raw IP:port or stale CDN hosts (e.g., 52.128.238.250:5367, tu.mhttu.cc) onto active CDN host.
         return "https://$targetCdn${parsed.encodedPath}${parsed.rawQuery?.let { "?$it" }.orEmpty()}"
     }

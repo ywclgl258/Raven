@@ -20,6 +20,7 @@ import com.raven.app.core.media.playback.setSleepAfterCurrentTrack
 import com.raven.app.core.media.playback.setSleepTimerMinutes
 import com.raven.app.core.media.playback.setSpeed
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoDetail
@@ -55,6 +56,19 @@ data class AudioWorkUiState(
     val workLayout: WorkLayout = WorkLayout.Default,
 ) {
     val siteId: SiteId get() = SiteId.of(route.siteId)
+    val placeholderItem: MediaItem?
+        get() = if (route.title.isBlank() && route.coverUrl.isBlank()) {
+            null
+        } else {
+            MediaItem(
+                siteId = siteId,
+                id = route.mediaId,
+                url = route.url,
+                kind = MediaKind.AUDIO,
+                title = route.title,
+                coverUrl = route.coverUrl,
+            )
+        }
     val compositeKey: String get() = "${route.siteId}:${route.mediaId}"
     val resolvedMediaId: String get() = detail?.item?.id?.takeIf { it.isNotBlank() } ?: route.mediaId
     val resolvedCompositeKey: String get() = detail?.item?.compositeKey ?: compositeKey

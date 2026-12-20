@@ -6,6 +6,7 @@ import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.sitespi.HtmlUrlCleaner
 import kotlinx.serialization.json.JsonObject
 
 internal fun NhentaiSitePlugin.parseGalleryDetail(
@@ -54,10 +55,7 @@ internal fun NhentaiSitePlugin.parseGalleryDetail(
         if (name.isBlank()) return@forEach
         val count = tagObj.intOrZero("count").takeIf { it > 0 }
         val searchQuery = "$type:\"${name.replace("\"", "")}\""
-        val searchUrl = ComicUrl.requireParse(descriptor.baseUrl, SiteId.NHENTAI)
-            .addPathSegment("search")
-            .addQueryParameter("q", searchQuery)
-            .toString()
+        val searchUrl = "${descriptor.baseUrl}/search?q=${HtmlUrlCleaner.encodeQueryParam(searchQuery)}"
 
         val tagRef = TagRef(
             slug = searchQuery,

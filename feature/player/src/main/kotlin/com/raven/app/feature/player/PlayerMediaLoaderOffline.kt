@@ -189,6 +189,13 @@ internal fun PlayerMediaLoader.triggerExpiredStreamRefresh(target: PlayerLaunchA
                         localNotice = "播放地址已自动刷新",
                     )
                 }
+                detailCache?.updateRefreshedStreams(
+                    siteId = target.siteId,
+                    url = target.url,
+                    authEpoch = session.siteSessions?.authEpoch(target.siteId) ?: 0L,
+                    pluginVersion = siteRegistry.version(target.siteId),
+                    streams = refreshedStreams,
+                )
             }
         } finally {
             session.localState.update { it.copy(ui = it.ui.copy(isRefreshingExpiredStream = false)) }

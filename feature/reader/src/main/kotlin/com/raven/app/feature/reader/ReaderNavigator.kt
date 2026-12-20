@@ -188,6 +188,17 @@ interface ReaderNavigator {
         parent: RavenRoute.ReaderParent? = null,
     ) = Unit
 
+    fun openGallery(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        offlineOnly: Boolean,
+        queueToken: String?,
+        parent: RavenRoute.ReaderParent?,
+        title: String,
+        coverUrl: String,
+    ) = openGallery(siteId, mediaId, url, offlineOnly, queueToken, parent)
+
     /** Optional `FileProvider` authority for image sharing (null → `"${context.packageName}.fileprovider"`). */
     val fileProviderAuthority: String?
         get() = null

@@ -43,12 +43,11 @@ internal suspend fun JmcomicSitePlugin.loadChapter(
     val routeKey = httpClient.currentRouteKey(mirrorProbeUrls)
     return withMirror { host ->
         val cacheKey = "$routeKey|$host|$chapterId"
-        if (!forceReload) {
-            chapterCache.get(cacheKey)?.let { return@withMirror it }
+        chapterCache.getOrPutSuspend(cacheKey, forceReload) {
+            val canonical = canonicalResourceUrl(JmcomicSitePlugin.ResourceIdentity("photo", chapterId))
+            val doc = fetchDocument(canonical, host)
+            parseChapter(doc, chapterId)
         }
-        val canonical = canonicalResourceUrl(JmcomicSitePlugin.ResourceIdentity("photo", chapterId))
-        val doc = fetchDocument(canonical, host)
-        parseChapter(doc, chapterId).also { chapterCache.put(cacheKey, it) }
     }
 }
 

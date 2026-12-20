@@ -62,18 +62,17 @@ internal suspend fun NhentaiSitePlugin.loadDualLanguageFeed(
             url = url.setQueryParameter("query", "$existing -language:chinese".trim())
         }
         val finalUrl = url.toString()
-        dualStreamPageCache.get(finalUrl)?.let { return it }
-        val element = try {
-            fetchJson(finalUrl)
-        } catch (error: SiteException.NotFound) {
-            if (isSearchApiUrl(finalUrl)) return StreamSlice(items = emptyList(), hasNext = false)
-            throw error
+        return dualStreamPageCache.getOrPutSuspend(finalUrl) {
+            val element = try {
+                fetchJson(finalUrl)
+            } catch (error: SiteException.NotFound) {
+                if (isSearchApiUrl(finalUrl)) return@getOrPutSuspend StreamSlice(items = emptyList(), hasNext = false)
+                throw error
+            }
+            val cdn = fetchCdn(forceRefresh = false)
+            val parsed = parseFeed(element, page, cdn, feedHeading(request)).withPageRange(request.advancedFilters)
+            StreamSlice(items = parsed.items, hasNext = parsed.hasMore)
         }
-        val cdn = fetchCdn(forceRefresh = false)
-        val parsed = parseFeed(element, page, cdn, feedHeading(request)).withPageRange(request.advancedFilters)
-        val slice = StreamSlice(items = parsed.items, hasNext = parsed.hasMore)
-        dualStreamPageCache.put(finalUrl, slice)
-        return slice
     }
 
     val merged = DualLanguageMerger.merge(

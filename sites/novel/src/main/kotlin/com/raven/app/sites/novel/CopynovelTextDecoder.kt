@@ -81,12 +81,6 @@ internal object CopynovelTextDecoder {
         ) {
             return chapter.substring(volume.length).trim()
         }
-        if (volume.length > chapter.length &&
-            volume.startsWith(chapter) &&
-            isSeparator(volume[chapter.length])
-        ) {
-            return chapter
-        }
         return chapter
     }
 

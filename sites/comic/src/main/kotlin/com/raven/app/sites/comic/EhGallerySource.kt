@@ -118,15 +118,13 @@ private suspend fun EhSharedEngine.ehResolvePageLink(
     val bucket = (pageIndex - 1) / perPreviewPage
     val cacheKey = previewCacheKey(canonical, bucket)
 
-    val cached = if (forceReload) null else previewPageCache.get(cacheKey)
-    val bucketPages = cached ?: run {
+    val bucketPages = previewPageCache.getOrPutSuspend(cacheKey, forceReload) {
         val pagedUrl = ComicUrl.requireParse(canonical, siteId)
             .setQueryParameter("p", bucket.toString())
             .toString()
         val html = fetchHtml(pagedUrl, allowCache = !forceReload)
         checkAccess(html)
-        val doc = Jsoup.parse(html, pagedUrl)
-        parsePreviewLinks(doc).also { previewPageCache.put(cacheKey, it) }
+        parsePreviewLinks(Jsoup.parse(html, pagedUrl))
     }
 
     return bucketPages.firstOrNull { it.index == pageIndex }?.pageUrl

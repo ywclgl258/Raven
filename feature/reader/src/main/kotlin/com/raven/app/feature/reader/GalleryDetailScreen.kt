@@ -91,7 +91,7 @@ private fun GalleryDetailScaffold(
         else -> 3
     }
     RavenWorkDetailScaffold(
-        item = detail?.item,
+        item = detail?.item ?: uiState.placeholderItem,
         onBack = navigator::navigateBack,
         modifier = modifier.testTag(ReaderTestTags.GALLERY_DETAIL_SCREEN),
         actions = {

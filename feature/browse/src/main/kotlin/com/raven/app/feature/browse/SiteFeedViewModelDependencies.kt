@@ -1,6 +1,7 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
@@ -15,4 +16,6 @@ data class SiteFeedViewModelDependencies(
     val downloadEnqueuer: BrowseDownloadEnqueuer? = null,
     val sessionStore: SiteSessionStore? = null,
     val pageCache: SiteFeedPageCache? = null,
+    val snapshotStore: FeedPageSnapshotStore? = null,
+    val privateLibrary: PrivateLibraryAccess? = null,
 )

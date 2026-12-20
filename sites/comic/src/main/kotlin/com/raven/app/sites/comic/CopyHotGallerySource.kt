@@ -13,7 +13,8 @@ import com.raven.app.core.sitespi.WorkCommentPage
 import com.raven.app.core.sitespi.safeObject
 import com.raven.app.core.sitespi.safeString
 import com.raven.app.core.sitespi.suspendRunCatching
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -37,7 +38,7 @@ internal class CopyHotGallerySpec(
 /** CopyManga / Relamanhua 共用的图集详情、章节图页与单图解析。 */
 internal class CopyHotGallerySource(private val spec: CopyHotGallerySpec) : GallerySource {
 
-    override suspend fun loadGalleryDetail(url: String): GalleryDetail {
+    override suspend fun loadGalleryDetail(url: String): GalleryDetail = coroutineScope {
         val pathWord = spec.extractPathWord(url)
             ?: throw SiteException.ParseError("无法识别${spec.label}地址：$url", siteId = spec.siteId)
         val results = spec.fetchComicDetailResults(pathWord)
@@ -49,26 +50,37 @@ internal class CopyHotGallerySource(private val spec: CopyHotGallerySpec) : Gall
         val groupsObj = results.safeObject("groups")
         val directChapterUuid = spec.parseChapterUuid(url)
 
-        val chaptersResult = try {
-            Result.success(spec.loadChapters(pathWord, groupsObj))
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (error: Throwable) {
-            if (directChapterUuid == null) throw error
-            Result.failure(error)
-        }
-        val chapters = chaptersResult.getOrDefault(emptyList())
-        val target = if (directChapterUuid != null) {
-            chapters.firstOrNull { it.uuid == directChapterUuid }
-                ?: CopyHotApiSupport.ChapterEntry(directChapterUuid, "章节 $directChapterUuid")
+        val commentsDeferred = if (directChapterUuid == null && !metadata.comicUuid.isNullOrBlank()) {
+            async {
+                suspendRunCatching { spec.fetchComments(metadata.comicUuid).comments }
+                    .onFailure { RavenLog.w("Gallery", "加载作品评论预览失败：" + it.javaClass.simpleName) }
+                    .getOrDefault(emptyList())
+            }
         } else {
-            chapters.firstOrNull()
+            null
         }
+        val directImagesDeferred = if (directChapterUuid != null && spec.siteId != SiteId.RELAMANHUA) {
+            async { spec.loadChapterImages(pathWord, directChapterUuid, false) }
+        } else {
+            null
+        }
+
+        val chaptersResult = suspendRunCatching { spec.loadChapters(pathWord, groupsObj) }
+        val chapters = chaptersResult.getOrElse { error ->
+            if (directChapterUuid == null) throw error
+            RavenLog.w("Gallery", "Chapter list unavailable (${error.javaClass.simpleName})")
+            emptyList()
+        }
+        val target = resolveChapter(chapters, directChapterUuid)
         val chapterWebUrl = target?.let { spec.chapterWebUrl(pathWord, it.uuid) }
         // A denied chapter can still contain preview images. Keep its directory but discard the preview.
         val images = try {
             if (spec.siteId == SiteId.RELAMANHUA && target?.locked == true) throw RelaRestrictedChapter()
-            target?.let { spec.loadChapterImages(pathWord, it.uuid, false) }.orEmpty()
+            if (directImagesDeferred != null) {
+                directImagesDeferred.await()
+            } else {
+                target?.let { spec.loadChapterImages(pathWord, it.uuid, false) }.orEmpty()
+            }
         } catch (restricted: RelaRestrictedChapter) {
             // 受限章节保留预告目录，仅丢弃预览图；下方 images == null 会派生出受限标记。
             RavenLog.w("Gallery", "${spec.label} 保留章节目录并跳过预览图：" + restricted.message)
@@ -84,14 +96,8 @@ internal class CopyHotGallerySource(private val spec: CopyHotGallerySpec) : Gall
             spec.comicWebUrl(pathWord)
         }
         val hasMultipleChapters = chapters.size > 1 || (directChapterUuid != null && chaptersResult.isFailure)
-        val comments = if (directChapterUuid == null && !metadata.comicUuid.isNullOrBlank()) {
-            suspendRunCatching { spec.fetchComments(metadata.comicUuid).comments }
-                .onFailure { RavenLog.w("Gallery", "加载作品评论预览失败：" + it.javaClass.simpleName) }
-                .getOrDefault(emptyList())
-        } else {
-            emptyList()
-        }
-        return GalleryDetail(
+        val comments = commentsDeferred?.await().orEmpty()
+        GalleryDetail(
             item = MediaItem(
                 siteId = spec.siteId,
                 id = itemId,
@@ -127,6 +133,15 @@ internal class CopyHotGallerySource(private val spec: CopyHotGallerySpec) : Gall
             comments = comments,
             chaptersUrl = if (hasMultipleChapters) "${spec.comicWebUrl(pathWord)}#chapters" else null,
         )
+    }
+
+    private fun resolveChapter(
+        chapters: List<CopyHotApiSupport.ChapterEntry>,
+        directUuid: String?,
+    ): CopyHotApiSupport.ChapterEntry? {
+        if (directUuid == null) return chapters.firstOrNull()
+        return chapters.firstOrNull { it.uuid == directUuid }
+            ?: CopyHotApiSupport.ChapterEntry(directUuid, "章节 $directUuid")
     }
 
     override suspend fun loadGalleryPage(

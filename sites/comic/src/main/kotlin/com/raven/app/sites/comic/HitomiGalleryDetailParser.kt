@@ -16,10 +16,22 @@ import kotlinx.serialization.json.JsonObject
 internal class HitomiGalleryDetailParser(
     private val descriptor: SiteDescriptor,
 ) {
+    fun parseGallerySummary(
+        obj: JsonObject,
+        routing: HitomiSitePlugin.RoutingConfig,
+    ): MediaItem = parseInternal(obj, routing, includePages = false, related = emptyList()).item
+
     fun parseGalleryDetail(
         obj: JsonObject,
         routing: HitomiSitePlugin.RoutingConfig,
         related: List<MediaItem> = emptyList(),
+    ): GalleryDetail = parseInternal(obj, routing, includePages = true, related = related)
+
+    private fun parseInternal(
+        obj: JsonObject,
+        routing: HitomiSitePlugin.RoutingConfig,
+        includePages: Boolean,
+        related: List<MediaItem>,
     ): GalleryDetail {
         val id = obj.hitomiStringOrEmpty("id")
         if (!DIGITS_ONLY_REGEX.matches(id)) {
@@ -48,19 +60,23 @@ internal class HitomiGalleryDetailParser(
         val type = HtmlUrlCleaner.cleanText(obj.hitomiStringOrEmpty("type"))
         val date = HtmlUrlCleaner.cleanText(obj.hitomiStringOrEmpty("date"))
 
-        val pages = files.mapIndexed { idx, el ->
-            val fileObj = el.hitomiAsObjectOrNull()
-                ?: throw SiteException.ParseError("Hitomi 第 ${idx + 1} 页元数据无效", siteId = SiteId.HITOMI)
-            val hash = fileObj.hitomiStringOrEmpty("hash")
-            val pageNum = idx + 1
-            GalleryPage(
-                index = pageNum,
-                pageUrl = "${descriptor.baseUrl}/reader/$id.html#$pageNum",
-                imageUrl = routing.imageUrl(hash),
-                thumbUrl = routing.thumbUrl(hash),
-                width = fileObj.hitomiIntOrZero("width").takeIf { it > 0 },
-                height = fileObj.hitomiIntOrZero("height").takeIf { it > 0 },
-            )
+        val pages = if (includePages) {
+            files.mapIndexed { idx, el ->
+                val fileObj = el.hitomiAsObjectOrNull()
+                    ?: throw SiteException.ParseError("Hitomi 第 ${idx + 1} 页元数据无效", siteId = SiteId.HITOMI)
+                val hash = fileObj.hitomiStringOrEmpty("hash")
+                val pageNum = idx + 1
+                GalleryPage(
+                    index = pageNum,
+                    pageUrl = "${descriptor.baseUrl}/reader/$id.html#$pageNum",
+                    imageUrl = routing.imageUrl(hash),
+                    thumbUrl = routing.thumbUrl(hash),
+                    width = fileObj.hitomiIntOrZero("width").takeIf { it > 0 },
+                    height = fileObj.hitomiIntOrZero("height").takeIf { it > 0 },
+                )
+            }
+        } else {
+            emptyList()
         }
 
         val tags = mutableListOf<TagRef>()
@@ -78,14 +94,7 @@ internal class HitomiGalleryDetailParser(
             emptyList()
         }
 
-        val facetSpecs = listOf(
-            Triple("artists", "artist", "artist"),
-            Triple("groups", "group", "group"),
-            Triple("parodys", "parody", "series"),
-            Triple("characters", "character", "character"),
-            Triple("tags", "tag", "tag"),
-        )
-        for ((arrayKey, propKey, defaultField) in facetSpecs) {
+        for ((arrayKey, propKey, defaultField) in FACET_SPECS) {
             obj[arrayKey]?.hitomiAsArrayOrNull()?.forEach { raw ->
                 val itemObj = raw.hitomiAsObjectOrNull() ?: return@forEach
                 val name = HtmlUrlCleaner.cleanText(itemObj.hitomiStringOrEmpty(propKey))
@@ -96,10 +105,7 @@ internal class HitomiGalleryDetailParser(
                     else -> defaultField
                 }
                 val facetQuery = "$namespace:${name.replace(' ', '_')}"
-                val searchUrl = ComicUrl.requireParse(descriptor.baseUrl, SiteId.HITOMI)
-                    .addPathSegment("search.html")
-                    .addQueryParameter("query", facetQuery)
-                    .toString()
+                val searchUrl = "${descriptor.baseUrl}/search.html?query=${HtmlUrlCleaner.encodeQueryParam(facetQuery)}"
 
                 val tagRef = TagRef(slug = facetQuery, label = name, namespace = namespace, url = searchUrl)
                 tags.add(tagRef)
@@ -111,12 +117,17 @@ internal class HitomiGalleryDetailParser(
             }
         }
 
-        val description = buildList {
-            if (japaneseTitle.isNotEmpty() && japaneseTitle != title) add(japaneseTitle)
-            val meta = listOf(type, date).filter { it.isNotEmpty() }.joinToString(" · ")
-            if (meta.isNotEmpty()) add(meta)
-        }.joinToString("\n")
+        val description = if (includePages) {
+            buildList {
+                if (japaneseTitle.isNotEmpty() && japaneseTitle != title) add(japaneseTitle)
+                val meta = listOf(type, date).filter { it.isNotEmpty() }.joinToString(" · ")
+                if (meta.isNotEmpty()) add(meta)
+            }.joinToString("\n")
+        } else {
+            ""
+        }
 
+        val totalFiles = files.size
         val item = MediaItem(
             siteId = SiteId.HITOMI,
             id = id,
@@ -125,7 +136,7 @@ internal class HitomiGalleryDetailParser(
             title = title.ifBlank { "Gallery $id" },
             coverUrl = routing.thumbUrl(firstHash),
             coverAspectRatio = aspectRatio,
-            pageCount = pages.size,
+            pageCount = totalFiles,
             dateLabel = date.ifBlank { null },
             author = authors.firstOrNull(),
             tags = tags,
@@ -140,7 +151,7 @@ internal class HitomiGalleryDetailParser(
         return GalleryDetail(
             item = item,
             description = description,
-            pageCount = pages.size,
+            pageCount = totalFiles,
             pages = pages,
             tags = tags,
             authors = authors,
@@ -152,5 +163,12 @@ internal class HitomiGalleryDetailParser(
 
     private companion object {
         private val DIGITS_ONLY_REGEX = Regex("""^\d+$""")
+        private val FACET_SPECS = listOf(
+            Triple("artists", "artist", "artist"),
+            Triple("groups", "group", "group"),
+            Triple("parodys", "parody", "series"),
+            Triple("characters", "character", "character"),
+            Triple("tags", "tag", "tag"),
+        )
     }
 }

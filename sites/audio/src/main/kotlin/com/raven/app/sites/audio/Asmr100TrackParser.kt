@@ -166,7 +166,7 @@ internal object Asmr100TrackParser {
             folderGroup = normalizeFolderGroup(folderPath),
             stem = stem,
             streamUrl = streamUrl,
-            downloadUrl = providedDownloadUrl ?: streamUrl,
+            downloadUrl = providedDownloadUrl?.takeIf(UrlSanitizer::isHttpsUrl) ?: streamUrl,
             extension = extension,
             siteDownloadExtension = nativeExtension,
             durationSeconds = durationSec,

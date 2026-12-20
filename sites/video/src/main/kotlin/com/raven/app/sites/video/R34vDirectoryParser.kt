@@ -13,6 +13,12 @@ import org.jsoup.nodes.Element
 internal object R34vDirectoryParser {
     private val workLinkRegex = Regex("/top-characters/([^/?#]+)/?")
     private val allCountRegex = Regex("^all\\s+\\d+$", RegexOption.IGNORE_CASE)
+    private val segmentRegexes = mapOf(
+        "categories" to Regex("/categories/([^/?#]+)/?"),
+        "tags" to Regex("/tags/([^/?#]+)/?"),
+        "models" to Regex("/models/([^/?#]+)/?"),
+        "channels" to Regex("/channels/([^/?#]+)/?"),
+    )
 
     fun directoryUrl(section: String, page: Int = 1, baseUrl: String = R34vSitePlugin.BASE_URL): String? {
         val base = baseUrl.trimEnd('/')
@@ -34,7 +40,7 @@ internal object R34vDirectoryParser {
         val root = doc.selectFirst(
             "#list_categories_categories_list_items, #list_tags_tags_list_items, #list_models_models_list_items, #list_channels_channels_list_items, .thumbs",
         ) ?: doc
-        val segRegex = Regex("/${Regex.escape(segment)}/([^/?#]+)/?")
+        val segRegex = segmentRegexes[segment] ?: Regex("/${Regex.escape(segment)}/([^/?#]+)/?")
         val kind = when (segment) {
             "tags" -> SearchScope.TAG
             "models" -> SearchScope.AUTHOR

@@ -19,10 +19,8 @@ import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePacingPolicy
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.StreamSlice
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
 
 /**
  * nhentai (`SiteId.NHENTAI`) plugin backed by the public `/api/v2/` REST API.
@@ -42,19 +40,16 @@ class NhentaiSitePlugin @JvmOverloads constructor(
     )
 
     internal val json = Json { ignoreUnknownKeys = true; isLenient = true }
-    internal val cdnMutex = Mutex()
     internal val cdnCache = LruCache<String, NhentaiCdn>(
         maxEntries = 1,
         ttlMs = CDN_CACHE_TTL_MS,
         clockMs = clockMs,
     )
-    internal val galleryCache = LruCache<String, JsonObject>(maxEntries = 32, clockMs = clockMs)
     internal val apiResponseCache = LruCache<String, JsonElement>(
         maxEntries = API_RESPONSE_CACHE_ENTRIES,
         ttlMs = API_RESPONSE_CACHE_TTL_MS,
         clockMs = clockMs,
     )
-    internal val apiRequestMutex = Mutex()
     internal val dualStreamPageCache = LruCache<String, StreamSlice<MediaItem>>(
         maxEntries = 12,
         ttlMs = DUAL_STREAM_CACHE_TTL_MS,

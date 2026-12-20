@@ -112,14 +112,15 @@ internal object RouvideoParser {
         ).ifBlank { jsonLd?.description.orEmpty() }
 
         val categories = doc.select("a[href*=series?tag=], a[href*=/v?tag=]").mapNotNull { a ->
-            val encoded = a.attr("href").substringAfter("tag=", "").substringBefore('&')
+            val encoded = a.attr("href").substringAfter("tag=", "").substringBefore('&').substringBefore('#')
             if (encoded.isBlank()) return@mapNotNull null
-            val tag = HtmlUrlCleaner.decodeUrlComponent(encoded)
+            val tag = HtmlUrlCleaner.decodeUrlComponent(encoded).trim()
+            if (tag.isBlank()) return@mapNotNull null
             TagRef(
                 slug = tag,
                 label = HtmlUrlCleaner.cleanText(a.text()).ifBlank { tag },
                 namespace = "category",
-                url = "${baseUrl.trimEnd('/')}/v?tag=$encoded",
+                url = "${baseUrl.trimEnd('/')}/v?tag=${HtmlUrlCleaner.encodeQueryParam(tag)}",
             )
         }.distinctBy { it.slug }
 

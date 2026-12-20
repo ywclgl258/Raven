@@ -49,13 +49,25 @@ internal suspend fun HitomiSitePlugin.executeFeed(
         popularPeriod = popularPeriod,
     )
 
-    val routing = fetchRouting(forceRefresh = false)
+    val targetIds = resolved.pageIds.take(previewSize)
+    if (targetIds.isEmpty()) {
+        return@coroutineScope FeedPage(
+            items = emptyList(),
+            nextPage = null,
+            nextCursor = null,
+            hasMore = false,
+            totalCount = resolved.totalCount,
+            totalPages = resolved.totalPages,
+            title = feedHeading(request),
+        )
+    }
+    val routingDeferred = async { fetchRouting(forceRefresh = false) }
     val permits = Semaphore(HitomiSitePlugin.CONCURRENT_METADATA_PERMITS)
-    val cards = resolved.pageIds.take(previewSize).map { id ->
+    val infos = targetIds.map { id ->
         async {
             permits.withPermit {
                 try {
-                    parseGalleryDetail(fetchGalleryInfo(id.toString(), forceRefresh = false), routing).item
+                    fetchGalleryInfo(id.toString(), forceRefresh = false)
                 } catch (_: SiteException.NotFound) {
                     RavenLog.d("HitomiFeed", "Skipped missing catalog entry")
                     null
@@ -65,7 +77,9 @@ internal suspend fun HitomiSitePlugin.executeFeed(
                 }
             }
         }
-    }.awaitAll().filterNotNull()
+    }.awaitAll()
+    val routing = routingDeferred.await()
+    val cards = infos.mapNotNull { info -> info?.let { parseGallerySummary(it, routing) } }
 
     FeedPage(
         items = cards,

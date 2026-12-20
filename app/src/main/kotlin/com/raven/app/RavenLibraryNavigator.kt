@@ -89,9 +89,23 @@ private class RavenLibraryNavigator(
         }
     }
 
-    override fun openGallery(siteId: SiteId, mediaId: String, url: String, offlineOnly: Boolean) {
+    override fun openGallery(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        offlineOnly: Boolean,
+        title: String,
+        coverUrl: String,
+    ) {
         navController.navigate(
-            RavenRoute.GalleryDetail(siteId = siteId.value, mediaId = mediaId, url = url, offlineOnly = offlineOnly),
+            RavenRoute.GalleryDetail(
+                siteId = siteId.value,
+                mediaId = mediaId,
+                url = url,
+                offlineOnly = offlineOnly,
+                title = title,
+                coverUrl = coverUrl,
+            ),
         )
     }
 

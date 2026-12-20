@@ -647,6 +647,7 @@ class ReaderWave3UpgradesTest {
                 ),
             )
             val controller = GallerySimilarController(
+                preferences = harness.preferencesRepository,
                 scope = backgroundScope,
                 dispatchers = harness.dispatchers,
                 siteId = SiteId.NHENTAI,

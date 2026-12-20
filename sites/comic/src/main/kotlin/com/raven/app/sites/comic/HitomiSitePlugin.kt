@@ -17,7 +17,6 @@ import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
@@ -35,13 +34,17 @@ class HitomiSitePlugin @JvmOverloads constructor(
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     internal val parser = HitomiParser(descriptor, json)
-    internal val routingMutex = Mutex()
     internal val routingCache = LruCache<String, RoutingConfig>(
         maxEntries = 1,
         ttlMs = GG_ROUTING_TTL_MS,
         clockMs = clockMs,
     )
-    internal val detailCache = LruCache<String, JsonObject>(maxEntries = 32, clockMs = clockMs)
+    internal val indexVersionCache = LruCache<String, String>(
+        maxEntries = 1,
+        ttlMs = GG_ROUTING_TTL_MS,
+        clockMs = clockMs,
+    )
+    internal val detailCache = LruCache<String, JsonObject>(maxEntries = 128, clockMs = clockMs)
     internal val searchCache = LruCache<String, HitomiSearchPage>(
         maxEntries = 8,
         ttlMs = SEARCH_CACHE_TTL_MS,

@@ -20,6 +20,8 @@ import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.progressiveHomeFeed
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.last
 
@@ -30,7 +32,7 @@ internal fun nhentaiFeedSource(plugin: NhentaiSitePlugin): FeedSource = object :
         language: ComicLanguage,
         mediaKind: com.raven.app.core.model.MediaKind?,
     ): Flow<HomeFeed> = progressiveHomeFeed(
-        concurrent = false,
+        concurrent = true,
         loadPrimary = {
             loadFeed(FeedRequest(siteId = SiteId.NHENTAI, section = "latest", language = language, page = 1))
         },
@@ -106,14 +108,17 @@ internal fun nhentaiSearchSource(plugin: NhentaiSitePlugin): SearchSource = obje
 }
 
 internal fun nhentaiGallerySource(plugin: NhentaiSitePlugin): GallerySource = object : GallerySource {
-    override suspend fun loadGalleryDetail(url: String): GalleryDetail {
+    override suspend fun loadGalleryDetail(url: String): GalleryDetail = coroutineScope {
         val id = plugin.extractGalleryId(url) ?: plugin.extractPageIdentity(url)?.first
             ?: throw SiteException.ParseError("无法识别 nhentai 画廊地址：$url", siteId = SiteId.NHENTAI)
-        val info = plugin.fetchGalleryInfo(id, forceRefresh = false)
-        val cdn = plugin.fetchCdn(forceRefresh = false)
+        val infoDeferred = async { plugin.fetchGalleryInfo(id, forceRefresh = false) }
+        val cdnDeferred = async { plugin.fetchCdn(forceRefresh = false) }
+        val relatedRawDeferred = async { plugin.fetchRelatedJsonOrNull(id) }
+        val info = infoDeferred.await()
+        val cdn = cdnDeferred.await()
         val detail = plugin.parseGalleryDetail(info, cdn)
-        val related = plugin.fetchRelatedGalleries(id, cdn)
-        return if (related.isNotEmpty()) detail.copy(related = related) else detail
+        val related = plugin.parseRelatedGalleries(id, relatedRawDeferred.await(), cdn)
+        if (related.isNotEmpty()) detail.copy(related = related) else detail
     }
 
     override suspend fun loadGalleryPage(

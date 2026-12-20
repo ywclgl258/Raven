@@ -28,7 +28,6 @@ internal object CoswivesParsers {
 
     private val POST_PATH = Regex("^/post/([^/]+)/?$")
     private val IMAGE_STRING = Regex("\"([^\"]+)\"")
-    private val RAW_IMAGES_ARRAY = Regex("""imagesArray\\?"\s*:\s*\[(.*?)\]""", RegexOption.DOT_MATCHES_ALL)
     private val NON_ALNUM = Regex("[^a-z0-9]+")
     private const val PAGER_BUTTON_SELECTOR =
         "nav button, .pager button, [class*=pager] button, [class*=pagination] button, [class*=Pagination] button"
@@ -53,10 +52,11 @@ internal object CoswivesParsers {
             val cover = img?.let { GalleryUrlUtils.extractImgElementUrl(it, descriptor.baseUrl) }
                 ?.takeIf(::isCdnImage).orEmpty()
             val author = card.selectFirst("a.post-card-cosplayer[href^=/cosplayer/]")?.let { anchor ->
-                val href = GalleryUrlUtils.resolveAbsoluteUrl(anchor.attr("href"), descriptor.baseUrl).orEmpty()
+                val rawHref = GalleryUrlUtils.resolveAbsoluteUrl(anchor.attr("href"), descriptor.baseUrl).orEmpty()
+                val href = rawHref.takeIf { descriptor.pageUriOrNull(it) != null }.orEmpty()
                 val name = GalleryUrlUtils.cleanHtmlText(anchor.attr("title").ifBlank { anchor.text() })
                 if (name.isBlank()) null else AuthorRef(
-                    id = profileId(descriptor, href, "cosplayer") ?: return@let null,
+                    id = profileId(descriptor, rawHref, "cosplayer") ?: return@let null,
                     name = name,
                     role = "cosplayer",
                     url = href,
@@ -97,10 +97,11 @@ internal object CoswivesParsers {
         val authors = doc.select("a.post-hero-tag[href^=/cosplayer/], .post-hero-tag:not([href]), .post-hero-tag[href='']").mapNotNull { anchor ->
             val name = GalleryUrlUtils.cleanHtmlText(anchor.text())
             if (name.isBlank()) return@mapNotNull null
-            val href = anchor.attr("href").takeIf(String::isNotBlank)
+            val rawHref = anchor.attr("href").takeIf(String::isNotBlank)
                 ?.let { GalleryUrlUtils.resolveAbsoluteUrl(it, descriptor.baseUrl) }.orEmpty()
+            val href = rawHref.takeIf { descriptor.pageUriOrNull(it) != null }.orEmpty()
             AuthorRef(
-                id = profileId(descriptor, href, "cosplayer").orEmpty(),
+                id = profileId(descriptor, rawHref, "cosplayer").orEmpty(),
                 name = name,
                 role = "cosplayer",
                 url = href,
@@ -126,7 +127,15 @@ internal object CoswivesParsers {
     }
 
     fun extractImages(doc: Document): List<String> {
-        val html = doc.outerHtml()
+        val scriptText = doc.select("script").joinToString("\n") { it.data() }
+        if (scriptText.isNotEmpty()) {
+            val fromScripts = extractImagesFromSource(scriptText)
+            if (fromScripts.isNotEmpty()) return fromScripts
+        }
+        return extractImagesFromSource(doc.outerHtml())
+    }
+
+    private fun extractImagesFromSource(html: String): List<String> {
         val rsc = JsExtractor.extractNextRscFlightChunks(html)
         val body = rsc.takeIf { it.isNotEmpty() }?.let(::imagesArrayBody) ?: rawImagesArrayBody(html)
         if (body.isNullOrBlank()) return emptyList()
@@ -146,8 +155,12 @@ internal object CoswivesParsers {
     }
 
     private fun rawImagesArrayBody(html: String): String? {
-        if (!html.contains("imagesArray")) return null
-        return RAW_IMAGES_ARRAY.find(html)?.let { JsExtractor.unescapeJsString(it.groupValues[1]) }
+        val marker = html.indexOf("imagesArray")
+        if (marker < 0) return null
+        val open = html.indexOf('[', marker + "imagesArray".length)
+        if (open < 0) return null
+        val balanced = JsExtractor.extractBalanced(html, open, '[', ']') ?: return null
+        return JsExtractor.unescapeJsString(balanced)
     }
 
     private fun isCdnImage(url: String): Boolean {

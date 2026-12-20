@@ -6,6 +6,7 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.pageUriOrNull
 import java.util.Locale
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -71,15 +72,16 @@ internal object PornhubCardParsers {
         val name = HtmlUrlCleaner.cleanText(anchor.text())
         if (name.isBlank()) return null
         val absUrl = VideoSiteSupport.resolveAbsolute(baseUrl, anchor.attr("href"))
-        val uri = UrlSanitizer.parseUriOrNull(absUrl)
+        val uri = PornhubSitePlugin.DESCRIPTOR.pageUriOrNull(absUrl)
+            ?: UrlSanitizer.parseUriOrNull(absUrl)?.takeIf { absUrl.startsWith(baseUrl.trimEnd('/') + "/") }
         val segments = uri?.let { VideoSiteSupport.pathSegments(it) }.orEmpty()
         val typeSegment = segments.getOrNull(0)?.lowercase(Locale.ROOT)
         val slug = segments.getOrNull(1)?.takeIf { it.isNotBlank() && typeSegment in AUTHOR_PATH_TYPES }
             ?: name.lowercase(Locale.ROOT)
-        val canonicalAuthorUrl = if (typeSegment in AUTHOR_PATH_TYPES && segments.size >= 2) {
-            "${baseUrl.trimEnd('/')}/$typeSegment/$slug"
+        val canonicalAuthorUrl = if (typeSegment != null && typeSegment in AUTHOR_PATH_TYPES && segments.size >= 2) {
+            "${baseUrl.trimEnd('/')}/$typeSegment/${HtmlUrlCleaner.encodePathSegment(slug)}"
         } else {
-            absUrl
+            absUrl.takeIf { PornhubSitePlugin.DESCRIPTOR.pageUriOrNull(it) != null }.orEmpty()
         }
         return AuthorRef(id = slug, name = name, role = "performer", url = canonicalAuthorUrl)
     }

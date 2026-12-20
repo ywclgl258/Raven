@@ -2,11 +2,15 @@ package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.MediaDateParser
+import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.model.ExploreFilterState
+import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.media.storage.hasActiveAccountSession
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.CancellationException
@@ -54,6 +58,9 @@ internal class ExploreFeedLoader(
     private val sites: BrowseSiteSelection,
     private val requests: ExploreFeedRequests,
     private val sessionStore: SiteSessionStore?,
+    private val snapshotStore: FeedPageSnapshotStore? = null,
+    private val preferences: PreferencesRepository? = null,
+    private val privateLibrary: PrivateLibraryAccess? = null,
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
     private data class RetainedExploreState(
@@ -65,6 +72,7 @@ internal class ExploreFeedLoader(
     private var loadJob: Job? = null
     private var paginateJob: Job? = null
     private var requestGeneration = 0L
+    private var unverifiedSnapshotKey: ExploreLoadKey? = null
 
     private val retainedStates = object : LinkedHashMap<ExploreLoadKey, RetainedExploreState>(12, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ExploreLoadKey, RetainedExploreState>?): Boolean =
@@ -88,6 +96,7 @@ internal class ExploreFeedLoader(
         val restored = restoreRetained(key)
         if (restored != null) {
             stop()
+            unverifiedSnapshotKey = null
             state.value = restored
             return
         }
@@ -116,6 +125,7 @@ internal class ExploreFeedLoader(
         val generation = ++requestGeneration
         loadJob?.cancel()
         paginateJob?.cancel()
+        unverifiedSnapshotKey = null
         loadJob = scope.launch {
             if (!isCurrent(generation, key)) return@launch
             val plugin = registry.get(key.siteId)
@@ -131,19 +141,37 @@ internal class ExploreFeedLoader(
                     ExploreLoadState(loadedKey = key)
                 }
             }
+            var showingSnapshot = false
+            val firstRequest = requests.build(plugin, key.siteId, key.filter, 1, null, key.kind)
             try {
-                if (key.requiresAuth) {
-                    val auth = if (sessionStore == null) null else withContext(dispatchers.io) {
-                        plugin.authProvider.currentAuthState()
+                if (!checkAccess(generation, key, plugin)) return@launch
+                val eligible = snapshotStore != null && canSnapshot(key, plugin)
+                if (eligible && !isRefresh) {
+                    val diskPage = withContext(dispatchers.io) {
+                        snapshotStore.read(
+                            scope = FeedPageSnapshotStore.SCOPE_EXPLORE,
+                            request = firstRequest,
+                            plugin = plugin,
+                            pluginVersion = key.pluginVersion,
+                            authEpoch = key.authEpoch,
+                        )
                     }
                     ensureActive()
                     if (!isCurrent(generation, key)) return@launch
-                    if (auth?.isAuthenticated != true) {
+                    if (diskPage != null) {
+                        unverifiedSnapshotKey = key
+                        showingSnapshot = true
                         state.value = ExploreLoadState(
-                            loadedKey = key, isLoading = false, authGateRequired = true,
-                            errorMessage = EXPIRED_SESSION_MESSAGE.takeIf { auth?.sessionExpired == true },
+                            loadedKey = key,
+                            isLoading = false,
+                            isRefreshing = true,
+                            rawItems = diskPage.items,
+                            currentPage = diskPage.currentPage,
+                            nextPage = diskPage.nextPage,
+                            nextCursor = diskPage.nextCursor,
+                            hasMore = diskPage.hasMore,
+                            pageTitle = diskPage.serverTitle,
                         )
-                        return@launch
                     }
                 }
                 val paging = BrowseFeedPaging(emptyList(), 1, 1, null, false)
@@ -169,8 +197,22 @@ internal class ExploreFeedLoader(
                     hasMore = paging.hasMore,
                     pageTitle = paging.title,
                 )
+                unverifiedSnapshotKey = null
+                showingSnapshot = false
                 state.value = loaded
                 retainCurrentIfEligible(loaded)
+                if (eligible && canSnapshot(key, plugin) && isCurrent(generation, key)) {
+                    withContext(dispatchers.io) {
+                        snapshotStore.write(
+                            scope = FeedPageSnapshotStore.SCOPE_EXPLORE,
+                            request = firstRequest,
+                            plugin = plugin,
+                            pluginVersion = key.pluginVersion,
+                            authEpoch = key.authEpoch,
+                            page = snapshotStore.snapshotOf(paging),
+                        )
+                    }
+                }
             } catch (error: CancellationException) {
                 if (isCurrent(generation, key)) state.update { it.copy(isLoading = false, isRefreshing = false) }
                 throw error
@@ -178,7 +220,7 @@ internal class ExploreFeedLoader(
                 if (!isCurrent(generation, key)) return@launch
                 val failure = error.feedFailure("ExploreFeed", requests.requestedSection(plugin, key.filter, key.kind))
                 state.update { current ->
-                    if (isRefresh && current.loadedKey == key && !failure.authRequired) {
+                    if ((isRefresh || showingSnapshot) && current.loadedKey == key && current.rawItems.isNotEmpty() && !failure.authRequired) {
                         current.copy(isLoading = false, isRefreshing = false, errorMessage = failure.message, connectionIssue = failure.connectionIssue)
                     } else {
                         ExploreLoadState(
@@ -189,6 +231,27 @@ internal class ExploreFeedLoader(
                 }
             }
         }
+    }
+
+    private suspend fun canSnapshot(key: ExploreLoadKey, plugin: SitePlugin): Boolean {
+        if (key.isPrivate) {
+            withContext(dispatchers.io) { snapshotStore?.clearSite(key.siteId.value) }
+            return false
+        }
+        return !key.requiresAuth && key.accountEpoch == null && isSitePubliclyVisible(key.siteId) &&
+            !hasActiveAccountSession(plugin, sessionStore, dispatchers.io)
+    }
+
+    private suspend fun checkAccess(generation: Long, key: ExploreLoadKey, plugin: SitePlugin): Boolean {
+        if (!key.requiresAuth) return true
+        val auth = sessionStore.feedAuth(plugin, dispatchers.io)
+        if (!isCurrent(generation, key)) return false
+        if (auth.isAuthenticated) return true
+        state.value = ExploreLoadState(
+            loadedKey = key, isLoading = false, authGateRequired = true,
+            errorMessage = EXPIRED_SESSION_MESSAGE.takeIf { auth.sessionExpired },
+        )
+        return false
     }
 
     fun loadNextPage() {
@@ -264,7 +327,7 @@ internal class ExploreFeedLoader(
 
     private fun retainCurrentIfEligible(candidate: ExploreLoadState) {
         val key = candidate.loadedKey ?: return
-        if (key.isPrivate || key.requiresAuth || key.accountEpoch != null || !key.isBrowsing) return
+        if (key.isPrivate || key.requiresAuth || key.accountEpoch != null || !key.isBrowsing || key == unverifiedSnapshotKey) return
         if (candidate.isLoading || candidate.authGateRequired || candidate.errorMessage != null || candidate.rawItems.isEmpty()) return
         retainedStates[key] = RetainedExploreState(
             state = candidate.copy(isRefreshing = false, isLoadingMore = false, paginationErrorMessage = null),
@@ -284,6 +347,12 @@ internal class ExploreFeedLoader(
 
     private fun countVisible(items: List<MediaItem>, filters: AdvancedSearchFilters): Int =
         if (filters.hasDateFilter) items.count { filters.matchesPublishedDate(it) } else items.size
+
+    private suspend fun isSitePubliclyVisible(siteId: SiteId): Boolean {
+        if (privateLibrary != null && privateLibrary.snapshot(includeUnlocked = false)?.allowsSite(siteId) != true) return false
+        val settings = preferences?.currentSettings() ?: return false
+        return !settings.isIncognitoForSite(siteId) && siteId !in settings.hiddenSiteIds
+    }
 
     private companion object {
         const val MAX_RETAINED_STATES: Int = 8

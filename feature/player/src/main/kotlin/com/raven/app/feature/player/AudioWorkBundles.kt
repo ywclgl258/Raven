@@ -6,6 +6,7 @@ import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
+import com.raven.app.core.sitespi.SiteSessionStore
 
 /** 音声作品页依赖的本地存储后端集合。 */
 internal data class AudioWorkRepositories(
@@ -15,4 +16,6 @@ internal data class AudioWorkRepositories(
     val privateLibrary: PrivateLibraryAccess? = null,
     val mediaTagCacheRepository: MediaTagCacheRepository? = null,
     val preferencesRepository: PreferencesRepository? = null,
+    val sessionStore: SiteSessionStore? = null,
+    val detailCache: WorkDetailCache? = null,
 )

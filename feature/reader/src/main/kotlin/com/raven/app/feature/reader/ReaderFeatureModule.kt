@@ -7,6 +7,7 @@ import com.raven.app.core.network.NetworkQualifiers
 import com.raven.app.feature.reader.novel.NovelApiTtsPlayer
 import com.raven.app.feature.reader.novel.NovelApiTtsSynthesizer
 import com.raven.app.feature.reader.novel.NovelChapterCache
+import com.raven.app.feature.reader.novel.NovelDetailCachePolicy
 import com.raven.app.feature.reader.novel.NovelDetailViewModel
 import com.raven.app.feature.reader.novel.NovelReaderViewModel
 import okhttp3.OkHttpClient
@@ -98,6 +99,11 @@ val readerFeatureModule: Module = module {
             downloadCoordinator = getOrNull(),
             localLibraryImporter = getOrNull(),
             localNovelStore = getOrNull(),
+            cachePolicy = NovelDetailCachePolicy(
+                preferencesRepository = getOrNull(),
+                sessionStore = getOrNull(),
+                privateLibrary = getOrNull(),
+            ),
         )
     }
 

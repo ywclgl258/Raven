@@ -24,4 +24,5 @@ data class ExploreViewModelDependencies(
     val sessionStore: SiteSessionStore? = null,
     val discoveryHome: DiscoveryHomeFeed? = null,
     val connectionWarmer: SiteConnectionWarmer? = null,
+    val snapshotStore: FeedPageSnapshotStore? = null,
 )

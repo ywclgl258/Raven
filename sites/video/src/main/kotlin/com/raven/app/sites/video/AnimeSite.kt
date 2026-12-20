@@ -20,6 +20,7 @@ import com.raven.app.core.model.VideoEpisode
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePageRoutes
@@ -73,6 +74,7 @@ internal abstract class AnimeSite(
     ),
 ), SitePlugin, FeedSource, SearchSource, VideoSource {
     protected val base = descriptor.baseUrl
+    private val seriesCache = LruCache<String, AnimeSeries>(maxEntries = 32, ttlMs = 10 * 60_000L)
     override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ZH_HANT)
     override val feedSource: FeedSource get() = this
     override val searchSource: SearchSource get() = this
@@ -116,7 +118,7 @@ internal abstract class AnimeSite(
     final override suspend fun loadVideoDetail(url: String): VideoDetail {
         val target = descriptor.pageUriOrNull(url)?.let(::videoLink)
             ?: throw SiteException.Unsupported("番剧链接无效", id)
-        val show = series(target.series)
+        val show = seriesCache.getOrPutSuspend(target.series) { series(target.series) }
         val selected = show.select(target) ?: throw SiteException.NotFound("该集已下架或尚未更新", id)
         val item = show.item.episode(selected)
         val playback = try {

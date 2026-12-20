@@ -63,7 +63,10 @@ internal class GalleryDetailNavigation(
         mediaId = chapter.id,
         url = chapter.url,
         offlineOnly = uiState.offlineOnly,
+        queueToken = null,
         parent = parent,
+        title = chapter.title,
+        coverUrl = chapter.coverUrl.ifBlank { detail.item.coverUrl },
     )
     fun openVideo(item: MediaItem) {
         if (!item.kind.isVideo || item.id.isBlank() || item.url.isBlank()) return
@@ -73,7 +76,16 @@ internal class GalleryDetailNavigation(
         when {
             item.kind.isVideo -> openVideo(item)
             item.kind.isAudio -> navigator.openAudioWork(item.siteId, item.id, item.url, item.title, item.coverUrl)
-            else -> navigator.openGallery(item.siteId, item.id, item.url)
+            else -> navigator.openGallery(
+                siteId = item.siteId,
+                mediaId = item.id,
+                url = item.url,
+                offlineOnly = false,
+                queueToken = null,
+                parent = null,
+                title = item.title,
+                coverUrl = item.coverUrl,
+            )
         }
     }
     // 作者点击必须走站点内作者筛选（SiteFeed scope=AUTHOR）：关键词搜索会把同名的其他作者作品一起返回。

@@ -60,7 +60,7 @@ internal object RouvideoModels {
             userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
             referer = "${RouvideoSitePlugin.BASE_URL}/",
             mediaReferer = "${RouvideoSitePlugin.BASE_URL}/",
-            mediaDomains = setOf("rn221.xyz", "rn252.xyz"),
+            mediaDomains = setOf("rou.video", "rn221.xyz", "rn252.xyz"),
         ),
     )
 }

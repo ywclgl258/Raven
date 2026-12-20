@@ -13,6 +13,8 @@ import java.util.Locale
 import java.util.UUID
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -40,6 +42,7 @@ internal class MissavRecombeeSearch(
 
     @Volatile
     private var cachedConfig: RecombeeConfig? = null
+    private val configMutex = Mutex()
 
     private val recommIds = object : LinkedHashMap<Pair<String, Int>, String>(MAX_RECOMM_PAGES, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, Int>, String>?): Boolean =
@@ -99,26 +102,29 @@ internal class MissavRecombeeSearch(
 
     private suspend fun resolveConfig(html: String, assetOrigin: String): RecombeeConfig? {
         cachedConfig?.let { return it }
-        parseConfigFromText(html)?.let { config ->
-            cachedConfig = config
-            return config
+        return configMutex.withLock {
+            cachedConfig?.let { return@withLock it }
+            parseConfigFromText(html)?.let { config ->
+                cachedConfig = config
+                return@withLock config
+            }
+            val scriptRel = scriptSrcRegex.find(html)?.groupValues?.getOrNull(1) ?: return@withLock null
+            val scriptUrl = VideoSiteSupport.resolveAbsolute(assetOrigin, scriptRel)
+            if (scriptUrl.isBlank()) return@withLock null
+            val response = http.execute(
+                SiteHttpRequest(
+                    url = scriptUrl,
+                    siteId = SiteId.MISSAV,
+                    method = SiteHttpMethod.GET,
+                    kind = SiteRequestKind.API,
+                    headers = mapOf("Referer" to "$assetOrigin/"),
+                    allowCookies = false,
+                    allowCache = true,
+                ),
+            )
+            if (!response.isSuccessful) return@withLock null
+            parseConfigFromText(response.bodyText())?.also { cachedConfig = it }
         }
-        val scriptRel = scriptSrcRegex.find(html)?.groupValues?.getOrNull(1) ?: return null
-        val scriptUrl = VideoSiteSupport.resolveAbsolute(assetOrigin, scriptRel)
-        if (scriptUrl.isBlank()) return null
-        val response = http.execute(
-            SiteHttpRequest(
-                url = scriptUrl,
-                siteId = SiteId.MISSAV,
-                method = SiteHttpMethod.GET,
-                kind = SiteRequestKind.API,
-                headers = mapOf("Referer" to "$assetOrigin/"),
-                allowCookies = false,
-                allowCache = true,
-            ),
-        )
-        if (!response.isSuccessful) return null
-        return parseConfigFromText(response.bodyText())?.also { cachedConfig = it }
     }
 
     private fun buildRequestSpec(database: String, query: String, previousId: String?): Pair<String, String> {

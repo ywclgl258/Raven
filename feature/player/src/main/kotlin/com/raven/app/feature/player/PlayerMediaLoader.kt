@@ -1,12 +1,14 @@
 package com.raven.app.feature.player
 
 import android.graphics.Bitmap
-import com.raven.app.core.database.model.AppSettings
+import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.media.download.OfflineMediaHandle
 import com.raven.app.core.media.playback.SeekPreviewController
+import com.raven.app.core.media.storage.DetailCacheAccess
 import com.raven.app.core.media.storage.LocalLibraryImporter
+import com.raven.app.core.media.storage.resolveDetailCacheAccess
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoDetail
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectIndexed
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 
 /**
  * Media resolution extracted from [PlayerViewModel]: online detail parsing, local/offline
@@ -37,6 +40,8 @@ internal class PlayerMediaLoader(
     internal val progress: PlayerProgressPolicy,
     internal val library: PlayerLibraryCoordinator,
     private val onEffectivePrefsResolved: (() -> Unit)? = null,
+    internal val detailCache: WorkDetailCache? = null,
+    internal val privateLibrary: PrivateLibraryAccess? = null,
 ) {
     internal val _seekPreviewFrame = MutableStateFlow<Bitmap?>(null)
     val seekPreviewFrame: StateFlow<Bitmap?> = _seekPreviewFrame.asStateFlow()
@@ -109,7 +114,8 @@ internal class PlayerMediaLoader(
         if (tryLoadLocalOrOffline(args, effectiveArgs, resumePositionMs)) return onPrepared()
 
         // Branch 3: Online video detail + stream playback
-        val videoSource = siteRegistry.record(args.siteId)?.videoSource
+        val plugin = siteRegistry.get(args.siteId)
+        val videoSource = plugin?.videoSource
         if (videoSource == null) {
             session.localState.update {
                 it.copy(
@@ -122,14 +128,81 @@ internal class PlayerMediaLoader(
             return
         }
 
+        val cacheEligibility = if (detailCache != null && args.url.isNotBlank()) {
+            resolveDetailCacheAccess(
+                mediaId = args.mediaId,
+                siteId = args.siteId,
+                plugin = plugin,
+                pluginVersion = siteRegistry.version(args.siteId),
+                settings = appSettings,
+                sessionStore = session.siteSessions,
+                privateLibrary = privateLibrary,
+                ioDispatcher = session.dispatchers.io,
+            )
+        } else null
+        if (detailCache != null && cacheEligibility != null) {
+            val cached = withContext(session.dispatchers.io) {
+                detailCache.read(
+                    siteId = args.siteId,
+                    url = args.url,
+                    authEpoch = cacheEligibility.authEpoch,
+                    pluginVersion = cacheEligibility.pluginVersion,
+                    incognito = cacheEligibility.incognito,
+                    allowDisk = cacheEligibility.allowDisk,
+                )
+            }
+            when (cached) {
+                is WorkDetailCache.Hit.StreamFresh -> {
+                    presentDetail(launch, cached.detail, resumePositionMs, explicitPosition == null && savedProgress == null)
+                    onPrepared()
+                    return
+                }
+                is WorkDetailCache.Hit.MetadataOnly -> {
+                    session.localState.update {
+                        it.copy(ui = it.ui.copy(detail = cached.detail, loadError = null))
+                    }
+                }
+                null -> Unit
+            }
+        }
+
         onlineDetails(videoSource, args.url).collectIndexed { index, detail ->
             currentCoroutineContext().ensureActive()
             if (index == 0) {
                 presentDetail(launch, detail, resumePositionMs, explicitPosition == null && savedProgress == null)
                 onPrepared()
+                persistWorkDetailCache(args, detail, cacheEligibility)
             } else {
                 addDiscoveredStreams(detail)
+                if (session.localState.value.ui.detail == detail) {
+                    persistWorkDetailCache(args, detail, cacheEligibility)
+                }
             }
+        }
+    }
+
+    private suspend fun persistWorkDetailCache(
+        args: PlayerLaunchArgs,
+        detail: VideoDetail,
+        eligibility: DetailCacheAccess?,
+    ) {
+        val cache = detailCache ?: return
+        val ctx = eligibility ?: return
+        withContext(session.dispatchers.io) {
+            val current = resolveDetailCacheAccess(
+                args.siteId, args.mediaId, siteRegistry.get(args.siteId), siteRegistry.version(args.siteId),
+                preferencesRepository.currentSettings(), session.siteSessions, privateLibrary, session.dispatchers.io,
+            )
+            if (ctx != current && !current.incognito) return@withContext
+            cache.write(
+                siteId = args.siteId,
+                url = args.url,
+                authEpoch = ctx.authEpoch,
+                pluginVersion = ctx.pluginVersion,
+                detail = detail,
+                incognito = current.incognito,
+                allowDisk = ctx.allowDisk,
+            )
         }
     }
 

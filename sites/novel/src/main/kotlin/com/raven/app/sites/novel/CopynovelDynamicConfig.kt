@@ -6,6 +6,8 @@ import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -37,8 +39,10 @@ internal class CopynovelDynamicConfig(
         try {
             if (clockMs() - lastRefreshAtMs < COOLDOWN_MS) return
             lastRefreshAtMs = clockMs()
-            refreshNetworkHosts(activeHost, headers, authEpoch)
-            refreshAppVersion(activeHost, headers, authEpoch)
+            coroutineScope {
+                launch { refreshNetworkHosts(activeHost, headers, authEpoch) }
+                launch { refreshAppVersion(activeHost, headers, authEpoch) }
+            }
         } finally {
             mutex.unlock()
         }

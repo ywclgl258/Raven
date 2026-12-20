@@ -14,6 +14,8 @@ import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeObject
 import com.raven.app.core.sitespi.safeString
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -28,11 +30,14 @@ internal fun listeningWriter(http: HttpClientAdapter, store: SiteSessionStore) =
 ) { item ->
     val token = store.getBearerToken(site)?.takeIf(String::isNotBlank) ?: invalid()
     val headers = mapOf("Authorization" to "Bearer $token")
-    val me = getObject("/api/auth/me", headers)
+    val id = item.workNumber() ?: invalid()
+    val (me, work) = coroutineScope {
+        val meDeferred = async { getObject("/api/auth/me", headers) }
+        val workDeferred = async { getObject("/api/work/$id", headers) }
+        meDeferred.await() to workDeferred.await()
+    }
     val name = (me.safeObject("user") ?: me).safeString("name")
     if (name.isBlank() || name != store.getUsername(site)) invalid()
-    val id = item.workNumber() ?: invalid()
-    val work = getObject("/api/work/$id", headers)
     if (work.safeInt("id") != id || Asmr100Parsers.workItemFromJson(work)?.id != item.id) invalid()
     val current = if (work["progress"] == JsonNull) "" else work.safeString("progress").takeIf { it in listeningStates } ?: invalid()
     val choices = listeningStates.map { (key, label) ->

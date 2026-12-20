@@ -4,6 +4,7 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.media.storage.hasActiveAccountSession
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSection
@@ -14,7 +15,6 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
-import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
@@ -178,53 +178,34 @@ internal class HomeFeedLoader(
         loadJob = scope.launch {
             if (generation != requestGeneration) return@launch
             val plugin = registry.get(siteId)
-            val initial = HomeFeedLoadState(
-                loadedKey = key,
-                featuredSections = plugin?.let { site ->
-                    site.featuredSections().filter { it.supportsDiscoveryKind(site.descriptor.primaryKind, key.kind) }
-                }.orEmpty(),
-                channelAccess = ChannelAccess(requiresAuthGate = plugin?.authProvider?.requiresAuthGate == true),
-            )
-            state.update { current ->
-                if (isRefresh && current.loadedKey == key) {
-                    current.copy(
-                        isRefreshing = true, isLoading = false, isLoadingMore = false,
-                        errorMessage = null, connectionIssue = false, paginationErrorMessage = null,
-                    )
-                } else {
-                    initial
-                }
-            }
+            val initial = beginLoad(key, plugin, isRefresh)
             var access = initial.channelAccess
             var showingSnapshot = false
             try {
-                val provider = plugin?.authProvider
-                if (provider != null && (provider.requiresAuthGate || initial.featuredSections.any { it.requiresAuth })) {
-                    val signedIn = withContext(dispatchers.io) {
-                        if (provider.requiresAuthGate) provider.currentAuthState() else provider.channelAuthState()
-                    }.isAuthenticated
-                    if (generation != requestGeneration || key.authEpoch != sessionStore.browseEpoch(plugin)) return@launch
-                    if (provider.requiresAuthGate && !signedIn) {
-                        state.value = initial.copy(isLoading = false, authGateRequired = true)
-                        return@launch
-                    }
-                    access = access.copy(isAuthenticated = signedIn)
-                    state.update { it.copy(channelAccess = access) }
+                access = channelAccess(plugin, initial)
+                if (!isCurrent(generation, key, plugin)) return@launch
+                if (access.requiresAuthGate && !access.isAuthenticated) {
+                    state.value = initial.copy(isLoading = false, authGateRequired = true)
+                    return@launch
                 }
+                state.update { it.copy(channelAccess = access) }
                 val feedSource = plugin?.feedSource
                 if (feedSource == null) {
                     state.update { it.copy(isLoading = false, isRefreshing = false, errorMessage = "当前站点不支持首页浏览") }
                     return@launch
                 }
 
+                if (key.incognito && snapshotStore != null) {
+                    withContext(dispatchers.io) { snapshotStore.clearSite(siteId.value) }
+                }
                 val isPublicVisible = isSitePubliclyVisible(siteId)
-                val hasAccountSession = hasAccountSession(plugin)
+                val hasAccountSession = hasActiveAccountSession(plugin, sessionStore, dispatchers.io)
                 if (!isRefresh && snapshotStore != null && !key.incognito) {
                     val snapshot = withContext(dispatchers.io) {
                         snapshotStore.read(key, plugin, isPublicVisible, hasAccountSession)
                     }
                     ensureActive()
-                    if (generation != requestGeneration || key.authEpoch != sessionStore.browseEpoch(plugin)) return@launch
+                    if (!isCurrent(generation, key, plugin)) return@launch
                     if (snapshot != null) {
                         unverifiedSnapshotKey = key
                         showingSnapshot = true
@@ -239,7 +220,7 @@ internal class HomeFeedLoader(
                     .flowOn(dispatchers.io)
                     .collect { home ->
                         ensureActive()
-                        if (generation != requestGeneration || key.authEpoch != sessionStore.browseEpoch(plugin)) return@collect
+                        if (!isCurrent(generation, key, plugin)) return@collect
                         val previousStage = if (stageIndex > 0) state.value.takeIf { it.loadedKey == key } else null
                         val projected = projectHomeFeed(initial, plugin, access, key, home, previousStage)
                         unverifiedSnapshotKey = null
@@ -250,11 +231,11 @@ internal class HomeFeedLoader(
                     }
 
                 ensureActive()
-                if (generation != requestGeneration || key.authEpoch != sessionStore.browseEpoch(plugin)) return@launch
+                if (!isCurrent(generation, key, plugin)) return@launch
                 retainCurrentIfEligible(state.value)
                 val finalHome = latestHome
                 if (snapshotStore != null && finalHome != null && !key.incognito) {
-                    val currentAccountSession = hasAccountSession || hasAccountSession(plugin)
+                    val currentAccountSession = hasAccountSession || hasActiveAccountSession(plugin, sessionStore, dispatchers.io)
                     withContext(dispatchers.io) {
                         snapshotStore.write(key, plugin, finalHome, isSitePubliclyVisible(siteId), currentAccountSession)
                     }
@@ -281,6 +262,39 @@ internal class HomeFeedLoader(
                 }
             }
         }
+    }
+
+    private fun beginLoad(key: HomeFeedKey, plugin: SitePlugin?, isRefresh: Boolean): HomeFeedLoadState {
+        val initial = HomeFeedLoadState(
+            loadedKey = key,
+            featuredSections = plugin?.let { site ->
+                site.featuredSections().filter { it.supportsDiscoveryKind(site.descriptor.primaryKind, key.kind) }
+            }.orEmpty(),
+            channelAccess = ChannelAccess(requiresAuthGate = plugin?.authProvider?.requiresAuthGate == true),
+        )
+        state.update { current ->
+            if (isRefresh && current.loadedKey == key) {
+                current.copy(
+                    isRefreshing = true, isLoading = false, isLoadingMore = false,
+                    errorMessage = null, connectionIssue = false, paginationErrorMessage = null,
+                )
+            } else {
+                initial
+            }
+        }
+        return initial
+    }
+
+    private fun isCurrent(generation: Long, key: HomeFeedKey, plugin: SitePlugin?) =
+        generation == requestGeneration && key.authEpoch == sessionStore.browseEpoch(plugin)
+
+    private suspend fun channelAccess(plugin: SitePlugin?, initial: HomeFeedLoadState): ChannelAccess {
+        val provider = plugin?.authProvider ?: return initial.channelAccess
+        if (!provider.requiresAuthGate && initial.featuredSections.none { it.requiresAuth }) return initial.channelAccess
+        val auth = withContext(dispatchers.io) {
+            if (provider.requiresAuthGate) provider.currentAuthState() else provider.channelAuthState()
+        }
+        return initial.channelAccess.copy(isAuthenticated = auth.isAuthenticated)
     }
 
     private fun projectHomeFeed(
@@ -371,25 +385,9 @@ internal class HomeFeedLoader(
     }
 
     private suspend fun isSitePubliclyVisible(siteId: SiteId): Boolean {
-        if (privateLibrary?.snapshot(includeUnlocked = false)?.allowsSite(siteId) == false) return false
-        return siteId !in preferences.currentSettings().hiddenSiteIds
-    }
-
-    /**
-     * Distinguishes a real signed-in (or expired) user account from anonymous guest `Set-Cookie`s
-     * (such as Laravel `XSRF-TOKEN`) persisted by `SiteCookieJar`, so anonymous public home feeds
-     * still benefit from instant SWR snapshots while authenticated feeds never touch disk.
-     */
-    private suspend fun hasAccountSession(plugin: SitePlugin): Boolean {
-        val accountId = plugin.id.accountId
-        if (!sessionStore?.getBearerToken(accountId).isNullOrBlank() ||
-            !sessionStore?.getUsername(accountId).isNullOrBlank() ||
-            sessionStore?.sessionExpired(accountId) == true
-        ) return true
-        val provider = plugin.authProvider
-        if (provider.mode == AuthMode.None) return false
-        val auth = withContext(dispatchers.io) { provider.channelAuthState() }
-        return auth.isAuthenticated || auth.sessionExpired
+        if (privateLibrary != null && privateLibrary.snapshot(includeUnlocked = false)?.allowsSite(siteId) != true) return false
+        val settings = preferences.currentSettings()
+        return !settings.isIncognitoForSite(siteId) && siteId !in settings.hiddenSiteIds
     }
 
     private fun pruneStaleSiteEntries(key: HomeFeedKey) {
@@ -404,7 +402,6 @@ internal class HomeFeedLoader(
                 iterator.remove()
             }
         }
-        if (key.incognito) snapshotStore?.clearSite(key.siteId.value)
     }
 
     private fun retainCurrentIfEligible(candidate: HomeFeedLoadState) {

@@ -99,7 +99,7 @@ private fun previewSite() = SiteDescriptor(
 private object PreviewBrowseNavigator : BrowseNavigator {
     override fun openAudioWork(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, showDownloadOptions: Boolean) = Unit
     override fun openVideo(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) = Unit
-    override fun openGallery(siteId: SiteId, mediaId: String, url: String) = Unit
+    override fun openGallery(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) = Unit
     override fun openNovel(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, notice: String) = Unit
     override fun openNovelReader(
         siteId: SiteId,

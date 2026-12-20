@@ -82,8 +82,13 @@ internal object CopynovelModels {
                 val startIdx = i
                 val urls = mutableListOf<String>()
                 while (i < entries.size && entries[i].isImage) {
-                    val imgUrl = entries[i].content?.trim().orEmpty()
-                    if (imgUrl.startsWith("http://") || imgUrl.startsWith("https://")) urls += imgUrl
+                    val rawImg = entries[i].content?.trim().orEmpty()
+                    val imgUrl = if (rawImg.startsWith("http://", ignoreCase = true)) {
+                        "https://${rawImg.substring(7)}"
+                    } else {
+                        rawImg
+                    }
+                    if (imgUrl.startsWith("https://")) urls += imgUrl
                     i++
                 }
                 if (urls.isNotEmpty()) {

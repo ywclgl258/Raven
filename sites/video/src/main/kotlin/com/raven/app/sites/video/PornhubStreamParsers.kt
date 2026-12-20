@@ -23,8 +23,9 @@ internal object PornhubStreamParsers {
      * Supports both structured JSON array parsing (any field order) and non-nested brace regex fallback.
      */
     fun extractStreams(doc: Document): List<VideoStream> {
-        val scripts = doc.select("script").map { it.data() }.filter { it.contains("mediaDefinitions") }
-        val source = scripts.joinToString("\n").ifBlank { doc.outerHtml() }
+        val allScripts = doc.select("script").map { it.data() }
+        val matching = allScripts.filter { it.contains("mediaDefinitions") }
+        val source = matching.ifEmpty { allScripts }.joinToString("\n")
         val found = LinkedHashMap<String, VideoStream>()
 
         // 1. Structured balanced-array JSON parse (handles arbitrary property order)

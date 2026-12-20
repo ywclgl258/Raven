@@ -44,12 +44,9 @@ internal fun wnacgGallerySource(plugin: WnacgSitePlugin): GallerySource = object
         val identity = plugin.parsePageIdentity(pageUrl)
             ?: throw SiteException.ParseError("无法识别 WNACG 图页地址：$pageUrl", siteId = SiteId.WNACG)
         val cdnOffset = ComicUrl.parse(pageUrl)?.queryParameter("cdn")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-        val urls = if (forceReload) {
-            plugin.loadGalleryImageUrls(identity.canonical, forceReload = true)
-        } else {
-            plugin.imageListCache.get(identity.canonical)
-                ?: plugin.loadGalleryImageUrls(identity.canonical, forceReload = false)
-        }.also { plugin.imageListCache.put(identity.canonical, it) }
+        val urls = plugin.imageListCache.getOrPutSuspend(identity.canonical, forceReload) {
+            plugin.loadGalleryImageUrls(identity.canonical, forceReload)
+        }
         return plugin.buildGalleryPage(identity, urls, cdnOffset)
     }
 

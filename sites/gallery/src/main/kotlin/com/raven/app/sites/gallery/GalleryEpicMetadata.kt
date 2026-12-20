@@ -5,6 +5,7 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.sitespi.pageUriOrNull
 import org.jsoup.nodes.Document
 
 /** GalleryEpic related-cosplay and `<dl>` metadata extraction. */
@@ -61,11 +62,12 @@ internal fun extractDlMetadata(doc: Document, baseUrl: String): ExtractedGallery
                 for (anchor in value.select("a[href]")) {
                     val name = GalleryUrlUtils.cleanHtmlText(anchor.text())
                     if (name.isBlank()) continue
-                    val href = GalleryUrlUtils.resolveAbsoluteUrl(
+                    val rawHref = GalleryUrlUtils.resolveAbsoluteUrl(
                         anchor.absUrl("href").ifBlank { anchor.attr("href") },
                         baseUrl,
                     ) ?: continue
-                    val id = GalleryUrlUtils.parseUri(href)
+                    val href = rawHref.takeIf { GALLERY_EPIC_DESCRIPTOR.pageUriOrNull(it) != null }.orEmpty()
+                    val id = GalleryUrlUtils.parseUri(rawHref)
                         ?.rawPath
                         ?.let { GALLERY_EPIC_COSER_LINK_REGEX.matchEntire(it)?.groupValues?.get(1) }
                         ?: name
@@ -76,11 +78,12 @@ internal fun extractDlMetadata(doc: Document, baseUrl: String): ExtractedGallery
                 for (anchor in value.select("a[href]")) {
                     val name = GalleryUrlUtils.cleanHtmlText(anchor.text())
                     if (name.isBlank()) continue
-                    val href = GalleryUrlUtils.resolveAbsoluteUrl(
+                    val rawHref = GalleryUrlUtils.resolveAbsoluteUrl(
                         anchor.absUrl("href").ifBlank { anchor.attr("href") },
                         baseUrl,
                     ) ?: continue
-                    val id = GalleryUrlUtils.parseUri(href)
+                    val href = rawHref.takeIf { GALLERY_EPIC_DESCRIPTOR.pageUriOrNull(it) != null }.orEmpty()
+                    val id = GalleryUrlUtils.parseUri(rawHref)
                         ?.rawPath
                         ?.let { GALLERY_EPIC_CHARACTER_LINK_REGEX.matchEntire(it)?.groupValues?.get(1) }
                         ?: name
@@ -91,11 +94,12 @@ internal fun extractDlMetadata(doc: Document, baseUrl: String): ExtractedGallery
                 for (anchor in value.select("a[href]")) {
                     val name = GalleryUrlUtils.cleanHtmlText(anchor.text())
                     if (name.isBlank()) continue
-                    val href = GalleryUrlUtils.resolveAbsoluteUrl(
+                    val rawHref = GalleryUrlUtils.resolveAbsoluteUrl(
                         anchor.absUrl("href").ifBlank { anchor.attr("href") },
                         baseUrl,
                     ) ?: continue
-                    val id = GalleryUrlUtils.parseUri(href)
+                    val href = rawHref.takeIf { GALLERY_EPIC_DESCRIPTOR.pageUriOrNull(it) != null }.orEmpty()
+                    val id = GalleryUrlUtils.parseUri(rawHref)
                         ?.rawPath
                         ?.let { GALLERY_EPIC_PARODY_LINK_REGEX.matchEntire(it)?.groupValues?.get(1) }
                         ?.let { "series:$it" }

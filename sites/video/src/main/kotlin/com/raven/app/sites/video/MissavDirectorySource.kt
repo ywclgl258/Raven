@@ -63,7 +63,7 @@ internal class MissavDirectorySource(
                 siteId = SiteId.MISSAV,
                 id = slug,
                 title = title,
-                url = "$baseUrl$segment$rawSlug",
+                url = "$baseUrl$segment${HtmlUrlCleaner.encodePathSegment(slug)}",
                 kind = kind,
                 coverUrl = VideoSiteSupport.resolveAbsolute(assetOrigin, thumbRaw),
                 itemCount = VideoSiteSupport.parseCount(countText)?.toInt(),

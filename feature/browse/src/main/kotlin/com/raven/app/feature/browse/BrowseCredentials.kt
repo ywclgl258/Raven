@@ -11,6 +11,8 @@ import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -42,6 +44,9 @@ internal fun SiteSessionStore?.watchLaterFeed(
     val epoch = authEpoch(plugin.id)
     return AccountWatchLaterFeed(plugin.id, epoch, empty).takeIf { browseEpoch(plugin) == expectedEpoch }
 }
+
+internal suspend fun SiteSessionStore?.feedAuth(plugin: SitePlugin, io: CoroutineDispatcher): AuthState =
+    if (this == null) AuthState(isAuthenticated = false) else withContext(io) { plugin.authProvider.currentAuthState() }
 
 internal const val EXPIRED_SESSION_MESSAGE = "登录状态已失效，请重新登录"
 

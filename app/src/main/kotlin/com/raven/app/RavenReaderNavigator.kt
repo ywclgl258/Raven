@@ -135,6 +135,17 @@ internal class RavenReaderNavigator(
         offlineOnly: Boolean,
         queueToken: String?,
         parent: RavenRoute.ReaderParent?,
+    ) = openGallery(siteId, mediaId, url, offlineOnly, queueToken, parent, title = "", coverUrl = "")
+
+    override fun openGallery(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        offlineOnly: Boolean,
+        queueToken: String?,
+        parent: RavenRoute.ReaderParent?,
+        title: String,
+        coverUrl: String,
     ) {
         if (!queueToken.isNullOrBlank()) {
             navigateReaderRoute(
@@ -149,7 +160,15 @@ internal class RavenReaderNavigator(
             )
         } else {
             navController.navigate(
-                RavenRoute.GalleryDetail(siteId = siteId.value, mediaId = mediaId, url = url, offlineOnly = offlineOnly, parent = parent),
+                RavenRoute.GalleryDetail(
+                    siteId = siteId.value,
+                    mediaId = mediaId,
+                    url = url,
+                    offlineOnly = offlineOnly,
+                    parent = parent,
+                    title = title,
+                    coverUrl = coverUrl,
+                ),
             )
         }
     }

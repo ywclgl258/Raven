@@ -50,6 +50,12 @@ internal class ExploreSiteSelection(
         }
     }
 
+    fun scopeFor(state: ExploreUiState, siteId: SiteId? = state.activeSite?.id): DiscoveryScope? {
+        val site = state.allSites.firstOrNull { it.id == siteId } ?: return null
+        val preferred = state.effectiveMediaKind.takeIf { state.activeSite?.id == siteId }
+        return kindFor(site, preferred)?.let { DiscoveryScope(site.id, it) }
+    }
+
     fun kindFor(site: SiteDescriptor, preferred: MediaKind?): MediaKind? {
         val kinds = registry.get(site.id)?.discoveryKinds().orEmpty()
         return preferred?.takeIf { it in kinds } ?: site.primaryKind.takeIf { it in kinds } ?: kinds.firstOrNull()

@@ -2,12 +2,14 @@ package com.raven.app.feature.reader
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.formatByteSize
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.media.reader.OfflineGallerySnapshot
 import com.raven.app.core.media.storage.LocalLibraryImporter
+import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteDescriptor
@@ -44,6 +46,8 @@ internal fun initialGalleryDetailState(
         siteDisplayName = displayName,
         isLocal = isLocal,
         offlineOnly = route.offlineOnly,
+        placeholderTitle = route.title,
+        placeholderCoverUrl = route.coverUrl,
     )
 }
 
@@ -176,6 +180,30 @@ internal class GalleryDetailLoader(
     }
 
     private suspend fun loadFromSource(siteId: SiteId, forceRefresh: Boolean) {
+        val cached = if (!forceRefresh && !route.offlineOnly && !siteId.isLocal) {
+            readerResult { withContext(dispatchers.io) { fetchCachedDetail(siteId) } }
+                .onFailure { RavenLog.w("GalleryDetail", "Skipping unreadable snapshot (${it.javaClass.simpleName})") }
+                .getOrNull()
+        } else null
+        currentCoroutineContext().ensureActive()
+        if (cached != null) {
+            applyDetail(cached.first)
+            if (cached.second) return
+            try {
+                val fresh = withContext(dispatchers.io) { fetchDetail(siteId, forceRefresh = true) }
+                currentCoroutineContext().ensureActive()
+                if (state.value.detail == cached.first.snapshot.detail && fresh.snapshot != cached.first.snapshot) {
+                    applyDetail(fresh, previous = cached.first.snapshot.detail)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (error is SiteException.AuthRequired) showLoadFailure(error)
+                else RavenLog.w("GalleryDetail", "Keeping snapshot after refresh failed (${error.javaClass.simpleName})")
+            }
+            return
+        }
         try {
             val loaded = withContext(dispatchers.io) { fetchDetail(siteId, forceRefresh) }
             currentCoroutineContext().ensureActive()
@@ -189,8 +217,12 @@ internal class GalleryDetailLoader(
         }
     }
 
+    private suspend fun fetchCachedDetail(siteId: SiteId): Pair<LoadedDetail, Boolean>? {
+        val hit = pageLoader.peekCachedDetail(siteId, route.mediaId, route.url) ?: return null
+        return projectLoadedDetail(siteId, hit.snapshot) to hit.isFresh
+    }
+
     private suspend fun fetchDetail(siteId: SiteId, forceRefresh: Boolean): LoadedDetail {
-        val sizeLabel = localSizeLabel(siteId)
         val snapshot = pageLoader.loadDetail(
             siteId = siteId,
             mediaId = route.mediaId,
@@ -198,6 +230,11 @@ internal class GalleryDetailLoader(
             offlineOnly = route.offlineOnly,
             forceRefresh = forceRefresh,
         )
+        return projectLoadedDetail(siteId, snapshot)
+    }
+
+    private suspend fun projectLoadedDetail(siteId: SiteId, snapshot: OfflineGallerySnapshot): LoadedDetail {
+        val sizeLabel = localSizeLabel(siteId)
         val resolvedId = snapshot.detail.item.id.ifBlank { route.mediaId }
         val kind = favoriteKindOf(snapshot.detail.item.kind)
         val isFavorite = readerResult { favorites.isFavorite(siteId, kind, resolvedId) }
@@ -212,18 +249,19 @@ internal class GalleryDetailLoader(
         return formatByteSize(book.bytes)
     }
 
-    private fun applyDetail(loaded: LoadedDetail) {
+    private fun applyDetail(loaded: LoadedDetail, previous: GalleryDetail? = null) {
         val (snapshot, resolvedId, sizeLabel, isFavorite) = loaded
         val detail = snapshot.detail
         personal.setActiveMediaId(resolvedId)
         personal.cacheDetailTags(detail)
-        similar.resetFor(detail)
+        val changed = detail != previous
+        if (changed) similar.resetFor(detail)
         state.update {
             it.copy(
                 isLoading = false,
                 detail = detail,
                 workSeriesId = chapters.resolveWorkSeriesId(detail),
-                relatedItems = similar.rank(detail, similar.candidates(detail)),
+                relatedItems = if (changed) similar.rank(detail, similar.candidates(detail)) else it.relatedItems,
                 downloadedPages = snapshot.downloadedPages,
                 isOfflineComplete = snapshot.isComplete,
                 sourceRoot = snapshot.sourceRoot,
@@ -235,9 +273,9 @@ internal class GalleryDetailLoader(
                 errorMessage = null,
             )
         }
-        if (!route.offlineOnly) {
+        if (changed && !route.offlineOnly) {
             similar.refresh(detail, resolvedId)
-            chapters.autoResume(detail)
+            if (previous == null) chapters.autoResume(detail)
         }
     }
 

@@ -73,8 +73,9 @@ internal class CoswivesGallerySource(
     ): GalleryPage {
         val (canonical, pageIndex) = DirectImageGallery.decodePageUrl(pageUrl)
             ?: throw SiteException.ParseError("无法识别 CosWives 图片页地址", id)
-        val cached = if (!forceReload) imageCache.get(canonical) else null
-        val images = cached ?: fetchImages(canonical).also { if (it.isNotEmpty()) imageCache.put(canonical, it) }
+        val images = imageCache.getOrPutSuspend(canonical, forceReload) {
+            fetchImages(canonical).ifEmpty { throw SiteException.ParseError("未找到可加载的图集图片", id) }
+        }
         val imageUrl = images.getOrNull(pageIndex - 1)
             ?: throw SiteException.ParseError("页码超出图集可加载范围（第 $pageIndex 页）", id)
         return GalleryPage(

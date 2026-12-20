@@ -96,7 +96,15 @@ class SiteFeedViewModel(
     private val loader = SiteFeedLoader(
         viewModelScope, dispatchers, siteId, plugin, requests, preferencesRepository, supportsLanguage,
         initialPage = (route.page ?: 1).coerceAtLeast(1), selectedSort = selectedSort, selectedSection = selectedSection,
-        sessionStore = sessionStore, pageCache = dependencies.pageCache?.let { SiteFeedCacheScope(it, siteId?.let(siteRegistry::version) ?: 0L) },
+        sessionStore = sessionStore,
+        pageCache = if (dependencies.pageCache != null || dependencies.snapshotStore != null) {
+            SiteFeedCacheScope(
+                cache = dependencies.pageCache,
+                pluginVersion = siteId?.let(siteRegistry::version) ?: 0L,
+                snapshotStore = dependencies.snapshotStore,
+                privateLibrary = dependencies.privateLibrary,
+            )
+        } else null,
     )
     private val cards = BrowseCardController(
         viewModelScope, dispatchers.io, shelfRepository, dependencies.favoriteRepository,

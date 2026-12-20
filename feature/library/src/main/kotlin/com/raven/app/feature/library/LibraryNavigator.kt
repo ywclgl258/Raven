@@ -43,6 +43,8 @@ interface LibraryNavigator {
         mediaId: String,
         url: String,
         offlineOnly: Boolean = false,
+        title: String = "",
+        coverUrl: String = "",
     )
 
     fun openNovel(
@@ -155,7 +157,7 @@ fun LibraryNavigator.openMedia(
         }
         MediaDestination.NOVEL -> openNovel(item.siteId, item.id, item.url, item.title, item.coverUrl)
         MediaDestination.READER -> openReader(item.siteId, item.id, item.url, startPage, local, queueToken)
-        MediaDestination.GALLERY -> openGallery(item.siteId, item.id, item.url)
+        MediaDestination.GALLERY -> openGallery(item.siteId, item.id, item.url, offlineOnly = false, title = item.title, coverUrl = item.coverUrl)
     }
 }
 

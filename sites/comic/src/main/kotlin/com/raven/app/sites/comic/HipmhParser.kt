@@ -75,11 +75,21 @@ internal class HipmhParser(
 
         val authors = doc.select("a[href^=/author/]").mapNotNull { el ->
             val name = HtmlUrlCleaner.cleanText(el.text())
-            if (name.isBlank()) null else AuthorRef(id = name, name = name, url = el.absUrl("href"))
+            if (name.isBlank()) return@mapNotNull null
+            val safeUrl = ComicUrl.parseStrictHttps(el.absUrl("href"))
+                ?.takeIf { descriptor.matchesHost(it.host) }
+                ?.toString()
+                .orEmpty()
+            AuthorRef(id = name, name = name, url = safeUrl)
         }.distinctBy { it.name }
         val tags = doc.select("#d-tab-info a[href^=/tag/], #d-tab-info a[href^=/genre/]").mapNotNull { el ->
             val label = HtmlUrlCleaner.cleanText(el.text()).removePrefix("#").trim()
-            if (label.isBlank()) null else TagRef(slug = label, label = label, url = el.absUrl("href"))
+            if (label.isBlank()) return@mapNotNull null
+            val safeUrl = ComicUrl.parseStrictHttps(el.absUrl("href"))
+                ?.takeIf { descriptor.matchesHost(it.host) }
+                ?.toString()
+                .orEmpty()
+            TagRef(slug = label, label = label, url = safeUrl)
         }.distinctBy { it.label }
         val altTitles = doc.select("[data-alt-title-list] > [title]").mapNotNull { el ->
             HtmlUrlCleaner.cleanText(el.attr("title")).takeIf { it.isNotBlank() }

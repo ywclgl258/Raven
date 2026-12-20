@@ -2,6 +2,7 @@ package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.media.storage.hasActiveAccountSession
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
@@ -74,7 +75,7 @@ internal class SiteFeedLoader(
         tabPages.keys.removeAll { it.authEpoch != key.authEpoch || it.language != key.language || it.sort != key.sort }
         val previous = current.loadedKey
         if (previous != null && previous.copy(sectionOverride = key.sectionOverride) == key &&
-            current.rawItems.isNotEmpty() && current.errorMessage == null
+            current.rawItems.isNotEmpty() && !current.isRefreshing && current.errorMessage == null
         ) {
             tabPages[previous] = current.copy(isRefreshing = false, isLoadingMore = false)
         }
@@ -119,36 +120,43 @@ internal class SiteFeedLoader(
                 state.value = SiteFeedNetworkState(loadedKey = key, isLoading = false, errorMessage = "未找到对应站点或该站点不支持列表浏览")
                 return@launch
             }
-            val start = if (!isRefresh && !initialPageConsumed && key.sectionOverride == null) initialPage else 1
-            val cacheKey = cacheKey(targetId, key, start)
-            val cached = if (isRefresh) null else cacheKey?.let { pageCache?.cache?.get(it) }
-            if (cached != null) {
-                if (!isCurrent(generation, key)) return@launch
-                initialPageConsumed = true
-                cachedAs = cacheKey
-                state.value = cached.copy(loadedKey = key)
-                return@launch
-            }
-            state.update { current ->
-                if (isRefresh && current.loadedKey == key && current.rawItems.isNotEmpty()) {
-                    current.copy(isRefreshing = true, isLoading = false, errorMessage = null, connectionIssue = false, isLoadingMore = false)
-                } else {
-                    SiteFeedNetworkState(loadedKey = key)
-                }
-            }
+            var showingSnapshot = false
             try {
-                if (requests.requiresAuth) {
-                    val auth = if (sessionStore == null) null else withContext(dispatchers.io) {
-                        targetPlugin.authProvider.currentAuthState()
+                val start = if (!isRefresh && !initialPageConsumed && key.sectionOverride == null) initialPage else 1
+                val firstRequest = requests.build(key.sort, key.language, start, null, key.sectionOverride)
+                val cacheKey = eligibleKey(targetId, key, firstRequest)
+                if (!isCurrent(generation, key)) return@launch
+                if (!isRefresh && restoreFromMemory(key, cacheKey, generation)) return@launch
+                beginLoad(key, isRefresh)
+                val snapshotStore = pageCache?.snapshotStore
+                val pluginVersion = pageCache?.pluginVersion ?: 0L
+                if (!checkAccess(generation, key, targetPlugin)) return@launch
+                val canDiskSnapshot = snapshotStore != null && cacheKey != null
+                if (canDiskSnapshot && !isRefresh) {
+                    val diskPage = withContext(dispatchers.io) {
+                        snapshotStore.read(
+                            scope = FeedPageSnapshotStore.SCOPE_CHANNEL,
+                            request = firstRequest,
+                            plugin = targetPlugin,
+                            pluginVersion = pluginVersion,
+                            authEpoch = key.authEpoch,
+                        )
                     }
                     ensureActive()
                     if (!isCurrent(generation, key)) return@launch
-                    if (auth?.isAuthenticated != true) {
+                    if (diskPage != null) {
+                        showingSnapshot = true
                         state.value = SiteFeedNetworkState(
-                            loadedKey = key, isLoading = false, authGateRequired = true,
-                            errorMessage = EXPIRED_SESSION_MESSAGE.takeIf { auth?.sessionExpired == true },
+                            loadedKey = key,
+                            isLoading = false,
+                            isRefreshing = true,
+                            rawItems = diskPage.items,
+                            serverTitle = diskPage.serverTitle,
+                            currentPage = diskPage.currentPage,
+                            nextPage = diskPage.nextPage,
+                            nextCursor = diskPage.nextCursor,
+                            hasMore = diskPage.hasMore,
                         )
-                        return@launch
                     }
                 }
                 val paging = BrowseFeedPaging(emptyList(), start, start, null, false)
@@ -160,7 +168,7 @@ internal class SiteFeedLoader(
                 ensureActive()
                 if (!isCurrent(generation, key)) return@launch
                 initialPageConsumed = true
-                state.value = SiteFeedNetworkState(
+                val loadedState = SiteFeedNetworkState(
                     isLoading = false,
                     loadedKey = key,
                     rawItems = paging.items,
@@ -170,8 +178,8 @@ internal class SiteFeedLoader(
                     nextCursor = paging.cursor,
                     hasMore = paging.hasMore,
                 )
-                cacheKey?.let { pageCache?.cache?.put(it, state.value) }
-                cachedAs = cacheKey
+                state.value = loadedState
+                storePage(generation, key, cacheKey, loadedState, paging)
             } catch (error: CancellationException) {
                 if (isCurrent(generation, key)) state.update { it.copy(isLoading = false, isRefreshing = false) }
                 throw error
@@ -179,7 +187,7 @@ internal class SiteFeedLoader(
                 if (!isCurrent(generation, key)) return@launch
                 val failure = error.feedFailure("SiteFeed", requests.section)
                 state.update { current ->
-                    if (isRefresh && current.rawItems.isNotEmpty() && !failure.authRequired) {
+                    if ((isRefresh || showingSnapshot) && current.loadedKey == key && current.rawItems.isNotEmpty() && !failure.authRequired) {
                         current.copy(isLoading = false, isRefreshing = false, errorMessage = failure.message, connectionIssue = failure.connectionIssue)
                     } else {
                         SiteFeedNetworkState(
@@ -190,6 +198,63 @@ internal class SiteFeedLoader(
                 }
             }
         }
+    }
+
+    private fun beginLoad(key: SiteFeedKey, isRefresh: Boolean) {
+        state.update { current ->
+            if (isRefresh && current.loadedKey == key && current.rawItems.isNotEmpty()) {
+                current.copy(isRefreshing = true, isLoading = false, errorMessage = null, connectionIssue = false, isLoadingMore = false)
+            } else {
+                SiteFeedNetworkState(loadedKey = key)
+            }
+        }
+    }
+
+    private suspend fun storePage(
+        generation: Long,
+        key: SiteFeedKey,
+        cacheKey: SiteFeedPageCache.Key?,
+        loaded: SiteFeedNetworkState,
+        paging: BrowseFeedPaging,
+    ) {
+        val target = siteId ?: return
+        if (cacheKey == null || cacheKey != eligibleKey(target, key, cacheKey.firstPage)) return
+        if (!isCurrent(generation, key)) return
+        pageCache?.cache?.put(cacheKey, loaded)
+        cachedAs = cacheKey
+        val store = pageCache?.snapshotStore ?: return
+        withContext(dispatchers.io) {
+            store.write(
+                scope = FeedPageSnapshotStore.SCOPE_CHANNEL,
+                request = cacheKey.firstPage,
+                plugin = plugin,
+                pluginVersion = cacheKey.pluginVersion,
+                authEpoch = key.authEpoch,
+                page = store.snapshotOf(paging),
+            )
+        }
+    }
+
+    private fun restoreFromMemory(key: SiteFeedKey, cacheKey: SiteFeedPageCache.Key?, generation: Long): Boolean {
+        if (cacheKey == null) return false
+        val cached = pageCache?.cache?.get(cacheKey) ?: return false
+        if (!isCurrent(generation, key)) return false
+        initialPageConsumed = true
+        cachedAs = cacheKey
+        state.value = cached.copy(loadedKey = key)
+        return true
+    }
+
+    private suspend fun checkAccess(generation: Long, key: SiteFeedKey, plugin: SitePlugin): Boolean {
+        if (!requests.requiresAuth) return true
+        val auth = sessionStore.feedAuth(plugin, dispatchers.io)
+        if (!isCurrent(generation, key)) return false
+        if (auth.isAuthenticated) return true
+        state.value = SiteFeedNetworkState(
+            loadedKey = key, isLoading = false, authGateRequired = true,
+            errorMessage = EXPIRED_SESSION_MESSAGE.takeIf { auth.sessionExpired },
+        )
+        return false
     }
 
     fun loadNextPage() {
@@ -247,15 +312,23 @@ internal class SiteFeedLoader(
     }
 
     /** Only anonymous, visible, non-incognito lists may be kept in the shared memory cache. */
-    private suspend fun cacheKey(target: SiteId, key: SiteFeedKey, start: Int): SiteFeedPageCache.Key? {
+    private suspend fun eligibleKey(target: SiteId, key: SiteFeedKey, firstRequest: FeedRequest): SiteFeedPageCache.Key? {
         val scope = pageCache ?: return null
-        if (requests.requiresAuth) return null
+        if (requests.requiresAuth || requests.section?.accountList != null || !firstRequest.query.isNullOrBlank()) return null
         val settings = preferences.currentSettings()
-        if (settings.isIncognitoForSite(target) || target in settings.hiddenSiteIds) {
-            scope.cache.clearSite(target)
+        if (settings.isIncognitoForSite(target) || !isSitePubliclyVisible(target, settings.hiddenSiteIds)) {
+            scope.cache?.clearSite(target)
+            withContext(dispatchers.io) { scope.snapshotStore?.clearSite(target.value) }
             return null
         }
-        return SiteFeedPageCache.Key(requests.build(key.sort, key.language, start, null, key.sectionOverride), key.authEpoch, scope.pluginVersion)
+        if (hasActiveAccountSession(plugin, sessionStore, dispatchers.io)) return null
+        return SiteFeedPageCache.Key(firstRequest, key.authEpoch, scope.pluginVersion)
+    }
+
+    private fun isSitePubliclyVisible(target: SiteId, hiddenSiteIds: Set<SiteId>): Boolean {
+        val library = pageCache?.privateLibrary
+        if (library != null && library.snapshot(includeUnlocked = false)?.allowsSite(target) != true) return false
+        return target !in hiddenSiteIds
     }
 
     private suspend fun fetch(

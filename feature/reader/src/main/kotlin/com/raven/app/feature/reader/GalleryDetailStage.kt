@@ -34,7 +34,7 @@ internal fun GalleryDetailStage(
 ) {
     RavenContentCrossfade(targetState = stageKey) { stage ->
         when (stage) {
-            0 -> RavenWorkLoading(layout)
+            0 -> RavenWorkLoading(layout, placeholderItem = uiState.placeholderItem)
             1 -> Box(Modifier.fillMaxSize()) {
                 GalleryAuthGateCard(
                     siteName = uiState.siteDisplayName,

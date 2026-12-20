@@ -5,6 +5,7 @@ import android.media.AudioManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
@@ -14,8 +15,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import kotlinx.coroutines.CoroutineScope
@@ -52,6 +55,20 @@ internal fun PlayerViewportLayout(
             .playerZoomGestures(uiState, zoom, resetZoomAction),
     ) {
         movableMediaSurface()
+
+        if (!uiState.isVideoFrameReady &&
+            uiState.coverUrl.isNotBlank() &&
+            uiState.local.loadError == null &&
+            uiState.playbackError == null
+        ) {
+            RavenImage(
+                url = uiState.coverUrl,
+                siteId = uiState.siteId,
+                contentScale = ContentScale.Fit,
+                showErrorIcon = false,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 
         PlayerBrightFrameDimLayer(
             overlay = overlay,

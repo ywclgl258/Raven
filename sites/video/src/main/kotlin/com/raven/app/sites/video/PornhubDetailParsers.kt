@@ -10,6 +10,7 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.pageUriOrNull
 import com.raven.app.core.sitespi.positionalCommentId
 import java.util.Locale
 import org.jsoup.nodes.Document
@@ -115,7 +116,9 @@ internal object PornhubDetailParsers {
         return authorLinks.mapNotNull { a ->
             val rawHref = a.attr("href")
             val absUrl = VideoSiteSupport.resolveAbsolute(baseUrl, rawHref)
-            val uri = UrlSanitizer.parseUriOrNull(absUrl) ?: return@mapNotNull null
+            val uri = PornhubSitePlugin.DESCRIPTOR.pageUriOrNull(absUrl)
+                ?: UrlSanitizer.parseUriOrNull(absUrl)?.takeIf { absUrl.startsWith(baseUrl.trimEnd('/') + "/") }
+                ?: return@mapNotNull null
             val segments = VideoSiteSupport.pathSegments(uri)
             val typeSegment = segments.getOrNull(0)?.lowercase(Locale.ROOT) ?: return@mapNotNull null
             if (typeSegment !in AUTHOR_PATH_TYPES) return@mapNotNull null
@@ -130,7 +133,7 @@ internal object PornhubDetailParsers {
                 id = slug,
                 name = label,
                 role = "performer",
-                url = "${baseUrl.trimEnd('/')}/$typeSegment/$slug",
+                url = "${baseUrl.trimEnd('/')}/$typeSegment/${HtmlUrlCleaner.encodePathSegment(slug)}",
                 avatarUrl = avatar,
             )
         }.distinctBy { it.id }.take(12)
@@ -151,11 +154,15 @@ internal object PornhubDetailParsers {
                 .trimEnd('/')
             val label = HtmlUrlCleaner.cleanText(a.text())
             if (slug.isBlank() || label.isBlank()) return@mapNotNull null
+            val resolved = VideoSiteSupport.resolveAbsolute(baseUrl, href)
+            if (PornhubSitePlugin.DESCRIPTOR.pageUriOrNull(resolved) == null && !resolved.startsWith(baseUrl.trimEnd('/'))) {
+                return@mapNotNull null
+            }
             TagRef(
                 slug = slug,
                 label = label,
                 namespace = "category",
-                url = VideoSiteSupport.resolveAbsolute(baseUrl, href),
+                url = HtmlUrlCleaner.stripFragment(resolved),
             )
         }.distinctBy { it.slug }.take(16)
     }
@@ -172,10 +179,14 @@ internal object PornhubDetailParsers {
             val slug = href.substringAfter("tags/").substringBefore('?').substringBefore('#').trimEnd('/')
             val label = HtmlUrlCleaner.cleanText(a.text())
             if (slug.isBlank() || label.isBlank()) return@mapNotNull null
+            val resolved = VideoSiteSupport.resolveAbsolute(baseUrl, href)
+            if (PornhubSitePlugin.DESCRIPTOR.pageUriOrNull(resolved) == null && !resolved.startsWith(baseUrl.trimEnd('/'))) {
+                return@mapNotNull null
+            }
             TagRef(
                 slug = slug,
                 label = label,
-                url = VideoSiteSupport.resolveAbsolute(baseUrl, href),
+                url = HtmlUrlCleaner.stripFragment(resolved),
             )
         }.distinctBy { it.slug }.take(16)
     }

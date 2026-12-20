@@ -61,14 +61,18 @@ class LruCache<K : Any, V : Any>(
      * per-key [Mutex] so only the first caller runs [compute]; if that caller is cancelled, the next
      * active waiter computes cleanly in its own coroutine scope.
      */
-    suspend fun getOrPutSuspend(key: K, compute: suspend () -> V): V {
-        get(key)?.let { return it }
+    suspend fun getOrPutSuspend(key: K, compute: suspend () -> V): V =
+        getOrPutSuspend(key, forceRefresh = false, compute)
+
+    /** Refreshes share the key's gate so a slow earlier miss cannot overwrite newer data. */
+    suspend fun getOrPutSuspend(key: K, forceRefresh: Boolean, compute: suspend () -> V): V {
+        if (!forceRefresh) get(key)?.let { return it }
         val gate = synchronized(lock) {
             inFlight.getOrPut(key) { InFlightGate() }.also { it.waiters++ }
         }
         return try {
             gate.mutex.withLock {
-                get(key)?.let { return@withLock it }
+                if (!forceRefresh) get(key)?.let { return@withLock it }
                 compute().also { put(key, it) }
             }
         } finally {

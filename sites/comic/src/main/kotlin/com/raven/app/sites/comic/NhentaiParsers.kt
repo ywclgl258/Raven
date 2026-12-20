@@ -134,9 +134,11 @@ internal fun NhentaiSitePlugin.buildValidatedMediaUrl(host: String, rawPath: Str
     return "${host.trimEnd('/')}/$cleaned"
 }
 
-internal fun NhentaiSitePlugin.formatEpochSecondsDate(epochSeconds: Long): String {
-    val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).apply {
+private val NHENTAI_UTC_DATE_FORMAT: ThreadLocal<java.text.SimpleDateFormat> = ThreadLocal.withInitial {
+    java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).apply {
         timeZone = java.util.TimeZone.getTimeZone("UTC")
     }
-    return fmt.format(java.util.Date(epochSeconds * 1000L))
 }
+
+internal fun NhentaiSitePlugin.formatEpochSecondsDate(epochSeconds: Long): String =
+    requireNotNull(NHENTAI_UTC_DATE_FORMAT.get()).format(java.util.Date(epochSeconds * 1000L))

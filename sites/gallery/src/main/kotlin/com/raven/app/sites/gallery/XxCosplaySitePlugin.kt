@@ -115,10 +115,19 @@ class XxCosplaySitePlugin(
     }
 
     private suspend fun findPage(album: ResolvedLink.Gallery, pageIndex: Int, forceReload: Boolean): GalleryPage {
-        val cached = if (forceReload) null else galleries.get(album.canonicalUrl)
-        val detail = cached ?: fetchGallery(album, allowCache = !forceReload)
+        val detail = loadCachedOrFetchGallery(album, forceReload)
         return detail.pages.getOrNull(pageIndex - 1)
             ?: throw SiteException.ParseError("图集第 $pageIndex 页不存在", id)
+    }
+
+    internal suspend fun loadCachedOrFetchGallery(album: ResolvedLink.Gallery, forceReload: Boolean): GalleryDetail {
+        if (forceReload) {
+            return fetchGallery(album, allowCache = false)
+        }
+        return galleries.getOrPutSuspend(album.canonicalUrl) {
+            val (document, _) = fetchDocument(album.canonicalUrl, allowCache = true)
+            XxCosplayParser.detail(document, album)
+        }
     }
 
     private suspend fun fetchGallery(album: ResolvedLink.Gallery, allowCache: Boolean): GalleryDetail {

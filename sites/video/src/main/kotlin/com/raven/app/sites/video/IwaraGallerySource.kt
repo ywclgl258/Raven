@@ -58,11 +58,10 @@ internal class IwaraGallerySource(
     }
 
     private suspend fun fetchGalleryMetadata(id: String, refresh: Boolean, epoch: Long = session.epoch()): JsonObject {
-        val key = epoch to id
-        val cached = if (refresh) null else galleryCache.get(key)
-        val metadata = cached ?: api.fetchObject("$API_BASE/image/$id", allowCache = false, authEpoch = epoch)
-        session.ensureEpoch(epoch)
-        if (cached == null) galleryCache.put(key, metadata)
-        return metadata
+        return galleryCache.getOrPutSuspend(epoch to id, refresh) {
+            val metadata = api.fetchObject("$API_BASE/image/$id", allowCache = false, authEpoch = epoch)
+            session.ensureEpoch(epoch)
+            metadata
+        }
     }
 }

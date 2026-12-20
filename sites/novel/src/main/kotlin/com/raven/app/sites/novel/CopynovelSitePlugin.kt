@@ -59,7 +59,7 @@ class CopynovelSitePlugin @JvmOverloads constructor(
         ttlMs = VOLUME_CACHE_TTL_MS,
         clockMs = clockMs,
     )
-    private val volumeTextCache = LruCache<String, String>(
+    private val volumeTextCache = LruCache<String, List<String>>(
         maxEntries = 16,
         ttlMs = TEXT_CACHE_TTL_MS,
         clockMs = clockMs,
@@ -95,13 +95,17 @@ class CopynovelSitePlugin @JvmOverloads constructor(
     private suspend fun comments(url: String, offset: Int, parent: String? = null): WorkCommentPage {
         val target = parseTarget(url)
             ?: throw SiteException.ParseError("无法识别小说地址", siteId = id)
-        if (bookIds.get(target.pathWord) == null) bookDetails(target.pathWord)
-        return CopyCommentFeed.BOOK.load(id, bookIds.get(target.pathWord).orEmpty(), offset, parent) { path, query ->
+        val bookUuid = bookIds.getOrPutSuspend(target.pathWord) {
+            val result = bookDetails(target.pathWord)
+            (result.safeObject("book") ?: result).safeString("uuid")
+        }
+        return CopyCommentFeed.BOOK.load(id, bookUuid, offset, parent) { path, query ->
             api.request(path, query)
         }
     }
 
     override val novelSource: NovelSource = object : NovelSource {
+        override val requiresHostChapterDecoder = true
         override suspend fun loadNovelDetail(url: String): NovelDetail = coroutineScope {
             val target = parseTarget(url)
                 ?: throw SiteException.ParseError("无法解析拷贝轻小说地址：$url", siteId = SiteId.COPYNOVEL)
@@ -127,7 +131,7 @@ class CopynovelSitePlugin @JvmOverloads constructor(
                 ?: throw SiteException.ParseError("章节地址缺少卷编号：$chapterUrl", siteId = SiteId.COPYNOVEL)
             val detail = fetchVolumeDetail(target.pathWord, volumeId)
             ensureVolumeAccessible(detail)
-            return CopynovelParsers.buildChapterContent(
+            return CopynovelParsers.buildChapterContentFromLines(
                 pathWord = target.pathWord,
                 detail = detail,
                 targetEntryIndex = target.entryIndex,
@@ -139,7 +143,9 @@ class CopynovelSitePlugin @JvmOverloads constructor(
                 val textKey = "${detail.txtAddr}|${detail.txtEncoding}"
                 volumeTextCache.getOrPutSuspend(textKey) {
                     val bytes = api.fetchContentBytes(detail.txtAddr)
-                    CopynovelTextDecoder.decode(bytes, detail.txtEncoding)
+                    CopynovelTextDecoder.splitLinesPreservingEmpty(
+                        CopynovelTextDecoder.decode(bytes, detail.txtEncoding),
+                    )
                 }
             }
         }

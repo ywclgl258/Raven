@@ -14,10 +14,13 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.appendPageQuery
 import com.raven.app.core.sitespi.numberedFeedPage
 import com.raven.app.core.sitespi.progressiveHomeFeed
 import com.raven.app.core.sitespi.suspendRunCatching
+import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.last
 import org.jsoup.Jsoup
@@ -27,6 +30,7 @@ internal fun buildPornhubFeedSource(
     rateLimitBackoffMs: Long,
     descriptor: SiteDescriptor,
 ): FeedSource = object : FeedSource {
+    private val authorBaseCache = LruCache<String, String>(maxEntries = 128, ttlMs = 30 * 60_000L)
     override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
 
     override fun homeUpdates(language: ComicLanguage, mediaKind: com.raven.app.core.model.MediaKind?): Flow<HomeFeed> {
@@ -95,7 +99,10 @@ internal fun buildPornhubFeedSource(
     }
 
     private suspend fun loadAuthorFeed(request: FeedRequest, current: Int): FeedPage {
-        val candidates = PornhubSitePlugin.resolveAuthorCandidateUrls(request, PornhubSitePlugin.BASE_URL)
+        val cacheKey = "${request.section?.trim()?.lowercase(Locale.ROOT).orEmpty()}:${request.query?.trim()?.lowercase(Locale.ROOT).orEmpty()}"
+        val baseCandidates = PornhubSitePlugin.resolveAuthorCandidateUrls(request, PornhubSitePlugin.BASE_URL)
+        val cachedBase = authorBaseCache.get(cacheKey)?.let { appendPageQuery(it, current) }
+        val candidates = if (cachedBase != null) listOf(cachedBase) + baseCandidates.filterNot { it == cachedBase } else baseCandidates
         for (candidateUrl in candidates) {
             val (response, html) = try {
                 VideoSiteSupport.fetchHtml(
@@ -116,6 +123,7 @@ internal fun buildPornhubFeedSource(
             val doc = Jsoup.parse(html, candidateUrl)
             val items = PornhubSitePlugin.parseCards(doc, PornhubSitePlugin.BASE_URL)
             if (items.isNotEmpty()) {
+                authorBaseCache.put(cacheKey, candidateUrl.substringBefore('?'))
                 val total = PornhubSitePlugin.totalPages(doc, current)
                 val filtered = VideoSiteSupport.applyLocalFilters(
                     items = items,

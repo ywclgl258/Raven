@@ -123,6 +123,9 @@ class ExploreViewModel(
     private val requests = ExploreFeedRequests()
     private val loader = ExploreFeedLoader(
         viewModelScope, dispatchers, siteRegistry, sites, requests, sessionStore,
+        snapshotStore = dependencies.snapshotStore,
+        preferences = preferencesRepository,
+        privateLibrary = privateLibrary,
     )
     private val filters = ExploreFilterEditor(viewModelScope, preferencesRepository, siteRegistry, requests, sessionStore)
     internal val filterEditGuard = filters::editGuard
@@ -237,23 +240,16 @@ class ExploreViewModel(
     }
 
     private fun selectScope(site: SiteDescriptor, kind: MediaKind) {
-        if (currentScope(site.id) != DiscoveryScope(site.id, kind) || uiState.value.activeSite?.id != site.id) filters.close()
+        if (selection.scopeFor(uiState.value, site.id) != DiscoveryScope(site.id, kind) || uiState.value.activeSite?.id != site.id) filters.close()
         selection.select(site, kind)
     }
 
-    private fun currentScope(siteId: SiteId? = uiState.value.activeSite?.id): DiscoveryScope? = siteId?.let { id ->
-        val state = uiState.value
-        val site = state.allSites.firstOrNull { it.id == id } ?: return null
-        val preferred = state.effectiveMediaKind.takeIf { state.activeSite?.id == id }
-        selection.kindFor(site, preferred)?.let { kind -> DiscoveryScope(id, kind) }
-    }
-
-    fun openResults() = filters.open(currentScope())
+    fun openResults() = filters.open(selection.scopeFor(uiState.value))
     fun closeResults() = filters.close()
 
     fun saveInterest(section: SiteSectionSpec?, tag: TagRef?) {
         val state = uiState.value
-        val scope = currentScope()?.copy(kind = state.interestKind) ?: return
+        val scope = selection.scopeFor(uiState.value)?.copy(kind = state.interestKind) ?: return
         if (!state.interests.canChoose || section?.requiresAuth == true) return
         if (section != null && section !in state.availableSections) return
         if (tag != null && tag !in state.interests.tags) return
@@ -278,18 +274,18 @@ class ExploreViewModel(
     fun reorderPinnedSites(siteIds: List<SiteId>) = sites.reorderPinnedSites(siteIds)
     fun setDynamicSiteSorting(enabled: Boolean) = sites.setDynamicSiteSorting(enabled)
     fun setStartupDefaultSiteId(siteId: SiteId?) = sites.setStartupDefaultSiteId(siteId)
-    fun selectSection(section: SiteSectionSpec?, siteId: SiteId? = uiState.value.activeSite?.id) = filters.selectSection(currentScope(siteId), section)
-    fun selectSort(sort: FeedSort, siteId: SiteId? = uiState.value.activeSite?.id) = filters.selectSort(currentScope(siteId), sort)
-    fun selectLanguage(language: ComicLanguage, siteId: SiteId? = uiState.value.activeSite?.id) = filters.selectLanguage(currentScope(siteId), language)
+    fun selectSection(section: SiteSectionSpec?, siteId: SiteId? = uiState.value.activeSite?.id) = filters.selectSection(selection.scopeFor(uiState.value, siteId), section)
+    fun selectSort(sort: FeedSort, siteId: SiteId? = uiState.value.activeSite?.id) = filters.selectSort(selection.scopeFor(uiState.value, siteId), sort)
+    fun selectLanguage(language: ComicLanguage, siteId: SiteId? = uiState.value.activeSite?.id) = filters.selectLanguage(selection.scopeFor(uiState.value, siteId), language)
     fun applyAdvancedFilters(
         filters: AdvancedSearchFilters,
         language: ComicLanguage = ComicLanguage.ALL,
         siteId: SiteId? = uiState.value.activeSite?.id,
-    ) = this.filters.applyAdvancedFilters(currentScope(siteId), filters, language)
-    fun resetAdvancedFilters(siteId: SiteId? = uiState.value.activeSite?.id) = filters.resetAdvancedFilters(currentScope(siteId))
+    ) = this.filters.applyAdvancedFilters(selection.scopeFor(uiState.value, siteId), filters, language)
+    fun resetAdvancedFilters(siteId: SiteId? = uiState.value.activeSite?.id) = filters.resetAdvancedFilters(selection.scopeFor(uiState.value, siteId))
     fun setDateRange(publishedFrom: String?, publishedTo: String?, siteId: SiteId? = uiState.value.activeSite?.id) =
-        filters.setDateRange(currentScope(siteId), publishedFrom, publishedTo)
-    fun clearFilters(siteId: SiteId? = uiState.value.activeSite?.id) = filters.clearFilters(currentScope(siteId))
+        filters.setDateRange(selection.scopeFor(uiState.value, siteId), publishedFrom, publishedTo)
+    fun clearFilters(siteId: SiteId? = uiState.value.activeSite?.id) = filters.clearFilters(selection.scopeFor(uiState.value, siteId))
     fun refresh() = loader.refresh()
     fun loadNextPage() = loader.loadNextPage()
 

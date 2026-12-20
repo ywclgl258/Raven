@@ -130,7 +130,7 @@ internal class ComicUrl private constructor(
             else -> ":$port"
         }
         val queryPart = rawQuery?.let { "?$it" }.orEmpty()
-        val fragmentPart = fragment?.let { "#$it" }.orEmpty()
+        val fragmentPart = fragment?.let { "#${encodeFragment(it)}" }.orEmpty()
         return "$scheme://$host$portPart$encodedPath$queryPart$fragmentPart"
     }
 
@@ -185,6 +185,31 @@ internal class ComicUrl private constructor(
                     c == ':'.code || c == '@'.code || c == '!'.code || c == '$'.code ||
                     c == '&'.code || c == '\''.code || c == '('.code || c == ')'.code ||
                     c == '*'.code || c == '+'.code || c == ','.code || c == ';'.code || c == '='.code
+                if (safe) {
+                    sb.append(c.toChar())
+                } else {
+                    sb.append('%')
+                    sb.append(HEX[(c ushr 4) and 0x0F])
+                    sb.append(HEX[c and 0x0F])
+                }
+            }
+            return sb.toString()
+        }
+
+        private fun encodeFragment(raw: String): String {
+            if (raw.isEmpty()) return ""
+            val sb = StringBuilder(raw.length + 8)
+            val bytes = raw.toByteArray(Charsets.UTF_8)
+            for (b in bytes) {
+                val c = b.toInt() and 0xFF
+                val safe = (c in 'a'.code..'z'.code) ||
+                    (c in 'A'.code..'Z'.code) ||
+                    (c in '0'.code..'9'.code) ||
+                    c == '-'.code || c == '.'.code || c == '_'.code || c == '~'.code ||
+                    c == ':'.code || c == '@'.code || c == '!'.code || c == '$'.code ||
+                    c == '&'.code || c == '\''.code || c == '('.code || c == ')'.code ||
+                    c == '*'.code || c == '+'.code || c == ','.code || c == ';'.code ||
+                    c == '='.code || c == '/'.code || c == '?'.code
                 if (safe) {
                     sb.append(c.toChar())
                 } else {

@@ -161,6 +161,7 @@ class BaozimhSitePlugin @JvmOverloads constructor(
                     "twbzmg.com",
                     "twmanga.com",
                     "kukuc.co",
+                    "dinnerku.com",
                 ),
                 pageIntervalMs = 500L,
                 imageIntervalMs = 120L,

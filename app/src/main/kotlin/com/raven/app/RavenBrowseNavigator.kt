@@ -73,9 +73,21 @@ private class RavenBrowseNavigator(
         }
     }
 
-    override fun openGallery(siteId: SiteId, mediaId: String, url: String) {
+    override fun openGallery(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        title: String,
+        coverUrl: String,
+    ) {
         navController.navigate(
-            RavenRoute.GalleryDetail(siteId = siteId.value, mediaId = mediaId, url = url),
+            RavenRoute.GalleryDetail(
+                siteId = siteId.value,
+                mediaId = mediaId,
+                url = url,
+                title = title,
+                coverUrl = coverUrl,
+            ),
         ) {
             launchSingleTop = true
         }

@@ -7,17 +7,20 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.GallerySource
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 internal fun manwa2GallerySource(plugin: Manwa2SitePlugin): GallerySource = object : GallerySource {
-    override suspend fun loadGalleryDetail(url: String): GalleryDetail {
+    override suspend fun loadGalleryDetail(url: String): GalleryDetail = coroutineScope {
         plugin.parseChapterIds(url)?.let { (comicId, chapterId) ->
-            return plugin.loadChapterDetail(comicId, chapterId, url)
+            return@coroutineScope plugin.loadChapterDetail(comicId, chapterId, url)
         }
         val comicId = plugin.extractComicId(url)
             ?: throw SiteException.ParseError("无法识别漫蛙2作品地址：$url", siteId = SiteId.MANWA2)
-        val detailObj = plugin.fetchComicDetail(comicId)
-        val meta = plugin.parser.parseComicMeta(detailObj, comicId)
-        val chapters = plugin.fetchChapters(comicId)
+        val detailDeferred = async { plugin.fetchComicDetail(comicId) }
+        val chaptersDeferred = async { plugin.fetchChapters(comicId) }
+        val meta = plugin.parser.parseComicMeta(detailDeferred.await(), comicId)
+        val chapters = chaptersDeferred.await()
         val first = chapters.firstOrNull()
         val cdnIdx = plugin.parseCdnIndex(url)
         val pages = if (first != null) {
@@ -31,7 +34,7 @@ internal fun manwa2GallerySource(plugin: Manwa2SitePlugin): GallerySource = obje
         } else {
             emptyList()
         }
-        return GalleryDetail(
+        GalleryDetail(
             item = MediaItem(
                 siteId = SiteId.MANWA2,
                 id = comicId,

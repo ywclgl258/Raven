@@ -129,7 +129,10 @@ private fun EhHtmlParser.parseDetailTaxonomy(
     val authors = mutableListOf<AuthorRef>()
     val characters = mutableListOf<TagRef>()
     doc.select("#taglist a[href]").forEach { anchor ->
-        val href = anchor.absUrl("href")
+        val href = ComicUrl.parseStrictHttps(anchor.absUrl("href"))
+            ?.takeIf { descriptor.matchesHost(it.host) }
+            ?.toString()
+            ?: return@forEach
         val resolved = linkResolver.resolve(href) as? ResolvedLink.Feed ?: return@forEach
         val fullTag = resolved.request.query?.trim().orEmpty()
         if (fullTag.isEmpty()) return@forEach

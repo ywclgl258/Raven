@@ -130,10 +130,13 @@ internal suspend fun pageWordMatches(data: ByteArray, offset: Int, oldest: Boole
 }
 
 internal suspend fun HitomiSitePlugin.lookupWordInBTree(term: String): ByteArray? {
-    val version = fetchBinary("${HitomiSitePlugin.CDN_BASE}/galleriesindex/version").bytes
-        .toString(Charsets.UTF_8).trim()
-    if (!HitomiSitePlugin.INDEX_VERSION_REGEX.matches(version)) {
-        throw SiteException.ParseError("Hitomi 搜索索引版本无效：$version", siteId = SiteId.HITOMI)
+    val version = indexVersionCache.getOrPutSuspend("version") {
+        val raw = fetchBinary("${HitomiSitePlugin.CDN_BASE}/galleriesindex/version").bytes
+            .toString(Charsets.UTF_8).trim()
+        if (!HitomiSitePlugin.INDEX_VERSION_REGEX.matches(raw)) {
+            throw SiteException.ParseError("Hitomi 搜索索引版本无效：$raw", siteId = SiteId.HITOMI)
+        }
+        raw
     }
     val base = "${HitomiSitePlugin.CDN_BASE}/galleriesindex/galleries.$version"
     val key = HitomiSitePlugin.sha256Prefix4(term)

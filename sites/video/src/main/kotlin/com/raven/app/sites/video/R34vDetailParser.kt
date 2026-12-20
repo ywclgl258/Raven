@@ -78,8 +78,7 @@ internal object R34vDetailParser {
             .ifBlank { jsonLd?.description.orEmpty() }
         val relatedContainer = doc.selectFirst("#custom_list_videos_related_videos_items")
         val related = if (relatedContainer != null) {
-            R34vParser.parseCards(Jsoup.parse("<div class='thumbs'>${relatedContainer.html()}</div>", baseUrl), baseUrl)
-                .filter { it.id != id }
+            R34vParser.parseCards(relatedContainer, baseUrl).filter { it.id != id }
         } else {
             emptyList()
         }

@@ -63,6 +63,11 @@ internal class HitomiParser(
             .distinct()
             .take(limit)
 
+    fun parseGallerySummary(
+        obj: JsonObject,
+        routing: HitomiSitePlugin.RoutingConfig,
+    ): MediaItem = galleryDetailParser.parseGallerySummary(obj, routing)
+
     fun parseGalleryDetail(
         obj: JsonObject,
         routing: HitomiSitePlugin.RoutingConfig,

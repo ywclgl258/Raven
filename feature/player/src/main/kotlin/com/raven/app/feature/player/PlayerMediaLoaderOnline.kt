@@ -38,7 +38,7 @@ internal fun PlayerMediaLoader.onlineDetails(videoSource: VideoSource, url: Stri
         }
 
 private fun PlayerMediaLoader.reportDiscoveryFailure(error: Throwable) {
-    if (session.localState.value.ui.detail != null) {
+    if (!session.localState.value.ui.isLoadingDetail && session.localState.value.ui.detail != null) {
         RavenLog.w("Player", "Additional streams unavailable (${error.javaClass.simpleName})")
         return
     }

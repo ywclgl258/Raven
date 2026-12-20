@@ -28,6 +28,8 @@ data class SitePacingPolicy(
  */
 interface SitePlugin {
     val descriptor: SiteDescriptor
+    /** The public worker cannot validate the origins or protocol required by this adapter. */
+    val requiresHostAdapter: Boolean get() = false
     val id: SiteId get() = descriptor.id
 
     val accountWriter: AccountWriter? get() = null

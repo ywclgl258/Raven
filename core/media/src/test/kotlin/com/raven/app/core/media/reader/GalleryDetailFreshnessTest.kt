@@ -158,4 +158,49 @@ class GalleryDetailFreshnessTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `peekCached distinguishes fresh window from stale SWR window and honours allowsSharedDetailCache`() = runBlocking {
+        val dir = Files.createTempDirectory("raven-detail-peek").toFile()
+        var allowShared = true
+        val item = detail(3).item
+        val plugin = object : SitePlugin {
+            override val descriptor = SiteDescriptor(site, "Gallery", primaryKind = item.kind, defaultHost = "example.test")
+            override val gallerySource = object : GallerySource {
+                override val allowsSharedDetailCache: Boolean get() = allowShared
+                override suspend fun loadGalleryDetail(url: String) = detail(3)
+                override suspend fun loadGalleryPage(detail: GalleryDetail, pageIndex: Int, forceReload: Boolean) = error("Unused")
+                override suspend fun resolvePageImage(pageUrl: String, preferOriginal: Boolean, forceReload: Boolean) = error("Unused")
+            }
+        }
+        try {
+            val dispatchers = DefaultAppDispatchers()
+            val storage = StorageRootManager(
+                context = null, settingsDataStore = null, privateRootOverride = dir,
+                sharedRootOverride = null, dispatchers = dispatchers,
+            )
+            val local = LocalLibraryImporter(context = null, rootDir = dir, dispatchers = dispatchers, requireAndroidImageDecoder = false)
+            val cache = GalleryPageCache(dir, null, json, requireAndroidDecoder = false, isIncognito = { false })
+            val loader = GalleryDetailLoader({ SiteRegistry(listOf(plugin)) }, GalleryOfflineBooks(storage, local, json, false), cache)
+            loader.load(site, item.id, item.url, offlineOnly = false, sourceRoot = "")
+
+            val now = System.currentTimeMillis()
+            val fresh = loader.peekCached(site, item.id, item.url, nowMs = now + 60_000L)
+            assertNotNull(fresh)
+            assertTrue(fresh?.isFresh == true)
+            assertEquals(3, fresh?.snapshot?.detail?.pageCount)
+
+            val stale = loader.peekCached(site, item.id, item.url, nowMs = now + 10L * 60_000L)
+            assertNotNull(stale)
+            assertTrue(stale?.isFresh == false)
+
+            val expired = loader.peekCached(site, item.id, item.url, nowMs = now + 8L * 24L * 3600_000L)
+            assertNull(expired)
+
+            allowShared = false
+            assertNull(loader.peekCached(site, item.id, item.url, nowMs = now + 10_000L))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

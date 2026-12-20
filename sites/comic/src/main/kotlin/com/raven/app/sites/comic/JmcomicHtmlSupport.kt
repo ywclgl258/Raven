@@ -25,11 +25,7 @@ internal fun parseJmTagAnchors(
         if (label.isEmpty()) continue
         val key = label.lowercase()
         if (seen.add(key)) {
-            val searchUrl = ComicUrl.requireParse(descriptor.baseUrl, SiteId.JMCOMIC)
-                .addPathSegments("search/photos")
-                .addQueryParameter("search_query", label)
-                .addQueryParameter("main_tag", mainTag)
-                .toString()
+            val searchUrl = "${descriptor.baseUrl}/search/photos?search_query=${HtmlUrlCleaner.encodeQueryParam(label)}&main_tag=$mainTag"
             result.add(TagRef(slug = label, label = label, namespace = namespace, url = searchUrl))
         }
     }
@@ -40,11 +36,7 @@ internal fun parseJmAuthorAnchor(descriptor: SiteDescriptor, anchor: Element?): 
     if (anchor == null) return null
     val name = HtmlUrlCleaner.cleanText(anchor.text()).trim()
     if (name.isEmpty()) return null
-    val searchUrl = ComicUrl.requireParse(descriptor.baseUrl, SiteId.JMCOMIC)
-        .addPathSegments("search/photos")
-        .addQueryParameter("search_query", name)
-        .addQueryParameter("main_tag", "2")
-        .toString()
+    val searchUrl = "${descriptor.baseUrl}/search/photos?search_query=${HtmlUrlCleaner.encodeQueryParam(name)}&main_tag=2"
     return AuthorRef(id = name, name = name, role = "author", url = searchUrl)
 }
 

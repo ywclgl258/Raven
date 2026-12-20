@@ -76,6 +76,19 @@ object DualLanguageMerger {
 
     private const val MAX_CONSECUTIVE_EMPTY_PAGES = 5
 
+    private fun <T> chooseStream(
+        a: T?,
+        b: T?,
+        strategy: DualMergeStrategy,
+        turn: Int,
+        idOf: (T) -> String,
+    ): Int {
+        if (a == null) return 1
+        if (b == null) return 0
+        if (strategy == DualMergeStrategy.INTERLEAVED) return turn % 2
+        return if ((idOf(a).toLongOrNull() ?: 0L) >= (idOf(b).toLongOrNull() ?: 0L)) 0 else 1
+    }
+
     suspend fun <T> merge(
         cursorRaw: String?,
         pageSize: Int,
@@ -141,16 +154,7 @@ object DualLanguageMerger {
         while (merged.size < pageSize) {
             val headA = peek(0)
             val headB = peek(1)
-            val chosenStream = when {
-                headA == null -> 1
-                headB == null -> 0
-                strategy == DualMergeStrategy.INTERLEAVED -> turn % 2
-                else -> {
-                    val idA = idOf(headA).toLongOrNull() ?: 0L
-                    val idB = idOf(headB).toLongOrNull() ?: 0L
-                    if (idA >= idB) 0 else 1
-                }
-            }
+            val chosenStream = chooseStream(headA, headB, strategy, turn, idOf)
             val chosenItem = (if (chosenStream == 0) headA else headB) ?: break
             indices[chosenStream]++
             turn++

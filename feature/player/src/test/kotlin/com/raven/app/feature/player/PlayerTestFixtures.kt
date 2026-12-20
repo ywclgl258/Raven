@@ -689,6 +689,7 @@ internal class PlayerTestHarness(
         registry: SiteRegistry,
         initialArgs: PlayerLaunchArgs? = null,
         sessions: com.raven.app.core.sitespi.SiteSessionStore? = null,
+        detailCache: WorkDetailCache? = null,
     ): PlayerViewModel {
         val session = PlayerSessionState(
             siteSessions = sessions,
@@ -729,6 +730,7 @@ internal class PlayerTestHarness(
                 preferencesRepository = preferencesRepository,
                 progress = progressPolicy,
                 library = library,
+                detailCache = detailCache,
             ),
             library = library,
             progressPolicy = progressPolicy,

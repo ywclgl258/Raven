@@ -111,8 +111,10 @@ internal fun hitomiGallerySource(plugin: HitomiSitePlugin): GallerySource = obje
     override suspend fun loadGalleryDetail(url: String): GalleryDetail = coroutineScope {
         val id = plugin.extractGalleryId(url) ?: plugin.extractPageIdentity(url)?.first
             ?: throw SiteException.ParseError("无法识别 Hitomi 画廊地址：$url", siteId = SiteId.HITOMI)
-        val info = plugin.fetchGalleryInfo(id, forceRefresh = false)
-        val routing = plugin.fetchRouting(forceRefresh = false)
+        val infoDeferred = async { plugin.fetchGalleryInfo(id, forceRefresh = false) }
+        val routingDeferred = async { plugin.fetchRouting(forceRefresh = false) }
+        val info = infoDeferred.await()
+        val routing = routingDeferred.await()
         val relatedIds = plugin.parser.extractRelatedIds(info, selfId = id, limit = HitomiSitePlugin.MAX_RELATED_ITEMS)
         val related = if (relatedIds.isNotEmpty()) {
             val permits = Semaphore(HitomiSitePlugin.CONCURRENT_METADATA_PERMITS)
@@ -120,10 +122,10 @@ internal fun hitomiGallerySource(plugin: HitomiSitePlugin): GallerySource = obje
                 async {
                     permits.withPermit {
                         runCatching {
-                            plugin.parseGalleryDetail(
+                            plugin.parseGallerySummary(
                                 plugin.fetchGalleryInfo(relatedId.toString(), forceRefresh = false),
                                 routing,
-                            ).item
+                            )
                         }.onFailure { if (it is CancellationException) throw it }.getOrNull()
                     }
                 }

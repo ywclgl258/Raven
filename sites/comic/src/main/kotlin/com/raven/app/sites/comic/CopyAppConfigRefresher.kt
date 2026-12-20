@@ -5,6 +5,8 @@ import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -49,64 +51,69 @@ internal class CopyAppConfigRefresher(
             if (clockMs() - lastConfigRefreshAtMs < CONFIG_REFRESH_COOLDOWN_MS) return
             lastConfigRefreshAtMs = clockMs()
 
-            runCatching {
-                val netResp = httpClient.execute(
-                    SiteHttpRequest(
-                        url = "https://$activeHost/api/v3/system/network2?platform=3",
-                        siteId = SiteId.MANGACOPY,
-                        kind = SiteRequestKind.API,
-                        headers = headers,
-                        allowCache = authEpoch == null,
-                        authEpoch = authEpoch,
-                        timeoutMs = CONFIG_PROBE_TIMEOUT_MS,
-                    ),
-                )
-                if (netResp.isSuccessful) {
-                    val root = json.parseToJsonElement(netResp.bodyText()).jsonObject
-                    if ((root.safeInt("code") ?: 200) == 200) {
-                        val apiRoutes = root.safeObject("results")?.safeArray("api").orEmpty()
-                        val discovered = buildList {
-                            apiRoutes.forEach { routeGroup ->
-                                (routeGroup as? JsonArray).orEmpty().forEach { entry ->
-                                    val host = entry.safePrimitiveContent()?.trim()?.lowercase().orEmpty()
-                                    if (isValidDiscoveredHost(host) && host !in this) {
-                                        add(host)
+            coroutineScope {
+                launch {
+                    runCatching {
+                        val netResp = httpClient.execute(
+                            SiteHttpRequest(
+                                url = "https://$activeHost/api/v3/system/network2?platform=3",
+                                siteId = SiteId.MANGACOPY,
+                                kind = SiteRequestKind.API,
+                                headers = headers,
+                                allowCache = authEpoch == null,
+                                authEpoch = authEpoch,
+                                timeoutMs = CONFIG_PROBE_TIMEOUT_MS,
+                            ),
+                        )
+                        if (netResp.isSuccessful) {
+                            val root = json.parseToJsonElement(netResp.bodyText()).jsonObject
+                            if ((root.safeInt("code") ?: 200) == 200) {
+                                val apiRoutes = root.safeObject("results")?.safeArray("api").orEmpty()
+                                val discovered = buildList {
+                                    apiRoutes.forEach { routeGroup ->
+                                        (routeGroup as? JsonArray).orEmpty().forEach { entry ->
+                                            val host = entry.safePrimitiveContent()?.trim()?.lowercase().orEmpty()
+                                            if (isValidDiscoveredHost(host) && host !in this) {
+                                                add(host)
+                                            }
+                                        }
                                     }
+                                }
+                                if (discovered.isNotEmpty()) {
+                                    dynamicCopyHosts = discovered
                                 }
                             }
                         }
-                        if (discovered.isNotEmpty()) {
-                            dynamicCopyHosts = discovered
-                        }
-                    }
+                    }.onFailure { if (it is CancellationException) throw it }
                 }
-            }.onFailure { if (it is CancellationException) throw it }
-
-            runCatching {
-                val verResp = httpClient.execute(
-                    SiteHttpRequest(
-                        url = "https://$activeHost/api/v3/system/appVersion/last?platform=3",
-                        siteId = SiteId.MANGACOPY,
-                        kind = SiteRequestKind.API,
-                        headers = headers,
-                        allowCache = authEpoch == null,
-                        authEpoch = authEpoch,
-                        timeoutMs = CONFIG_PROBE_TIMEOUT_MS,
-                    ),
-                )
-                if (verResp.isSuccessful) {
-                    val root = json.parseToJsonElement(verResp.bodyText()).jsonObject
-                    if ((root.safeInt("code") ?: 200) == 200) {
-                        val results = root.safeObject("results")
-                        val candidate = results?.safeObject("android")?.safeString("version")
-                            ?.takeIf { it.isNotBlank() }
-                            ?: results?.safeString("version")?.takeIf { it.isNotBlank() }
-                        if (candidate != null) {
-                            appVersion = candidate
+                launch {
+                    runCatching {
+                        val verResp = httpClient.execute(
+                            SiteHttpRequest(
+                                url = "https://$activeHost/api/v3/system/appVersion/last?platform=3",
+                                siteId = SiteId.MANGACOPY,
+                                kind = SiteRequestKind.API,
+                                headers = headers,
+                                allowCache = authEpoch == null,
+                                authEpoch = authEpoch,
+                                timeoutMs = CONFIG_PROBE_TIMEOUT_MS,
+                            ),
+                        )
+                        if (verResp.isSuccessful) {
+                            val root = json.parseToJsonElement(verResp.bodyText()).jsonObject
+                            if ((root.safeInt("code") ?: 200) == 200) {
+                                val results = root.safeObject("results")
+                                val candidate = results?.safeObject("android")?.safeString("version")
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: results?.safeString("version")?.takeIf { it.isNotBlank() }
+                                if (candidate != null) {
+                                    appVersion = candidate
+                                }
+                            }
                         }
-                    }
+                    }.onFailure { if (it is CancellationException) throw it }
                 }
-            }.onFailure { if (it is CancellationException) throw it }
+            }
         } finally {
             configMutex.unlock()
         }

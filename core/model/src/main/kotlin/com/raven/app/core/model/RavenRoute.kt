@@ -85,6 +85,8 @@ sealed interface RavenRoute {
         val url: String,
         val offlineOnly: Boolean = false,
         val parent: ReaderParent? = null,
+        val title: String = "",
+        val coverUrl: String = "",
     ) : RavenRoute
 
     @Serializable

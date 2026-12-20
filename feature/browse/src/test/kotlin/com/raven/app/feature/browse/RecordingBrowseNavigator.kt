@@ -31,7 +31,7 @@ internal class RecordingBrowseNavigator : BrowseNavigator {
         showDownloadOptions: Boolean,
     ) = Unit
 
-    override fun openGallery(siteId: SiteId, mediaId: String, url: String) {
+    override fun openGallery(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) {
         galleryOpens += GalleryOpen(siteId, mediaId, url)
     }
     override fun openNovel(

@@ -5,7 +5,9 @@ import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.pageUriOrNull
 import com.raven.app.core.sitespi.positionalCommentId
+import com.raven.app.core.sitespi.publicMediaUrl
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
@@ -53,14 +55,17 @@ internal class HanimeDetailSections(private val doc: Document, private val baseU
         val artistEl = doc.getElementById("video-artist-name")
         val artistName = HtmlUrlCleaner.cleanText(artistEl?.text().orEmpty())
         if (artistName.isBlank()) return emptyList()
-        val artistAvatar = VideoSiteSupport.resolveAbsolute(
+        val artistAvatar = HanimeSitePlugin.DESCRIPTOR.publicMediaUrl(
             baseUrl,
             doc.selectFirst("img#video-artist-avatar, .video-artist-avatar img")?.attr("src"),
-        )
-        val artistUrl = VideoSiteSupport.resolveAbsolute(baseUrl, artistEl?.attr("href"))
-            .replace("[", "%5B")
-            .replace("]", "%5D")
-            .ifBlank { "${baseUrl.trimEnd('/')}/search?brands%5B%5D=${HtmlUrlCleaner.encodeQueryParam(artistName)}" }
+        ).orEmpty()
+        val rawArtistHref = artistEl?.attr("href").orEmpty().replace("[", "%5B").replace("]", "%5D")
+        val resolvedArtistUrl = VideoSiteSupport.resolveAbsolute(baseUrl, rawArtistHref)
+            .takeIf { HanimeSitePlugin.DESCRIPTOR.pageUriOrNull(it) != null || it.startsWith(baseUrl.trimEnd('/')) }
+            .orEmpty()
+        val artistUrl = resolvedArtistUrl.ifBlank {
+            "${baseUrl.trimEnd('/')}/search?brands%5B%5D=${HtmlUrlCleaner.encodeQueryParam(artistName)}"
+        }
         return listOf(
             AuthorRef(
                 id = artistName,
@@ -94,10 +99,10 @@ internal class HanimeDetailSections(private val doc: Document, private val baseU
             val time = HtmlUrlCleaner.cleanText(
                 el.selectFirst(".comment-date, .date, time, .timestamp")?.text().orEmpty(),
             )
-            val avatar = VideoSiteSupport.resolveAbsolute(
+            val avatar = HanimeSitePlugin.DESCRIPTOR.publicMediaUrl(
                 baseUrl,
                 el.selectFirst("img.avatar, .comment-avatar img, img")?.attr("src"),
-            )
+            ).orEmpty()
             val likes = VideoSiteSupport.parseCount(
                 el.selectFirst(".comment-likes, .like-count, .likes")?.text(),
             )?.toInt()

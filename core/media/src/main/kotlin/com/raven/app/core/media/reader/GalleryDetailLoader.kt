@@ -10,6 +10,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+/** Cached gallery detail ready for instant rendering, plus whether background revalidation can be skipped. */
+data class CachedGalleryDetailSnapshot(
+    val snapshot: OfflineGallerySnapshot,
+    val isFresh: Boolean,
+)
+
 /** Loads gallery metadata and projects any verified offline pages into the reader snapshot. */
 internal class GalleryDetailLoader(
     private val registry: () -> SiteRegistry,
@@ -60,6 +66,47 @@ internal class GalleryDetailLoader(
             RavenLog.w("GalleryDetailLoader", "Using cached gallery detail after a source failure", error)
             fallback
         }
+        return buildSnapshot(detail, diskBook, resolvedRoot)
+    }
+
+    /**
+     * Non-network cache lookup for instant SWR detail rendering: returns a previously viewed detail
+     * when allowed by [com.raven.app.core.sitespi.GallerySource.allowsSharedDetailCache] and count
+     * checks. Entries younger than [freshTtlMs] (or the source's own `cachedDetailTtlMs`) mark
+     * [CachedGalleryDetailSnapshot.isFresh] `true` so callers can skip revalidation entirely.
+     */
+    suspend fun peekCached(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        sourceRoot: String = "",
+        freshTtlMs: Long = DEFAULT_FRESH_TTL_MS,
+        maxStaleTtlMs: Long = DEFAULT_STALE_TTL_MS,
+        nowMs: Long = System.currentTimeMillis(),
+    ): CachedGalleryDetailSnapshot? {
+        if (siteId.isLocal || url.isBlank()) return null
+        val source = registry().get(siteId)?.gallerySource ?: return null
+        val counts = source.imageCounts
+        if (!source.allowsSharedDetailCache || GalleryUnlockCache.peek(siteId, mediaId) != null) return null
+        val incognito = cache.isPrivate(siteId)
+        val (cachedDetail, modifiedAtMs) = cache.readDetailWithTimestamp(siteId, url, incognito, nowMs) ?: return null
+        val maxWindow = maxOf(maxStaleTtlMs, source.cachedDetailTtlMs)
+        if (!incognito && !isCachedDetailFresh(modifiedAtMs, nowMs, maxWindow)) return null
+        if (counts?.check(mediaId, cachedDetail) == false) return null
+        val resolvedRoot = sourceRoot.ifBlank { offline.resolveReadingRoot(siteId, mediaId) }
+        val diskBook = offline.openBook(siteId, mediaId, resolvedRoot)
+        val isFresh = incognito || isCachedDetailFresh(modifiedAtMs, nowMs, maxOf(freshTtlMs, source.cachedDetailTtlMs))
+        return CachedGalleryDetailSnapshot(
+            snapshot = buildSnapshot(cachedDetail, diskBook, resolvedRoot),
+            isFresh = isFresh,
+        )
+    }
+
+    private suspend fun buildSnapshot(
+        detail: com.raven.app.core.model.GalleryDetail,
+        diskBook: DiskBook?,
+        resolvedRoot: String,
+    ): OfflineGallerySnapshot {
         val context = currentCoroutineContext()
         val audit = diskBook?.audit { context.ensureActive() }
         return OfflineGallerySnapshot(
@@ -69,5 +116,10 @@ internal class GalleryDetailLoader(
             sourceRoot = resolvedRoot,
             isComplete = diskBook?.hasCompleteMarker == true && audit?.isComplete == true,
         )
+    }
+
+    internal companion object {
+        const val DEFAULT_FRESH_TTL_MS: Long = 5L * 60L * 1_000L
+        const val DEFAULT_STALE_TTL_MS: Long = 7L * 24L * 60L * 60L * 1_000L
     }
 }

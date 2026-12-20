@@ -3,12 +3,18 @@ package com.raven.app.sites.comic
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.SiteDescriptor
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
 private val legacyChapterImage = Regex("""https://img\.guazicdn\.com/th/comics/chapters/[^\s"'<>\\]+""")
 
-internal fun parseGuaziChapterPages(html: String, chapterUrl: String, site: SiteDescriptor): List<GalleryPage> {
-    val doc = Jsoup.parse(html, chapterUrl)
+internal fun parseGuaziChapterPages(
+    html: String,
+    chapterUrl: String,
+    site: SiteDescriptor,
+    preloadedDoc: Document? = null,
+): List<GalleryPage> {
+    val doc = preloadedDoc ?: Jsoup.parse(html, chapterUrl)
     val stream = doc.selectFirst(".comic-page-stream")
     val images = if (stream != null) {
         stream.select("img.reading-image").chapterImageUrls(site)

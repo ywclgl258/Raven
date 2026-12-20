@@ -1,6 +1,7 @@
 package com.raven.app.feature.reader
 
 import android.graphics.Bitmap
+import com.raven.app.core.media.reader.CachedGalleryDetailSnapshot
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.reader.OfflineGallerySnapshot
 import com.raven.app.core.model.GalleryDetail
@@ -27,6 +28,12 @@ class RepositoryReaderPageLoader(
         offlineOnly = offlineOnly,
         forceRefresh = forceRefresh,
     )
+
+    override suspend fun peekCachedDetail(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+    ): CachedGalleryDetailSnapshot? = repository.peekCachedDetail(siteId, mediaId, url)
 
     override suspend fun loadRenderedPage(
         detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean, forceReload: Boolean,

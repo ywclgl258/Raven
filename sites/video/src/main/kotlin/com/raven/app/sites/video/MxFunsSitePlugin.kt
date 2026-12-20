@@ -137,8 +137,10 @@ private class MxFuns(http: HttpClientAdapter) : AnimeSite(
         val url = requireFeedUrl(request)
         val (doc, cached) = document(url)
         val query = request.query?.trim().orEmpty()
-        val explicitEmpty = query.isNotEmpty() &&
-            MxFunsSitePlugin.emptyMarkers.any { doc.text().contains(it, ignoreCase = true) }
+        val explicitEmpty = query.isNotEmpty() && run {
+            val docText = doc.text()
+            MxFunsSitePlugin.emptyMarkers.any { docText.contains(it, ignoreCase = true) }
+        }
         val items = if (explicitEmpty) {
             emptyList()
         } else {
