@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import com.raven.app.core.designsystem.component.checkboxSelectedGradientEnd
 import com.raven.app.core.designsystem.theme.RavenDarkColorScheme
 import com.raven.app.core.designsystem.theme.RavenLightColorScheme
+import com.raven.app.core.designsystem.theme.RavenLightColors
 import com.raven.app.core.designsystem.theme.computeWcagContrastRatio
 import com.raven.app.core.designsystem.theme.toRavenColors
 import com.raven.app.core.model.ThemeMode
@@ -47,6 +48,7 @@ class RavenThemeContrastTest {
                 "crimson text on surface3" to (colors.crimsonText to colors.surface3),
                 "filled accent" to (colors.onCrimsonFill to colors.crimsonFill),
                 "filled error" to (colors.onErrorFill to colors.errorFill),
+                "primary CTA" to (colors.primaryCtaInk to colors.primaryCtaContainer),
             )
             pairs.forEach { (role, pair) ->
                 val ratio = computeWcagContrastRatio(pair.first, pair.second)
@@ -89,6 +91,16 @@ class RavenThemeContrastTest {
                 assertTrue("Selection glyph against $fill, darkTheme=$darkTheme: $ratio", ratio >= 3f)
             }
         }
+    }
+
+    @Test
+    fun `light theme preserves original Raven palette tokens`() {
+        val light = RavenLightColorScheme.toRavenColors(darkTheme = false)
+        assertEquals(RavenLightColors.Canvas, light.canvas)
+        assertEquals(RavenLightColors.Crimson, light.crimson)
+        assertEquals(light.crimson, light.brand)
+        assertEquals(RavenLightColorScheme.inverseSurface, light.primaryCtaContainer)
+        assertEquals(RavenLightColorScheme.inverseOnSurface, light.primaryCtaInk)
     }
 
     @Test

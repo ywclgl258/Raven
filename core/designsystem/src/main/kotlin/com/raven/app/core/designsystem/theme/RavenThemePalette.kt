@@ -11,7 +11,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalInspectionMode
 import com.raven.app.core.model.ThemeMode
 
@@ -60,8 +59,8 @@ internal fun ColorScheme.toRavenColors(darkTheme: Boolean): RavenExtendedColors 
         inkQuaternary = if (isBrandedLight) RavenLightColors.InkQuaternary else onSurfaceVariant.copy(alpha = 0.65f),
         crimson = accent,
         crimsonText = if (isBrandedLight) RavenLightColors.CrimsonText else accent,
-        crimsonFill = if (isBrandedLight) primary else RavenColors.CrimsonFill,
-        onCrimsonFill = if (isBrandedLight) onPrimary else Color.White,
+        crimsonFill = if (darkTheme) primaryContainer else primary,
+        onCrimsonFill = if (darkTheme) onPrimaryContainer else onPrimary,
         primaryCtaContainer = inverseSurface,
         primaryCtaInk = inverseOnSurface,
         secondaryCtaContainer = surfaceContainerHigh.copy(alpha = if (darkTheme) 0.78f else 1f),

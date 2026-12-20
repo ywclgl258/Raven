@@ -27,13 +27,13 @@ enum class RavenButtonSize(
     Large(minHeight = 52.dp, horizontalPadding = 24.dp, verticalPadding = 14.dp, iconSize = 20.dp),
 }
 
-/** v4.0 Liquid Glass button styles for Functional Layer chrome. */
+/** Immersive Light button styles for Functional Layer chrome. */
 enum class RavenGlassButtonStyle { Glass, GlassProminent }
 
 /** Visual prominence axis for [RavenButton]. */
 enum class RavenButtonEmphasis { High, Medium, Low }
 
-/** Hard budget of high-emphasis actions (High / GlassProminent) per screen or sheet (DESIGN_SYSTEM 6.1). */
+/** Hard budget of high-emphasis actions (High / GlassProminent) per screen or sheet (DESIGN_GUIDE.md). */
 const val RAVEN_HIGH_EMPHASIS_ACTION_BUDGET: Int = 2
 
 /** Semantic color tone axis for [RavenButton]. */
@@ -85,7 +85,7 @@ data class RavenButtonConfig(
     val contentPadding: PaddingValues? = null,
     val maxLines: Int = 1,
     val onCancelLoading: (() -> Unit)? = null,
-    /** v4.0 Liquid Glass button style; null keeps the standard 2-axis material button. */
+    /** Immersive Light button style; null keeps the standard 2-axis material button. */
     val glassStyle: RavenGlassButtonStyle? = null,
     /** Present-progressive label shown while [loading] (e.g. "保存" -> "保存中…"). */
     val loadingText: String? = null,

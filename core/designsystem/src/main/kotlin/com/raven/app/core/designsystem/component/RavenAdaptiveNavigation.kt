@@ -191,7 +191,7 @@ private fun ravenNavigationItemColors(
     colors: RavenExtendedColors,
     reduceTransparency: Boolean,
 ): NavigationSuiteItemColors {
-    // Apple Liquid Glass active droplet: luminous crystalline glass pill instead of muddy dark red.
+    // HarmonyOS Immersive Light active droplet: luminous crystalline pill over floating chrome.
     val activeIndicator = if (reduceTransparency) colors.surface3 else Color.White.copy(alpha = 0.14f)
     val selectedIcon = if (reduceTransparency) colors.inkPrimary else colors.crimson
     return NavigationSuiteDefaults.itemColors(

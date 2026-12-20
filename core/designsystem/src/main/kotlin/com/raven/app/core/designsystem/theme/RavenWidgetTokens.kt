@@ -22,7 +22,7 @@ object RavenWidgetTokens {
     val CrimsonTextDayArgb: Int get() = RavenLightColors.CrimsonText.toArgb()
     val CrimsonTextNightArgb: Int get() = RavenColors.CrimsonText.toArgb()
 
-    /** v4.0 concentric geometry: outer radius = inner radius + outer padding. */
+    /** HarmonyOS concentric geometry: outer radius = inner radius + outer padding. */
     val OuterPadding: Dp get() = 8.dp
     val OuterCornerRadius: Dp get() = 20.dp
     val InnerCornerRadius: Dp get() = 12.dp

@@ -26,8 +26,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenContinuousRoundedShape
+import com.raven.app.core.designsystem.theme.RavenShapes
 
-private val AlertIconBadgeShape = RavenContinuousRoundedShape(15.dp)
+private val AlertIconBadgeShape = RavenContinuousRoundedShape(RavenShapes.CardRadius)
 
 /** Modal for critical notices, prerequisite warnings, and high-risk confirmations. */
 @Composable

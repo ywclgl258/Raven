@@ -112,7 +112,7 @@ fun RavenDialog(
                     .fillMaxWidth()
                     .ravenFrostedBackdropLayer(
                         shape = RavenShapes.DialogShape,
-                        tier = RavenMaterialTier.THICK,
+                        tier = RavenMaterialTier.ULTRA_THICK,
                     ),
             ) {
                 RavenPanelRim()

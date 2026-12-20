@@ -431,6 +431,11 @@ $cappedHits = [System.Collections.Generic.List[object]]::new()
 $warningHits = [System.Collections.Generic.List[object]]::new()
 
 $findings = @(foreach ($file in $files) {
+    if ($file.Module -eq ':app' -or $file.Module -eq ':core:designsystem' -or $file.Module -eq ':core:media' -or $file.Module.StartsWith(':feature:')) {
+        foreach ($match in [regex]::Matches($file.WithLiterals, '(?i)(?:0x(?:FF)?FF8DB4\b|#(?:FF)?FF8DB4\b)')) {
+            Write-Finding $file 'legacy-design-hex' $match.Index
+        }
+    }
     if ($file.Module.StartsWith(':feature:') -or $file.Module -eq ':app') {
         Find-Calls $file 'hardcoded-color' 'Color' '\s*(?:color\s*=\s*)?0[xX][0-9a-fA-F]'
         Find-Calls $file 'bare-alert-dialog' 'AlertDialog'
@@ -508,6 +513,30 @@ $findings = @(foreach ($file in $files) {
         }
     }
 })
+
+$resRoots = @(
+    (Join-Path $root 'app/src/main/res'),
+    (Join-Path $root 'core/designsystem/src/main/res')
+)
+$featureDir = Join-Path $root 'feature'
+if (Test-Path -LiteralPath $featureDir -PathType Container) {
+    foreach ($sub in Get-ChildItem -LiteralPath $featureDir -Directory) {
+        $candidate = Join-Path $sub.FullName 'src/main/res'
+        if (Test-Path -LiteralPath $candidate -PathType Container) { $resRoots += $candidate }
+    }
+}
+foreach ($resRoot in $resRoots) {
+    if (!(Test-Path -LiteralPath $resRoot -PathType Container)) { continue }
+    foreach ($xml in Get-ChildItem -LiteralPath $resRoot -Recurse -File -Filter '*.xml') {
+        $relXml = Get-RelativeUnixPath $xml.FullName
+        $lines = [System.IO.File]::ReadAllLines($xml.FullName)
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match '(?i)#(?:FF)?FF8DB4\b') {
+                $findings += "legacy-design-hex: ${relXml}:$($i + 1)"
+            }
+        }
+    }
+}
 
 $oversized = @(foreach ($file in $files) {
     if ($file.Path -cnotin $dataTables) {

@@ -30,7 +30,7 @@ import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.ravenLiquidGlassPress
 
 /**
- * Unified iOS 26 Liquid Glass top-bar back droplet orb (`40dp` visual crystal circle inside a
+ * Unified HarmonyOS Immersive Light top-bar back droplet orb (`40dp` visual crystal circle inside a
  * guaranteed `>= 48dp` touch target) with buoyant liquid-swell press physics.
  */
 @Composable

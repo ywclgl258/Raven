@@ -132,7 +132,7 @@ internal fun StyledTextFieldFixture() {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("RavenStyledTextField Variants", style = MaterialTheme.typography.titleLarge, color = colors.inkPrimary)
         RavenStyledTextField(
-            value = "Raven Obsidian",
+            value = "HarmonyOS 片单",
             onValueChange = {},
             variant = RavenTextFieldVariant.SingleLine,
             modifier = Modifier.fillMaxWidth(),

@@ -13,7 +13,7 @@ import kotlin.math.roundToInt
  */
 object ReaderEdgeColorSampler {
     const val DEFAULT_EDGE_BAND_PX: Int = 4
-    const val DEFAULT_OLED_FALLBACK_ARGB: Int = 0xFF000000.toInt() // HarmonyOS background_primary (dark)
+    const val DEFAULT_OLED_FALLBACK_ARGB: Int = 0xFF09090B.toInt()
     const val DEFAULT_DARKEN_FACTOR: Float = 0.18f
     const val DEFAULT_MAX_CHANNEL: Int = 48
     private const val MIN_SAMPLE_ALPHA: Int = 128

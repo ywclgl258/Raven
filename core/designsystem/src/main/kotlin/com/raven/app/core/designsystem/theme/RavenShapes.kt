@@ -8,8 +8,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Apple HIG / Liquid Glass v4.0 G2 continuous-curvature corner geometry (`4dp` micro -> `16dp` cards
- * -> `20dp` buttons -> `32dp` sheets) shared across all Raven surfaces.
+ * HarmonyOS Design v5.0 G2 continuous-curvature corner geometry (`4dp` micro -> `8dp` small ->
+ * `16dp` cards -> `20dp` buttons/controls -> `32dp` sheets/dialogs) shared across all Raven surfaces.
  */
 object RavenShapes {
     // HarmonyOS 圆角参数: 4 / 8 / 16 / 20 / 32 vp (controls inherit the 20vp large radius).

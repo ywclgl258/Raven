@@ -30,57 +30,55 @@
 
 ## 3. 色彩
 
-官方以**宇宙蓝**（品牌色）与**雪域灰**（浅色卡片背景）为基础，色彩分三层 Token：基础 Token（primary / on_primary / brand / container / background）→ 语义 Token（文本类 / 图标类 / 组件类 / 交互事件类）→ 控件 Token。同一 Token 在浅色/深色下名称相同、数值不同；默认颜色保证最小 **3:1** 对比度。
+采用 HarmonyOS **三层 Token 架构**（基础 Token → 语义 Token → 控件 Token），配色**保留 Raven 原品牌风格**：深色 Dark Obsidian（`#09090B`）+ **渡鸦绯红（Raven Crimson `#FF4D58`）**，浅色 `#F8F7FA` + `#A31C30`。同一 Token 在浅色/深色下名称相同、数值不同；正文 ≥ **4.5:1**、控件边界/焦点环 ≥ **3:1** 对比度。
 
-### 3.1 官方系统 Token 全量表（Raven 采用值）
+### 3.1 系统 Token 全量表（Raven 保留原配色）
 
 | Token | 场景 | Light | Dark | Raven 属性 |
 |---|---|---|---|---|
-| `brand` | 品牌色 | `#0A59F7` | `#317AF7` | `RavenLightColors.Crimson` / `RavenColors.Brand` |
-| `font_primary` | 一级文本 | `#E5000000` | `#E5FFFFFF` | `InkPrimary` |
-| `font_secondary` | 二级文本 | `#99000000` | `#99FFFFFF` | `InkSecondary` |
-| `font_tertiary` | 三级文本 | `#91000000`（AA 校正） | `#80FFFFFF`（AA 校正） | `InkTertiary` |
-| `font_fourth` | 四级文本 | `#4D000000` | `#4DFFFFFF` | `InkQuaternary` |
+| `brand` | 品牌色 | `#A31C30` | `#FF4D58` | `RavenLightColors.Crimson` / `RavenColors.Brand`（`Crimson` 别名） |
+| `font_primary` | 一级文本 | `#19191F` | `#F5F5F7` | `InkPrimary` |
+| `font_secondary` | 二级文本 | `#484750` | `#9E9EA8` | `InkSecondary` |
+| `font_tertiary` | 三级文本 | `#5D5B65` | `#8C8C98` | `InkTertiary`（AA 4.5:1 on Canvas/Surface1/Surface2） |
+| `font_fourth` | 四级文本 | `#8A8794` | `#6E6E7A` | `InkQuaternary` |
 | `icon_primary/secondary/tertiary/fourth` | 图标四级 | 同上 | 同上 | 复用 `Ink*` |
-| `icon_emphasize` / `font_emphasize` | 高亮 | `#0A59F7` | `#317AF7` | `Crimson` / `Brand` |
-| `background_primary` | 一级背景 | `#FFFFFF` | `#000000` | 浅 `Surface` / 深 `Canvas` |
-| `background_secondary` | 二级背景 | `#F1F3F5` | `#191A1C` | 浅 `Canvas` / 深 `Surface1` |
-| `background_tertiary` | 三级背景 | `#E5E5EA` | `#202224` | 浅 `SurfaceRaised` / 深 `Surface2` |
-| `background_fourth` | 四级背景 | `#D1D1D6` | `#2E3033` | 浅 `SurfaceHighest` / 深 `Surface3` |
-| `comp_background_primary` | 控件一级背景 | `#FFFFFF` | `#202224` | 卡片底色 |
-| `comp_divider` | 分割线 | `#33000000` | `#33FFFFFF` | `Hairline` |
-| `interactive_focus/active` | 获焦/激活 | `#0A59F7` | `#317AF7` | `FocusRing` |
+| `icon_emphasize` / `font_emphasize` | 高亮 | `#A31C30` | `#FF4D58` | `Crimson` / `Brand` |
+| `background_primary` | 一级背景 | `#FFFFFF` | `#09090B` | 浅 `Surface` / 深 `Canvas` |
+| `background_secondary` | 二级背景 | `#F8F7FA` | `#16151A` | 浅 `Canvas` / 深 `Surface1` |
+| `background_tertiary` | 三级背景 | `#F0EFF3` | `#23232B` | 浅 `SurfaceRaised` / 深 `Surface2` |
+| `background_fourth` | 四级背景 | `#E6E4EB` | `#33333E` | 浅 `SurfaceHighest` / 深 `Surface3` |
+| `comp_background_primary` | 控件一级背景 | `#FFFFFF` | `#16151A` | 卡片底色 |
+| `comp_divider` | 分割线 | `#C8C5D0` | `#14FFFFFF` | `Hairline`（浅色动态/主题 `ink@12%`） |
+| `interactive_focus/active` | 获焦/激活 | `#A31C30@85%` | `#D9FF4D58` | `FocusRing` |
 | `interactive_pressed` | 按压 | `#19000000` | `#19FFFFFF` | 按压叠加 |
 | `interactive_hover` | 悬停 | `#0C000000` | `#0CFFFFFF` | 悬停叠加 |
-| `interactive_select` | 选择 | `#330A59F7` | `#33317AF7` | 选择态叠加 |
-| `confirm` | 确认 | `#64BB5C` | `#5BA854` | `Success` |
-| `warning` / `alert` | 一/二级警示 | `#E84026` / `#ED6F21` | `#D94838` / `#DB6B42` | `Warning` / `Alert` |
-| `warning`（错误文本） | 错误 | `#B3261E` | `#FF6B5E` | `Error`（深色提亮保证 Surface2 上 ≥4.5:1） |
-
-> **官方文档差异说明**：官方 Token 表将深色 `background_primary` 印为 `#E5E5E5`，与正文「深色模式一级/二级背景均为黑色」矛盾；Raven 按正文取 `#000000`。官方 `font_tertiary` 40% 在浅色底约 2.8:1，Raven 校正为深 50% 白 / 浅 57% 黑以满足 4.5:1。
+| `interactive_select` | 选择 | `#33A31C30` | `#33FF4D58` | 选择态叠加 |
+| `confirm` | 确认 | `#176336` | `#4AE89C` | `Success` |
+| `warning` / `alert` | 一/二级警示 | `#765100` | `#E8B828` | `Warning` / `Alert` |
+| `error` | 错误 | `#9E241D` | `#FF6B4A` | `Error` |
 
 ### 3.2 Raven 扩展色与状态色
 
 | 语义 | Dark | Light | 用途 |
 |---|---|---|---|
-| `Crimson` / `Brand` | `#317AF7` | `#0A59F7` | 激活导航、进度、选中、焦点、品牌点缀 |
-| `CrimsonFill` / `BrandFill` | `#0A59F7` | `#0A59F7` | 填充按钮/角标底（白字 ≥4.5:1） |
-| `CrimsonText` / `BrandText` | `#5EA1FF` | `#0842C4` | 12–16sp 链接/强调文字（各表面 ≥4.5:1） |
-| `PrimaryCtaContainer/Ink` | `#0A59F7` / `#FFFFFF` | — | 高强调主按钮 |
+| `Crimson` / `Brand` | `#FF4D58` | `#A31C30` | 激活导航、进度、选中、焦点、品牌点缀 |
+| `CrimsonFill` / `BrandFill` | `#D02835` | `#A31C30` | 填充按钮/角标底（配 `InkPrimary` ≥4.5:1） |
+| `CrimsonText` / `BrandText` | `#FF8A92` | `#A31C30` | 12–16sp 链接/强调文字（各表面 ≥4.5:1） |
+| `PrimaryCtaContainer/Ink` | `#F5F5F7` / `#09090B` | `inverseSurface` / `inverseOnSurface` | 高强调主按钮 |
 | `SecondaryCtaContainer/Ink` | `Surface2@78%` / `InkPrimary` | — | 次按钮 |
-| `FrostedSurfaceOverlay` | `Surface2@78%` | — | 毛玻璃覆盖层 |
-| `FrostedFallbackScrim` | `Surface2@92%` | — | 降透明/低版本回退遮罩 |
-| `LightRimTop / Bottom` | `#33FFFFFF` / `#14FFFFFF` | — | 沉浸光感顶/底折射高光 |
-| `InteractiveGlow` | `#33FFFFFF` | — | 指针起点按压光 |
-| `AccentGlow` | `#38317AF7` | — | 品牌焦点光晕 |
-| `ErrorFill` / `OnErrorFill` | `#C43B2E` / 白 | `#B3261E` / 白 | 破坏性按钮 |
+| `FrostedSurfaceOverlay` | `Surface1@78%` | — | 毛玻璃覆盖层 |
+| `FrostedFallbackScrim` | `Surface1@92%` | — | 降透明/低版本回退遮罩 |
+| `LightRimTop / Bottom` | `#2EFFFFFF` / `#0AFFFFFF` | — | 沉浸光感顶/底折射高光 |
+| `InteractiveGlow` | `#2EFFFFFF` | — | 指针起点按压光 |
+| `AccentGlow` | `#38FF4D58` | — | 品牌焦点光晕 |
+| `ErrorFill` / `OnErrorFill` | `#D2281C` / `#F5F5F7` | `#9E241D` / 白 | 破坏性按钮 |
 
 **用色红线**
 - 业务代码严禁硬编码 `Color(0x...)` / `Color.Red`；一律消费 `RavenColors` / `LocalRavenColors` / `MaterialTheme.colorScheme`。
-- 品牌蓝只用于激活、进度、焦点、开关激活、未读角标、主 CTA 与品牌标识；**不得作为整屏/整卡背景**；单屏品牌色填充面积 ≤ 视口 8%。
-- 严禁旧版粉红 `#FF8DB4`；严禁恢复 Dark Obsidian `#09090B` / Raven Crimson `#FF4D58` 旧值。
+- 品牌绯红只用于激活、进度、焦点、开关激活、未读角标与品牌标识；**不得作为整屏/整卡背景**；单屏品牌色填充面积 ≤ 视口 8%。
+- 严禁旧版粉红 `#FF8DB4` 回流。
 - 封面环境光仅限 Hero/详情顶部，`alpha ≤ 0.18f`，不得改写 `MaterialTheme.colorScheme.primary`。
-- 可交互控件边界用 `ControlStroke`（深 `#66FFFFFF` / 浅 `#99000000`，真实叠加后 ≥3:1），不得用 `Hairline` 作为唯一边界。
+- 可交互控件边界用 `ControlStroke`（深 `#72727E` / 浅 `#76737F`，≥3:1），不得用 `Hairline` 作为唯一边界。
 
 ---
 
@@ -233,12 +231,12 @@
 | 组件 | 规范要点 |
 |---|---|
 | **按钮** | 两档尺寸 NORMAL（48dp）/ SMALL（40dp），Raven 另有 Large 52dp；胶囊/圆形/文本按钮；大屏单按钮最大宽度 448dp，半模态内左右留 16dp；多按钮间距 12vp；触控热区 ≥48×48dp（最小不低于 40×40dp） |
-| **底部页签** | 5 个一级目的地：首页/发现/搜索/资料库/我的；激活项用品牌蓝 + Symbol 弹跳动效；适配底部导航条安全区 |
+| **底部页签** | 5 个一级目的地：首页/发现/搜索/资料库/我的；激活项用品牌绯红 + Symbol 弹跳动效；适配底部导航条安全区 |
 | **半模态面板** | 单一面板；顶部圆角 32vp；标题栏 + Grabber（可点击切换半/全屏）+ 完成/取消；最大宽度 480vp |
 | **弹出框** | 圆角 32vp；边距 40/40/20vp；同一层级只弹一个；**禁止套娃 AlertDialog**（仅 Sheet → Dialog(destructive) 唯一例外） |
 | **列表与分组** | 卡片 16vp 圆角；分割线 `Hairline`；分组行最小高度 ≥56dp；设置项统一分组内嵌行（Surface1/Surface2 容器 + Hairline 分隔） |
 | **输入框/搜索框** | 圆角 20vp；`ControlStroke` 边界；placeholder 用 `InkQuaternary`；错误态用 `Error` |
-| **进度/滑动/开关** | 进度条品牌蓝；开关激活轨道品牌蓝；滑块/开关拇指按压瞬态可用玻璃态 |
+| **进度/滑动/开关** | 进度条品牌绯红；开关激活轨道品牌绯红；滑块/开关拇指按压瞬态可用玻璃态 |
 | **Snackbar/提示** | 圆角 12dp + 左侧 3dp 语义色条；文案用 `InkPrimary`，操作文字用 `CrimsonText` |
 
 ---
@@ -276,8 +274,8 @@
 ## 13. 红线（不可突破）
 
 1. 业务代码禁止硬编码 `Color(0x...)` / 字号 / 圆角；统一走 `:core:designsystem` Token。
-2. 品牌蓝不得整屏铺底；单屏品牌色面积 ≤ 8% 视口；封面环境光 ≤ 0.18 alpha。
-3. 严禁旧版粉红 `#FF8DB4`、旧 Dark Obsidian `#09090B` / `#FF4D58` 回流。
+2. 品牌绯红不得整屏铺底；单屏品牌色面积 ≤ 8% 视口；封面环境光 ≤ 0.18 alpha。
+3. 严禁旧版粉红 `#FF8DB4` 回流；保留 Raven 原 Dark Obsidian `#09090B` / Raven Crimson `#FF4D58`（浅色 `#F8F7FA` / `#A31C30`）品牌配色。
 4. 严禁套娃 `AlertDialog`；仅允许 Sheet → Dialog(destructive)。
 5. 内容层禁止玻璃材质；同屏实时折射/模糊并发 ≤ 2；降透明必须可读。
 6. 严禁导入 `androidx.compose.material.icons`；图标只走 `RavenIcons`。

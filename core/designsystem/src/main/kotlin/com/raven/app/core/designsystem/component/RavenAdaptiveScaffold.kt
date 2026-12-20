@@ -136,7 +136,7 @@ const val RAVEN_EDGE_FEATHER_HEIGHT_DP: Int = 14
 fun shouldRenderEdgeToEdgeFeather(reduceTransparency: Boolean, enabled: Boolean = true): Boolean =
     enabled && !reduceTransparency
 
-/** Adaptive primary navigation shell with a floating Liquid Glass capsule bar, start rail, or drawer. */
+/** Adaptive primary navigation shell with a floating Immersive Light capsule bar, start rail, or drawer. */
 @Composable
 fun RavenAdaptiveScaffold(
     currentDestination: RavenTopDestination,
@@ -246,7 +246,7 @@ private fun RavenScaffoldContent(
                 if (isIncognito) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier,
             ),
         ) {
-            // Content flows full-bleed underneath the floating Liquid Glass capsule bar; lists own
+            // Content flows full-bleed underneath the floating Immersive Light capsule bar; lists own
             // their bottom contentPadding so items scroll cleanly behind and past the glass chrome.
             Box(Modifier.fillMaxSize().then(backdropModifier).ravenSilkAmbientCanvas(forceForBackdropLayer = true)) { content() }
             if (floatingBottomBarVisible) {

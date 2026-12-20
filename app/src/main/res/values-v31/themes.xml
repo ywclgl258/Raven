@@ -14,7 +14,7 @@
         <item name="android:enforceStatusBarContrast">false</item>
         <item name="android:enforceNavigationBarContrast">false</item>
         <item name="android:forceDarkAllowed">false</item>
-        <!-- Dark Obsidian splash canvas; deliberately keeps the active launcher alias icon so disguised icons never leak. -->
+        <!-- Dark Obsidian (#09090B) splash canvas; deliberately keeps the active launcher alias icon so disguised icons never leak. -->
         <item name="android:windowSplashScreenBackground">@color/raven_canvas</item>
         <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
     </style>

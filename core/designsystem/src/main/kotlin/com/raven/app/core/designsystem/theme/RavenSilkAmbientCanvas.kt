@@ -24,7 +24,7 @@ private val LightSilkPearl = Color(0xFFEAF0FD)
 private val LightSilkRose = Color(0xFFF6E3E8)
 
 /**
- * Renders the HarmonyOS Dark Silk Light-Wave ambient canvas over [RavenExtendedColors.canvas] (`#09090B`):
+ * Renders the Silk Light-Wave ambient canvas over [RavenExtendedColors.canvas] (`#09090B`):
  * - Preserves true `#09090B` dark depth in the valleys for OLED contrast and WCAG AAA ink legibility;
  * - Adds sweeping satin silk light folds and delicate diagonal specular ridges (inspired by WWDC
  *   Liquid Glass `Glass Hours`) so floating drop shadows detach into 3D space and live AGSL spherical

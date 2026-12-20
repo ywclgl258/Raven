@@ -21,6 +21,52 @@ class RavenDesignSystemRulesTest {
     }
 
     @Test
+    fun noLegacyR34vPinkInMainSourcesAndRes() {
+        val pattern = Regex("""(?:0x(?:FF)?FF8DB4\b|#(?:FF)?FF8DB4\b)""", RegexOption.IGNORE_CASE)
+        val kotlinRoots = buildList {
+            add(File(repoRoot, "app/src/main/kotlin"))
+            add(File(repoRoot, DESIGN_SYSTEM_MAIN_DIR))
+            add(File(repoRoot, "core/media/src/main/kotlin"))
+            File(repoRoot, "feature").listFiles { it.isDirectory }.orEmpty()
+                .map { File(it, "src/main/kotlin") }
+                .filter(File::isDirectory)
+                .forEach(::add)
+        }
+        val resRoots = buildList {
+            add(File(repoRoot, "app/src/main/res"))
+            add(File(repoRoot, "core/designsystem/src/main/res"))
+            File(repoRoot, "feature").listFiles { it.isDirectory }.orEmpty()
+                .map { File(it, "src/main/res") }
+                .filter(File::isDirectory)
+                .forEach(::add)
+        }
+        val kotlinViolations = kotlinRoots.flatMap(::collectKotlinFiles).filter { file ->
+            val raw = file.readText()
+            pattern.containsMatchIn(raw) || pattern.containsMatchIn(stripKotlinComments(raw))
+        }
+        val xmlViolations = resRoots.flatMap { root ->
+            if (!root.isDirectory) emptyList()
+            else root.walkTopDown().filter { it.isFile && it.extension == "xml" }.sortedBy { it.path }.toList()
+        }.filter { file -> pattern.containsMatchIn(file.readText()) }
+        assertNoViolations(
+            "Legacy R34V pink hex (#FF8DB4) found in main sources or XML res",
+            kotlinViolations + xmlViolations,
+        )
+    }
+
+    @Test
+    fun harmonyOsFontResourceAndLicenseAreIntact() {
+        val font = File(repoRoot, "core/designsystem/src/main/res/font/harmonyos_sans_sc.ttf")
+        assertTrue("HarmonyOS Sans SC font missing: ${font.path}", font.isFile && font.length() > 1_000_000L)
+        val license = File(repoRoot, "core/designsystem/licenses/HarmonyOS-Sans-LICENSE.txt")
+        assertTrue("HarmonyOS Sans license missing: ${license.path}", license.isFile)
+        val licenseText = license.readText(Charsets.UTF_8)
+        assertTrue("HarmonyOS Sans license must mention HarmonyOS Sans", licenseText.contains("HarmonyOS Sans"))
+        val settingsSheets = File(repoRoot, "feature/settings/src/main/kotlin/com/raven/app/feature/settings/SettingsSheets.kt")
+        assertTrue("SettingsSheets must disclose HarmonyOS Sans Fonts", settingsSheets.readText().contains("HarmonyOS Sans Fonts"))
+    }
+
+    @Test
     fun noHardcodedHexColorInDesignSystemComponents() {
         val pattern = Regex("""\bColor\s*\(\s*(?:color\s*=\s*)?0[xX][0-9a-fA-F]+\b""")
         val violations = componentSources().filter { pattern.containsMatchIn(stripKotlinComments(it.readText())) }

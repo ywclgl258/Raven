@@ -63,7 +63,7 @@ class RavenUpdateNotificationsTest {
         assertTrue(notification.flags and Notification.FLAG_AUTO_CANCEL != 0)
         assertNotNull(notification.contentIntent)
         assertEquals(Notification.FLAG_ONGOING_EVENT and notification.flags, 0)
-        assertEquals(0xFF317AF7.toInt(), notification.color)
+        assertEquals(0xFFFF4D58.toInt(), notification.color)
     }
 
     @Test

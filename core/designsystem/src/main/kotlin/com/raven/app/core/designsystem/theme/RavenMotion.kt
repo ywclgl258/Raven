@@ -13,13 +13,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Whether frosted blur layers should degrade to a clean opaque dark scrim (`#16151A @ 92%`). */
+/** Whether frosted blur layers should degrade to a clean opaque dark scrim (`#16151A @ 92%` / `Surface1 @ 92%`). */
 val LocalReduceTransparency = staticCompositionLocalOf { false }
 
 /** Whether motion/shimmer/spring animations should snap for accessibility or reduced-motion settings. */
 val LocalMotionReduced = staticCompositionLocalOf { false }
 
-/** Eight semantic motion duration tiers for Raven Design System v3.1. */
+/** Eight semantic motion duration tiers for HarmonyOS v5.0. */
 object RavenDuration {
     const val Micro: Int = RavenMotion.MICRO_TRANSITION_DURATION_MS
     const val MicroFast: Int = RavenMotion.LABEL_EXIT_MS
@@ -58,16 +58,16 @@ object RavenMotion {
     /** HarmonyOS Design standard optical easing curve `(0.2, 0.0, 0.0, 1.0)` for micro-emphasis fades and highlights. */
     val HarmonyStandardEasing: CubicBezierEasing = CubicBezierEasing(0.20f, 0f, 0f, 1f)
 
-    /** v4.0 strong ease-out curve `(0.23, 1, 0.32, 1)` for UI entrances and expansions. */
+    /** Strong ease-out curve `(0.23, 1, 0.32, 1)` for UI entrances and expansions. */
     val FluidEaseOut: CubicBezierEasing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
 
-    /** v4.0 sheet drawer curve `(0.32, 0.72, 0, 1)` for bottom sheet settles. */
+    /** Sheet drawer curve `(0.32, 0.72, 0, 1)` for bottom sheet settles. */
     val SheetFluidCurve: CubicBezierEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 
-    /** v4.0 in-screen morph/translate curve `(0.77, 0, 0.175, 1)`. */
+    /** In-screen morph/translate curve `(0.77, 0, 0.175, 1)`. */
     val FluidEaseInOut: CubicBezierEasing = CubicBezierEasing(0.77f, 0f, 0.175f, 1f)
 
-    /** v4.0 exit acceleration curve `(0.3, 0, 0.8, 0.15)`. */
+    /** Exit acceleration curve `(0.3, 0, 0.8, 0.15)`. */
     val FluidEaseInExit: CubicBezierEasing = HarmonyAccelerationEasing
 
     /**

@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 
-/** v4.0 Liquid Glass semantic variant: Regular for text-dense chrome, Clear for high-visual media HUDs. */
+/** HarmonyOS Immersive Light semantic variant: Regular for text-dense chrome, Clear for high-visual media HUDs. */
 enum class RavenGlassVariant { Regular, Clear }
 
 /** Maps [RavenGlassVariant] to the default [RavenMaterialTier] for its chrome role. */
@@ -37,7 +37,7 @@ fun RavenGlassVariant.defaultMaterialTier(): RavenMaterialTier = when (this) {
     RavenGlassVariant.Clear -> RavenMaterialTier.THIN
 }
 
-/** Maps [RavenGlassVariant] to its allowed optical tiers per DESIGN_SYSTEM v4.0 section 5.3. */
+/** Maps [RavenGlassVariant] to its allowed optical tiers per DESIGN_GUIDE.md section 7. */
 fun RavenGlassVariant.allowedTiers(): Set<RavenMaterialTier> = when (this) {
     RavenGlassVariant.Regular -> setOf(RavenMaterialTier.REGULAR, RavenMaterialTier.THICK, RavenMaterialTier.ULTRA_THICK)
     RavenGlassVariant.Clear -> setOf(RavenMaterialTier.ULTRA_THIN, RavenMaterialTier.THIN)
@@ -205,7 +205,7 @@ private fun Modifier.opticalBackground(
     return if (dimAlpha > 0f) base.background(colors.canvas.copy(alpha = dimAlpha), shape) else base
 }
 
-/** v4.0 rule: `Clear` over a bright backdrop adds a 35% black dimming layer; `Regular` never dims. */
+/** HarmonyOS Immersive Light rule: `Clear` over a bright backdrop adds a 35% black dimming layer; `Regular` never dims. */
 fun resolveClearVariantDimAlpha(variant: RavenGlassVariant, brightBackdrop: Boolean): Float =
     if (variant == RavenGlassVariant.Clear && brightBackdrop) RAVEN_BRIGHT_BACKDROP_DIM_ALPHA else 0f
 
@@ -225,7 +225,7 @@ fun resolveVariantTierSpec(tier: RavenMaterialTier, variant: RavenGlassVariant):
     return RavenMotion.materialSpec(coerced)
 }
 
-/** Standalone Liquid Glass container resolving variant, tier, live backdrop blur/refraction, and specular rim. */
+/** Standalone Immersive Light container resolving variant, tier, live backdrop blur/refraction, and specular rim. */
 @Composable
 fun RavenGlassSurface(
     modifier: Modifier = Modifier,

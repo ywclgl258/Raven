@@ -28,7 +28,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import com.raven.app.core.designsystem.theme.RavenShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -238,7 +238,7 @@ private fun RavenListDetailPaneRow(
     }
 }
 
-private val SidebarRowShape = RoundedCornerShape(14.dp)
+private val SidebarRowShape = RavenShapes.CardShape
 
 @Composable
 fun RavenListDetailItem(

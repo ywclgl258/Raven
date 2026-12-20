@@ -12,7 +12,7 @@
     <path
         android:fillColor="#121216"
         android:pathData="M24,5a19,19 0,1 1,0 38a19,19 0,1 1,0 -38z" />
-    <!-- Apple HIG optical hairline rim -->
+    <!-- HarmonyOS hairline rim -->
     <path
         android:strokeColor="#24FFFFFF"
         android:strokeWidth="1"

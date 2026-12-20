@@ -1,11 +1,11 @@
 package com.raven.app.feature.reader.novel
 
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import com.raven.app.core.database.model.NovelReadingDirection
 import com.raven.app.core.database.model.NovelTypographySettings
 import com.raven.app.core.designsystem.theme.NovelReaderPalette
+import com.raven.app.core.designsystem.theme.RavenColors
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.NovelChapterContent
 import com.raven.app.core.model.NovelContentBlock
@@ -43,12 +43,12 @@ class NovelPagedRtlTranslationTest {
     )
 
     private fun palette() = NovelReaderPalette(
-        canvas = Color(0xFF09090B),
-        surface = Color(0xFF18181B),
-        inkPrimary = Color(0xFFFAFAFA),
-        inkSecondary = Color(0xFFA1A1AA),
-        hairline = Color(0xFF27272A),
-        swatch = Color(0xFFFF4D58),
+        canvas = RavenColors.Canvas,
+        surface = RavenColors.Surface1,
+        inkPrimary = RavenColors.InkPrimary,
+        inkSecondary = RavenColors.InkSecondary,
+        hairline = RavenColors.Hairline,
+        swatch = RavenColors.Brand,
     )
 
     @Test

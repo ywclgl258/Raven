@@ -7,78 +7,78 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 /**
- * Single source of truth for the Raven × HarmonyOS color system (dark theme).
- * Values follow the HarmonyOS Design color token table (dark column); the light column lives in
- * [RavenLightColors]. Feature modules must consume these semantic tokens (or [LocalRavenColors] /
- * `MaterialTheme.colorScheme`) rather than hardcoding raw hex values.
+ * Single source of truth for the Raven color system (dark theme) under the HarmonyOS v5.0 token
+ * structure, preserving Raven's original Dark Obsidian (`#09090B`) + Raven Crimson (`#FF4D58`)
+ * palette. The light column lives in [RavenLightColors]. Feature modules must consume these
+ * semantic tokens (or [LocalRavenColors] / `MaterialTheme.colorScheme`) rather than hardcoding raw
+ * hex values.
  */
 object RavenColors {
-    // HarmonyOS dark background ladder: background_primary -> background_fourth
-    val Canvas: Color = Color(0xFF000000)
+    // Dark Obsidian background ladder: background_primary -> background_fourth
+    val Canvas: Color = Color(0xFF09090B)
     val Background: Color = Canvas
-    val Surface1: Color = Color(0xFF191A1C)
-    val Surface2: Color = Color(0xFF202224)
-    val Surface3: Color = Color(0xFF2E3033)
+    val Surface1: Color = Color(0xFF16151A)
+    val Surface2: Color = Color(0xFF23232B)
+    val Surface3: Color = Color(0xFF33333E)
 
-    // HarmonyOS comp_divider (#33FFFFFF), opaque fallback outline, and interactive control stroke
-    val Hairline: Color = Color(0x33FFFFFF)
-    val RimHighlight: Color = Color(0x33FFFFFF)
+    // Hairline dividers, opaque fallback outline, and interactive control stroke
+    val Hairline: Color = Color(0x14FFFFFF) // #FFFFFF @ 8%
+    val RimHighlight: Color = Color(0x1FFFFFFF) // #FFFFFF @ 12%
     internal val OpticalRim: Color = Color.White
-    val OutlineSubtle: Color = Color(0xFF2E3033)
-    val ControlStroke: Color = Color(0x66FFFFFF) // >= 3:1 control border on Canvas/Surface1/Surface2
-    val FocusRing: Color = Color(0xFF317AF7) // HarmonyOS interactive_focus (dark brand)
+    val OutlineSubtle: Color = Color(0xFF2A2A33)
+    val ControlStroke: Color = Color(0xFF72727E) // >= 3:1 control border on Canvas/Surface1/Surface2
+    val FocusRing: Color = Color(0xD9FF4D58) // #FF4D58 @ 85%
 
-    // HarmonyOS font/icon ramp: primary 90% / secondary 60% / tertiary 50% / fourth 30% white.
-    // Official font_tertiary is 40%; Raven raises it to 50% to keep AA 4.5:1 on Surface2.
-    val InkPrimary: Color = Color(0xE5FFFFFF)
-    val InkSecondary: Color = Color(0x99FFFFFF)
-    val InkTertiary: Color = Color(0x80FFFFFF)
-    val InkQuaternary: Color = Color(0x4DFFFFFF)
+    // Off-white ink ramp (reduces OLED halation compared to #FFFFFF)
+    val InkPrimary: Color = Color(0xFFF5F5F7)
+    val InkSecondary: Color = Color(0xFF9E9EA8)
+    val InkTertiary: Color = Color(0xFF8C8C98) // WCAG AA on Canvas/Surface1/Surface2 (never on Surface3)
+    val InkQuaternary: Color = Color(0xFF6E6E7A) // Placeholders, disabled controls, drag handles, chevrons
 
-    // HarmonyOS brand 宇宙蓝 — dark brand #317AF7, fill #0A59F7, AA text #5EA1FF.
-    // Crimson* names are retained as compatibility aliases; new code should prefer Brand*.
-    val Brand: Color = Color(0xFF317AF7)
-    val BrandFill: Color = Color(0xFF0A59F7)
-    val BrandText: Color = Color(0xFF5EA1FF)
+    // Raven Crimson — strictly reserved for active nav, progress bars, unread badges, and brand eye.
+    // Brand* and Crimson* are kept as semantic aliases over the same palette.
+    val Brand: Color = Color(0xFFFF4D58)
+    val BrandFill: Color = Color(0xFFD02835) // Deeper AA filled-surface accent for InkPrimary (4.78:1)
+    val BrandText: Color = Color(0xFFFF8A92) // Lighter AA accent for 12-16sp inline text & links
     val Crimson: Color = Brand
     val CrimsonFill: Color = BrandFill
     val CrimsonText: Color = BrandText
 
-    // HarmonyOS high-emphasis (brand) CTA
-    val PrimaryCtaContainer: Color = BrandFill
-    val PrimaryCtaInk: Color = Color(0xFFFFFFFF)
+    // High-contrast cinema CTAs
+    val PrimaryCtaContainer: Color = Color(0xFFF5F5F7)
+    val PrimaryCtaInk: Color = Color(0xFF09090B)
     val SecondaryCtaContainer: Color = Surface2.copy(alpha = 0.78f)
     val SecondaryCtaInk: Color = InkPrimary
 
     // Frosted overlays & edge-to-edge vignette scrims
-    val FrostedSurfaceOverlay: Color = Surface2.copy(alpha = 0.78f)
-    val FrostedFallbackScrim: Color = Surface2.copy(alpha = 0.92f)
-    val ScrimTop: Color = Color(0x00000000)
-    val ScrimBottom: Color = Color(0xFF000000)
-    val BadgeBackdrop: Color = Color(0xCC000000)
+    val FrostedSurfaceOverlay: Color = Surface1.copy(alpha = 0.78f)
+    val FrostedFallbackScrim: Color = Surface1.copy(alpha = 0.92f)
+    val ScrimTop: Color = Color(0x0009090B)
+    val ScrimBottom: Color = Color(0xFF09090B)
+    val BadgeBackdrop: Color = Color(0xCC09090B) // #09090B @ 80%
 
-    // HarmonyOS semantic status colors (dark column)
-    val Success: Color = Color(0xFF5BA854)
-    val Warning: Color = Color(0xFFD94838)
-    val Alert: Color = Color(0xFFDB6B42)
-    val Error: Color = Color(0xFFFF6B5E) // AA-tuned from official dark warning #D94838 for text on Surface2
-    val ErrorFill: Color = Color(0xFFC43B2E) // AA fill for white destructive-button ink
-    val ErrorContainer: Color = Color(0xFF3A1E1C)
-    val OnErrorContainer: Color = Color(0xFFFFDAD6)
-    val SuccessContainer: Color = Color(0xFF12321F)
-    val OnSuccessContainer: Color = Color(0xFFA6F0C1)
-    val WarningContainer: Color = Color(0xFF3A2218)
-    val OnWarningContainer: Color = Color(0xFFFFD8C7)
+    // Semantic status colors (CVD-separated dark palette)
+    val Success: Color = Color(0xFF4AE89C)
+    val Warning: Color = Color(0xFFE8B828)
+    val Alert: Color = Warning
+    val Error: Color = Color(0xFFFF6B4A)
+    val ErrorFill: Color = Color(0xFFD2281C) // Deeper AA fill for InkPrimary destructive buttons (4.75:1)
+    val ErrorContainer: Color = Color(0xFF3B1517)
+    val OnErrorContainer: Color = Color(0xFFFFB4AB)
+    val SuccessContainer: Color = Color(0xFF0F3D26)
+    val OnSuccessContainer: Color = Color(0xFF9CF5C8)
+    val WarningContainer: Color = Color(0xFF3D2E00)
+    val OnWarningContainer: Color = Color(0xFFFFD98A)
 
-    // Dark shimmer loading gradient stops
-    val ShimmerBase: Color = Color(0xFF191A1C)
-    val ShimmerHighlight: Color = Color(0xFF2E3033)
+    // Dark shimmer loading gradient stops (above Surface1 for clear skeleton contrast)
+    val ShimmerBase: Color = Color(0xFF1A191F)
+    val ShimmerHighlight: Color = Color(0xFF2A2933)
 
     // HarmonyOS Immersive Light (沉浸光感) optical tokens
-    val LightRimTop: Color = Color(0x33FFFFFF)
-    val LightRimBottom: Color = Color(0x14FFFFFF)
-    val InteractiveGlow: Color = Color(0x33FFFFFF)
-    val AccentGlow: Color = Color(0x38317AF7)
+    val LightRimTop: Color = Color(0x2EFFFFFF) // Top specular refraction edge (#FFFFFF @ 18%)
+    val LightRimBottom: Color = Color(0x0AFFFFFF) // Soft bottom edge (#FFFFFF @ 4%)
+    val InteractiveGlow: Color = Color(0x2EFFFFFF) // Pointer-origin radial press light (#FFFFFF @ 18%)
+    val AccentGlow: Color = Color(0x38FF4D58) // Crimson focus / active halo (#FF4D58 @ 22%)
 
     /** Hard cap for optional Hero/Detail top ambient artwork glow. */
     const val AMBIENT_GLOW_MAX_ALPHA: Float = 0.18f
@@ -134,7 +134,13 @@ data class RavenExtendedColors(
     val onErrorFill: Color = RavenColors.InkPrimary,
     /** Foreground for enabled selection marks and thumbs on [crimson]. */
     val onCrimson: Color = RavenColors.Canvas,
-)
+) {
+    val brand: Color get() = crimson
+    val brandFill: Color get() = crimsonFill
+    val brandText: Color get() = crimsonText
+    val onBrand: Color get() = onCrimson
+    val onBrandFill: Color get() = onCrimsonFill
+}
 
 val LocalRavenColors = staticCompositionLocalOf { RavenExtendedColors() }
 
