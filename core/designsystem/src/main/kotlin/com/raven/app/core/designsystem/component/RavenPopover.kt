@@ -12,6 +12,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenElevationLevel
 import com.raven.app.core.designsystem.theme.RavenGlassVariant
 import com.raven.app.core.designsystem.theme.RavenGlassSurface
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -35,7 +36,8 @@ fun RavenPopover(
             variant = RavenGlassVariant.Regular,
             shape = RavenShapes.CardShape,
             borderColor = LocalRavenColors.current.lightRimTop,
-            borderWidth = 0.75.dp,
+            borderWidth = 0.65.dp,
+            elevationLevel = RavenElevationLevel.Overlay,
         ) {
             Column(modifier = Modifier.padding(contentPadding), content = content)
         }

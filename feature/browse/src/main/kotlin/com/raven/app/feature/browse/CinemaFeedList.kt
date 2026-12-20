@@ -48,7 +48,7 @@ internal fun CinemaFeedList(
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(bottom = RavenSpacing.PageBottom + 72.dp),
-            verticalArrangement = Arrangement.spacedBy(RavenSpacing.Section),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("cinema_home_list"),
@@ -59,7 +59,7 @@ internal fun CinemaFeedList(
 
             if (uiState.featuredSections.isNotEmpty()) {
                 item(key = "home_site_channels", contentType = "site_channels") {
-                    HomeChannelShortcuts(activeSite.id, uiState, navigator)
+                    HomeChannelShortcuts(activeSite.id, uiState, navigator, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
                 }
             }
 

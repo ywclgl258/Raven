@@ -130,7 +130,8 @@ private fun MorphIconMorphEffect(
                 var lastNanos = withFrameNanos { it }
                 while (runtime.spring.isRunning) {
                     val nowNanos = withFrameNanos { it }
-                    val dt = ((nowNanos - lastNanos).coerceAtLeast(0L)) / 1_000_000_000f
+                    val dt = (((nowNanos - lastNanos).coerceAtLeast(0L)) / 1_000_000_000f)
+                        .coerceAtMost(MAX_MORPH_FRAME_STEP_SECONDS)
                     lastNanos = nowNanos
                     runtime.spring.step(dt)
                     MorphIconEngine.interpolatePlan(runtime.plan, runtime.spring.value, runtime.buffers)
@@ -154,3 +155,5 @@ private fun MorphIconCanvas(
         drawRavenMorph(runtime = runtime, strokePx = strokeWidth.toPx(), tint = tint)
     }
 }
+
+private const val MAX_MORPH_FRAME_STEP_SECONDS: Float = 1f / 60f

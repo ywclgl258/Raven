@@ -31,6 +31,7 @@ import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.RavenTopBarStyle
+import com.raven.app.core.designsystem.component.ravenScrollLinkedTopScrim
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -125,13 +126,19 @@ internal fun BoxScope.CinemaTopBar(
     scrollFractionProvider: () -> Float,
 ) {
     val hasHero = uiState.heroItems.isNotEmpty()
-    val showBottomHairline by remember(scrollFractionProvider) {
-        derivedStateOf { scrollFractionProvider() > 0.08f }
+    val hasSecondaryRow = uiState.mediaKinds.size >= 2
+    val effectiveFraction: () -> Float = if (hasHero) scrollFractionProvider else { { 1f } }
+    val showBottomHairline by remember(scrollFractionProvider, hasSecondaryRow) {
+        derivedStateOf { !hasSecondaryRow && scrollFractionProvider() > 0.08f }
     }
     val pillFrosted by remember(scrollFractionProvider, hasHero) {
         derivedStateOf { hasHero && scrollFractionProvider() < 0.35f }
     }
-    Column(Modifier.align(Alignment.TopCenter)) {
+    Column(
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .then(if (hasSecondaryRow) Modifier.ravenScrollLinkedTopScrim(effectiveFraction) else Modifier),
+    ) {
         RavenTopBar(
             titleContent = {
                 Box(modifier = Modifier.testTag("site_switcher_pill")) {
@@ -146,7 +153,7 @@ internal fun BoxScope.CinemaTopBar(
                 HomeTopBarActions(activeSite, uiState.searchKind, navigator, safeCoverMode, onToggleSafeCoverMode) { showQuickPrefsSheet.value = true }
             },
             style = RavenTopBarStyle(
-                frostedFractionProvider = if (hasHero) scrollFractionProvider else { { 1f } },
+                frostedFractionProvider = if (hasSecondaryRow) { { 0f } } else effectiveFraction,
                 showBottomHairline = showBottomHairline,
                 ambientTint = heroAmbientTint,
                 ambientGlowAlpha = RavenMotion.clampAmbientGlowAlpha(0.14f),

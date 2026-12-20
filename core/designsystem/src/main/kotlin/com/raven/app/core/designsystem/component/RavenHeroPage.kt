@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +31,7 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -57,6 +60,7 @@ internal fun HeroPage(
     pageOffset: () -> Float?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    compactSpotlight: Boolean = false,
     actions: @Composable () -> Unit,
 ) {
     Box(
@@ -65,8 +69,8 @@ internal fun HeroPage(
             .clipToBounds()
             .clickable(role = Role.Button, onClick = onClick),
     ) {
-        if (item.siteId.usesPosterCover) {
-            PosterHero(item, ambient, hasControls, pageOffset, actions)
+        if (compactSpotlight || item.siteId.usesPosterCover || !item.kind.isVideo) {
+            PosterHero(item, ambient, hasControls, maxPills, compactSpotlight, pageOffset, actions)
             return@Box
         }
         RavenImage(
@@ -162,55 +166,88 @@ private fun PosterHero(
     item: MediaItem,
     ambient: HeroAmbientConfig,
     hasControls: Boolean,
+    maxPills: Int,
+    compactSpotlight: Boolean,
     pageOffset: () -> Float?,
     actions: @Composable () -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    val backdropBrush = remember(ambient.tint, colors.canvas) {
-        Brush.linearGradient(listOf(ambient.tint.copy(alpha = 0.28f), colors.canvas))
+    val baseBg = if (compactSpotlight) colors.surface1 else colors.canvas
+    val scrimBrush = remember(ambient.tint, baseBg, compactSpotlight) {
+        Brush.verticalGradient(
+            0f to ambient.tint.copy(alpha = if (compactSpotlight) 0.16f else 0.22f),
+            0.52f to baseBg.copy(alpha = if (compactSpotlight) 0.78f else 0.84f),
+            1f to baseBg.copy(alpha = 0.96f),
+        )
     }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(backdropBrush)
-            .statusBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 60.dp, bottom = if (hasControls) 52.dp else 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
+    val coverAspect = if (item.kind.isAudio) {
+        1f
+    } else {
+        item.coverAspectRatio?.takeIf { it in 0.62f..1.45f } ?: 0.72f
+    }
+    Box(modifier = Modifier.fillMaxSize().background(baseBg)) {
+        RavenImage(
+            url = item.coverUrl,
+            siteId = item.siteId,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (compactSpotlight) 0.22f else 0.26f },
+        )
+        Box(modifier = Modifier.fillMaxSize().background(scrimBrush))
         Row(
-            modifier = Modifier.weight(1f).fillMaxWidth().heroPageLayer(pageOffset) { offset ->
-                alpha = RavenMotion.computeHeroPageTransform(offset).contentAlpha
-            },
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (compactSpotlight) Modifier else Modifier.statusBarsPadding())
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = if (compactSpotlight) 16.dp else 60.dp,
+                    bottom = if (hasControls) 48.dp else 16.dp,
+                )
+                .heroPageLayer(pageOffset) { offset ->
+                    alpha = RavenMotion.computeHeroPageTransform(offset).contentAlpha
+                },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            RavenCoverFrame(
-                siteId = item.siteId,
+            RavenImage(
                 url = item.coverUrl,
-                coverAspectRatio = item.coverAspectRatio,
-                modifier = Modifier.weight(0.45f, fill = false).clip(RavenShapes.CardShape),
+                siteId = item.siteId,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .aspectRatio(coverAspect)
+                    .clip(RavenShapes.CardShape)
+                    .background(colors.surface2, RavenShapes.CardShape)
+                    .border(0.65.dp, colors.lightRimTop, RavenShapes.CardShape),
             )
             Column(
-                modifier = Modifier.weight(0.55f),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(if (compactSpotlight) 8.dp else 12.dp),
             ) {
-                HeroTitle(item, maxLines = 4)
-                item.dateLabel?.takeIf { it.isNotBlank() }?.let { label ->
+                HeroMetadataRow(item, maxPills = minOf(maxPills, 2))
+                HeroTitle(item, maxLines = if (compactSpotlight) 2 else 3, compact = compactSpotlight)
+                item.dateLabel?.takeIf { it.isNotBlank() && !compactSpotlight }?.let { label ->
                     Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary, maxLines = 1)
                 }
+                actions()
             }
         }
-        actions()
     }
 }
 
 @Composable
-private fun HeroTitle(item: MediaItem, maxLines: Int) {
-    val titleStyle = MaterialTheme.typography.headlineMedium
+private fun HeroTitle(item: MediaItem, maxLines: Int, compact: Boolean = false) {
+    val titleStyle = if (compact) {
+        MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+    } else {
+        MaterialTheme.typography.headlineMedium
+    }
     RavenTextReveal(
         text = item.title,
         revealKey = item.compositeKey,
-        style = if (item.siteId.usesPosterCover) titleStyle.copy(lineBreak = LineBreak.Heading) else titleStyle,
+        style = titleStyle.copy(lineBreak = LineBreak.Heading),
         color = LocalRavenColors.current.inkPrimary,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,

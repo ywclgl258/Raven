@@ -68,12 +68,15 @@ fun Modifier.ravenElevation(
     darkTheme: Boolean = LocalRavenDarkTheme.current,
     reduceTransparency: Boolean = LocalReduceTransparency.current,
     rimColor: Color = LocalRavenColors.current.outlineSubtle,
+    drawRim: Boolean = true,
 ): Modifier {
     val spec = resolveRavenShadowSpec(level, darkTheme)
     val shadowDp = hardwareShadowDpFor(level, darkTheme)
-    if (shadowDp <= 0.dp && spec.rimHighlightAlpha <= 0f) return this
+    val effectiveRimAlpha = if (drawRim) spec.rimHighlightAlpha else 0f
+    if (shadowDp <= 0.dp && effectiveRimAlpha <= 0f && !reduceTransparency) return this
 
     if (reduceTransparency) {
+        if (!drawRim) return this
         return this.drawWithCache {
             val strokePx = 1.dp.toPx()
             val half = strokePx * 0.5f
@@ -109,18 +112,18 @@ fun Modifier.ravenElevation(
         Modifier
     }
 
-    if (spec.rimHighlightAlpha <= 0f) return this.then(shadowModifier)
+    if (effectiveRimAlpha <= 0f) return this.then(shadowModifier)
 
     return this
         .then(shadowModifier)
         .drawWithCache {
-            val strokePx = 0.55.dp.toPx()
+            val strokePx = 0.65.dp.toPx()
             val half = strokePx * 0.5f
             val radius = (cornerRadius.toPx() - half).coerceIn(0f, size.minDimension * 0.5f)
             val arcSize = Size((size.width - strokePx).coerceAtLeast(0f), (size.height - strokePx).coerceAtLeast(0f))
             val topSpecularArc = Brush.verticalGradient(
-                0f to Color.White.copy(alpha = spec.rimHighlightAlpha * 0.52f),
-                0.28f to Color.White.copy(alpha = spec.rimHighlightAlpha * 0.10f),
+                0f to Color.White.copy(alpha = effectiveRimAlpha * 0.52f),
+                0.28f to Color.White.copy(alpha = effectiveRimAlpha * 0.10f),
                 0.52f to Color.Transparent,
             )
             onDrawWithContent {

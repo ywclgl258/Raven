@@ -34,6 +34,7 @@ import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.RavenTopBarStyle
+import com.raven.app.core.designsystem.component.ravenScrollLinkedTopScrim
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
@@ -85,6 +86,7 @@ internal fun GalleryMasonryHome(
             hasReadingResume = hasReadingResume,
             hasFeaturedSections = uiState.featuredSections.isNotEmpty(),
             sectionCount = sectionPreviews.size,
+            hasHero = uiState.heroItems.isNotEmpty(),
         )
     }
     val chrome = rememberGalleryChrome(uiState, activeSite)
@@ -175,7 +177,8 @@ internal fun BoxScope.GalleryTopBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .align(Alignment.TopCenter),
+            .align(Alignment.TopCenter)
+            .ravenScrollLinkedTopScrim(effectiveScrollFractionProvider),
     ) {
         RavenTopBar(
             titleContent = {
@@ -196,8 +199,8 @@ internal fun BoxScope.GalleryTopBar(
                 }
             },
             style = RavenTopBarStyle(
-                frostedFractionProvider = effectiveScrollFractionProvider,
-                showBottomHairline = !uiState.supportsLanguageFilter || !languageBarVisible,
+                frostedFractionProvider = { 0f },
+                showBottomHairline = false,
             ),
         )
 
@@ -225,8 +228,10 @@ internal fun resolveGalleryRestoreTargetIndex(
     hasReadingResume: Boolean,
     hasFeaturedSections: Boolean,
     sectionCount: Int,
+    hasHero: Boolean = false,
 ): Int {
     val headers = listOf(
+        hasHero,
         hasTopBanner,
         showHomeInlineGuide,
         hasReadingResume,

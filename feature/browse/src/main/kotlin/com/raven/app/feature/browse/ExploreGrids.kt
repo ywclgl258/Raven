@@ -9,12 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
@@ -52,7 +46,7 @@ internal fun ExploreVideoGrid(
     badgeProvider: ((MediaItem) -> String?)? = null,
     scrollResetKey: Any? = null,
     onAtTopChange: ((Boolean) -> Unit)? = null,
-    gridState: LazyGridState = rememberLazyGridState(),
+    gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
     topContentPadding: Dp = 12.dp,
 ) {
     RavenReselectScrollEffect(gridState)
@@ -66,19 +60,19 @@ internal fun ExploreVideoGrid(
     )
     ExploreGridFrame(
         paging.isLoadingMore, paging.paginationError, paging.hasMore, onLoadNextPage,
-        scrollToTop = { RavenScrollToTopButton(gridState = gridState, modifier = it) },
+        scrollToTop = { RavenScrollToTopButton(staggeredGridState = gridState, modifier = it) },
     ) { footer ->
         val columns = computeVideoGridColumns(maxWidth.value.toInt())
-        LazyVerticalGrid(
+        LazyVerticalStaggeredGrid(
             state = gridState,
-            columns = GridCells.Fixed(columns),
+            columns = StaggeredGridCells.Fixed(columns),
             contentPadding = PaddingValues(
                 start = RavenSpacing.ScreenHorizontal, end = RavenSpacing.ScreenHorizontal,
                 top = topContentPadding,
                 bottom = RavenSpacing.PageBottom + 72.dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
-            verticalArrangement = Arrangement.spacedBy(RavenSpacing.GridRow),
+            verticalItemSpacing = 14.dp,
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("browse_video_grid"),
@@ -94,7 +88,7 @@ internal fun ExploreVideoGrid(
                 )
             }
 
-            item(key = "video_grid_footer", span = { GridItemSpan(maxLineSpan) }, contentType = "footer", content = { footer() })
+            item(key = "video_grid_footer", span = StaggeredGridItemSpan.FullLine, contentType = "footer", content = { footer() })
         }
     }
 }

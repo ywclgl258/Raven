@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -31,11 +32,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.motion.MorphSpringPreset
-import com.raven.app.core.designsystem.motion.RavenMorphIcons
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -100,13 +99,11 @@ internal fun ExpandableSearchRestingRow(
                 contentDescription = "搜索",
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    RavenMorphIcon(
-                        glyph = RavenMorphIcons.SearchOutline,
-                        tint = if (searchQuery.isNotBlank()) colors.crimson else colors.inkPrimary,
-                        size = 21.dp,
-                        strokeWidth = 1.9.dp,
-                        springPreset = MorphSpringPreset.SNAPPY,
+                    Icon(
+                        imageVector = RavenIcons.Outlined.Search,
                         contentDescription = null,
+                        tint = if (searchQuery.isNotBlank()) colors.crimson else colors.inkPrimary,
+                        modifier = Modifier.size(22.dp),
                     )
                     if (searchQuery.isNotBlank()) {
                         Box(

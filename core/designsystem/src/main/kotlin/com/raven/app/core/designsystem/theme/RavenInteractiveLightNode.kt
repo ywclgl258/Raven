@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSimple
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
@@ -174,16 +175,18 @@ internal class RavenInteractiveLightNode(
         if (intensity <= 0.005f || size.width <= 0f || size.height <= 0f) return
 
         if (cachedOutline == null ||
-            cachedClipPath == null ||
             cachedSize != size ||
             cachedDirection != layoutDirection ||
             cachedDensity != density ||
             cachedShape != shape
         ) {
             val outline = shape.createOutline(size, layoutDirection, this)
-            val path = Path().apply { addOutline(outline) }
             cachedOutline = outline
-            cachedClipPath = path
+            cachedClipPath = if (outline is Outline.Rectangle || (outline is Outline.Rounded && outline.roundRect.isSimple)) {
+                null
+            } else {
+                Path().apply { addOutline(outline) }
+            }
             cachedSize = size
             cachedDirection = layoutDirection
             cachedDensity = density
@@ -191,7 +194,6 @@ internal class RavenInteractiveLightNode(
         }
 
         val outline = cachedOutline ?: return
-        val clipOutlinePath = cachedClipPath ?: return
         val clampedRimAlpha = highlightAlpha.coerceIn(0f, 0.25f) * intensity
         val clampedGlowAlpha = (glowColor.alpha * intensity).coerceIn(0f, 0.35f)
         val resolvedOrigin = if (pressOrigin == Offset.Unspecified) {
@@ -214,20 +216,41 @@ internal class RavenInteractiveLightNode(
             cachedGlowColor = glowColor
         }
         val glow = cachedGlow ?: return
-        clipPath(clipOutlinePath) {
-            drawCircle(
+        when {
+            outline is Outline.Rectangle -> drawRect(
                 brush = glow,
+                topLeft = outline.rect.topLeft,
+                size = outline.rect.size,
                 alpha = clampedGlowAlpha,
-                radius = radius,
-                center = resolvedOrigin,
             )
+            outline is Outline.Rounded && outline.roundRect.isSimple -> {
+                val rr = outline.roundRect
+                drawRoundRect(
+                    brush = glow,
+                    topLeft = Offset(rr.left, rr.top),
+                    size = Size(rr.width, rr.height),
+                    cornerRadius = rr.topLeftCornerRadius,
+                    alpha = clampedGlowAlpha,
+                )
+            }
+            else -> {
+                val clipOutlinePath = cachedClipPath ?: return
+                clipPath(clipOutlinePath) {
+                    drawCircle(
+                        brush = glow,
+                        alpha = clampedGlowAlpha,
+                        radius = radius,
+                        center = resolvedOrigin,
+                    )
+                }
+            }
         }
         if (clampedRimAlpha > 0f) {
             val rimBase = currentValueOf(LocalRavenColors).lightRimTop
             drawOutline(
                 outline = outline,
                 color = rimBase.copy(alpha = clampedRimAlpha),
-                style = Stroke(width = 1.dp.toPx()),
+                style = Stroke(width = 0.65.dp.toPx()),
             )
         }
     }

@@ -193,6 +193,8 @@ class RavenDesignSystemV4Test {
         ).readText()
         assertFalse("Scaffold must not hard-crop content with 96.dp bottom padding", source.contains("floatingNavClearance"))
         assertTrue("Scaffold must capture live glass backdrop", source.contains("ravenGlassBackdropSource("))
+        assertTrue("Scaffold must bound concurrent live glass surfaces", source.contains("RavenGlassGroup {"))
+        assertTrue("Scaffold must yield backdrop recording to child hosts", source.contains("skipWhenDelegated = true"))
     }
 
     @Test

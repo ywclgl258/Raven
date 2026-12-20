@@ -114,23 +114,19 @@ fun RavenBottomSheet(
             dismissOnScrimClick = style.dismissOnScrimClick,
             dismissOnBackPress = style.dismissOnBackPress,
             secure = style.secure,
+            maxWidth = style.maxWidth ?: RavenLayout.SheetCenterMaxWidth,
         ) { sheetContent(Modifier, false) }
     } else {
         val landscapePhone = widthDp > heightDp && heightDp < RavenLayout.SHEET_CENTER_MIN_VIEWPORT_HEIGHT_DP
+        val resolvedMaxWidth = style.maxWidth
+            ?: if (landscapePhone) RavenLayout.SheetLandscapeMaxWidth else RavenLayout.SheetCenterMaxWidth
         RavenAnchoredSheet(
             onDismissRequest = onDismissRequest,
             modifier = modifier,
             sheetState = sheetState,
             detent = detent,
-            maxWidth = if (landscapePhone) RavenLayout.SheetLandscapeMaxWidth else RavenLayout.SheetCenterMaxWidth,
-            dismissOnScrimClick = style.dismissOnScrimClick,
-            confirmValueChange = style.confirmValueChange,
-            dismissOnBackPress = style.dismissOnBackPress,
-            secure = style.secure,
-            tier = style.tier,
-            opaque = style.opaque,
-            enableWindowBlur = style.enableWindowBlur,
-            scrimAlpha = style.scrimAlpha,
+            maxWidth = resolvedMaxWidth,
+            style = style,
         ) { sheetContent(it, true) }
     }
 }
@@ -143,22 +139,15 @@ private fun RavenAnchoredSheet(
     sheetState: SheetState?,
     detent: RavenSheetDetent,
     maxWidth: Dp,
-    dismissOnScrimClick: Boolean,
-    confirmValueChange: (SheetValue) -> Boolean,
-    dismissOnBackPress: Boolean,
-    secure: Boolean,
-    tier: RavenMaterialTier,
-    opaque: Boolean,
-    enableWindowBlur: Boolean,
-    scrimAlpha: Float?,
+    style: RavenBottomSheetStyle,
     content: @Composable (Modifier) -> Unit,
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
     val focusRequester = remember { FocusRequester() }
-    val windowBlurActive = if (enableWindowBlur) rememberCrossWindowBlurAvailable() else false
-    val latestDismissOnScrimClick by rememberUpdatedState(dismissOnScrimClick)
-    val latestConfirmValueChange by rememberUpdatedState(confirmValueChange)
+    val windowBlurActive = if (style.enableWindowBlur) rememberCrossWindowBlurAvailable() else false
+    val latestDismissOnScrimClick by rememberUpdatedState(style.dismissOnScrimClick)
+    val latestConfirmValueChange by rememberUpdatedState(style.confirmValueChange)
     val supportsPartialExpand = detent != RavenSheetDetent.Large && detent != RavenSheetDetent.Auto
     val enabledSheetValues = if (supportsPartialExpand) {
         setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded)
@@ -170,48 +159,36 @@ private fun RavenAnchoredSheet(
         enabledValues = enabledSheetValues,
         confirmValueChange = { (latestDismissOnScrimClick || it != SheetValue.Hidden) && latestConfirmValueChange(it) },
     )
-    val frosted = !LocalReduceTransparency.current && !opaque
+    val frosted = !LocalReduceTransparency.current && !style.opaque
     val scope = rememberCoroutineScope()
     val latestOnDismiss by rememberUpdatedState(onDismissRequest)
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        modifier = modifier
-            .statusBarsPadding()
-            .padding(top = RavenLayout.SheetLargeTopClearance)
-            .ravenPanelFocus(focusRequester, dismissOnBackPress) {
+        modifier = modifier.statusBarsPadding().padding(top = RavenLayout.SheetLargeTopClearance)
+            .ravenPanelFocus(focusRequester, style.dismissOnBackPress) {
                 if (resolvedSheetState.targetValue != SheetValue.Hidden) {
                     scope.launch {
                         resolvedSheetState.hide()
                         if (!resolvedSheetState.isVisible) latestOnDismiss()
                     }
                 }
-            }
-            .testTag("raven_bottom_sheet"),
-        sheetState = resolvedSheetState,
-        sheetMaxWidth = maxWidth,
-        shape = RavenShapes.SheetShape,
+            }.testTag("raven_bottom_sheet"),
+        sheetState = resolvedSheetState, sheetMaxWidth = maxWidth, shape = RavenShapes.SheetShape,
         containerColor = if (frosted) Color.Transparent else colors.surface2,
-        contentColor = colors.inkPrimary,
-        tonalElevation = 0.dp,
-        scrimColor = colors.canvas.copy(alpha = scrimAlpha?.coerceIn(0f, 1f) ?: resolveSheetScrimAlpha(windowBlurActive)),
+        contentColor = colors.inkPrimary, tonalElevation = 0.dp,
+        scrimColor = colors.canvas.copy(alpha = style.scrimAlpha?.coerceIn(0f, 1f) ?: resolveSheetScrimAlpha(windowBlurActive)),
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = dismissOnBackPress, shouldDismissOnClickOutside = dismissOnScrimClick),
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = style.dismissOnBackPress, shouldDismissOnClickOutside = style.dismissOnScrimClick),
         dragHandle = null,
     ) {
-        RavenSecureWindowEffect(secure = secure)
-        if (enableWindowBlur) RavenWindowBlurEffect(config = RavenWindowBlurConfig.BottomSheet)
+        RavenSecureWindowEffect(secure = style.secure)
+        if (style.enableWindowBlur) RavenWindowBlurEffect(config = RavenWindowBlurConfig.BottomSheet)
         LaunchedEffect(Unit) {
             feedback.perform(RavenFeedbackEffect.SHEET_OPEN)
             runCatching { focusRequester.requestFocus() }
         }
         RavenAnchoredSheetBody(
-            detent = detent,
-            resolvedSheetState = resolvedSheetState,
-            supportsPartialExpand = supportsPartialExpand,
-            frosted = frosted,
-            windowBlurActive = windowBlurActive,
-            tier = tier,
-            content = content,
+            detent, resolvedSheetState, supportsPartialExpand, frosted, style.maxWidth != null, windowBlurActive, style.tier, content,
         )
     }
 }
@@ -223,6 +200,7 @@ private fun RavenAnchoredSheetBody(
     resolvedSheetState: SheetState,
     supportsPartialExpand: Boolean,
     frosted: Boolean,
+    customWidth: Boolean,
     windowBlurActive: Boolean,
     tier: RavenMaterialTier,
     content: @Composable (Modifier) -> Unit,
@@ -234,7 +212,7 @@ private fun RavenAnchoredSheetBody(
         resolvedSheetState.targetValue == SheetValue.PartiallyExpanded
     val expanded = !isPartiallyExpanded
     val sheetTier = resolveSheetSurfaceTier(tier, expanded)
-    val backdropModifier = sheetBackdropModifier(frosted, isPartiallyExpanded, windowBlurActive, sheetTier)
+    val backdropModifier = sheetBackdropModifier(frosted, isPartiallyExpanded && !customWidth, windowBlurActive, sheetTier)
     val heightCapModifier = if (shortMaxHeight != null) Modifier.heightIn(max = shortMaxHeight) else Modifier
     val toggleDetent: (() -> Unit)? = if (supportsPartialExpand && resolvedSheetState.hasPartiallyExpandedState) {
         { scope.launch { if (resolvedSheetState.currentValue == SheetValue.Expanded) resolvedSheetState.partialExpand() else resolvedSheetState.expand() } }

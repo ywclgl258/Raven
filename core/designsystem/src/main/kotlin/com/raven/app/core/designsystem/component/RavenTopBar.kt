@@ -162,7 +162,7 @@ private fun RavenTopBarActionsCapsule(actions: @Composable RowScope.() -> Unit) 
             tier = RavenMaterialTier.REGULAR,
             shape = RavenShapes.CapsuleShape,
             borderColor = colors.lightRimTop,
-            borderWidth = 0.55.dp,
+            borderWidth = 0.65.dp,
             contentAlignment = Alignment.Center,
             refractionCornerRadius = 24.dp,
         ) { innerRow() }

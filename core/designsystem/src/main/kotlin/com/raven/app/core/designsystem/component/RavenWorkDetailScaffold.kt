@@ -95,9 +95,8 @@ fun RavenWorkDetailScaffold(
         val layout = remember(maxWidth, leadingWidth, listState, overviewScroll) {
             RavenWorkDetailLayout(listState, maxWidth - leadingWidth, leadingWidth, overviewScroll)
         }
-        val reduceTransparency = LocalReduceTransparency.current
         val backdrop = rememberRavenGlassBackdropState()
-        val hasAmbientBackdrop = !reduceTransparency
+        val hasAmbientBackdrop = false
         Box(
             Modifier
                 .matchParentSize()

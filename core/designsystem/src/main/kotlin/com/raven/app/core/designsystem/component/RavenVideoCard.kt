@@ -26,6 +26,7 @@ import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -88,7 +89,7 @@ fun RavenVideoCard(
                 },
             )
             .testTag("raven_video_card_${item.id}"),
-        verticalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         RavenVideoCardPoster(
             item = item,
@@ -97,10 +98,10 @@ fun RavenVideoCard(
             progressFraction = progressFraction,
         )
 
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
             Text(
                 text = item.title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.inkPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -108,8 +109,8 @@ fun RavenVideoCard(
             if (showMetadata && metadataLine.isNotEmpty()) {
                 Text(
                     text = metadataLine,
-                    style = MaterialTheme.typography.bodySmall.tabular(),
-                    color = colors.inkSecondary,
+                    style = MaterialTheme.typography.labelSmall.tabular(),
+                    color = colors.inkSecondary.copy(alpha = 0.90f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

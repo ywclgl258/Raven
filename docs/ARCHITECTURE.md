@@ -182,12 +182,9 @@ The base entry point orders plugins by `SiteId.ALL_LIVE`. The host checks the co
 
 All visual tokens, typography scales, shapes, spacing, motion timings, Immersive Light material tiers, and restraint rules live exclusively in `:core:designsystem` (`package com.raven.app.core.designsystem`) and follow the HarmonyOS Design v5.0 language (**One · Harmonious · Universe**, HarmonyOS Sans SC typography, radius `4/8/16/20/32dp`, five optical material tiers `ULTRA_THIN..ULTRA_THICK`) paired with Raven's original palette (Dark Obsidian `#09090B` + Raven Crimson `#FF4D58`, Light `#F8F7FA` + `#A31C30`). Feature modules **must never** hardcode `Color(0x...)` or duplicate theme branches. The authoritative specification is [DESIGN_GUIDE.md](../DESIGN_GUIDE.md); official resource provenance and font licensing live in [DESIGN_RESOURCES.md](DESIGN_RESOURCES.md).
 
-- **Adaptive Navigation (`RavenAdaptiveScaffold`)**:
-  - 5 top-level destinations: **首页 (Home)** · **发现 (Explore)** · **搜索 (Search)** · **资料库 (Library)** · **我的 (Profile)**.
-  - `< 600dp` (`COMPACT`): Clean bottom bar (`Surface1` + top `Hairline`, crimson active indicator & icon tint).
-  - `600dp..839dp` (`MEDIUM`): Persistent `72dp` `NavigationRail` + top bar site switcher pill.
-  - `840dp..1199dp` (`EXPANDED`): Persistent `96dp` Extended `NavigationRail` (collapsible via `rail_extended`).
-  - `>= 1200dp` (`LARGE` / `EXTRA_LARGE`): Permanent `NavigationDrawer` enabled via Material 3 Adaptive V2 `currentWindowAdaptiveInfo(supportLargeAndXLargeWidth = true)`, paired with `RavenHeightClass` (`SHORT` / `NORMAL` / `TALL`) degradation for landscape/compact heights.
+- **Unified Floating Bottom Dock (`RavenAdaptiveScaffold`)**:
+  - 5 top-level destinations: **首页 (Home)** · **发现 (Explore)** · **搜索 (Search)** · **鸦巢 (Library)** · **我的 (Profile)**.
+  - Across all window sizes (phone, foldable, tablet, and desktop from `< 600dp` through `>= 1200dp`), navigation uses one unified centered floating Immersive Light bottom dock (`32dp` G2 capsule, max width `420dp`, `5dp` inset with concentric `27dp` spring indicator pill, `>= 56dp` touch height, crimson active icon tint, keyboard focus ring). No separate start rail or permanent drawer branch is used.
 
 ---
 

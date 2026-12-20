@@ -23,6 +23,55 @@ import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.ambientHeroGlowBrush
 import com.raven.app.core.designsystem.theme.resolveOpticalBackdropAlphas
 
+/**
+ * Continuous zero-recomposition scroll-linked top chrome legibility veil spanning a multi-row
+ * floating header (e.g. `RavenTopBar` + `RavenLanguageBar` / `BrowseMediaKindSelector`) as one
+ * unbroken eased vertical gradient without internal horizontal seams or collapse black lines.
+ */
+@Composable
+fun Modifier.ravenScrollLinkedTopScrim(
+    readFraction: () -> Float,
+): Modifier {
+    val colors = LocalRavenColors.current
+    val darkTheme = LocalRavenDarkTheme.current
+    val reduceTransparency = LocalReduceTransparency.current
+    return this.drawWithCache {
+        val gradient = if (reduceTransparency) {
+            null
+        } else if (darkTheme) {
+            RavenEasedGradient.vertical(
+                listOf(
+                    colors.canvas.copy(alpha = 0.90f),
+                    colors.canvas.copy(alpha = 0.64f),
+                    colors.canvas.copy(alpha = 0.34f),
+                    colors.canvas.copy(alpha = 0.10f),
+                    Color.Transparent,
+                ),
+            )
+        } else {
+            RavenEasedGradient.vertical(
+                listOf(
+                    colors.surface2.copy(alpha = 0.95f),
+                    colors.surface1.copy(alpha = 0.86f),
+                    colors.canvas.copy(alpha = 0.52f),
+                    colors.canvas.copy(alpha = 0.16f),
+                    Color.Transparent,
+                ),
+            )
+        }
+        onDrawBehind {
+            val raw = readFraction()
+            val fraction = if (raw.isFinite()) raw.coerceIn(0f, 1f) else 0f
+            if (fraction <= 0.001f) return@onDrawBehind
+            if (gradient != null) {
+                drawRect(brush = gradient, alpha = fraction)
+            } else {
+                drawRect(color = colors.frostedFallbackScrim, alpha = fraction)
+            }
+        }
+    }
+}
+
 @Composable
 internal fun RavenAnimatedTopBarSurface(
     modifier: Modifier,
@@ -130,8 +179,8 @@ private fun Modifier.drawTopBarBackdrop(
             topSheenBrush?.let { drawRect(brush = it, alpha = resolvedFraction) }
         } else {
             drawRect(color = colors.frostedFallbackScrim, alpha = resolvedFraction)
+            featherBrush?.let { drawRect(brush = it, alpha = resolvedFraction) }
         }
-        featherBrush?.let { drawRect(brush = it, alpha = resolvedFraction) }
         ambientBrush?.let { drawRect(brush = it, alpha = resolvedFraction) }
     }
 }

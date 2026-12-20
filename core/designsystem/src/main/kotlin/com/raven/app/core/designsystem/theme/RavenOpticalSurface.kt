@@ -11,7 +11,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -72,7 +71,7 @@ fun Modifier.ravenFrostedSurface(
     reduceTransparency: Boolean = LocalReduceTransparency.current,
     shape: Shape = RavenShapes.CardShape,
     borderColor: Color = LocalRavenColors.current.hairline,
-    borderWidth: Dp = 1.dp,
+    borderWidth: Dp = 0.65.dp,
     tier: RavenMaterialTier = RavenMaterialTier.REGULAR,
     variant: RavenGlassVariant = if (tier in RavenGlassVariant.Clear.allowedTiers()) RavenGlassVariant.Clear else RavenGlassVariant.Regular,
     brightBackdrop: Boolean = false,
@@ -114,7 +113,7 @@ fun RavenFrostedBox(
     reduceTransparency: Boolean = LocalReduceTransparency.current,
     blurRadius: Dp = RavenMotion.DefaultFrostBlurRadius,
     borderColor: Color = LocalRavenColors.current.hairline,
-    borderWidth: Dp = 1.5.dp,
+    borderWidth: Dp = 0.65.dp,
     tier: RavenMaterialTier = RavenMaterialTier.REGULAR,
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit,
@@ -160,7 +159,7 @@ private fun Modifier.opticalBackground(
 
     val (rawTop, rawBottom) = resolveOpticalBackdropAlphas(spec, darkTheme, noBlurLook)
     val backdropScale = when {
-        !darkTheme -> 1f
+        !darkTheme || noBlurLook -> 1f
         liveBackdropActive && variant == RavenGlassVariant.Clear -> 0.18f
         liveBackdropActive -> 0.28f
         variant == RavenGlassVariant.Clear -> 0.44f
@@ -171,7 +170,7 @@ private fun Modifier.opticalBackground(
     val dimAlpha = resolveClearVariantDimAlpha(variant, brightBackdrop)
     val base = if (darkTheme) {
         // Smoked crystal quartz: translucent obsidian veil + subtle frosted-white meniscus luminance.
-        val frostAlpha = if (liveBackdropActive) 0.052f else 0.072f
+        val frostAlpha = if (liveBackdropActive) 0.048f else 0.042f
         background(
             brush = RavenEasedGradient.vertical(
                 listOf(
@@ -225,7 +224,7 @@ fun resolveVariantTierSpec(tier: RavenMaterialTier, variant: RavenGlassVariant):
     return RavenMotion.materialSpec(coerced)
 }
 
-/** Standalone Immersive Light container resolving variant, tier, live backdrop blur/refraction, and specular rim. */
+/** Standalone Immersive Light container resolving variant, tier, optional live backdrop refraction, and specular rim. */
 @Composable
 fun RavenGlassSurface(
     modifier: Modifier = Modifier,
@@ -234,43 +233,44 @@ fun RavenGlassSurface(
     shape: Shape = RavenShapes.CardShape,
     brightBackdrop: Boolean = false,
     borderColor: Color = LocalRavenColors.current.hairline,
-    borderWidth: Dp = 1.dp,
+    borderWidth: Dp = 0.65.dp,
     contentAlignment: Alignment = Alignment.TopStart,
     refractionCornerRadius: Dp = 24.dp,
+    liveRefraction: Boolean = false,
+    elevationLevel: RavenElevationLevel = RavenElevationLevel.Chrome,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
     val motionReduced = LocalMotionReduced.current
     val frosted = RavenMotion.supportsOpticalFrost(reduceTransparency)
-    val noBlurLook = !RavenMotion.supportsNativeBlur(reduceTransparency = reduceTransparency)
+    val activeLiveGlass = rememberLiveGlassSlot(LocalRavenGlassBudget.current)
+    val useLiveRefraction = liveRefraction && activeLiveGlass && frosted
+    val noBlurLook = !useLiveRefraction || !RavenMotion.supportsNativeBlur(reduceTransparency = reduceTransparency)
     val darkTheme = LocalRavenDarkTheme.current
     val spec = resolveVariantTierSpec(tier, variant)
-    val liveGlass = rememberLiveGlassSlot(LocalRavenGlassBudget.current)
-    val backdrop = LocalRavenGlassBackdrop.current
+    val backdrop = if (useLiveRefraction) LocalRavenGlassBackdrop.current else null
     val surfaceOriginHolder = remember { OffsetHolder() }
-    val refraction = rememberRavenGlassRefractionState(liveGlass, frosted, reduceTransparency, motionReduced)
-    val hasBackdrop = liveGlass && frosted && backdrop != null
+    val refraction = rememberRavenGlassRefractionState(useLiveRefraction, frosted, reduceTransparency, motionReduced)
+    val hasBackdrop = useLiveRefraction && backdrop != null
+    val originModifier = if (!hasBackdrop) Modifier else Modifier.onLayoutRectChanged(throttleMillis = 16, debounceMillis = 0) { rect ->
+        val next = Offset(rect.positionInRoot.x.toFloat(), rect.positionInRoot.y.toFloat())
+        if (surfaceOriginHolder.value != next) surfaceOriginHolder.value = next
+    }
     Box(
-        modifier = modifier
-            .onLayoutRectChanged(throttleMillis = 0, debounceMillis = 0) { rect ->
-                val p = rect.positionInRoot
-                surfaceOriginHolder.value = Offset(p.x.toFloat(), p.y.toFloat())
-            }
+        modifier = modifier.then(originModifier)
             .ravenMotionFrameRate(active = !motionReduced && refraction.isAnimating(), withLayer = false)
-            .then(if (liveGlass) Modifier.ravenElevation(RavenElevationLevel.Chrome, cornerRadius = refractionCornerRadius) else Modifier)
-            .clip(shape)
-            .then(refraction.touchObserver),
+            .then(if (activeLiveGlass) Modifier.ravenElevation(elevationLevel, cornerRadius = refractionCornerRadius, drawRim = false) else Modifier)
+            .clip(shape).then(refraction.touchObserver),
         contentAlignment = contentAlignment,
     ) {
-        if (liveGlass) {
-            val sampledBackdrop = rememberSampledBackdropModifier(frosted, backdrop, surfaceOriginHolder)
+        if (activeLiveGlass) {
+            val sampledBackdrop = rememberSampledBackdropModifier(useLiveRefraction, backdrop, surfaceOriginHolder)
             val lensBlur = if (hasBackdrop) resolveLiveLensBlurRadius(variant, tier) else 0.dp
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .ravenGlassRefractionLayer(refraction, refractionCornerRadius, colors.lightRimTop, lensBlur)
-                    .clip(shape)
+                    .ravenGlassRefractionLayer(refraction, refractionCornerRadius, colors.lightRimTop, lensBlur, shape)
                     .then(sampledBackdrop)
                     .opticalBackground(colors, shape, spec, frosted, darkTheme, noBlurLook, variant, brightBackdrop, hasBackdrop)
                     .liquidGlassSpecularSheen(frosted, darkTheme, cornerRadius = refractionCornerRadius)
@@ -289,7 +289,7 @@ private fun rememberSampledBackdropModifier(
     originHolder: OffsetHolder,
 ): Modifier {
     if (!frosted || backdrop == null) return Modifier
-    return Modifier.clipToBounds().drawBehind {
+    return Modifier.drawBehind {
         if (!backdrop.hasRecordedContent) return@drawBehind
         val origin = originHolder.value
         val dx = backdrop.originInRoot.x - origin.x

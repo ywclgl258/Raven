@@ -30,9 +30,8 @@ import com.raven.app.core.designsystem.theme.resolveRavenHeightClass
 import com.raven.app.core.model.MediaItem
 
 /**
- * Edge-to-edge Netflix-style Hero carousel with bottom dark vignette into [RavenColors.Canvas],
- * subtle ambient top glow (`alpha <= 0.18f`), metadata pills, solid white primary **Play** CTA,
- * frosted translucent **+ 稍后看** CTA, animated page dots, and auto-advance pause toggle.
+ * Edge-to-edge or inset Hero carousel with bottom dark vignette, subtle ambient top glow,
+ * metadata pills, primary CTA, watch-later CTA, animated page dots, and auto-advance pause toggle.
  */
 @Composable
 fun RavenHeroBanner(
@@ -48,67 +47,48 @@ fun RavenHeroBanner(
     bannerHeight: Dp = 430.dp,
     ambientTint: Color = RavenColors.Crimson,
     ambientGlowAlpha: Float = 0.15f,
-    autoAdvanceMillis: Long = 6_000L,
+    autoAdvanceMillis: Long = 4_800L,
     onCurrentPageChanged: ((Int) -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
-
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
     val fontScale = LocalDensity.current.fontScale
     val screenHeightDp = rememberRavenWindowSize().heightDp
-    val height = heroBannerHeight(bannerHeight, screenHeightDp)
+    val compactSpotlight = bannerHeight <= 280.dp
+    val height = if (compactSpotlight) bannerHeight else heroBannerHeight(bannerHeight, screenHeightDp)
     val hasControls = items.size > 1
     val pagerState = rememberPagerState(pageCount = { items.size })
     val touchExplorationEnabled = rememberTouchExplorationEnabled()
     var paused by rememberSaveable(touchExplorationEnabled) { mutableStateOf(touchExplorationEnabled) }
-    val effectiveAutoAdvanceMillis = resolveHeroAutoAdvanceMillis(autoAdvanceMillis, touchExplorationEnabled)
     HeroPageChangeEffect(pagerState, items.size, onCurrentPageChanged)
     val progress = rememberHeroAutoAdvanceProgress(
-        pagerState = pagerState,
-        itemCount = items.size,
-        paused = paused,
-        motionReduced = motionReduced,
-        autoAdvanceMillis = effectiveAutoAdvanceMillis,
+        pagerState, items.size, paused, motionReduced,
+        resolveHeroAutoAdvanceMillis(autoAdvanceMillis, touchExplorationEnabled),
     )
-
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(height)
-            .background(colors.canvas)
+        modifier = modifier.fillMaxWidth().height(height)
+            .background(if (compactSpotlight) colors.surface1 else colors.canvas)
             .testTag("raven_hero_banner"),
     ) {
         HeroPager(pagerState, motionReduced) { page, pageOffset ->
             val item = items.getOrNull(page) ?: return@HeroPager
             val saved = isInWatchLater(item)
             HeroPage(
-                item = item,
-                height = height,
-                hasControls = hasControls,
-                maxPills = resolveHeroMaxPills(fontScale, screenHeightDp),
-                ambient = HeroAmbientConfig(ambientTint, ambientGlowAlpha, page),
-                pageOffset = pageOffset,
-                onClick = { onItemClick(item) },
+                item, height, hasControls, resolveHeroMaxPills(fontScale, screenHeightDp),
+                HeroAmbientConfig(ambientTint, ambientGlowAlpha, page), pageOffset,
+                onClick = { onItemClick(item) }, compactSpotlight = compactSpotlight,
             ) {
                 HeroActionRow(
-                    primaryActionLabel = primaryActionLabel,
-                    watchLaterLabel = if (saved) inWatchLaterLabel else watchLaterLabel,
-                    saved = saved,
-                    onPlayClick = { onPlayClick(item) },
-                    onWatchLaterClick = { onWatchLaterClick(item) },
+                    primaryActionLabel, if (saved) inWatchLaterLabel else watchLaterLabel,
+                    saved, { onPlayClick(item) }, { onWatchLaterClick(item) },
                 )
             }
         }
         if (hasControls) {
             HeroCarouselControls(
-                pagerState = pagerState,
-                itemCount = items.size,
-                paused = paused,
-                onTogglePause = { paused = !paused },
-                motionReduced = motionReduced,
-                autoAdvanceProgress = progress,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                pagerState, items.size, paused, { paused = !paused }, motionReduced, progress,
+                Modifier.align(Alignment.BottomCenter),
             )
         }
     }

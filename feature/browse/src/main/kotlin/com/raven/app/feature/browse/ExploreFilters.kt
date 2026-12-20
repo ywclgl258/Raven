@@ -14,6 +14,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -25,6 +27,7 @@ import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.component.ravenHorizontalEdgeFade
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenEasedGradient
 import com.raven.app.core.model.SiteDescriptor
 
 @Composable
@@ -42,16 +45,22 @@ internal fun ExploreFilterRows(
     filterLabels: ExploreFilterLabels,
 ) {
     val colors = LocalRavenColors.current
+    val backdropBrush = if (reduceTransparency) {
+        SolidColor(colors.canvas)
+    } else {
+        RavenEasedGradient.vertical(
+            listOf(
+                colors.canvas.copy(alpha = 0.68f),
+                colors.canvas.copy(alpha = 0.44f),
+                colors.canvas.copy(alpha = 0.16f),
+                Color.Transparent,
+            ),
+        )
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                if (reduceTransparency) {
-                    colors.canvas
-                } else {
-                    colors.canvas.copy(alpha = 0.96f)
-                },
-            ),
+            .background(backdropBrush),
     ) {
         // Single-row compact filter bar with dynamic horizontal edge fade
         ExploreFilterChips(
@@ -60,7 +69,9 @@ internal fun ExploreFilterRows(
 
         ExploreAnimatedFilterSummary(filters, uiState, motionReduced, hasActiveSummary, scroll, chrome)
 
-        HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+        if (reduceTransparency) {
+            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+        }
     }
 }
 

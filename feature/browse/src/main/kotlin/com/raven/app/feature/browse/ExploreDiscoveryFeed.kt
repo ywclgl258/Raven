@@ -1,8 +1,6 @@
 package com.raven.app.feature.browse
 
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
@@ -44,7 +42,7 @@ internal fun ExploreDiscoveryFeed(
     val reduceTransparency = LocalReduceTransparency.current
     val exploreStage = uiState.feedStage()
     val scrollResetKey = activeSite?.id to uiState.filter
-    val videoGridState = key(scrollResetKey) { rememberLazyGridState() }
+    val videoGridState = key(scrollResetKey) { rememberLazyStaggeredGridState() }
     val galleryGridState = key(scrollResetKey) { rememberLazyStaggeredGridState() }
     val filterListState = key(activeSite?.id) { rememberLazyListState() }
     val summaryListState = key(activeSite?.id) { rememberLazyListState() }
@@ -83,7 +81,7 @@ internal fun rememberExploreFilterBarVisible(
     uiState: ExploreUiState,
     activeSite: SiteDescriptor?,
     exploreStage: ExploreStage,
-    videoGridState: LazyGridState,
+    videoGridState: LazyStaggeredGridState,
     galleryGridState: LazyStaggeredGridState,
 ): Boolean {
     var filterBarVisible by rememberSaveable(activeSite?.id, uiState.filter) { mutableStateOf(true) }
@@ -122,7 +120,7 @@ internal fun rememberExploreFilterBarVisible(
 
 internal class ExploreFeedScroll(
     val scrollResetKey: Pair<SiteId?, ExploreFilterState>,
-    val videoGridState: LazyGridState,
+    val videoGridState: LazyStaggeredGridState,
     val galleryGridState: LazyStaggeredGridState,
     val filterListState: LazyListState,
     val summaryListState: LazyListState,

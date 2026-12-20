@@ -2,15 +2,10 @@ package com.raven.app.core.designsystem.theme
 
 import android.os.Build
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.InteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,12 +13,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -105,7 +101,7 @@ internal fun rememberRavenGlassRefractionState(
             touchObserver = observer,
             touchPosition = { touchPosition },
             touchStrength = { touchStrength.value },
-            isAnimating = { touchStrength.isRunning },
+            isAnimating = { touchPressed },
             allowNativeBlur = allowNativeBlur,
         )
     }
@@ -121,11 +117,14 @@ internal fun Modifier.ravenGlassRefractionLayer(
     cornerRadius: Dp,
     highlightColor: Color,
     blurRadius: Dp = 0.dp,
+    shape: Shape = RectangleShape,
 ): Modifier {
     val shader = state.shader
     val cappedBlur = blurRadius.coerceAtMost(RAVEN_LIVE_BACKDROP_MAX_BLUR)
-    if (shader == null && (!state.allowNativeBlur || cappedBlur <= 0.dp)) return this
+    if (shader == null && (!state.allowNativeBlur || cappedBlur <= 0.dp)) return this.clip(shape)
     return graphicsLayer {
+        this.clip = true
+        this.shape = shape
         val blurPx = if (state.allowNativeBlur) cappedBlur.toPx() else 0f
         if (shader != null && Build.VERSION.SDK_INT >= RAVEN_AGSL_MIN_SDK) {
             shader.updateUniforms(
@@ -147,8 +146,8 @@ internal fun Modifier.ravenGlassRefractionLayer(
 }
 
 /**
- * Draws a convex Liquid Glass surface volume: subtle top inner depth shadow + `BlendMode.Plus`
- * additive 45-degree dual-opposite specular gleam + bottom inner meniscus cushion (Kyant0 style).
+ * Draws a restrained HarmonyOS Immersive Light inner specular horizon without milky additive
+ * washes so Dark Obsidian (`#16151A` / `#23232B`) floating chrome retains deep contrast.
  */
 internal fun Modifier.liquidGlassSpecularSheen(
     frosted: Boolean,
@@ -157,97 +156,29 @@ internal fun Modifier.liquidGlassSpecularSheen(
 ): Modifier {
     if (!frosted) return this
     return drawWithCache {
-        val innerDepth = Brush.verticalGradient(
-            0f to Color.Black.copy(alpha = if (darkTheme) 0.11f else 0.04f),
-            0.22f to Color.Transparent,
-            0.78f to Color.Transparent,
-            1f to Color.White.copy(alpha = if (darkTheme) 0.045f else 0.12f),
-        )
-        val topHorizon = Brush.verticalGradient(
-            0f to Color.White.copy(alpha = if (darkTheme) 0.10f else 0.28f),
-            0.26f to Color.White.copy(alpha = if (darkTheme) 0.024f else 0.08f),
-            0.58f to Color.Transparent,
-        )
-        val diagonalAdditiveGleam = Brush.linearGradient(
-            0f to Color.White.copy(alpha = if (darkTheme) 0.085f else 0.18f),
-            0.34f to Color.Transparent,
-            0.74f to Color.Transparent,
-            1f to Color.White.copy(alpha = if (darkTheme) 0.060f else 0.12f),
-            start = Offset.Zero,
-            end = Offset(size.width, size.height),
+        val innerSheen = Brush.verticalGradient(
+            0f to Color.White.copy(alpha = if (darkTheme) 0.045f else 0.18f),
+            0.28f to Color.Transparent,
+            0.80f to Color.Transparent,
+            1f to Color.White.copy(alpha = if (darkTheme) 0.018f else 0.06f),
         )
         onDrawBehind {
-            drawRect(brush = innerDepth)
-            drawRect(brush = topHorizon, blendMode = BlendMode.Plus)
-            drawRect(brush = diagonalAdditiveGleam, blendMode = BlendMode.Plus)
+            drawRect(brush = innerSheen)
         }
     }
 }
 
 /**
- * iOS 26 / Kyant0 Liquid Glass water-droplet tactile response: anisotropic jelly swell +
- * pointer-centered radial `BlendMode.Plus` crystal bloom on press (instant no-op under [LocalMotionReduced]).
+ * Unified tactile press modifier for floating glass chrome, delegating to [ravenSpringPress]
+ * so all chrome and content controls share one coherent, zero-recomposition inward spring response.
  */
 @Composable
 fun Modifier.ravenLiquidGlassPress(
     interactionSource: InteractionSource,
     enabled: Boolean = true,
-    swellScale: Float = 1.045f,
-): Modifier {
-    if (!enabled) return this
-    val motionReduced = LocalMotionReduced.current
-    val reduceTransparency = LocalReduceTransparency.current
-    val pressed by interactionSource.collectIsPressedAsState()
-    var pressOffset by remember { mutableStateOf(Offset.Unspecified) }
-    LaunchedEffect(interactionSource) {
-        interactionSource.interactions.collect { interaction ->
-            if (interaction is PressInteraction.Press) pressOffset = interaction.pressPosition
-        }
-    }
-    val progress by animateFloatAsState(
-        targetValue = if (pressed) 1f else 0f,
-        animationSpec = if (motionReduced) {
-            snap()
-        } else if (pressed) {
-            spring(dampingRatio = 0.64f, stiffness = 680f, visibilityThreshold = 0.0005f)
-        } else {
-            spring(dampingRatio = 0.76f, stiffness = 430f, visibilityThreshold = 0.0005f)
-        },
-        label = "ravenLiquidGlassPress",
-    )
-    return this.applyLiquidGlassPressGraphics(progress, swellScale, pressOffset, motionReduced, reduceTransparency)
-}
-
-private fun Modifier.applyLiquidGlassPressGraphics(
-    progress: Float,
-    swellScale: Float,
-    pressOffset: Offset,
-    motionReduced: Boolean,
-    reduceTransparency: Boolean,
-): Modifier = this
-    .graphicsLayer {
-        if (!motionReduced) {
-            val delta = (swellScale - 1f) * progress
-            scaleX = 1f + delta * 1.12f
-            scaleY = 1f + delta * 0.88f
-        }
-    }
-    .drawWithContent {
-        drawContent()
-        if (!reduceTransparency && progress > 0.005f) {
-            val center = if (pressOffset != Offset.Unspecified) pressOffset else Offset(size.width * 0.5f, size.height * 0.5f)
-            val radius = maxOf(size.width, size.height).coerceAtLeast(1f) * 0.95f
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.22f * progress),
-                        Color.White.copy(alpha = 0.07f * progress),
-                        Color.Transparent,
-                    ),
-                    center = center,
-                    radius = radius,
-                ),
-                blendMode = BlendMode.Plus,
-            )
-        }
-    }
+    @Suppress("UNUSED_PARAMETER") swellScale: Float = RavenMotion.SPRING_PRESSED_SCALE,
+): Modifier = this.ravenSpringPress(
+    interactionSource = interactionSource,
+    pressedScale = RavenMotion.SPRING_PRESSED_SCALE,
+    enabled = enabled,
+)

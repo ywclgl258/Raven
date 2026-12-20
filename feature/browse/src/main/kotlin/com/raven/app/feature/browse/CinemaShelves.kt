@@ -65,7 +65,9 @@ private fun PlaybackShelf(actions: HomeFeedActions, uiState: HomeUiState, naviga
         subtitle = if (audio) "打开作品后点播放续听" else "上次未看完的视频",
         actionLabel = "历史记录",
         onActionClick = navigator::openHistory,
-        modifier = Modifier.testTag(if (audio) "home_continue_listening_shelf" else "home_continue_watching_shelf"),
+        modifier = Modifier
+            .padding(bottom = 10.dp)
+            .testTag(if (audio) "home_continue_listening_shelf" else "home_continue_watching_shelf"),
     ) {
         items(uiState.continueWatching, key = { "cw_${it.compositeKey}" }, contentType = { "continue_watching" }) { wp ->
             val item = MediaItem(
@@ -105,9 +107,11 @@ internal fun LazyListScope.cinemaSectionShelves(
                 onActionClick = seeAll?.let { req ->
                     { navigator.openSiteFeed(req.toSiteFeedRoute(title = section.title)) }
                 },
-                modifier = Modifier.testTag(
-                    if (section.isRanked) "home_top10_shelf" else "home_shelf_${section.id}",
-                ),
+                modifier = Modifier
+                    .padding(bottom = 10.dp)
+                    .testTag(
+                        if (section.isRanked) "home_top10_shelf" else "home_shelf_${section.id}",
+                    ),
             ) {
                 if (section.isRanked) {
                     itemsIndexed(

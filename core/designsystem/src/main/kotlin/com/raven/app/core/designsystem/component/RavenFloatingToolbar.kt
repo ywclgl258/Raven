@@ -35,7 +35,6 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenGlassSurface
 import com.raven.app.core.designsystem.theme.RavenGlassVariant
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
@@ -138,7 +137,6 @@ fun RavenFloatingToolbar(
     content: @Composable RowScope.() -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    val reduceTransparency = LocalReduceTransparency.current
     val motionReduced = LocalMotionReduced.current
     val enterProgress = remember(motionReduced) { Animatable(if (motionReduced) 1f else 0f) }
 
@@ -168,15 +166,12 @@ fun RavenFloatingToolbar(
                 scaleX = scale
                 scaleY = scale
                 translationY = (1f - p) * 14.dp.toPx()
-                shadowElevation = 12.dp.toPx() * p.coerceIn(0f, 1f)
-                shape = RavenShapes.PillShape
-                clip = false
             },
         variant = RavenGlassVariant.Clear,
         tier = RavenMaterialTier.THIN,
         shape = RavenShapes.PillShape,
         borderColor = colors.lightRimTop,
-        borderWidth = 1.5.dp,
+        borderWidth = 0.65.dp,
         contentAlignment = Alignment.Center,
         refractionCornerRadius = 64.dp,
     ) {

@@ -41,8 +41,9 @@ val RAVEN_TRANSIENT_BRIDGE_MAX_BLUR: Dp = 2.dp
 
 internal const val RAVEN_GLASS_FRESNEL_DEFAULT_ALPHA: Float = 0.30f
 
-private const val TOUCH_STRENGTH_EPSILON: Float = 0.002f
-private const val TOUCH_STRENGTH_QUANTIZE: Float = 200f
+private const val TOUCH_STRENGTH_EPSILON: Float = 0.004f
+private const val TOUCH_STRENGTH_QUANTIZE: Float = 25f
+private const val TOUCH_POSITION_STEP_PX: Float = 4f
 
 /**
  * AGSL program for the live Liquid Glass surface pass (Kyant0 spherical meniscus + WWDC dispersion):
@@ -113,39 +114,11 @@ half4 main(float2 fragCoord) {
         if (abs(cornerFactor) < 0.08) {
             sampled = content.eval(clamp(refractedCoord, float2(0.0), maxCoord));
         } else {
-            float2 disp = d * grad * (0.44 * cornerFactor);
-
+            float2 disp = d * grad * (0.34 * cornerFactor);
             half4 red = content.eval(clamp(refractedCoord + disp, float2(0.0), maxCoord));
-            sampled.r += red.r / 3.5;
-            sampled.a += red.a / 7.0;
-
-            half4 orange = content.eval(clamp(refractedCoord + disp * 0.6667, float2(0.0), maxCoord));
-            sampled.r += orange.r / 3.5;
-            sampled.g += orange.g / 7.0;
-            sampled.a += orange.a / 7.0;
-
-            half4 yellow = content.eval(clamp(refractedCoord + disp * 0.3333, float2(0.0), maxCoord));
-            sampled.r += yellow.r / 3.5;
-            sampled.g += yellow.g / 3.5;
-            sampled.a += yellow.a / 7.0;
-
             half4 green = content.eval(clamp(refractedCoord, float2(0.0), maxCoord));
-            sampled.g += green.g / 3.5;
-            sampled.a += green.a / 7.0;
-
-            half4 cyan = content.eval(clamp(refractedCoord - disp * 0.3333, float2(0.0), maxCoord));
-            sampled.g += cyan.g / 3.5;
-            sampled.b += cyan.b / 3.0;
-            sampled.a += cyan.a / 7.0;
-
-            half4 blue = content.eval(clamp(refractedCoord - disp * 0.6667, float2(0.0), maxCoord));
-            sampled.b += blue.b / 3.0;
-            sampled.a += blue.a / 7.0;
-
-            half4 purple = content.eval(clamp(refractedCoord - disp, float2(0.0), maxCoord));
-            sampled.r += purple.r / 7.0;
-            sampled.b += purple.b / 3.0;
-            sampled.a += purple.a / 7.0;
+            half4 blue = content.eval(clamp(refractedCoord - disp, float2(0.0), maxCoord));
+            sampled = half4(red.r, green.g, blue.b, (red.a + green.a + blue.a) * 0.33333334);
         }
     }
 
@@ -158,17 +131,19 @@ half4 main(float2 fragCoord) {
         refracted *= (0.50 + (outLuma - 0.50) * 0.34) / outLuma;
     }
 
-    float d45 = dot(baseGrad, float2(0.70710678, 0.70710678));
-    float angleGlow = pow(abs(d45), 1.35);
-    float rimDepth = clamp(-sdClamped / 8.0, 0.0, 1.0);
-    float rim = pow(1.0 - rimDepth, 2.25) * clamp(uFresnelAlpha, 0.0, 0.35) * (0.20 + 1.28 * angleGlow);
+    float absD45 = abs(dot(baseGrad, float2(0.70710678, 0.70710678)));
+    float angleGlow = absD45 * sqrt(max(absD45, 0.0));
+    float invRim = 1.0 - clamp(-sdClamped / 8.0, 0.0, 1.0);
+    float fresnel = clamp(uFresnelAlpha, 0.0, 0.35);
+    float rim = (invRim * invRim) * fresnel * (0.20 + 1.28 * angleGlow);
 
     float yFrac = clamp(fragCoord.y / size.y, 0.0, 1.0);
-    float topCaustic = pow(max(0.0, 1.0 - yFrac * 3.2), 2.1) * clamp(uFresnelAlpha, 0.0, 0.35) * 0.08;
+    float causticBase = max(0.0, 1.0 - yFrac * 3.2);
+    float topCaustic = (causticBase * causticBase) * fresnel * 0.08;
 
     float touchRadius = max(min(size.x, size.y) * 1.15, 1.0);
-    float touchDist = length(fragCoord - uTouchPos);
-    float touch = pow(1.0 - clamp(touchDist / touchRadius, 0.0, 1.0), 1.8) * clamp(uTouchStrength, 0.0, 0.32);
+    float invTouch = 1.0 - clamp(length(fragCoord - uTouchPos) / touchRadius, 0.0, 1.0);
+    float touch = (invTouch * invTouch) * clamp(uTouchStrength, 0.0, 0.32);
 
     float spec = clamp(rim + topCaustic + touch, 0.0, 0.64);
     float3 rgb = refracted + uHighlightColor.rgb * spec;
@@ -238,8 +213,8 @@ internal fun quantizeGlassRefractionUniforms(uniforms: RavenGlassRefractionUnifo
         width = uniforms.width.roundToInt().toFloat().coerceAtLeast(1f),
         height = uniforms.height.roundToInt().toFloat().coerceAtLeast(1f),
         cornerRadiusPx = uniforms.cornerRadiusPx.roundToInt().toFloat(),
-        touchX = if (activeTouch) uniforms.touchX.roundToInt().toFloat() else 0f,
-        touchY = if (activeTouch) uniforms.touchY.roundToInt().toFloat() else 0f,
+        touchX = if (activeTouch) (uniforms.touchX / TOUCH_POSITION_STEP_PX).roundToInt() * TOUCH_POSITION_STEP_PX else 0f,
+        touchY = if (activeTouch) (uniforms.touchY / TOUCH_POSITION_STEP_PX).roundToInt() * TOUCH_POSITION_STEP_PX else 0f,
         touchStrength = if (activeTouch) {
             (uniforms.touchStrength * TOUCH_STRENGTH_QUANTIZE).roundToInt() / TOUCH_STRENGTH_QUANTIZE
         } else {

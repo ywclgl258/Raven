@@ -27,7 +27,7 @@ import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenGlassSurface
 import com.raven.app.core.designsystem.theme.RavenGlassVariant
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
-import com.raven.app.core.designsystem.theme.ravenLiquidGlassPress
+import com.raven.app.core.designsystem.theme.ravenSpringPress
 
 /**
  * Unified HarmonyOS Immersive Light top-bar back droplet orb (`40dp` visual crystal circle inside a
@@ -48,7 +48,7 @@ fun RavenBackAction(
         modifier = modifier
             .ravenTouchTarget(minSize = 48.dp)
             .size(48.dp)
-            .ravenLiquidGlassPress(interactionSource = interaction, swellScale = 1.06f)
+            .ravenSpringPress(interactionSource = interaction)
             .semantics { this.contentDescription = contentDescription }
             .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
                 feedback.perform(RavenFeedbackEffect.TAP)
@@ -66,7 +66,7 @@ fun RavenBackAction(
                     .border(1.dp, colors.outlineSubtle, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(RavenIcons.AutoMirrored.ArrowBack, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(21.dp))
+                Icon(RavenIcons.AutoMirrored.ArrowBack, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(22.dp))
             }
         } else {
             RavenGlassSurface(
@@ -75,11 +75,11 @@ fun RavenBackAction(
                 tier = RavenMaterialTier.REGULAR,
                 shape = CircleShape,
                 borderColor = colors.lightRimTop,
-                borderWidth = 0.55.dp,
+                borderWidth = 0.65.dp,
                 contentAlignment = Alignment.Center,
                 refractionCornerRadius = 20.dp,
             ) {
-                Icon(RavenIcons.AutoMirrored.ArrowBack, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(21.dp))
+                Icon(RavenIcons.AutoMirrored.ArrowBack, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(22.dp))
             }
         }
     }

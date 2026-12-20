@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
@@ -110,6 +111,7 @@ internal fun RavenCenteredSheet(
     dismissOnScrimClick: Boolean,
     dismissOnBackPress: Boolean,
     secure: Boolean = false,
+    maxWidth: Dp = RavenLayout.SheetCenterMaxWidth,
     content: @Composable () -> Unit,
 ) {
     val colors = LocalRavenColors.current
@@ -135,8 +137,8 @@ internal fun RavenCenteredSheet(
     RavenPanelDialog(onDismissRequest, dismissOnScrimClick, dismissOnBackPress, secure = secure) { focusModifier ->
         Surface(
             modifier = modifier
-                .padding(horizontal = 24.dp, vertical = 20.dp)
-                .widthIn(max = RavenLayout.SheetCenterMaxWidth)
+                .padding(horizontal = 16.dp, vertical = 20.dp)
+                .widthIn(max = maxWidth)
                 .fillMaxWidth()
                 .then(detentModifier)
                 .then(focusModifier)

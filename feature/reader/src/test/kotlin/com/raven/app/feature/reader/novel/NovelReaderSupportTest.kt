@@ -115,6 +115,7 @@ class NovelReaderSupportTest {
         assertEquals(NovelFontFamily.SYSTEM, NovelFontFamily.fromId("SYSTEM"))
         assertEquals(NovelFontFamily.SANS, NovelFontFamily.fromId(null))
         assertEquals(NovelFontFamily.SANS, NovelFontFamily.fromId("bogus"))
+        assertEquals(com.raven.app.core.designsystem.theme.RavenFontFamily, NovelFontFamily.SANS.resolve())
         assertEquals(androidx.compose.ui.text.font.FontFamily.Serif, NovelFontFamily.SERIF.resolve())
         assertEquals(androidx.compose.ui.text.font.FontFamily.Monospace, NovelFontFamily.MONO.resolve())
         assertEquals(androidx.compose.ui.text.font.FontFamily.SansSerif, NovelFontFamily.SYSTEM.resolve())

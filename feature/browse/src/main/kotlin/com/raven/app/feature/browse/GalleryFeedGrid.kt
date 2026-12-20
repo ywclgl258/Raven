@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,15 +15,22 @@ import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.designsystem.component.RavenGalleryCard
+import com.raven.app.core.designsystem.component.RavenHeroBanner
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenTopBannerItem
 import com.raven.app.core.designsystem.component.RavenTopBannerSlot
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.model.FeedSection
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteId
 
 internal fun LazyStaggeredGridScope.galleryFeedCards(
@@ -94,6 +102,7 @@ internal fun GalleryFeedGrid(
                 .fillMaxSize()
                 .testTag("gallery_masonry_grid"),
         ) {
+            galleryHeroBanner(actions, uiState, navigator)
             galleryTopBanner(actions, uiState, showSiteSwitchCard, onRestore)
             if (uiState.featuredSections.isNotEmpty()) {
                 galleryShelf(key = "home_site_channels", contentType = "site_channels") {
@@ -117,6 +126,49 @@ internal fun GalleryFeedGrid(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 18.dp, bottom = 96.dp),
+        )
+    }
+}
+
+internal fun LazyStaggeredGridScope.galleryHeroBanner(
+    actions: HomeFeedActions,
+    uiState: HomeUiState,
+    navigator: BrowseNavigator,
+) {
+    if (uiState.heroItems.isEmpty()) return
+    item(
+        key = "gallery_hero_banner",
+        span = StaggeredGridItemSpan.FullLine,
+        contentType = "hero",
+    ) {
+        val hasAccountList = uiState.activeSite?.hasAccountWatchLater == true
+        val kind = uiState.mediaKind ?: uiState.activeSite?.primaryKind
+        val primaryLabel = when (kind) {
+            MediaKind.AUDIO -> "立即收听"
+            MediaKind.PHOTO -> "浏览图集"
+            MediaKind.VIDEO -> "播放"
+            else -> "开始阅读"
+        }
+        val colors = LocalRavenColors.current
+        val reduceTransparency = LocalReduceTransparency.current
+        RavenHeroBanner(
+            items = uiState.heroItems,
+            onPlayClick = navigator::openMedia,
+            onWatchLaterClick = actions.onToggleWatchLater,
+            onItemClick = navigator::openMedia,
+            isInWatchLater = { it.compositeKey in uiState.watchLaterKeys },
+            primaryActionLabel = primaryLabel,
+            watchLaterLabel = if (hasAccountList) Shelf.LOCAL_WATCH_LATER_LABEL else "稍后看",
+            inWatchLaterLabel = if (hasAccountList) "已加入${Shelf.LOCAL_WATCH_LATER_LABEL}" else "已加入",
+            bannerHeight = 236.dp,
+            modifier = Modifier
+                .clip(RavenShapes.ControlShape)
+                .border(
+                    width = if (reduceTransparency) 1.dp else 0.65.dp,
+                    color = if (reduceTransparency) colors.outlineSubtle else colors.lightRimTop,
+                    shape = RavenShapes.ControlShape,
+                )
+                .testTag("hero_play_button"),
         )
     }
 }

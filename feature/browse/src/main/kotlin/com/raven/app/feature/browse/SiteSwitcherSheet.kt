@@ -18,11 +18,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenBottomSheetStyle
 import com.raven.app.core.designsystem.component.RavenSheetDetent
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.state.RAVEN_SITE_SWITCH_STATE_TAG
 import com.raven.app.core.designsystem.state.shouldShowSiteSwitcherSearch
+import com.raven.app.core.designsystem.theme.RavenLayout
+import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
 
 private enum class SiteSwitcherMode { Browse, Manage, Startup }
 
@@ -40,6 +43,12 @@ fun SiteSwitcherSheet(
     val searchable = shouldShowSiteSwitcherSearch(state.sites.size)
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val windowWidthDp = rememberRavenWindowSize().widthDp
+    val switcherMaxWidth = if (windowWidthDp < RavenLayout.BREAKPOINT_MD_DP) {
+        windowWidthDp.coerceAtLeast(320).dp
+    } else {
+        (windowWidthDp - 16).coerceIn(RavenLayout.BREAKPOINT_MD_DP - 16, 980).dp
+    }
     val dismiss = {
         focusManager.clearFocus()
         keyboardController?.hide()
@@ -47,6 +56,7 @@ fun SiteSwitcherSheet(
     }
     RavenBottomSheet(
         detent = if (searchable) RavenSheetDetent.Large else RavenSheetDetent.Auto,
+        style = RavenBottomSheetStyle(maxWidth = switcherMaxWidth),
         onDismissRequest = dismiss,
         modifier = modifier.testTag("site_switcher_sheet"),
         title = stringResource(R.string.site_switcher_title),

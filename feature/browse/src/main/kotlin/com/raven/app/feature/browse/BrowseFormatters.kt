@@ -1,7 +1,6 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.TagDictionary
-import com.raven.app.core.designsystem.component.VIDEO_MIN_CARD_WIDTH_DP
 import com.raven.app.core.designsystem.component.resolveGridColumns
 import com.raven.app.core.designsystem.component.resolveMaxGridColumns
 import com.raven.app.core.model.AdvancedSearchFilters
@@ -54,17 +53,22 @@ internal fun recordBoundedAspectRatio(
     cache[key] = ratio
 }
 
-private val siteSwitcherColumns = listOf(720 to 4, 480 to 3)
+private val siteSwitcherColumns = listOf(880 to 5, 680 to 4, 420 to 3)
 
 private fun columnsFor(widthDp: Int, breakpoints: List<Pair<Int, Int>>): Int =
     breakpoints.firstOrNull { widthDp >= it.first }?.second ?: 2
 
 /**
  * Editorial waterfall minimum card width (`162dp`): preserves 2 columns on phones (`320..480dp`)
- * while naturally unlocking 3 balanced columns on tablet portrait (`~542..599dp` content width
- * beside the floating start-side navigation rail).
+ * while naturally unlocking 3–4 balanced columns on foldables and tablets.
  */
 private const val GALLERY_WATERFALL_MIN_CARD_WIDTH_DP: Int = 162
+
+/**
+ * Cinema video waterfall minimum card width (`184dp`): keeps 2 columns on phones (`320..599dp`)
+ * while unlocking 3 balanced columns on `608dp+` portrait tablets and 4–5 columns in landscape.
+ */
+private const val VIDEO_WATERFALL_MIN_CARD_WIDTH_DP: Int = 184
 
 fun computeGalleryGridColumns(widthDp: Int): Int = resolveGridColumns(
     availableWidthDp = widthDp,
@@ -74,7 +78,7 @@ fun computeGalleryGridColumns(widthDp: Int): Int = resolveGridColumns(
 
 fun computeVideoGridColumns(widthDp: Int): Int = resolveGridColumns(
     availableWidthDp = widthDp,
-    minCardWidthDp = VIDEO_MIN_CARD_WIDTH_DP,
+    minCardWidthDp = VIDEO_WATERFALL_MIN_CARD_WIDTH_DP,
     maxColumns = resolveMaxGridColumns(widthDp),
 )
 

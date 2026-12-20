@@ -15,9 +15,8 @@ import com.raven.app.testing.screenshot.RavenScreenshotTest
 import com.raven.app.testing.screenshot.ScreenshotViewport
 
 /**
- * Visual baseline for the adaptive shell itself: bottom bar (compact), start rail (medium), and
- * permanent drawer (expanded). The per-screen baselines never render the navigation container, so
- * this is the only guard for the navigation morphology switch.
+ * Visual baseline for the unified centered floating bottom dock across phone, foldable, and
+ * tablet/desktop viewports (`360dp`, `360dp-font200`, `600dp`, `840dp`, `1200dp`).
  */
 class RavenShellScreenshotTest : RavenScreenshotTest() {
     override fun render(viewport: ScreenshotViewport) {
@@ -42,6 +41,6 @@ private fun ShellPreviewContent() {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(text = "外壳占位内容", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
-        Text(text = "导航形态由窗口宽度决定：底栏 / 侧栏 / 抽屉。", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
+        Text(text = "导航栏在手机、折叠屏与平板上统一底部居中悬浮。", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
     }
 }

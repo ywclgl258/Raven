@@ -10,6 +10,8 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.raven.app.core.designsystem.R
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 /**
@@ -123,9 +125,13 @@ fun buildRavenFontVariationSettings(spec: RavenVariableFontSpec): FontVariation.
     return FontVariation.Settings(*axes.toTypedArray())
 }
 
+private const val VARIABLE_FONT_CACHE_CAP: Int = 96
+private val harmonyVariableFontCache = ConcurrentHashMap<RavenVariableFontSpec, FontFamily>(32)
+
 /**
- * Resolves a device variable [FontFamily] carrying [FontVariation.Settings] on API 26+, or
- * gracefully degrades to [FontFamily.SansSerif] on older Android versions or unsupported ROMs.
+ * Resolves a quantized variable [FontFamily] bound to bundled `HarmonyOS Sans SC`
+ * ([R.font.harmonyos_sans_sc]) on API 26+ by default, or an explicit [deviceFamilyName] when
+ * overridden; gracefully degrades to [FontFamily.SansSerif] on API < 26 or blank family names.
  */
 fun resolveRavenVariableFontFamily(
     spec: RavenVariableFontSpec,
@@ -136,6 +142,24 @@ fun resolveRavenVariableFontFamily(
         return FontFamily.SansSerif
     }
     val clamped = clampVariableFontSpec(spec)
+    if (deviceFamilyName == RAVEN_SYSTEM_VARIABLE_FONT_NAME) {
+        harmonyVariableFontCache[clamped]?.let { return it }
+        val resolved = runCatching {
+            FontFamily(
+                Font(
+                    resId = R.font.harmonyos_sans_sc,
+                    weight = FontWeight(clamped.weight),
+                    style = FontStyle.Normal,
+                    variationSettings = buildRavenFontVariationSettings(clamped),
+                ),
+            )
+        }.getOrDefault(RavenFontFamily)
+        if (harmonyVariableFontCache.size >= VARIABLE_FONT_CACHE_CAP) {
+            harmonyVariableFontCache.clear()
+        }
+        harmonyVariableFontCache[clamped] = resolved
+        return resolved
+    }
     return runCatching {
         FontFamily(
             Font(

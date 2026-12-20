@@ -32,8 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -151,23 +149,11 @@ private fun ExpandedLanguageBarContent(
     reduceTransparency: Boolean,
 ) {
     val colors = LocalRavenColors.current
-    val stripBrush = remember(colors.canvas, reduceTransparency) {
-        if (reduceTransparency) {
-            SolidColor(colors.canvas)
-        } else {
-            Brush.verticalGradient(
-                listOf(
-                    colors.canvas.copy(alpha = 0.58f),
-                    colors.canvas.copy(alpha = 0.32f),
-                    Color.Transparent,
-                ),
-            )
-        }
-    }
+    val backgroundModifier = if (reduceTransparency) Modifier.background(colors.canvas) else Modifier
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(stripBrush)
+            .then(backgroundModifier)
             .testTag("raven_language_bar"),
     ) {
         LazyRow(
@@ -199,17 +185,11 @@ private fun CollapsedLanguageFilterStrip(
     reduceTransparency: Boolean,
 ) {
     val colors = LocalRavenColors.current
-    val stripBrush = remember(colors.canvas, reduceTransparency) {
-        if (reduceTransparency) {
-            SolidColor(colors.canvas)
-        } else {
-            Brush.verticalGradient(listOf(colors.canvas.copy(alpha = 0.52f), Color.Transparent))
-        }
-    }
+    val backgroundModifier = if (reduceTransparency) Modifier.background(colors.canvas) else Modifier
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(stripBrush)
+            .then(backgroundModifier)
             .testTag("raven_language_bar_collapsed_pill"),
     ) {
         Row(

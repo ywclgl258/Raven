@@ -47,8 +47,8 @@ fun interpolateRavenTextStyle(
 }
 
 /**
- * Remembers a quantized variable [FontFamily] tuned for system sans-serif with automatic API < 26
- * fallback to [FontFamily.SansSerif].
+ * Remembers a quantized variable [FontFamily] bound to bundled `HarmonyOS Sans SC` on API 26+
+ * with automatic API < 26 fallback to [FontFamily.SansSerif].
  */
 @Composable
 fun rememberRavenVariableFontFamily(

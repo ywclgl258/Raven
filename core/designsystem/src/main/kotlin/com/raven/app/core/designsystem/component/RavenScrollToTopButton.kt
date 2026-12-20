@@ -18,7 +18,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -27,10 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import com.raven.app.core.designsystem.theme.RavenElevationLevel
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenFeedbackController
@@ -38,8 +33,7 @@ import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenGlassSurface
 import com.raven.app.core.designsystem.theme.RavenGlassVariant
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
-import com.raven.app.core.designsystem.theme.ravenElevation
-import com.raven.app.core.designsystem.theme.ravenLiquidGlassPress
+import com.raven.app.core.designsystem.theme.ravenSpringPress
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -160,7 +154,7 @@ private fun ScrollToTopOrb(
         .testTag("raven_scroll_to_top_button")
         .ravenMotionFrameRate(active = !motionReduced && motionBoost)
         .size(48.dp)
-        .ravenLiquidGlassPress(interactionSource = interactionSource, swellScale = 1.06f)
+        .ravenSpringPress(interactionSource = interactionSource)
         .semantics { this.contentDescription = contentDescription }
         .clickable(
             interactionSource = interactionSource,
@@ -179,11 +173,11 @@ private fun ScrollToTopOrb(
                 .border(1.dp, colors.outlineSubtle, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(RavenIcons.Outlined.KeyboardArrowUp, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(24.dp))
+            Icon(RavenIcons.Outlined.KeyboardArrowUp, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(22.dp))
         }
     } else {
         RavenGlassSurface(
-            modifier = baseModifier.ravenElevation(RavenElevationLevel.Overlay, cornerRadius = 24.dp),
+            modifier = baseModifier,
             variant = RavenGlassVariant.Regular,
             tier = RavenMaterialTier.REGULAR,
             shape = CircleShape,
@@ -191,26 +185,9 @@ private fun ScrollToTopOrb(
             borderWidth = 0.65.dp,
             contentAlignment = Alignment.Center,
             refractionCornerRadius = 24.dp,
+            elevationLevel = RavenElevationLevel.Overlay,
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .scrollToTopCrystalDome(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(RavenIcons.Outlined.KeyboardArrowUp, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(24.dp))
-            }
+            Icon(RavenIcons.Outlined.KeyboardArrowUp, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(22.dp))
         }
-    }
-}
-
-private fun Modifier.scrollToTopCrystalDome(): Modifier = drawWithCache {
-    val domeGlow = Brush.radialGradient(
-        colors = listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.04f), Color.Transparent),
-        center = Offset(size.width * 0.30f, size.height * 0.24f),
-        radius = (size.minDimension * 0.72f).coerceAtLeast(1f),
-    )
-    onDrawBehind {
-        drawCircle(brush = domeGlow)
     }
 }

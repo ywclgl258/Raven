@@ -37,9 +37,10 @@ internal fun HomeChannelShortcuts(
     siteId: SiteId,
     uiState: HomeUiState,
     navigator: BrowseNavigator,
+    modifier: Modifier = Modifier,
 ) {
     val signIn = stringResource(R.string.browse_site_channel_sign_in)
-    Column(modifier = Modifier.testTag("home_site_channels")) {
+    Column(modifier = modifier.testTag("home_site_channels")) {
         RavenSectionHeader(
             title = stringResource(R.string.browse_site_channels),
             actionLabel = stringResource(R.string.browse_site_all_channels),

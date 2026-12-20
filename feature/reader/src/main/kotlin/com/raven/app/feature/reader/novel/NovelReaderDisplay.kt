@@ -2,6 +2,7 @@ package com.raven.app.feature.reader.novel
 
 import androidx.compose.ui.text.font.FontFamily
 import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.designsystem.theme.RavenFontFamily
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -14,7 +15,8 @@ enum class NovelFontFamily(val id: String, val label: String) {
     SYSTEM("SYSTEM", "系统");
 
     fun resolve(): FontFamily = when (this) {
-        SANS, SYSTEM -> FontFamily.SansSerif
+        SANS -> RavenFontFamily
+        SYSTEM -> FontFamily.SansSerif
         SERIF -> FontFamily.Serif
         MONO -> FontFamily.Monospace
     }

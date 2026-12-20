@@ -347,10 +347,11 @@ class RavenDesignTokensTest {
 
         assertEquals(NavigationSuiteType.None, resolveRavenNavigationSuiteType(showNavigation = false, widthDp = 1280))
         assertEquals(NavigationSuiteType.NavigationBar, resolveRavenNavigationSuiteType(showNavigation = true, widthDp = 390))
-        assertEquals(NavigationSuiteType.NavigationRail, resolveRavenNavigationSuiteType(showNavigation = true, widthDp = 600))
-        assertEquals(NavigationSuiteType.NavigationRail, resolveRavenNavigationSuiteType(showNavigation = true, widthDp = 1199))
-        assertEquals(NavigationSuiteType.NavigationDrawer, resolveRavenNavigationSuiteType(showNavigation = true, widthDp = 1200))
-        assertEquals(NavigationSuiteType.NavigationDrawer, resolveRavenNavigationSuiteType(showNavigation = true, widthDp = 1440))
+        assertEquals(NavigationSuiteType.NavigationBar, resolveRavenNavigationSuiteType(showNavigation = true, widthDp = 600))
+        assertEquals(NavigationSuiteType.NavigationBar, resolveRavenNavigationSuiteType(showNavigation = true, widthDp = 840))
+        assertEquals(NavigationSuiteType.NavigationBar, resolveRavenNavigationSuiteType(showNavigation = true, widthDp = 1199))
+        assertEquals(NavigationSuiteType.NavigationBar, resolveRavenNavigationSuiteType(showNavigation = true, widthDp = 1200))
+        assertEquals(NavigationSuiteType.NavigationBar, resolveRavenNavigationSuiteType(showNavigation = true, widthDp = 1440))
 
         assertEquals("全部", ComicLanguage.ALL.displayLabel())
         assertEquals("中文", ComicLanguage.CHINESE.displayLabel())

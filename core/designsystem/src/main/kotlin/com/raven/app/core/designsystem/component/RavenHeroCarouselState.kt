@@ -2,6 +2,7 @@ package com.raven.app.core.designsystem.component
 
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -18,6 +19,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.raven.app.core.designsystem.motion.runSteppedProgress
+import com.raven.app.core.designsystem.theme.RavenMotion
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 
 /** Minimum Hero auto-advance interval when TalkBack / touch exploration is enabled and user unpauses. */
 internal const val HERO_TALKBACK_MIN_AUTO_ADVANCE_MS: Long = 12_000L
@@ -88,17 +92,23 @@ internal fun rememberHeroAutoAdvanceProgress(
         lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && autoAdvanceMillis > 0L
     val progress = remember { mutableFloatStateOf(0f) }
 
-    // An in-flight countdown keeps its interval until the next page, scroll, or eligibility change.
-    LaunchedEffect(canAutoAdvance, pagerState.currentPage, pagerState.isScrollInProgress, itemCount, autoAdvanceMillis) {
-        if (canAutoAdvance && !pagerState.isScrollInProgress) {
-            runSteppedProgress(totalMillis = autoAdvanceMillis) { progress.floatValue = it }
-            if (!pagerState.isScrollInProgress) {
-                val nextPage = (pagerState.currentPage + 1) % itemCount
-                pagerState.animateScrollToPage(nextPage)
-            }
-        } else {
+    // Resilient loop keeps advancing across pages even if an intermediate settle does not change keys.
+    LaunchedEffect(canAutoAdvance, pagerState.settledPage, pagerState.isScrollInProgress, itemCount, autoAdvanceMillis) {
+        if (!canAutoAdvance || pagerState.isScrollInProgress) {
             progress.floatValue = 0f
+            return@LaunchedEffect
         }
+        while (currentCoroutineContext().isActive && !pagerState.isScrollInProgress && itemCount > 1) {
+            runSteppedProgress(totalMillis = autoAdvanceMillis) { progress.floatValue = it }
+            if (!pagerState.isScrollInProgress && itemCount > 1) {
+                val nextPage = (pagerState.currentPage + 1) % itemCount
+                pagerState.animateScrollToPage(
+                    page = nextPage,
+                    animationSpec = tween(durationMillis = 420, easing = RavenMotion.FluidEaseOut),
+                )
+            }
+        }
+        progress.floatValue = 0f
     }
     return progress.takeIf { canAutoAdvance }
 }

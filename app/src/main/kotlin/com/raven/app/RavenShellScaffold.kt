@@ -17,8 +17,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
@@ -32,6 +34,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.raven.app.core.designsystem.component.LocalRavenSnackbarBottomClearance
+import com.raven.app.core.designsystem.component.RAVEN_FLOATING_NAV_OVERLAY_CLEARANCE
 import com.raven.app.core.designsystem.component.RavenAdaptiveScaffold
 import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.RavenTopDestination
@@ -77,9 +80,15 @@ internal fun RavenShellScaffold(
         if (navBackStackEntry == null) RavenTopDestination.HOME else navBackStackEntry?.resolveTopLevelDestination()
 
     var lastTopDestination by lastTopDestinationState
-    val lastTransitionKey = rememberShellTransitionKey(activeTopDestination, navBackStackEntry?.id) {
+    val imeVisible = WindowInsets.isImeVisible
+    val lastTransitionKey = rememberShellTransitionKey(activeTopDestination, navBackStackEntry?.id, imeVisible) {
         lastTopDestination = it
     }
+    val (displayedTopDestination, onDockDestinationSelected) = rememberOptimisticDockSelection(
+        activeTopDestination = activeTopDestination,
+        lastTopDestination = lastTopDestination,
+        selectTopDestination = selectTopDestination,
+    )
     val badges = remember(unreadInboxCount) {
         if (unreadInboxCount > 0) mapOf(RavenTopDestination.PROFILE to unreadInboxCount) else emptyMap()
     }
@@ -87,15 +96,15 @@ internal fun RavenShellScaffold(
     val showAudioMiniBar = shouldShowAudioMiniBar(
         immersive = isReader,
         isAudioWork = currentDestination?.hasRoute<RavenRoute.AudioWork>() == true,
-        imeVisible = WindowInsets.isImeVisible,
+        imeVisible = imeVisible,
     )
 
     val miniBarHeight = remember { mutableIntStateOf(0) }
+    val dockVisible = activeTopDestination != null && !isReader && !imeVisible
     RavenAdaptiveScaffold(
-        currentDestination = activeTopDestination ?: lastTopDestination,
-        onDestinationSelected = selectTopDestination,
+        currentDestination = displayedTopDestination,
+        onDestinationSelected = onDockDestinationSelected,
         showNavigation = activeTopDestination != null,
-        keepSideNavigation = true,
         immersive = isReader,
         badges = badges,
         isIncognito = showIncognito,
@@ -118,26 +127,80 @@ internal fun RavenShellScaffold(
             transitionKey = lastTransitionKey,
             snackbarState = hostSnackbarState,
             miniBarHeightPx = miniBarHeight.intValue,
+            dockVisible = dockVisible,
         )
     }
+}
+
+private const val DOCK_GLIDE_HEAD_START_NANOS: Long = 115_000_000L
+private const val DOCK_GLIDE_MAX_FRAMES: Int = 15
+
+@Composable
+private fun rememberOptimisticDockSelection(
+    activeTopDestination: RavenTopDestination?,
+    lastTopDestination: RavenTopDestination,
+    selectTopDestination: (RavenTopDestination) -> Unit,
+): Pair<RavenTopDestination, (RavenTopDestination) -> Unit> {
+    val motionReduced = LocalMotionReduced.current
+    var pendingTopDestination by remember { mutableStateOf<RavenTopDestination?>(null) }
+    val latestSelectTop by rememberUpdatedState(selectTopDestination)
+    LaunchedEffect(pendingTopDestination) {
+        val target = pendingTopDestination ?: return@LaunchedEffect
+        val startNanos = withFrameNanos { it }
+        var frames = 0
+        while (frames < DOCK_GLIDE_MAX_FRAMES) {
+            val nowNanos = withFrameNanos { it }
+            frames++
+            if (nowNanos - startNanos >= DOCK_GLIDE_HEAD_START_NANOS) break
+        }
+        try {
+            latestSelectTop(target)
+        } finally {
+            if (pendingTopDestination == target) pendingTopDestination = null
+        }
+    }
+    val displayed = pendingTopDestination ?: activeTopDestination ?: lastTopDestination
+    val onSelect: (RavenTopDestination) -> Unit = remember(
+        motionReduced,
+        activeTopDestination,
+        lastTopDestination,
+        selectTopDestination,
+    ) {
+        { target ->
+            val isDirectSwitch = !motionReduced &&
+                target != (pendingTopDestination ?: activeTopDestination) &&
+                !(activeTopDestination == null && lastTopDestination == target)
+            if (isDirectSwitch) {
+                pendingTopDestination = target
+            } else {
+                pendingTopDestination = null
+                selectTopDestination(target)
+            }
+        }
+    }
+    return displayed to onSelect
 }
 
 @Composable
 private fun rememberShellTransitionKey(
     activeTopDestination: RavenTopDestination?,
     entryId: String?,
+    imeVisible: Boolean,
     onTopLevel: (RavenTopDestination) -> Unit,
 ): String? {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val latestImeVisible by rememberUpdatedState(imeVisible)
     var lastTransitionKey by remember { mutableStateOf<String?>(null) }
     var wasOnTopLevel by remember { mutableStateOf(true) }
     var previousEntryId by remember { mutableStateOf(entryId) }
     LaunchedEffect(activeTopDestination, entryId) {
         if (entryId != previousEntryId) {
             previousEntryId = entryId
-            focusManager.clearFocus(force = true)
-            keyboardController?.hide()
+            if (latestImeVisible) {
+                focusManager.clearFocus(force = true)
+                keyboardController?.hide()
+            }
         }
         val isTopLevel = activeTopDestination != null
         if (activeTopDestination != null) onTopLevel(activeTopDestination)
@@ -154,19 +217,20 @@ private fun RavenShellContent(
     transitionKey: String?,
     snackbarState: SnackbarHostState?,
     miniBarHeightPx: Int,
+    dockVisible: Boolean,
 ) {
     val miniBarClearance = with(LocalDensity.current) { miniBarHeightPx.toDp() }
+    val snackbarBottomClearance = miniBarClearance + if (dockVisible) RAVEN_FLOATING_NAV_OVERLAY_CLEARANCE else 0.dp
     Box(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalRavenSnackbarBottomClearance provides miniBarClearance) {
+        CompositionLocalProvider(LocalRavenSnackbarBottomClearance provides snackbarBottomClearance) {
             content(transitionKey)
         }
         if (snackbarState != null) {
-            // Keep host snackbars above the floating audio orb instead of behind it.
-            // 56dp orb + 18dp edge inset = 74dp, rounded up to 76dp.
+            // Keep host snackbars above both the centered floating dock and the audio orb.
             RavenSnackbarHost(
                 snackbarState,
                 Modifier.align(Alignment.BottomCenter),
-                bottomClearance = miniBarClearance,
+                bottomClearance = snackbarBottomClearance,
             )
         }
     }

@@ -10,7 +10,7 @@
         android:pathData="M24,2a22,22 0,1 1,0 44a22,22 0,1 1,0 -44z" />
     <!-- Subtle inner elevation disc -->
     <path
-        android:fillColor="#121216"
+        android:fillColor="#16151A"
         android:pathData="M24,5a19,19 0,1 1,0 38a19,19 0,1 1,0 -38z" />
     <!-- HarmonyOS hairline rim -->
     <path

@@ -134,22 +134,14 @@ private fun topBarNonFrostedScrim(canvas: Color, reduceTransparency: Boolean): B
 
 @Composable
 private fun RavenTopBarBottomEdge(showBottomHairline: Boolean, showFeather: Boolean, darkTheme: Boolean) {
+    if (showFeather && darkTheme) return
     val colors = LocalRavenColors.current
     val bottomSpecularHairline = rememberTopBarHairline()
-    val bottomSoftFeather = remember(colors.canvas) {
-        Brush.verticalGradient(listOf(colors.canvas.copy(alpha = 0.20f), Color.Transparent))
-    }
     when {
-        showFeather && darkTheme -> Box(
-            modifier = Modifier.fillMaxWidth().height(6.dp).background(bottomSoftFeather),
-        )
         showBottomHairline && showFeather -> Box(
             modifier = Modifier.fillMaxWidth().height(0.5.dp).background(bottomSpecularHairline),
         )
         showBottomHairline -> HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
-        showFeather -> Box(
-            modifier = Modifier.fillMaxWidth().height(8.dp).background(bottomSoftFeather),
-        )
     }
 }
 

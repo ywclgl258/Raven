@@ -21,8 +21,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Surface
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -31,13 +29,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
@@ -45,7 +39,10 @@ import com.raven.app.core.designsystem.motion.rememberRavenMotionBoost
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenGlassBackdrop
-import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.LocalRavenSharedGlassBackdrop
+import com.raven.app.core.designsystem.theme.LocalRavenSilkCanvasProvided
+import com.raven.app.core.designsystem.theme.RavenGlassBackdropState
+import com.raven.app.core.designsystem.theme.RavenGlassGroup
 import com.raven.app.core.designsystem.theme.RavenScrollEdge
 import com.raven.app.core.designsystem.theme.ravenGlassBackdropSource
 import com.raven.app.core.designsystem.theme.ravenScrollEdgeMask
@@ -112,23 +109,18 @@ const val RAVEN_RAIL_BREAKPOINT_DP: Int = 600
 /** Breakpoint threshold in dp for a permanent navigation drawer. */
 const val RAVEN_DRAWER_BREAKPOINT_DP: Int = 1200
 
-/** Clearance applied to floating overlays (such as `AudioMiniBar`) above the compact glass capsule. */
-internal val RAVEN_FLOATING_NAV_OVERLAY_CLEARANCE = 76.dp
+/** Clearance applied to floating overlays (such as `AudioMiniBar` and snackbars) above the centered floating dock. */
+val RAVEN_FLOATING_NAV_OVERLAY_CLEARANCE: Dp = 84.dp
 
 fun isRavenRailWidth(widthDp: Int): Boolean = widthDp in RAVEN_RAIL_BREAKPOINT_DP until RAVEN_DRAWER_BREAKPOINT_DP
 
 fun isRavenDrawerWidth(widthDp: Int): Boolean = widthDp >= RAVEN_DRAWER_BREAKPOINT_DP
 
-/** Resolves the type of visible primary navigation for a window width in dp. */
+/** Resolves primary navigation topology: unified centered floating bottom dock across all window widths. */
 fun resolveRavenNavigationSuiteType(
     showNavigation: Boolean,
-    widthDp: Int,
-): NavigationSuiteType = when {
-    !showNavigation -> NavigationSuiteType.None
-    isRavenDrawerWidth(widthDp) -> NavigationSuiteType.NavigationDrawer
-    isRavenRailWidth(widthDp) -> NavigationSuiteType.NavigationRail
-    else -> NavigationSuiteType.NavigationBar
-}
+    @Suppress("UNUSED_PARAMETER") widthDp: Int,
+): NavigationSuiteType = if (showNavigation) NavigationSuiteType.NavigationBar else NavigationSuiteType.None
 
 /** Soft edge-to-edge feather size in dp. */
 const val RAVEN_EDGE_FEATHER_HEIGHT_DP: Int = 14
@@ -136,7 +128,7 @@ const val RAVEN_EDGE_FEATHER_HEIGHT_DP: Int = 14
 fun shouldRenderEdgeToEdgeFeather(reduceTransparency: Boolean, enabled: Boolean = true): Boolean =
     enabled && !reduceTransparency
 
-/** Adaptive primary navigation shell with a floating Immersive Light capsule bar, start rail, or drawer. */
+/** Primary navigation shell with a unified centered floating bottom dock across phones, foldables, and tablets. */
 @Composable
 fun RavenAdaptiveScaffold(
     currentDestination: RavenTopDestination,
@@ -148,68 +140,59 @@ fun RavenAdaptiveScaffold(
     /** 固定在内容区底部。使用可消费的系统栏内边距，避开导航组件尚未占据的系统栏区域。 */
     bottomOverlay: (@Composable (applyNavigationBarsPadding: Boolean) -> Unit)? = null,
     onExitIncognito: (() -> Unit)? = null,
-    keepSideNavigation: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") keepSideNavigation: Boolean = false,
     immersive: Boolean = false,
-    railExtended: Boolean = false,
-    onToggleRailExtended: (() -> Unit)? = null,
+    @Suppress("UNUSED_PARAMETER") railExtended: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") onToggleRailExtended: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
-    val reduceTransparency = LocalReduceTransparency.current
-    val adaptiveInfo = currentWindowAdaptiveInfoV2()
-    val defaultType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(adaptiveInfo)
-    val useSideNavigation = defaultType == NavigationSuiteType.NavigationRail
-    val layoutType = if (useSideNavigation && isRavenDrawerWidth(adaptiveInfo.windowSizeClass.minWidthDp)) NavigationSuiteType.NavigationDrawer else defaultType
-    val keyboardCoversBottomBar = !useSideNavigation && WindowInsets.isImeVisible
-    val navigationVisible = !immersive && !keyboardCoversBottomBar && (showNavigation || (keepSideNavigation && useSideNavigation))
-    val layoutBoost = rememberRavenMotionBoost(trigger = layoutType to navigationVisible)
+    val layoutType = NavigationSuiteType.NavigationBar
+    val keyboardCoversBottomBar = WindowInsets.isImeVisible
+    val navigationVisible = !immersive && !keyboardCoversBottomBar && showNavigation
+    val layoutBoost = rememberRavenMotionBoost(trigger = navigationVisible)
     val navigationFraction = rememberNavigationVisibilityFraction(navigationVisible, motionReduced)
     val navigationHasAlpha by remember(navigationFraction) { derivedStateOf { navigationFraction() > 0f } }
     val renderNavigation = navigationVisible || navigationHasAlpha
     val backdropState = rememberRavenGlassBackdropState()
-    val isFloatingRail = layoutType == NavigationSuiteType.NavigationRail
-    val captureBackdrop = !reduceTransparency && renderNavigation && (layoutType == NavigationSuiteType.NavigationBar || isFloatingRail)
-    val railAmbient = railAmbientAuraModifier(isFloatingRail && !reduceTransparency && !motionReduced, colors.crimson)
+    val captureBackdrop = false
     Surface(
         modifier = modifier.ravenMotionFrameRate(active = layoutBoost).testTag("raven_adaptive_scaffold"),
         color = colors.canvas,
         contentColor = colors.inkPrimary,
     ) {
-        Box(Modifier.fillMaxSize().then(if (isFloatingRail) Modifier.ravenSilkAmbientCanvas() else Modifier)) {
-            RavenNavigationLayout(layoutType, navigationVisible, navigationFraction, navigation = {
-                if (renderNavigation) {
-                    Box(railAmbient) {
+        RavenGlassGroup {
+            Box(Modifier.fillMaxSize()) {
+                RavenNavigationLayout(layoutType, navigationVisible, navigationFraction, navigation = {
+                    if (renderNavigation) {
                         CompositionLocalProvider(LocalRavenGlassBackdrop provides if (captureBackdrop) backdropState else null) {
-                            RavenAdaptiveNavigation(layoutType, navigationVisible, currentDestination, badges, onDestinationSelected, railExtended, onToggleRailExtended)
+                            RavenAdaptiveNavigation(layoutType, navigationVisible, currentDestination, badges, onDestinationSelected)
                         }
                     }
-                }
-            }) { navigationSpace ->
-                val contentModifier = if (immersive) Modifier.captionBarPadding() else Modifier.ravenSafeWindowFrame(false).imePadding()
-                val floatingBottomBarVisible = navigationVisible && layoutType == NavigationSuiteType.NavigationBar
-                Box(Modifier.fillMaxSize().consumeWindowInsets(navigationSpace)) {
-                    Box(Modifier.fillMaxSize().then(contentModifier)) {
-                        RavenScaffoldContent(isIncognito, motionReduced, onExitIncognito, bottomOverlay, content, floatingBottomBarVisible, Modifier.ravenGlassBackdropSource(backdropState, captureBackdrop))
-                    }
-                    if (renderNavigation && layoutType == NavigationSuiteType.NavigationDrawer) {
-                        Box(Modifier.matchParentSize().graphicsLayer { alpha = navigationFraction() }) { RavenAdaptiveEdgeChrome(layoutType) }
+                }) { navigationSpace ->
+                    val contentModifier = if (immersive) Modifier.captionBarPadding() else Modifier.ravenSafeWindowFrame(false).imePadding()
+                    Box(Modifier.fillMaxSize().consumeWindowInsets(navigationSpace)) {
+                        Box(Modifier.fillMaxSize().then(contentModifier)) {
+                            RavenScaffoldContent(
+                                isIncognito = isIncognito,
+                                motionReduced = motionReduced,
+                                onExitIncognito = onExitIncognito,
+                                bottomOverlay = bottomOverlay,
+                                content = content,
+                                floatingBottomBarVisible = navigationVisible,
+                                sharedBackdrop = if (captureBackdrop) backdropState else null,
+                                backdropModifier = Modifier.ravenGlassBackdropSource(
+                                    state = backdropState,
+                                    enabled = captureBackdrop,
+                                    skipWhenDelegated = true,
+                                ),
+                            )
+                        }
                     }
                 }
             }
         }
-    }
-}
-
-private fun railAmbientAuraModifier(enabled: Boolean, crimson: Color): Modifier {
-    if (!enabled) return Modifier
-    return Modifier.drawWithCache {
-        val aura = Brush.radialGradient(
-            colors = listOf(crimson.copy(alpha = 0.065f), Color.White.copy(alpha = 0.030f), Color.Transparent),
-            center = Offset(44.dp.toPx(), size.height * 0.50f),
-            radius = 220.dp.toPx(),
-        )
-        onDrawBehind { drawRect(aura) }
     }
 }
 
@@ -237,6 +220,7 @@ private fun RavenScaffoldContent(
     bottomOverlay: (@Composable (Boolean) -> Unit)?,
     content: @Composable () -> Unit,
     floatingBottomBarVisible: Boolean = false,
+    sharedBackdrop: RavenGlassBackdropState? = null,
     backdropModifier: Modifier = Modifier,
 ) {
     Column(Modifier.fillMaxSize()) {
@@ -248,14 +232,26 @@ private fun RavenScaffoldContent(
         ) {
             // Content flows full-bleed underneath the floating Immersive Light capsule bar; lists own
             // their bottom contentPadding so items scroll cleanly behind and past the glass chrome.
-            Box(Modifier.fillMaxSize().then(backdropModifier).ravenSilkAmbientCanvas(forceForBackdropLayer = true)) { content() }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .then(backdropModifier)
+                    .ravenSilkAmbientCanvas(forceForBackdropLayer = true, skipWhenDelegatedTo = sharedBackdrop),
+            ) {
+                CompositionLocalProvider(
+                    LocalRavenSharedGlassBackdrop provides sharedBackdrop,
+                    LocalRavenSilkCanvasProvided provides true,
+                ) {
+                    content()
+                }
+            }
             if (floatingBottomBarVisible) {
                 Box(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(44.dp)
-                        .ravenScrollEdgeMask(RavenScrollEdge.Bottom, heightDp = 44f),
+                        .height(84.dp)
+                        .ravenScrollEdgeMask(RavenScrollEdge.Bottom, heightDp = 84f),
                 )
             }
             if (bottomOverlay != null) {

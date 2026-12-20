@@ -161,7 +161,7 @@
 - 移动优先：先保证最小屏幕完整，再向大屏延展。
 - 安全区：避让顶部状态栏、底部导航条、挖孔、折叠屏转轴；手机底部固定控件/悬浮按钮需避让系统导航条。
 
-**Raven 自适应拓扑**：`<600dp` 底部栏 · `600–839dp` 72dp NavigationRail · `840–1199dp` 96dp 可折叠 Extended Rail · `≥1200dp` 永久 NavigationDrawer（`RavenAdaptiveScaffold`）。
+**Raven 统一导航 Dock**：手机、折叠屏、平板与桌面全断点统一使用底部居中悬浮玻璃 Dock（`RavenAdaptiveScaffold`：`32dp` G2 胶囊、最大宽度 `420dp`、内缩 `5dp` 同心 `27dp` 弹性滑块指示器，不再区分侧栏或常驻抽屉）。
 
 ---
 
@@ -231,7 +231,7 @@
 | 组件 | 规范要点 |
 |---|---|
 | **按钮** | 两档尺寸 NORMAL（48dp）/ SMALL（40dp），Raven 另有 Large 52dp；胶囊/圆形/文本按钮；大屏单按钮最大宽度 448dp，半模态内左右留 16dp；多按钮间距 12vp；触控热区 ≥48×48dp（最小不低于 40×40dp） |
-| **底部页签** | 5 个一级目的地：首页/发现/搜索/资料库/我的；激活项用品牌绯红 + Symbol 弹跳动效；适配底部导航条安全区 |
+| **底部页签（统一 Dock）** | 5 个一级目的地：首页/发现/搜索/鸦巢/我的；手机/折叠/平板统一底部居中悬浮 `32dp` G2 玻璃胶囊（最大宽 `420dp`，内缩 `5dp` 同心 `27dp` 滑块，最小高 `56dp`）；激活项用品牌绯红 + Symbol 弹跳动效 + 键盘焦点环；适配底部导航条安全区 |
 | **半模态面板** | 单一面板；顶部圆角 32vp；标题栏 + Grabber（可点击切换半/全屏）+ 完成/取消；最大宽度 480vp |
 | **弹出框** | 圆角 32vp；边距 40/40/20vp；同一层级只弹一个；**禁止套娃 AlertDialog**（仅 Sheet → Dialog(destructive) 唯一例外） |
 | **列表与分组** | 卡片 16vp 圆角；分割线 `Hairline`；分组行最小高度 ≥56dp；设置项统一分组内嵌行（Surface1/Surface2 容器 + Hairline 分隔） |
@@ -257,8 +257,8 @@
 
 | 规范章节 | 代码位置 |
 |---|---|
-| 色彩 Token / ColorScheme | `theme/RavenColors.kt`（深色 + `RavenDarkColorScheme`）、`theme/RavenLightColors.kt`（浅色 + `RavenLightColorScheme`）、`theme/RavenThemePalette.kt` |
-| 字体与排版 | `theme/RavenTypography.kt`（`RavenFontFamily`、`RavenTypography`）、`theme/RavenTypographyPresets.kt` |
+| 色彩 Token / ColorScheme | `theme/RavenColors.kt`（深色 + `RavenDarkColorScheme`）、`theme/RavenLightColors.kt`（浅色 + `RavenLightColorScheme`）、`theme/RavenThemePalette.kt`、`theme/RavenSilkAmbientCanvas.kt`（主题色丝绸环境底幕） |
+| 字体与排版 | `theme/RavenTypography.kt`（`RavenFontFamily`、`RavenTypography`）、`theme/RavenVariableFontSpec.kt`（API 26+ 内置 `HarmonyOS Sans SC` 可变字轴统一绑定）、`theme/RavenTypographyPresets.kt` |
 | 圆角与几何 | `theme/RavenShapes.kt`、`theme/RavenContinuousShape.kt` |
 | 间隔与布局 | `theme/RavenSpacing.kt`、`theme/RavenLayout.kt` |
 | 动效 | `theme/RavenMotion.kt`、`RavenMotionTransitions.kt`、`RavenMotionInteractions.kt`、`RavenMotionGeometry.kt` |
