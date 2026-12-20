@@ -21,8 +21,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenStatusPill
-import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -40,18 +38,18 @@ internal fun DirectoryJumpCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 54.dp)
+            .heightIn(min = 64.dp)
             .ravenCardSurface()
             .ravenSpringPress()
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag("directory_jump_card"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .size(40.dp)
                 .clip(RavenShapes.ControlShape)
                 .background(colors.surface2),
             contentAlignment = Alignment.Center,
@@ -60,7 +58,7 @@ internal fun DirectoryJumpCard(
                 imageVector = RavenIcons.Outlined.FolderOpen,
                 contentDescription = null,
                 tint = colors.crimson,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(20.dp),
             )
         }
 
@@ -83,8 +81,6 @@ internal fun DirectoryJumpCard(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-
-        RavenStatusPill(text = "直达", tone = RavenStatusTone.NEUTRAL)
 
         Icon(
             imageVector = RavenIcons.AutoMirrored.KeyboardArrowRight,

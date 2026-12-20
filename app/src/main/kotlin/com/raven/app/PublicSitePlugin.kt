@@ -478,6 +478,12 @@ internal class PublicSitePlugin(
         detail.comments.forEach { media(it.avatarUrl) }
         detail.chaptersUrl?.let { descriptor.checkUrl(it) }
         media(detail.archiveDownloadUrl)
+        // Older public parsers can turn an empty serial catalogue into a phantom first page.
+        if (detail.item.kind == MediaKind.SERIAL_COMIC && detail.item.pageCount == 0 && detail.pageCount > 0 &&
+            detail.pages.isEmpty() && detail.chaptersUrl.isNullOrBlank()
+        ) {
+            throw SiteException.ParseError("作品页数与章节目录不一致", id)
+        }
         require(detail.pageCount in 0..10000 && detail.pages.size <= 10000)
         detail.pages.forEach(::checkImage)
     }

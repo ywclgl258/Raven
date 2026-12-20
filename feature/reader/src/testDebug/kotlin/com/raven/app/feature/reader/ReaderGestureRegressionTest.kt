@@ -5,28 +5,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.media.reader.PanOffset
 import com.raven.app.core.model.ReaderFit
 import com.raven.app.core.model.ReaderMode
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -119,23 +115,41 @@ class ReaderGestureRegressionTest {
     }
 
     @Test
-    fun `page jump field keeps typed text when external page changes while editing`() {
-        val currentPage = mutableStateOf(2)
+    fun `slider stays put across digit boundaries and commits the final preview only on release`() {
+        val current = mutableStateOf(9)
+        val commits = mutableListOf<Int>()
         compose.setContent {
             RavenTheme {
                 ReaderPageSlider(
-                    onScrubPreview = {},
-                    onScrubCommit = {},
-                    pages = (1..10).toList(),
-                    currentPage = currentPage.value,
-                    totalPages = 10,
-                    maxIdx = 9,
-                    currentIdx = currentPage.value - 1,
-                    scrubInteractions = remember { MutableInteractionSource() },
-                    displayPage = currentPage.value,
-                    isScrubbingState = remember { mutableStateOf(false) },
-                    scrubIndexState = remember { mutableIntStateOf(1) },
+                    scrub = rememberPageScrub(current.value, 125, { commits += it; current.value = it }),
                     isRtl = false,
+                    onJumpToPage = { current.value = it },
+                )
+            }
+        }
+        val track = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        val initial = track.fetchSemanticsNode().boundsInRoot
+        track.performTouchInput {
+            down(percentOffset(0.1f, 0.5f))
+            moveTo(percentOffset(0.95f, 0.5f))
+        }
+        compose.runOnIdle { assertEquals(emptyList<Int>(), commits) }
+        assertEquals(initial, track.fetchSemanticsNode().boundsInRoot)
+        track.performTouchInput { up() }
+        compose.runOnIdle { check(commits.single() in 100..125) }
+        assertEquals(initial, track.fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test
+    fun `page jump field keeps typed text when external page changes while editing`() {
+        val currentPage = mutableStateOf(2)
+        val jumps = mutableListOf<Int>()
+        compose.setContent {
+            RavenTheme {
+                ReaderPageSlider(
+                    scrub = rememberPageScrub(currentPage.value, 10, { jumps += it }),
+                    isRtl = false,
+                    onJumpToPage = { jumps += it },
                 )
             }
         }
@@ -144,6 +158,15 @@ class ReaderGestureRegressionTest {
         compose.runOnIdle { currentPage.value = 5 }
         compose.waitForIdle()
         compose.onNodeWithTag("reader_page_jump_input").assertTextContains("7")
-        assertTrue(true)
+        compose.onNodeWithTag("reader_page_jump_cancel").performClick()
+        compose.runOnIdle { assertEquals(emptyList<Int>(), jumps) }
+        compose.onNodeWithTag("reader_page_jump_field").performClick()
+        val input = compose.onNodeWithTag("reader_page_jump_input")
+        val confirm = compose.onNodeWithTag("reader_page_jump_confirm")
+        input.performTextReplacement("11")
+        confirm.assertIsNotEnabled()
+        input.performTextReplacement("9")
+        confirm.performClick()
+        compose.runOnIdle { assertEquals(listOf(9), jumps) }
     }
 }

@@ -78,7 +78,7 @@ class GalleryDetailEmbeddedVideosTest {
     fun photoOnlyAndMarkedMissingVideoDetailsRenderNoEmbeddedVideosShelf() {
         val pureHarness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
         val pureDetail = cosplayDetail(embeddedVideos = emptyList())
-        val pureViewModel = createViewModel(pureDetail, pureHarness)
+        val pureViewModel = galleryTestViewModel(pureDetail, pureHarness)
         mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
         assertEquals(pureDetail.item.id, pureViewModel.uiState.value.detail?.item?.id)
         val pureNavigator = RecordingNavigator()
@@ -95,7 +95,7 @@ class GalleryDetailEmbeddedVideosTest {
             embeddedVideos = emptyList(),
             extra = mapOf("badge" to "含视频"),
         )
-        val markedViewModel = createViewModel(markedDetail, markedHarness)
+        val markedViewModel = galleryTestViewModel(markedDetail, markedHarness)
         mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
         assertEquals(markedDetail.item.id, markedViewModel.uiState.value.detail?.item?.id)
         val markedNavigator = RecordingNavigator()
@@ -115,7 +115,7 @@ class GalleryDetailEmbeddedVideosTest {
         val detail = cosplayDetail(embeddedVideos = listOf(first, second))
         val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
         val navigator = RecordingNavigator()
-        val viewModel = createViewModel(detail, harness)
+        val viewModel = galleryTestViewModel(detail, harness)
         mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
         assertEquals(detail.item.id, viewModel.uiState.value.detail?.item?.id)
         launchGallery(viewModel, navigator).use {
@@ -150,7 +150,7 @@ class GalleryDetailEmbeddedVideosTest {
         val likeRepository = LikeRepository(InMemoryMediaLikeDao(), harness.transactionRunner, harness.clock)
         val activePlayer = mutableStateOf<VideoCall?>(null)
         val navigator = RecordingNavigator { call -> activePlayer.value = call }
-        val viewModel = createViewModel(detail, harness, likeRepository)
+        val viewModel = galleryTestViewModel(detail, harness, likeRepository)
         mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
         assertEquals(detail.item.id, viewModel.uiState.value.detail?.item?.id)
         launchGallery(viewModel, navigator, activePlayer).use {
@@ -205,51 +205,6 @@ class GalleryDetailEmbeddedVideosTest {
 
     private fun likeRows(repository: LikeRepository) =
         runBlocking { repository.getAll() }
-
-    private fun createViewModel(
-        detail: GalleryDetail,
-        harness: ReaderTestHarness,
-        likeRepository: LikeRepository? = null,
-    ): GalleryDetailViewModel {
-        runBlocking { harness.preferencesRepository.tutorials.markTutorialSeen(FeatureTutorialIds.DETAIL_ACTIONS) }
-        val siteId = detail.item.siteId
-        val registry = SiteRegistry(
-            listOf(
-                FakeGallerySitePlugin(
-                    sampleSiteDescriptor(
-                        siteId,
-                        primaryKind = MediaKind.PHOTO,
-                        capabilities = setOf(SiteCapability.DUAL_MEDIA, SiteCapability.TAGS),
-                    ),
-                    detailHandler = { detail },
-                ),
-            ),
-        )
-        val loader = FakeReaderPageLoader(
-            detailLoader = { _, _, _, _ -> OfflineGallerySnapshot(detail, emptyList(), emptyList(), "", false) },
-        )
-        return GalleryDetailViewModel(
-            route = RavenRoute.GalleryDetail(siteId.value, detail.item.id, detail.item.url),
-            dependencies = GalleryDetailViewModelDependencies(
-                siteRegistry = registry,
-                pageLoader = loader,
-                localLibraryImporter = harness.localLibraryImporter,
-                downloadGateway = FakeGalleryDownloadGateway(),
-                exportGateway = harness.exportGateway,
-                historyRepository = harness.historyRepository,
-                favoriteRepository = harness.favoriteRepository,
-                shelfRepository = harness.shelfRepository,
-                bookmarkRepository = harness.bookmarkRepository,
-                subscriptionRepository = harness.subscriptionRepository,
-                preferencesRepository = harness.preferencesRepository,
-                dispatchers = harness.dispatchers,
-            ),
-            options = GalleryDetailViewModelOptions(
-                clock = harness.clock,
-                likeRepository = likeRepository,
-            ),
-        )
-    }
 
     private fun launchGallery(
         viewModel: GalleryDetailViewModel,
@@ -403,4 +358,49 @@ class GalleryDetailEmbeddedVideosTest {
         const val SECOND_UUID = "66666666-7777-4888-8999-aaaaaaaaaaaa"
         const val PLAYER_OVERLAY_TAG = "fake_player_overlay"
     }
+}
+
+internal fun galleryTestViewModel(
+    detail: GalleryDetail,
+    harness: ReaderTestHarness,
+    likeRepository: LikeRepository? = null,
+): GalleryDetailViewModel {
+    runBlocking { harness.preferencesRepository.tutorials.markTutorialSeen(FeatureTutorialIds.DETAIL_ACTIONS) }
+    val siteId = detail.item.siteId
+    val registry = SiteRegistry(
+        listOf(
+            FakeGallerySitePlugin(
+                sampleSiteDescriptor(
+                    siteId,
+                    primaryKind = detail.item.kind,
+                    capabilities = setOf(SiteCapability.DUAL_MEDIA, SiteCapability.TAGS),
+                ),
+                detailHandler = { detail },
+            ),
+        ),
+    )
+    val loader = FakeReaderPageLoader(
+        detailLoader = { _, _, _, _ -> OfflineGallerySnapshot(detail, emptyList(), emptyList(), "", false) },
+    )
+    return GalleryDetailViewModel(
+        route = RavenRoute.GalleryDetail(siteId.value, detail.item.id, detail.item.url),
+        dependencies = GalleryDetailViewModelDependencies(
+            siteRegistry = registry,
+            pageLoader = loader,
+            localLibraryImporter = harness.localLibraryImporter,
+            downloadGateway = FakeGalleryDownloadGateway(),
+            exportGateway = harness.exportGateway,
+            historyRepository = harness.historyRepository,
+            favoriteRepository = harness.favoriteRepository,
+            shelfRepository = harness.shelfRepository,
+            bookmarkRepository = harness.bookmarkRepository,
+            subscriptionRepository = harness.subscriptionRepository,
+            preferencesRepository = harness.preferencesRepository,
+            dispatchers = harness.dispatchers,
+        ),
+        options = GalleryDetailViewModelOptions(
+            clock = harness.clock,
+            likeRepository = likeRepository,
+        ),
+    )
 }

@@ -1,8 +1,10 @@
 package com.raven.app.feature.library
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -10,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -26,47 +29,28 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.ravenCardSurface
 
 @Composable
-internal fun ProfileSyncStatus(
-    uiState: ProfileUiState,
-    syncTone: RavenStatusTone,
-    syncLabel: String,
-) {
+private fun ProfileSiteInfo(uiState: ProfileUiState, modifier: Modifier) {
     val colors = LocalRavenColors.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = uiState.activeSite?.displayName ?: "当前站点",
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.inkPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = if (uiState.isIncognito) {
-                    "无痕浏览已开启 · 不记录历史"
-                } else if (uiState.activeSiteSupportsAccount) {
-                    "支持站点登录态与会员功能"
-                } else {
-                    "当前站点无需登录即可浏览"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.inkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        RavenStatusPill(
-            text = syncLabel,
-            tone = syncTone,
-            icon = when {
-                uiState.webDavHasConflict -> RavenIcons.Outlined.SyncProblem
-                uiState.webDavLastSyncAt > 0L -> RavenIcons.Filled.CloudDone
-                else -> RavenIcons.Outlined.CloudOff
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = uiState.activeSite?.displayName ?: "当前站点",
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.inkPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = if (uiState.isIncognito) {
+                "无痕浏览已开启 · 不记录历史"
+            } else if (uiState.activeSiteSupportsAccount) {
+                "可登录站点账号"
+            } else {
+                "无需登录即可浏览"
             },
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.inkSecondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -77,7 +61,6 @@ internal fun ProfileAccountSyncOverviewCard(
     navigator: LibraryNavigator,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalRavenColors.current
     val syncTone = when {
         uiState.webDavHasConflict -> RavenStatusTone.WARNING
         uiState.webDavLastSyncAt > 0L -> RavenStatusTone.SUCCESS
@@ -93,16 +76,24 @@ internal fun ProfileAccountSyncOverviewCard(
         modifier = modifier
             .fillMaxWidth()
             .ravenCardSurface()
-            .padding(14.dp)
+            .padding(16.dp)
             .testTag("profile_account_sync_card"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        ProfileSyncStatus(uiState, syncTone, syncLabel)
+        ProfileAccountRow {
+            ProfileSiteInfo(uiState, Modifier.weight(1f))
+            RavenStatusPill(
+                text = syncLabel,
+                tone = syncTone,
+                icon = when {
+                    uiState.webDavHasConflict -> RavenIcons.Outlined.SyncProblem
+                    uiState.webDavLastSyncAt > 0L -> RavenIcons.Filled.CloudDone
+                    else -> RavenIcons.Outlined.CloudOff
+                },
+            )
+        }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        ProfileAccountRow {
             RavenButton(
                 text = if (uiState.activeSiteSupportsAccount) "站点账号" else "账号与设置",
                 onClick = {
@@ -138,5 +129,19 @@ internal fun ProfileAccountSyncOverviewCard(
                 modifier = Modifier.weight(1f),
             )
         }
+    }
+}
+
+@Composable
+private fun ProfileAccountRow(content: @Composable FlowRowScope.() -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            maxItemsInEachRow = if (maxWidth < 288.dp * LocalDensity.current.fontScale) 1 else 2,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
     }
 }

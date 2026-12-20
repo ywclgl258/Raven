@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthMode
@@ -26,6 +27,17 @@ class CospieSitePluginTest {
         val enableFailure = suspendRunCatching { plugin.authProvider.setAutomaticAgeConfirmation(true) }.exceptionOrNull()
         assertTrue(enableFailure is SiteException.AuthRequired)
         assertEquals(listOf(HOME), http.requests.map { it.url })
+    }
+
+    @Test
+    fun searchGateKeepsTheQueryAndRequiresUserConsent() = runTest {
+        val http = FakeHttpClientAdapter()
+        val url = HOME + "?q=forest"
+        http.onGet(url, body = GATE.replace("next=/", "next=/?q=forest"))
+        val plugin = CospieSitePlugin(http, InMemorySiteSessionStore())
+        val result = suspendRunCatching { plugin.search(FeedRequest(plugin.id, query = "forest")) }
+        assertTrue(result.exceptionOrNull() is SiteException.AuthRequired)
+        assertEquals(listOf(url), http.requests.map { it.url })
     }
 
     @Test

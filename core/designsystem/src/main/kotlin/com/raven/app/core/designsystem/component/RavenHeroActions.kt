@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -24,8 +25,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,23 +53,33 @@ import com.raven.app.core.designsystem.theme.ravenSpringPress
 internal fun HeroActionRow(
     primaryActionLabel: String,
     watchLaterLabel: String,
+    longestWatchLabel: Int,
     saved: Boolean,
     onPlayClick: () -> Unit,
     onWatchLaterClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier.widthIn(max = RavenLayout.ButtonMaxWidth).fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        HeroPlayButton(primaryActionLabel, onPlayClick)
-        HeroWatchLaterButton(watchLaterLabel, saved, onWatchLaterClick)
+    BoxWithConstraints(modifier.widthIn(max = RavenLayout.ButtonMaxWidth).fillMaxWidth()) {
+        // Reserve the longer toggle label so saving never moves the primary action.
+        val style = MaterialTheme.typography.labelLarge
+        val em = with(LocalDensity.current) { style.fontSize.toDp() }
+        val available = maxWidth - 12.dp
+        val primaryMin = em * primaryActionLabel.length + 24.dp
+        val watchMin = em * longestWatchLabel + 48.dp
+        val iconOnly = available < primaryMin + watchMin
+        val watchWidth = if (iconOnly) 48.dp else maxOf(watchMin, available / 2).coerceAtMost(available - primaryMin)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HeroPlayButton(primaryActionLabel, available - watchWidth >= primaryMin + 26.dp, onPlayClick)
+            HeroWatchLaterButton(watchLaterLabel, saved, iconOnly, onWatchLaterClick, Modifier.width(watchWidth))
+        }
     }
 }
 
 @Composable
-private fun RowScope.HeroPlayButton(label: String, onClick: () -> Unit) {
+private fun RowScope.HeroPlayButton(label: String, showIcon: Boolean, onClick: () -> Unit) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
     val interaction = remember { MutableInteractionSource() }
@@ -75,7 +90,7 @@ private fun RowScope.HeroPlayButton(label: String, onClick: () -> Unit) {
         },
         interactionSource = interaction,
         shape = RavenShapes.CapsuleShape,
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = colors.primaryCtaContainer,
             contentColor = colors.primaryCtaInk,
@@ -85,12 +100,10 @@ private fun RowScope.HeroPlayButton(label: String, onClick: () -> Unit) {
             .heroActionModifier(interaction)
             .testTag("hero_play_cta"),
     ) {
-        Icon(
-            imageVector = RavenIcons.Filled.PlayArrow,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(modifier = Modifier.width(6.dp))
+        if (showIcon) {
+            Icon(RavenIcons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
@@ -101,7 +114,13 @@ private fun RowScope.HeroPlayButton(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun RowScope.HeroWatchLaterButton(label: String, saved: Boolean, onClick: () -> Unit) {
+private fun HeroWatchLaterButton(
+    label: String,
+    saved: Boolean,
+    iconOnly: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
     val interaction = remember { MutableInteractionSource() }
@@ -111,10 +130,13 @@ private fun RowScope.HeroWatchLaterButton(label: String, saved: Boolean, onClick
         borderColor = colors.rimHighlight,
         borderWidth = 0.75.dp,
         tier = RavenMaterialTier.REGULAR,
-        modifier = Modifier
-            .weight(1f)
+        modifier = modifier
             .heroActionModifier(interaction)
             .ravenBurstFeedback(trigger = saved, burstColor = colors.crimson)
+            .semantics {
+                selected = saved
+                if (iconOnly) contentDescription = label
+            }
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -128,7 +150,7 @@ private fun RowScope.HeroWatchLaterButton(label: String, saved: Boolean, onClick
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -143,12 +165,10 @@ private fun RowScope.HeroWatchLaterButton(label: String, saved: Boolean, onClick
                 springPreset = MorphSpringPreset.BOUNCY,
                 scaleKick = true,
             )
-            Spacer(modifier = Modifier.width(6.dp))
-            RavenSlidingText(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.secondaryCtaInk,
-            )
+            if (!iconOnly) {
+                Spacer(modifier = Modifier.width(6.dp))
+                RavenSlidingText(label, style = MaterialTheme.typography.labelLarge, color = colors.secondaryCtaInk)
+            }
         }
     }
 }

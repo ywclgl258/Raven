@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -22,12 +23,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.model.MediaItem
 
 internal fun LazyListScope.stripReaderPages(
+    listState: LazyListState,
     uiState: ReaderUiState,
     actions: ReaderStripActions,
     stripEntries: List<StripFeedEntry>,
@@ -55,6 +58,7 @@ internal fun LazyListScope.stripReaderPages(
                     colorFilter = colorFilter,
                     autoTrim = uiState.pageTrim(entry.chapterId, entry.pageNumber, loaded?.bitmap),
                     onRetry = { actions.onRetryPage(entry.chapterId, entry.pageNumber) },
+                    statusModifier = Modifier.stripStatusPosition(listState, entry.key),
                     canvasBackground = canvas,
                 )
             }
@@ -129,7 +133,19 @@ internal fun StripReaderListings(
                 translationY = transform.pan.y
             },
     ) {
-        stripReaderPages(uiState, actions, stripEntries, appendedChapterMap, colorFilter, dividerColors, canvas)
+        stripReaderPages(listState, uiState, actions, stripEntries, appendedChapterMap, colorFilter, dividerColors, canvas)
         stripChapterFooter(uiState, actions.onRetryAppendChapter, nextChapter, dividerColors)
     }
+}
+
+/** Long placeholders retain the page geometry. Only their loading/retry content follows the viewport. */
+internal fun Modifier.stripStatusPosition(state: LazyListState, key: String): Modifier = offset {
+    val viewport = state.layoutInfo
+    val item = viewport.visibleItemsInfo.firstOrNull { it.key == key } ?: return@offset IntOffset.Zero
+    val start = viewport.viewportStartOffset
+    val end = viewport.viewportEndOffset
+    if (item.size <= end - start) return@offset IntOffset.Zero
+    val hiddenAbove = (start - item.offset).coerceAtLeast(0)
+    val hiddenBelow = (item.offset + item.size - end).coerceAtLeast(0)
+    IntOffset(0, (hiddenAbove - hiddenBelow) / 2)
 }

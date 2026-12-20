@@ -1,7 +1,7 @@
 package com.raven.app.feature.player
 
 import android.os.Build
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 
 /**
  * Full player overlay stack: frosted top/bottom control chrome, A-B marked scrubber, lock mode
@@ -30,10 +31,10 @@ internal fun PlayerControlsOverlay(
     val uiState = state.uiState
     val supportsPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
     val activeError = playerOverlayErrorMessage(uiState)
-    Box(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         if (uiState.local.isLocked) {
             PlayerLockedControls(uiState, state.unlockPillVisible, chrome.onToggleLock, activeError)
-            return@Box
+            return@BoxWithConstraints
         }
 
         val waitingLabel = playerWaitingLabel(uiState, activeError)
@@ -46,12 +47,15 @@ internal fun PlayerControlsOverlay(
             uiState, chrome.onBackClick, chrome.onToggleLock, chrome.onRequestPip,
             chrome.onOpenSettingsSheet, chrome.onCycleOrientationLock, showChrome, supportsPip && activeError == null,
         )
-        PlayerPlayButtonOverlay(uiState, transport.onTogglePlayPause, activeError, waitingLabel, showChrome)
+        val compact = maxHeight < 264.dp
+        val inlineBuffering = uiState.bufferingPlayback && showTransport && !state.scrubbing
+        val fitsCenter = maxHeight >= if (uiState.local.isFullscreen) 280.dp else 200.dp
+        val centerControls = fitsCenter && (waitingLabel == null || inlineBuffering)
+        PlayerTransportOverlay(
+            uiState, transport, compact, showTransport && centerControls && !state.scrubbing,
+        )
         PlayerTimelineOverlay(
-            uiState, state.scrubbingPreviewFrame, transport.onTogglePlayPause, transport.onScrubStart,
-            transport.onScrubPositionChange, transport.onScrubCommit, transport.onOpenSpeedSheet,
-            transport.onOpenQualitySheet, transport.onToggleFullscreen, state.progressStateFlow,
-            transport.onScrubCancel, transport.onOpenAbLoopSheet, showTransport,
+            state, transport, showPlayButton = !centerControls, showChrome = showTransport,
             onHeightChanged = { timelineHeightPx = it },
         )
 
@@ -67,7 +71,7 @@ internal fun PlayerControlsOverlay(
             activeError, showChrome, timelineHeight,
         )
 
-        PlayerWaitingOverlay(waitingLabel)
+        PlayerWaitingOverlay(waitingLabel.takeUnless { inlineBuffering })
         PlayerErrorOverlay(
             uiState = uiState,
             onRetry = errors.onRetry,

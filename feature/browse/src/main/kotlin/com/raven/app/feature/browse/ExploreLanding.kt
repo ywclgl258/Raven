@@ -1,7 +1,10 @@
 package com.raven.app.feature.browse
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -15,14 +18,18 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFilterChip
-import com.raven.app.core.designsystem.component.RavenGroupedRow
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.component.ravenHorizontalEdgeFade
+import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.model.SiteSectionSpec
 
 @Composable
@@ -66,18 +73,20 @@ private fun ExploreLanding(
             RavenReselectScrollEffect(scrollState)
             LazyColumn(
                 state = scrollState,
-                contentPadding = PaddingValues(bottom = 20.dp),
+                contentPadding = PaddingValues(top = 8.dp, bottom = RavenSpacing.PageBottom + 72.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (state.interests.cards.isNotEmpty()) interestShelf(state, navigator, onManageInterests)
+                if (state.canBrowseFeed) item(key = "browse") {
+                    DiscoveryActions(actions.onOpenResults) {
+                        overlays.activeSheet = if (state.supportsAdvancedFilters) ExploreSheetKind.ADVANCED else ExploreSheetKind.DATE
+                    }
+                }
                 if (state.directorySections.isNotEmpty()) item(key = "directories") {
                     DiscoveryDirectories(state.directorySections) { navigator.openSiteDirectory(site.id, it.id) }
                 }
-                if (state.canBrowseFeed) item(key = "feeds") {
-                    val action = if (state.supportsAdvancedFilters) ExploreSheetKind.ADVANCED else ExploreSheetKind.DATE
-                    DiscoveryChannels(state, { filters.onSelectSection(it) }, actions.onOpenResults) {
-                        overlays.activeSheet = action
-                    }
+                if (state.interests.cards.isNotEmpty()) interestShelf(state, navigator, onManageInterests)
+                if (state.canBrowseFeed && state.availableSections.isNotEmpty()) item(key = "feeds") {
+                    BrowseChannels(state.availableSections, state.channelAccess, "explore_channel_", filters.onSelectSection)
                 }
                 if (state.interests.cards.isEmpty()) interestShelf(state, navigator, onManageInterests)
             }
@@ -134,21 +143,61 @@ private fun DiscoveryDirectories(entries: List<SiteSectionSpec>, onOpen: (SiteSe
 }
 
 @Composable
-private fun DiscoveryChannels(
-    state: ExploreUiState,
+private fun DiscoveryActions(onBrowse: () -> Unit, onFilter: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        RavenPrimaryButton(
+            text = "浏览作品",
+            onClick = onBrowse,
+            modifier = Modifier.weight(1f).testTag("explore_browse_all"),
+            leadingIcon = RavenIcons.Outlined.GridView,
+            maxLines = 2,
+        )
+        RavenSecondaryButton(
+            text = "筛选作品",
+            onClick = onFilter,
+            modifier = Modifier.weight(1f).testTag("explore_filter_works"),
+            leadingIcon = RavenIcons.Outlined.Tune,
+            maxLines = 2,
+        )
+    }
+}
+
+@Composable
+internal fun BrowseChannels(
+    entries: List<SiteSectionSpec>,
+    access: ChannelAccess,
+    tagPrefix: String,
     onOpen: (SiteSectionSpec) -> Unit,
-    onBrowseAll: () -> Unit,
-    onFilter: () -> Unit,
 ) {
     Column {
-        RavenSectionHeader(title = "分类与栏目", actionLabel = "筛选作品", onActionClick = onFilter)
-        RavenGroupedSection(modifier = Modifier.padding(horizontal = 16.dp)) {
-            val entries = state.availableSections
-            if (entries.isEmpty()) RavenGroupedRow("浏览作品", showChevron = true, onClick = onBrowseAll)
-            entries.forEachIndexed { index, spec ->
-                val locked = if (spec.accountList != null) state.channelAccess.isLocked(spec) else spec.requiresAuth
-                SiteChannelRow(spec, index, locked, "explore_channel_", title = spec.channelLabel, onOpen = onOpen)
+        RavenSectionHeader(title = "分类与栏目")
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            val split = entries.size >= 4 && maxWidth >= 552.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val groups = if (split) entries.chunked((entries.size + 1) / 2) else listOf(entries)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                groups.forEach { sections ->
+                    DirectoryColumn(sections, access, tagPrefix, onOpen, Modifier.weight(1f))
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun DirectoryColumn(
+    sections: List<SiteSectionSpec>,
+    access: ChannelAccess,
+    tagPrefix: String,
+    onOpen: (SiteSectionSpec) -> Unit,
+    modifier: Modifier,
+) {
+    RavenGroupedSection(modifier) {
+        sections.forEachIndexed { index, spec ->
+            val locked = if (spec.accountList != null) access.isLocked(spec) else spec.requiresAuth
+            SiteChannelRow(spec, index, locked, tagPrefix, title = spec.channelLabel, onOpen = onOpen)
         }
     }
 }

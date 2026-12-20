@@ -30,9 +30,9 @@ internal class PlayerTransport(
         if (wasPlaying) session.activeTarget.value?.let(progressPolicy::persistAsync)
     }
 
-    fun seekTo(positionMs: Long) {
+    fun seekTo(positionMs: Long, exact: Boolean = false) {
         if (playback.state.value.isEnded) queue.clearCountdown()
-        seek { playback.seekTo(positionMs) }
+        seek { if (exact) playback.seekPrecisely(positionMs) else playback.seekTo(positionMs) }
     }
 
     fun seekBy(deltaMs: Long) = seek { playback.seekBy(deltaMs) }

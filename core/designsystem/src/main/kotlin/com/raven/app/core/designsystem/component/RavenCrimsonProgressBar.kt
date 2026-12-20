@@ -3,16 +3,16 @@ package com.raven.app.core.designsystem.component
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.progressSemantics
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -37,29 +37,22 @@ fun RavenCrimsonProgressBar(
             snap()
         } else {
             tween(
-                durationMillis = 220,
+                durationMillis = RavenMotion.NAV_TRANSITION_DURATION_MS,
                 easing = RavenMotion.HarmonyDecelerationEasing,
             )
         },
         label = "ravenCrimsonProgress",
     )
-    Box(
+    Spacer(
         modifier = modifier
+            .fillMaxWidth()
             .height(trackHeight)
             .progressSemantics(clamped)
-            .background(colors.inkPrimary.copy(alpha = 0.22f)),
-    ) {
-        if (clamped > 0f || animatedFraction.value > 0.002f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(trackHeight)
-                    .graphicsLayer {
-                        scaleX = animatedFraction.value.coerceIn(0f, 1f)
-                        transformOrigin = TransformOrigin(0f, 0.5f)
-                    }
-                    .background(colors.crimson),
-            )
-        }
-    }
+            .drawBehind {
+                val width = size.width * animatedFraction.value.coerceIn(0f, 1f)
+                val start = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
+                drawRect(colors.inkPrimary, alpha = 0.22f)
+                drawRect(colors.crimson, topLeft = Offset(start, 0f), size = Size(width, size.height))
+            },
+    )
 }

@@ -125,9 +125,9 @@ internal fun PlayerAbLoopSheet(
             // P1-V7: Built-in play/pause + ±1s / ±5s nudge controls so A/B points can be tuned in one sheet.
             RavenGroupedSection(title = "当前进度微调 · $currentLabel") {
                 RavenGroupedRow(
-                    title = if (uiState.isPlaying) "暂停播放" else "继续播放",
+                    title = if (uiState.showPauseAction) "暂停播放" else "继续播放",
                     value = currentLabel,
-                    icon = if (uiState.isPlaying) RavenIcons.Filled.Pause else RavenIcons.Filled.PlayArrow,
+                    icon = if (uiState.showPauseAction) RavenIcons.Filled.Pause else RavenIcons.Filled.PlayArrow,
                     onClick = onTogglePlayPause,
                 )
                 RavenGroupedDivider()

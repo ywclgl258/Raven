@@ -49,6 +49,7 @@ internal fun ChapterPickerHeader(
     filter: ChapterFilter,
     onFilter: (ChapterFilter) -> Unit,
     visibleCount: Int,
+    onLocate: (() -> Unit)?,
     onSelect: (MediaItem) -> Unit,
 ) {
     val canJump = chapters.size > 24
@@ -68,7 +69,7 @@ internal fun ChapterPickerHeader(
     ) {
         ChapterPickerTitleRow(
             title, summary, readState, onOpenNextUnread?.takeIf { chapters.isNotEmpty() },
-            ascending, onToggleAscending,
+            ascending, onToggleAscending, onLocate,
         )
         if (canJump && jumping) {
             ChapterJumpBar(chapters, onSelect, onDismiss = { jumping = false })
@@ -98,6 +99,7 @@ private fun ChapterPickerTitleRow(
     onOpenNextUnread: ((MediaItem) -> Unit)?,
     ascending: Boolean,
     onToggleAscending: () -> Unit,
+    onLocate: (() -> Unit)?,
 ) {
     val colors = LocalRavenColors.current
     Row(
@@ -119,6 +121,9 @@ private fun ChapterPickerTitleRow(
                 style = MaterialTheme.typography.labelMedium.tabular(),
                 color = colors.inkSecondary,
             )
+        }
+        if (onLocate != null) {
+            RavenCompactActionPill("定位当前", onLocate, Modifier.testTag("chapter_locate_current"))
         }
         if (onOpenNextUnread != null) {
             val next = readState.nextUnreadChapter

@@ -1,5 +1,8 @@
 package com.raven.app.core.designsystem.component
 
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -13,31 +16,25 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -59,7 +56,6 @@ import com.raven.app.core.designsystem.theme.RavenGlassVariant
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.ravenSpringPress
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Unified centered floating G2 dock (`32.dp`) with `5.dp` inset -> concentric `27.dp` active pill. */
@@ -67,7 +63,6 @@ internal val FloatingNavCapsuleShape = RavenContinuousRoundedShape(32.dp)
 internal val FloatingNavTrackInset: Dp = 5.dp
 internal val FloatingNavSelectionShape = RavenContinuousRoundedShape(27.dp)
 internal val FloatingNavMaxWidth: Dp = 420.dp
-private const val DOCK_LENS_GLIDE_SECONDS: Float = 0.115f
 
 @Immutable
 internal data class NavSelectionLensVisuals(
@@ -116,43 +111,6 @@ internal fun rememberNavSelectionLensVisuals(
     }
 }
 
-@Stable
-private class FloatingNavLensState(initialIndex: Float) {
-    val indexState = mutableFloatStateOf(initialIndex)
-    var isAnimating by mutableStateOf(false)
-}
-
-@Composable
-private fun rememberFloatingNavLensState(selectedIndex: Int, motionReduced: Boolean): FloatingNavLensState {
-    val target = selectedIndex.toFloat()
-    val state = remember { FloatingNavLensState(target) }
-    LaunchedEffect(target, motionReduced) {
-        val start = state.indexState.floatValue
-        if (motionReduced || abs(target - start) < 0.001f) {
-            state.indexState.floatValue = target
-            state.isAnimating = false
-            return@LaunchedEffect
-        }
-        state.isAnimating = true
-        try {
-            var elapsed = 0f
-            var lastNanos = withFrameNanos { it }
-            while (elapsed < DOCK_LENS_GLIDE_SECONDS) {
-                val nowNanos = withFrameNanos { it }
-                val dt = (((nowNanos - lastNanos).coerceAtLeast(0L)) / 1_000_000_000f).coerceAtMost(1f / 60f)
-                lastNanos = nowNanos
-                elapsed = (elapsed + dt).coerceAtMost(DOCK_LENS_GLIDE_SECONDS)
-                val eased = RavenMotion.FluidEaseOut.transform(elapsed / DOCK_LENS_GLIDE_SECONDS)
-                state.indexState.floatValue = start + (target - start) * eased
-            }
-            state.indexState.floatValue = target
-        } finally {
-            state.isAnimating = false
-        }
-    }
-    return state
-}
-
 @Composable
 internal fun RavenFloatingNavigationBar(
     interactive: Boolean,
@@ -168,10 +126,13 @@ internal fun RavenFloatingNavigationBar(
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val indicatorBorder = resolveNavActiveIndicatorBorderColor(colors, reduceTransparency)
     val lensVisuals = rememberNavSelectionLensVisuals(colors, reduceTransparency, indicatorBorder, darkTheme)
-    val selectedIconColor = if (reduceTransparency) colors.inkPrimary else colors.crimson
     val unselectedColor = if (!reduceTransparency && darkTheme) colors.inkPrimary.copy(alpha = 0.80f) else colors.inkSecondary
-    val selectedIndex = RavenTopDestination.entries.indexOf(currentDestination).coerceAtLeast(0)
-    val lensState = rememberFloatingNavLensState(selectedIndex, motionReduced)
+    val selectedIndex = currentDestination.ordinal
+    val lens = updateTransition(selectedIndex, label = "dockSelection")
+    val position = lens.animateFloat(
+        transitionSpec = { if (motionReduced) snap() else RavenMotion.navTransitionSpec() },
+        label = "dockPosition",
+    ) { it.toFloat() }
     Box(
         modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
@@ -180,7 +141,7 @@ internal fun RavenFloatingNavigationBar(
             modifier = modifier
                 .widthIn(max = FloatingNavMaxWidth)
                 .fillMaxWidth()
-                .ravenMotionFrameRate(active = !motionReduced && lensState.isAnimating, withLayer = false),
+                .ravenMotionFrameRate(active = !motionReduced && lens.isRunning, withLayer = false),
             variant = RavenGlassVariant.Regular,
             tier = RavenMaterialTier.THICK,
             shape = FloatingNavCapsuleShape,
@@ -191,15 +152,13 @@ internal fun RavenFloatingNavigationBar(
             val veilModifier = if (reduceTransparency) {
                 Modifier
             } else {
-                Modifier.background(if (darkTheme) colors.canvas.copy(alpha = 0.48f) else colors.surface1.copy(alpha = 0.36f))
+                Modifier.background(colors.frostedSurfaceOverlay)
             }
             Box(Modifier.fillMaxWidth().then(veilModifier).padding(FloatingNavTrackInset)) {
                 FloatingNavLensTrack(
                     slotCount = RavenTopDestination.entries.size,
-                    selectedIndex = selectedIndex,
-                    animatedIndex = { lensState.indexState.floatValue },
+                    animatedIndex = { if (motionReduced) selectedIndex.toFloat() else position.value },
                     isRtl = isRtl,
-                    motionReduced = motionReduced,
                     lensVisuals = lensVisuals,
                 )
                 Row(
@@ -209,7 +168,7 @@ internal fun RavenFloatingNavigationBar(
                     RavenTopDestination.entries.forEach { destination ->
                         RavenFloatingNavItem(
                             destination, destination == currentDestination, badges[destination] ?: 0,
-                            interactive, indicatorBorder, selectedIconColor, unselectedColor,
+                            interactive, indicatorBorder, unselectedColor,
                         ) { onDestinationSelected(destination) }
                     }
                 }
@@ -221,10 +180,8 @@ internal fun RavenFloatingNavigationBar(
 @Composable
 private fun BoxScope.FloatingNavLensTrack(
     slotCount: Int,
-    selectedIndex: Int,
     animatedIndex: () -> Float,
     isRtl: Boolean,
-    motionReduced: Boolean,
     lensVisuals: NavSelectionLensVisuals,
 ) {
     Box(
@@ -234,13 +191,12 @@ private fun BoxScope.FloatingNavLensTrack(
                 val count = slotCount.coerceAtLeast(1)
                 val slotWidthPx = (constraints.maxWidth.toFloat() / count).roundToInt().coerceAtLeast(0)
                 val placeable = measurable.measure(Constraints.fixed(slotWidthPx, constraints.maxHeight))
+                val stride = (constraints.maxWidth - slotWidthPx).toFloat() / (count - 1).coerceAtLeast(1)
                 layout(constraints.maxWidth, constraints.maxHeight) {
-                    placeable.placeRelative(0, 0)
+                    placeable.placeRelativeWithLayer(0, 0) {
+                        translationX = (if (isRtl) -stride else stride) * animatedIndex()
+                    }
                 }
-            }
-            .graphicsLayer {
-                val idx = if (motionReduced) selectedIndex.toFloat() else animatedIndex()
-                translationX = (if (isRtl) -1f else 1f) * size.width * idx
             }
             .clip(FloatingNavSelectionShape)
             .background(lensVisuals.fill, FloatingNavSelectionShape)
@@ -255,7 +211,6 @@ private fun RowScope.RavenFloatingNavItem(
     badgeCount: Int,
     interactive: Boolean,
     indicatorBorder: Color,
-    selectedIconColor: Color,
     unselectedColor: Color,
     onSelect: () -> Unit,
 ) {
@@ -270,29 +225,37 @@ private fun RowScope.RavenFloatingNavItem(
             .ravenNavItemModifier(destination, selected, interactive, NavigationSuiteType.NavigationBar, indicatorBorder)
             .ravenFocusRing(focused = isFocused, shape = FloatingNavSelectionShape, enabled = interactive)
             .ravenSpringPress(interactionSource = interaction, enabled = interactive)
-            .selectable(selected = selected, interactionSource = interaction, indication = null, role = Role.Tab) {
-                if (interactive) {
-                    if (!selected) feedback.perform(RavenFeedbackEffect.TAB_SWITCH)
-                    onSelect()
-                }
+            .selectable(selected, interaction, indication = null, enabled = interactive, role = Role.Tab) {
+                if (!selected) feedback.perform(RavenFeedbackEffect.TAB_SWITCH)
+                onSelect()
             }
-            .padding(vertical = 5.dp),
+            .padding(vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
     ) {
-        CompositionLocalProvider(LocalContentColor provides if (selected) selectedIconColor else unselectedColor) {
-            BadgedBox(
-                badge = {
-                    if (badgeCount > 0) {
-                        RavenPopBadge(count = badgeCount, containerColor = colors.crimsonFill, contentColor = colors.onCrimsonFill)
-                    }
-                },
-            ) {
+        CompositionLocalProvider(LocalContentColor provides if (selected) colors.crimson else unselectedColor) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 RavenNavDestinationIcon(destination, selected, NavigationSuiteType.NavigationBar, indicatorBorder)
+                if (badgeCount > 0) {
+                    RavenPopBadge(count = badgeCount, modifier = Modifier.offset(y = (-3).dp).fitDockBadge())
+                }
             }
         }
         CompositionLocalProvider(LocalContentColor provides if (selected) colors.inkPrimary else unselectedColor) {
             RavenNavDestinationLabel(destination.label, selected)
+        }
+    }
+}
+
+/** Fit the complete count beside the icon without pushing the label down at large font scales. */
+private fun Modifier.fitDockBadge() = layout { measurable, constraints ->
+    val badge = measurable.measure(constraints.copy(maxWidth = Constraints.Infinity))
+    val scale = minOf(1f, constraints.maxWidth.toFloat() / badge.width, 24.dp.toPx() / badge.height)
+    layout((badge.width * scale).roundToInt(), (badge.height * scale).roundToInt()) {
+        badge.placeWithLayer(0, 0) {
+            transformOrigin = TransformOrigin(0f, 0f)
+            scaleX = scale
+            scaleY = scale
         }
     }
 }

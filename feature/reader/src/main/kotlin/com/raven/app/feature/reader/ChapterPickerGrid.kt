@@ -22,9 +22,7 @@ import com.raven.app.core.model.MediaItem
 
 @Composable
 internal fun ColumnScope.ChapterPickerGrid(
-    currentChapterId: String,
-    currentChapterUrl: String,
-    currentChapterHints: List<String>,
+    currentChapterId: String?,
     onSelect: (MediaItem) -> Unit,
     fillAvailableHeight: Boolean,
     readState: ChapterPickerReadState,
@@ -49,15 +47,9 @@ internal fun ColumnScope.ChapterPickerGrid(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         gridItems(ordered, key = { it.id }) { chapter ->
-            val selected = isMatchingSerialChapter(
-                chapter = chapter,
-                currentChapterId = currentChapterId,
-                currentChapterUrl = currentChapterUrl,
-                hints = currentChapterHints,
-            )
             GalleryChapterTile(
                 title = chapter.chapterRestriction?.let { "$it · ${chapter.title}" } ?: chapter.title,
-                selected = selected,
+                selected = chapter.id == currentChapterId,
                 progress = readState.progressByMediaId[chapter.id],
                 downloaded = readState.isDownloaded(chapter.id),
                 onClick = { onSelect(chapter) },
@@ -72,9 +64,7 @@ internal fun ColumnScope.ChapterPickerContent(
     chapters: List<MediaItem>,
     loading: Boolean,
     error: String?,
-    currentChapterId: String,
-    currentChapterUrl: String,
-    currentChapterHints: List<String>,
+    currentChapterId: String?,
     onSelect: (MediaItem) -> Unit,
     onRefresh: () -> Unit,
     fillAvailableHeight: Boolean,
@@ -83,6 +73,7 @@ internal fun ColumnScope.ChapterPickerContent(
     ordered: List<MediaItem>,
     gridState: LazyGridState,
     filter: ChapterFilter,
+    onShowAll: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
     when {
@@ -106,6 +97,8 @@ internal fun ColumnScope.ChapterPickerContent(
         )
         ordered.isEmpty() -> RavenEmptyState(
             title = "无匹配章节",
+            actionLabel = "显示全部章节",
+            onActionClick = onShowAll,
             message = when (filter) {
                 ChapterFilter.UNREAD -> "全部章节都已读完，可切换到「已读」或「全部」查看。"
                 ChapterFilter.READ -> "还没有已读完的章节，继续阅读后这里会自动标记。"
@@ -115,7 +108,7 @@ internal fun ColumnScope.ChapterPickerContent(
             modifier = Modifier.fillMaxWidth(),
         )
         else -> ChapterPickerGrid(
-            currentChapterId, currentChapterUrl, currentChapterHints, onSelect,
+            currentChapterId, onSelect,
             fillAvailableHeight, readState, onLongSelect, ordered, gridState,
         )
     }

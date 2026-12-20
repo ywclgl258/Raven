@@ -3,11 +3,8 @@ package com.raven.app.feature.reader
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -44,13 +41,11 @@ class ReaderPageSliderDirectionTest {
                     RavenTheme {
                         CompositionLocalProvider(LocalLayoutDirection provides appDirection) {
                             ReaderPageSlider(
-                                onScrubPreview = {},
-                                onScrubCommit = { current.intValue = it },
-                                pages = pages, currentPage = current.intValue, totalPages = pages.last(),
-                                maxIdx = pages.lastIndex, currentIdx = pages.indexOf(current.intValue),
-                                scrubInteractions = remember { MutableInteractionSource() },
-                                displayPage = current.intValue, isScrubbingState = remember { mutableStateOf(false) },
-                                scrubIndexState = remember { mutableIntStateOf(1) }, isRtl = rtl,
+                                scrub = rememberPageScrub(
+                                    current.intValue, pages.last(), { current.intValue = it }, pages,
+                                ),
+                                isRtl = rtl,
+                                onJumpToPage = { current.intValue = it },
                             )
                         }
                     }

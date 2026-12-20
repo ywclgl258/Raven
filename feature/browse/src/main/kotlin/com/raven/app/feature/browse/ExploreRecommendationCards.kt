@@ -1,11 +1,11 @@
 package com.raven.app.feature.browse
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
@@ -31,11 +30,14 @@ import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenCoverFrame
+import com.raven.app.core.designsystem.component.RavenPosterOverlay
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
+import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.model.LibraryTagPreference
@@ -65,7 +67,11 @@ internal fun ExploreTasteProfileCard(
             onClick = { expanded = !expanded },
             modifier = Modifier.fillMaxWidth(),
         )
-        if (expanded) {
+        AnimatedVisibility(
+            visible = expanded,
+            enter = RavenMotion.sectionExpandEnter(LocalMotionReduced.current),
+            exit = RavenMotion.sectionExpandExit(LocalMotionReduced.current),
+        ) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 tags.forEach { entry ->
                     RavenFilterChip(
@@ -137,7 +143,7 @@ internal fun ExploreRecommendationGridCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 9.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
@@ -149,8 +155,8 @@ internal fun ExploreRecommendationGridCard(
             )
             Text(
                 text = card.reason,
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.crimson,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -165,28 +171,14 @@ private fun RecommendationCardPoster(card: SmartRecommendationCard) {
     RavenCoverFrame(
         siteId = card.item.siteId,
         url = card.item.coverUrl,
-        contentDescription = card.item.title,
+        contentDescription = null,
         coverAspectRatio = card.item.coverAspectRatio,
         defaultRatio = card.item.recommendationCoverRatio(),
         modifier = Modifier
             .fillMaxWidth()
             .background(colors.surface2),
     ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(6.dp)
-                .clip(RavenShapes.PillShape)
-                .background(colors.canvas.copy(alpha = 0.78f))
-                .padding(horizontal = 7.dp, vertical = 3.dp),
-        ) {
-            Text(
-                text = card.siteLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.inkPrimary,
-                maxLines = 1,
-            )
-        }
+        RavenPosterOverlay(badge = card.siteLabel)
     }
 }
 

@@ -1,9 +1,12 @@
 package com.raven.app.feature.browse
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
+import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
@@ -38,7 +41,10 @@ class RecommendationScreenshotTest : RavenScreenshotTest() {
             card(1).performClick()
             assertEquals(cards[1].item, opened)
         }) {
-            ExploreRecommendationSection(uiState, onOpenMedia = { opened = it }, onRefresh = {}, onAdjustTag = { _, _ -> })
+            ExploreRecommendationSection(
+                uiState, onOpenMedia = { opened = it }, onRefresh = {}, onAdjustTag = { _, _ -> },
+                modifier = Modifier.background(LocalRavenColors.current.canvas),
+            )
         }
     }
 }

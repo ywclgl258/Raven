@@ -35,6 +35,7 @@ internal fun PlayerWindowLayout(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWideLayout = maxWidth >= 840.dp
         if (isWideLayout) {
+            val detailWidth = (maxWidth * 0.34f).coerceIn(320.dp, 440.dp)
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -42,7 +43,7 @@ internal fun PlayerWindowLayout(
             ) {
                 BoxWithConstraints(
                     modifier = Modifier
-                        .weight(1.35f)
+                        .weight(1f)
                         .fillMaxHeight()
                         .background(colors.canvas),
                     contentAlignment = Alignment.Center,
@@ -63,7 +64,7 @@ internal fun PlayerWindowLayout(
                 detailPaneContent(
                     true,
                     Modifier
-                        .weight(1f)
+                        .width(detailWidth)
                         .fillMaxHeight(),
                 )
             }

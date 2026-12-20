@@ -158,7 +158,7 @@ internal fun ExploreGalleryGrid(
 }
 
 @Composable
-private fun ExploreGridFrame(
+internal fun ExploreGridFrame(
     isLoadingMore: Boolean,
     paginationError: String?,
     hasMore: Boolean,

@@ -72,11 +72,7 @@ internal fun GalleryDetailChapterPicker(
         chapters = uiState.chapters,
         loading = uiState.chaptersLoading,
         error = uiState.chaptersError,
-        current = ChapterPickerCurrentTarget(
-            currentChapterId = detail.item.id,
-            currentChapterUrl = detail.item.extra["chapterUrl"].orEmpty(),
-            currentChapterHints = serialChapterHints(detail.item),
-        ),
+        current = detail.item.chapterTarget(),
         onSelect = onSelect,
         onLongSelect = onLongSelect,
         onRefresh = onRefresh,

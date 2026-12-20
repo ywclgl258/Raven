@@ -16,6 +16,8 @@ internal class PlayerViewportSnapshot(
 
 /** 播放控制、进度与锁屏。 */
 internal class PlayerViewportTransportActions(
+    val currentPlaybackPositionMs: () -> Long,
+    val seekByConfiguredStep: (Boolean) -> Unit,
     val togglePlayPause: () -> Unit,
     val requestSeekPreviewFrame: (Long) -> Unit,
     val clearSeekPreviewFrame: () -> Unit,
@@ -76,6 +78,8 @@ internal fun playerViewportActions(viewModel: PlayerViewModel) = PlayerViewportA
         playbackDiagnostics = viewModel.playbackExtras::playbackDiagnostics,
     ),
     transport = PlayerViewportTransportActions(
+        currentPlaybackPositionMs = viewModel::currentPlaybackPositionMs,
+        seekByConfiguredStep = viewModel::seekByConfiguredStep,
         togglePlayPause = viewModel::togglePlayPause,
         requestSeekPreviewFrame = viewModel::requestSeekPreviewFrame,
         clearSeekPreviewFrame = viewModel::clearSeekPreviewFrame,

@@ -156,6 +156,8 @@ interface PlayerPlaybackTransport {
 
     fun seekTo(positionMs: Long)
 
+    fun seekPrecisely(positionMs: Long) = seekTo(positionMs)
+
     fun seekBy(deltaMs: Long)
 
     fun setPlaybackSpeed(speed: Float)

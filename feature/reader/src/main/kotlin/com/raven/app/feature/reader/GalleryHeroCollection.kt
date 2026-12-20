@@ -112,7 +112,7 @@ private fun offlineActionItem(
     uiState: GalleryDetailUiState,
     onOpenDownloadSheet: () -> Unit,
 ): RavenDetailActionItem? {
-    if (uiState.isLocal) return null
+    if (uiState.isLocal || (uiState.offerAlternative && uiState.activeDownload == null && !uiState.canOpenOffline)) return null
     val isDownloaded = uiState.isOfflineComplete ||
         uiState.activeDownload?.status == DownloadStatus.COMPLETED
     return RavenDetailActionItem(

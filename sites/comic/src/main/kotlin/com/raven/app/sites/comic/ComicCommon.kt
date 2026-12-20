@@ -12,6 +12,11 @@ internal fun ComicLanguage.languageKeys(): List<String> = when (this) {
     ComicLanguage.CHINESE_AND_JAPANESE -> listOf("chinese", "japanese")
 }
 
+internal fun MutableMap<String, String>.markRestrictedChapter(label: String = "本章受限") {
+    put("accessLabel", label)
+    put("chapterRestricted", "true")
+}
+
 internal fun SiteHttpResponse.throwIfNotSuccessful(siteId: SiteId, siteName: String) {
     if (isSuccessful) return
     when (code) {

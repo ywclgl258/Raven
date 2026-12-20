@@ -106,6 +106,7 @@ data class SearchUiState(
     val lastSavedSearchNotice: String? = null,
     internal val singleSiteConnectionIssue: Boolean = false,
     internal val resolvingSites: Boolean = false,
+    internal val browseOnly: Boolean = false,
     internal val hasExplicitSearchLanguage: Boolean = false,
 ) {
     val effectiveMediaKind: MediaKind? get() = mediaKind ?: activeSite?.primaryKind

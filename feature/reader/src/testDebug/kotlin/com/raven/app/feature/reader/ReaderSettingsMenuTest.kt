@@ -138,7 +138,7 @@ class ReaderSettingsMenuTest {
                     ReaderScreenSheets(state, actions) {}
                 }
             }
-            compose.onNodeWithText(label(R.string.reader_thumbnails)).assertDoesNotExist()
+            compose.onNodeWithText(label(R.string.reader_thumbnails)).assertIsDisplayed()
             compose.onNodeWithText("亮度/翻页").assertDoesNotExist()
             compose.onNodeWithText("书签").assertDoesNotExist()
             assertTrue(requests.isEmpty())
@@ -146,9 +146,8 @@ class ReaderSettingsMenuTest {
             compose.onNodeWithText(label(R.string.reader_chapter_comments_empty)).assertIsDisplayed()
             assertEquals(listOf(item.url), requests)
             compose.onNodeWithText("关闭").performClick()
-            compose.onNodeWithText("更多设置").performClick()
-            compose.onNodeWithText("作品评论").assertDoesNotExist()
             compose.onNodeWithText(label(R.string.reader_thumbnails)).performClick()
+            compose.onNodeWithText("作品评论").assertDoesNotExist()
             compose.onNodeWithTag(ReaderTestTags.READER_THUMBNAILS_SHEET).assertIsDisplayed()
             compose.onNodeWithContentDescription("返回阅读设置").performClick()
             compose.onNodeWithText(label(R.string.reader_bookmarks)).performClick()

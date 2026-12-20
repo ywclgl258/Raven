@@ -26,7 +26,6 @@ import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
-import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.model.ReaderTopAction
 
 @Composable
@@ -124,8 +123,8 @@ internal fun BoxScope.ReaderTopChrome(
     val colors = LocalRavenColors.current
     AnimatedVisibility(
         visible = uiState.chromeVisible,
-        enter = RavenMotion.mediaChromeEnter(motionReduced),
-        exit = RavenMotion.mediaChromeExit(motionReduced),
+        enter = readerChromeEnter(motionReduced, top = true),
+        exit = readerChromeExit(motionReduced, top = true),
         modifier = Modifier
             .align(Alignment.TopCenter)
             .fillMaxWidth()

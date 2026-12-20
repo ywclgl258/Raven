@@ -14,7 +14,7 @@ fun PlayerSessionController.pause() = engine.pause()
 
 fun PlayerSessionController.togglePlayPause() = engine.togglePlayPause()
 
-fun PlayerSessionController.seekTo(positionMs: Long) = engine.seekTo(positionMs)
+fun PlayerSessionController.seekTo(positionMs: Long, exact: Boolean = false) = engine.seekTo(positionMs, exact)
 
 fun PlayerSessionController.seekBy(deltaMs: Long) = engine.seekBy(deltaMs)
 

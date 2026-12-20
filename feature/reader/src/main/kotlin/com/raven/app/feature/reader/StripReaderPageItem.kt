@@ -35,6 +35,7 @@ internal fun StripReaderPageItem(
     colorFilter: ColorFilter?,
     autoTrim: NormalizedCropRect,
     onRetry: () -> Unit,
+    statusModifier: Modifier,
     modifier: Modifier = Modifier,
     canvasBackground: Color = LocalRavenColors.current.canvas,
 ) {
@@ -55,33 +56,31 @@ internal fun StripReaderPageItem(
             .clipToBounds(),
         contentAlignment = Alignment.Center,
     ) {
-        when {
-            loadedPage?.bitmap != null -> {
-                val source = remember(loadedPage, autoTrim) {
-                    autoTrim.toSourceBounds(loadedPage.pixelWidth, loadedPage.pixelHeight)
-                }
-                ReaderPageImage(
-                    page = loadedPage,
-                    pageNumber = pageNumber,
-                    source = source,
-                    contentScale = ContentScale.FillWidth,
-                    colorFilter = colorFilter,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = cropFactor
-                            scaleY = cropFactor
-                        },
-                )
+        if (loadedPage?.bitmap != null) {
+            val source = remember(loadedPage, autoTrim) {
+                autoTrim.toSourceBounds(loadedPage.pixelWidth, loadedPage.pixelHeight)
             }
-            errorMessage != null -> {
+            ReaderPageImage(
+                page = loadedPage,
+                pageNumber = pageNumber,
+                source = source,
+                contentScale = ContentScale.FillWidth,
+                colorFilter = colorFilter,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = cropFactor
+                        scaleY = cropFactor
+                    },
+            )
+        } else Box(statusModifier) {
+            if (errorMessage != null) {
                 ReaderPageErrorCard(
                     pageNumber = pageNumber,
                     message = errorMessage,
                     onRetry = onRetry,
                 )
-            }
-            else -> {
+            } else {
                 ReaderPageLoadingIndicator(pageNumber = pageNumber)
             }
         }

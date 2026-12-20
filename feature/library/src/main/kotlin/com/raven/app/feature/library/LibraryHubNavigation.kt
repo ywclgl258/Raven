@@ -70,10 +70,11 @@ internal fun ColumnScope.LibraryHubPanes(
 ) {
     RavenListDetailLayout(
         modifier = Modifier.weight(1f),
+        compactList = true,
         listPane = {
             LazyColumn(
                 modifier = Modifier.fillMaxSize().testTag("library_hub_section_list"),
-                contentPadding = PaddingValues(12.dp),
+                contentPadding = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 104.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(LibraryHubTab.entries, key = { it.name }, contentType = { "section" }) { tab ->
@@ -82,6 +83,9 @@ internal fun ColumnScope.LibraryHubPanes(
                         selected = selectedTab == tab,
                         onClick = { onSelectTab(tab) },
                     )
+                }
+                if (siteId == null) item(key = "library_activity") {
+                    ActivityLinks(navigator, Modifier.padding(top = 8.dp))
                 }
             }
         },

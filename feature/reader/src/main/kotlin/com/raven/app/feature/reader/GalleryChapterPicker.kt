@@ -24,6 +24,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,13 +57,6 @@ import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.MediaItem
 
-/** 当前选中章节的匹配标识：详情页与阅读器共用同一套提示字段。 */
-internal data class ChapterPickerCurrentTarget(
-    val currentChapterId: String,
-    val currentChapterUrl: String,
-    val currentChapterHints: List<String>,
-)
-
 @Composable
 internal fun GalleryChapterPickerSection(
     chapters: List<MediaItem>,
@@ -84,15 +80,20 @@ internal fun GalleryChapterPickerSection(
     val ordered = remember(filtered, ascending) {
         if (ascending) filtered else filtered.asReversed()
     }
-    val currentIndex = remember(ordered, current.currentChapterId, current.currentChapterUrl, current.currentChapterHints) {
-        ordered.indexOfFirst { chapter ->
-            isMatchingSerialChapter(chapter, current.currentChapterId, current.currentChapterUrl, current.currentChapterHints)
-        }.coerceAtLeast(0)
+    val active = remember(chapters, current) { chapters.firstOrNull(current::matches) }
+    val currentIndex = remember(ordered, active) { active?.let { ordered.indexOf(it) } ?: -1 }
+    val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = currentIndex.coerceAtLeast(0))
+    val scope = rememberCoroutineScope()
+    val reduced = LocalMotionReduced.current
+    LaunchedEffect(currentIndex, filter, ascending) {
+        if (ordered.isNotEmpty()) gridState.scrollToItem(currentIndex.coerceAtLeast(0))
     }
-    val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = currentIndex)
-    // Keep the active chapter in view when switching filters or sort order, not only at first open.
-    LaunchedEffect(currentIndex, ordered.size) {
-        if (ordered.isNotEmpty()) gridState.scrollToItem(currentIndex)
+    val locate: () -> Unit = {
+        if (currentIndex < 0) {
+            filter = ChapterFilter.ALL
+        } else scope.launch {
+            if (reduced) gridState.scrollToItem(currentIndex) else gridState.animateScrollToItem(currentIndex)
+        }
     }
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -100,14 +101,15 @@ internal fun GalleryChapterPickerSection(
     ) {
         ChapterPickerHeader(
             chapters, loading, title, readState, onOpenNextUnread,
+            onLocate = locate.takeIf { fillAvailableHeight && active != null && chapters.size > 1 },
             ascending = ascending, onToggleAscending = { ascending = !ascending },
             filter = filter, onFilter = { filter = it }, visibleCount = ordered.size, onSelect = onSelect,
         )
 
         ChapterPickerContent(
-            chapters, loading, error, current.currentChapterId, current.currentChapterUrl, current.currentChapterHints,
+            chapters, loading, error, active?.id,
             onSelect, onRefresh, fillAvailableHeight, readState, onLongSelect, ordered,
-            gridState, filter,
+            gridState, filter, onShowAll = { filter = ChapterFilter.ALL },
         )
     }
 }
@@ -115,11 +117,37 @@ internal fun GalleryChapterPickerSection(
 /** 按原始目录定位，筛选、倒序和重名章节都不改变序号。 */
 @Composable
 internal fun ChapterJumpBar(chapters: List<MediaItem>, onSelect: (MediaItem) -> Unit, onDismiss: () -> Unit) {
+    ReaderPositionEditor(
+        count = chapters.size,
+        hint = stringResource(R.string.gallery_chapter_jump_hint, chapters.size),
+        action = stringResource(R.string.gallery_chapter_read),
+        cancel = stringResource(R.string.gallery_chapter_cancel_jump),
+        inputTag = "chapter_position", actionTag = "chapter_jump", cancelTag = "chapter_jump_cancel",
+        resolve = { raw -> raw.toIntOrNull()?.let { chapters.getOrNull(it - 1) } },
+        preview = { it.title },
+        onSelect = onSelect,
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+internal fun <T : Any> ReaderPositionEditor(
+    count: Int,
+    hint: String,
+    action: String,
+    cancel: String,
+    inputTag: String,
+    actionTag: String,
+    cancelTag: String,
+    resolve: (String) -> T?,
+    preview: @Composable (T) -> String,
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val input = rememberTextFieldState()
     val position = input.text.toString()
-    val target = position.toIntOrNull()?.let { chapters.getOrNull(it - 1) }
+    val target = resolve(position)
     val invalid = position.isNotEmpty() && target == null
-    val hint = stringResource(R.string.gallery_chapter_jump_hint, chapters.size)
     val colors = LocalRavenColors.current
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -145,7 +173,7 @@ internal fun ChapterJumpBar(chapters: List<MediaItem>, onSelect: (MediaItem) -> 
         ) {
             BasicTextField(
                 state = input,
-                modifier = Modifier.weight(1f).focusRequester(focus).testTag("chapter_position").semantics {
+                modifier = Modifier.weight(1f).focusRequester(focus).testTag(inputTag).semantics {
                     hintText = hint
                     if (invalid) error(hint)
                 },
@@ -156,30 +184,30 @@ internal fun ChapterJumpBar(chapters: List<MediaItem>, onSelect: (MediaItem) -> 
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
                 onKeyboardAction = { read() },
                 decorator = { edit ->
-                    ChapterPositionContent(position, target?.title, chapters.size, hint, edit)
+                    PositionContent(position, target?.let { preview(it) }, count, hint, edit)
                 },
             )
             RavenTextButton(
-                text = stringResource(R.string.gallery_chapter_read),
+                text = action,
                 onClick = read,
                 enabled = target != null,
                 size = RavenButtonSize.Small,
                 trailingIcon = RavenIcons.AutoMirrored.ArrowForward,
-                modifier = Modifier.testTag("chapter_jump"),
+                modifier = Modifier.testTag(actionTag),
             )
         }
         RavenIconButton(
             icon = RavenIcons.Outlined.Close,
-            contentDescription = stringResource(R.string.gallery_chapter_cancel_jump),
+            contentDescription = cancel,
             onClick = dismiss,
             tint = colors.inkSecondary,
-            modifier = Modifier.testTag("chapter_jump_cancel"),
+            modifier = Modifier.testTag(cancelTag),
         )
     }
 }
 
 @Composable
-private fun ChapterPositionContent(
+private fun PositionContent(
     position: String,
     title: String?,
     count: Int,

@@ -279,6 +279,25 @@ class PublicSitePluginTest {
         host.descriptor.copy(primaryKind = kind, supportedKinds = setOf(kind), capabilities = setOf(SiteCapability.FEED)),
     )
 
+    @Test fun contradictoryEmptySerialUsesTheHostCatalogue() = runTest {
+        val site = catalog(MediaKind.SERIAL_COMIC)
+        val item = MediaItem(site.id, "series", "https://demo.example/series", MediaKind.SERIAL_COMIC, "Series", pageCount = 0)
+        val missing = GalleryDetail(item, pageCount = 0)
+        val original = object : SitePlugin by site {
+            override val gallerySource = object : GallerySource {
+                override suspend fun loadGalleryDetail(url: String) = missing
+                override suspend fun loadGalleryPage(detail: GalleryDetail, pageIndex: Int, forceReload: Boolean) = error("No pages")
+                override suspend fun resolvePageImage(pageUrl: String, preferOriginal: Boolean, forceReload: Boolean) = error("No pages")
+            }
+        }
+        var response = missing.copy(pageCount = 1)
+        val plugin = PublicSitePlugin(original, { false }) { _, _ -> Json.encodeToString(response) }
+        val source = requireNotNull(plugin.gallerySource)
+        assertEquals(missing, source.loadGalleryDetail(item.url))
+        response = response.copy(chaptersUrl = item.url + "#chapters")
+        assertEquals(response, source.loadGalleryDetail(item.url))
+    }
+
     @Test fun catalogGalleryResolvesMissingImagesAndRejectsForeignMedia() = runTest {
         val site = catalog(MediaKind.PHOTO)
         val item = MediaItem(site.id, "album", "https://demo.example/album", MediaKind.PHOTO, "Album")

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -25,25 +24,13 @@ import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.designsystem.theme.tabular
 
 @Composable
-internal fun ProfileActivityLinks(uiState: ProfileUiState, navigator: LibraryNavigator) {
+internal fun ActivityLinks(navigator: LibraryNavigator, modifier: Modifier, profile: ProfileUiState? = null) {
+    val unread = profile?.unreadInboxCount ?: 0
     val colors = LocalRavenColors.current
-    RavenGroupedSection(
-        title = "动态与追踪",
-        modifier = Modifier.padding(horizontal = 16.dp),
-    ) {
+    RavenGroupedSection(title = "我的活动", modifier = modifier) {
         RavenGroupedRow(
-            title = "订阅与更新",
-            value = if (uiState.unreadInboxCount > 0) "${uiState.unreadInboxCount} 条未读" else "全部已读",
-            icon = if (uiState.unreadInboxCount > 0) RavenIcons.Filled.NotificationsActive else RavenIcons.Outlined.NotificationsActive,
-            iconTint = if (uiState.unreadInboxCount > 0) colors.crimson else colors.inkPrimary,
-            showChevron = true,
-            onClick = navigator::openGlobalInbox,
-            modifier = Modifier.testTag("profile_subscriptions_row"),
-        )
-        RavenGroupedDivider(insetWithIcon = true)
-        RavenGroupedRow(
-            title = "观看与阅读历史",
-            value = uiState.totalHistoryCount.takeIf { it > 0 }?.let { "$it 条" },
+            title = "历史记录",
+            subtitle = profile?.let { if (it.totalHistoryCount > 0) "共 ${it.totalHistoryCount} 条" else "观看与阅读记录" },
             icon = RavenIcons.Outlined.History,
             showChevron = true,
             onClick = navigator::openHistory,
@@ -51,7 +38,17 @@ internal fun ProfileActivityLinks(uiState: ProfileUiState, navigator: LibraryNav
         )
         RavenGroupedDivider(insetWithIcon = true)
         RavenGroupedRow(
-            title = "观看与阅读统计",
+            title = "订阅与更新",
+            subtitle = profile?.let { if (unread > 0) "$unread 条未读" else "暂无未读更新" },
+            icon = if (unread > 0) RavenIcons.Filled.NotificationsActive else RavenIcons.Outlined.NotificationsActive,
+            iconTint = if (unread > 0) colors.crimson else colors.inkPrimary,
+            showChevron = true,
+            onClick = navigator::openGlobalInbox,
+            modifier = Modifier.testTag("profile_subscriptions_row"),
+        )
+        RavenGroupedDivider(insetWithIcon = true)
+        RavenGroupedRow(
+            title = "使用统计",
             subtitle = "时长、页数与偏好",
             icon = RavenIcons.Outlined.BarChart,
             showChevron = true,
@@ -67,12 +64,6 @@ internal fun ProfileLoadingPlaceholder(modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(RavenSpacing.Section),
     ) {
-        RavenSkeletonBox(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(112.dp),
-            shape = RavenShapes.CardShape,
-        )
         RavenSkeletonBox(
             modifier = Modifier
                 .fillMaxWidth()

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -48,26 +47,13 @@ internal fun BoxScope.ProfileHeroActions(
         modifier = Modifier
             .align(Alignment.BottomStart)
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RavenStatusPill(
-                text = hero.statusBadge,
-                tone = if (hero.source == ProfileHeroSource.CONTINUE_ACTIVITY) {
-                    RavenStatusTone.ACCENT
-                } else {
-                    RavenStatusTone.NEUTRAL
-                },
-            )
-            RavenStatusPill(
-                text = hero.siteLabel,
-                tone = RavenStatusTone.NEUTRAL,
-            )
-        }
+        RavenStatusPill(
+            text = if (hero.source == ProfileHeroSource.CONTINUE_ACTIVITY) "上次浏览" else hero.statusBadge,
+            tone = RavenStatusTone.ACCENT,
+        )
 
         Text(
             text = hero.title,
@@ -83,20 +69,18 @@ internal fun BoxScope.ProfileHeroActions(
             color = colors.inkSecondary,
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RavenPrimaryButton(
-                text = hero.ctaLabel,
-                onClick = onContinueClick,
-                modifier = Modifier.testTag("profile_hero_cta"),
-                variant = RavenPrimaryButtonVariant.Cta,
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-                leadingIcon = RavenIcons.Filled.PlayArrow,
-            )
-        }
+        RavenPrimaryButton(
+            text = hero.ctaLabel,
+            onClick = onContinueClick,
+            modifier = Modifier.testTag("profile_hero_cta"),
+            variant = RavenPrimaryButtonVariant.Cta,
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+            leadingIcon = when {
+                hero.kind.isAudio -> RavenIcons.Filled.Headphones
+                hero.kind.isVideo -> RavenIcons.Filled.PlayArrow
+                else -> RavenIcons.Filled.AutoStories
+            },
+        )
     }
 }
 
@@ -126,7 +110,8 @@ internal fun ProfileHeroFeatureCard(
         RavenImage(
             url = hero.coverUrl,
             siteId = hero.siteId,
-            contentDescription = hero.title,
+            contentDescription = null,
+            showErrorIcon = false,
             contentScale = ContentScale.Crop,
             modifier = Modifier.matchParentSize(),
         )
@@ -139,9 +124,9 @@ internal fun ProfileHeroFeatureCard(
                     brush = Brush.verticalGradient(
                         colorStops = arrayOf(
                             0.0f to colors.canvas.copy(alpha = 0.25f),
-                            0.45f to colors.canvas.copy(alpha = 0.58f),
+                            0.45f to colors.canvas.copy(alpha = 0.72f),
                             0.85f to colors.canvas.copy(alpha = 0.90f),
-                            1.0f to colors.scrimBottom,
+                            1.0f to colors.canvas,
                         ),
                     ),
                 ),

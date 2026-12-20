@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import com.raven.app.core.designsystem.theme.LocalRavenDarkTheme
@@ -129,7 +127,6 @@ private fun RavenVideoCardPoster(
     val colors = LocalRavenColors.current
     val darkTheme = LocalRavenDarkTheme.current
     val reduceTransparency = LocalReduceTransparency.current
-    val hasProgress = progressFraction != null && progressFraction > 0f
     val surfaceLayerMod = rememberPosterSurfaceLayer(darkTheme, reduceTransparency)
     RavenCoverFrame(
         siteId = item.siteId,
@@ -157,35 +154,7 @@ private fun RavenVideoCardPoster(
                 .background(brush = PosterBottomScrimBrush),
         )
 
-        if (!badgeText.isNullOrBlank()) {
-            OverlayMicroBadge(
-                text = badgeText,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(8.dp),
-            )
-        }
-
-        if (durationLabel.isNotEmpty()) {
-            OverlayMicroBadge(
-                text = durationLabel,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 8.dp, bottom = if (hasProgress) 13.dp else 7.5.dp),
-            )
-        }
-
-        if (hasProgress && progressFraction != null) {
-            RavenCrimsonProgressBar(
-                fraction = progressFraction,
-                trackHeight = 3.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(start = 8.dp, end = 8.dp, bottom = 6.dp)
-                    .fillMaxWidth()
-                    .clip(RavenShapes.PillShape),
-            )
-        }
+        RavenPosterOverlay(badgeText, durationLabel, progressFraction)
     }
 }
 

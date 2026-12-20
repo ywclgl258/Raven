@@ -57,15 +57,15 @@ internal fun CinemaFeedList(
                 actions, uiState, navigator, activeHeroIndex, isAudioSite, heroAmbientTint, hasHero,
             )
 
+            cinemaNotices(actions, uiState, showSiteSwitchCard, onRestore, gridColumns)
+
+            continueWatchingShelf(actions, uiState, navigator)
+
             if (uiState.featuredSections.isNotEmpty()) {
                 item(key = "home_site_channels", contentType = "site_channels") {
                     HomeChannelShortcuts(activeSite.id, uiState, navigator, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
                 }
             }
-
-            cinemaNotices(actions, uiState, showSiteSwitchCard, onRestore, gridColumns)
-
-            continueWatchingShelf(actions, uiState, navigator)
 
             cinemaSectionShelves(actions, uiState, navigator)
 

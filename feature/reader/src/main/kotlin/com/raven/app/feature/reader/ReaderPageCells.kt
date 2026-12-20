@@ -3,6 +3,7 @@ package com.raven.app.feature.reader
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,14 +18,21 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RAVEN_SLOW_LOAD_MS
+import com.raven.app.core.designsystem.component.RavenAnimatedLabel
+import com.raven.app.core.designsystem.component.rememberRavenSkeletonVisible
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenStatePanel
+import com.raven.app.core.designsystem.component.staggeredReveal
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
@@ -67,7 +75,7 @@ internal fun ReaderPageLoadingIndicator(pageNumber: Int) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.padding(24.dp),
+        modifier = Modifier.padding(16.dp).testTag("reader_page_loading"),
     ) {
         RavenCircularProgress(
             modifier = Modifier.size(28.dp),
@@ -75,11 +83,11 @@ internal fun ReaderPageLoadingIndicator(pageNumber: Int) {
             color = colors.crimson,
             trackColor = colors.surface3,
         )
-        Text(
-            text = "P$pageNumber",
-            style = RavenTabularTextStyle,
-            color = colors.inkTertiary,
-        )
+        val slow = rememberRavenSkeletonVisible(RAVEN_SLOW_LOAD_MS)
+        val label = stringResource(if (slow) R.string.reader_page_waiting else R.string.reader_page_loading, pageNumber)
+        RavenAnimatedLabel(label, contentAlignment = Alignment.Center) {
+            Text(it, style = RavenTabularTextStyle, color = colors.inkSecondary, textAlign = TextAlign.Center)
+        }
     }
 }
 
@@ -90,20 +98,19 @@ internal fun ReaderPageErrorCard(
     onRetry: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    Column(
-        modifier = Modifier
-            .padding(horizontal = 24.dp, vertical = 16.dp)
-            .ravenCardSurface()
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Icon(
-            imageVector = RavenIcons.Outlined.BrokenImage,
-            contentDescription = null,
-            tint = colors.error,
-            modifier = Modifier.size(26.dp),
-        )
+    RavenStatePanel(
+        modifier = Modifier.widthIn(max = 440.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        tag = "reader_page_error",
+        panelModifier = Modifier.staggeredReveal(index = 0).ravenCardSurface(),
+    ) { compact ->
+        if (!compact) {
+            Icon(
+                imageVector = RavenIcons.Outlined.BrokenImage,
+                contentDescription = null,
+                tint = colors.error,
+                modifier = Modifier.size(24.dp),
+            )
+        }
         Text(
             text = "第 $pageNumber 页加载失败",
             style = MaterialTheme.typography.titleSmall.tabular(),
@@ -111,16 +118,17 @@ internal fun ReaderPageErrorCard(
             textAlign = TextAlign.Center,
         )
         Text(
-            text = message,
+            text = if (message.isBlank() || message.contains("://")) stringResource(R.string.reader_image_failed) else message,
             style = MaterialTheme.typography.bodySmall,
             color = colors.inkSecondary,
             textAlign = TextAlign.Center,
             maxLines = 3,
         )
         RavenPrimaryButton(
-            text = "重试",
+            text = "重试本页",
             onClick = onRetry,
-            size = RavenButtonSize.Small,
+            modifier = Modifier.testTag("reader_retry_page"),
+            size = RavenButtonSize.Medium,
             variant = RavenPrimaryButtonVariant.Cta,
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
             leadingIcon = RavenIcons.Outlined.Refresh,

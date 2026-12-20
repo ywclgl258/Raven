@@ -97,20 +97,32 @@ class RavenWorkOverviewTest {
     }
 
     @Test
-    fun phonePosterOccupiesMostOfTheWidthAboveTitle() {
+    fun compactOverviewKeepsCoverAndTitleSideBySide() = checkOverview(320, stacked = false)
+
+    @Test
+    fun narrowOverviewStacksCoverAndTitleWithoutPushingReadActionOffscreen() = checkOverview(272, stacked = true)
+
+    private fun checkOverview(width: Int, stacked: Boolean) {
         compose.setContent {
             RavenTheme {
                 RavenWorkOverview(
-                    title = "作品", description = "", modifier = Modifier.width(320.dp).testTag("overview"),
+                    title = "作品", description = "", modifier = Modifier.width(width.dp).testTag("overview"),
                     cover = { Box(Modifier.fillMaxSize().testTag("poster")) },
-                    metadata = {}, primaryAction = {}, actions = {},
+                    metadata = {}, primaryAction = { Text("开始阅读") }, actions = {},
                 )
             }
         }
         val poster = compose.onNodeWithTag("poster").fetchSemanticsNode().boundsInRoot
         val overview = compose.onNodeWithTag("overview").fetchSemanticsNode().boundsInRoot
-        assertTrue(poster.width >= overview.width * 0.6f)
-        assertTrue(poster.bottom <= compose.onNodeWithText("作品").fetchSemanticsNode().boundsInRoot.top)
+        val title = compose.onNodeWithText("作品").fetchSemanticsNode().boundsInRoot
+        val action = compose.onNodeWithText("开始阅读").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(poster.width > 0 && poster.width < overview.width * 0.6f)
+        assertTrue(action.top >= maxOf(poster.bottom, title.bottom))
+        if (stacked) {
+            assertTrue(poster.bottom <= title.top)
+        } else {
+            assertTrue(poster.right <= title.left && poster.bottom > title.top)
+        }
     }
 
     @Test

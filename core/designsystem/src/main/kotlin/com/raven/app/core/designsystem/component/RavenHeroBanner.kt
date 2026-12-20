@@ -56,7 +56,11 @@ fun RavenHeroBanner(
     val fontScale = LocalDensity.current.fontScale
     val screenHeightDp = rememberRavenWindowSize().heightDp
     val compactSpotlight = bannerHeight <= 280.dp
-    val height = if (compactSpotlight) bannerHeight else heroBannerHeight(bannerHeight, screenHeightDp)
+    val height = if (compactSpotlight) {
+        bannerHeight + 64.dp * (fontScale - 1f).coerceIn(0f, 1f)
+    } else {
+        heroBannerHeight(bannerHeight, screenHeightDp)
+    }
     val hasControls = items.size > 1
     val pagerState = rememberPagerState(pageCount = { items.size })
     val touchExplorationEnabled = rememberTouchExplorationEnabled()
@@ -81,13 +85,16 @@ fun RavenHeroBanner(
             ) {
                 HeroActionRow(
                     primaryActionLabel, if (saved) inWatchLaterLabel else watchLaterLabel,
+                    maxOf(watchLaterLabel.length, inWatchLaterLabel.length),
                     saved, { onPlayClick(item) }, { onWatchLaterClick(item) },
                 )
             }
         }
         if (hasControls) {
             HeroCarouselControls(
-                pagerState, items.size, paused, { paused = !paused }, motionReduced, progress,
+                pagerState, items.size, paused,
+                if (motionReduced || autoAdvanceMillis <= 0) null else ({ paused = !paused }),
+                motionReduced, progress,
                 Modifier.align(Alignment.BottomCenter),
             )
         }

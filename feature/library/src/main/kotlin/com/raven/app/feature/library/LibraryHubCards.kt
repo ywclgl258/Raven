@@ -7,9 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -20,113 +20,110 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.database.model.ShelfWithSummary
+import com.raven.app.core.designsystem.component.RavenCrimsonProgressBar
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.RavenTabularSmallTextStyle
+import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.model.Shelf
 
 @Composable
-internal fun ShelfCover(
-    summary: ShelfWithSummary,
-    shelf: Shelf,
-    isWatchLater: Boolean,
+internal fun LibraryShelfCard(
+    title: String,
+    pinned: Boolean,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    cover: String? = null,
+    accentIcon: Boolean = false,
+    menu: @Composable () -> Unit,
+    details: @Composable () -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    Box(
-        modifier = Modifier
-            .size(64.dp)
-            .clip(RavenShapes.ControlShape)
-            .background(colors.surface2)
-            .border(0.5.dp, colors.hairline, RavenShapes.ControlShape),
-        contentAlignment = Alignment.Center,
+    val largeText = LocalDensity.current.fontScale >= 1.4f
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .ravenCardSurface()
+            .ravenSpringPress()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(start = 12.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val cover = summary.previewCoverUrls.firstOrNull()
-        if (!cover.isNullOrBlank()) {
-            RavenImage(
-                url = cover,
-                contentDescription = shelf.name,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Icon(
-                imageVector = RavenIcons.Outlined.BookmarkBorder,
-                contentDescription = null,
-                tint = if (isWatchLater) colors.crimson else colors.inkSecondary,
-                modifier = Modifier.size(26.dp),
-            )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ShelfCover(cover, icon, accentIcon, pinned)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.inkPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!largeText) details()
+            }
+            menu()
         }
+        if (largeText) details()
     }
 }
 
 @Composable
-internal fun RowScope.ShelfDescription(
-    summary: ShelfWithSummary,
-    shelf: Shelf,
-    isWatchLater: Boolean,
-) {
+private fun ShelfCover(cover: String?, icon: ImageVector, accentIcon: Boolean, pinned: Boolean) {
     val colors = LocalRavenColors.current
-    Column(
-        modifier = Modifier.weight(1f),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+    Box {
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .clip(RavenShapes.SmallShape)
+                .background(if (accentIcon) colors.crimson.copy(alpha = 0.12f) else colors.surface2)
+                .border(0.5.dp, colors.hairline, RavenShapes.SmallShape),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = shelf.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.inkPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            if (shelf.isPinned) {
-                RavenStatusPill(
-                    text = "置顶",
-                    tone = RavenStatusTone.ACCENT,
-                    icon = RavenIcons.Filled.PushPin,
+            if (!cover.isNullOrBlank()) {
+                RavenImage(
+                    url = cover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
-            } else if (isWatchLater) {
-                RavenStatusPill(
-                    text = "内置",
-                    tone = RavenStatusTone.NEUTRAL,
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (accentIcon) colors.crimson else colors.inkSecondary,
+                    modifier = Modifier.size(24.dp),
                 )
             }
         }
-
-        if (shelf.note.isNotBlank()) {
-            Text(
-                text = shelf.note,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.inkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        if (pinned) {
+            Icon(
+                imageVector = RavenIcons.Filled.PushPin,
+                contentDescription = "置顶",
+                tint = colors.onCrimsonFill,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 4.dp, y = (-4).dp)
+                    .size(20.dp)
+                    .background(colors.crimsonFill, RavenShapes.PillShape)
+                    .padding(4.dp),
             )
         }
-
-        Text(
-            text = buildString {
-                append("${summary.itemCount} 项作品")
-                if (summary.completedCount > 0) {
-                    append(" · 已完成 ${summary.completedCount}")
-                }
-            },
-            style = RavenTabularSmallTextStyle,
-            color = colors.inkTertiary,
-        )
     }
 }
 
@@ -143,22 +140,39 @@ internal fun ShelfSummaryCard(
     val shelf = summary.shelf
     val isWatchLater = shelf.id == Shelf.WATCH_LATER_ID
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .ravenCardSurface()
-            .ravenSpringPress()
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(12.dp)
-            .testTag("shelf_card_${shelf.id}"),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    LibraryShelfCard(
+        title = shelf.name,
+        pinned = shelf.isPinned,
+        icon = RavenIcons.Outlined.BookmarkBorder,
+        onClick = onClick,
+        modifier = modifier.testTag("shelf_card_${shelf.id}"),
+        cover = summary.previewCoverUrls.firstOrNull { it.isNotBlank() },
+        accentIcon = isWatchLater,
+        menu = { ShelfMenu(onEditClick, onTogglePinClick, onDeleteClick, shelf) },
     ) {
-        // Cover preview box
-        ShelfCover(summary, shelf, isWatchLater)
-
-        ShelfDescription(summary, shelf, isWatchLater)
-
-        ShelfMenu(onEditClick, onTogglePinClick, onDeleteClick, shelf)
+        if (isWatchLater && !shelf.isPinned) RavenStatusPill(text = "内置", tone = RavenStatusTone.NEUTRAL)
+        if (shelf.note.isNotBlank()) {
+            Text(
+                text = shelf.note,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = buildString {
+                append("${summary.itemCount} 项作品")
+                if (summary.completedCount > 0) append(" · 已完成 ${summary.completedCount}")
+            },
+            style = MaterialTheme.typography.bodySmall.tabular(),
+            color = colors.inkTertiary,
+        )
+        if (summary.itemCount > 0 && summary.completedCount > 0) {
+            RavenCrimsonProgressBar(
+                fraction = summary.completedCount.toFloat() / summary.itemCount,
+                modifier = Modifier.fillMaxWidth().clip(RavenShapes.PillShape),
+            )
+        }
     }
 }

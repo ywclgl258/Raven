@@ -21,11 +21,6 @@ internal class RelaRestrictedChapter : SiteException.Forbidden(
 
 internal const val RELA_ACCESS_UNKNOWN = "阅读权限未知"
 
-internal fun MutableMap<String, String>.markRestrictedChapter() {
-    put("accessLabel", "本章受限")
-    put("chapterRestricted", "true")
-}
-
 internal suspend fun RelamanhuaSitePlugin.loadChapterFeed(pathWord: String, forceRefresh: Boolean = false): FeedPage {
     val results = fetchComicDetailResults(pathWord)
     val chapters = loadChapters(pathWord, results.safeObject("groups"), forceRefresh = forceRefresh)

@@ -138,15 +138,27 @@ internal object CospieParser {
 
     fun isAgeGate(document: Document): Boolean {
         val location = document.location()
-        if (siteUri(location) == null) return false
+        val page = siteUri(location) ?: return false
         val heading = document.body().getElementsContainingOwnText(AGE_HEADING).any { element ->
             element.closest(HIDDEN) == null && HtmlUrlCleaner.cleanText(element.ownText()) == AGE_HEADING
         }
         return document.select("a[href]").any { anchor ->
             val uri = resolveSiteUri(location, anchor.attr("href")) ?: return@any false
-            uri.rawPath == "/age" && HtmlUrlCleaner.parseQueryPairs(uri.rawQuery).singleOrNull() == ("next" to "/") &&
+            uri.isAgeLinkFor(page) &&
                 anchor.closest(HIDDEN) == null && (heading || HtmlUrlCleaner.cleanText(anchor.text()) == AGE_CONFIRMATION)
         }
+    }
+
+    // Never follow the return target. It only identifies the gate for the current request.
+    private fun URI.isAgeLinkFor(page: URI): Boolean {
+        if (rawPath != "/age" || rawFragment != null) return false
+        val query = rawQuery ?: return false
+        val next = HtmlUrlCleaner.parseQueryPairs(query).singleOrNull()?.takeIf { it.first == "next" }?.second
+            ?: return false
+        if (next == "/") return true
+        if (!isRoot(page) && watchLink(page) == null) return false
+        val target = page.rawPath.ifEmpty { "/" } + page.rawQuery?.let { "?$it" }.orEmpty()
+        return query == "next=$target" || next == target
     }
 
     fun isCurrentAgeConfirmation(document: Document): Boolean {

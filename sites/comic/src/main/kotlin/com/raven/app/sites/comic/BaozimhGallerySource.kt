@@ -37,13 +37,14 @@ internal fun baozimhGallerySource(plugin: BaozimhSitePlugin): GallerySource = ob
                 tags = parsedDetail.tags,
                 extra = buildMap {
                     put("comicId", comicId)
+                    if (first == null) markRestrictedChapter("原站暂未提供可读章节")
                     put("chapterSlot", first?.slot.orEmpty())
                     put("chapterName", first?.name.orEmpty())
                     parsedDetail.statusLabel?.let { put("status", it) }
                 },
             ),
             description = parsedDetail.description,
-            pageCount = pages.size.coerceAtLeast(1),
+            pageCount = pages.size,
             pages = pages,
             tags = parsedDetail.tags,
             authors = parsedDetail.authors,

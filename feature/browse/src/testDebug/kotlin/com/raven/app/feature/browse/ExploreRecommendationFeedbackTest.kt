@@ -1,12 +1,16 @@
 package com.raven.app.feature.browse
 
 import android.app.Application
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.raven.app.core.designsystem.theme.RavenTheme
@@ -35,6 +39,33 @@ class ExploreRecommendationFeedbackTest {
     )
 
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun refreshingKeepsCardsVisibleAndUnlocksRetryOnFailure() {
+        val state = mutableStateOf(ExploreRecommendationsUiState(recommendations = listOf(card)))
+        var requests = 0
+        compose.setContent {
+            RavenTheme(uiSoundEffectsEnabled = false) {
+                ExploreRecommendationSection(
+                    uiState = state.value,
+                    onOpenMedia = {},
+                    onRefresh = {
+                        requests++
+                        state.value = state.value.copy(isLoading = true, error = null)
+                    },
+                    onAdjustTag = { _, _ -> },
+                )
+            }
+        }
+        compose.onNodeWithText("换一批").performClick()
+        compose.onNodeWithText("更新中…").assertIsNotEnabled()
+        compose.onNodeWithTag("explore_rec_card_work-1").assertIsDisplayed()
+        compose.runOnIdle { state.value = state.value.copy(isLoading = false, error = "offline") }
+        compose.onNodeWithText("更新失败，仍显示上次的推荐").assertIsDisplayed()
+        compose.onNodeWithTag("explore_rec_card_work-1").assertIsDisplayed()
+        compose.onNodeWithText("换一批").performClick()
+        compose.runOnIdle { assertEquals(2, requests) }
+    }
 
     @Test
     fun longPressOpensTheSheetAndReportsSkipAndBlock() {

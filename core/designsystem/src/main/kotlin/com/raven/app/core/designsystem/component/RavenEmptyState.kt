@@ -115,9 +115,10 @@ private fun RavenEmptyStatePresence(
 }
 
 @Composable
-internal fun RavenStatePanel(
+fun RavenStatePanel(
     modifier: Modifier,
     tag: String,
+    panelModifier: Modifier = Modifier,
     content: @Composable ColumnScope.(compact: Boolean) -> Unit,
 ) {
     BoxWithConstraints(
@@ -127,7 +128,7 @@ internal fun RavenStatePanel(
         val compact = maxHeight < 280.dp
         val scroll = if (constraints.hasBoundedHeight) Modifier.verticalScroll(rememberScrollState()) else Modifier
         Column(
-            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().then(scroll)
+            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().then(panelModifier).then(scroll)
                 .padding(horizontal = 20.dp, vertical = if (compact) 12.dp else 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),

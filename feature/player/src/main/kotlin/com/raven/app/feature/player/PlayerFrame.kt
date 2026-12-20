@@ -3,7 +3,9 @@ package com.raven.app.feature.player
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -104,8 +106,9 @@ private fun PlayerFrameLayout(
             modifier = viewportModifier,
         )
     }
+    val detailState = key(state.uiState.siteId, state.uiState.mediaId) { rememberLazyListState() }
     val detailPaneContent: @Composable (Boolean, Modifier) -> Unit = { compactRelated, paneModifier ->
-        PlayerDetailBindings(actions.detailActions, state.uiState, compactRelated, paneModifier)
+        PlayerDetailBindings(actions.detailActions, state.uiState, compactRelated, paneModifier, detailState)
     }
     Box(
         modifier = modifier

@@ -29,6 +29,7 @@ import com.raven.app.core.sitespi.SitePlugin
 internal enum class SearchOverlay { Sites, OpenLink, Sort, Advanced, DateRange, SaveSearch, Sources, Filters }
 
 internal class SearchOverlays(private val shown: MutableState<List<SearchOverlay>>) {
+    var queryFocusRequested by mutableStateOf(false)
     var actionTargetItem by mutableStateOf<MediaItem?>(null)
     operator fun contains(sheet: SearchOverlay): Boolean = sheet in shown.value
     fun open(sheet: SearchOverlay) { if (sheet !in this) shown.value += sheet }

@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -32,6 +33,31 @@ class GalleryDetailActionsTest {
     @Test fun localShareOmitsTheUriAndHidesBrowser() = checkActions(SiteId.LOCAL, "file:///private/book.cbz")
 
     @Test fun webWorkSharesItsLinkAndOpensTheBrowser() = checkActions(SiteId("gallery-test"), "https://example.org/book")
+
+    @Test fun missingChaptersOfferSearchAndKeepAvailableOfflinePages() {
+        val sample = sampleGalleryDetail(SiteId.BAOZIMH)
+        val item = sample.item.copy(pageCount = 0, extra = mapOf("chapterRestricted" to "true"))
+        val detail = sample.copy(item = item, pageCount = 0, pages = emptyList(), chaptersUrl = null)
+        val state = GalleryDetailUiState(item.siteId, item.id, item.url, detail = detail, isOfflineComplete = true)
+        var searches = 0
+        var offline = false
+        val actions = GalleryHeroActions(
+            onOpenReader = { _, local -> offline = local }, onRead = { error("No online chapter") },
+            onOpenAuthor = {}, onLongPressAuthor = {}, onToggleWatchLater = {}, onToggleFavorite = {},
+            onToggleLike = {}, onToggleSeriesFollow = {}, onOpenShelfPicker = {}, onOpenDownloadSheet = {},
+            onExportCbz = {}, onFindSameWork = { searches++ },
+        )
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity { it.setContent { RavenTheme { GalleryReadActions(state, detail, actions) } } }
+            compose.onNodeWithTag(ReaderTestTags.GALLERY_DETAIL_PRIMARY_CTA).assertDoesNotExist()
+            compose.onNodeWithTag(ReaderTestTags.GALLERY_FIND_ALTERNATIVE).assertIsDisplayed().performClick()
+            compose.onNodeWithText("离线读").performClick()
+            compose.runOnIdle {
+                assertEquals(1, searches)
+                assertEquals(true, offline)
+            }
+        }
+    }
 
     private fun checkActions(siteId: SiteId, url: String) {
         val sample = sampleGalleryDetail(siteId)

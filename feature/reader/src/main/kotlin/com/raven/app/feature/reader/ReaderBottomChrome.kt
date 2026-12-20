@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -45,18 +46,8 @@ internal fun BoxScope.ReaderFloatingQueueConfirmation(
     val activeQueueSession = uiState.queueSession
     AnimatedVisibility(
         visible = uiState.showQueueNextCard && activeQueueSession?.hasNext == true && !uiState.chromeVisible,
-        enter = if (motionReduced) {
-            EnterTransition.None
-        } else {
-            RavenMotion.mediaChromeEnter(motionReduced) +
-                slideInVertically(tween(RavenMotion.NAV_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing)) { it / 4 }
-        },
-        exit = if (motionReduced) {
-            ExitTransition.None
-        } else {
-            RavenMotion.mediaChromeExit(motionReduced) +
-                slideOutVertically(tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing)) { it / 4 }
-        },
+        enter = readerChromeEnter(motionReduced),
+        exit = readerChromeExit(motionReduced),
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .navigationBarsPadding()
@@ -71,12 +62,14 @@ internal fun BoxScope.ReaderFloatingQueueConfirmation(
 @Composable
 internal fun ReaderBoundControls(uiState: ReaderUiState, actions: ReaderScreenActions) {
     val scrubPreview by actions.streams.scrubPreviewState.collectAsStateWithLifecycle()
-    ReaderBottomControlBar(
-        uiState = uiState,
-        scrubPreview = scrubPreview,
-        onScrubCancel = actions.viewportActions.endScrubPreview,
-        actions = readerChromeActions(uiState, actions),
-    )
+    key(uiState.displayMediaId) {
+        ReaderBottomControlBar(
+            uiState = uiState,
+            scrubPreview = scrubPreview,
+            onScrubCancel = actions.viewportActions.endScrubPreview,
+            actions = readerChromeActions(uiState, actions),
+        )
+    }
 }
 
 @Composable
@@ -114,8 +107,8 @@ internal fun BoxScope.ReaderBottomChrome(
     val activeQueueSession = uiState.queueSession
     AnimatedVisibility(
         visible = uiState.chromeVisible && uiState.detail != null && uiState.pageNumbers.isNotEmpty(),
-        enter = RavenMotion.mediaChromeEnter(motionReduced),
-        exit = RavenMotion.mediaChromeExit(motionReduced),
+        enter = readerChromeEnter(motionReduced),
+        exit = readerChromeExit(motionReduced),
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .fillMaxWidth()
@@ -132,4 +125,18 @@ internal fun BoxScope.ReaderBottomChrome(
             ReaderBoundControls(uiState, actions)
         }
     }
+}
+
+internal fun readerChromeEnter(reduced: Boolean, top: Boolean = false): EnterTransition {
+    if (reduced) return EnterTransition.None
+    return RavenMotion.mediaChromeEnter(reduced) + slideInVertically(
+        tween(RavenMotion.NAV_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
+    ) { height -> (if (top) -height else height) / 6 }
+}
+
+internal fun readerChromeExit(reduced: Boolean, top: Boolean = false): ExitTransition {
+    if (reduced) return ExitTransition.None
+    return RavenMotion.mediaChromeExit(reduced) + slideOutVertically(
+        tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
+    ) { height -> (if (top) -height else height) / 6 }
 }

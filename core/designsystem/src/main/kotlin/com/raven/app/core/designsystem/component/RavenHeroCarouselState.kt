@@ -22,10 +22,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.raven.app.core.designsystem.motion.runSteppedProgress
 import com.raven.app.core.designsystem.theme.RavenMotion
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -123,14 +121,13 @@ internal fun rememberHeroAutoAdvanceProgress(
                 }
                 val safeCurrent = pagerState.currentPage.coerceIn(0, itemCount - 1)
                 val nextPage = (safeCurrent + 1) % itemCount
-                try {
+                // A manual selection may cancel the page scroll. Keep the countdown owner alive.
+                launch {
                     pagerState.animateScrollToPage(
                         page = nextPage,
-                        animationSpec = tween(durationMillis = 420, easing = RavenMotion.FluidEaseOut),
+                        animationSpec = tween(RavenMotion.PUSH_TRANSITION_DURATION_MS, easing = RavenMotion.FluidEaseOut),
                     )
-                } catch (cancelled: CancellationException) {
-                    currentCoroutineContext().ensureActive()
-                }
+                }.join()
                 progress.floatValue = 0f
             }
         } finally {

@@ -61,7 +61,7 @@ internal fun GalleryHeroHeader(
             GalleryFacts(uiState, detail)
             if (!status.isNullOrBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
         },
-        primaryAction = { GalleryReadActions(uiState, detail, actions.onOpenReader, actions.onRead) },
+        primaryAction = { GalleryReadActions(uiState, detail, actions) },
         actions = {
             GalleryLibraryActions(
                 uiState, detail, actions.onToggleWatchLater, actions.onToggleFavorite, actions.onToggleLike,

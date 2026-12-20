@@ -22,7 +22,7 @@ internal fun PlayerModalHost(
     // branch table grows past a readable size.
     when (val activeSheet = overlay.activeSheet) {
         null -> Unit
-        PlayerSheet.Speed, PlayerSheet.Quality, PlayerSheet.AbLoop, PlayerSheet.SkipRule, PlayerSheet.SleepTimer ->
+        is PlayerSheet.SeekTime, PlayerSheet.Speed, PlayerSheet.Quality, PlayerSheet.AbLoop, PlayerSheet.SkipRule, PlayerSheet.SleepTimer ->
             PlayerPlaybackSheetHost(activeSheet, actions, uiState, overlay)
         PlayerSheet.Picture, PlayerSheet.ExternalPlayers, PlayerSheet.Cast ->
             PlayerDeviceSheetHost(activeSheet, actions, navigator, uiState, overlay, zoom, resizeMode)
@@ -48,6 +48,15 @@ private fun PlayerPlaybackSheetHost(
     overlay: PlayerOverlayState,
 ) {
     when (activeSheet) {
+        is PlayerSheet.SeekTime -> PlayerSeekTimeSheet(
+            positionMs = activeSheet.initialPositionMs,
+            durationMs = uiState.effectiveDurationMs,
+            onDismiss = overlay::dismiss,
+            onSeek = { target ->
+                actions.transport.seekPrecisely(target)
+                overlay.dismiss()
+            },
+        )
         PlayerSheet.Speed -> PlayerSpeedSheet(
             uiState = uiState,
             onDismiss = overlay::dismiss,

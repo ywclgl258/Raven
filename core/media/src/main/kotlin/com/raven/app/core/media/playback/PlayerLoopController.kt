@@ -5,7 +5,6 @@ package com.raven.app.core.media.playback
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.PlayerMessage
-import androidx.media3.exoplayer.SeekParameters
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
@@ -101,14 +100,7 @@ internal class PlayerLoopController(
     private fun seekToLoopStart(exo: ExoPlayer, loop: VideoLoopRange) {
         // Invalidate any scheduled B callback before seeking (the foreground tick can win the race).
         cancelLoopBoundary()
-        // Keep regular scrubbing fast while resolving B → A to the saved timestamp.
-        val previous = exo.seekParameters
-        exo.setSeekParameters(SeekParameters.EXACT)
-        try {
-            exo.seekTo(loop.startMs)
-        } finally {
-            exo.setSeekParameters(previous)
-        }
+        exo.seekExactlyTo(loop.startMs)
         scheduleLoopBoundary()
     }
 }

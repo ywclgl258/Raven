@@ -204,7 +204,7 @@ class RavenGalleryDetailActionBudgetTest {
             "ReaderQueueSheets.kt" to listOf("text = \"队列下一项"),
             "ReaderToolbarButtons.kt" to listOf("text = label"),
             "ReaderStatusBar.kt" to listOf("text = clockText", "text = RavenFormatters.formatPageProgress"),
-            "ReaderPageSlider.kt" to listOf("text = currentPage.toString()", "text = totalPages.toString()"),
+            "ReaderPageSlider.kt" to listOf("text = \"\$currentPage / \$totalPages\""),
         )
         numericTextMarkers.forEach { (fileName, markers) ->
             val source = if (fileName == "RavenDetailActionBar.kt") {

@@ -1,0 +1,7 @@
+<resources>
+    <string name="browse_rec_liked">根据你赞过的 %1$d 部作品推荐</string>
+    <string name="browse_rec_discover">给喜欢的作品点赞，发现更多相似内容</string>
+    <string name="browse_rec_refresh">换一批</string>
+    <string name="browse_rec_refreshing">更新中…</string>
+    <string name="browse_rec_refresh_failed">更新失败，仍显示上次的推荐</string>
+</resources>

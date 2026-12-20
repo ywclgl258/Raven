@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -143,13 +144,14 @@ private fun NovelReaderStage(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.canvas)
+            .testTag("novel_reader_viewport")
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {
                 actions.navigationActions.onTouchPausesAutoScroll()
                 actions.navigationActions.toggleChrome()
             }),
     ) {
         val content = uiState.content
-        NovelReaderBody(uiState, actions, content, palette, ttsState, events, onPagedMetrics, onOpenImage)
+        NovelReaderBody(uiState, actions, content, palette, ttsState, events, onPagedMetrics, onOpenImage, onBack)
         if (content != null && uiState.typography.showStatusBar && !uiState.showChrome && !ttsState.isActive) {
             val pagedLabel = if (uiState.typography.readingDirection == NovelReadingDirection.SCROLL) null else "${pagedInfo.first + 1}/${pagedInfo.second}"
             NovelBottomStatusBar(content.title, uiState.readingPercent, pagedLabel, palette, Modifier.align(Alignment.BottomCenter))

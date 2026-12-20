@@ -19,7 +19,6 @@ import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
-import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 
@@ -52,13 +51,10 @@ internal fun TabletopTransportRow(
                 .clickable(role = Role.Button, onClick = onTogglePlayPause),
             contentAlignment = Alignment.Center,
         ) {
+            val (glyph, label) = uiState.playbackAction()
             RavenMorphIcon(
-                glyph = when {
-                    uiState.isEnded -> RavenMorphIcons.Replay
-                    uiState.isPlaying -> RavenMorphIcons.Pause
-                    else -> RavenMorphIcons.Play
-                },
-                contentDescription = if (uiState.isPlaying && !uiState.isEnded) "暂停" else "播放",
+                glyph = glyph,
+                contentDescription = label,
                 tint = colors.inkPrimary,
                 size = 26.dp,
                 springPreset = MorphSpringPreset.SNAPPY,

@@ -61,7 +61,7 @@ import com.raven.app.core.model.WorkSection
 
 private const val WorkCoverRatio = 0.75f
 
-internal fun stackWorkCover(width: Dp, fontScale: Float) = width < 520.dp || fontScale >= 1.5f
+internal fun stackWorkCover(width: Dp, fontScale: Float) = width < 304.dp * fontScale.coerceAtLeast(1f)
 
 /** Common reading/listening order, independent of the source and its catalog. */
 @Composable
@@ -110,10 +110,10 @@ fun RavenWorkSummary(
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val stack = stackWorkCover(maxWidth, LocalDensity.current.fontScale)
         val ratio = coverAspectRatio?.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.65f, 2f) ?: WorkCoverRatio
-        val heightLimit = (viewport.heightDp.dp * 0.48f).coerceIn(256.dp, 360.dp)
-        val width = if (stack) maxWidth * (ratio * 0.96f).coerceIn(0.68f, 1f) else maxWidth * 0.43f
+        val heightLimit = (viewport.heightDp.dp * 0.32f).coerceIn(144.dp, if (stack) 176.dp else 264.dp)
+        val width = if (stack) maxWidth else (maxWidth * 0.34f).coerceAtMost(236.dp)
         val poster = @Composable {
-            Box(Modifier.width(minOf(width, heightLimit * ratio, 460.dp)).aspectRatio(ratio)) { cover?.invoke() }
+            Box(Modifier.width(minOf(width, heightLimit * ratio)).aspectRatio(ratio)) { cover?.invoke() }
         }
         val text = @Composable {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(RavenSpacing.Inline)) {
@@ -188,7 +188,9 @@ fun RavenDetailTitle(title: String, modifier: Modifier = Modifier) {
     } else Modifier
     Text(
         text = label,
-        modifier = modifier.semantics { heading() }.then(toggle),
+        modifier = modifier.semantics { heading() }.then(toggle).animateContentSize(
+            animationSpec = if (LocalMotionReduced.current) snap() else RavenMotion.interactiveSpringSpec(),
+        ),
         style = MaterialTheme.typography.headlineLarge.copy(lineBreak = LineBreak.Heading),
         color = LocalRavenColors.current.inkPrimary,
         maxLines = if (expanded) Int.MAX_VALUE else 3,

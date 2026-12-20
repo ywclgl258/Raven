@@ -1,10 +1,17 @@
 package com.raven.app.feature.library
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenGroupedRow
@@ -13,6 +20,7 @@ import com.raven.app.core.designsystem.component.RavenHorizontalShelf
 import com.raven.app.core.designsystem.component.RavenVideoCard
 import com.raven.app.core.designsystem.component.shelfCoverWidth
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.RavenSpacing
 
 internal fun LazyListScope.continueWatchingShelf(
     uiState: ProfileUiState,
@@ -22,8 +30,8 @@ internal fun LazyListScope.continueWatchingShelf(
         RavenHorizontalShelf(
             title = "继续观看与阅读",
             subtitle = "${uiState.continueItems.size} 项未完成",
-            actionLabel = "全部历史",
-            onActionClick = navigator::openHistory,
+            actionLabel = if (uiState.unfinishedSmartShelfId.isNullOrBlank()) "全部历史" else "未完成片单",
+            onActionClick = { navigator.openProfileContinueAll(uiState.unfinishedSmartShelfId) },
             modifier = Modifier.testTag("profile_continue_shelf"),
         ) {
             items(
@@ -55,51 +63,56 @@ internal fun LazyListScope.profileActivityItems(
     uiState: ProfileUiState,
     navigator: LibraryNavigator,
 ) {
+    val inset = Modifier.padding(horizontal = RavenSpacing.ScreenHorizontal)
     if (uiState.isLoading) {
-        item(key = "profile_loading") {
-            ProfileLoadingPlaceholder(modifier = Modifier.padding(horizontal = 16.dp))
+        item(key = "profile_loading") { ProfileLoadingPlaceholder(inset) }
+        return
+    }
+    if (uiState.webDavHasConflict) accountOverview(uiState, navigator, inset)
+    item(key = "profile_activity_tracking") {
+        ProfileOverview(uiState, navigator, inset)
+    }
+    if (uiState.shelfContinueItems.isNotEmpty()) continueWatchingShelf(uiState, navigator)
+    if (!uiState.webDavHasConflict) accountOverview(uiState, navigator, inset)
+}
+
+private fun LazyListScope.accountOverview(state: ProfileUiState, navigator: LibraryNavigator, modifier: Modifier) {
+    item(key = "profile_account_sync_overview") {
+        ProfileAccountSyncOverviewCard(state, navigator, modifier)
+    }
+}
+
+@Composable
+private fun ProfileOverview(state: ProfileUiState, navigator: LibraryNavigator, modifier: Modifier) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val spacing = Arrangement.spacedBy(RavenSpacing.Section)
+        if (maxWidth >= 568.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)) {
+            Row(horizontalArrangement = spacing) {
+                ProfileResume(state.heroItem, navigator, Modifier.weight(1.2f))
+                ActivityLinks(navigator, Modifier.weight(1f), state)
+            }
+        } else {
+            Column(verticalArrangement = spacing) {
+                ProfileResume(state.heroItem, navigator, Modifier.fillMaxWidth())
+                ActivityLinks(navigator, Modifier.fillMaxWidth(), state)
+            }
         }
+    }
+}
+
+@Composable
+private fun ProfileResume(hero: ProfileHeroItem?, navigator: LibraryNavigator, modifier: Modifier) {
+    if (hero != null) {
+        ProfileHeroFeatureCard(hero, { navigator.continueProfileHero(hero) }, modifier)
     } else {
-        // 0. 顶部简洁的账号与同步状态速览卡片（工具与系统配置归设置页）
-        item(key = "profile_account_sync_overview") {
-            ProfileAccountSyncOverviewCard(
-                uiState = uiState,
-                navigator = navigator,
-                modifier = Modifier.padding(horizontal = 16.dp),
+        RavenGroupedSection(modifier) {
+            RavenGroupedRow(
+                title = "搜索作品",
+                subtitle = "播放或阅读后，可以在这里继续上次的进度。",
+                icon = RavenIcons.Outlined.Search,
+                showChevron = true,
+                onClick = { navigator.openSearch() },
             )
-        }
-
-        // 1. 继续观看与阅读：Hero 续看卡（允许 WATCH_LATER_FALLBACK 回退）+ 去重后的未完成横排
-        uiState.heroItem?.let { hero ->
-            item(key = "profile_hero_${hero.compositeKey}") {
-                ProfileHeroFeatureCard(
-                    hero = hero,
-                    onContinueClick = { navigator.continueProfileHero(hero) },
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
-        }
-
-        if (uiState.shelfContinueItems.isNotEmpty()) {
-            continueWatchingShelf(uiState, navigator)
-        }
-
-        // Empty guidance when user has neither hero nor continue activity
-        item(key = "profile_activity_tracking") {
-            ProfileActivityLinks(uiState, navigator)
-        }
-        if (uiState.heroItem == null && uiState.continueItems.isEmpty()) {
-            item(key = "profile_empty") {
-                RavenGroupedSection(Modifier.padding(horizontal = 16.dp)) {
-                    RavenGroupedRow(
-                        title = "搜索作品",
-                        subtitle = "播放或阅读后，可在这里继续上次的进度。",
-                        icon = RavenIcons.Outlined.Search,
-                        showChevron = true,
-                        onClick = { navigator.openSearch() },
-                    )
-                }
-            }
         }
     }
 }

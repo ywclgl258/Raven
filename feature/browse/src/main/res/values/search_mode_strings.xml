@@ -69,4 +69,5 @@
     <string name="browse_search_load_more">加载更多</string>
     <string name="browse_search_no_matches">跨站搜索暂无结果</string>
     <string name="browse_search_fuzzy_hint">已按「%1$s」匹配</string>
+    <string name="browse_search_channels_hint">本站不提供关键词搜索。可直接浏览栏目，或切换站点继续搜索。</string>
 </resources>

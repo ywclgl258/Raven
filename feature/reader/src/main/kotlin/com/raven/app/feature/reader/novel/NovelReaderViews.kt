@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
@@ -104,7 +106,9 @@ internal fun NovelContentBlockView(
             url = block.url,
             siteId = siteId,
             contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxWidth().clickable { onOpenImage(block.url) },
+            contentDescription = "章节插图",
+            modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp)
+                .clickable(onClickLabel = "放大查看") { onOpenImage(block.url) },
         )
     }
 }
@@ -133,6 +137,7 @@ private fun NovelParagraphText(
             waitForUpOrCancellation()?.consume()
         }
     }
+    val paragraph = Modifier.fillMaxWidth().testTag("novel_paragraph")
     Text(
         text = text,
         fontFamily = fontFamily,
@@ -141,10 +146,10 @@ private fun NovelParagraphText(
         color = ink,
         onTextLayout = { layoutResult = it },
         modifier = if (emphasized) {
-            Modifier.fillMaxWidth().clip(RavenShapes.ControlShape)
+            paragraph.clip(RavenShapes.ControlShape)
                 .background(colors.crimson.copy(alpha = 0.16f)).padding(horizontal = 6.dp, vertical = 2.dp).then(gesture)
         } else {
-            Modifier.fillMaxWidth().then(gesture)
+            paragraph.then(gesture)
         },
     )
 }

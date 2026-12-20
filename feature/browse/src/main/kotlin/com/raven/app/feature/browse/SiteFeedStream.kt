@@ -68,7 +68,11 @@ internal fun ColumnScope.SiteFeedStream(
                 }
                 SiteFeedStage.Directory -> {
                     val activeSite = site ?: return@RavenContentCrossfade
-                    SiteFeedDirectoryList(uiState, plugin, navigator, onLoadNextPage, activeSite)
+                    DirectoryResultsGrid(
+                        uiState.items, activeSite.displayName, uiState.gridPaging, tag = "site_feed_directory_list",
+                        onOpen = { navigator.openSearchResultItem(plugin, it) },
+                        onLoadMore = onLoadNextPage,
+                    )
                 }
                 SiteFeedStage.Video -> {
                     SiteFeedVideoGrid(

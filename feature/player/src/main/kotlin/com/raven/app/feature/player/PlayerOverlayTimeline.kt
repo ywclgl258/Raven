@@ -1,6 +1,5 @@
 package com.raven.app.feature.player
 
-import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
@@ -10,22 +9,12 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.RavenMotion
-import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 internal fun BoxScope.PlayerTimelineOverlay(
-    uiState: PlayerUiState,
-    scrubbingPreviewFrame: Bitmap?,
-    onTogglePlayPause: () -> Unit,
-    onScrubStart: () -> Unit,
-    onScrubPositionChange: (Long) -> Unit,
-    onScrubCommit: (Long) -> Unit,
-    onOpenSpeedSheet: () -> Unit,
-    onOpenQualitySheet: () -> Unit,
-    onToggleFullscreen: () -> Unit,
-    progressStateFlow: StateFlow<PlayerProgressSnapshot>?,
-    onScrubCancel: () -> Unit,
-    onOpenAbLoopSheet: () -> Unit,
+    state: PlayerControlsOverlayState,
+    transport: PlayerControlsOverlayTransportActions,
+    showPlayButton: Boolean,
     showChrome: Boolean,
     onHeightChanged: (Int) -> Unit,
 ) {
@@ -36,11 +25,8 @@ internal fun BoxScope.PlayerTimelineOverlay(
         exit = RavenMotion.mediaChromeExit(motionReduced),
         modifier = Modifier.align(Alignment.BottomCenter),
     ) {
-        val liveProgress = if (progressStateFlow != null) {
-            progressStateFlow.collectAsStateWithLifecycle().value
-        } else {
-            null
-        }
+        val uiState = state.uiState
+        val liveProgress = state.progressStateFlow?.collectAsStateWithLifecycle()?.value
         val barState = if (liveProgress != null) {
             uiState.copy(
                 positionMs = liveProgress.positionMs,
@@ -52,16 +38,9 @@ internal fun BoxScope.PlayerTimelineOverlay(
         }
         PlayerBottomBar(
             uiState = barState,
-            previewFrame = scrubbingPreviewFrame,
-            onTogglePlayPause = onTogglePlayPause,
-            onScrubStart = onScrubStart,
-            onScrubPositionChange = onScrubPositionChange,
-            onScrubCommit = onScrubCommit,
-            onScrubCancel = onScrubCancel,
-            onOpenAbLoopSheet = onOpenAbLoopSheet,
-            onOpenSpeedSheet = onOpenSpeedSheet,
-            onOpenQualitySheet = onOpenQualitySheet,
-            onToggleFullscreen = onToggleFullscreen,
+            previewFrame = state.scrubbingPreviewFrame,
+            transport = transport,
+            showPlayButton = showPlayButton,
             modifier = Modifier.onSizeChanged { onHeightChanged(it.height) },
         )
     }

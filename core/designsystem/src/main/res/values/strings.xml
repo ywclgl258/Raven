@@ -14,6 +14,7 @@
     <string name="raven_lock_title">Enter PIN to unlock Raven</string>
     <string name="raven_lock_biometric">Use Biometrics</string>
     <string name="raven_lock_confirm">Unlock</string>
+    <string name="raven_detail_waiting">Still waiting for details…</string>
     <string name="raven_detail_loading">Loading details</string>
     <string name="raven_detail_description">Description</string>
     <string name="raven_detail_expand">Show more</string>

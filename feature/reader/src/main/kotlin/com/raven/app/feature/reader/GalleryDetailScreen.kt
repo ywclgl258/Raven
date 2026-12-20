@@ -14,8 +14,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenIconButton
+import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenWorkDetailScaffold
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -33,12 +35,7 @@ internal fun tagClipboardText(translatedLabel: String, tag: TagRef): String =
 internal fun authorClipboardText(author: AuthorRef): String =
     author.name.trim().ifBlank { author.id.trim() }
 
-/**
- * Full Raven Dark × Apple HIG Gallery Detail screen supporting online & local books,
- * auth-gated sites (e.g., ExHentai), selective page download sheet, embedded videos
- * (e.g., Cosplaytele Cossora HLS), translated tags with long-press actions, page bookmarks,
- * and tap-to-jump preview thumbnails.
- */
+/** 图集详情页，支持单本跳页、连载选章与离线阅读。 */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun GalleryDetailScreen(
@@ -84,6 +81,7 @@ private fun GalleryDetailScaffold(
     actions: GalleryDetailActions,
 ) {
     val detail = uiState.detail
+    var picking by rememberSaveable(uiState.siteId.value, uiState.mediaId) { mutableStateOf(false) }
     val stageKey = when {
         uiState.isLoading && detail == null -> 0
         uiState.authRequired -> 1
@@ -95,7 +93,18 @@ private fun GalleryDetailScaffold(
         onBack = navigator::navigateBack,
         modifier = modifier.testTag(ReaderTestTags.GALLERY_DETAIL_SCREEN),
         actions = {
-            if (stageKey == 3) WorkCommentsAction(actions.work)
+            if (stageKey == 3 && detail != null) {
+                val serial = !detail.chaptersUrl.isNullOrBlank()
+                if (serial || detail.pageCount > 1 || detail.pages.size > 1) {
+                    RavenTextButton(
+                        text = stringResource(if (serial) R.string.gallery_open_chapters else R.string.gallery_jump_page),
+                        modifier = Modifier.testTag("gallery_open_position"),
+                        accent = false,
+                        onClick = { picking = true },
+                    )
+                }
+                WorkCommentsAction(actions.work)
+            }
             if (!uiState.isLocal && !uiState.offlineOnly && detail != null) {
                 RavenIconButton(onClick = actions.loadActions.loadDetail, contentDescription = "刷新") {
                     Icon(RavenIcons.Outlined.Refresh, contentDescription = null, tint = LocalRavenColors.current.inkPrimary)
@@ -103,7 +112,10 @@ private fun GalleryDetailScaffold(
             }
         },
     ) { layout ->
-        GalleryDetailStage(navigator, parent, uiState, detail, layout, stageKey, showAllPreviewPagesState, actions)
+        GalleryDetailStage(
+            navigator, parent, uiState, detail, layout, stageKey, showAllPreviewPagesState, actions,
+            picking = picking, onPickingChange = { picking = it },
+        )
         GalleryExportStatus(uiState, snackbarHostState)
     }
 }

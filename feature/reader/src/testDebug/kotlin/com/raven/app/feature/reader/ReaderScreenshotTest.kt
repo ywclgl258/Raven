@@ -5,10 +5,13 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.net.Uri
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.lifecycle.viewModelScope
+import com.raven.app.core.designsystem.component.LocalRavenImageRequestDecorator
 import com.raven.app.core.media.reader.OfflineGallerySnapshot
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.FeatureTutorialIds
@@ -87,6 +90,43 @@ class ReaderScreenshotTest : RavenScreenshotTest() {
         } finally {
             viewModel.viewModelScope.cancel()
             persistenceScope.cancel()
+        }
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class GalleryDetailScreenshotTest : RavenScreenshotTest() {
+    @get:Rule val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    @get:Rule val tempFolder = TemporaryFolder()
+
+    override fun render(viewport: ScreenshotViewport) {
+        val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+        val sample = sampleGalleryDetail(SiteId("screenshot-library"), mediaId = "night-train", pageCount = 3)
+        val art = sample.pages.associate { it.thumbUrl to drawSamplePage(it.index) }
+        val cover = drawSamplePage(6)
+        val detail = sample.copy(
+            item = sample.item.copy(title = "夜行列车 · 春日特别篇", author = AuthorRef("aoki", "青木")),
+            description = "在最后一班列车沿着海岸驶离时，车厢里只剩下一封没有寄出的信。",
+        )
+        val viewModel = galleryTestViewModel(detail, harness)
+        try {
+            mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
+            capture("gallery-detail", viewport, ReaderTestTags.GALLERY_DETAIL_PRIMARY_CTA, {
+                compose.onNodeWithTag("gallery_open_position").assertIsDisplayed()
+                val loaded = compose.onAllNodesWithTag("raven_image_ready", useUnmergedTree = true)
+                val visible = if (viewport.fontScale > 1f) 1 else 1 + sample.pages.size
+                compose.waitUntil(5_000) { loaded.fetchSemanticsNodes().size >= visible }
+            }) {
+                CompositionLocalProvider(
+                    LocalRavenImageRequestDecorator provides { builder, _ ->
+                        builder.data(art[builder.build().data.toString()] ?: cover)
+                    },
+                ) {
+                    GalleryDetailScreen(viewModel, ScreenshotReaderNavigator)
+                }
+            }
+        } finally {
+            viewModel.viewModelScope.cancel()
         }
     }
 }

@@ -3,8 +3,10 @@ package com.raven.app
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -12,13 +14,18 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.raven.app.core.database.datastore.SettingsDataStore
+import com.raven.app.core.database.model.NovelReadingDirection
+import com.raven.app.core.database.model.NovelTypographySettings
 import com.raven.app.core.database.repository.HistoryRepository
+import com.raven.app.core.database.repository.NovelPreferencesRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.model.FeatureTutorialIds
@@ -27,7 +34,9 @@ import com.raven.app.core.model.ReaderMode
 import com.raven.app.core.model.ReaderPreferences
 import com.raven.app.core.model.SiteId
 import com.raven.app.feature.reader.ReaderTestTags
+import com.raven.app.feature.reader.novel.NovelChapterCache
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -65,7 +74,7 @@ class ReaderViewportAndroidTest {
             ActivityScenario.launch<MainActivity>(intent).use { scenario ->
                 awaitPage(1)
                 awaitChrome(visible = true)
-                selectPage(2)
+                verifyPageJump()
 
                 tapCenter()
                 awaitChrome(visible = false)
@@ -92,6 +101,76 @@ class ReaderViewportAndroidTest {
                 importer.removeBook(book.id)
             }
         }
+    }
+
+    @Test
+    fun localNovelJumpsToPrintedPageAndRespectsRightToLeftDirection() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val importer: LocalLibraryImporter = GlobalContext.get().get()
+        val history: HistoryRepository = GlobalContext.get().get()
+        val preferences: NovelPreferencesRepository = GlobalContext.get().get()
+        val cache: NovelChapterCache = GlobalContext.get().get()
+        val file = File.createTempFile("novel-pager", ".txt", app.cacheDir)
+        val item = try {
+            file.bufferedWriter().use { writer ->
+                writer.appendLine("第一章 夜行列车")
+                repeat(240) { writer.appendLine("窗外的灯光渐渐远去。列车驶过第 ${it + 1} 座小桥，海岸线从薄雾中显现。") }
+            }
+            runBlocking { importer.importTxt(Uri.fromFile(file), "分页测试 ${UUID.randomUUID()}") }
+        } finally {
+            file.delete()
+        }
+        try {
+            val typography = NovelTypographySettings(readingDirection = NovelReadingDirection.PAGED_RTL)
+            runBlocking { preferences.saveBook(item.siteId, item.id, typography) }
+            val route = RavenRoute.NovelReader(
+                item.siteId.value, item.id, item.url, "0", importer.novelStore().chapterUrl(item.id, 0), item.title,
+            )
+            val intent = MainActivityIntentContract.createNavigateIntent(app, route)
+            ActivityScenario.launch<MainActivity>(intent).use {
+                val viewport = compose.onNodeWithTag("novel_reader_viewport", useUnmergedTree = true)
+                awaitNovelPosition("1/")
+                viewport.performTouchInput { click() }
+                val jump = compose.onNodeWithTag("reader_page_jump_field", useUnmergedTree = true)
+                awaitNovelPosition("1 / ")
+                jump.performTouchInput { click() }
+                compose.onNodeWithTag("reader_page_jump_input").performTextReplacement("3")
+                compose.onNodeWithTag("reader_page_jump_confirm").performClick()
+                awaitNovelPosition("3 / ")
+                viewport.performTouchInput { click() }
+                awaitNovelPosition("3/")
+                viewport.performTouchInput { click(percentOffset(0.9f, 0.5f)) }
+                awaitNovelPosition("2/")
+            }
+        } finally {
+            runBlocking {
+                preferences.resetBook(item.siteId, item.id)
+                history.removeReadingHistory(item.siteId, item.id)
+                cache.clearProgress(item.siteId, item.id)
+                cache.clearNovelCache(item.siteId, item.id)
+                importer.removeBook(item.id)
+            }
+        }
+    }
+
+    private fun awaitNovelPosition(prefix: String) = compose.waitUntil(15_000) {
+        compose.onAllNodesWithText(prefix, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun verifyPageJump() {
+        val field = compose.onNodeWithTag("reader_page_jump_field")
+        val input = compose.onNodeWithTag("reader_page_jump_input")
+        val confirm = compose.onNodeWithTag("reader_page_jump_confirm")
+        field.performClick()
+        input.performTextReplacement("4")
+        confirm.assertIsNotEnabled()
+        input.performTextReplacement("3")
+        compose.onNodeWithTag("reader_page_jump_cancel").performClick()
+        awaitPage(1)
+        field.performClick()
+        input.performTextReplacement("2")
+        confirm.performClick()
+        awaitPage(2)
     }
 
     private fun selectPage(page: Int) {

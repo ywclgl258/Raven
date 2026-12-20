@@ -130,6 +130,7 @@ internal fun buildSearchUiState(
     return SearchUiState(
         mode = input.mode,
         activeSite = activeDescriptor,
+        browseOnly = singleMode && activePlugin != null && searchSource == null,
         searchesPeople = singleMode && searchSource.hasPeopleDirectory(scope.supportedScopes),
         mediaKinds = mediaKinds,
         mediaKind = mediaKind,

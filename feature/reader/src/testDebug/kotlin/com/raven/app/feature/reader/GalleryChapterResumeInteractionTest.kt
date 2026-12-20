@@ -21,6 +21,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -129,6 +130,29 @@ class GalleryChapterResumeInteractionTest {
         compose.onRoot().savePicker("catalogue-narrow")
         field.performImeAction()
         compose.runOnIdle { assertEquals(listOf("c25"), opened) }
+    }
+
+    @Test
+    fun scopedSlotIdentifiesOneChapterAcrossSortingAndEmptyFilters() {
+        val work = sampleGalleryDetail(SiteId.BAOZIMH, "book", 10, MediaKind.SERIAL_COMIC).item.copy(
+            extra = mapOf("comicId" to "book", "chapterSlot" to "0_2"),
+        )
+        val chapters = listOf("other:0_2", "book:0_1", "book:0_2").map { work.copy(id = it, title = it) }
+        val target = work.chapterTarget()
+        assertEquals(listOf("book:0_2"), chapters.filter(target::matches).map { it.id })
+        compose.setContent {
+            RavenTheme(reduceMotion = true, uiSoundEffectsEnabled = false) {
+                GalleryChapterPickerSection(chapters, false, null, target, {}, {}, fillAvailableHeight = true)
+            }
+        }
+        val current = compose.onNodeWithText("book:0_2")
+        current.assertIsSelected()
+        compose.onNodeWithTag("chapter_sort_chip").performClick()
+        current.assertIsSelected()
+        compose.onNodeWithTag("chapter_filter_read").performClick()
+        compose.onNodeWithText("显示全部章节").assertExists()
+        compose.onNodeWithTag("chapter_locate_current").performClick()
+        current.assertIsSelected().assertIsDisplayed()
     }
 
     private fun showCatalogue(

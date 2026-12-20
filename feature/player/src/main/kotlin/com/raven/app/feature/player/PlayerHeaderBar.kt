@@ -122,7 +122,7 @@ internal fun PlayerTopBar(
                 ),
             )
             .then(if (uiState.local.isFullscreen) Modifier.displayCutoutPadding().statusBarsPadding() else Modifier)
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {

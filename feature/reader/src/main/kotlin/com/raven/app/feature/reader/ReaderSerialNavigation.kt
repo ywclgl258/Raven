@@ -38,9 +38,15 @@ internal class ReaderMenu(
         val settings = ReaderSection.SETTINGS
         val sides = listOfNotNull(left?.id, right?.id)
         val steps = listOf(ReaderSection.PREVIOUS, ReaderSection.NEXT)
-        val defaults = tools.map { it.id } - steps
-        val requested = (config.toolbar ?: defaults).filter { it in items && it !in sides }
         val slots = if (sidesOnToolbar && sides.isNotEmpty()) 4 else 5
+        val (navigation, choices) = pages.map { it.id }.partition {
+            it == ReaderSection.THUMBNAILS || it == ReaderSection.BOOKMARKS
+        }
+        val defaults = tools.map { it.id } - steps - sides
+        val shortcuts = if (!novel && config.more == null) {
+            (navigation - sides).take((slots - defaults.size).coerceAtLeast(0))
+        } else emptyList()
+        val requested = (config.toolbar ?: (shortcuts + defaults)).filter { it in items && it !in sides }
         val first = requested.take(slots)
         val visible = if (settings in items && settings !in sides && settings !in first) {
             first.take(slots - 1) + settings
@@ -48,9 +54,6 @@ internal class ReaderMenu(
         toolbar = visible.mapNotNull(items::get)
         val occupied = visible + sides + settings
         val overflow = requested - occupied
-        val (navigation, choices) = pages.map { it.id }.partition {
-            it == ReaderSection.THUMBNAILS || it == ReaderSection.BOOKMARKS
-        }
         val standard = navigation + layout.settings(choices)
         val additional = (config.more ?: standard).filter { it in items && it !in occupied }
         val order = (overflow + additional).distinct().ifEmpty {
@@ -93,6 +96,8 @@ private fun RowScope.ReaderTools(menu: ReaderMenu, activate: (ReaderSettingsPage
 }
 
 private val toolTags = mapOf(
+    ReaderSection.THUMBNAILS to "reader_open_thumbnails",
+    ReaderSection.BOOKMARKS to "reader_open_bookmarks",
     ReaderSection.CATALOG to ReaderTestTags.READER_CHAPTER_PICKER,
     ReaderSection.PREVIOUS to "reader_previous_chapter",
     ReaderSection.NEXT to "reader_next_chapter",

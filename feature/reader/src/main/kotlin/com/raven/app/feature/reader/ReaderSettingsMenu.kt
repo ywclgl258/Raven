@@ -79,7 +79,7 @@ internal fun ReaderSettingsMenu(
             scrimAlpha = if (isLivePreview) 0.12f else null,
         ),
     ) {
-        BackHandler(enabled = page != null, onBack = back)
+        BackHandler(enabled = page != null, onBack = if (selected == initial) onDismiss else back)
         Column(
             modifier = Modifier
                 .fillMaxWidth()

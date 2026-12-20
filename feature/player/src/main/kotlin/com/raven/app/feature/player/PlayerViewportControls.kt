@@ -49,6 +49,7 @@ private fun playerOverlayState(
     progressStateFlow = actions.snapshot.progressStateFlow,
     controlsVisible = overlay.controlsVisible,
     unlockPillVisible = overlay.unlockPillVisible,
+    scrubbing = overlay.isScrubbing,
     scrubbingPreviewFrame = if (overlay.isScrubbing) seekPreviewFrame else null,
 )
 
@@ -58,6 +59,14 @@ private fun playerOverlayTransport(
     overlay: PlayerOverlayState,
     toggleFullscreenAction: () -> Unit,
 ): PlayerControlsOverlayTransportActions = PlayerControlsOverlayTransportActions(
+    onAddBookmark = {
+        overlay.markControlsInteraction()
+        overlay.activeSheet = PlayerSheet.BookmarkEditor(initialPositionMs = actions.transport.currentPlaybackPositionMs())
+    },
+    onSeekByStep = { forward ->
+        actions.transport.seekByConfiguredStep(forward)
+        overlay.markControlsInteraction()
+    },
     onTogglePlayPause = {
         actions.transport.togglePlayPause()
         overlay.controlsVisible = true
@@ -82,6 +91,10 @@ private fun playerOverlayTransport(
         overlay.isScrubbing = false
         actions.transport.clearSeekPreviewFrame()
         overlay.markControlsInteraction()
+    },
+    onOpenSeekTime = {
+        overlay.markControlsInteraction()
+        overlay.activeSheet = PlayerSheet.SeekTime(actions.transport.currentPlaybackPositionMs())
     },
     onOpenSpeedSheet = {
         overlay.markControlsInteraction()

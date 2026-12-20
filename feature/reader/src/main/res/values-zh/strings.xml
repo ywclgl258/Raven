@@ -12,9 +12,17 @@
     <string name="reader_manage_bookmarks">查看、跳转或删除页码书签</string>
     <string name="reader_display">亮度与按键</string>
     <string name="reader_export_summary">保存原图、分享图片与 CBZ 导出</string>
+    <string name="reader_page_loading">正在加载第 %1$d 页</string>
+    <string name="reader_page_waiting">第 %1$d 页 · 等待图片响应</string>
+    <string name="reader_image_failed">图片暂时不可用，请稍后重试。</string>
+    <string name="reader_jump_hint">第 %1$d 页，共 %2$d 页，点击跳页</string>
+    <string name="reader_jump_cancel">取消跳页</string>
+    <string name="reader_jump_confirm">跳转</string>
     <string name="reader_page_slider">页码</string>
     <string name="reader_page_slider_position">第 %1$d 页，共 %2$d 页</string>
     <string name="gallery_last_read_position">上次位置 · 第 %1$d 页</string>
+    <string name="gallery_open_chapters">目录</string>
+    <string name="gallery_jump_page">跳页</string>
     <string name="gallery_chapter_jump">跳章</string>
     <string name="gallery_chapter_jump_hint">输入序号（1–%1$d）</string>
     <string name="gallery_chapter_read">阅读</string>

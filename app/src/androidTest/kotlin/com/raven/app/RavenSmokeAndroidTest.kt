@@ -183,6 +183,16 @@ class RavenSmokeAndroidTest {
     }
 
     @Test
+    fun profileHistoryOpensDirectlyAndReturnsToProfile() {
+        waitForTag("browse_home_screen")
+        composeRule.onNodeWithTag("nav_profile").performClick()
+        waitForDisplayedTag("profile_history_row").performClick()
+        waitForDisplayedTag("history_screen")
+        pressBack()
+        waitForDisplayedTag("profile_history_row")
+    }
+
+    @Test
     fun libraryTabsKeepDownloadAndFavoriteActionsAccessible() {
         waitForTag("browse_home_screen")
         composeRule.onNodeWithTag("nav_library").performClick()
@@ -254,7 +264,7 @@ class RavenSmokeAndroidTest {
         waitForTag("profile_settings_button")
         composeRule.onNodeWithTag("profile_settings_button").performClick()
         waitForTag("settings_search_field")
-        val field = composeRule.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("settings_search_field")))
+        val field = composeRule.onNode(hasSetTextAction() and hasTestTag("settings_search_field"))
         field.performTextReplacement("WebDAV")
         waitForTag("settings_lan_sync_row")
         composeRule.onNodeWithText("WebDAV 云同步").assertIsDisplayed()

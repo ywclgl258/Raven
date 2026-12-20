@@ -3,6 +3,7 @@ package com.raven.app.core.designsystem.component
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -22,15 +23,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import com.raven.app.core.designsystem.R
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.LocalRavenFeedback
-import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 
 /**
  * The SINGLE unified search input pill used across all screens in Raven
  * (Search, Cross-Site Search, Favorites, Downloads, Shelves, Subscriptions, Backup).
  *
- * Uses `Surface2` (`#1B1B22`) pill geometry with crisp focus hairline, `>= 48dp` interactive height,
- * and 200% font-scale resilience via [BasicTextField].
+ * The editor owns the whole field, including the leading glyph and padding.
  */
 @Composable
 fun RavenSearchField(
@@ -47,7 +45,7 @@ fun RavenSearchField(
 ) {
     val input = remember { RavenSearchFieldInput(query) }
     val focusManager = LocalFocusManager.current
-    val feedback = LocalRavenFeedback.current
+    val colors = LocalRavenColors.current
     val clearQuery = onClear ?: { onQueryChange("") }
     val latestOnQueryChange by rememberUpdatedState(onQueryChange)
     val accessibilityHint = placeholder.ifBlank { stringResource(R.string.raven_nav_search) }
@@ -57,38 +55,37 @@ fun RavenSearchField(
             .collect { input.onStateTextChanged(it, latestOnQueryChange) }
     }
 
-    val queryIsEmpty = input.state.text.isEmpty()
-    RavenSearchFieldContent(
-        focused = input.focused,
-        placeholder = placeholder,
-        queryIsEmpty = queryIsEmpty,
-        showClear = !queryIsEmpty && enabled && !readOnly,
-        onClear = {
-            feedback.perform(RavenFeedbackEffect.TAP)
-            input.clearFromButton()
-            clearQuery()
+    BasicTextField(
+        state = input.state,
+        enabled = enabled,
+        readOnly = readOnly,
+        lineLimits = TextFieldLineLimits.SingleLine,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.inkPrimary),
+        cursorBrush = SolidColor(colors.crimson),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        onKeyboardAction = { onSearch?.invoke(input.state.text.toString()) },
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { hintText = accessibilityHint }
+            .ravenSearchInput(
+                focusRequester = focusRequester,
+                onFocusChanged = { input.focused = it },
+                onEscape = { input.escape(clearFocus = { focusManager.clearFocus() }, onClear = clearQuery) },
+            ),
+        decorator = TextFieldDecorator { editor ->
+            val empty = input.state.text.isEmpty()
+            RavenSearchFieldContent(
+                focused = input.focused,
+                placeholder = placeholder,
+                queryIsEmpty = empty,
+                showClear = !empty && enabled && !readOnly,
+                onClear = {
+                    input.clearFromButton()
+                    clearQuery()
+                },
+                trailingContent = trailingContent,
+                input = editor,
+            )
         },
-        modifier = modifier,
-        trailingContent = trailingContent,
-    ) {
-        val colors = LocalRavenColors.current
-        BasicTextField(
-            state = input.state,
-            enabled = enabled,
-            readOnly = readOnly,
-            lineLimits = TextFieldLineLimits.SingleLine,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.inkPrimary),
-            cursorBrush = SolidColor(colors.crimson),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            onKeyboardAction = { onSearch?.invoke(input.state.text.toString()) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { hintText = accessibilityHint }
-                .ravenSearchInput(
-                    focusRequester = focusRequester,
-                    onFocusChanged = { input.focused = it },
-                    onEscape = { input.escape(clearFocus = { focusManager.clearFocus() }, onClear = clearQuery) },
-                ),
-        )
-    }
+    )
 }

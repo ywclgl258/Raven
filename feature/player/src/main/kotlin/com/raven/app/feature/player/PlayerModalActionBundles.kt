@@ -91,6 +91,7 @@ internal class PlayerLibraryActions(
 
 /** 播放暂停、快进与诊断浮层。 */
 internal class PlayerTransportActions(
+    val seekPrecisely: (Long) -> Unit,
     val togglePlayPause: () -> Unit,
     val seekBy: (Long) -> Unit,
     val setDiagnosticsHudVisible: (Boolean) -> Unit,
@@ -223,6 +224,7 @@ internal fun playerModalActions(viewModel: PlayerViewModel) = PlayerModalActions
         updateTimeBookmark = viewModel::updateTimeBookmark,
     ),
     transport = PlayerTransportActions(
+        seekPrecisely = { viewModel.transport.seekTo(it, exact = true) },
         togglePlayPause = viewModel::togglePlayPause,
         seekBy = viewModel::seekBy,
         setDiagnosticsHudVisible = viewModel.playbackExtras::setDiagnosticsHudVisible,

@@ -18,7 +18,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,17 +43,12 @@ internal fun GalleryChapterTile(
     val colors = LocalRavenColors.current
     val container = if (selected) colors.crimson.copy(alpha = 0.16f) else colors.surface1
     val borderColor = if (selected) colors.crimson else colors.hairline
-    val progressLabel = chapterProgressLabel(progress)
-    val completed = progress?.completed == true
-    val markerColor = when {
-        selected -> colors.crimson
-        completed -> colors.success
-        else -> colors.inkSecondary
-    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
+            .testTag("gallery_chapter_tile")
+            .semantics { this.selected = selected }
             .clip(RavenShapes.SmallShape)
             .background(container)
             .border(if (selected) 1.dp else 0.5.dp, borderColor, RavenShapes.SmallShape)
@@ -85,26 +83,37 @@ internal fun GalleryChapterTile(
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
             )
-            if (progressLabel != null) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (completed) {
-                        Icon(
-                            imageVector = RavenIcons.Outlined.Check,
-                            contentDescription = null,
-                            tint = markerColor,
-                            modifier = Modifier.size(11.dp),
-                        )
-                    }
-                    Text(
-                        text = progressLabel,
-                        style = MaterialTheme.typography.labelSmall.tabular(),
-                        color = markerColor,
-                    )
-                }
-            }
+            GalleryChapterProgress(progress, selected)
         }
+    }
+}
+
+@Composable
+private fun GalleryChapterProgress(progress: ReadingProgress?, selected: Boolean) {
+    val colors = LocalRavenColors.current
+    val progressLabel = chapterProgressLabel(progress) ?: return
+    val completed = progress?.completed == true
+    val markerColor = when {
+        selected -> colors.crimson
+        completed -> colors.success
+        else -> colors.inkSecondary
+    }
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (completed) {
+            Icon(
+                imageVector = RavenIcons.Outlined.Check,
+                contentDescription = null,
+                tint = markerColor,
+                modifier = Modifier.size(11.dp),
+            )
+        }
+        Text(
+            text = progressLabel,
+            style = MaterialTheme.typography.labelSmall.tabular(),
+            color = markerColor,
+        )
     }
 }

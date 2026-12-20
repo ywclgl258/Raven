@@ -185,6 +185,21 @@ class CospieParserTest {
         }
     }
 
+    @Test
+    fun ageGateMatchesOnlyTheCurrentSearchOrWatchTarget() {
+        fun matches(next: String, path: String = "/?q=test") = CospieParser.isAgeGate(
+            page("<h1>成人内容提示</h1><a href='/age?next=$next'>进入</a>", SITE + path),
+        )
+        assertTrue(matches("/?q=test"))
+        assertTrue(matches("%2F%3Fq%3Dtest"))
+        assertTrue(matches("/?q=%E7%8C%AB", "/?q=%E7%8C%AB"))
+        assertTrue(matches("/watch/123", "/watch/123"))
+        assertFalse(matches("/?q=other"))
+        assertFalse(matches("/?q=test&amp;next=/"))
+        assertFalse(matches("//example.test/"))
+        assertFalse(matches("/watch/123", "/watch/124"))
+    }
+
     private fun page(html: String, url: String = "$SITE/") = Jsoup.parse(html, url)
 
     private companion object {

@@ -126,8 +126,3 @@ internal fun LibraryNavigator.continueProfileHero(hero: ProfileHeroItem) {
         else -> openReadingResume(hero.toResumeRecord())
     }
 }
-
-/**
- * Initial-load shimmer matching the hero, status banner, shelf, and grouped-row geometry so the
- * screen never flashes zero counts or empty-state copy before repositories hydrate.
- */

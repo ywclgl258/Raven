@@ -1,7 +1,6 @@
 package com.raven.app.feature.reader
 
 import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.ReaderMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -19,38 +18,9 @@ internal fun ReaderSerialChapterController.requestNextChapterAtBoundary(): Boole
     requestChapter(SerialChapterDirection.NEXT)
 
 internal fun ReaderSerialChapterController.openChapter(chapter: MediaItem) {
-    val detail = uiState().detail ?: return
-    val state = uiState()
-    // In continuous STRIP mode the viewport may already be inside an appended chapter, so the
-    // current-chapter identity must come from that chapter rather than the primary detail.
-    val activeChapter = if (state.preferences.mode == ReaderMode.STRIP) {
-        state.appendedChapters.firstOrNull { it.mediaId == state.displayMediaId }
-    } else {
-        null
-    }
-    val hints = if (activeChapter != null) {
-        listOfNotNull(
-            activeChapter.detail.item.id,
-            activeChapter.detail.item.extra["chapterId"],
-            activeChapter.detail.item.extra["chapterUuid"],
-            activeChapter.detail.item.extra["chapterHid"],
-        )
-    } else {
-        listOfNotNull(
-            detail.item.id,
-            detail.item.extra["chapterId"],
-            detail.item.extra["chapterUuid"],
-            detail.item.extra["chapterHid"],
-        )
-    }
-    val isCurrent = isMatchingSerialChapter(
-        chapter = chapter,
-        currentChapterId = activeChapter?.mediaId ?: state.displayMediaId,
-        currentChapterUrl = activeChapter?.url ?: detail.item.extra["chapterUrl"].orEmpty(),
-        hints = hints,
-    )
+    val current = uiState().chapterTarget() ?: return
     dismissSheet()
-    if (!isCurrent) requestChapter(direction = null, requestedChapter = chapter)
+    if (!current.matches(chapter)) requestChapter(direction = null, requestedChapter = chapter)
 }
 
 private fun ReaderSerialChapterController.requestChapter(

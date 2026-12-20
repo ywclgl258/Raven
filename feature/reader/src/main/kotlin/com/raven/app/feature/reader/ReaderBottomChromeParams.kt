@@ -1,8 +1,6 @@
 package com.raven.app.feature.reader
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.runtime.MutableIntState
-import androidx.compose.runtime.MutableState
 import com.raven.app.core.model.ReaderSection
 import com.raven.app.core.model.WorkLayout
 
@@ -24,15 +22,15 @@ internal data class ReaderBottomChromeActions(
     val onPage: (ReaderSection) -> Unit = {},
 )
 
-/** 页码滑杆依赖的分页快照与拖拽状态。 */
 internal data class ReaderPageScrubState(
-    val pages: List<Int>,
+    val pages: List<Int>?,
     val currentPage: Int,
     val totalPages: Int,
-    val maxIdx: Int,
-    val currentIdx: Int,
-    val scrubInteractions: MutableInteractionSource,
+    val maxIndex: Int,
+    val index: Int,
     val displayPage: Int,
-    val isScrubbingState: MutableState<Boolean>,
-    val scrubIndexState: MutableIntState,
+    val previewing: Boolean,
+    val interactions: MutableInteractionSource,
+    val preview: (Float) -> Unit,
+    val finish: () -> Unit,
 )

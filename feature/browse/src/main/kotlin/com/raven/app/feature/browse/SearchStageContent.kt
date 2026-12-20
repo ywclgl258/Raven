@@ -24,6 +24,8 @@ private fun SingleSiteStage(
     navigator: BrowseNavigator,
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
+    onRecover: () -> Unit,
+    onChangeSite: () -> Unit,
     onItemLongClick: (MediaItem) -> Unit,
     onAtTopChange: (Boolean) -> Unit,
 ) {
@@ -36,6 +38,8 @@ private fun SingleSiteStage(
                 navigator = navigator,
                 onRetry = onRetry,
                 onLoadMore = onLoadMore,
+                onRecover = onRecover,
+                onChangeSite = onChangeSite,
                 onItemLongClick = onItemLongClick,
                 onAtTopChange = onAtTopChange,
             )
@@ -96,6 +100,8 @@ internal fun ColumnScope.SearchStageContent(
                         navigator = navigator,
                         onRetry = actions.query.onSubmitSearch,
                         onLoadMore = actions.pagination.onLoadMoreSingleSite,
+                        onChangeSite = { layout.overlays.open(SearchOverlay.Sites) },
+                        onRecover = if (uiState.activeAdvancedFilterCount > 0) actions.query.onResetAllFilters else layout::editQuery,
                         onItemLongClick = { layout.overlays.actionTargetItem = it },
                         onAtTopChange = onAtTopChange,
                     )

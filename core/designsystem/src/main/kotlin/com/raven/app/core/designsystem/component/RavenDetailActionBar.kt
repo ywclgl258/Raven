@@ -217,6 +217,7 @@ fun RavenWorkPrimaryAction(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     active: Boolean = false,
+    loading: Boolean = false,
     secondary: (@Composable () -> Unit)? = null,
 ) {
     val primary = @Composable { width: Modifier ->
@@ -225,6 +226,7 @@ fun RavenWorkPrimaryAction(
             onClick = onClick,
             modifier = width.then(modifier),
             enabled = enabled,
+            loading = loading,
             size = RavenButtonSize.Large,
             variant = if (active) RavenPrimaryButtonVariant.Crimson else RavenPrimaryButtonVariant.Cta,
             contentPadding = PaddingValues(horizontal = RavenSpacing.GridRow, vertical = RavenSpacing.Item),

@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenEmptyState
@@ -21,6 +22,9 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
+
+private val SearchUiState.singleSitePaging: BrowseGridPaging
+    get() = BrowseGridPaging(singleSiteLoadingMore, singleSitePaginationError, singleSiteHasMore)
 
 @Composable
 private fun SingleSiteMediaResults(
@@ -38,12 +42,7 @@ private fun SingleSiteMediaResults(
     val readingProgress = remember(uiState.readingProgressMap, activeSite.id) {
         siteScopedProgress(uiState.readingProgressMap, activeSite.id)
     }
-    val paging = BrowseGridPaging(
-        isLoadingMore = uiState.singleSiteLoadingMore,
-        paginationError = uiState.singleSitePaginationError,
-        hasMore = uiState.singleSiteHasMore,
-        currentPage = 1,
-    )
+    val paging = uiState.singleSitePaging
     val onOpen: (MediaItem) -> Unit = { navigator.openSearchResultItem(activePlugin, it) }
     val items = uiState.singleSiteItems
     val hasVideos = items.any { it.kind.isVideo }
@@ -79,6 +78,7 @@ internal fun SingleSiteResultsError(
     navigator: BrowseNavigator,
     onRetry: () -> Unit,
     activeSite: SiteDescriptor,
+    onChangeSite: (() -> Unit)? = null,
 ) {
     BrowseSiteErrorState(
         message = uiState.singleSiteError ?: "搜索失败",
@@ -86,6 +86,7 @@ internal fun SingleSiteResultsError(
         onRetry = onRetry,
         site = activeSite,
         connectionIssue = uiState.singleSiteConnectionIssue,
+        onChangeSite = onChangeSite,
     )
 }
 
@@ -93,6 +94,7 @@ internal fun SingleSiteResultsError(
 internal fun SingleSiteEmptyResults(
     uiState: SearchUiState,
     onLoadMore: () -> Unit,
+    onRecover: (() -> Unit)?,
 ) {
     if (uiState.singleSiteFilteredOutCount > 0 && uiState.singleSiteHasMore) {
         FilteredEmptyWithMoreState(
@@ -101,12 +103,15 @@ internal fun SingleSiteEmptyResults(
             onLoadNextPage = onLoadMore,
         )
     } else {
+        val more = uiState.singleSiteHasMore && !uiState.singleSiteLoadingMore
+        val filtered = uiState.activeAdvancedFilterCount > 0
+        val recoverLabel = if (filtered) "清除筛选并重搜" else "修改关键词"
         RavenEmptyState(
             title = "没有找到匹配结果",
-            message = "可尝试更换关键词、放宽高级筛选或切换到跨站搜索。",
+            message = if (filtered) "当前筛选条件下没有匹配的作品。" else "试试更短的关键词，或切换到跨站搜索。",
             icon = RavenIcons.Outlined.Search,
-            actionLabel = if (uiState.singleSiteHasMore && !uiState.singleSiteLoadingMore) "加载下一页" else null,
-            onActionClick = onLoadMore,
+            actionLabel = if (more) "加载下一页" else recoverLabel,
+            onActionClick = if (more) onLoadMore else onRecover,
         )
     }
 }
@@ -133,6 +138,8 @@ internal fun SingleSiteResultsBody(
     onLoadMore: () -> Unit,
     onItemLongClick: (MediaItem) -> Unit,
     onAtTopChange: ((Boolean) -> Unit)? = null,
+    onRecover: (() -> Unit)? = null,
+    onChangeSite: (() -> Unit)? = null,
 ) {
     val activeSite = uiState.activeSite ?: return
 
@@ -150,6 +157,7 @@ internal fun SingleSiteResultsBody(
         when (singleStage) {
             SearchStage.Auth -> {
                 BrowseAuthGateCard(
+                    modifier = Modifier.fillMaxSize().testTag("search_auth_required"),
                     site = activeSite,
                     detailMessage = uiState.singleSiteError,
                     onOpenAccount = { navigator.openSiteAccount(activeSite.id) },
@@ -157,22 +165,21 @@ internal fun SingleSiteResultsBody(
                 )
             }
             SearchStage.Loading -> {
-                SearchActiveLoadingState(subtitle = "正在检索 ${activeSite.shortName}…") {
+                SearchActiveLoadingState(subtitle = "正在检索 ${activeSite.shortName}…", onChangeSite = onChangeSite) {
                     ExploreLoadingGrid(isVideo = uiState.effectiveMediaKind == MediaKind.VIDEO, siteId = activeSite.id)
                 }
             }
             SearchStage.Error -> {
-                SingleSiteResultsError(uiState, navigator, onRetry, activeSite)
+                SingleSiteResultsError(uiState, navigator, onRetry, activeSite, onChangeSite)
             }
             SearchStage.Empty -> {
-                SingleSiteEmptyResults(uiState, onLoadMore)
+                SingleSiteEmptyResults(uiState, onLoadMore, onRecover)
             }
             SearchStage.Directory -> {
-                SingleSiteDirectoryResults(
-                    uiState = uiState,
-                    siteDisplayName = activeSite.displayName,
-                    activePlugin = activePlugin,
-                    navigator = navigator,
+                DirectoryResultsGrid(
+                    uiState.singleSiteItems, activeSite.displayName, uiState.singleSitePaging,
+                    tag = "single_site_directory_results",
+                    onOpen = { navigator.openSearchResultItem(activePlugin, it) },
                     onLoadMore = onLoadMore,
                     onAtTopChange = onAtTopChange,
                 )

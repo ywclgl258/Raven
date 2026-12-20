@@ -3,14 +3,13 @@ package com.raven.app.feature.browse
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -21,8 +20,9 @@ import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
 import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.MediaItem
-import kotlinx.coroutines.flow.distinctUntilChanged
+import com.raven.app.core.model.SiteDescriptor
 
 /** True when any discovery section already has content to render. */
 internal fun hasDiscoveryContent(uiState: SearchUiState): Boolean =
@@ -100,8 +100,8 @@ internal fun SearchDiscoveryPanel(
         }
         if (!crossSite && uiState.hotWorksRanking.isNotEmpty()) {
             item(key = "works", contentType = "works") {
-                HotWorksShelf(
-                    uiState.activeSite, uiState.hotWorksRanking, uiState.watchProgressMap, uiState.readingProgressMap,
+                SearchHotWorks(
+                    uiState,
                     onOpenMedia = { hideIme(); onOpenMedia(it) },
                     onLongClickMedia = { hideIme(); onLongClickMedia(it) },
                 )
@@ -131,18 +131,46 @@ private fun SavedSearchActions.withImeDismiss(hideIme: () -> Unit): SavedSearchA
 )
 
 @Composable
-internal fun ReportSearchListTop(state: LazyListState, onAtTopChange: ((Boolean) -> Unit)?) {
-    if (onAtTopChange != null) {
-        val currentCallback by rememberUpdatedState(onAtTopChange)
-        LaunchedEffect(state) {
-            snapshotFlow {
-                SearchControlsVisibility.isAtAbsoluteTop(
-                    firstVisibleItemIndex = state.firstVisibleItemIndex,
-                    firstVisibleItemScrollOffset = state.firstVisibleItemScrollOffset,
+internal fun SearchSiteChannels(
+    site: SiteDescriptor,
+    state: SearchUiState,
+    overlays: SearchOverlays,
+    navigator: BrowseNavigator,
+) {
+    val sections = site.sections.filterNot { it.requiresAuth || it.accountList != null }
+    LazyColumn(
+        contentPadding = PaddingValues(top = 8.dp, bottom = 108.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.fillMaxSize().testTag("search_site_channels"),
+    ) {
+        item {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                SearchSitePill(site) { overlays.open(SearchOverlay.Sites) }
+                Text(
+                    text = stringResource(R.string.browse_search_channels_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LocalRavenColors.current.inkSecondary,
+                    modifier = Modifier.padding(top = 8.dp),
                 )
             }
-                .distinctUntilChanged()
-                .collect { atTop -> currentCallback(atTop) }
+        }
+        if (sections.isNotEmpty()) item {
+            BrowseChannels(sections, ChannelAccess(), "search_channel_") { navigator.openChannel(site.id, it) }
+        }
+        if (state.hotWorksRanking.isNotEmpty()) item {
+            SearchHotWorks(state, { navigator.openMedia(it) }, { overlays.actionTargetItem = it })
         }
     }
+}
+
+@Composable
+private fun SearchHotWorks(
+    state: SearchUiState,
+    onOpenMedia: (MediaItem) -> Unit,
+    onLongClickMedia: (MediaItem) -> Unit,
+) {
+    HotWorksShelf(
+        state.activeSite, state.hotWorksRanking, state.watchProgressMap, state.readingProgressMap,
+        onOpenMedia, onLongClickMedia,
+    )
 }

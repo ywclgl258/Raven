@@ -29,7 +29,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenSafeCoverBox
@@ -142,6 +145,8 @@ internal fun ReaderThumbnailCell(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(0.72f)
+            .testTag("reader_thumbnail_$pageNumber")
+            .semantics { selected = isCurrent }
             .clip(RavenShapes.ControlShape)
             .background(colors.surface1)
             .border(

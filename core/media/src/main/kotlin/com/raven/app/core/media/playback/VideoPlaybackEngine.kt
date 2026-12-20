@@ -91,18 +91,20 @@ internal class VideoPlaybackEngine(
         }
     }
 
-    fun seekTo(positionMs: Long) {
+    fun seekTo(positionMs: Long, exact: Boolean = false) = seek(positionMs, exact)
+
+    private fun seek(positionMs: Long, exact: Boolean) {
         val exo = player ?: return
         val clamped = clampSeekPositionMs(positionMs, exo.duration)
         // Cancel the loop before seeking outside it so B cannot fire during the seek.
         if (!state.value.loopRange.contains(clamped)) loop.clearLoop()
-        exo.seekTo(clamped)
+        if (exact) exo.seekExactlyTo(clamped) else exo.seekTo(clamped)
         syncSnapshot()
     }
 
     fun seekBy(deltaMs: Long) {
         val current = player?.currentPosition ?: state.value.positionMs
-        seekTo(current + deltaMs)
+        seek(current + deltaMs, exact = true)
     }
 
     fun setPlaybackSpeed(speed: Float) {
@@ -229,5 +231,16 @@ internal class VideoPlaybackEngine(
             volumeBoost.onAudioSessionIdChanged(created.audioSessionId)
         }
         return created
+    }
+}
+
+// Step controls and A–B loops need the requested timestamp even across long keyframe gaps.
+internal fun ExoPlayer.seekExactlyTo(positionMs: Long) {
+    val previous = seekParameters
+    setSeekParameters(SeekParameters.EXACT)
+    try {
+        seekTo(positionMs)
+    } finally {
+        setSeekParameters(previous)
     }
 }

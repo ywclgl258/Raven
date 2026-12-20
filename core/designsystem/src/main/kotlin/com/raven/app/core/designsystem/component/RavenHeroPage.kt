@@ -6,17 +6,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
@@ -116,22 +119,15 @@ private fun BoxScope.HeroScrims(height: Dp, ambient: HeroAmbientConfig) {
         )
     }
     Box(
-        modifier = Modifier
-            .heroScrim(140.dp)
-            .align(Alignment.TopCenter)
-            .ambientHeroGlow(
-                tint = ambient.tint,
-                alpha = RavenMotion.clampAmbientGlowAlpha(ambient.glowAlpha),
-                pageIndex = ambient.pageIndex,
-            )
-            .background(brush = topScrim),
-    )
-    Box(
-        modifier = Modifier
-            .heroScrim(height * 0.72f)
-            .align(Alignment.BottomCenter)
-            .background(brush = bottomScrim),
-    )
+        Modifier.matchParentSize().ambientHeroGlow(
+            tint = ambient.tint,
+            alpha = RavenMotion.clampAmbientGlowAlpha(ambient.glowAlpha),
+            pageIndex = ambient.pageIndex,
+        ),
+    ) {
+        Box(Modifier.heroScrim(140.dp).background(topScrim))
+        Box(Modifier.align(Alignment.BottomCenter).heroScrim(height * 0.72f).background(bottomScrim))
+    }
 }
 
 private fun Modifier.heroScrim(height: Dp): Modifier = fillMaxWidth().height(height)
@@ -152,11 +148,11 @@ private fun HeroForeground(
                 alpha = RavenMotion.computeHeroPageTransform(offset).contentAlpha
                 translationX = offset.coerceIn(-1f, 1f) * size.width * 0.05f
             }
-            .padding(start = 16.dp, end = 16.dp, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .statusBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 60.dp, bottom = bottomPadding),
+        verticalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
     ) {
-        HeroMetadataRow(item, maxPills)
-        HeroTitle(item, maxLines = 2)
+        HeroSummary(item, maxPills, compact = false, maxLines = 2)
         actions()
     }
 }
@@ -175,15 +171,10 @@ private fun PosterHero(
     val baseBg = if (compactSpotlight) colors.surface1 else colors.canvas
     val scrimBrush = remember(ambient.tint, baseBg, compactSpotlight) {
         Brush.verticalGradient(
-            0f to ambient.tint.copy(alpha = if (compactSpotlight) 0.16f else 0.22f),
+            0f to ambient.tint.copy(alpha = if (compactSpotlight) 0.16f else 0.18f),
             0.52f to baseBg.copy(alpha = if (compactSpotlight) 0.78f else 0.84f),
             1f to baseBg.copy(alpha = 0.96f),
         )
-    }
-    val coverAspect = if (item.kind.isAudio) {
-        1f
-    } else {
-        item.coverAspectRatio?.takeIf { it in 0.62f..1.45f } ?: 0.72f
     }
     Box(modifier = Modifier.fillMaxSize().background(baseBg)) {
         RavenImage(
@@ -194,7 +185,7 @@ private fun PosterHero(
             modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (compactSpotlight) 0.22f else 0.26f },
         )
         Box(modifier = Modifier.fillMaxSize().background(scrimBrush))
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .then(if (compactSpotlight) Modifier else Modifier.statusBarsPadding())
@@ -202,56 +193,109 @@ private fun PosterHero(
                     start = 16.dp,
                     end = 16.dp,
                     top = if (compactSpotlight) 16.dp else 60.dp,
-                    bottom = if (hasControls) 48.dp else 16.dp,
+                    bottom = if (hasControls) 52.dp else 16.dp,
                 )
                 .heroPageLayer(pageOffset) { offset ->
                     alpha = RavenMotion.computeHeroPageTransform(offset).contentAlpha
                 },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            RavenImage(
-                url = item.coverUrl,
-                siteId = item.siteId,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .aspectRatio(coverAspect)
-                    .clip(RavenShapes.CardShape)
-                    .background(colors.surface2, RavenShapes.CardShape)
-                    .border(0.65.dp, colors.lightRimTop, RavenShapes.CardShape),
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(if (compactSpotlight) 8.dp else 12.dp),
-            ) {
-                HeroMetadataRow(item, maxPills = minOf(maxPills, 2))
-                HeroTitle(item, maxLines = if (compactSpotlight) 2 else 3, compact = compactSpotlight)
-                item.dateLabel?.takeIf { it.isNotBlank() && !compactSpotlight }?.let { label ->
-                    Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary, maxLines = 1)
-                }
-                actions()
+            val scale = LocalDensity.current.fontScale
+            val stack = maxWidth < 448.dp * scale && maxHeight >= 144.dp
+            val coverLimit = maxWidth * 0.40f
+            Column(verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item)) {
+                PosterSummary(
+                    item, maxPills, compactSpotlight,
+                    coverMaxWidth = coverLimit,
+                    modifier = Modifier.weight(1f),
+                    inlineActions = if (stack) null else actions,
+                )
+                if (stack) actions()
             }
         }
     }
 }
 
 @Composable
-private fun HeroTitle(item: MediaItem, maxLines: Int, compact: Boolean = false) {
-    val titleStyle = if (compact) {
-        MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-    } else {
-        MaterialTheme.typography.headlineMedium
+private fun PosterSummary(
+    item: MediaItem,
+    maxPills: Int,
+    compact: Boolean,
+    coverMaxWidth: Dp,
+    modifier: Modifier,
+    inlineActions: (@Composable () -> Unit)?,
+) {
+    val colors = LocalRavenColors.current
+    val aspect = if (item.kind.isAudio) 1f else item.coverAspectRatio?.takeIf { it in 0.62f..1.45f } ?: 0.72f
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(RavenSpacing.GridRow),
+    ) {
+        RavenImage(
+            url = item.coverUrl,
+            siteId = item.siteId,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .widthIn(max = coverMaxWidth)
+                .aspectRatio(aspect, matchHeightConstraintsFirst = true)
+                .clip(RavenShapes.CardShape)
+                .background(colors.surface2)
+                .border(0.65.dp, colors.lightRimTop, RavenShapes.CardShape),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
+        ) {
+            HeroSummary(
+                item, minOf(maxPills, 2), compact,
+                maxLines = if (compact) 2 else 3,
+                date = item.dateLabel.takeUnless { compact },
+            )
+            inlineActions?.invoke()
+        }
     }
-    RavenTextReveal(
-        text = item.title,
-        revealKey = item.compositeKey,
-        style = titleStyle.copy(lineBreak = LineBreak.Heading),
-        color = LocalRavenColors.current.inkPrimary,
-        maxLines = maxLines,
-        overflow = TextOverflow.Ellipsis,
-    )
+}
+
+@Composable
+private fun ColumnScope.HeroSummary(
+    item: MediaItem,
+    maxPills: Int,
+    compact: Boolean,
+    maxLines: Int,
+    date: String? = null,
+) {
+    val type = MaterialTheme.typography
+    val colors = LocalRavenColors.current
+    val density = LocalDensity.current
+    val pills = remember(item, maxPills) { heroMetadata(item).take(maxPills) }
+    // Measure after reserving the actions and top bar. The title gets the last available line.
+    BoxWithConstraints(Modifier.weight(1f, fill = false)) {
+        val headlineHeight = with(density) { type.headlineMedium.lineHeight.toDp() }
+        val titleStyle = if (compact || maxHeight < headlineHeight) {
+            type.titleLarge.copy(fontWeight = FontWeight.Bold)
+        } else type.headlineMedium
+        val line = with(density) { titleStyle.lineHeight.toDp() }
+        val metadata = with(density) { RavenTabularTextStyle.lineHeight.toDp() } + 6.dp + RavenSpacing.Inline
+        val showMetadata = pills.isNotEmpty() && maxHeight >= line + metadata
+        val budget = if (showMetadata) maxHeight - metadata else maxHeight
+        val lines = (budget / line).toInt().coerceIn(1, maxLines)
+        val dateHeight = with(density) { type.bodyMedium.lineHeight.toDp() } + RavenSpacing.Inline
+        Column(verticalArrangement = Arrangement.spacedBy(RavenSpacing.Inline)) {
+            if (showMetadata) HeroMetadataRow(pills)
+            RavenTextReveal(
+                text = item.title,
+                revealKey = item.compositeKey,
+                style = titleStyle.copy(lineBreak = LineBreak.Heading),
+                color = colors.inkPrimary,
+                maxLines = lines,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!date.isNullOrBlank() && budget >= line * lines + dateHeight) {
+                Text(date, style = type.bodyMedium, color = colors.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
 }
 
 private fun Modifier.heroPageLayer(
@@ -263,10 +307,8 @@ private fun Modifier.heroPageLayer(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HeroMetadataRow(item: MediaItem, maxPills: Int) {
+private fun HeroMetadataRow(pills: List<String>) {
     val colors = LocalRavenColors.current
-    val pills = remember(item, maxPills) { heroMetadata(item).take(maxPills.coerceAtLeast(1)) }
-    if (pills.isEmpty()) return
 
     FlowRow(
         maxLines = 1,

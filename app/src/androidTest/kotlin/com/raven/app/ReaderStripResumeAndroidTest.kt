@@ -19,6 +19,7 @@ import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
@@ -85,8 +86,7 @@ class ReaderStripResumeAndroidTest {
                 val bottomBar = inReader(ReaderTestTags.READER_BOTTOM_BAR)
                 val thirdPage = hasContentDescription("第 3 页")
                 val settings = inReader(ReaderTestTags.READER_SETTINGS_SHEET)
-                awaitFullLabelButton("更多设置", bottomBar).performClick()
-                awaitFullLabelButton(context.getString(ReaderR.string.reader_thumbnails), settings).performClick()
+                awaitFullLabelButton(context.getString(ReaderR.string.reader_thumbnails), bottomBar).performClick()
                 awaitDisplayed(
                     hasClickAction() and hasAnyDescendant(thirdPage) and inReader(ReaderTestTags.READER_THUMBNAILS_SHEET),
                 ).performClick()
@@ -132,6 +132,11 @@ class ReaderStripResumeAndroidTest {
                 awaitDisplayed(lastPosition and inReader(ReaderTestTags.GALLERY_DETAIL_SCREEN))
                 awaitDisplayed(read).performClick()
                 awaitCurrentPage(1)
+                awaitDisplayed(back).performClick()
+                awaitDisplayed(hasTestTag("gallery_open_position")).performClick()
+                awaitDisplayed(hasTestTag("reader_page_jump_input")).performTextReplacement("2")
+                awaitDisplayed(hasTestTag("reader_page_jump_confirm")).performClick()
+                awaitCurrentPage(2)
             }
         } finally {
             runBlocking {

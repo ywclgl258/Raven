@@ -37,6 +37,9 @@ class PlayerControlsScreenshotTest : RavenScreenshotTest() {
         )
 
         capture("player-controls", viewport, PlayerTestTags.PLAYER_SCRUBBER, {
+            compose.onNodeWithTag(PlayerTestTags.PLAYER_SEEK_BACK).assertIsDisplayed()
+            compose.onNodeWithTag(PlayerTestTags.PLAYER_SEEK_FORWARD).assertIsDisplayed()
+            compose.onNodeWithTag(PlayerTestTags.PLAYER_PLAY_PAUSE).assertIsDisplayed()
             val fullscreen = compose.onNodeWithTag(PlayerTestTags.PLAYER_FULLSCREEN_BUTTON).getUnclippedBoundsInRoot()
             val track = compose.onNodeWithTag(PlayerTestTags.PLAYER_SCRUBBER).getUnclippedBoundsInRoot()
             assertTrue("Fullscreen touch bounds: $fullscreen", (fullscreen.right - fullscreen.left) >= 48.dp && (fullscreen.bottom - fullscreen.top) >= 48.dp)
@@ -57,6 +60,9 @@ class PlayerControlsScreenshotTest : RavenScreenshotTest() {
                             scrubbingPreviewFrame = null,
                         ),
                         transport = PlayerControlsOverlayTransportActions(
+                            onOpenSeekTime = {},
+                            onAddBookmark = {},
+                            onSeekByStep = {},
                             onTogglePlayPause = {},
                             onScrubStart = {},
                             onScrubPositionChange = {},

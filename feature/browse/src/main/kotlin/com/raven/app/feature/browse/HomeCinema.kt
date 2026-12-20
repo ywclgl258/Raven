@@ -5,10 +5,8 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -35,10 +33,10 @@ import com.raven.app.core.designsystem.component.ravenScrollLinkedTopScrim
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
-import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenGlassBackdropHost
 import com.raven.app.core.designsystem.theme.RavenMotion
+import com.raven.app.core.designsystem.theme.rememberRavenWindowWidthDp
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
@@ -172,36 +170,27 @@ internal fun HomeTopBarActions(
     onToggleSafeCoverMode: (() -> Unit)?,
     onQuickPreferences: () -> Unit,
 ) {
-    val colors = LocalRavenColors.current
-    if (onToggleSafeCoverMode != null) {
-        BossKeyTopBarButton(
-            safeCoverMode = safeCoverMode,
-            onToggle = onToggleSafeCoverMode,
+    if (rememberRavenWindowWidthDp() >= 600) {
+        RavenIconButton(
+            icon = RavenIcons.Outlined.History,
+            contentDescription = "历史记录",
+            onClick = navigator::openHistory,
+            modifier = Modifier.testTag("home_history_button"),
         )
     }
+    if (onToggleSafeCoverMode != null) BossKeyTopBarButton(safeCoverMode, onToggleSafeCoverMode)
     RavenIconButton(
+        icon = RavenIcons.Outlined.Tune,
         onClick = onQuickPreferences,
         modifier = Modifier.testTag("home_site_functions_button"),
         contentDescription = "站点快捷偏好",
-    ) {
-        Icon(
-            imageVector = RavenIcons.Outlined.Tune,
-            contentDescription = null,
-            tint = colors.inkPrimary,
-            modifier = Modifier.size(22.dp),
-        )
-    }
-    if (!site.hasCapability(SiteCapability.SEARCH)) return
-    RavenIconButton(
-        onClick = { navigator.openHomeSearch(site.id, searchKind) },
-        modifier = Modifier.testTag("home_search_button"),
-        contentDescription = "搜索",
-    ) {
-        Icon(
-            imageVector = RavenIcons.Outlined.Search,
-            contentDescription = null,
-            tint = colors.inkPrimary,
-            modifier = Modifier.size(22.dp),
+    )
+    if (site.hasCapability(SiteCapability.SEARCH)) {
+        RavenIconButton(
+            icon = RavenIcons.Outlined.Search,
+            onClick = { navigator.openHomeSearch(site.id, searchKind) },
+            modifier = Modifier.testTag("home_search_button"),
+            contentDescription = "搜索",
         )
     }
 }

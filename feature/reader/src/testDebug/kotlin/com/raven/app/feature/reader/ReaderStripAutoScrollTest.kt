@@ -14,13 +14,17 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
+import com.raven.app.core.designsystem.theme.RavenTheme
+import com.raven.app.core.media.reader.NormalizedCropRect
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +40,41 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = Application::class, qualifiers = "mdpi")
 class ReaderStripAutoScrollTest {
     @get:Rule val compose = createEmptyComposeRule()
+
+    @Test
+    fun tallPageLoadingAndRetryStayInViewWithoutMovingThePage() {
+        val error = mutableStateOf<String?>(null)
+        val state = LazyListState()
+        var retries = 0
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    RavenTheme(reduceMotion = true, uiSoundEffectsEnabled = false) {
+                        LazyColumn(state = state, modifier = Modifier.height(320.dp)) {
+                            item(key = "page") {
+                                StripReaderPageItem(
+                                    pageNumber = 1, loadedPage = null, errorMessage = error.value,
+                                    preservedAspectRatio = 0.2f, cropPercent = 0, colorFilter = null,
+                                    autoTrim = NormalizedCropRect(), onRetry = { retries++ },
+                                    statusModifier = Modifier.stripStatusPosition(state, "page"),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            compose.onNodeWithTag("reader_page_loading").assertIsDisplayed()
+            compose.runOnIdle { error.value = "网络超时" }
+            val retry = compose.onNodeWithTag("reader_retry_page")
+            retry.assertIsDisplayed().performClick()
+            compose.runOnIdle { state.requestScrollToItem(0, 600) }
+            retry.assertIsDisplayed()
+            compose.runOnIdle {
+                assertEquals(600, state.firstVisibleItemScrollOffset)
+                assertEquals(1, retries)
+            }
+        }
+    }
 
     @Test
     fun `parked smooth scroll observes next chapter becoming available`() {

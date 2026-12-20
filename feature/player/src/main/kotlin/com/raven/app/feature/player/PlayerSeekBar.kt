@@ -3,7 +3,6 @@ package com.raven.app.feature.player
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.displayCutoutPadding
@@ -74,19 +73,10 @@ internal fun PlayerSeekPreview(
 internal fun PlayerBottomBar(
     uiState: PlayerUiState,
     previewFrame: Bitmap?,
-    onTogglePlayPause: () -> Unit,
-    onScrubStart: () -> Unit,
-    onScrubPositionChange: (Long) -> Unit,
-    onScrubCommit: (Long) -> Unit,
-    onScrubCancel: () -> Unit,
-    onOpenAbLoopSheet: () -> Unit,
-    onOpenSpeedSheet: () -> Unit,
-    onOpenQualitySheet: () -> Unit,
-    onToggleFullscreen: () -> Unit,
+    transport: PlayerControlsOverlayTransportActions,
+    showPlayButton: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalRavenColors.current
-    val motionReduced = LocalMotionReduced.current
     val durationMs = uiState.effectiveDurationMs
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubPositionMs by remember { mutableLongStateOf(0L) }
@@ -101,7 +91,6 @@ internal fun PlayerBottomBar(
 
     Column(
         modifier = modifier.seekBarBackground(uiState.local.isFullscreen),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         PlayerSeekPreview(previewFrame, scrubPositionMs, isScrubbing, snappedBookmark, scrubSpeedMultiplier)
 
@@ -114,22 +103,22 @@ internal fun PlayerBottomBar(
             onScrubStart = { targetMs ->
                 isScrubbing = true
                 scrubPositionMs = targetMs
-                onScrubStart()
-                onScrubPositionChange(targetMs)
+                transport.onScrubStart()
+                transport.onScrubPositionChange(targetMs)
             },
             onScrubMove = { targetMs ->
                 scrubPositionMs = targetMs
-                onScrubPositionChange(targetMs)
+                transport.onScrubPositionChange(targetMs)
             },
             onScrubEnd = { targetMs ->
                 isScrubbing = false
                 scrubSpeedMultiplier = 1f
-                onScrubCommit(targetMs)
+                transport.onScrubCommit(targetMs)
             },
             onScrubCancel = {
                 isScrubbing = false
                 scrubSpeedMultiplier = 1f
-                onScrubCancel()
+                transport.onScrubCancel()
             },
             modifier = Modifier
                 .fillMaxWidth()
@@ -140,13 +129,12 @@ internal fun PlayerBottomBar(
         )
 
         PlayerTimelineActions(
-            uiState, onTogglePlayPause, onOpenAbLoopSheet, onOpenSpeedSheet,
-            onOpenQualitySheet, onToggleFullscreen, durationMs, displayedPositionMs,
+            uiState, transport, showPlayButton, durationMs, displayedPositionMs,
         )
     }
 }
 
-private val PlayerDockShape = RoundedCornerShape(22.dp)
+private val PlayerDockShape = RoundedCornerShape(20.dp)
 
 @Composable
 private fun Modifier.seekBarBackground(fullscreen: Boolean): Modifier {
@@ -177,5 +165,5 @@ private fun Modifier.seekBarBackground(fullscreen: Boolean): Modifier {
                 ),
             ),
         )
-        .padding(horizontal = 10.dp, vertical = 6.dp)
+        .padding(horizontal = 10.dp)
 }

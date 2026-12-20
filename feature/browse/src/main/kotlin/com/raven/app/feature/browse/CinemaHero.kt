@@ -13,22 +13,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenHeroBanner
-import com.raven.app.core.designsystem.component.heroBannerHeight
 import com.raven.app.core.designsystem.component.rememberRavenCoverTint
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenMotion
-import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
-
-@Composable
-internal fun cinemaHeroHeight(): Dp = heroBannerHeight(430.dp, rememberRavenWindowSize().heightDp)
 
 @Composable
 internal fun cinemaHeroAmbientTint(

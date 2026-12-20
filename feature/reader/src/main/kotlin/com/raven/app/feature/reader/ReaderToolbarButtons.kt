@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -53,7 +54,7 @@ internal fun ReaderQuickBarButton(
         label = "readerQuickBtnTint",
     )
     val labelColor by animateColorAsState(
-        targetValue = if (active) colors.crimson else colors.inkSecondary,
+        targetValue = if (active) colors.crimsonText else colors.inkSecondary,
         animationSpec = if (motionReduced) snap() else tween(durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS),
         label = "readerQuickBtnLabel",
     )
@@ -63,7 +64,8 @@ internal fun ReaderQuickBarButton(
             .widthIn(min = 48.dp)
             .heightIn(min = 50.dp)
             .clip(RavenShapes.ControlShape)
-            .ravenSpringPress(interactionSource = interactionSource)
+            .background(colors.crimson.copy(alpha = if (active) 0.12f else 0f))
+            .ravenSpringPress(interactionSource = interactionSource, enabled = enabled)
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
@@ -79,7 +81,7 @@ internal fun ReaderQuickBarButton(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.tabular(),

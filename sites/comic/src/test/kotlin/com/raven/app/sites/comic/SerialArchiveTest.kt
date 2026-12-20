@@ -50,6 +50,24 @@ class SerialArchiveTest {
     }
 
     @Test
+    fun emptyChapterNoticeIsNotAReadablePageOrAnUnknownLayout() = runTest {
+        val http = FakeHttpClientAdapter { request ->
+            val html = if (request.url.endsWith("/forest")) "<div class=empty_chapters_tips>缺少章节</div>" else ""
+            FakeHttpClientAdapter.htmlResponse(request.url, "<h1 class=comics-detail__title>Forest</h1>$html")
+        }
+        val source = BaozimhSitePlugin(http).gallerySource
+        val root = BaozimhSitePlugin.BASE_URL + "/comic/"
+        val missing = source.loadGalleryDetail(root + "forest")
+        assertEquals(0, missing.pageCount)
+        assertTrue(missing.pages.isEmpty())
+        assertEquals("true", missing.item.extra["chapterRestricted"])
+        assertNull(missing.chaptersUrl)
+        assertTrue(http.recordedRequests.none { "/chapter/" in it.url })
+        val changed = suspendRunCatching { source.loadGalleryDetail(root + "changed") }
+        assertTrue(changed.exceptionOrNull() is SiteException.ParseError)
+    }
+
+    @Test
     fun guaziRankOrderIsPreservedWithoutMixingInOtherRecommendations() = runTest {
         val http = FakeHttpClientAdapter()
         val plugin = GuazimanhuaSitePlugin(http)

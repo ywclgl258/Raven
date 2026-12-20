@@ -158,6 +158,7 @@ fun BoxWithConstraintsScope.rememberRavenListDetailMetrics(): RavenListDetailMet
 fun RavenListDetailLayout(
     listPane: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    compactList: Boolean = false,
     detailPane: @Composable (expanded: Boolean) -> Unit,
 ) {
     val motionReduced = LocalMotionReduced.current
@@ -165,10 +166,16 @@ fun RavenListDetailLayout(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val metrics = rememberRavenListDetailMetrics()
-        val layoutBoost = rememberRavenMotionBoost(trigger = metrics.expanded to metrics.paneWidthDp)
+        // Short navigation labels need less room than two-line master records.
+        val paneWidth = if (compactList && LocalDensity.current.fontScale < 1.3f) {
+            (metrics.availableWidthDp * 0.28f).roundToInt().coerceIn(240, 320)
+        } else {
+            metrics.paneWidthDp.coerceAtLeast(RAVEN_LIST_PANE_COMPACT_DP)
+        }
+        val layoutBoost = rememberRavenMotionBoost(trigger = metrics.expanded to paneWidth)
         RavenListDetailPaneRow(
             expanded = metrics.expanded,
-            paneWidthDp = metrics.paneWidthDp,
+            paneWidthDp = paneWidth,
             motionReduced = motionReduced,
             layoutBoost = layoutBoost,
             boundsTransform = boundsTransform,
@@ -211,10 +218,9 @@ private fun RavenListDetailPaneRow(
                 },
             ) {
                 Row(modifier = Modifier.fillMaxHeight()) {
-                    val resolvedWidth = paneWidthDp.coerceAtLeast(RAVEN_LIST_PANE_COMPACT_DP).dp
                     Box(
                         modifier = Modifier
-                            .width(resolvedWidth)
+                            .width(paneWidthDp.dp)
                             .fillMaxHeight()
                             .animateBounds(lookaheadScope = this@LookaheadScope, boundsTransform = boundsTransform)
                             .background(

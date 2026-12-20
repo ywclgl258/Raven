@@ -31,6 +31,19 @@ class PlayerCollaboratorsTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
+    @Test
+    fun bufferingShowsPauseOnlyWhileAPlayRequestIsPending() {
+        val waiting = PlayerUiState(isInitialized = true, isBuffering = true, playWhenReady = true)
+        assertTrue(waiting.showPauseAction)
+        assertTrue(waiting.bufferingPlayback)
+        val paused = waiting.copy(playWhenReady = false)
+        assertFalse(paused.showPauseAction)
+        assertFalse(paused.bufferingPlayback)
+        assertFalse(waiting.copy(isEnded = true).showPauseAction)
+        assertFalse(waiting.copy(local = PlayerLocalUiState(isLoadingDetail = true)).bufferingPlayback)
+        assertFalse(waiting.copy(isBuffering = false, isPlaying = true).bufferingPlayback)
+    }
+
     private fun harnessSession(harness: PlayerTestHarness) = PlayerSessionState(
         dispatchers = harness.dispatchers,
         applicationScope = null,

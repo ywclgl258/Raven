@@ -1,10 +1,10 @@
 package com.raven.app.feature.browse
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -17,7 +17,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenIconButton
-import com.raven.app.core.designsystem.component.RavenSectionHeader
+import com.raven.app.core.designsystem.component.ravenHorizontalEdgeFade
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.SiteId
@@ -40,29 +40,33 @@ internal fun HomeChannelShortcuts(
     modifier: Modifier = Modifier,
 ) {
     val signIn = stringResource(R.string.browse_site_channel_sign_in)
-    Column(modifier = modifier.testTag("home_site_channels")) {
-        RavenSectionHeader(
-            title = stringResource(R.string.browse_site_channels),
-            actionLabel = stringResource(R.string.browse_site_all_channels),
-            onActionClick = { navigator.openSiteFunctions(siteId) },
-        )
-        key(siteId) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(uiState.featuredSections, key = { it.channelKey }, contentType = { "channel" }) { section ->
-                    val locked = uiState.channelAccess.isLocked(section)
-                    RavenFilterChip(
-                        label = section.channelLabel,
-                        selected = false,
-                        leadingIcon = section.channelIcon(locked),
-                        onClick = { navigator.openChannel(siteId, section) },
-                        modifier = Modifier.testTag("home_channel_${section.id}").semantics {
-                            if (locked) stateDescription = signIn
-                        },
-                    )
-                }
+    key(siteId, uiState.mediaKind) {
+        val channels = rememberLazyListState()
+        LazyRow(
+            state = channels,
+            modifier = modifier.testTag("home_site_channels").ravenHorizontalEdgeFade(listState = channels),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item(key = "all_channels") {
+                RavenFilterChip(
+                    label = stringResource(R.string.browse_site_all_channels),
+                    leadingIcon = RavenIcons.Outlined.GridView,
+                    selected = false,
+                    onClick = { navigator.openSiteFunctions(siteId) },
+                )
+            }
+            items(uiState.featuredSections, key = { it.channelKey }, contentType = { "channel" }) { section ->
+                val locked = uiState.channelAccess.isLocked(section)
+                RavenFilterChip(
+                    label = section.channelLabel,
+                    selected = false,
+                    leadingIcon = section.channelIcon(locked),
+                    onClick = { navigator.openChannel(siteId, section) },
+                    modifier = Modifier.testTag("home_channel_${section.id}").semantics {
+                        if (locked) stateDescription = signIn
+                    },
+                )
             }
         }
     }

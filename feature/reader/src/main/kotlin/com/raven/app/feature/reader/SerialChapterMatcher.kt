@@ -17,6 +17,31 @@ internal val MediaItem.chapterRestriction: String?
         extra["accessLabel"]?.takeIf(String::isNotBlank) ?: "本章受限"
     } else null
 
+internal data class ChapterPickerCurrentTarget(
+    val currentChapterId: String,
+    val currentChapterUrl: String,
+    val currentChapterHints: List<String>,
+) {
+    fun matches(chapter: MediaItem) =
+        isMatchingSerialChapter(chapter, currentChapterId, currentChapterUrl, currentChapterHints)
+}
+
+internal fun MediaItem.chapterTarget(
+    mediaId: String = id,
+    chapterUrl: String = extra["chapterUrl"].orEmpty(),
+): ChapterPickerCurrentTarget {
+    val owner = extra["comicId"]
+    val slot = extra["chapterSlot"]?.takeIf { it.isNotBlank() }
+    // A slot like 0_1 is only unique inside the work. Never compare its bare suffix.
+    val target = if (owner == mediaId && owner.isNotBlank() && slot != null) "$owner:$slot" else mediaId
+    return ChapterPickerCurrentTarget(target, chapterUrl, listOf(id) + serialChapterHints(this))
+}
+
+internal fun ReaderUiState.chapterTarget(chapter: SerialStripChapter? = activeStripChapter): ChapterPickerCurrentTarget? {
+    val item = chapter?.detail?.item ?: detail?.item ?: return null
+    return item.chapterTarget(chapter?.mediaId ?: mediaId, chapter?.url ?: item.extra["chapterUrl"].orEmpty())
+}
+
 internal fun isMatchingSerialChapter(
     chapter: MediaItem,
     currentChapterId: String,

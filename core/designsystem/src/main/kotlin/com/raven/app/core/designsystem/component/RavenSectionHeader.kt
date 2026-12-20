@@ -61,6 +61,7 @@ fun RavenSectionHeader(
     collapseFraction: Float = 0f,
     showActionChevron: Boolean = true,
     horizontalPadding: Dp = RavenSpacing.ScreenHorizontal,
+    actionEnabled: Boolean = true,
 ) {
     val colors = LocalRavenColors.current
     val clampedCollapse = if (collapseFraction.isFinite()) collapseFraction.coerceIn(0f, 1f) else 0f
@@ -71,7 +72,7 @@ fun RavenSectionHeader(
         restWidth = 100f,
         emphasizedWidth = 98f,
     )
-    val actionBaseStyle = MaterialTheme.typography.labelMedium.tabular()
+    val actionBaseStyle = MaterialTheme.typography.labelLarge.tabular()
     val actionFontFamily = rememberRavenVariableFontFamily(
         weight = (actionBaseStyle.fontWeight ?: FontWeight.Medium).weight,
         opticalSizeSp = if (actionBaseStyle.fontSize.isSp) actionBaseStyle.fontSize.value else null,
@@ -84,7 +85,7 @@ fun RavenSectionHeader(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
@@ -97,7 +98,7 @@ fun RavenSectionHeader(
                 text = title,
                 style = titleStyle,
                 color = colors.inkPrimary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },
             )
@@ -106,7 +107,7 @@ fun RavenSectionHeader(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall.tabular(),
                     color = colors.inkSecondary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -118,6 +119,7 @@ fun RavenSectionHeader(
                 onActionClick = onActionClick,
                 actionStyle = actionStyle,
                 showChevron = showActionChevron,
+                enabled = actionEnabled,
             )
         }
     }
@@ -129,21 +131,23 @@ private fun SectionHeaderAction(
     onActionClick: () -> Unit,
     actionStyle: TextStyle,
     showChevron: Boolean,
+    enabled: Boolean,
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
     val actionInteraction = remember { MutableInteractionSource() }
     TextButton(
+        enabled = enabled,
         onClick = {
             feedback.perform(RavenFeedbackEffect.TAP)
             onActionClick()
         },
         interactionSource = actionInteraction,
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-        colors = ButtonDefaults.textButtonColors(contentColor = colors.inkSecondary.copy(alpha = 0.88f)),
+        contentPadding = PaddingValues(horizontal = RavenSpacing.Tight, vertical = RavenSpacing.Inline),
+        colors = ButtonDefaults.textButtonColors(contentColor = colors.inkSecondary, disabledContentColor = colors.inkTertiary),
         modifier = Modifier
             .heightIn(min = 48.dp)
-            .ravenSpringPress(interactionSource = actionInteraction),
+            .ravenSpringPress(interactionSource = actionInteraction, enabled = enabled),
     ) {
         Text(
             text = actionLabel ?: "查看全部",

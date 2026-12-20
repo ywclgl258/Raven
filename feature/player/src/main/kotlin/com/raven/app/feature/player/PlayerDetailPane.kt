@@ -12,11 +12,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -114,16 +112,13 @@ internal fun rememberTimestampText(text: String, maxDurationMs: Long?, onSeekTo:
 @Composable
 internal fun PlayerDetailPane(
     uiState: PlayerUiState,
+    listState: LazyListState,
     compactRelatedList: Boolean,
     actions: PlayerDetailActions,
     onShareClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
-    val listState = rememberLazyListState()
-    LaunchedEffect(uiState.siteId, uiState.mediaId) {
-        listState.scrollToItem(0)
-    }
     val discussion = rememberPlayerDiscussion(uiState)
     val maxDurationForLinks = uiState.effectiveDurationMs.takeIf { it > 0L }
     val combinedTags = remember(uiState.tags, uiState.characters, uiState.categories) {
@@ -135,7 +130,6 @@ internal fun PlayerDetailPane(
         playerDetailQueue(uiState, actions.queue.onConfirmQueueNext, actions.queue.onEndQueue, actions.queue.onOpenQueue)
 
         playerDetailMetadata(uiState, actions.metadata.onAuthorClick, colors)
-        playerEpisodes(uiState.local.detail, actions.bookmarks.onRelatedClick)
 
         playerDetailActions(
             uiState = uiState,
@@ -145,6 +139,8 @@ internal fun PlayerDetailPane(
             onOpenExternalPlayers = actions.metadata.onOpenExternalPlayers,
             onShareClick = onShareClick,
         )
+
+        playerEpisodes(uiState.local.detail, actions.bookmarks.onRelatedClick)
 
         ravenWorkSections(
             uiState.local.workLayout,

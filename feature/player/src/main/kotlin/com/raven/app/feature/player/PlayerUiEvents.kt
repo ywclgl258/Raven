@@ -10,6 +10,7 @@ import com.raven.app.core.model.TimeBookmark
 sealed interface PlayerSheet {
     data object Settings : PlayerSheet
     data object Speed : PlayerSheet
+    data class SeekTime(val initialPositionMs: Long) : PlayerSheet
     data object Quality : PlayerSheet
     data object Tracks : PlayerSheet
     data object Picture : PlayerSheet

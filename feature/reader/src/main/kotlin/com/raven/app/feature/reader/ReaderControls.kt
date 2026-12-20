@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -25,6 +24,54 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.RavenMotion
 import kotlin.math.roundToInt
 
+/** Comics may have gaps in the download. Paginated novels have a contiguous, 1-based range. */
+@Composable
+internal fun rememberPageScrub(
+    currentPage: Int,
+    totalPages: Int,
+    onCommit: (Int) -> Unit,
+    pages: List<Int>? = null,
+    onPreview: (Int) -> Unit = {},
+    onCancel: () -> Unit = {},
+): ReaderPageScrubState {
+    val maxIndex = ((pages?.size ?: totalPages) - 1).coerceAtLeast(0)
+    val current = remember(pages, currentPage, maxIndex) {
+        (pages?.indexOf(currentPage) ?: (currentPage - 1)).coerceIn(0, maxIndex)
+    }
+    fun pageAt(index: Int) = pages?.getOrElse(index) { currentPage } ?: (index + 1)
+    var pending by remember(pages, maxIndex) { mutableStateOf<Int?>(null) }
+    val interactions = remember(pages, maxIndex) { MutableInteractionSource() }
+    val cancel by rememberUpdatedState(onCancel)
+    LaunchedEffect(interactions) {
+        interactions.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Cancel && pending != null) {
+                pending = null
+                cancel()
+            }
+        }
+    }
+    DisposableEffect(interactions) {
+        onDispose { if (pending != null) cancel() }
+    }
+    val index = pending ?: current
+    return ReaderPageScrubState(
+        pages, currentPage, totalPages, maxIndex, index, pageAt(index), pending != null, interactions,
+        preview = { raw ->
+            val next = raw.roundToInt().coerceIn(0, maxIndex)
+            if (next != pending) {
+                pending = next
+                onPreview(pageAt(next))
+            }
+        },
+        finish = {
+            pending?.let { target ->
+                pending = null
+                onCommit(pageAt(target))
+            }
+        },
+    )
+}
+
 @Composable
 internal fun ReaderBottomControlBar(
     uiState: ReaderUiState,
@@ -36,28 +83,12 @@ internal fun ReaderBottomControlBar(
     val chapterId = uiState.displayMediaId
     val activeChapter = uiState.appendedChapters.firstOrNull { it.mediaId == chapterId }
     val pages = activeChapter?.pageNumbers ?: uiState.pageNumbers
-    val currentPage = uiState.displayCurrentPage
     val totalPages = uiState.displayTotalPages
-    val maxIdx = (pages.size - 1).coerceAtLeast(0)
-    val currentIdx = remember(pages, currentPage) { pages.indexOf(currentPage).coerceIn(0, maxIdx) }
-    val scrubInteractions = remember(chapterId) { MutableInteractionSource() }
-    val currentOnScrubCancel by rememberUpdatedState(onScrubCancel)
-    val isScrubbingState = remember(chapterId) { mutableStateOf(false) }
-    var isScrubbing by isScrubbingState
-    val scrubIndexState = remember(chapterId) { mutableIntStateOf(0) }
-    var scrubIndex by scrubIndexState
-    LaunchedEffect(scrubInteractions) {
-        scrubInteractions.interactions.collect { interaction ->
-            if (interaction is DragInteraction.Cancel && isScrubbing) {
-                isScrubbing = false
-                currentOnScrubCancel()
-            }
-        }
-    }
-    DisposableEffect(chapterId) {
-        onDispose { if (isScrubbing) currentOnScrubCancel() }
-    }
-    val displayPage = pages.getOrElse(if (isScrubbing) scrubIndex else currentIdx) { currentPage }
+    val scrub = rememberPageScrub(
+        uiState.displayCurrentPage, totalPages, actions.onScrubCommit,
+        pages, actions.onScrubPreview, onScrubCancel,
+    )
+    val displayPage = scrub.displayPage
     val displayPercent = if (totalPages <= 0) 0 else (displayPage * 100L / totalPages).coerceIn(0L, 100L).toInt()
 
     Column(
@@ -67,7 +98,7 @@ internal fun ReaderBottomControlBar(
     ) {
         // Floating target page pill shown while dragging scrubber
         AnimatedVisibility(
-            visible = isScrubbing,
+            visible = scrub.previewing,
             enter = RavenMotion.overlayFadeEnter(motionReduced),
             exit = RavenMotion.overlayFadeExit(motionReduced),
         ) {
@@ -82,17 +113,7 @@ internal fun ReaderBottomControlBar(
         ReaderBottomChromeSurface(
             uiState = uiState,
             actions = actions,
-            scrubState = ReaderPageScrubState(
-                pages = pages,
-                currentPage = currentPage,
-                totalPages = totalPages,
-                maxIdx = maxIdx,
-                currentIdx = currentIdx,
-                scrubInteractions = scrubInteractions,
-                displayPage = displayPage,
-                isScrubbingState = isScrubbingState,
-                scrubIndexState = scrubIndexState,
-            ),
+            scrubState = scrub,
         )
     }
 }

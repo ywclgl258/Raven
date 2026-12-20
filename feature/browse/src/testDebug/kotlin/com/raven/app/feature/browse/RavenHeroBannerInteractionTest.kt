@@ -1,19 +1,27 @@
 package com.raven.app.feature.browse
 
 import android.app.Application
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -93,6 +101,34 @@ class RavenHeroBannerInteractionTest {
     }
 
     @Test
+    fun largeTextCompactPosterRetainsBothActionsAndManualPagingWithoutAutoplay() {
+        val albums = items.map { it.copy(kind = MediaKind.AUDIO, coverAspectRatio = 1f, durationSeconds = 120) }
+        compose.setContent {
+            RavenTheme(uiSoundEffectsEnabled = false) {
+                CompositionLocalProvider(
+                    LocalMotionReduced provides true,
+                    LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
+                ) {
+                    RavenHeroBanner(
+                        items = albums,
+                        onPlayClick = {},
+                        onWatchLaterClick = {},
+                        onItemClick = {},
+                        primaryActionLabel = "立即收听",
+                        bannerHeight = 236.dp,
+                        modifier = Modifier.width(288.dp),
+                    )
+                }
+            }
+        }
+        listOf("hero_play_cta", "hero_watch_later_cta").forEach {
+            compose.onNodeWithTag(it).assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        }
+        compose.onNodeWithContentDescription("暂停轮播").assertDoesNotExist()
+        compose.onNodeWithContentDescription("第 2 张推荐").assertWidthIsAtLeast(48.dp).performClick().assertIsSelected()
+    }
+
+    @Test
     fun playAndWatchLaterActOnTheManuallySelectedPage() {
         val saved = mutableStateOf<MediaItem?>(null)
         var played: MediaItem? = null
@@ -131,8 +167,28 @@ class RavenHeroBannerRealMotionTest {
         MediaItem(siteId = SiteId("hero-test"), id = "video-$index", url = "", kind = MediaKind.VIDEO, title = title)
     }
 
-    // Default MotionDurationScale (1f) reproduces real multi-frame animateScrollToPage(420ms) behavior.
+    // Default MotionDurationScale (1f) reproduces real multi-frame animateScrollToPage behavior.
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun tappingDuringAutoAdvanceWinsAndTheNextCountdownStillRuns() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            RavenTheme(uiSoundEffectsEnabled = false) {
+                CompositionLocalProvider(LocalMotionReduced provides false) {
+                    RavenHeroBanner(items, {}, {}, {}, autoAdvanceMillis = 1_000L)
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(1_120)
+        compose.onNodeWithContentDescription("第 2 张推荐").assertIsSelected()
+        val third = compose.onNodeWithContentDescription("第 3 张推荐")
+        third.performClick()
+        compose.mainClock.advanceTimeBy(450)
+        third.assertIsSelected()
+        compose.mainClock.advanceTimeBy(1_100)
+        compose.onNodeWithContentDescription("第 1 张推荐").assertIsSelected()
+    }
 
     @Test
     fun autoAdvanceCompletesRealDurationScrollAcrossAllPagesAndWrapsAround() {
@@ -162,7 +218,7 @@ class RavenHeroBannerRealMotionTest {
 
         first.assertIsSelected()
 
-        // 1,000ms countdown + 420ms FluidEaseOut tween under real 1f MotionDurationScale -> Page 2
+        // 1,000ms countdown + 300ms FluidEaseOut tween under real 1f MotionDurationScale -> Page 2
         compose.mainClock.advanceTimeBy(1_600)
         second.assertIsSelected()
 

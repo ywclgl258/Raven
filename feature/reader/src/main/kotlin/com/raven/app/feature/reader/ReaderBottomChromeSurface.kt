@@ -3,22 +3,23 @@ package com.raven.app.feature.reader
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenElevationLevel
 import com.raven.app.core.designsystem.theme.ravenElevation
 import com.raven.app.core.designsystem.theme.ravenMediaHudSurface
 import com.raven.app.core.model.ReaderMode
-
-private val ReaderFloatingDockShape = RoundedCornerShape(26.dp)
 
 @Composable
 internal fun ReaderBottomChromeSurface(
@@ -27,40 +28,43 @@ internal fun ReaderBottomChromeSurface(
     scrubState: ReaderPageScrubState,
 ) {
     val colors = LocalRavenColors.current
-    // v4.0: comic/manga pages frequently contain bright white artwork even on a dark canvas;
-    // always apply the Clear-glass 35% dimming layer on the floating dock so controls stay crisp.
+    ReaderDock(brightBackdrop = true) {
+        uiState.albumBlockStatus?.let { status ->
+            Text(text = status, style = MaterialTheme.typography.labelMedium, color = colors.inkSecondary)
+        }
+
+        ReaderControlRows(comicMenu(uiState, actions), actions.onPage) {
+            ReaderPageSlider(
+                scrub = scrubState,
+                isRtl = isReaderSliderRtl(uiState.preferences.mode, uiState.spreadRtl),
+                onJumpToPage = actions.onJumpToPage,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ReaderDock(brightBackdrop: Boolean, content: @Composable ColumnScope.() -> Unit) {
     Box(
         modifier = Modifier
+            .widthIn(max = 760.dp)
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .navigationBarsPadding().imePadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .ravenElevation(RavenElevationLevel.Chrome, cornerRadius = 26.dp)
+                .ravenElevation(RavenElevationLevel.Chrome, cornerRadius = 20.dp)
                 .ravenMediaHudSurface(
-                    brightBackdrop = true,
-                    shape = ReaderFloatingDockShape,
+                    brightBackdrop = brightBackdrop,
+                    shape = RavenShapes.CardShape,
                     borderWidth = 0.85.dp,
                 )
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            uiState.albumBlockStatus?.let { status ->
-                Text(text = status, style = MaterialTheme.typography.labelMedium, color = colors.inkSecondary)
-            }
-
-            ReaderControlRows(comicMenu(uiState, actions), actions.onPage) {
-                ReaderPageSlider(
-                    actions.onScrubPreview, actions.onScrubCommit, scrubState.pages, scrubState.currentPage,
-                    scrubState.totalPages, scrubState.maxIdx, scrubState.currentIdx, scrubState.scrubInteractions,
-                    scrubState.displayPage, scrubState.isScrubbingState, scrubState.scrubIndexState,
-                    isRtl = isReaderSliderRtl(uiState.preferences.mode, uiState.spreadRtl),
-                    onJumpToPage = actions.onJumpToPage,
-                )
-            }
-        }
+            content = content,
+        )
     }
 }
 

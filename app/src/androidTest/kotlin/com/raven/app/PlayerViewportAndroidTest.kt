@@ -94,6 +94,37 @@ class PlayerViewportAndroidTest {
     }
 
     @Test
+    fun visibleTransportSeeksWhilePausedWithoutLeavingDetails() = withLocalPlayer { _ ->
+        compose.waitUntil(20_000) {
+            controller.state.value.isPlaying && hasTag(PlayerTestTags.PLAYER_SEEK_FORWARD)
+        }
+        fun tap(tag: String) = compose.onNodeWithTag(tag).assertIsDisplayed().performTouchInput { click() }
+
+        tap(PlayerTestTags.PLAYER_PLAY_PAUSE)
+        compose.waitUntil(5_000) { !controller.state.value.isPlaying }
+        val before = onMain { controller.currentPositionMs() }
+        fun seek(tag: String, target: Long) {
+            tap(tag)
+            compose.waitUntil(5_000) { !controller.state.value.isBuffering }
+            val landed = onMain { controller.currentPositionMs() }
+            check(kotlin.math.abs(landed - target) < 500) { "$tag expected $target ms, got $landed ms" }
+        }
+        seek(PlayerTestTags.PLAYER_SEEK_FORWARD, before + 10_000)
+        seek(PlayerTestTags.PLAYER_SEEK_BACK, before)
+        awaitDetailPane()
+        check(!controller.state.value.isPlaying)
+        if (app.resources.configuration.screenWidthDp >= 600) {
+            tap(PlayerTestTags.PLAYER_TIMELINE_BOOKMARK)
+            compose.waitUntil(5_000) { hasTag(PlayerTestTags.PLAYER_BOOKMARK_SHEET) }
+            pressSystemBackOnDialog()
+            compose.waitUntil(5_000) { !hasTag(PlayerTestTags.PLAYER_BOOKMARK_SHEET) }
+            awaitDetailPane()
+        }
+        tap(PlayerTestTags.PLAYER_PLAY_PAUSE)
+        compose.waitUntil(5_000) { controller.state.value.isPlaying }
+    }
+
+    @Test
     fun missingVideoOpensLocalImportAndBackReturnsToHistory() = withMissingHistoryVideo { scenario, item, _ ->
         lateinit var originalHost: MainActivity
         scenario.onActivity { originalHost = it }
@@ -170,7 +201,7 @@ class PlayerViewportAndroidTest {
                 runBlocking {
                     preferences.playback.setAutoplayVideo(true)
                     val effective = preferences.playback.observeEffectivePlaybackPreferences(site).first()
-                    preferences.playback.savePlaybackPreferences(effective.copy(siteId = site, autoFullscreen = true))
+                    preferences.playback.savePlaybackPreferences(effective.copy(siteId = site, autoFullscreen = true, seekStepSeconds = 10))
                 }
                 val item = importer.toMediaItem(book)
                 val args = PlayerLaunchArgs(site, item.id, item.url, item.title, autoplay = true, offlineOnly = true)

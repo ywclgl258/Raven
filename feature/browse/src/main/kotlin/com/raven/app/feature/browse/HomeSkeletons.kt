@@ -8,23 +8,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenGalleryCardSkeleton
+import com.raven.app.core.designsystem.component.RavenHeroSkeleton
 import com.raven.app.core.designsystem.component.RavenSkeletonBox
 import com.raven.app.core.designsystem.component.RavenVideoCardSkeleton
-import com.raven.app.core.model.SiteId
 import com.raven.app.core.designsystem.component.rememberRavenShimmerProgress
 import com.raven.app.core.designsystem.theme.RavenSpacing
+import com.raven.app.core.model.SiteId
 
 /** 首页加载骨架屏：影院式与瀑布流两套骨架。 */
 
@@ -37,10 +34,7 @@ internal fun CinemaHomeSkeleton(siteId: SiteId, channels: @Composable () -> Unit
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(RavenSpacing.Section),
         ) {
-            RavenSkeletonBox(
-                shape = RectangleShape, progress = progress,
-                modifier = Modifier.fillMaxWidth().height(cinemaHeroHeight()),
-            )
+            RavenHeroSkeleton(progress = progress)
             channels()
             Column(Modifier.padding(horizontal = RavenSpacing.ScreenHorizontal), verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item)) {
                 RavenSkeletonBox(progress = progress, modifier = Modifier.width(120.dp).height(18.dp))

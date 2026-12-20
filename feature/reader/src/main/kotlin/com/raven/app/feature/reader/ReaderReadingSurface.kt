@@ -10,9 +10,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.component.RAVEN_SLOW_LOAD_MS
+import com.raven.app.core.designsystem.component.RavenAnimatedLabel
 import com.raven.app.core.designsystem.component.RavenCircularProgress
+import com.raven.app.core.designsystem.component.RavenLoadingAction
+import com.raven.app.core.designsystem.component.rememberRavenSkeletonVisible
 import com.raven.app.core.designsystem.component.RavenContentCrossfade
 import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -100,24 +106,7 @@ internal fun ReaderContentStage(
     }
     RavenContentCrossfade(targetState = readerStageKey) { stage ->
         when (stage) {
-            "loading" -> {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        RavenCircularProgress(color = colors.crimson, trackColor = colors.surface3)
-                        Text(
-                            text = "正在加载图集…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.inkSecondary,
-                        )
-                    }
-                }
-            }
+            "loading" -> ReaderContentLoading("正在加载图集…", colors.inkSecondary, navigator::navigateBack)
             "auth" -> {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -156,6 +145,21 @@ internal fun ReaderContentStage(
             else -> {
                 ReaderReadingSurface(uiState, actions, scrollTouch, keyboardZoomSteps)
             }
+        }
+    }
+}
+
+@Composable
+internal fun ReaderContentLoading(message: String, ink: Color, onBack: () -> Unit) {
+    val waiting = rememberRavenSkeletonVisible(RAVEN_SLOW_LOAD_MS)
+    val colors = LocalRavenColors.current
+    Box(Modifier.fillMaxSize().testTag("reader_content_loading"), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            RavenCircularProgress(color = colors.crimson, trackColor = colors.surface3)
+            RavenAnimatedLabel(if (waiting) "站点响应较慢，仍在加载…" else message, contentAlignment = Alignment.Center) {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = ink)
+            }
+            RavenLoadingAction(waiting, text = "返回", onClick = onBack)
         }
     }
 }

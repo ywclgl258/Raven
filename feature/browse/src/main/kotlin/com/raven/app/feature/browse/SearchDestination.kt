@@ -127,8 +127,13 @@ internal fun SearchPageLayout(
             uiState.mode, actions.query.onSetMode, chrome.safeCoverMode, chrome.onToggleSafeCoverMode,
             onOpenLink = { layout.overlays.open(SearchOverlay.OpenLink) },
             onNavigateBack = callbacks.onNavigateBack,
-            onEditControls = if (layout.controlsVisible.value) null else { { layout.controlsVisible.value = true } },
+            onEditControls = if (layout.controlsVisible.value || uiState.browseOnly) null else layout::editQuery,
+            resultContext = uiState.resultContext(chrome.safeCoverMode),
         )
+        if (uiState.browseOnly && uiState.activeSite != null) {
+            SearchSiteChannels(uiState.activeSite, uiState, layout.overlays, navigator)
+            return@Column
+        }
         SearchCollapsibleControls(
             actions.query, actions.saved, uiState, layout.overlays,
             layout.controlsVisible, layout.headerEnter, layout.headerExit,
@@ -143,4 +148,10 @@ internal fun SearchPageLayout(
             navigator = navigator,
         )
     }
+}
+
+internal fun SearchUiState.resultContext(safeCoverMode: Boolean): String {
+    val source = if (mode == SearchMode.SINGLE_SITE) activeSite?.shortName else "${selectedCrossSiteIds.size} 站"
+    val term = submittedQuery.trim().takeUnless { safeCoverMode || it.isBlank() }
+    return listOfNotNull(source, term).joinToString(" · ")
 }

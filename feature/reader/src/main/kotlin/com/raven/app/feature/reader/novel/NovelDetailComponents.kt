@@ -1,10 +1,6 @@
 package com.raven.app.feature.reader.novel
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -15,13 +11,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.designsystem.component.AccountActionButton
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenButtonSize
-import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenCollapsibleTagSection
 import com.raven.app.core.designsystem.component.RavenDetailActionBar
 import com.raven.app.core.designsystem.component.RavenDetailActionItem
@@ -52,7 +48,6 @@ internal fun NovelDetailOverview(
     onLocate: () -> Unit,
 ) {
     val item = detail.item
-    val chapter = if (state.history == null) detail.volumes.firstOrNull()?.chapters?.firstOrNull() else state.resumeChapter
     RavenWorkOverview(
         title = item.title,
         description = detail.description,
@@ -71,17 +66,46 @@ internal fun NovelDetailOverview(
             RavenDetailAuthors(detail.authors, actions.onAuthorClick, fallback = item.author, requireId = true)
         },
         metadata = { NovelFacts(detail) },
-        primaryAction = {
-            if (state.history != null) NovelResumeLocation(state, onLocate)
-            RavenWorkPrimaryAction(
-                text = if (state.history != null) "继续阅读" else "开始阅读",
-                onClick = { chapter?.let(actions.onOpenChapter) },
-                enabled = chapter != null,
-                icon = RavenIcons.Outlined.AutoStories,
-            )
-        },
+        primaryAction = { NovelReadingAction(detail, state, actions, onLocate) },
         actions = { NovelDetailActionBar(detail, state, actions) },
         tags = { NovelTags(detail.tags, actions.onTagClick) },
+    )
+}
+
+@Composable
+private fun NovelReadingAction(
+    detail: NovelDetail,
+    state: NovelDetailUiState,
+    actions: NovelDetailActions,
+    onLocate: () -> Unit,
+) {
+    val resume = state.history != null
+    val index = if (resume) state.resumeVolumeIndex else 0
+    val volume = detail.volumes.getOrNull(index)
+    val key = volume?.id?.ifBlank { index.toString() }
+    val chapter = if (resume) state.resumeChapter else volume?.chapters?.firstOrNull()
+    val loading = chapter == null && key in state.loadingVolumeIds
+    val failed = chapter == null && key in state.volumeErrors
+    if (resume) NovelResumeLocation(state, onLocate)
+    val fallback = if (detail.volumes.isEmpty()) "暂无章节" else "从目录选择"
+    val label = when {
+        failed -> "重新加载目录"
+        chapter == null -> fallback
+        else -> if (resume) "继续阅读" else "开始阅读"
+    }
+    RavenWorkPrimaryAction(
+        text = if (loading) "正在加载目录" else label,
+        icon = if (failed) RavenIcons.Outlined.Refresh else RavenIcons.Outlined.AutoStories,
+        modifier = Modifier.testTag(if (chapter != null) "novel_read_action" else "novel_catalog_action"),
+        enabled = chapter != null || detail.volumes.isNotEmpty(),
+        loading = loading,
+        onClick = {
+            when {
+                failed -> actions.onEnsureVolumeLoaded(index)
+                chapter != null -> actions.onOpenChapter(chapter)
+                else -> onLocate()
+            }
+        },
     )
 }
 
@@ -176,16 +200,5 @@ private fun NovelResumeLocation(state: NovelDetailUiState, onLocate: () -> Unit)
             color = LocalRavenColors.current.inkSecondary,
         )
         RavenTextButton(text = "定位", onClick = onLocate, size = RavenButtonSize.Small)
-    }
-}
-
-@Composable
-internal fun NovelCenteredLoading(message: String) {
-    val colors = LocalRavenColors.current
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            RavenCircularProgress()
-            Text(text = message, style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
-        }
     }
 }

@@ -7,14 +7,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -32,9 +31,6 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.NovelReaderTheme
-import com.raven.app.core.designsystem.theme.RavenElevationLevel
-import com.raven.app.core.designsystem.theme.RavenMotion
-import com.raven.app.core.designsystem.theme.ravenElevation
 import com.raven.app.core.designsystem.theme.ravenMediaHudSurface
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.NovelChapterContent
@@ -43,7 +39,12 @@ import com.raven.app.core.model.ReaderTopAction
 import com.raven.app.feature.reader.R
 import com.raven.app.feature.reader.ReaderControlRows
 import com.raven.app.feature.reader.ReaderDiscussionSheet
+import com.raven.app.feature.reader.ReaderDock
 import com.raven.app.feature.reader.ReaderMenu
+import com.raven.app.feature.reader.ReaderPageSlider
+import com.raven.app.feature.reader.readerChromeEnter
+import com.raven.app.feature.reader.readerChromeExit
+import com.raven.app.feature.reader.rememberPageScrub
 import com.raven.app.feature.reader.ReaderSettingsMenu
 import com.raven.app.feature.reader.ReaderSettingsPage
 import com.raven.app.feature.reader.ReaderTopActions
@@ -72,8 +73,8 @@ internal fun NovelReaderHudOverlay(
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = uiState.showChrome,
-            enter = RavenMotion.mediaChromeEnter(motionReduced),
-            exit = RavenMotion.mediaChromeExit(motionReduced),
+            enter = readerChromeEnter(motionReduced, top = true),
+            exit = readerChromeExit(motionReduced, top = true),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             Row(
@@ -92,20 +93,13 @@ internal fun NovelReaderHudOverlay(
         }
         AnimatedVisibility(
             visible = uiState.showChrome,
-            enter = RavenMotion.mediaChromeEnter(motionReduced),
-            exit = RavenMotion.mediaChromeExit(motionReduced),
+            enter = readerChromeEnter(motionReduced),
+            exit = readerChromeExit(motionReduced),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            val dockShape = RoundedCornerShape(26.dp)
-            Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp)) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .ravenElevation(RavenElevationLevel.Chrome, cornerRadius = 26.dp)
-                        .ravenMediaHudSurface(brightBackdrop = brightPage, shape = dockShape, borderWidth = 0.85.dp)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                ) {
-                    NovelBottomControls(uiState, actions, onExportTxt) {
+            ReaderDock(brightPage) {
+                NovelBottomControls(uiState, actions, onExportTxt) {
+                    key(uiState.content?.url) {
                         NovelHudProgressRow(uiState, pagedIndex, pagedTotal, onSeekPercent, onJumpPage)
                     }
                 }
@@ -229,25 +223,29 @@ private fun NovelHudProgressRow(
     onJumpPage: (Int) -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    val isPaged = uiState.typography.readingDirection != NovelReadingDirection.SCROLL
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val label = if (isPaged) "${pagedIndex + 1}/$pagedTotal" else "${uiState.readingPercent}%"
-        Text(label, style = MaterialTheme.typography.labelMedium.tabular(), color = colors.inkSecondary)
-        if (isPaged && pagedTotal > 1) {
-            RavenSlider(
-                value = (pagedIndex + 1).toFloat(),
-                onValueChange = { onJumpPage((it.roundToInt() - 1).coerceIn(0, pagedTotal - 1)) },
-                valueRange = 1f..pagedTotal.toFloat(),
-                steps = (pagedTotal - 2).coerceAtLeast(0),
-                modifier = Modifier.weight(1f),
-            )
-        } else {
-            RavenSlider(
-                value = uiState.readingPercent.toFloat(),
-                onValueChange = { onSeekPercent(it.roundToInt()) },
-                valueRange = 0f..100f,
-                modifier = Modifier.weight(1f),
+    val direction = uiState.typography.readingDirection
+    if (direction != NovelReadingDirection.SCROLL) {
+        if (pagedTotal > 0) {
+            val jump: (Int) -> Unit = { page -> onJumpPage(page - 1) }
+            ReaderPageSlider(
+                scrub = rememberPageScrub((pagedIndex + 1).coerceIn(1, pagedTotal), pagedTotal, jump),
+                isRtl = direction == NovelReadingDirection.PAGED_RTL,
+                onJumpToPage = jump,
             )
         }
+        return
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("${uiState.readingPercent}%", style = MaterialTheme.typography.labelMedium.tabular(), color = colors.inkSecondary)
+        RavenSlider(
+            value = uiState.readingPercent.toFloat(),
+            onValueChange = { onSeekPercent(it.roundToInt()) },
+            valueRange = 0f..100f,
+            modifier = Modifier.weight(1f),
+        )
     }
 }

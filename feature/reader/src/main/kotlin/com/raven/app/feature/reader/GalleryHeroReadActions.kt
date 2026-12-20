@@ -17,14 +17,13 @@ import com.raven.app.core.model.GalleryDetail
 internal fun GalleryReadActions(
     uiState: GalleryDetailUiState,
     detail: GalleryDetail,
-    onOpenReader: (startPage: Int, offlineOnly: Boolean) -> Unit,
-    onRead: () -> Unit,
+    actions: GalleryHeroActions,
 ) {
     val offline: (@Composable () -> Unit)? = if (!uiState.isLocal && !uiState.offlineOnly && uiState.canOpenOffline) {
         {
             RavenButton(
                 text = "离线读",
-                onClick = { onOpenReader(uiState.offlineOpenPage, true) },
+                onClick = { actions.onOpenReader(uiState.offlineOpenPage, true) },
                 emphasis = RavenButtonEmphasis.Medium,
                 tone = RavenButtonTone.Neutral,
                 size = RavenButtonSize.Large,
@@ -39,8 +38,16 @@ internal fun GalleryReadActions(
         RavenWorkPrimaryAction(
             text = uiState.primaryCtaLabel,
             icon = RavenIcons.Outlined.AutoStories,
-            onClick = onRead,
+            onClick = actions.onRead,
             modifier = Modifier.testTag(ReaderTestTags.GALLERY_DETAIL_PRIMARY_CTA),
+            secondary = offline,
+        )
+    } else if (uiState.offerAlternative && detail.item.title.isNotBlank()) {
+        RavenWorkPrimaryAction(
+            text = "查找同名作品",
+            icon = RavenIcons.Outlined.Search,
+            onClick = actions.onFindSameWork,
+            modifier = Modifier.testTag(ReaderTestTags.GALLERY_FIND_ALTERNATIVE),
             secondary = offline,
         )
     } else {
@@ -51,3 +58,6 @@ internal fun GalleryReadActions(
 internal fun GalleryDetailUiState.hasReadableContent(work: GalleryDetail): Boolean =
     work.pageCount > 0 || work.pages.isNotEmpty() ||
         (!offlineOnly && !work.chaptersUrl.isNullOrBlank() && (chapters.isNotEmpty() || resumeTarget != null))
+
+internal val GalleryDetailUiState.offerAlternative: Boolean
+    get() = !offlineOnly && !isLocal && detail?.let { it.item.chapterRestriction != null && !hasReadableContent(it) } == true

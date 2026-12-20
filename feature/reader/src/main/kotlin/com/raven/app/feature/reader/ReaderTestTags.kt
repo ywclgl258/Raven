@@ -6,6 +6,7 @@ package com.raven.app.feature.reader
 object ReaderTestTags {
     const val GALLERY_DETAIL_SCREEN: String = "gallery_detail_screen"
     const val GALLERY_DETAIL_AUTH_GATE: String = "gallery_detail_auth_gate"
+    const val GALLERY_FIND_ALTERNATIVE: String = "gallery_find_alternative"
     const val GALLERY_DETAIL_PRIMARY_CTA: String = "gallery_detail_primary_cta"
     const val GALLERY_DETAIL_EMBEDDED_VIDEOS: String = "gallery_detail_embedded_videos"
     const val GALLERY_DETAIL_BOOKMARKS: String = "gallery_detail_bookmarks"

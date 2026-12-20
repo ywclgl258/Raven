@@ -1,10 +1,13 @@
 package com.raven.app.core.designsystem.component
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -16,11 +19,38 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
 import com.raven.app.core.model.MediaItem
+
+@Composable
+fun BoxScope.RavenPosterOverlay(
+    badge: String?,
+    cornerLabel: String = "",
+    progress: Float? = null,
+) {
+    val showProgress = progress != null && progress.isFinite() && progress > 0f
+    if (!badge.isNullOrBlank()) {
+        OverlayMicroBadge(badge, Modifier.align(Alignment.TopStart).padding(8.dp))
+    }
+    if (cornerLabel.isNotBlank()) {
+        OverlayMicroBadge(
+            cornerLabel,
+            Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = if (showProgress) 14.dp else 8.dp),
+        )
+    }
+    if (showProgress) {
+        RavenCrimsonProgressBar(
+            fraction = progress,
+            trackHeight = 3.dp,
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .padding(start = 8.dp, end = 8.dp, bottom = 6.dp)
+                .clip(RavenShapes.PillShape),
+        )
+    }
+}
 
 @Composable
 internal fun OverlayMicroBadge(
@@ -84,16 +114,11 @@ internal fun OverlayMicroBadge(
                     }
                 }
             }
-            .padding(horizontal = 7.5.dp, vertical = 2.5.dp),
+            .padding(horizontal = 8.dp, vertical = 2.dp),
     ) {
         Text(
             text = text,
-            style = RavenTabularTextStyle.copy(
-                fontSize = 10.5.sp,
-                lineHeight = 13.sp,
-                letterSpacing = 0.2.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
+            style = RavenTabularTextStyle.copy(fontWeight = FontWeight.SemiBold),
             color = colors.inkPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

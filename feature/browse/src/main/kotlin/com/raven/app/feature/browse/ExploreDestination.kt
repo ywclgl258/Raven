@@ -92,7 +92,7 @@ internal fun ExploreDestination(
                 onBlocked = forYou.onRecommendationBlocked, onRestoreBlocked = forYou.onRestoreBlockedWorks,
             )
         } else {
-            RavenListDetailLayout(listPane = {
+            RavenListDetailLayout(compactList = true, listPane = {
                 Column {
                     ExploreKindSelector(uiState, discovery)
                     ExploreSiteList(sites, uiState)

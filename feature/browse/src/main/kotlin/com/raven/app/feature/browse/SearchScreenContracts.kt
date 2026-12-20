@@ -53,4 +53,9 @@ internal data class SearchLayoutState(
     val autoHideScrollConnection: NestedScrollConnection,
     val headerEnter: EnterTransition,
     val headerExit: ExitTransition,
-)
+) {
+    fun editQuery() {
+        controlsVisible.value = true
+        overlays.queryFocusRequested = true
+    }
+}

@@ -53,7 +53,11 @@ internal suspend fun BaozimhSitePlugin.fetchComicDetail(
             val url = "https://$host/comic/$comicId"
             val html = executeTextChecked(url, host, SiteRequestKind.PAGE)
             val doc = Jsoup.parse(html, url)
-            parser.parseComicDetail(doc, comicId, host)
+            val detail = parser.parseComicDetail(doc, comicId, host)
+            if (detail.chapters.isEmpty() && doc.selectFirst(".empty_chapters_tips") == null) {
+                throw SiteException.ParseError("未能识别章节目录，请刷新作品详情", siteId = SiteId.BAOZIMH)
+            }
+            detail
         }
     }
 }

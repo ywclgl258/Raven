@@ -10,6 +10,9 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.sitespi.SitePlugin
 
+internal val SiteFeedUiState.gridPaging: BrowseGridPaging
+    get() = BrowseGridPaging(isLoadingMore, paginationErrorMessage, hasMore, currentPage)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SiteFeedVideoGrid(
@@ -25,12 +28,7 @@ internal fun SiteFeedVideoGrid(
     ExploreVideoGrid(
         items = uiState.items,
         watchProgressMap = uiState.watchProgressMap,
-        paging = BrowseGridPaging(
-            isLoadingMore = uiState.isLoadingMore,
-            paginationError = uiState.paginationErrorMessage,
-            hasMore = uiState.hasMore,
-            currentPage = uiState.currentPage,
-        ),
+        paging = uiState.gridPaging,
         onItemClick = {
             selected?.value = it.browseKey
             navigator.openSearchResultItem(plugin, it, uiState.watchLaterFeed)
@@ -58,12 +56,7 @@ internal fun SiteFeedGalleryGrid(
         siteId = activeSite.id,
         items = uiState.items,
         readingProgressMap = uiState.readingProgressMap,
-        paging = BrowseGridPaging(
-            isLoadingMore = uiState.isLoadingMore,
-            paginationError = uiState.paginationErrorMessage,
-            hasMore = uiState.hasMore,
-            currentPage = uiState.currentPage,
-        ),
+        paging = uiState.gridPaging,
         onItemClick = { navigator.openSearchResultItem(plugin, it) },
         onItemLongClick = { actionTargetItem.value = it },
         onLoadNextPage = onLoadNextPage,

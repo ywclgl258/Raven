@@ -9,16 +9,20 @@ internal data class PlayerControlsOverlayState(
     val controlsVisible: Boolean,
     val unlockPillVisible: Boolean,
     val scrubbingPreviewFrame: Bitmap?,
+    val scrubbing: Boolean = false,
     val progressStateFlow: StateFlow<PlayerProgressSnapshot>? = null,
 )
 
 /** 播放、拖动进度与倍速画质入口。 */
 internal data class PlayerControlsOverlayTransportActions(
+    val onAddBookmark: () -> Unit,
+    val onSeekByStep: (Boolean) -> Unit,
     val onTogglePlayPause: () -> Unit,
     val onScrubStart: () -> Unit,
     val onScrubPositionChange: (Long) -> Unit,
     val onScrubCommit: (Long) -> Unit,
     val onOpenSpeedSheet: () -> Unit,
+    val onOpenSeekTime: () -> Unit,
     val onOpenQualitySheet: () -> Unit,
     val onToggleFullscreen: () -> Unit,
     val onScrubCancel: () -> Unit = {},

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import kotlin.math.abs
 import androidx.compose.ui.draw.drawWithCache
@@ -170,22 +168,7 @@ private fun RavenGalleryCardPoster(
                     outlineSubtle = colors.outlineSubtle,
                 ),
         )
-        if (!badgeText.isNullOrBlank()) {
-            OverlayMicroBadge(text = badgeText, modifier = Modifier.align(Alignment.TopStart).padding(7.5.dp))
-        }
-        if (cornerLabel.isNotEmpty()) {
-            OverlayMicroBadge(
-                text = cornerLabel,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 7.5.dp, bottom = if (hasProgress) 13.dp else 7.5.dp),
-            )
-        }
-        if (hasProgress && progressFraction != null) {
-            RavenCrimsonProgressBar(
-                fraction = progressFraction,
-                trackHeight = 3.dp,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(start = 8.dp, end = 8.dp, bottom = 6.dp).fillMaxWidth().graphicsLayer { shape = RavenShapes.PillShape; clip = true },
-            )
-        }
+        RavenPosterOverlay(badgeText, cornerLabel, progressFraction)
     }
 }
 

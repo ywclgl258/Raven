@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.ContentScale
@@ -77,7 +78,20 @@ private fun WorkSummarySkeleton(item: MediaItem?, ratio: Float?, scale: ContentS
             RavenSkeletonBox(skeleton.fillMaxWidth(0.58f).height(20.dp), progress = progress)
             RavenSkeletonBox(skeleton.fillMaxWidth(0.82f).height(16.dp), progress = progress)
         }
-        RavenSkeletonBox(skeleton.fillMaxWidth().height(52.dp), RavenShapes.ButtonShape, progress = progress)
+        val action = skeleton.fillMaxWidth().height(52.dp)
+        if (rememberRavenSkeletonVisible(RAVEN_SLOW_LOAD_MS)) {
+            Box(action, contentAlignment = Alignment.Center) {
+                RavenShimmerText(
+                    text = stringResource(R.string.raven_detail_waiting),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LocalRavenColors.current.inkSecondary,
+                    highlightColor = LocalRavenColors.current.inkPrimary,
+                    maxLines = 2,
+                )
+            }
+        } else {
+            RavenSkeletonBox(action, RavenShapes.ButtonShape, progress = progress)
+        }
         RavenSkeletonBox(skeleton.fillMaxWidth().height(60.dp), RavenShapes.CardShape, progress = progress)
     }
 }

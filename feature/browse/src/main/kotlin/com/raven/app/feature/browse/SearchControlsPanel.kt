@@ -58,8 +58,7 @@ internal fun ColumnScope.SearchCollapsibleControls(
         modifier = Modifier.testTag("search_collapsible_controls"),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            SearchQueryField(queryActions, uiState)
-            SearchScopeControls(uiState, overlays::open)
+            SearchEntry(uiState, queryActions, overlays)
             SearchActiveFilterSummary(uiState, queryActions)
             if (uiState.mode == SearchMode.SINGLE_SITE) {
                 BrowseMediaKindSelector(uiState.mediaKinds, uiState.effectiveMediaKind, queryActions.onSelectMediaKind)

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import com.raven.app.core.database.model.NovelReadingDirection
 import com.raven.app.core.designsystem.theme.NovelReaderPalette
 import com.raven.app.core.model.NovelChapterContent
+import com.raven.app.feature.reader.ReaderContentLoading
 
 /** Loading / error / scroll / paged body switch for the novel reader stage. */
 @Composable
@@ -16,9 +17,10 @@ internal fun NovelReaderBody(
     events: NovelReaderEvents,
     onPagedMetrics: (Int, Int) -> Unit,
     onOpenImage: (String) -> Unit,
+    onBack: () -> Unit,
 ) {
     when {
-        uiState.isLoading && content == null -> NovelCenteredLoading(message = "正在加载章节正文…")
+        uiState.isLoading && content == null -> ReaderContentLoading("正在加载章节正文…", palette.inkPrimary, onBack)
         content != null && uiState.typography.readingDirection == NovelReadingDirection.SCROLL -> NovelScrollContentView(
             content = content,
             typography = uiState.typography,

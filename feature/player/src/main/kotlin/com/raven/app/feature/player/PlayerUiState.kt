@@ -154,6 +154,11 @@ data class PlayerUiState(
             launchArgs.siteId == siteId && launchArgs.mediaId == mediaId &&
             local.detail?.item?.let { it.siteId == siteId && it.id == mediaId } != false
 
+    // Media3 pauses an outstanding play request even while its clock is stalled for buffering.
+    val showPauseAction: Boolean get() = playWhenReady && !isEnded
+    val bufferingPlayback: Boolean get() = isBuffering && showPauseAction && isInitialized &&
+        !local.isLoadingDetail && !local.isRefreshingExpiredStream
+
     val activeQualityLabel: String
         get() = when {
             isLocal -> "本地"

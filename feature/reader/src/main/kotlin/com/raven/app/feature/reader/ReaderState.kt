@@ -160,10 +160,7 @@ data class ReaderUiState(
 
     private fun chapterIndex(chapter: SerialStripChapter?): Int {
         if (chapters.isEmpty()) return -1
-        val item = chapter?.detail?.item ?: detail?.item ?: return -1
-        val chapterId = chapter?.mediaId ?: mediaId
-        val chapterUrl = chapter?.url ?: item.extra["chapterUrl"].orEmpty()
-        val hints = listOfNotNull(item.id, item.extra["chapterId"], item.extra["chapterUuid"], item.extra["chapterHid"])
-        return chapters.indexOfFirst { isMatchingSerialChapter(it, chapterId, chapterUrl, hints) }
+        val target = chapterTarget(chapter) ?: return -1
+        return chapters.indexOfFirst(target::matches)
     }
 }

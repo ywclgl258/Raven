@@ -144,6 +144,7 @@ internal class Media3PlayerPlaybackTransport(
     override fun togglePlayPause() = controller.togglePlayPause()
 
     override fun seekTo(positionMs: Long) = controller.seekTo(positionMs)
+    override fun seekPrecisely(positionMs: Long) = controller.seekTo(positionMs, exact = true)
 
     override fun seekBy(deltaMs: Long) = controller.seekBy(deltaMs)
 

@@ -5,12 +5,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenContentCrossfade
 import com.raven.app.core.designsystem.component.RavenWorkErrorState
@@ -31,6 +28,8 @@ internal fun GalleryDetailStage(
     stageKey: Int,
     showAllPreviewPagesState: MutableState<Boolean>,
     actions: GalleryDetailActions,
+    picking: Boolean,
+    onPickingChange: (Boolean) -> Unit,
 ) {
     RavenContentCrossfade(targetState = stageKey) { stage ->
         when (stage) {
@@ -48,10 +47,9 @@ internal fun GalleryDetailStage(
             2 -> GalleryDetailErrorState(navigator, uiState, actions.loadActions.loadDetail)
             else -> {
                 val activeDetail = detail ?: return@RavenContentCrossfade
-                var picking by rememberSaveable(uiState.siteId.value, uiState.mediaId) { mutableStateOf(false) }
                 val navigation = GalleryDetailNavigation(
                     navigator, uiState, activeDetail, resolveReaderParent(activeDetail, parent),
-                    onAskChapterPick = { picking = true },
+                    onAskChapterPick = { onPickingChange(true) },
                 )
                 GalleryDetailContent(
                     uiState = uiState,
@@ -63,14 +61,39 @@ internal fun GalleryDetailStage(
                     actions = actions,
                 )
                 if (picking) {
-                    RavenBottomSheet(onDismissRequest = { picking = false }, title = "选择章节继续") {
-                        GalleryDetailChapterPicker(uiState, activeDetail, actions.loadActions.refreshChapters) { chapter ->
-                            picking = false
-                            navigation.openChapter(chapter)
-                        }
+                    GalleryPositionSheet(uiState, activeDetail, actions.loadActions.refreshChapters, navigation) {
+                        onPickingChange(false)
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GalleryPositionSheet(
+    state: GalleryDetailUiState,
+    detail: GalleryDetail,
+    refresh: () -> Unit,
+    navigation: GalleryDetailNavigation,
+    dismiss: () -> Unit,
+) {
+    val serial = !detail.chaptersUrl.isNullOrBlank()
+    val title = stringResource(if (serial) R.string.gallery_open_chapters else R.string.gallery_jump_page)
+    RavenBottomSheet(onDismissRequest = dismiss, title = title) {
+        if (serial) {
+            GalleryDetailChapterPicker(state, detail, refresh) { chapter ->
+                dismiss()
+                navigation.openChapter(chapter)
+            }
+        } else {
+            PageJumpEditor(
+                pages = if (state.offlineOnly) state.downloadedPages else emptyList(),
+                totalPages = maxOf(detail.pageCount, detail.pages.size),
+                onDismiss = dismiss,
+                onJumpToPage = { navigation.openReader(it, state.isLocal) },
+            )
         }
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -13,15 +14,18 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextRange
 import com.raven.app.core.designsystem.component.RavenSearchField
@@ -38,6 +42,18 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = Application::class, qualifiers = "w360dp-h800dp")
 class RavenSearchFieldInteractionTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun tappingTheLeadingIconFocusesTheEditorAndClearKeepsFocus() {
+        val query = mutableStateOf("")
+        setContent { RavenSearchField(query.value, { query.value = it }) }
+        compose.onNodeWithTag("raven_search_field", useUnmergedTree = true)
+            .performTouchInput { click(Offset(width * 0.06f, center.y)) }
+        val editor = compose.onNode(hasSetTextAction())
+        editor.assertIsFocused().performTextInput("Raven")
+        compose.onNodeWithContentDescription("清除搜索内容").performClick()
+        editor.assertIsFocused().assertTextEquals("")
+    }
 
     @Test
     fun imeSubmitsTheLatestEditAndEscapeClearsBeforeMovingFocus() {

@@ -1,8 +1,11 @@
 package com.raven.app.feature.library
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
 import com.raven.app.core.database.model.ShelfWithSummary
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.Shelf
@@ -10,6 +13,7 @@ import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.testing.screenshot.RavenScreenshotTest
 import com.raven.app.testing.screenshot.ScreenshotViewport
+import org.junit.Assert.assertTrue
 
 class LibraryScreenshotTest : RavenScreenshotTest() {
     override fun render(viewport: ScreenshotViewport) {
@@ -42,6 +46,13 @@ class LibraryScreenshotTest : RavenScreenshotTest() {
 
         capture("library", viewport, "library_hub_screen", {
             compose.onNodeWithTag("hub_watch_later_shelf", useUnmergedTree = true).assertIsDisplayed()
+            val first = compose.onNodeWithTag("shelf_card_weekend").getUnclippedBoundsInRoot()
+            assertTrue(first.right - first.left <= 320.dp)
+            compose.onNodeWithTag("shelf_card_more_weekend").assertIsDisplayed()
+            if (viewport.widthDp >= 600) {
+                val next = compose.onNodeWithTag("shelf_card_archive").getUnclippedBoundsInRoot()
+                assertTrue(next.left > first.right && next.right <= viewport.widthDp.dp)
+            }
         }) {
             LibraryHubScreenContent(
                 uiState = state,
@@ -58,6 +69,41 @@ class LibraryScreenshotTest : RavenScreenshotTest() {
                 ),
                 contentSlots = LibraryHubContentSlots(),
                 topBarStates = LibraryHubTopBarStates(),
+            )
+        }
+    }
+}
+
+class ProfileScreenshotTest : RavenScreenshotTest() {
+    override fun render(viewport: ScreenshotViewport) {
+        val work = MediaItem(SiteId("screenshot-library"), "novel", "", MediaKind.COMIC, "The Paper Observatory")
+        val hero = ProfileHeroItem(
+            source = ProfileHeroSource.CONTINUE_ACTIVITY,
+            siteId = work.siteId,
+            siteLabel = "Raven Comics",
+            mediaId = work.id,
+            url = work.url,
+            kind = work.kind,
+            title = work.title,
+            coverUrl = work.coverUrl,
+            progressFraction = 0.45f,
+            statusBadge = "继续阅读",
+            resumeCaption = "Raven Comics · 第 9 / 20 页",
+            ctaLabel = "继续阅读",
+            mediaItem = work,
+        )
+        capture("profile", viewport, "profile_screen", {
+            val resume = compose.onNodeWithTag("profile_hero_card").getUnclippedBoundsInRoot()
+            val history = compose.onNodeWithTag("profile_history_row").getUnclippedBoundsInRoot()
+            if (viewport.widthDp >= 600) {
+                assertTrue(history.left >= resume.right && history.top < resume.bottom)
+            } else {
+                assertTrue(history.top >= resume.bottom)
+            }
+        }) {
+            ProfileScreenContent(
+                uiState = ProfileUiState(heroItem = hero, totalHistoryCount = 12, unreadInboxCount = 2),
+                navigator = ScreenshotLibraryNavigator,
             )
         }
     }
