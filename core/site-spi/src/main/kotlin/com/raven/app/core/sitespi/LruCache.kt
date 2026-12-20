@@ -1,5 +1,8 @@
 package com.raven.app.core.sitespi
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
 /**
  * Thread-safe bounded LRU cache with optional per-entry TTL expiration.
  * Replaces ad-hoc `LinkedHashMap` caches previously duplicated across site adapters.
@@ -19,7 +22,13 @@ class LruCache<K : Any, V : Any>(
         require(ttlMs == null || ttlMs > 0L) { "ttlMs must be positive when specified" }
     }
 
+    private class InFlightGate {
+        val mutex = Mutex()
+        var waiters: Int = 0
+    }
+
     private val lock = Any()
+    private val inFlight = HashMap<K, InFlightGate>()
     private val map = object : LinkedHashMap<K, Entry<V>>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, Entry<V>>?): Boolean =
             size > maxEntries
@@ -47,11 +56,29 @@ class LruCache<K : Any, V : Any>(
         return computed
     }
 
+    /**
+     * Cancellation-safe singleflight lookup: concurrent callers for the same missing [key] share one
+     * per-key [Mutex] so only the first caller runs [compute]; if that caller is cancelled, the next
+     * active waiter computes cleanly in its own coroutine scope.
+     */
     suspend fun getOrPutSuspend(key: K, compute: suspend () -> V): V {
         get(key)?.let { return it }
-        val computed = compute()
-        put(key, computed)
-        return computed
+        val gate = synchronized(lock) {
+            inFlight.getOrPut(key) { InFlightGate() }.also { it.waiters++ }
+        }
+        return try {
+            gate.mutex.withLock {
+                get(key)?.let { return@withLock it }
+                compute().also { put(key, it) }
+            }
+        } finally {
+            synchronized(lock) {
+                gate.waiters--
+                if (gate.waiters == 0) {
+                    inFlight.remove(key)
+                }
+            }
+        }
     }
 
     fun remove(key: K): V? = synchronized(lock) {

@@ -12,6 +12,7 @@ import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SitePacingPolicy
@@ -97,6 +98,8 @@ class SiteHttpClient(
             kind = request.kind,
             descriptor = plugin?.descriptor,
             pacingPolicy = pacingPolicy,
+            burstable = request.authEpoch == null &&
+                (request.method == SiteHttpMethod.GET || request.method == SiteHttpMethod.HEAD),
         )
 
         // Re-check authEpoch in case session changed while waiting in HostPacer.

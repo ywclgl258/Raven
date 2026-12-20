@@ -303,9 +303,9 @@ class SiteHttpClientTest {
             assertEquals("www.iwara.tv", rec1.getHeader("x-site"))
             assertEquals("Bearer secret-jwt-123", rec1.getHeader("Authorization"))
 
-            // Second immediate call to same API host triggers HostPacer (200ms)
+            // Second immediate anonymous read to the same API host starts inside the idle-host burst.
             stack.client.execute(SiteHttpRequest(url = apiUrl, siteId = SiteId.IWARA, kind = SiteRequestKind.API))
-            assertEquals(listOf(200L), pacedWaits)
+            assertEquals(emptyList<Long>(), pacedWaits)
 
             // 2. Media CDN host receives public UA/Referer/Origin, NEVER Authorization!
             val cdnUrl = "http://filesq.iwara.tv:${cdnServer.port}/file/abc.mp4"

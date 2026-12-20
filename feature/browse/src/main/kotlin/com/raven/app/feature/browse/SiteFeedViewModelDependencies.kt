@@ -14,4 +14,5 @@ data class SiteFeedViewModelDependencies(
     val downloadStateRepository: DownloadStateRepository? = null,
     val downloadEnqueuer: BrowseDownloadEnqueuer? = null,
     val sessionStore: SiteSessionStore? = null,
+    val pageCache: SiteFeedPageCache? = null,
 )

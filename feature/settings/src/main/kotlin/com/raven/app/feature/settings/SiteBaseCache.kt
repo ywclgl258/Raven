@@ -3,6 +3,10 @@ package com.raven.app.feature.settings
 import com.raven.app.core.network.HostPacer
 import java.io.File
 import okhttp3.OkHttpClient
+import okio.HashingSink
+import okio.blackholeSink
+import okio.buffer
+import okio.source
 
 /** The pin comes from the signed APK, never from a mutable index or a network response. */
 class SiteBaseCache(
@@ -21,10 +25,14 @@ class SiteBaseCache(
         require(pin.matches(Regex("[0-9a-f]{64}")))
     }
 
-    suspend fun verifiedBytes(): ByteArray {
-        if (file.isFile && file.length() in 1L..MAX_BYTES.toLong() && !file.canWrite()) {
-            val cached = file.readBytes()
-            if (channelDigest(cached) == pin) return cached
+    /**
+     * Returns the read-only base package after proving its SHA-256 equals the APK pin. The digest is
+     * streamed, and callers load the file by path so ART can compile it like any secondary dex
+     * instead of interpreting an in-memory copy on every launch.
+     */
+    suspend fun verifiedFile(): File {
+        if (file.isFile && file.length() in 1L..MAX_BYTES.toLong() && !file.canWrite() && file.sha256Hex() == pin) {
+            return file
         }
         val bytes = requireNotNull(sources.firstAvailable { channel ->
             val download = channel.fetch(channel.manifestUrl.toString(), MAX_BYTES)
@@ -47,7 +55,14 @@ class SiteBaseCache(
         } finally {
             if (stage.exists()) check(stage.delete())
         }
-        return bytes
+        // The loader reads the file, not these bytes, so prove what actually landed on disk.
+        check(file.sha256Hex() == pin) { "Stored site baseline does not match its pin" }
+        return file
+    }
+
+    private fun File.sha256Hex(): String = HashingSink.sha256(blackholeSink()).use { sink ->
+        source().buffer().use { it.readAll(sink) }
+        sink.hash.hex()
     }
 
     private companion object {

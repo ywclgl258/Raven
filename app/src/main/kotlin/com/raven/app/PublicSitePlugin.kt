@@ -92,6 +92,7 @@ internal class PublicSitePlugin(
     private val host: SitePlugin,
     private val needsHost: () -> Boolean,
     override val authProvider: AuthProvider = host.authProvider,
+    private val onWorkerIncompatible: () -> Unit = {},
     private val call: suspend (String, String) -> String,
 ) : SitePlugin by host {
     override val accountWriter get() = null
@@ -386,6 +387,7 @@ internal class PublicSitePlugin(
                 if (failure is SiteException) throw failure
                 throw SiteException.ParseError("站点插件解析失败", id, failure)
             }
+            if (failure !is SiteException) onWorkerIncompatible()
             RavenLog.w("SiteWorker", "Using built-in adapter for $id (${failure.javaClass.simpleName})")
         }
         return requireNotNull(this).fallback()

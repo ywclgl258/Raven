@@ -99,10 +99,7 @@ class SiteCookieJar(
      */
     var onAccountChanged: ((SiteId) -> Unit)? = null
 
-    private fun resolveRegisteredSite(host: String): SitePlugin? {
-        val plugin = siteRegistryProvider().findForHost(host) ?: return null
-        return plugin.takeIf { it.descriptor.matchesHost(host) }
-    }
+    private fun resolveRegisteredSite(host: String): SitePlugin? = siteRegistryProvider().findForHost(host)
 
     companion object {
         internal val JAR_SECRET_KEY: String = SiteCookieCodec.JAR_SECRET_KEY

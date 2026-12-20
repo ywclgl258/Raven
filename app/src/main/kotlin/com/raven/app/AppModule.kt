@@ -24,6 +24,7 @@ import com.raven.app.feature.settings.RavenAppInfo
 import com.raven.app.feature.settings.SiteCatalogSyncer
 import com.raven.app.feature.settings.settingsFeatureModule
 import com.raven.app.feature.settings.siteConfigPublicKey
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.Json
 import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.workmanager.dsl.workerOf
@@ -101,7 +102,13 @@ val appModule: Module = module {
                         runner.call(original.descriptor, bundle, "login", login.payload, login)
                     }
                 } else auth
-                PublicSitePlugin(original, { sessions.getChallengeSession(original.id) != null }, provider) { operation, payload ->
+                val workerIncompatible = AtomicBoolean(false)
+                PublicSitePlugin(
+                    host = original,
+                    needsHost = { workerIncompatible.get() || sessions.getChallengeSession(original.id) != null },
+                    authProvider = provider,
+                    onWorkerIncompatible = { workerIncompatible.set(true) },
+                ) { operation, payload ->
                     runner.call(original.descriptor, bundle, operation, payload, index = original.videoSource?.publicIndex)
                 }
             } else null,

@@ -217,4 +217,50 @@ class HostPacerTest {
         val jitterWait = pacer.paceForImageWithJitter("cdn.example.com", r34Descriptor, optIn)
         assertTrue("Expected site image interval pacing, was $jitterWait", jitterWait >= 100L)
     }
+
+    @Test
+    fun `idle host lets a page burst start together then keeps the long-run rate`() = runTest {
+        val pacer = HostPacer(clockMs = { currentTime })
+        val waits = (1..5).map {
+            async { pacer.paceForRequest("rule34video.com", "/latest/", SiteRequestKind.PAGE, r34Descriptor, burstable = true) }
+        }.awaitAll()
+        // Burst of 3 at 400 ms, then the 4th and 5th wait exactly as the strict schedule's 2nd and 3rd would.
+        assertEquals(listOf(0L, 0L, 0L, 400L, 800L), waits.sorted())
+    }
+
+    @Test
+    fun `account-scoped or write requests never burst`() = runTest {
+        val pacer = HostPacer(clockMs = { currentTime })
+        val waits = (1..3).map {
+            async { pacer.paceForRequest("rule34video.com", "/latest/", SiteRequestKind.API, r34Descriptor) }
+        }.awaitAll()
+        assertEquals(listOf(0L, 400L, 800L), waits.sorted())
+    }
+
+    @Test
+    fun `strict sites keep one-at-a-time pacing`() = runTest {
+        val pacer = HostPacer(clockMs = { currentTime })
+        val strict = r34Descriptor.copy(networkProfile = r34Descriptor.networkProfile.copy(pageIntervalMs = 1_200L))
+        val waits = (1..3).map {
+            async { pacer.paceForRequest("rule34video.com", "/latest/", SiteRequestKind.API, strict, burstable = true) }
+        }.awaitAll()
+        assertEquals(listOf(0L, 1_200L, 2_400L), waits.sorted())
+        assertEquals(listOf(1, 2, 2, 3), listOf(1_000L, 999L, 501L, 500L).map { HostPacer.pageBurstFor(it) })
+    }
+
+    @Test
+    fun `a penalized host loses its burst until it has recovered`() = runTest {
+        val pacer = HostPacer(clockMs = { currentTime })
+        pacer.penalize("rule34video.com", 1_000L)
+        val afterCooldown = (1..2).map {
+            async { pacer.paceForRequest("rule34video.com", "/latest/", SiteRequestKind.PAGE, r34Descriptor, burstable = true) }
+        }.awaitAll()
+        assertEquals(listOf(1_000L, 1_400L), afterCooldown.sorted())
+
+        advanceTimeBy(HostPacer.BURST_RECOVERY_MS + 1_000L)
+        val recovered = (1..2).map {
+            async { pacer.paceForRequest("rule34video.com", "/latest/", SiteRequestKind.PAGE, r34Descriptor, burstable = true) }
+        }.awaitAll()
+        assertEquals(listOf(0L, 0L), recovered)
+    }
 }

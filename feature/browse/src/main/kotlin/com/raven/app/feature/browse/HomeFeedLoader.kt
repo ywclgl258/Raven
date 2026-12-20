@@ -14,6 +14,7 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
@@ -217,7 +218,7 @@ internal class HomeFeedLoader(
                 }
 
                 val isPublicVisible = isSitePubliclyVisible(siteId)
-                val hasAccountSession = plugin.let { sessionStore?.hasSession(it.id.accountId) == true }
+                val hasAccountSession = hasAccountSession(plugin)
                 if (!isRefresh && snapshotStore != null && !key.incognito) {
                     val snapshot = withContext(dispatchers.io) {
                         snapshotStore.read(key, plugin, isPublicVisible, hasAccountSession)
@@ -253,8 +254,9 @@ internal class HomeFeedLoader(
                 retainCurrentIfEligible(state.value)
                 val finalHome = latestHome
                 if (snapshotStore != null && finalHome != null && !key.incognito) {
+                    val currentAccountSession = hasAccountSession || hasAccountSession(plugin)
                     withContext(dispatchers.io) {
-                        snapshotStore.write(key, plugin, finalHome, isSitePubliclyVisible(siteId), hasAccountSession)
+                        snapshotStore.write(key, plugin, finalHome, isSitePubliclyVisible(siteId), currentAccountSession)
                     }
                 }
             } catch (error: CancellationException) {
@@ -371,6 +373,23 @@ internal class HomeFeedLoader(
     private suspend fun isSitePubliclyVisible(siteId: SiteId): Boolean {
         if (privateLibrary?.snapshot(includeUnlocked = false)?.allowsSite(siteId) == false) return false
         return siteId !in preferences.currentSettings().hiddenSiteIds
+    }
+
+    /**
+     * Distinguishes a real signed-in (or expired) user account from anonymous guest `Set-Cookie`s
+     * (such as Laravel `XSRF-TOKEN`) persisted by `SiteCookieJar`, so anonymous public home feeds
+     * still benefit from instant SWR snapshots while authenticated feeds never touch disk.
+     */
+    private suspend fun hasAccountSession(plugin: SitePlugin): Boolean {
+        val accountId = plugin.id.accountId
+        if (!sessionStore?.getBearerToken(accountId).isNullOrBlank() ||
+            !sessionStore?.getUsername(accountId).isNullOrBlank() ||
+            sessionStore?.sessionExpired(accountId) == true
+        ) return true
+        val provider = plugin.authProvider
+        if (provider.mode == AuthMode.None) return false
+        val auth = withContext(dispatchers.io) { provider.channelAuthState() }
+        return auth.isAuthenticated || auth.sessionExpired
     }
 
     private fun pruneStaleSiteEntries(key: HomeFeedKey) {

@@ -52,6 +52,7 @@ internal class SiteFeedLoader(
     private val selectedSort: MutableStateFlow<FeedSort>,
     private val selectedSection: MutableStateFlow<String?>,
     private val sessionStore: SiteSessionStore?,
+    private val pageCache: SiteFeedCacheScope? = null,
 ) {
     val state = MutableStateFlow(SiteFeedNetworkState())
     private var loadJob: Job? = null
@@ -60,6 +61,7 @@ internal class SiteFeedLoader(
     // Consume the share link's starting page after its first successful fetch.
     private var initialPageConsumed = false
     private val tabPages = mutableMapOf<SiteFeedKey, SiteFeedNetworkState>()
+    private var cachedAs: SiteFeedPageCache.Key? = null
 
     fun loadIfNeeded(key: SiteFeedKey) {
         val current = state.value
@@ -78,6 +80,7 @@ internal class SiteFeedLoader(
         }
         val restored = tabPages.remove(key) ?: return false
         stop()
+        cachedAs = null
         state.value = restored
         return true
     }
@@ -107,12 +110,23 @@ internal class SiteFeedLoader(
         val generation = ++requestGeneration
         loadJob?.cancel()
         paginateJob?.cancel()
+        cachedAs = null
         loadJob = scope.launch {
             if (!isCurrent(generation, key)) return@launch
             val targetPlugin = plugin
             val targetId = siteId
             if (targetPlugin == null || targetId == null || (targetPlugin.feedSource == null && targetPlugin.searchSource == null)) {
                 state.value = SiteFeedNetworkState(loadedKey = key, isLoading = false, errorMessage = "未找到对应站点或该站点不支持列表浏览")
+                return@launch
+            }
+            val start = if (!isRefresh && !initialPageConsumed && key.sectionOverride == null) initialPage else 1
+            val cacheKey = cacheKey(targetId, key, start)
+            val cached = if (isRefresh) null else cacheKey?.let { pageCache?.cache?.get(it) }
+            if (cached != null) {
+                if (!isCurrent(generation, key)) return@launch
+                initialPageConsumed = true
+                cachedAs = cacheKey
+                state.value = cached.copy(loadedKey = key)
                 return@launch
             }
             state.update { current ->
@@ -137,7 +151,6 @@ internal class SiteFeedLoader(
                         return@launch
                     }
                 }
-                val start = if (!isRefresh && !initialPageConsumed && key.sectionOverride == null) initialPage else 1
                 val paging = BrowseFeedPaging(emptyList(), start, start, null, false)
                 paging.loadFirstVisible(
                     fetch = { page, cursor ->
@@ -157,6 +170,8 @@ internal class SiteFeedLoader(
                     nextCursor = paging.cursor,
                     hasMore = paging.hasMore,
                 )
+                cacheKey?.let { pageCache?.cache?.put(it, state.value) }
+                cachedAs = cacheKey
             } catch (error: CancellationException) {
                 if (isCurrent(generation, key)) state.update { it.copy(isLoading = false, isRefreshing = false) }
                 throw error
@@ -228,6 +243,19 @@ internal class SiteFeedLoader(
                 paginationErrorMessage = error?.toBrowseErrorMessage(),
             )
         }
+        if (error == null) cachedAs?.let { pageCache?.cache?.put(it, state.value) }
+    }
+
+    /** Only anonymous, visible, non-incognito lists may be kept in the shared memory cache. */
+    private suspend fun cacheKey(target: SiteId, key: SiteFeedKey, start: Int): SiteFeedPageCache.Key? {
+        val scope = pageCache ?: return null
+        if (requests.requiresAuth) return null
+        val settings = preferences.currentSettings()
+        if (settings.isIncognitoForSite(target) || target in settings.hiddenSiteIds) {
+            scope.cache.clearSite(target)
+            return null
+        }
+        return SiteFeedPageCache.Key(requests.build(key.sort, key.language, start, null, key.sectionOverride), key.authEpoch, scope.pluginVersion)
     }
 
     private suspend fun fetch(

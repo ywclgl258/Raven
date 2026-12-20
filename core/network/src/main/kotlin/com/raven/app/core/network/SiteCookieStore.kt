@@ -39,12 +39,8 @@ internal class SiteCookieStore(
      * cookie set on one hostname stays usable on the other; unrelated sites are never included.
      */
     fun accountDescriptors(plugin: SitePlugin): List<SiteDescriptor> {
-        val accountId = plugin.id.accountId
         val registry = runCatching { siteRegistryProvider() }.getOrNull() ?: return listOf(plugin.descriptor)
-        val aliases = registry.allPlugins()
-            .filter { it.id.accountId == accountId }
-            .map { it.descriptor }
-        return aliases.ifEmpty { listOf(plugin.descriptor) }
+        return registry.accountDescriptors(plugin.id.accountId).ifEmpty { listOf(plugin.descriptor) }
     }
 
     fun loadCookies(plugin: SitePlugin, now: Long): List<Cookie> {

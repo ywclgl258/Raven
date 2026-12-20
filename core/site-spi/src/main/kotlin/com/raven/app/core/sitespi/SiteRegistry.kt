@@ -25,6 +25,7 @@ class SiteCatalog(
     internal val active = plugins.filter { !it.id.isFrozen && (statuses[it.id] ?: SiteStatus.ACTIVE) == SiteStatus.ACTIVE }
     internal val byId = active.associateBy { it.id }
     internal val descriptors = active.map { it.descriptor }
+    internal val hosts = SiteHostIndex(active)
 
     /** Retired sites whose last implementation still ships in the base package. */
     internal val frozen = plugins.filter { it.id.isFrozen }.associateBy { it.id }
@@ -104,11 +105,13 @@ class SiteRegistry(plugins: Collection<SitePlugin>) {
     fun withCapability(capability: SiteCapability): List<SitePlugin> =
         orderedPlugins.filter { it.descriptor.hasCapability(capability) }
 
-    fun findForHost(hostname: String): SitePlugin? =
-        orderedPlugins.firstOrNull { it.descriptor.matchesHost(hostname) }
+    fun findForHost(hostname: String): SitePlugin? = catalog.value.hosts.site(hostname)
 
-    fun findForRequestHost(hostname: String): SitePlugin? =
-        orderedPlugins.firstOrNull { it.descriptor.matchesRequestHost(hostname) }
+    fun findForRequestHost(hostname: String): SitePlugin? = catalog.value.hosts.request(hostname)
+
+    /** Active descriptors sharing [accountId]'s credential bucket (E-Hentai / ExHentai share one). */
+    fun accountDescriptors(accountId: SiteId): List<SiteDescriptor> =
+        catalog.value.hosts.accountDescriptors[accountId].orEmpty()
 
     fun findForMediaHost(hostname: String): SitePlugin? = forRequest(null, hostname)
 
@@ -120,8 +123,7 @@ class SiteRegistry(plugins: Collection<SitePlugin>) {
             return snapshot.byId[id] ?: snapshot.frozen[id]
                 ?: throw SiteException.Unsupported(message = "站点暂不可用", siteId = id)
         }
-        return snapshot.active.firstOrNull { it.descriptor.matchesRequestHost(hostname) }
-            ?: snapshot.active.firstOrNull { it.descriptor.matchesMediaHost(hostname) }
+        return snapshot.hosts.media(hostname)
     }
 
     /**

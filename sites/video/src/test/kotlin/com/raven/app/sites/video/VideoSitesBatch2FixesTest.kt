@@ -161,6 +161,10 @@ class VideoSitesBatch2FixesTest {
         assertEquals(listOf("Motion Anime", "NTR", "3D"), detail.tags.map { it.label })
         assertEquals("Pink Pineapple", detail.authors.single().id)
         assertEquals("Pink Pineapple", detail.authors.single().name)
+        assertTrue(detail.authors.single().url.contains("brands%5B%5D=Pink+Pineapple"))
+        assertEquals("https", java.net.URI.create(detail.authors.single().url).scheme)
+        assertTrue(HanimeSitePlugin.DESCRIPTOR.matchesMediaHost("vdownload.hembed.com"))
+        assertTrue(HanimeSitePlugin.DESCRIPTOR.matchesMediaHost("cdn.hanime1.me"))
 
         val cards = HanimeSitePlugin.parseCards(
             Jsoup.parse(
@@ -175,7 +179,8 @@ class VideoSitesBatch2FixesTest {
             ),
         )
         assertEquals("Pink Pineapple", cards.single().author?.id)
-        assertTrue(cards.single().author?.url.orEmpty().contains("brands[]=Pink+Pineapple"))
+        assertTrue(cards.single().author?.url.orEmpty().contains("brands%5B%5D=Pink+Pineapple"))
+        assertEquals("https", java.net.URI.create(requireNotNull(cards.single().author).url).scheme)
 
         val brandUrl = HanimeSitePlugin.resolveFeedUrl(
             FeedRequest(

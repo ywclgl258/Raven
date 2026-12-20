@@ -12,6 +12,9 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.sitespi.AuthMode
+import com.raven.app.core.sitespi.AuthProvider
+import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.SitePlugin
@@ -324,6 +327,89 @@ class HomeSpeedOptimizationsTest {
 
                     cancelAndIgnoreRemainingEvents()
                 }
+            } finally {
+                tempDir.deleteRecursively()
+            }
+        }
+
+    @Test
+    fun `anonymous guest cookies do not block home SWR snapshots while signed-in accounts still bypass disk`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val tempDir = Files.createTempDirectory("raven-home-guest-cookie").toFile()
+            try {
+                val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+                val sessionStore = InMemorySiteSessionStore()
+                val snapshotStore = HomeFeedSnapshotStore(directory = tempDir, ttlMs = 60_000L, clockMs = { 10_000L })
+                var signedIn = false
+                // Simulate OkHttp CookieJar storing an anonymous Laravel guest cookie (`XSRF-TOKEN`)
+                sessionStore.saveCookies(SiteId.HANIME1, mapOf("XSRF-TOKEN" to "guest-csrf"))
+
+                val baseHanime = FakeSitePlugin(
+                    descriptor = SiteDescriptor(
+                        id = SiteId.HANIME1,
+                        displayName = "Hanime1",
+                        primaryKind = MediaKind.VIDEO,
+                        defaultHost = "hanime1.me",
+                        capabilities = setOf(SiteCapability.FEED, SiteCapability.AUTH),
+                    ),
+                    homeHandler = {
+                        HomeFeed(
+                            siteId = SiteId.HANIME1,
+                            primaryFeedPage = FeedPage(listOf(sampleMediaItem(SiteId.HANIME1, "h-1", MediaKind.VIDEO))),
+                        )
+                    },
+                )
+                val hanime = object : SitePlugin by baseHanime {
+                    override val authProvider: AuthProvider = object : AuthProvider {
+                        override val mode: AuthMode = AuthMode.CookieImport(requiredCookies = setOf("hanime1_session"))
+                        override suspend fun currentAuthState(): AuthState = AuthState(
+                            isAuthenticated = signedIn,
+                            epoch = sessionStore.authEpoch(SiteId.HANIME1),
+                        )
+                    }
+                }
+                val registry = SiteRegistry(listOf(hanime))
+                val vm = HomeViewModel(
+                    siteRegistry = registry,
+                    preferencesRepository = harness.preferencesRepository,
+                    historyRepository = harness.historyRepository,
+                    favoriteRepository = harness.favoriteRepository,
+                    shelfRepository = harness.shelfRepository,
+                    browsePositionRepository = harness.browsePositionRepository,
+                    dispatchers = harness.dispatchers,
+                    dependencies = HomeViewModelDependencies(sessionStore = sessionStore, snapshotStore = snapshotStore),
+                )
+                vm.uiState.test {
+                    advanceUntilIdle()
+                    assertEquals(listOf("h-1"), expectMostRecentItem().primaryItems.map { it.id })
+                    cancelAndIgnoreRemainingEvents()
+                }
+                val key = HomeFeedKey(SiteId.HANIME1, ComicLanguage.ALL, sessionStore.authEpoch(SiteId.HANIME1), 0L, incognito = false)
+                assertEquals(
+                    listOf("h-1"),
+                    snapshotStore.read(key, hanime, isPublicVisible = true, hasAccountSession = false)?.primaryFeedPage?.items?.map { it.id },
+                )
+
+                // Once actually signed in, snapshots are never written to disk
+                tempDir.listFiles()?.forEach { it.delete() }
+                signedIn = true
+                sessionStore.saveUsername(SiteId.HANIME1, "member")
+                val vmSignedIn = HomeViewModel(
+                    siteRegistry = registry,
+                    preferencesRepository = harness.preferencesRepository,
+                    historyRepository = harness.historyRepository,
+                    favoriteRepository = harness.favoriteRepository,
+                    shelfRepository = harness.shelfRepository,
+                    browsePositionRepository = harness.browsePositionRepository,
+                    dispatchers = harness.dispatchers,
+                    dependencies = HomeViewModelDependencies(sessionStore = sessionStore, snapshotStore = snapshotStore),
+                )
+                vmSignedIn.uiState.test {
+                    advanceUntilIdle()
+                    assertEquals(listOf("h-1"), expectMostRecentItem().primaryItems.map { it.id })
+                    cancelAndIgnoreRemainingEvents()
+                }
+                assertTrue(tempDir.listFiles().orEmpty().isEmpty())
             } finally {
                 tempDir.deleteRecursively()
             }

@@ -13,8 +13,6 @@ import com.raven.app.core.sitespi.suspendRunCatching
 import com.raven.app.feature.settings.SiteBaseCache
 import com.raven.app.feature.settings.SiteCatalogSyncer
 import dalvik.system.DexClassLoader
-import dalvik.system.InMemoryDexClassLoader
-import java.nio.ByteBuffer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -65,12 +63,10 @@ internal class SiteBootstrap(
     }
 
     private suspend fun install() {
-        val bytes = cache.verifiedBytes()
-        val loader = if (Build.VERSION.SDK_INT >= 26) {
-            InMemoryDexClassLoader(ByteBuffer.wrap(bytes), context.classLoader)
-        } else {
-            DexClassLoader(cache.file.path, context.codeCacheDir.path, null, context.classLoader)
-        }
+        // Loading the pinned, read-only file by path lets ART's background dexopt compile the site
+        // code; an in-memory copy is interpreted/JIT-compiled from scratch on every launch.
+        val verified = cache.verifiedFile()
+        val loader = DexClassLoader(verified.path, context.codeCacheDir.path, null, context.classLoader)
         bridge = loader.loadClass("com.raven.app.tools.sitecanary.SiteBase")
         check(bridge.classLoader === loader)
         val method = bridge.getMethod("create", HttpClientAdapter::class.java, SiteSessionStore::class.java)

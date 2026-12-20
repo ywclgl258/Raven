@@ -20,7 +20,7 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
-import dalvik.system.InMemoryDexClassLoader
+import dalvik.system.DexClassLoader
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -52,7 +52,7 @@ class LeakGalleryPlaybackAndroidTest {
             report("base=${BuildConfig.SITE_BASE_SHA256} sites=${registry.size} loader=${loader?.javaClass?.simpleName}")
             val overlays = registry.builtIns.filter { registry.get(it.id) !== it }.map { it.id.value }
             report("overlays=$overlays")
-            check(loader is InMemoryDexClassLoader && registry.builtIns.all { it.javaClass.classLoader === loader })
+            check(loader is DexClassLoader && registry.builtIns.all { it.javaClass.classLoader === loader })
             check(registry.builtIns.single { it.id == site.id } === site)
             val feed = requireNotNull(site.feedSource).loadHome()
             val samples = feed.primaryFeedPage?.items.orEmpty().filter { (it.durationSeconds ?: 0) >= 20 }.take(2)

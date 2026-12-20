@@ -23,7 +23,7 @@ internal class HanimeDetailSections(private val doc: Document, private val baseU
                 slug = tag,
                 // Hanime1 embeds a leading "# " marker on some tag values; keep slug/URL raw.
                 label = tag.removePrefix("#").trim().ifEmpty { tag },
-                url = "${baseUrl.trimEnd('/')}/search?tags[]=${HtmlUrlCleaner.encodeQueryParam(tag)}",
+                url = "${baseUrl.trimEnd('/')}/search?tags%5B%5D=${HtmlUrlCleaner.encodeQueryParam(tag)}",
             )
         }
 
@@ -58,7 +58,9 @@ internal class HanimeDetailSections(private val doc: Document, private val baseU
             doc.selectFirst("img#video-artist-avatar, .video-artist-avatar img")?.attr("src"),
         )
         val artistUrl = VideoSiteSupport.resolveAbsolute(baseUrl, artistEl?.attr("href"))
-            .ifBlank { "${baseUrl.trimEnd('/')}/search?brands[]=${HtmlUrlCleaner.encodeQueryParam(artistName)}" }
+            .replace("[", "%5B")
+            .replace("]", "%5D")
+            .ifBlank { "${baseUrl.trimEnd('/')}/search?brands%5B%5D=${HtmlUrlCleaner.encodeQueryParam(artistName)}" }
         return listOf(
             AuthorRef(
                 id = artistName,

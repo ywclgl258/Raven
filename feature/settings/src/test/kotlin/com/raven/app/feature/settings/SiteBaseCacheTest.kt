@@ -26,15 +26,15 @@ class SiteBaseCacheTest {
         MockWebServer().use { server ->
             val cache = cache(server)
             server.enqueue(MockResponse().setBody("base"))
-            assertEquals("base", cache.verifiedBytes().decodeToString())
+            assertEquals("base", cache.verifiedFile().readText())
             assertEquals("/sites/packages/$pin.dex", server.takeRequest().path)
             server.enqueue(MockResponse().setBody("base"))
-            assertEquals("base", cache(server).verifiedBytes().decodeToString())
+            assertEquals("base", cache(server).verifiedFile().readText())
             assertEquals(1, server.requestCount)
             check(cache.file.setWritable(true))
             cache.file.writeText("fake")
             check(cache.file.setReadOnly())
-            assertEquals("base", cache.verifiedBytes().decodeToString())
+            assertEquals("base", cache.verifiedFile().readText())
             assertEquals(2, server.requestCount)
             check(cache.file.setWritable(true))
         }
@@ -51,7 +51,7 @@ class SiteBaseCacheTest {
             server.enqueue(MockResponse().setResponseCode(503))
             server.enqueue(MockResponse().setBody("base"))
             val cache = SiteBaseCache(routed, HostPacer(delayFn = {}), temp.root, pin)
-            assertEquals("base", cache.verifiedBytes().decodeToString())
+            assertEquals("base", cache.verifiedFile().readText())
             check(cache.file.setWritable(true))
             assertEquals(listOf("$GITHUB_SITE_ROOT/packages/$pin.dex", "$VPS_SITE_ROOT/packages/$pin.dex"), urls)
         }
@@ -66,7 +66,7 @@ class SiteBaseCacheTest {
                 )
                 primary.enqueue(MockResponse().setBody("wrong"))
                 fallback.enqueue(MockResponse().setBody("base"))
-                assertEquals("base", cache.verifiedBytes().decodeToString())
+                assertEquals("base", cache.verifiedFile().readText())
                 assertEquals("/github/packages/$pin.dex", primary.takeRequest().path)
                 assertEquals("/vps/packages/$pin.dex", fallback.takeRequest().path)
                 check(cache.file.setWritable(true))
@@ -83,7 +83,7 @@ class SiteBaseCacheTest {
                 MockResponse().setBody("wrong"),
             ).forEach {
                 server.enqueue(it)
-                assertTrue(runCatching { cache.verifiedBytes() }.isFailure)
+                assertTrue(runCatching { cache.verifiedFile() }.isFailure)
                 assertFalse(cache.file.exists())
             }
             assertEquals(3, server.requestCount)

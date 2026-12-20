@@ -67,7 +67,8 @@ class HanimeDetailTagsTest {
         )
         assertEquals(listOf("绝区零"), tags.map { it.label })
         assertEquals(listOf("# 绝区零"), tags.map { it.slug })
-        assertTrue(tags.single().url.endsWith("/search?tags[]=%23+%E7%BB%9D%E5%8C%BA%E9%9B%B6"))
+        assertTrue(tags.single().url.endsWith("/search?tags%5B%5D=%23+%E7%BB%9D%E5%8C%BA%E9%9B%B6"))
+        assertEquals("https", java.net.URI.create(tags.single().url).scheme)
     }
 
     private fun parseTags(anchors: String) = HanimeSitePlugin.parseDetail(

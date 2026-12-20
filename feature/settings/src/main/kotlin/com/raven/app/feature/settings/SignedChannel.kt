@@ -2,6 +2,7 @@ package com.raven.app.feature.settings
 
 import com.raven.app.core.network.HostPacer
 import java.io.IOException
+import java.security.MessageDigest
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -13,9 +14,20 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
-import okio.ByteString.Companion.toByteString
 
-internal fun channelDigest(bytes: ByteArray): String = bytes.toByteString().sha256().hex()
+private val HEX_DIGITS = "0123456789abcdef".toCharArray()
+
+/** Hashes [bytes] in place without copying multi-megabyte package buffers into an intermediate ByteString. */
+internal fun channelDigest(bytes: ByteArray): String {
+    val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
+    val chars = CharArray(hash.size * 2)
+    for (i in hash.indices) {
+        val v = hash[i].toInt() and 0xff
+        chars[i * 2] = HEX_DIGITS[v ushr 4]
+        chars[i * 2 + 1] = HEX_DIGITS[v and 0x0f]
+    }
+    return String(chars)
+}
 
 internal const val GITHUB_SITE_ROOT =
     "https://raw.githubusercontent.com/ywclgl258/Raven-Plugins/main/android/v1"

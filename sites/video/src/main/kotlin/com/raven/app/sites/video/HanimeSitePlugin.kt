@@ -141,6 +141,7 @@ class HanimeSitePlugin @JvmOverloads constructor(
                 userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
                 referer = "$BASE_URL/",
                 mediaReferer = "$BASE_URL/",
+                mediaDomains = setOf("hanime1.me", "hembed.com"),
                 useBrowserChallengeHtml = true,
             ),
         )

@@ -31,7 +31,7 @@ class HostPacer(
         @Volatile var nextSlotMs: Long = 0L
         @Volatile var lastUsedMs: Long = 0L
         @Volatile var cooldownVersion: Long = 0L
-        var cooldownUntilMs: Long = 0L
+        var cooldownUntilMs: Long = NEVER_PENALIZED
     }
 
     init {
@@ -50,9 +50,14 @@ class HostPacer(
      * Reserves the next start slot for [host] separated by [gapMs] and suspends via [delayFn]
      * outside the mutex until the reserved start time arrives.
      *
+     * [burst] works like a browser opening a page: up to [burst] requests to an idle host start at
+     * once, then the host returns to one start per [gapMs], so the long-run rate never changes
+     * (GCRA token bucket; `burst = 1` is the strict one-at-a-time schedule). A host that was
+     * penalized loses its burst for [BURST_RECOVERY_MS] after the cooldown ends.
+     *
      * @return the number of milliseconds waited (0 if immediately dispatched).
      */
-    suspend fun pace(host: String, gapMs: Long): Long {
+    suspend fun pace(host: String, gapMs: Long, burst: Int = 1): Long {
         val normalizedHost = host.trim().lowercase(Locale.ROOT)
         if (normalizedHost.isEmpty() || gapMs <= 0L) return 0L
         val slot = getOrCreateSlot(normalizedHost)
@@ -60,8 +65,10 @@ class HostPacer(
         while (true) {
             val (waitMs, cooldownVersion) = slot.mutex.withLock {
                 val now = clockMs()
-                val start = maxOf(now, slot.nextSlotMs)
-                slot.nextSlotMs = start + gapMs
+                val allowance = if (now < slot.cooldownUntilMs + BURST_RECOVERY_MS) 0L else (burst.coerceAtLeast(1) - 1) * gapMs
+                val theoretical = maxOf(now, slot.nextSlotMs)
+                val start = maxOf(now, theoretical - allowance)
+                slot.nextSlotMs = theoretical + gapMs
                 slot.lastUsedMs = now
                 (start - now).coerceAtLeast(0L) to slot.cooldownVersion
             }
@@ -139,6 +146,8 @@ class HostPacer(
      * Computes whether a request to [host] / [encodedPath] for [descriptor] should be paced and
      * suspends accordingly. Unregistered/CDN hosts and [SiteRequestKind.PROBE] are never paced;
      * [SiteRequestKind.MEDIA] is paced only when [pacingPolicy] opts in declaratively.
+     * [burstable] marks anonymous read-only page/API loads that may start together on an idle host;
+     * account-scoped requests and writes always keep the strict schedule.
      */
     suspend fun paceForRequest(
         host: String,
@@ -146,19 +155,23 @@ class HostPacer(
         kind: SiteRequestKind,
         descriptor: SiteDescriptor?,
         pacingPolicy: SitePacingPolicy = SitePacingPolicy.Default,
+        burstable: Boolean = false,
     ): Long {
         if (kind == SiteRequestKind.PROBE || descriptor == null) return 0L
         val imageHostRequested = (kind == SiteRequestKind.IMAGE || BrowserHeaders.isImagePath(encodedPath)) &&
             pacingPolicy.paceImageHosts && descriptor.matchesMediaHost(host)
         if (!descriptor.matchesRequestHost(host) && !imageHostRequested) return 0L
         if (kind == SiteRequestKind.MEDIA && !pacingPolicy.paceMediaRequests) return 0L
+        val isImage = kind == SiteRequestKind.IMAGE || BrowserHeaders.isImagePath(encodedPath)
         val gapMs = when {
             kind == SiteRequestKind.MEDIA -> descriptor.networkProfile.pageIntervalMs
-            kind == SiteRequestKind.IMAGE || BrowserHeaders.isImagePath(encodedPath) ->
-                descriptor.networkProfile.imageIntervalMs
+            isImage -> descriptor.networkProfile.imageIntervalMs
             else -> descriptor.networkProfile.pageIntervalMs
         }
-        return pace(host, gapMs)
+        // Only document/API loads burst; image and media schedules keep their existing cadence.
+        val documentLoad = kind == SiteRequestKind.PAGE || kind == SiteRequestKind.API
+        val burst = if (burstable && documentLoad && !isImage) pageBurstFor(gapMs) else 1
+        return pace(host, gapMs, burst)
     }
 
     fun reset() {
@@ -199,5 +212,15 @@ class HostPacer(
         const val MIN_BROWSER_IMAGE_GAP_MS: Long = 60L
         const val DEFAULT_CDN_IMAGE_GAP_MS: Long = 45L
         const val DEFAULT_JITTER_FRACTION: Double = 0.25
+        const val BURST_RECOVERY_MS: Long = 60_000L
+        /** The pacer clock starts near 0 at process start, so "no cooldown yet" needs its own sentinel. */
+        private const val NEVER_PENALIZED: Long = Long.MIN_VALUE / 2
+
+        /** Sites that declare a 1 s+ page interval keep strict one-at-a-time pacing. */
+        internal fun pageBurstFor(gapMs: Long): Int = when {
+            gapMs >= 1_000L -> 1
+            gapMs > 500L -> 2
+            else -> 3
+        }
     }
 }

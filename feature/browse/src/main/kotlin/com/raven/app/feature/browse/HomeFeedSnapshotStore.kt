@@ -205,7 +205,8 @@ class HomeFeedSnapshotStore(
     companion object {
         private const val TAG = "HomeSnapshot"
         const val DEFAULT_TTL_MS: Long = 6L * 60L * 60L * 1_000L
-        const val MAX_SNAPSHOT_FILES: Int = 12
+        /** One slot per live site plus its alternate media streams; typical files are well under 100 KiB. */
+        const val MAX_SNAPSHOT_FILES: Int = 48
         const val MAX_SNAPSHOT_BYTES: Int = 256 * 1024
 
         private val json = Json {

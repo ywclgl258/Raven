@@ -189,10 +189,10 @@ class HomeViewModel(
         if (siteRegistry.get(siteId) == null) return
         showSiteSwitchTutorial.value = false
         viewModelScope.launch {
+            launch { preferencesRepository.sites.selectActiveSiteAndRecordOpen(siteId) }
             if (!preferencesRepository.currentSettings().isIncognitoForSite(siteId)) {
                 launch(dispatchers.io) { connectionWarmer?.warmSite(siteId, preconnectPrimary = true) }
             }
-            preferencesRepository.sites.selectActiveSiteAndRecordOpen(siteId)
         }
     }
 

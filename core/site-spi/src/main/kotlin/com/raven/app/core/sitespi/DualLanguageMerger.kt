@@ -3,6 +3,8 @@ package com.raven.app.core.sitespi
 import com.raven.app.core.model.SiteException
 import java.net.URLDecoder
 import java.net.URLEncoder
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 enum class DualMergeStrategy {
     /** Pick item with higher numeric ID first (newest feed merge). */
@@ -88,6 +90,17 @@ object DualLanguageMerger {
         val indices = intArrayOf(initial.indexA, initial.indexB)
         val emptyRuns = intArrayOf(0, 0)
         val cache = arrayOf(mutableMapOf<Int, StreamSlice<T>>(), mutableMapOf<Int, StreamSlice<T>>())
+
+        if (pages[0] > 0 && pages[1] > 0) {
+            val pA = pages[0]
+            val pB = pages[1]
+            coroutineScope {
+                val sliceA = async { fetchStreamA(pA) }
+                val sliceB = async { fetchStreamB(pB) }
+                cache[0][pA] = sliceA.await()
+                cache[1][pB] = sliceB.await()
+            }
+        }
 
         suspend fun peek(stream: Int): T? {
             while (pages[stream] > 0) {

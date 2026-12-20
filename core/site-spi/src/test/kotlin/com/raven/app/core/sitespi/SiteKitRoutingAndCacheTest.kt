@@ -2,6 +2,9 @@ package com.raven.app.core.sitespi
 
 import com.raven.app.core.model.SiteException
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -220,5 +223,66 @@ class SiteKitRoutingAndCacheTest {
         assertTrue(search.isDirectorySearch(com.raven.app.core.model.SearchScope.AUTHOR))
         assertFalse(SitePacingPolicy.Default.paceMediaRequests)
         assertEquals(5_000L, SitePacingPolicy.Default.rateLimitCooldownMs)
+    }
+
+    @Test
+    fun `dual language merger prefetches both initial streams concurrently`() = runTest {
+        val streamAStarted = CompletableDeferred<Unit>()
+        val streamBStarted = CompletableDeferred<Unit>()
+        val merged = DualLanguageMerger.merge(
+            cursorRaw = null,
+            pageSize = 2,
+            strategy = DualMergeStrategy.DESCENDING_NUMERIC_ID,
+            idOf = { it },
+            fetchStreamA = {
+                streamAStarted.complete(Unit)
+                streamBStarted.await()
+                StreamSlice(listOf("20"), hasNext = false)
+            },
+            fetchStreamB = {
+                streamBStarted.complete(Unit)
+                streamAStarted.await()
+                StreamSlice(listOf("10"), hasNext = false)
+            },
+        )
+        assertEquals(listOf("20", "10"), merged.items)
+    }
+
+    @Test
+    fun `lru cache getOrPutSuspend coalesces concurrent misses and survives caller cancellation`() = runTest {
+        val cache = LruCache<String, String>(maxEntries = 8)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<String>()
+        var calls = 0
+
+        val jobs = (1..4).map {
+            async {
+                cache.getOrPutSuspend("gg") {
+                    calls++
+                    entered.complete(Unit)
+                    release.await()
+                }
+            }
+        }
+        entered.await()
+        release.complete("v1")
+        assertEquals(listOf("v1", "v1", "v1", "v1"), jobs.awaitAll())
+        assertEquals(1, calls)
+
+        // If the first in-flight caller cancels, the second active waiter still computes cleanly.
+        val firstEntered = CompletableDeferred<Unit>()
+        val neverFinishes = CompletableDeferred<String>()
+        val first = async {
+            cache.getOrPutSuspend("cdn") {
+                firstEntered.complete(Unit)
+                neverFinishes.await()
+            }
+        }
+        firstEntered.await()
+        val second = async {
+            cache.getOrPutSuspend("cdn") { "cdn-ok" }
+        }
+        first.cancel()
+        assertEquals("cdn-ok", second.await())
     }
 }

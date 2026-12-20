@@ -78,7 +78,7 @@ internal object HanimeParser {
                 id = name,
                 name = name,
                 role = "brand",
-                url = "${baseUrl.trimEnd('/')}/search?brands[]=${HtmlUrlCleaner.encodeQueryParam(name)}",
+                url = "${baseUrl.trimEnd('/')}/search?brands%5B%5D=${HtmlUrlCleaner.encodeQueryParam(name)}",
             )
         }
         val dateLabel = VideoSiteSupport.extractDateLabel(

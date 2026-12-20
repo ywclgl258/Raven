@@ -392,4 +392,33 @@ class PublicSitePluginTest {
             failure?.let { it::class },
         )
     }
+
+    @Test fun incompatibleWorkerCallbackTripsOnlyOnContractViolationsNotTransientNetworkFailures() = runTest {
+        var incompatible = false
+        var calls = 0
+        var failWithContractViolation = false
+        val plugin = PublicSitePlugin(
+            host = host,
+            needsHost = { incompatible },
+            onWorkerIncompatible = { incompatible = true },
+        ) { _, _ ->
+            calls++
+            if (!failWithContractViolation) throw SiteException.Network("offline")
+            val invalid = MediaItem(host.id, "1", "https://foreign.example/item", MediaKind.VIDEO, "Bad")
+            Json.encodeToString(FeedPage(listOf(invalid)))
+        }
+        val feed = requireNotNull(plugin.feedSource)
+        assertEquals(1, feed.loadFeed(FeedRequest(host.id)).nextPage)
+        assertFalse(incompatible)
+        assertEquals(1, calls)
+
+        failWithContractViolation = true
+        assertEquals(1, feed.loadFeed(FeedRequest(host.id)).nextPage)
+        assertTrue(incompatible)
+        assertEquals(2, calls)
+
+        // Subsequent calls go straight to built-in host adapter without spawning the broken worker again.
+        assertEquals(1, feed.loadFeed(FeedRequest(host.id)).nextPage)
+        assertEquals(2, calls)
+    }
 }

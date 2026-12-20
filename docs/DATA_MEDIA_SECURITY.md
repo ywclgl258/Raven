@@ -257,6 +257,7 @@ sequenceDiagram
 - **`HostPacer`**（`core/network/.../HostPacer.kt`）：
   - 基于每个 Host 独立的协程 `Mutex` + `delay()` 实现非阻塞节流（**零 `Thread.sleep`**）。
   - 节流与限流冷却策略全部由站点插件声明的 **`SitePacingPolicy`**（`paceMediaRequests`、`rateLimitCooldownMs`）及 `SiteNetworkProfile`（`pageIntervalMs` 默认 `400ms`、`imageIntervalMs` 默认 `150ms`）驱动，`:core:network` 内零站点 ID/域名硬编码。
+  - 按令牌桶（GCRA）调度：匿名、只读（`GET`/`HEAD`、无 `authEpoch`）的 `PAGE`/`API` 请求在空闲主机上可同时发出一小批，间隔 `≤ 500ms` 的站点 3 个、`501–999ms` 2 个、`≥ 1000ms`（nhentai、R34V）保持逐个；之后恢复每个间隔 1 个，长期速率不变。账号请求、写入、图片与媒体始终逐个放行；主机被 429 等冷却后，在冷却结束后 60 秒内不允许批量。
 - **`MediaRedirectCache`**（`core/network/.../MediaRedirectCache.kt`）：
   - 缓存上限 **256 条**、TTL **30 分钟**的 LRU 缓存，仅对 `SiteRegistry.isRegisteredSiteHost(host)` 的站内源地址生效。
   - **应用拦截器**：命中缓存时直接将请求改写为 CDN 直链；若 CDN 返回 `403 / 404 / 410`，立即失效该条缓存、向 `RateLimitLog` 记一条诊断日志，并在**同一次 OkHttp 调用内**无缝回退源站 URL 重试。

@@ -31,10 +31,15 @@ internal class IncognitoSettings(private val store: DataStore<Preferences>) {
     private val sessionActiveSite = MutableStateFlow<SiteId?>(null)
     private val sessionFilters = MutableStateFlow<Map<SiteId, ExploreFilterState>>(emptyMap())
 
+    /** A switch the UI shows before its DataStore write is visible; never outlives that write. */
+    private data class PendingSite(val target: SiteId, val from: SiteId)
+    private val pendingActiveSite = MutableStateFlow<PendingSite?>(null)
+
     fun withSessionOverlay(persisted: Flow<AppSettings>): Flow<AppSettings> = combine(
         persisted,
         sessionActiveSite,
         sessionFilters,
+        pendingActiveSite,
         ::overlaySettings,
     ).distinctUntilChanged()
 
@@ -42,8 +47,12 @@ internal class IncognitoSettings(private val store: DataStore<Preferences>) {
         persisted: AppSettings,
         activeSite: SiteId?,
         filters: Map<SiteId, ExploreFilterState>,
+        pending: PendingSite?,
     ): AppSettings {
-        val effectiveActiveSite = activeSite?.takeIf { persisted.isIncognitoForSite(it) } ?: persisted.activeSiteId
+        // Any persisted value other than the one we switched away from settles the pending switch.
+        if (pending != null && persisted.activeSiteId != pending.from) pendingActiveSite.compareAndSet(pending, null)
+        val optimistic = pending?.takeIf { persisted.activeSiteId == it.from && !persisted.isIncognitoForSite(it.target) }?.target
+        val effectiveActiveSite = activeSite?.takeIf { persisted.isIncognitoForSite(it) } ?: optimistic ?: persisted.activeSiteId
         val effectiveFilters = mergeExploreFilters(persisted, filters)
         return if (effectiveActiveSite == persisted.activeSiteId && effectiveFilters === persisted.siteExploreFilters) {
             persisted
@@ -119,11 +128,21 @@ internal class IncognitoSettings(private val store: DataStore<Preferences>) {
             return
         }
         sessionActiveSite.value = null
-        store.edit { prefs ->
-            if (prefs.incognitoPolicy().appliesTo(siteId.value)) return@edit
-            prefs[Keys.ACTIVE_SITE_ID] = siteId.value
-            if (recordOpen) incrementSiteOpenIfAllowed(prefs, siteId)
+        // Publish the switch now; the durable write (temp file + fsync) finishes off the critical path.
+        val from = SettingsSerialization.decodeSiteId(store.data.first()[Keys.ACTIVE_SITE_ID]) ?: AppSettings.DEFAULT_ACTIVE_SITE_ID
+        val pending = PendingSite(siteId, from).takeIf { from != siteId }
+        pending?.let { pendingActiveSite.value = it }
+        val committed = try {
+            store.edit { prefs ->
+                if (prefs.incognitoPolicy().appliesTo(siteId.value)) return@edit
+                prefs[Keys.ACTIVE_SITE_ID] = siteId.value
+                if (recordOpen) incrementSiteOpenIfAllowed(prefs, siteId)
+            }
+        } catch (error: Throwable) {
+            pending?.let { pendingActiveSite.compareAndSet(it, null) }
+            throw error
         }
+        if (pending != null && committed[Keys.ACTIVE_SITE_ID] != siteId.value) pendingActiveSite.compareAndSet(pending, null)
     }
 
     suspend fun recordSiteOpen(siteId: SiteId) {

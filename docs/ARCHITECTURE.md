@@ -161,7 +161,7 @@ Each module exposes a single top-level `val <moduleName>Module: Module` inside i
 
 ### 3.2 Plugin Multi-Binding Pattern (Zero Hardcoded Switch)
 
-Starting with 1.1.1, the five site modules above are linked into a separate API 24+ DEX. The host registers an empty registry. `SiteBootstrap` verifies the cached or downloaded bytes against the SHA-256 pinned in the APK, loads `SiteBase.create`, and installs the ordered baseline once. Only the pinned DEX runs with host access. Signed per-site updates continue to run in isolated processes on API 29+. Tests may still inject the site modules directly.
+Starting with 1.1.1, the five site modules above are linked into a separate API 24+ DEX. The host registers an empty registry. `SiteBootstrap` verifies the cached or downloaded file against the SHA-256 pinned in the APK (streamed from the read-only copy in `noBackupFilesDir`), loads it by path with `DexClassLoader` so ART background dexopt can compile it, calls `SiteBase.create`, and installs the ordered baseline once. Only the pinned DEX runs with host access. Signed per-site updates continue to run in isolated processes on API 29+. Tests may still inject the site modules directly.
 ```kotlin
 // In :sites:video
 val videoSitesModule = module {

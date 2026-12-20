@@ -594,4 +594,41 @@ class SettingsDataStoreTest {
         assertEquals(SiteId.HANIME1, persisted.activeSiteId)
         assertEquals(0, persisted.siteOpenCount(site))
     }
+
+    @Test
+    fun `site switch is visible before its write commits and reverts if the write fails`() = runTest {
+        val backing = InMemoryPreferencesDataStore()
+        val commitStarted = CompletableDeferred<Unit>()
+        val allowCommit = CompletableDeferred<Unit>()
+        var failCommit = true
+        val store = object : DataStore<Preferences> by backing {
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences =
+                backing.updateData { current ->
+                    val updated = transform(current)
+                    commitStarted.complete(Unit)
+                    allowCommit.await()
+                    if (failCommit) throw IOException("disk full")
+                    updated
+                }
+        }
+        val settings = SettingsDataStore(store)
+        assertFalse(settings.privacy.isIncognitoForSiteAsync(SiteId.NHENTAI.value))
+
+        val failing = async { runCatching { settings.sites.selectActiveSiteAndRecordOpen(SiteId.NHENTAI) } }
+        commitStarted.await()
+        assertEquals(SiteId.NHENTAI, settings.currentSettings().activeSiteId)
+        assertEquals(SiteId.HANIME1, settings.readPersistedSettings().activeSiteId)
+        allowCommit.complete(Unit)
+        assertTrue(failing.await().exceptionOrNull() is IOException)
+        assertEquals(SiteId.HANIME1, settings.currentSettings().activeSiteId)
+
+        failCommit = false
+        settings.sites.selectActiveSiteAndRecordOpen(SiteId.NHENTAI)
+        assertEquals(SiteId.NHENTAI, settings.currentSettings().activeSiteId)
+        assertEquals(SiteId.NHENTAI, settings.readPersistedSettings().activeSiteId)
+
+        // A later write from elsewhere (e.g. backup restore) always wins over a settled switch.
+        settings.sites.setActiveSiteId(SiteId.R34V)
+        assertEquals(SiteId.R34V, settings.currentSettings().activeSiteId)
+    }
 }

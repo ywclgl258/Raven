@@ -30,7 +30,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.feature.player.PlayerLaunchArgs
 import com.raven.app.feature.player.PlayerTestTags
-import dalvik.system.InMemoryDexClassLoader
+import dalvik.system.DexClassLoader
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -112,7 +112,7 @@ class LeakGalleryScreenAndroidTest {
         check(state == SiteStartup.READY)
         val registry = koin.get<SiteRegistry>()
         val site = registry.require(SiteId.LEAKGALLERY)
-        check(site.javaClass.classLoader is InMemoryDexClassLoader && site in registry.builtIns)
+        check(site.javaClass.classLoader is DexClassLoader && site in registry.builtIns)
         report("ready sites=${registry.size}")
         val home = requireNotNull(site.feedSource).loadHome()
         val videos = home.primaryFeedPage?.items.orEmpty().filter { (it.durationSeconds ?: 0) >= 340 }
