@@ -17,6 +17,7 @@ import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.network.ApplicationScope
 import com.raven.app.core.network.NetworkMonitor
 import com.raven.app.core.network.SessionCacheInvalidationBinding
+import com.raven.app.core.network.SiteConnectionWarmer
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.suspendRunCatching
 import com.raven.app.feature.settings.AppLockSessionCoordinator
@@ -104,6 +105,17 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
             val siteRegistry = koin.get<SiteRegistry>()
             val catalog = koin.get<SiteCatalogSyncer>()
             val sites = koin.get<SiteBootstrap>()
+            launch {
+                suspendRunCatching {
+                    val settings = preferencesRepository.currentSettings()
+                    val candidate = settings.startupDefaultSiteId
+                        ?.takeIf { it.isLive && it !in settings.hiddenSiteIds }
+                        ?: settings.activeSiteId.takeIf { it.isLive && it !in settings.hiddenSiteIds }
+                    if (candidate != null && !settings.isIncognitoForSite(candidate)) {
+                        koin.getOrNull<SiteConnectionWarmer>()?.warmSite(candidate, preconnectPrimary = true)
+                    }
+                }.onFailure { RavenLog.i(TAG, "Skipped startup site preconnect (${it.javaClass.simpleName})") }
+            }
             launch {
                 sites.start(catalog)
                 if (sites.state.value != SiteStartup.READY) return@launch

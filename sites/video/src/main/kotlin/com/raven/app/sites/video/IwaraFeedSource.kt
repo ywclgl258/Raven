@@ -18,6 +18,7 @@ import com.raven.app.core.sitespi.AccountFolderPage
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.progressiveHomeFeed
 import com.raven.app.core.sitespi.safeArray
 import com.raven.app.core.sitespi.safeString
 import com.raven.app.core.sitespi.safeInt
@@ -26,8 +27,8 @@ import com.raven.app.sites.video.IwaraPayloadParser.obj
 import com.raven.app.sites.video.IwaraPayloadParser.str
 import com.raven.app.sites.video.IwaraSitePlugin.Companion.API_BASE
 import com.raven.app.sites.video.IwaraSitePlugin.Companion.DESCRIPTOR
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.last
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
@@ -44,25 +45,34 @@ internal class IwaraFeedSource(
 
     override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, DESCRIPTOR.primaryKind)
 
-    override suspend fun loadHome(language: ComicLanguage, mediaKind: MediaKind): HomeFeed = coroutineScope {
-        val (latest, ranked) = IwaraFeed.homeSections(mediaKind)
-        val primary = FeedRequest(SiteId.IWARA, section = latest.id, sort = latest.defaultSort, mediaKind = mediaKind)
+    override suspend fun loadHome(language: ComicLanguage, mediaKind: MediaKind): HomeFeed =
+        homeUpdates(language, mediaKind).last()
+
+    override fun homeUpdates(language: ComicLanguage, mediaKind: MediaKind?): Flow<HomeFeed> {
+        val effectiveKind = mediaKind ?: DESCRIPTOR.primaryKind
+        val (latest, ranked) = IwaraFeed.homeSections(effectiveKind)
+        val primary = FeedRequest(SiteId.IWARA, section = latest.id, sort = latest.defaultSort, mediaKind = effectiveKind)
         val ranking = primary.copy(section = ranked.id, sort = ranked.defaultSort)
-        val latestPage = async { loadFeed(primary) }
-        val rankedPage = async {
-            suspendRunCatching { loadFeed(ranking) }
-                .onFailure { RavenLog.w("Iwara", "Optional ranking unavailable: ${it.javaClass.simpleName}") }
-                .getOrNull()
-        }
-        VideoSiteSupport.buildHomeFeed(
-            siteId = SiteId.IWARA,
-            primaryTitle = latest.title,
-            primaryPage = latestPage.await(),
-            primarySeeAll = primary,
-            rankedTitle = ranked.title,
-            rankedPage = rankedPage.await(),
-            rankedSeeAll = ranking,
-        ).copy(primaryFeedRequest = primary)
+        return progressiveHomeFeed(
+            concurrent = true,
+            loadPrimary = { loadFeed(primary) },
+            loadSecondary = {
+                suspendRunCatching { loadFeed(ranking) }
+                    .onFailure { RavenLog.w("Iwara", "Optional ranking unavailable: ${it.javaClass.simpleName}") }
+                    .getOrNull()
+            },
+            assemble = { latestPage, rankedPage ->
+                VideoSiteSupport.buildHomeFeed(
+                    siteId = SiteId.IWARA,
+                    primaryTitle = latest.title,
+                    primaryPage = latestPage,
+                    primarySeeAll = primary,
+                    rankedTitle = ranked.title,
+                    rankedPage = rankedPage,
+                    rankedSeeAll = ranking,
+                ).copy(primaryFeedRequest = primary)
+            },
+        )
     }
 
     override suspend fun search(request: FeedRequest): FeedPage {

@@ -1,12 +1,14 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSection
 import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteCapability
@@ -22,6 +24,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -88,24 +91,42 @@ internal class HomeFeedLoader(
     private val preferences: PreferencesRepository,
     private val sessionStore: SiteSessionStore?,
     private val networkConnected: StateFlow<Boolean>?,
+    private val snapshotStore: HomeFeedSnapshotStore? = null,
+    private val privateLibrary: PrivateLibraryAccess? = null,
+    private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
+    private data class RetainedHomeState(
+        val state: HomeFeedLoadState,
+        val savedAtMs: Long,
+    )
+
     val state = MutableStateFlow(HomeFeedLoadState())
     private var loadJob: Job? = null
     private var paginateJob: Job? = null
     private var requestGeneration = 0L
+    private var unverifiedSnapshotKey: HomeFeedKey? = null
 
-    private val streams = mutableMapOf<MediaKind, HomeFeedLoadState>()
+    private val retainedStates = object : LinkedHashMap<HomeFeedKey, RetainedHomeState>(12, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<HomeFeedKey, RetainedHomeState>?): Boolean =
+            size > MAX_RETAINED_STATES
+    }
 
     fun invalidateSession(key: HomeFeedKey): Boolean {
-        val previous = state.value.loadedKey ?: return false
+        pruneStaleSiteEntries(key)
+        val current = state.value
+        val previous = current.loadedKey ?: return false
         if (previous.session == key.session) return false
+        if (previous.siteId != key.siteId) {
+            retainCurrentIfEligible(current)
+        }
         stop()
-        streams.clear()
+        unverifiedSnapshotKey = null
         state.value = HomeFeedLoadState()
         return true
     }
 
     fun loadIfNeeded(key: HomeFeedKey) {
+        pruneStaleSiteEntries(key)
         val current = state.value
         val previous = current.loadedKey
         if (previous == key) {
@@ -113,11 +134,14 @@ internal class HomeFeedLoader(
             return
         }
         stop()
-        if (!key.incognito && previous?.kind != null && previous.session == key.session && current.canRetain(registry.get(previous.siteId))) {
-            streams[previous.kind] = state.value
+        retainCurrentIfEligible(current)
+        val restored = restoreRetained(key)
+        if (restored != null) {
+            unverifiedSnapshotKey = null
+            state.value = restored
+        } else {
+            load(key, isRefresh = false)
         }
-        val restored = key.kind?.let(streams::remove)?.takeIf { it.loadedKey == key }
-        if (restored != null) state.value = restored else load(key, isRefresh = false)
     }
 
     fun stop() {
@@ -138,6 +162,7 @@ internal class HomeFeedLoader(
                 settings.isIncognitoForSite(siteId), before?.kind,
             )
             if (before != null && key != before) return@launch
+            retainedStates.remove(key)
             val current = state.value
             load(key, current.loadedKey == key && (current.rawPrimaryItems.isNotEmpty() || current.rawHeroItems.isNotEmpty()))
         }
@@ -148,6 +173,7 @@ internal class HomeFeedLoader(
         val generation = ++requestGeneration
         loadJob?.cancel()
         paginateJob?.cancel()
+        unverifiedSnapshotKey = null
         loadJob = scope.launch {
             if (generation != requestGeneration) return@launch
             val plugin = registry.get(siteId)
@@ -169,6 +195,7 @@ internal class HomeFeedLoader(
                 }
             }
             var access = initial.channelAccess
+            var showingSnapshot = false
             try {
                 val provider = plugin?.authProvider
                 if (provider != null && (provider.requiresAuthGate || initial.featuredSections.any { it.requiresAuth })) {
@@ -188,27 +215,48 @@ internal class HomeFeedLoader(
                     state.update { it.copy(isLoading = false, isRefreshing = false, errorMessage = "当前站点不支持首页浏览") }
                     return@launch
                 }
-                val home = withContext(dispatchers.io) {
-                    if (key.kind == null) feedSource.loadHome(language) else feedSource.loadHome(language, key.kind)
+
+                val isPublicVisible = isSitePubliclyVisible(siteId)
+                val hasAccountSession = plugin.let { sessionStore?.hasSession(it.id.accountId) == true }
+                if (!isRefresh && snapshotStore != null && !key.incognito) {
+                    val snapshot = withContext(dispatchers.io) {
+                        snapshotStore.read(key, plugin, isPublicVisible, hasAccountSession)
+                    }
+                    ensureActive()
+                    if (generation != requestGeneration || key.authEpoch != sessionStore.browseEpoch(plugin)) return@launch
+                    if (snapshot != null) {
+                        unverifiedSnapshotKey = key
+                        showingSnapshot = true
+                        state.value = projectHomeFeed(initial, plugin, access, key, snapshot, previousStage = null)
+                            .copy(isRefreshing = true, fromCache = true)
+                    }
                 }
-                val primary = home.primaryFeedPage
-                val sections = home.sections.map { it.copy(items = it.items.distinctBy(MediaItem::browseKey)) }
-                val items = primary?.items?.distinctBy(MediaItem::browseKey)
-                    ?: sections.lastOrNull { !it.isRanked }?.items.orEmpty()
-                val paginationBaseRequest = home.primaryFeedRequest
-                    ?: home.sections.lastOrNull { !it.isRanked && it.seeAllRequest != null }?.seeAllRequest
-                    ?: defaultRequest(key)
-                val heroes = home.heroItems.distinctBy(MediaItem::browseKey)
+
+                var stageIndex = 0
+                var latestHome: HomeFeed? = null
+                feedSource.homeUpdates(language, key.kind)
+                    .flowOn(dispatchers.io)
+                    .collect { home ->
+                        ensureActive()
+                        if (generation != requestGeneration || key.authEpoch != sessionStore.browseEpoch(plugin)) return@collect
+                        val previousStage = if (stageIndex > 0) state.value.takeIf { it.loadedKey == key } else null
+                        val projected = projectHomeFeed(initial, plugin, access, key, home, previousStage)
+                        unverifiedSnapshotKey = null
+                        showingSnapshot = false
+                        state.value = projected
+                        latestHome = home
+                        stageIndex++
+                    }
+
                 ensureActive()
                 if (generation != requestGeneration || key.authEpoch != sessionStore.browseEpoch(plugin)) return@launch
-                state.value = initial.copy(
-                    channelAccess = access,
-                    featuredSections = initial.withRankedChannels(plugin, sections),
-                    isLoading = false, rawHeroItems = heroes, rawSections = sections,
-                    rawPrimaryItems = items, paginationBaseRequest = paginationBaseRequest,
-                    nextPage = primary?.nextPage, nextCursor = primary?.nextCursor, hasMore = primary?.hasMore ?: false,
-                    fromCache = home.fromCache,
-                )
+                retainCurrentIfEligible(state.value)
+                val finalHome = latestHome
+                if (snapshotStore != null && finalHome != null && !key.incognito) {
+                    withContext(dispatchers.io) {
+                        snapshotStore.write(key, plugin, finalHome, isSitePubliclyVisible(siteId), hasAccountSession)
+                    }
+                }
             } catch (error: CancellationException) {
                 if (generation == requestGeneration) state.update { it.copy(isLoading = false, isRefreshing = false) }
                 throw error
@@ -216,7 +264,7 @@ internal class HomeFeedLoader(
                 if (generation != requestGeneration) return@launch
                 val failure = error.recordBrowseFailure("Home feed load failed", networkConnected?.value)
                 state.update { current ->
-                    val failed = if (isRefresh && current.loadedKey == key && !failure.authRequired) {
+                    val failed = if ((isRefresh || showingSnapshot) && current.loadedKey == key && !failure.authRequired) {
                         current
                     } else {
                         initial.copy(channelAccess = access)
@@ -233,8 +281,42 @@ internal class HomeFeedLoader(
         }
     }
 
+    private fun projectHomeFeed(
+        initial: HomeFeedLoadState,
+        plugin: SitePlugin,
+        access: ChannelAccess,
+        key: HomeFeedKey,
+        home: HomeFeed,
+        previousStage: HomeFeedLoadState?,
+    ): HomeFeedLoadState {
+        val primary = home.primaryFeedPage
+        val sections = home.sections.map { it.copy(items = it.items.distinctBy(MediaItem::browseKey)) }
+        val items = primary?.items?.distinctBy(MediaItem::browseKey)
+            ?: sections.lastOrNull { !it.isRanked }?.items.orEmpty()
+        val paginationBaseRequest = home.primaryFeedRequest
+            ?: home.sections.lastOrNull { !it.isRanked && it.seeAllRequest != null }?.seeAllRequest
+            ?: defaultRequest(key)
+        val heroes = home.heroItems.distinctBy(MediaItem::browseKey)
+        val keepPagination = previousStage != null && previousStage.currentPage > 1
+        return initial.copy(
+            channelAccess = access,
+            featuredSections = initial.withRankedChannels(plugin, sections),
+            isLoading = false,
+            isRefreshing = false,
+            rawHeroItems = heroes,
+            rawSections = sections,
+            rawPrimaryItems = if (keepPagination) previousStage.rawPrimaryItems else items,
+            paginationBaseRequest = if (keepPagination) previousStage.paginationBaseRequest else paginationBaseRequest,
+            currentPage = if (keepPagination) previousStage.currentPage else 1,
+            nextPage = if (keepPagination) previousStage.nextPage else primary?.nextPage,
+            nextCursor = if (keepPagination) previousStage.nextCursor else primary?.nextCursor,
+            hasMore = if (keepPagination) previousStage.hasMore else (primary?.hasMore ?: false),
+            fromCache = home.fromCache,
+        )
+    }
+
     fun loadNextPage() {
-        if (loadJob?.isActive == true || paginateJob?.isActive == true) return
+        if (paginateJob?.isActive == true) return
         val snapshot = state.value
         val key = snapshot.loadedKey ?: return
         if (snapshot.isLoading || snapshot.isRefreshing || snapshot.isLoadingMore || snapshot.authGateRequired || !snapshot.hasMore) return
@@ -283,8 +365,54 @@ internal class HomeFeedLoader(
                 paginationErrorMessage = error?.toBrowseFailure(networkConnected?.value)?.message,
             )
         }
+        if (error == null) retainCurrentIfEligible(state.value)
+    }
+
+    private suspend fun isSitePubliclyVisible(siteId: SiteId): Boolean {
+        if (privateLibrary?.snapshot(includeUnlocked = false)?.allowsSite(siteId) == false) return false
+        return siteId !in preferences.currentSettings().hiddenSiteIds
+    }
+
+    private fun pruneStaleSiteEntries(key: HomeFeedKey) {
+        val iterator = retainedStates.entries.iterator()
+        val now = clockMs()
+        while (iterator.hasNext()) {
+            val (cachedKey, retained) = iterator.next()
+            val expired = now - retained.savedAtMs > RETAIN_TTL_MS
+            val sameSiteSessionMismatch = cachedKey.siteId == key.siteId &&
+                (key.incognito || cachedKey.authEpoch != key.authEpoch || cachedKey.pluginVersion != key.pluginVersion)
+            if (expired || sameSiteSessionMismatch) {
+                iterator.remove()
+            }
+        }
+        if (key.incognito) snapshotStore?.clearSite(key.siteId.value)
+    }
+
+    private fun retainCurrentIfEligible(candidate: HomeFeedLoadState) {
+        val key = candidate.loadedKey ?: return
+        if (key.incognito || key == unverifiedSnapshotKey) return
+        if (!candidate.canRetain(registry.get(key.siteId))) return
+        retainedStates[key] = RetainedHomeState(
+            state = candidate.copy(isRefreshing = false, isLoadingMore = false, paginationErrorMessage = null),
+            savedAtMs = clockMs(),
+        )
+    }
+
+    private fun restoreRetained(key: HomeFeedKey): HomeFeedLoadState? {
+        if (key.incognito) return null
+        val retained = retainedStates[key] ?: return null
+        if (clockMs() - retained.savedAtMs > RETAIN_TTL_MS) {
+            retainedStates.remove(key)
+            return null
+        }
+        return retained.state
     }
 
     private fun defaultRequest(key: HomeFeedKey) =
         FeedRequest(siteId = key.siteId, section = "latest", sort = FeedSort.NEWEST, language = key.language, mediaKind = key.kind)
+
+    private companion object {
+        const val MAX_RETAINED_STATES: Int = 8
+        const val RETAIN_TTL_MS: Long = 10L * 60L * 1_000L
+    }
 }

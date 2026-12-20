@@ -23,6 +23,7 @@ internal class RavenOkHttpClientVariants(
     mediaRedirectCache: MediaRedirectCache,
     siteRegistryProvider: () -> SiteRegistry,
     sessionStoreProvider: () -> SiteSessionStore,
+    imageDispatcher: okhttp3.Dispatcher = sharedBase.dispatcher,
 ) {
     // Update and backup requests use the same transport pool but carry no site session or decorators.
     val externalApiClient: OkHttpClient = sharedBase.newBuilder()
@@ -75,6 +76,7 @@ internal class RavenOkHttpClientVariants(
      * Image caches belong to Coil and the gallery reader. Account cookies stay out of this client.
      */
     val imageClient: OkHttpClient = sharedBase.newBuilder()
+        .dispatcher(imageDispatcher)
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .callTimeout(0, TimeUnit.SECONDS)

@@ -16,9 +16,10 @@ import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.numberedFeedPage
+import com.raven.app.core.sitespi.progressiveHomeFeed
 import com.raven.app.core.sitespi.suspendRunCatching
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.last
 import org.jsoup.Jsoup
 
 internal fun buildPornhubFeedSource(
@@ -26,7 +27,9 @@ internal fun buildPornhubFeedSource(
     rateLimitBackoffMs: Long,
     descriptor: SiteDescriptor,
 ): FeedSource = object : FeedSource {
-    override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
+
+    override fun homeUpdates(language: ComicLanguage, mediaKind: com.raven.app.core.model.MediaKind?): Flow<HomeFeed> {
         val newestRequest = FeedRequest(
             siteId = SiteId.PORNHUB,
             section = "newest",
@@ -37,18 +40,21 @@ internal fun buildPornhubFeedSource(
             section = "mostviewed",
             sort = FeedSort.VIEWS,
         )
-        val newestDeferred = async { loadFeed(newestRequest) }
-        val viewedDeferred = async { suspendRunCatching { loadFeed(viewedRequest) }.getOrNull() }
-        val newestPage = newestDeferred.await()
-        val viewedPage = viewedDeferred.await()
-        VideoSiteSupport.buildHomeFeed(
-            siteId = SiteId.PORNHUB,
-            primaryTitle = "最新",
-            primaryPage = newestPage,
-            primarySeeAll = newestRequest,
-            rankedTitle = "最多播放",
-            rankedPage = viewedPage,
-            rankedSeeAll = viewedRequest,
+        return progressiveHomeFeed(
+            concurrent = true,
+            loadPrimary = { loadFeed(newestRequest) },
+            loadSecondary = { suspendRunCatching { loadFeed(viewedRequest) }.getOrNull() },
+            assemble = { newestPage, viewedPage ->
+                VideoSiteSupport.buildHomeFeed(
+                    siteId = SiteId.PORNHUB,
+                    primaryTitle = "最新",
+                    primaryPage = newestPage,
+                    primarySeeAll = newestRequest,
+                    rankedTitle = "最多播放",
+                    rankedPage = viewedPage,
+                    rankedSeeAll = viewedRequest,
+                )
+            },
         )
     }
 

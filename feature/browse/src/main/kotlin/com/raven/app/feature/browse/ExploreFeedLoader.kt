@@ -27,6 +27,7 @@ internal data class ExploreLoadKey(
     val requiresAuth: Boolean,
     val pluginVersion: Long = 0,
     val accountEpoch: Long? = null,
+    val isPrivate: Boolean = false,
 )
 
 internal data class ExploreLoadState(
@@ -53,20 +54,44 @@ internal class ExploreFeedLoader(
     private val sites: BrowseSiteSelection,
     private val requests: ExploreFeedRequests,
     private val sessionStore: SiteSessionStore?,
+    private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
+    private data class RetainedExploreState(
+        val state: ExploreLoadState,
+        val savedAtMs: Long,
+    )
+
     val state = MutableStateFlow(ExploreLoadState())
     private var loadJob: Job? = null
     private var paginateJob: Job? = null
     private var requestGeneration = 0L
 
+    private val retainedStates = object : LinkedHashMap<ExploreLoadKey, RetainedExploreState>(12, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ExploreLoadKey, RetainedExploreState>?): Boolean =
+            size > MAX_RETAINED_STATES
+    }
+
     fun loadIfNeeded(key: ExploreLoadKey) {
+        pruneStaleSiteEntries(key)
         if (!key.isBrowsing) {
+            retainCurrentIfEligible(state.value)
             stop()
             state.value = ExploreLoadState()
             return
         }
         val current = state.value
-        if (current.loadedKey != key || (current.isLoading && loadJob?.isActive != true)) load(key, isRefresh = false)
+        if (current.loadedKey == key) {
+            if (current.isLoading && loadJob?.isActive != true) load(key, isRefresh = false)
+            return
+        }
+        retainCurrentIfEligible(current)
+        val restored = restoreRetained(key)
+        if (restored != null) {
+            stop()
+            state.value = restored
+            return
+        }
+        load(key, isRefresh = false)
     }
 
     fun stop() {
@@ -83,6 +108,7 @@ internal class ExploreFeedLoader(
         val current = state.value
         val key = current.loadedKey ?: return
         if (sites.visible().none { it.id == key.siteId } || !matchesSession(key)) return
+        retainedStates.remove(key)
         load(key, isRefresh = current.rawItems.isNotEmpty())
     }
 
@@ -133,7 +159,7 @@ internal class ExploreFeedLoader(
                 )
                 ensureActive()
                 if (!isCurrent(generation, key)) return@launch
-                state.value = ExploreLoadState(
+                val loaded = ExploreLoadState(
                     loadedKey = key,
                     isLoading = false,
                     rawItems = paging.items,
@@ -143,6 +169,8 @@ internal class ExploreFeedLoader(
                     hasMore = paging.hasMore,
                     pageTitle = paging.title,
                 )
+                state.value = loaded
+                retainCurrentIfEligible(loaded)
             } catch (error: CancellationException) {
                 if (isCurrent(generation, key)) state.update { it.copy(isLoading = false, isRefreshing = false) }
                 throw error
@@ -219,10 +247,48 @@ internal class ExploreFeedLoader(
                 paginationErrorMessage = error?.toBrowseErrorMessage(),
             )
         }
+        if (error == null) retainCurrentIfEligible(state.value)
+    }
+
+    private fun pruneStaleSiteEntries(key: ExploreLoadKey) {
+        val iterator = retainedStates.entries.iterator()
+        val now = clockMs()
+        while (iterator.hasNext()) {
+            val (cachedKey, retained) = iterator.next()
+            val expired = now - retained.savedAtMs > RETAIN_TTL_MS
+            val sameSiteSessionMismatch = cachedKey.siteId == key.siteId &&
+                (key.isPrivate || cachedKey.authEpoch != key.authEpoch || cachedKey.pluginVersion != key.pluginVersion)
+            if (expired || sameSiteSessionMismatch) iterator.remove()
+        }
+    }
+
+    private fun retainCurrentIfEligible(candidate: ExploreLoadState) {
+        val key = candidate.loadedKey ?: return
+        if (key.isPrivate || key.requiresAuth || key.accountEpoch != null || !key.isBrowsing) return
+        if (candidate.isLoading || candidate.authGateRequired || candidate.errorMessage != null || candidate.rawItems.isEmpty()) return
+        retainedStates[key] = RetainedExploreState(
+            state = candidate.copy(isRefreshing = false, isLoadingMore = false, paginationErrorMessage = null),
+            savedAtMs = clockMs(),
+        )
+    }
+
+    private fun restoreRetained(key: ExploreLoadKey): ExploreLoadState? {
+        if (key.isPrivate || key.requiresAuth || key.accountEpoch != null) return null
+        val retained = retainedStates[key] ?: return null
+        if (clockMs() - retained.savedAtMs > RETAIN_TTL_MS) {
+            retainedStates.remove(key)
+            return null
+        }
+        return retained.state
     }
 
     private fun countVisible(items: List<MediaItem>, filters: AdvancedSearchFilters): Int =
         if (filters.hasDateFilter) items.count { filters.matchesPublishedDate(it) } else items.size
+
+    private companion object {
+        const val MAX_RETAINED_STATES: Int = 8
+        const val RETAIN_TTL_MS: Long = 10L * 60L * 1_000L
+    }
 }
 
 internal fun AdvancedSearchFilters.matchesPublishedDate(item: MediaItem): Boolean =

@@ -78,6 +78,7 @@ internal fun ExploreSiteSwitcher(
                 onDynamicSiteSortingChange = sites.onSetDynamicSiteSorting,
                 onReorderPinnedSites = sites.onReorderPinnedSites,
                 onToggleSafeCoverMode = onToggleSafeCoverMode,
+                onWarmCandidateSites = sites.onWarmCandidateSites,
             ),
             onDismissRequest = { overlays.showSiteSwitcher = false },
         )

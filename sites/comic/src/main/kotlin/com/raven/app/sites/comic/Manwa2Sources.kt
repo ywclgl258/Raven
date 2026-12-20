@@ -17,7 +17,10 @@ import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
+import com.raven.app.core.sitespi.progressiveHomeFeed
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.last
 
 internal fun Manwa2SitePlugin.matchesContentHost(host: String): Boolean =
     descriptor.matchesHost(host) || host in mirrorRouter.candidateHosts()
@@ -28,31 +31,41 @@ internal fun manwa2SeriesSource(plugin: Manwa2SitePlugin): SeriesSource = object
 }
 
 internal fun manwa2FeedSource(plugin: Manwa2SitePlugin): FeedSource = object : FeedSource {
-    override suspend fun loadHome(language: ComicLanguage): HomeFeed {
-        val popular = runCatching {
-            loadFeed(FeedRequest(siteId = SiteId.MANWA2, section = "popular", page = 1))
-        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
-        val latest = loadFeed(FeedRequest(siteId = SiteId.MANWA2, section = "latest", page = 1))
-        val sections = buildList {
-            if (popular != null && popular.items.isNotEmpty()) {
-                add(
-                    FeedSection(
-                        id = "popular",
-                        title = "人气榜单",
-                        items = popular.items,
-                        seeAllRequest = FeedRequest(siteId = SiteId.MANWA2, section = "popular"),
-                        isRanked = true,
-                    ),
-                )
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
+
+    override fun homeUpdates(
+        language: ComicLanguage,
+        mediaKind: com.raven.app.core.model.MediaKind?,
+    ): Flow<HomeFeed> = progressiveHomeFeed(
+        concurrent = false,
+        loadPrimary = { loadFeed(FeedRequest(siteId = SiteId.MANWA2, section = "latest", page = 1)) },
+        loadSecondary = {
+            runCatching { loadFeed(FeedRequest(siteId = SiteId.MANWA2, section = "popular", page = 1)) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+        },
+        assemble = { latest, popular ->
+            val sections = buildList {
+                if (popular != null && popular.items.isNotEmpty()) {
+                    add(
+                        FeedSection(
+                            id = "popular",
+                            title = "人气榜单",
+                            items = popular.items,
+                            seeAllRequest = FeedRequest(siteId = SiteId.MANWA2, section = "popular"),
+                            isRanked = true,
+                        ),
+                    )
+                }
             }
-        }
-        return HomeFeed(
-            siteId = SiteId.MANWA2,
-            heroItems = popular?.items?.take(6) ?: latest.items.take(6),
-            sections = sections,
-            primaryFeedPage = latest,
-        )
-    }
+            HomeFeed(
+                siteId = SiteId.MANWA2,
+                heroItems = popular?.items?.take(6) ?: latest.items.take(6),
+                sections = sections,
+                primaryFeedPage = latest,
+            )
+        },
+    )
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val page = request.page.coerceAtLeast(1)

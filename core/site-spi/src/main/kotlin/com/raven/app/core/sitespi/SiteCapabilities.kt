@@ -20,7 +20,10 @@ import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import java.net.URI
 import java.util.Locale
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flow
 
 interface FeedSource {
@@ -28,8 +31,51 @@ interface FeedSource {
     val supportedHomeKinds: Set<MediaKind> get() = emptySet()
     suspend fun loadHome(language: ComicLanguage = ComicLanguage.ALL): HomeFeed
     suspend fun loadHome(language: ComicLanguage, mediaKind: MediaKind): HomeFeed = loadHome(language)
+    /**
+     * Emits the primary home feed as soon as the first request completes, followed by
+     * enriched snapshots when optional secondary shelves finish loading.
+     */
+    fun homeUpdates(language: ComicLanguage = ComicLanguage.ALL, mediaKind: MediaKind? = null): Flow<HomeFeed> = flow {
+        emit(if (mediaKind == null) loadHome(language) else loadHome(language, mediaKind))
+    }
     suspend fun loadFeed(request: FeedRequest): FeedPage
     fun supportedSorts(request: FeedRequest): List<FeedSort> = listOf(FeedSort.NEWEST)
+}
+
+/**
+ * Emits a first-paint [HomeFeed] immediately once [loadPrimary] completes (claiming the zero-wait
+ * pacer slot first), then emits an enriched [HomeFeed] if [loadSecondary] yields data.
+ */
+fun <P, S> progressiveHomeFeed(
+    concurrent: Boolean = true,
+    loadPrimary: suspend () -> P,
+    loadSecondary: suspend () -> S?,
+    assemble: (primary: P, secondary: S?) -> HomeFeed,
+): Flow<HomeFeed> = if (concurrent) {
+    channelFlow {
+        val primaryDeferred = async(start = CoroutineStart.UNDISPATCHED) { loadPrimary() }
+        if (primaryDeferred.isCancelled) primaryDeferred.await()
+        val secondaryDeferred = async { loadSecondary() }
+        val primary = primaryDeferred.await()
+        if (secondaryDeferred.isCompleted) {
+            send(assemble(primary, secondaryDeferred.await()))
+        } else {
+            send(assemble(primary, null))
+            val secondary = secondaryDeferred.await()
+            if (secondary != null) {
+                send(assemble(primary, secondary))
+            }
+        }
+    }
+} else {
+    flow {
+        val primary = loadPrimary()
+        emit(assemble(primary, null))
+        val secondary = loadSecondary()
+        if (secondary != null) {
+            emit(assemble(primary, secondary))
+        }
+    }
 }
 
 /** Non-sensitive, per-work status. Only source IDs and public states cross the plugin boundary. */

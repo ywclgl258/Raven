@@ -45,8 +45,8 @@ val coreNetworkModule: Module = module {
     single { PeerTracker() }
     single { HostPacer() }
 
-    single { ConnectionPool(12, 5, TimeUnit.MINUTES) }
-    single { Dispatcher() }
+    single { ConnectionPool(24, 5, TimeUnit.MINUTES) }
+    single<Dispatcher> { RavenOkHttpPool.createTunedDispatcher() }
 
     single {
         MediaRedirectCache(
@@ -88,12 +88,17 @@ val coreNetworkModule: Module = module {
 
     single {
         val redirectCache = get<MediaRedirectCache>()
+        val dns = get<Dns>()
         NetworkMonitor(
             context = androidContext(),
             proxySelector = get(),
             connectionPool = get(),
         ).apply {
-            addRouteInvalidationListener { redirectCache.clear() }
+            addRouteInvalidationListener {
+                redirectCache.clear()
+                (dns as? Ipv4FirstDns)?.invalidateAll()
+                getOrNull<SiteConnectionWarmer>()?.invalidateAll()
+            }
         }
     }
 
@@ -154,6 +159,15 @@ val coreNetworkModule: Module = module {
     }
 
     single<ImageLoader> { get<RavenImageLoaderFactory>().create() }
+
+    single {
+        SiteConnectionWarmer(
+            dns = get(),
+            probeClient = get(NetworkQualifiers.PROBE),
+            siteRegistryProvider = { get<SiteRegistry>() },
+            dispatchers = get(),
+        )
+    }
 
     single {
         NetworkDiagnostics(

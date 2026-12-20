@@ -16,7 +16,10 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
+import com.raven.app.core.sitespi.progressiveHomeFeed
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.last
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import com.raven.app.core.sitespi.safeString
@@ -28,26 +31,39 @@ internal fun baozimhSeriesSource(plugin: BaozimhSitePlugin): SeriesSource = obje
 }
 
 internal fun baozimhFeedSource(plugin: BaozimhSitePlugin): FeedSource = object : FeedSource {
-    override suspend fun loadHome(language: ComicLanguage): HomeFeed {
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
+
+    override fun homeUpdates(
+        language: ComicLanguage,
+        mediaKind: com.raven.app.core.model.MediaKind?,
+    ): Flow<HomeFeed> {
         val newRequest = FeedRequest(siteId = SiteId.BAOZIMH, section = "new")
-        val newest = runCatching { loadFeed(newRequest) }
-            .onFailure { if (it is CancellationException) throw it }.getOrNull()
         val popularRequest = FeedRequest(siteId = SiteId.BAOZIMH, section = "popular", sort = FeedSort.POPULAR)
-        val popular = loadFeed(popularRequest)
-        val newSection = newest?.takeIf { it.items.isNotEmpty() }?.let { page ->
-            FeedSection(
-                id = "new",
-                title = "最新上架",
-                items = page.items,
-                seeAllRequest = newRequest,
-            )
-        }
-        return HomeFeed(
-            siteId = SiteId.BAOZIMH,
-            heroItems = popular.items.take(6),
-            sections = listOfNotNull(newSection),
-            primaryFeedPage = popular,
-            primaryFeedRequest = popularRequest,
+        return progressiveHomeFeed(
+            concurrent = false,
+            loadPrimary = { loadFeed(popularRequest) },
+            loadSecondary = {
+                runCatching { loadFeed(newRequest) }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+            },
+            assemble = { popular, newest ->
+                val newSection = newest?.takeIf { it.items.isNotEmpty() }?.let { page ->
+                    FeedSection(
+                        id = "new",
+                        title = "最新上架",
+                        items = page.items,
+                        seeAllRequest = newRequest,
+                    )
+                }
+                HomeFeed(
+                    siteId = SiteId.BAOZIMH,
+                    heroItems = popular.items.take(6),
+                    sections = listOfNotNull(newSection),
+                    primaryFeedPage = popular,
+                    primaryFeedRequest = popularRequest,
+                )
+            },
         )
     }
 

@@ -31,6 +31,7 @@ class RavenOkHttpPool(
     val peerTracker: PeerTracker,
     private val siteRegistryProvider: () -> SiteRegistry,
     sessionStoreProvider: () -> SiteSessionStore,
+    val imageDispatcher: Dispatcher = createTunedDispatcher(),
 ) {
     private val httpCache: Cache? = cacheDir?.let { Cache(it, HTTP_CACHE_SIZE_BYTES) }
 
@@ -49,6 +50,7 @@ class RavenOkHttpPool(
         mediaRedirectCache = mediaRedirectCache,
         siteRegistryProvider = siteRegistryProvider,
         sessionStoreProvider = sessionStoreProvider,
+        imageDispatcher = imageDispatcher,
     )
 
     val signedSiteClient: OkHttpClient = signedOriginClient(sharedBase, siteRegistryProvider)
@@ -86,5 +88,12 @@ class RavenOkHttpPool(
 
     companion object {
         const val HTTP_CACHE_SIZE_BYTES: Long = RavenOkHttpClientVariants.HTTP_CACHE_SIZE_BYTES
+        const val DEFAULT_MAX_REQUESTS: Int = 64
+        const val DEFAULT_MAX_REQUESTS_PER_HOST: Int = 8
+
+        fun createTunedDispatcher(): Dispatcher = Dispatcher().apply {
+            maxRequests = DEFAULT_MAX_REQUESTS
+            maxRequestsPerHost = DEFAULT_MAX_REQUESTS_PER_HOST
+        }
     }
 }

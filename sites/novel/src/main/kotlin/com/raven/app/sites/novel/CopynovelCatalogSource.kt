@@ -21,8 +21,9 @@ import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.offsetFeedPage
 import com.raven.app.core.sitespi.pageOffset
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import com.raven.app.core.sitespi.progressiveHomeFeed
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.last
 import kotlinx.serialization.json.JsonObject
 import com.raven.app.core.sitespi.safeString
 import com.raven.app.core.sitespi.safeArray
@@ -40,27 +41,35 @@ internal class CopynovelCatalogSource(
         clockMs = clockMs,
     )
 
-    override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
+
+    override fun homeUpdates(
+        language: ComicLanguage,
+        mediaKind: com.raven.app.core.model.MediaKind?,
+    ): Flow<HomeFeed> {
         val latestRequest = FeedRequest(SiteId.COPYNOVEL, section = "latest", sort = FeedSort.NEWEST)
         val popularRequest = FeedRequest(SiteId.COPYNOVEL, section = "popular", sort = FeedSort.POPULAR)
-        val popularDeferred = async { fetchBooksPage(1, "-popular", null, null, "人气热门") }
-        val latestDeferred = async { fetchBooksPage(1, "-datetime_updated", null, null, "最近更新") }
-        val popular = popularDeferred.await()
-        val latest = latestDeferred.await()
-        val sections = buildList {
-            if (popular.items.isNotEmpty()) {
-                add(FeedSection(id = "popular", title = "人气热门", items = popular.items, seeAllRequest = popularRequest))
-            }
-            if (latest.items.isNotEmpty()) {
-                add(FeedSection(id = "latest", title = "最近更新", items = latest.items, seeAllRequest = latestRequest))
-            }
-        }
-        HomeFeed(
-            siteId = SiteId.COPYNOVEL,
-            heroItems = popular.items.take(5).ifEmpty { latest.items.take(5) },
-            sections = sections,
-            primaryFeedPage = latest,
-            primaryFeedRequest = latestRequest,
+        return progressiveHomeFeed(
+            concurrent = true,
+            loadPrimary = { fetchBooksPage(1, "-datetime_updated", null, null, "最近更新") },
+            loadSecondary = { fetchBooksPage(1, "-popular", null, null, "人气热门") },
+            assemble = { latest, popular ->
+                val sections = buildList {
+                    if (popular != null && popular.items.isNotEmpty()) {
+                        add(FeedSection(id = "popular", title = "人气热门", items = popular.items, seeAllRequest = popularRequest))
+                    }
+                    if (latest.items.isNotEmpty()) {
+                        add(FeedSection(id = "latest", title = "最近更新", items = latest.items, seeAllRequest = latestRequest))
+                    }
+                }
+                HomeFeed(
+                    siteId = SiteId.COPYNOVEL,
+                    heroItems = popular?.items?.take(5).orEmpty().ifEmpty { latest.items.take(5) },
+                    sections = sections,
+                    primaryFeedPage = latest,
+                    primaryFeedRequest = latestRequest,
+                )
+            },
         )
     }
 

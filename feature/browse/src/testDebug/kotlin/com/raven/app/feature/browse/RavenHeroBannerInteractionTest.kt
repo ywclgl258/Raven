@@ -123,3 +123,70 @@ class RavenHeroBannerInteractionTest {
         }
     }
 }
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w360dp-h800dp")
+class RavenHeroBannerRealMotionTest {
+    private val items = listOf("Night Train", "Quiet Harbor", "Crimson Dawn").mapIndexed { index, title ->
+        MediaItem(siteId = SiteId("hero-test"), id = "video-$index", url = "", kind = MediaKind.VIDEO, title = title)
+    }
+
+    // Default MotionDurationScale (1f) reproduces real multi-frame animateScrollToPage(420ms) behavior.
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun autoAdvanceCompletesRealDurationScrollAcrossAllPagesAndWrapsAround() {
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry(this)
+        }
+        val pages = mutableListOf<Int>()
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+        compose.setContent {
+            RavenTheme(uiSoundEffectsEnabled = false) {
+                CompositionLocalProvider(LocalLifecycleOwner provides owner, LocalMotionReduced provides false) {
+                    RavenHeroBanner(
+                        items = items,
+                        onPlayClick = {},
+                        onWatchLaterClick = {},
+                        onItemClick = {},
+                        autoAdvanceMillis = 1_000L,
+                        onCurrentPageChanged = { pages += it },
+                    )
+                }
+            }
+        }
+        val first = compose.onNodeWithContentDescription("第 1 张推荐")
+        val second = compose.onNodeWithContentDescription("第 2 张推荐")
+        val third = compose.onNodeWithContentDescription("第 3 张推荐")
+
+        first.assertIsSelected()
+
+        // 1,000ms countdown + 420ms FluidEaseOut tween under real 1f MotionDurationScale -> Page 2
+        compose.mainClock.advanceTimeBy(1_600)
+        second.assertIsSelected()
+
+        // Second cycle -> Page 3
+        compose.mainClock.advanceTimeBy(1_600)
+        third.assertIsSelected()
+
+        // Third cycle wraps back around -> Page 1
+        compose.mainClock.advanceTimeBy(1_600)
+        first.assertIsSelected()
+
+        // Manual indicator tap mid-countdown resets the 1,000ms countdown on the selected page
+        compose.mainClock.advanceTimeBy(700)
+        third.performClick()
+        compose.mainClock.advanceTimeBy(550)
+        third.assertIsSelected()
+        compose.mainClock.advanceTimeBy(700)
+        third.assertIsSelected()
+        compose.mainClock.advanceTimeBy(900)
+        first.assertIsSelected()
+
+        compose.runOnUiThread { owner.lifecycle.currentState = Lifecycle.State.STARTED }
+        compose.runOnIdle {
+            assertEquals(listOf(0, 1, 2, 1, 0, 1, 2, 1, 0), pages)
+        }
+    }
+}

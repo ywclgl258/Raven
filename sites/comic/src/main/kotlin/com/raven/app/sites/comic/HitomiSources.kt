@@ -18,24 +18,24 @@ import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.progressiveHomeFeed
 import kotlinx.coroutines.CancellationException
 import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 internal fun hitomiFeedSource(plugin: HitomiSitePlugin): FeedSource = object : FeedSource {
-    override suspend fun loadHome(language: ComicLanguage): HomeFeed {
-        val page = loadFeed(
-            FeedRequest(
-                siteId = SiteId.HITOMI,
-                section = "latest",
-                language = language,
-                page = 1,
-            ),
-        )
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
+
+    override fun homeUpdates(
+        language: ComicLanguage,
+        mediaKind: com.raven.app.core.model.MediaKind?,
+    ): Flow<HomeFeed> {
         suspend fun ranking(section: String): FeedSection {
             val request = FeedRequest(SiteId.HITOMI, section = section, sort = FeedSort.POPULAR, language = language)
             val period = if (section == "popular_today") "日榜" else "年榜"
@@ -54,17 +54,27 @@ internal fun hitomiFeedSource(plugin: HitomiSitePlugin): FeedSource = object : F
                 isRanked = true,
             )
         }
-        val daily = ranking("popular_today")
-        val ranking = if (daily.items.isNotEmpty()) daily else {
-            val yearly = ranking("popular")
-            if (yearly.items.isNotEmpty()) yearly.copy(subtitle = daily.subtitle)
-            else daily.copy(subtitle = "${daily.subtitle}，${yearly.subtitle}")
-        }
-        return HomeFeed(
-            siteId = SiteId.HITOMI,
-            heroItems = ranking.items.take(6),
-            sections = listOf(ranking),
-            primaryFeedPage = page,
+        return progressiveHomeFeed(
+            concurrent = false,
+            loadPrimary = {
+                loadFeed(FeedRequest(siteId = SiteId.HITOMI, section = "latest", language = language, page = 1))
+            },
+            loadSecondary = {
+                val daily = ranking("popular_today")
+                if (daily.items.isNotEmpty()) daily else {
+                    val yearly = ranking("popular")
+                    if (yearly.items.isNotEmpty()) yearly.copy(subtitle = daily.subtitle)
+                    else daily.copy(subtitle = "${daily.subtitle}，${yearly.subtitle}")
+                }
+            },
+            assemble = { page, ranking ->
+                HomeFeed(
+                    siteId = SiteId.HITOMI,
+                    heroItems = ranking?.items?.take(6).orEmpty(),
+                    sections = listOfNotNull(ranking),
+                    primaryFeedPage = page,
+                )
+            },
         )
     }
 

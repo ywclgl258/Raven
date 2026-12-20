@@ -106,7 +106,7 @@ class ExploreViewModel(
     private val preferencesRepository: PreferencesRepository,
     historyRepository: HistoryRepository,
     shelfRepository: ShelfRepository,
-    dispatchers: AppDispatchers,
+    private val dispatchers: AppDispatchers,
     dependencies: ExploreViewModelDependencies = ExploreViewModelDependencies(),
 ) : ViewModel() {
     private val tagDictionary = dependencies.tagDictionary
@@ -117,6 +117,7 @@ class ExploreViewModel(
     private val privateLibrary = dependencies.privateLibrary
     private val sessionStore = dependencies.sessionStore
     private val discoveryHome = dependencies.discoveryHome
+    private val connectionWarmer = dependencies.connectionWarmer
     private val sites = BrowseSiteSelection(siteRegistry, privateLibrary, preferencesRepository, viewModelScope)
     private val selection = ExploreSiteSelection(sites, siteRegistry, preferencesRepository, viewModelScope)
     private val requests = ExploreFeedRequests()
@@ -154,6 +155,7 @@ class ExploreViewModel(
                 requests.requestedSection(plugin, filter, current?.kind)?.requiresAuth == true,
             pluginVersion = siteRegistry.version(siteId),
             accountEpoch = opened?.accountEpoch,
+            isPrivate = private,
         )
     }.distinctUntilChanged().flatMapLatest { key ->
         sessionStore.browseEpochFlow(siteRegistry.get(key.siteId)).mapNotNull { browseEpoch ->
@@ -204,7 +206,27 @@ class ExploreViewModel(
     fun selectSite(siteId: SiteId) {
         val site = uiState.value.allSites.firstOrNull { it.id == siteId } ?: return
         val kind = selection.kindFor(site, uiState.value.effectiveMediaKind) ?: return
+        val warmer = connectionWarmer
+        if (warmer != null) {
+            viewModelScope.launch(dispatchers.io) {
+                if (!preferencesRepository.currentSettings().isIncognitoForSite(siteId)) {
+                    warmer.warmSite(siteId, preconnectPrimary = true)
+                }
+            }
+        }
         selectScope(site, kind)
+    }
+
+    fun warmCandidateSites(candidates: List<SiteDescriptor>) {
+        val warmer = connectionWarmer ?: return
+        if (candidates.isEmpty()) return
+        val activeId = uiState.value.activeSite?.id
+        viewModelScope.launch(dispatchers.io) {
+            val settings = preferencesRepository.currentSettings()
+            if (settings.incognitoMode) return@launch
+            val eligible = candidates.filterNot { settings.isIncognitoForSite(it.id) || it.id in settings.hiddenSiteIds }
+            warmer.warmCandidateSites(eligible, activeId)
+        }
     }
 
     fun selectKind(kind: MediaKind) {

@@ -13,61 +13,61 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.progressiveHomeFeed
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.last
 
 internal fun wnacgFeedSource(plugin: WnacgSitePlugin): FeedSource = object : FeedSource {
-    override suspend fun loadHome(language: ComicLanguage): HomeFeed {
-        val latestRequest = FeedRequest(siteId = SiteId.WNACG, section = "latest", language = language)
-        val page = loadFeed(latestRequest)
-        val doujinshi = runCatching {
-            loadFeed(
-                FeedRequest(siteId = SiteId.WNACG, section = "5", category = "5", language = language, page = 1),
-            )
-        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
-        val tankobon = runCatching {
-            loadFeed(
-                FeedRequest(siteId = SiteId.WNACG, section = "6", category = "6", language = language, page = 1),
-            )
-        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
 
-        val sections = buildList {
-            if (doujinshi != null && doujinshi.items.isNotEmpty()) {
-                add(
-                    FeedSection(
-                        id = "5",
-                        title = "同人志",
-                        items = doujinshi.items,
-                        seeAllRequest = FeedRequest(
-                            siteId = SiteId.WNACG,
-                            section = "5",
-                            category = "5",
-                            language = language,
-                        ),
-                    ),
+    override fun homeUpdates(
+        language: ComicLanguage,
+        mediaKind: com.raven.app.core.model.MediaKind?,
+    ): Flow<HomeFeed> {
+        val latestRequest = FeedRequest(siteId = SiteId.WNACG, section = "latest", language = language)
+        return progressiveHomeFeed(
+            concurrent = false,
+            loadPrimary = { loadFeed(latestRequest) },
+            loadSecondary = {
+                val doujinshi = runCatching {
+                    loadFeed(FeedRequest(siteId = SiteId.WNACG, section = "5", category = "5", language = language, page = 1))
+                }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+                val tankobon = runCatching {
+                    loadFeed(FeedRequest(siteId = SiteId.WNACG, section = "6", category = "6", language = language, page = 1))
+                }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+                buildList {
+                    if (doujinshi != null && doujinshi.items.isNotEmpty()) {
+                        add(
+                            FeedSection(
+                                id = "5",
+                                title = "同人志",
+                                items = doujinshi.items,
+                                seeAllRequest = FeedRequest(siteId = SiteId.WNACG, section = "5", category = "5", language = language),
+                            ),
+                        )
+                    }
+                    if (tankobon != null && tankobon.items.isNotEmpty()) {
+                        add(
+                            FeedSection(
+                                id = "6",
+                                title = "单行本",
+                                items = tankobon.items,
+                                seeAllRequest = FeedRequest(siteId = SiteId.WNACG, section = "6", category = "6", language = language),
+                            ),
+                        )
+                    }
+                }.takeIf { it.isNotEmpty() }
+            },
+            assemble = { page, sections ->
+                HomeFeed(
+                    siteId = SiteId.WNACG,
+                    heroItems = page.items.take(6),
+                    sections = sections.orEmpty(),
+                    primaryFeedPage = page,
+                    primaryFeedRequest = latestRequest,
                 )
-            }
-            if (tankobon != null && tankobon.items.isNotEmpty()) {
-                add(
-                    FeedSection(
-                        id = "6",
-                        title = "单行本",
-                        items = tankobon.items,
-                        seeAllRequest = FeedRequest(
-                            siteId = SiteId.WNACG,
-                            section = "6",
-                            category = "6",
-                            language = language,
-                        ),
-                    ),
-                )
-            }
-        }
-        return HomeFeed(
-            siteId = SiteId.WNACG,
-            heroItems = page.items.take(6),
-            sections = sections,
-            primaryFeedPage = page,
-            primaryFeedRequest = latestRequest,
+            },
         )
     }
 

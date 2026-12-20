@@ -16,9 +16,12 @@ import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.progressiveHomeFeed
 import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.last
 import java.util.Locale
 
 /** Home-feed section request shared by every ASMR100 home shelf (keeps `loadHome` compact). */
@@ -35,6 +38,13 @@ private fun asmrHomeRequest(
     language = language,
 )
 
+private class AsmrOptionalShelves(
+    val popularPair: Pair<FeedPage, FeedRequest>?,
+    val recommendPage: FeedPage?,
+    val subtitledPage: FeedPage?,
+    val topRatedPage: FeedPage?,
+)
+
 internal fun asmrFeedSource(plugin: Asmr100SitePlugin): FeedSource = object : FeedSource {
     private suspend fun loadOptionalShelf(request: FeedRequest): FeedPage? =
         suspendRunCatching { loadFeed(request) }
@@ -43,7 +53,12 @@ internal fun asmrFeedSource(plugin: Asmr100SitePlugin): FeedSource = object : Fe
             }
             .getOrNull()
 
-    override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
+
+    override fun homeUpdates(
+        language: ComicLanguage,
+        mediaKind: com.raven.app.core.model.MediaKind?,
+    ): Flow<HomeFeed> {
         val latestRequest =
             asmrHomeRequest(Asmr100QueryBuilder.SECTION_LATEST, FeedSort.NEWEST, language)
         val popularRequest =
@@ -61,109 +76,121 @@ internal fun asmrFeedSource(plugin: Asmr100SitePlugin): FeedSource = object : Fe
         val topRatedRequest =
             asmrHomeRequest(Asmr100QueryBuilder.SECTION_TOP_RATED, FeedSort.RATING, language)
 
-        val latestDeferred = async { loadFeed(latestRequest) }
-        val popularDeferred = async {
-            loadOptionalShelf(recommenderRequest)
-                ?.takeIf { it.items.isNotEmpty() }
-                ?.let { it to recommenderRequest }
-                ?: loadOptionalShelf(popularRequest)?.let { it to popularRequest }
-        }
-        val recommendDeferred = async { loadOptionalShelf(recommendRequest) }
-        val subtitledDeferred = async { loadOptionalShelf(subtitledRequest) }
-        val topRatedDeferred = async { loadOptionalShelf(topRatedRequest) }
-
-        val latestPage = latestDeferred.await()
-        val popularPair = popularDeferred.await()
-        val popularPage = popularPair?.first
-        val popularSeeAll = popularPair?.second ?: popularRequest
-        val recommendPage = recommendDeferred.await()
-        val subtitledPage = subtitledDeferred.await()
-        val topRatedPage = topRatedDeferred.await()
-
-        val distinctRecommendPage = recommendPage?.takeIf { rec ->
-            rec.items.isNotEmpty() &&
-                (
-                    popularPage == null ||
-                        popularPage.items.isEmpty() ||
-                        rec.items.take(3).map { it.id } != popularPage.items.take(3).map { it.id }
+        return progressiveHomeFeed(
+            concurrent = true,
+            loadPrimary = { loadFeed(latestRequest) },
+            loadSecondary = {
+                coroutineScope {
+                    val popularDeferred = async {
+                        loadOptionalShelf(recommenderRequest)
+                            ?.takeIf { it.items.isNotEmpty() }
+                            ?.let { it to recommenderRequest }
+                            ?: loadOptionalShelf(popularRequest)?.let { it to popularRequest }
+                    }
+                    val recommendDeferred = async { loadOptionalShelf(recommendRequest) }
+                    val subtitledDeferred = async { loadOptionalShelf(subtitledRequest) }
+                    val topRatedDeferred = async { loadOptionalShelf(topRatedRequest) }
+                    AsmrOptionalShelves(
+                        popularPair = popularDeferred.await(),
+                        recommendPage = recommendDeferred.await(),
+                        subtitledPage = subtitledDeferred.await(),
+                        topRatedPage = topRatedDeferred.await(),
                     )
-        }
+                }
+            },
+            assemble = { latestPage, optional ->
+                val popularPage = optional?.popularPair?.first
+                val popularSeeAll = optional?.popularPair?.second ?: popularRequest
+                val recommendPage = optional?.recommendPage
+                val subtitledPage = optional?.subtitledPage
+                val topRatedPage = optional?.topRatedPage
 
-        val sections = buildList {
-            if (popularPage != null && popularPage.items.isNotEmpty()) {
-                add(
-                    FeedSection(
-                        id = "top-popular",
-                        title = if (popularSeeAll.section == Asmr100QueryBuilder.SECTION_RECOMMENDER) {
-                            "热门作品"
-                        } else {
-                            "人气音声"
-                        },
-                        items = popularPage.items.take(10),
-                        seeAllRequest = popularSeeAll,
-                        isRanked = true,
-                    ),
-                )
-            }
-            if (distinctRecommendPage != null) {
-                add(
-                    FeedSection(
-                        id = "recommended",
-                        title = "推荐作品",
-                        subtitle = "个性化推荐音声",
-                        items = distinctRecommendPage.items.take(10),
-                        seeAllRequest = recommendRequest,
-                    ),
-                )
-            }
-            if (subtitledPage != null && subtitledPage.items.isNotEmpty()) {
-                add(
-                    FeedSection(
-                        id = "subtitled",
-                        title = "带字幕精选",
-                        subtitle = "含 LRC / VTT 字幕",
-                        items = subtitledPage.items.take(10),
-                        seeAllRequest = subtitledRequest,
-                    ),
-                )
-            }
-            if (topRatedPage != null && topRatedPage.items.isNotEmpty()) {
-                add(
-                    FeedSection(
-                        id = "top-rated",
-                        title = "高分精选",
-                        items = topRatedPage.items.take(10),
-                        seeAllRequest = topRatedRequest,
-                        isRanked = true,
-                    ),
-                )
-            }
-            if (latestPage.items.isNotEmpty()) {
-                add(
-                    FeedSection(
-                        id = "latest",
-                        title = "最新音声",
-                        items = latestPage.items,
-                        seeAllRequest = latestRequest,
-                    ),
-                )
-            }
-        }
+                val distinctRecommendPage = recommendPage?.takeIf { rec ->
+                    rec.items.isNotEmpty() &&
+                        (
+                            popularPage == null ||
+                                popularPage.items.isEmpty() ||
+                                rec.items.take(3).map { it.id } != popularPage.items.take(3).map { it.id }
+                            )
+                }
 
-        val heroCandidates = buildList {
-            popularPage?.items?.let(::addAll)
-            recommendPage?.items?.let(::addAll)
-            subtitledPage?.items?.let(::addAll)
-            addAll(latestPage.items)
-        }.distinctBy { it.id }.take(6)
+                val sections = buildList {
+                    if (popularPage != null && popularPage.items.isNotEmpty()) {
+                        add(
+                            FeedSection(
+                                id = "top-popular",
+                                title = if (popularSeeAll.section == Asmr100QueryBuilder.SECTION_RECOMMENDER) {
+                                    "热门作品"
+                                } else {
+                                    "人气音声"
+                                },
+                                items = popularPage.items.take(10),
+                                seeAllRequest = popularSeeAll,
+                                isRanked = true,
+                            ),
+                        )
+                    }
+                    if (distinctRecommendPage != null) {
+                        add(
+                            FeedSection(
+                                id = "recommended",
+                                title = "推荐作品",
+                                subtitle = "个性化推荐音声",
+                                items = distinctRecommendPage.items.take(10),
+                                seeAllRequest = recommendRequest,
+                            ),
+                        )
+                    }
+                    if (subtitledPage != null && subtitledPage.items.isNotEmpty()) {
+                        add(
+                            FeedSection(
+                                id = "subtitled",
+                                title = "带字幕精选",
+                                subtitle = "含 LRC / VTT 字幕",
+                                items = subtitledPage.items.take(10),
+                                seeAllRequest = subtitledRequest,
+                            ),
+                        )
+                    }
+                    if (topRatedPage != null && topRatedPage.items.isNotEmpty()) {
+                        add(
+                            FeedSection(
+                                id = "top-rated",
+                                title = "高分精选",
+                                items = topRatedPage.items.take(10),
+                                seeAllRequest = topRatedRequest,
+                                isRanked = true,
+                            ),
+                        )
+                    }
+                    if (latestPage.items.isNotEmpty()) {
+                        add(
+                            FeedSection(
+                                id = "latest",
+                                title = "最新音声",
+                                items = latestPage.items,
+                                seeAllRequest = latestRequest,
+                            ),
+                        )
+                    }
+                }
 
-        HomeFeed(
-            siteId = Asmr100SitePlugin.SITE_ID,
-            heroItems = heroCandidates,
-            sections = sections,
-            primaryFeedPage = latestPage,
-            fromCache = latestPage.fromCache,
-            primaryFeedRequest = latestRequest,
+                val heroCandidates = buildList {
+                    popularPage?.items?.let(::addAll)
+                    recommendPage?.items?.let(::addAll)
+                    subtitledPage?.items?.let(::addAll)
+                    addAll(latestPage.items)
+                }.distinctBy { it.id }.take(6)
+
+                HomeFeed(
+                    siteId = Asmr100SitePlugin.SITE_ID,
+                    heroItems = heroCandidates,
+                    sections = sections,
+                    primaryFeedPage = latestPage,
+                    fromCache = latestPage.fromCache,
+                    primaryFeedRequest = latestRequest,
+                )
+            },
         )
     }
 

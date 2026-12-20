@@ -15,7 +15,10 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
+import com.raven.app.core.sitespi.progressiveHomeFeed
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.last
 import org.jsoup.Jsoup
 
 /**
@@ -38,42 +41,52 @@ internal class GuaziFeedSource(
         return api.buildChapterFeed(cleanId, forSync = true).items
     }
 
-    override suspend fun loadHome(language: ComicLanguage): HomeFeed {
-        val page = loadFeed(FeedRequest(siteId = SiteId.GUAZIMANHUA, section = "latest", page = 1))
-        val popular = runCatching {
-            loadFeed(
-                FeedRequest(
-                    siteId = SiteId.GUAZIMANHUA,
-                    section = "popular",
-                    sort = FeedSort.POPULAR,
-                    page = 1,
-                ),
-            )
-        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
-        val sections = buildList {
-            if (popular != null && popular.items.isNotEmpty()) {
-                add(
-                    FeedSection(
-                        id = "popular",
-                        title = "人气榜",
-                        items = popular.items,
-                        seeAllRequest = FeedRequest(
-                            siteId = SiteId.GUAZIMANHUA,
-                            section = "popular",
-                            sort = FeedSort.POPULAR,
-                        ),
-                        isRanked = true,
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
+
+    override fun homeUpdates(
+        language: ComicLanguage,
+        mediaKind: com.raven.app.core.model.MediaKind?,
+    ): Flow<HomeFeed> = progressiveHomeFeed(
+        concurrent = false,
+        loadPrimary = { loadFeed(FeedRequest(siteId = SiteId.GUAZIMANHUA, section = "latest", page = 1)) },
+        loadSecondary = {
+            runCatching {
+                loadFeed(
+                    FeedRequest(
+                        siteId = SiteId.GUAZIMANHUA,
+                        section = "popular",
+                        sort = FeedSort.POPULAR,
+                        page = 1,
                     ),
                 )
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+        },
+        assemble = { page, popular ->
+            val sections = buildList {
+                if (popular != null && popular.items.isNotEmpty()) {
+                    add(
+                        FeedSection(
+                            id = "popular",
+                            title = "人气榜",
+                            items = popular.items,
+                            seeAllRequest = FeedRequest(
+                                siteId = SiteId.GUAZIMANHUA,
+                                section = "popular",
+                                sort = FeedSort.POPULAR,
+                            ),
+                            isRanked = true,
+                        ),
+                    )
+                }
             }
-        }
-        return HomeFeed(
-            siteId = SiteId.GUAZIMANHUA,
-            heroItems = popular?.items?.take(6) ?: page.items.take(6),
-            sections = sections,
-            primaryFeedPage = page,
-        )
-    }
+            HomeFeed(
+                siteId = SiteId.GUAZIMANHUA,
+                heroItems = popular?.items?.take(6) ?: page.items.take(6),
+                sections = sections,
+                primaryFeedPage = page,
+            )
+        },
+    )
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         if (request.section.equals(GuazimanhuaSitePlugin.CHAPTERS_SECTION, ignoreCase = true)) {

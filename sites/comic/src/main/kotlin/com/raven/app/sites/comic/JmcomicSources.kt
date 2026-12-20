@@ -23,7 +23,10 @@ import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.WorkCommentSource
 import com.raven.app.core.sitespi.discussionPage
+import com.raven.app.core.sitespi.progressiveHomeFeed
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.last
 
 private suspend fun JmcomicSitePlugin.loadAlbum(albumId: String, preferredHost: String? = null) =
     withMirror(preferredHost) { host ->
@@ -55,33 +58,46 @@ internal fun jmcomicSeriesSource(plugin: JmcomicSitePlugin): SeriesSource = obje
 }
 
 internal fun jmcomicFeedSource(plugin: JmcomicSitePlugin): FeedSource = object : FeedSource {
-    override suspend fun loadHome(language: ComicLanguage): HomeFeed {
-        val page = loadFeed(FeedRequest(siteId = SiteId.JMCOMIC, section = "latest", page = 1))
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
+
+    override fun homeUpdates(
+        language: ComicLanguage,
+        mediaKind: MediaKind?,
+    ): Flow<HomeFeed> {
         val popularRequest = FeedRequest(
             siteId = SiteId.JMCOMIC,
             section = JmcomicSitePlugin.POPULAR_SECTION.id,
             sort = JmcomicSitePlugin.POPULAR_SECTION.defaultSort,
         )
-        val popular = runCatching { loadFeed(popularRequest) }
-            .onFailure { if (it is CancellationException) throw it }.getOrNull()
-        val sections = buildList {
-            if (popular != null && popular.items.isNotEmpty()) {
-                add(
-                    FeedSection(
-                        id = JmcomicSitePlugin.POPULAR_SECTION.id,
-                        title = JmcomicSitePlugin.POPULAR_SECTION.title,
-                        items = popular.items,
-                        seeAllRequest = popularRequest,
-                        isRanked = true,
-                    ),
+        return progressiveHomeFeed(
+            concurrent = false,
+            loadPrimary = { loadFeed(FeedRequest(siteId = SiteId.JMCOMIC, section = "latest", page = 1)) },
+            loadSecondary = {
+                runCatching { loadFeed(popularRequest) }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+            },
+            assemble = { page, popular ->
+                val sections = buildList {
+                    if (popular != null && popular.items.isNotEmpty()) {
+                        add(
+                            FeedSection(
+                                id = JmcomicSitePlugin.POPULAR_SECTION.id,
+                                title = JmcomicSitePlugin.POPULAR_SECTION.title,
+                                items = popular.items,
+                                seeAllRequest = popularRequest,
+                                isRanked = true,
+                            ),
+                        )
+                    }
+                }
+                HomeFeed(
+                    siteId = SiteId.JMCOMIC,
+                    heroItems = popular?.items?.take(6) ?: page.items.take(6),
+                    sections = sections,
+                    primaryFeedPage = page,
                 )
-            }
-        }
-        return HomeFeed(
-            siteId = SiteId.JMCOMIC,
-            heroItems = popular?.items?.take(6) ?: page.items.take(6),
-            sections = sections,
-            primaryFeedPage = page,
+            },
         )
     }
 

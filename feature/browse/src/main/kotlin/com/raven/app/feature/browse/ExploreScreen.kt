@@ -77,6 +77,7 @@ private fun exploreScreenActions(
         onSelectStartupDefaultSite = viewModel::setStartupDefaultSiteId,
         onReorderPinnedSites = viewModel::reorderPinnedSites,
         onSetDynamicSiteSorting = viewModel::setDynamicSiteSorting,
+        onWarmCandidateSites = viewModel::warmCandidateSites,
     ),
     feed = ExploreFeedActions(
         onRefresh = viewModel::refresh,
@@ -176,6 +177,7 @@ internal class BrowseSiteActions(
     val onSelectStartupDefaultSite: (SiteId?) -> Unit,
     val onReorderPinnedSites: (List<SiteId>) -> Unit,
     val onSetDynamicSiteSorting: (Boolean) -> Unit,
+    val onWarmCandidateSites: (List<com.raven.app.core.model.SiteDescriptor>) -> Unit = {},
 )
 
 internal class ExploreFeedActions(

@@ -3,6 +3,8 @@ package com.raven.app.feature.browse
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.network.NetworkMonitor
+import com.raven.app.core.network.SiteConnectionWarmer
+import java.io.File
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
@@ -16,6 +18,7 @@ import org.koin.dsl.module
 val browseFeatureModule: Module = module {
     single { ExploreTastePreferences(androidContext()) }
     single { DiscoveryHomeFeed() }
+    single { HomeFeedSnapshotStore(File(androidContext().cacheDir, "home-feed-snapshots")) }
 
     viewModel {
         ExploreRecommendationsViewModel(
@@ -50,6 +53,8 @@ val browseFeatureModule: Module = module {
                 sessionStore = get(),
                 discoveryHome = get(),
                 networkConnected = getOrNull<NetworkMonitor>()?.isConnected,
+                snapshotStore = get(),
+                connectionWarmer = getOrNull<SiteConnectionWarmer>(),
             )
         )
     }
@@ -70,6 +75,7 @@ val browseFeatureModule: Module = module {
                 privateLibrary = getOrNull(),
                 sessionStore = get(),
                 discoveryHome = get(),
+                connectionWarmer = getOrNull<SiteConnectionWarmer>(),
             )
         )
     }

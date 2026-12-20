@@ -105,9 +105,11 @@ class HomeViewModel(
     private val tagDictionary = dependencies.tagDictionary
     private val sessionStore = dependencies.sessionStore
     private val privateLibrary = dependencies.privateLibrary
+    private val connectionWarmer = dependencies.connectionWarmer
     private val sites = BrowseSiteSelection(siteRegistry, privateLibrary, preferencesRepository, viewModelScope)
     private val loader = HomeFeedLoader(
-        viewModelScope, dispatchers, siteRegistry, sites, preferencesRepository, sessionStore, dependencies.networkConnected,
+        viewModelScope, dispatchers, siteRegistry, sites, preferencesRepository, sessionStore,
+        dependencies.networkConnected, dependencies.snapshotStore, privateLibrary,
     )
     private val positions = HomeBrowsePosition(viewModelScope, browsePositionRepository)
     private val showSiteSwitchTutorial = MutableStateFlow(false)
@@ -186,7 +188,24 @@ class HomeViewModel(
     fun selectSite(siteId: SiteId) {
         if (siteRegistry.get(siteId) == null) return
         showSiteSwitchTutorial.value = false
-        viewModelScope.launch { preferencesRepository.sites.selectActiveSiteAndRecordOpen(siteId) }
+        viewModelScope.launch {
+            if (!preferencesRepository.currentSettings().isIncognitoForSite(siteId)) {
+                launch(dispatchers.io) { connectionWarmer?.warmSite(siteId, preconnectPrimary = true) }
+            }
+            preferencesRepository.sites.selectActiveSiteAndRecordOpen(siteId)
+        }
+    }
+
+    fun warmCandidateSites(candidates: List<SiteDescriptor>) {
+        val warmer = connectionWarmer ?: return
+        if (uiState.value.isIncognito || candidates.isEmpty()) return
+        val activeId = uiState.value.activeSite?.id
+        viewModelScope.launch(dispatchers.io) {
+            val settings = preferencesRepository.currentSettings()
+            if (settings.incognitoMode) return@launch
+            val eligible = candidates.filterNot { settings.isIncognitoForSite(it.id) || it.id in settings.hiddenSiteIds }
+            warmer.warmCandidateSites(eligible, activeId)
+        }
     }
 
     fun selectMediaKind(kind: MediaKind) {

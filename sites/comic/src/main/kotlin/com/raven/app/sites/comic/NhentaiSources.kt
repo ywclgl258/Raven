@@ -18,54 +18,62 @@ import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.progressiveHomeFeed
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.last
 
 internal fun nhentaiFeedSource(plugin: NhentaiSitePlugin): FeedSource = object : FeedSource {
-    override suspend fun loadHome(language: ComicLanguage): HomeFeed {
-        val page = loadFeed(
-            FeedRequest(
-                siteId = SiteId.NHENTAI,
-                section = "latest",
-                language = language,
-                page = 1,
-            ),
-        )
-        val popular = runCatching {
-            loadFeed(
-                FeedRequest(
-                    siteId = SiteId.NHENTAI,
-                    section = "popular",
-                    sort = FeedSort.TRENDING,
-                    language = language,
-                    page = 1,
-                ),
-            )
-        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
-        val sections = buildList {
-            if (popular != null && popular.items.isNotEmpty()) {
-                add(
-                    FeedSection(
-                        id = "popular",
-                        title = "今日热门",
-                        items = popular.items,
-                        seeAllRequest = FeedRequest(
-                            siteId = SiteId.NHENTAI,
-                            section = "popular",
-                            sort = FeedSort.TRENDING,
-                            language = language,
-                        ),
-                        isRanked = true,
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
+
+    override fun homeUpdates(
+        language: ComicLanguage,
+        mediaKind: com.raven.app.core.model.MediaKind?,
+    ): Flow<HomeFeed> = progressiveHomeFeed(
+        concurrent = false,
+        loadPrimary = {
+            loadFeed(FeedRequest(siteId = SiteId.NHENTAI, section = "latest", language = language, page = 1))
+        },
+        loadSecondary = {
+            runCatching {
+                loadFeed(
+                    FeedRequest(
+                        siteId = SiteId.NHENTAI,
+                        section = "popular",
+                        sort = FeedSort.TRENDING,
+                        language = language,
+                        page = 1,
                     ),
                 )
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+        },
+        assemble = { page, popular ->
+            val sections = buildList {
+                if (popular != null && popular.items.isNotEmpty()) {
+                    add(
+                        FeedSection(
+                            id = "popular",
+                            title = "今日热门",
+                            items = popular.items,
+                            seeAllRequest = FeedRequest(
+                                siteId = SiteId.NHENTAI,
+                                section = "popular",
+                                sort = FeedSort.TRENDING,
+                                language = language,
+                            ),
+                            isRanked = true,
+                        ),
+                    )
+                }
             }
-        }
-        return HomeFeed(
-            siteId = SiteId.NHENTAI,
-            heroItems = popular?.items?.take(6).orEmpty(),
-            sections = sections,
-            primaryFeedPage = page,
-        )
-    }
+            HomeFeed(
+                siteId = SiteId.NHENTAI,
+                heroItems = popular?.items?.take(6).orEmpty(),
+                sections = sections,
+                primaryFeedPage = page,
+            )
+        },
+    )
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage = plugin.executeFeed(request)
 

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,6 +41,9 @@ fun SiteSwitcherSheet(
     scopeSelector: (@Composable () -> Unit)? = null,
 ) {
     var mode by rememberSaveable { mutableStateOf(SiteSwitcherMode.Browse) }
+    LaunchedEffect(state.activeSiteId) {
+        actions.onWarmCandidateSites(state.sites)
+    }
     val searchable = shouldShowSiteSwitcherSearch(state.sites.size)
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current

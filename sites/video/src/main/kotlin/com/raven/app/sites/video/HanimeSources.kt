@@ -23,10 +23,11 @@ import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.numberedFeedPage
+import com.raven.app.core.sitespi.progressiveHomeFeed
 import com.raven.app.core.sitespi.rejectSession
 import com.raven.app.core.sitespi.suspendRunCatching
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.last
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
@@ -38,7 +39,9 @@ internal fun buildHanimeFeedSource(
     rateLimitBackoffMs: Long,
     descriptor: SiteDescriptor,
 ): FeedSource = object : FeedSource {
-    override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
+
+    override fun homeUpdates(language: ComicLanguage, mediaKind: com.raven.app.core.model.MediaKind?): Flow<HomeFeed> {
         val recentRequest = FeedRequest(
             siteId = SiteId.HANIME1,
             section = "recent",
@@ -49,18 +52,21 @@ internal fun buildHanimeFeedSource(
             section = "today",
             sort = FeedSort.POPULAR,
         )
-        val recentDeferred = async { loadFeed(recentRequest) }
-        val todayDeferred = async { suspendRunCatching { loadFeed(todayRequest) }.getOrNull() }
-        val recentPage = recentDeferred.await()
-        val todayPage = todayDeferred.await()
-        VideoSiteSupport.buildHomeFeed(
-            siteId = SiteId.HANIME1,
-            primaryTitle = "最新上市",
-            primaryPage = recentPage,
-            primarySeeAll = recentRequest,
-            rankedTitle = "本日排行",
-            rankedPage = todayPage,
-            rankedSeeAll = todayRequest,
+        return progressiveHomeFeed(
+            concurrent = true,
+            loadPrimary = { loadFeed(recentRequest) },
+            loadSecondary = { suspendRunCatching { loadFeed(todayRequest) }.getOrNull() },
+            assemble = { recentPage, todayPage ->
+                VideoSiteSupport.buildHomeFeed(
+                    siteId = SiteId.HANIME1,
+                    primaryTitle = "最新上市",
+                    primaryPage = recentPage,
+                    primarySeeAll = recentRequest,
+                    rankedTitle = "本日排行",
+                    rankedPage = todayPage,
+                    rankedSeeAll = todayRequest,
+                )
+            },
         )
     }
 

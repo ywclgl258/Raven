@@ -12,9 +12,10 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.numberedFeedPage
+import com.raven.app.core.sitespi.progressiveHomeFeed
 import com.raven.app.core.sitespi.suspendRunCatching
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.last
 import org.jsoup.Jsoup
 
 /**
@@ -24,7 +25,9 @@ internal class RouvideoFeedSource(
     private val http: HttpClientAdapter,
     private val rateLimitBackoffMs: Long,
 ) : FeedSource {
-    override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
+
+    override fun homeUpdates(language: ComicLanguage, mediaKind: com.raven.app.core.model.MediaKind?): Flow<HomeFeed> {
         val homeRequest = FeedRequest(
             siteId = SiteId.ROUVIDEO,
             section = "home",
@@ -35,42 +38,45 @@ internal class RouvideoFeedSource(
             section = "v",
             sort = FeedSort.NEWEST,
         )
-        val homeDeferred = async { loadFeed(homeRequest) }
-        val allDeferred = async { suspendRunCatching { loadFeed(allRequest) }.getOrNull() }
-        val primaryPage = homeDeferred.await()
-        val allPage = allDeferred.await()
-        val sections = buildList {
-            if (primaryPage.items.isNotEmpty()) {
-                add(
-                    FeedSection(
-                        id = "home",
-                        title = "为你推荐",
-                        items = primaryPage.items,
-                        seeAllRequest = homeRequest,
-                        isRanked = false,
-                    ),
+        return progressiveHomeFeed(
+            concurrent = true,
+            loadPrimary = { loadFeed(homeRequest) },
+            loadSecondary = { suspendRunCatching { loadFeed(allRequest) }.getOrNull() },
+            assemble = { primaryPage, allPage ->
+                val sections = buildList {
+                    if (primaryPage.items.isNotEmpty()) {
+                        add(
+                            FeedSection(
+                                id = "home",
+                                title = "为你推荐",
+                                items = primaryPage.items,
+                                seeAllRequest = homeRequest,
+                                isRanked = false,
+                            ),
+                        )
+                    }
+                    if (allPage != null && allPage.items.isNotEmpty()) {
+                        add(
+                            FeedSection(
+                                id = "all-videos",
+                                title = "全部影片",
+                                items = allPage.items,
+                                seeAllRequest = allRequest,
+                                isRanked = false,
+                            ),
+                        )
+                    }
+                }
+                val heroPool = (primaryPage.items + allPage?.items.orEmpty()).distinctBy { it.id }
+                HomeFeed(
+                    siteId = SiteId.ROUVIDEO,
+                    heroItems = heroPool.take(5),
+                    sections = sections,
+                    primaryFeedPage = primaryPage,
+                    fromCache = primaryPage.fromCache,
+                    primaryFeedRequest = homeRequest,
                 )
-            }
-            if (allPage != null && allPage.items.isNotEmpty()) {
-                add(
-                    FeedSection(
-                        id = "all-videos",
-                        title = "全部影片",
-                        items = allPage.items,
-                        seeAllRequest = allRequest,
-                        isRanked = false,
-                    ),
-                )
-            }
-        }
-        val heroPool = (primaryPage.items + allPage?.items.orEmpty()).distinctBy { it.id }
-        HomeFeed(
-            siteId = SiteId.ROUVIDEO,
-            heroItems = heroPool.take(5),
-            sections = sections,
-            primaryFeedPage = primaryPage,
-            fromCache = primaryPage.fromCache,
-            primaryFeedRequest = homeRequest,
+            },
         )
     }
 

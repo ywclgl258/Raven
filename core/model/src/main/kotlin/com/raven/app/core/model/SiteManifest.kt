@@ -30,6 +30,9 @@ data class SiteManifestEntry(
 }
 
 internal object SiteManifest {
+    /** Sites gated by authentication or explicit age confirmation (never preconnected anonymously). */
+    private val gatedPreconnectIds: Set<SiteId> = setOf(SiteId.EXHENTAI, SiteId.COSPIE)
+
     /** Every live site exactly once; group declaration order drives switcher order. */
     val entries: List<SiteManifestEntry> = listOf(
         // Video (14, including anime)
@@ -91,6 +94,9 @@ internal object SiteManifest {
     fun ids(group: SiteGroup): List<SiteId> = entries.filter { it.group == group }.map { it.id }
 
     fun entryOf(id: SiteId): SiteManifestEntry? = entries.firstOrNull { it.id == id }
+
+    fun preconnectHostOf(id: SiteId): String? =
+        if (id in gatedPreconnectIds) null else entryOf(id)?.host
 
     /** Every registered host across all sites, for tooling that audits hardcoded domains. */
     val allHosts: List<String> get() = entries.flatMap { it.hosts }.distinct()

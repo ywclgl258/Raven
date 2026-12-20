@@ -5,6 +5,7 @@ import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
+import com.raven.app.core.network.SiteConnectionWarmer
 import com.raven.app.core.sitespi.SiteSessionStore
 
 /**
@@ -22,4 +23,5 @@ data class ExploreViewModelDependencies(
     val privateLibrary: PrivateLibraryAccess? = null,
     val sessionStore: SiteSessionStore? = null,
     val discoveryHome: DiscoveryHomeFeed? = null,
+    val connectionWarmer: SiteConnectionWarmer? = null,
 )

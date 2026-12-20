@@ -241,23 +241,27 @@ class SiteHttpClientTest {
     }
 
     @Test
-    fun `pre-built clients share one transport pool dispatcher DNS and proxy selector`() {
+    fun `pre-built clients share one transport pool DNS and proxy selector while isolating image dispatcher`() {
         val stack = buildTestStack()
-        val clients = listOf(
+        val primaryDispatcherClients = listOf(
             stack.pool.pageClient,
             stack.pool.apiClient,
-            stack.pool.imageClient,
             stack.pool.mediaClient,
             stack.pool.probeClient,
             stack.pool.externalApiClient,
             stack.pool.externalDownloadClient,
         )
-        for (c in clients) {
+        for (c in primaryDispatcherClients) {
             assertSame(stack.pool.connectionPool, c.connectionPool)
             assertSame(stack.pool.dispatcher, c.dispatcher)
             assertSame(stack.pool.dns, c.dns)
             assertSame(stack.pool.proxySelector, c.proxySelector)
         }
+        assertSame(stack.pool.connectionPool, stack.pool.imageClient.connectionPool)
+        assertSame(stack.pool.imageDispatcher, stack.pool.imageClient.dispatcher)
+        org.junit.Assert.assertNotSame(stack.pool.dispatcher, stack.pool.imageClient.dispatcher)
+        assertSame(stack.pool.dns, stack.pool.imageClient.dns)
+        assertSame(stack.pool.proxySelector, stack.pool.imageClient.proxySelector)
     }
 
     @Test

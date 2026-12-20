@@ -48,6 +48,7 @@ fun HomeScreen(
             onDynamicSiteSortingChange = viewModel::setDynamicSiteSorting,
             onReorderPinnedSites = viewModel::reorderPinnedSites,
             onToggleSafeCoverMode = onToggleSafeCoverMode,
+            onWarmCandidateSites = viewModel::warmCandidateSites,
         )
     }
     val cards = remember(viewModel, favoriteKeys, downloadStates, shelves, inspectedShelfIds) {

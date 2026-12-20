@@ -26,4 +26,5 @@ data class SiteSwitcherActions(
     val onDynamicSiteSortingChange: (Boolean) -> Unit = {},
     val onReorderPinnedSites: (List<SiteId>) -> Unit = {},
     val onToggleSafeCoverMode: (() -> Unit)? = null,
+    val onWarmCandidateSites: (List<SiteDescriptor>) -> Unit = {},
 )

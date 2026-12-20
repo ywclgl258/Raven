@@ -3,6 +3,7 @@ package com.raven.app.core.designsystem.component
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -14,14 +15,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.raven.app.core.designsystem.motion.runSteppedProgress
 import com.raven.app.core.designsystem.theme.RavenMotion
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /** Minimum Hero auto-advance interval when TalkBack / touch exploration is enabled and user unpauses. */
 internal const val HERO_TALKBACK_MIN_AUTO_ADVANCE_MS: Long = 12_000L
@@ -88,27 +95,68 @@ internal fun rememberHeroAutoAdvanceProgress(
     autoAdvanceMillis: Long,
 ): FloatState? {
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val isDragged by pagerState.interactionSource.collectIsDraggedAsState()
     val canAutoAdvance = itemCount > 1 && !paused && !motionReduced &&
         lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && autoAdvanceMillis > 0L
     val progress = remember { mutableFloatStateOf(0f) }
 
-    // Resilient loop keeps advancing across pages even if an intermediate settle does not change keys.
-    LaunchedEffect(canAutoAdvance, pagerState.settledPage, pagerState.isScrollInProgress, itemCount, autoAdvanceMillis) {
-        if (!canAutoAdvance || pagerState.isScrollInProgress) {
+    // Never key LaunchedEffect on pagerState.isScrollInProgress, currentPage, or settledPage:
+    // animateScrollToPage mutates those states immediately, which would cancel its own coroutine
+    // on the first frame under non-zero MotionDurationScale.
+    LaunchedEffect(pagerState, canAutoAdvance, isDragged, itemCount, autoAdvanceMillis) {
+        if (!canAutoAdvance || isDragged) {
             progress.floatValue = 0f
             return@LaunchedEffect
         }
-        while (currentCoroutineContext().isActive && !pagerState.isScrollInProgress && itemCount > 1) {
-            runSteppedProgress(totalMillis = autoAdvanceMillis) { progress.floatValue = it }
-            if (!pagerState.isScrollInProgress && itemCount > 1) {
-                val nextPage = (pagerState.currentPage + 1) % itemCount
-                pagerState.animateScrollToPage(
-                    page = nextPage,
-                    animationSpec = tween(durationMillis = 420, easing = RavenMotion.FluidEaseOut),
-                )
+        try {
+            while (currentCoroutineContext().isActive) {
+                if (pagerState.isScrollInProgress) {
+                    progress.floatValue = 0f
+                    snapshotFlow { pagerState.isScrollInProgress }.first { !it }
+                }
+                val finished = awaitHeroCountdown(pagerState, autoAdvanceMillis) {
+                    progress.floatValue = it
+                }
+                if (!finished) {
+                    progress.floatValue = 0f
+                    continue
+                }
+                val safeCurrent = pagerState.currentPage.coerceIn(0, itemCount - 1)
+                val nextPage = (safeCurrent + 1) % itemCount
+                try {
+                    pagerState.animateScrollToPage(
+                        page = nextPage,
+                        animationSpec = tween(durationMillis = 420, easing = RavenMotion.FluidEaseOut),
+                    )
+                } catch (cancelled: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                }
+                progress.floatValue = 0f
             }
+        } finally {
+            progress.floatValue = 0f
         }
-        progress.floatValue = 0f
     }
     return progress.takeIf { canAutoAdvance }
+}
+
+private suspend fun awaitHeroCountdown(
+    pagerState: PagerState,
+    autoAdvanceMillis: Long,
+    onProgress: (Float) -> Unit,
+): Boolean = coroutineScope {
+    val startPage = pagerState.settledPage
+    var completed = false
+    val countdown = launch {
+        runSteppedProgress(totalMillis = autoAdvanceMillis, onProgress = onProgress)
+        completed = true
+    }
+    val externalInterrupt = launch {
+        snapshotFlow { pagerState.isScrollInProgress || pagerState.settledPage != startPage }
+            .first { it }
+        countdown.cancel()
+    }
+    countdown.join()
+    externalInterrupt.cancel()
+    completed
 }

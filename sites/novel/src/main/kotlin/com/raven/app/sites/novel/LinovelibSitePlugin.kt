@@ -29,6 +29,7 @@ import java.net.URI
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.withTimeoutOrNull
 
 class LinovelibSitePlugin(
@@ -44,15 +45,28 @@ class LinovelibSitePlugin(
     )
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed {
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
+
+        override fun homeUpdates(
+            language: ComicLanguage,
+            mediaKind: com.raven.app.core.model.MediaKind?,
+        ): kotlinx.coroutines.flow.Flow<HomeFeed> {
             val updates = FeedRequest(id, section = "lastupdate", sort = FeedSort.NEWEST)
-            val latest = loadFeed(updates)
-            val shelves = coroutineScope {
-                listOf("monthvisit", "allvisit", "full").map { async { shelf(it) } }.awaitAll().filterNotNull()
-            }
-            return HomeFeed(
-                siteId = id, heroItems = (shelves.firstOrNull()?.items ?: latest.items).take(5),
-                sections = shelves, primaryFeedPage = latest, primaryFeedRequest = updates,
+            return com.raven.app.core.sitespi.progressiveHomeFeed(
+                concurrent = false,
+                loadPrimary = { loadFeed(updates) },
+                loadSecondary = {
+                    coroutineScope {
+                        listOf("monthvisit", "allvisit", "full").map { async { shelf(it) } }.awaitAll().filterNotNull()
+                    }.takeIf { it.isNotEmpty() }
+                },
+                assemble = { latest, shelves ->
+                    val resolvedShelves = shelves.orEmpty()
+                    HomeFeed(
+                        siteId = id, heroItems = (resolvedShelves.firstOrNull()?.items ?: latest.items).take(5),
+                        sections = resolvedShelves, primaryFeedPage = latest, primaryFeedRequest = updates,
+                    )
+                },
             )
         }
 

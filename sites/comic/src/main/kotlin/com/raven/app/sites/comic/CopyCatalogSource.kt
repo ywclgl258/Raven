@@ -19,9 +19,12 @@ import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.copyAccountSections
+import com.raven.app.core.sitespi.progressiveHomeFeed
 import com.raven.app.core.sitespi.safeArray
 import com.raven.app.core.sitespi.safeObject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.last
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
@@ -37,60 +40,65 @@ internal class CopyCatalogSource(
     private val feeds = CopyCatalogFeedRequests(descriptor, apiCopyOrHot)
     private val detailApi = CopyCatalogDetailApi(descriptor, clockMs, apiCopyOrHot)
 
-    override suspend fun loadHome(language: ComicLanguage): HomeFeed {
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
+
+    override fun homeUpdates(
+        language: ComicLanguage,
+        mediaKind: com.raven.app.core.model.MediaKind?,
+    ): Flow<HomeFeed> {
         val latestRequest = FeedRequest(siteId = SiteId.MANGACOPY, section = "latest", sort = FeedSort.NEWEST)
-        val homeData = runCatching {
-            apiCopyOrHot("h5/homeIndex2", listOf("platform" to "3"))
-        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+        return progressiveHomeFeed(
+            concurrent = true,
+            loadPrimary = { loadFeed(latestRequest) },
+            loadSecondary = {
+                runCatching { apiCopyOrHot("h5/homeIndex2", listOf("platform" to "3")) }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+            },
+            assemble = { primary, homeData ->
+                if (homeData == null) {
+                    HomeFeed(
+                        siteId = SiteId.MANGACOPY,
+                        primaryFeedPage = primary,
+                        primaryFeedRequest = latestRequest,
+                    )
+                } else {
+                    val banners = homeData.safeArray("banners").orEmpty().mapNotNull { el ->
+                        val obj = el as? JsonObject ?: return@mapNotNull null
+                        val comic = obj.safeObject("comic") ?: return@mapNotNull null
+                        CopyHotApiSupport.parseComicSummary(comic, SiteId.MANGACOPY, descriptor.baseUrl)
+                    }
+                    val recs = parseCopySummaryList(homeList(homeData, "recComics"), descriptor)
+                    val rankDay = parseCopySummaryList(homeList(homeData, "rankDayComics"), descriptor)
+                    val newest = parseCopySummaryList(homeList(homeData, "newComics"), descriptor)
+                    val finished = parseCopySummaryList(homeList(homeData, "finishComics"), descriptor)
 
-        if (homeData != null) {
-            val banners = homeData.safeArray("banners").orEmpty().mapNotNull { el ->
-                val obj = el as? JsonObject ?: return@mapNotNull null
-                val comic = obj.safeObject("comic") ?: return@mapNotNull null
-                CopyHotApiSupport.parseComicSummary(comic, SiteId.MANGACOPY, descriptor.baseUrl)
-            }
-            val recs = parseCopySummaryList(homeList(homeData, "recComics"), descriptor)
-            val rankDay = parseCopySummaryList(homeList(homeData, "rankDayComics"), descriptor)
-            val newest = parseCopySummaryList(homeList(homeData, "newComics"), descriptor)
-            val finished = parseCopySummaryList(homeList(homeData, "finishComics"), descriptor)
-
-            val sections = buildList {
-                fun addShelf(
-                    id: String,
-                    title: String,
-                    items: List<MediaItem>,
-                    isRanked: Boolean = false,
-                ) {
-                    if (items.isEmpty()) return
-                    val request = latestRequest.takeIf { it.section == id }
-                        ?: FeedRequest(siteId = SiteId.MANGACOPY, section = id)
-                    add(
-                        FeedSection(
-                            id = id, title = title, items = items, seeAllRequest = request, isRanked = isRanked,
-                            subtitle = if (isRanked) "查看全部为男频榜" else "",
-                        ),
+                    val sections = buildList {
+                        fun addShelf(id: String, title: String, items: List<MediaItem>, isRanked: Boolean = false) {
+                            if (items.isEmpty()) return
+                            val request = latestRequest.takeIf { it.section == id }
+                                ?: FeedRequest(siteId = SiteId.MANGACOPY, section = id)
+                            add(
+                                FeedSection(
+                                    id = id, title = title, items = items, seeAllRequest = request, isRanked = isRanked,
+                                    subtitle = if (isRanked) "查看全部为男频榜" else "",
+                                ),
+                            )
+                        }
+                        addShelf("recs", "推荐漫画", recs)
+                        addShelf("rank_day", "日榜热门", rankDay, isRanked = true)
+                        addShelf("latest", "最近更新", newest)
+                        addShelf("finish", "已完结", finished)
+                    }
+                    HomeFeed(
+                        siteId = SiteId.MANGACOPY,
+                        heroItems = banners.ifEmpty { recs.take(6) },
+                        sections = sections,
+                        primaryFeedPage = primary,
+                        primaryFeedRequest = latestRequest,
                     )
                 }
-
-                addShelf("recs", "推荐漫画", recs)
-                addShelf("rank_day", "日榜热门", rankDay, isRanked = true)
-                addShelf("latest", "最近更新", newest)
-                addShelf("finish", "已完结", finished)
-            }
-            val primary = loadFeed(latestRequest)
-            return HomeFeed(
-                siteId = SiteId.MANGACOPY,
-                heroItems = banners.ifEmpty { recs.take(6) },
-                sections = sections,
-                primaryFeedPage = primary,
-                primaryFeedRequest = latestRequest,
-            )
-        }
-
-        return HomeFeed(
-            siteId = SiteId.MANGACOPY,
-            primaryFeedPage = loadFeed(latestRequest),
-            primaryFeedRequest = latestRequest,
+            },
         )
     }
 

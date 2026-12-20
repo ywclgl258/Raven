@@ -27,9 +27,12 @@ import com.raven.app.core.sitespi.SitePacingPolicy
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.VideoSource
+import com.raven.app.core.sitespi.progressiveHomeFeed
 import com.raven.app.core.sitespi.readAccount
 import com.raven.app.core.sitespi.rejectSession
 import com.raven.app.core.sitespi.suspendRunCatching
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.last
 import org.jsoup.nodes.Element
 
 /**
@@ -72,7 +75,9 @@ class R34vSitePlugin @JvmOverloads constructor(
     }
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed {
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
+
+        override fun homeUpdates(language: ComicLanguage, mediaKind: com.raven.app.core.model.MediaKind?): Flow<HomeFeed> {
             // R34V rate-limits bursty parallel page requests; keep the two home sections sequential.
             val latestRequest = FeedRequest(
                 siteId = SiteId.R34V,
@@ -84,16 +89,21 @@ class R34vSitePlugin @JvmOverloads constructor(
                 section = "popular",
                 sort = FeedSort.VIEWS_WEEK,
             )
-            val latestPage = loadFeed(latestRequest)
-            val popularPage = suspendRunCatching { loadFeed(popularRequest) }.getOrNull()
-            return VideoSiteSupport.buildHomeFeed(
-                siteId = SiteId.R34V,
-                primaryTitle = "最新更新",
-                primaryPage = latestPage,
-                primarySeeAll = latestRequest,
-                rankedTitle = "本周热门",
-                rankedPage = popularPage,
-                rankedSeeAll = popularRequest,
+            return progressiveHomeFeed(
+                concurrent = false,
+                loadPrimary = { loadFeed(latestRequest) },
+                loadSecondary = { suspendRunCatching { loadFeed(popularRequest) }.getOrNull() },
+                assemble = { latestPage, popularPage ->
+                    VideoSiteSupport.buildHomeFeed(
+                        siteId = SiteId.R34V,
+                        primaryTitle = "最新更新",
+                        primaryPage = latestPage,
+                        primarySeeAll = latestRequest,
+                        rankedTitle = "本周热门",
+                        rankedPage = popularPage,
+                        rankedSeeAll = popularRequest,
+                    )
+                },
             )
         }
 

@@ -25,9 +25,10 @@ import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.numberedFeedPage
+import com.raven.app.core.sitespi.progressiveHomeFeed
 import com.raven.app.core.sitespi.suspendRunCatching
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.last
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
@@ -51,7 +52,9 @@ class MissavSitePlugin @JvmOverloads constructor(
     private val recombeeSearch = MissavRecombeeSearch(http, clockMs)
 
     override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
+
+        override fun homeUpdates(language: ComicLanguage, mediaKind: com.raven.app.core.model.MediaKind?): Flow<HomeFeed> {
             val newRequest = FeedRequest(
                 siteId = SiteId.MISSAV,
                 section = "new",
@@ -62,18 +65,21 @@ class MissavSitePlugin @JvmOverloads constructor(
                 section = "popular",
                 sort = FeedSort.POPULAR,
             )
-            val newDeferred = async { loadFeed(newRequest) }
-            val popularDeferred = async { suspendRunCatching { loadFeed(popularRequest) }.getOrNull() }
-            val newPage = newDeferred.await()
-            val popularPage = popularDeferred.await()
-            VideoSiteSupport.buildHomeFeed(
-                siteId = SiteId.MISSAV,
-                primaryTitle = "最近更新",
-                primaryPage = newPage,
-                primarySeeAll = newRequest,
-                rankedTitle = "人气排行",
-                rankedPage = popularPage,
-                rankedSeeAll = popularRequest,
+            return progressiveHomeFeed(
+                concurrent = true,
+                loadPrimary = { loadFeed(newRequest) },
+                loadSecondary = { suspendRunCatching { loadFeed(popularRequest) }.getOrNull() },
+                assemble = { newPage, popularPage ->
+                    VideoSiteSupport.buildHomeFeed(
+                        siteId = SiteId.MISSAV,
+                        primaryTitle = "最近更新",
+                        primaryPage = newPage,
+                        primarySeeAll = newRequest,
+                        rankedTitle = "人气排行",
+                        rankedPage = popularPage,
+                        rankedSeeAll = popularRequest,
+                    )
+                },
             )
         }
 

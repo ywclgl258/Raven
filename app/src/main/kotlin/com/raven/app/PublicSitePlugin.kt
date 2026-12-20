@@ -115,6 +115,14 @@ internal class PublicSitePlugin(
             override suspend fun loadHome(language: ComicLanguage, mediaKind: MediaKind): HomeFeed =
                 source?.loadHome(language, mediaKind) ?: loadHome(language)
 
+            override fun homeUpdates(language: ComicLanguage, mediaKind: MediaKind?) = flow {
+                if (source != null && (!canUseWorker() || mediaKind != null)) {
+                    emitAll(source.homeUpdates(language, mediaKind))
+                } else {
+                    emit(if (mediaKind == null) loadHome(language) else loadHome(language, mediaKind))
+                }
+            }
+
             override fun supportedSorts(request: FeedRequest) = source?.supportedSorts(request) ?: descriptor.feedSorts
 
             override suspend fun loadHome(language: ComicLanguage): HomeFeed =

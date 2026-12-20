@@ -17,10 +17,13 @@ import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.numberedFeedPage
+import com.raven.app.core.sitespi.progressiveHomeFeed
 import com.raven.app.core.sitespi.safeArray
 import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeObject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.last
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.jsoup.Jsoup
@@ -37,31 +40,41 @@ internal class HipmhFeedSource(
     override suspend fun loadChapters(seriesId: String): List<MediaItem> =
         site.loadChapterFeed(seriesId.trim()).items
 
-    override suspend fun loadHome(language: ComicLanguage): HomeFeed {
-        val popular = runCatching {
-            loadFeed(FeedRequest(siteId = SiteId.HIPMH, section = "popular", page = 1))
-        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
-        val latest = loadFeed(FeedRequest(siteId = SiteId.HIPMH, section = "latest", page = 1))
-        val sections = buildList {
-            if (popular != null && popular.items.isNotEmpty()) {
-                add(
-                    FeedSection(
-                        id = "popular",
-                        title = "人氣榜",
-                        items = popular.items,
-                        seeAllRequest = FeedRequest(siteId = SiteId.HIPMH, section = "popular"),
-                        isRanked = true,
-                    ),
-                )
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
+
+    override fun homeUpdates(
+        language: ComicLanguage,
+        mediaKind: com.raven.app.core.model.MediaKind?,
+    ): Flow<HomeFeed> = progressiveHomeFeed(
+        concurrent = false,
+        loadPrimary = { loadFeed(FeedRequest(siteId = SiteId.HIPMH, section = "latest", page = 1)) },
+        loadSecondary = {
+            runCatching { loadFeed(FeedRequest(siteId = SiteId.HIPMH, section = "popular", page = 1)) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+        },
+        assemble = { latest, popular ->
+            val sections = buildList {
+                if (popular != null && popular.items.isNotEmpty()) {
+                    add(
+                        FeedSection(
+                            id = "popular",
+                            title = "人氣榜",
+                            items = popular.items,
+                            seeAllRequest = FeedRequest(siteId = SiteId.HIPMH, section = "popular"),
+                            isRanked = true,
+                        ),
+                    )
+                }
             }
-        }
-        return HomeFeed(
-            siteId = SiteId.HIPMH,
-            heroItems = popular?.items?.take(6) ?: latest.items.take(6),
-            sections = sections,
-            primaryFeedPage = latest,
-        )
-    }
+            HomeFeed(
+                siteId = SiteId.HIPMH,
+                heroItems = popular?.items?.take(6) ?: latest.items.take(6),
+                sections = sections,
+                primaryFeedPage = latest,
+            )
+        },
+    )
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val page = request.page.coerceAtLeast(1)

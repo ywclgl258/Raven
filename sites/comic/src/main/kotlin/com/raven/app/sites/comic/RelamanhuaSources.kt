@@ -19,9 +19,12 @@ import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.offsetFeedPage
 import com.raven.app.core.sitespi.pageOffset
+import com.raven.app.core.sitespi.progressiveHomeFeed
 import com.raven.app.core.sitespi.safeArray
 import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.suspendRunCatching
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 
@@ -30,34 +33,54 @@ internal fun relamanhuaSeriesSource(plugin: RelamanhuaSitePlugin): SeriesSource 
         plugin.loadChapterFeed(seriesId.trim(), forceRefresh = true).items
 }
 
+private class RelaHomeShelves(
+    val discover: JsonObject,
+    val rankFallback: List<MediaItem>,
+)
+
 internal fun relamanhuaFeedSource(plugin: RelamanhuaSitePlugin): FeedSource = object : FeedSource {
-    override suspend fun loadHome(language: ComicLanguage): HomeFeed {
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
+
+    override fun homeUpdates(
+        language: ComicLanguage,
+        mediaKind: com.raven.app.core.model.MediaKind?,
+    ): Flow<HomeFeed> {
         val latestRequest = FeedRequest(siteId = SiteId.RELAMANHUA, section = "latest", sort = FeedSort.NEWEST)
-        val discover = optionalShelf("推荐") {
-            plugin.api("h5/discoverIndex/freeComic", listOf("platform" to "3", "_update" to "true"))
-        } ?: JsonObject(emptyMap())
-        val primary = loadFeed(latestRequest)
-        fun items(field: String) = plugin.parseSummaryList(homeList(discover, field))
-        val recs = items("recs")
-        val rank = items("rankDayComics").ifEmpty {
-            optionalShelf("日榜") { plugin.loadRankFeed("rank_day", 1).items.take(10) }.orEmpty()
-        }
-        val shelves = buildList {
-            fun shelf(id: String, title: String, items: List<MediaItem>, subtitle: String = "") {
-                if (items.isEmpty()) return
-                add(FeedSection(
-                    id = id, title = title, subtitle = subtitle, items = items,
-                    seeAllRequest = FeedRequest(siteId = plugin.id, section = id),
-                    isRanked = id in copyHotRankTitles,
-                ))
-            }
-            shelf("recs", "站点推荐", recs, "阅读权限以当前章节为准")
-            shelf("rank_day", "日榜热门", rank, "查看全部为男频榜")
-            shelf("finish", "已完结", items("finishComics"))
-        }
-        return HomeFeed(
-            siteId = plugin.id, heroItems = items("banners").ifEmpty { recs.take(6) },
-            sections = shelves, primaryFeedPage = primary, primaryFeedRequest = latestRequest,
+        fun items(discover: JsonObject, field: String) = plugin.parseSummaryList(homeList(discover, field))
+        return progressiveHomeFeed(
+            concurrent = true,
+            loadPrimary = { loadFeed(latestRequest) },
+            loadSecondary = {
+                val discover = optionalShelf("推荐") {
+                    plugin.api("h5/discoverIndex/freeComic", listOf("platform" to "3", "_update" to "true"))
+                } ?: JsonObject(emptyMap())
+                val fallback = if (items(discover, "rankDayComics").isEmpty()) {
+                    optionalShelf("日榜") { plugin.loadRankFeed("rank_day", 1).items.take(10) }.orEmpty()
+                } else emptyList()
+                RelaHomeShelves(discover = discover, rankFallback = fallback)
+            },
+            assemble = { primary, secondary ->
+                val discover = secondary?.discover ?: JsonObject(emptyMap())
+                val recs = items(discover, "recs")
+                val rank = items(discover, "rankDayComics").ifEmpty { secondary?.rankFallback.orEmpty() }
+                val shelves = buildList {
+                    fun shelf(id: String, title: String, items: List<MediaItem>, subtitle: String = "") {
+                        if (items.isEmpty()) return
+                        add(FeedSection(
+                            id = id, title = title, subtitle = subtitle, items = items,
+                            seeAllRequest = FeedRequest(siteId = plugin.id, section = id),
+                            isRanked = id in copyHotRankTitles,
+                        ))
+                    }
+                    shelf("recs", "站点推荐", recs, "阅读权限以当前章节为准")
+                    shelf("rank_day", "日榜热门", rank, "查看全部为男频榜")
+                    shelf("finish", "已完结", items(discover, "finishComics"))
+                }
+                HomeFeed(
+                    siteId = plugin.id, heroItems = items(discover, "banners").ifEmpty { recs.take(6) },
+                    sections = shelves, primaryFeedPage = primary, primaryFeedRequest = latestRequest,
+                )
+            },
         )
     }
 

@@ -24,6 +24,10 @@ value class SiteId(val value: String) {
     val isFrozen: Boolean get() = this in FROZEN_SET
     val isKnown: Boolean get() = isLive || isLocal || isRetired || isGlobal
 
+    /** Primary static host from [SiteManifest] eligible for cold-start anonymous preconnect. */
+    val manifestPreconnectHost: String?
+        get() = SiteManifest.preconnectHostOf(this)
+
     /**
      * Identity under which credentials/session cookies are stored.
      *

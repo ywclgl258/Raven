@@ -14,6 +14,7 @@ import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.suspendRunCatching
+import kotlinx.coroutines.flow.last
 
 /**
  * 4KHD (`https://www.4khd.com`) photo-set archive plugin built declaratively on [WordPressPhotoEngine].
@@ -36,15 +37,27 @@ class FourKhdSitePlugin(
 
     override val descriptor: SiteDescriptor = engine.descriptor
     override val feedSource: FeedSource = object : FeedSource by engine {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed {
-            val home = engine.loadHome(language)
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
+
+        override fun homeUpdates(
+            language: ComicLanguage,
+            mediaKind: com.raven.app.core.model.MediaKind?,
+        ): kotlinx.coroutines.flow.Flow<HomeFeed> {
             val request = FeedRequest(descriptor.id, section = "popular", sort = FeedSort.POPULAR, language = language)
-            val popular = suspendRunCatching { engine.loadFeed(request) }
-                .onFailure { RavenLog.w(PHOTO_ENGINE_LOG_TAG, "4KHD 热门写真暂不可用 (${it.javaClass.simpleName})") }
-                .getOrNull() ?: return home
-            if (popular.items.isEmpty()) return home
-            val shelf = FeedSection("popular", "热门写真", items = popular.items, seeAllRequest = request)
-            return home.copy(sections = listOf(shelf) + home.sections)
+            return com.raven.app.core.sitespi.progressiveHomeFeed(
+                concurrent = false,
+                loadPrimary = { engine.loadHome(language) },
+                loadSecondary = {
+                    suspendRunCatching { engine.loadFeed(request) }
+                        .onFailure { RavenLog.w(PHOTO_ENGINE_LOG_TAG, "4KHD 热门写真暂不可用 (${it.javaClass.simpleName})") }
+                        .getOrNull()
+                        ?.takeIf { it.items.isNotEmpty() }
+                },
+                assemble = { home, popular ->
+                    if (popular == null) home
+                    else home.copy(sections = listOf(FeedSection("popular", "热门写真", items = popular.items, seeAllRequest = request)) + home.sections)
+                },
+            )
         }
     }
     override suspend fun workFeatures() = photoEditFeatures
