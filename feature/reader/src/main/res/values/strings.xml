@@ -27,4 +27,6 @@
     <string name="novel_no_browser">No browser available</string>
     <string name="novel_volume_count">%1$d vol.</string>
     <string name="novel_chapter_count">%1$d ch.</string>
+    <string name="novel_dismiss_notice">Dismiss</string>
+    <string name="novel_refresh_failed">Couldn’t refresh the contents. You can still browse the saved list.</string>
 </resources>

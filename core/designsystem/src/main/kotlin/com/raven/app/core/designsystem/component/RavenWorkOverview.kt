@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -39,6 +37,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -51,13 +50,11 @@ import com.raven.app.core.designsystem.theme.RAVEN_LONGFORM_MAX_WIDTH
 import com.raven.app.core.designsystem.theme.RavenBodyParagraphStyle
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
-import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
 import com.raven.app.core.model.AuthorRef
-import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.model.WorkSection
@@ -192,7 +189,7 @@ fun RavenDetailTitle(title: String, modifier: Modifier = Modifier) {
     Text(
         text = label,
         modifier = modifier.semantics { heading() }.then(toggle),
-        style = MaterialTheme.typography.headlineLarge,
+        style = MaterialTheme.typography.headlineLarge.copy(lineBreak = LineBreak.Heading),
         color = LocalRavenColors.current.inkPrimary,
         maxLines = if (expanded) Int.MAX_VALUE else 3,
         overflow = TextOverflow.Ellipsis,
@@ -269,66 +266,5 @@ fun RavenDetailDescription(description: AnnotatedString, modifier: Modifier = Mo
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow },
         )
-    }
-}
-
-@Composable
-fun RavenWorkLoading(
-    layout: RavenWorkDetailLayout,
-    placeholderItem: MediaItem? = null,
-    coverAspectRatio: Float? = null,
-    coverContentScale: ContentScale = ContentScale.Crop,
-) {
-    Row(Modifier.fillMaxWidth()) {
-        WorkSummarySkeleton(
-            modifier = if (layout.twoPane) Modifier.width(layout.overviewWidth) else Modifier.fillMaxWidth(),
-            placeholderItem = placeholderItem,
-            coverAspectRatio = coverAspectRatio ?: placeholderItem?.coverAspectRatio,
-            coverContentScale = coverContentScale,
-        )
-        if (layout.twoPane) RavenLoadingSkeleton(modifier = Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun WorkSummarySkeleton(
-    modifier: Modifier,
-    placeholderItem: MediaItem?,
-    coverAspectRatio: Float?,
-    coverContentScale: ContentScale,
-) {
-    val progress = rememberRavenShimmerProgress()
-    val hasCover = !placeholderItem?.coverUrl.isNullOrBlank()
-    val hasTitle = !placeholderItem?.title.isNullOrBlank()
-    Column(
-        modifier.padding(horizontal = RavenSpacing.ScreenHorizontal).padding(top = RavenSpacing.GridRow),
-        verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
-    ) {
-        RavenWorkSummary(
-            cover = {
-                if (hasCover && placeholderItem != null) {
-                    RavenWorkCover(
-                        url = placeholderItem.coverUrl,
-                        siteId = placeholderItem.siteId,
-                        title = placeholderItem.title,
-                        contentScale = coverContentScale,
-                        onClick = null,
-                    )
-                } else {
-                    RavenSkeletonBox(Modifier.fillMaxSize(), RavenShapes.CardShape, progress = progress)
-                }
-            },
-            coverAspectRatio = coverAspectRatio,
-        ) {
-            if (hasTitle && placeholderItem != null) {
-                RavenDetailTitle(placeholderItem.title)
-            } else {
-                RavenSkeletonBox(Modifier.fillMaxWidth().height(28.dp), progress = progress)
-            }
-            RavenSkeletonBox(Modifier.fillMaxWidth(0.58f).height(20.dp), progress = progress)
-            RavenSkeletonBox(Modifier.fillMaxWidth(0.82f).height(16.dp), progress = progress)
-        }
-        RavenSkeletonBox(Modifier.fillMaxWidth().height(52.dp), RavenShapes.ButtonShape, progress = progress)
-        RavenSkeletonBox(Modifier.fillMaxWidth().height(60.dp), RavenShapes.CardShape, progress = progress)
     }
 }

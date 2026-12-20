@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
@@ -14,11 +15,15 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
@@ -27,11 +32,17 @@ import com.raven.app.core.designsystem.component.RavenDetailTag
 import com.raven.app.core.designsystem.component.RavenDetailTitle
 import com.raven.app.core.designsystem.component.RavenMetadataPill
 import com.raven.app.core.designsystem.component.RavenMetadataRow
+import com.raven.app.core.designsystem.component.RavenWorkDetailScaffold
+import com.raven.app.core.designsystem.component.RavenWorkErrorState
+import com.raven.app.core.designsystem.component.RavenWorkLoading
 import com.raven.app.core.designsystem.component.RavenWorkOverview
 import com.raven.app.core.designsystem.component.ravenWorkSections
 import com.raven.app.core.designsystem.component.tagMarker
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenTheme
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.model.WorkSection
@@ -49,6 +60,41 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RavenWorkOverviewTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun loadingTitleRemainsReachableInAShortWindow() {
+        val item = MediaItem(SiteId.LINOVELIB, "book", "", MediaKind.NOVEL, "春日旅行手记")
+        compose.setContent {
+            RavenTheme(reduceMotion = true) {
+                RavenWorkDetailScaffold(item, onBack = {}, modifier = Modifier.height(260.dp)) { layout ->
+                    RavenWorkLoading(layout, item)
+                }
+            }
+        }
+        compose.onNode(hasText(item.title) and hasAnyAncestor(hasScrollAction()))
+            .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun failedWorkRetainsItsTitleAndBothRecoveryActions() {
+        val item = MediaItem(SiteId.NHENTAI, "book", "", MediaKind.COMIC, "旅行手记")
+        var retries = 0
+        var challenges = 0
+        compose.setContent {
+            RavenTheme(reduceMotion = true) {
+                RavenWorkErrorState(
+                    item = item, title = "需安全验证", message = "验证后可继续浏览",
+                    onRetry = { retries++ }, secondaryActionLabel = "打开安全验证",
+                    onSecondaryActionClick = { challenges++ },
+                )
+            }
+        }
+        compose.onNodeWithText(item.title).assertIsDisplayed()
+        compose.onNodeWithTag("raven_error_retry").performScrollTo().performClick()
+        compose.onNodeWithText("打开安全验证").performScrollTo().performClick()
+        assertEquals(1, retries)
+        assertEquals(1, challenges)
+    }
 
     @Test
     fun phonePosterOccupiesMostOfTheWidthAboveTitle() {

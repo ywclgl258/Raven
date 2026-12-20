@@ -27,4 +27,6 @@
     <string name="novel_no_browser">没有可用的浏览器</string>
     <string name="novel_volume_count">%1$d 卷</string>
     <string name="novel_chapter_count">%1$d 章</string>
+    <string name="novel_dismiss_notice">关闭</string>
+    <string name="novel_refresh_failed">目录更新失败，仍可查看已有内容</string>
 </resources>

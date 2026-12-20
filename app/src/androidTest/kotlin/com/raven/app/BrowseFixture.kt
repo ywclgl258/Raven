@@ -26,7 +26,10 @@ import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.feature.browse.FeedPageSnapshotStore
+import com.raven.app.feature.browse.HomeFeedSnapshotStore
 import com.raven.app.feature.browse.HomeViewModel
+import com.raven.app.feature.browse.SiteFeedPageCache
 import kotlinx.coroutines.runBlocking
 import org.koin.core.context.GlobalContext
 import org.koin.dsl.module
@@ -37,6 +40,7 @@ internal class BrowseFixture(
     displayName: String = "Browse position fixture",
     private val homeFailure: () -> Throwable? = { null },
     private val onSearch: (FeedRequest) -> Unit = {},
+    private val beforeDetail: suspend () -> Unit = {},
 ) : SitePlugin, FeedSource, SearchSource, GallerySource {
     override val descriptor = SiteDescriptor(
         id = siteId,
@@ -70,6 +74,7 @@ internal class BrowseFixture(
     }
 
     override suspend fun loadGalleryDetail(url: String): GalleryDetail {
+        beforeDetail()
         val (prefix, page, index) = url.substringAfterLast('/').split('-')
         return GalleryDetail(item(prefix, page.toInt(), index.toInt(), id), pageCount = 1)
     }
@@ -113,6 +118,13 @@ internal fun withBrowseFixture(
     val originalSettings = runBlocking { preferences.currentSettings() }
     val fixtures = listOf(fixture) + additionalSites
     val fixtureRegistry = SiteRegistry(fixtures)
+    // Keep cache hits within a scenario, but never reuse feeds from a previous fixture run.
+    fun clearFixtureFeeds() = fixtures.forEach { site ->
+        koin.get<HomeFeedSnapshotStore>().clearSite(site.id.value)
+        koin.get<FeedPageSnapshotStore>().clearSite(site.id.value)
+        koin.get<SiteFeedPageCache>().clearSite(site.id)
+    }
+    clearFixtureFeeds()
     koin.loadModules(listOf(module { single { fixtureRegistry } }))
     try {
         runBlocking {
@@ -138,5 +150,6 @@ internal fun withBrowseFixture(
             preferences.tutorials.markTutorialsSeen(originalSettings.seenTutorials)
             if (originalSettings.siteSwitchTutorialSeen) preferences.tutorials.consumeSiteSwitchTutorial()
         }
+        clearFixtureFeeds()
     }
 }

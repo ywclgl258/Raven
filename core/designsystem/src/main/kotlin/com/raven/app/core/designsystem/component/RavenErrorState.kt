@@ -39,6 +39,7 @@ fun RavenErrorState(
     secondaryActionLabel: String? = null,
     onSecondaryActionClick: (() -> Unit)? = null,
     category: RavenErrorCategory? = null,
+    leadingContent: (@Composable (compact: Boolean) -> Unit)? = null,
     supportingAction: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
@@ -47,7 +48,8 @@ fun RavenErrorState(
     val resolvedRetryLabel = if (spec != null && retryLabel == DEFAULT_RETRY_LABEL) spec.primaryActionLabel else retryLabel
     val resolvedSecondary = secondaryActionLabel ?: spec?.secondaryActionLabel
     RavenStatePanel(modifier, "raven_error_state") { compact ->
-        if (!compact) ErrorStatePresence(badgeIcon = spec?.icon)
+        if (leadingContent != null) leadingContent(compact)
+        else if (!compact) ErrorStatePresence(badgeIcon = spec?.icon)
         Text(
             text = resolvedTitle,
             style = MaterialTheme.typography.titleLarge,

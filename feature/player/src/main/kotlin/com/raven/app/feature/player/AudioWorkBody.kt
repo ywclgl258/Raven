@@ -15,7 +15,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
-import com.raven.app.core.designsystem.component.RavenErrorState
+import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
+import com.raven.app.core.designsystem.component.RavenWorkErrorState
 import com.raven.app.core.designsystem.component.RavenWorkDetailLayout
 import com.raven.app.core.designsystem.component.RavenWorkDetailList
 import com.raven.app.core.designsystem.component.RavenWorkLoading
@@ -47,11 +48,11 @@ internal fun AudioWorkBody(
             coverAspectRatio = 1.25f,
             coverContentScale = ContentScale.Fit,
         )
-        ui.loadError != null && ui.detail == null -> RavenErrorState(
+        ui.loadError != null && ui.detail == null -> RavenWorkErrorState(
+            item = ui.placeholderItem,
             title = "无法加载音声作品",
             message = ui.loadError.orEmpty(),
             onRetry = actions.transport.reload,
-            modifier = Modifier.fillMaxSize(),
         )
         else -> BoxWithConstraints(Modifier.fillMaxSize()) {
             val panelLimit = maxHeight * 0.7f
@@ -60,7 +61,7 @@ internal fun AudioWorkBody(
                     ui, actions, layout, onOpenTag, onOpenAuthor, onOpenMedia, onOpenSheet, canDownloadAudio,
                     modifier = Modifier.weight(1f),
                 )
-                AudioPlaybackPanel(
+                if (ui.canControlPlayback) AudioPlaybackPanel(
                     ui = ui,
                     playbackProgress = playbackProgress,
                     actions = AudioPanelActions(
@@ -116,7 +117,9 @@ private fun AudioWorkContent(
             }
         },
         wideBody = {
-            AudioTrackListPane(
+            if (ui.isLoading && !ui.canControlPlayback) {
+                RavenLoadingSkeleton()
+            } else AudioTrackListPane(
                 tracks = ui.tracks,
                 folders = ui.trackFolders,
                 activeIndex = ui.activeTrackIndex,

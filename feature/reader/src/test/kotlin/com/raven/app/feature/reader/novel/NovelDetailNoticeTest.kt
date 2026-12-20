@@ -15,6 +15,7 @@ import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.feature.reader.MainDispatcherRule
 import com.raven.app.feature.reader.ReaderTestHarness
 import com.raven.app.feature.reader.sampleSiteDescriptor
+import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -49,6 +50,32 @@ class NovelDetailNoticeTest {
     private fun fakePlugin(source: NovelSource?) = object : com.raven.app.core.sitespi.SitePlugin {
         override val novelSource = source
         override val descriptor = sampleSiteDescriptor(SiteId.COPYNOVEL, primaryKind = MediaKind.NOVEL)
+    }
+
+    @Test
+    fun failedRefreshKeepsTheCatalogUntilRetrySucceeds() = runTest(mainDispatcherRule.dispatcher) {
+        val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+        var title: String? = "原目录"
+        val source = object : NovelSource {
+            override suspend fun loadNovelDetail(url: String) = NovelDetail(
+                item = MediaItem(SiteId.COPYNOVEL, "overlord", url, MediaKind.NOVEL, title ?: throw IOException("连接中断")),
+                volumes = listOf(NovelVolume(title = "第一卷", id = "v1")),
+            )
+            override suspend fun loadChapterContent(chapterUrl: String): NovelChapterContent = error("详情不应加载正文")
+        }
+        val vm = detailViewModel(harness, "", source)
+        advanceUntilIdle()
+        val original = requireNotNull(vm.uiState.value.detail)
+        title = null
+        vm.load(forceRefresh = true)
+        advanceUntilIdle()
+        assertEquals(original, vm.uiState.value.detail)
+        assertEquals("连接中断", vm.uiState.value.errorMessage)
+        title = "新目录"
+        vm.load(forceRefresh = true)
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.errorMessage)
+        assertEquals(title, vm.uiState.value.detail?.item?.title)
     }
 
     @Test

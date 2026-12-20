@@ -34,7 +34,7 @@ internal fun AudioWorkCover(
     siteId: SiteId,
     title: String,
     isPlaying: Boolean,
-    onToggle: () -> Unit,
+    onToggle: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
@@ -47,6 +47,7 @@ internal fun AudioWorkCover(
         clickLabel = if (isPlaying) "暂停" else "播放",
         modifier = modifier,
     ) {
+        if (onToggle == null) return@RavenWorkCover
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -92,7 +93,7 @@ internal fun AudioWorkOverview(
                 siteId = ui.siteId,
                 title = title,
                 isPlaying = ui.isLoadedWorkActive && ui.playback?.isPlaying == true,
-                onToggle = transport.playPrimaryAction,
+                onToggle = transport.playPrimaryAction.takeIf { ui.canControlPlayback },
             )
         },
         creators = { AudioCreatorChips(ui, onOpenAuthor) },
@@ -100,7 +101,9 @@ internal fun AudioWorkOverview(
             val metadata = remember(item, ui.tracks.size) { buildAudioWorkMetadata(ui) }
             RavenMetadataRow(pills = metadata.pills, details = metadata.details)
         },
-        primaryAction = { AudioPrimaryActionBar(ui, transport.playPrimaryAction, transport.restartFromBeginning) },
+        primaryAction = {
+            AudioPrimaryActionBar(ui, transport.playPrimaryAction, transport.restartFromBeginning, transport.reload)
+        },
         actions = {
             item?.let { AccountActionButton(it) }
             AudioWorkDetailActionBar(ui, canDownloadAudio, onOpenSheet, transport.openLyrics, actions.library.toggleFavorite)

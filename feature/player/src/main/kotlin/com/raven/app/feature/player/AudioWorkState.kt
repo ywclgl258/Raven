@@ -77,6 +77,9 @@ data class AudioWorkUiState(
     val isLoadedWorkActive: Boolean
         get() = matchesPlayback(playback)
 
+    internal val canControlPlayback: Boolean
+        get() = isLoadedWorkActive || tracks.isNotEmpty()
+
     internal fun matchesPlayback(active: AudioPlaybackState?): Boolean {
         if (active == null) return false
         val item = detail?.item

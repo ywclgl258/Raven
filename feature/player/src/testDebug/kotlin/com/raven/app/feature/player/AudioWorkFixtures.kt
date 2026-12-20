@@ -52,13 +52,13 @@ internal fun audioWorkState(
 )
 
 /** Action bundle whose callbacks are all no-ops unless a test records them. */
-internal fun noopAudioWorkActions(): AudioWorkActions = AudioWorkActions(
+internal fun noopAudioWorkActions(onReload: () -> Unit = {}): AudioWorkActions = AudioWorkActions(
     transport = AudioWorkTransportActions(
         advanceQueue = {},
         playPrimaryAction = {},
         restartFromBeginning = {},
         selectTrack = {},
-        reload = {},
+        reload = onReload,
         seekTo = {},
         seekBy = {},
         skipToPreviousTrack = {},

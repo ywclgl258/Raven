@@ -30,9 +30,15 @@ import com.raven.app.core.designsystem.component.RavenHeroSkeleton
 import com.raven.app.core.designsystem.component.RavenSearchResultSkeleton
 import com.raven.app.core.designsystem.component.RavenSettingsSkeleton
 import com.raven.app.core.designsystem.component.RavenShelfSkeleton
+import com.raven.app.core.designsystem.component.RavenWorkDetailScaffold
+import com.raven.app.core.designsystem.component.RavenWorkErrorState
+import com.raven.app.core.designsystem.component.RavenWorkLoading
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenTheme
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.ThemeMode
 import org.junit.Rule
 import org.junit.Test
@@ -167,6 +173,32 @@ class RavenDesignSystemV31ScreenshotTest {
         SelectionControlsAndTabsFixture()
     }
 
+    private val preview = MediaItem(SiteId.LINOVELIB, "demo", "", MediaKind.NOVEL, "云海列车 · 春日旅行手记")
+
+    @Test
+    fun workLoadingPhone() = captureBoard(
+        "ds-work-loading-phone", heightDp = 760, padded = false, advanceClockMs = RAVEN_SKELETON_DELAY_MS + 100,
+    ) {
+        RavenWorkDetailScaffold(preview, onBack = {}) { RavenWorkLoading(it, preview) }
+    }
+
+    @Test
+    fun workLoadingWide() = captureBoard(
+        "ds-work-loading-wide", widthDp = 960, heightDp = 620, themeMode = ThemeMode.LIGHT,
+        padded = false, advanceClockMs = RAVEN_SKELETON_DELAY_MS + 100,
+    ) {
+        RavenWorkDetailScaffold(preview, onBack = {}) { RavenWorkLoading(it, preview) }
+    }
+
+    @Test
+    fun workErrorLargeText() = captureBoard(
+        "ds-work-error-large", widthDp = 320, heightDp = 640, fontScale = 2f, padded = false,
+    ) {
+        RavenWorkDetailScaffold(preview, onBack = {}) {
+            RavenWorkErrorState(preview, "无法打开轻小说", "网络连接已断开，请检查网络后重试。", onRetry = {})
+        }
+    }
+
     private fun captureBoard(
         name: String,
         widthDp: Int = 360,
@@ -209,6 +241,7 @@ class RavenDesignSystemV31ScreenshotTest {
             }
 
             if (advanceClockMs > 0L) {
+                compose.waitForIdle()
                 compose.mainClock.advanceTimeBy(advanceClockMs)
                 compose.waitForIdle()
             }

@@ -100,7 +100,8 @@ class AudioWorkViewModel internal constructor(
         session?.takeIf { it.token == route.queueToken && it.currentItem?.id == route.mediaId && it.currentItem?.siteId == siteId }
     } ?: flowOf(null)
 
-    internal val contentState = MutableStateFlow(AudioWorkUiState(route = route))
+    internal val maskedRoute get() = route.copy(url = "", title = "", coverUrl = "")
+    internal val contentState = MutableStateFlow(AudioWorkUiState(route = if (privateLibrary == null) route else maskedRoute))
     internal val downloads = AudioWorkDownloads(siteId, siteRegistry, viewModelScope, dispatchers.io) {
         contentState.value.detail?.takeIf {
             privateLibrary == null || privateLibrary.snapshot()?.allowsMedia(siteId, route.mediaId) == true
@@ -225,10 +226,7 @@ class AudioWorkViewModel internal constructor(
         }
     }
 
-    fun reload() {
-        contentState.update { it.copy(isLoading = true, loadError = null) }
-        loadContent(forceRefresh = true)
-    }
+    fun reload() = loadContent(forceRefresh = true)
 
     companion object {
         internal const val TRACK_QUALITY_PREFIX: String = "track:"

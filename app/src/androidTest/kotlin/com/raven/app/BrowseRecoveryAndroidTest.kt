@@ -5,7 +5,10 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -32,6 +35,8 @@ import com.raven.app.core.network.SiteHttpErrorMapper
 import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -46,6 +51,41 @@ class BrowseRecoveryAndroidTest {
 
     @get:Rule
     val rules: RuleChain = RuleChain.outerRule(GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)).around(compose)
+
+    @Test
+    fun detailKeepsItsTitleThroughFailureAndReopensWithoutRefetching() {
+        val calls = AtomicInteger()
+        val release = CompletableDeferred<Unit>()
+        // A unique fixture site guarantees a cold open without clearing any user cache.
+        val fixture = BrowseFixture(
+            siteId = SiteId.of("detail-retry-${System.nanoTime()}"),
+            beforeDetail = {
+                if (calls.incrementAndGet() == 1) {
+                    release.await()
+                    throw UnknownHostException("fixture.invalid")
+                }
+            },
+        )
+        withBrowseFixture(fixture = fixture) { scenario ->
+            val title = "Home 1:1"
+            await(compose.onNodeWithText(title)).performClick()
+            awaitTag("gallery_detail_screen")
+            compose.waitUntil(15_000) { calls.get() == 1 }
+            val bodyTitle = compose.onNode(hasText(title) and hasAnyAncestor(hasScrollAction()))
+            bodyTitle.performScrollTo().assertIsDisplayed()
+            release.complete(Unit)
+            awaitTag("raven_error_state")
+            compose.onNodeWithText(title).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("raven_error_retry").performScrollTo().performClick()
+            awaitTag("gallery_action_more")
+            assertEquals(2, calls.get())
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            awaitTag("gallery_masonry_grid")
+            await(compose.onNodeWithText(title)).performClick()
+            awaitTag("gallery_action_more")
+            assertEquals(2, calls.get())
+        }
+    }
 
     @Test
     fun homeConnectionActionsOpenDownloadsAndRetryWithoutDiscardingLoadedWorks() {

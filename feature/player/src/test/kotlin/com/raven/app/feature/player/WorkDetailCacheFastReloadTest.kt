@@ -1,5 +1,8 @@
 package com.raven.app.feature.player
 
+import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.dao.PrivateLibraryDao
+import com.raven.app.core.database.dao.PrivateLibraryIdentity
 import com.raven.app.core.model.ExternalPlayerLink
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -16,6 +19,7 @@ import com.raven.app.core.sitespi.VideoSource
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -197,6 +201,43 @@ class WorkDetailCacheFastReloadTest {
         assertFalse(vm.localState.value.ui.isLoadingDetail)
         assertEquals("离线缓存元数据", vm.localState.value.ui.detail?.description)
         assertNotNull(vm.localState.value.ui.loadError)
+    }
+
+    @Test
+    fun lockedAudioHidesThePreviewAndOnlyFetchesAfterUnlock() = runTest(main.dispatcher) {
+        val harness = PlayerTestHarness(main.dispatcher)
+        val item = sampleVideoItem(id = "hidden").copy(kind = MediaKind.AUDIO)
+        val hidden = listOf(PrivateLibraryIdentity(item.siteId.value, item.id))
+        val dao = object : PrivateLibraryDao {
+            override fun observeHiddenLibrary() = flowOf(hidden)
+            override suspend fun readHiddenLibrary() = hidden
+        }
+        val access = PrivateLibraryAccess(harness.settingsDataStore, dao, backgroundScope)
+        val plugin = FakeVideoSitePlugin(
+            descriptor = sampleVideoDescriptor(item.siteId).copy(primaryKind = MediaKind.AUDIO),
+            detailHandler = { VideoDetail(item, streams = sampleStreams("private")) },
+        )
+        val route = RavenRoute.AudioWork(item.siteId.value, item.id, item.url, item.title, item.coverUrl)
+        val vm = AudioWorkViewModel(
+            route, SiteRegistry(listOf(plugin)), FakeAudioWorkPlaybackPort(), harness.dispatchers,
+            AudioWorkRepositories(privateLibrary = access),
+        )
+        assertNull(vm.structuralUiState.value.placeholderItem)
+        runCurrent()
+        assertNotNull(vm.contentState.value.loadError)
+        assertNull(vm.contentState.value.placeholderItem)
+        assertTrue(plugin.detailRequests.isEmpty())
+
+        access.unlock()
+        vm.reload()
+        advanceUntilIdle()
+        assertEquals(item, vm.contentState.value.detail?.item)
+        access.lock()
+        vm.reload()
+        advanceUntilIdle()
+        assertNull(vm.contentState.value.detail)
+        assertNull(vm.contentState.value.placeholderItem)
+        assertEquals(1, plugin.detailRequests.size)
     }
 
     @Test

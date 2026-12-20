@@ -25,4 +25,5 @@
     <string name="player_open_local_library">Open local imports</string>
     <string name="player_retry_restored_video">Retry after restoring</string>
     <string name="player_account_watch_later_origin">来自 %1$s 原站稍后再看 · 本地操作不会同步</string>
+    <string name="audio_loading_tracks">Loading tracks…</string>
 </resources>

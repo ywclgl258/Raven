@@ -33,12 +33,13 @@ internal fun AudioWorkViewModel.loadContent(forceRefresh: Boolean = false) {
     loadJob?.cancel()
     loadJob = viewModelScope.launch {
         try {
-            if (privateLibrary?.snapshot()?.allowsMedia(siteId, route.mediaId) == false) {
-                contentState.update {
-                    it.copy(isLoading = false, loadError = "请先解锁私密空间后查看该音声作品")
-                }
+            if (privateLibrary?.current()?.allowsMedia(siteId, route.mediaId) == false) {
+                contentState.value = AudioWorkUiState(
+                    route = maskedRoute, isLoading = false, loadError = "请先解锁私密空间后查看该音声作品",
+                )
                 return@launch
             }
+            contentState.update { it.copy(route = route, isLoading = true, loadError = null) }
             val plugin = siteRegistry.get(siteId)
             launch(dispatchers.io) {
                 val layout = plugin?.workFeatures()?.layout

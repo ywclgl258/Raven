@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenCompactActionPill
 import com.raven.app.core.designsystem.component.RavenCompactBanner
 import com.raven.app.core.designsystem.component.RavenDetailActionBar
@@ -26,7 +28,19 @@ internal fun AudioPrimaryActionBar(
     ui: AudioWorkUiState,
     onPrimaryPlayPause: () -> Unit,
     onRestartFromBeginning: () -> Unit,
+    onReload: () -> Unit,
 ) {
+    if (!ui.canControlPlayback && ui.isLoading) {
+        RavenCompactBanner(
+            message = stringResource(R.string.audio_loading_tracks),
+            trailing = { RavenCircularProgress(size = 20.dp) },
+        )
+        return
+    }
+    if (!ui.canControlPlayback && ui.loadError != null) {
+        AudioInlineErrorBanner(message = ui.loadError, onRetry = onReload)
+        return
+    }
     val hasStreams = ui.tracks.isNotEmpty()
     val isActive = ui.isLoadedWorkActive
     val isPlaying = isActive && (ui.playback?.isPlaying == true)
@@ -60,7 +74,7 @@ internal fun AudioPrimaryActionBar(
         RavenWorkPrimaryAction(
             text = primaryText,
             onClick = onPrimaryPlayPause,
-            enabled = hasStreams || isActive,
+            enabled = ui.canControlPlayback,
             active = isPlaying,
             icon = if (isPlaying) RavenIcons.Filled.Pause else RavenIcons.Filled.PlayArrow,
             secondary = restart,

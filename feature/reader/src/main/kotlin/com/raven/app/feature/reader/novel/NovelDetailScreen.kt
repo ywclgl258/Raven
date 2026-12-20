@@ -1,7 +1,6 @@
 package com.raven.app.feature.reader.novel
 
 import android.content.Intent
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,7 +15,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenButtonSize
-import com.raven.app.core.designsystem.component.RavenErrorState
+import com.raven.app.core.designsystem.component.RavenCompactBanner
+import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.component.RavenWorkErrorState
 import com.raven.app.core.designsystem.component.RavenInlineBanner
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenWorkDetailLayout
@@ -33,6 +34,31 @@ import com.raven.app.core.model.WorkLayout
 import com.raven.app.feature.reader.R
 import com.raven.app.feature.reader.WorkCommentsAction
 import com.raven.app.feature.reader.launchExternalIntent
+
+@Composable
+private fun NovelDetailNotice(ui: NovelDetailUiState, onRetry: () -> Unit, onDismiss: () -> Unit) {
+    val padding = Modifier.padding(horizontal = RavenSpacing.ScreenHorizontal, vertical = RavenSpacing.Tight)
+    if (ui.actionMessage != null) {
+        RavenInlineBanner(
+            message = ui.actionMessage,
+            modifier = padding,
+            action = { RavenTextButton(text = stringResource(R.string.novel_dismiss_notice), onClick = onDismiss, size = RavenButtonSize.Small) },
+        )
+    } else if (ui.detail != null && ui.errorMessage != null) {
+        RavenCompactBanner(
+            message = stringResource(R.string.novel_refresh_failed),
+            tone = RavenStatusTone.WARNING,
+            modifier = padding,
+            trailing = {
+                RavenTextButton(
+                    text = stringResource(com.raven.app.core.designsystem.R.string.raven_retry),
+                    onClick = onRetry,
+                    size = RavenButtonSize.Small,
+                )
+            },
+        )
+    }
+}
 
 @Composable
 fun NovelDetailScreen(
@@ -55,22 +81,18 @@ fun NovelDetailScreen(
         onBack = onBack,
         actions = { if (detail != null) WorkCommentsAction(work) },
         notice = {
-            uiState.actionMessage?.let { msg ->
-                RavenInlineBanner(
-                    message = msg,
-                    modifier = Modifier.padding(horizontal = RavenSpacing.ScreenHorizontal, vertical = RavenSpacing.Tight),
-                    action = { RavenTextButton(text = "关闭", onClick = viewModel::clearMessage, size = RavenButtonSize.Small) },
-                )
-            }
+            NovelDetailNotice(
+                uiState, onRetry = { viewModel.load(forceRefresh = true) }, onDismiss = viewModel::clearMessage,
+            )
         },
     ) { layout ->
         when {
             uiState.isLoading && detail == null -> RavenWorkLoading(layout, placeholderItem = viewModel.placeholderItem)
-            uiState.errorMessage != null && detail == null -> RavenErrorState(
+            uiState.errorMessage != null && detail == null -> RavenWorkErrorState(
+                item = viewModel.placeholderItem,
                 title = "无法打开轻小说",
                 message = uiState.errorMessage ?: "请稍后重试",
                 onRetry = { viewModel.load(forceRefresh = true) },
-                modifier = Modifier.fillMaxSize(),
             )
             detail != null -> NovelDetailBody(
                 detail, uiState, layout,
