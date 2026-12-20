@@ -11,6 +11,8 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SiteHttpResponse
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -122,8 +124,12 @@ class HitomiSitePluginTest {
 
         val plugin = HitomiSitePlugin(http)
 
-        // Page 1 requests Range: bytes=0-47, skips deleted gallery 990 gracefully
-        val page1 = plugin.feedSource.loadFeed(FeedRequest(SiteId.HITOMI, page = 1))
+        // Show the first metadata batch before the full page, using the same requests.
+        val (preview, home) = plugin.feedSource.homeUpdates(ComicLanguage.ALL).take(2).toList()
+        assertEquals(null, preview.primaryFeedPage)
+        val page1 = requireNotNull(home.primaryFeedPage)
+        assertEquals(page1.items.take(3), preview.sections.single().items)
+        assertEquals(12, http.recordedRequests.count { "/galleries/" in it.url })
         val firstRangeReq = http.recordedRequests.first { it.url.endsWith("index-all.nozomi") }
         assertEquals("bytes=0-47", firstRangeReq.rangeHeader)
         assertEquals(2, page1.totalPages)

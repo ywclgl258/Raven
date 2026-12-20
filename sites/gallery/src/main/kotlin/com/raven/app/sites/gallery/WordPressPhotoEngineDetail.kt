@@ -38,7 +38,11 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
         )
     }
 
-    val sizes = config.indexedPageSizes?.invoke(firstDoc, title, firstExtracted.images.size)
+    val sizes = config.indexedPageSizes?.invoke(firstDoc, title, firstExtracted.images.size)?.takeIf { index ->
+        val linkedPages = detailParser.extractContentPageCount(firstDoc)
+        linkedPages == index.size ||
+            (linkedPages == index.size + 1 && loadRequiredPage(canonical, linkedPages).images.isEmpty())
+    }
     val contentPageCount = sizes?.size ?: validateContentPageCount(firstDoc, canonical)
     val pages = when {
         sizes != null -> PhotoPageAddress.buildPages(

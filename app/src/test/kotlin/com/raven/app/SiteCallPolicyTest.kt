@@ -2,17 +2,22 @@ package com.raven.app
 
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.sitespi.CommentAction
 import com.raven.app.core.sitespi.CommentCommand
 import com.raven.app.core.sitespi.CopyAppProtocol
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.WorkDeclaration
+import java.io.EOFException
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -31,6 +36,48 @@ class SiteCallPolicyTest {
         "https://api.demo.example/login", site.id, SiteHttpMethod.POST, SiteRequestKind.API,
         body = """{"user":"demo","password":"${input.marker}"}""".encodeToByteArray(), contentType = "application/json",
     )
+
+    @Test fun onlyFirstAnonymousVideoPageCanRecoverWithinOriginalBudget() = runTest {
+        val policy = SiteCallPolicy(site, operation = "video")
+        val page = policy.authorize(SiteHttpRequest("https://demo.example/item"))
+        val http = InterruptedClient()
+        assertEquals(200, policy.execute(http, page).code)
+        assertEquals(listOf(page, page), http.requests)
+        repeat(policy.requestLimit - 2) { policy.execute(http, page) }
+        val exhausted = runCatching { policy.execute(http, page) }.exceptionOrNull()
+        assertTrue(exhausted is IllegalArgumentException)
+        assertEquals(policy.requestLimit, http.requests.size)
+    }
+
+    @Test fun noReplayForSessionSubmissionOrRepeatedFailure() = runTest {
+        val page = SiteHttpRequest("https://demo.example/item")
+        val reads = listOf(
+            SiteCallPolicy(site, operation = "feed") to page,
+            SiteCallPolicy(site, accountEpoch = 3, operation = "video") to page.copy(sessionScope = RequestSessionScope.SITE),
+            SiteCallPolicy(site, operation = "video") to request,
+            SiteCallPolicy(site, operation = "video") to page.copy(rangeHeader = "bytes=0-15"),
+        )
+        for ((policy, read) in reads) {
+            val http = InterruptedClient()
+            val error = runCatching { policy.execute(http, policy.authorize(read)) }.exceptionOrNull()
+            assertTrue(error is SiteException.Network)
+            assertEquals(1, http.requests.size)
+        }
+        val video = SiteCallPolicy(site, operation = "video")
+        val offline = InterruptedClient(failures = 3)
+        val error = runCatching { video.execute(offline, video.authorize(page)) }.exceptionOrNull()
+        assertTrue(error is SiteException.Network)
+        assertEquals(2, offline.requests.size)
+    }
+
+    private class InterruptedClient(private val failures: Int = 1) : HttpClientAdapter {
+        val requests = mutableListOf<SiteHttpRequest>()
+        override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
+            requests += request
+            if (requests.size <= failures) throw SiteException.Network("interrupted", request.siteId, EOFException())
+            return SiteHttpResponse(code = 200, finalUrl = request.url)
+        }
+    }
 
     @Test fun passwordOnlyMaterializesInsideAnApprovedPost() {
         val policy = SiteCallPolicy(site, accountEpoch = 7, login = input)

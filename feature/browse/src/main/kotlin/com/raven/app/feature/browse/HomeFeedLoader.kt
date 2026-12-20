@@ -64,7 +64,12 @@ internal data class HomeFeedLoadState(
     val nextCursor: String? = null,
     val hasMore: Boolean = false,
     val fromCache: Boolean = false,
+    val awaitingPrimaryPage: Boolean = false,
 )
+
+private val HomeFeed.isSectionPreview: Boolean
+    get() = primaryFeedPage == null && primaryFeedRequest != null &&
+        sections.singleOrNull()?.seeAllRequest == primaryFeedRequest
 
 private fun HomeFeedLoadState.canRetain(plugin: SitePlugin?): Boolean {
     if (plugin == null || plugin.authProvider.requiresAuthGate || isLoading || authGateRequired || errorMessage != null) return false
@@ -131,7 +136,9 @@ internal class HomeFeedLoader(
         val current = state.value
         val previous = current.loadedKey
         if (previous == key) {
-            if (current.isLoading && loadJob?.isActive != true) load(key, isRefresh = false)
+            if ((current.isLoading || current.awaitingPrimaryPage) && loadJob?.isActive != true) {
+                load(key, isRefresh = current.awaitingPrimaryPage)
+            }
             return
         }
         stop()
@@ -140,6 +147,7 @@ internal class HomeFeedLoader(
         if (restored != null) {
             unverifiedSnapshotKey = null
             state.value = restored
+            if (restored.awaitingPrimaryPage) load(key, isRefresh = true)
         } else {
             load(key, isRefresh = false)
         }
@@ -198,11 +206,10 @@ internal class HomeFeedLoader(
                 if (key.incognito && snapshotStore != null) {
                     withContext(dispatchers.io) { snapshotStore.clearSite(siteId.value) }
                 }
-                val isPublicVisible = isSitePubliclyVisible(siteId)
                 val hasAccountSession = hasActiveAccountSession(plugin, sessionStore, dispatchers.io)
                 if (!isRefresh && snapshotStore != null && !key.incognito) {
                     val snapshot = withContext(dispatchers.io) {
-                        snapshotStore.read(key, plugin, isPublicVisible, hasAccountSession)
+                        snapshotStore.read(key, plugin, isSitePubliclyVisible(siteId), hasAccountSession)
                     }
                     ensureActive()
                     if (!isCurrent(generation, key, plugin)) return@launch
@@ -221,25 +228,27 @@ internal class HomeFeedLoader(
                     .collect { home ->
                         ensureActive()
                         if (!isCurrent(generation, key, plugin)) return@collect
+                        latestHome = home
                         val previousStage = if (stageIndex > 0) state.value.takeIf { it.loadedKey == key } else null
+                        val preview = home.isSectionPreview
+                        if (preview && (showingSnapshot || isRefresh)) return@collect
                         val projected = projectHomeFeed(initial, plugin, access, key, home, previousStage)
                         unverifiedSnapshotKey = null
                         showingSnapshot = false
-                        state.value = projected
-                        latestHome = home
+                        state.value = if (preview) projected.copy(awaitingPrimaryPage = true) else projected
                         stageIndex++
                     }
 
                 ensureActive()
                 if (!isCurrent(generation, key, plugin)) return@launch
-                retainCurrentIfEligible(state.value)
                 val finalHome = latestHome
-                if (snapshotStore != null && finalHome != null && !key.incognito) {
-                    val currentAccountSession = hasAccountSession || hasActiveAccountSession(plugin, sessionStore, dispatchers.io)
-                    withContext(dispatchers.io) {
-                        snapshotStore.write(key, plugin, finalHome, isSitePubliclyVisible(siteId), currentAccountSession)
-                    }
+                if (finalHome?.isSectionPreview == true) {
+                    // A section-only source may complete without a separate paginated stage.
+                    unverifiedSnapshotKey = null
+                    state.value = projectHomeFeed(initial, plugin, access, key, finalHome, previousStage = null)
                 }
+                retainCurrentIfEligible(state.value)
+                saveSnapshot(key, plugin, finalHome, hasAccountSession)
             } catch (error: CancellationException) {
                 if (generation == requestGeneration) state.update { it.copy(isLoading = false, isRefreshing = false) }
                 throw error
@@ -261,6 +270,14 @@ internal class HomeFeedLoader(
                     )
                 }
             }
+        }
+    }
+
+    private suspend fun saveSnapshot(key: HomeFeedKey, plugin: SitePlugin, home: HomeFeed?, hadAccountSession: Boolean) {
+        if (snapshotStore == null || home == null || key.incognito) return
+        val hasSession = hadAccountSession || hasActiveAccountSession(plugin, sessionStore, dispatchers.io)
+        withContext(dispatchers.io) {
+            snapshotStore.write(key, plugin, home, isSitePubliclyVisible(key.siteId), hasSession)
         }
     }
 

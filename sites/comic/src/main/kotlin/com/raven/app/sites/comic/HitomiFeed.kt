@@ -23,6 +23,7 @@ internal suspend fun HitomiSitePlugin.executeFeed(
     request: FeedRequest,
     excludeTags: List<String> = emptyList(),
     previewSize: Int = HitomiSitePlugin.PAGE_SIZE,
+    onPreview: (suspend (FeedPage) -> Unit)? = null,
 ): FeedPage = coroutineScope {
     if (request.page !in 1..HitomiSitePlugin.MAX_PAGE) {
         throw SiteException.ParseError("页码无效：${request.page}", siteId = SiteId.HITOMI)
@@ -63,7 +64,7 @@ internal suspend fun HitomiSitePlugin.executeFeed(
     }
     val routingDeferred = async { fetchRouting(forceRefresh = false) }
     val permits = Semaphore(HitomiSitePlugin.CONCURRENT_METADATA_PERMITS)
-    val infos = targetIds.map { id ->
+    val pending = targetIds.map { id ->
         async {
             permits.withPermit {
                 try {
@@ -77,9 +78,19 @@ internal suspend fun HitomiSitePlugin.executeFeed(
                 }
             }
         }
-    }.awaitAll()
+    }
     val routing = routingDeferred.await()
-    val cards = infos.mapNotNull { info -> info?.let { parseGallerySummary(it, routing) } }
+    suspend fun cards(range: IntRange) = pending.slice(range).awaitAll().mapNotNull { info ->
+        info?.let { parseGallerySummary(it, routing) }
+    }
+    val batch = HitomiSitePlugin.CONCURRENT_METADATA_PERMITS
+    val cards = if (onPreview != null && pending.size > batch) {
+        val first = cards(0 until batch)
+        if (first.isNotEmpty()) onPreview(FeedPage(first))
+        first + cards(batch until pending.size)
+    } else {
+        cards(pending.indices)
+    }
 
     FeedPage(
         items = cards,

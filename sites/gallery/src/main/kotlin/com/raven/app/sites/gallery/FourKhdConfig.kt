@@ -131,15 +131,16 @@ internal fun buildFourKhdConfig(): PhotoSiteConfig = PhotoSiteConfig(
     sortsForRequest = ::supportedSortsFor,
 )
 
-// Larger sets exceed the isolated parser's 12-request budget. Only index a verified run of pages.
+// Index only contiguous, same-album links. Some exact multiples of 20 include an empty final page.
 private fun fourKhdPageSizes(doc: Document, title: String, firstSize: Int): List<Int>? {
     if (firstSize != PHOTOS_PER_PAGE) return null
     val total = WordPressPhotoCardParser.extractPhotoCountFromTitle(title)?.takeIf { it in 1..10_000 } ?: return null
     val count = (total - 1) / PHOTOS_PER_PAGE + 1
-    if (count <= 12) return null
     val canonical = postRule.canonicalUrl(doc.location(), DESCRIPTOR) ?: return null
     val links = doc.select(PAGE_SELECTOR)
-    if (links.size != count || !links[0].hasClass("current")) return null
+    val possibleFooter = total % PHOTOS_PER_PAGE == 0 && links.size == count + 1
+    if (links.size != count && !possibleFooter) return null
+    if (!links[0].hasClass("current")) return null
     val valid = links.withIndex().all { (index, node) ->
         val page = index + 1
         val href = node.selectFirst("a[href]")?.absUrl("href").orEmpty()

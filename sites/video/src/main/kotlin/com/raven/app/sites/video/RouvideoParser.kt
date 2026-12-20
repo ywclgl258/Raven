@@ -19,6 +19,7 @@ internal object RouvideoParser {
         doc.select("a[href^='/v/']")
             .mapNotNull { parseCard(it, baseUrl) }
             .distinctBy { it.id }
+            .ifEmpty { RouvideoCatalog.cards(doc, baseUrl) }
 
     private fun parseCard(anchor: Element, baseUrl: String): MediaItem? {
         val canonical = RouvideoRoutes.canonicalVideoUrl(anchor.attr("href"), baseUrl) ?: return null
@@ -73,12 +74,15 @@ internal object RouvideoParser {
         evInfo: EvPlaybackInfo?,
     ): VideoDetail {
         val id = canonicalUrl.substringAfterLast('/')
+        val metadata = RouvideoCatalog.detail(doc, baseUrl, id)
         val jsonLd = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)
         val heading = HtmlUrlCleaner.cleanText(doc.selectFirst("h1")?.text().orEmpty())
             .ifBlank { HtmlUrlCleaner.cleanText(doc.selectFirst("meta[property=og:title]")?.attr("content").orEmpty()) }
+            .ifBlank { metadata?.title.orEmpty() }
             .ifBlank { jsonLd?.title.orEmpty() }
         val poster = doc.selectFirst("meta[property=og:image]")?.attr("content").orEmpty()
             .ifBlank { evInfo?.posterUrl.orEmpty() }
+            .ifBlank { metadata?.coverUrl.orEmpty() }
             .ifBlank { jsonLd?.thumbnailUrl.orEmpty() }
         val durationRaw = doc.selectFirst("meta[property=og:video:duration]")?.attr("content").orEmpty()
         val detailSpans = doc.select("span, time")
@@ -89,12 +93,12 @@ internal object RouvideoParser {
             ?: evInfo?.durationSeconds
             ?: detailSpans.firstOrNull { RouvideoModels.chineseDurationCheck.containsMatchIn(it) || RouvideoModels.clockDurationCheck.containsMatchIn(it) }
                 ?.let(VideoSiteSupport::parseDurationSeconds)
-            ?: jsonLd?.durationSeconds
+            ?: metadata?.durationSeconds ?: jsonLd?.durationSeconds
         val views = evInfo?.views
             ?: detailSpans.firstOrNull {
                 it.contains("次觀看", ignoreCase = true) || it.contains("次观看", ignoreCase = true)
             }?.let(VideoSiteSupport::parseCount)
-            ?: jsonLd?.views
+            ?: metadata?.views ?: jsonLd?.views
         val dateLabel = evInfo?.dateLabel
             ?: VideoSiteSupport.extractDateLabel(
                 doc.selectFirst("meta[property=video:release_date], meta[property=article:published_time]")
@@ -106,7 +110,7 @@ internal object RouvideoParser {
                             VideoSiteSupport.extractDateLabel(it) != null
                     },
             )
-            ?: jsonLd?.uploadDate
+            ?: metadata?.dateLabel ?: jsonLd?.uploadDate
         val description = HtmlUrlCleaner.cleanText(
             doc.selectFirst("meta[property=og:description]")?.attr("content").orEmpty(),
         ).ifBlank { jsonLd?.description.orEmpty() }

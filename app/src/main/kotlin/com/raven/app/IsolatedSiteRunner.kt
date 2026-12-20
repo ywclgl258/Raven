@@ -447,7 +447,7 @@ internal class IsolatedSiteRunner(
         val submitted = mutableSetOf<String>()
         var authorized = false
         var budget = 12 * 1024 * 1024
-        val requestLimit = if (spec.site.id.isLive && spec.operation in setOf("home", "feed", "search")) 24 else 12
+        val requestLimit = spec.policy.requestLimit
         repeat(requestLimit + 1) { count ->
             val kind = input.readUTF()
             SiteWireOutcome.errorFor(kind, spec.site.id, spec.operation)?.let { throw it }

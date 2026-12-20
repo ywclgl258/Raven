@@ -73,6 +73,7 @@ internal object RouvideoRoutes {
     }
 
     fun totalPages(doc: Document, currentPage: Int): Int {
+        RouvideoCatalog.pages(doc)?.let { return it.coerceAtLeast(currentPage) }
         val site = RouvideoSitePlugin.DESCRIPTOR
         val current = site.pageUriOrNull(doc.location()) ?: return currentPage
         val filters = VideoSiteSupport.parseQueryParams(current) - "page"
@@ -99,12 +100,12 @@ internal object RouvideoRoutes {
         return html.contains("href=\"/v/") || html.contains("href='/v/") ||
             html.contains("/s/") || html.contains("/cat") ||
             html.contains("tag=") || html.contains("rou.video/v/") ||
-            emptyMarkers.any { html.contains(it, ignoreCase = true) }
+            RouvideoCatalog.recognizes(html) || emptyMarkers.any { html.contains(it, ignoreCase = true) }
     }
 
     fun looksEmpty(doc: Document): Boolean {
         if (RouvideoParser.parseCards(doc, RouvideoSitePlugin.BASE_URL).isNotEmpty()) return false
         val text = doc.text()
-        return emptyMarkers.any { text.contains(it, ignoreCase = true) }
+        return RouvideoCatalog.isEmpty(doc) || emptyMarkers.any { text.contains(it, ignoreCase = true) }
     }
 }

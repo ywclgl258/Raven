@@ -25,6 +25,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -123,6 +124,7 @@ class HomeSpeedOptimizationsTest {
     fun `progressive homeUpdates renders primary feed immediately while secondary shelf finishes in flight`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+            val releasePage = CompletableDeferred<Unit>()
             val releaseRanking = CompletableDeferred<FeedPage>()
             val progressiveSite = object : SitePlugin {
                 override val descriptor = SiteDescriptor(
@@ -158,7 +160,13 @@ class HomeSpeedOptimizationsTest {
                                     primaryFeedRequest = FeedRequest(SiteId.HANIME1, section = "recent"),
                                 )
                             },
-                        )
+                        ).onStart {
+                            val request = FeedRequest(SiteId.HANIME1, section = "recent")
+                            val items = listOf(sampleMediaItem(SiteId.HANIME1, "preview", MediaKind.VIDEO))
+                            val section = FeedSection("recent", "最新", items = items, seeAllRequest = request)
+                            emit(HomeFeed(SiteId.HANIME1, sections = listOf(section), primaryFeedRequest = request))
+                            releasePage.await()
+                        }
 
                     override suspend fun loadFeed(request: FeedRequest): FeedPage = FeedPage(
                         items = listOf(sampleMediaItem(SiteId.HANIME1, "p-${request.page}", MediaKind.VIDEO)),
@@ -168,8 +176,12 @@ class HomeSpeedOptimizationsTest {
             }
 
             harness.preferencesRepository.sites.selectActiveSiteAndRecordOpen(SiteId.HANIME1)
+            val other = FakeSitePlugin(
+                descriptor = progressiveSite.descriptor.copy(id = SiteId.MISSAV, defaultHost = "missav.ws"),
+                homeHandler = { HomeFeed(SiteId.MISSAV) },
+            )
             val vm = HomeViewModel(
-                siteRegistry = SiteRegistry(listOf(progressiveSite)),
+                siteRegistry = SiteRegistry(listOf(progressiveSite, other)),
                 preferencesRepository = harness.preferencesRepository,
                 historyRepository = harness.historyRepository,
                 favoriteRepository = harness.favoriteRepository,
@@ -180,7 +192,19 @@ class HomeSpeedOptimizationsTest {
 
             vm.uiState.test {
                 advanceUntilIdle()
-                // Stage 1 is already rendered (`isLoading == false`) BEFORE secondary ranking completes!
+                assertEquals("preview", expectMostRecentItem().primaryItems.single().id)
+                harness.preferencesRepository.sites.setActiveSiteId(SiteId.MISSAV)
+                advanceUntilIdle()
+                assertEquals(SiteId.MISSAV, expectMostRecentItem().activeSite?.id)
+
+                // An interrupted preview must not be restored as a finished page.
+                harness.preferencesRepository.sites.setActiveSiteId(SiteId.HANIME1)
+                advanceUntilIdle()
+                val restored = expectMostRecentItem()
+                assertEquals("preview", restored.primaryItems.single().id)
+                assertTrue(restored.isRefreshing)
+                releasePage.complete(Unit)
+                advanceUntilIdle()
                 val stage1 = expectMostRecentItem()
                 assertFalse(stage1.isLoading)
                 assertEquals(listOf("p-1"), stage1.primaryItems.map { it.id })

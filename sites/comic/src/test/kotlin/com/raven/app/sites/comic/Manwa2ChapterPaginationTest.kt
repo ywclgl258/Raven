@@ -8,16 +8,20 @@ import org.junit.Test
 class Manwa2ChapterPaginationTest {
     @Test
     fun migratedCataloguePinsTheApprovedDestinationBeforePost() = runTest {
-        val http = FakeHttpClientAdapter()
-        http.onMatch({ it.url == "https://manwauu.cc/cate?page=1" }) {
-            FakeHttpClientAdapter.htmlResponse("https://www.manwacs.cc/cate?page=1", "<html></html>")
+        for (host in listOf("www.manwacx.cc", "www.manwacs.cc")) {
+            val http = FakeHttpClientAdapter()
+            http.onMatch({ it.url == "https://manwauu.cc/cate?page=1" }) {
+                FakeHttpClientAdapter.htmlResponse("https://$host/cate?page=1", "<html></html>")
+            }
+            val plugin = Manwa2SitePlugin(http)
+            assertEquals(host, plugin.resolveActualHost())
+            assertEquals(host, plugin.resolveActualHost())
+            assertEquals(1, http.recordedRequests.size)
+            assertEquals(false, plugin.descriptor.matchesHost("$host.example.org"))
+            val headers = plugin.apiHeaders(host)
+            assertEquals(null, headers["Authorization"])
+            assertEquals(null, headers["Cookie"])
         }
-        val plugin = Manwa2SitePlugin(http)
-        assertEquals("www.manwacs.cc", plugin.resolveActualHost())
-        assertEquals(false, plugin.descriptor.matchesHost("www.manwacs.cc.example.org"))
-        val headers = plugin.apiHeaders("www.manwacs.cc")
-        assertEquals(null, headers["Authorization"])
-        assertEquals(null, headers["Cookie"])
     }
 
     @Test

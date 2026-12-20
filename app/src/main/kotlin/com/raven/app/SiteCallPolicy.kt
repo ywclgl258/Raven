@@ -15,12 +15,15 @@ import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteWire
 import com.raven.app.core.sitespi.WorkDeclaration
+import java.io.EOFException
+import java.net.URI
+import java.util.UUID
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import java.net.URI
-import java.util.UUID
 
 private const val JSON = "application/json"
 private const val FORM = "application/x-www-form-urlencoded"
@@ -86,8 +89,23 @@ internal class SiteCallPolicy(
     var networkFailure: IndexFailure? = null
         private set
 
+    val requestLimit = if (site.id.isLive && operation in setOf("home", "feed", "search")) 24 else 12
+    private var remaining = requestLimit
+    private val videoPage = operation == "video" && login == null && handle == null
+
     suspend fun execute(http: HttpClientAdapter, authorized: SiteHttpRequest): SiteHttpResponse {
-        if (publicIndex == null || authorized != publicIndex.request) return http.execute(authorized)
+        require(remaining > 0)
+        remaining--
+        if (publicIndex == null || authorized != publicIndex.request) {
+            return try {
+                http.execute(authorized)
+            } catch (error: SiteException.Network) {
+                if (!canRecover(authorized, error)) throw error
+                currentCoroutineContext().ensureActive()
+                remaining--
+                http.execute(authorized)
+            }
+        }
         networkFailure?.let { throw it }
         return try {
             publicIndex.snapshot()
@@ -99,6 +117,14 @@ internal class SiteCallPolicy(
             throw IndexFailure(error)
         }
     }
+
+    // An isolated parser cannot observe a stale connection closing before the first page arrives.
+    private fun canRecover(request: SiteHttpRequest, error: SiteException.Network): Boolean =
+        videoPage && remaining == requestLimit - 1 &&
+            request.method == SiteHttpMethod.GET && request.kind == SiteRequestKind.PAGE &&
+            !request.allowCookies && request.sessionScope == RequestSessionScope.ISOLATED &&
+            request.rangeHeader == null && request.headers.keys.none { it.equals("Authorization", true) } &&
+            generateSequence<Throwable>(error) { it.cause }.take(6).any { it is EOFException }
 
     private val loginHosts = login?.endpoints?.map { URI.create(it).host }.orEmpty()
 

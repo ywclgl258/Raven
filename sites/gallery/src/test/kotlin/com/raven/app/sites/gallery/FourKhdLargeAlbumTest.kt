@@ -44,6 +44,33 @@ class FourKhdLargeAlbumTest {
     }
 
     @Test
+    fun verifiesTheEmptyFooterWithoutDownloadingEveryBlock() = runTest {
+        http.stubHtml(url, article(1, total = 80, linksCount = 5))
+        http.stubHtml("$url/5", article(5, IntRange.EMPTY, total = 80, linksCount = 5))
+        val detail = source.loadGalleryDetail(url)
+        assertEquals(80, detail.pageCount)
+        assertEquals(listOf(url, "$url/5"), http.recordedRequests.map { it.url })
+        http.stubHtml("$url/4", article(4, total = 80, linksCount = 5))
+        assertEquals(image(80), source.loadGalleryPage(detail, 80).imageUrl)
+    }
+
+    @Test
+    fun extraPageWithPicturesIsNotDroppedWhenTheTitleUndercounts() = runTest {
+        http.stubHtml(url, article(1, total = 20, linksCount = 2))
+        http.stubHtml("$url/2", article(2, 21..23, total = 20, linksCount = 2))
+        assertEquals(23, source.loadGalleryDetail(url).pageCount)
+    }
+
+    @Test
+    fun smallAlbumWithExactPagerIndexesOnDemand() = runTest {
+        http.stubHtml(url, article(1, total = 65, linksCount = 4))
+        val detail = source.loadGalleryDetail(url)
+        assertEquals(65, detail.pageCount)
+        assertEquals(listOf(url), http.recordedRequests.map { it.url })
+        assertEquals("$url/4#65-4-4", detail.pages.last().pageUrl)
+    }
+
+    @Test
     fun unverifiedLargeCountsCannotScheduleExtraRequests() = runTest {
         val first = article(1)
         for (invalid in listOf(
@@ -60,13 +87,18 @@ class FourKhdLargeAlbumTest {
 
     private fun image(number: Int) = "https://i0.wp.com/pic.4khd.com/set/$number.webp"
 
-    private fun article(page: Int, numbers: IntRange = (page - 1) * 20 + 1..page * 20): String {
-        val links = (1..40).joinToString("") {
+    private fun article(
+        page: Int,
+        numbers: IntRange = (page - 1) * 20 + 1..page * 20,
+        total: Int = 781,
+        linksCount: Int = 40,
+    ): String {
+        val links = (1..linksCount).joinToString("") {
             if (it == page) """<li class="numpages current"><span>$it</span></li>"""
             else """<li class="numpages"><a class="page-numbers" href="$url/$it">$it</a></li>"""
         }
         val images = numbers.joinToString("") { """<img src="${image(it)}">""" }
-        return """<title>Sample [804MB-781photos] - 4KHD</title>
+        return """<title>Sample [804MB-${total}photos] - 4KHD</title>
             <div class="entry-content">$images</div><ul class="page-links">$links</ul>"""
     }
 }

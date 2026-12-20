@@ -144,6 +144,7 @@ class Manwa2SitePlugin @JvmOverloads constructor(
 
         val ALL_SITE_HOSTS: List<String> = listOf(
             "manwauu.cc",
+            "www.manwacx.cc",
             "www.manwacs.cc",
             "manwari.cc",
             "manwaan.cc",

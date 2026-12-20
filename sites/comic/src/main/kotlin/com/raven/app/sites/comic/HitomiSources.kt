@@ -18,13 +18,13 @@ import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
-import com.raven.app.core.sitespi.progressiveHomeFeed
 import kotlinx.coroutines.CancellationException
 import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -54,28 +54,22 @@ internal fun hitomiFeedSource(plugin: HitomiSitePlugin): FeedSource = object : F
                 isRanked = true,
             )
         }
-        return progressiveHomeFeed(
-            concurrent = false,
-            loadPrimary = {
-                loadFeed(FeedRequest(siteId = SiteId.HITOMI, section = "latest", language = language, page = 1))
-            },
-            loadSecondary = {
-                val daily = ranking("popular_today")
-                if (daily.items.isNotEmpty()) daily else {
-                    val yearly = ranking("popular")
-                    if (yearly.items.isNotEmpty()) yearly.copy(subtitle = daily.subtitle)
-                    else daily.copy(subtitle = "${daily.subtitle}，${yearly.subtitle}")
-                }
-            },
-            assemble = { page, ranking ->
-                HomeFeed(
-                    siteId = SiteId.HITOMI,
-                    heroItems = ranking?.items?.take(6).orEmpty(),
-                    sections = listOfNotNull(ranking),
-                    primaryFeedPage = page,
-                )
-            },
-        )
+        return flow {
+            val request = FeedRequest(siteId = SiteId.HITOMI, section = "latest", language = language)
+            val page = plugin.executeFeed(request) { preview ->
+                val latest = FeedSection("latest", plugin.feedHeading(request), items = preview.items, seeAllRequest = request)
+                emit(HomeFeed(SiteId.HITOMI, sections = listOf(latest), primaryFeedRequest = request))
+            }
+            val primary = HomeFeed(SiteId.HITOMI, primaryFeedPage = page, primaryFeedRequest = request)
+            emit(primary)
+            val daily = ranking("popular_today")
+            val ranked = if (daily.items.isNotEmpty()) daily else {
+                val yearly = ranking("popular")
+                if (yearly.items.isNotEmpty()) yearly.copy(subtitle = daily.subtitle)
+                else daily.copy(subtitle = "${daily.subtitle}，${yearly.subtitle}")
+            }
+            emit(primary.copy(heroItems = ranked.items.take(6), sections = listOf(ranked)))
+        }
     }
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage = plugin.executeFeed(request)
