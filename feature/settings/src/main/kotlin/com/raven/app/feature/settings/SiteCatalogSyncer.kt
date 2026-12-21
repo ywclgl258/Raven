@@ -88,6 +88,22 @@ private data class Index(
     }
 }
 
+/** The package this host last accepted for one site, with the identity it was accepted under. */
+@Serializable
+private data class AcceptedPackage(
+    val hash: String,
+    val version: Long,
+    val engine: String,
+    val status: String,
+    val host: String,
+    val capabilities: List<String>,
+    /** Plugin class for an executable package, null for a declarative rule package. */
+    val entry: String? = null,
+) {
+    /** The package extension the channel serves this package under. */
+    val extension: String get() = if (entry == null) "json" else "dex"
+}
+
 class SiteCodeBundle(
     val entry: String,
     val worker: ByteArray,
@@ -157,7 +173,7 @@ class SiteCatalogSyncer(
     private var installedDigest: String? = null
     // Site id to "hash|version|engine" for the package this host last accepted, so a package the
     // host refuses later keeps its previous trusted resolution across a process restart.
-    private var accepted: Map<String, String> = emptyMap()
+    private var accepted: Map<String, AcceptedPackage> = emptyMap()
 
     suspend fun restore() = lock.withLock {
         val cached = store.data.first()
@@ -165,9 +181,7 @@ class SiteCatalogSyncer(
         val key = publicKey() ?: return@withLock
         val index = verify(bytes, requireNotNull(cached[SIGNATURE]), key, cached)
         history = index
-        accepted = cached[ACCEPTED]
-            ?.let { runCatching { Json.decodeFromString<Map<String, String>>(it) }.getOrNull() }
-            ?: emptyMap()
+        accepted = decodeAccepted(cached[ACCEPTED])
         try {
             val proof = verifyCode(index, bytes, key) { requireNotNull(cached[CODE_SIGNATURE]) }
             val packages = packages(index, cached, proof != null) { _, _ -> throw IllegalArgumentException("Missing or corrupt cached package") }
@@ -199,9 +213,7 @@ class SiteCatalogSyncer(
         state: Preferences,
     ): (suspend () -> Unit)? {
         // The accepted package list survives a refresh, so a refused update can roll back to it.
-        accepted = state[ACCEPTED]
-            ?.let { runCatching { Json.decodeFromString<Map<String, String>>(it) }.getOrNull() }
-            ?: emptyMap()
+        accepted = decodeAccepted(state[ACCEPTED])
         val endpoint = channel.manifestUrl.toString()
         if (history?.schemaVersion == 3 && endpoint !in originEndpoints) return null
         val etag = state[ETAG].takeIf {
@@ -237,8 +249,7 @@ class SiteCatalogSyncer(
                     packages.forEach { (hash, bytes) -> prefs[byteArrayPreferencesKey(hash)] = bytes }
                     // Keep the package this host last accepted so a refused update can roll back
                     // to it after a restart.
-                    accepted.values.mapNotNull { it.substringBefore('|').takeIf(String::isNotBlank) }
-                        .distinct()
+                    accepted.values.map { it.hash }.distinct()
                         .forEach { hash ->
                             if (hash in packages) return@forEach
                             val cached = state[byteArrayPreferencesKey(hash)]
@@ -251,6 +262,10 @@ class SiteCatalogSyncer(
             }
         }
     }
+
+    private fun decodeAccepted(text: String?): Map<String, AcceptedPackage> =
+        text?.let { runCatching { Json.decodeFromString<Map<String, AcceptedPackage>>(it) }.getOrNull() }
+            ?: emptyMap()
 
     private fun saveEtag(prefs: MutablePreferences, endpoint: String, etag: String?) {
         if (etag == null) {
@@ -272,9 +287,9 @@ class SiteCatalogSyncer(
         // A package may never go back to an older version than the one this host already
         // accepted. The check uses the persisted acceptance, so it also holds after a restart.
         index.entries.filter { it.sha256 != null }.forEach { entry ->
-            val prior = accepted[entry.id]?.split('|')?.getOrNull(1)?.toLongOrNull()
+            val prior = accepted[entry.id]
             if (prior != null) {
-                require(entry.version >= prior) { "Site package version must not go backwards" }
+                require(entry.version >= prior.version) { "Site package version must not go backwards" }
             }
         }
         return index
@@ -329,10 +344,12 @@ class SiteCatalogSyncer(
             fetch(it, "json", MAX_RULE)
         }
         // The package this host last accepted may still be needed when a newer entry is refused.
-        accepted.values.mapNotNull { it.substringBefore('|').takeIf(String::isNotBlank) }.distinct().forEach { hash ->
+        accepted.values.distinctBy { it.hash }.forEach { accepted ->
+            val hash = accepted.hash
             if (hash in assets) return@forEach
+            val cap = if (accepted.entry == null) MAX_RULE else SiteWire.MAX_SITE
             val cached = state[byteArrayPreferencesKey(hash)]
-            if (cached != null && cached.size in 1..MAX_RULE && channelDigest(cached) == hash) {
+            if (cached != null && cached.size in 1..cap && channelDigest(cached) == hash) {
                 assets[hash] = cached
                 remaining -= cached.size
             }
@@ -366,26 +383,48 @@ class SiteCatalogSyncer(
         // A package this host cannot run keeps the previously resolved implementation and state.
         for (refused in index.entries.filter { (enableCode || it.descriptor == null) && !it.supportedByHost() }) {
             val id = SiteId(refused.id)
-            previous.statuses[id]?.let { statuses[id] = it }
-            val acceptedParts = accepted[id.value]?.split('|')
-            val acceptedHash = acceptedParts?.getOrNull(0)
-            val acceptedVersion = acceptedParts?.getOrNull(1)?.toLongOrNull()
-            val acceptedEngine = acceptedParts?.getOrNull(2) ?: KOTLIN_DEX
-            val acceptedBytes = acceptedHash?.let { hash -> packages[hash] }
-            val restored = if (acceptedBytes != null && acceptedVersion != null) {
-                runCatching { loadRule(id, acceptedBytes) }.getOrNull()
-            } else {
-                null
-            }
-            if (restored != null && acceptedVersion != null) {
-                plugins[id] = restored
-                versions[id] = acceptedVersion
-                resolvedSources[id] = SiteSource("update", acceptedVersion, acceptedHash, acceptedEngine)
-                continue
+            // A status change comes from the signed manifest and must not be blocked by the host
+            // gate: a site the operator took down stays down even when its package is refused.
+            statuses[id] = states.getValue(refused.status)
+            val acceptedPackage = accepted[id.value]
+            if (acceptedPackage != null && acceptedPackage.verifiedAgainst(refused)) {
+                val acceptedBytes = packages[acceptedPackage.hash]
+                val restored = if (acceptedBytes == null) {
+                    null
+                } else if (acceptedPackage.entry == null) {
+                    runCatching { loadRule(id, acceptedBytes) }.getOrNull()
+                } else {
+                    // An executable package needs its worker and the host implementation to wrap.
+                    val workerBytes = index.workerSha256?.let { hash -> packages[hash] }
+                    val original = registry.record(id)
+                    if (workerBytes == null || original == null) {
+                        null
+                    } else {
+                        val bundle = SiteCodeBundle(
+                            acceptedPackage.entry,
+                            workerBytes,
+                            acceptedBytes,
+                            false,
+                        )
+                        runCatching { requireNotNull(loadCode)(original, bundle) }.getOrNull()
+                    }
+                }
+                if (restored != null && restored.descriptor.matchesAccepted(acceptedPackage)) {
+                    plugins[id] = restored
+                    versions[id] = acceptedPackage.version
+                    resolvedSources[id] = SiteSource(
+                        "update",
+                        acceptedPackage.version,
+                        acceptedPackage.hash,
+                        acceptedPackage.engine,
+                    )
+                    continue
+                }
             }
             val kept = registry.record(id) ?: continue
             plugins[id] = kept
-            versions[id] = registry.version(id)
+            // The kept implementation decides the version: a base implementation is version 0.
+            versions[id] = previous.sources[id]?.version ?: 0L
             previous.sources[id]?.let { resolvedSources[id] = it }
         }
         val worker = if (enableCode) index.workerSha256?.let(packages::get) else null
@@ -412,7 +451,19 @@ class SiteCatalogSyncer(
                 if (worker == null || entry.status != "active" || index.inBase(entry)) continue
                 val bundle = SiteCodeBundle(entry.entry, worker, packages.getValue(hash), id in signedOrigins)
                 plugins[id] = loadVerifiedCode(index, entry, original, bundle, restoring)
-                resolvedSources[id] = SiteSource("update", entry.version, hash, entry.engine ?: KOTLIN_DEX)
+                val codeEngine = entry.engine ?: KOTLIN_DEX
+                resolvedSources[id] = SiteSource("update", entry.version, hash, codeEngine)
+                accepted = accepted + (
+                    id.value to AcceptedPackage(
+                        hash = hash,
+                        version = entry.version,
+                        engine = codeEngine,
+                        status = entry.status,
+                        host = plugins.getValue(id).descriptor.defaultHost,
+                        capabilities = plugins.getValue(id).descriptor.capabilities.map { it.name },
+                        entry = entry.entry,
+                    )
+                    )
                 continue
             }
             val declaredEngine = entry.engine ?: KOTLIN_DEX
@@ -425,7 +476,16 @@ class SiteCatalogSyncer(
             plugins[id] = plugin
             val engine = entry.engine ?: KOTLIN_DEX
             resolvedSources[id] = SiteSource("update", entry.version, hash, engine)
-            accepted = accepted + (id.value to listOf(hash, entry.version.toString(), engine).joinToString("|"))
+            accepted = accepted + (
+                id.value to AcceptedPackage(
+                    hash = hash,
+                    version = entry.version,
+                    engine = engine,
+                    status = entry.status,
+                    host = plugin.descriptor.defaultHost,
+                    capabilities = plugin.descriptor.capabilities.map { it.name },
+                )
+                )
         }
         for ((id, entry) in entries) {
             if (entry.sha256 == null || (entry.entry != null && entry.descriptor == null)) continue
@@ -451,6 +511,19 @@ class SiteCatalogSyncer(
             resolvedSources.filterKeys { it in installed },
         )
     }
+
+    /** The signed entry must still be active, at least the accepted version, and keep the identity. */
+    private fun AcceptedPackage.verifiedAgainst(entry: CatalogEntry): Boolean {
+        if (entry.status != status || entry.status != "active") return false
+        if (entry.sha256 == null || entry.version < version) return false
+        val signed = entry.descriptor ?: return true
+        return signed.defaultHost == host &&
+            signed.capabilities.map { it.name }.toSet() == capabilities.toSet()
+    }
+
+    private fun SiteDescriptor.matchesAccepted(accepted: AcceptedPackage): Boolean =
+        defaultHost == accepted.host &&
+            capabilities.map { it.name }.toSet() == accepted.capabilities.toSet()
 
     private fun codeIdentity(descriptor: SiteDescriptor, existing: SitePlugin?, signedOrigins: Boolean): CatalogSite {
         if (!signedOrigins) {
@@ -492,7 +565,7 @@ class SiteCatalogSyncer(
 
     private companion object {
         const val MAX_INDEX = 64 * 1024
-        const val MAX_RULE = 4096
+        const val MAX_RULE = 64 * 1024
         val BODY = byteArrayPreferencesKey("index")
         val SIGNATURE = byteArrayPreferencesKey("signature")
         val CODE_SIGNATURE = byteArrayPreferencesKey("code_signature")

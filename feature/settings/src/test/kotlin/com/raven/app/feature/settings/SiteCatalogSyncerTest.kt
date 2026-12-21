@@ -406,7 +406,52 @@ class SiteCatalogSyncerTest {
             assertNull(fresh.get(base.id))
         }
     }
+    @Test fun acceptedRollbackIsRevalidatedAgainstTheSignedManifest() = runBlocking {
+        val localStore = InMemoryPreferencesDataStore()
+        fun hash(text: String) = text.encodeUtf8().sha256().hex()
+        fun manifest(revision: Int, entry: String) =
+            """{"schemaVersion":1,"revision":$revision,"entries":[$entry]}"""
+        fun entry(version: Int, sha: String, status: String, minHost: Long? = null) =
+            "{\"id\":\"iwara\",\"status\":\"" + status + "\",\"version\":" + version +
+                ",\"sha256\":\"" + sha + "\"" +
+                (if (minHost == null) "" else ",\"minHostVersion\":" + minHost) + "}"
 
+        MockWebServer().use { server ->
+            val registry = SiteRegistry(listOf(base))
+            fun sync(target: SiteRegistry = registry) = SiteCatalogSyncer(
+                client, HostPacer(delayFn = {}), localStore, target, { keys.public.encoded },
+                { id, bytes -> stubPlugin(id, bytes.decodeToString(), "base.example") },
+                server.url("/sites/index.json").toString(),
+                hostVersion = 60L,
+                supportedEngines = setOf("kotlin-dex"),
+            )
+
+            // A rule package larger than the old 4KB limit is still accepted.
+            val large = "x".repeat(32 * 1024)
+            server.publish(manifest(1, entry(5, hash(large), "active")))
+            server.enqueue(MockResponse().setBody(large))
+            sync().refresh()
+            assertEquals(5L, registry.version(SiteId.IWARA))
+            assertEquals(hash(large), registry.catalog.value.sources[SiteId.IWARA]?.digest)
+
+            // A signed manifest that retires the site takes it out of the browsable list even
+            // though the package stays available for historical records.
+            server.publish(manifest(2, entry(6, hash(large), "retired")))
+            sync().refresh()
+            assertTrue(registry.isRetired(SiteId.IWARA))
+            assertNull(registry.get(SiteId.IWARA))
+
+            // A retired site whose package this host refuses must not have the accepted package
+            // restored: the base implementation is used and the site stays out of the list.
+            val retired = SiteRegistry(listOf(base))
+            server.publish(manifest(3, entry(7, hash(large), "retired", minHost = 61)))
+            sync(retired).refresh()
+            assertTrue(retired.isRetired(SiteId.IWARA))
+            assertNull(retired.get(SiteId.IWARA))
+            assertEquals(0L, retired.version(SiteId.IWARA))
+            assertEquals("base", retired.catalog.value.sources[SiteId.IWARA]?.origin)
+        }
+    }
     @Test fun installedUpdateCannotReintroduceKotlin() = runBlocking {
         val localStore = InMemoryPreferencesDataStore()
         fun hash(text: String) = text.encodeUtf8().sha256().hex()

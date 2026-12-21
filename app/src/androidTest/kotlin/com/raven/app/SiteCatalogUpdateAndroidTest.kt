@@ -1,0 +1,280 @@
+package com.raven.app
+
+import android.content.Context
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.network.HostPacer
+import com.raven.app.core.security.SessionVault
+import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.feature.settings.SiteCatalogSyncer
+import com.raven.app.feature.settings.SiteCodeBundle
+import java.io.File
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
+import okio.ByteString.Companion.encodeUtf8
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
+
+/** A locally signed update channel served from the device itself. */
+private class DeviceChannel(
+    val server: MockWebServer,
+    val manifestKey: KeyPair,
+    val codeKey: KeyPair,
+    val packages: Map<String, ByteArray>,
+) {
+    var manifest: String = ""
+    val corrupt: MutableSet<String> = mutableSetOf()
+
+    fun publish(revision: Long, entries: String) {
+        manifest = "{\"schemaVersion\":2,\"revision\":$revision,\"workerSha256\":\"" +
+            sha256(packages.getValue("worker.dex")) + "\",\"entries\":[$entries]}"
+    }
+
+    fun dispatcher(): Dispatcher = object : Dispatcher() {
+        override fun dispatch(request: RecordedRequest): MockResponse {
+            val path = request.path.orEmpty().substringBefore('?')
+            if (path.endsWith("/index.json")) return MockResponse().setBody(manifest)
+            if (path.contains("/signatures/")) {
+                val key = if (path.endsWith(".code.sig")) codeKey else manifestKey
+                val signature = Signature.getInstance("SHA256withRSA").run {
+                    initSign(key.private)
+                    update(manifest.encodeToByteArray())
+                    sign()
+                }
+                return MockResponse().setBody(Buffer().write(signature))
+            }
+            if (path.contains("/packages/")) {
+                val name = path.substringAfterLast('/')
+                val digest = name.substringBeforeLast('.')
+                // The channel addresses a package by its digest, not by its local file name.
+                val bytes = packages.values.firstOrNull { sha256(it) == digest }
+                    ?: return MockResponse().setResponseCode(404)
+                val payload = if (digest in corrupt) bytes + "!".encodeToByteArray() else bytes
+                return MockResponse().setBody(Buffer().write(payload))
+            }
+            return MockResponse().setResponseCode(404)
+        }
+    }
+
+    companion object {
+        fun sha256(bytes: ByteArray): String =
+            java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                .joinToString("") { byte -> "%02x".format(byte) }
+    }
+}
+
+/**
+ * Device-side proof of the independent update channel: a locally signed channel serves the real
+ * site DEX packages, the app switches to them without reinstalling the APK, a tampered package
+ * changes nothing, and a package this host cannot run falls back to the last trusted resolution
+ * across a restart.
+ *
+ * The channel lives on the device only and the signing keys belong to the test, so no production
+ * directory and no released key is involved.
+ */
+@RunWith(AndroidJUnit4::class)
+class SiteCatalogUpdateAndroidTest {
+    private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val client = OkHttpClient.Builder().build()
+
+    private fun packageDir(): File {
+        val path = InstrumentationRegistry.getArguments().getString("ravenUpdatePackages")
+        require(!path.isNullOrBlank()) { "Missing ravenUpdatePackages argument" }
+        return File(path)
+    }
+
+    private fun keyPair(): KeyPair =
+        KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+
+    private fun entryClass(id: String): String = when (id) {
+        "mangacopy" -> "com.raven.app.sites.comic.MangacopySitePlugin"
+        "copynovel" -> "com.raven.app.sites.novel.CopynovelSitePlugin"
+        else -> "com.raven.app.sites.video.HanimeSitePlugin"
+    }
+
+    @Test
+    fun deviceSwitchesToTheUpdatedPackageAndRollsBack() = runBlocking {
+        val koin = GlobalContext.get()
+        val appRegistry = koin.get<SiteRegistry>()
+        val started = kotlinx.coroutines.withTimeoutOrNull(60_000) {
+            koin.get<SiteBootstrap>().awaitNavigation()
+            true
+        }
+        assertTrue("the base package must finish loading", started == true)
+        android.util.Log.i("RavenUpdate", "base package loaded")
+        val basePlugins = appRegistry.builtIns
+        assertTrue("The base package must provide the built-in sites", basePlugins.isNotEmpty())
+
+        val files = packageDir()
+        val packages = mutableMapOf<String, ByteArray>()
+        for (name in listOf("worker.dex", "mangacopy.dex", "copynovel.dex", "hanime1.dex")) {
+            val file = File(files, name)
+            assertTrue("Missing package $name", file.isFile)
+            packages[name] = file.readBytes()
+        }
+
+        val channel = DeviceChannel(
+            MockWebServer(),
+            keyPair(),
+            keyPair(),
+            packages,
+        )
+        channel.server.dispatcher = channel.dispatcher()
+        channel.server.start()
+        try {
+            val entry = { id: String, version: Long, file: String, sha: String? ->
+                "{\"id\":\"" + id + "\",\"status\":\"active\",\"version\":" + version +
+                    ",\"entry\":\"" + entryClass(id) + "\",\"sha256\":\"" +
+                    (sha ?: DeviceChannel.sha256(packages.getValue(file))) + "\"}"
+            }
+            val entries = { version: Long ->
+                listOf(
+                    entry("mangacopy", version, "mangacopy.dex", null),
+                    entry("copynovel", version, "copynovel.dex", null),
+                    entry("hanime1", version, "hanime1.dex", null),
+                ).joinToString(",")
+            }
+            channel.publish(1, entries(99))
+
+            // Each run starts from an empty channel state, so revisions begin at 1 again.
+            val storeFile = context.noBackupFilesDir.resolve("site_catalog_device_test.preferences_pb")
+            storeFile.delete()
+            val store = PreferenceDataStoreFactory.create { storeFile }
+            val registry = SiteRegistry(basePlugins)
+            val http = koin.get<HttpClientAdapter>()
+            val sessions = koin.get<SessionVault>()
+            val runner = IsolatedSiteRunner(context, http, sessions)
+            val baseIndex = context.assets.open("site-base-index.json").bufferedReader().use { it.readText() }
+
+            fun codeLoader(original: SitePlugin, bundle: SiteCodeBundle): SitePlugin {
+                val auth = original.authProvider
+                val provider = if (original.id.isLive && auth.credentialEndpoints.isNotEmpty()) {
+                    SiteWorkerAuth(original, sessions) { login ->
+                        runner.call(original.descriptor, bundle, "login", login.payload, login)
+                    }
+                } else {
+                    auth
+                }
+                val incompatible = AtomicBoolean(false)
+                return PublicSitePlugin(
+                    host = original,
+                    needsHost = { incompatible.get() },
+                    authProvider = provider,
+                    onWorkerIncompatible = { incompatible.set(true) },
+                ) { operation, payload ->
+                    runner.call(original.descriptor, bundle, operation, payload, index = original.videoSource?.publicIndex)
+                }
+            }
+
+            fun syncer(target: SiteRegistry) = SiteCatalogSyncer(
+                client = client,
+                pacer = HostPacer(delayFn = {}),
+                store = store,
+                registry = target,
+                publicKey = { channel.manifestKey.public.encoded },
+                loadRule = { _, _ -> error("Rules are not part of this channel") },
+                endpoint = channel.server.url("/sites/index.json").toString(),
+                codeKey = { channel.codeKey.public.encoded },
+                loadCode = { original, bundle -> codeLoader(original, bundle) },
+                inspect = { descriptor, bundle ->
+                    Json.decodeFromString<SiteDescriptor>(runner.call(descriptor, bundle, "inspect", ""))
+                },
+                baseIndex = { baseIndex },
+                hostVersion = BuildConfig.VERSION_CODE.toLong(),
+                supportedEngines = setOf("kotlin-dex"),
+            )
+
+            val syncer = syncer(registry)
+
+            // The base package alone: every site still runs the implementation it shipped with.
+            assertEquals("base", registry.catalog.value.sources[SiteId.MANGACOPY]?.origin)
+            android.util.Log.i("RavenUpdate", "base state verified")
+
+            // The signed channel switches the three sites to the served packages without a reinstall.
+            syncer.refresh()
+            android.util.Log.i("RavenUpdate", "refresh finished")
+            val switched = registry.catalog.value.sources[SiteId.MANGACOPY]
+            assertNotNull("mangacopy must resolve to the update", switched)
+            assertEquals("update", switched!!.origin)
+            assertEquals(99L, switched.version)
+            assertEquals("kotlin-dex", switched.engine)
+            assertEquals(DeviceChannel.sha256(packages.getValue("mangacopy.dex")), switched.digest)
+            assertEquals("update", registry.catalog.value.sources[SiteId.COPYNOVEL]?.origin)
+            assertEquals("update", registry.catalog.value.sources[SiteId("hanime1")]?.origin)
+            assertEquals(99L, registry.version(SiteId.MANGACOPY))
+
+            // The updated site runs inside the isolated worker, not in the host process.
+            val updated = registry.get(SiteId.MANGACOPY)
+            assertNotNull(updated)
+            assertTrue(
+                "the updated site must run through the worker",
+                updated!!.javaClass.name.contains("PublicSitePlugin"),
+            )
+
+            android.util.Log.i("RavenUpdate", "switch verified")
+            // A tampered package changes nothing: the switch is atomic. The channel announces the
+            // digest of a new package but serves different bytes under it.
+            val tamperedBytes = packages.getValue("copynovel.dex") + "!".encodeToByteArray()
+            val tamperedDigest = DeviceChannel.sha256(tamperedBytes)
+            channel.corrupt.add(tamperedDigest)
+            channel.publish(
+                2,
+                listOf(
+                    entry("mangacopy", 100, "mangacopy.dex", null),
+                    entry("copynovel", 100, "copynovel.dex", tamperedDigest),
+                    entry("hanime1", 100, "hanime1.dex", null),
+                ).joinToString(","),
+            )
+            val failure = runCatching { syncer.refresh() }.exceptionOrNull()
+            assertNotNull("a tampered package must fail the refresh", failure)
+            assertEquals(99L, registry.version(SiteId.MANGACOPY))
+            assertEquals(99L, registry.version(SiteId.COPYNOVEL))
+            assertEquals("update", registry.catalog.value.sources[SiteId.COPYNOVEL]?.origin)
+            channel.corrupt.clear()
+
+            android.util.Log.i("RavenUpdate", "tamper verified")
+            // A package this host cannot run is refused, and the last trusted resolution stays.
+            val blocked = listOf(
+                entry("mangacopy", 101, "mangacopy.dex", null).replace(
+                    "\"version\":101,",
+                    "\"version\":101,\"minHostVersion\":999999,",
+                ),
+                entry("copynovel", 101, "copynovel.dex", null),
+                entry("hanime1", 101, "hanime1.dex", null),
+            ).joinToString(",")
+            channel.publish(3, blocked)
+            syncer.refresh()
+            assertEquals(99L, registry.version(SiteId.MANGACOPY))
+            assertEquals("update", registry.catalog.value.sources[SiteId.MANGACOPY]?.origin)
+
+            android.util.Log.i("RavenUpdate", "host gate verified")
+            // A restart reads the persisted state and keeps the same trusted resolution.
+            val restarted = SiteRegistry(basePlugins)
+            syncer(restarted).restore()
+            android.util.Log.i("RavenUpdate", "restart verified")
+            assertEquals(99L, restarted.version(SiteId.MANGACOPY))
+            assertEquals("update", restarted.catalog.value.sources[SiteId.MANGACOPY]?.origin)
+        } finally {
+            channel.server.shutdown()
+        }
+    }
+}

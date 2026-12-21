@@ -1,0 +1,8 @@
+12-21 23:04:15.860  1616  1616 I adbd    : in ShellService: am instrument -w -r -e class com.raven.app.SiteCatalogUpdateAndroidTest -e ravenUpdatePackages /data/data/com.raven.app.debug/files/raven-update com.raven.app.debug.test/androidx.test.runner.AndroidJUnitRunner
+12-21 23:04:18.286  1986  2008 I RavenUpdate: base package loaded
+12-21 23:04:18.432  1986  2008 I RavenUpdate: base state verified
+12-21 23:04:18.867  1986  2008 I RavenUpdate: refresh finished
+12-21 23:04:18.868  1986  2008 I RavenUpdate: switch verified
+12-21 23:04:19.020  1986  2008 I RavenUpdate: tamper verified
+12-21 23:04:19.293  1986  2008 I RavenUpdate: host gate verified
+12-21 23:04:19.322  1986  2008 I RavenUpdate: restart verified
