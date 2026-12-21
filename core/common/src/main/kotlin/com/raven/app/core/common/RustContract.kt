@@ -1,5 +1,6 @@
 package com.raven.app.core.common
 
+import com.raven.app.core.common.log.RavenLog
 import java.nio.ByteBuffer
 
 /**
@@ -121,5 +122,96 @@ object RustContract {
         9 -> Outcome.StorageError
         10 -> Outcome.ProtocolError
         else -> Outcome.ProtocolError
+    }
+
+    /** Aggregate counters for one operation. No payload, URL, credential or identifier. */
+    data class OperationStats(
+        val dispatched: Long,
+        val delivered: Long,
+        val cancelled: Long,
+        val stale: Long,
+        val writeApplied: Long,
+        val writeRefused: Long,
+        val unsupported: Long,
+        val protocolError: Long,
+        val elapsedNanos: Long,
+    )
+
+    /** Process-wide telemetry: totals plus one row per operation. */
+    data class Telemetry(val dispatched: Long, val elapsedNanos: Long, val operations: Map<Int, OperationStats>)
+
+    /** Read the aggregate telemetry, or null when the native core is absent. */
+    fun telemetry(): Telemetry? = RustParsers.telemetrySnapshot()?.let(::decodeTelemetry)
+
+    /** Clear the telemetry counters between test cases. */
+    fun resetTelemetry() = RustParsers.resetTelemetry()
+
+    /**
+     * Arm the forbid-legacy test mode. While armed, any operation that Kotlin executes itself
+     * throws instead of silently continuing, so a test proves the old path is really gone.
+     */
+    fun setLegacyForbidden(enabled: Boolean) = RustParsers.setLegacyForbidden(enabled)
+
+    /** True while the forbid-legacy test mode is armed. */
+    fun legacyViolation(): Boolean = RustParsers.legacyViolation()
+
+    /** How many times Kotlin executed each operation itself. */
+    fun legacyCounts(): Map<Int, Long> = RustParsers.legacyCountsSnapshot()?.let(::decodeLegacyCounts) ?: emptyMap()
+
+    /** Decode a telemetry frame: version, totals, row count, then rows of ten values. */
+    internal fun decodeTelemetry(frame: ByteArray): Telemetry? {
+        if (frame.size < 24) return null
+        val buffer = ByteBuffer.wrap(frame)
+        return try {
+            require(buffer.int == RustParsers.CONTRACT_VERSION)
+            val dispatched = buffer.long
+            val elapsedNanos = buffer.long
+            val rowCount = buffer.int
+            require(rowCount >= 0 && rowCount <= buffer.remaining() / (4 + 9 * 8))
+            val operations = LinkedHashMap<Int, OperationStats>(rowCount)
+            repeat(rowCount) {
+                val operation = buffer.int
+                operations[operation] = OperationStats(
+                    dispatched = buffer.long,
+                    delivered = buffer.long,
+                    cancelled = buffer.long,
+                    stale = buffer.long,
+                    writeApplied = buffer.long,
+                    writeRefused = buffer.long,
+                    unsupported = buffer.long,
+                    protocolError = buffer.long,
+                    elapsedNanos = buffer.long,
+                )
+            }
+            require(!buffer.hasRemaining())
+            Telemetry(dispatched, elapsedNanos, operations)
+        } catch (error: IllegalArgumentException) {
+            RavenLog.w("RustContract", "Malformed telemetry frame", error)
+            null
+        } catch (error: java.nio.BufferUnderflowException) {
+            RavenLog.w("RustContract", "Truncated telemetry frame", error)
+            null
+        }
+    }
+
+    /** Decode a legacy-count frame: version, row count, then rows of operation and count. */
+    internal fun decodeLegacyCounts(frame: ByteArray): Map<Int, Long>? {
+        if (frame.size < 8) return null
+        val buffer = ByteBuffer.wrap(frame)
+        return try {
+            require(buffer.int == RustParsers.CONTRACT_VERSION)
+            val rowCount = buffer.int
+            require(rowCount >= 0 && rowCount <= buffer.remaining() / 12)
+            val counts = LinkedHashMap<Int, Long>(rowCount)
+            repeat(rowCount) { counts[buffer.int] = buffer.long }
+            require(!buffer.hasRemaining())
+            counts
+        } catch (error: IllegalArgumentException) {
+            RavenLog.w("RustContract", "Malformed telemetry frame", error)
+            null
+        } catch (error: java.nio.BufferUnderflowException) {
+            RavenLog.w("RustContract", "Truncated telemetry frame", error)
+            null
+        }
     }
 }

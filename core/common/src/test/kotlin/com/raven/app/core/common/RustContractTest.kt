@@ -54,6 +54,47 @@ class RustContractTest {
     }
 
     @Test
+    fun telemetryFrameIsDecodedWithoutPayload() {
+        val frame = java.nio.ByteBuffer.allocate(4 + 8 + 8 + 4 + (4 + 9 * 8))
+        frame.putInt(RustParsers.CONTRACT_VERSION)
+        frame.putLong(7L)
+        frame.putLong(900L)
+        frame.putInt(1)
+        frame.putInt(5)
+        frame.putLong(3L) // dispatched
+        frame.putLong(2L) // delivered
+        frame.putLong(0L) // cancelled
+        frame.putLong(0L) // stale
+        frame.putLong(1L) // writeApplied
+        frame.putLong(0L) // writeRefused
+        frame.putLong(0L) // unsupported
+        frame.putLong(0L) // protocolError
+        frame.putLong(900L) // elapsedNanos
+
+        val telemetry = RustContract.decodeTelemetry(frame.array())
+        assertTrue(telemetry != null)
+        assertEquals(7L, telemetry!!.dispatched)
+        assertEquals(900L, telemetry.elapsedNanos)
+        val row = telemetry.operations.getValue(5)
+        assertEquals(3L, row.dispatched)
+        assertEquals(2L, row.delivered)
+        assertEquals(1L, row.writeApplied)
+        assertEquals(900L, row.elapsedNanos)
+        // A truncated frame must be rejected, never silently zeroed.
+        assertEquals(null, RustContract.decodeTelemetry(frame.array().copyOf(frame.array().size - 1)))
+    }
+
+    @Test
+    fun legacyCountFrameIsDecoded() {
+        val frame = java.nio.ByteBuffer.allocate(4 + 4 + 12)
+        frame.putInt(RustParsers.CONTRACT_VERSION)
+        frame.putInt(1)
+        frame.putInt(12)
+        frame.putLong(4L)
+        assertEquals(mapOf(12 to 4L), RustContract.decodeLegacyCounts(frame.array()))
+    }
+
+    @Test
     fun invalidRequestIsRejectedBeforeItReachesTheNativeCore() {
         // A zero request id or a non-positive operation is a protocol error. The host reports
         // it instead of sending a frame the native core would reject.

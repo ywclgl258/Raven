@@ -76,6 +76,48 @@ class RustContractNativeTest {
     }
 
     @Test
+    fun telemetryCountsTheDispatchedOperation() {
+        assumeTrue(RustParsers.load())
+        assertTrue(RustContract.moveToEpochs(41L, 41L))
+        val before = RustContract.telemetry()?.operations?.get(5)?.delivered ?: 0L
+        val request = RustContract.Request(
+            requestId = 201L,
+            operation = 5,
+            sessionEpoch = 41L,
+            routeEpoch = 41L,
+            data = naturalInput(),
+        )
+        assertTrue(RustContract.dispatch(request).outcome is RustContract.Outcome.Ok)
+        val after = RustContract.telemetry()
+        assertTrue(after != null)
+        val row = after!!.operations.getValue(5)
+        assertTrue("delivered counter must grow", row.delivered > before)
+        assertTrue("elapsed nanoseconds must be recorded", row.elapsedNanos > 0L)
+    }
+
+    @Test
+    fun forbidLegacyModeFailsImmediatelyWhenKotlinTakesOver() {
+        assumeTrue(RustParsers.load())
+        RustContract.setLegacyForbidden(true)
+        try {
+            assertTrue(RustContract.legacyViolation())
+            // An unknown operation makes the native core return nothing, so Kotlin would take
+            // over. With the mode armed that must throw instead of silently running old code.
+            var threw = false
+            try {
+                RustParsers.request(999_999, { int(1) }) { int() }
+            } catch (error: IllegalStateException) {
+                threw = true
+            }
+            assertTrue("legacy execution must fail while the mode is armed", threw)
+            assertTrue((RustContract.legacyCounts()[999_999] ?: 0L) >= 1L)
+        } finally {
+            RustContract.setLegacyForbidden(false)
+        }
+        assertTrue(!RustContract.legacyViolation())
+    }
+
+    @Test
     fun anUnknownOperationIsReportedAsUnsupported() {
         assumeTrue(RustParsers.load())
         assertTrue(RustContract.moveToEpochs(31L, 31L))

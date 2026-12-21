@@ -66,6 +66,24 @@ object RustParsers {
     @JvmStatic
     private external fun cancelV2(requestId: Long): ByteArray?
 
+    @JvmStatic
+    private external fun telemetryV2(): ByteArray?
+
+    @JvmStatic
+    private external fun resetTelemetryV2()
+
+    @JvmStatic
+    private external fun legacyObservedV2(operation: Int): Boolean
+
+    @JvmStatic
+    private external fun setLegacyForbiddenV2(enabled: Boolean)
+
+    @JvmStatic
+    private external fun legacyViolationV2(): Boolean
+
+    @JvmStatic
+    private external fun legacyCountsV2(): ByteArray?
+
     /** Contract version this library speaks, or null when the native core is absent. */
     internal fun contractVersion(): Int? {
         if (!ready && !load()) return null
@@ -115,6 +133,81 @@ object RustParsers {
             ready = false
             RavenLog.w("RustParsers", "Incompatible parser ABI for the V2 dispatch", error)
             null
+        }
+    }
+
+    /** Aggregate per-operation telemetry. Contains no payload, URL or credential. */
+    internal fun telemetrySnapshot(): ByteArray? {
+        if (!ready && !load()) return null
+        return try {
+            telemetryV2()
+        } catch (error: UnsatisfiedLinkError) {
+            ready = false
+            RavenLog.w("RustParsers", "Incompatible parser ABI for telemetry", error)
+            null
+        }
+    }
+
+    internal fun resetTelemetry() {
+        if (!ready && !load()) return
+        try {
+            resetTelemetryV2()
+        } catch (error: UnsatisfiedLinkError) {
+            ready = false
+            RavenLog.w("RustParsers", "Incompatible parser ABI for telemetry reset", error)
+        }
+    }
+
+    /**
+     * Record that Kotlin executed an operation itself. Returns true when the forbid-legacy
+     * test mode is armed, so the caller fails immediately instead of counting silently.
+     */
+    internal fun legacyObserved(operation: Int): Boolean {
+        if (!ready && !load()) return false
+        return try {
+            legacyObservedV2(operation)
+        } catch (error: UnsatisfiedLinkError) {
+            ready = false
+            RavenLog.w("RustParsers", "Incompatible parser ABI for the legacy meter", error)
+            false
+        }
+    }
+
+    internal fun setLegacyForbidden(enabled: Boolean) {
+        if (!ready && !load()) return
+        try {
+            setLegacyForbiddenV2(enabled)
+        } catch (error: UnsatisfiedLinkError) {
+            ready = false
+            RavenLog.w("RustParsers", "Incompatible parser ABI for the legacy test mode", error)
+        }
+    }
+
+    internal fun legacyViolation(): Boolean {
+        if (!ready && !load()) return false
+        return try {
+            legacyViolationV2()
+        } catch (error: UnsatisfiedLinkError) {
+            ready = false
+            false
+        }
+    }
+
+    internal fun legacyCountsSnapshot(): ByteArray? {
+        if (!ready && !load()) return null
+        return try {
+            legacyCountsV2()
+        } catch (error: UnsatisfiedLinkError) {
+            ready = false
+            null
+        }
+    }
+
+    /** A native call that produced nothing means Kotlin takes over: count it as legacy work. */
+    private fun noteLegacyExecution(operation: Int) {
+        val violated = legacyObserved(operation)
+        if (violated) {
+            throw IllegalStateException("Legacy Kotlin execution of operation $operation while forbidden")
         }
     }
 
@@ -289,7 +382,10 @@ object RustParsers {
             ready = false
             RavenLog.w("RustParsers", "Incompatible parser ABI, using Kotlin", error)
             null
-        } ?: return null
+        } ?: run {
+            noteLegacyExecution(kind)
+            return null
+        }
         val frame = Frame(ByteBuffer.wrap(payload))
         val value = try {
             frame.read().also { require(!frame.hasRemaining()) }
