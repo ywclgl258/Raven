@@ -1,0 +1,409 @@
+=== nativeRegression start 2026-12-21T18:11:55.3767417+08:00 ===
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.6.0/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :build-logic:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :build-logic:compileKotlin UP-TO-DATE
+> Task :build-logic:compileJava NO-SOURCE
+> Task :build-logic:pluginDescriptors UP-TO-DATE
+> Task :build-logic:processResources UP-TO-DATE
+> Task :build-logic:classes UP-TO-DATE
+> Task :build-logic:jar UP-TO-DATE
+> Task :sites:video:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:designsystem:preBuild UP-TO-DATE
+> Task :core:model:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:designsystem:preDebugBuild UP-TO-DATE
+> Task :core:common:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:security:preBuild UP-TO-DATE
+> Task :core:site-spi:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:network:preBuild UP-TO-DATE
+> Task :feature:settings:preBuild UP-TO-DATE
+> Task :core:media:preBuild UP-TO-DATE
+> Task :feature:reader:preBuild UP-TO-DATE
+> Task :core:security:preDebugBuild UP-TO-DATE
+> Task :core:network:preDebugBuild UP-TO-DATE
+> Task :sites:audio:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :sites:gallery:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:database:preBuild UP-TO-DATE
+> Task :feature:reader:preDebugBuild UP-TO-DATE
+> Task :feature:browse:preBuild UP-TO-DATE
+> Task :core:media:preDebugBuild UP-TO-DATE
+> Task :sites:novel:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :feature:settings:preDebugBuild UP-TO-DATE
+> Task :sites:comic:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :feature:library:preBuild UP-TO-DATE
+> Task :core:database:preDebugBuild UP-TO-DATE
+> Task :feature:browse:preDebugBuild UP-TO-DATE
+> Task :sites:video:processResources NO-SOURCE
+> Task :core:designsystem:generateDebugResources UP-TO-DATE
+> Task :core:site-spi:processResources NO-SOURCE
+> Task :core:common:processResources UP-TO-DATE
+> Task :feature:library:preDebugBuild UP-TO-DATE
+> Task :sites:gallery:processResources NO-SOURCE
+> Task :sites:audio:processResources NO-SOURCE
+> Task :sites:novel:processResources NO-SOURCE
+> Task :sites:comic:processResources NO-SOURCE
+> Task :sites:video:processTestResources NO-SOURCE
+> Task :core:common:processTestResources NO-SOURCE
+> Task :core:security:generateDebugResources UP-TO-DATE
+> Task :core:network:generateDebugResources UP-TO-DATE
+> Task :core:database:generateDebugResources UP-TO-DATE
+> Task :core:site-spi:processTestResources UP-TO-DATE
+> Task :sites:gallery:processTestResources NO-SOURCE
+> Task :sites:comic:processTestResources NO-SOURCE
+> Task :sites:novel:processTestResources NO-SOURCE
+> Task :feature:library:generateDebugResources UP-TO-DATE
+> Task :sites:audio:processTestResources NO-SOURCE
+> Task :feature:browse:generateDebugResources UP-TO-DATE
+> Task :feature:settings:generateDebugResources UP-TO-DATE
+> Task :feature:reader:generateDebugResources UP-TO-DATE
+> Task :core:media:generateDebugResources UP-TO-DATE
+> Task :feature:settings:processDebugNavigationResources UP-TO-DATE
+> Task :core:designsystem:packageDebugResources UP-TO-DATE
+> Task :core:database:packageDebugResources UP-TO-DATE
+> Task :feature:settings:javaPreCompileDebug UP-TO-DATE
+> Task :core:designsystem:processDebugNavigationResources UP-TO-DATE
+> Task :core:database:processDebugNavigationResources UP-TO-DATE
+> Task :core:network:packageDebugResources UP-TO-DATE
+> Task :feature:browse:packageDebugResources UP-TO-DATE
+> Task :core:security:packageDebugResources UP-TO-DATE
+> Task :feature:library:packageDebugResources UP-TO-DATE
+> Task :feature:reader:packageDebugResources UP-TO-DATE
+> Task :core:media:packageDebugResources UP-TO-DATE
+> Task :core:network:processDebugNavigationResources UP-TO-DATE
+> Task :feature:browse:processDebugNavigationResources UP-TO-DATE
+> Task :core:security:processDebugNavigationResources UP-TO-DATE
+> Task :feature:settings:packageDebugResources UP-TO-DATE
+> Task :feature:library:processDebugNavigationResources UP-TO-DATE
+> Task :feature:reader:processDebugNavigationResources UP-TO-DATE
+> Task :feature:reader:parseDebugLocalResources UP-TO-DATE
+> Task :core:database:parseDebugLocalResources UP-TO-DATE
+> Task :core:network:parseDebugLocalResources UP-TO-DATE
+> Task :feature:browse:parseDebugLocalResources UP-TO-DATE
+> Task :core:designsystem:parseDebugLocalResources UP-TO-DATE
+> Task :feature:settings:parseDebugLocalResources UP-TO-DATE
+> Task :core:security:parseDebugLocalResources UP-TO-DATE
+> Task :feature:library:parseDebugLocalResources UP-TO-DATE
+> Task :core:network:generateDebugRFile UP-TO-DATE
+> Task :core:database:generateDebugRFile UP-TO-DATE
+> Task :feature:reader:generateDebugRFile UP-TO-DATE
+> Task :core:network:javaPreCompileDebug UP-TO-DATE
+> Task :feature:reader:javaPreCompileDebug UP-TO-DATE
+> Task :feature:library:generateDebugRFile UP-TO-DATE
+> Task :core:network:preDebugUnitTestBuild UP-TO-DATE
+> Task :feature:reader:preDebugUnitTestBuild UP-TO-DATE
+> Task :core:designsystem:generateDebugRFile UP-TO-DATE
+> Task :core:security:generateDebugRFile UP-TO-DATE
+> Task :feature:settings:generateDebugRFile UP-TO-DATE
+> Task :feature:settings:preDebugUnitTestBuild UP-TO-DATE
+> Task :feature:library:javaPreCompileDebug UP-TO-DATE
+> Task :feature:library:preDebugUnitTestBuild UP-TO-DATE
+> Task :core:security:javaPreCompileDebug UP-TO-DATE
+> Task :core:designsystem:javaPreCompileDebug UP-TO-DATE
+> Task :core:media:processDebugNavigationResources UP-TO-DATE
+> Task :core:designsystem:mapDebugSourceSetPaths UP-TO-DATE
+> Task :feature:browse:generateDebugRFile UP-TO-DATE
+> Task :core:security:mapDebugSourceSetPaths UP-TO-DATE
+> Task :core:designsystem:compileDebugLibraryResources UP-TO-DATE
+> Task :core:security:compileDebugLibraryResources UP-TO-DATE
+> Task :feature:browse:javaPreCompileDebug UP-TO-DATE
+> Task :feature:browse:preDebugUnitTestBuild UP-TO-DATE
+> Task :feature:reader:writeDebugAarMetadata UP-TO-DATE
+> Task :feature:library:writeDebugAarMetadata UP-TO-DATE
+> Task :core:designsystem:writeDebugAarMetadata UP-TO-DATE
+> Task :core:security:writeDebugAarMetadata UP-TO-DATE
+> Task :feature:browse:writeDebugAarMetadata UP-TO-DATE
+> Task :feature:settings:writeDebugAarMetadata UP-TO-DATE
+> Task :core:media:parseDebugLocalResources UP-TO-DATE
+> Task :core:designsystem:extractDeepLinksDebug UP-TO-DATE
+> Task :core:security:extractDeepLinksDebug UP-TO-DATE
+> Task :core:media:generateDebugRFile UP-TO-DATE
+> Task :feature:library:mapDebugSourceSetPaths UP-TO-DATE
+> Task :feature:reader:mapDebugSourceSetPaths UP-TO-DATE
+> Task :feature:settings:mapDebugSourceSetPaths UP-TO-DATE
+> Task :core:security:processDebugManifest UP-TO-DATE
+> Task :feature:browse:mapDebugSourceSetPaths UP-TO-DATE
+> Task :core:designsystem:processDebugManifest UP-TO-DATE
+> Task :core:media:javaPreCompileDebug UP-TO-DATE
+> Task :core:security:generateDebugAssets UP-TO-DATE
+> Task :core:designsystem:generateDebugAssets UP-TO-DATE
+> Task :core:media:preDebugUnitTestBuild UP-TO-DATE
+> Task :feature:settings:compileDebugLibraryResources UP-TO-DATE
+> Task :feature:library:compileDebugLibraryResources UP-TO-DATE
+> Task :feature:browse:compileDebugLibraryResources UP-TO-DATE
+> Task :feature:reader:compileDebugLibraryResources UP-TO-DATE
+> Task :core:security:mergeDebugAssets UP-TO-DATE
+> Task :core:designsystem:mergeDebugAssets UP-TO-DATE
+> Task :feature:browse:mapDebugUnitTestSourceSetPaths UP-TO-DATE
+> Task :feature:library:mapDebugUnitTestSourceSetPaths UP-TO-DATE
+> Task :feature:settings:mapDebugUnitTestSourceSetPaths UP-TO-DATE
+> Task :feature:reader:mapDebugUnitTestSourceSetPaths UP-TO-DATE
+> Task :feature:browse:generateDebugUnitTestResources UP-TO-DATE
+> Task :feature:library:generateDebugUnitTestResources UP-TO-DATE
+> Task :feature:settings:generateDebugUnitTestResources UP-TO-DATE
+> Task :feature:reader:generateDebugUnitTestResources UP-TO-DATE
+> Task :core:database:javaPreCompileDebug UP-TO-DATE
+> Task :core:database:preDebugUnitTestBuild UP-TO-DATE
+> Task :core:model:compileKotlin UP-TO-DATE
+> Task :core:model:compileJava NO-SOURCE
+> Task :core:model:processResources NO-SOURCE
+> Task :core:model:classes UP-TO-DATE
+> Task :core:model:jar UP-TO-DATE
+> Task :core:common:compileKotlin UP-TO-DATE
+> Task :core:common:compileJava NO-SOURCE
+> Task :core:common:classes UP-TO-DATE
+> Task :core:common:jar UP-TO-DATE
+> Task :core:common:compileTestKotlin UP-TO-DATE
+> Task :core:common:compileTestJava NO-SOURCE
+> Task :core:common:testClasses UP-TO-DATE
+> Task :core:site-spi:compileKotlin UP-TO-DATE
+> Task :core:site-spi:compileJava NO-SOURCE
+> Task :core:site-spi:classes UP-TO-DATE
+> Task :core:site-spi:jar UP-TO-DATE
+> Task :core:site-spi:compileTestKotlin UP-TO-DATE
+> Task :core:site-spi:compileTestJava NO-SOURCE
+> Task :core:site-spi:testClasses UP-TO-DATE
+> Task :sites:novel:compileKotlin UP-TO-DATE
+> Task :sites:audio:compileKotlin UP-TO-DATE
+> Task :sites:novel:compileJava NO-SOURCE
+> Task :sites:audio:compileJava NO-SOURCE
+> Task :sites:audio:classes UP-TO-DATE
+> Task :sites:novel:classes UP-TO-DATE
+> Task :sites:audio:jar UP-TO-DATE
+> Task :sites:novel:jar UP-TO-DATE
+> Task :sites:video:compileKotlin UP-TO-DATE
+> Task :sites:audio:compileTestKotlin UP-TO-DATE
+> Task :sites:audio:compileTestJava NO-SOURCE
+> Task :sites:video:compileJava NO-SOURCE
+> Task :sites:video:classes UP-TO-DATE
+> Task :sites:audio:testClasses UP-TO-DATE
+> Task :sites:novel:compileTestKotlin UP-TO-DATE
+> Task :sites:novel:compileTestJava NO-SOURCE
+> Task :sites:novel:testClasses UP-TO-DATE
+> Task :sites:video:jar UP-TO-DATE
+> Task :sites:comic:compileKotlin UP-TO-DATE
+> Task :sites:comic:compileJava NO-SOURCE
+> Task :sites:comic:classes UP-TO-DATE
+> Task :sites:comic:jar UP-TO-DATE
+> Task :sites:gallery:compileKotlin UP-TO-DATE
+> Task :sites:gallery:compileJava NO-SOURCE
+> Task :sites:gallery:classes UP-TO-DATE
+> Task :sites:gallery:jar UP-TO-DATE
+> Task :core:security:compileDebugKotlin UP-TO-DATE
+> Task :sites:video:compileTestKotlin UP-TO-DATE
+> Task :sites:video:compileTestJava NO-SOURCE
+> Task :core:security:compileDebugJavaWithJavac NO-SOURCE
+> Task :sites:video:testClasses UP-TO-DATE
+> Task :core:security:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :core:security:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :core:security:compressDebugJavaRes UP-TO-DATE
+> Task :sites:gallery:compileTestKotlin UP-TO-DATE
+> Task :sites:gallery:compileTestJava NO-SOURCE
+> Task :sites:gallery:testClasses UP-TO-DATE
+> Task :sites:comic:compileTestKotlin UP-TO-DATE
+> Task :sites:comic:compileTestJava NO-SOURCE
+> Task :sites:comic:testClasses UP-TO-DATE
+> Task :core:database:generateDebugUnitTestStubRFile UP-TO-DATE
+> Task :feature:reader:mergeDebugUnitTestResources UP-TO-DATE
+> Task :feature:library:mergeDebugUnitTestResources UP-TO-DATE
+> Task :feature:settings:mergeDebugUnitTestResources UP-TO-DATE
+> Task :feature:browse:mergeDebugUnitTestResources UP-TO-DATE
+> Task :feature:settings:extractDeepLinksDebug UP-TO-DATE
+> Task :feature:reader:extractDeepLinksDebug UP-TO-DATE
+> Task :feature:browse:extractDeepLinksDebug UP-TO-DATE
+> Task :feature:library:extractDeepLinksDebug UP-TO-DATE
+> Task :feature:settings:processDebugManifest UP-TO-DATE
+> Task :feature:settings:javaPreCompileDebugUnitTest UP-TO-DATE
+> Task :feature:settings:generateDebugUnitTestAssets UP-TO-DATE
+> Task :feature:settings:generateDebugAssets UP-TO-DATE
+> Task :feature:browse:processDebugManifest UP-TO-DATE
+> Task :feature:library:processDebugManifest UP-TO-DATE
+> Task :feature:library:javaPreCompileDebugUnitTest UP-TO-DATE
+> Task :feature:browse:javaPreCompileDebugUnitTest UP-TO-DATE
+> Task :feature:library:generateDebugUnitTestAssets UP-TO-DATE
+> Task :feature:browse:generateDebugUnitTestAssets UP-TO-DATE
+> Task :feature:reader:processDebugManifest UP-TO-DATE
+> Task :feature:library:generateDebugAssets UP-TO-DATE
+> Task :feature:browse:generateDebugAssets UP-TO-DATE
+> Task :feature:reader:javaPreCompileDebugUnitTest UP-TO-DATE
+> Task :feature:reader:generateDebugUnitTestAssets UP-TO-DATE
+> Task :feature:reader:generateDebugAssets UP-TO-DATE
+> Task :feature:settings:mergeDebugAssets UP-TO-DATE
+> Task :feature:reader:mergeDebugAssets UP-TO-DATE
+> Task :core:designsystem:compileDebugKotlin UP-TO-DATE
+> Task :feature:library:mergeDebugAssets UP-TO-DATE
+> Task :core:designsystem:compileDebugJavaWithJavac NO-SOURCE
+> Task :feature:browse:mergeDebugAssets UP-TO-DATE
+> Task :core:designsystem:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :core:network:generateDebugUnitTestStubRFile UP-TO-DATE
+> Task :core:media:generateDebugUnitTestStubRFile UP-TO-DATE
+> Task :core:media:javaPreCompileDebugUnitTest UP-TO-DATE
+> Task :core:database:kspDebugKotlin UP-TO-DATE
+> Task :core:designsystem:compressDebugJavaRes UP-TO-DATE
+> Task :core:media:mapDebugSourceSetPaths UP-TO-DATE
+> Task :core:designsystem:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :core:media:compileDebugLibraryResources UP-TO-DATE
+> Task :core:media:writeDebugAarMetadata UP-TO-DATE
+> Task :core:media:extractDeepLinksDebug UP-TO-DATE
+> Task :core:media:processDebugManifest UP-TO-DATE
+> Task :core:media:generateDebugAssets UP-TO-DATE
+> Task :core:media:mergeDebugAssets UP-TO-DATE
+
+> Task :buildRustHost
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.80s
+
+> Task :core:network:compileDebugKotlin UP-TO-DATE
+> Task :core:network:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:network:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :core:database:compileDebugKotlin UP-TO-DATE
+> Task :core:network:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :core:network:compressDebugJavaRes UP-TO-DATE
+> Task :core:database:compileDebugJavaWithJavac UP-TO-DATE
+> Task :core:database:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :core:database:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :core:database:kspDebugUnitTestKotlin UP-TO-DATE
+> Task :core:network:compileDebugUnitTestKotlin UP-TO-DATE
+> Task :core:network:javaPreCompileDebugUnitTest UP-TO-DATE
+> Task :core:network:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:network:compressDebugUnitTestJavaRes UP-TO-DATE
+> Task :core:network:extractDebugUnitTestJavaRes UP-TO-DATE
+> Task :core:database:compileDebugUnitTestKotlin UP-TO-DATE
+> Task :core:database:javaPreCompileDebugUnitTest UP-TO-DATE
+> Task :core:database:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:database:copyRoomSchemas NO-SOURCE
+> Task :core:database:compressDebugJavaRes UP-TO-DATE
+> Task :core:database:compressDebugUnitTestJavaRes UP-TO-DATE
+> Task :core:database:extractDebugUnitTestJavaRes UP-TO-DATE
+> Task :core:media:compileDebugKotlin UP-TO-DATE
+> Task :core:media:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:media:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :core:media:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :core:media:compileDebugUnitTestKotlin UP-TO-DATE
+> Task :core:media:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:media:compressDebugJavaRes UP-TO-DATE
+> Task :core:media:compressDebugUnitTestJavaRes UP-TO-DATE
+> Task :core:media:extractDebugUnitTestJavaRes UP-TO-DATE
+> Task :feature:browse:compileDebugKotlin UP-TO-DATE
+> Task :feature:settings:compileDebugKotlin UP-TO-DATE
+> Task :feature:browse:compileDebugJavaWithJavac NO-SOURCE
+> Task :feature:settings:compileDebugJavaWithJavac NO-SOURCE
+> Task :feature:browse:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :feature:settings:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :feature:browse:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :feature:settings:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :feature:browse:compressDebugJavaRes UP-TO-DATE
+> Task :feature:settings:compressDebugJavaRes UP-TO-DATE
+> Task :feature:reader:compileDebugKotlin UP-TO-DATE
+> Task :feature:reader:compileDebugJavaWithJavac NO-SOURCE
+> Task :feature:reader:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :feature:library:compileDebugKotlin UP-TO-DATE
+> Task :feature:reader:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :feature:library:compileDebugJavaWithJavac NO-SOURCE
+> Task :feature:reader:compressDebugJavaRes UP-TO-DATE
+> Task :feature:library:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :feature:library:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :feature:library:compressDebugJavaRes UP-TO-DATE
+> Task :sites:audio:nativeRegression
+> Task :core:site-spi:nativeRegression
+> Task :sites:novel:nativeRegression
+> Task :core:common:nativeRegression
+> Task :sites:gallery:nativeRegression
+> Task :sites:video:nativeRegression
+> Task :sites:comic:nativeRegression
+> Task :core:database:nativeRegression
+> Task :core:database:mapDebugSourceSetPaths UP-TO-DATE
+> Task :core:database:compileDebugLibraryResources UP-TO-DATE
+> Task :core:database:writeDebugAarMetadata UP-TO-DATE
+> Task :core:database:extractDeepLinksDebug UP-TO-DATE
+> Task :core:database:processDebugManifest UP-TO-DATE
+> Task :core:database:generateDebugAssets UP-TO-DATE
+> Task :core:database:mergeDebugAssets UP-TO-DATE
+> Task :core:network:nativeRegression
+> Task :core:network:mapDebugSourceSetPaths UP-TO-DATE
+> Task :core:network:compileDebugLibraryResources UP-TO-DATE
+> Task :core:network:writeDebugAarMetadata UP-TO-DATE
+> Task :core:network:extractDeepLinksDebug UP-TO-DATE
+> Task :core:network:processDebugManifest UP-TO-DATE
+> Task :core:network:generateDebugAssets UP-TO-DATE
+> Task :core:network:mergeDebugAssets UP-TO-DATE
+> Task :feature:browse:checkDebugUnitTestAarMetadata UP-TO-DATE
+> Task :feature:settings:checkDebugUnitTestAarMetadata UP-TO-DATE
+> Task :feature:reader:checkDebugUnitTestAarMetadata UP-TO-DATE
+> Task :feature:library:checkDebugUnitTestAarMetadata UP-TO-DATE
+> Task :feature:library:mergeDebugUnitTestManifest UP-TO-DATE
+> Task :feature:settings:mergeDebugUnitTestManifest UP-TO-DATE
+> Task :feature:reader:mergeDebugUnitTestManifest UP-TO-DATE
+> Task :feature:browse:mergeDebugUnitTestManifest UP-TO-DATE
+> Task :feature:library:processDebugUnitTestManifest UP-TO-DATE
+> Task :feature:reader:processDebugUnitTestManifest UP-TO-DATE
+> Task :feature:browse:processDebugUnitTestManifest UP-TO-DATE
+> Task :feature:settings:processDebugUnitTestManifest UP-TO-DATE
+> Task :feature:browse:processDebugUnitTestResources UP-TO-DATE
+> Task :feature:library:processDebugUnitTestResources UP-TO-DATE
+> Task :feature:reader:processDebugUnitTestResources UP-TO-DATE
+> Task :feature:settings:processDebugUnitTestResources UP-TO-DATE
+> Task :feature:settings:compileDebugUnitTestKotlin UP-TO-DATE
+> Task :feature:settings:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :feature:settings:compressDebugUnitTestJavaRes UP-TO-DATE
+> Task :feature:settings:extractDebugUnitTestJavaRes UP-TO-DATE
+> Task :feature:settings:mergeDebugUnitTestAssets UP-TO-DATE
+> Task :feature:settings:packageDebugUnitTestForUnitTest UP-TO-DATE
+> Task :feature:settings:generateDebugUnitTestConfig UP-TO-DATE
+> Task :feature:library:compileDebugUnitTestKotlin UP-TO-DATE
+> Task :feature:reader:compileDebugUnitTestKotlin UP-TO-DATE
+> Task :feature:library:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :feature:reader:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :feature:reader:compressDebugUnitTestJavaRes UP-TO-DATE
+> Task :feature:reader:extractDebugUnitTestJavaRes UP-TO-DATE
+> Task :feature:library:compressDebugUnitTestJavaRes UP-TO-DATE
+> Task :feature:library:extractDebugUnitTestJavaRes UP-TO-DATE
+> Task :feature:browse:compileDebugUnitTestKotlin UP-TO-DATE
+> Task :feature:browse:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :feature:reader:mergeDebugUnitTestAssets UP-TO-DATE
+> Task :feature:browse:compressDebugUnitTestJavaRes UP-TO-DATE
+> Task :feature:reader:packageDebugUnitTestForUnitTest UP-TO-DATE
+> Task :feature:browse:extractDebugUnitTestJavaRes UP-TO-DATE
+> Task :feature:reader:generateDebugUnitTestConfig UP-TO-DATE
+> Task :feature:library:mergeDebugUnitTestAssets UP-TO-DATE
+> Task :feature:library:packageDebugUnitTestForUnitTest UP-TO-DATE
+> Task :feature:library:generateDebugUnitTestConfig UP-TO-DATE
+> Task :feature:browse:mergeDebugUnitTestAssets UP-TO-DATE
+> Task :feature:browse:packageDebugUnitTestForUnitTest UP-TO-DATE
+> Task :feature:browse:generateDebugUnitTestConfig UP-TO-DATE
+> Task :core:media:nativeRegression
+> Task :feature:library:nativeRegression
+> Task :feature:reader:nativeRegression
+> Task :feature:browse:nativeRegression
+> Task :feature:settings:nativeRegression
+> Task :nativeRegression
+
+BUILD SUCCESSFUL in 52s
+262 actionable tasks: 15 executed, 247 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.6.0/userguide/configuration_cache_enabling.html
+native_exit=0
+
+[32;1m Op[0m[32;1m Previous[0m[32;1m Returned[0m[32;1m Missing[0m[32;1m Rejected[0m[32;1m CleanTests[0m
+[32;1m --[0m [32;1m--------[0m [32;1m--------[0m [32;1m-------[0m [32;1m--------[0m [32;1m----------[0m
+  4        1        5       0        0          4
+ 33        3       39       2        0         14
+171        1        9       1        0          5
+172        1        3       0        0          2
+192        2       23       2        0          7
+193        1        6       0        0          4
+222        4       47       1        0         31
+224        1       14       0        0          8
+227        2       10       0        0          8
+320        1        3       2        0          2
+358        4        3       0        0          2
+359        1        6      12        0          3
+360        3      292      12        0          7
+363        5       24       4        0         11
+364        1        5       0        0          5
+369        1       22       0        0          9
+370        1       10       4        0          3
+372        1       13       1        0          7
+387        1        7       0        0          5
+
+Site operations=239 returned=4796 targetReturned=541
+Fixtures covered=19/19 previous=35 allMissing=184 allRejected=13
+Operations with misses or rejections 1,33,39,44,46,138,142,148,150,151,152,153,170,171,173,174,175,176,186,192,194,198,211,219,222,223,225,230,236,237,238,239,261,306,316,320,321,322,323,333,352,354,359,360,361,363,365,366,367,368,370,372,377,385,391,394,395,396,398,423
+coverage_exit=0

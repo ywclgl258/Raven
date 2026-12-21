@@ -1,0 +1,148 @@
+# P0 迁移基线记录 · 2026-12-21
+
+> 对应方案：[全量 Rust 迁移与独立验收方案](../../../plans/2026-12-21-raven-rust-core.md) 的 P0「锁定比较对象和覆盖分母」。
+> 本文件只记录基线与实测结果，不预填「通过」。执行者不得自行把「独立验收」改成「通过」。
+
+## 1. 比较对象与可复现副本
+
+| 项目 | 值 |
+|---|---|
+| 迁移前提交 | `2e121004`（wip: 保存 Rust 迁移与多模块重构工作区现状（706 文件）） |
+| 父提交 | `f7672c78` |
+| 迁移前工作区 | 478 修改 / 3 删除 / 225 未跟踪，共 706 条记录，已全部并入上述提交 |
+| 本批新增文件 | 边界扫描器、平台桥登记表、逐能力表、逐站台账链接、本基线记录 |
+| 可复现方式 | `git checkout 2e121004` 即为迁移前副本；本批新增文件随本批提交后即成为新基线 |
+| 归档限制 | 只归档源码、资源与依赖清单的摘要；不含密钥、用户数据、签名材料或整个工作目录 |
+
+## 2. 工具链与构建参数
+
+| 组件 | 版本 / 取值 |
+|---|---|
+| Gradle | 9.6.0（wrapper 固定） |
+| AGP | 9.5.3 |
+| Kotlin | 2.4.21（AGP 内置，未启用 `org.jetbrains.kotlin.android`） |
+| JDK | OpenJDK 17.0.19（Microsoft-13877129） |
+| rustc / cargo | 1.100.1 / 1.100.1（crate 声明最低 1.88） |
+| cargo-ndk | 4.1.2 |
+| NDK | 28.2.13676358（`libs.versions.toml` 的 `rustNdk`） |
+| ANDROID_HOME | `D:\androidsdk` |
+| PowerShell | 7.6.11 |
+| 设备 | `192.168.0.104:43593`，arm64-v8a，SDK 37，机型 25079RPDCC |
+
+构建参数分三档，分别保存结果：
+
+| 档位 | 命令要点 | 用途 |
+|---|---|---|
+| 普通构建（默认） | `.\gradlew.bat :app:assembleDebug` | `raven.rustPlugins=false`，Kotlin 业务路径，交付口径 |
+| 候选构建 | `.\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle -I tools/plugin-bench/bench.init.gradle "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :app:assembleDebug :tools:site-canary:pluginBenchDex :tools:site-canary:bundleSiteBase` | Rust 路径与同版本基础包对照 |
+| 桌面基准 | `:tools:site-canary:pluginBenchDesktop`、`plugin-bench/run.ps1` | 同机 Kotlin / Rust-JNI 性能对照 |
+
+## 3. 产物与摘要
+
+| 对象 | 摘要 / 说明 |
+|---|---|
+| 正式版本 | 1.1.15 / versionCode 56（`release.properties` 唯一源） |
+| 发布证书 | SHA-256 `1F9407377D2D3AB5C04527CF6E587F0B789BA8B971D60AD8F99360D05CA52F3A`（CN=Raven，RSA 4096） |
+| 已发布基础包 pin | `41101333c20a501ffd21f727cebfdbb626fbe87f0bf09c6039e9397cc0427f20`（`git show v1.1.15:app/site-base.sha256`） |
+| 仓库当前 pin | `65c90d10…`（自 `6d84d1c9` 起，对应 2,949,764 字节 DEX） |
+| 当前源码重编基础包 | `dc87c64b8121f24932bba7f6ed53df7b7c9ed70e4a484434843828cc3c66c997`（3,468,064 字节，尚未发布） |
+| 站点基础包索引 | schemaVersion 2 / revision 9 / entries 39 / workerSha256 `f5b8b81e…` |
+| Debug APK | SHA-256 `42A60EAEEA83383810683AF90C935BAAF11B8208F76F5E9CE70FCE12B98D8B46`，含 `lib/arm64-v8a/libraven_parsers.so`（8,456,840 字节）与 `assets/rust-sites/classes.dex` |
+| Debug 签名 | Android Debug 证书 SHA-256 `89b1cb482d3cb14be38af672f7db9f794bf4e1c582731111ff2a741bfcb5174c`，仅 v2；与正式证书无关，不可用于覆盖安装正式包 |
+
+两个基础包摘要并存是预期状态：仓库 pin 指向已发布通道，当前源码重编包是下一版候选。P0 不改动任何固定摘要。
+
+## 4. 正式包与网络边界
+
+- 只在 `com.raven.app.debug` 做真机调试；正式包 `com.raven.app`、签名、版本与用户数据未被触碰。
+- 本批未执行真机业务链，网络条件（Wi-Fi / 移动数据 / VPN 状态）未采集，相关项一律记「未测」。
+- 正式发布证书校验链路未修改。
+
+## 5. 门禁结果（本批实际执行）
+
+见 [sectionA.log](../../../../../build/rust-acceptance/P0/sectionA.log) 原始输出，摘要如下：
+
+| 闸门 | 命令 | 结果 |
+|---|---|---|
+| 工作区清洁度 | `git status --short --untracked-files=all` | 迁移前 706 条已并入 `2e121004` |
+| 空白与冲突标记 | `git diff --check` | 通过 |
+| 文档基线 | `scripts/audit-stats.ps1 -Verify` | 通过（模块 21 · 表 35 · 站点 39 · 仓储 22 · 版本 1.1.15/56） |
+| 静态红线 | `scripts/check-redlines.ps1` | 通过 |
+| Rust 格式 | `cargo fmt --check` | 通过 |
+| Rust 测试 | `cargo test --locked` | 341 passed / 0 failed |
+| Rust 全特性测试 | `cargo test --locked --all-features` | 341 passed / 0 failed |
+| Rust 静态检查 | `cargo clippy --all-targets --all-features -- -D warnings` | 通过 |
+| JVM 编译 | `:app:compileDebugKotlin :app:compileDebugAndroidTestKotlin` | 通过 |
+| JVM 单测与静态检查 | `testDebugUnitTest` + 各模块 `:test` + `:detekt --continue` | BUILD SUCCESSFUL（2m 4s，395 tasks，退出码 0） |
+| 原生回归 | `:nativeRegression`（`-Praven.nativeCoverage=true -Praven.rustPlugins=true -Praven.testInstalledBase=true`） | BUILD SUCCESSFUL（52s，退出码 0），见 [nativeRegression.log](nativeRegression.log) |
+| 夹具覆盖 | `check-site-coverage.ps1 -Fixtures -Strict` | 退出码 0：`Fixtures covered=19/19 previous=35`，但 `allMissing=184`、`allRejected=13`，涉及 63 个操作号 |
+| 边界扫描自测 | `check-rust-boundary.ps1 -SelfTest` | boundary_detects_hidden_execution PASSED |
+
+## 6. 边界扫描结果
+
+扫描范围：21 个 Gradle 模块的生产源集（`src/main` 及非测试变体），2,216 个 Kotlin/Java 文件。排除 `src/test`、`src/androidTest`、生成目录与构建脚本。
+
+| 类别 | 条数 | 归属批次 | 含义 |
+|---|---:|---|---|
+| `room_write` | 131 | P4 | Room / SQLite 连接、绑定与语句执行仍在 JVM |
+| `kotlin_fallback` | 85 | P9 | Rust 结果为空时回退 Kotlin 实现 |
+| `kotlin_preparse` | 64 | P5 | Kotlin / Java 自行解析站点 HTML |
+| `java_network` | 30 | P3 | JVM HTTP 客户端被构造或调用 |
+| `prefs_store` | 18 | P4 | DataStore / SharedPreferences 存储仍在 JVM |
+| `service_retry` | 13 | P6 | 服务 / Worker 自行调度或重试 |
+| `native_load_fallback` | 4 | P9 | 缺库时静默回退 Kotlin |
+| **合计** | **345** | | 全部为待迁移项，不是缺陷结论 |
+
+夹具模式的 19/19 只说明 19 个历史未返回操作各自有干净样本，不代表全量迁移完成：同一次运行仍有 184 次 missing 与 13 次 rejected，落在 63 个操作号上（含 1、33、39、44、46、138、142、148、150–153、170–176、186、192、194、198、211、219、222–223、225、230、236–239、261、306、316、320–323、333、352、354、359–361、363、365–368、370、372、377、385、391、394–396、398、423）。这些是 P5/P9 的待迁证据，不能当作通过。
+
+来源进程分布：main 224、main+isolated 111（站点插件同时服务宿主与隔离工作进程）、app 3、worker 4、provider 3。
+
+模块分布：`:core:database` 144、`:sites:video` 43、`:sites:comic` 41、`:core:media` 21、`:core:network` 18、`:feature:settings` 16、`:sites:novel` 13、`:sites:gallery` 12、`:core:security` 10，其余 9 个模块各 1–5 条。
+
+代表性样本（逐条见 [boundary.csv](boundary.csv)）：
+
+| 文件 | 行 | 事实 |
+|---|---:|---|
+| `core/common/.../NaturalSortComparator.kt` | 52–53 | Rust 自然序为空时回退 `kotlinOrder` |
+| `core/common/.../CrossSiteWorkQuery.kt` | 7 | Rust 跨站查询为空时回退 Kotlin 正则 |
+| `core/common/.../RustParsers.kt` | 39 | 加载不到原生库时回退 Kotlin 并只记日志 |
+| `sites/comic/.../BaozimhParser.kt` | 50、194 | Kotlin 自行解析 HTML |
+| `core/database/.../LibrarySearchIndex.kt` | 21–26 | Room 仍负责 FTS 执行与迁移 |
+| `app/.../RavenBackgroundMaintenanceWorker.kt` | 96 | 后台任务自行调度与重试 |
+
+平台桥登记表 [rust-boundary-allowlist.json](../../../../../tools/plugin-bench/rust-boundary-allowlist.json) 当前为空：还没有任何一处 Android 接入被逐条审过并写明原因，因此本批不声称任何文件已达成「Kotlin 仅 UI」。
+
+## 7. 覆盖分母
+
+- 逐站台账 [2026-12-21-raven-rust-sites.csv](../../../plans/2026-12-21-raven-rust-sites.csv)：41 行 = 13 视频 / 6 漫画 / 6 连载 / 11 图库 / 1 音频 / 2 小说 + 2 冻结（`coserslove`、`cospie`）。
+- 台账与 `SiteManifest.kt` / `SiteModels.kt` 逐项一致：分组、活跃或冻结状态、基线入口类均可解析；无重复站点、无注册表外站点、无缺失站点。
+- 逐能力表 [2026-12-21-raven-rust-capabilities.csv](../../../plans/2026-12-21-raven-rust-capabilities.csv)：1,642 行，按「站点 × 能力 × 插件来源 × 场景」展开。能力由各站插件实际 `override val` 声明（含 `SitePlugin by` 委托与父类）加通用能力（限流、旧缓存、错误）推导，不套用统一矩阵；插件来源冻结站只有 `base`，活跃站为 `base` 与 `update`；场景含正常、错误，账号与评论类另有未授权，浏览类另有旧缓存。
+- 台账「能力差异清单」列已改为指向逐能力表锚点，例如 `2026-12-21-raven-rust-capabilities.csv#hanime1`。
+- 每个能力行的「基线行为 / 预期 / 实际 / 执行引擎 / 是否回退 / 证据」当前为「待采集 / 待采集 / 未测 / 未测 / 未测 / 待提供」，本批不预填。
+
+## 8. 未完成与受阻
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| 真机业务链、脱敏回放、基础包来源核对 | 未测 | 本批只做静态与离线夹具，未跑真机业务链 |
+| ExHentai | 仅授权豁免 | 未做线上授权验证，需后续按豁免范围补做 |
+| 性能结论 | 未测 | 本批不产出任何性能结论；`cargo test` 耗时不可当作噪声区间 |
+| 平台桥登记 | 未开始 | allowlist 为空，P9 前需逐条登记 |
+| P1 契约 | 未开始 | 下一批入口 |
+
+## 9. 下一批入口
+
+P1「确定 JNI 契约、取消与可观测性」：在现有 V1 帧旁引入版本握手与明确结果，写 `stale_result_is_discarded`、`write_is_not_replayed`、`bad_frame_never_falls_back` 三个先失败测试，再改 `R/{lib,wire,device_metrics}.rs` 与 `K(core/common)/RustParsers.kt`。
+
+## 10. 复现命令
+
+```powershell
+git checkout 2e121004                      # 迁移前副本
+pwsh -NoProfile -File scripts/audit-stats.ps1 -Verify
+pwsh -NoProfile -File scripts/check-redlines.ps1
+cargo test --manifest-path rust/raven-parsers/Cargo.toml --locked
+cargo test --manifest-path rust/raven-parsers/Cargo.toml --locked --all-features
+cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-targets --all-features -- -D warnings
+pwsh -NoProfile -File tools/plugin-bench/check-rust-boundary.ps1 -SelfTest
+pwsh -NoProfile -File tools/plugin-bench/check-rust-boundary.ps1 -GenerateCapabilities
+```
