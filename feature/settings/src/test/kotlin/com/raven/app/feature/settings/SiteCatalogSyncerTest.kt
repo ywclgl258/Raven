@@ -417,8 +417,8 @@ class SiteCatalogSyncerTest {
 
         MockWebServer().use { server ->
             val registry = SiteRegistry(listOf(base))
-            fun sync() = SiteCatalogSyncer(
-                client, HostPacer(delayFn = {}), localStore, registry, { keys.public.encoded },
+            fun sync(target: SiteRegistry = registry) = SiteCatalogSyncer(
+                client, HostPacer(delayFn = {}), localStore, target, { keys.public.encoded },
                 { id, bytes -> stubPlugin(id, bytes.decodeToString(), "base.example") },
                 server.url("/sites/index.json").toString(),
                 hostVersion = 60L,
@@ -476,6 +476,12 @@ class SiteCatalogSyncerTest {
             assertTrue(runCatching { sync().refresh() }.isFailure)
             assertEquals(6L, registry.version(SiteId.IWARA))
             assertEquals("rust-rules", registry.catalog.value.sources[SiteId.IWARA]?.engine)
+
+            // 7) A process restart restores the same trusted Rust-rules resolution.
+            val restarted = SiteRegistry(listOf(base))
+            sync(restarted).restore()
+            assertEquals(6L, restarted.version(SiteId.IWARA))
+            assertEquals("rust-rules", restarted.catalog.value.sources[SiteId.IWARA]?.engine)
         }
     }
 }

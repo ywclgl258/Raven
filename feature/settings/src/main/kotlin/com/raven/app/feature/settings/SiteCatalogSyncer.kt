@@ -148,6 +148,9 @@ class SiteCatalogSyncer(
     // The signed history survives a missing package. Only a complete snapshot can use HTTP 304.
     private var history: Index? = null
     private var installedDigest: String? = null
+    // Site id to "hash|version|engine" for the package this host last accepted, so a package the
+    // host refuses later keeps its previous trusted resolution across a process restart.
+    private var accepted: Map<String, String> = emptyMap()
 
     suspend fun restore() = lock.withLock {
         val cached = store.data.first()
@@ -155,6 +158,9 @@ class SiteCatalogSyncer(
         val key = publicKey() ?: return@withLock
         val index = verify(bytes, requireNotNull(cached[SIGNATURE]), key, cached)
         history = index
+        accepted = cached[ACCEPTED]
+            ?.let { runCatching { Json.decodeFromString<Map<String, String>>(it) }.getOrNull() }
+            ?: emptyMap()
         try {
             val proof = verifyCode(index, bytes, key) { requireNotNull(cached[CODE_SIGNATURE]) }
             val packages = packages(index, cached, proof != null) { _, _ -> throw IllegalArgumentException("Missing or corrupt cached package") }
@@ -185,6 +191,10 @@ class SiteCatalogSyncer(
         key: ByteArray,
         state: Preferences,
     ): (suspend () -> Unit)? {
+        // The accepted package list survives a refresh, so a refused update can roll back to it.
+        accepted = state[ACCEPTED]
+            ?.let { runCatching { Json.decodeFromString<Map<String, String>>(it) }.getOrNull() }
+            ?: emptyMap()
         val endpoint = channel.manifestUrl.toString()
         if (history?.schemaVersion == 3 && endpoint !in originEndpoints) return null
         val etag = state[ETAG].takeIf {
@@ -215,8 +225,18 @@ class SiteCatalogSyncer(
                     proof?.let { prefs[CODE_SIGNATURE] = it }
                     prefs[REVISION] = index.revision
                     prefs[DIGEST] = digest
+                    prefs[ACCEPTED] = Json.encodeToString(accepted)
                     saveEtag(prefs, endpoint, response.etag)
                     packages.forEach { (hash, bytes) -> prefs[byteArrayPreferencesKey(hash)] = bytes }
+                    // Keep the package this host last accepted so a refused update can roll back
+                    // to it after a restart.
+                    accepted.values.mapNotNull { it.substringBefore('|').takeIf(String::isNotBlank) }
+                        .distinct()
+                        .forEach { hash ->
+                            if (hash in packages) return@forEach
+                            val cached = state[byteArrayPreferencesKey(hash)]
+                            if (cached != null) prefs[byteArrayPreferencesKey(hash)] = cached
+                        }
                 }
                 registry.install(snapshot)
                 history = index
@@ -293,6 +313,15 @@ class SiteCatalogSyncer(
         index.entries.filter { it.entry == null && it.supportedByHost() }.mapNotNull { it.sha256 }.distinct().forEach {
             fetch(it, "json", MAX_RULE)
         }
+        // The package this host last accepted may still be needed when a newer entry is refused.
+        accepted.values.mapNotNull { it.substringBefore('|').takeIf(String::isNotBlank) }.distinct().forEach { hash ->
+            if (hash in assets) return@forEach
+            val cached = state[byteArrayPreferencesKey(hash)]
+            if (cached != null && cached.size in 1..MAX_RULE && channelDigest(cached) == hash) {
+                assets[hash] = cached
+                remaining -= cached.size
+            }
+        }
         return assets
     }
 
@@ -322,10 +351,26 @@ class SiteCatalogSyncer(
         // A package this host cannot run keeps the previously resolved implementation and state.
         for (refused in index.entries.filter { (enableCode || it.descriptor == null) && !it.supportedByHost() }) {
             val id = SiteId(refused.id)
+            previous.statuses[id]?.let { statuses[id] = it }
+            val acceptedParts = accepted[id.value]?.split('|')
+            val acceptedHash = acceptedParts?.getOrNull(0)
+            val acceptedVersion = acceptedParts?.getOrNull(1)?.toLongOrNull()
+            val acceptedEngine = acceptedParts?.getOrNull(2) ?: KOTLIN_DEX
+            val acceptedBytes = acceptedHash?.let { hash -> packages[hash] }
+            val restored = if (acceptedBytes != null && acceptedVersion != null) {
+                runCatching { loadRule(id, acceptedBytes) }.getOrNull()
+            } else {
+                null
+            }
+            if (restored != null && acceptedVersion != null) {
+                plugins[id] = restored
+                versions[id] = acceptedVersion
+                resolvedSources[id] = SiteSource("update", acceptedVersion, acceptedHash, acceptedEngine)
+                continue
+            }
             val kept = registry.record(id) ?: continue
             plugins[id] = kept
             versions[id] = registry.version(id)
-            previous.statuses[id]?.let { statuses[id] = it }
             previous.sources[id]?.let { resolvedSources[id] = it }
         }
         val worker = if (enableCode) index.workerSha256?.let(packages::get) else null
@@ -358,7 +403,9 @@ class SiteCatalogSyncer(
             val plugin = loadRule(id, packages.getValue(hash))
             require(plugin.id == id)
             plugins[id] = plugin
-            resolvedSources[id] = SiteSource("update", entry.version, hash, entry.engine ?: KOTLIN_DEX)
+            val engine = entry.engine ?: KOTLIN_DEX
+            resolvedSources[id] = SiteSource("update", entry.version, hash, engine)
+            accepted = accepted + (id.value to listOf(hash, entry.version.toString(), engine).joinToString("|"))
         }
         for ((id, entry) in entries) {
             if (entry.sha256 == null || (entry.entry != null && entry.descriptor == null)) continue
@@ -433,5 +480,6 @@ class SiteCatalogSyncer(
         val ETAG_SOURCE = stringPreferencesKey("etag_source")
         val REVISION = longPreferencesKey("revision")
         val DIGEST = stringPreferencesKey("digest")
+        val ACCEPTED = stringPreferencesKey("accepted")
     }
 }
