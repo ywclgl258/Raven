@@ -127,12 +127,19 @@ class SiteCatalogSyncer(
     endpoints: SiteCatalogEndpoints = SiteCatalogEndpoints.defaults(endpoint, loadCode != null && inspect != null),
     private val hostVersion: Long = Long.MAX_VALUE,
     private val supportedEngines: Set<String> = ENGINES,
+    /** Loader for rules interpreted by the Rust core. Absent until that interpreter lands. */
+    private val loadRustRule: ((SiteId, ByteArray) -> SitePlugin)? = null,
 ) {
-    /** A package the host cannot run is refused, never half-applied. */
+    /**
+     * A package the host cannot run is refused, never half-applied. A package that declares the
+     * Rust engine also needs a Rust rule loader: without one it must not fall back to the Kotlin
+     * loader, because that would reintroduce Kotlin business logic through an update.
+     */
     private fun CatalogEntry.supportedByHost(): Boolean {
         val required = minHostVersion ?: 0L
         val declared = engine ?: KOTLIN_DEX
-        return required <= hostVersion && declared in supportedEngines
+        if (required > hostVersion || declared !in supportedEngines) return false
+        return declared != SiteEngines.RUST_RULES || loadRustRule != null
     }
     // Compare only after signature checks. A changed worker invalidates all baseline matches.
     private val baseline by lazy { baseIndex?.invoke()?.let { Json.decodeFromString<Index>(it) } }
@@ -262,6 +269,14 @@ class SiteCatalogSyncer(
         val last = state[REVISION] ?: 0L
         require(index.revision > last || (index.revision == last && channelDigest(bytes) == state[DIGEST]))
         index.validate(history)
+        // A package may never go back to an older version than the one this host already
+        // accepted. The check uses the persisted acceptance, so it also holds after a restart.
+        index.entries.filter { it.sha256 != null }.forEach { entry ->
+            val prior = accepted[entry.id]?.split('|')?.getOrNull(1)?.toLongOrNull()
+            if (prior != null) {
+                require(entry.version >= prior) { "Site package version must not go backwards" }
+            }
+        }
         return index
     }
 
@@ -400,7 +415,12 @@ class SiteCatalogSyncer(
                 resolvedSources[id] = SiteSource("update", entry.version, hash, entry.engine ?: KOTLIN_DEX)
                 continue
             }
-            val plugin = loadRule(id, packages.getValue(hash))
+            val declaredEngine = entry.engine ?: KOTLIN_DEX
+            val plugin = if (declaredEngine == SiteEngines.RUST_RULES) {
+                requireNotNull(loadRustRule)(id, packages.getValue(hash))
+            } else {
+                loadRule(id, packages.getValue(hash))
+            }
             require(plugin.id == id)
             plugins[id] = plugin
             val engine = entry.engine ?: KOTLIN_DEX

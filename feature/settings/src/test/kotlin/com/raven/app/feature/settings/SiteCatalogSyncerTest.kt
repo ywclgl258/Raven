@@ -417,71 +417,93 @@ class SiteCatalogSyncerTest {
 
         MockWebServer().use { server ->
             val registry = SiteRegistry(listOf(base))
-            fun sync(target: SiteRegistry = registry) = SiteCatalogSyncer(
+            val rustLoaded = mutableListOf<String>()
+            fun sync(
+                target: SiteRegistry = registry,
+                withRustLoader: Boolean = false,
+                hostVersion: Long = 60L,
+            ) = SiteCatalogSyncer(
                 client, HostPacer(delayFn = {}), localStore, target, { keys.public.encoded },
                 { id, bytes -> stubPlugin(id, bytes.decodeToString(), "base.example") },
                 server.url("/sites/index.json").toString(),
-                hostVersion = 60L,
-                supportedEngines = setOf("rust-rules"),
+                loadRustRule = if (withRustLoader) {
+                    { id, bytes ->
+                        rustLoaded += bytes.decodeToString()
+                        stubPlugin(id, bytes.decodeToString(), "base.example")
+                    }
+                } else {
+                    null
+                },
+                hostVersion = hostVersion,
+                supportedEngines = setOf("rust-rules", "kotlin-dex"),
             )
 
             // 1) Only the base package is installed: the site runs the shipped implementation.
             assertEquals(SiteSource("base", 0L, null, "kotlin-dex"), registry.catalog.value.sources[SiteId.IWARA])
 
-            // 2) An update without an engine declaration is the legacy Kotlin DEX package.
-            // A host that only accepts Rust rules must refuse it and keep the base implementation.
-            val dexPackage = "kotlin-dex-package"
-            server.publish(manifest(1, entry(5, hash(dexPackage))))
+            // 2) A package that declares the Rust engine must not be loaded by the Kotlin loader.
+            // Without a Rust rule interpreter the host refuses it and keeps the base package.
+            val rustPackage = "rust-rules-package"
+            server.publish(
+                manifest(1, entry(5, hash(rustPackage), ""","engine":"rust-rules","minHostVersion":56""")),
+            )
+            // The refused package is never requested, so no package response is queued.
             sync().refresh()
             assertEquals(SiteSource("base", 0L, null, "kotlin-dex"), registry.catalog.value.sources[SiteId.IWARA])
             assertEquals(0L, registry.version(SiteId.IWARA))
+            assertTrue(rustLoaded.isEmpty())
 
-            // 3) A valid Rust-rules update for a compatible host is installed and recorded.
-            val rulePackage = "rust-rules-package"
+            // 3) A host with a Rust rule loader installs the same package through that loader.
+            val rustHost = SiteRegistry(listOf(base))
             server.publish(
-                manifest(
-                    2,
-                    entry(6, hash(rulePackage), ""","engine":"rust-rules","minHostVersion":56"""),
-                ),
+                manifest(2, entry(6, hash(rustPackage), ""","engine":"rust-rules","minHostVersion":56""")),
             )
-            server.enqueue(MockResponse().setBody(rulePackage))
+            server.enqueue(MockResponse().setBody(rustPackage))
+            sync(rustHost, withRustLoader = true).refresh()
+            assertEquals(listOf(rustPackage), rustLoaded)
+            assertEquals(
+                SiteSource("update", 6L, hash(rustPackage), "rust-rules"),
+                rustHost.catalog.value.sources[SiteId.IWARA],
+            )
+
+            // 4) The legacy Kotlin package still installs on the current host, and the engine is recorded.
+            val kotlinPackage = "kotlin-dex-package"
+            server.publish(manifest(3, entry(7, hash(kotlinPackage), ""","engine":"kotlin-dex"""")))
+            server.enqueue(MockResponse().setBody(kotlinPackage))
             sync().refresh()
             assertEquals(
-                SiteSource("update", 6L, hash(rulePackage), "rust-rules"),
+                SiteSource("update", 7L, hash(kotlinPackage), "kotlin-dex"),
                 registry.catalog.value.sources[SiteId.IWARA],
             )
-            assertEquals(6L, registry.version(SiteId.IWARA))
 
-            // 4) An update that needs a newer host is refused; the last trusted version stays.
+            // 5) An update that needs a newer host is refused; the last trusted version stays.
             server.publish(
-                manifest(
-                    3,
-                    entry(7, hash("rust-rules-newer-host"), ""","engine":"rust-rules","minHostVersion":61"""),
-                ),
+                manifest(4, entry(8, hash("rust-rules-newer-host"), ""","engine":"rust-rules","minHostVersion":61""")),
             )
             sync().refresh()
-            assertEquals(6L, registry.version(SiteId.IWARA))
-            assertEquals("rust-rules", registry.catalog.value.sources[SiteId.IWARA]?.engine)
+            assertEquals(7L, registry.version(SiteId.IWARA))
+            assertEquals("kotlin-dex", registry.catalog.value.sources[SiteId.IWARA]?.engine)
 
-            // 5) A stale update cannot replace the newer trusted version.
-            server.publish(manifest(4, entry(5, hash("rust-rules-stale"), ""","engine":"rust-rules"""")))
+            // 6) A stale update is refused by the version check, and no package is requested.
+            val requestsBefore = server.requestCount
+            server.publish(manifest(5, entry(6, hash("rust-rules-stale"), ""","engine":"rust-rules"""")))
             assertTrue(runCatching { sync().refresh() }.isFailure)
-            assertEquals(6L, registry.version(SiteId.IWARA))
-            assertEquals("rust-rules", registry.catalog.value.sources[SiteId.IWARA]?.engine)
+            assertEquals(requestsBefore + 2, server.requestCount)
+            assertEquals(7L, registry.version(SiteId.IWARA))
 
-            // 6) A corrupted package fails the refresh and keeps the last trusted catalog.
+            // 7) A corrupted package fails the refresh and keeps the last trusted catalog.
             val corrupted = "rust-rules-corrupted"
-            server.publish(manifest(5, entry(8, hash(corrupted), ""","engine":"rust-rules"""")))
+            server.publish(manifest(6, entry(9, hash(corrupted), ""","engine":"kotlin-dex"""")))
             server.enqueue(MockResponse().setBody("$corrupted!"))
             assertTrue(runCatching { sync().refresh() }.isFailure)
-            assertEquals(6L, registry.version(SiteId.IWARA))
-            assertEquals("rust-rules", registry.catalog.value.sources[SiteId.IWARA]?.engine)
+            assertEquals(7L, registry.version(SiteId.IWARA))
+            assertEquals("kotlin-dex", registry.catalog.value.sources[SiteId.IWARA]?.engine)
 
-            // 7) A process restart restores the same trusted Rust-rules resolution.
+            // 8) A process restart restores the same trusted resolution.
             val restarted = SiteRegistry(listOf(base))
             sync(restarted).restore()
-            assertEquals(6L, restarted.version(SiteId.IWARA))
-            assertEquals("rust-rules", restarted.catalog.value.sources[SiteId.IWARA]?.engine)
+            assertEquals(7L, restarted.version(SiteId.IWARA))
+            assertEquals("kotlin-dex", restarted.catalog.value.sources[SiteId.IWARA]?.engine)
         }
     }
 }
