@@ -11,12 +11,31 @@ import kotlinx.coroutines.flow.asStateFlow
 
 enum class SiteStatus { ACTIVE, MAINTENANCE, DISABLED, RETIRED }
 
+/** Execution engines a signed package may declare. */
+object SiteEngines {
+    const val KOTLIN_DEX = "kotlin-dex"
+    const val RUST_RULES = "rust-rules"
+    val ALL = setOf(RUST_RULES, KOTLIN_DEX)
+}
+
+/**
+ * Where one resolved site implementation came from. Recorded on every catalog build so the
+ * acceptance evidence can name the package source, version, digest and running engine.
+ */
+data class SiteSource(
+    val origin: String,
+    val version: Long,
+    val digest: String?,
+    val engine: String,
+)
+
 /** Each publication replaces the whole snapshot. Inactive sites are indexed only for offline identity. */
 class SiteCatalog(
     plugins: Collection<SitePlugin>,
     statuses: Map<SiteId, SiteStatus> = emptyMap(),
     versions: Map<SiteId, Long> = emptyMap(),
     signedOrigins: Set<SiteId> = emptySet(),
+    val sources: Map<SiteId, SiteSource> = emptyMap(),
 ) {
     val identities = plugins.associate { it.id to it.descriptor }
     val statuses = statuses.toMap()
@@ -33,8 +52,13 @@ class SiteCatalog(
     init {
         require(identities.size == plugins.size) { "Duplicate SitePlugin registered" }
         require(identities.keys.containsAll(statuses.keys) && identities.keys.containsAll(versions.keys) && identities.keys.containsAll(signedOrigins))
+        require(identities.keys.containsAll(sources.keys))
     }
 }
+
+/** The implementation shipped with the host: it is the fallback for every site. */
+private fun baseSources(plugins: Collection<SitePlugin>): Map<SiteId, SiteSource> =
+    plugins.associate { it.id to SiteSource("base", 0L, null, SiteEngines.KOTLIN_DEX) }
 
 /** App-scoped catalog. The user's active site stays in preferences. */
 class SiteRegistry(plugins: Collection<SitePlugin>) {
@@ -47,12 +71,12 @@ class SiteRegistry(plugins: Collection<SitePlugin>) {
     fun installBase(plugins: List<SitePlugin>) {
         check(builtIns.isEmpty() && catalog.value.identities.isEmpty())
         require(plugins.map { it.id } == SiteId.ALL_LIVE + SiteId.FROZEN)
-        val base = SiteCatalog(plugins)
+        val base = SiteCatalog(plugins, sources = baseSources(plugins))
         builtIns = plugins.toList()
         install(base)
     }
 
-    private val snapshots = MutableStateFlow(SiteCatalog(builtIns))
+    private val snapshots = MutableStateFlow(SiteCatalog(builtIns, sources = baseSources(builtIns)))
     val catalog = snapshots.asStateFlow()
     private val orderedPlugins get() = catalog.value.active
 

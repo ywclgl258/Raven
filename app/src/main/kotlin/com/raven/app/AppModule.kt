@@ -92,6 +92,7 @@ val appModule: Module = module {
             loadRule = get<SiteBootstrap>()::loadRule,
             codeKey = { context.assets.siteConfigPublicKey("site-code-signing-public.der") },
             baseIndex = { context.assets.open("site-base-index.json").bufferedReader().use { it.readText() } },
+            hostVersion = BuildConfig.VERSION_CODE.toLong(),
             inspect = if (android.os.Build.VERSION.SDK_INT >= 29 && runner != null) { descriptor, bundle ->
                 Json.decodeFromString<SiteDescriptor>(runner.call(descriptor, bundle, "inspect", ""))
             } else null,

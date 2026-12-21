@@ -17,7 +17,9 @@ import com.raven.app.core.security.SignedMirrorManifest
 import com.raven.app.core.security.verifyManifestSignature
 import com.raven.app.core.sitespi.SiteCatalog
 import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.SiteEngines
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteSource
 import com.raven.app.core.sitespi.SiteStatus
 import com.raven.app.core.sitespi.SiteWire
 import kotlinx.coroutines.NonCancellable
@@ -34,6 +36,10 @@ private val sha256 = Regex("[0-9a-f]{64}")
 private val entryName = Regex("""com\.raven\.app\.sites\.[a-z]+\.[A-Za-z0-9]+SitePlugin""")
 private val states = SiteStatus.entries.associateBy { it.name.lowercase() }
 
+/** Package engines a host may declare. Absent means the legacy Kotlin DEX engine. */
+private const val KOTLIN_DEX = SiteEngines.KOTLIN_DEX
+private val ENGINES = SiteEngines.ALL
+
 @Serializable
 private data class CatalogEntry(
     val id: String,
@@ -42,6 +48,10 @@ private data class CatalogEntry(
     val sha256: String? = null,
     val entry: String? = null,
     val descriptor: SiteDescriptor? = null,
+    /** Minimum host version code that can run this package. Null means any host. */
+    val minHostVersion: Long? = null,
+    /** Declared execution engine. Null keeps the legacy Kotlin DEX engine. */
+    val engine: String? = null,
 ) {
     fun checkUpgrade(old: CatalogEntry, signedOrigins: Boolean) {
         require(old.status != "retired" || status == old.status)
@@ -70,6 +80,8 @@ private data class Index(
             entry.entry?.let { require(entryName.matches(it) && entry.version > 0) }
             entry.descriptor?.let { require(entry.entry != null && it.id.value == entry.id) }
             require(if (entry.sha256 == null) entry.version == 0L else entry.version > 0 && sha256.matches(entry.sha256))
+            entry.minHostVersion?.let { require(it > 0) { "minHostVersion must be positive" } }
+            entry.engine?.let { require(it in ENGINES) { "Unknown package engine: $it" } }
         }
         // An incomplete upload must never be interpreted as removal or reactivation.
         previous?.entries?.forEach { old -> requireNotNull(byId[old.id]).checkUpgrade(old, schemaVersion == 3) }
@@ -113,7 +125,15 @@ class SiteCatalogSyncer(
     private val inspect: (suspend (SiteDescriptor, SiteCodeBundle) -> SiteDescriptor)? = null,
     baseIndex: (() -> String)? = null,
     endpoints: SiteCatalogEndpoints = SiteCatalogEndpoints.defaults(endpoint, loadCode != null && inspect != null),
+    private val hostVersion: Long = Long.MAX_VALUE,
+    private val supportedEngines: Set<String> = ENGINES,
 ) {
+    /** A package the host cannot run is refused, never half-applied. */
+    private fun CatalogEntry.supportedByHost(): Boolean {
+        val required = minHostVersion ?: 0L
+        val declared = engine ?: KOTLIN_DEX
+        return required <= hostVersion && declared in supportedEngines
+    }
     // Compare only after signature checks. A changed worker invalidates all baseline matches.
     private val baseline by lazy { baseIndex?.invoke()?.let { Json.decodeFromString<Index>(it) } }
 
@@ -262,6 +282,7 @@ class SiteCatalogSyncer(
         val builtIns = registry.builtIns.mapTo(mutableSetOf()) { it.id }
         val activeCode = index.entries.filter { entry ->
             entry.entry != null && entry.status == "active" && !index.inBase(entry) &&
+                entry.supportedByHost() &&
                 SiteId(entry.id) !in SiteId.FROZEN &&
                 (SiteId(entry.id) in builtIns || entry.descriptor != null)
         }
@@ -269,7 +290,7 @@ class SiteCatalogSyncer(
             fetch(requireNotNull(index.workerSha256), "dex", SiteWire.MAX_WORKER)
             activeCode.forEach { fetch(requireNotNull(it.sha256), "dex", SiteWire.MAX_SITE) }
         }
-        index.entries.filter { it.entry == null }.mapNotNull { it.sha256 }.distinct().forEach {
+        index.entries.filter { it.entry == null && it.supportedByHost() }.mapNotNull { it.sha256 }.distinct().forEach {
             fetch(it, "json", MAX_RULE)
         }
         return assets
@@ -289,7 +310,24 @@ class SiteCatalogSyncer(
         restoring: Boolean = false,
     ): SiteCatalog {
         val plugins = registry.builtIns.associateByTo(linkedMapOf()) { it.id }
-        val entries = index.entries.filter { enableCode || it.descriptor == null }.associateBy { SiteId(it.id) }
+        val previous = registry.catalog.value
+        val resolvedSources = registry.builtIns.associate { it.id to SiteSource("base", 0L, null, KOTLIN_DEX) }
+            .toMutableMap()
+        val versions = mutableMapOf<SiteId, Long>()
+        val statuses = mutableMapOf<SiteId, SiteStatus>()
+        val entries = index.entries
+            .filter { enableCode || it.descriptor == null }
+            .filter { it.supportedByHost() }
+            .associateBy { SiteId(it.id) }
+        // A package this host cannot run keeps the previously resolved implementation and state.
+        for (refused in index.entries.filter { (enableCode || it.descriptor == null) && !it.supportedByHost() }) {
+            val id = SiteId(refused.id)
+            val kept = registry.record(id) ?: continue
+            plugins[id] = kept
+            versions[id] = registry.version(id)
+            previous.statuses[id]?.let { statuses[id] = it }
+            previous.sources[id]?.let { resolvedSources[id] = it }
+        }
         val worker = if (enableCode) index.workerSha256?.let(packages::get) else null
         val signedOrigins = if (index.schemaVersion == 3) {
             entries.filterValues { it.descriptor != null }.keys
@@ -314,11 +352,13 @@ class SiteCatalogSyncer(
                 if (worker == null || entry.status != "active" || index.inBase(entry)) continue
                 val bundle = SiteCodeBundle(entry.entry, worker, packages.getValue(hash), id in signedOrigins)
                 plugins[id] = loadVerifiedCode(index, entry, original, bundle, restoring)
+                resolvedSources[id] = SiteSource("update", entry.version, hash, entry.engine ?: KOTLIN_DEX)
                 continue
             }
             val plugin = loadRule(id, packages.getValue(hash))
             require(plugin.id == id)
             plugins[id] = plugin
+            resolvedSources[id] = SiteSource("update", entry.version, hash, entry.engine ?: KOTLIN_DEX)
         }
         for ((id, entry) in entries) {
             if (entry.sha256 == null || (entry.entry != null && entry.descriptor == null)) continue
@@ -331,11 +371,17 @@ class SiteCatalogSyncer(
             }) { "Origin belongs to another site" }
         }
         val installed = plugins.keys
+        for ((id, entry) in entries) {
+            if (id !in installed) continue
+            statuses[id] = states.getValue(entry.status)
+            versions[id] = if (entry.entry != null && !enableCode) 0L else entry.version
+        }
         return SiteCatalog(
             plugins.values,
-            entries.filterKeys { it in installed }.mapValues { states.getValue(it.value.status) },
-            entries.filterKeys { it in installed }.mapValues { (_, entry) -> if (entry.entry != null && !enableCode) 0L else entry.version },
+            statuses,
+            versions,
             signedOrigins,
+            resolvedSources.filterKeys { it in installed },
         )
     }
 
