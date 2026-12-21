@@ -22,7 +22,8 @@ class RustContractTest {
             data = byteArrayOf(1, 2, 3),
         )
         val frame = RustContract.encode(request)
-        assertEquals(4 + 8 + 4 + 8 + 8 + 4 + 8 + 4 + 4 + 3, frame.size)
+        // 帧头 36 字节 + 载荷 23 字节（argument 8、limit 4、flags 4、keyLen 4、data 3）。
+        assertEquals(4 + 8 + 4 + 8 + 8 + 4 + 8 + 4 + 4 + 4 + 3, frame.size)
 
         var offset = 0
         fun int(): Int {
@@ -44,10 +45,11 @@ class RustContractTest {
         assertEquals(5, int())
         assertEquals(3L, long())
         assertEquals(7L, long())
-        assertEquals(8 + 4 + 4 + 3, int())
+        assertEquals(8 + 4 + 4 + 4 + 3, int())
         assertEquals(11L, long())
         assertEquals(4, int())
         assertEquals(1, int())
+        assertEquals(0, int())
         assertEquals(3, frame.size - offset)
     }
 

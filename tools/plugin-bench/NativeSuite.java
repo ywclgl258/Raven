@@ -20,6 +20,9 @@ class NativeSuite {
     // Count negative-path tests separately, without mixing their expected failures into live traffic.
     private static final class Coverage extends RunListener {
         final Map<Integer, int[]> counts = new TreeMap<>();
+        // Every miss and every declined frame is attributed to the test method that caused it,
+        // so a total can be traced back to a fixture instead of only counted.
+        final Map<String, Integer> sources = new TreeMap<>();
         private Map<Integer, Pair<Integer, Integer>> start;
         private Map<Integer, Integer> rejected;
         private boolean skip;
@@ -46,6 +49,18 @@ class NativeSuite {
                 row[1] += called;
                 row[2] += misses;
                 row[3] += declined;
+                if (called > 0) {
+                    String key = "ok|" + id + "|" + test.getClassName() + "#" + test.getMethodName();
+                    sources.merge(key, called, Integer::sum);
+                }
+                if (misses > 0) {
+                    String key = "miss|" + id + "|" + test.getClassName() + "#" + test.getMethodName();
+                    sources.merge(key, misses, Integer::sum);
+                }
+                if (declined > 0) {
+                    String key = "decline|" + id + "|" + test.getClassName() + "#" + test.getMethodName();
+                    sources.merge(key, declined, Integer::sum);
+                }
             });
         }
     }
@@ -90,6 +105,8 @@ class NativeSuite {
         coverage.counts.forEach((op, row) -> detail.append(System.lineSeparator()).append("op=").append(op)
                 .append(" cleanTests=").append(row[0]).append(" returned=").append(row[1])
                 .append(" missing=").append(row[2]).append(" rejected=").append(row[3]));
+        coverage.sources.forEach((key, count) -> detail.append(System.lineSeparator()).append("source=")
+                .append(key).append(" count=").append(count));
         Files.writeString(Path.of(System.getProperty("suite.report")), report + failures + detail);
         if (!result.wasSuccessful() || result.getRunCount() == 0 || !RustParsers.INSTANCE.getAvailable()) {
             throw new AssertionError(report);

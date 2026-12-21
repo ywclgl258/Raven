@@ -20,6 +20,8 @@ object RustContract {
         val limit: Int = 0,
         val ascending: Boolean = false,
         val data: ByteArray = ByteArray(0),
+        /** Optional idempotency key. A write repeated with the same key is not applied twice. */
+        val idempotencyKey: String? = null,
     )
 
     /** The outcome of one request. Every request ends in exactly one of these. */
@@ -81,9 +83,15 @@ object RustContract {
     /** Cancel one in-flight request. Returns false when it already finished. */
     fun cancel(requestId: Long): Boolean = RustParsers.cancelFrame(requestId) ?: false
 
-    /** Encode one request frame: version, ids, then the length-prefixed payload. */
+    /**
+     * Encode one request frame: version, ids, then the length-prefixed payload.
+     * The payload holds the argument, the limit, the flags, the optional idempotency key
+     * and the operation data.
+     */
     internal fun encode(request: Request): ByteArray {
-        val payloadSize = 8 + 4 + 4 + request.data.size
+        val key = request.idempotencyKey?.encodeToByteArray() ?: ByteArray(0)
+        val flags = (if (request.ascending) 1 else 0) or (if (request.idempotencyKey != null) 2 else 0)
+        val payloadSize = 8 + 4 + 4 + 4 + key.size + request.data.size
         val frame = ByteBuffer.allocate(4 + 8 + 4 + 8 + 8 + 4 + payloadSize)
         frame.putInt(RustParsers.CONTRACT_VERSION)
         frame.putLong(request.requestId)
@@ -93,7 +101,9 @@ object RustContract {
         frame.putInt(payloadSize)
         frame.putLong(request.argument)
         frame.putInt(request.limit)
-        frame.putInt(if (request.ascending) 1 else 0)
+        frame.putInt(flags)
+        frame.putInt(key.size)
+        frame.put(key)
         frame.put(request.data)
         return frame.array()
     }

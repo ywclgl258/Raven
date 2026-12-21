@@ -60,7 +60,7 @@
 - 设备网络条件（2026-12-21 采集）：Wi-Fi 已连接，默认网络为 WIFI 且标记 NOT_VPN，无 VPN 网络代理，飞行模式关闭；不记录 SSID 与局域网地址以外的标识。
 - 两套 Debug 构建分别产出并保存摘要：普通构建不含 `libraven_parsers.so`，候选构建含之；输出目录 `build/rust-acceptance/P0/apk/`。
 - **真机 `LiveSiteTimingAndroidTest` 重测通过**（2026-12-21 18:34 平板屏幕唤醒后重跑，`-e ravenSites mangacopy+copynovel -e ravenMetrics true`）：两站共 8 个阶段（首页 H1/H2、详情 D1/D2 × 各站）状态全部为 `ok`；25 个 `ravenNative` 操作计数的失败数全部为 0，0 条 `ravenRejected`，0 条 `ravenWindow`；报告以 `OK (1 test)` 与 `INSTRUMENTATION_CODE: -1` 结束。报告存于 `build/rust-acceptance/P0/device-live-copy2.txt`，完整摘要见 [device.md](device.md)。
-- 本批此前两次尝试均未通过，如实记录且保留：首次在首页阶段 4 分钟无输出、前台 300 秒超时（`device-live.txt`）；第二次报告 `Process crashed`（`device-live-copy.txt`）。原因判断为屏幕锁定导致主线程等待，平板唤醒后重跑即通过；但这两次失败本身不写入"通过"结论，仅作为排查过程保留。
+- 本批此前两次尝试均未通过，如实记录且保留：首次在首页阶段 4 分钟无输出、前台 300 秒超时（`device-live.txt`）；第二次报告 `Process crashed`（`device-live-copy.txt`）。这两次中断的具体原因未定位（第一次由前台强制结束打断，第二次报 Process crashed 但日志中没有明确的 native fault）；平板唤醒后重跑通过，但不能据此断言原因。仅作排查过程保留，不写入"通过"结论。
 - 正式发布证书校验链路未修改。
 
 ## 5. 门禁结果（本批实际执行）
@@ -117,6 +117,22 @@
 
 平台桥登记表 [rust-boundary-allowlist.json](../../../../../tools/plugin-bench/rust-boundary-allowlist.json) 当前为空：还没有任何一处 Android 接入被逐条审过并写明原因，因此本批不声称任何文件已达成「Kotlin 仅 UI」。
 
+## 6.1 原生未返回的逐条归因
+
+方案要求「历史 19 种操作共 35 次未返回必须有针对性回归，不能只检查总次数」。为此在 `tools/plugin-bench/NativeSuite.java` 中加入逐测试方法归因：每次原生调用返回空帧（miss）或帧被拒绝（decline）都记到具体的测试方法上，再用 `tools/plugin-bench/classify-native-misses.ps1` 分类。
+
+站点模块 41 站共 60 个操作号、99 个来源、197 次未返回，分类结果：
+
+| 分类 | 来源数 | 次数 | 含义 |
+|---|---:|---:|---|
+| 负例夹具：原生按契约拒绝 | 50 | 119 | 测试断言的正是畸形、空页、挑战、越界等输入，原生拒绝即预期结果 |
+| 同一测试内正负混合 | 27 | 45 | 同一操作在同一测试里既有成功调用也有负例调用 |
+| 原生拒绝且 Kotlin 仍接管（待迁） | 15 | 20 | 有效输入下原生拒绝，Kotlin 自己的解析路径接管——这是 P5/P9 必须迁走的清单 |
+| 帧到达但被拒绝（负例夹具） | 7 | 13 | 帧到达宿主但解码被拒，同样来自负例夹具 |
+
+完整逐条清单见 [miss-attribution.csv](miss-attribution.csv)，分类脚本可重跑复核。待迁的 15 项集中在操作号 46、150、151、170、194、225、236、238、320、323、365、391。
+
+结论：站点模块原生回归 0 失败，197 次未返回全部有明确归属，没有无法解释的未返回；其中 20 次对应「Kotlin 仍在决策」，属于既定待迁范围，不计为通过。
 ## 7. 覆盖分母
 
 - 逐站台账 [2026-12-21-raven-rust-sites.csv](../../../plans/2026-12-21-raven-rust-sites.csv)：41 行 = 13 视频 / 6 漫画 / 6 连载 / 11 图库 / 1 音频 / 2 小说 + 2 冻结（`coserslove`、`cospie`）。

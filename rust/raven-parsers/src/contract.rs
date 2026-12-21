@@ -262,6 +262,16 @@ impl Dispatcher {
         self.journal = journal;
     }
 
+    /// True when the write key was already applied, in this process or an earlier one.
+    pub fn is_applied(&self, key: &str) -> bool {
+        self.journal.contains(key)
+    }
+
+    /// Record an applied write key. A failure means the commit state is unknown.
+    pub fn record_applied(&mut self, key: &str) -> io::Result<()> {
+        self.journal.record(key)
+    }
+
     pub fn session_epoch(&self) -> i64 {
         self.session_epoch
     }
@@ -448,12 +458,103 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_setEpochsV2(
 
 /// V2 payload layout: argument (i64), limit (i32), ascending (i32 flag), then the
 /// operation data. The operation number keeps its V1 meaning.
-fn decode_payload(payload: &[u8]) -> Option<(i64, i32, bool, &[u8])> {
+/// The payload of one V2 request: argument, limit, flags, an optional idempotency
+/// key and the operation data. Flag bit 0 is ascending, bit 1 marks a present key.
+pub struct Payload<'a> {
+    pub argument: i64,
+    pub limit: i32,
+    pub ascending: bool,
+    pub idempotency: Option<&'a str>,
+    pub data: &'a [u8],
+}
+
+fn decode_payload(payload: &[u8]) -> Option<Payload<'_>> {
     let mut rest = payload;
     let argument = take_long(&mut rest)?;
     let limit = take_int(&mut rest)?;
-    let ascending = take_int(&mut rest)?;
-    Some((argument, limit, ascending != 0, rest))
+    let flags = take_int(&mut rest)?;
+    let key_length = take_int(&mut rest)?;
+    let key_length = usize::try_from(key_length).ok()?;
+    if key_length > rest.len() {
+        return None;
+    }
+    let (key_bytes, rest) = rest.split_at(key_length);
+    let idempotency = if flags & 2 != 0 {
+        Some(std::str::from_utf8(key_bytes).ok()?)
+    } else {
+        None
+    };
+    Some(Payload {
+        argument,
+        limit,
+        ascending: flags & 1 != 0,
+        idempotency,
+        data: rest,
+    })
+}
+
+/// Run one request frame against the shared dispatcher and return the result frame.
+///
+/// The dispatcher lock is only held while the request is registered and while the result is
+/// delivered, so a cancellation or a new session generation is never blocked by a running
+/// operation. A cancelled or stale result never carries a body.
+pub fn dispatch_frame(dispatcher: &std::sync::Mutex<Dispatcher>, frame: &[u8]) -> Vec<u8> {
+    let request = match decode_request(frame) {
+        Ok(request) => request,
+        Err(outcome) => return encode_result(-1, outcome, &[]),
+    };
+    let Some(payload) = decode_payload(request.payload) else {
+        return encode_result(request.request_id, Outcome::ProtocolError, &[]);
+    };
+    {
+        let Ok(mut guard) = dispatcher.lock() else {
+            return encode_result(request.request_id, Outcome::ProtocolError, &[]);
+        };
+        if let Err(outcome) = guard.begin(&request, payload.idempotency.map(str::to_owned)) {
+            return encode_result(request.request_id, outcome, &[]);
+        }
+        // A write whose key was already applied must not run again.
+        if let Some(key) = payload.idempotency {
+            if guard.is_applied(key) {
+                let _ = guard.complete(request.request_id, Outcome::Ok);
+                return encode_result(request.request_id, Outcome::Ok, &[]);
+            }
+        }
+    }
+    let mut operation_data = payload.data.to_vec();
+    let output = crate::run_operation(
+        request.operation,
+        &mut operation_data,
+        payload.argument,
+        payload.limit,
+        payload.ascending,
+    );
+    let (outcome, body) = match output {
+        Some(bytes) => (Outcome::Ok, bytes),
+        None => (Outcome::Unsupported, Vec::new()),
+    };
+    let Ok(mut guard) = dispatcher.lock() else {
+        return encode_result(request.request_id, Outcome::ProtocolError, &[]);
+    };
+    // A write is only reported as applied once its key is durably recorded.
+    let mut outcome = outcome;
+    if let Some(key) = payload.idempotency {
+        if outcome == Outcome::Ok && guard.record_applied(key).is_err() {
+            outcome = Outcome::StorageError;
+        }
+    }
+    let completion = guard.complete(request.request_id, outcome);
+    let outcome = match completion {
+        Completion::Delivered => outcome,
+        Completion::Stale | Completion::Cancelled => Outcome::Cancelled,
+        Completion::Unknown => Outcome::ProtocolError,
+    };
+    let body = if outcome == Outcome::Ok {
+        body
+    } else {
+        Vec::new()
+    };
+    encode_result(request.request_id, outcome, &body)
 }
 
 /// V2 native entry: dispatch one versioned request frame and return a result frame.
@@ -480,7 +581,8 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_dispatchV2<'a>
         );
         return std::ptr::null_mut();
     }
-    let mut data = Vec::with_capacity(size);
+    // The region must be filled, so the buffer starts at full length.
+    let mut data = vec![0u8; size];
     if env
         .get_byte_array_region(&frame, 0, bytemuck::cast_slice_mut(&mut data))
         .is_err()
@@ -488,41 +590,7 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_dispatchV2<'a>
         return std::ptr::null_mut();
     }
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let request = match decode_request(&data) {
-            Ok(request) => request,
-            Err(outcome) => return encode_result(-1, outcome, &[]),
-        };
-        let Some((argument, limit, ascending, payload)) = decode_payload(request.payload) else {
-            return encode_result(request.request_id, Outcome::ProtocolError, &[]);
-        };
-        let mut guard = match dispatcher().lock() {
-            Ok(guard) => guard,
-            Err(_) => return encode_result(request.request_id, Outcome::ProtocolError, &[]),
-        };
-        if let Err(outcome) = guard.begin(&request, None) {
-            return encode_result(request.request_id, outcome, &[]);
-        }
-        let mut operation_data = payload.to_vec();
-        let output = crate::run_operation(
-            request.operation,
-            &mut operation_data,
-            argument,
-            limit,
-            ascending,
-        );
-        let (outcome, body) = match output {
-            Some(bytes) => (Outcome::Ok, bytes),
-            None => (Outcome::Unsupported, Vec::new()),
-        };
-        // The result is only delivered when the request still belongs to the current generation.
-        let completion = guard.complete(request.request_id, outcome);
-        let outcome = match completion {
-            Completion::Delivered => outcome,
-            Completion::Stale => Outcome::Cancelled,
-            Completion::Cancelled => Outcome::Cancelled,
-            Completion::Unknown => Outcome::ProtocolError,
-        };
-        encode_result(request.request_id, outcome, &body)
+        dispatch_frame(dispatcher(), &data)
     }));
     match result {
         Ok(bytes) => env
@@ -682,6 +750,131 @@ mod tests {
             decode_result(&encoded[..encoded.len() - 1]),
             Err(Outcome::ProtocolError)
         );
+    }
+
+    /// One name in the length-prefixed UTF-16 layout the natural order operation expects.
+    fn natural_input() -> Vec<u8> {
+        let mut input = Vec::new();
+        for text in ["a", "a"] {
+            input.extend_from_slice(&(text.chars().count() as u16).to_be_bytes());
+            for ch in text.chars() {
+                input.extend_from_slice(&(ch as u16).to_be_bytes());
+            }
+        }
+        input
+    }
+
+    /// Build a request whose payload carries the argument, limit, flags and data layout.
+    fn operation_request(
+        id: i64,
+        session: i64,
+        route: i64,
+        operation: i32,
+        data: &[u8],
+    ) -> Vec<u8> {
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&0i64.to_be_bytes());
+        payload.extend_from_slice(&0i32.to_be_bytes());
+        payload.extend_from_slice(&0i32.to_be_bytes());
+        payload.extend_from_slice(&0i32.to_be_bytes());
+        payload.extend_from_slice(data);
+        encode_request(&Request {
+            version: VERSION,
+            request_id: id,
+            operation,
+            session_epoch: session,
+            route_epoch: route,
+            payload: &payload,
+        })
+    }
+
+    #[test]
+    fn dispatch_runs_the_operation_and_returns_a_body() {
+        // Operation 5 is the natural order: it answers with a non-empty body.
+        let dispatcher =
+            std::sync::Mutex::new(Dispatcher::new(1, 1, Box::new(MemoryJournal::default())));
+        let frame = operation_request(21, 1, 1, 5, &natural_input());
+        let result = dispatch_frame(&dispatcher, &frame);
+        let (id, outcome, body) = decode_result(&result).expect("decodable result");
+        assert_eq!(id, 21);
+        assert_eq!(outcome, Outcome::Ok);
+        assert!(!body.is_empty(), "the operation must answer with a body");
+    }
+
+    #[test]
+    fn dispatch_reports_unsupported_for_an_unknown_operation() {
+        let dispatcher =
+            std::sync::Mutex::new(Dispatcher::new(1, 1, Box::new(MemoryJournal::default())));
+        let frame = operation_request(22, 1, 1, 999_999, b"");
+        let result = dispatch_frame(&dispatcher, &frame);
+        let (_, outcome, body) = decode_result(&result).expect("decodable result");
+        assert_eq!(outcome, Outcome::Unsupported);
+        assert!(body.is_empty());
+    }
+
+    #[test]
+    fn dispatch_discards_a_result_from_an_older_generation() {
+        let dispatcher =
+            std::sync::Mutex::new(Dispatcher::new(1, 1, Box::new(MemoryJournal::default())));
+        // The request belongs to generation 1, the core already moved to generation 2.
+        {
+            let mut guard = dispatcher.lock().expect("lock");
+            guard.advance_epochs(2, 1);
+        }
+        let frame = operation_request(23, 1, 1, 5, b"");
+        let result = dispatch_frame(&dispatcher, &frame);
+        let (_, outcome, body) = decode_result(&result).expect("decodable result");
+        assert_eq!(outcome, Outcome::Cancelled);
+        assert!(body.is_empty(), "a stale result must not carry a body");
+    }
+
+    #[test]
+    fn dispatch_refuses_a_repeated_write_key() {
+        let path =
+            std::env::temp_dir().join(format!("raven-dispatch-journal-{}.txt", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let journal = FileJournal::open(&path).expect("open journal");
+        let dispatcher = std::sync::Mutex::new(Dispatcher::new(1, 1, Box::new(journal)));
+
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&0i64.to_be_bytes());
+        payload.extend_from_slice(&0i32.to_be_bytes());
+        payload.extend_from_slice(&2i32.to_be_bytes());
+        let key = b"favorite:hanime1:42";
+        payload.extend_from_slice(&(key.len() as i32).to_be_bytes());
+        payload.extend_from_slice(key);
+        payload.extend_from_slice(&natural_input());
+        let frame = encode_request(&Request {
+            version: VERSION,
+            request_id: 24,
+            operation: 5,
+            session_epoch: 1,
+            route_epoch: 1,
+            payload: &payload,
+        });
+        let first = dispatch_frame(&dispatcher, &frame);
+        let (_, first_outcome, first_body) = decode_result(&first).expect("decodable result");
+        assert_eq!(first_outcome, Outcome::Ok);
+        assert!(!first_body.is_empty());
+
+        // The same key in a new request must not run the operation again.
+        let second = encode_request(&Request {
+            version: VERSION,
+            request_id: 25,
+            operation: 5,
+            session_epoch: 1,
+            route_epoch: 1,
+            payload: &payload,
+        });
+        let second_result = dispatch_frame(&dispatcher, &second);
+        let (_, second_outcome, second_body) =
+            decode_result(&second_result).expect("decodable result");
+        assert_eq!(second_outcome, Outcome::Ok);
+        assert!(
+            second_body.is_empty(),
+            "a repeated key must not produce a new body"
+        );
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
