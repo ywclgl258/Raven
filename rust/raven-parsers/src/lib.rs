@@ -46,6 +46,56 @@ fn put_text(out: &mut Vec<u8>, text: &str) {
     out.extend_from_slice(text.as_bytes());
 }
 
+/// Execute one operation by its historical number. The V1 and V2 entry points share this
+/// table so an operation number keeps exactly one meaning.
+pub(crate) fn run_operation(
+    kind: jint,
+    data: &mut [u8],
+    argument: jlong,
+    limit: jint,
+    ascending: bool,
+) -> Option<Vec<u8>> {
+    let output = match kind {
+        1 => hitomi::page(data, usize::try_from(argument).ok()?, limit, ascending),
+        2 | 3 => asmr100::authors(data, if kind == 2 { "va:" } else { "circle:" }),
+        4 if argument >= 0 => linovelib::catalog(data, argument),
+        5 => natural::order(data),
+        10..=12 | 18..=19 | 26..=29 | 90..=93 => search::run(kind, data),
+        13..=15 | 47..=49 => sites::run(kind, data),
+        16..=17 => browse::run(kind, data),
+        20..=21 => library::run(kind, data),
+        22..=25 | 94..=95 => recommend::run(kind, data),
+        30 => asmr100::tags(data),
+        31 => asmr100::tracks(data),
+        32 => asmr100::feed::plan(data),
+        33 => asmr100::works::page(data),
+        34 => asmr100::next_origin(data),
+        35..=39 => asmr100::catalog::run(kind, data),
+        40..=43 => network::run(kind, data),
+        44 => asmr100::works::detail(data),
+        45 => asmr100::works::description(data),
+        46 => asmr100::track_tree::parse(data),
+        50..=52 => database::run(kind, data),
+        53..=55 => progress::run(kind, data),
+        60..=69 => merge::run(kind, data),
+        70..=79 => dictionary::run(kind, data),
+        80..=89 => reading::run(kind, data),
+        100..=199 | 420..=429 => video::run(kind, data),
+        200..=299 => gallery::run(kind, data),
+        318 => hitomi::sorted_ids(data.to_vec()),
+        319 => hitomi::node_lookup(data, argument as u32),
+        300..=317 | 320..=399 => books::run(kind, data),
+        400..=419 => merge::run(kind, data),
+        500..=599 => database::run(kind, data),
+        600..=699 => network::run(kind, data),
+        700..=759 => media::run(kind, data),
+        #[cfg(feature = "device-metrics")]
+        900 => Some(device_metrics::snapshot()),
+        _ => None,
+    };
+    output.filter(|bytes| bytes.len() <= MAX_BYTES)
+}
+
 // V1 returns a single big-endian frame. Unsupported content or resource pressure
 // returns null, so the original parser can still report its precise domain errors.
 #[no_mangle]
@@ -87,50 +137,7 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_parseV1(
         if env.exception_check().ok()? {
             return None;
         }
-        let output = match kind {
-            1 => hitomi::page(
-                &mut data,
-                usize::try_from(argument).ok()?,
-                limit,
-                ascending != 0,
-            ),
-            2 | 3 => asmr100::authors(&data, if kind == 2 { "va:" } else { "circle:" }),
-            4 if argument >= 0 => linovelib::catalog(&data, argument),
-            5 => natural::order(&data),
-            10..=12 | 18..=19 | 26..=29 | 90..=93 => search::run(kind, &data),
-            13..=15 | 47..=49 => sites::run(kind, &data),
-            16..=17 => browse::run(kind, &data),
-            20..=21 => library::run(kind, &data),
-            22..=25 | 94..=95 => recommend::run(kind, &data),
-            30 => asmr100::tags(&data),
-            31 => asmr100::tracks(&data),
-            32 => asmr100::feed::plan(&data),
-            33 => asmr100::works::page(&data),
-            34 => asmr100::next_origin(&data),
-            35..=39 => asmr100::catalog::run(kind, &data),
-            40..=43 => network::run(kind, &data),
-            44 => asmr100::works::detail(&data),
-            45 => asmr100::works::description(&data),
-            46 => asmr100::track_tree::parse(&data),
-            50..=52 => database::run(kind, &data),
-            53..=55 => progress::run(kind, &data),
-            60..=69 => merge::run(kind, &data),
-            70..=79 => dictionary::run(kind, &data),
-            80..=89 => reading::run(kind, &data),
-            100..=199 | 420..=429 => video::run(kind, &data),
-            200..=299 => gallery::run(kind, &data),
-            318 => hitomi::sorted_ids(data),
-            319 => hitomi::node_lookup(&data, argument as u32),
-            300..=317 | 320..=399 => books::run(kind, &data),
-            400..=419 => merge::run(kind, &data),
-            500..=599 => database::run(kind, &data),
-            600..=699 => network::run(kind, &data),
-            700..=759 => media::run(kind, &data),
-            #[cfg(feature = "device-metrics")]
-            900 => Some(device_metrics::snapshot()),
-            _ => None,
-        }
-        .filter(|bytes| bytes.len() <= MAX_BYTES);
+        let output = run_operation(kind, &mut data, argument, limit, ascending != 0);
         let output = output?;
         let bytes = env.byte_array_from_slice(&output).ok()?;
         (!env.exception_check().ok()?).then(|| bytes.into_raw())

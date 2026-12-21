@@ -1,0 +1,64 @@
+package com.raven.app.core.common
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The V2 contract frames must stay byte-compatible with the native core. These checks run on
+ * the JVM without the native library, so they only cover the host side of the contract.
+ */
+class RustContractTest {
+    @Test
+    fun requestFrameMatchesTheNativeLayout() {
+        val request = RustContract.Request(
+            requestId = 42L,
+            operation = 5,
+            sessionEpoch = 3L,
+            routeEpoch = 7L,
+            argument = 11L,
+            limit = 4,
+            ascending = true,
+            data = byteArrayOf(1, 2, 3),
+        )
+        val frame = RustContract.encode(request)
+        assertEquals(4 + 8 + 4 + 8 + 8 + 4 + 8 + 4 + 4 + 3, frame.size)
+
+        var offset = 0
+        fun int(): Int {
+            var value = 0
+            for (index in 0 until 4) value = (value shl 8) or (frame[offset + index].toInt() and 0xFF)
+            offset += 4
+            return value
+        }
+
+        fun long(): Long {
+            var value = 0L
+            for (index in 0 until 8) value = (value shl 8) or (frame[offset + index].toLong() and 0xFF)
+            offset += 8
+            return value
+        }
+
+        assertEquals(RustParsers.CONTRACT_VERSION, int())
+        assertEquals(42L, long())
+        assertEquals(5, int())
+        assertEquals(3L, long())
+        assertEquals(7L, long())
+        assertEquals(8 + 4 + 4 + 3, int())
+        assertEquals(11L, long())
+        assertEquals(4, int())
+        assertEquals(1, int())
+        assertEquals(3, frame.size - offset)
+    }
+
+    @Test
+    fun invalidRequestIsRejectedBeforeItReachesTheNativeCore() {
+        // A zero request id or a non-positive operation is a protocol error. The host reports
+        // it instead of sending a frame the native core would reject.
+        val zeroId = RustContract.Request(requestId = 0L, operation = 1, sessionEpoch = 1, routeEpoch = 1)
+        assertEquals(RustContract.Outcome.ProtocolError, RustContract.dispatch(zeroId).outcome)
+
+        val zeroOperation = RustContract.Request(requestId = 1L, operation = 0, sessionEpoch = 1, routeEpoch = 1)
+        assertEquals(RustContract.Outcome.ProtocolError, RustContract.dispatch(zeroOperation).outcome)
+    }
+}

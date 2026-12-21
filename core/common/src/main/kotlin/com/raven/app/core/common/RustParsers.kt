@@ -14,6 +14,9 @@ object RustParsers {
     private const val MAX_INDEX = 16 shl 20
     private const val MAX_TEXT = 2 shl 20
 
+    /** Contract version spoken by the native core. The host refuses a mismatch outright. */
+    const val CONTRACT_VERSION = 2
+
     @Volatile
     private var ready = false
 
@@ -46,6 +49,88 @@ object RustParsers {
     private external fun parseV1(
         kind: Int, data: ByteArray, argument: Long, limit: Int, ascending: Boolean,
     ): ByteArray?
+
+    // V2 contract entry points. The symbol names bind to this class, so they stay here.
+    @JvmStatic
+    private external fun contractVersionV2(): Int
+
+    @JvmStatic
+    private external fun openJournalV2(path: ByteArray): Boolean
+
+    @JvmStatic
+    private external fun setEpochsV2(sessionEpoch: Long, routeEpoch: Long): Boolean
+
+    @JvmStatic
+    private external fun dispatchV2(frame: ByteArray): ByteArray?
+
+    @JvmStatic
+    private external fun cancelV2(requestId: Long): ByteArray?
+
+    /** Contract version this library speaks, or null when the native core is absent. */
+    internal fun contractVersion(): Int? {
+        if (!ready && !load()) return null
+        return try {
+            contractVersionV2()
+        } catch (error: UnsatisfiedLinkError) {
+            ready = false
+            RavenLog.w("RustParsers", "Incompatible parser ABI for the V2 contract", error)
+            null
+        }
+    }
+
+    /** Open the durable write journal used to refuse repeated writes after a restart. */
+    internal fun openWriteJournal(path: String): Boolean {
+        if (!ready && !load()) return false
+        val bytes = path.encodeToByteArray()
+        return try {
+            openJournalV2(bytes)
+        } catch (error: UnsatisfiedLinkError) {
+            ready = false
+            RavenLog.w("RustParsers", "Incompatible parser ABI for the write journal", error)
+            false
+        }
+    }
+
+    /** Move the native core to a new session and route generation. */
+    internal fun moveToEpochs(sessionEpoch: Long, routeEpoch: Long): Boolean {
+        if (!ready && !load()) return false
+        return try {
+            setEpochsV2(sessionEpoch, routeEpoch)
+        } catch (error: UnsatisfiedLinkError) {
+            ready = false
+            RavenLog.w("RustParsers", "Incompatible parser ABI for the epoch handshake", error)
+            false
+        }
+    }
+
+    /**
+     * Run one V2 request. A malformed frame is reported as a protocol error instead of
+     * returning nothing, so the caller never treats a broken frame as "use Kotlin".
+     */
+    internal fun dispatchFrame(frame: ByteArray): ByteArray? {
+        if (!ready && !load()) return null
+        return try {
+            dispatchV2(frame)
+        } catch (error: UnsatisfiedLinkError) {
+            ready = false
+            RavenLog.w("RustParsers", "Incompatible parser ABI for the V2 dispatch", error)
+            null
+        }
+    }
+
+    /** Cancel one in-flight V2 request. Returns false when it already finished. */
+    internal fun cancelFrame(requestId: Long): Boolean? {
+        if (!ready && !load()) return null
+        val frame = try {
+            cancelV2(requestId)
+        } catch (error: UnsatisfiedLinkError) {
+            ready = false
+            RavenLog.w("RustParsers", "Incompatible parser ABI for the V2 cancel", error)
+            null
+        } ?: return null
+        // 5 is the Cancelled outcome; a finished request answers with Ok.
+        return decodeResult(frame)?.outcome == 5
+    }
 
     fun <T> index(data: ByteArray, offset: Int, limit: Int, ascending: Boolean, read: Frame.() -> T): T? {
         if (!ready || data.size !in 4..MAX_INDEX || offset < 0 || limit !in 1..256) return null
@@ -163,6 +248,36 @@ object RustParsers {
         }
         if (bytes.size > MAX_TEXT) return null
         return decode(kind, bytes, id, 0, false, read)
+    }
+
+    /** One V2 result frame: version, request id, outcome tag, then the length-prefixed body. */
+    internal data class ContractFrame(val requestId: Long, val outcome: Int, val body: ByteArray)
+
+    /**
+     * Decode a V2 result frame. A truncated or malformed frame is a protocol error, never a
+     * silent null that the caller could mistake for "the native core has nothing".
+     */
+    internal fun decodeResult(frame: ByteArray): ContractFrame? {
+        if (frame.size < 20) return null
+        val buffer = ByteBuffer.wrap(frame)
+        return try {
+            val version = buffer.int
+            val requestId = buffer.long
+            val outcome = buffer.int
+            val length = buffer.int
+            require(version == CONTRACT_VERSION)
+            require(length >= 0 && length <= buffer.remaining())
+            val body = ByteArray(length)
+            buffer.get(body)
+            require(!buffer.hasRemaining())
+            ContractFrame(requestId, outcome, body)
+        } catch (error: IllegalArgumentException) {
+            RavenLog.w("RustParsers", "Invalid V2 result frame", error)
+            null
+        } catch (error: BufferUnderflowException) {
+            RavenLog.w("RustParsers", "Truncated V2 result frame", error)
+            null
+        }
     }
 
     private fun <T> decode(

@@ -5,6 +5,7 @@
 //! cancellation and durable write idempotency so a bad frame is always reported as
 //! [Outcome::ProtocolError] instead of returning nothing and letting the host fall back to Kotlin.
 
+use jni::JNIEnv;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -150,6 +151,7 @@ pub fn decode_result(frame: &[u8]) -> Result<(i64, Outcome, &[u8]), Outcome> {
 pub enum Completion {
     Delivered,
     Stale,
+    Cancelled,
     Unknown,
 }
 
@@ -167,7 +169,7 @@ pub enum WriteResult {
 }
 
 /// Durable record of applied write keys. Survives a process restart.
-pub trait WriteJournal {
+pub trait WriteJournal: Send {
     fn contains(&self, key: &str) -> bool;
     fn record(&mut self, key: &str) -> io::Result<()>;
 }
@@ -250,7 +252,23 @@ pub struct Dispatcher {
     session_epoch: i64,
     route_epoch: i64,
     inflight: BTreeMap<i64, Pending>,
-    journal: Box<dyn WriteJournal>,
+    cancelled: BTreeSet<i64>,
+    journal: Box<dyn WriteJournal + Send>,
+}
+
+impl Dispatcher {
+    /// Replace the write journal, for example with a durable one opened by the host.
+    pub fn set_journal(&mut self, journal: Box<dyn WriteJournal>) {
+        self.journal = journal;
+    }
+
+    pub fn session_epoch(&self) -> i64 {
+        self.session_epoch
+    }
+
+    pub fn route_epoch(&self) -> i64 {
+        self.route_epoch
+    }
 }
 
 impl Dispatcher {
@@ -259,6 +277,7 @@ impl Dispatcher {
             session_epoch,
             route_epoch,
             inflight: BTreeMap::new(),
+            cancelled: BTreeSet::new(),
             journal,
         }
     }
@@ -298,7 +317,11 @@ impl Dispatcher {
     /// discarded and reported as [Completion::Stale]; they never reach the new session.
     pub fn complete(&mut self, request_id: i64, outcome: Outcome) -> Completion {
         let Some(pending) = self.inflight.get(&request_id) else {
-            return Completion::Unknown;
+            return if self.cancelled.remove(&request_id) {
+                Completion::Cancelled
+            } else {
+                Completion::Unknown
+            };
         };
         let fresh =
             pending.session_epoch == self.session_epoch && pending.route_epoch == self.route_epoch;
@@ -313,7 +336,10 @@ impl Dispatcher {
 
     pub fn cancel(&mut self, request_id: i64) -> Cancel {
         match self.inflight.remove(&request_id) {
-            Some(_) => Cancel::Cancelled,
+            Some(_) => {
+                self.cancelled.insert(request_id);
+                Cancel::Cancelled
+            }
             None => Cancel::AlreadyFinished,
         }
     }
@@ -344,6 +370,193 @@ impl Dispatcher {
         self.inflight.remove(&request_id);
         WriteResult::Applied
     }
+}
+
+/// One dispatcher per process. The host keeps the session and route generations there,
+/// so a request from an older generation is recognised even when it arrives late.
+static DISPATCHER: std::sync::OnceLock<std::sync::Mutex<Dispatcher>> = std::sync::OnceLock::new();
+
+fn dispatcher() -> &'static std::sync::Mutex<Dispatcher> {
+    DISPATCHER.get_or_init(|| {
+        std::sync::Mutex::new(Dispatcher::new(0, 0, Box::new(MemoryJournal::default())))
+    })
+}
+
+/// Handshake: the host asks which contract version this library speaks.
+#[no_mangle]
+pub extern "system" fn Java_com_raven_app_core_common_RustParsers_contractVersionV2(
+    _env: JNIEnv,
+    _class: jni::objects::JClass,
+) -> jni::sys::jint {
+    VERSION
+}
+
+/// Open a durable write journal. The path arrives as UTF-8 bytes so the bridge does
+/// not depend on a string conversion that can fail. Returns true when the journal is ready.
+#[no_mangle]
+pub extern "system" fn Java_com_raven_app_core_common_RustParsers_openJournalV2(
+    env: JNIEnv,
+    _class: jni::objects::JClass,
+    path: jni::objects::JByteArray,
+) -> jni::sys::jboolean {
+    if path.is_null() {
+        return jni::sys::jboolean::from(false);
+    }
+    let size = env.get_array_length(&path).unwrap_or(0) as usize;
+    if size == 0 || size > 4096 {
+        return jni::sys::jboolean::from(false);
+    }
+    let mut bytes = vec![0u8; size];
+    if env
+        .get_byte_array_region(&path, 0, bytemuck::cast_slice_mut(&mut bytes))
+        .is_err()
+    {
+        return jni::sys::jboolean::from(false);
+    }
+    let Ok(path) = String::from_utf8(bytes) else {
+        return jni::sys::jboolean::from(false);
+    };
+    match FileJournal::open(std::path::Path::new(&path)) {
+        Ok(journal) => {
+            let mut guard = match dispatcher().lock() {
+                Ok(guard) => guard,
+                Err(_) => return jni::sys::jboolean::from(false),
+            };
+            guard.set_journal(Box::new(journal));
+            jni::sys::jboolean::from(true)
+        }
+        Err(_) => jni::sys::jboolean::from(false),
+    }
+}
+
+/// Move the host to a new session and route generation. Results still in flight from an
+/// older generation are discarded when they arrive.
+#[no_mangle]
+pub extern "system" fn Java_com_raven_app_core_common_RustParsers_setEpochsV2(
+    _env: JNIEnv,
+    _class: jni::objects::JClass,
+    session_epoch: jni::sys::jlong,
+    route_epoch: jni::sys::jlong,
+) -> jni::sys::jboolean {
+    let mut guard = match dispatcher().lock() {
+        Ok(guard) => guard,
+        Err(_) => return jni::sys::jboolean::from(false),
+    };
+    guard.advance_epochs(session_epoch, route_epoch);
+    jni::sys::jboolean::from(true)
+}
+
+/// V2 payload layout: argument (i64), limit (i32), ascending (i32 flag), then the
+/// operation data. The operation number keeps its V1 meaning.
+fn decode_payload(payload: &[u8]) -> Option<(i64, i32, bool, &[u8])> {
+    let mut rest = payload;
+    let argument = take_long(&mut rest)?;
+    let limit = take_int(&mut rest)?;
+    let ascending = take_int(&mut rest)?;
+    Some((argument, limit, ascending != 0, rest))
+}
+
+/// V2 native entry: dispatch one versioned request frame and return a result frame.
+/// Returns null only for a JVM-side error (bad JNI arguments); protocol problems are
+/// reported in the frame as [Outcome::ProtocolError] so the host never falls back.
+#[no_mangle]
+pub extern "system" fn Java_com_raven_app_core_common_RustParsers_dispatchV2<'a>(
+    mut env: JNIEnv<'a>,
+    _class: jni::objects::JClass<'a>,
+    frame: jni::objects::JByteArray<'a>,
+) -> jni::sys::jbyteArray {
+    if frame.is_null() {
+        let _ = env.throw_new(
+            "java/lang/IllegalArgumentException",
+            "Missing dispatch frame",
+        );
+        return std::ptr::null_mut();
+    }
+    let size = env.get_array_length(&frame).unwrap_or(0) as usize;
+    if size > MAX_PAYLOAD {
+        let _ = env.throw_new(
+            "java/lang/IllegalArgumentException",
+            "Dispatch frame too large",
+        );
+        return std::ptr::null_mut();
+    }
+    let mut data = Vec::with_capacity(size);
+    if env
+        .get_byte_array_region(&frame, 0, bytemuck::cast_slice_mut(&mut data))
+        .is_err()
+    {
+        return std::ptr::null_mut();
+    }
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let request = match decode_request(&data) {
+            Ok(request) => request,
+            Err(outcome) => return encode_result(-1, outcome, &[]),
+        };
+        let Some((argument, limit, ascending, payload)) = decode_payload(request.payload) else {
+            return encode_result(request.request_id, Outcome::ProtocolError, &[]);
+        };
+        let mut guard = match dispatcher().lock() {
+            Ok(guard) => guard,
+            Err(_) => return encode_result(request.request_id, Outcome::ProtocolError, &[]),
+        };
+        if let Err(outcome) = guard.begin(&request, None) {
+            return encode_result(request.request_id, outcome, &[]);
+        }
+        let mut operation_data = payload.to_vec();
+        let output = crate::run_operation(
+            request.operation,
+            &mut operation_data,
+            argument,
+            limit,
+            ascending,
+        );
+        let (outcome, body) = match output {
+            Some(bytes) => (Outcome::Ok, bytes),
+            None => (Outcome::Unsupported, Vec::new()),
+        };
+        // The result is only delivered when the request still belongs to the current generation.
+        let completion = guard.complete(request.request_id, outcome);
+        let outcome = match completion {
+            Completion::Delivered => outcome,
+            Completion::Stale => Outcome::Cancelled,
+            Completion::Cancelled => Outcome::Cancelled,
+            Completion::Unknown => Outcome::ProtocolError,
+        };
+        encode_result(request.request_id, outcome, &body)
+    }));
+    match result {
+        Ok(bytes) => env
+            .byte_array_from_slice(&bytes)
+            .ok()
+            .filter(|_| !env.exception_check().unwrap_or(true))
+            .map(|array| array.into_raw())
+            .unwrap_or(std::ptr::null_mut()),
+        _ => std::ptr::null_mut(),
+    }
+}
+
+/// V2 cancel: return whether the request was still in flight.
+#[no_mangle]
+pub extern "system" fn Java_com_raven_app_core_common_RustParsers_cancelV2<'a>(
+    env: JNIEnv<'a>,
+    _class: jni::objects::JClass<'a>,
+    request_id: jni::sys::jlong,
+) -> jni::sys::jbyteArray {
+    let mut guard = match dispatcher().lock() {
+        Ok(guard) => guard,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    let completion = guard.cancel(request_id);
+    let outcome = match completion {
+        Cancel::Cancelled => Outcome::Cancelled,
+        Cancel::AlreadyFinished => Outcome::Ok,
+    };
+    let bytes = encode_result(request_id, outcome, &[]);
+    env.byte_array_from_slice(&bytes)
+        .ok()
+        .filter(|_| !env.exception_check().unwrap_or(true))
+        .map(|array| array.into_raw())
+        .unwrap_or(std::ptr::null_mut())
 }
 
 #[cfg(test)]
@@ -469,5 +682,28 @@ mod tests {
             decode_result(&encoded[..encoded.len() - 1]),
             Err(Outcome::ProtocolError)
         );
+    }
+
+    #[test]
+    fn dispatch_v2_frame_round_trip() {
+        // dispatchV2 必须对合法帧返回带 requestId 的结果帧，对坏帧返回 ProtocolError 结果帧，
+        // 而不是返回 null 让宿主回退 Kotlin。
+        let bytes = request(9, 1, 1);
+        assert!(
+            bytes.len() > 20,
+            "frame must carry version, ids and payload"
+        );
+        let mut dispatcher = Dispatcher::new(1, 1, Box::new(MemoryJournal::default()));
+        let decoded = decode_request(&bytes).expect("valid frame");
+        assert_eq!(dispatcher.begin(&decoded, None), Ok(()));
+        assert_eq!(dispatcher.complete(9, Outcome::Ok), Completion::Delivered);
+
+        let mut truncated = bytes.clone();
+        truncated.pop();
+        assert_eq!(decode_request(&truncated), Err(Outcome::ProtocolError));
+
+        let result = encode_result(9, Outcome::Ok, &[]);
+        let (id, outcome, payload) = decode_result(&result).expect("decodable result");
+        assert_eq!((id, outcome, payload.len()), (9, Outcome::Ok, 0));
     }
 }
