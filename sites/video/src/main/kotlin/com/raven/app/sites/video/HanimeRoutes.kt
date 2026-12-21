@@ -24,11 +24,17 @@ internal fun resolveFeedUrl(
     accountUserId: String? = null,
 ): String {
     VideoSiteSupport.validateFilters(request.advancedFilters, SiteId.HANIME1)
+    val page = request.page.coerceAtLeast(1)
+    val section = request.section?.trim().orEmpty()
+    nativeAccountUrl(baseUrl, section, accountUserId, page)?.let { return it }
+    VideoFeedRoute.Hanime.url(request, baseUrl) {
+        int(if (section in HanimeSitePlugin.genreKeys) 1 else 0)
+        text(HanimeSitePlugin.sortKeyMap[section].orEmpty())
+        text(HanimeSitePlugin.DESCRIPTOR.sections.firstOrNull { it.id == section }?.defaultSort?.name.orEmpty())
+    }?.let { return it }
     val params = LinkedHashMap<String, String>()
     val tagValues = LinkedHashSet<String>()
     collectHanimeParams(request, params, tagValues)
-    val page = request.page.coerceAtLeast(1)
-    nativeAccountUrl(baseUrl, request.section?.trim().orEmpty(), accountUserId, page)?.let { return it }
     if (page > 1) {
         params["page"] = page.toString()
     }

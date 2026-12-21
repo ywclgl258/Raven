@@ -7,6 +7,7 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.BackupDataRepository
 import com.raven.app.core.database.repository.PreferencesRepository
@@ -72,6 +73,9 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
         }
         RavenLog.breadcrumb(TAG, "onCreate begin")
 
+        // Koin can resolve long-lived database flows during authentication setup.
+        // Select the host backend before those flows or a migration bind to it.
+        if (BuildConfig.RUST_PLUGINS) RustParsers.load()
         if (GlobalContext.getOrNull() == null) {
             startKoin {
                 androidContext(this@RavenApplication)

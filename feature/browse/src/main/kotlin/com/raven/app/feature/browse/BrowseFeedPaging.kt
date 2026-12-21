@@ -31,15 +31,12 @@ internal class BrowseFeedPaging(
     private suspend fun advance(fetch: suspend (Int, String?) -> FeedPage) {
         val requestedPage = nextPage ?: (page + 1)
         val result = fetch(requestedPage, cursor)
-        val merged = mergeUniqueMediaItems(items, result.items)
-        val emptyPageHasNext = result.items.isEmpty() && result.nextPage?.let { it > requestedPage } == true
-        val progressed = merged.size > items.size || emptyPageHasNext ||
-            (result.nextCursor != null && result.nextCursor != cursor)
-        items = merged
+        val merged = mergeFeedPage(items, result, requestedPage, cursor)
+        items = merged.items
         page = requestedPage
         nextPage = result.nextPage
         cursor = result.nextCursor
-        hasMore = result.hasMore && progressed
+        hasMore = merged.hasMore
         if (title == null) title = result.title
     }
 

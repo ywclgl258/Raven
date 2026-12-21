@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.domain.LikeRecommendationEngine
 import com.raven.app.core.model.AuthorRef
@@ -24,6 +25,11 @@ class ExploreRecommendationRankingTest {
         val cards = rank(emptyList(), listOf(feed.first()) + feed)
 
         assertEquals(feed.take(30), cards.map { it.item })
+        if (RustParsers.available) {
+            val cold = requireNotNull(nativeSupplement(emptyList(), listOf(feed.first()) + feed, emptyList(), 30))
+            assertEquals(cards.map { it.item to it.reason }, cold)
+            assertEquals(emptyList<Any>(), nativeSupplement(emptyList(), feed, emptyList(), 0))
+        }
         assertTrue(cards.all { it.matchedTags.isEmpty() && it.reason.contains("公开") })
         assertTrue(rank(emptyList(), emptyList()).isEmpty())
     }
@@ -43,6 +49,10 @@ class ExploreRecommendationRankingTest {
         assertTrue(cards[1].reason.contains("同一站点"))
         assertTrue(cards[2].reason.contains("类型相同"))
         assertTrue(cards[3].reason.contains("公开"))
+        if (RustParsers.available) {
+            val native = nativeSupplement(listOf(like), listOf(general, likedItem, sameKind, author, sameSite), cards.take(1), 3)
+            assertEquals(cards.drop(1).map { it.item to it.reason }, native)
+        }
         assertTrue(rank(listOf(like), listOf(likedItem)).isEmpty())
     }
 

@@ -5,6 +5,9 @@ package com.raven.app.core.media.download
 import android.content.Context
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
+import com.raven.app.core.media.MediaEffect.*
+import com.raven.app.core.media.MediaEvent
+import com.raven.app.core.media.driveMedia
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.SiteRegistry
 import java.util.concurrent.ConcurrentHashMap
@@ -38,10 +41,20 @@ internal class VideoDownloadRetry(
                 .also { failure -> DownloadFailureLedger.record(failure.category) }
                 .message
         } ?: "视频下载失败"
+        var notify = false
+        var retry = false
         val job = synchronized(deps.generationGuard) {
-            if (deps.generationGuard.isRemoving(id)) return
-            if (refreshJobs.containsKey(id)) return
-            if (refreshedOnce.add(id)) {
+            val state = (if (deps.generationGuard.isRemoving(id)) 1 else 0) or
+                (if (refreshJobs.containsKey(id)) 2 else 0) or
+                (if (id in refreshedOnce) 4 else 0)
+            driveMedia(MediaEvent.AUTO_REFRESH, state) { effect ->
+                when (effect) {
+                    REFRESH_STREAM -> retry = refreshedOnce.add(id)
+                    NOTIFY_FAILURE -> notify = true
+                    else -> error("Unexpected automatic video retry operation $effect")
+                }
+            }
+            if (retry) {
                 val generation = deps.generationGuard.currentGeneration(id)
                 val refresh = deps.scope.launch(deps.dispatchers.io, start = CoroutineStart.LAZY) {
                     val submitted = withDownloadFallback("VideoDownloadEngine", "Unable to refresh a failed video stream", false) {
@@ -61,7 +74,8 @@ internal class VideoDownloadRetry(
                 null
             }
         }
-        if (job != null) job.start() else if (!deps.generationGuard.isRemoving(id)) notifyFailure(id, meta, failureDetail)
+        job?.start()
+        if (notify && !deps.generationGuard.isRemoving(id)) notifyFailure(id, meta, failureDetail)
     }
 
     suspend fun retry(id: String): Boolean = withContext(deps.dispatchers.io) {
@@ -71,7 +85,7 @@ internal class VideoDownloadRetry(
         if (deps.requests.isSubmitted(id) || deps.generationGuard.isRemoving(id)) return@withContext false
         val index = manager().downloadIndex
         val current = index.getDownload(id)
-        if (!isRetryableState(current?.state)) return@withContext false
+        if (!retryPlan(current?.state).allowed) return@withContext false
         val meta = current?.let(deps.metadata::decode) ?: recoverVideoDownloadMeta(id, deps.storage, deps.repository)
             ?: error("无法读取视频下载元数据")
         val freshStream = refreshStream(meta) ?: error(
@@ -79,10 +93,11 @@ internal class VideoDownloadRetry(
             else "所选下载方式暂不可用（${meta.quality}）",
         )
         val recheckState = index.getDownload(id)?.state
-        if (!isRetryableState(recheckState) || deps.requests.isSubmitted(id) || deps.generationGuard.isStale(id, generation)) {
+        val retry = retryPlan(recheckState)
+        if (!retry.allowed || deps.requests.isSubmitted(id) || deps.generationGuard.isStale(id, generation)) {
             return@withContext false
         }
-        if (recheckState == Download.STATE_COMPLETED) {
+        if (retry.discardSpans) {
             // Re-adding a terminal request restarts Media3 without triggering a delete of its Room row.
             deps.caches.discardDamagedSpans(id)
         }
@@ -94,8 +109,20 @@ internal class VideoDownloadRetry(
         }
     }
 
-    private fun isRetryableState(state: Int?): Boolean =
-        state == null || state == Download.STATE_FAILED || state == Download.STATE_COMPLETED
+    private data class RetryPlan(val allowed: Boolean, val discardSpans: Boolean)
+
+    private fun retryPlan(state: Int?): RetryPlan {
+        var allowed = false
+        var discard = false
+        driveMedia(MediaEvent.MANUAL_RETRY, state ?: -1) { effect ->
+            when (effect) {
+                ALLOW_RETRY -> allowed = true
+                DISCARD_SPANS -> discard = true
+                else -> error("Unexpected manual video retry operation $effect")
+            }
+        }
+        return RetryPlan(allowed, discard)
+    }
 
     private suspend fun refreshStream(meta: VideoDownloadMeta): VideoStream? {
         val source = siteRegistryProvider().get(meta.siteId)?.videoSource ?: return null

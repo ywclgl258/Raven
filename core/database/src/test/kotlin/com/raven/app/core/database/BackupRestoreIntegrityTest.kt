@@ -3,6 +3,7 @@ package com.raven.app.core.database
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.dao.PrivateLibraryDao
 import com.raven.app.core.database.dao.PrivateLibraryIdentity
 import com.raven.app.core.database.datastore.SettingsDataStore
@@ -10,11 +11,16 @@ import com.raven.app.core.database.mapper.toEntity
 import com.raven.app.core.database.repository.BackupDaos
 import com.raven.app.core.database.repository.BackupDataRepository
 import com.raven.app.core.database.repository.BackupPartialRestoreException
+import com.raven.app.core.database.repository.filterForExport
+import com.raven.app.core.database.repository.kotlinLockedExportRows
+import com.raven.app.core.database.repository.nativeLockedExportRows
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.ImageFavorite
+import com.raven.app.core.model.InboxSourceKind
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.RavenBackupPayload
@@ -24,8 +30,12 @@ import com.raven.app.core.model.SeriesFollow
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SmartShelf
+import com.raven.app.core.model.SmartShelfFilterSpec
+import com.raven.app.core.model.SmartShelfRule
 import com.raven.app.core.model.TagTranslationEntry
 import com.raven.app.core.model.TimeBookmark
+import com.raven.app.core.model.UpdateInboxItem
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.model.TagTranslationSource
 import java.io.IOException
@@ -53,6 +63,64 @@ import org.junit.Test
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class BackupRestoreIntegrityTest {
+
+    @Test
+    fun lockedExportMatchesFallbackAcrossShelvesSearchesAndInbox() {
+        val site = SiteId.of("visible")
+        val hidden = SiteId.of("hidden")
+        val policy = PrivateLibraryVisibility(
+            hiddenSiteIds = setOf(hidden),
+            hiddenShelfIds = setOf("protected"),
+            hiddenMediaIds = mapOf(site to setOf("private", "secret-series")),
+        )
+        val book = ShelfItem("first", site, "book", "", MediaKind.COMIC, "Title")
+        val first = Shelf("first", "A", coverCompositeKey = book.compositeKey)
+        val smart = SmartShelf("smart", "Smart", SmartShelfRule.RECENT)
+        val search = SavedSearch(
+            "public", "Public", query = "x".repeat(2048), siteIds = listOf(site),
+            baselinedSiteIds = listOf(site, hidden),
+        )
+        val long = search.copy(id = "long", query = search.query + "x")
+        fun inbox(id: String, kind: InboxSourceKind, source: String, media: String = "book") =
+            UpdateInboxItem(id, kind, source, "", MediaItem(site, media, "", MediaKind.COMIC, "Title"), 1L)
+
+        val payload = RavenBackupPayload(
+            exportedAt = 42L,
+            shelves = listOf(
+                first, first.copy(id = "second"), first.copy(id = "protected"),
+                first.copy(id = "marked", isHidden = true), first.copy(id = "blank", coverCompositeKey = " "),
+            ),
+            shelfItems = listOf(
+                book, book.copy(mediaId = "private"), book.copy(shelfId = "protected"),
+                book.copy(shelfId = "marked"), book.copy(shelfId = "missing"),
+            ),
+            smartShelves = listOf(
+                smart, smart.copy(id = "single", siteIdFilter = hidden),
+                smart.copy(id = "multiple", filterSpec = SmartShelfFilterSpec(siteIds = listOf("visible", "hidden"))),
+            ),
+            savedSearches = listOf(
+                search, long, long.copy(id = "blocked", siteIds = listOf(hidden)), search.copy(id = "blocked"),
+            ),
+            updateInbox = listOf(
+                inbox("a", InboxSourceKind.SAVED_SEARCH, "public"),
+                inbox("b", InboxSourceKind.SAVED_SEARCH, "blocked"),
+                inbox("c", InboxSourceKind.SAVED_SEARCH, "long"),
+                inbox("d", InboxSourceKind.TAG_SUBSCRIPTION, "hidden:tag"),
+                inbox("e", InboxSourceKind.SERIES_FOLLOW, "visible:secret-series"),
+                inbox("f", InboxSourceKind.TAG_SUBSCRIPTION, "visible:tag", "private"),
+                inbox("g", InboxSourceKind.TAG_SUBSCRIPTION, "legacy"),
+            ),
+        )
+        val fallback = payload.kotlinLockedExportRows(policy)
+        assertEquals(fallback.takeIf { RustParsers.available }, payload.nativeLockedExportRows(policy))
+        val exported = payload.filterForExport(policy)
+        assertEquals(listOf(first, first.copy(id = "second", coverCompositeKey = null), payload.shelves.last()), exported.shelves)
+        assertEquals(listOf(book), exported.shelfItems)
+        assertEquals(listOf(smart), exported.smartShelves)
+        assertEquals(listOf(search.copy(baselinedSiteIds = listOf(site))), exported.savedSearches)
+        assertEquals(listOf("a", "c", "g"), exported.updateInbox.map { it.id })
+        assertEquals(listOf(search, search.copy(id = "blocked")), payload.filterForExport(null).savedSearches)
+    }
 
     private fun repo(
         db: FakeRavenDb,

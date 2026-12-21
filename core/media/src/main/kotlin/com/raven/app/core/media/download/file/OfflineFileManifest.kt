@@ -1,6 +1,6 @@
 package com.raven.app.core.media.download.file
 
-import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.media.download.withDownloadFallback
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.TagRef
 import java.io.File
@@ -39,7 +39,7 @@ data class OfflineFileManifest(
 internal const val OFFLINE_FILE_MANIFEST_NAME: String = "raven-download.json"
 private const val MAX_OFFLINE_FILE_MANIFEST_BYTES: Long = 2L * 1024L * 1024L
 
-private val offlineFileManifestJson: Json = Json {
+internal val offlineFileManifestJson: Json = Json {
     ignoreUnknownKeys = true
     encodeDefaults = true
 }
@@ -48,10 +48,12 @@ internal fun readOfflineFileManifest(folderPath: String?): OfflineFileManifest? 
     if (folderPath.isNullOrBlank()) return null
     val file = File(folderPath, OFFLINE_FILE_MANIFEST_NAME)
     if (!file.isFile || file.length() !in 1L..MAX_OFFLINE_FILE_MANIFEST_BYTES) return null
-    return try {
+    return decodeDownloadManifest(file)
+}
+
+internal fun decodeDownloadManifest(file: File): OfflineFileManifest? {
+    if (!file.isFile) return null
+    return withDownloadFallback("OfflineFileManifest", "Unable to read offline file manifest", null) {
         offlineFileManifestJson.decodeFromString(OfflineFileManifest.serializer(), file.readText())
-    } catch (error: Exception) {
-        RavenLog.w("OfflineFileManifest", "Unable to read offline file manifest", error)
-        null
     }
 }

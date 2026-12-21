@@ -7,7 +7,14 @@ import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import app.cash.turbine.test
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.datastore.SettingsDataStore
+import com.raven.app.core.database.datastore.decodeSectionOpenCounts
+import com.raven.app.core.database.datastore.decodeSiteOpenCounts
+import com.raven.app.core.database.datastore.encodeSectionOpenCounts
+import com.raven.app.core.database.datastore.encodeSiteOpenCounts
+import com.raven.app.core.database.datastore.nativeIncrementOpenCount
+import com.raven.app.core.database.datastore.nativeOpenCounts
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.model.ExploreFilterState
 import com.raven.app.core.model.AdvancedSearchFilters
@@ -33,6 +40,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsDataStoreTest {
+
+    @Test
+    fun openCountMapsPreserveInsertionOrderTrimCaseAndOverflowAcrossEngines() {
+        val site = SiteId.of("site")
+        val sites = """{" Z ":2," Site ":7,"site":2147483647,"empty":-1," ":8}"""
+        val sections = """{" Site ":{"热门":6," X ":1," x ":3," ":4},"empty":{"x":0}}"""
+        val originalSites = decodeSiteOpenCounts(sites)
+        val originalSections = decodeSectionOpenCounts(sections)
+        val native = nativeOpenCounts(sites, sections)
+        assertEquals(originalSites.takeIf { RustParsers.available }, native?.sites)
+        assertEquals(originalSections.takeIf { RustParsers.available }, native?.sections)
+        val expectedSite = encodeSiteOpenCounts(originalSites + (site to 1))
+        val changed = originalSections.getValue(site) + ("X" to 2)
+        val expectedSection = encodeSectionOpenCounts(originalSections + (site to changed))
+        assertEquals(expectedSite.takeIf { RustParsers.available }, nativeIncrementOpenCount(sites, site))
+        assertEquals(expectedSection.takeIf { RustParsers.available }, nativeIncrementOpenCount(sections, site, "X"))
+        assertEquals("""{"site":{"first":1}}""".takeIf { RustParsers.available }, nativeIncrementOpenCount(null, site, "first"))
+    }
 
     @Test
     fun `incognito fails closed on unknown settings and rereads after an interrupted edit`() = runTest {

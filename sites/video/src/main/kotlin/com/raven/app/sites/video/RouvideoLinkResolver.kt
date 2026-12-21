@@ -32,6 +32,11 @@ internal class RouvideoLinkResolver : LinkResolver {
         val parts = VideoSiteSupport.pathSegments(uri)
         val page = VideoSiteSupport.queryParam(uri, "page")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
         return when (parts.firstOrNull()?.lowercase()) {
+            "t" -> parts.getOrNull(1)?.takeIf {
+                parts.size == 2 && it.isNotBlank() && it != "." && it != ".." && '/' !in it
+            }?.let { tag ->
+                ResolvedLink.Feed(FeedRequest(SiteId.ROUVIDEO, section = "t", category = tag, page = page))
+            }
             "s" -> RouvideoRoutes.extractSeriesId(url)?.let { sid ->
                 ResolvedLink.Feed(FeedRequest(SiteId.ROUVIDEO, query = sid, scope = SearchScope.TAG, page = page))
             }

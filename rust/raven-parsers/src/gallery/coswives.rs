@@ -1,0 +1,185 @@
+//! CosWives listings and detail pages share the same post cards. All URL
+//! references are passed through the Kotlin descriptor's existing ownership checks.
+use super::{
+    images,
+    wordpress::{doc_for, image_groups, inline, selector},
+};
+use crate::{put_int, put_text, MAX_BYTES};
+use scraper::{ElementRef, Html};
+
+fn first_text(root: ElementRef<'_>, css: &str) -> Option<String> {
+    match root.select(&selector(css)?).next() {
+        Some(node) => inline(node),
+        None => Some(String::new()),
+    }
+}
+
+fn refs(root: ElementRef<'_>, css: &str, out: &mut Vec<u8>) -> Option<()> {
+    let query = selector(css)?;
+    let links = root.select(&query).collect::<Vec<_>>();
+    put_int(out, links.len() as i32);
+    for link in links {
+        put_text(out, link.attr("href").unwrap_or_default());
+        put_text(out, &inline(link)?);
+        if out.len() > MAX_BYTES {
+            return None;
+        }
+    }
+    Some(())
+}
+
+fn cards(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
+    let preferred = selector("a.card-title[href]")?;
+    let fallback = selector("a[href^=/post/]")?;
+    let cover = selector("a.card-thumb-link img")?;
+    let img = selector("img")?;
+    let person = selector("a.post-card-cosplayer[href^=/cosplayer/]")?;
+    for card in doc.select(&selector("article.post-card")?) {
+        let Some(link) = card
+            .select(&preferred)
+            .next()
+            .or_else(|| card.select(&fallback).next())
+        else {
+            continue;
+        };
+        let thumb = card
+            .select(&cover)
+            .next()
+            .or_else(|| card.select(&img).next());
+        put_text(out, link.attr("href")?);
+        put_text(out, &inline(link)?);
+        put_text(
+            out,
+            thumb.and_then(|node| node.attr("alt")).unwrap_or_default(),
+        );
+        image_groups(thumb, out)?;
+        if let Some(anchor) = card.select(&person).next() {
+            put_text(out, anchor.attr("href")?);
+            if let Some(title) = anchor.attr("title").filter(|s| !s.trim().is_empty()) {
+                put_text(out, title);
+            } else {
+                put_text(out, &inline(anchor)?);
+            }
+        } else {
+            put_text(out, "");
+            put_text(out, "");
+        }
+        put_text(out, &first_text(card, "span.card-tag")?);
+        refs(card, "a[href^=/character/]", out)?;
+        if out.len() > MAX_BYTES {
+            return None;
+        }
+    }
+    Some(())
+}
+
+fn detail(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
+    let root = doc.root_element();
+    put_text(out, &first_text(root, "h1")?);
+    for key in ["og:title", "og:image"] {
+        let content = doc
+            .select(&selector(&format!(r#"meta[property="{key}"]"#))?)
+            .next()
+            .and_then(|meta| meta.attr("content"))
+            .unwrap_or_default();
+        put_text(out, content.trim());
+    }
+    refs(
+        root,
+        "a.post-hero-tag[href^=/cosplayer/], .post-hero-tag:not([href]), .post-hero-tag[href='']",
+        out,
+    )?;
+    refs(root, r#"a.post-hero-tag[href*="?tag="]"#, out)?;
+    refs(root, "span.chip:not(.chip-dark)", out)?;
+    refs(root, "a.post-hero-tag[href^=/character/]", out)?;
+    // Scripts have precedence over strings elsewhere in the document. If a
+    // script is nonstandard, let the JS-aware compatibility reader handle it.
+    let scripts = doc
+        .select(&selector("script")?)
+        .map(|node| node.text().collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let images = images::coswives(&scripts)?;
+    if images.is_empty() {
+        return None;
+    }
+    out.extend(images);
+    put_text(out, "");
+    Some(())
+}
+
+pub(super) fn parse(kind: i32, source: &str) -> Option<Vec<u8>> {
+    let doc = doc_for(source)?;
+    let mut out = Vec::new();
+    if kind == 225 {
+        let mut total = 1;
+        for button in doc.select(&selector(
+            "nav button, .pager button, [class*=pager] button, [class*=pagination] button",
+        )?) {
+            if let Ok(page) = inline(button)?.parse::<i32>() {
+                total = total.max(page);
+            }
+        }
+        put_int(&mut out, total);
+    } else {
+        detail(&doc, &mut out)?;
+    }
+    let start = out.len();
+    cards(&doc, &mut out)?;
+    (kind == 226 || out.len() > start).then_some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wire::Reader;
+
+    #[test]
+    fn listing_scope_and_author_and_characters() {
+        let html = r#"<button>99</button><nav><button>7</button></nav>
+        <article class=post-card><a href="/post/id" class=card-title>Title</a>
+        <img alt="Photo" data-src="/cover">
+        <a class=post-card-cosplayer href="/cosplayer/alice" title="Alice">A</a>
+        <span class=card-tag>Nature</span><a href="/character/cloud">Cloud</a></article>"#;
+        let data = parse(225, html).unwrap();
+        let mut r = Reader(&data);
+        assert_eq!(r.int(), Some(7));
+        for v in ["/post/id", "Title", "Photo"] {
+            assert_eq!(r.text(), Some(v));
+        }
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.strings(), Some(vec!["/cover"]));
+        for v in ["/cosplayer/alice", "Alice", "Nature"] {
+            assert_eq!(r.text(), Some(v));
+        }
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.text(), Some("/character/cloud"));
+        assert_eq!(r.text(), Some("Cloud"));
+        assert_eq!(r.finish(), Some(()));
+    }
+
+    #[test]
+    fn read_only_script_image_data_and_scoped_tags() {
+        let html = r#"<h1>Set</h1><meta property="og:image" content="cover.jpg">
+        <script>let state={"imagesArray":["one","two","one"]}</script>
+        <a class=post-hero-tag href="/?tag=foo">Foo</a>
+        <span class="chip chip-dark">Ignore</span><span class="chip">Keep</span>"#;
+        let data = parse(226, html).unwrap();
+        let mut r = Reader(&data);
+        for v in ["Set", "", "cover.jpg"] {
+            assert_eq!(r.text(), Some(v));
+        }
+        assert_eq!(r.int(), Some(0));
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.text(), Some("/?tag=foo"));
+        assert_eq!(r.text(), Some("Foo"));
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.text(), Some(""));
+        assert_eq!(r.text(), Some("Keep"));
+        assert_eq!(r.int(), Some(0));
+        for v in ["one", "two", ""] {
+            assert_eq!(r.text(), Some(v));
+        }
+        assert_eq!(r.finish(), Some(()));
+    }
+}

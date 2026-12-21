@@ -26,7 +26,6 @@ import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.numberedFeedPage
-import org.jsoup.nodes.Document
 
 class LeakGallerySitePlugin(private val http: HttpClientAdapter) :
     SitePlugin, FeedSource, SearchSource, VideoSource, LinkResolver {
@@ -54,16 +53,16 @@ class LeakGallerySitePlugin(private val http: HttpClientAdapter) :
         // The public HTML only exposes the first batch. Additional batches have no stable page links.
         if (request.page > 1) return FeedPage(items = emptyList(), totalPages = 1, title = title)
         val query = request.query?.trim().orEmpty()
-        val (document, fromCache) = try {
+        val page = try {
             fetchPage(url)
         } catch (notFound: SiteException.NotFound) {
             if (query.isEmpty()) throw notFound
             if (request.scope == SearchScope.TAG) return loadFeed(request.copy(scope = SearchScope.ALL))
             return FeedPage(items = emptyList(), totalPages = 1, title = title)
         }
-        val cards = LeakGalleryParser.feed(document)
+        val cards = LeakGalleryParser.feed(page)
         cards.forEach { publicCards.put(it.item.url, it) }
-        return numberedFeedPage(cards.map { it.item }, 1, 1, title, fromCache)
+        return numberedFeedPage(cards.map { it.item }, 1, 1, title, page.fromCache)
     }
 
     override fun supportedSorts(request: FeedRequest): List<FeedSort> = DESCRIPTOR.feedSorts
@@ -74,19 +73,19 @@ class LeakGallerySitePlugin(private val http: HttpClientAdapter) :
     override suspend fun loadVideoDetail(url: String): VideoDetail {
         val link = LeakGalleryParser.videoLink(url)
             ?: throw SiteException.ParseError("无法识别 LeakGallery 作品地址", id)
-        val (document, _) = try {
+        val page = try {
             fetchPage(link.canonicalUrl, allowCache = false)
         } catch (denied: SiteException.Forbidden) {
             if (!denied.isChallenge) throw denied
             return publicDetail(link, denied)
         }
-        return LeakGalleryParser.detail(document, link)
+        return LeakGalleryParser.nativeDetail(page, link) ?: LeakGalleryParser.detail(page.document, link)
     }
 
     private suspend fun publicDetail(link: ResolvedLink.Video, denied: SiteException.Forbidden): VideoDetail {
         // A deep link or a newly started worker might have no prior feed. Only use an exact public listing.
         val card = publicCards.get(link.canonicalUrl) ?: try {
-            val (home, _) = fetchPage("${LeakGalleryParser.BASE_URL}/", allowCache = false)
+            val home = fetchPage("${LeakGalleryParser.BASE_URL}/", allowCache = false)
             LeakGalleryParser.feed(home).singleOrNull { it.item.url == link.canonicalUrl }
         } catch (error: SiteException) {
             if (error is SiteException.Cancelled) throw error
@@ -115,13 +114,14 @@ class LeakGallerySitePlugin(private val http: HttpClientAdapter) :
         return ResolvedLink.Feed(FeedRequest(id, query = query, scope = scope))
     }
 
-    private suspend fun fetchPage(url: String, allowCache: Boolean = true): Pair<Document, Boolean> =
-        http.fetchVideoDocument(
+    private suspend fun fetchPage(url: String, allowCache: Boolean = true): VideoHtmlPage =
+        http.fetchVideoPage(
             descriptor, url, allowCache, LeakGalleryParser::recognizesPage,
             acceptsUrl = { LeakGalleryParser.siteUri(it) != null }, allowCookies = false,
         )
 
     private fun feedUrl(request: FeedRequest): String? {
+        VideoFeedRoute.LeakGallery.url(request, LeakGalleryParser.BASE_URL)?.let { return it }
         val query = request.query?.trim().orEmpty()
         if (query.isEmpty()) return "${LeakGalleryParser.BASE_URL}/".takeIf { request.scope == SearchScope.ALL }
         val path = SCOPES_BY_PATH.entries.firstOrNull { it.value == request.scope }?.key ?: return null

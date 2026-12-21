@@ -1,5 +1,6 @@
 package com.raven.app.core.network
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
@@ -16,9 +17,84 @@ import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class FetchSiteHeadersTest {
+    @Test
+    fun nativePlansMatchHostPolicyAcrossProfilesFetchRelationsAndTimeouts() {
+        val base = descriptor()
+        val profiles = listOf(
+            null, base,
+            base.copy(networkProfile = SiteNetworkProfile(userAgent = "", apiHosts = setOf("api.photo.example"))),
+            base.copy(networkProfile = SiteNetworkProfile(referer = "https://photo.example/index")),
+            base.copy(networkProfile = SiteNetworkProfile(mediaReferer = "https://cdn.other.example/gallery")),
+        )
+        val requests = listOf(
+            "https://photo.example/index",
+            "https://photo.example/page.JPG",
+            "https://img.photo.example/asset",
+            "https://api.photo.example/test.webp",
+            "https://cdn.other.example/image.avif",
+        ).map { Request.Builder().url(it).build() }
+        for (profile in profiles) for (kind in SiteRequestKind.entries) for (request in requests) {
+            for (timeout in listOf(null, 8_000L, 19_000L, Long.MAX_VALUE)) {
+                val input = BrowserHeaders.facts(request, profile, kind, timeout, 8_000)
+                val expected = BrowserHeaders.kotlinPlan(input)
+                assertEquals(expected.takeIf { RustParsers.available }, BrowserHeaders.nativePlan(input))
+                assertEquals(expected, BrowserHeaders.plan(input))
+            }
+        }
+    }
+
+    @Test
+    fun cachedShapeUsesTheCurrentSiteValuesAndPreservesExplicitHeaders() {
+        fun site(host: String) = descriptor(defaultHost = host).copy(
+            networkProfile = SiteNetworkProfile(
+                userAgent = "Agent-$host", referer = "https://$host/", mediaReferer = "https://$host/album",
+            ),
+        )
+        fun build(host: String): Pair<BrowserHeaders.Plan, Request> {
+            val original = Request.Builder().url("https://$host/album/1.jpg").header("Accept", "application/custom")
+                .header("Accept-Language", "en").header("Sec-Fetch-Dest", "custom").build()
+            val profile = site(host)
+            val plan = BrowserHeaders.plan(BrowserHeaders.facts(original, profile, SiteRequestKind.IMAGE))
+            val builder = original.newBuilder()
+            plan.applyDefaults(builder, original, profile)
+            plan.applyShape(builder, original)
+            return plan to builder.build()
+        }
+        val (first, _) = build("one.example")
+        val (second, request) = build("two.example")
+        if (RustParsers.available) assertSame(first, second)
+        assertEquals("Agent-two.example", request.header("User-Agent"))
+        assertEquals("https://two.example/album", request.header("Referer"))
+        assertEquals("application/custom", request.header("Accept"))
+        assertEquals("custom", request.header("Sec-Fetch-Dest"))
+        assertEquals("en", request.header("Accept-Language"))
+        assertEquals("no-cors", request.header("Sec-Fetch-Mode"))
+        assertEquals("same-origin", request.header("Sec-Fetch-Site"))
+    }
+
+    @Test
+    fun unregisteredMediaClearsNavigationHeadersWithoutAddingReferrerOrLanguage() {
+        val original = Request.Builder().url("https://media.other.example/asset")
+            .header("Accept", "text/html").header("Sec-Fetch-Dest", "document")
+            .header("Sec-Fetch-User", "?1").header("Upgrade-Insecure-Requests", "1").build()
+        val plan = BrowserHeaders.plan(BrowserHeaders.facts(original, null, SiteRequestKind.MEDIA))
+        val builder = original.newBuilder()
+        plan.applyDefaults(builder, original, null)
+        plan.applyShape(builder, original)
+        val result = builder.build()
+        assertEquals("*/*", result.header("Accept"))
+        assertEquals("video", result.header("Sec-Fetch-Dest"))
+        assertEquals("cross-site", result.header("Sec-Fetch-Site"))
+        listOf("Upgrade-Insecure-Requests", "Sec-Fetch-User", "Referer", "Accept-Language").forEach {
+            assertNull(result.header(it))
+        }
+    }
+
     @Test
     fun slowPageTimeoutIsBoundedAndDoesNotCarryToOtherCalls() {
         val registry = SiteRegistry(emptyList())

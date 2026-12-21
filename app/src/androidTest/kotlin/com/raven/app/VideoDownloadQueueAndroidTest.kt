@@ -16,6 +16,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.raven.app.core.database.RavenDatabase
+import com.raven.app.core.database.RoomTransactionRunner
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.media.download.VideoDownloadEngine
 import com.raven.app.core.media.playback.DownloadCaches
@@ -70,7 +71,7 @@ class VideoDownloadQueueAndroidTest {
             override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
         }
         val db = Room.inMemoryDatabaseBuilder(context, RavenDatabase::class.java).build()
-        val repository = DownloadStateRepository(db.downloadItemDao())
+        val repository = DownloadStateRepository(db.downloadItemDao(), transactionRunner = RoomTransactionRunner(db))
         val id = "r34v:repair:test"
         val url = "https://video.example/repair.mp4"
         val nativeUrl = "https://video.example/site-file.mp4"
@@ -160,7 +161,7 @@ class VideoDownloadQueueAndroidTest {
         val databaseName = "${root.name}.db"
         fun openDatabase() = Room.databaseBuilder(context, RavenDatabase::class.java, databaseName).build()
         var db = openDatabase()
-        var repository = DownloadStateRepository(db.downloadItemDao())
+        var repository = DownloadStateRepository(db.downloadItemDao(), transactionRunner = RoomTransactionRunner(db))
         val index = object : SQLiteOpenHelper(context, root.resolve("media3.db").path, null, 1), DatabaseProvider {
             override fun onCreate(db: SQLiteDatabase) = Unit
             override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
@@ -257,7 +258,7 @@ class VideoDownloadQueueAndroidTest {
             db.close()
 
             db = openDatabase()
-            repository = DownloadStateRepository(db.downloadItemDao())
+            repository = DownloadStateRepository(db.downloadItemDao(), transactionRunner = RoomTransactionRunner(db))
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
             caches = DownloadCaches(context, storage, transport, scope, databaseProvider = index)
             engine = VideoDownloadEngine(context, caches, transport, storage, repository, { registry }, scope)

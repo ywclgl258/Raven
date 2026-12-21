@@ -19,6 +19,7 @@ import com.raven.app.core.database.dao.FeedEventDao
 import com.raven.app.core.database.dao.ImageFavoriteDao
 import com.raven.app.core.database.dao.InboxDismissedDao
 import com.raven.app.core.database.dao.LibraryFtsDao
+import com.raven.app.core.database.dao.RoomLibraryFtsDao
 import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.dao.LocalLibraryCleanupDao
 import com.raven.app.core.database.dao.LocalMediaMetadataDao
@@ -34,6 +35,7 @@ import com.raven.app.core.database.dao.PrivateLibraryDao
 import com.raven.app.core.database.dao.ReaderPreferencesDao
 import com.raven.app.core.database.dao.ReadingProgressDao
 import com.raven.app.core.database.dao.ReadingSessionDao
+import com.raven.app.core.database.dao.RoomReadingSessionDao
 import com.raven.app.core.database.dao.SavedSearchDao
 import com.raven.app.core.database.dao.SeriesFollowDao
 import com.raven.app.core.database.dao.SeriesSkipRuleDao
@@ -128,8 +130,8 @@ import com.raven.app.core.database.entity.WatchProgressEntity
     RavenMediaTypeConverters::class,
     RavenReadingTypeConverters::class,
 )
-@Suppress("TooManyFunctions")
 abstract class RavenDatabase : RoomDatabase() {
+    internal abstract fun nativeQueries(): NativeQueries
     abstract fun watchProgressDao(): WatchProgressDao
     abstract fun readingProgressDao(): ReadingProgressDao
     abstract fun favoriteDao(): FavoriteDao
@@ -150,14 +152,16 @@ abstract class RavenDatabase : RoomDatabase() {
     abstract fun readerPreferencesDao(): ReaderPreferencesDao
     abstract fun novelPreferencesDao(): NovelPreferencesDao
     abstract fun novelAnnotationDao(): NovelAnnotationDao
-    abstract fun readingSessionDao(): ReadingSessionDao
+    protected abstract fun roomReadingSessionDao(): RoomReadingSessionDao
+    fun readingSessionDao(): ReadingSessionDao = roomReadingSessionDao()
     abstract fun browsePositionDao(): BrowsePositionDao
     abstract fun tagTranslationDao(): TagTranslationDao
     abstract fun mediaTagCacheDao(): MediaTagCacheDao
     abstract fun mediaLikeDao(): MediaLikeDao
     abstract fun backupRestoreJournalDao(): BackupRestoreJournalDao
     abstract fun seriesFollowDao(): SeriesFollowDao
-    abstract fun libraryFtsDao(): LibraryFtsDao
+    protected abstract fun roomLibraryFtsDao(): RoomLibraryFtsDao
+    fun libraryFtsDao(): LibraryFtsDao = roomLibraryFtsDao()
     abstract fun libraryQueryDao(): LibraryQueryDao
     abstract fun privateLibraryDao(): PrivateLibraryDao
     abstract fun localMediaMetadataDao(): LocalMediaMetadataDao
@@ -178,7 +182,7 @@ abstract class RavenDatabase : RoomDatabase() {
             MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
             MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
             MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20,
-        )
+        ).map(::NativeSchemaMigration).toTypedArray<Migration>()
 
         fun build(context: Context): RavenDatabase = build(context, DATABASE_NAME)
 

@@ -1,6 +1,8 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.SiteSessionStore
 import org.koin.core.module.Module
 import org.koin.dsl.bind
 import org.koin.dsl.module
@@ -19,9 +21,11 @@ val videoSitesModule: Module = module {
     single { HohojSitePlugin(get()) } bind SitePlugin::class
     single { LeakGallerySitePlugin(get()) } bind SitePlugin::class
     single { JavMenuSitePlugin(get()) } bind SitePlugin::class
-    single { CospieSitePlugin(get(), get()) } bind SitePlugin::class
     single { JavGuruSitePlugin(get()) } bind SitePlugin::class
     single { XasiatSitePlugin(get()) } bind SitePlugin::class
     single { HuaziSitePlugin(get()) } bind SitePlugin::class
     single { MxFunsSitePlugin(get()) } bind SitePlugin::class
 }
+
+fun frozenVideoSitePlugins(http: HttpClientAdapter, sessions: SiteSessionStore): List<SitePlugin> =
+    listOf(CospieSitePlugin(http, sessions))

@@ -1,5 +1,7 @@
 package com.raven.app.core.media.playback
 
+import com.raven.app.core.common.RustParsers
+
 enum class StallReason {
     STARTUP_STALL,
     MID_PLAY_STALL,
@@ -47,86 +49,105 @@ object StallPolicy {
 class StallTracker(
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
-    private val stallEvents = ArrayDeque<Long>()
-    private var bufferingStartedAtMs: Long? = null
-    private var lastDowngradeAtMs: Long = Long.MIN_VALUE
-
-    var downgradeCount: Int = 0
-        private set
+    private var state = StallState()
+    val downgradeCount: Int get() = state.downgrades
 
     fun reset() {
-        stallEvents.clear()
-        bufferingStartedAtMs = null
-        lastDowngradeAtMs = Long.MIN_VALUE
-        downgradeCount = 0
+        state = StallState()
+    }
+
+    private fun apply(signal: StallSignal, now: Long, position: Long = 0L, buffering: Boolean = false): StallDecision {
+        val result = state.nativeUpdate(signal, now, position, buffering) ?: state.localUpdate(signal, now, position, buffering)
+        state = result.state
+        return result.decision
     }
 
     fun onBufferingChanged(isBuffering: Boolean, nowMs: Long = clockMs()) {
-        if (isBuffering) {
-            if (bufferingStartedAtMs == null) {
-                bufferingStartedAtMs = nowMs
-                pruneWindow(nowMs)
-                stallEvents.addLast(nowMs)
-            }
-        } else {
-            bufferingStartedAtMs = null
-        }
+        apply(StallSignal.BUFFER, nowMs, buffering = isBuffering)
     }
 
     fun stallsInWindow(nowMs: Long = clockMs()): Int {
-        pruneWindow(nowMs)
-        return stallEvents.size
+        apply(StallSignal.PRUNE, nowMs)
+        return state.events.size
     }
 
     fun evaluate(
         positionMs: Long,
         isBuffering: Boolean,
         nowMs: Long = clockMs(),
-    ): StallDecision {
-        if (downgradeCount >= StallPolicy.MAX_DOWNGRADES_PER_VIDEO) {
-            return StallDecision.Hold
-        }
-        if (lastDowngradeAtMs != Long.MIN_VALUE && (nowMs - lastDowngradeAtMs) < StallPolicy.COOLDOWN_MS) {
-            return StallDecision.Hold
-        }
-        if (isBuffering && bufferingStartedAtMs == null) {
-            onBufferingChanged(true, nowMs)
-        } else if (!isBuffering) {
-            bufferingStartedAtMs = null
-        }
-        pruneWindow(nowMs)
-        val bufferingMs = bufferingStartedAtMs?.let { (nowMs - it).coerceAtLeast(0L) } ?: 0L
-        val reason = StallPolicy.evaluateReason(
-            bufferingMs = bufferingMs,
-            positionMs = positionMs,
-            stallsInWindow = stallEvents.size,
-        )
-        return if (reason != null) StallDecision.Downgrade(reason) else StallDecision.Hold
-    }
+    ): StallDecision = apply(StallSignal.EVALUATE, nowMs, positionMs, isBuffering)
 
-    /**
-     * Records that a downgrade prompt was surfaced, starting the cooldown without consuming a downgrade slot.
-     */
+    /** A prompt starts the cooldown without consuming a downgrade slot. */
     fun recordPrompt(nowMs: Long = clockMs()) {
-        lastDowngradeAtMs = nowMs
-        stallEvents.clear()
-        bufferingStartedAtMs = null
+        apply(StallSignal.PROMPT, nowMs)
     }
 
-    /**
-     * Records that an actual stream downgrade took place, starting the 20s cooldown window.
-     */
     fun recordDowngrade(nowMs: Long = clockMs()) {
-        downgradeCount += 1
-        lastDowngradeAtMs = nowMs
-        stallEvents.clear()
-        bufferingStartedAtMs = null
+        apply(StallSignal.DOWNGRADE, nowMs)
     }
+}
 
-    private fun pruneWindow(nowMs: Long) {
-        val cutoff = nowMs - StallPolicy.WINDOW_MS
-        while (stallEvents.isNotEmpty() && stallEvents.first() < cutoff) {
-            stallEvents.removeFirst()
+internal enum class StallSignal(val code: Int) {
+    BUFFER(0), PRUNE(1), EVALUATE(2), PROMPT(3), DOWNGRADE(4),
+}
+
+internal data class StallUpdate(val state: StallState, val decision: StallDecision = StallDecision.Hold)
+
+internal data class StallState(
+    val downgrades: Int = 0,
+    val lastPrompt: Long = Long.MIN_VALUE,
+    val started: Long? = null,
+    val events: List<Long> = emptyList(),
+) {
+    fun nativeUpdate(signal: StallSignal, now: Long, position: Long, buffering: Boolean): StallUpdate? =
+        RustParsers.request(716, {
+            int(signal.code)
+            long(now)
+            long(position)
+            flag(buffering)
+            long(StallPolicy.STARTUP_MS)
+            long(StallPolicy.PLAYBACK_MS)
+            long(StallPolicy.WINDOW_MS)
+            int(StallPolicy.MAX_STALLS)
+            long(StallPolicy.STARTUP_POSITION_MS)
+            int(StallPolicy.MAX_DOWNGRADES_PER_VIDEO)
+            long(StallPolicy.COOLDOWN_MS)
+            int(downgrades)
+            long(lastPrompt)
+            flag(started != null)
+            started?.let(::long)
+            int(events.size)
+            events.forEach(::long)
+        }) {
+            val reason = text().takeIf { it.isNotEmpty() }?.let(StallReason::valueOf)
+            val next = StallState(
+                downgrades = int().also { require(it >= 0) },
+                lastPrompt = long(),
+                started = if (flag()) long() else null,
+                events = List(count(8).also { require(it <= events.size + 1) }) { long() },
+            )
+            StallUpdate(next, reason?.let { StallDecision.Downgrade(it) } ?: StallDecision.Hold)
         }
+
+    fun localUpdate(signal: StallSignal, now: Long, position: Long, buffering: Boolean): StallUpdate {
+        if (signal == StallSignal.PROMPT || signal == StallSignal.DOWNGRADE) {
+            val count = if (signal == StallSignal.DOWNGRADE && downgrades < Int.MAX_VALUE) downgrades + 1 else downgrades
+            return StallUpdate(StallState(count, now))
+        }
+        if (signal == StallSignal.EVALUATE && (downgrades >= StallPolicy.MAX_DOWNGRADES_PER_VIDEO ||
+            lastPrompt != Long.MIN_VALUE && now - lastPrompt < StallPolicy.COOLDOWN_MS)
+        ) return StallUpdate(this)
+        val begin = when {
+            signal == StallSignal.PRUNE -> started
+            !buffering -> null
+            else -> started ?: now
+        }
+        val add = begin != null && started == null
+        val recent = if (signal == StallSignal.BUFFER && !add) events else events.dropWhile { it < now - StallPolicy.WINDOW_MS }
+        val next = copy(started = begin, events = if (add) recent + now else recent)
+        if (signal != StallSignal.EVALUATE) return StallUpdate(next)
+        val elapsed = begin?.let { (now - it).coerceAtLeast(0L) } ?: 0L
+        val reason = StallPolicy.evaluateReason(elapsed, position, next.events.size)
+        return StallUpdate(next, reason?.let { StallDecision.Downgrade(it) } ?: StallDecision.Hold)
     }
 }

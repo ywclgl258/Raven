@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.datastore.DiscoveryInterest
 import com.raven.app.core.database.datastore.DiscoveryScope
 import com.raven.app.core.database.datastore.SettingsDataStore
@@ -103,6 +104,13 @@ class ExploreInterestsTest {
 
         val cards = rankDiscoveryInterests(DiscoveryInterest(comic, tag = chosen), valid + invalid, emptySet(), "Site", "Tag")
         assertEquals(valid.map { it.item.id }, cards.map { it.item.id })
+        if (RustParsers.available) {
+            val interest = DiscoveryInterest(comic, tag = chosen)
+            assertEquals(valid, nativeDiscoveryMatches(interest, valid + invalid, emptySet()))
+            assertEquals(emptyList<Any>(), nativeDiscoveryMatches(interest, valid.take(2) + invalid, emptySet()))
+            val existing = setOf(valid.first().item.discoveryWorkKey())
+            assertEquals(valid.drop(1) + valid.first(), nativeDiscoveryMatches(interest, valid + invalid, existing))
+        }
     }
 
     @Test

@@ -28,7 +28,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
 /**
@@ -68,12 +67,15 @@ class RouvideoSitePlugin @JvmOverloads constructor(
                 url = canonical,
                 rateLimitBackoffMs = rateLimitBackoffMs,
             )
-            val doc = Jsoup.parse(html, canonical)
             val evInfo = extractEvPlaybackInfo(html, BASE_URL)
             if (evInfo.streams.isEmpty()) {
                 throw SiteException.ParseError("详情页没有播放地址，站点可能已改版或该片需要会员", siteId = SiteId.ROUVIDEO)
             }
-            return parseDetail(doc, canonical, BASE_URL, evInfo.streams, evInfo.thumbVttUrl, evInfo)
+            val page = VideoHtmlPage(html, canonical, false)
+            return RouvideoParser.parseDetail(
+                { page.document }, canonical, BASE_URL, evInfo.streams, evInfo.thumbVttUrl,
+                evInfo, RouvideoParser.nativeFields(page),
+            )
         }
     }
 

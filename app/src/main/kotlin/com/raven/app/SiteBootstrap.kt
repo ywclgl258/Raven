@@ -33,9 +33,15 @@ internal class SiteBootstrap(
     pacer: HostPacer,
     private val isPrivate: suspend (SiteId) -> Boolean,
 ) {
-    private val cache = SiteBaseCache(
-        client, pacer, context.noBackupFilesDir.resolve("site-base"), BuildConfig.SITE_BASE_SHA256,
-    )
+    private val localDebugBase = BuildConfig.DEBUG && BuildConfig.RUST_PLUGINS
+    private val cache by lazy {
+        val digest = if (localDebugBase) {
+            context.assets.open("rust-sites/sha256.txt").bufferedReader().use { it.readText().trim() }
+        } else {
+            BuildConfig.SITE_BASE_SHA256
+        }
+        SiteBaseCache(client, pacer, context.noBackupFilesDir.resolve("site-base"), digest)
+    }
     private val declarations = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create {
         context.cacheDir.resolve("album-counts.preferences_pb")
     }
@@ -65,12 +71,15 @@ internal class SiteBootstrap(
     private suspend fun install() {
         // Loading the pinned, read-only file by path lets ART's background dexopt compile the site
         // code; an in-memory copy is interpreted/JIT-compiled from scratch on every launch.
-        val verified = cache.verifiedFile()
+        val verified = if (localDebugBase) {
+            cache.verifiedFile { context.assets.open("rust-sites/classes.dex").use { it.readBytes() } }
+        } else {
+            cache.verifiedFile()
+        }
         val loader = DexClassLoader(verified.path, context.codeCacheDir.path, null, context.classLoader)
         bridge = loader.loadClass("com.raven.app.tools.sitecanary.SiteBase")
         check(bridge.classLoader === loader)
-        val method = bridge.getMethod("create", HttpClientAdapter::class.java, SiteSessionStore::class.java)
-        val plugins = (method.invoke(null, http, sessions) as List<*>).map { it as SitePlugin }
+        val plugins = verifiedBasePlugins(bridge, http, sessions)
         plugins.forEach { plugin ->
             plugin.gallerySource?.imageCounts?.let { counts ->
                 attachAlbumCounts(counts, plugin.id, declarations) { isPrivate(plugin.id) }
@@ -83,4 +92,23 @@ internal class SiteBootstrap(
         val method = bridge.getMethod("rule", String::class.java, ByteArray::class.java, HttpClientAdapter::class.java)
         return method.invoke(null, id.value, bytes, http) as SitePlugin
     }
+}
+
+/** The pinned pre-freeze DEX builds its list from the host's ALL_LIVE. Its factory omits
+ * Cospie on a newer host even though the verified DEX still contains the implementation. */
+internal fun verifiedBasePlugins(
+    bridge: Class<*>,
+    http: HttpClientAdapter,
+    sessions: SiteSessionStore,
+): List<SitePlugin> {
+    val method = bridge.getMethod("create", HttpClientAdapter::class.java, SiteSessionStore::class.java)
+    val plugins = (method.invoke(null, http, sessions) as List<*>).map { it as SitePlugin }
+    if (plugins.map { it.id } != SiteId.ALL_LIVE + SiteId.RETIRED_COSERSLOVE) return plugins
+    val type = requireNotNull(bridge.classLoader).loadClass("com.raven.app.sites.video.CospieSitePlugin")
+    check(type.classLoader === bridge.classLoader)
+    val legacy = type.asSubclass(SitePlugin::class.java)
+        .getConstructor(HttpClientAdapter::class.java, SiteSessionStore::class.java)
+        .newInstance(http, sessions)
+    check(legacy.id == SiteId.COSPIE)
+    return plugins + legacy
 }

@@ -1,8 +1,10 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
@@ -37,23 +39,123 @@ internal object CopyHotParsers {
         val tags = parseComicTags(obj)
         val popular = obj.safeLong("popular")?.takeIf { it > 0 }
         val updated = obj.safeString("datetime_updated").takeIf { it.isNotBlank() }
+        return summary(
+            obj.safeString("cover"), obj.safeBool("is_lock") || rawObj.safeBool("is_lock"),
+            siteId, baseUrl, comicWebPathPrefix, pathWord, name, updated,
+            authors.firstOrNull(), tags, popular, rankChange(rawObj),
+        )
+    }
+
+    /** Only public catalog columns are projected. No session or access data is encoded. */
+    fun nativeSummaries(
+        rows: JsonArray,
+        siteId: SiteId,
+        baseUrl: String,
+        prefix: String = "/comic",
+    ): List<MediaItem>? = RustParsers.request(376, {
+        int(rows.size)
+        rows.forEach { element ->
+            val raw = element as? JsonObject
+            val comic = raw?.safeObject("comic") ?: raw
+            text(comic?.safeString("path_word").orEmpty())
+            text(comic?.safeString("name").orEmpty())
+            long(comic?.safeLong("popular") ?: 0L)
+            text(comic?.safeString("datetime_updated").orEmpty())
+            int(raw?.safeInt("sort") ?: -1)
+            int(raw?.safeInt("sort_last") ?: -1)
+            writeCredits(comic)
+        }
+    }) {
+        buildList<MediaItem> {
+            while (hasRemaining()) {
+                val raw = requireNotNull(rows[int().also { require(it in rows.indices) }] as? JsonObject)
+                val comic = raw.safeObject("comic") ?: raw
+                val locked = comic.safeBool("is_lock") || raw.safeBool("is_lock")
+                add(readSummary(siteId, baseUrl, prefix, comic.safeString("cover"), locked))
+            }
+        }
+    }
+
+    private fun RustParsers.Frame.checkStatus(siteId: SiteId) {
+        val code = int()
+        if (code != 200) {
+            CopyHotApiSupport.parseApiErrorOrNull(code, text(), siteId)?.let { throw it }
+        }
+    }
+
+    fun nativeHome(body: String, descriptor: SiteDescriptor): CopyHomeRows? {
+        val hot = descriptor.id == SiteId.RELAMANHUA
+        return RustParsers.parseText(if (hot) 330 else 329, body) {
+            checkStatus(descriptor.id)
+            fun shelf() = List(count(11 * Int.SIZE_BYTES)) { publicRow(descriptor.id, descriptor.baseUrl) }
+            val rows = CopyHomeRows(shelf(), shelf(), shelf(), shelf(), shelf())
+            if (!hot && hasRemaining()) {
+                rows.copy(newestCount = int().also { require(it > rows.newest.size) })
+            } else {
+                rows
+            }
+        }
+    }
+
+    private fun RustParsers.Frame.publicRow(siteId: SiteId, baseUrl: String): MediaItem {
+        val hot = siteId == SiteId.RELAMANHUA
+        val locked = hot && flag()
+        val prefix = if (hot) RelamanhuaSitePlugin.WEB_COMIC_PREFIX else "/comic"
+        return readSummary(siteId, baseUrl, prefix, text(), locked)
+    }
+
+    fun nativeFeed(body: String, baseUrl: String, siteId: SiteId = SiteId.MANGACOPY): CopyFeedRows? =
+        RustParsers.parseText(if (siteId == SiteId.RELAMANHUA) 328 else 398, body) {
+            checkStatus(siteId)
+            val total = if (flag()) int() else null
+            val offset = if (flag()) int() else null
+            val rowCount = int().also { require(it >= 0) }
+            val items = buildList {
+                while (hasRemaining()) {
+                    require(size < rowCount)
+                    add(publicRow(siteId, baseUrl))
+                }
+            }
+            CopyFeedRows(items, rowCount, total, offset)
+        }
+
+    private fun RustParsers.Frame.readSummary(
+        siteId: SiteId, baseUrl: String, prefix: String, cover: String, locked: Boolean,
+    ): MediaItem {
+        val path = text()
+        val name = text()
+        val updated = text().ifEmpty { null }
+        val authorId = text()
+        val authorName = text()
+        val badge = text()
+        val direction = text()
+        val views = long().takeIf { it > 0L }
+        val author = if (authorName.isBlank()) null else AuthorRef(id = authorId, name = authorName)
+        val change = if (badge.isBlank()) null else badge to direction
+        return summary(cover, locked, siteId, baseUrl, prefix, path, name, updated, author, readTags(), views, change)
+    }
+
+    private fun summary(
+        cover: String, locked: Boolean, siteId: SiteId, baseUrl: String, comicWebPathPrefix: String,
+        pathWord: String, name: String, updated: String?, author: AuthorRef?, tags: List<TagRef>,
+        popular: Long?, change: Pair<String, String>?,
+    ): MediaItem {
         return MediaItem(
             siteId = siteId,
             id = pathWord,
             url = "$baseUrl$comicWebPathPrefix/$pathWord",
             kind = MediaKind.SERIAL_COMIC,
             title = HtmlUrlCleaner.cleanText(name),
-            coverUrl = CopyHotApiSupport.stripCoverSize(obj.safeString("cover")),
+            coverUrl = CopyHotApiSupport.stripCoverSize(cover),
             views = popular,
             dateLabel = updated,
-            author = authors.firstOrNull(),
+            author = author,
             tags = tags,
             extra = buildMap {
                 if (siteId == SiteId.RELAMANHUA) {
-                    val locked = obj.safeBool("is_lock") || rawObj.safeBool("is_lock")
                     put("accessLabel", if (locked) "阅读受限" else RELA_ACCESS_UNKNOWN)
                 }
-                rankChange(rawObj)?.let { (badge, direction) ->
+                change?.let { (badge, direction) ->
                     put("badge", badge)
                     put("filter.榜单变化", direction)
                 }
@@ -80,6 +182,7 @@ internal object CopyHotParsers {
     }
 
     fun parseComicMetadata(comic: JsonObject): CopyHotApiSupport.ComicMetadata {
+        nativeMetadata(comic)?.let { return it }
         val authors = comic.safeArray("author").orEmpty().mapNotNull { el ->
             val a = el as? JsonObject ?: return@mapNotNull null
             val aName = a.safeString("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
@@ -107,10 +210,6 @@ internal object CopyHotParsers {
         }
         val comicUuid = comic.safeString("uuid").takeIf { it.isNotBlank() }
         val lastChapterName = comic.safeObject("last_chapter")?.safeString("name")?.takeIf { it.isNotBlank() }
-        val categories = buildList {
-            if (!regionLabel.isNullOrBlank()) add(TagRef(slug = regionLabel, label = regionLabel, namespace = "region"))
-            if (!statusLabel.isNullOrBlank()) add(TagRef(slug = statusLabel, label = statusLabel, namespace = "status"))
-        }
         return CopyHotApiSupport.ComicMetadata(
             authors = authors,
             tags = tags,
@@ -121,8 +220,66 @@ internal object CopyHotParsers {
             comicUuid = comicUuid,
             regionLabel = regionLabel,
             lastChapterName = lastChapterName,
-            categories = categories,
+            categories = categories(regionLabel, statusLabel),
         )
+    }
+
+    internal fun nativeMetadata(comic: JsonObject): CopyHotApiSupport.ComicMetadata? = RustParsers.request(381, {
+        text(comic.safeObject("region")?.safeString("display").orEmpty())
+        text(comic.safeObject("status")?.safeString("display").orEmpty())
+        text(comic.safeObject("restrict")?.safeString("display").orEmpty())
+        val alias = comic.safeString("alias")
+        flag(alias.isNotEmpty())
+        if (alias.isNotEmpty()) text(HtmlUrlCleaner.cleanText(alias))
+        text(HtmlUrlCleaner.cleanText(comic.safeString("brief")))
+        text(comic.safeString("datetime_updated"))
+        text(comic.safeString("uuid"))
+        text(comic.safeObject("last_chapter")?.safeString("name").orEmpty())
+        long(comic.safeLong("popular") ?: 0L)
+        writeCredits(comic)
+    }) {
+        val description = text()
+        val region = text().ifEmpty { null }
+        val status = text().ifEmpty { null }
+        val updated = text().ifEmpty { null }
+        val uuid = text().ifEmpty { null }
+        val last = text().ifEmpty { null }
+        val views = long().takeIf { it > 0 }
+        val authors = buildList {
+            repeat(int().also { require(it >= 0) }) {
+                add(AuthorRef(id = text(), name = HtmlUrlCleaner.cleanText(text())))
+            }
+        }
+        CopyHotApiSupport.ComicMetadata(
+            authors = authors, tags = readTags(), description = description, statusLabel = status,
+            popular = views, updatedAt = updated, comicUuid = uuid, regionLabel = region,
+            lastChapterName = last, categories = categories(region, status),
+        )
+    }
+
+    private fun categories(region: String?, status: String?): List<TagRef> = buildList {
+        if (!region.isNullOrBlank()) add(TagRef(slug = region, label = region, namespace = "region"))
+        if (!status.isNullOrBlank()) add(TagRef(slug = status, label = status, namespace = "status"))
+    }
+
+    private fun RustParsers.Packet.writeCredits(comic: JsonObject?) {
+        fun names(key: String) {
+            val entries = comic?.safeArray(key).orEmpty()
+            int(entries.size)
+            entries.forEach { entry ->
+                val obj = entry as? JsonObject
+                text(obj?.safeString("name").orEmpty())
+                text(obj?.safeString("path_word").orEmpty())
+            }
+        }
+        names("author")
+        COMIC_TAG_FIELDS.forEach(::names)
+    }
+
+    private fun RustParsers.Frame.readTags(): List<TagRef> = buildList {
+        repeat(count(2 * Int.SIZE_BYTES)) {
+            add(TagRef(slug = text(), label = HtmlUrlCleaner.cleanText(text())))
+        }
     }
 
     private val COMIC_TAG_FIELDS = listOf("theme", "females", "males")
@@ -151,6 +308,12 @@ internal object CopyHotParsers {
         if (wordsArr.size != rawUrls.size) return rawUrls
         val indices = wordsArr.mapNotNull { it.safePrimitiveContent()?.toIntOrNull() }
         if (indices.size != rawUrls.size) return rawUrls
+        RustParsers.request(302, {
+            int(indices.size)
+            indices.forEach(::int)
+        }) {
+            this.indices(rawUrls.size).also { require(it.size == rawUrls.size) }.map(rawUrls::get)
+        }?.let { return it }
         if (indices.toSet().size != rawUrls.size || indices.any { it !in rawUrls.indices }) {
             return rawUrls
         }

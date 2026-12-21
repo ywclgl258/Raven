@@ -1,5 +1,6 @@
 package com.raven.app.core.database.repository
 
+import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.dao.PlaybackPreferencesDao
 import com.raven.app.core.database.dao.ReaderPreferencesDao
 import com.raven.app.core.database.datastore.SettingsDataStore
@@ -19,6 +20,7 @@ class PreferencesRepository(
     private val settingsDataStore: SettingsDataStore,
     playbackPreferencesDao: PlaybackPreferencesDao,
     readerPreferencesDao: ReaderPreferencesDao,
+    transactionRunner: DatabaseTransactionRunner? = null,
 ) {
     val settings: Flow<AppSettings> = settingsDataStore.settings
 
@@ -28,9 +30,9 @@ class PreferencesRepository(
 
     val sites = settingsDataStore.sites
 
-    val playback = PlaybackSettings(settingsDataStore, playbackPreferencesDao)
+    val playback = PlaybackSettings(settingsDataStore, playbackPreferencesDao, transactionRunner)
 
-    val reader = ReaderSettings(settingsDataStore, readerPreferencesDao)
+    val reader = ReaderSettings(settingsDataStore, readerPreferencesDao, transactionRunner)
 
     val privacy = settingsDataStore.privacy
 

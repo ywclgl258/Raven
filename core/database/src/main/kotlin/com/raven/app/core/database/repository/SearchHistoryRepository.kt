@@ -1,12 +1,16 @@
 package com.raven.app.core.database.repository
 
+import com.raven.app.core.database.Change
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
-import com.raven.app.core.database.filterLibraryMedia
+import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.dao.SearchHistoryDao
 import com.raven.app.core.database.entity.SearchHistoryEntity
+import com.raven.app.core.database.filterLibraryMedia
 import com.raven.app.core.database.mapper.toDomain
+import com.raven.app.core.database.read
+import com.raven.app.core.database.write
 import com.raven.app.core.model.SearchHistoryEntry
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
@@ -35,7 +39,9 @@ class SearchHistoryRepository(
         siteId: SiteId,
         limit: Int = maxEntriesPerSite,
     ): Flow<List<SearchHistoryEntry>> =
-        searchHistoryDao.observeBySite(siteId.value, limit)
+        transactionRunner.read(Select.SearchesBySite, siteId.value, limit, native = { searches(it) }) {
+            searchHistoryDao.observeBySite(siteId.value, limit)
+        }
             .map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, SearchHistoryEntry::siteId, { "" })
 
@@ -47,17 +53,20 @@ class SearchHistoryRepository(
                     flowOf(emptyList())
                 } else {
                     val hidden = policy.hiddenSiteIds.map { it.value }
-                    libraryQueryDao.observeVisibleSearchHistory(
-                        limit = limit,
-                        hiddenSites = hidden.ifEmpty { listOf("") },
-                        noHiddenSites = hidden.isEmpty(),
-                        revealPrivate = policy.revealPrivate,
-                    ).map { rows -> rows.map { it.toDomain() } }
+                    val sites = hidden.ifEmpty { listOf("") }
+                    transactionRunner.read(
+                        Select.VisibleSearches, policy.revealPrivate || hidden.isEmpty(), *sites.toTypedArray(), limit,
+                        native = { searches(it) },
+                    ) {
+                        libraryQueryDao.observeVisibleSearchHistory(limit, sites, hidden.isEmpty(), policy.revealPrivate)
+                    }.map { rows -> rows.map { it.toDomain() } }
                 }
             }
         }
         val queryLimit = if (privateLibrary == null) limit else Int.MAX_VALUE
-        return searchHistoryDao.observeAll(queryLimit)
+        return transactionRunner.read(Select.Searches, queryLimit, native = { searches(it) }) {
+            searchHistoryDao.observeAll(queryLimit)
+        }
             .map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, SearchHistoryEntry::siteId, { "" })
             .map { rows -> if (rows.size > limit) rows.take(limit) else rows }
@@ -72,27 +81,25 @@ class SearchHistoryRepository(
         val trimmed = query.trim()
         if (trimmed.isEmpty() || trimmed.length > BACKUP_SEARCH_QUERY_MAX_LENGTH) return false
         if (!bypassIncognito && isIncognito(siteId)) return false
-        transactionRunner {
-            searchHistoryDao.upsert(
-                SearchHistoryEntity(
-                    siteId = siteId.value,
-                    query = trimmed,
-                    scope = scope,
-                    searchedAt = clock(),
-                ),
-            )
+        val now = clock()
+        val written = transactionRunner.write(Change.SaveSearch, siteId.value, trimmed, scope.name, now, maxEntriesPerSite)
+        if (written == null) transactionRunner {
+            searchHistoryDao.upsert(SearchHistoryEntity(siteId.value, trimmed, scope, now))
             searchHistoryDao.pruneSite(siteId.value, maxEntriesPerSite)
         }
         return true
     }
 
     suspend fun removeEntry(siteId: SiteId, query: String, scope: SearchScope) {
-        searchHistoryDao.delete(siteId.value, query.trim(), scope)
+        val trimmed = query.trim()
+        transactionRunner.write(Change.DeleteSearch, siteId.value, trimmed, scope.name)
+            ?: searchHistoryDao.delete(siteId.value, trimmed, scope)
     }
 
     suspend fun removeByQueryAndScope(query: String, scope: SearchScope) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return
+        if (transactionRunner.write(Change.DeleteQuery, trimmed, scope.name) != null) return
         if (libraryQueryDao != null) {
             libraryQueryDao.deleteSearchHistoryByQueryAndScope(trimmed, scope)
         } else {
@@ -103,10 +110,10 @@ class SearchHistoryRepository(
     }
 
     suspend fun clearSite(siteId: SiteId) {
-        searchHistoryDao.deleteBySite(siteId.value)
+        transactionRunner.write(Change.DeleteSearchSite, siteId.value) ?: searchHistoryDao.deleteBySite(siteId.value)
     }
 
     suspend fun clearAll() {
-        searchHistoryDao.clearAll()
+        transactionRunner.write(Change.DeleteAllSearches) ?: searchHistoryDao.clearAll()
     }
 }

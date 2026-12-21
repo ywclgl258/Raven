@@ -67,7 +67,6 @@ data class SearchQueryProfile(
    - 现有 [ChineseScriptNormalizer.kt](file:///D:/Raven/core/common/src/main/kotlin/com/raven/app/core/common/ChineseScriptNormalizer.kt) 已提供 `toSimplified(text)`（实测 252 对繁→简单字映射），被 `TagDictionaryLookup` / `TagSlugNormalizer` 使用，**保持原方法行为不变**。
    - 在同一对象内**新增** `toTraditional(text)` 与短语级覆盖表，不另起门面。
    - 简→繁**不是双射**，反向映射只能尽力而为：`發/髮→发`、`後/后→后`、`裡/里→里`、`臺/台→台`、`隻/只→只`、`複/復→复`、`乾/幹→干`、`係/繫→系`、`麵/面→面` 等；默认反向表取一个首选繁体字，并对高频歧义词做**短语级覆盖**（如 头发→頭髮、后宫→後宮、里面→裡面、关系→關係、复杂→複雜、干脆→乾脆、饼干→餅乾、一只→一隻、台湾→臺灣）。因此简繁变体只是**候选**之一，命中失败会继续走下一个候选。
-   - 表体量：保持紧凑编码（每行多对或成对字符串常量），如需扩充到上千对，仍不得撑破单文件 450 行红线（纯数据表仅在紧凑形态下可申请豁免）。
    - 按 `searchQueryProfile.scriptHint` 生成变体：`ZH_HANT` 生成繁体变体、`ZH_HANS` 生成简体变体、`MIXED` 仅当结果与原文不同时生成 1 个变体；结果等于原文则跳过。
 2. **中 → 英 / 标签词典规范词转换**
    - 复用 `TagDictionary.canonicalEnglishSlugs(term)` 与 `expandSynonyms(term)`（[TagDictionaryLookup.kt](file:///D:/Raven/core/common/src/main/kotlin/com/raven/app/core/common/TagDictionaryLookup.kt)），`:feature:browse` 已有 `TagDictionary` 注入（`BrowseFeatureModule.kt` 的 `getOrNull<TagDictionary>() ?: TagDictionary.default`）。
@@ -94,7 +93,7 @@ data class SearchQueryProfile(
 
 ### 3.4 `:feature:browse` 统一调度与状态
 
-新增协作者 `AdaptiveSearchFallback`（独立文件，避免撑破 `SingleSiteSearchRunner.kt` 当前 363 行的 450 行上限），由 `SingleSiteSearchRunner` 与 `CrossSiteSearchRunner` 共用：
+由 `SingleSiteSearchRunner` 与 `CrossSiteSearchRunner` 共用 `AdaptiveSearchFallback`。
 
 - 输入 `(plugin, searchSource, baseRequest, profile, tagDictionary, mode, epoch)`；内部通过 `sessionStore.searchAtEpoch(plugin, epoch, source, candidate)` 发请求，每步 `ensureActive()` 且校验 generation / authEpoch。
 - 按 `mode` 预算（跨站改写 1 个、单站改写 2 个）从有序候选队列依次执行，命中即停，返回 `FallbackOutcome(page, effectiveRequest, fallbackHint)`；跨站改写候选落空后由调度器再补 1 次原词关键词检索，全部落空返回原始零结果，不报错。

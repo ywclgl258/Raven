@@ -7,13 +7,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import com.raven.app.core.model.SiteDescriptor
 
-/**
- * 搜索页的承载对象集合。
- *
- * `SearchScreen → SearchDestination → SearchPageLayout → SearchStageContent` 是一条纵向传递链，
- * 过去每一层都要逐个透传数十个回调与布局状态。这里把回调、动作与布局态收敛成几个
- * `data class`，让每一层的参数个数保持在仓库红线阈值以内，同时保持调用顺序与行为不变。
- */
+/** 搜索页从 SearchScreen 到 SearchStageContent 共用的动作与布局状态。 */
 
 /** 搜索页的全部动作回调聚合（查询、站点、保存、分页、媒体卡片）。 */
 @Immutable

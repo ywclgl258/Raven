@@ -17,12 +17,7 @@ import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.flow.StateFlow
 
-/**
- * [SearchViewModel] 的全部依赖。
- *
- * 依赖数量远超仓库「构造器参数 ≤ 12」红线，因此收敛进一个 `data class`：
- * `data class` 的构造器被红线脚本显式豁免，构造点（Koin、测试）只需改动调用方式。
- */
+/** [SearchViewModel] 的依赖集合。 */
 data class SearchViewModelDependencies(
     val siteRegistry: SiteRegistry,
     val preferencesRepository: PreferencesRepository,

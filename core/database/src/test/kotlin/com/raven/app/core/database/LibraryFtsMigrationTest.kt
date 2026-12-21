@@ -2,12 +2,20 @@ package com.raven.app.core.database
 
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteProgram
+import androidx.sqlite.db.SupportSQLiteQuery
+import com.raven.app.core.common.RustParsers
+import com.raven.app.core.database.dao.HIDDEN_LIBRARY_CTE
 import com.raven.app.core.database.dao.LIBRARY_INFIX_SQL
 import com.raven.app.core.database.dao.LIBRARY_PREFIX_SQL
-import com.raven.app.core.database.dao.LibraryFtsDao
+import com.raven.app.core.database.dao.RoomLibraryFtsDao
+import com.raven.app.core.database.dao.nativeLibraryPage
+import com.raven.app.core.database.dao.nativeSearch
+import com.raven.app.core.database.dao.LibrarySearchCandidate
 import com.raven.app.core.database.dao.LibrarySearchRow
 import com.raven.app.core.database.entity.SmartShelfEntity
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartShelfRule
 import java.lang.reflect.Proxy
 import java.sql.Connection
@@ -23,6 +31,34 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LibraryFtsMigrationTest {
+    @Test
+    fun everyMaintenanceActionCanBeDecodedBeforeTheFirstDatabaseWrite() {
+        if (RustParsers.available) {
+            for (excluded in listOf(null, 0, 1, 200)) {
+                val sql = requireNotNull(nativeLibraryPage(excluded, 4))
+                assertEquals(8 + (excluded ?: 0), sql.count { it == '?' })
+            }
+            assertEquals(null, nativeLibraryPage(200, Int.MAX_VALUE))
+            val sharedPrivacy = HIDDEN_LIBRARY_CTE.trimStart()
+            val statements = listOf(
+                Select.VisibleWatch to 2,
+                Select.VisibleReading to 2,
+                Select.VisibleUnread to 1,
+                Select.VisibleUnreadKind to 2,
+                Select.HiddenLibrary to 0,
+            )
+            statements.forEach { (select, count) ->
+                assertTrue(select.name, requireNotNull(select.sql(count)).startsWith(sharedPrivacy))
+            }
+            assertTrue(requireNotNull(nativeLibraryPage(null, 0)).startsWith(sharedPrivacy))
+        }
+        LibrarySearchIndex.Batch.entries.forEach { batch ->
+            val commands = LibrarySearchIndex.nativeStatements(batch)
+            if (RustParsers.available) assertEquals(batch.statements, commands?.size)
+            else assertEquals(null, commands)
+        }
+    }
+
     @Test
     fun `migration adds safe defaults to every reader scope and indexes legacy content`() = runTest {
         v8Database().use { db ->
@@ -226,6 +262,28 @@ class LibraryFtsMigrationTest {
     }
 
     @Test
+    fun visibilityHonorsSingleAndMultipleSitesAndDoesNotRevealDamagedFiltersWhileLocked() {
+        fun row(id: String, single: String? = null, spec: String = "") =
+            SmartShelfEntity(id, id, SmartShelfRule.RECENT, null, single, false, 1, spec)
+        val rows = listOf(
+            row("public"),
+            row("single", " PRIVATE "),
+            row("multi", "public", """{"siteIds":["Public"," pRivate "]}"""),
+            row("unrelated", spec = """{"siteIds":["other"],"includeTags":["private"]}"""),
+            row("broken", spec = """{"siteIds":["private"}"""),
+            row("wrongType", spec = """{"siteIds":[42]}"""),
+        )
+        val hidden = setOf(SiteId.of("private"))
+        val expected = listOf(rows[0], rows[3])
+        if (RustParsers.available) {
+            assertEquals(expected, rows.nativeVisibleSmartShelves(hidden))
+            assertEquals(rows, rows.nativeVisibleSmartShelves(emptySet()))
+        }
+        assertEquals(expected, rows.visibleSmartShelves(hidden))
+        assertEquals(rows, rows.visibleSmartShelves(emptySet()))
+    }
+
+    @Test
     fun searchFillsVisiblePrefixBeforeInfixWhenSmartShelvesAreHidden() = runTest {
         v10Database().use { db ->
             db.migrate(MIGRATION_10_11)
@@ -247,6 +305,17 @@ class LibraryFtsMigrationTest {
             assertEquals("prefix", search.search("Mix", limit = 1, hiddenSites = hidden).single().targetId)
             assertEquals(listOf("prefix", "infix"), search.search("Mix", limit = 2, hiddenSites = hidden).map { it.targetId })
             assertEquals("hidden-prefix-33", search.search("Mix", limit = 1, hiddenSites = hidden, revealPrivate = true).single().targetId)
+            if (RustParsers.available) {
+                for (reveal in listOf(false, true)) {
+                    for (limit in listOf(0, 1, 2, 32, 250)) {
+                        assertEquals(
+                            search.search("Mix", limit, hidden, reveal),
+                            checkNotNull(search.nativeSearch("Mix", limit, hidden, reveal)),
+                        )
+                    }
+                }
+                assertEquals(emptyList<LibrarySearchRow>(), search.nativeSearch("*?:", 2, hidden, false))
+            }
         }
     }
 
@@ -346,12 +415,41 @@ class LibraryFtsMigrationTest {
         migration.migrate(migrationDatabase)
     }
 
-    private class JdbcLibraryFtsDao(private val db: Connection) : LibraryFtsDao() {
+    private class JdbcLibraryFtsDao(private val db: Connection) : RoomLibraryFtsDao() {
+        override suspend fun searchCandidates(query: SupportSQLiteQuery): List<LibrarySearchCandidate> =
+            query(query.sql, query.values()) { hit, row ->
+                LibrarySearchCandidate(hit, row.getString("shelf_site"), row.getString("shelf_filter"))
+            }
+
+        override suspend fun searchRows(query: SupportSQLiteQuery): List<LibrarySearchRow> =
+            query(query.sql, query.values())
+
+        override suspend fun smartShelves(query: SupportSQLiteQuery): List<SmartShelfEntity> =
+            loadShelves(query.sql, query.values().map { it as String })
+
+        private fun SupportSQLiteQuery.values(): List<Any> {
+            val bindings = sortedMapOf<Int, Any>()
+            val type = SupportSQLiteProgram::class.java
+            val program = Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, args ->
+                check(method.name == "bindLong" || method.name == "bindString")
+                bindings[args[0] as Int] = args[1]
+                null
+            } as SupportSQLiteProgram
+            bindTo(program)
+            assertEquals(argCount, bindings.size)
+            return bindings.values.toList()
+        }
+
         override suspend fun loadSmartShelvesByIds(ids: List<String>): List<SmartShelfEntity> {
+            check(!RustParsers.available) { "Native smart-shelf SQL unexpectedly fell back to Room" }
             if (ids.isEmpty()) return emptyList()
             val placeholders = ids.joinToString(",") { "?" }
             val sql = "SELECT id, name, rule, media_kind_filter, site_id_filter, is_pinned, created_at, filter_json " +
                 "FROM smart_shelves WHERE id IN ($placeholders)"
+            return loadShelves(sql, ids)
+        }
+
+        private fun loadShelves(sql: String, ids: List<String>): List<SmartShelfEntity> {
             return db.prepareStatement(sql).use { statement ->
                 ids.forEachIndexed { index, id -> statement.setString(index + 1, id) }
                 statement.executeQuery().use { rows ->
@@ -381,7 +479,7 @@ class LibraryFtsMigrationTest {
             limit: Int,
             hiddenSites: List<String>,
             revealPrivate: Boolean,
-        ): List<LibrarySearchRow> = query(
+        ): List<LibrarySearchRow> = fallback(
             LIBRARY_PREFIX_SQL.replace(":matchQuery", "?").replace(":maxRowId", "?")
                 .bindVisibility(hiddenSites).replace(":limit", "?"),
             listOf(matchQuery, maxRowId, revealPrivate) + hiddenSites + listOf(limit),
@@ -394,23 +492,35 @@ class LibraryFtsMigrationTest {
             limit: Int,
             hiddenSites: List<String>,
             revealPrivate: Boolean,
-        ): List<LibrarySearchRow> = query(
+        ): List<LibrarySearchRow> = fallback(
             LIBRARY_INFIX_SQL.replace(":excluded", excluded.joinToString(",") { "?" })
                 .replace(":fragment", "?").replace(":maxRowId", "?")
                 .bindVisibility(hiddenSites).replace(":limit", "?"),
             excluded + listOf(fragment, maxRowId, revealPrivate) + hiddenSites + listOf(limit),
         )
 
+        private fun fallback(sql: String, values: List<Any>): List<LibrarySearchRow> {
+            check(!RustParsers.available) { "Native FTS SQL unexpectedly fell back to Room" }
+            return query(sql, values)
+        }
+
         private fun String.bindVisibility(hiddenSites: List<String>): String =
             replace(":revealPrivate", "?").replace(":hiddenSites", hiddenSites.joinToString(",") { "?" })
 
         private fun query(sql: String, values: List<Any>): List<LibrarySearchRow> =
+            query(sql, values) { hit, _ -> hit }
+
+        private fun <R> query(
+            sql: String,
+            values: List<Any>,
+            project: (LibrarySearchRow, java.sql.ResultSet) -> R,
+        ): List<R> =
             db.prepareStatement(sql).use { statement ->
                 values.forEachIndexed { index, value -> statement.setObject(index + 1, value) }
                 statement.executeQuery().use { rows ->
                     buildList {
                         while (rows.next()) {
-                            add(LibrarySearchRow(
+                            val hit = LibrarySearchRow(
                                 rowId = rows.getLong("rowid"),
                                 source = rows.getString("source"),
                                 siteId = rows.getString("site_id"),
@@ -422,7 +532,8 @@ class LibraryFtsMigrationTest {
                                 url = rows.getString("url"),
                                 pageNumber = rows.getInt("page_number"),
                                 positionMs = rows.getLong("position_ms"),
-                            ))
+                            )
+                            add(project(hit, rows))
                         }
                     }
                 }

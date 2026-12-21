@@ -1,5 +1,6 @@
 package com.raven.app.core.media.storage
 
+import com.raven.app.core.common.ResponseStreams
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.StorageLocation
@@ -7,6 +8,7 @@ import com.raven.app.core.sitespi.suspendRunCatching
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.security.DigestInputStream
 import java.security.MessageDigest
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -173,14 +175,7 @@ private fun filesIdentical(first: File, second: File, checkActive: () -> Unit): 
 private fun digestFile(file: File, checkActive: () -> Unit, output: OutputStream? = null): ByteArray {
     val digest = MessageDigest.getInstance("SHA-256")
     file.inputStream().use { input ->
-        val buffer = ByteArray(64 * 1024)
-        while (true) {
-            checkActive()
-            val count = input.read(buffer)
-            if (count < 0) break
-            digest.update(buffer, 0, count)
-            output?.write(buffer, 0, count)
-        }
+        ResponseStreams.transfer(DigestInputStream(input, digest), output, Long.MAX_VALUE, checkActive)
     }
     return digest.digest()
 }

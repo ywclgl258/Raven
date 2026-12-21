@@ -3,11 +3,7 @@ package com.raven.app.feature.library
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.flow.update
 
-/**
- * Pure filter/selection mutators split out of [DownloadsViewModel] to keep that file inside the
- * 250-line budget. They only touch the internal controls flow and the public UI state, so no
- * action or repository work is duplicated here.
- */
+/** Changes filter and selection state without dispatching repository actions. */
 
 internal fun DownloadsViewModel.updateSearchQuery(query: String) {
     controls.update { it.copy(searchQuery = query) }

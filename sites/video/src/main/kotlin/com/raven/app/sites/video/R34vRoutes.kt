@@ -32,6 +32,7 @@ internal object R34vRoutes {
             val suffix = if (page == 1) "" else "$page/"
             return "${baseUrl.trimEnd('/')}/my/favourites/$folder/$suffix"
         }
+        VideoFeedRoute.R34v.url(request, baseUrl)?.let { return it }
         var isSearch = false
         var isForYou = false
         var effectiveSort = request.sort

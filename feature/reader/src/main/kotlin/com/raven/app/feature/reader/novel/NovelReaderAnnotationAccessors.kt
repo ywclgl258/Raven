@@ -2,8 +2,7 @@ package com.raven.app.feature.reader.novel
 
 import com.raven.app.core.model.NovelAnnotation
 
-// Bookmarks / highlights / notes and reading-session hooks. Kept in their own file so
-// NovelReaderViewModel stays under the 250-line budget; the delegates own the actual behavior.
+// Bookmarks, highlights, notes and reading-session hooks.
 
 internal fun NovelReaderViewModel.openAnnotationTarget(selection: NovelSelection) = annotationDelegate.openTarget(selection)
 internal fun NovelReaderViewModel.dismissAnnotationTarget() = annotationDelegate.dismissTarget()

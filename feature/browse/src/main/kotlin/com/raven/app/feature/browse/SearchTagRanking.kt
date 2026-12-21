@@ -1,7 +1,9 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.common.TagDisplayText
+import com.raven.app.core.common.TagSuggestion
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
@@ -21,83 +23,102 @@ internal fun buildTrendingTags(
     tagDictionary: TagDictionary,
     defaultLanguage: ComicLanguage = ComicLanguage.ALL,
 ): List<SearchTrendingTag> {
-    val counts = LinkedHashMap<String, Int>()
-    val labels = LinkedHashMap<String, String>()
-    val namespaces = LinkedHashMap<String, String>()
-    val slugs = LinkedHashMap<String, String>()
+    val fallback = if (defaultLanguage == ComicLanguage.ALL && siteId in EH_FAMILY_SITES) {
+        tagDictionary.builtInTagEntries(limit = SearchViewModel.MAX_TRENDING_TAGS)
+    } else emptyList()
+    val prefix = "${siteId.value}:"
+    val siteCache = cachedTagsByKey.mapNotNull { (key, tags) -> tags.takeIf { key.startsWith(prefix) } }
+    val ranked = nativeTrendingTags(works, cachedTagsByKey, siteCache, fallback)
+        ?: rankTrendingTags(works, cachedTagsByKey, siteCache, fallback)
+    return ranked.mapIndexed { index, tag ->
+        val localized = if (translateTags) {
+            tagDictionary.translate(tag.slug.lowercase(), tag.namespace)
+                ?: tagDictionary.translate(tag.label, tag.namespace)
+                ?: tag.label
+        } else tag.slug
+        SearchTrendingTag(tag.slug, TagDisplayText.display(localized), tag.count, index + 1)
+    }
+}
 
-    fun recordTag(slugRaw: String, labelRaw: String, nsRaw: String, weight: Int) {
-        val slug = slugRaw.trim()
+internal data class RankedTag(val slug: String, val label: String, val namespace: String, val count: Int)
+
+private fun RustParsers.Packet.tag(tag: TagRef) {
+    text(tag.slug)
+    text(tag.label)
+    text(tag.namespace)
+}
+
+internal fun nativeTrendingTags(
+    works: List<MediaItem>,
+    cachedTagsByKey: Map<String, List<TagRef>>,
+    siteCache: List<List<TagRef>>,
+    fallback: List<TagSuggestion>,
+): List<RankedTag>? = RustParsers.request(26, {
+    int(SearchViewModel.MAX_TRENDING_TAGS)
+    int(works.size)
+    works.forEach { item ->
+        val cached = cachedTagsByKey[item.compositeKey].orEmpty()
+        int(item.tags.size + cached.size)
+        item.tags.forEach { tag(it) }
+        cached.forEach { tag(it) }
+    }
+    int(siteCache.size)
+    siteCache.forEach { tags ->
+        int(tags.size)
+        tags.forEach { tag(it) }
+    }
+    int(fallback.size)
+    fallback.forEach {
+        text(it.slug)
+        text(it.localizedName)
+        text(it.namespace)
+    }
+}) {
+    val size = count(4 * Int.SIZE_BYTES)
+    require(size <= SearchViewModel.MAX_TRENDING_TAGS)
+    List(size) {
+        RankedTag(text(), text(), text(), int()).also { require(it.slug.isNotBlank() && it.count > 0) }
+    }
+}
+
+internal fun rankTrendingTags(
+    works: List<MediaItem>,
+    cachedTagsByKey: Map<String, List<TagRef>>,
+    siteCache: List<List<TagRef>>,
+    fallback: List<TagSuggestion>,
+): List<RankedTag> {
+    val tags = mutableMapOf<String, RankedTag>()
+    fun record(tag: TagRef, weight: Int) {
+        val slug = tag.slug.trim()
         if (slug.isEmpty()) return
         val key = slug.lowercase()
-        counts[key] = (counts[key] ?: 0) + weight
-        // Never lowercase the emitted slug: some sites' tag slugs are case-sensitive.
-        slugs.putIfAbsent(key, slug)
-        labels.putIfAbsent(key, labelRaw.ifBlank { slug })
-        if (nsRaw.isNotBlank()) namespaces.putIfAbsent(key, nsRaw)
-    }
-
-    works.forEachIndexed { idx, item ->
-        val rankWeight = (works.size - idx).coerceAtLeast(1)
-        item.tags.forEach { tag ->
-            recordTag(tag.slug, tag.label, tag.namespace, weight = rankWeight)
-        }
-        cachedTagsByKey[item.compositeKey]?.forEach { tag ->
-            recordTag(tag.slug, tag.label, tag.namespace, weight = rankWeight)
+        val first = tags[key]
+        val namespace = tag.namespace.ifBlank { "" }
+        tags[key] = if (first == null) {
+            RankedTag(slug, tag.label.ifBlank { slug }, namespace, weight)
+        } else {
+            first.copy(count = first.count + weight, namespace = first.namespace.ifBlank { namespace })
         }
     }
-
-    val sitePrefix = "${siteId.value}:"
-    cachedTagsByKey.forEach { (key, tags) ->
-        if (key.startsWith(sitePrefix)) {
-            tags.forEach { tag ->
-                recordTag(tag.slug, tag.label, tag.namespace, weight = 2)
+    works.forEachIndexed { index, item ->
+        item.tags.forEach { record(it, works.size - index) }
+        cachedTagsByKey[item.compositeKey]?.forEach { record(it, works.size - index) }
+    }
+    siteCache.forEach { group -> group.forEach { record(it, 2) } }
+    val limit = SearchViewModel.MAX_TRENDING_TAGS
+    val result = tags.entries.sortedWith(
+        compareByDescending<Map.Entry<String, RankedTag>> { it.value.count }.thenBy { it.key },
+    ).take(limit).mapTo(mutableListOf()) { it.value }
+    if (result.size < limit) {
+        fallback.forEachIndexed { index, suggestion ->
+            if (result.size == limit) return result
+            val slug = suggestion.slug.trim()
+            if (slug.isNotEmpty() && slug.lowercase() !in tags) {
+                val tag = TagRef(slug, suggestion.localizedName, suggestion.namespace)
+                record(tag, limit - index)
+                result.add(tags.getValue(slug.lowercase()))
             }
         }
     }
-
-    val observedKeys = counts.keys.toSet()
-    // Built-in EH slugs only serve E-Hentai family sites; other sites must not receive them as padding.
-    if (
-        counts.size < SearchViewModel.MAX_TRENDING_TAGS &&
-        defaultLanguage == ComicLanguage.ALL &&
-        siteId in EH_FAMILY_SITES
-    ) {
-        val fallback = tagDictionary.builtInTagEntries(limit = SearchViewModel.MAX_TRENDING_TAGS)
-        fallback.forEachIndexed { idx, sug ->
-            val weight = (SearchViewModel.MAX_TRENDING_TAGS - idx).coerceAtLeast(1)
-            if (sug.slug.lowercase() !in counts) {
-                recordTag(sug.slug, sug.localizedName, sug.namespace, weight = weight)
-            }
-        }
-    }
-
-    return counts.entries
-        .sortedWith(
-            compareByDescending<Map.Entry<String, Int>> { it.key in observedKeys }
-                .thenByDescending { it.value }
-                .thenBy { it.key },
-        )
-        .take(SearchViewModel.MAX_TRENDING_TAGS)
-        .mapIndexed { idx, entry ->
-            val key = entry.key
-            val ns = namespaces[key].orEmpty()
-            val slug = slugs[key] ?: key
-            val rawLabel = labels[key] ?: slug
-            val localized = if (translateTags) {
-                TagDisplayText.display(
-                    tagDictionary.translate(key, ns)
-                        ?: tagDictionary.translate(rawLabel, ns)
-                        ?: rawLabel,
-                )
-            } else {
-                TagDisplayText.display(slug)
-            }
-            SearchTrendingTag(
-                slug = slug,
-                localizedName = localized,
-                count = entry.value,
-                rank = idx + 1,
-            )
-        }
+    return result
 }

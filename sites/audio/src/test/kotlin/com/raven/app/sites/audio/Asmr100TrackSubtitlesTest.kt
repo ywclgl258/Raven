@@ -1,14 +1,47 @@
 package com.raven.app.sites.audio
 
+import com.raven.app.core.common.RustParsers
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class Asmr100TrackSubtitlesTest {
+    @Test
+    fun nativeTreeMatchesCompleteStreamAndDownloadMetadata() {
+        val json = """
+            [{"type":"folder","title":"MP3","children":[
+              {"type":"audio","title":"Part.mp3","mediaStreamUrl":"https://example.org/listen?q=x",
+               "mediaDownloadUrl":"https://example.org/1.mp3","size":700,"duration":32.5},
+              {"type":"text","title":"Part.mp3.vtt","mediaStreamUrl":"https://example.org/caption"},
+              {"type":"other","title":"Part.srt","mediaDownloadUrl":"https://example.org/second"}]},
+             {"type":"folder","title":"WAV","children":[
+              {"type":"audio","title":"Part.wav","mediaStreamUrl":"https://example.org/stream.wav",
+               "mediaDownloadUrl":"https://example.org/download.wav"},
+              {"type":"subtitle","title":"Part.wav.zh-CN.lrc","mediaStreamUrl":"file:///bad",
+               "mediaDownloadUrl":"https://example.org/lrc"}]},
+             {"type":"audio","title":"Another","mediaStreamUrl":"https://example.org/audio.aac#start",
+              "mediaDownloadUrl":"https://example.org/download.opus","duration":"3605.4"},
+             {"type":"audio","title":"Invalid","mediaStreamUrl":"file:///bad"},
+             {"type":"other","title":"Extras.pdf"},{"type":"image"}]
+        """.trimIndent()
+        val result = nativeTrackTree(json)
+        if (!RustParsers.available) {
+            assertNull(result)
+            return
+        }
+        val nodes = (Json.parseToJsonElement(json) as JsonArray).filterIsInstance<JsonObject>()
+        assertEquals(Asmr100Tracks(Asmr100TrackParser.parseTrackTree(nodes), false), result)
+        assertEquals(true, nativeTrackTree("""{"type":"image"}""")?.imageOnly)
+        assertEquals(false, nativeTrackTree("""[{"type":"image"},{"type":"folder"}]""")?.imageOnly)
+        assertNull(nativeTrackTree("bad json"))
+    }
+
     @Test
     fun encodingSpecificCaptionsFollowTheSelectedStreamingAndDownloadTrack() {
         val summary = Asmr100TrackParser.parseTrackTree(

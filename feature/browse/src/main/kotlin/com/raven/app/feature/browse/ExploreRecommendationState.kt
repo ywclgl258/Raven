@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.common.TagDisplayText
 import com.raven.app.core.database.PrivateLibraryVisibility
@@ -97,10 +98,13 @@ internal fun rankRecommendationCards(
     dictionary: TagDictionary,
     siteLabel: (SiteId) -> String,
 ): List<SmartRecommendationCard> {
-    val matches = LikeRecommendationEngine.rankSmartRecommendations(
+    val ranked = LikeRecommendationEngine.rankSmartRecommendations(
         likes = likes, tagWeights = weights, candidates = candidates, cachedTagsByKey = cachedTagsByKey, limit = CARD_LIMIT,
-    ).map { rec ->
-        val namespacesByLabel = weights.associate { it.tag.label.ifBlank { it.tag.slug } to it.tag.namespace }
+    )
+    val namespacesByLabel = if (ranked.isEmpty()) emptyMap() else {
+        weights.associate { it.tag.label.ifBlank { it.tag.slug } to it.tag.namespace }
+    }
+    val matches = ranked.map { rec ->
         val tags = rec.matchedTags.map { raw ->
             val translated = if (translateTags) dictionary.translate(raw, "") ?: raw else raw
             TagDisplayText.display(translated, namespacesByLabel[raw])
@@ -112,11 +116,58 @@ internal fun rankRecommendationCards(
     }
     if (matches.size == CARD_LIMIT) return matches
 
+    val remaining = CARD_LIMIT - matches.size
+    val supplement = nativeSupplement(likes, candidates, matches, remaining)
+        ?: supplementByAffinity(likes, candidates, matches, remaining)
+    return matches + supplement.map { (item, reason) ->
+        SmartRecommendationCard(item, siteLabel(item.siteId), reason, matchedTags = emptyList(), score = 0.0)
+    }
+}
+
+internal fun nativeSupplement(
+    likes: List<LikedMedia>,
+    candidates: List<MediaItem>,
+    matches: List<SmartRecommendationCard>,
+    limit: Int,
+): List<Pair<MediaItem, String>>? = RustParsers.request(29, {
+    int(limit)
+    int(likes.size)
+    likes.forEach {
+        text(it.compositeKey)
+        text(it.siteId.value)
+        text(it.kind.name)
+    }
+    int(matches.size)
+    matches.forEach { text(it.item.browseKey) }
+    int(candidates.size)
+    candidates.forEach {
+        text(it.compositeKey)
+        text(it.browseKey)
+        text(it.siteId.value)
+        text(it.kind.name)
+    }
+}) {
+    buildList {
+        while (hasRemaining()) {
+            require(size < limit)
+            val item = candidates[int().also { require(it in candidates.indices) }]
+            val affinity = FeedAffinity.entries[int().also { require(it in FeedAffinity.entries.indices) }]
+            add(item to affinity.reason)
+        }
+    }
+}
+
+private fun supplementByAffinity(
+    likes: List<LikedMedia>,
+    candidates: List<MediaItem>,
+    matches: List<SmartRecommendationCard>,
+    limit: Int,
+): List<Pair<MediaItem, String>> {
     val likedKeys = likes.mapTo(mutableSetOf()) { it.compositeKey }
     val shown = matches.mapTo(mutableSetOf()) { it.item.browseKey }
     val likedSites = likes.mapTo(mutableSetOf()) { it.siteId }
     val likedKinds = likes.mapTo(mutableSetOf()) { it.kind }
-    val supplement = candidates.asSequence().filterNot { it.compositeKey in likedKeys || it.browseKey in shown }
+    return candidates.asSequence().filterNot { it.compositeKey in likedKeys || it.browseKey in shown }
         .distinctBy { it.browseKey }
         .map { item ->
             item to when {
@@ -124,10 +175,7 @@ internal fun rankRecommendationCards(
                 item.kind in likedKinds -> FeedAffinity.SAME_KIND
                 else -> FeedAffinity.GENERAL
             }
-        }.sortedBy { it.second }.take(CARD_LIMIT - matches.size).map { (item, affinity) ->
-            SmartRecommendationCard(item, siteLabel(item.siteId), affinity.reason, matchedTags = emptyList(), score = 0.0)
-        }
-    return matches + supplement
+        }.sortedBy { it.second }.take(limit).map { (item, affinity) -> item to affinity.reason }.toList()
 }
 
 internal inline fun <T> readRecommendationInput(fallback: T, read: () -> T): T = try {

@@ -9,6 +9,9 @@ import androidx.media3.exoplayer.scheduler.Requirements
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.formatByteSize
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.media.MediaEffect.*
+import com.raven.app.core.media.MediaEvent
+import com.raven.app.core.media.driveMedia
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -42,57 +45,56 @@ internal class VideoDownloadObserver(
     val changes = _changes.asStateFlow()
 
     override fun onInitialized(downloadManager: DownloadManager) {
-        queue.adoptWaitingDownloads(downloadManager)
-        signalChange()
-        scope.launch(dispatchers.io) {
-            withDownloadFallback("VideoDownloadEngine", "Unable to load video index on initialization", Unit) {
-                projection.projectAll()
-            }
-            queue.schedule()
-        }
-        if (downloadManager.currentDownloads.isNotEmpty()) requestProgressPolling(downloadManager)
+        dispatch(MediaEvent.DOWNLOAD_INIT, downloadManager.currentDownloads.size, downloadManager)
     }
 
     override fun onDownloadsPausedChanged(downloadManager: DownloadManager, downloadsPaused: Boolean) {
-        if (!downloadsPaused) queue.schedule()
+        dispatch(MediaEvent.DOWNLOAD_PAUSED, if (downloadsPaused) 1 else 0, downloadManager)
     }
 
     override fun onRequirementsStateChanged(downloadManager: DownloadManager, requirements: Requirements, notMetRequirements: Int) {
-        if (notMetRequirements == 0) queue.schedule()
+        dispatch(MediaEvent.DOWNLOAD_REQUIREMENTS, notMetRequirements, downloadManager)
     }
 
     override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) {
-        val id = download.request.id
-        requests.acknowledge(id)
-        lastProjected.remove(id)
-        queue.forget(id)
-        removal.onDownloadRemoved(id)
-        signalChange()
-        queue.schedule()
+        dispatch(MediaEvent.DOWNLOAD_REMOVED, download.state, downloadManager, download)
     }
 
     override fun onDownloadChanged(downloadManager: DownloadManager, download: Download, finalException: Exception?) {
-        val id = download.request.id
-        requests.acknowledge(id)
-        queue.acknowledge(download)
-        if (download.keepsProgressPolling()) {
-            requestProgressPolling(downloadManager)
-        } else {
-            lastProjected.remove(id)
-        }
-        if (download.state == Download.STATE_FAILED) {
-            retries.onFailed(download, finalException)
-        } else if (download.state == Download.STATE_COMPLETED) {
-            retries.clear(id)
-            notifyCompletion(download)
-        }
-        scope.launch(dispatchers.io) {
-            withDownloadFallback("VideoDownloadEngine", "Unable to project a video download change", Unit) {
-                projection.project(download, finalException)
+        dispatch(MediaEvent.DOWNLOAD_CHANGED, download.state, downloadManager, download, finalException)
+    }
+
+    private fun dispatch(
+        event: MediaEvent,
+        state: Int,
+        manager: DownloadManager,
+        download: Download? = null,
+        failure: Exception? = null,
+    ) {
+        driveMedia(event, state) { effect ->
+            when (effect) {
+                ADOPT_WAITING -> queue.adoptWaitingDownloads(manager)
+                ACK_REQUEST -> requests.acknowledge(checkNotNull(download).request.id)
+                ACK_QUEUE -> queue.acknowledge(checkNotNull(download))
+                POLL -> requestProgressPolling(manager)
+                CLEAR_SNAPSHOT -> lastProjected.remove(checkNotNull(download).request.id)
+                ON_FAILED -> retries.onFailed(checkNotNull(download), failure)
+                CLEAR_RETRY -> retries.clear(checkNotNull(download).request.id)
+                NOTIFY_COMPLETE -> notifyCompletion(checkNotNull(download))
+                FORGET -> queue.forget(checkNotNull(download).request.id)
+                ON_REMOVED -> removal.onDownloadRemoved(checkNotNull(download).request.id)
+                SIGNAL -> signalChange()
+                SCHEDULE -> queue.schedule()
+                PROJECT_ALL, PROJECT -> scope.launch(dispatchers.io) {
+                    withDownloadFallback("VideoDownloadEngine", "Unable to project video downloads", Unit) {
+                        if (effect == PROJECT_ALL) projection.projectAll()
+                        else projection.project(checkNotNull(download), failure)
+                    }
+                    dispatch(MediaEvent.PROJECTED, 0, manager)
+                }
+                else -> error("Unexpected download observer operation $effect")
             }
-            queue.schedule()
         }
-        signalChange()
     }
 
     private fun notifyCompletion(download: Download) {

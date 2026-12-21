@@ -22,34 +22,41 @@ internal fun extractCardTitle(card: Element, @Suppress("UNUSED_PARAMETER") link:
 internal fun extractCardPageCount(card: Element, @Suppress("UNUSED_PARAMETER") title: String): Int? =
     GALLERY_EPIC_PAGE_COUNT_OVERLAY_REGEX.find(card.text())?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }
 
-internal fun extractFeedTotalPages(doc: Document): Int? {
-    val path = GalleryUrlUtils.parseUri(doc.location())?.rawPath.orEmpty()
+internal fun extractFeedTotalPages(doc: Document): Int? =
+    epicFeedTotalPages(doc.location(), doc.select("a[href]").map { it.absUrl("href").ifBlank { it.attr("href") } })
+
+internal fun epicFeedTotalPages(location: String, links: List<String>): Int? {
+    val path = GalleryUrlUtils.parseUri(location)?.rawPath.orEmpty()
     if (path.startsWith("/en/character/")) return 1
     val prefix = GALLERY_EPIC_COSER_PREFIX_REGEX.find(path)?.value ?: "/en/cosplays/"
-    return maxPageWithPrefix(doc, prefix)
+    return maxPageWithPrefix(location, links, prefix)
 }
 
-internal fun extractDirectoryTotalPages(doc: Document): Int? {
-    val uri = GalleryUrlUtils.parseUri(doc.location())
+internal fun extractDirectoryTotalPages(doc: Document): Int? =
+    epicDirectoryTotalPages(doc.location(), doc.select("a[href]").map { it.absUrl("href").ifBlank { it.attr("href") } })
+
+internal fun epicDirectoryTotalPages(location: String, links: List<String>): Int? {
+    val uri = GalleryUrlUtils.parseUri(location)
     val path = uri?.rawPath.orEmpty()
     if (path.startsWith("/en/parody/") || path.startsWith("/en/parodies")) return 1
-    if (path.startsWith("/en/characters")) return maxPageWithPrefix(doc, "/en/characters/", queryKey = null)
+    if (path.startsWith("/en/characters")) return maxPageWithPrefix(location, links, "/en/characters/", queryKey = null)
     // A filtered coser grid only paginates within the same `coserName` query; unfiltered pager
     // links (`/en/cosers/N`) describe a different listing.
     val coserName = uri?.let { GalleryUrlUtils.queryParameter(it, "coserName") }
-    return maxPageWithPrefix(doc, "/en/cosers/", queryKey = "coserName", currentQuery = coserName)
+    return maxPageWithPrefix(location, links, "/en/cosers/", queryKey = "coserName", currentQuery = coserName)
 }
 
 private fun maxPageWithPrefix(
-    doc: Document,
+    location: String,
+    links: List<String>,
     prefix: String,
     queryKey: String? = null,
     currentQuery: String? = null,
 ): Int? {
-    val baseUrl = doc.location().ifBlank { GALLERY_EPIC_DESCRIPTOR.baseUrl }
-    return doc.select("a[href]").mapNotNull { anchor ->
+    val baseUrl = location.ifBlank { GALLERY_EPIC_DESCRIPTOR.baseUrl }
+    return links.mapNotNull { href ->
         val resolved = GalleryUrlUtils.resolveAbsoluteUrl(
-            anchor.absUrl("href").ifBlank { anchor.attr("href") },
+            href,
             baseUrl,
         ) ?: return@mapNotNull null
         val uri = GalleryUrlUtils.parseUri(resolved) ?: return@mapNotNull null

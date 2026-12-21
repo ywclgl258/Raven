@@ -1,5 +1,6 @@
 package com.raven.app.core.media.cast
 
+import com.raven.app.core.common.RustParsers
 import java.io.IOException
 import java.net.URI
 import java.util.Locale
@@ -12,6 +13,15 @@ internal object LanCastHlsPlaylist {
     /** Resolves relative references and marks variant, rendition, and report URIs as playlists. */
     fun rewrite(playlist: String, baseUri: String, mapChild: (String, Boolean) -> String): String {
         val base = parse(baseUri)
+        // A mapping may allocate a proxy route. Complete and validate the plan before the first callback.
+        nativePlan(playlist)?.let { parts ->
+            return buildString(playlist.length) {
+                for (part in parts) {
+                    append(part.literal)
+                    part.reference?.let { append(mapChild(resolve(base, it), part.manifest)) }
+                }
+            }
+        }
         var nextIsManifest = false
         return buildString(playlist.length) {
             playlist.removePrefix("\uFEFF").lineSequence().forEach { line ->
@@ -43,6 +53,22 @@ internal object LanCastHlsPlaylist {
                     else -> append(trimmed)
                 }
                 append('\n')
+            }
+        }
+    }
+
+    internal data class Part(val literal: String, val reference: String? = null, val manifest: Boolean = false)
+
+    internal fun nativePlan(playlist: String): List<Part>? = RustParsers.parseText(700, playlist) {
+        buildList {
+            while (true) {
+                val literal = text()
+                val role = int().also { require(it in 0..2) }
+                if (role == 0) {
+                    add(Part(literal))
+                    break
+                }
+                add(Part(literal, text(), role == 2))
             }
         }
     }

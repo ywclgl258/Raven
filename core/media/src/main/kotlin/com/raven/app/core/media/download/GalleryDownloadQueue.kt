@@ -13,7 +13,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -36,7 +35,7 @@ internal class GalleryDownloadQueue(
     private val _changes = MutableStateFlow(0L)
     val changes = _changes.asStateFlow()
 
-    suspend fun allTasks(): List<DownloadItem> = repository.observeAll().first().filter { it.kind.isGallery }
+    suspend fun allTasks(): List<DownloadItem> = repository.galleryTasks()
 
     suspend fun getTask(id: String): DownloadItem? = repository.getById(id)?.takeIf { it.kind.isGallery }
 
@@ -76,22 +75,14 @@ internal class GalleryDownloadQueue(
         val job = mutationLock.withLock {
             if (id in removingIds) return
             retryTimers.remove(id)?.cancel()
-            updateLocked(id, { it.status in ACTIVE_GALLERY_DOWNLOAD_STATUSES }) {
-                it.copy(
-                    status = DownloadStatus.PAUSED,
-                    errorCategory = null,
-                    errorMessage = message,
-                    retryAtEpochMs = null,
-                    updatedAt = clockMs(),
-                )
-            }
+            transitionLocked(id, GalleryStep.Pause(message))
             activeJobs[id]?.also { it.cancel() }
         }
         job?.join()
     }
 
-    suspend fun requeue(id: String, statuses: Set<DownloadStatus>): Boolean = mutationLock.withLock {
-        val changed = updateLocked(id, { it.status in statuses }) { it.requeued(clockMs()) }
+    suspend fun requeue(id: String, step: GalleryStep): Boolean = mutationLock.withLock {
+        val changed = transitionLocked(id, step) != null
         if (changed) retryTimers.remove(id)?.cancel()
         changed
     }
@@ -108,7 +99,7 @@ internal class GalleryDownloadQueue(
         val running = mutationLock.withLock { activeJobs.toMap() }
         for ((id, job) in running) {
             job.cancelAndJoin()
-            updateDownloading(id) { it.copy(status = DownloadStatus.QUEUED, updatedAt = clockMs()) }
+            transition(id, GalleryStep.Interrupted)
         }
     }
 
@@ -130,7 +121,7 @@ internal class GalleryDownloadQueue(
     }
 
     suspend fun hasPendingRunnable(): Boolean = mutationLock.withLock {
-        allTasks().any { it.id !in removingIds && it.isRunnableGalleryTask }
+        repository.galleryQueueSnapshot(removingIds).runnableCount > 0
     }
 
     suspend fun launchNext(
@@ -141,17 +132,12 @@ internal class GalleryDownloadQueue(
         if (!canRun() || activeJobs.isNotEmpty()) return null
         val job = mutationLock.withLock {
             if (!canRun() || activeJobs.isNotEmpty()) return null
-            val candidate = allTasks().filter { it.id !in removingIds && it.isRunnableGalleryTask }
-                .minWithOrNull(compareByDescending<DownloadItem> { it.priority }.thenBy { it.createdAt }) ?: return null
+            val candidate = repository.galleryQueueSnapshot(removingIds).next ?: return null
+            check(candidate.isRunnableGalleryTask) { "只能接管等待中或中断的图集任务" }
             val layout = pages.downloadLayout()
-            val started = candidate.copy(
-                status = DownloadStatus.DOWNLOADING,
-                errorCategory = null,
-                errorMessage = null,
-                retryAtEpochMs = null,
+            val started = checkNotNull(candidate.galleryChange(GalleryStep.Claim, clockMs()).task).copy(
                 storageLocation = layout.location,
                 localPath = layout.root.absolutePath,
-                updatedAt = clockMs(),
             )
             save(started)
             val claimed = workerScope.launch(start = CoroutineStart.LAZY) { run(started, layout) }
@@ -175,6 +161,21 @@ internal class GalleryDownloadQueue(
         if (retryTimers.putIfAbsent(id, job) != null) return@withLock false
         job.invokeOnCompletion { retryTimers.remove(id, job) }
         true
+    }
+
+    suspend fun transition(id: String, event: GalleryStep): GalleryChange? =
+        mutationLock.withLock { transitionLocked(id, event) }
+
+    private suspend fun transitionLocked(id: String, event: GalleryStep): GalleryChange? {
+        if (id in removingIds) return null
+        val current = getTask(id) ?: return null
+        val change = current.galleryChange(event, clockMs())
+        if (event is GalleryStep.Commit && current.status == DownloadStatus.DOWNLOADING) {
+            check(change.task != null) { "图集下载尚未完整保存" }
+        }
+        val next = change.task ?: return null
+        if (next != current) save(next)
+        return change
     }
 
     suspend fun updateDownloading(id: String, transform: (DownloadItem) -> DownloadItem): Boolean =
@@ -206,11 +207,3 @@ internal class GalleryDownloadQueue(
 
 internal val DownloadItem.isRunnableGalleryTask: Boolean
     get() = kind.isGallery && (status == DownloadStatus.QUEUED || status == DownloadStatus.DOWNLOADING)
-
-internal fun DownloadItem.requeued(now: Long): DownloadItem = copy(
-    status = DownloadStatus.QUEUED,
-    errorCategory = null,
-    errorMessage = null,
-    retryAtEpochMs = null,
-    updatedAt = now,
-)

@@ -1,4 +1,4 @@
-# Raven（渡鸦）站点插件架构、40 站维护手册与新站接入指南
+# Raven（渡鸦）站点插件架构、39 站维护手册与新站接入指南
 
 > 适用范围包括 `:core:model`、`:core:site-spi`、五个 `:sites:*` 模块及 `:app` 的 Koin 装配。
 > [站点频道与能力总表](SITE_CHANNELS.md) · [架构](ARCHITECTURE.md) · [接手指南](ONBOARDING.md) · [数据、媒体与安全](DATA_MEDIA_SECURITY.md)
@@ -21,7 +21,7 @@ flowchart LR
     end
 
     subgraph Sites["Pure JVM 站点实现层 (:sites:*)"]
-        SV[":sites:video (14 站)\nvideoSitesModule"]
+        SV[":sites:video (13 站)\nvideoSitesModule"]
         SC[":sites:comic (12 站 = 6 + 6)\ncomicSitesModule"]
         SG[":sites:gallery (11 站)\ngallerySitesModule"]
         SA[":sites:audio (1 站)\naudioSitesModule"]
@@ -73,7 +73,7 @@ flowchart LR
 
 - **`SiteDescriptor` 与 `SiteNetworkProfile`**（`core/model/src/main/kotlin/com/raven/app/core/model/SiteDescriptor.kt`）
   声明式描述一个站点的全部静态元信息，驱动站点切换器、探索分区、搜索过滤、网络限速与域名隔离：
-  - `id: SiteId`：`@JvmInline value class`，`ALL_LIVE` 包含 40 个原生站点（14 视频（含 2 个番剧站）、6 漫画、6 连载漫画、11 写真、1 音声、2 轻小说），首站为 `HANIME1`。`SiteId.LOCAL` 和 `RETIRED_HOSTS` 中的退役标识继续用于片库和备份识别。
+  - `id: SiteId`：`@JvmInline value class`，`ALL_LIVE` 包含 39 个原生站点（13 视频（含 2 个番剧站）、6 漫画、6 连载漫画、11 写真、1 音声、2 轻小说），首站为 `HANIME1`。`SiteId.LOCAL` 和 `RETIRED_HOSTS` 中的退役标识继续用于片库和备份识别。
   - **新站收录硬约束**：切站面板收录提供原生浏览及播放或阅读的站点。今后**不再收录必须登录才能浏览或阅读正文内容的站点**（此前如 `vomic` 因正文章节强制要求登录而被移除并迁入退役列表）。
   - `primaryKind` 和 `supportedKinds` 描述视频、漫画、连载漫画、写真、音声或轻小说。Iwara、Cosplaytele、XXCosplay 和 PixiBB 同时支持 `VIDEO` 和 `PHOTO`。JMComic 主类型是漫画，也提供连载章节。
   - `defaultHost` / `mirrorHosts` / `allHosts`：主域名与镜像域名列表；提供 `matchesHost(hostname)`、`matchesRequestHost(hostname)`（含 `apiHosts`）、`matchesMediaHost(hostname)`（含 `mediaDomains` 及其子域）。
@@ -123,7 +123,7 @@ flowchart LR
   - 提供查询：`allPlugins()`、`allDescriptors()`、`get(siteId)`（仅活跃站点）、`record(siteId)`（含随基础包分发的冻结站点）、`require(siteId)`（对退役站点自动抛出带提示的 `SiteException.Unsupported`）、`byPrimaryKind(kind)`、`supportingKind(kind)`、`withCapability(cap)`、`findForHost`、`findForRequestHost`、`findForMediaHost`、`isRegisteredSiteHost`、`resolveLink(url)`、`resolveLinkFromText(text)`。
 - **Koin Multi-binding 自动装配**：
   1. 五个站点模块各自通过 `bind SitePlugin::class` 注册单例。
-     - `sites/video/src/main/kotlin/com/raven/app/sites/video/VideoSitesModule.kt`（`videoSitesModule`，14 站，首站默认 `hanime1`）
+     - `sites/video/src/main/kotlin/com/raven/app/sites/video/VideoSitesModule.kt`（`videoSitesModule`，13 站，首站默认 `hanime1`）
      - `sites/comic/src/main/kotlin/com/raven/app/sites/comic/ComicSitesModule.kt`（`comicSitesModule`，12 站：6 漫画 + 6 连载漫画）
      - `sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/GallerySitesModule.kt`（`gallerySitesModule`，11 站）
      - `sites/audio/src/main/kotlin/com/raven/app/sites/audio/AudioSitesModule.kt`（`audioSitesModule`，1 站）
@@ -135,7 +135,7 @@ flowchart LR
 
 ### 1.5 启动同步与站点热更新
 
-APK 固定 40 站基础包的索引和摘要。`SiteBootstrap` 通过 `SiteBaseCache` 校验本机缓存，缺失或损坏时才下载基础包。首次安装且没有可验证的缓存时，离线模式仅提供本地内容。加载基础包后再恢复可用目录。
+APK 固定 39 站基础包的索引和摘要。`SiteBootstrap` 通过 `SiteBaseCache` 校验本机缓存，缺失或损坏时才下载基础包。首次安装且没有可验证的缓存时，离线模式仅提供本地内容。加载基础包后再恢复可用目录。
 
 首帧后和应用重新进入前台时先检查 [GitHub 签名目录](https://github.com/ywclgl258/Raven-Plugins/tree/main/android/v1)，主源不可用或无法通过校验时，尝试 VPS 的 `/raven/sites/index.json`。清单未改动时使用 ETag 和本地缓存。只下载本地缺失或损坏的包，校验清单签名、版本和包摘要后，整批写入不参与备份的 DataStore，再更新 `SiteRegistry.catalog`。每次从同一个来源获取清单、签名和所需包，两个来源的 ETag 不混用。同步失败保留上次可用目录。
 
@@ -259,13 +259,13 @@ override suspend fun workFeatures() = WorkFeatures(
 
 ### 1.8 详情页关联作品
 
-JAV.GURU、Xasiat、Cospie 只读取详情 HTML 已有的作品卡片。沿用列表的域名与作品地址校验，同一作品只保留一条，排除当前作品，最多展示 24 条。缺少可识别的卡片时隐藏推荐区。Cospie 的封面和时长可来自当前播放器和页面结构化数据，播放地址仍以同编号的站内 MP4 为准。
+JAV.GURU、Xasiat 只读取详情 HTML 已有的作品卡片。沿用列表的域名与作品地址校验，同一作品只保留一条，排除当前作品，最多展示 24 条。缺少可识别的卡片时隐藏推荐区。
 
 ### 1.9 退役站点与冻结插件
 
 已退役站点只剩身份（`SiteId.RETIRED_*` 与 `RETIRED_HOSTS`），实现全部移除：历史条目显示「已归档」，无法再打开。
 
-少数站点需要继续展示用户**已经收藏或下载**的作品（当前为 CosersLove）。这类站点登记在 `SiteId.FROZEN` 中，最后一版实现照常随基础包分发，但：
+少数站点需要继续展示用户**已经收藏或下载**的作品（当前为 CosersLove 和 Cospie）。这类站点登记在 `SiteId.FROZEN` 中，最后一版实现照常随基础包分发，但：
 
 - `SiteRegistry.get()` 只返回活跃站点，冻结站点**永远不会**进入切站面板、跨站搜索、host 发现与链接解析；
 - `SiteRegistry.record()` 额外返回冻结实现，仅供阅读器、片库与封面/媒体等**记录链路**按显式站点 ID 解析；
@@ -303,13 +303,13 @@ JAV.GURU、Xasiat、Cospie 只读取详情 HTML 已有的作品卡片。沿用�
 
 ---
 
-## 3. 全部 40 个在线站点维护总表
+## 3. 全部 39 个在线站点维护总表
 
 按 `SiteManifest.entries` 的次序排列。插件文件位于各模块的 `src/main/kotlin/com/raven/app/sites/<模块>/`。主机列给出默认主机及部分相关域名，完整授权范围由描述符和宿主共同约束。退役站点不计入现役表。
 
 能力列列出实际提供的可选接口。`Video` 也为音声提供播放详情，`Auth` 表示存在非空的访问或登录模式，年龄确认、网页验证、私人频道授权分别判断。各站共用的路由与限速策略不重复列出。`SiteGuideContractTest` 会用生产注册表核对表格顺序、实现、主机、认证模式和能力。
 
-### 3.1 视频站点（`:sites:video`，14 站）
+### 3.1 视频站点（`:sites:video`，13 站）
 
 | `SiteId` | 实现 | 主机 | 认证模式 | 能力 | 维护要点 |
 |---|---|---|---|---|---|
@@ -322,7 +322,6 @@ JAV.GURU、Xasiat、Cospie 只读取详情 HTML 已有的作品卡片。沿用�
 | `hohoj` | `HohojSitePlugin.kt` | `hohoj.tv`，媒体域 `cdn-1.ggjav.com`、`video-7.ggjav.com` 与 `video-8.ggjav.com` | `None` | `Feed`, `Video`, `Search`, `Directory`, `Link` | `p` 分页，验证同源播放器及作品 ID 后读取 HLS 清单 |
 | `leakgallery` | `LeakGallerySitePlugin.kt` | `leakgallery.com`，媒体域 `cdn.leakgallery.com` | `None` | `Feed`, `Video`, `Search`, `Link` | 匿名读取首页、关键词和标签首批。详情优先使用原站播放器。仅遇到浏览器验证时，允许用同一作品公开卡片中明确给出的 MP4 和基础资料，详见第 5.2 节。 |
 | `javmenu` | `JavMenuSitePlugin.kt` | `javmenu.com`，主播放器使用 `2608.xbv2608.com` HLS，兼容旧 `*.cdn2020.com` | `None` | `Feed`, `Video`, `Search`, `Directory`, `Link` | 四个分区均提供日、周、月榜。有码、无码、欧美另提供演员榜和系列目录。详情可进入同编号前缀的作品列表。分类按 `page` 翻页，关键词用 `/search?wd=`。详情按作品核对主播放器，只有元数据时保留详情。封面图床不能用作 HLS 来源。 |
-| `cospie` | `CospieSitePlugin.kt` | `cospie.xyz` | `AgeConfirmation`（本人确认） | `Feed`, `Video`, `Search`, `Link`, `Auth` | 用户确认年龄后由站点发放会话。可授权 Raven 在 365 天内自动恢复本站访问，也可随时撤销。列表用 `page` 分页和 `q` 搜索，作品 `/watch/<id>` 使用匹配同一 ID 的站内 MP4 |
 | `javguru` | `VideoArchiveSites.kt` 中的 `JavGuruSitePlugin` | `jav.guru`，封面 `cdn.javguru.cc`，媒体域见 `GuruMirror` | `None` | `Feed`, `Video`, `Search`, `Link` | AV 分组。数字作品 ID。优先使用作品页直接声明的媒体，否则按按钮解析 [六路原生源](JAV_GURU_MIRRORS.md)，保留原站选源 |
 | `xasiat` | `VideoArchiveSites.kt` 中的 `XasiatSitePlugin` | `www.xasiat.com` 及站内媒体子域，图床 `pic.xascdn.li` | `None` | `Feed`, `Video`, `Search`, `Link` | 最新、热门和高分频道分别分页。公开搜索可能拒绝单字符，检查时可用完整词复核。识别 MP4 或 HLS，无直链时保留原站入口。 |
 | `huazidm` | `HuaziSitePlugin.kt` 中的 `HuaziSitePlugin` | `www.huazidm.com` | `None` | `Feed`, `Video`, `Search`, `Link` | 目录和选集走公开接口，仅请求所选集的播放地址。搜索可能需要验证。 |
@@ -336,14 +335,14 @@ JAV.GURU、Xasiat、Cospie 只读取详情 HTML 已有的作品卡片。沿用�
 | `exhentai` | `ExhentaiSitePlugin.kt` | `exhentai.org`；媒体：`*.ehgt.org`, `*.hath.network` | `WebViewCookie`（要求本人登录） | `Feed`, `Gallery`, `Search`, `Link`, `Auth` | 共享 `EhSharedEngine`；导入 Cookie 前**必须实测能拉取并解析真实画廊列表**才持久化，防止 Sad Panda / 白屏脏会话写入；401/403、重定向循环（`ProtocolException("follow-up")`）或缺少 `.itg`/`#gn`/`#img` 均转为 `SiteException.AuthRequired`；详情预览与列表缩略图解析时将 `exhentai.org/t/` 与 `s.exhentai.org/t/` 改写为无需 Cookie 的 `ehgt.org` 镜像路径 |
 | `nhentai` | `NhentaiSitePlugin.kt` | `nhentai.net`；媒体：`*.nhentai.net`（动态下发） | `None` | `Feed`, `Gallery`, `Search`, `Link` | 评论使用单独的分页接口，列表保留日文原题。公共 `/api/v2/` REST API（`Cache-Control: no-cache`），使用标准移动浏览器 UA；API JSON 采用 60 秒 LRU 缓存与互斥串行请求，列表/图片按站点配置分别间隔 1 秒与 300ms（`paceImageHosts` 将 `*.nhentai.net` 图床纳入站点图片节流），429 冷却 60 秒；调用 `/api/v2/cdn`（30 分钟缓存）并严格正则白名单 `^[it]\\d*\\.nhentai\\.net$` 校验图片与缩略图主机；路径经 `HtmlUrlCleaner.deduplicateImageExtension` 消除 `.webp.webp` 并校验 `^galleries/<mediaId>/...`；`CHINESE_AND_JAPANESE` 通过 `DualLanguageMerger` 合并中文与 `-language:chinese` 日文流；图页换线/重试复用缓存的画廊与 CDN 列表，不再重复请求 API |
 | `hitomi` | `HitomiSitePlugin.kt` | `hitomi.la`；API/索引：`ltn.gold-usergeneratedcontent.net`；媒体：`*.gold-usergeneratedcontent.net` | `None` | `Feed`, `Gallery`, `Search`, `Link` | 纯二进制静态索引协议：**零远程 JS 执行**。分页通过 HTTP 206 `Range` 请求读取 4 字节大端 `.nozomi`（每次 `12 * 4 = 48B`，校验 `Content-Range`）；关键词检索使用 `SHA-256` 前 4 字节遍历 464B 磁盘 B-Tree（上限 16 层 + 环检测）；`gg.js` 仅用正则提取 `b` 前缀、`var o` 与 `case` 桶映射（10 分钟缓存），算出 `w{1+server}`/`atn` 或 `btn` URL；元数据并发 `Semaphore(3)` |
-| `wnacg` | `WnacgSitePlugin.kt` | `www.wnacg.com`；封面：`t2/t3.wnimg1.ru`, `t4.qy0.ru`；图源：`img2/img5.wnimg1.ru`, `img5.qy0.ru` | `None` | `Feed`, `Gallery`, `Search`, `Link` | 桌面页面按语言映射分类。新版阅读页使用同作品 `photos-item-aid-<id>.html` 的 `mReader.initData` 图页数组。旧版读取 `document.writeln` 中的 `imglist` 并剔除末尾收藏提示图。检查图床和声明页数。 |
+| `wnacg` | `WnacgSitePlugin.kt` | `www.wnacg.com`；封面：`t2/t3.wnimg1.ru`, `t4.qy0.ru`；图源：`img2/img5.wnimg1.ru`, `img5.qy0.ru` | `None` | `Feed`, `Gallery`, `Search`, `Series`, `Link` | 桌面页面按语言映射分类。系列按链接中的 `sid` 核对归属，按 `aid` 提取章节。新版阅读页读取 `mReader.initData` 图页数组。旧版读取 `document.writeln` 中的 `imglist` 并剔除末尾收藏提示图。检查图床和声明页数。 |
 | `jmcomic` | `JmcomicSitePlugin.kt` | `jmcomic-zzz.one` / 镜像 `18comic.ink`, `jmcomic-zzz.org`, `18comic.vip`；CDN：`cdn-msp[2\|3].(18comic.ink\|jmcomic-zzz.one)` | `None` | `Feed`, `Gallery`, `Search`, `Series`, `Link`, `ImageUnscrambler` | 4 镜像 10 分钟租约 `MirrorLeaseRouter`（按 `routeKey` 变更自动失效，单次探活 5s、手动限 3 次重定向校验同站点）；支持多章节漫画（`#chapters` 虚拟流）；阅读页解析脚本变量 `scramble_id`/`aid`/`speed`，通过 `JmcomicStripMath` 计算 `stripCount` 与 `unscrambleSeed`（`"$chapterId:$scrambleId:$filenameStem"`），由 `:core:media` 的 `JmcomicBitmapUnscrambler` 重组位图。旧版阅读链接与章节优先。新版阅读菜单须与作品编号一致，且封面指向同一作品的阅读页。跳转到站内 `/login` 时报告 `AuthRequired`，不跟随登录页或改用其他镜像。 |
 
 ### 3.3 连载漫画站点（`:sites:comic`，6 站）
 
 | `SiteId` | 实现 | 主机 | 认证模式 | 能力 | 维护要点 |
 |---|---|---|---|---|---|
-| `mangacopy` | `MangacopySitePlugin.kt` | `www.mangacopy.com`；镜像 `copymanga.com` / `www.copy4000.com`；API：`api.copy202601.com` 等（`MirrorLeaseRouter` 动态刷新 `network2`）；热辣兜底簇：`mapi.hotmangasg.com` 等；桌面 HTML AES 兜底 | `JwtBearer`（`POST /api/v3/login` 密码加盐后传参，token 附带 `Token <token>`） | `Feed`, `Gallery`, `Search`, `Series`, `Link`, `Auth` | 复刻 CopyManga 3.1.1（85）完整握手头（`COPY/3.1.1`、`X-Auth-Timestamp`/`X-Auth-Signature` HMAC-SHA256、`umstring`、`dt`、稳定 `device`/`pseudoid`）；三层抗 210 容灾链：官方 App API（`chapter2` 按 `words` 索引重排）→ 热辣同源 API 簇 → 桌面端 HTML AES-CBC；内置 `LruCache` 缓减高频限流，支持 `homeIndex2`、榜单/完结/推荐、作者搜索与完整分页 |
+| `mangacopy` | `MangacopySitePlugin.kt` | `www.mangacopy.com`；镜像 `copymanga.com` / `www.copy4000.com`；API：`api.copy202601.com` 等（`MirrorLeaseRouter` 动态刷新 `network2`）；热辣兜底簇：`mapi.hotmangasg.com` 等；桌面 HTML AES 兜底 | `JwtBearer`（`POST /api/v3/login` 密码加盐后传参，token 附带 `Token <token>`） | `Feed`, `Gallery`, `Search`, `Series`, `Link`, `Auth` | 复刻 CopyManga 3.1.1（85）完整握手头（`COPY/3.1.1`、`X-Auth-Timestamp`/`X-Auth-Signature` HMAC-SHA256、`umstring`、`dt`、稳定 `device`/`pseudoid`）；三层抗 210 容灾链：官方 App API（`chapter2` 按 `words` 索引重排）→ 热辣同源 API 簇 → 桌面端 HTML AES-CBC；内置 `LruCache` 缓减高频限流，按 [Kira 漫画接口](https://github.com/caolib/kira/blob/0716f48f46b8cf17636fc6f8ec0a1607a728c4b5/lib/api/manga/manga_api.dart) 区分 `h5/homeIndex2`、`update/newest` 和 `comics`。更新分页从首页实际消耗的原始行数继续，旧列表回退保留自己的游标。COPY 专用首页和更新请求不转发到 HOT |
 | `relamanhua` | `RelamanhuaSitePlugin.kt` | `m.relamanhua.org`；镜像 `www.relamanhua.com` / `www.hotmangasd.com` / `2024manga.com`；API：`mapi.hotmangasg.com` / `api.manga2026.xyz` / `mapi.fgjfghkk.club`（`MirrorLeaseRouter`） | `JwtBearer` | `Feed`, `Gallery`, `Search`, `Series`, `Link`, `Auth` | 与拷贝同源的热辣漫画（HotManga）独立插件，复刻 HotManga 客户端签名头；支持 `discoverIndex` 首页、`freeComic`/更新/人气/题材/推荐分区、直接 `/chapter/` JSON 免重排读图、作者/关键字搜索、登录与 `LruCache` |
 | `manwa2` | `Manwa2SitePlugin.kt` | `manwauu.cc`，镜像含 `manwari.cc`、`manwaan.cc` | `None` | `Feed`, `Gallery`, `Search`, `Series`, `Link`, `MediaTransportHook` | 进入前先通过 302 跳转解析真实可用主机，避免 `POST /api/cate` 被重定向为 `GET 405`；支持 `/api/cate` 与 HTML 兜底、`/api/search`、详情/章节/图页 JSON、`base.js` 动态提取 `AES_KEY`、多 CDN 线路自动轮换（`reloadUrlOnError`），并通过 `ManwaImageAesProtocol` 在 `:core:network` 透明解密 `/en_images/` AES-256-CBC 图页 |
 | `baozimh` | `BaozimhSitePlugin.kt` | `tw.webmota.com` / `www.baozimh.com` / `cn.baozimh.com` / `www.twmanga.com`（`MirrorLeaseRouter`） | `None` | `Feed`, `Gallery`, `Search`, `Series`, `Link` | 支持 25 个题材、4 个地区和 2 种连载状态。详情标签和 `/classify` 组合链接可还原 `/api/bzmhq/amp_comic_list` 的筛选条件，历史 `type_rexue` 入口映射到现用的 `rexie`。另有 `/list/new` 与 `/search`；对 `page_direct` 缩略图规整与多分页章节（`章节_N.html`）自动拼接；遇到 `404` 自动尝试 `CHAPTER_FALLBACK_HOSTS`（`www.webmota.com` 等）；支持阅读图源 CDN 自动切线与人机验证拦截显式报错（不绕过） |
@@ -377,7 +376,7 @@ JAV.GURU、Xasiat、Cospie 只读取详情 HTML 已有的作品卡片。沿用�
 | `SiteId` | 实现 | 主机 | 认证模式 | 能力 | 维护要点 |
 |---|---|---|---|---|---|
 | `linovelib` | `LinovelibSitePlugin.kt` | `www.linovelib.com` / `linovelib.com` | `None` | `Feed`, `Novel`, `Link` | 从书页进入目录和章节，合并正文分页与插图。使用 `ResolvedLink.Novel` 恢复章节位置，未提供站内搜索。 |
-| `copynovel` | `CopynovelSitePlugin.kt` | `www.mangacopy.com` | `JwtBearer` | `Feed`, `Novel`, `Search`, `Directory`, `Link`, `Auth` | 书籍详情按卷展示，选卷后再加载章节。与拷贝漫画共享部分域名，分开处理小说路由和会话。保留章节访问限制。 |
+| `copynovel` | `CopynovelSitePlugin.kt` | `www.mangacopy.com` | `JwtBearer` | `Feed`, `Novel`, `Search`, `Directory`, `Link`, `Auth` | 书籍详情按卷展示，选卷后再加载章节。[Kira 小说接口](https://github.com/caolib/kira/blob/0716f48f46b8cf17636fc6f8ec0a1607a728c4b5/lib/api/novel/novel_api.dart)使用 `books` 的热门和更新两种排序，每页 18 条。小说仅访问 COPY 节点，不转到 HOT。账号归属和拷贝漫画共享，书籍路由及章节访问权限单独校验。 |
 
 ---
 

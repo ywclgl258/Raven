@@ -227,6 +227,18 @@ flowchart LR
 
 ### 2.2 DNS、代理与网络路由感知
 
+#### 拷贝站点直连
+
+“设置 → 站点与网络 → 网络诊断 → 拷贝站点直连”仅保存在本机，默认关闭。启用后，拷贝漫画和拷贝轻小说的已知 HTTPS 主站、API、镜像和图片域名会看到本机网络的出口 IP。其他站点继续使用原有网络设置，VPN 是否覆盖这些应用流量取决于系统和 VPN 自身的配置。
+
+[Android 分流适配](../core/network/src/main/kotlin/com/raven/app/core/network/CopyDirectNetwork.kt)要求显式站点身份和域名同时匹配，仅接受 HTTPS 默认端口。无站点身份、其他站点复用同一域名、未列入的动态节点和第三方备用站点均不取得直连权限。独立签名插件仍使用已有的隔离通道。直连途中遇到范围外的重定向会停止，禁止把直连权限传至其他网站。
+
+程序被动监听已验证的非 VPN 网络，优先选择以太网、Wi-Fi，其次为已连接的移动网络。DNS 和连接均经同一个 [Android Network](https://developer.android.com/reference/android/net/Network) 创建。每个物理网络的客户端复用原有凭据保护、超时和调度器，使用独立的 DNS 缓存及连接池。直连请求停用共享 HTTP 缓存和会自行建连的 Rust HTTPS 传输，Rust 请求规划和解析仍工作。切换开关或更换物理网络时会淘汰原直连客户端，已开始传输的请求不会重放。
+
+VPN 必须[允许应用选择其他网络](https://developer.android.com/reference/android/net/VpnService.Builder#allowBypass())。应用不会变更系统设置、停止 VPN 或绑定整个进程。缺少可用的物理网络时，直连请求失败，可关闭开关恢复跟随系统。
+
+#### 系统默认路径
+
 - **`Ipv4FirstDns`**：对 `Dns.SYSTEM.lookup(hostname)` 返回的列表执行稳定排序，把所有 `Inet4Address` 排在 `Inet6Address` 之前。既能规避双栈站点（如 `everia.club`）AAAA 记录超时黑洞，又保留纯 IPv6 环境下的连通能力。
 - **`SystemProxySelector`**：委托系统 `ProxySelector.getDefault()`（兼容系统 Wi-Fi 代理与 PAC）；当系统返回代理列表时，仅返回**首个代理**（若无则返回 `Proxy.NO_PROXY`），**代理不可达时不静默降级 `DIRECT`**，避免意外绕过用户代理策略。
 - **`NetworkMonitor`**：

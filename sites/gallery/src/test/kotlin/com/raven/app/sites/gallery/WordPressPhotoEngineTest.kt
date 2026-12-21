@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -467,7 +468,8 @@ class WordPressPhotoEngineTest {
             """.trimIndent(),
         )
         val config = buildCosplayteleConfig().copy(
-            embeddedVideoExtractor = { _, canonicalUrl, _, _ ->
+            embeddedVideoExtractor = { doc, canonicalUrl, _, _ ->
+                assertEquals("Placeholder Videos - Cosplaytele", doc.title())
                 listOf(
                     MediaItem(siteId = SiteId.COSPLAYTELE, id = "", url = "$canonicalUrl#missing-id", kind = MediaKind.VIDEO, title = "missing id"),
                     MediaItem(siteId = SiteId.COSPLAYTELE, id = "video-valid", url = "$canonicalUrl#video-valid", kind = MediaKind.VIDEO, title = "valid"),
@@ -477,7 +479,14 @@ class WordPressPhotoEngineTest {
                 )
             },
         )
-        val detail = WordPressPhotoEngine(config, fakeHttp).loadGalleryDetail(validArticleUrl)
+        val engine = WordPressPhotoEngine(config, fakeHttp)
+        if (RustParsers.available) {
+            val source = engine.fetchPostPage(validArticleUrl, 1)
+            val native = checkNotNull(engine.rustArticle(source, validArticleUrl))
+            assertTrue(checkNotNull(native.embeds).isEmpty())
+            assertEquals(1, native.media.images.size)
+        }
+        val detail = engine.loadGalleryDetail(validArticleUrl)
         assertEquals(listOf("video-valid"), detail.embeddedVideos.map { it.id })
         assertEquals("$validArticleUrl#video-valid", detail.embeddedVideos.single().url)
     }

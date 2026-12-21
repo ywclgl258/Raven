@@ -7,7 +7,6 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.GallerySource
-import org.jsoup.Jsoup
 
 /**
  * Gallery detail, paging, and page-image resolution for the 嬉皮漫畫 plugin.
@@ -22,8 +21,7 @@ internal class HipmhGallerySource(
             ?: throw SiteException.ParseError("无法识别嬉皮漫畫地址：$url", siteId = SiteId.HIPMH)
         val canonical = "${site.descriptor.baseUrl}/works/$mid"
         val html = site.fetchHtml(canonical)
-        val doc = Jsoup.parse(html, canonical)
-        val parsedWork = site.parser.parseWorkDetail(doc, mid)
+        val parsedWork = site.parser.parseWorkDetail(html, canonical, mid)
 
         val chapters = site.loadChapters(mid = mid, configMid = parsedWork.configMid, throwOnError = false)
         val firstHid = chapters.firstOrNull()?.hid

@@ -85,5 +85,5 @@ internal class LocalLibraryImports(
     }
 }
 
-/** EPUB/TXT import entry point, split out to keep [LocalLibraryViewModel] within its line budget. */
+/** Imports EPUB and TXT novels. */
 internal fun LocalLibraryViewModel.importNovel(uri: Uri) = imports.importNovel(uri)

@@ -32,8 +32,6 @@ import com.raven.app.core.sitespi.appendPageQuery
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
 
 class CospieSitePlugin(
     private val http: HttpClientAdapter,
@@ -74,12 +72,14 @@ class CospieSitePlugin(
     }
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
-        val document = fetchPage(feedUrl(request))
-        val items = CospieParser.cards(document)
+        val page = fetchPage(feedUrl(request))
+        val listing = CospieParser.nativeListing(page)
+        val document = page.document
+        val items = listing?.first ?: CospieParser.publicListing(document)
         if (items.isEmpty() && !CospieParser.isEmptyListing(document)) {
             throw SiteException.ParseError("Cospie 未返回可识别的视频列表", id)
         }
-        val next = CospieParser.nextPage(document)
+        val next = if (listing == null) CospieParser.nextPage(document) else listing.second
         return FeedPage(items, nextPage = next, hasMore = next != null, title = request.query?.trim()?.takeIf { it.isNotEmpty() } ?: HOME.title)
     }
 
@@ -90,7 +90,8 @@ class CospieSitePlugin(
 
     override suspend fun loadVideoDetail(url: String): VideoDetail {
         val link = CospieParser.videoLink(url) ?: throw SiteException.ParseError("无法识别 Cospie 视频地址", id)
-        return CospieParser.detail(fetchPage(link.canonicalUrl), link)
+        val page = fetchPage(link.canonicalUrl)
+        return CospieParser.nativeDetail(page, link) ?: CospieParser.detail(page.document, link)
     }
 
     override fun canHandle(url: String): Boolean = resolve(url) != null
@@ -111,47 +112,48 @@ class CospieSitePlugin(
     }
 
     private fun feedUrl(request: FeedRequest): String {
+        VideoFeedRoute.Cospie.url(request, CospieParser.BASE_URL)?.let { return it }
         val query = request.query?.trim().orEmpty()
         val origin = if (query.isBlank()) HOME_URL else "$HOME_URL?q=${HtmlUrlCleaner.encodeQueryParam(query)}"
         return appendPageQuery(origin, request.page)
     }
 
-    private suspend fun fetchPage(url: String): Document {
-        val document = requestPage(url)
-        if (!CospieParser.isAgeGate(document)) return document
-        if (!automaticConfirmationAllowed() || !CospieParser.isCurrentAgeConfirmation(document)) throw ageRequired()
+    private suspend fun fetchPage(url: String): VideoHtmlPage {
+        val page = requestPage(url)
+        if (!CospieParser.isAgeGate(page.document)) return page
+        if (!automaticConfirmationAllowed() || !CospieParser.isCurrentAgeConfirmation(page.document)) throw ageRequired()
 
         return ageConfirmationLock.withLock {
             // Another request may already have restored the site session while this request waited.
             val current = requestPage(url)
-            if (!CospieParser.isAgeGate(current)) return@withLock current
-            if (!automaticConfirmationAllowed() || !CospieParser.isCurrentAgeConfirmation(current)) throw ageRequired()
+            if (!CospieParser.isAgeGate(current.document)) return@withLock current
+            if (!automaticConfirmationAllowed() || !CospieParser.isCurrentAgeConfirmation(current.document)) throw ageRequired()
             submitAgeConfirmation()
-            requestPage(url).also { if (CospieParser.isAgeGate(it)) throw ageRequired() }
+            requestPage(url).also { if (CospieParser.isAgeGate(it.document)) throw ageRequired() }
         }
     }
 
-    private suspend fun requestPage(url: String): Document {
+    private suspend fun requestPage(url: String): VideoHtmlPage {
         val (response, html) = VideoSiteSupport.fetchHtml(
             http, id, url, allowCache = false, recognizesPage = CospieParser::recognizesPage,
         )
-        return parseDocument(html, response.finalUrl.ifBlank { url })
+        return checkedPage(html, response.finalUrl.ifBlank { url })
     }
 
     private suspend fun submitAgeConfirmation() {
         val response = http.execute(
             SiteHttpRequest(url = AGE_CONFIRMATION_URL, siteId = id, allowCache = false, allowRetry = false),
         )
-        val document = parseDocument(
+        val page = checkedPage(
             VideoSiteSupport.ensureSuccess(response, id, recognizesPage = CospieParser::recognizesPage),
             response.finalUrl,
         )
-        if (CospieParser.isAgeGate(document)) throw ageRequired()
-        if (CospieParser.cards(document).isEmpty()) throw SiteException.ParseError("Cospie 未确认目录访问权限", id)
+        if (CospieParser.isAgeGate(page.document)) throw ageRequired()
+        if (CospieParser.cards(page.document).isEmpty()) throw SiteException.ParseError("Cospie 未确认目录访问权限", id)
     }
 
     private suspend fun hasConfirmedSession(): Boolean = sessions.getCookies(id).isNotEmpty() &&
-        CospieParser.cards(requestPage(HOME_URL)).isNotEmpty()
+        CospieParser.cards(requestPage(HOME_URL).document).isNotEmpty()
 
     private fun automaticConfirmationAllowed(): Boolean =
         (sessions.getSecret(id, AUTOMATIC_CONFIRMATION_EXPIRY_KEY)?.toLongOrNull() ?: 0L) > System.currentTimeMillis()
@@ -165,9 +167,9 @@ class CospieSitePlugin(
         return SiteException.AuthRequired("本站年龄确认：请确认已满 18 周岁且当地允许访问。$status", id)
     }
 
-    private fun parseDocument(html: String, finalUrl: String): Document {
+    private fun checkedPage(html: String, finalUrl: String): VideoHtmlPage {
         if (CospieParser.siteUri(finalUrl) == null) throw SiteException.ParseError("Cospie 页面跳转到了站外", id)
-        return Jsoup.parse(html, finalUrl)
+        return VideoHtmlPage(html, finalUrl, false)
     }
 
     companion object {

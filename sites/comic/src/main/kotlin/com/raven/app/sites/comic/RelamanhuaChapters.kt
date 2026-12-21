@@ -5,13 +5,11 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.sitespi.SiteRequestKind
+import com.raven.app.core.sitespi.CopyAppProtocol
+import com.raven.app.core.sitespi.copyHostOrder
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
 import com.raven.app.core.sitespi.safeBool
-import com.raven.app.core.sitespi.safeString
-import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeObject
 
 internal class RelaRestrictedChapter : SiteException.Forbidden(
@@ -65,7 +63,13 @@ internal suspend fun RelamanhuaSitePlugin.loadChapterImages(
 internal suspend fun RelamanhuaSitePlugin.api(
     path: String,
     query: List<Pair<String, String>> = emptyList(),
-): JsonObject {
+): JsonObject = apiDecoded(path, query, CopyResponse::results)
+
+internal suspend fun <T> RelamanhuaSitePlugin.apiDecoded(
+    path: String,
+    query: List<Pair<String, String>>,
+    decode: (CopyResponse) -> T,
+): T {
     val epoch = sessionStore?.authEpoch(SiteId.RELAMANHUA)
     val token = sessionStore?.getBearerToken(SiteId.RELAMANHUA)?.takeIf { it.isNotBlank() }
     val authEpoch = if (token != null) epoch else null
@@ -73,49 +77,22 @@ internal suspend fun RelamanhuaSitePlugin.api(
     val routeKey = httpClient.currentRouteKey(
         candidates.map { "https://$it/api/v3/comics" },
     )
-    val preferred = apiRouter.activeHost(routeKey)
-    val ordered = buildList {
-        if (preferred in candidates) add(preferred)
-        candidates.forEach { if (it !in this) add(it) }
-    }.take(RelamanhuaSitePlugin.MAX_HOST_ATTEMPTS)
+    val ordered = apiRouter.copyHostOrder(routeKey, candidates, RelamanhuaSitePlugin.MAX_HOST_ATTEMPTS)
 
     val headers = CopyHotApiSupport.buildHotmangaHeaders(token)
     var lastError: Throwable? = null
 
     for (host in ordered) {
-        val builder = ComicUrl.parse("https://$host/api/v3")?.addPathSegments(path)
-            ?: throw SiteException.ParseError("热辣漫画接口地址无效", siteId = SiteId.RELAMANHUA)
-        val url = query.fold(builder) { acc, (k, v) -> acc.addQueryParameter(k, v) }.toString()
         try {
-            if (authEpoch != null && sessionStore?.authEpoch(SiteId.RELAMANHUA) != authEpoch) {
-                throw SiteException.Cancelled("热辣漫画会话已切换", siteId = SiteId.RELAMANHUA)
-            }
-            val response = httpClient.getText(
-                url = url,
-                siteId = SiteId.RELAMANHUA,
-                kind = SiteRequestKind.API,
-                headers = headers,
-                allowCache = authEpoch == null,
-                authEpoch = authEpoch,
-            )
-            if (authEpoch != null && sessionStore?.authEpoch(SiteId.RELAMANHUA) != authEpoch) {
-                throw SiteException.Cancelled("热辣漫画会话已切换", siteId = SiteId.RELAMANHUA)
-            }
-            response.throwIfNotSuccessful(SiteId.RELAMANHUA, descriptor.displayName)
-            val root = runCatching { json.parseToJsonElement(response.bodyText()).jsonObject }.getOrNull()
-                ?: throw SiteException.ParseError("热辣漫画接口数据格式异常", siteId = SiteId.RELAMANHUA)
-            val code = root.safeInt("code") ?: 200
-            if (code != 200) {
-                CopyHotApiSupport.parseApiErrorOrNull(code, root.safeString("message"), SiteId.RELAMANHUA)
-                    ?.let { throw it }
-            }
+            val result = apiTransport.request(host, path, query, headers, authEpoch, decode)
             apiRouter.reportHostSuccess(host, routeKey)
-            return root.safeObject("results") ?: JsonObject(emptyMap())
+            return result
         } catch (ce: CancellationException) {
             throw ce
-        } catch (error: Throwable) {
+        } catch (error: Exception) {
             if (error is SiteException.Cancelled) throw error
             apiRouter.reportHostFailure(host, routeKey, error)
+            if (CopyAppProtocol.repeatedInvalidResponse(lastError, error)) throw error
             lastError = error
         }
     }

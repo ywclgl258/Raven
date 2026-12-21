@@ -1,6 +1,8 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.CustomAppDispatchers
+import com.raven.app.core.common.RustParsers
+import com.raven.app.core.common.TagSuggestion
 import com.raven.app.core.common.SearchQueryTerms
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
@@ -33,6 +35,32 @@ import org.junit.Test
 class WaveBBatch1BFixesTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
+
+    @Test
+    fun `weighted tag rank keeps observed spelling and does not import hidden site caches`() {
+        val site = SiteId.IWARA
+        val top = sampleMediaItem(site, "a").copy(tags = listOf(TagRef(" Alpha ", "First"), TagRef(" ")))
+        val next = sampleMediaItem(site, "b").copy(tags = listOf(TagRef("\ue001"), TagRef("🦉")))
+        val works = listOf(top, next)
+        val cache = mapOf(top.compositeKey to listOf(TagRef("alpha", "Later", "artist")))
+        val siteCache = cache.values.toList()
+        val fallback = listOf(TagSuggestion("ALPHA", "ignored"), TagSuggestion("built-in", "localized"))
+        val expected = listOf(
+            RankedTag("Alpha", "First", "artist", 6),
+            RankedTag("🦉", "🦉", "", 1),
+            RankedTag("\ue001", "\ue001", "", 1),
+            RankedTag("built-in", "localized", "", SearchViewModel.MAX_TRENDING_TAGS - 1),
+        )
+        assertEquals(expected, rankTrendingTags(works, cache, siteCache, fallback))
+        if (RustParsers.available) assertEquals(expected, nativeTrendingTags(works, cache, siteCache, fallback))
+        val foreign = sampleMediaItem(SiteId.R34V, "a").compositeKey
+        val visible = buildTrendingTags(
+            site, works, cache + (foreign to listOf(TagRef("hidden"))),
+            translateTags = false, tagDictionary = com.raven.app.core.common.TagDictionary(emptyMap()),
+        )
+        assertEquals(listOf("Alpha", "🦉", "\ue001"), visible.map { it.slug })
+        assertEquals(listOf(6, 1, 1), visible.map { it.count })
+    }
 
     @Test
     fun `setMode to cross site drops single-site scope filters language and incompatible sort`() =

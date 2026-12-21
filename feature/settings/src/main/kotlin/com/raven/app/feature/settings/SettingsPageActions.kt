@@ -83,6 +83,7 @@ internal class SettingsUpdateActions(
 
 /** 诊断、镜像租约与并发。 */
 internal class SettingsDiagnosticsActions(
+    val onCopyDirectChange: (Boolean) -> Unit,
     val onOpenDiagnostics: (SiteId?) -> Unit,
     val onRunLiveDiagnostics: (SiteId?) -> Unit,
     val onResetMirrorLease: (SiteId) -> Unit,
@@ -113,10 +114,7 @@ internal class SettingsPageExtras(
     val privacyExtras: @Composable () -> Unit,
 )
 
-/**
- * Immutable event sink for the settings page, grouped by concern so every bundle stays inside the
- * parameter budget enforced by `scripts/check-redlines.ps1`.
- */
+/** Settings page callbacks grouped by concern. */
 internal class SettingsPageActions(
     val playback: SettingsPlaybackActions,
     val cache: SettingsCacheActions,
@@ -224,6 +222,7 @@ internal fun SettingsViewModel.settingsActions(
         onOpenNotificationSettings = onOpenNotificationSettings,
     ),
     diagnostics = SettingsDiagnosticsActions(
+        onCopyDirectChange = ::setCopyDirectEnabled,
         onOpenDiagnostics = ::prepareDiagnosticsSnapshot,
         onRunLiveDiagnostics = ::runLiveNetworkDiagnostics,
         onResetMirrorLease = ::resetMirrorLease,

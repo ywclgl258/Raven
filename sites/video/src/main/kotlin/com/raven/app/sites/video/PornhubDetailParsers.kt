@@ -114,29 +114,31 @@ internal object PornhubDetailParsers {
             doc.select("a[href*='/pornstar/'], a[href*='/model/'], a[href*='/channels/'], a[href*='/users/']")
         }
         return authorLinks.mapNotNull { a ->
-            val rawHref = a.attr("href")
-            val absUrl = VideoSiteSupport.resolveAbsolute(baseUrl, rawHref)
-            val uri = PornhubSitePlugin.DESCRIPTOR.pageUriOrNull(absUrl)
-                ?: UrlSanitizer.parseUriOrNull(absUrl)?.takeIf { absUrl.startsWith(baseUrl.trimEnd('/') + "/") }
-                ?: return@mapNotNull null
-            val segments = VideoSiteSupport.pathSegments(uri)
-            val typeSegment = segments.getOrNull(0)?.lowercase(Locale.ROOT) ?: return@mapNotNull null
-            if (typeSegment !in AUTHOR_PATH_TYPES) return@mapNotNull null
-            val slug = segments.getOrNull(1)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val label = HtmlUrlCleaner.cleanText(a.text())
-            if (label.isBlank()) return@mapNotNull null
-            val avatar = VideoSiteSupport.resolveAbsolute(
-                baseUrl,
+            author(
+                baseUrl, a.attr("href"), HtmlUrlCleaner.cleanText(a.text()),
                 a.selectFirst("img")?.let { it.attr("data-src").ifBlank { it.attr("src") } },
             )
-            AuthorRef(
-                id = slug,
-                name = label,
-                role = "performer",
-                url = "${baseUrl.trimEnd('/')}/$typeSegment/${HtmlUrlCleaner.encodePathSegment(slug)}",
-                avatarUrl = avatar,
-            )
         }.distinctBy { it.id }.take(12)
+    }
+
+    internal fun author(baseUrl: String, rawHref: String, label: String, rawAvatar: String?): AuthorRef? {
+        val absUrl = VideoSiteSupport.resolveAbsolute(baseUrl, rawHref)
+        val uri = PornhubSitePlugin.DESCRIPTOR.pageUriOrNull(absUrl)
+            ?: UrlSanitizer.parseUriOrNull(absUrl)?.takeIf { absUrl.startsWith(baseUrl.trimEnd('/') + "/") }
+            ?: return null
+        val segments = VideoSiteSupport.pathSegments(uri)
+        val typeSegment = segments.getOrNull(0)?.lowercase(Locale.ROOT) ?: return null
+        if (typeSegment !in AUTHOR_PATH_TYPES) return null
+        val slug = segments.getOrNull(1)?.takeIf { it.isNotBlank() } ?: return null
+        if (label.isBlank()) return null
+        val avatar = VideoSiteSupport.resolveAbsolute(baseUrl, rawAvatar)
+        return AuthorRef(
+            id = slug,
+            name = label,
+            role = "performer",
+            url = "${baseUrl.trimEnd('/')}/$typeSegment/${HtmlUrlCleaner.encodePathSegment(slug)}",
+            avatarUrl = avatar,
+        )
     }
 
     private fun parseDetailCategories(

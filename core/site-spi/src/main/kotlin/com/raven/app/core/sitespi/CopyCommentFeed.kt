@@ -1,10 +1,12 @@
 package com.raven.app.core.sitespi
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.CommentAvatar
 import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.DiscussionLayout
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 /** Work and chapter endpoints share the same identifiers for reading and posting. */
@@ -74,6 +76,52 @@ enum class CopyCommentFeed(val owner: SiteId, private val resource: String, priv
         )
         val records = result.safeArray("list")
             ?: throw SiteException.ParseError("评论列表格式异常", siteId = siteId)
+        val subject = uuid.takeIf { siteId == owner }
+        nativeDiscussion(records, start, result.safeInt("total"), subject)?.let { return it }
+        return kotlinDiscussion(records, start, result.safeInt("total"), subject)
+    }
+
+    internal fun nativeDiscussion(records: JsonArray, start: Int, reportedTotal: Int?, subject: String?): WorkCommentPage? =
+        RustParsers.request(49, {
+            int(start)
+            int(reportedTotal ?: -1)
+            int(records.size)
+            for (record in records) {
+                val row = record as? JsonObject
+                flag(row != null)
+                if (row == null) continue
+                // Project only public display fields. Keep user objects, URLs and session metadata local.
+                text(row.safeString("comment"))
+                text(row.safeString("content"))
+                text(row.safeString("parent_user_name"))
+                text(row.safeString("user_name"))
+                text(row.safeString("nickname"))
+                text(row.safeObject("user")?.safeString("nickname").orEmpty())
+                text(row.safeString("id"))
+                text(row.safeString("uuid"))
+                int(row.safeInt("count") ?: 0)
+            }
+        }) {
+            val next = int().takeIf { it >= 0 }
+            val total = int().takeIf { it >= 0 }
+            require(next == null || next > start && (total == null || next < total))
+            val targets = mutableMapOf<String, Int>()
+            val comments = buildList {
+                while (hasRemaining()) {
+                    val index = int().also { require(it in records.indices) }
+                    val source = requireNotNull(records[index] as? JsonObject)
+                    val id = text()
+                    val author = text()
+                    val body = text()
+                    val replies = int().also { require(it >= 0) }
+                    if (id != "0" && identifier.matches(id)) targets[id] = replies
+                    add(source.commentItem(id, author, body))
+                }
+            }
+            WorkCommentPage(comments, next, total, subject?.let { CommentTargets(it, targets) })
+        }
+
+    internal fun kotlinDiscussion(records: JsonArray, start: Int, reportedTotal: Int?, subject: String?): WorkCommentPage {
         val rows = records.mapIndexedNotNull { index, row ->
             val data = row as? JsonObject ?: return@mapIndexedNotNull null
             data.toComment(start + index)?.let { it to data }
@@ -83,11 +131,11 @@ enum class CopyCommentFeed(val owner: SiteId, private val resource: String, priv
                 ?.let { it to (row.safeInt("count") ?: 0).coerceAtLeast(0) }
         }.toMap()
         val next = start + records.size
-        val total = result.safeInt("total")?.takeIf { it >= next }
+        val total = reportedTotal?.takeIf { it >= next }
         val more = total?.let { next < it } ?: (records.size >= 20)
         return WorkCommentPage(
             rows.map { it.first }, next.takeIf { records.isNotEmpty() && more }, total,
-            if (siteId == owner) CommentTargets(uuid, targets) else null,
+            subject?.let { CommentTargets(it, targets) },
         )
     }
 
@@ -98,12 +146,18 @@ enum class CopyCommentFeed(val owner: SiteId, private val resource: String, priv
         val user = safeObject("user")
         val author = safeString("user_name").ifBlank { safeString("nickname") }
             .ifBlank { user?.safeString("nickname").orEmpty() }
-        return CommentItem(
+        return commentItem(
             id = safeString("id").ifBlank { safeString("uuid") }.ifBlank { "row:${position + 1}" },
             author = HtmlUrlCleaner.cleanText(author).ifBlank { "匿名" },
             body = if (parent.isBlank()) body else "回复 @$parent　$body",
-            timestampLabel = safeString("create_at").ifBlank { safeString("datetime_created") },
-            avatarUrl = safeString("user_avatar").ifBlank { user?.safeString("avatar").orEmpty() },
         )
     }
+
+    private fun JsonObject.commentItem(id: String, author: String, body: String) = CommentItem(
+        id = id,
+        author = author,
+        body = body,
+        timestampLabel = safeString("create_at").ifBlank { safeString("datetime_created") },
+        avatarUrl = safeString("user_avatar").ifBlank { safeObject("user")?.safeString("avatar").orEmpty() },
+    )
 }

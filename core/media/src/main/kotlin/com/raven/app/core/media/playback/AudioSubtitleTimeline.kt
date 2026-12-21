@@ -8,6 +8,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.extractor.text.CuesWithTiming
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import java.util.TreeMap
 import kotlinx.coroutines.CancellationException
@@ -69,17 +70,44 @@ private val lrcTime = Regex("""\[(\d{1,6}):([0-5]\d)(?:[.:](\d{1,3}))?\]""")
 private val lrcOffset = Regex("""(?im)^\s*\[offset:\s*([+-]?\d{1,9})\s*\]""")
 
 private fun parseLrc(text: String): (Long) -> String {
+    rustLyricLines(text)?.let { cues ->
+        // The last lyric stays active until an empty marker or the end of playback.
+        return { positionMs ->
+            val match = cues.binarySearchBy(positionMs, selector = AudioLyricLine::startMs)
+            val index = if (match >= 0) match else -match - 2
+            cues.getOrNull(index)?.text.orEmpty()
+        }
+    }
     val lines = parseLrcMap(text)
     return { positionMs -> lines.floorEntry(positionMs)?.value.orEmpty().joinToString("\n") }
 }
 
-private fun parseLrcLines(text: String): List<AudioLyricLine> {
+private fun parseLrcLines(text: String): List<AudioLyricLine> =
+    (rustLyricLines(text) ?: kotlinLyricLines(text)).filter { it.text.isNotEmpty() }
+
+/** Empty markers close the previous line even though the lyrics screen hides them. */
+internal fun rustLyricLines(source: String): List<AudioLyricLine>? = RustParsers.parseText(140, source) {
+    buildList<AudioLyricLine> {
+        while (hasRemaining()) {
+            val start = long()
+            val end = long()
+            val reference = int()
+            require(size < MAX_CUE_GROUPS && start < end && reference in 0..size)
+            require(isEmpty() || last().endMs == start)
+            val lyric = if (reference == size) text() else get(reference).text
+            add(AudioLyricLine(start, end, lyric))
+        }
+        require(isNotEmpty())
+    }
+}
+
+internal fun kotlinLyricLines(text: String): List<AudioLyricLine> {
     val lines = parseLrcMap(text)
     val times = lines.keys.toList()
     return times.mapIndexed { index, start ->
         val end = times.getOrNull(index + 1) ?: (start + DEFAULT_LYRIC_LINE_MS)
         AudioLyricLine(start, end, lines.getValue(start).joinToString("\n"))
-    }.filter { it.text.isNotEmpty() }
+    }
 }
 
 private fun parseLrcMap(text: String): TreeMap<Long, MutableList<String>> {

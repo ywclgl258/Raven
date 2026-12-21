@@ -1,6 +1,10 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
 
@@ -76,10 +80,66 @@ internal class WordPressPhotoRoutes(internal val config: PhotoSiteConfig) : Link
         val segments = GalleryUrlUtils.pathSegments(uri)
         val queryParams = GalleryUrlUtils.queryParameters(uri)
 
+        nativeArchiveLink(path, segments, queryParams, httpsUrl)?.let { return it }
         return when (val scheme = config.routeScheme) {
             is PhotoRouteScheme.WordPressPath -> this.resolveWordPressPathLink(scheme, segments, queryParams)
             is PhotoRouteScheme.QueryParamWithPathSearch -> this.resolveQueryParamPathLink(scheme, segments, queryParams)
             is PhotoRouteScheme.GalleryEpicRoutes -> this.resolveGalleryEpicLink(path, queryParams, httpsUrl)
         }
+    }
+}
+
+/** Only pass public search, page and category values, leaving the full URL on the host. */
+internal fun WordPressPhotoRoutes.nativeArchiveLink(
+    path: String,
+    segments: List<String>,
+    params: Map<String, String>,
+    httpsUrl: String,
+): ResolvedLink? = RustParsers.request(238, {
+    val scheme = config.routeScheme
+    if (scheme is PhotoRouteScheme.GalleryEpicRoutes) {
+        int(2)
+        text(path)
+        text(params["coserName"].orEmpty())
+    } else {
+        val wp = scheme as? PhotoRouteScheme.WordPressPath
+        val blocks = scheme as? PhotoRouteScheme.QueryParamWithPathSearch
+        int(if (blocks == null) 0 else 1)
+        strings(segments)
+        text(params[wp?.searchQueryParam ?: "s"].orEmpty())
+        text(params["paged"].orEmpty())
+        flag(descriptor.searchScopes.isNotEmpty())
+        flag(SearchScope.TAG in descriptor.searchScopes)
+        text(blocks?.pageQueryParam?.let(params::get).orEmpty())
+        text(wp?.categoryQueryParam?.let(params::get).orEmpty())
+        text(wp?.popularPath.orEmpty())
+        val sections = wp?.sectionPaths.orEmpty()
+        int(sections.size)
+        sections.forEach { (id, route) ->
+            text(id)
+            text(route)
+        }
+    }
+}) {
+    when (int()) {
+        1 -> ResolvedLink.Feed(
+            FeedRequest(
+                siteId = siteId,
+                section = text().ifEmpty { null },
+                category = text().ifEmpty { null },
+                query = text().ifEmpty { null },
+                scope = SearchScope.valueOf(text()),
+                page = int().also { require(it > 0) },
+                sort = if (flag()) FeedSort.POPULAR else FeedSort.DEFAULT,
+            ),
+        )
+        2 -> {
+            val section = text()
+            val suffix = text()
+            require(config.routeScheme is PhotoRouteScheme.GalleryEpicRoutes)
+            require(suffix.isEmpty() || suffix.startsWith("/en/"))
+            ResolvedLink.Directory(siteId, section, if (suffix.isEmpty()) httpsUrl else descriptor.baseUrl + suffix)
+        }
+        else -> null
     }
 }

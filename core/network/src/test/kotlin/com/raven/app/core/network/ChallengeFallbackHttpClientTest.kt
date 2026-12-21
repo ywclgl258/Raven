@@ -248,6 +248,56 @@ class ChallengeFallbackHttpClientTest {
     }
 
     @Test
+    fun preferredBrowserNeverReplaysOneShotOrCredentialBearingRequests() = runTest {
+        for (restricted in listOf(
+            request().copy(allowRetry = false),
+            request().copy(followRedirects = false),
+            request().copy(headers = mapOf("X-Api-Key" to "fixture")),
+        )) {
+            val store = storeWithSession()
+            val native = RecordingDelegate(challengeResponse())
+            val browser = RecordingTransport(ChallengeHtmlFetch(200, origin, "browser"))
+            val client = client(native, store, browser)
+            assertEquals(200, client.execute(request()).code)
+            assertEquals(403, client.execute(restricted).code)
+            assertEquals(2, native.requests.size)
+            assertEquals(1, browser.calls.size)
+        }
+    }
+
+    @Test
+    fun unavailablePreferredBrowserFallsBackOnlyOnce() = runTest {
+        val store = storeWithSession()
+        val native = RecordingDelegate(challengeResponse())
+        val browser = RecordingTransport(ChallengeHtmlFetch(200, origin, "browser"))
+        val client = client(native, store, browser)
+        assertEquals(200, client.execute(request()).code)
+        browser.fetch = null
+        assertEquals(403, client.execute(request()).code)
+        assertEquals(2, browser.calls.size)
+        assertEquals(2, native.requests.size)
+        assertNull(store.getChallengeSession(site))
+    }
+
+    @Test
+    fun inFlightSessionReplacementPreventsBrowserRetry() = runTest {
+        val store = storeWithSession()
+        val native = object : HttpClientAdapter {
+            override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
+                store.saveChallengeSession(site, ChallengeSession(
+                    clearanceCookie = "replacement", userAgent = "ua", issuingOrigin = origin,
+                ))
+                return challengeResponse()
+            }
+        }
+        val browser = RecordingTransport(ChallengeHtmlFetch(200, origin, "browser"))
+        val client = ChallengeFallbackHttpClient(native, store, { SiteRegistry(listOf(plugin)) }, { browser })
+        assertEquals(403, client.execute(request()).code)
+        assertEquals("replacement", store.getChallengeSession(site)?.clearanceCookie)
+        assertEquals(0, browser.calls.size)
+    }
+
+    @Test
     fun `same origin challenge lazily clears the stale session`() = runTest {
         val store = storeWithSession()
         client(RecordingDelegate(challengeResponse()), store, transport = null).execute(request())

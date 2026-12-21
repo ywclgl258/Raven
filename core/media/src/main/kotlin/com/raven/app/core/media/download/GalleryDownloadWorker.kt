@@ -4,6 +4,7 @@ import android.content.Context
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.formatByteSize
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.media.download.GalleryOperation.*
 import com.raven.app.core.media.reader.DownloadLinkSession
 import com.raven.app.core.media.reader.GalleryAudit
 import com.raven.app.core.media.reader.GalleryPageRepository
@@ -13,7 +14,6 @@ import com.raven.app.core.media.storage.StorageLayout
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.DownloadErrorCategory
 import com.raven.app.core.model.DownloadItem
-import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
@@ -47,57 +47,97 @@ internal class GalleryDownloadWorker(
     private val notificationPrivacyProvider: () -> Boolean,
 ) {
     suspend fun execute(task: DownloadItem, layout: StorageLayout) {
-        var stage = DownloadStage.PREPARING
+        val transfer = Transfer(task, layout)
+        var operation = CLAIM
+        var result = GalleryOutcome.OK
         try {
-            if (!queue.isClaimed(task.id, currentCoroutineContext()[Job], canRun)) return
-            currentCoroutineContext().ensureActive()
-            val item = task.toGalleryMediaItem()
-            val quality = GalleryDownloadQuality.fromValue(task.quality)
-            val detail = retries.retryTransient(task.id, stage) { pages.prepareDownload(item, layout, quality) }
-            val requestedPages = task.selectedPages.distinct().sorted().ifEmpty { (1..detail.pageCount).toList() }
-            check(requestedPages.isNotEmpty() && requestedPages.all { it in 1..detail.pageCount }) {
-                "所选页码超出本图集范围 (1..${detail.pageCount})"
+            while (operation != DONE) {
+                result = transfer.perform(operation, result)
+                operation = operation.next(result)
             }
-            val preferOriginal = quality?.preferOriginal ?: withDownloadFallback(
-                "GalleryDownloadEngine", "Unable to read image preference", false,
-            ) { preferOriginalProvider(item) }
-            resetProgress(task.id, requestedPages.size)
-            val workerCount = concurrencyProvider(task.siteId).coerceIn(1, GalleryDownloadEngine.MAX_PAGE_WORKERS)
-                .coerceAtMost(requestedPages.size)
-
-            val linkSession = pages.openDownloadLinkSession(item, layout)
-            stage = DownloadStage.DOWNLOADING_PAGE
-            try {
-                downloadPages(task.id, detail, layout, requestedPages, preferOriginal, quality, workerCount, linkSession)
-            } finally {
-                withContext(NonCancellable + dispatchers.io) {
-                    withDownloadFallback("GalleryDownloadEngine", "Unable to save gallery page index", Unit) {
-                        linkSession.flush()
-                    }
-                }
-            }
-            currentCoroutineContext().ensureActive()
-            stage = DownloadStage.COMMITTING
-            val audit = pages.commitDownload(task.siteId, task.mediaId, layout, requestedPages.toSet(), quality)
-            if (audit.isComplete) {
-                withDownloadFallback("GalleryDownloadEngine", "Unable to save gallery recovery index", Unit) {
-                    storage.saveGallerySidecar(task, audit, layout, clockMs())
-                }
-            }
-            complete(task, requestedPages, audit)
-        } catch (wait: GalleryRetryWait) {
-            waitForRetry(task.id, wait.failure)
         } catch (cancelled: CancellationException) {
-            restoreQueueAfterCancellation(task.id)
+            withContext(NonCancellable) {
+                transfer.terminate(operation, GalleryOutcome.CANCELLED, cancelled)
+            }
             throw cancelled
+        } catch (wait: GalleryRetryWait) {
+            transfer.terminate(operation, GalleryOutcome.WAIT, wait)
         } catch (error: Exception) {
-            fail(task, stage, error)
+            transfer.terminate(operation, GalleryOutcome.ERROR, error)
         }
     }
 
-    private suspend fun resetProgress(id: String, total: Int) {
-        queue.updateDownloading(id) {
-            it.copy(completedUnits = 0, totalUnits = total, progressFraction = 0f, updatedAt = clockMs())
+    /** Only this coroutine owns the live repository/session handles between native transitions. */
+    private inner class Transfer(val task: DownloadItem, val layout: StorageLayout) {
+        private val item by lazy(LazyThreadSafetyMode.NONE) { task.toGalleryMediaItem() }
+        private val quality = GalleryDownloadQuality.fromValue(task.quality)
+        private var stage = DownloadStage.PREPARING
+        private lateinit var detail: GalleryDetail
+        private lateinit var plan: GalleryTransferPlan
+        private lateinit var links: DownloadLinkSession
+        private lateinit var audit: GalleryAudit
+        private lateinit var completed: DownloadItem
+        private var preferOriginal = false
+
+        suspend fun perform(operation: GalleryOperation, previous: GalleryOutcome): GalleryOutcome {
+            when (operation) {
+                CLAIM -> if (!queue.isClaimed(task.id, currentCoroutineContext()[Job], canRun)) return GalleryOutcome.STALE
+                PREPARE -> {
+                    currentCoroutineContext().ensureActive()
+                    detail = retries.retryTransient(task.id, stage) { pages.prepareDownload(item, layout, quality) }
+                    plan = GalleryTransferPlan.create(detail.pageCount, task.selectedPages, concurrencyProvider(task.siteId))
+                    check(plan.pages.isNotEmpty()) { "所选页码超出本图集范围 (1..${detail.pageCount})" }
+                    preferOriginal = quality?.preferOriginal ?: withDownloadFallback(
+                        "GalleryDownloadEngine", "Unable to read image preference", false,
+                    ) { preferOriginalProvider(item) }
+                }
+                BEGIN -> {
+                    if (queue.transition(task.id, GalleryStep.Begin(plan.pages.size)) == null) return GalleryOutcome.STALE
+                    links = pages.openDownloadLinkSession(item, layout)
+                    stage = DownloadStage.DOWNLOADING_PAGE
+                }
+                TRANSFER -> {
+                    val saved = downloadPages(task.id, detail, layout, plan, preferOriginal, quality, links)
+                    if (!saved) return GalleryOutcome.STALE
+                }
+                FLUSH -> {
+                    withContext(NonCancellable + dispatchers.io) {
+                        withDownloadFallback("GalleryDownloadEngine", "Unable to save gallery page index", Unit) {
+                            links.flush()
+                        }
+                    }
+                    return previous
+                }
+                COMMIT -> {
+                    currentCoroutineContext().ensureActive()
+                    stage = DownloadStage.COMMITTING
+                    audit = pages.commitDownload(task.siteId, task.mediaId, layout, plan.pages.toSet(), quality)
+                    if (!audit.isComplete) return GalleryOutcome.PARTIAL
+                }
+                RECOVERY -> withDownloadFallback("GalleryDownloadEngine", "Unable to save gallery recovery index", Unit) {
+                    storage.saveGallerySidecar(task, audit, layout, clockMs())
+                }
+                COMPLETE -> {
+                    completed = queue.transition(task.id, GalleryStep.Commit(plan.pages, audit))?.task ?: return GalleryOutcome.STALE
+                }
+                NOTIFY -> notifyCompletion(completed, audit)
+                else -> error("Unexpected gallery worker operation $operation")
+            }
+            return GalleryOutcome.OK
+        }
+
+        suspend fun terminate(operation: GalleryOperation, result: GalleryOutcome, cause: Exception) {
+            var next = operation.next(result)
+            if (next == FLUSH) {
+                perform(next, result)
+                next = next.next(result)
+            }
+            when (next) {
+                REQUEUE -> restoreQueueAfterCancellation(task.id)
+                RETRY -> waitForRetry(task.id, (cause as GalleryRetryWait).failure)
+                FAIL -> fail(task, stage, cause)
+                else -> error("Unexpected gallery termination $next")
+            }
         }
     }
 
@@ -105,96 +145,55 @@ internal class GalleryDownloadWorker(
         id: String,
         detail: GalleryDetail,
         layout: StorageLayout,
-        requestedPages: List<Int>,
+        plan: GalleryTransferPlan,
         preferOriginal: Boolean,
         quality: GalleryDownloadQuality?,
-        workerCount: Int,
         linkSession: DownloadLinkSession,
     ) = coroutineScope {
         val nextIndex = AtomicInteger(0)
         val progressLock = Mutex()
-        var completed = 0
-        var bytes = 0L
-        val total = requestedPages.size
-        suspend fun recordPage(pageBytes: Long) = progressLock.withLock {
-            completed += 1
-            bytes += pageBytes
-            queue.updateDownloading(id) { current ->
-                current.copy(
-                    completedUnits = completed.coerceAtMost(total),
-                    totalUnits = total,
-                    progressFraction = (completed.toFloat() / total).coerceIn(0f, 1f),
-                    downloadedBytes = maxOf(current.downloadedBytes, bytes),
-                    errorCategory = null,
-                    errorMessage = null,
-                    updatedAt = clockMs(),
-                )
-            }
-        }
-        List(workerCount) { workerIndex ->
+        var sessionBytes = 0L
+        plan.workerDelays.map { delayMs ->
             async {
-                if (workerIndex > 0) delay(workerIndex * WORKER_STAGGER_DELAY_MS)
+                if (delayMs > 0) delay(delayMs)
                 while (true) {
                     currentCoroutineContext().ensureActive()
-                    val pageIndex = requestedPages.getOrNull(nextIndex.getAndIncrement()) ?: break
+                    val pageIndex = plan.pages.getOrNull(nextIndex.getAndIncrement()) ?: break
                     val (_, pageBytes) = retries.retryTransient(id, DownloadStage.DOWNLOADING_PAGE) {
                         pages.downloadPageInSession(detail, pageIndex, layout, preferOriginal, quality, linkSession)
                     }
-                    recordPage(pageBytes)
+                    val saved = progressLock.withLock {
+                        queue.transition(id, GalleryStep.Page(sessionBytes, pageBytes))
+                            ?.also { sessionBytes = it.sessionBytes }
+                    }
+                    if (saved == null) return@async false
                 }
+                true
             }
-        }.awaitAll()
+        }.awaitAll().all { it }
     }
 
-    private suspend fun complete(task: DownloadItem, requestedPages: List<Int>, audit: GalleryAudit) {
-        // If the last missing pages were repaired, the completed task represents the full book.
-        val selective = task.selectedPages.isNotEmpty() && !audit.isComplete
-        val valid = audit.validPages.toSet()
-        val completed = if (selective) requestedPages.count { it in valid } else valid.size
-        val total = if (selective) requestedPages.size else audit.totalPages
-        val changed = queue.updateDownloading(task.id) { current ->
-            current.copy(
-                status = DownloadStatus.COMPLETED,
-                progressFraction = if (total > 0) (completed.toFloat() / total).coerceIn(0f, 1f) else 1f,
-                completedUnits = completed,
-                totalUnits = total,
-                downloadedBytes = audit.totalBytes,
-                selectedPages = if (audit.isComplete) emptyList() else requestedPages,
-                errorCategory = null,
-                errorMessage = null,
-                retryAtEpochMs = null,
-                updatedAt = clockMs(),
-            )
-        }
-        if (!changed) return
-        val summary = "$completed 页"
+    private fun notifyCompletion(completed: DownloadItem, audit: GalleryAudit) {
+        val summary = "${completed.completedUnits} 页"
         val notificationDetail = if (audit.totalBytes > 0L) {
             "$summary · ${formatByteSize(audit.totalBytes)}"
         } else {
             summary
         }
         DownloadNotifications.notifyDownloadCompleted(
-            context, task.id, task.title, isVideo = false,
+            context, completed.id, completed.title, isVideo = false,
             detail = notificationDetail, privacySensitive = notificationPrivacyProvider(),
         )
     }
 
     private suspend fun waitForRetry(id: String, failure: ClassifiedDownloadFailure) {
-        val updated = queue.updateDownloading(id) { current ->
-            current.copy(
-                status = DownloadStatus.RETRY_WAIT,
-                errorCategory = failure.category,
-                errorMessage = failure.message,
-                retryAtEpochMs = failure.retryAtEpochMs,
-                updatedAt = clockMs(),
-            )
-        }
-        if (updated) queue.getTask(id)?.takeIf { it.status == DownloadStatus.RETRY_WAIT }?.let { retries.schedule(it) }
+        val waiting = queue.transition(id, GalleryStep.Wait(failure))?.task ?: return
+        retries.schedule(waiting)
     }
 
     private suspend fun restoreQueueAfterCancellation(id: String) = withContext(NonCancellable + dispatchers.io) {
         withDownloadFallback("GalleryDownloadEngine", "Unable to requeue a cancelled gallery download", Unit) {
-            queue.updateDownloading(id) { current -> current.copy(status = DownloadStatus.QUEUED, updatedAt = clockMs()) }
+            queue.transition(id, GalleryStep.Interrupted)
         }
     }
 
@@ -204,23 +203,10 @@ internal class GalleryDownloadWorker(
         if (failure.category == DownloadErrorCategory.UNKNOWN) {
             RavenLog.w("GalleryDownloadEngine", "Gallery download failed during $stage", error)
         }
-        val changed = queue.updateDownloading(task.id) { current ->
-            current.copy(
-                status = DownloadStatus.FAILED,
-                errorCategory = failure.category,
-                errorMessage = failure.message,
-                retryAtEpochMs = null,
-                updatedAt = clockMs(),
-            )
-        }
-        if (!changed) return
+        if (queue.transition(task.id, GalleryStep.Fail(failure)) == null) return
         DownloadNotifications.notifyDownloadFailed(
             context, task.id, task.title, isVideo = false,
             errorDetail = failure.message, privacySensitive = notificationPrivacyProvider(),
         )
-    }
-
-    private companion object {
-        const val WORKER_STAGGER_DELAY_MS = 80L
     }
 }

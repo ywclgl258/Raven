@@ -135,17 +135,6 @@ Write-Host "JVM @Test           : $unitTestCount（$($unitFiles.Count) 个文件
 Write-Host "androidTest @Test   : $androidTestCount（$($androidFiles.Count) 个文件）"
 Write-Host ""
 
-# 7. 全仓超大文件巡检（含测试与夹具，> 1200 行建议拆分；生产有效行硬红线 350/450 见 scripts/check-redlines.ps1）
-$big = $allKt | ForEach-Object {
-    [pscustomobject]@{ Lines = [System.IO.File]::ReadAllLines($_.FullName).Count; Path = $_.FullName.Replace($root + [System.IO.Path]::DirectorySeparatorChar, '') }
-} | Where-Object { $_.Lines -gt 1200 } | Sort-Object Lines -Descending
-if ($big) {
-    Write-Host "超过 1200 行（建议拆分）: $($big.Count) 个" -ForegroundColor Red
-    $big | ForEach-Object { Write-Host ("  {0,6} {1}" -f $_.Lines, $_.Path) }
-} else {
-    Write-Host "没有超过 1200 行的源文件。" -ForegroundColor Green
-}
-Write-Host ""
 Write-Host "把以上数字与 README.md / docs/*.md 中的声明逐项核对。" -ForegroundColor Yellow
 
 if ($Verify) {

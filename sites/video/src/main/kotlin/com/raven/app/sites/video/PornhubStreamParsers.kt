@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.JsExtractor
 import kotlinx.serialization.json.Json
@@ -87,6 +88,21 @@ internal object PornhubStreamParsers {
     }
 
     private fun parseMediaDefinitionsInto(arrayText: String, target: LinkedHashMap<String, VideoStream>) {
+        RustParsers.parseText(111, arrayText) {
+            buildList {
+                while (hasRemaining()) {
+                    val height = int()
+                    val format = text()
+                    val url = text()
+                    require(format == "mp4" || format == "hls")
+                    require(url.startsWith("http://") || url.startsWith("https://"))
+                    add(Triple(height, format, url))
+                }
+            }
+        }?.let { streams ->
+            streams.forEach { (height, format, url) -> addMediaDefinitionStream(target, height, format, url) }
+            return
+        }
         val arr = runCatching { json.parseToJsonElement(arrayText) as? JsonArray }.getOrNull() ?: return
         for (el in arr) {
             val obj = el as? JsonObject ?: continue
@@ -104,6 +120,20 @@ internal object PornhubStreamParsers {
                 ?: 0
             addMediaDefinitionStream(target, height, format, rawUrl)
         }
+    }
+
+    internal fun readDefinitions(frame: RustParsers.Frame): List<VideoStream> = with(frame) {
+        val found = LinkedHashMap<String, VideoStream>()
+        repeat(count(12)) {
+            val height = int()
+            val format = text()
+            val url = text()
+            require(format == "mp4" || format == "hls")
+            require(url.startsWith("http://") || url.startsWith("https://"))
+            addMediaDefinitionStream(found, height, format, url)
+        }
+        val all = found.values.toList()
+        sortStreams(all.filterNot { isGetMediaEndpoint(it.url) }.ifEmpty { all })
     }
 
     private fun sortStreams(streams: List<VideoStream>): List<VideoStream> =

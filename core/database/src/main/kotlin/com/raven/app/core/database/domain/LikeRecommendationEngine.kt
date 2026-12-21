@@ -53,6 +53,7 @@ object LikeRecommendationEngine {
         limit: Int = 3,
     ): List<TagRef> {
         if (sourceTags.isEmpty()) return emptyList()
+        nativePriority(sourceTags, likedTagWeights, limit)?.let { return it }
         val likedScoreByKey = likedTagWeights.associate { (scoringTagKey(it.tag) ?: "") to it.weight }
         return sourceTags
             .mapNotNull { tag ->
@@ -76,7 +77,8 @@ object LikeRecommendationEngine {
             .trim()
             .let { WHITESPACE_RUN_REGEX.replace(it, " ") }
         val candidate = if (stripped.length >= 2) stripped else title.trim()
-        return candidate.take(32).trim()
+        val query = candidate.take(32)
+        return (if (query.lastOrNull()?.isHighSurrogate() == true) query.dropLast(1) else query).trim()
     }
 
     /**

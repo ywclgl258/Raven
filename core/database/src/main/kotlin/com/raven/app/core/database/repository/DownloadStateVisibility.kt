@@ -11,8 +11,7 @@ import kotlinx.coroutines.flow.map
 /**
  * Privacy-filtered download projections for [DownloadStateRepository].
  *
- * Same-package extensions keeping the repository under the detekt function ceiling; every entry
- * point applies [PrivateLibraryVisibility] on top of the unfiltered projection.
+ * Every entry point applies [PrivateLibraryVisibility] on top of the unfiltered projection.
  */
 fun DownloadStateRepository.observeVisibleAll(includeUnlocked: Boolean = true): Flow<List<DownloadItem>> =
     filterByLibrary(observeAll(), includeUnlocked)

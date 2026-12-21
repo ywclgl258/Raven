@@ -2,8 +2,8 @@ package com.raven.app.core.media.download
 
 import android.content.Context
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.DownloadItem
-import com.raven.app.core.model.DownloadStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -39,11 +39,7 @@ internal class GalleryDownloadRetry(
         val now = clockMs()
         val failure = DownloadErrorClassifier.classify(error, stage, now)
             .also { DownloadFailureLedger.record(it.category) }
-        if (!failure.retryable) throw error
-        // Long Retry-After deadlines go to WorkManager, including on the last inline attempt.
-        val autoDelay = DownloadErrorClassifier.automaticDelayMs(failure, now) ?: throw GalleryRetryWait(failure)
-        if (attempt == DownloadErrorClassifier.MAX_ATTEMPTS) throw error
-        val waitMs = if (failure.retryAtEpochMs != null) autoDelay else DownloadErrorClassifier.backoffMs(attempt)
+        val waitMs = retryDelay(failure, now, attempt) ?: throw error
         queue.updateDownloading(taskId) { current ->
             current.copy(
                 errorCategory = failure.category,
@@ -54,16 +50,32 @@ internal class GalleryDownloadRetry(
         delay(waitMs)
     }
 
+    private fun retryDelay(failure: ClassifiedDownloadFailure, now: Long, attempt: Int): Long? {
+        RustParsers.request(703, {
+            int(attempt)
+            int(DownloadErrorClassifier.MAX_ATTEMPTS)
+            flag(failure.retryable)
+            long(now)
+            long(DownloadErrorClassifier.MAX_AUTO_WAIT_MS)
+            flag(failure.retryAtEpochMs != null)
+            failure.retryAtEpochMs?.let(::long)
+        }) { long() }?.let { decision ->
+            if (decision == -2L) throw GalleryRetryWait(failure)
+            return decision.takeIf { it in 0L..DownloadErrorClassifier.MAX_AUTO_WAIT_MS }
+        }
+        if (!failure.retryable) return null
+        val autoDelay = DownloadErrorClassifier.automaticDelayMs(failure, now) ?: throw GalleryRetryWait(failure)
+        if (attempt == DownloadErrorClassifier.MAX_ATTEMPTS) return null
+        return if (failure.retryAtEpochMs != null) autoDelay else DownloadErrorClassifier.backoffMs(attempt)
+    }
+
     suspend fun schedule(task: DownloadItem) {
         val targetRetryAt = task.retryAtEpochMs ?: return
         val delayMs = (targetRetryAt - clockMs()).coerceAtLeast(0L)
         val timer = applicationScope.launch(dispatchers.io, start = CoroutineStart.LAZY) {
             delay(delayMs)
-            val requeued = queue.updateIf(
-                id = task.id,
-                predicate = { it.status == DownloadStatus.RETRY_WAIT && it.retryAtEpochMs == targetRetryAt },
-            ) { it.requeued(clockMs()) }
-            if (requeued && canRun()) startForeground()
+            val requeued = queue.transition(task.id, GalleryStep.RetryDue(targetRetryAt))
+            if (requeued != null && canRun()) startForeground()
         }
         try {
             if (!queue.registerRetryTimer(task.id, targetRetryAt, timer)) {

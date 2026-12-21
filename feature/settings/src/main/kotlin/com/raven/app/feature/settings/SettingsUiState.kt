@@ -79,6 +79,7 @@ data class SettingsUiState(
     val isMeteredNetwork: Boolean = false,
     val isConnectedNetwork: Boolean = true,
     val routeEpoch: Long = 0L,
+    val copyDirectEnabled: Boolean = false,
     val diagnostics: NetworkDiagnosticsUiState = NetworkDiagnosticsUiState(),
     val updateState: UpdateUiState = UpdateUiState.Idle,
     val appInfo: RavenAppInfo = RavenAppInfo(

@@ -29,13 +29,13 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.numberedFeedPage
+import com.raven.app.core.sitespi.filterDirectory
 import java.io.EOFException
 import java.io.IOException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.net.URI
 import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
 
 class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
     override val descriptor: SiteDescriptor = DESCRIPTOR
@@ -52,15 +52,16 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
             val (response, html) = VideoSiteSupport.fetchHtml(
                 http, id, url, recognizesPage = HohojParser::recognizesPage,
             )
-            val doc = Jsoup.parse(html, url)
-            val items = HohojParser.parseCards(doc)
+            val native = HohojParser.browse(html, url)
+            val doc by lazy(LazyThreadSafetyMode.NONE) { Jsoup.parse(html, url) }
+            val items = native?.items ?: HohojParser.parseCards(doc)
             if (items.isEmpty() && !HohojParser.isEmptyListing(doc)) {
                 throw SiteException.ParseError("HohoJ 未返回可识别的影片列表", siteId = id)
             }
             return numberedFeedPage(
                 items = items,
                 page = request.page,
-                lastPage = HohojParser.lastPage(doc),
+                lastPage = if (native != null) native.pages else HohojParser.lastPage(doc),
                 title = request.query?.trim()?.takeIf { it.isNotEmpty() }
                     ?: category?.name
                     ?: descriptor.sections.firstOrNull { it.id == request.section }?.title
@@ -95,10 +96,9 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
                 val (_, html) = VideoSiteSupport.fetchHtml(
                     http, id, "$BASE_URL/", recognizesPage = HohojParser::recognizesPage,
                 )
-                HohojParser.parseCategories(Jsoup.parse(html, BASE_URL))
+                HohojParser.nativeCategories(html) ?: HohojParser.parseCategories(Jsoup.parse(html, BASE_URL))
             }
-            val keyword = query?.trim().orEmpty()
-            return if (keyword.isEmpty()) entries else entries.filter { it.title.contains(keyword, ignoreCase = true) }
+            return entries.filterDirectory(query, includeId = false)
         }
 
         override fun directorySections(): List<SiteSectionSpec> = listOf(CATEGORIES)
@@ -109,17 +109,22 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
             val videoId = HohojParser.videoId(HohojParser.siteUri(VideoSiteSupport.resolveAbsolute(BASE_URL, url)))
                 ?: throw SiteException.ParseError("无法识别 HohoJ 作品地址", siteId = id)
             val detail = loadPlaybackPage("/video", videoId, allowCache = true)
-            if (HohojParser.embedId(detail) != videoId) {
+            val fields = HohojParser.nativeFields(detail)
+            val embedded = if (fields != null) {
+                HohojParser.playbackId(VideoSiteSupport.resolveAbsolute(BASE_URL, fields.iframe), "/embed")
+            } else HohojParser.embedId(detail.document)
+            if (embedded != videoId) {
                 throw SiteException.ParseError("HohoJ 播放器地址无效", siteId = id)
             }
             val embed = loadPlaybackPage("/embed", videoId, allowCache = false)
-            val stream = HohojParser.parseStream(embed)
+            val stream = HohojParser.nativeStream(embed) ?: HohojParser.parseStream(embed.document)
                 ?: throw SiteException.ParseError("HohoJ 播放器未返回有效的 HLS 地址", siteId = id)
-            return HohojParser.parseDetail(detail, videoId, stream)
+            return fields?.let { HohojParser.nativeDetail(it, videoId, stream) }
+                ?: HohojParser.parseDetail(detail.document, videoId, stream)
         }
     }
 
-    private suspend fun loadPlaybackPage(path: String, videoId: String, allowCache: Boolean): Document {
+    private suspend fun loadPlaybackPage(path: String, videoId: String, allowCache: Boolean): VideoHtmlPage {
         val url = "$BASE_URL$path?id=$videoId"
         val request = SiteHttpRequest(
             url = url,
@@ -140,7 +145,7 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
         if (HohojParser.playbackId(response.finalUrl, path) != videoId) {
             throw SiteException.ParseError("HohoJ 播放页地址与作品不匹配", siteId = id)
         }
-        return Jsoup.parse(html, url)
+        return VideoHtmlPage(html, url, response.fromCache)
     }
 
     private suspend fun playbackRequest(request: SiteHttpRequest) = try {
@@ -220,6 +225,10 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
         )
 
         private fun feedUrl(request: FeedRequest, category: HohojParser.Category?): String {
+            VideoFeedRoute.Hohoj.url(request, BASE_URL) {
+                text(category?.id.orEmpty())
+                text(category?.name.orEmpty())
+            }?.let { return it }
             val text = request.query?.trim().orEmpty()
             val type = request.section?.takeIf { it in TYPES }
             val searchParams = buildList {

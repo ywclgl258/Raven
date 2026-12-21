@@ -228,6 +228,14 @@ class GalleryDetailViewModel(
     internal fun formatTagLabelInternal(tag: TagRef, translateTags: Boolean): String =
         tagDisplayLabel(tag, translateTags, tagDictionary)
 
+    /** Called by the related shelf. Opening only the cover or reader needs no discovery traffic. */
+    suspend fun loadSimilarWorks() {
+        val current = state()
+        val detail = current.detail ?: return
+        if (current.offlineOnly || current.isLocal || siteId.isFrozen || current.isLoading) return
+        similar.discover(detail, detail.item.id.ifBlank { current.mediaId })
+    }
+
     override fun onCleared() {
         val abandoned = commands.close().map { it.prepared }
         if (abandoned.isEmpty()) return

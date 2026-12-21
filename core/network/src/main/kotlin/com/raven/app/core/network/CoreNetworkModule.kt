@@ -105,6 +105,7 @@ val coreNetworkModule: Module = module {
     single {
         RavenOkHttpPool(
             cacheDir = File(androidContext().cacheDir, "http"),
+            networkMonitor = get(),
             connectionPool = get(),
             dispatcher = get(),
             dns = get(),
@@ -163,6 +164,7 @@ val coreNetworkModule: Module = module {
     single {
         SiteConnectionWarmer(
             dns = get(),
+            networkMonitor = get(),
             probeClient = get(NetworkQualifiers.PROBE),
             siteRegistryProvider = { get<SiteRegistry>() },
             dispatchers = get(),

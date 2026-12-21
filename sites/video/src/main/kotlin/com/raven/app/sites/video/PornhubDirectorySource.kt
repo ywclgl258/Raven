@@ -9,6 +9,7 @@ import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.pageUriOrNull
+import com.raven.app.core.sitespi.filterDirectory
 import org.jsoup.Jsoup
 
 internal fun buildPornhubDirectorySource(
@@ -40,6 +41,9 @@ internal fun buildPornhubDirectorySource(
                 rateLimitBackoffMs = rateLimitBackoffMs,
                 recognizesPage = PornhubParser::recognizesPage,
             )
+            PublicVideoDirectory.Pornhub.parse(html, url, kind, segment, label)?.let {
+                return@getOrPutSuspend it.take(400)
+            }
             val doc = Jsoup.parse(html, url)
             doc.select("a[href*=$segment]").mapNotNull { a ->
                 val target = a.absUrl("href")
@@ -71,12 +75,7 @@ internal fun buildPornhubDirectorySource(
                 )
             }.distinctBy { it.id }.take(400)
         }
-        val q = query?.trim().orEmpty()
-        return if (q.isEmpty()) {
-            entries
-        } else {
-            entries.filter { it.title.contains(q, ignoreCase = true) || it.id.contains(q, ignoreCase = true) }
-        }
+        return entries.filterDirectory(query)
     }
 
     override fun directorySections(): List<SiteSectionSpec> =

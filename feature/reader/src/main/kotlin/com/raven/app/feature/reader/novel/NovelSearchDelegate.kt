@@ -9,10 +9,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * In-book search over cached + current chapters and plain-text export assembly.
- * Kept separate from the ViewModel to respect the 250-line file budget.
- */
+/** In-book search over cached and current chapters and plain-text export assembly. */
 internal class NovelSearchDelegate(
     private val scope: CoroutineScope,
     private val dispatchers: AppDispatchers,

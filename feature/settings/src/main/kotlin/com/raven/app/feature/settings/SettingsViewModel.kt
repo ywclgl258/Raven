@@ -32,6 +32,12 @@ class SettingsViewModel internal constructor(
     internal val siteRegistry: SiteRegistry = dependencies.siteRegistry
     private val storageRootManager: StorageRootManager = dependencies.storageRootManager
     private val dispatchers: AppDispatchers = dependencies.dispatchers
+    private val networkMonitor = dependencies.networkMonitor
+
+    internal fun setCopyDirectEnabled(enabled: Boolean) {
+        viewModelScope.launch(dispatchers.io) { networkMonitor.setCopyDirectEnabled(enabled) }
+    }
+
     internal val appLockCoordinator: AppLockSessionCoordinator? = dependencies.appLockCoordinator
     internal val auxState = MutableStateFlow(SettingsAuxState(authSites = initialAuthSiteItems(siteRegistry)))
     internal val caches = SettingsCacheController(

@@ -1,6 +1,7 @@
 package com.raven.app.core.media.download
 
 import com.raven.app.core.database.repository.DownloadStateRepository
+import com.raven.app.core.media.download.file.OFFLINE_FILE_MANIFEST_NAME
 import com.raven.app.core.media.download.file.OfflineFileManifest
 import com.raven.app.core.media.download.file.readOfflineFileManifest
 import com.raven.app.core.media.playback.DownloadCaches
@@ -61,8 +62,6 @@ sealed interface OfflineMediaHandle {
     ) : OfflineMediaHandle
 }
 
-private const val MANIFEST_NAME = "raven-download.json"
-
 internal class OfflineMediaResolver(
     private val downloadStateRepository: DownloadStateRepository,
     private val storageRootManager: StorageRootManager,
@@ -76,7 +75,7 @@ internal class OfflineMediaResolver(
     }
 
     suspend fun findAll(items: List<MediaItem>): Map<String, OfflineMediaHandle> {
-        val unique = items.distinctBy { it.compositeKey }
+        val unique = items.uniqueQueueItems()
         if (unique.isEmpty()) return emptyMap()
         val roots = readableRoots()
         val result = LinkedHashMap<String, OfflineMediaHandle>(unique.size)
@@ -126,7 +125,7 @@ internal class OfflineMediaResolver(
             .maxByOrNull { it.updatedAt } ?: return null
         val folder = row.localPath?.let(::File) ?: return null
         val files = folder.listFiles().orEmpty()
-            .filter { it.isFile && it.name != MANIFEST_NAME && !it.name.endsWith(".part") }
+            .filter { it.isFile && it.name != OFFLINE_FILE_MANIFEST_NAME && !it.name.endsWith(".part") }
             .sortedBy { it.name }
             .map { it.absolutePath }
         return if (files.isEmpty()) null else OfflineMediaHandle.OfflineAudio(

@@ -3,6 +3,7 @@ package com.raven.app.sites.gallery
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.ResolvedLink
 import kotlinx.coroutines.test.runTest
@@ -329,6 +330,54 @@ class GalleryBatch4FixesTest {
         val result = plugin.search(FeedRequest(SiteId.XXCOSPLAY, query = "forest"))
         assertEquals(2, result.totalPages)
         assertEquals("forest-light", result.items.single().id)
+    }
+
+    @Test
+    fun galleryEpicRelatedFeedsFollowOnlyTheExactDirectoryMatchAndPageItsWorks() = runTest {
+        val http = FakeHttpClientAdapter()
+        val base = "https://galleryepic.com/en"
+        val feed = GalleryEpicSitePlugin(http).feedSource
+        val directory = "$base/cosers/1?coserName=Sample"
+        http.stubHtml(directory, """
+            <a href="/en/coser/999/1"><h3>Sample Other</h3></a>
+            <a href="/en/coser/42/1"><h3>SAMPLE · 2 Sets</h3></a>
+            <a href="/en/coser/43/1"><h3>Sample</h3></a>
+            <a href="/en/cosers/9?coserName=Sample">More</a>
+        """.trimIndent())
+        for (page in 1..2) {
+            http.stubHtml("$base/coser/42/$page", """
+                <a href="/en/cosplay/10$page"><img src="https://static.galleryepic.xyz/image/cover"/>
+                  <div><h3>Album $page</h3></div></a>
+                <a href="/en/coser/42/2">Next</a>
+            """.trimIndent())
+        }
+        val author = FeedRequest(SiteId.GALLERYEPIC, query = "Sample", scope = SearchScope.AUTHOR)
+        val first = feed.loadFeed(author)
+        assertEquals("101", first.items.single().id)
+        assertEquals(2, first.totalPages)
+        val second = feed.loadFeed(author.copy(page = 2, scope = SearchScope.ALL))
+        assertEquals("102", second.items.single().id)
+        assertFalse(second.hasMore)
+        assertEquals(listOf(directory, "$base/coser/42/1", directory, "$base/coser/42/2"), http.recordedRequests.map { it.url })
+    }
+
+    @Test
+    fun galleryEpicRelatedQueriesRecognizeNoDataAndRejectUnexpectedLayoutsOrRedirects() = runTest {
+        val http = FakeHttpClientAdapter()
+        val feed = GalleryEpicSitePlugin(http).feedSource
+        val query = FeedRequest(SiteId.GALLERYEPIC, query = "Sample")
+        val directory = "https://galleryepic.com/en/cosers/1?coserName=Sample"
+        http.stubHtml(directory, "<div>No data</div>")
+        assertTrue(feed.loadFeed(query).items.isEmpty())
+        http.stubHtml(directory, """<a href="/en/coser/99/1"><h3>Different</h3></a>""")
+        assertTrue(feed.loadFeed(query).items.isEmpty())
+        http.stubHtml(directory, "<div>Unexpected layout</div>")
+        assertTrue(runCatching { feed.loadFeed(query) }.exceptionOrNull() is SiteException.ParseError)
+        http.stubHtml(directory, "<div>No data</div>", finalUrl = "https://galleryepic.com/en/cosers/1")
+        assertTrue(runCatching { feed.loadFeed(query) }.exceptionOrNull() is SiteException.ParseError)
+        http.stubHtml(directory, "limited", code = 429)
+        assertTrue(runCatching { feed.loadFeed(query) }.exceptionOrNull() is SiteException.RateLimited)
+        assertEquals(List(5) { directory }, http.recordedRequests.map { it.url })
     }
 
     @Test

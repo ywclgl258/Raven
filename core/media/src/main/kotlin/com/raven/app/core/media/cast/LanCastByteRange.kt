@@ -1,5 +1,7 @@
 package com.raven.app.core.media.cast
 
+import com.raven.app.core.common.RustParsers
+
 /** Parsed `Range` request for the LAN cast relay. */
 internal sealed interface LanCastRange {
     /** No (valid) range request: serve the whole resource. */
@@ -24,6 +26,25 @@ internal sealed interface LanCastRange {
 internal fun parseLanCastRange(header: String?, totalLength: Long): LanCastRange {
     val value = header?.trim().orEmpty()
     if (value.isEmpty()) return LanCastRange.Full
+    return RustParsers.request(708, {
+        text(value)
+        long(totalLength)
+    }) {
+        when (int()) {
+            0 -> LanCastRange.Full
+            1 -> LanCastRange.Unsatisfiable
+            2 -> {
+                val start = long()
+                val end = long()
+                require(start >= 0 && (end == -1L || end >= start && end - start < Long.MAX_VALUE))
+                LanCastRange.Partial(start, end.takeIf { it >= 0 })
+            }
+            else -> throw IllegalArgumentException("Invalid cast range")
+        }
+    } ?: kotlinLanCastRange(value, totalLength)
+}
+
+internal fun kotlinLanCastRange(value: String, totalLength: Long): LanCastRange {
     if (!value.startsWith("bytes=", ignoreCase = true)) return LanCastRange.Full
     val spec = value.substringAfter('=').trim()
     if (spec.isEmpty() || spec.contains(',')) return LanCastRange.Full
@@ -51,3 +72,70 @@ internal fun parseLanCastRange(header: String?, totalLength: Long): LanCastRange
     }
     return LanCastRange.Partial(start, requestedEnd?.takeUnless { it - start == Long.MAX_VALUE })
 }
+
+internal data class LanCastLengths(val total: Long, val available: Long)
+
+internal fun lanCastLengths(
+    known: Long,
+    opened: Long,
+    position: Long,
+    requested: Long,
+    contentRange: String?,
+    contentLength: String?,
+): LanCastLengths = RustParsers.request(709, {
+    long(known)
+    long(opened)
+    long(position)
+    long(requested)
+    flag(contentRange != null)
+    text(contentRange ?: contentLength.orEmpty())
+}) {
+    val total = long()
+    val available = long()
+    require(total >= -1 && available >= -1)
+    require(requested < 0 || available in 0..requested)
+    require(opened < 0 || available in 0..opened)
+    require(total < 0 || position >= 0 && available in 0..(total - position).coerceAtLeast(0))
+    LanCastLengths(total, available)
+} ?: run {
+    val total = known.takeIf { it >= 0 }
+        ?: lanCastRangeTotal(contentRange)
+        ?: contentLength?.toLongOrNull()?.takeIf { it >= 0 && contentRange == null }
+        ?: opened.takeIf { it >= 0 && position == 0L && requested < 0 }
+        ?: LanCastByteSource.UNKNOWN_LENGTH
+    val remaining = if (total >= 0) (total - position).coerceAtLeast(0) else LanCastByteSource.UNKNOWN_LENGTH
+    val available = listOf(opened, remaining, requested).filter { it >= 0 }.minOrNull()
+        ?: LanCastByteSource.UNKNOWN_LENGTH
+    LanCastLengths(total, available)
+}
+
+internal fun lanCastRangeTotal(contentRange: String?): Long? =
+    contentRange?.substringAfterLast('/')?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
+
+/** Decide again after opening the source. Its actual length and MIME can differ from the request. */
+internal fun lanCastSegment(start: Long, total: Long, length: Long, contentType: String?): LanCastRange =
+    RustParsers.request(710, {
+        long(start)
+        long(total)
+        long(length)
+        text(contentType.orEmpty())
+    }) {
+        when (int()) {
+            200 -> LanCastRange.Full
+            416 -> LanCastRange.Unsatisfiable
+            206 -> {
+                val end = long()
+                require(start >= 0 && length > 0 && end >= start && end - start == length - 1)
+                LanCastRange.Partial(start, end)
+            }
+            else -> throw IllegalArgumentException("Invalid relay response")
+        }
+    } ?: run {
+        val mime = contentType?.substringBefore(';')?.trim()
+        when {
+            length == 0L || (total >= 0 && start >= total) -> LanCastRange.Unsatisfiable
+            length < 0 || start > Long.MAX_VALUE - length || mime.equals(LanCastHlsPlaylist.MIME_HLS, true) ||
+                mime.equals("application/x-mpegURL", true) -> LanCastRange.Full
+            else -> LanCastRange.Partial(start, start + length - 1)
+        }
+    }

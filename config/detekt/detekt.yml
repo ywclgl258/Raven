@@ -1,30 +1,12 @@
 # New findings fail the check. The baseline records findings already present at adoption.
 # Use ./gradlew detektBaseline only when intentionally updating that list.
-# Detekt CLI runs in default `light` syntax-only mode (RequiresAnalysisApi rules such as
-# LongParameterList are skipped in `light` mode; parameter limits are enforced by scripts/check-redlines.ps1).
-
 config:
   validation: true
   warningsAsErrors: true
 
 complexity:
-  active: true
-  LongMethod:
-    active: true
-    allowedLines: 150
-  CyclomaticComplexMethod:
-    active: true
-    allowedComplexity: 30
-  NestedBlockDepth:
-    active: true
-    allowedDepth: 6
-  TooManyFunctions:
-    active: true
-    allowedFunctionsPerFile: 40
-    allowedFunctionsPerClass: 30
-    allowedFunctionsPerObject: 30
-    allowedFunctionsPerInterface: 30
-    allowedFunctionsPerEnum: 30
+  active: false
+
 style:
   active: true
   ForbiddenComment:

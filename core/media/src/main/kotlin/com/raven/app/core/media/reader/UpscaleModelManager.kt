@@ -1,11 +1,15 @@
 package com.raven.app.core.media.reader
 
 import android.content.Context
+import com.raven.app.core.common.ResponseLimitExceeded
+import com.raven.app.core.common.ResponseStreams
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.storage.AtomicFiles
 import com.raven.app.core.media.storage.toDigestHex
 import java.io.File
+import java.security.DigestOutputStream
 import java.security.MessageDigest
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -110,8 +114,9 @@ class UpscaleModelManager internal constructor(
         }
     }
 
-    private suspend fun publish(state: UpscaleModelState) {
-        val context = currentCoroutineContext()
+    private suspend fun publish(state: UpscaleModelState) = publish(state, currentCoroutineContext())
+
+    private fun publish(state: UpscaleModelState, context: CoroutineContext) {
         synchronized(this) {
             context.ensureActive()
             _state.value = state
@@ -143,19 +148,15 @@ class UpscaleModelManager internal constructor(
         httpClient.newCall(request).execute().use { response ->
             check(response.isSuccessful) { "HTTP ${response.code}" }
             val digest = MessageDigest.getInstance("SHA-256")
-            var downloaded = 0L
-            val input = response.body.byteStream()
-            tempZip.outputStream().use { output ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    currentCoroutineContext().ensureActive()
-                    check(downloaded + read <= entry.sizeBytes) { "模型文件过大" }
-                    digest.update(buffer, 0, read)
-                    output.write(buffer, 0, read)
-                    downloaded += read
-                    publish(UpscaleModelState.Downloading(done + downloaded, packageSizeBytes))
+            val context = currentCoroutineContext()
+            val downloaded = tempZip.outputStream().use { output ->
+                try {
+                    ResponseStreams.transfer(
+                        response.body.byteStream(), DigestOutputStream(output, digest), entry.sizeBytes,
+                        { context.ensureActive() },
+                    ) { bytes -> publish(UpscaleModelState.Downloading(done + bytes, packageSizeBytes), context) }
+                } catch (error: ResponseLimitExceeded) {
+                    throw IllegalStateException("模型文件过大", error)
                 }
             }
             val actual = digest.digest().toDigestHex()

@@ -917,7 +917,7 @@ class NewSerialComicSitesPluginTest {
         val expectedMcEpoch = mcStore.authEpoch(SiteId.MANGACOPY)
         val mcPlugin = MangacopySitePlugin(mcHttp, mcStore)
 
-        mcHttp.onMatch({ req -> req.url.contains("/api/v3/comics") }) { req ->
+        mcHttp.onMatch({ req -> req.url.contains("/api/v3/update/newest") }) { req ->
             assertNotNull("Mangacopy API request must carry the session epoch", req.authEpoch)
             // Simulate logout occurring while the request is in flight.
             mcStore.clearSite(SiteId.MANGACOPY)

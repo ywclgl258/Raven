@@ -1,5 +1,6 @@
 package com.raven.app.core.sitespi
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
@@ -11,6 +12,13 @@ import java.util.TimeZone
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import kotlin.io.encoding.Base64
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 
 /**
  * Shared CopyManga 3.1.1 protocol primitives, request signing, 210 risk classification,
@@ -166,6 +174,21 @@ object CopyAppProtocol {
         return pinnedHosts.any { it.equals(normalized, ignoreCase = true) }
     }
 
+    fun supportsDirectRouting(id: SiteId?): Boolean = id == SiteId.MANGACOPY || id == SiteId.COPYNOVEL
+
+    // Never expand this device preference to dynamically discovered or third-party fallback hosts.
+    private val directHosts = buildSet {
+        addAll(COPY_API_HOSTS)
+        addAll(COPY_MIRROR_HOSTS)
+        SiteId.MANGACOPY.manifestPreconnectHost?.let {
+            add(it)
+            add(it.removePrefix("www."))
+        }
+    }
+
+    fun isDirectHost(host: String): Boolean =
+        host in directHosts || COPY_MEDIA_DOMAINS.any { host == it || host.endsWith(".$it") }
+
     fun accountHeaders(
         store: SiteSessionStore?,
         siteId: SiteId,
@@ -187,6 +210,60 @@ object CopyAppProtocol {
 
     fun stripCoverSize(cover: String): String =
         cover.trim().replace(COVER_SIZE_REGEX, "")
+
+    /** Only object-valued API reads. Never replay a login, a write or a request with a session. */
+    suspend fun getApiObject(
+        client: HttpClientAdapter,
+        request: SiteHttpRequest,
+        displayName: String,
+        sessionStore: SiteSessionStore?,
+    ): SiteHttpResponse {
+        require(request.method == SiteHttpMethod.GET && request.kind == SiteRequestKind.API)
+        val siteId = requireNotNull(request.siteId)
+        fun checkSession() {
+            if (request.authEpoch == null) return
+            // Bind every mirror attempt to the original account even if a previous
+            // host failed before returning a response and the epoch was re-read.
+            val token = sessionStore?.getBearerToken(siteId)
+            if (token.isNullOrBlank() || sessionStore.authEpoch(siteId) != request.authEpoch ||
+                request.headers["Authorization"] != "Token $token"
+            ) {
+                throw SiteException.Cancelled("${displayName}会话已切换", siteId)
+            }
+        }
+        checkSession()
+        val response = client.execute(request)
+        checkSession()
+        if (response.code != 200 || response.hasObjectPrefix()) return response
+        if (response.fromCache && request.allowCache && request.authEpoch == null && sessionStore?.hasSession(siteId) != true &&
+            request.headers.keys.none { it.equals("Authorization", true) || it.equals("Cookie", true) }
+        ) {
+            val fresh = client.execute(request.copy(allowCache = false))
+            if (fresh.code != 200 || fresh.hasObjectPrefix()) return fresh
+        }
+        throw SiteException.Network(
+            "${displayName}接口未返回 JSON 对象，请检查网络或稍后重试", request.siteId, NonObjectResponse(),
+        )
+    }
+
+    private class NonObjectResponse : java.io.IOException("Expected an API object")
+
+    /** Two nodes returning invalid transport payloads are enough to stop a mirror sweep. */
+    fun repeatedInvalidResponse(previous: Throwable?, current: Throwable): Boolean =
+        previous?.cause is NonObjectResponse && current.cause is NonObjectResponse
+
+    private fun SiteHttpResponse.hasObjectPrefix(): Boolean {
+        val start = if (body.size >= 3 && body[0] == 0xef.toByte() && body[1] == 0xbb.toByte() &&
+            body[2] == 0xbf.toByte()
+        ) 3 else 0
+        for (index in start until body.size) {
+            when (body[index].toInt()) {
+                9, 10, 13, 32 -> continue
+                else -> return body[index].toInt() == '{'.code
+            }
+        }
+        return false
+    }
 
     fun isIpOrClientBlocked210(code: Int, message: String): Boolean =
         code == 210 || IP_BLOCKED_KEYWORDS.any { message.contains(it, ignoreCase = true) }
@@ -290,5 +367,83 @@ object CopyAppProtocol {
             }.getOrDefault(false)
         }
         if (!signedOut) RavenLog.w(siteId.value, "远端登出未获确认，本机仍将退出登录")
+    }
+}
+
+/** The comic and novel APIs share the same two public discovery endpoints. */
+class CopyAppConfiguration(
+    private val siteId: SiteId,
+    private val httpClient: HttpClientAdapter,
+    private val json: Json,
+    private val clockMs: () -> Long,
+) {
+    private val mutex = Mutex()
+    @Volatile private var lastRefreshMs = 0L
+    @Volatile var dynamicHosts: List<String> = emptyList()
+        private set
+    @Volatile var appVersion = CopyAppProtocol.DEFAULT_COPY_APP_VERSION
+        private set
+
+    suspend fun maybeRefresh(activeHost: String, headers: Map<String, String>, authEpoch: Long?) {
+        if (!CopyAppProtocol.isPinnedApiHost(activeHost) || !mutex.tryLock()) return
+        try {
+            val now = clockMs()
+            if (now - lastRefreshMs < 10 * 60 * 1_000L) return
+            lastRefreshMs = now
+            val publicHeaders = headers.filterKeys { key ->
+                !key.equals("Authorization", true) && !key.equals("Cookie", true)
+            }
+            coroutineScope {
+                launch {
+                    val hosts = probe(activeHost, "system/network2", publicHeaders, authEpoch)?.hosts.orEmpty()
+                        .filter(CopyAppProtocol::isValidDiscoveredHost)
+                    if (hosts.isNotEmpty()) dynamicHosts = hosts
+                }
+                launch {
+                    val version = probe(activeHost, "system/appVersion/last", publicHeaders, authEpoch)?.version
+                    if (!version.isNullOrBlank() && version.none(Char::isISOControl)) appVersion = version
+                }
+            }
+        } finally {
+            mutex.unlock()
+        }
+    }
+
+    private data class Config(val version: String, val hosts: List<String>)
+
+    private suspend fun probe(
+        host: String, path: String, headers: Map<String, String>, authEpoch: Long?,
+    ): Config? {
+        try {
+            val response = httpClient.execute(
+                SiteHttpRequest(
+                    url = "https://$host/api/v3/$path?platform=3", siteId = siteId,
+                    kind = SiteRequestKind.API, headers = headers,
+                    allowCookies = false, sessionScope = RequestSessionScope.ISOLATED, followRedirects = false,
+                    allowCache = authEpoch == null, authEpoch = authEpoch, timeoutMs = 4_000L,
+                ),
+            )
+            if (response.code != 200) return null
+            val body = response.bodyText().removePrefix("\uFEFF")
+            if (body.firstOrNull { !it.isWhitespace() } != '{') return null
+            RustParsers.parseText(333, body) {
+                Config(text(), buildList { while (hasRemaining()) add(text()) })
+            }?.let { return it }
+            val root = json.parseToJsonElement(body) as? JsonObject ?: return null
+            if ((root.safeInt("code") ?: 200) != 200) return null
+            val result = root.safeObject("results") ?: return null
+            val version = result.safeObject("android")?.safeString("version").orEmpty()
+                .ifBlank { result.safeString("version") }
+            val hosts = result.safeArray("api").orEmpty().flatMap { group ->
+                (group as? JsonArray).orEmpty().mapNotNull { it.safePrimitiveContent()?.trim()?.lowercase() }
+            }.distinct()
+            return Config(version, hosts)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (error: Exception) {
+            if (error is SiteException.Cancelled) throw error
+            RavenLog.w(siteId.value, "配置探测失败 (${error.javaClass.simpleName})")
+            return null
+        }
     }
 }

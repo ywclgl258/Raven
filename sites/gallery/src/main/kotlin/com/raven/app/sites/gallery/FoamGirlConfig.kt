@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.sitespi.pageUriOrNull
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.SearchScope
@@ -45,6 +46,14 @@ private val DESCRIPTOR = SiteDescriptor(
 )
 
 internal fun foamGirlArchiveUrl(page: Int, query: String? = null): String {
+    RustParsers.request(212, {
+        int(page)
+        text(query?.trim().orEmpty())
+    }) {
+        val path = text()
+        require(path.startsWith('/') && !path.startsWith("//"))
+        BASE_URL + path
+    }?.let { return it }
     val archive = if (page > 1) "$BASE_URL/page/$page" else "$BASE_URL/"
     return if (query.isNullOrBlank()) archive else "$archive?post_type=post&s=${HtmlUrlCleaner.encodeQueryParam(query.trim())}"
 }
@@ -52,9 +61,20 @@ internal fun foamGirlArchiveUrl(page: Int, query: String? = null): String {
 internal fun foamArchive(url: String): FeedRequest? {
     val uri = DESCRIPTOR.pageUriOrNull(url) ?: return null
     val path = uri.rawPath.orEmpty()
+    val params = GalleryUrlUtils.queryParameters(uri)
+    RustParsers.request(239, {
+        text(path)
+        flag(!uri.rawQuery.isNullOrBlank())
+        text(params["post_type"].orEmpty())
+        text(params["s"].orEmpty())
+    }) {
+        FeedRequest(
+            DESCRIPTOR.id, section = FOAMGIRL_LATEST_SECTION.id,
+            page = int().also { require(it > 0) }, query = text().ifBlank { null },
+        )
+    }?.let { return it }
     val page = if (path.isEmpty() || path == "/") 1
     else FOAMGIRL_ARCHIVE_PAGE_PATH.matchEntire(path)?.groupValues?.get(1)?.toIntOrNull() ?: return null
-    val params = GalleryUrlUtils.queryParameters(uri)
     val query = params["s"]?.trim()?.takeIf(String::isNotBlank)
     // Extra query params (utm, tracking) do not change the archive listing.
     if (!uri.rawQuery.isNullOrBlank() && (query == null || params["post_type"] != "post")) return null

@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -25,42 +26,164 @@ internal class GuaziParser(
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+    data class Listing(val items: List<MediaItem>, val links: List<String>)
+
+    fun parseListing(html: String, url: String, rank: Boolean): Listing? =
+        RustParsers.request(363, {
+            flag(rank)
+            strings(guaziEmptyStateMarkers)
+            text(html)
+        }) {
+            val hasRows = hasRemaining()
+            readListing(url).takeIf { !hasRows || it.items.isNotEmpty() }
+        }
+
+    private fun RustParsers.Frame.readListing(url: String): Listing {
+        // Use Jsoup's URL resolution for query-only and scheme-relative hrefs.
+        val anchor = org.jsoup.nodes.Element("a").apply { setBaseUri(url) }
+        val links = mutableListOf<String>()
+        val rows = buildList<MediaItem> {
+            while (hasRemaining()) {
+                val isCard = flag()
+                val href = anchor.attr("href", text()).absUrl("href")
+                if (!isCard) {
+                    links.add(href)
+                    continue
+                }
+                val name = text()
+                val images = sequenceOf(text(), text(), text()).guaziImageCandidates()
+                val author = text()
+                val status = text()
+                val score = text()
+                val topics = buildList<String> {
+                    repeat(int().also { require(it >= 0) }) { add(text()) }
+                }
+                comicCard(href, name, images, author, topics, status, score)?.let(::add)
+            }
+        }
+        return Listing(rows.distinctBy { it.id }, links)
+    }
+
+    data class Detail(
+        val title: String,
+        val rawCover: String,
+        val metadata: GuaziMeta,
+        val chapters: List<ChapterEntry>,
+        val related: List<MediaItem>,
+    )
+
+    fun parseDetail(html: String, url: String): Detail =
+        nativeDetail(html, url) ?: org.jsoup.Jsoup.parse(html, url).let { doc ->
+            Detail(
+                doc.selectFirst("h1")?.text().orEmpty(),
+                doc.selectFirst("meta[property=og:image]")?.attr("content").orEmpty().trim(),
+                parseComicMetadata(doc), parseChapterEntries(doc), parseComicCards(doc),
+            )
+        }
+
+    fun nativeDetail(html: String, url: String): Detail? = RustParsers.parseText(387, html) {
+        val title = text()
+        val cover = text()
+        val status = text().ifEmpty { null }
+        val date = text().ifEmpty { null }
+        val brief = text()
+        val anchor = org.jsoup.nodes.Element("a").apply { setBaseUri(url) }
+        val authors = linkedMapOf<String, AuthorRef>()
+        repeat(int().also { require(it >= 0) }) {
+            val name = text()
+            val href = text()
+            val absolute = if (href.isBlank()) "" else anchor.attr("href", href).absUrl("href")
+            authors.putIfAbsent(name, linkedAuthor(name, absolute))
+        }
+        val tags = linkedMapOf<String, TagRef>()
+        repeat(int().also { require(it >= 0) }) {
+            val label = text()
+            val href = text()
+            if (href.isEmpty()) {
+                tags.putIfAbsent(label, TagRef(label, label))
+            } else {
+                linkedCategory(label, anchor.attr("href", href).absUrl("href"))?.let { tags[label] = it }
+            }
+        }
+        val chapters = buildList {
+            repeat(int().also { require(it >= 0) }) {
+                add(readChapter(size + 1))
+            }
+        }
+        Detail(title, cover, metadata(authors, tags, status, date, brief), chapters, readListing(url).items)
+    }
+
     fun parseComicCards(doc: Document, rank: Boolean = false): List<MediaItem> {
         val selector = if (rank) ".mobile-rank-card a.mobile-rank-cover" else "a[href*='comic.php?id=']"
         return doc.select(selector).mapNotNull { anchor ->
-            val url = ComicUrl.parseStrictHttps(anchor.absUrl("href")) ?: return@mapNotNull null
-            if (!descriptor.matchesHost(url.host) || url.encodedPath != "/comic.php") return@mapNotNull null
-            val id = url.queryParameter("id")?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) } ?: return@mapNotNull null
             val card = anchor.closest(".mobile-rank-card, .card, li, .comic-card, .item, article, .book-item") ?: anchor
             val image = card.selectFirst("img")
-            val title = HtmlUrlCleaner.cleanText(
-                card.selectFirst(".title, .comic-title, h2, h3, h4")?.text().orEmpty()
-                    .ifBlank { anchor.attr("title") }.ifBlank { image?.attr("alt").orEmpty() }.ifBlank { anchor.text() },
-            ).ifBlank { return@mapNotNull null }
+            val name = card.selectFirst(".title, .comic-title, h2, h3, h4")?.text().orEmpty()
+                .ifBlank { anchor.attr("title") }.ifBlank { image?.attr("alt").orEmpty() }.ifBlank { anchor.text() }
             val meta = card.selectFirst(".meta")?.text().orEmpty().split('·').map(String::trim).filter(String::isNotEmpty)
-            val rankTags = card.selectFirst(".mobile-rank-card p")?.text().orEmpty().split('/').map(String::trim)
-            val labels = if (rank) rankTags else meta.drop(1)
-            val status = card.selectFirst(".genre")?.text().orEmpty().trim()
-            val score = card.selectFirst(".score")?.text()?.toFloatOrNull()?.takeIf { it in 0f..10f }
-            MediaItem(
-                siteId = descriptor.id, id = id, url = "${descriptor.baseUrl}/comic.php?id=$id",
-                kind = MediaKind.SERIAL_COMIC, title = title,
-                coverUrl = image?.guaziImageCandidates()
-                    ?.firstOrNull { candidate ->
-                        ComicUrl.parseStrictHttps(candidate)?.let { descriptor.matchesMediaHost(it.host) || descriptor.matchesHost(it.host) } == true
-                    }.orEmpty(),
-                author = meta.firstOrNull()?.let { AuthorRef(it, it) },
-                tags = labels.filter(String::isNotEmpty).distinct().map(::topic),
-                rating = score?.div(2f),
-                extra = if (status.isBlank()) emptyMap() else mapOf("status" to status),
+            val labels = if (rank) {
+                card.selectFirst(".mobile-rank-card p")?.text().orEmpty().split('/').map(String::trim)
+                    .filter(String::isNotEmpty).distinct()
+            } else {
+                meta.drop(1).distinct()
+            }
+            comicCard(
+                anchor.absUrl("href"), name, image?.guaziImageCandidates() ?: emptySequence(),
+                meta.firstOrNull().orEmpty(), labels, card.selectFirst(".genre")?.text().orEmpty().trim(),
+                card.selectFirst(".score")?.text().orEmpty(),
             )
         }.distinctBy { it.id }
+    }
+
+    private fun comicCard(
+        href: String, name: String, images: Sequence<String>, author: String, topics: List<String>,
+        status: String, score: String,
+    ): MediaItem? {
+        val url = ComicUrl.parseStrictHttps(href) ?: return null
+        if (!descriptor.matchesHost(url.host) || url.encodedPath != "/comic.php") return null
+        val id = url.queryParameter("id")?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) } ?: return null
+        val title = HtmlUrlCleaner.cleanText(name).ifBlank { return null }
+        return MediaItem(
+            siteId = descriptor.id, id = id, url = "${descriptor.baseUrl}/comic.php?id=$id",
+            kind = MediaKind.SERIAL_COMIC, title = title,
+            coverUrl = images.firstOrNull { candidate ->
+                ComicUrl.parseStrictHttps(candidate)?.let { descriptor.matchesMediaHost(it.host) || descriptor.matchesHost(it.host) } == true
+            }.orEmpty(),
+            author = author.takeIf { it.isNotEmpty() }?.let { AuthorRef(it, it) },
+            tags = topics.map(::topic),
+            rating = score.toFloatOrNull()?.takeIf { it in 0f..10f }?.div(2f),
+            extra = if (status.isBlank()) emptyMap() else mapOf("status" to status),
+        )
     }
 
     private fun topic(label: String): TagRef {
         val category = descriptor.sections.firstOrNull { it.groupTitle == "题材" && it.title == label }
         val url = category?.let { "${descriptor.baseUrl}/category.php?cid=${it.id.removePrefix("cid_")}" }
         return TagRef(category?.id ?: label, label, url = url.orEmpty())
+    }
+
+    fun parseChapterEntries(html: String, canonical: String, strict: Boolean): List<ChapterEntry> =
+        nativeChapterEntries(html, strict) ?: parseChapterEntries(org.jsoup.Jsoup.parse(html, canonical), strict)
+
+    fun nativeChapterEntries(html: String, strict: Boolean): List<ChapterEntry>? =
+        RustParsers.parseText(364, html) {
+            checkCatalog(strict, flag())
+            buildList<ChapterEntry> {
+                while (hasRemaining()) {
+                    add(readChapter(size + 1))
+                }
+            }
+        }
+
+    private fun RustParsers.Frame.readChapter(position: Int): ChapterEntry {
+        val id = text().also { require(it.isNotEmpty() && it.all(Char::isDigit)) }
+        return ChapterEntry(id, text().ifBlank { "第 $position 话" }, flag())
+    }
+
+    private fun checkCatalog(strict: Boolean, truncated: Boolean) {
+        if (strict && truncated) {
+            throw SiteException.TruncatedCatalog("瓜子漫画两个章节目录不一致，请重试", siteId = SiteId.GUAZIMANHUA)
+        }
     }
 
     fun parseChapterEntries(doc: Document, strict: Boolean = false): List<ChapterEntry> {
@@ -80,13 +203,16 @@ internal class GuaziParser(
         }
         // JSON-LD owns the directory. A stray visible chapter must never silently extend a follow baseline.
         val entries = structured.ifEmpty { visible }
-        val byId = entries.distinctBy { it.id }
+        val byId = RustParsers.request(304, {
+            int(entries.size)
+            entries.forEach { text(it.id) }
+        }) {
+            indices(entries.size).map(entries::get)
+        } ?: entries.distinctBy { it.id }.sortedBy { it.id.toLongOrNull() ?: Long.MAX_VALUE }
         val ids = byId.mapTo(hashSetOf()) { it.id }
-        if (strict && visible.any { it.id !in ids }) {
-            throw SiteException.TruncatedCatalog("瓜子漫画两个章节目录不一致，请重试", siteId = SiteId.GUAZIMANHUA)
-        }
+        checkCatalog(strict, visible.any { it.id !in ids })
         val restricted = (structured + visible).filter { it.locked }.mapTo(hashSetOf()) { it.id }
-        return byId.sortedBy { it.id.toLongOrNull() ?: Long.MAX_VALUE }.mapIndexed { index, chapter ->
+        return byId.mapIndexed { index, chapter ->
             chapter.copy(title = chapter.title.ifBlank { "第 ${index + 1} 话" }, locked = chapter.id in restricted)
         }
     }
@@ -117,11 +243,7 @@ internal class GuaziParser(
 
         doc.select("a[href*='category.php?cid='], a[href*='category.php?tid=']").forEach { anchor ->
             val label = HtmlUrlCleaner.cleanText(anchor.text()).ifBlank { return@forEach }
-            val url = ComicUrl.parseStrictHttps(anchor.absUrl("href")) ?: return@forEach
-            if (!descriptor.matchesHost(url.host) || url.encodedPath != "/category.php") return@forEach
-            val (key, value) = url.queryParams.singleOrNull() ?: return@forEach
-            if (key !in setOf("cid", "tid") || value.isEmpty() || !value.all(Char::isDigit)) return@forEach
-            tags[label] = TagRef("${key}_$value", label, url = url.toString())
+            linkedCategory(label, anchor.absUrl("href"))?.let { tags[label] = it }
         }
         doc.select(".mobile-comic-tags").map { it.text() }.firstOrNull { it.startsWith("作者：") }
             ?.removePrefix("作者：")?.trim()?.takeIf(String::isNotBlank)?.let { name ->
@@ -130,11 +252,7 @@ internal class GuaziParser(
         doc.select(".comic-author a, .author a, a[href*='author']").forEach { anchor ->
             val name = HtmlUrlCleaner.cleanText(anchor.text())
             if (name.isNotBlank()) {
-                val safeUrl = ComicUrl.parseStrictHttps(anchor.absUrl("href"))
-                    ?.takeIf { descriptor.matchesHost(it.host) }
-                    ?.toString()
-                    .orEmpty()
-                authors.putIfAbsent(name, AuthorRef(id = name, name = name, url = safeUrl))
+                authors.putIfAbsent(name, linkedAuthor(name, anchor.absUrl("href")))
             }
         }
         val infoText = doc.select(".comic-info, .detail-info, .comic-meta, .cinema-info .meta, .mobile-comic-hero-info").text()
@@ -147,7 +265,32 @@ internal class GuaziParser(
             doc.selectFirst(".comic-intro, .intro, .comic-desc, .summary, p.description")?.text().orEmpty()
                 .ifBlank { doc.selectFirst("meta[name=description]")?.attr("content").orEmpty() },
         )
-        val brief = jsonDesc.ifBlank { domDesc }
+        return metadata(authors, tags, statusLabel, dateLabel, jsonDesc.ifBlank { domDesc })
+    }
+
+    private fun linkedCategory(label: String, href: String): TagRef? {
+        val url = ComicUrl.parseStrictHttps(href) ?: return null
+        if (!descriptor.matchesHost(url.host) || url.encodedPath != "/category.php") return null
+        val (key, value) = url.queryParams.singleOrNull() ?: return null
+        if (key !in setOf("cid", "tid") || value.isEmpty() || !value.all(Char::isDigit)) return null
+        return TagRef("${key}_$value", label, url = url.toString())
+    }
+
+    private fun linkedAuthor(name: String, href: String): AuthorRef {
+        val safeUrl = ComicUrl.parseStrictHttps(href)
+            ?.takeIf { descriptor.matchesHost(it.host) }
+            ?.toString()
+            .orEmpty()
+        return AuthorRef(id = name, name = name, url = safeUrl)
+    }
+
+    private fun metadata(
+        authors: Map<String, AuthorRef>,
+        tags: Map<String, TagRef>,
+        statusLabel: String?,
+        dateLabel: String?,
+        brief: String,
+    ): GuaziMeta {
         val description = buildString {
             if (!statusLabel.isNullOrBlank()) append(statusLabel)
             if (brief.isNotEmpty()) {

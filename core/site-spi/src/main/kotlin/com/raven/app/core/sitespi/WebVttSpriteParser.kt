@@ -1,5 +1,7 @@
 package com.raven.app.core.sitespi
 
+import com.raven.app.core.common.RustParsers
+
 /** Parses WebVTT thumbnail tracks whose cue payloads point to sprite regions. */
 object WebVttSpriteParser {
     private val timing = Regex("""(\S+)[ \t]+-->[ \t]+(\S+)(?:[ \t]+.*)?""")
@@ -48,7 +50,22 @@ object WebVttSpriteParser {
         }
     }
 
-    fun parse(text: String): Timeline {
+    fun parse(text: String): Timeline = rustTimeline(text) ?: kotlinTimeline(text)
+
+    internal fun rustTimeline(source: String): Timeline? = RustParsers.parseText(107, source) {
+        Timeline(buildList {
+            while (hasRemaining()) {
+                val start = long()
+                val end = long()
+                val url = text()
+                val rect = SpriteRect(int(), int(), int(), int())
+                require(start in 0 until end && url.isNotEmpty() && rect.width > 0 && rect.height > 0)
+                add(Cue(start, end, url, rect))
+            }
+        })
+    }
+
+    internal fun kotlinTimeline(text: String): Timeline {
         val lines = text.removePrefix("\uFEFF").lineSequence().iterator()
         val header = lines.next()
         if (header != "WEBVTT" && !header.startsWith("WEBVTT ") && !header.startsWith("WEBVTT\t")) {

@@ -1,5 +1,6 @@
 package com.raven.app.core.network
 
+import com.raven.app.core.common.RustParsers
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.UnknownHostException
@@ -32,8 +33,12 @@ class Ipv4FirstDns(
         val cachedAtMs: Long,
     )
 
-    private val cache = ConcurrentHashMap<String, CacheEntry>()
-    private val inFlight = ConcurrentHashMap<String, CompletableFuture<List<InetAddress>>>()
+    private class Route {
+        val cache = ConcurrentHashMap<String, CacheEntry>()
+        val inFlight = ConcurrentHashMap<String, CompletableFuture<List<InetAddress>>>()
+    }
+
+    @Volatile private var route = Route()
 
     init {
         require(maxEntries > 0) { "maxEntries must be positive" }
@@ -43,10 +48,12 @@ class Ipv4FirstDns(
         val key = hostname.trim().lowercase(Locale.ROOT)
         if (key.isEmpty()) return order(delegate.lookup(hostname))
 
+        val current = route
+        val inFlight = current.inFlight
         if (ttlMs > 0L) {
             val now = clockMs()
-            val cached = cache[key]
-            if (cached != null && now - cached.cachedAtMs < ttlMs) {
+            val cached = current.cache[key]
+            if (cached != null && (now - cached.cachedAtMs) in 0L until ttlMs) {
                 return cached.addresses
             }
         }
@@ -60,7 +67,7 @@ class Ipv4FirstDns(
             try {
                 val resolved = order(delegate.lookup(hostname))
                 if (resolved.isNotEmpty() && ttlMs > 0L) {
-                    putCached(key, resolved, clockMs())
+                    putCached(current, key, resolved, clockMs())
                 }
                 owned.complete(resolved)
                 return resolved
@@ -85,33 +92,33 @@ class Ipv4FirstDns(
         }
     }
 
-    /** Clears all cached DNS records (invoked when active network or proxy route changes). */
+    /** New callers must neither join a previous route's lookup nor consume its late answer. */
     fun invalidateAll() {
-        cache.clear()
+        route = Route()
     }
 
-    internal val cachedHostCount: Int get() = cache.size
+    internal val cachedHostCount: Int get() = route.cache.size
 
-    private fun putCached(key: String, addresses: List<InetAddress>, now: Long) {
+    private fun putCached(current: Route, key: String, addresses: List<InetAddress>, now: Long) = synchronized(current) {
+        val cache = current.cache
         if (cache.size >= maxEntries && !cache.containsKey(key)) {
-            prune(now)
+            val rows = cache.entries.toList()
+            val remove = RustParsers.request(609, {
+                long(now)
+                long(ttlMs)
+                int(maxEntries)
+                int(rows.size)
+                rows.forEach { long(it.value.cachedAtMs) }
+            }) {
+                indices(rows.size).also { require(rows.size - it.distinct().size < maxEntries) }
+            } ?: run {
+                val (fresh, stale) = rows.indices.partition { now - rows[it].value.cachedAtMs in 0L until ttlMs }
+                val count = if (fresh.size < maxEntries) 0 else fresh.size - (maxEntries.toLong() * 3 / 4).toInt()
+                (stale + fresh.sortedBy { rows[it].value.cachedAtMs }.take(count)).toIntArray()
+            }
+            remove.forEach { cache.remove(rows[it].key) }
         }
         cache[key] = CacheEntry(addresses = addresses, cachedAtMs = now)
-    }
-
-    private fun prune(now: Long) {
-        for ((host, entry) in cache.entries) {
-            if (now - entry.cachedAtMs >= ttlMs) {
-                cache.remove(host, entry)
-            }
-        }
-        if (cache.size < maxEntries) return
-        val targetSize = (maxEntries * 3 / 4).coerceAtLeast(1)
-        val oldest = cache.entries.sortedBy { it.value.cachedAtMs }
-        for ((host, entry) in oldest) {
-            if (cache.size <= targetSize) break
-            cache.remove(host, entry)
-        }
     }
 
     companion object {
@@ -123,7 +130,14 @@ class Ipv4FirstDns(
         /** Stable sort placing IPv4 addresses ahead of IPv6 while preserving original relative order. */
         fun order(addresses: List<InetAddress>): List<InetAddress> {
             if (addresses.size < 2) return addresses
-            return addresses.sortedBy { if (it is Inet4Address) 0 else 1 }
+            return RustParsers.request(608, {
+                int(addresses.size)
+                addresses.forEach { flag(it is Inet4Address) }
+            }) {
+                val order = indices(addresses.size)
+                require(order.size == addresses.size && order.toSet().size == addresses.size)
+                order.map(addresses::get)
+            } ?: addresses.sortedBy { if (it is Inet4Address) 0 else 1 }
         }
     }
 }

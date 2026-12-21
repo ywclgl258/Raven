@@ -1,6 +1,8 @@
 package com.raven.app.core.network
 
 import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.CopyAppProtocol
+import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
 import java.io.File
@@ -9,6 +11,7 @@ import okhttp3.Call
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.Dns
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 
 /**
@@ -32,7 +35,9 @@ class RavenOkHttpPool(
     private val siteRegistryProvider: () -> SiteRegistry,
     sessionStoreProvider: () -> SiteSessionStore,
     val imageDispatcher: Dispatcher = createTunedDispatcher(),
+    networkMonitor: NetworkMonitor? = null,
 ) {
+    private val copyNetwork = networkMonitor?.copyNetwork
     private val httpCache: Cache? = cacheDir?.let { Cache(it, HTTP_CACHE_SIZE_BYTES) }
 
     private val sharedBase: OkHttpClient = OkHttpClient.Builder()
@@ -55,8 +60,15 @@ class RavenOkHttpPool(
 
     val signedSiteClient: OkHttpClient = signedOriginClient(sharedBase, siteRegistryProvider)
 
-    fun siteOriginCalls(delegate: Call.Factory): Call.Factory =
-        SignedOriginCalls(delegate, signedSiteClient, siteRegistryProvider)
+    fun siteOriginCalls(delegate: Call.Factory): Call.Factory {
+        val routed = if (delegate is OkHttpClient && copyNetwork != null) {
+            Call.Factory { request ->
+                val site = request.tag(SiteRequestTag::class.java)?.siteId
+                copyNetwork.route(delegate, site, request.url).newCall(request)
+            }
+        } else delegate
+        return SignedOriginCalls(routed, signedSiteClient, siteRegistryProvider)
+    }
 
     val externalApiClient: OkHttpClient get() = variants.externalApiClient
     val externalDownloadClient: OkHttpClient get() = variants.externalDownloadClient
@@ -68,10 +80,24 @@ class RavenOkHttpPool(
     val probeClient: OkHttpClient get() = variants.probeClient
 
     /** Selects the exact pre-built [OkHttpClient] matching [request] without allocating any client. */
-    fun clientFor(request: SiteHttpRequest): OkHttpClient = variants.selectClient(request)
+    private val routes = variants.routes()
+
+    fun clientFor(request: SiteHttpRequest): OkHttpClient = clientFor(request, request.plan().client)
+
+    internal fun clientFor(request: SiteHttpRequest, route: String): OkHttpClient {
+        val client = routes.getValue(route)
+        check(request.followRedirects || !client.followRedirects)
+        check(request.allowRetry || !client.retryOnConnectionFailure)
+        check((request.allowCookies && request.sessionScope == RequestSessionScope.SITE) ||
+            client.cookieJar === okhttp3.CookieJar.NO_COOKIES)
+        if (copyNetwork == null || !copyNetwork.enabled.value || !CopyAppProtocol.supportsDirectRouting(request.siteId)) return client
+        val url = request.url.toHttpUrlOrNull() ?: return client
+        return copyNetwork.route(client, request.siteId, url)
+    }
 
     fun evictIdleConnections() {
         connectionPool.evictAll()
+        NativePublicHttp.evictIdle()
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.raven.app.sites.novel
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.NovelContentBlock
 import com.raven.app.core.model.SiteId
@@ -13,6 +14,25 @@ import org.junit.Test
  * plugin depends on, without any network access.
  */
 class LinovelibParsersTest {
+
+    @Test
+    fun richBookAndCatalogKeepLineBreaksAndFilterOtherBooks() {
+        val info = """<h1 class="book-name">作品 <b>甲</b></h1>
+            <div class="book-dec"><p>首段<br>第二行 <b>粗体</b><br><br>末行</p><p class="backupname">略</p></div>"""
+        val toc = """<div id="volume-list"><div class="volume">
+            <h2 class="v-line"><a href="#">第一卷</a></h2>
+            <ul class="chapter-list"><li><a href="/novel/8/2.html"><span>第一</span>话</a></li>
+            <li><a href="/novel/9/3.html">其他书</a></li></ul></div></div>"""
+        val expected = LinovelibParsers.kotlinCatalog("8", toc)
+        val book = if (RustParsers.available) requireNotNull(LinovelibParsers.rustDetail("8", info, toc))
+            else LinovelibParsers.parseNovelDetail("8", info, toc)
+        assertEquals("作品 甲", book.item.title)
+        assertEquals("首段\n第二行 粗体\n\n末行", book.description)
+        assertEquals("第一话", expected.single().chapters.single().title)
+        assertEquals("第一卷", expected.single().title)
+        assertEquals(expected, book.volumes)
+        if (RustParsers.available) assertEquals(expected, LinovelibParsers.rustCatalog("8", toc))
+    }
 
     private val topListHtml = """
         <html><body><div class="rankpage_box">
@@ -178,6 +198,10 @@ class LinovelibParsersTest {
         )
         assertEquals("/novel/1/1.html", page.prevHref)
         assertEquals("/novel/1/2_2.html", page.nextHref)
+        val first = LinovelibParsers.chapterStep(html, "1", "2", true)
+        assertEquals(page.copy(nextHref = null, continuation = page.nextHref), first)
+        val last = LinovelibParsers.chapterStep(html.replace("2_2.html", "3.html"), "1", "2", false)
+        assertEquals(page.copy(prevHref = null, nextHref = "/novel/1/3.html"), last)
     }
 
     @Test

@@ -11,17 +11,21 @@ import android.os.PowerManager
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.media.MediaEffect.*
+import com.raven.app.core.media.MediaEvent
 import com.raven.app.core.media.R
+import com.raven.app.core.media.driveMedia
 import com.raven.app.core.model.DownloadErrorCategory
 import com.raven.app.core.model.DownloadItem
-import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.network.ApplicationScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,8 +55,58 @@ class GalleryDownloadService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        isStopping = false
-        enterForeground()
+        dispatch(MediaEvent.GALLERY_CREATE)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
+        if (intent?.action == ACTION_PAUSE_ALL) {
+            dispatch(MediaEvent.GALLERY_PAUSE)
+        } else {
+            val observing = progressJob?.isActive == true
+            val pumping = pumpJob?.isActive == true
+            dispatch(MediaEvent.GALLERY_START, (if (observing) 1 else 0) or (if (pumping) 2 else 0))
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) = dispatch(MediaEvent.GALLERY_TIMEOUT)
+
+    override fun onDestroy() {
+        try {
+            dispatch(MediaEvent.GALLERY_DESTROY)
+        } finally {
+            super.onDestroy()
+        }
+    }
+
+    private fun dispatch(event: MediaEvent, state: Int = 0) {
+        driveMedia(event, state) { effect ->
+            when (effect) {
+                MARK_RUNNING -> isStopping = false
+                MARK_STOPPING -> isStopping = true
+                START_FOREGROUND -> enterForeground()
+                START_PROGRESS -> observeProgress()
+                START_PUMP -> startPump()
+                CLEAR_PUMP -> pumpJob = null
+                CANCEL_PROGRESS -> progressJob.also { progressJob = null }?.cancel()
+                CANCEL_PUMP -> pumpJob.also { pumpJob = null }?.cancel()
+                PAUSE_ALL -> pauseInApplicationScope {
+                    DownloadBatch.PAUSE_GALLERIES.select(allTasks()).forEach { pause(it.id) }
+                }
+                PAUSE_TIMEOUT -> pauseInApplicationScope { pauseForTimeout() }
+                CANCEL_SCOPE -> serviceScope.cancel()
+                ACQUIRE_WAKE -> acquireWakeLock()
+                RELEASE_WAKE -> releaseWakeLock()
+                STOP_FOREGROUND -> stopForeground(STOP_FOREGROUND_REMOVE)
+                STOP_LATEST -> stopSelfResult(lastStartId)
+                STOP_SERVICE -> stopSelf()
+                else -> error("Unexpected gallery service operation $effect")
+            }
+        }
+    }
+
+    private fun acquireWakeLock() {
         withDownloadFallback("GalleryDownloadService", "Unable to acquire gallery download wake lock", Unit) {
             val pm = getSystemService(PowerManager::class.java)
             wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Raven:GalleryDownload")?.apply {
@@ -60,41 +114,6 @@ class GalleryDownloadService : Service() {
                 acquire(MAX_WAKE_LOCK_MS)
             }
         }
-    }
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        lastStartId = startId
-        if (intent?.action == ACTION_PAUSE_ALL) {
-            handlePauseAll(startId)
-            return START_NOT_STICKY
-        }
-        isStopping = false
-        enterForeground()
-        if (pumpJob?.isActive != true) {
-            startPump()
-        }
-        return START_NOT_STICKY
-    }
-
-    private fun handlePauseAll(startId: Int) {
-        isStopping = true
-        progressJob?.cancel()
-        progressJob = null
-        pumpJob?.cancel()
-        pumpJob = null
-        pauseInApplicationScope {
-            allTasks().filter { it.status in ACTIVE_GALLERY_DOWNLOAD_STATUSES }.forEach { pause(it.id) }
-        }
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelfResult(startId)
-    }
-
-    override fun onTimeout(startId: Int, fgsType: Int) {
-        isStopping = true
-        pauseInApplicationScope { pauseForTimeout() }
-        serviceScope.cancel()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
     }
 
     private fun pauseInApplicationScope(action: suspend GalleryDownloadEngine.() -> Unit) {
@@ -111,14 +130,11 @@ class GalleryDownloadService : Service() {
         }
     }
 
-    override fun onDestroy() {
-        isStopping = true
-        serviceScope.cancel()
+    private fun releaseWakeLock() {
         wakeLock?.takeIf { it.isHeld }?.let { lock ->
             withDownloadFallback("GalleryDownloadService", "Unable to release gallery download wake lock", Unit, lock::release)
         }
         wakeLock = null
-        super.onDestroy()
     }
 
     private fun enterForeground() {
@@ -129,65 +145,78 @@ class GalleryDownloadService : Service() {
         } else {
             startForeground(FOREGROUND_NOTIFICATION_ID, initial)
         }
+    }
 
-        if (progressJob?.isActive != true) {
-            progressJob = serviceScope.launch {
-                var progressReadFailed = false
-                engine.changes.collect {
-                    val snapshot = try {
-                        val all = engine.allTasks()
-                        val primary = all.firstOrNull { it.status == DownloadStatus.DOWNLOADING }
-                            ?: all.firstOrNull { it.errorCategory == DownloadErrorCategory.STORAGE }
-                        primary to all.count { it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
-                        if (!progressReadFailed) RavenLog.w("GalleryDownloadService", "Unable to read download progress", failure)
-                        null
-                    }
-                    progressReadFailed = snapshot == null
-                    val notification = buildNotification(snapshot?.first, snapshot?.second ?: 0)
-                    withContext(dispatchers.main) {
-                        getSystemService(NotificationManager::class.java)
-                            ?.notify(FOREGROUND_NOTIFICATION_ID, notification)
-                    }
-                    // StateFlow coalesces updates while this collector is rate limited.
-                    delay(200L)
+    private fun observeProgress() {
+        progressJob = serviceScope.launch {
+            var progressReadFailed = false
+            engine.changes.collect {
+                val snapshot = try {
+                    val state = engine.queueSnapshot()
+                    state.primary to state.runnableCount
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    if (!progressReadFailed) RavenLog.w("GalleryDownloadService", "Unable to read download progress", failure)
+                    null
                 }
+                progressReadFailed = snapshot == null
+                val notification = buildNotification(snapshot?.first, snapshot?.second ?: 0)
+                withContext(dispatchers.main) {
+                    getSystemService(NotificationManager::class.java)
+                        ?.notify(FOREGROUND_NOTIFICATION_ID, notification)
+                }
+                // StateFlow coalesces updates while this collector is rate limited.
+                delay(200L)
             }
         }
     }
 
     private fun startPump() {
-        pumpJob = serviceScope.launch {
-            while (isActive && !isStopping) {
-                val job = engine.launchNext(this) ?: break
-                job.join()
+        val pump = serviceScope.launch(start = CoroutineStart.LAZY) {
+            val exhausted = try {
+                while (isActive && !isStopping) {
+                    val job = engine.launchNext(this) ?: break
+                    job.join()
+                }
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                RavenLog.w("GalleryDownloadService", "Gallery queue worker stopped", failure)
+                false
             }
             withContext(dispatchers.main) {
-                pumpJob = null
-                if (!isStopping && engine.hasPendingRunnable() && engine.canRun) {
-                    startPump()
-                } else {
-                    isStopping = true
-                    progressJob?.cancel()
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelfResult(lastStartId)
-                }
+                val pending = exhausted && withDownloadFallback(
+                    "GalleryDownloadService", "Unable to check the gallery queue", false,
+                ) { engine.hasPendingRunnable() }
+                // A pause can cancel this pump and a subsequent start can install another
+                // one while the queue read is suspended. Never drain the newer service.
+                ensureActive()
+                val state = (if (isStopping) 1 else 0) or
+                    (if (pending) 2 else 0) or (if (engine.canRun) 4 else 0)
+                dispatch(MediaEvent.GALLERY_DRAIN, state)
             }
         }
+        pumpJob = pump
+        pump.start()
     }
 
     private fun buildNotification(task: DownloadItem?, activeCount: Int): Notification {
-        val privacySensitive = DownloadNotifications.isEffectiveNotificationPrivacySensitive(
-            privacySensitive = engine.isNotificationPrivacySensitive(),
-            launcherDisguised = DownloadNotifications.isLauncherDisguised(this),
+        val notice = DownloadNotice.resolve(
+            sensitive = engine.isNotificationPrivacySensitive(),
+            disguised = DownloadNotifications.isLauncherDisguised(this),
+            activeCount = activeCount,
+            blocked = task?.errorCategory == DownloadErrorCategory.STORAGE,
+            progress = task?.completedUnits ?: 0,
+            max = task?.totalUnits ?: 0,
         )
+        val privacySensitive = notice.redacted
         val statusText = when {
             privacySensitive -> "正在处理离线下载"
             task == null -> "正在准备图集下载任务"
             else -> DownloadProgressPresentation.galleryText(
-                title = if (privacySensitive) "" else task.title,
+                title = task.title,
                 completedUnits = task.completedUnits,
                 totalUnits = task.totalUnits,
                 downloadedBytes = task.downloadedBytes,
@@ -198,8 +227,8 @@ class GalleryDownloadService : Service() {
                 },
             )
         }
-        val titleText = if (!privacySensitive && activeCount > 1) {
-            "${getString(R.string.raven_gallery_download_channel)}（$activeCount 个任务）"
+        val titleText = if (notice.visibleCount > 0) {
+            "${getString(R.string.raven_gallery_download_channel)}（${notice.visibleCount} 个任务）"
         } else {
             getString(R.string.raven_gallery_download_channel)
         }
@@ -207,9 +236,7 @@ class GalleryDownloadService : Service() {
             context = this,
             requestCode = FOREGROUND_NOTIFICATION_ID,
         )
-        val hasStorageError = task?.errorCategory == DownloadErrorCategory.STORAGE
-        val indeterminate = task == null || task.totalUnits <= 0 || hasStorageError
-        val pauseIntent = if (DownloadNotifications.shouldAttachPauseAction(activeCount, hasStorageError)) {
+        val pauseIntent = if (notice.allowPause) {
             DownloadNotifications.buildPauseServicePendingIntent(
                 context = this,
                 serviceClass = GalleryDownloadService::class.java,
@@ -226,9 +253,9 @@ class GalleryDownloadService : Service() {
                 title = titleText,
                 contentText = statusText,
                 contentIntent = pendingIntent,
-                progress = if (privacySensitive || indeterminate) 0 else task.completedUnits,
-                max = if (privacySensitive || indeterminate) 0 else task.totalUnits,
-                indeterminate = privacySensitive || indeterminate,
+                progress = notice.progress,
+                max = notice.max,
+                indeterminate = notice.indeterminate,
                 privacySensitive = privacySensitive,
                 pausePendingIntent = pauseIntent,
                 smallIconRes = R.drawable.ic_raven_notification_download,

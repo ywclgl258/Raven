@@ -9,7 +9,6 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HtmlUrlCleaner
-import org.jsoup.Jsoup
 
 /**
  * Gallery detail, paging, and page-image resolution for the 瓜子漫画 plugin.
@@ -29,24 +28,24 @@ internal class GuaziGallerySource(
             ?: throw SiteException.ParseError("无法识别瓜子漫画地址：$url", siteId = SiteId.GUAZIMANHUA)
         val canonical = "${descriptor.baseUrl}/comic.php?id=$comicId"
         val html = api.fetchHtml(canonical)
-        val doc = Jsoup.parse(html, canonical)
-        val title = HtmlUrlCleaner.cleanText(doc.selectFirst("h1")?.text().orEmpty())
+        val detail = parser.parseDetail(html, canonical)
+        val title = HtmlUrlCleaner.cleanText(detail.title)
             .ifBlank { "漫画 $comicId" }
-        val rawCover = doc.selectFirst("meta[property=og:image]")?.attr("content").orEmpty().trim()
+        val rawCover = detail.rawCover
             .let { if (it.startsWith("//")) "https:$it" else it }
         val coverUrl = ComicUrl.parseStrictHttps(rawCover)
             ?.takeIf { descriptor.matchesMediaHost(it.host) || descriptor.matchesHost(it.host) }
             ?.toString()
             .orEmpty()
-        val meta = parser.parseComicMetadata(doc)
-        val chapters = parser.parseChapterEntries(doc)
+        val meta = detail.metadata
+        val chapters = detail.chapters
         val firstChapter = chapters.firstOrNull()
         val pages = if (firstChapter != null && !firstChapter.locked) {
             api.loadChapterPages(firstChapter.id, allowEmpty = true)
         } else {
             emptyList()
         }
-        val related = parser.parseComicCards(doc).filterNot { it.id == comicId }
+        val related = detail.related.filterNot { it.id == comicId }
         return GalleryDetail(
             item = MediaItem(
                 siteId = SiteId.GUAZIMANHUA,

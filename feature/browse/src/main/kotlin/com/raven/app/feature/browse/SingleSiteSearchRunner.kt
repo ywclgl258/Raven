@@ -309,24 +309,20 @@ internal class SingleSiteSearchRunner(
             } ?: return null
             if (!isCurrent(plugin, generation, epoch)) return null
 
-            val merged = mergeUniqueMediaItems(currentRaw, page.items)
-            // A plugin-filtered empty page still makes progress when the site offers a later page.
-            val emptyPageHasNext = page.items.isEmpty() && page.nextPage?.let { it > pageToLoad } == true
-            val progressed = merged.size > currentRaw.size || emptyPageHasNext ||
-                (page.nextCursor != null && page.nextCursor != nextCursor)
+            val merged = mergeFeedPage(currentRaw, page, pageToLoad, nextCursor)
             val pluginFilteredEmpty = currentRaw.isEmpty() && page.items.isEmpty()
-            currentRaw = merged
+            currentRaw = merged.items
             currentPageNum = pageToLoad
             nextPageNum = page.nextPage
             nextCursor = page.nextCursor
-            hasMore = page.hasMore && progressed
+            hasMore = merged.hasMore
             isDir = resolveDirectoryResults(searchSource, baseRequest.scope, currentRaw)
 
             val dateFilteredEmpty = baseRequest.advancedFilters.hasDateFilter && currentRaw.isNotEmpty() &&
-                currentRaw.none { it.matchesSearchDate(baseRequest.advancedFilters) }
+                currentRaw.filterSearchDates(baseRequest.advancedFilters).isEmpty()
             if (
                 hasMore && autoSkipped < MAX_AUTO_SKIP_FILTERED_PAGES &&
-                (dateFilteredEmpty || pluginFilteredEmpty || emptyPageHasNext)
+                (dateFilteredEmpty || pluginFilteredEmpty || merged.emptyPageHasNext)
             ) {
                 autoSkipped++
                 continue
@@ -381,18 +377,15 @@ internal class SingleSiteSearchRunner(
 
         fun absorb(page: FeedPage, pageToLoad: Int, filters: AdvancedSearchFilters) {
             val previousSize = rawItems.size
-            val merged = mergeUniqueMediaItems(rawItems, page.items)
-            val emptyPageHasNext = page.items.isEmpty() && page.nextPage?.let { it > pageToLoad } == true
-            val progressed = merged.size > previousSize || emptyPageHasNext ||
-                (page.nextCursor != null && page.nextCursor != nextCursor)
+            val merged = mergeFeedPage(rawItems, page, pageToLoad, nextCursor)
             lastPageSkippable = (filters.hasDateFilter && page.items.isNotEmpty() &&
-                (previousSize until merged.size).none { merged[it].matchesSearchDate(filters) }) ||
-                emptyPageHasNext
-            rawItems = merged
+                merged.items.subList(previousSize, merged.items.size).filterSearchDates(filters).isEmpty()) ||
+                merged.emptyPageHasNext
+            rawItems = merged.items
             currentPage = pageToLoad
             nextPage = page.nextPage
             nextCursor = page.nextCursor
-            hasMore = page.hasMore && progressed
+            hasMore = merged.hasMore
         }
     }
 

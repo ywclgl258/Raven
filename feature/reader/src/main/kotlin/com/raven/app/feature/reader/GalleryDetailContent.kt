@@ -73,7 +73,9 @@ internal fun GalleryDetailContent(
                 )
             },
             WorkSection.COMMENTS to { galleryCommentItems(detail, showAllCommentsState, actions.work) },
-            WorkSection.RELATED to { galleryRelatedItems(uiState, navigation::openRelated) },
+            WorkSection.RELATED to {
+                galleryRelatedItems(uiState, navigation::openRelated, actions.loadActions.loadSimilarWorks)
+            },
         )
     }
 }

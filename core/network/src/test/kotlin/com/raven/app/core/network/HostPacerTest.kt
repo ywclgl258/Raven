@@ -1,5 +1,6 @@
 package com.raven.app.core.network
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
@@ -23,6 +24,20 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HostPacerTest {
+
+    @Test
+    fun nativeImageSlotMatchesTheOriginalGapAndWaitForEveryHostPolicy() {
+        for (mask in 0..7) for (interval in listOf(0L, 59L, 60L, 147L, 500L, 1_000L)) {
+            for (sample in listOf(0.0, 0.125, 0.5, 0.985, Math.nextDown(1.0))) {
+                val pacing = HostPacer.ImagePacing(mask and 1 != 0, mask and 2 != 0, mask and 4 != 0, interval, sample)
+                val gap = pacing.kotlinGap()
+                val expected = 125L to (155L + gap)
+                assertEquals(expected.takeIf { RustParsers.available }, pacing.nativeReservation(30, 155, 155))
+                val idle = 0L to (155L + gap)
+                assertEquals(idle.takeIf { RustParsers.available }, pacing.nativeReservation(155, 30, 0))
+            }
+        }
+    }
 
     private val r34Descriptor = SiteDescriptor(
         id = SiteId.R34V,

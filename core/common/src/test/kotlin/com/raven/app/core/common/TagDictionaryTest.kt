@@ -8,6 +8,26 @@ import org.junit.Test
 
 class TagDictionaryTest {
 
+    @Test
+    fun dynamicLayersPreserveReverseOrderAndCreatorIsolationAcrossBatches() {
+        val scoped = buildMap {
+            put("Artist:creator-name", "别名")
+            put("Category:First_entry", "別名")
+            repeat(2_100) { put("Category:tag-$it", "第$it") }
+            put("Category:Last_entry", "別名")
+            put("Other:first-entry", "別名")
+        }
+        val layer = buildCommunityLayer(mapOf("explicit" to "別名"), scoped)
+        assertEquals(null, layer.bare["creator name"])
+        assertEquals("别名", layer.namespaced["artist:creator name"])
+        val reverseKey = TagSlugNormalizer.normalizeChineseKey("別名")
+        assertEquals(listOf("explicit", "first entry", "last entry"), layer.reverseZhToEn[reverseKey])
+        assertEquals(2_105, layer.count)
+        val custom = buildCustomLayer(emptyMap(), mapOf("Category:First_entry" to "覆盖"))
+        assertEquals(null, custom.bare["first entry"])
+        assertEquals("覆盖", custom.namespaced["category:first entry"])
+    }
+
     private fun testDictionary(): TagDictionary = TagDictionary(
         mapOf(
             "big-breasts" to "巨乳",

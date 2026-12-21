@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
 
@@ -46,11 +47,40 @@ private val metricSorts = mapOf(
 
 internal fun sortMediaItemsClientSide(items: List<MediaItem>, sort: FeedSort): List<MediaItem> {
     if (items.size <= 1) return items
+    if (sort !in metricSorts && sort != FeedSort.NEWEST && sort != FeedSort.OLDEST) return items
+    RustParsers.request(16, {
+        text(sort.name)
+        int(items.size)
+        items.forEach { item ->
+            when (sort) {
+                FeedSort.NEWEST, FeedSort.OLDEST -> text(item.dateLabel.orEmpty())
+                FeedSort.DURATION -> {
+                    metric(item.durationSeconds?.toLong())
+                    metric(item.pageCount?.toLong())
+                }
+                FeedSort.POPULAR, FeedSort.RATING, FeedSort.LIKES -> {
+                    metric(item.views)
+                    metric(item.likes)
+                    metric(item.rating?.toBits()?.toLong())
+                }
+                else -> metric(item.views)
+            }
+        }
+    }) {
+        val order = indices(items.size)
+        require(order.size == items.size)
+        order.map(items::get)
+    }?.let { return it }
     return when (sort) {
         FeedSort.NEWEST -> sortByDate(items, newestFirst = true)
         FeedSort.OLDEST -> sortByDate(items, newestFirst = false)
         else -> metricSorts[sort]?.let(items::sortedWith) ?: items
     }
+}
+
+private fun RustParsers.Packet.metric(value: Long?) {
+    int(if (value == null) 0 else 1)
+    if (value != null) long(value)
 }
 
 private fun sortByDate(items: List<MediaItem>, newestFirst: Boolean): List<MediaItem> {

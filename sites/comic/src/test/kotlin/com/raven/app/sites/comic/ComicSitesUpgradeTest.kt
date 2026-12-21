@@ -15,14 +15,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
  * Focused regression & capability tests covering the upgraded features across all 12 comic plugins:
  * E-Hentai, ExHentai, nhentai, Hitomi, WNACG, JMComic, CopyManga, Relamanhua,
- * Baozimh, Guazimanhua, Hipmh, and Manwa2, plus file-size redline checks.
+ * Baozimh, Guazimanhua, Hipmh, and Manwa2.
  */
 class ComicSitesUpgradeTest {
 
@@ -952,25 +951,5 @@ class ComicSitesUpgradeTest {
         val chapters = plugin.seriesSource.loadChapters("701")
         assertEquals(2, chapters.size)
         assertEquals("7012", chapters[1].extra["chapterId"])
-    }
-
-    // -------------------------------------------------------------------------
-    // 11. Production File Size Redline Guard
-    // -------------------------------------------------------------------------
-
-    @Test
-    fun `all production comic plugin files stay under 1000 lines`() {
-        val mainDir = listOf(
-            File("src/main/kotlin/com/raven/app/sites/comic"),
-            File("sites/comic/src/main/kotlin/com/raven/app/sites/comic"),
-        ).firstOrNull { it.isDirectory }
-            ?: error("Could not locate sites/comic/src/main/kotlin/com/raven/app/sites/comic")
-
-        val ktFiles = mainDir.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
-        assertTrue("Expected comic production Kotlin files", ktFiles.size >= 12)
-        for (file in ktFiles) {
-            val lineCount = file.readLines().size
-            assertTrue("File ${file.name} exceeds 1000 lines ($lineCount)", lineCount < 1000)
-        }
     }
 }

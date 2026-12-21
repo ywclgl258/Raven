@@ -46,8 +46,10 @@ internal suspend fun CosplayteleSitePlugin.resolveEmbeddedVideo(rawUrl: String):
         throw SiteException.ParseError("无法识别 Cosplaytele 文章地址", SiteId.COSPLAYTELE)
     }
 
-    val articleDoc = engine.fetchPostDocument(canonicalArticle, contentPage = 1)
-    val embeds = extractAllCossoraEmbeds(articleDoc)
+    val page = engine.fetchPostPage(canonicalArticle, contentPage = 1)
+    val article = engine.rustArticle(page, canonicalArticle)
+    val articleDoc by lazy(LazyThreadSafetyMode.NONE) { page.document() }
+    val embeds = article?.embeds ?: extractAllCossoraEmbeds(articleDoc)
     if (embeds.isEmpty()) {
         RavenLog.w(LOG_TAG, "article has no embedded videos url=${LogRedactor.redactUrl(canonicalArticle)}")
         throw SiteException.ParseError(
@@ -82,11 +84,11 @@ internal suspend fun CosplayteleSitePlugin.resolveEmbeddedVideo(rawUrl: String):
 
     val embedHtml = this.fetchEmbedHtml(selectedEmbed.embedUrl, referer = canonicalArticle)
     val media = CossoraAesProtocol.parseEmbedHtml(embedHtml, SiteId.COSPLAYTELE)
-    val articleTitle = engine.extractDetailTitle(articleDoc)
-    val galleryImages = engine.extractImages(articleDoc)
+    val articleTitle = article?.title ?: engine.extractDetailTitle(articleDoc)
+    val galleryImages = article?.media?.images ?: engine.extractImages(articleDoc)
     val coverUrl = media.posterUrl.ifBlank { galleryImages.firstOrNull().orEmpty() }
-    val metadata = engine.extractDetailMetadata(articleDoc)
-    val related = engine.extractDetailRelated(articleDoc, canonicalArticle)
+    val metadata = article?.metadata ?: engine.extractDetailMetadata(articleDoc)
+    val related = article?.related ?: engine.extractDetailRelated(articleDoc, canonicalArticle)
     val videoLabel = "文章内视频 ${selectedIndex + 1}"
     val videoUrl = "$canonicalArticle#${selectedEmbed.id}"
 
@@ -98,7 +100,7 @@ internal suspend fun CosplayteleSitePlugin.resolveEmbeddedVideo(rawUrl: String):
             kind = MediaKind.VIDEO,
             title = "$articleTitle · $videoLabel",
             coverUrl = coverUrl,
-            dateLabel = engine.extractDetailDate(articleDoc, canonicalArticle).ifBlank { null },
+            dateLabel = (article?.date ?: engine.extractDetailDate(articleDoc, canonicalArticle)).ifBlank { null },
             author = metadata.authors.firstOrNull(),
             tags = metadata.tags,
         ),

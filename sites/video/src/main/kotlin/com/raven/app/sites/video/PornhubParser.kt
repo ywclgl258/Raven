@@ -19,6 +19,7 @@ internal object PornhubParser {
     )
 
     fun recognizesPage(html: String): Boolean {
+        VideoSiteParsing.recognizesPage(122, html)?.let { return it }
         if (html.contains("Just a moment", ignoreCase = true) ||
             html.contains("Checking your browser", ignoreCase = true) ||
             html.contains("cf-mitigated", ignoreCase = true)

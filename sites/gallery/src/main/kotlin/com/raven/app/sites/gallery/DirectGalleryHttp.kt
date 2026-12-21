@@ -4,7 +4,6 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteRequestKind
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
 /** Shared HTML fetch + status mapping for hand-written gallery plugins in this module. */
@@ -14,6 +13,16 @@ internal suspend fun fetchGalleryDocument(
     url: String,
     allowCache: Boolean = true,
 ): Pair<Document, Boolean> {
+    val source = fetchGalleryPage(http, descriptor, url, allowCache)
+    return source.document() to source.fromCache
+}
+
+internal suspend fun fetchGalleryPage(
+    http: HttpClientAdapter,
+    descriptor: SiteDescriptor,
+    url: String,
+    allowCache: Boolean = true,
+): GalleryHttpPage {
     val response = http.getText(
         url = url,
         siteId = descriptor.id,
@@ -30,7 +39,7 @@ internal suspend fun fetchGalleryDocument(
         )
     }
     when (response.code) {
-        in 200..299 -> return Jsoup.parse(body, response.finalUrl.ifBlank { url }) to response.fromCache
+        in 200..299 -> return GalleryHttpPage(body, response.finalUrl.ifBlank { url }, response.fromCache)
         404 -> throw SiteException.NotFound("目标内容不存在 (HTTP 404)", descriptor.id)
         401 -> throw SiteException.AuthRequired("需要登录验证 (HTTP 401)", descriptor.id)
         403 -> throw SiteException.Forbidden(

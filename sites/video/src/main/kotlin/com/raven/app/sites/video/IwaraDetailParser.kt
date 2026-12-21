@@ -1,6 +1,8 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
@@ -25,17 +27,22 @@ internal object IwaraDetailParser {
 
     fun buildVideoStreams(metadata: JsonObject, sources: JsonArray, download: Boolean): List<VideoStream> {
         val originalHeight = metadata.obj("file")?.num("height", 0L)?.toInt() ?: 0
-        return sources.mapNotNull { el ->
+        val candidates = sources.mapNotNull { el ->
             val srcObj = el as? JsonObject ?: return@mapNotNull null
-            val name = srcObj.str("name")
-            if (name.equals("preview", ignoreCase = true)) return@mapNotNull null
-            val isSource = name.equals("Source", ignoreCase = true)
-            val height = if (isSource) originalHeight else name.removeSuffix("p").removeSuffix("P").toIntOrNull() ?: return@mapNotNull null
             val urls = srcObj.obj("src") ?: return@mapNotNull null
             val downloadUrl = if (download) urls.str("download") else ""
             val raw = downloadUrl.ifBlank { urls.str("view") }.trim()
             val normalized = if (raw.startsWith("//")) "https:$raw" else raw
             if (!UrlSanitizer.isHttpsUrl(normalized)) return@mapNotNull null
+            NativeVideoSource(normalized, quality = srcObj.str("name"), isSiteDownload = downloadUrl.isNotBlank())
+        }
+        candidates.rankedStreams(125, originalHeight)?.let { return it }
+        return candidates.mapNotNull { candidate ->
+            val normalized = candidate.url
+            val name = candidate.quality
+            if (name.equals("preview", ignoreCase = true)) return@mapNotNull null
+            val isSource = name.equals("Source", ignoreCase = true)
+            val height = if (isSource) originalHeight else name.removeSuffix("p").removeSuffix("P").toIntOrNull() ?: return@mapNotNull null
             val label = if (isSource) {
                 if (height > 0) "${height}p 原画" else "原画"
             } else {
@@ -48,7 +55,7 @@ internal object IwaraDetailParser {
                 url = normalized,
                 isHls = isHls,
                 mimeTypeHint = if (isHls) "application/vnd.apple.mpegurl" else "video/mp4",
-                isSiteDownload = downloadUrl.isNotBlank(),
+                isSiteDownload = candidate.isSiteDownload,
             )
         }.distinctBy { it.label to it.isSiteDownload }.sortedByDescending { stream ->
             val h = VideoSiteSupport.parseStreamHeight(stream.label)
@@ -56,13 +63,41 @@ internal object IwaraDetailParser {
         }
     }
 
+    internal data class Detail(
+        val item: MediaItem,
+        val description: String,
+        val comments: List<CommentItem>,
+        val related: List<MediaItem>,
+        val pages: List<GalleryPage> = emptyList(),
+    )
+
+    internal fun publicDetail(data: JsonObject, related: JsonArray, comments: JsonArray, gallery: Boolean): Detail? =
+        RustParsers.request(if (gallery) 189 else 188, {
+            // Signed file URLs are consumed by the existing transport only.
+            text(JsonObject(data - "fileUrl").toString())
+            text(related.toString())
+            text(comments.toString())
+        }) {
+            val item = IwaraPayloadParser.publicItem(this, gallery)
+            val pages = if (gallery) List(count(16)) { index ->
+                galleryPage(item.url, index + 1, text(), text(), int(), int())
+            } else emptyList()
+            val description = text()
+            val discussion = readIwaraComments()
+            val suggestions = buildList {
+                while (hasRemaining()) add(IwaraPayloadParser.publicItem(this@request, gallery))
+            }
+            Detail(item, description, discussion, suggestions, pages)
+        }
+
     fun parseVideoDetail(
         metadata: JsonObject,
         sources: JsonArray,
         related: JsonArray,
         comments: JsonArray,
     ): VideoDetail {
-        val item = parseVideoItem(metadata)
+        val detail = publicDetail(metadata, related, comments, gallery = false)
+        val item = detail?.item ?: parseVideoItem(metadata)
             ?: throw SiteException.ParseError("Iwara 详情缺少视频信息", siteId = SiteId.IWARA)
         val playbackStreams = buildVideoStreams(metadata, sources, download = false)
         if (playbackStreams.isEmpty()) {
@@ -70,13 +105,13 @@ internal object IwaraDetailParser {
         }
         return VideoDetail(
             item = item,
-            description = metadata.str("body"),
+            description = detail?.description ?: metadata.str("body"),
             streams = playbackStreams,
             downloadStreams = buildVideoStreams(metadata, sources, download = true),
             tags = item.tags,
             authors = listOfNotNull(item.author),
-            comments = parseComments(comments),
-            related = parseRelated(related, item.id, ::parseVideoItem),
+            comments = detail?.comments ?: parseComments(comments),
+            related = detail?.related ?: parseRelated(related, item.id, ::parseVideoItem),
         )
     }
 
@@ -100,27 +135,29 @@ internal object IwaraDetailParser {
             }
             val fileId = file.str("id")
             if (fileId.isBlank() || name.isBlank()) continue
-            val pageNum = pages.size + 1
-            val originalUrl = buildImageUrl("original", fileId, name)
             pages.add(
-                GalleryPage(
-                    index = pageNum,
-                    pageUrl = "$galleryUrl#page=$pageNum",
-                    imageUrl = originalUrl,
-                    originalImageUrl = originalUrl,
-                    thumbUrl = buildImageUrl("thumbnail", fileId, thumbnailName(name)),
-                    width = file.num("width", 0L).toInt().takeIf { it > 0 },
-                    height = file.num("height", 0L).toInt().takeIf { it > 0 },
-                    reloadToken = "1",
+                galleryPage(
+                    galleryUrl, pages.size + 1, fileId, name,
+                    file.num("width", 0L).toInt(), file.num("height", 0L).toInt(),
                 ),
             )
         }
         return pages to skippedVideos
     }
 
+    private fun galleryPage(url: String, index: Int, id: String, name: String, width: Int, height: Int): GalleryPage {
+        val original = buildImageUrl("original", id, name)
+        return GalleryPage(
+            index = index, pageUrl = "$url#page=$index", imageUrl = original, originalImageUrl = original,
+            thumbUrl = buildImageUrl("thumbnail", id, thumbnailName(name)),
+            width = width.takeIf { it > 0 }, height = height.takeIf { it > 0 }, reloadToken = "1",
+        )
+    }
+
     fun parseGalleryDetail(data: JsonObject, related: JsonArray, comments: JsonArray): GalleryDetail {
-        val rawItem = requireGalleryItem(data)
-        val (pages, skippedVideos) = parseGalleryFiles(data, rawItem.url)
+        val detail = publicDetail(data, related, comments, gallery = true)
+        val rawItem = detail?.item ?: requireGalleryItem(data)
+        val (pages, skippedVideos) = detail?.let { it.pages to 0 } ?: parseGalleryFiles(data, rawItem.url)
         val firstRatio = rawItem.coverAspectRatio ?: pages.firstOrNull()?.let { page ->
             val width = page.width
             val height = page.height
@@ -128,7 +165,7 @@ internal object IwaraDetailParser {
         }
         val item = rawItem.copy(pageCount = pages.size, coverAspectRatio = firstRatio)
         val note = if (skippedVideos > 0) "此图集另有 $skippedVideos 个视频文件，未计入图片阅读页数。" else ""
-        val description = listOf(data.str("body").trim(), note).filter { it.isNotBlank() }.joinToString("\n")
+        val description = detail?.description ?: listOf(data.str("body").trim(), note).filter { it.isNotBlank() }.joinToString("\n")
         return GalleryDetail(
             item = item,
             description = description,
@@ -136,8 +173,8 @@ internal object IwaraDetailParser {
             pages = pages,
             tags = item.tags,
             authors = listOfNotNull(item.author),
-            comments = parseComments(comments),
-            related = parseRelated(related, item.id, ::parseImageItem),
+            comments = detail?.comments ?: parseComments(comments),
+            related = detail?.related ?: parseRelated(related, item.id, ::parseImageItem),
             previewPageSize = pages.size,
         )
     }

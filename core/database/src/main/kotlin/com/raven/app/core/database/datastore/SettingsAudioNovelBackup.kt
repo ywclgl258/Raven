@@ -6,10 +6,7 @@ import com.raven.app.core.database.datastore.SettingsKeys as Keys
 import com.raven.app.core.database.model.AppSettings
 import java.util.Locale
 
-/**
- * v18 global audio + novel display settings. Split out of [SettingsPortableBackup] to keep that
- * file under the 250-line ceiling; the key set is merged into `PORTABLE_BACKUP_KEYS`.
- */
+/** v18 global audio and novel display settings included in `PORTABLE_BACKUP_KEYS`. */
 internal object SettingsAudioNovelBackup {
     val keys: Set<String> = setOf(
         Keys.KEY_NOVEL_FONT_FAMILY,

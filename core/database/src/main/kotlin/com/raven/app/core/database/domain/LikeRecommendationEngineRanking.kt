@@ -11,6 +11,7 @@ internal fun rankSimilarWorksInternal(
     signals: SimilarWorkSignals,
 ): List<MediaItem> {
     if (query.candidates.isEmpty()) return emptyList()
+    nativeSimilar(query, signals)?.let { return it }
 
     val normalizedAuthors = query.sourceAuthors
         .map(::normalizeToken)
@@ -97,6 +98,7 @@ internal fun rankSmartRecommendationsInternal(
     limit: Int,
 ): List<LikeRecommendationEngine.RankedRecommendation> {
     if (likes.isEmpty() || candidates.isEmpty()) return emptyList()
+    nativeSmart(likes, tagWeights, candidates, sourceTagHintByKey, cachedTagsByKey, limit)?.let { return it }
 
     val likedKeys = likes.mapTo(HashSet()) { it.compositeKey }
     val likedAuthors = likes
@@ -141,30 +143,28 @@ internal fun rankSmartRecommendationsInternal(
                 .distinct()
                 .take(3)
 
-            val reason = buildString {
-                if (authorHits > 0 && !item.author?.name.isNullOrBlank()) {
-                    append("偏好作者 ${item.author?.name}")
-                }
-                if (topMatched.isNotEmpty()) {
-                    if (isNotEmpty()) append(" · ")
-                    append("匹配 ${topMatched.joinToString(" / ")}")
-                }
-            }
-
-            LikeRecommendationEngine.RankedRecommendation(
-                item = item,
-                tier = if (authorHits > 0) {
-                    LikeRecommendationEngine.SimilarMatchTier.SAME_AUTHOR
-                } else {
-                    LikeRecommendationEngine.SimilarMatchTier.HIGH_WEIGHT_TAG
-                },
-                score = score,
-                matchedTags = topMatched,
-                reason = reason,
-            )
+            rankedRecommendation(item, score, authorHits > 0, topMatched)
         }
         .filter { it.score > 0.0 }
         .sortedByDescending { it.score }
         .take(limit)
         .toList()
+}
+
+internal fun rankedRecommendation(
+    item: MediaItem,
+    score: Double,
+    author: Boolean,
+    labels: List<String>,
+): LikeRecommendationEngine.RankedRecommendation {
+    val reason = buildString {
+        if (author && !item.author?.name.isNullOrBlank()) append("偏好作者 ${item.author?.name}")
+        if (labels.isNotEmpty()) {
+            if (isNotEmpty()) append(" · ")
+            append("匹配 ${labels.joinToString(" / ")}")
+        }
+    }
+    val tier = if (author) LikeRecommendationEngine.SimilarMatchTier.SAME_AUTHOR
+    else LikeRecommendationEngine.SimilarMatchTier.HIGH_WEIGHT_TAG
+    return LikeRecommendationEngine.RankedRecommendation(item, tier, score, labels, reason)
 }

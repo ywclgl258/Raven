@@ -22,7 +22,6 @@ import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.SitePlugin
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 
 /**
  * 漫蛙2 (`SiteId.MANWA2`) 连载漫画插件。
@@ -63,7 +62,7 @@ class Manwa2SitePlugin @JvmOverloads constructor(
         clockMs = clockMs,
     )
 
-    internal val detailCache = LruCache<String, JsonObject>(
+    internal val detailCache = LruCache<String, Manwa2Parser.ComicMeta>(
         maxEntries = 64,
         ttlMs = DETAIL_CACHE_TTL_MS,
         clockMs = clockMs,

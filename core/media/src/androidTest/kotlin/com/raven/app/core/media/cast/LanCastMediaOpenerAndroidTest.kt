@@ -8,6 +8,7 @@ import androidx.media3.database.DatabaseProvider
 import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.media.playback.DownloadCaches
 import com.raven.app.core.media.playback.HlsDownloadSupport
 import com.raven.app.core.media.playback.MediaTransportDataSourceFactory
@@ -138,6 +139,11 @@ class LanCastMediaOpenerAndroidTest {
     }
 
     private fun withFixture(block: (File, DownloadCaches, MediaTransportDataSourceFactory) -> Unit) {
+        val strict = InstrumentationRegistry.getArguments().getString("ravenStrictNative").toBoolean()
+        val before = if (strict) {
+            check(RustParsers.load()) { "Expected the ARM64 media test library" }
+            checkNotNull(RustParsers.operationCounts())
+        } else null
         val root = File.createTempFile("cast-fixture-", null, context.cacheDir)
         check(root.delete() && root.mkdir())
         val index = object : android.database.sqlite.SQLiteOpenHelper(context, root.resolve("media3.db").path, null, 1),
@@ -152,6 +158,15 @@ class LanCastMediaOpenerAndroidTest {
         val scope = CoroutineScope(Dispatchers.IO)
         try {
             DownloadCaches(context, storage, transport, scope, databaseProvider = index).use { block(root, it, transport) }
+            if (before != null) {
+                val after = checkNotNull(RustParsers.operationCounts())
+                for (op in listOf(708, 709, 710, 806)) {
+                    val (returned, failed) = after.getValue(op)
+                    assertTrue("Expected native cast operation $op", returned > (before[op]?.first ?: 0))
+                    assertEquals("Failed cast operation $op", before[op]?.second ?: 0, failed)
+                    assertEquals("Rejected cast operation $op", 0, RustParsers.rejectedFrames()[op] ?: 0)
+                }
+            }
         } finally {
             scope.cancel()
             index.close()

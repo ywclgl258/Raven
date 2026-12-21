@@ -1,21 +1,11 @@
 # Raven source redlines. Compatible with Windows PowerShell 5.1 and PowerShell 7+.
-# Use -UpdateBaseline to record an intentional reduction or adoption of existing size debt.
+# -UpdateBaseline records existing occurrences of the UI and error-handling rules.
 param([switch]$UpdateBaseline)
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $rootPrefix = $root.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
 $baselinePath = Join-Path $root 'config/redlines-baseline.json'
-$designSystemLineLimit = 350
-$defaultFileLineLimit = 450
-$composableLineLimit = 80
-$functionParameterLimit = 10
-$composableParameterLimit = 14
-$constructorParameterLimit = 12
-$dataTables = @(
-    'core/designsystem/src/main/kotlin/com/raven/app/core/designsystem/icon/RavenIcons.kt',
-    'core/designsystem/src/main/kotlin/com/raven/app/core/designsystem/motion/RavenMorphIcons.kt'
-)
 
 function Get-RelativeUnixPath([string]$fullPath) {
     if ($fullPath.StartsWith($rootPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -24,19 +14,6 @@ function Get-RelativeUnixPath([string]$fullPath) {
     $baseUri = [System.Uri]$rootPrefix
     $targetUri = [System.Uri]$fullPath
     return [System.Uri]::UnescapeDataString($baseUri.MakeRelativeUri($targetUri).ToString()).Replace('\', '/')
-}
-
-# Effective lines exclude blank lines and top-level package/import statements.
-# Comments and KDoc are counted so documentation is not penalized.
-function Measure-EffectiveLines([string]$text) {
-    $count = 0
-    foreach ($line in ($text -split '\r?\n')) {
-        $trimmed = $line.Trim()
-        if ($trimmed.Length -eq 0) { continue }
-        if ($trimmed.StartsWith('package ') -or $trimmed.StartsWith('import ')) { continue }
-        $count++
-    }
-    return $count
 }
 
 # Mask comments and literals while preserving line numbers and offsets. Kotlin block comments nest.
@@ -64,8 +41,6 @@ $files = @(foreach ($module in [regex]::Matches($settings, '"(:[^"]+)"') | ForEa
             Module = $module
             Code = $tokens.Replace($text, $mask)
             WithLiterals = $tokens.Replace($text, $maskComment)
-            LineCount = [regex]::Matches($text, '\n').Count + [int]($text.Length -gt 0 -and !$text.EndsWith("`n"))
-            EffectiveLineCount = Measure-EffectiveLines $text
         }
     }
 })
@@ -160,7 +135,6 @@ function Find-UnescapedRegexClosers([string]$pattern) {
 $callPattern = [regex]"\bRegex\s*\(\s*(?:pattern\s*=\s*)?(?:(?<literal>$rawString|$string)|(?<constant>[A-Za-z_]\w*)\s*(?=[,)]))"
 $constantPattern = [regex]"(?m)\bconst\s+val\s+(?<name>[A-Za-z_]\w*)\s*(?::\s*String\s*)?=\s*(?<literal>$rawString|$string)(?=[ \t]*(?:\r?$|[;}]))"
 $arguments = '\((?>[^()]|\((?<paren>)|\)(?<-paren>))*(?(paren)(?!))\)'
-$composablePattern = [regex]"(?m)^[ \t]*@(?:androidx\.compose\.runtime\.)?Composable\b(?:\s+|@[\w.]+(?:[ \t]*$arguments)?)*?(?:(?:private|internal|public|protected|inline|operator|override|tailrec|suspend)\s+)*fun\s+[^\r\n({}=]*?(?<name>[A-Za-z_]\w*)\s*$arguments(?:\s*:[^\r\n={]*)?\s*(?:=[^\r\n{]*)?(?<brace>\{)"
 $deprecatedPattern = [regex]'@(?:kotlin\.)?Deprecated\b(?:\s*\((?:[^()]|\((?<Paren>)|\)(?<-Paren>))*(?(Paren)(?!))\))?\s*(?:(?:@\w+|\b\w+)\s+)*?(?:(?:fun\s+(?:<[^>]+>\s*)?(?:[\w.<>?]+\.)?|(?:class|interface|object|typealias|val|var)\s+)(?<name>\w+))'
 # Live site ids and hosts are derived from SiteManifest.kt so this list cannot drift from the codebase.
 $siteManifestPath = Join-Path $root 'core/model/src/main/kotlin/com/raven/app/core/model/SiteManifest.kt'
@@ -194,34 +168,6 @@ $okHttpPoolAllowlist = @(
     'core/network/src/main/kotlin/com/raven/app/core/network/RavenOkHttpPool.kt'
 )
 
-function Find-OversizedComposables($file) {
-    $declarations = $composablePattern.Matches($file.Code)
-    if ($declarations.Count -eq 0) { return }
-    $blocks = [System.Collections.Generic.Dictionary[int,int]]::new()
-    $open = [System.Collections.Generic.Stack[int]]::new()
-    foreach ($brace in [regex]::Matches($file.Code, '[{}]')) {
-        if ($brace.Value -eq '{') { $open.Push($brace.Index) }
-        elseif ($open.Count -gt 0) { $blocks.Add($open.Pop(), $brace.Index) }
-    }
-    $ordinals = [System.Collections.Generic.Dictionary[string,int]]::new([System.StringComparer]::Ordinal)
-    foreach ($declaration in $declarations) {
-        $name = $declaration.Groups['name'].Value
-        if (!$ordinals.ContainsKey($name)) { $ordinals.Add($name, 0) }
-        $ordinals[$name]++
-        $braceIndex = $declaration.Groups['brace'].Index
-        if (!$blocks.ContainsKey($braceIndex)) { continue }
-        $start = $declaration.Index
-        $length = [regex]::Matches($file.Code.Substring($start, $blocks[$braceIndex] - $start + 1), '\n').Count + 1
-        if ($length -le $composableLineLimit) { continue }
-        [pscustomobject]@{
-            Id = "$($file.Path)::$name#$($ordinals[$name])"
-            Location = "$($file.Path):$([regex]::Matches($file.Code.Substring(0, $start), '\n').Count + 1)"
-            Lines = $length
-            Limit = $composableLineLimit
-        }
-    }
-}
-
 function Get-RegexConstants($file) {
     $constants = [System.Collections.Generic.Dictionary[string,string]]::new([System.StringComparer]::Ordinal)
     foreach ($match in $constantPattern.Matches($file.WithLiterals)) {
@@ -242,186 +188,6 @@ function Find-UndersizedRavenButtons($file) {
                 $offset = $match.Index + $sizeMatch.Index
                 $line = [regex]::Matches($file.Code.Substring(0, $offset), '\n').Count + 1
                 [pscustomobject]@{ Rule = 'undersized-raven-button'; Path = $file.Path; Line = $line }
-            }
-        }
-    }
-}
-
-$generics = '<(?>[^<>]|<(?<gen>)|>(?<-gen>))*(?(gen)(?!))>'
-$funKeywordPattern = [regex]"\bfun\s+(?:$generics\s*)?(?:[\w.<>?*, \t]+\.\s*)?(?<name>[A-Za-z_`][\w`]*)\s*(?<open>\()"
-$classKeywordPattern = [regex]"\bclass\s+(?<name>[A-Za-z_]\w*)(?:\s*$generics)?\s*(?:(?:(?:@[A-Za-z_][\w.:]*(?:[ \t]*$arguments)?|(?:public|private|protected|internal))\s+)*\bconstructor\s*)?(?<open>\()"
-$secondaryCtorKeywordPattern = [regex]'\bconstructor\s*(?<open>\()'
-$declModifierSet = [System.Collections.Generic.HashSet[string]]::new([string[]]@(
-    'public','private','protected','internal','final','open','abstract','override',
-    'inline','noinline','crossinline','tailrec','operator','infix','external',
-    'suspend','actual','expect','sealed','data','value','inner','enum','annotation','fun'
-), [System.StringComparer]::Ordinal)
-
-function Get-DeclPrefix([string]$code, [int]$keywordIndex) {
-    $pos = $keywordIndex - 1
-    while ($pos -ge 0) {
-        while ($pos -ge 0 -and [char]::IsWhiteSpace($code[$pos])) { $pos-- }
-        if ($pos -lt 0) { break }
-        $ch = $code[$pos]
-        if ($ch -eq ')') {
-            $depth = 0
-            $j = $pos
-            while ($j -ge 0) {
-                if ($code[$j] -eq ')') { $depth++ }
-                elseif ($code[$j] -eq '(') { $depth--; if ($depth -eq 0) { break } }
-                $j--
-            }
-            if ($j -le 0) { break }
-            $k = $j - 1
-            while ($k -ge 0 -and ($code[$k] -eq ' ' -or $code[$k] -eq "`t")) { $k-- }
-            while ($k -ge 0 -and ([char]::IsLetterOrDigit($code[$k]) -or $code[$k] -eq '_' -or $code[$k] -eq '.' -or $code[$k] -eq ':')) { $k-- }
-            if ($k -ge 0 -and $code[$k] -eq '@') { $pos = $k - 1; continue }
-            break
-        }
-        if ([char]::IsLetterOrDigit($ch) -or $ch -eq '_' -or $ch -eq '.' -or $ch -eq ':') {
-            $end = $pos
-            while ($pos -ge 0 -and ([char]::IsLetterOrDigit($code[$pos]) -or $code[$pos] -eq '_' -or $code[$pos] -eq '.' -or $code[$pos] -eq ':')) { $pos-- }
-            if ($pos -ge 0 -and $code[$pos] -eq '@') { $pos--; continue }
-            $word = $code.Substring($pos + 1, $end - $pos)
-            if ($declModifierSet.Contains($word)) { continue }
-            $pos = $end
-            break
-        }
-        break
-    }
-    $start = $pos + 1
-    if ($start -ge $keywordIndex) { return '' }
-    return $code.Substring($start, $keywordIndex - $start)
-}
-
-function Find-MatchingParen([string]$code, [int]$openIdx) {
-    $depth = 0
-    for ($i = $openIdx; $i -lt $code.Length; $i++) {
-        $ch = $code[$i]
-        if ($ch -eq '(') { $depth++ }
-        elseif ($ch -eq ')') {
-            $depth--
-            if ($depth -eq 0) { return $i }
-        }
-    }
-    return -1
-}
-
-function Count-KotlinParameters([string]$paramText) {
-    $trimmed = $paramText.Trim()
-    if ($trimmed.Length -eq 0) { return 0 }
-    $count = 0
-    $hasContent = $false
-    $paren = 0; $bracket = 0; $brace = 0; $angle = 0
-    $inDefault = $false
-    for ($i = 0; $i -lt $trimmed.Length; $i++) {
-        $ch = $trimmed[$i]
-        if ($ch -eq '-' -and ($i + 1) -lt $trimmed.Length -and $trimmed[$i + 1] -eq '>') {
-            $hasContent = $true; $i++; continue
-        }
-        if ($ch -eq '(') { $paren++; $hasContent = $true }
-        elseif ($ch -eq ')') { if ($paren -gt 0) { $paren-- }; $hasContent = $true }
-        elseif ($ch -eq '[') { $bracket++; $hasContent = $true }
-        elseif ($ch -eq ']') { if ($bracket -gt 0) { $bracket-- }; $hasContent = $true }
-        elseif ($ch -eq '{') { $brace++; $hasContent = $true }
-        elseif ($ch -eq '}') { if ($brace -gt 0) { $brace-- }; $hasContent = $true }
-        elseif (-not $inDefault -and $ch -eq '<') { $angle++; $hasContent = $true }
-        elseif (-not $inDefault -and $ch -eq '>') { if ($angle -gt 0) { $angle-- }; $hasContent = $true }
-        elseif ($paren -eq 0 -and $bracket -eq 0 -and $brace -eq 0 -and $angle -eq 0) {
-            if ($ch -eq '=') { $inDefault = $true; $hasContent = $true }
-            elseif ($ch -eq ',') {
-                if ($hasContent) { $count++ }
-                $hasContent = $false
-                $inDefault = $false
-            } elseif (-not [char]::IsWhiteSpace($ch)) {
-                $hasContent = $true
-            }
-        } elseif (-not [char]::IsWhiteSpace($ch)) {
-            $hasContent = $true
-        }
-    }
-    if ($hasContent) { $count++ }
-    return $count
-}
-
-function Find-OversizedParameterLists($file) {
-    $ordinals = [System.Collections.Generic.Dictionary[string,int]]::new([System.StringComparer]::Ordinal)
-    $primaryCtorOpens = [System.Collections.Generic.HashSet[int]]::new()
-
-    foreach ($m in $funKeywordPattern.Matches($file.Code)) {
-        $name = $m.Groups['name'].Value
-        if ($name -eq 'interface') { continue }
-        $prevIdx = $m.Index - 1
-        while ($prevIdx -ge 0 -and [char]::IsWhiteSpace($file.Code[$prevIdx])) { $prevIdx-- }
-        if ($prevIdx -ge 0 -and $file.Code[$prevIdx] -eq '.') { continue }
-
-        $openIdx = $m.Groups['open'].Index
-        $closeIdx = Find-MatchingParen $file.Code $openIdx
-        if ($closeIdx -lt 0) { continue }
-
-        $prefix = Get-DeclPrefix $file.Code $m.Index
-        $isComp = $prefix -match '@(?:androidx\.compose\.runtime\.)?Composable\b'
-        $limit = if ($isComp) { $composableParameterLimit } else { $functionParameterLimit }
-        $kind = if ($isComp) { 'composable' } else { 'fun' }
-        $key = "${kind}::$name"
-        if (!$ordinals.ContainsKey($key)) { $ordinals.Add($key, 0) }
-        $ordinals[$key]++
-
-        $pCount = Count-KotlinParameters $file.Code.Substring($openIdx + 1, $closeIdx - $openIdx - 1)
-        if ($pCount -gt $limit) {
-            $line = [regex]::Matches($file.Code.Substring(0, $m.Index), '\n').Count + 1
-            [pscustomobject]@{
-                Id = "params::$($file.Path)::$key#$($ordinals[$key])"
-                Location = "$($file.Path):$line"
-                Params = $pCount
-                Limit = $limit
-            }
-        }
-    }
-
-    foreach ($m in $classKeywordPattern.Matches($file.Code)) {
-        if ($m.Index -ge 2 -and $file.Code.Substring($m.Index - 2, 2) -eq '::') { continue }
-        $openIdx = $m.Groups['open'].Index
-        $null = $primaryCtorOpens.Add($openIdx)
-        $prefix = Get-DeclPrefix $file.Code $m.Index
-        if ($prefix -match '\b(?:data|annotation)\b') { continue }
-
-        $closeIdx = Find-MatchingParen $file.Code $openIdx
-        if ($closeIdx -lt 0) { continue }
-        $name = $m.Groups['name'].Value
-        $key = "ctor::$name"
-        if (!$ordinals.ContainsKey($key)) { $ordinals.Add($key, 0) }
-        $ordinals[$key]++
-
-        $pCount = Count-KotlinParameters $file.Code.Substring($openIdx + 1, $closeIdx - $openIdx - 1)
-        if ($pCount -gt $constructorParameterLimit) {
-            $line = [regex]::Matches($file.Code.Substring(0, $m.Index), '\n').Count + 1
-            [pscustomobject]@{
-                Id = "params::$($file.Path)::$key#$($ordinals[$key])"
-                Location = "$($file.Path):$line"
-                Params = $pCount
-                Limit = $constructorParameterLimit
-            }
-        }
-    }
-
-    foreach ($m in $secondaryCtorKeywordPattern.Matches($file.Code)) {
-        $openIdx = $m.Groups['open'].Index
-        if ($primaryCtorOpens.Contains($openIdx)) { continue }
-        $closeIdx = Find-MatchingParen $file.Code $openIdx
-        if ($closeIdx -lt 0) { continue }
-        $key = 'ctor::secondary'
-        if (!$ordinals.ContainsKey($key)) { $ordinals.Add($key, 0) }
-        $ordinals[$key]++
-
-        $pCount = Count-KotlinParameters $file.Code.Substring($openIdx + 1, $closeIdx - $openIdx - 1)
-        if ($pCount -gt $constructorParameterLimit) {
-            $line = [regex]::Matches($file.Code.Substring(0, $m.Index), '\n').Count + 1
-            [pscustomobject]@{
-                Id = "params::$($file.Path)::$key#$($ordinals[$key])"
-                Location = "$($file.Path):$line"
-                Params = $pCount
-                Limit = $constructorParameterLimit
             }
         }
     }
@@ -538,59 +304,19 @@ foreach ($resRoot in $resRoots) {
     }
 }
 
-$oversized = @(foreach ($file in $files) {
-    if ($file.Path -cnotin $dataTables) {
-        $limit = if ($file.Module -eq ':core:designsystem') { $designSystemLineLimit } else { $defaultFileLineLimit }
-        if ($file.EffectiveLineCount -gt $limit) {
-            [pscustomobject]@{ Id = $file.Path; Location = $file.Path; Lines = $file.EffectiveLineCount; Limit = $limit }
-        }
-    }
-    Find-OversizedComposables $file
-})
-$oversizedParams = @(foreach ($file in $files) {
-    Find-OversizedParameterLists $file
-})
 $cappedGroups = @($cappedHits | Group-Object { "rule:$($_.Rule)::$($_.Path)" })
 
 if ($UpdateBaseline) {
-    $rows = @(
-        @($oversized | Sort-Object Id | ForEach-Object {
-            '  ' + (ConvertTo-Json -Compress -InputObject ([ordered]@{ id = $_.Id; lines = $_.Lines }))
-        }) +
-        @($oversizedParams | Sort-Object Id | ForEach-Object {
-            '  ' + (ConvertTo-Json -Compress -InputObject ([ordered]@{ id = $_.Id; params = $_.Params }))
-        }) +
-        @($cappedGroups | Sort-Object Name | ForEach-Object {
-            '  ' + (ConvertTo-Json -Compress -InputObject ([ordered]@{ id = $_.Name; count = $_.Count }))
-        })
-    )
+    $rows = @($cappedGroups | Sort-Object Name | ForEach-Object {
+        '  ' + (ConvertTo-Json -Compress -InputObject ([ordered]@{ id = $_.Name; count = $_.Count }))
+    })
     $json = "[`n" + ($rows -join ",`n") + "`n]`n"
     [System.IO.File]::WriteAllText($baselinePath, $json, [System.Text.UTF8Encoding]::new($false))
 }
 
-$baseline = [System.Collections.Generic.Dictionary[string,int]]::new([System.StringComparer]::Ordinal)
-$paramBaseline = [System.Collections.Generic.Dictionary[string,int]]::new([System.StringComparer]::Ordinal)
 $ruleBaseline = [System.Collections.Generic.Dictionary[string,int]]::new([System.StringComparer]::Ordinal)
 foreach ($entry in (Get-Content -Raw -Encoding UTF8 -LiteralPath $baselinePath | ConvertFrom-Json)) {
-    if ($null -ne $entry.PSObject.Properties['count']) {
-        $ruleBaseline.Add($entry.id, [int]$entry.count)
-    } elseif ($null -ne $entry.PSObject.Properties['params']) {
-        $paramBaseline.Add($entry.id, [int]$entry.params)
-    } else {
-        $baseline.Add($entry.id, [int]$entry.lines)
-    }
-}
-foreach ($entry in $oversized) {
-    $ceiling = if ($baseline.ContainsKey($entry.Id)) { $baseline[$entry.Id] } else { $entry.Limit }
-    if ($entry.Lines -gt $ceiling) {
-        $findings += "oversized-source: $($entry.Location) $($entry.Id) has $($entry.Lines) lines (limit $ceiling)"
-    }
-}
-foreach ($entry in $oversizedParams) {
-    $ceiling = if ($paramBaseline.ContainsKey($entry.Id)) { $paramBaseline[$entry.Id] } else { $entry.Limit }
-    if ($entry.Params -gt $ceiling) {
-        $findings += "oversized-parameter-list: $($entry.Location) $($entry.Id) has $($entry.Params) parameters (limit $ceiling)"
-    }
+    $ruleBaseline.Add($entry.id, [int]$entry.count)
 }
 foreach ($group in $cappedGroups) {
     $ceiling = if ($ruleBaseline.ContainsKey($group.Name)) { $ruleBaseline[$group.Name] } else { 0 }

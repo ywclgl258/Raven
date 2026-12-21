@@ -1,6 +1,30 @@
 # Preserve source positions for retracing crash reports with the Release mapping.
 -keepattributes SourceFile,LineNumberTable
 
+# The ARM64 library binds this versioned entry point by its JNI symbol.
+-keep class com.raven.app.core.common.RustParsers {
+    private static native byte[] parseV1(int, byte[], long, int, boolean);
+}
+-keep class com.raven.app.core.network.NativeSiteExchange { *; }
+-keep class com.raven.app.core.network.NativePublicHttp { *; }
+-keep class com.raven.app.core.media.NativeMediaCommands { *; }
+-keep class com.raven.app.core.database.NativeRoomTransaction { *; }
+-keep class com.raven.app.core.media.cast.NativeLanHttp {
+    private static native long relayV1(com.raven.app.core.media.cast.LanCastByteSource, java.io.OutputStream, byte[], long, java.lang.Runnable);
+    private static native byte[] requestV1(byte[], byte[], java.lang.Runnable);
+    private static native byte[] exchangeV1(java.io.InputStream, java.io.OutputStream, byte[], byte[], java.lang.Runnable);
+}
+-keep interface com.raven.app.core.media.cast.LanCastByteSource {
+    int read(byte[], int, int);
+}
+-keep class com.raven.app.core.common.ResponseStreams {
+    private static native byte[] readV2(java.io.InputStream, long, int, java.lang.Runnable, boolean);
+    private static native long transferV1(java.io.InputStream, java.io.OutputStream, long, java.lang.Runnable, java.util.function.LongConsumer);
+}
+-keep class com.raven.app.core.common.ResponseLimitExceeded {
+    public <init>(java.lang.String);
+}
+
 # TraceReferences sees current plugin sources, not the older default constructors used by the pinned DEX.
 -keep,includedescriptorclasses class com.raven.app.core.model.SiteSectionSpec {
     public <init>(java.lang.String, java.lang.String, java.lang.String, java.lang.String,

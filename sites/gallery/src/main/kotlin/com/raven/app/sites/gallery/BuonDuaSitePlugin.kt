@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
@@ -53,6 +54,7 @@ private object BuonDuaRoutes : AlbumRoutes(
     override fun feedUrl(request: FeedRequest): String? {
         val query = request.query?.trim().orEmpty()
         if (request.scope !in descriptor.searchScopes) return null
+        request.rustGalleryUrl(203, base, request.section ?: "hot") { int(LIST_SIZE) }?.let { return it }
         val url = when {
             request.scope == SearchScope.TAG -> "$base/tag/${archiveSlug(query) ?: return null}"
             query.isNotBlank() -> "$base/?search=${HtmlUrlCleaner.encodeQueryParam(query)}"
@@ -96,11 +98,9 @@ private object BuonDuaRoutes : AlbumRoutes(
     }
 
     private fun tags(element: Element, selector: String): List<TagRef> =
-        element.select(selector).mapNotNull { link ->
-            val request = (resolve(link.absUrl("href")) as? ResolvedLink.Feed)?.request ?: return@mapNotNull null
-            val slug = request.query?.takeIf { request.scope == SearchScope.TAG } ?: return@mapNotNull null
-            TagRef(slug, link.text().ifBlank { slug }, "tag", requireFeedUrl(request))
-        }.distinctBy { it.slug }
+        tagLinks(element.select(selector).map { it.absUrl("href") to it.text() })
+
+    override fun metadata(refs: List<Pair<String, String>>) = ExtractedGalleryMetadata(tags = tagLinks(refs))
 
     override fun metadata(doc: Document) = ExtractedGalleryMetadata(
         tags = tags(doc, ".article-tags a[href]"),
@@ -138,41 +138,53 @@ private object BuonDuaRoutes : AlbumRoutes(
         return descriptor.publicMediaUrl(card.baseUri(), raw)
     }
 
-    override fun images(doc: Document): List<String> {
-        val actual = pageCount.find(doc.selectFirst("h1")?.text().orEmpty())?.groupValues?.get(1)?.toIntOrNull()
-        val uri = descriptor.pageUriOrNull(doc.location())
+    override fun validateHeading(heading: String, location: String) {
+        val actual = pageCount.find(heading)?.groupValues?.get(1)?.toIntOrNull()
+        val uri = descriptor.pageUriOrNull(location)
         val requested = uri?.let { GalleryUrlUtils.queryParameter(it, "page")?.toIntOrNull()
             ?: GalleryUrlUtils.queryParameter(it, "start")?.toIntOrNull()?.plus(1) } ?: 1
         if (actual != null && requested != actual) {
             throw SiteException.ParseError("图集分页返回的页码不符", descriptor.id)
         }
-        return super.images(doc)
     }
 
     // A complete 20-photo block and matching totals allow the reader to open large albums immediately.
-    override fun indexedPages(doc: Document, canonical: String, first: List<String>): List<GalleryPage>? {
-        val heading = doc.selectFirst("h1")?.text() ?: return null
-        val total = photoCount.find(heading)?.groupValues?.get(1)?.toIntOrNull() ?: return null
-        val blocks = pageCount.find(heading)?.groupValues?.get(2)?.toIntOrNull() ?: return null
-        if (first.size != ARTICLE_SIZE || total !in (ARTICLE_SIZE + 1)..10_000 ||
-            (total - 1) / ARTICLE_SIZE + 1 != blocks
-        ) return null
+    override fun indexedPages(doc: AlbumDocument, canonical: String, first: List<String>): List<GalleryPage>? {
+        val heading = doc.heading.takeIf { it.isNotBlank() } ?: return null
+        val sizes = RustParsers.request(216, {
+            text(heading)
+            int(ARTICLE_SIZE)
+            int(first.size)
+        }) {
+            buildList {
+                while (hasRemaining()) add(int().also { require(it in 1..ARTICLE_SIZE) })
+            }
+        } ?: articleSizes(heading, first.size)
+        if (sizes.isNullOrEmpty()) return null
         val second = appendPageQuery(canonical, 2)
-        if (doc.select("a[href]").none { it.absUrl("href").substringBefore('#') == second }) return null
-        val sizes = List(blocks) { (total - it * ARTICLE_SIZE).coerceAtMost(ARTICLE_SIZE) }
+        if (doc.links.none { it.substringBefore('#') == second }) return null
         return PhotoPageAddress.buildPages(sizes, { appendPageQuery(canonical, it) }, mapOf(1 to first))
     }
 
-    override fun pageUrls(doc: Document, canonical: String): List<String> {
-        val pages = doc.select("a[href]").eachAttr("abs:href").mapNotNull { url ->
+    private fun articleSizes(heading: String, firstSize: Int): List<Int>? {
+        val total = photoCount.find(heading)?.groupValues?.get(1)?.toIntOrNull() ?: return null
+        val blocks = pageCount.find(heading)?.groupValues?.get(2)?.toIntOrNull() ?: return null
+        if (firstSize != ARTICLE_SIZE || total !in (ARTICLE_SIZE + 1)..10_000 ||
+            (total - 1) / ARTICLE_SIZE + 1 != blocks
+        ) return null
+        return List(blocks) { (total - it * ARTICLE_SIZE).coerceAtMost(ARTICLE_SIZE) }
+    }
+
+    override fun pageUrls(doc: AlbumDocument, canonical: String): List<String> {
+        val pages = doc.links.mapNotNull { url ->
             if (album(url)?.canonicalUrl != canonical) return@mapNotNull null
             val uri = descriptor.pageUriOrNull(url) ?: return@mapNotNull null
             val page = GalleryUrlUtils.queryParameter(uri, "page")?.toIntOrNull()
             val start = GalleryUrlUtils.queryParameter(uri, "start")?.toIntOrNull()
             page ?: start?.takeIf { it in 1 until Int.MAX_VALUE }?.plus(1)
         }
-        val count = pageCount.find(doc.select("h1, h2, title").text())?.groupValues?.get(2)?.toIntOrNull()
-        val useStart = doc.select("a[href*='start=']").any { album(it.absUrl("href"))?.canonicalUrl == canonical }
+        val count = pageCount.find(doc.headings)?.groupValues?.get(2)?.toIntOrNull()
+        val useStart = doc.links.any { it.contains("start=", ignoreCase = true) && album(it)?.canonicalUrl == canonical }
         return checkedPages(count ?: pages.maxOrNull() ?: 1) { pageUrl(canonical, it, useStart) }
     }
 

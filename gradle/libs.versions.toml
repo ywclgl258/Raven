@@ -1,6 +1,7 @@
 [versions]
 # Core Toolchain
 agp = "9.5.3"
+rustNdk = "28.2.13676358"
 kotlin = "2.4.21"
 ksp = "2.3.14"
 

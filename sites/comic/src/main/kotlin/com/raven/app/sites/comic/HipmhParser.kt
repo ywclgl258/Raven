@@ -1,9 +1,12 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
@@ -38,6 +41,78 @@ internal class HipmhParser(
         val related: List<MediaItem>,
     )
 
+    enum class Listing(val operation: Int) {
+        CATALOG(354), SEARCH(355), KEYWORD(356),
+    }
+
+    /** Decode a complete page before committing it. Missing fields or a mismatched page
+     * use the existing parser so the endpoint's precise errors stay intact. */
+    fun rustListing(body: String, page: Int, title: String, source: Listing): FeedPage? =
+        RustParsers.parseText(source.operation, body) {
+            val reportedPage = int()
+            val totalPages = int().takeIf { it >= 0 } ?: page.takeUnless { source == Listing.SEARCH }
+            val total = int().takeIf { it >= 0 }
+            val hasMore = int().takeIf { it >= 0 }?.let { it == 1 }
+            val rawCount = int()
+            val items = buildList {
+                while (hasRemaining()) {
+                    val mid = text()
+                    val name = text()
+                    val cover = text()
+                    val date = text().ifEmpty { null }
+                    val views = long().takeIf { it > 0 }
+                    val likes = long().takeIf { it > 0 }
+                    var author: AuthorRef? = null
+                    repeat(int()) {
+                        val candidate = HtmlUrlCleaner.cleanText(text())
+                        if (author == null && candidate.isNotBlank()) author = AuthorRef(id = candidate, name = candidate)
+                    }
+                    val tags = buildList {
+                        val seen = hashSetOf<String>()
+                        repeat(int()) {
+                            val slug = text()
+                            val label = HtmlUrlCleaner.cleanText(text())
+                            if (label.isNotEmpty() && seen.add(slug.lowercase())) add(TagRef(slug, label))
+                        }
+                    }
+                    if (validHipSlug(mid)) add(MediaItem(
+                        siteId = SiteId.HIPMH,
+                        id = mid,
+                        url = "${descriptor.baseUrl}/works/$mid",
+                        kind = MediaKind.SERIAL_COMIC,
+                        title = HtmlUrlCleaner.cleanText(name),
+                        coverUrl = normalizeCoverUrl(cover),
+                        dateLabel = date,
+                        views = views,
+                        likes = likes,
+                        author = author,
+                        tags = tags,
+                    ))
+                }
+            }
+            if (source == Listing.CATALOG) {
+                if (reportedPage >= 0 && reportedPage != page) {
+                    throw SiteException.ParseError("嬉皮漫畫返回的页码不符", SiteId.HIPMH)
+                }
+                if (rawCount == 0) return@parseText FeedPage(emptyList(), title = title)
+                if (items.isEmpty()) throw SiteException.ParseError("嬉皮漫畫列表结构不可识别", SiteId.HIPMH)
+            }
+            val more = when {
+                source == Listing.KEYWORD && items.isEmpty() -> false
+                totalPages != null -> page < totalPages
+                hasMore != null -> hasMore
+                else -> items.size >= HipmhSitePlugin.SEARCH_PAGE_SIZE
+            }
+            FeedPage(
+                items = items,
+                nextPage = if (more) page + 1 else null,
+                hasMore = more,
+                totalCount = total,
+                totalPages = totalPages,
+                title = title,
+            )
+        }
+
     fun parseMangaSummary(obj: JsonObject) = summary(obj, obj.safeString("mid"))
 
     fun parseSearchMangaSummary(obj: JsonObject) = summary(obj, obj.safeString("id").ifBlank { obj.safeString("mid") })
@@ -63,6 +138,39 @@ internal class HipmhParser(
             tags = parseListingTags(obj),
         )
     }
+
+    fun parseWorkDetail(html: String, canonical: String, mid: String): ParsedWorkDetail =
+        RustParsers.parseText(371, html) {
+            val title = text()
+            val cover = normalizeCoverUrl(text())
+            val status = text().ifBlank { null }
+            val configMid = text().ifBlank { null }
+            val anchor = org.jsoup.nodes.Element("a").apply { setBaseUri(canonical) }
+            fun href(raw: String): String = ComicUrl.parseStrictHttps(anchor.attr("href", raw).absUrl("href"))
+                ?.takeIf { descriptor.matchesHost(it.host) }?.toString().orEmpty()
+            fun sizeField(): Int = int().also { require(it in 0..html.length) }
+            val authors = buildList<AuthorRef> {
+                repeat(sizeField()) {
+                    val name = HtmlUrlCleaner.cleanText(text())
+                    val url = href(text())
+                    if (name.isNotBlank()) add(AuthorRef(id = name, name = name, url = url))
+                }
+            }.distinctBy { it.name }
+            val tags = buildList<TagRef> {
+                repeat(sizeField()) {
+                    val label = HtmlUrlCleaner.cleanText(text()).removePrefix("#").trim()
+                    val url = href(text())
+                    if (label.isNotBlank()) add(TagRef(slug = label, label = label, url = url))
+                }
+            }.distinctBy { it.label }
+            fun textList() = buildList<String> {
+                repeat(sizeField()) { HtmlUrlCleaner.cleanText(text()).takeIf { it.isNotBlank() }?.let(::add) }
+            }
+            val aliases = textList()
+            val info = textList().joinToString("\n\n")
+            val related = readRelated(mid)
+            workDetail(title, cover, authors, tags, aliases, status, info, configMid, related)
+        } ?: parseWorkDetail(org.jsoup.Jsoup.parse(html, canonical), mid)
 
     fun parseWorkDetail(doc: Document, mid: String): ParsedWorkDetail {
         val title = doc.selectFirst("meta[property=og:title]")?.attr("content")
@@ -99,16 +207,26 @@ internal class HipmhParser(
             doc.select("a[href=/completed][title=完結], a[href=/status/completed][title=完結]").isNotEmpty() -> "已完結"
             else -> null
         }
+        val infoText = doc.select("#d-info-content p")
+            .map { HtmlUrlCleaner.cleanText(it.text()) }
+            .filter { it.isNotBlank() }
+            .joinToString("\n\n")
+        val configMid = doc.selectFirst("#chapters-config[data-mid]")?.attr("data-mid")
+            ?.trim()?.takeIf { it.isNotBlank() }
+        val related = parseRelatedWorks(doc, mid)
+        return workDetail(title, cover, authors, tags, altTitles, statusLabel, infoText, configMid, related)
+    }
+
+    private fun workDetail(
+        title: String, cover: String, authors: List<AuthorRef>, tags: List<TagRef>, altTitles: List<String>,
+        statusLabel: String?, infoText: String, configMid: String?, related: List<MediaItem>,
+    ): ParsedWorkDetail {
         val categories = if (!statusLabel.isNullOrBlank()) {
             val state = if (statusLabel == "連載中") "ongoing" else "completed"
             listOf(TagRef(statusLabel, statusLabel, "status", "${descriptor.baseUrl}/status/$state"))
         } else {
             emptyList()
         }
-        val infoText = doc.select("#d-info-content p")
-            .map { HtmlUrlCleaner.cleanText(it.text()) }
-            .filter { it.isNotBlank() }
-            .joinToString("\n\n")
         val description = buildString {
             if (!statusLabel.isNullOrBlank()) append(statusLabel)
             if (altTitles.isNotEmpty()) {
@@ -120,9 +238,6 @@ internal class HipmhParser(
                 append(infoText)
             }
         }
-        val configMid = doc.selectFirst("#chapters-config[data-mid]")?.attr("data-mid")
-            ?.trim()?.takeIf { it.isNotBlank() }
-        val related = parseRelatedWorks(doc, mid)
         return ParsedWorkDetail(
             title = HtmlUrlCleaner.cleanText(title),
             coverUrl = cover,
@@ -134,6 +249,45 @@ internal class HipmhParser(
             configMid = configMid,
             related = related,
         )
+    }
+
+    private fun RustParsers.Frame.readRelated(mid: String) = buildList<MediaItem> {
+        while (hasRemaining()) relatedItem(mid, text(), text(), text())?.let(::add)
+    }.distinctBy { it.id }
+
+    sealed interface Archive {
+        data class Api(val id: Int, val title: String) : Archive
+        data class Author(val items: List<MediaItem>, val links: List<String>) : Archive
+    }
+
+    fun parseArchive(html: String, url: String, kind: String, page: Int): Archive {
+        RustParsers.request<Archive>(391, {
+            text(kind)
+            text(html)
+        }) {
+            val id = int()
+            if (id > 0) return@request Archive.Api(id, text())
+            require(kind == "author" && id == 0)
+            val anchor = org.jsoup.nodes.Element("a").apply { setBaseUri(url) }
+            val links = buildList {
+                repeat(int().also { require(it >= 0) }) {
+                    add(anchor.attr("href", text()).absUrl("href"))
+                }
+            }
+            Archive.Author(readRelated("").also { require(it.isNotEmpty()) }, links)
+        }?.let { return it }
+        val doc = org.jsoup.Jsoup.parse(html, url)
+        val container = doc.selectFirst("#manga-list-container")
+        if (kind == "author" && container == null) {
+            val items = parseRelatedWorks(doc, "", authorPage = true)
+            if (items.isEmpty() && (page != 1 || !looksLikeArchiveEmpty(doc))) {
+                throw SiteException.ParseError("未找到作者作品列表", descriptor.id)
+            }
+            return Archive.Author(items, doc.select("a[href*='page=']").map { it.absUrl("href") })
+        }
+        val id = container?.attr("data-$kind-id")?.toIntOrNull()?.takeIf { it > 0 }
+            ?: throw SiteException.ParseError("嬉皮漫畫页面缺少对应的分类编号", descriptor.id)
+        return Archive.Api(id, container.attr("data-page-title"))
     }
 
     /** Author archives with no works render an empty list container / "暫無作品" copy. */
@@ -150,35 +304,32 @@ internal class HipmhParser(
     }
 
     fun parseRelatedWorks(doc: Document, selfMid: String, authorPage: Boolean = false): List<MediaItem> {
-        val seen = LinkedHashMap<String, MediaItem>()
         val selector = if (authorPage) "a.manga-card-link[href^=/works/]" else "a[href^=/works/]"
-        doc.select(selector).forEach { anchor ->
+        return doc.select(selector).mapNotNull { anchor ->
             val href = anchor.attr("href").trim()
-            val slug = href.removePrefix("/works/").substringBefore('?').substringBefore('#').trim('/')
-            if (!validHipSlug(HtmlUrlCleaner.decodePathSegment(slug)) || slug == selfMid) return@forEach
             val container = anchor.closest("a.manga-card-link, article, li, .comic-card, .manga-item, .work-card, div") ?: anchor
-            val title = HtmlUrlCleaner.cleanText(
-                anchor.attr("title")
-                    .ifBlank { container.selectFirst("h3, h4, .title, .name")?.text().orEmpty() }
-                    .ifBlank { anchor.text() },
-            )
-            if (title.isBlank()) return@forEach
+            val title = anchor.attr("title")
+                .ifBlank { container.selectFirst("h3, h4, .title, .name")?.text().orEmpty() }
+                .ifBlank { anchor.text() }
             val rawCover = container.selectFirst("img")?.let { img ->
                 img.attr("data-src").ifBlank { img.attr("src") }
             }.orEmpty()
-            seen.putIfAbsent(
-                slug,
-                MediaItem(
-                    siteId = SiteId.HIPMH,
-                    id = slug,
-                    url = "${descriptor.baseUrl}/works/$slug",
-                    kind = MediaKind.SERIAL_COMIC,
-                    title = title,
-                    coverUrl = normalizeCoverUrl(rawCover),
-                ),
-            )
-        }
-        return seen.values.toList()
+            relatedItem(selfMid, href, title, rawCover)
+        }.distinctBy { it.id }
+    }
+
+    private fun relatedItem(selfMid: String, href: String, name: String, rawCover: String): MediaItem? {
+        val slug = href.trim().removePrefix("/works/").substringBefore('?').substringBefore('#').trim('/')
+        if (!validHipSlug(HtmlUrlCleaner.decodePathSegment(slug)) || slug == selfMid) return null
+        val title = HtmlUrlCleaner.cleanText(name).ifBlank { return null }
+        return MediaItem(
+            siteId = SiteId.HIPMH,
+            id = slug,
+            url = "${descriptor.baseUrl}/works/$slug",
+            kind = MediaKind.SERIAL_COMIC,
+            title = title,
+            coverUrl = normalizeCoverUrl(rawCover),
+        )
     }
 
     fun normalizeCoverUrl(raw: String): String {

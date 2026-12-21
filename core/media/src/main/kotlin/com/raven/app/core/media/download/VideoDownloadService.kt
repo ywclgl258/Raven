@@ -9,8 +9,10 @@ import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadService
 import androidx.media3.exoplayer.scheduler.PlatformScheduler
 import androidx.media3.exoplayer.scheduler.Scheduler
+import com.raven.app.core.media.MediaEffect.*
+import com.raven.app.core.media.MediaEvent
 import com.raven.app.core.media.R
-import kotlin.math.roundToInt
+import com.raven.app.core.media.driveMedia
 import org.koin.core.context.GlobalContext
 
 /**
@@ -35,7 +37,10 @@ class VideoDownloadService : DownloadService(
             withDownloadFallback("VideoDownloadService", "Unable to pause video downloads from notification", Unit) {
                 engine.pauseAll()
                 val hasActive = engine.manager.currentDownloads.any(Download::keepsProgressPolling)
-                if (!hasActive) stopSelf(startId)
+                driveMedia(MediaEvent.VIDEO_PAUSED, if (hasActive) 1 else 0) { effect ->
+                    check(effect == STOP_LATEST)
+                    stopSelf(startId)
+                }
             }
             return START_NOT_STICKY
         }
@@ -47,34 +52,35 @@ class VideoDownloadService : DownloadService(
         notMetRequirements: Int,
     ): Notification {
         DownloadNotifications.ensureChannels(this)
-        val primary = downloads.firstOrNull { it.state == Download.STATE_DOWNLOADING }
-            ?: downloads.firstOrNull()
-        val activeCount = downloads.count(Download::keepsProgressPolling)
-        val privacySensitive = DownloadNotifications.isEffectiveNotificationPrivacySensitive(
-            privacySensitive = engine.isNotificationPrivacySensitive(),
-            launcherDisguised = DownloadNotifications.isLauncherDisguised(this),
-        )
-        val title = if (privacySensitive) "" else primary?.let { engine.decodeMeta(it)?.title }.orEmpty()
+        val transfers = downloads.map(Download::captureTransfer)
+        val plan = transfers.takeIf { it.isNotEmpty() }?.transferPlan()
         val waitingForNetwork = notMetRequirements != 0
-        val fraction = primary?.let {
-            DownloadProgressPresentation.videoFraction(
-                percentDownloaded = it.percentDownloaded,
-                bytesDownloaded = it.bytesDownloaded,
-                contentLength = it.contentLength,
-                isCompleted = it.state == Download.STATE_COMPLETED,
-            )
-        } ?: 0f
-        val statusText = if (privacySensitive) "正在处理离线下载" else primary?.let {
-            DownloadProgressPresentation.videoText(
-                title = title,
-                percentDownloaded = it.percentDownloaded,
-                bytesDownloaded = it.bytesDownloaded,
-                contentLength = it.contentLength,
-                waitingForNetwork = waitingForNetwork,
-            )
-        } ?: "正在准备视频下载任务"
-        val channelTitle = if (!privacySensitive && activeCount > 1) {
-            "${getString(R.string.raven_video_download_channel)}（$activeCount 个任务）"
+        val notice = DownloadNotice.resolve(
+            sensitive = engine.isNotificationPrivacySensitive(),
+            disguised = DownloadNotifications.isLauncherDisguised(this),
+            activeCount = plan?.activeCount ?: 0,
+            indeterminate = waitingForNetwork || plan == null || plan.fraction <= 0f,
+            progress = plan?.barPercent ?: 0,
+            max = 100,
+        )
+        val privacySensitive = notice.redacted
+        val statusText = when {
+            privacySensitive -> "正在处理离线下载"
+            plan == null -> "正在准备视频下载任务"
+            else -> {
+                val primary = transfers[plan.primary]
+                DownloadProgressPresentation.videoText(
+                    title = engine.decodeMeta(downloads[plan.primary])?.title.orEmpty(),
+                    percentDownloaded = primary.percent,
+                    bytesDownloaded = plan.downloadedBytes,
+                    contentLength = primary.length,
+                    waitingForNetwork = waitingForNetwork,
+                    computedPercent = plan.displayPercent,
+                )
+            }
+        }
+        val channelTitle = if (notice.visibleCount > 0) {
+            "${getString(R.string.raven_video_download_channel)}（${notice.visibleCount} 个任务）"
         } else {
             getString(R.string.raven_video_download_channel)
         }
@@ -82,7 +88,7 @@ class VideoDownloadService : DownloadService(
             context = this,
             requestCode = FOREGROUND_NOTIFICATION_ID,
         )
-        val pauseIntent = if (DownloadNotifications.shouldAttachPauseAction(activeCount)) {
+        val pauseIntent = if (notice.allowPause) {
             DownloadNotifications.buildPauseServicePendingIntent(
                 context = this,
                 serviceClass = VideoDownloadService::class.java,
@@ -92,8 +98,6 @@ class VideoDownloadService : DownloadService(
         } else {
             null
         }
-        val determinate = !privacySensitive && !waitingForNetwork && fraction > 0f
-        val progressPercent = (fraction * 100f).roundToInt().coerceIn(0, 100)
         return DownloadNotifications.buildOngoingDownloadNotification(
             context = this,
             request = OngoingDownloadNotificationRequest(
@@ -101,9 +105,9 @@ class VideoDownloadService : DownloadService(
                 title = channelTitle,
                 contentText = statusText,
                 contentIntent = contentIntent,
-                progress = if (determinate) progressPercent else 0,
-                max = if (determinate) 100 else 0,
-                indeterminate = !determinate,
+                progress = notice.progress,
+                max = notice.max,
+                indeterminate = notice.indeterminate,
                 privacySensitive = privacySensitive,
                 pausePendingIntent = pauseIntent,
                 smallIconRes = R.drawable.ic_raven_notification_download,
@@ -112,10 +116,15 @@ class VideoDownloadService : DownloadService(
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        withDownloadFallback("VideoDownloadService", "Unable to pause timed-out video downloads", Unit) {
-            engine.pauseAllForTimeout()
+        driveMedia(MediaEvent.VIDEO_TIMEOUT) { effect ->
+            when (effect) {
+                PAUSE_TIMEOUT -> withDownloadFallback("VideoDownloadService", "Unable to pause timed-out video downloads", Unit) {
+                    engine.pauseAllForTimeout()
+                }
+                STOP_SERVICE -> stopSelf()
+                else -> error("Unexpected video service operation $effect")
+            }
         }
-        stopSelf()
     }
 
     companion object {

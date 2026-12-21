@@ -1,0 +1,364 @@
+use crate::{put_int, put_text, wire::Reader, MAX_BYTES};
+use regex::Regex;
+use std::{collections::HashSet, sync::LazyLock};
+
+fn score(descriptor: &str) -> f64 {
+    static SIZE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^([0-9]+)[wW]$|^([0-9]+(?:\.[0-9]+)?)[xX]$").unwrap());
+    let Some(size) = SIZE.captures(descriptor) else {
+        return 1.;
+    };
+    if let Some(width) = size.get(1) {
+        width.as_str().parse().unwrap_or(1.)
+    } else {
+        size[2].parse::<f64>().unwrap_or(0.001) * 1000.
+    }
+}
+
+/// Rank raw candidates, keeping equal sizes stable. The caller resolves URLs and
+/// may reject an invalid higher-ranked candidate without losing the next one.
+pub(super) fn ranked_srcset(mut source: &str) -> Option<Vec<(&str, f64)>> {
+    let mut urls = Vec::new();
+    loop {
+        source = source.trim_start_matches(|c: char| c == ',' || c.is_whitespace());
+        if source.is_empty() {
+            break;
+        }
+        let end = source.find(char::is_whitespace).unwrap_or(source.len());
+        let (token, tail) = source.split_at(end);
+        source = tail;
+        let (url, weight) = if token.ends_with(',') {
+            (token.trim_end_matches(','), 1.)
+        } else {
+            let (descriptor, rest) = source.split_once(',').unwrap_or((source, ""));
+            source = rest;
+            (token, score(descriptor.trim()))
+        };
+        if urls.len() == 65536 {
+            return None;
+        }
+        urls.push((url, weight));
+    }
+    urls.sort_by(|a, b| b.1.total_cmp(&a.1));
+    Some(urls)
+}
+
+pub(super) fn srcset(source: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    for (url, _) in ranked_srcset(source)? {
+        put_text(&mut out, url);
+    }
+    Some(out)
+}
+
+// Only decode the JSON-compatible flight strings. For other JS escapes the JVM
+// fallback implements the same non-JSON handling as the existing site DSL.
+fn flight(mut source: &str) -> Option<String> {
+    let mut parts = String::new();
+    while let Some((_, tail)) = source.split_once("self.__next_f.push([1,") {
+        source = tail.trim_start();
+        if !source.starts_with('"') {
+            continue;
+        }
+        let mut chunk = serde_json::Deserializer::from_str(source).into_iter::<String>();
+        parts.push_str(&chunk.next()?.ok()?);
+        source = &source[chunk.byte_offset()..];
+    }
+    Some(parts)
+}
+
+fn array<'a>(mut source: &'a str, key: &str) -> Option<&'a str> {
+    while let Some((_, tail)) = source.split_once(key) {
+        source = tail.trim_start_matches(|c: char| c == ':' || c.is_whitespace());
+        let Some(body) = source.strip_prefix('[') else {
+            continue;
+        };
+        let mut depth = 1;
+        for (i, b) in body.bytes().enumerate() {
+            match b {
+                b'[' => depth += 1,
+                b']' if depth == 1 => return Some(&body[..i]),
+                b']' => depth -= 1,
+                _ => {}
+            }
+        }
+        return None;
+    }
+    None
+}
+
+pub(super) fn epic_uuids(source: &str) -> Option<Vec<u8>> {
+    const UUID: &str = r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}";
+    static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?i){UUID}")).unwrap());
+    static URL: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(&format!(
+            r"(?i)https?://static\.galleryepic\.xyz/image/{UUID}"
+        ))
+        .unwrap()
+    });
+    let decoded = flight(source)?;
+    let images = array(&decoded, "\"images\"")
+        .or_else(|| array(source, "\\\"images\\\""))
+        .or_else(|| array(source, "\"images\""));
+    let (pattern, text) = images.map_or((&*URL, source), |body| (&*ID, body));
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for item in pattern.find_iter(text) {
+        let id = item.as_str().rsplit('/').next()?.to_ascii_lowercase();
+        if !seen.contains(&id) {
+            put_text(&mut out, &id);
+            seen.insert(id);
+        }
+    }
+    Some(out)
+}
+
+pub(super) fn coswives(source: &str) -> Option<Vec<u8>> {
+    let decoded = flight(source)?;
+    let (tail, raw) = match decoded.split_once("\"imagesArray\"") {
+        Some((_, array)) => (array, false),
+        None => (source.split_once("imagesArray")?.1, true),
+    };
+    let body = &tail[tail.find('[')?..];
+    // Non-JSON strings and raw arrays with an additional JS escaping layer
+    // require the full JS decoder in the compatibility path.
+    let mut parser = serde_json::Deserializer::from_str(body).into_iter::<Vec<String>>();
+    let images = parser.next()?.ok()?;
+    if raw && body[..parser.byte_offset()].contains('\\') {
+        return None;
+    }
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for image in images {
+        if image.contains(['"', '\\']) || image.is_empty() {
+            return None;
+        }
+        if !seen.contains(&image) {
+            put_text(&mut out, &image);
+            seen.insert(image);
+        }
+    }
+    Some(out)
+}
+
+pub(super) fn page_table(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut index = 0;
+    let page_count = r.count()?;
+    if page_count == 0 {
+        return None;
+    }
+    for page in 1..=page_count {
+        let count = usize::try_from(r.int()?).ok()?;
+        let url = r.text()?;
+        // Validate the expansion before iterating untrusted remote page counts.
+        if count == 0 || count > (MAX_BYTES - out.len()) / (url.len() + 45) {
+            return None;
+        }
+        for offset in 0..count {
+            index += 1;
+            put_int(&mut out, page as i32);
+            put_int(&mut out, offset as i32);
+            put_text(&mut out, &format!("{url}#{index}-{page}-{offset}"));
+        }
+    }
+    r.finish()?;
+    Some(out)
+}
+
+pub(super) fn decode_page(fragment: &str) -> Option<Vec<u8>> {
+    let mut parts = fragment.split('-');
+    let mut out = Vec::new();
+    for minimum in [1, 1, 0] {
+        let token = parts.next()?;
+        if !token.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let value = token.parse::<i32>().ok()?;
+        if value < minimum {
+            return None;
+        }
+        put_int(&mut out, value);
+    }
+    parts.next().is_none().then_some(out)
+}
+
+fn non_content(host: &str, path: &str, blocked: &[&str]) -> bool {
+    static AD: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+        r"(?i)\.(?:svg|ico)(?:$|[?#])|",
+        r"(?:^|/)(?:wp-includes|themes|plugins|emoji|smilies|favicon|ads|advert|banner|banners)/|",
+        r"(?:^|[/_.-])(?:site-logo|favicon|spacer|blank|pixel|1x1|doubleclick|adsense)(?:[/_.-]|\.[a-z0-9]+$)|",
+        r"(?:^|/)(?:logo|avatar|banner|icon)(?:[_-](?:author|site|ad|ads|small|thumb|header|footer|\d+))*\.[a-z0-9]+$"
+    )).unwrap()
+    });
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    blocked
+        .iter()
+        .any(|name| host == *name || host.strip_suffix(name).is_some_and(|p| p.ends_with('.')))
+        || AD.is_match(path)
+}
+
+/// Each group is a single DOM element with candidates in source-priority order.
+/// Duplicate originals suppress the group; a duplicate is never replaced by a
+/// lower-priority thumbnail.
+pub(super) fn dom_selection(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    let allowed_count = r.count()?;
+    if allowed_count > 64 {
+        return None;
+    }
+    let allowed = (0..allowed_count)
+        .map(|_| r.text().map(str::to_ascii_lowercase))
+        .collect::<Option<Vec<_>>>()?;
+    let blocked = r.strings()?;
+    if blocked.len() > 64 {
+        return None;
+    }
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for _ in 0..r.count()? {
+        let mut choice = None;
+        for position in 0..r.count()? {
+            let url = r.text()?;
+            if url.is_empty() {
+                continue;
+            }
+            let host = r.text()?;
+            let path = r.text()?;
+            if choice.is_some() || non_content(host, path, &blocked) {
+                continue;
+            }
+            if !allowed.is_empty() {
+                let lower = url.to_ascii_lowercase();
+                if !allowed.iter().any(|part| lower.contains(part)) {
+                    continue;
+                }
+            }
+            choice = Some(if seen.insert(url) {
+                position as i32
+            } else {
+                -1
+            });
+        }
+        put_int(&mut out, choice.unwrap_or(-1));
+    }
+    r.finish()?;
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{gallery::run, wire::Reader};
+
+    #[test]
+    fn gallery_selection_omits_bad_hosts_ads_and_duplicate_groups() {
+        use crate::{put_int, put_text};
+        let mut body = Vec::new();
+        put_int(&mut body, 1);
+        put_text(&mut body, "/Uploads/");
+        put_int(&mut body, 1);
+        put_text(&mut body, "gravatar.com");
+        put_int(&mut body, 3);
+        for row in [
+            vec!["/a.jpg", "/uploads/pixel.png", "/uploads/1.jpg"],
+            vec!["/uploads/1.jpg", "/uploads/1-small.jpg"],
+            vec![
+                "/uploads/icon_32.jpg",
+                "/uploads/x.svg",
+                "/uploads/blocked.jpg",
+            ],
+        ] {
+            put_int(&mut body, row.len() as i32);
+            for path in row {
+                let host = if path.ends_with("blocked.jpg") {
+                    "a.gravatar.com."
+                } else {
+                    "test.invalid"
+                };
+                put_text(&mut body, &format!("https://{host}{path}"));
+                put_text(&mut body, host);
+                put_text(&mut body, path);
+            }
+        }
+        let bytes = run(218, &body).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!([r.int(), r.int(), r.int()], [Some(2), Some(-1), Some(-1)]);
+        body.pop();
+        assert!(run(218, &body).is_none());
+    }
+
+    #[test]
+    fn repeated_coswives_images_keep_their_first_position() {
+        let raw =
+            r#"self.__next_f.push([1,"{\"imagesArray\":[\"test]a\",\"testb\",\"test]a\"]}"])"#;
+        assert_eq!(result(209, raw), ["test]a", "testb"]);
+        assert!(run(209, br#""imagesArray":[42]"#).is_none());
+    }
+
+    #[test]
+    fn uneven_page_table_roundtrip_and_invalid_expansion() {
+        use crate::{put_int, put_text};
+        let mut args = Vec::new();
+        put_int(&mut args, 3);
+        for (size, url) in [(2, "a"), (1, "b"), (3, "c")] {
+            put_int(&mut args, size);
+            put_text(&mut args, url);
+        }
+        let data = run(210, &args).unwrap();
+        let mut frame = Reader(&data);
+        for (index, expected) in [
+            "a#1-1-0", "a#2-1-1", "b#3-2-0", "c#4-3-0", "c#5-3-1", "c#6-3-2",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let (page, offset) = (frame.int().unwrap(), frame.int().unwrap());
+            assert_eq!(frame.text(), Some(*expected));
+            let decoded = run(211, &expected.as_bytes()[2..]).unwrap();
+            let mut coords = Reader(&decoded);
+            assert_eq!(coords.int(), Some(index as i32 + 1));
+            assert_eq!(coords.int(), Some(page));
+            assert_eq!(coords.int(), Some(offset));
+        }
+        assert_eq!(frame.finish(), Some(()));
+        args[4..8].copy_from_slice(&i32::MAX.to_be_bytes());
+        assert!(run(210, &args).is_none());
+        for bad in ["1-1--1", "0-1-1", "+1-2-1", "1-2-1-1", "1-1-2147483648"] {
+            assert!(run(211, bad.as_bytes()).is_none());
+        }
+    }
+
+    fn result(kind: i32, source: &str) -> Vec<String> {
+        let data = run(kind, source.as_bytes()).unwrap();
+        let mut frame = Reader(&data);
+        let mut items = Vec::new();
+        while !frame.0.is_empty() {
+            items.push(frame.text().unwrap().to_owned());
+        }
+        items
+    }
+
+    #[test]
+    fn srcset_compares_density_and_width_with_stable_ties() {
+        assert_eq!(
+            result(207, "a, b?q=1,2 1200W, c 1.2x, data:x,y 2X, d 3.xx, e"),
+            ["data:x,y", "b?q=1,2", "c", "a", "d", "e"]
+        );
+    }
+
+    #[test]
+    fn epic_reassembles_chunks_before_matching_nested_arrays() {
+        let raw = r#"self.__next_f.push([1,"\"ima"])self.__next_f.push([1,"ges\":[[\"ABCDABCD-1111-2222-3333-ABCDABCDABCD\"],\"abcdabcd-1111-2222-3333-abcdabcdabcd\"]"])"#;
+        assert_eq!(result(208, raw), ["abcdabcd-1111-2222-3333-abcdabcdabcd"]);
+        assert!(run(208, br#"self.__next_f.push([1,"\x5d"])"#).is_none());
+    }
+
+    #[test]
+    fn epic_uses_only_approved_host_if_no_array() {
+        let id = "11111111-1111-2222-3333-444444444444";
+        let fallback = format!("https://static.galleryepic.xyz/image/{id}");
+        assert_eq!(result(208, &fallback), [id]);
+        assert!(result(208, &fallback.replace(".xyz", ".invalid")).is_empty());
+        assert!(result(208, &format!(r#""images":[] {fallback}"#)).is_empty());
+    }
+}

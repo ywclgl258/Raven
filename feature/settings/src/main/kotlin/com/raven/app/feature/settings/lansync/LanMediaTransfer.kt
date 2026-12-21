@@ -1,11 +1,13 @@
 package com.raven.app.feature.settings.lansync
 
+import com.raven.app.core.common.ResponseStreams
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.SiteId
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.security.DigestInputStream
 import java.security.MessageDigest
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -186,14 +188,9 @@ internal fun String.isSha256(): Boolean = length == 64 && all { it in '0'..'9' |
 
 internal suspend fun mediaSha256(file: File): String {
     val digest = MessageDigest.getInstance("SHA-256")
-    val buffer = ByteArray(64 * 1024)
+    val context = currentCoroutineContext()
     file.inputStream().use { input ->
-        while (true) {
-            currentCoroutineContext().ensureActive()
-            val read = input.read(buffer)
-            if (read < 0) break
-            digest.update(buffer, 0, read)
-        }
+        ResponseStreams.transfer(DigestInputStream(input, digest), null, Long.MAX_VALUE, { context.ensureActive() })
     }
     return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
 }

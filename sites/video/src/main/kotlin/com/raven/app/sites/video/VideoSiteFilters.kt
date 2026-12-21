@@ -1,6 +1,7 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.common.MediaDateParser
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.FeedPage
@@ -48,6 +49,11 @@ internal object VideoSiteFilters {
         val checkDateRange = filterDateRange &&
             (!filters.publishedFrom.isNullOrBlank() || !filters.publishedTo.isNullOrBlank())
         if (minSec <= 0 && maxSec <= 0 && minRating <= 0 && !checkDateRange) return items
+        val now = MediaDateParser.currentUtcEpochDay()
+        nativeLocalFilters(
+            items, minSec, maxSec, minRating,
+            filters.publishedFrom.takeIf { checkDateRange }, filters.publishedTo.takeIf { checkDateRange }, now,
+        )?.let { return it }
         return items.filter { item ->
             val dur = item.durationSeconds ?: 0
             val durOk = (minSec <= 0 || dur >= minSec) && (maxSec <= 0 || dur in 1..maxSec)
@@ -56,10 +62,35 @@ internal object VideoSiteFilters {
                 dateLabel = item.dateLabel,
                 publishedFrom = filters.publishedFrom,
                 publishedTo = filters.publishedTo,
+                nowEpochDay = now,
             )
             durOk && ratingOk && dateOk
         }
     }
+
+    internal fun nativeLocalFilters(
+        items: List<MediaItem>,
+        minSeconds: Int,
+        maxSeconds: Int,
+        minRating: Int,
+        from: String?,
+        to: String?,
+        nowEpochDay: Long,
+    ): List<MediaItem>? = RustParsers.request(149, {
+        int(minSeconds)
+        int(maxSeconds)
+        int(minRating)
+        long(nowEpochDay)
+        text(from.orEmpty())
+        text(to.orEmpty())
+        val includeDates = !from.isNullOrEmpty() || !to.isNullOrEmpty()
+        int(items.size)
+        for (item in items) {
+            int(item.durationSeconds ?: 0)
+            int((item.rating ?: 0f).toRawBits())
+            if (includeDates) text(item.dateLabel.orEmpty())
+        }
+    }) { indices(items.size).map(items::get) }
 
     fun buildHomeFeed(
         siteId: SiteId,
@@ -94,10 +125,13 @@ internal object VideoSiteFilters {
                 )
             }
         }
-        val heroPool = (rankedPage?.items.orEmpty() + primaryPage.items).distinctBy { it.id }
+        val heroPool = rankedPage?.items.orEmpty() + primaryPage.items
+        val heroes = RustParsers.request(106, { strings(heroPool.map { it.id }) }) {
+            indices(heroPool.size).map(heroPool::get)
+        } ?: heroPool.distinctBy { it.id }.take(5)
         return HomeFeed(
             siteId = siteId,
-            heroItems = heroPool.take(5),
+            heroItems = heroes,
             sections = sections,
             primaryFeedPage = primaryPage,
             fromCache = primaryPage.fromCache,

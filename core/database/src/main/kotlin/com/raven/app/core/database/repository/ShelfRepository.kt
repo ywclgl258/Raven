@@ -2,15 +2,18 @@ package com.raven.app.core.database.repository
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.database.Change
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
-import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.RavenDatabase
-import com.raven.app.core.database.withLibraryVisibility
+import com.raven.app.core.database.Select
 import com.raven.app.core.database.entity.ShelfEntity
 import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.database.model.SmartShelfEntry
+import com.raven.app.core.database.read
+import com.raven.app.core.database.withLibraryVisibility
+import com.raven.app.core.database.write
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
@@ -50,8 +53,9 @@ class ShelfRepository(
         ensureWatchLater = { ensureWatchLaterShelf() },
         nextModifiedAt = ::nextModifiedAt,
     )
-    private val smartShelves = SmartShelfStore(daos.smartShelfDao, privateLibrary, clock)
+    private val smartShelves = SmartShelfStore(daos.smartShelfDao, privateLibrary, clock, transactionRunner)
     private val catalog = ShelfCatalogFlow(
+        transactionRunner = transactionRunner,
         daos = daos,
         mediaTagCacheRepository = mediaTagCacheRepository,
         privateLibrary = privateLibrary,
@@ -61,6 +65,7 @@ class ShelfRepository(
         clock = clock,
     )
     private val summary = ShelfSummaryFlow(
+        transactionRunner = transactionRunner,
         observeShelves = { observeShelves() },
         shelfItemDao = daos.shelfItemDao,
         privateLibrary = privateLibrary,
@@ -72,25 +77,28 @@ class ShelfRepository(
         defaultName: String = RavenDatabase.DEFAULT_WATCH_LATER_NAME,
     ): Shelf {
         val now = clock()
-        daos.shelfDao.insertIgnore(
-            ShelfEntity(
-                id = Shelf.WATCH_LATER_ID,
-                name = defaultName,
-                note = "",
-                isPinned = false,
-                isSystem = true,
-                coverCompositeKey = null,
-                createdAt = now,
-                modifiedAt = now,
-            ),
+        val entity = ShelfEntity(
+            id = Shelf.WATCH_LATER_ID,
+            name = defaultName,
+            note = "",
+            isPinned = false,
+            isSystem = true,
+            coverCompositeKey = null,
+            createdAt = now,
+            modifiedAt = now,
         )
-        return requireNotNull(daos.shelfDao.getById(Shelf.WATCH_LATER_ID)).toDomain()
+        transactionRunner.write(Change.EnsureShelf, *entity.arguments()) ?: daos.shelfDao.insertIgnore(entity)
+        return requireNotNull(transactionRunner.read(Select.Shelf, entity.id, native = { shelf(it) }) {
+            daos.shelfDao.getById(entity.id)
+        }).toDomain()
     }
 
     // ---- Custom & System Shelves ----
 
     fun observeShelves(): Flow<List<Shelf>> =
-        daos.shelfDao.observeAll()
+        transactionRunner.read(Select.Shelves, native = { shelves(it) }) {
+            daos.shelfDao.observeAll()
+        }
             .onStart { ensureWatchLaterShelf() }
             .withLibraryVisibility(privateLibrary) { rows, policy ->
                 rows.filter {
@@ -102,7 +110,9 @@ class ShelfRepository(
         summary.observeShelvesWithSummary()
 
     fun observeShelf(shelfId: String): Flow<Shelf?> =
-        daos.shelfDao.observeById(shelfId)
+        transactionRunner.read(Select.Shelf, shelfId, native = { observeShelf(it) }) {
+            daos.shelfDao.observeById(shelfId)
+        }
             .onStart {
                 if (shelfId == Shelf.WATCH_LATER_ID) ensureWatchLaterShelf()
             }
@@ -113,7 +123,9 @@ class ShelfRepository(
             }
 
     fun observeShelfItems(shelfId: String): Flow<List<ShelfItem>> =
-        daos.shelfItemDao.observeByShelf(shelfId).withLibraryVisibility(privateLibrary) { rows, policy ->
+        transactionRunner.read(Select.ShelfItems, shelfId, native = { observeItems(it) }) {
+            daos.shelfItemDao.observeByShelf(shelfId)
+        }.withLibraryVisibility(privateLibrary) { rows, policy ->
             if (policy?.allowsShelf(shelfId) == false) emptyList() else {
                 rows.map { it.toDomain() }.filter { policy?.allowsMedia(it.siteId, it.mediaId) != false }
             }
@@ -123,7 +135,9 @@ class ShelfRepository(
         observeShelfItems(shelfId).map { items -> items.mapTo(linkedSetOf()) { it.compositeKey } }
 
     fun observeContainingShelfIds(siteId: SiteId, mediaId: String): Flow<List<String>> =
-        daos.shelfItemDao.observeContainingShelfIds(siteId.value, mediaId)
+        transactionRunner.read(Select.ContainingShelves, siteId.value, mediaId, native = { containingShelves(it) }) {
+            daos.shelfItemDao.observeContainingShelfIds(siteId.value, mediaId)
+        }
             .withLibraryVisibility(privateLibrary) { ids, policy ->
                 if (policy?.allowsMedia(siteId, mediaId) == false) emptyList() else {
                     ids.filter { policy?.allowsShelf(it) != false }
@@ -184,11 +198,6 @@ class ShelfRepository(
 
     fun observeSmartShelf(id: String): Flow<SmartShelf?> = smartShelves.observeSmartShelf(id)
 
-    internal fun isSmartShelfVisible(
-        shelf: SmartShelf,
-        policy: PrivateLibraryVisibility?,
-    ): Boolean = smartShelves.isSmartShelfVisible(shelf, policy)
-
     suspend fun saveSmartShelf(smartShelf: SmartShelf): SmartShelf = smartShelves.saveSmartShelf(smartShelf)
 
     suspend fun deleteSmartShelf(id: String) = smartShelves.deleteSmartShelf(id)
@@ -217,3 +226,7 @@ class ShelfRepository(
         const val DEFAULT_CATALOG_DEBOUNCE_MS: Long = 150L
     }
 }
+
+internal fun ShelfEntity.arguments(): Array<Any?> = arrayOf(
+    id, name, note, isPinned, isSystem, coverCompositeKey, createdAt, modifiedAt, isHidden,
+)

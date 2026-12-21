@@ -49,9 +49,18 @@ class SiteAccessStateTest {
                 state = AuthState(isAuthenticated = enabled, automaticAgeConfirmation = enabled, epoch = state.epoch + 1)
             }
         }
-        val plugin = stubPlugin(SiteId.COSPIE, "Cospie", "cospie.example", authProvider = provider)
+        val frozen = stubPlugin(SiteId.COSPIE, "Cospie", "cospie.example", authProvider = provider)
+        val plugin = stubPlugin(SiteId("agefixture"), "Age fixture", "age.example", authProvider = provider)
+        val registry = SiteRegistry(listOf(frozen, plugin))
+        val archived = SiteAccountViewModel(
+            RavenRoute.SiteAccount(frozen.id.value), registry, mainDispatcherRule.appDispatchers,
+        )
+        advanceUntilIdle()
+        archived.confirmAge()
+        advanceUntilIdle()
+        assertFalse(provider.state.isAuthenticated)
         val vm = SiteAccountViewModel(
-            RavenRoute.SiteAccount(plugin.id.value), SiteRegistry(listOf(plugin)), mainDispatcherRule.appDispatchers,
+            RavenRoute.SiteAccount(plugin.id.value), registry, mainDispatcherRule.appDispatchers,
         )
         advanceUntilIdle()
         vm.setAutomaticAgeConfirmation(true)

@@ -87,12 +87,6 @@ class Asmr100SitePlugin @JvmOverloads constructor(
     @Volatile
     internal var preferredApiBase: String = API_BASE
 
-    internal fun orderedApiBases(): List<String> {
-        val current = preferredApiBase
-        if (current == API_BASE || current !in API_BASE_CANDIDATES) return API_BASE_CANDIDATES
-        return listOf(current) + API_BASE_CANDIDATES.filterNot { it == current }
-    }
-
     override val feedSource: FeedSource = asmrFeedSource(this).withAccountLists(descriptor, ::accountPage)
 
     private suspend fun accountPage(section: SiteSectionSpec, request: FeedRequest): FeedPage =

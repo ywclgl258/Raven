@@ -8,7 +8,6 @@ import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.LikedTagWeight
 import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.AuthMode
@@ -65,14 +64,24 @@ internal class GallerySimilarController(
         cachedTagsByKey = tagsByKey
     }
 
-    fun cancel() { job?.cancel() }
+    fun cancel() {
+        job?.cancel()
+        job = null
+    }
 
     /** Resets the candidate pool to the plugin-provided related list (empty for a frozen site). */
     fun resetFor(detail: GalleryDetail) {
+        cancel()
         rawCandidates = relatedOf(detail)
         authorCandidateKeys = emptySet()
         titleCandidateKeys = emptySet()
         tagHintKeysByItem = emptyMap()
+    }
+
+    /** Each detail owns one discovery job, even if the shelf leaves and re-enters the viewport. */
+    suspend fun discover(detail: GalleryDetail, expectedMediaId: String) {
+        if (job == null) refresh(detail, expectedMediaId)
+        job?.join()
     }
 
     /** Ranking pool, falling back to the plugin-provided `related` list (empty for a frozen site). */
@@ -124,18 +133,35 @@ internal class GallerySimilarController(
                 likedTagWeights = likedTagWeights,
                 limit = 2,
             )
+            val plan = GalleryQueries.plan(
+                authorName, detail.item.title, topTags.map { it.slug.trim().ifEmpty { it.label.trim() } }, supportedScopes,
+            )
+            val tagKeys = topTags.map(LikeRecommendationEngine::scoringTagKey)
             val cacheKey = SimilarCacheKey(
                 feedIdentity = System.identityHashCode(feed),
                 siteId = siteId,
                 mediaId = expectedMediaId,
-                authorQuery = authorName,
-                topTagQueries = topTags.map { it.slug.trim().ifEmpty { it.label.trim() } },
+                plan = plan,
+                tagKeys = tagKeys,
             )
             val settings = preferences.currentSettings()
             val shared = !settings.isIncognitoForSite(siteId) && siteId !in settings.hiddenSiteIds &&
                 plugin.authProvider.mode == AuthMode.None && !plugin.descriptor.networkProfile.disableFeedSnapshot
-            val fetch = suspend { fetchSimilarCandidates(detail, expectedMediaId, feed, supportedScopes, authorName, topTags) }
-            val snapshot = if (shared) candidateCache.getOrPutSuspend(cacheKey, fetch) else fetch()
+            val fetch = suspend {
+                plan.requests.map { query ->
+                    runCatchingCancellable(emptyList()) {
+                        val page = feed.loadFeed(FeedRequest(siteId = siteId, query = query.text, scope = query.scope, page = 1))
+                        // No candidate source consumes more than the first author window.
+                        page.items.take(AUTHOR_WINDOW)
+                    }
+                }
+            }
+            val pages = if (shared) candidateCache.getOrPutSuspend(cacheKey, fetch) else fetch()
+            fun matches(slot: Int) = pages.getOrNull(plan.slots[slot]).orEmpty()
+            val snapshot = GalleryCandidates(
+                detail.item.compositeKey, expectedMediaId, detail.related, matches(0), matches(1),
+                tagKeys.mapIndexed { index, key -> key to matches(index + 2) },
+            ).merge()
 
             withContext(dispatchers.main) {
                 if (state().detail !== detail) return@withContext
@@ -146,77 +172,6 @@ internal class GallerySimilarController(
                 update { it.copy(relatedItems = rank(detail, snapshot.allCandidates)) }
             }
         }
-    }
-
-    private suspend fun fetchSimilarCandidates(
-        detail: GalleryDetail,
-        expectedMediaId: String,
-        feed: com.raven.app.core.sitespi.FeedSource,
-        supportedScopes: List<SearchScope>,
-        authorName: String,
-        topTags: List<TagRef>,
-    ): SimilarCandidateSnapshot {
-        val merged = LinkedHashMap<String, MediaItem>()
-        detail.related.forEach { merged.putIfAbsent(it.compositeKey, it) }
-        val authorKeys = LinkedHashSet<String>()
-        val titleKeys = LinkedHashSet<String>()
-        val tagHints = LinkedHashMap<String, MutableSet<String>>()
-
-        if (authorName.length >= 2) {
-            val authorScope = if (SearchScope.AUTHOR in supportedScopes) SearchScope.AUTHOR else SearchScope.ALL
-            val authorItems = runCatchingCancellable(emptyList()) {
-                feed.loadFeed(
-                    FeedRequest(siteId = siteId, query = authorName, scope = authorScope, page = 1),
-                ).items
-            }
-            for (item in authorItems.take(12)) {
-                if (item.compositeKey != detail.item.compositeKey && item.id != expectedMediaId) {
-                    merged.putIfAbsent(item.compositeKey, item)
-                    authorKeys.add(item.compositeKey)
-                }
-            }
-        }
-
-        val coreTitle = LikeRecommendationEngine.extractCoreTitleQuery(detail.item.title)
-        if (coreTitle.length >= 2 && !coreTitle.equals(authorName, ignoreCase = true)) {
-            val titleItems = runCatchingCancellable(emptyList()) {
-                feed.loadFeed(
-                    FeedRequest(siteId = siteId, query = coreTitle, scope = SearchScope.ALL, page = 1),
-                ).items
-            }
-            for (item in titleItems.take(10)) {
-                if (item.compositeKey != detail.item.compositeKey && item.id != expectedMediaId) {
-                    merged.putIfAbsent(item.compositeKey, item)
-                    titleKeys.add(item.compositeKey)
-                }
-            }
-        }
-
-        val tagScope = if (SearchScope.TAG in supportedScopes) SearchScope.TAG else SearchScope.ALL
-        for (tag in topTags) {
-            val query = tag.slug.trim().ifEmpty { tag.label.trim() }
-            if (query.isEmpty()) continue
-            val hintKey = LikeRecommendationEngine.scoringTagKey(tag)
-            val tagItems = runCatchingCancellable(emptyList()) {
-                feed.loadFeed(
-                    FeedRequest(siteId = siteId, query = query, scope = tagScope, page = 1),
-                ).items
-            }
-            for (item in tagItems.take(10)) {
-                if (item.compositeKey != detail.item.compositeKey && item.id != expectedMediaId) {
-                    merged.putIfAbsent(item.compositeKey, item)
-                    if (hintKey != null) {
-                        tagHints.getOrPut(item.compositeKey) { LinkedHashSet() }.add(hintKey)
-                    }
-                }
-            }
-        }
-        return SimilarCandidateSnapshot(
-            allCandidates = merged.values.toList(),
-            authorKeys = authorKeys,
-            titleKeys = titleKeys,
-            tagHints = tagHints.mapValues { it.value.toSet() },
-        )
     }
 
     private suspend inline fun <T> runCatchingCancellable(
@@ -235,19 +190,12 @@ internal class GallerySimilarController(
         val feedIdentity: Int,
         val siteId: SiteId,
         val mediaId: String,
-        val authorQuery: String,
-        val topTagQueries: List<String>,
-    )
-
-    private data class SimilarCandidateSnapshot(
-        val allCandidates: List<MediaItem>,
-        val authorKeys: Set<String>,
-        val titleKeys: Set<String>,
-        val tagHints: Map<String, Set<String>>,
+        val plan: GalleryQueries,
+        val tagKeys: List<String?>,
     )
 
     private companion object {
-        val candidateCache = LruCache<SimilarCacheKey, SimilarCandidateSnapshot>(
+        val candidateCache = LruCache<SimilarCacheKey, List<List<MediaItem>>>(
             maxEntries = 32,
             ttlMs = 10L * 60L * 1_000L,
         )

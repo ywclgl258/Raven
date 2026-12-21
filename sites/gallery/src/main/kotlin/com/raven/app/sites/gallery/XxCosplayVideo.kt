@@ -19,14 +19,14 @@ internal suspend fun XxCosplaySitePlugin.resolveXxCosplayVideo(rawUrl: String): 
         ?: throw SiteException.ParseError("无法识别 XXCosplay 视频地址", siteId)
     val album = XxCosplayRoutes.resolve(albumUrl) as? ResolvedLink.Gallery
         ?: throw SiteException.ParseError("无法识别 XXCosplay 作品地址", siteId)
-    val (document, _) = fetchDocument(album.canonicalUrl)
-    val clips = XxCosplayParser.videoClips(document)
+    val parsed = XxCosplayParser.album(fetchPage(album.canonicalUrl), album)
+    val clips = parsed.clips
     if (clips.isEmpty()) {
         throw SiteException.ParseError("该作品未包含可播放的视频", siteId)
     }
     val index = XxCosplayRoutes.videoIndex(rawUrl) ?: 1
     val clip = clips.getOrNull(index - 1) ?: throw SiteException.NotFound("未找到指定的作品视频", siteId)
-    val gallery = XxCosplayParser.detail(document, album)
+    val gallery = parsed.detail
     val item = gallery.embeddedVideos.getOrNull(index - 1)
         ?: throw SiteException.NotFound("未找到指定的作品视频", siteId)
     return VideoDetail(

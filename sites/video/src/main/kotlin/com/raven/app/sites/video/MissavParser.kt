@@ -16,6 +16,7 @@ internal object MissavParser {
     private val emptyMarkers = listOf("沒有找到", "没有找到", "找不到", "暫無", "暂无", "No results")
 
     fun recognizesPage(html: String): Boolean {
+        VideoSiteParsing.recognizesPage(120, html)?.let { return it }
         if (html.contains("Just a moment", ignoreCase = true) ||
             html.contains("Checking your browser", ignoreCase = true) ||
             html.contains("cf-mitigated", ignoreCase = true)

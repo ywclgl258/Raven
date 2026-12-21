@@ -5,6 +5,8 @@ import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.OfflineNaming
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.DownloadStateRepository
+import com.raven.app.core.media.download.DownloadBatch
+import com.raven.app.core.media.download.withDownloadFallback
 import com.raven.app.core.media.storage.StorageLayout
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.media.storage.atomicWriteText
@@ -27,7 +29,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 
 /**
  * Sequential unit downloader for audio tracks and novel chapters. Produces normal
@@ -44,14 +45,12 @@ class FileDownloadEngine(
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val networkAllowed: () -> Boolean = { true },
 ) {
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val jobs = ConcurrentHashMap<String, Job>()
     private val mutations = Mutex()
     private val pendingStatuses = listOf(DownloadStatus.QUEUED, DownloadStatus.DOWNLOADING)
 
     private suspend fun <T> mutate(action: suspend () -> T): T =
         withContext(dispatchers.io) { mutations.withLock { action() } }
-
 
     private fun source(kind: DownloadKind): FileDownloadSource? = sources.firstOrNull { it.supports(kind) }
 
@@ -81,9 +80,9 @@ class FileDownloadEngine(
             tags = spec.tags,
         )
         jobs[item.id]?.cancelAndJoin()
-        writeManifest(spec, item.storageLocation)
+        val expectedBytes = writeManifest(spec, item.storageLocation)
         repository.upsert(item, replaceGroup = spec.groupName.isNotBlank())
-        startIfAllowed(spec, item.storageLocation)
+        startIfAllowed(spec, item.storageLocation, expectedBytes)
         item
     }
 
@@ -105,7 +104,7 @@ class FileDownloadEngine(
             repository.updateLocalPath(item.id, layout.location, null)
         }
         repository.updateStatus(item.id, DownloadStatus.QUEUED)
-        startIfAllowed(spec, layout.location)
+        startIfAllowed(spec, layout.location, FileManifestPlan.resolve(emptyList(), spec.units).expectedBytes)
         return true
     }
 
@@ -118,7 +117,7 @@ class FileDownloadEngine(
     }
 
     private suspend fun pendingFiles() =
-        repository.observeByStatuses(pendingStatuses).first().filter { it.kind.offlineMedia }
+        DownloadBatch.PENDING_FILES.select(repository.observeByStatuses(pendingStatuses).first())
 
     private suspend fun stopLocked(id: String, status: DownloadStatus) {
         jobs[id]?.cancelAndJoin()
@@ -136,7 +135,7 @@ class FileDownloadEngine(
     }
 
     suspend fun resumeAll() = mutate {
-        repository.observeByStatus(DownloadStatus.PAUSED).first().filter { it.kind.offlineMedia }
+        DownloadBatch.RESUME_FILES.select(repository.observeByStatus(DownloadStatus.PAUSED).first())
             .forEach { resumeLocked(it) }
     }
 
@@ -160,49 +159,58 @@ class FileDownloadEngine(
 
     fun cancelAll() = jobs.values.forEach { it.cancel() }
 
-    private fun startIfAllowed(spec: FileDownloadSpec, location: StorageLocation) {
+    private fun startIfAllowed(spec: FileDownloadSpec, location: StorageLocation, expectedBytes: Long?) {
         if (!networkAllowed()) return
         val id = downloadId(spec)
-        val job = scope.launch(dispatchers.io, start = CoroutineStart.LAZY) { run(spec, location) }
+        val job = scope.launch(dispatchers.io, start = CoroutineStart.LAZY) { run(spec, location, expectedBytes) }
         jobs[id] = job
         job.invokeOnCompletion { jobs.remove(id, job) }
         job.start()
     }
 
-    private suspend fun run(spec: FileDownloadSpec, location: StorageLocation) {
+    private suspend fun run(spec: FileDownloadSpec, location: StorageLocation, expectedBytes: Long?) {
         val id = downloadId(spec)
         try {
             val fetch = checkNotNull(source(spec.kind))
             val layout = storage.ensure(location)
             val folder = folderFor(spec.siteId, spec.mediaId, spec.kind, layout).apply { mkdirs() }
             repository.updateStatus(id, DownloadStatus.DOWNLOADING)
-            val total = spec.units.sumOf { it.expectedBytes ?: 0L }.takeIf { it > 0L }
-            var bytes = 0L
-            for ((index, unit) in spec.units.withIndex()) {
+            var checkpoint: FileCheckpoint? = null
+            while (true) {
                 currentCoroutineContext().ensureActive()
-                if (!networkAllowed()) return repository.updateStatus(id, DownloadStatus.QUEUED)
-                val target = File(folder, unit.fileName)
-                if (!unit.isComplete(target)) {
-                    check(fetch.fetch(spec.siteId, unit, target) && unit.isComplete(target)) { "下载文件不完整" }
+                if (!networkAllowed() && checkpoint?.action != FileAction.FETCH) {
+                    return repository.updateStatus(id, DownloadStatus.QUEUED)
                 }
+                val next = spec.units.inspectFiles(folder, checkpoint)
                 currentCoroutineContext().ensureActive()
-                bytes += target.length()
-                repository.updateProgress(id, (index + 1f) / spec.units.size, index + 1, spec.units.size, bytes, total)
+                when (next.action) {
+                    FileAction.FETCH -> {
+                        val unit = spec.units[next.done]
+                        check(fetch.fetch(spec.siteId, unit, File(folder, unit.fileName))) { "下载文件不完整" }
+                    }
+                    FileAction.FAILED -> error("下载文件不完整")
+                    FileAction.ADVANCE, FileAction.COMPLETE -> repository.updateProgress(
+                        id, next.fraction, next.done, spec.units.size, next.bytes, expectedBytes,
+                    )
+                }
+                if (next.action == FileAction.COMPLETE) break
+                checkpoint = next
             }
+            currentCoroutineContext().ensureActive()
             repository.updateLocalPath(id, layout.location, folder.absolutePath)
             repository.updateStatus(id, DownloadStatus.COMPLETED)
-            repository.getById(id)?.let(onCompleted)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             RavenLog.w("FileDownload", "Offline ${spec.kind.name} download failed", error)
             repository.updateStatus(id, DownloadStatus.FAILED, errorMessage = error.message)
+            return
+        }
+        withDownloadFallback("FileDownload", "Unable to notify download completion", Unit) {
+            repository.getById(id)?.let(onCompleted)
         }
     }
-
-    private fun FileUnit.isComplete(target: File): Boolean =
-        target.isFile && target.length() > 0L && (expectedBytes == null || target.length() == expectedBytes)
 
     /** Resolves the per-item folder under the audio/novel root: `site/media`. */
     internal fun folderFor(siteId: SiteId, mediaId: String, kind: DownloadKind, layout: StorageLayout): File {
@@ -213,16 +221,14 @@ class FileDownloadEngine(
         return File(File(root, StorageRootManager.safeFileName(siteId.value)), StorageRootManager.sha256Hex(mediaId))
     }
 
-    private fun manifestFile(siteId: SiteId, mediaId: String, kind: DownloadKind, layout: StorageLayout): File {
-        val base = folderFor(siteId, mediaId, kind, layout)
-        return File(base, "raven-download.json")
-    }
-
-    private fun writeManifest(spec: FileDownloadSpec, location: StorageLocation) {
-        val layout = storage.ensure(location)
-        val folder = folderFor(spec.siteId, spec.mediaId, spec.kind, layout).apply { mkdirs() }
-        val file = File(folder, "raven-download.json")
-        val existing = decodeManifest(file)
+    private fun writeManifest(spec: FileDownloadSpec, location: StorageLocation): Long? {
+        val folder = folderFor(spec.siteId, spec.mediaId, spec.kind, storage.ensure(location)).apply { mkdirs() }
+        val file = File(folder, OFFLINE_FILE_MANIFEST_NAME)
+        val existing = decodeDownloadManifest(file)?.takeIf {
+            it.siteId == spec.siteId.value && it.mediaId == spec.mediaId && it.kind == spec.kind.name
+        }
+        val old = existing?.units.orEmpty().filter { validName(it.fileName) }
+        val plan = FileManifestPlan.resolve(old, spec.units)
         val manifest = OfflineFileManifest(
             siteId = spec.siteId.value,
             mediaId = spec.mediaId,
@@ -234,37 +240,25 @@ class FileDownloadEngine(
             description = spec.description.ifBlank { existing?.description.orEmpty() },
             authors = spec.authors.ifEmpty { existing?.authors.orEmpty() },
             tags = spec.tags.ifEmpty { existing?.tags.orEmpty() },
-            units = mergeUnits(existing?.units.orEmpty(), spec.units),
+            units = plan.order.map { index ->
+                old.getOrNull(index) ?: spec.units[index - old.size].let {
+                    OfflineFileUnit(it.key, it.fileName, it.url, it.label, it.expectedBytes)
+                }
+            },
         )
-        storage.atomicWriteText(file, json.encodeToString(OfflineFileManifest.serializer(), manifest))
-    }
-
-    private fun decodeManifest(file: File): OfflineFileManifest? {
-        if (!file.isFile) return null
-        return runCatching {
-            json.decodeFromString(OfflineFileManifest.serializer(), file.readText())
-        }.onFailure { RavenLog.w("FileDownload", "Unable to read download manifest", it) }.getOrNull()
-    }
-
-    private fun mergeUnits(existing: List<OfflineFileUnit>, incoming: List<FileUnit>): List<OfflineFileUnit> {
-        val merged = LinkedHashMap<String, OfflineFileUnit>()
-        existing.filter { validName(it.fileName) }.forEach { merged[it.key] = it }
-        incoming.forEach { unit ->
-            merged[unit.key] = OfflineFileUnit(unit.key, unit.fileName, unit.url, unit.label, unit.expectedBytes)
-        }
-        return merged.values.toList()
+        storage.atomicWriteText(file, offlineFileManifestJson.encodeToString(OfflineFileManifest.serializer(), manifest))
+        return plan.expectedBytes
     }
 
     private fun validName(name: String): Boolean =
-        name.isNotBlank() && name != "." && name != ".." && !name.equals("raven-download.json", ignoreCase = true) &&
+        name.isNotBlank() && name != "." && name != ".." && !name.equals(OFFLINE_FILE_MANIFEST_NAME, ignoreCase = true) &&
             '/' !in name && '\\' !in name
 
     private fun readManifest(item: DownloadItem, layout: StorageLayout): FileDownloadSpec? {
         val kind = item.kind
         if (kind != DownloadKind.AUDIO && kind != DownloadKind.NOVEL) return null
-        val file = manifestFile(item.siteId, item.mediaId, kind, layout)
-        if (!file.isFile) return null
-        val manifest = decodeManifest(file) ?: return null
+        val file = File(folderFor(item.siteId, item.mediaId, kind, layout), OFFLINE_FILE_MANIFEST_NAME)
+        val manifest = decodeDownloadManifest(file) ?: return null
         if (manifest.siteId != item.siteId.value || manifest.mediaId != item.mediaId ||
             manifest.kind != kind.name || manifest.units.isEmpty() || manifest.units.any { !validName(it.fileName) }
         ) return null

@@ -7,9 +7,6 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteRegistry
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
-import javax.net.ssl.SSLException
 import kotlinx.coroutines.CancellationException
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -160,16 +157,21 @@ class NetworkDiagnostics(
         latencyMs: Long = 0L,
         errorMessage: String? = null,
     ): NetworkDiagnosticReport {
-        val uri = url?.toHttpUrlOrNull()?.toUri()
+        val address = url?.toHttpUrlOrNull()
         val resolvedSiteId = plugin?.id ?: siteId
         return NetworkDiagnosticReport(
             siteId = resolvedSiteId,
             siteName = plugin?.descriptor?.displayName ?: resolvedSiteId?.value ?: if (url == null) "未指定目标" else "默认网络",
-            targetHost = uri?.host,
+            targetHost = address?.host,
             reachable = reachable,
             httpStatus = httpStatus,
             latencyMs = latencyMs,
-            proxyDescription = if (url == null) "无目标，未查询代理" else uri?.let(proxySelector::describeOrError) ?: "系统代理设置不可用",
+            proxyDescription = when {
+                url == null -> "无目标，未查询代理"
+                address == null -> "系统代理设置不可用"
+                else -> networkMonitor.copyNetwork.description(resolvedSiteId, address)
+                    ?: proxySelector.describeOrError(address.toUri())
+            },
             lastPeer = peerTracker.lastPeer,
             routeEpoch = networkMonitor.routeEpoch.value,
             isMetered = networkMonitor.isMetered.value,
@@ -180,14 +182,10 @@ class NetworkDiagnostics(
         )
     }
 
-    private fun probeErrorLabel(error: Throwable): String {
-        for (cause in generateSequence(error) { it.cause }.take(8)) {
-            when (cause) {
-                is UnknownHostException -> return "DNS 解析失败"
-                is SSLException -> return "TLS 安全连接失败"
-                is SocketTimeoutException -> return "连接超时"
-            }
-        }
-        return "探针请求失败"
+    private fun probeErrorLabel(error: Throwable): String = when (classifyFailure(error).diagnostic) {
+        ProbeFailure.DNS -> "DNS 解析失败"
+        ProbeFailure.SSL -> "TLS 安全连接失败"
+        ProbeFailure.TIMEOUT -> "连接超时"
+        ProbeFailure.OTHER -> "探针请求失败"
     }
 }

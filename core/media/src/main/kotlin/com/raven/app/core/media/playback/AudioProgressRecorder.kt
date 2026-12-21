@@ -9,7 +9,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 /** The playback controller feeds this on its main thread, including a final snapshot before stop or switch. */
 internal class AudioProgressRecorder(
@@ -50,18 +49,13 @@ internal class AudioProgressRecorder(
         return title.lineSequence().joinToString(" ") + "\n" + label.lineSequence().joinToString(" ").take(240)
     }
 
-    fun record(state: AudioPlaybackState, force: Boolean = false) {
-        if (state.currentTrackIndex == 0 && state.positionMs <= 0) return
-        val previous = last
-        if (!force && previous?.compositeKey == state.compositeKey &&
-            previous.currentTrackIndex == state.currentTrackIndex && previous.durationMs == state.durationMs
-        ) {
-            if (previous.positionMs == state.positionMs ||
-                (state.isPlaying && abs(previous.positionMs - state.positionMs) < 3_000L)
-            ) return
-        }
-        val completed = state.currentTrackIndex >= state.trackLabels.lastIndex && state.durationMs > 0L &&
-            state.positionMs >= (state.durationMs * 0.95).toLong()
+    fun project(siteId: SiteId, mediaId: String, sample: AudioPlaybackSample): AudioTick {
+        val previous = last?.takeIf { it.siteId == siteId && it.mediaId == mediaId }
+        return sample.native(previous) ?: sample.local(previous)
+    }
+
+    fun enqueue(state: AudioPlaybackState, action: AudioHistoryAction) {
+        if (action == AudioHistoryAction.SKIP) return
         val progress = WatchProgress(
             siteId = state.siteId,
             mediaId = state.mediaId,
@@ -70,13 +64,12 @@ internal class AudioProgressRecorder(
             coverUrl = state.coverUrl,
             positionMs = state.positionMs,
             durationMs = state.durationMs,
-            completed = completed,
+            completed = action == AudioHistoryAction.COMPLETE,
             quality = "track:${state.currentTrackIndex}",
             updatedAt = System.currentTimeMillis(),
         )
         // History stores one resume position per work. Keep only the newest pending position for it.
         synchronized(pending) { pending[state.siteId to state.mediaId] = progress }
-        pendingChanged.trySend(Unit)
-        last = state
+        if (pendingChanged.trySend(Unit).isSuccess) last = state
     }
 }

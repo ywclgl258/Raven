@@ -1,10 +1,14 @@
 package com.raven.app.core.database
 
 import androidx.room.withTransaction
+import com.raven.app.core.common.RustParsers
+import kotlinx.coroutines.runBlocking
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
 
 /**
- * Abstraction over Room `withTransaction` so repository atomic mutations and backup restores
- * run in a real SQLite transaction on Android while staying 100% JVM unit-testable.
+ * Atomic repository mutations and bulk restores, with an injectable runner for JVM tests.
  */
 interface DatabaseTransactionRunner {
     suspend operator fun <R> invoke(block: suspend () -> R): R
@@ -18,13 +22,25 @@ interface DatabaseTransactionRunner {
 }
 
 class RoomTransactionRunner(
-    private val database: RavenDatabase,
+    internal val database: RavenDatabase,
 ) : DatabaseTransactionRunner {
     override suspend fun <R> invoke(block: suspend () -> R): R =
-        database.withTransaction(block)
+        transaction(bulk = false, block)
 
     override suspend fun <R> runWithoutFtsTriggers(block: suspend () -> R): R =
-        database.withTransaction {
+        transaction(bulk = true, block)
+
+    private suspend fun <R> transaction(bulk: Boolean, block: suspend () -> R): R {
+        if (RustParsers.available) {
+            val result = onWriter(bulk) { context ->
+                // SQLite is thread-bound. Pump suspended DAO continuations on this Room
+                // worker for the lifetime of the synchronous JNI call, retaining the job.
+                runBlocking(context.minusKey(ContinuationInterceptor)) { block() }
+            }
+            if (result != null) return result.getOrThrow()
+        }
+        if (!bulk) return database.withTransaction(block)
+        return database.withTransaction {
             val db = database.openHelper.writableDatabase
             LibrarySearchIndex.dropTriggers(db)
             try {
@@ -34,5 +50,13 @@ class RoomTransactionRunner(
             } finally {
                 LibrarySearchIndex.installTriggers(db)
             }
+        }
+    }
+
+    internal suspend fun <R> onWriter(bulk: Boolean, block: (CoroutineContext) -> R): Result<R>? =
+        suspendCoroutineUninterceptedOrReturn { continuation ->
+            RoomWriterContext.run(database, { context ->
+                NativeRoomTransaction(database, context, block).run(bulk)
+            }, continuation)
         }
 }

@@ -1,0 +1,58 @@
+//! The request and result frames use signed big-endian integers and length-prefixed UTF-8.
+use crate::put_int;
+
+pub struct Reader<'a>(pub &'a [u8]);
+
+impl<'a> Reader<'a> {
+    pub fn int(&mut self) -> Option<i32> {
+        let (bytes, rest) = self.0.split_first_chunk()?;
+        self.0 = rest;
+        Some(i32::from_be_bytes(*bytes))
+    }
+
+    pub fn long(&mut self) -> Option<i64> {
+        let (bytes, rest) = self.0.split_first_chunk()?;
+        self.0 = rest;
+        Some(i64::from_be_bytes(*bytes))
+    }
+
+    pub fn count(&mut self) -> Option<usize> {
+        let count = usize::try_from(self.int()?).ok()?;
+        (count <= self.0.len() / 4).then_some(count)
+    }
+
+    pub fn text(&mut self) -> Option<&'a str> {
+        let size = usize::try_from(self.int()?).ok()?;
+        let (bytes, rest) = self.0.split_at_checked(size)?;
+        self.0 = rest;
+        std::str::from_utf8(bytes).ok()
+    }
+
+    pub fn strings(&mut self) -> Option<Vec<&'a str>> {
+        (0..self.count()?).map(|_| self.text()).collect()
+    }
+
+    pub fn finish(self) -> Option<()> {
+        self.0.is_empty().then_some(())
+    }
+}
+
+pub fn indices(values: impl IntoIterator<Item = usize>) -> Vec<u8> {
+    let mut out = vec![0; 4];
+    for value in values {
+        put_int(&mut out, value as i32);
+    }
+    let count = (out.len() / 4 - 1) as i32;
+    out[..4].copy_from_slice(&count.to_be_bytes());
+    out
+}
+
+#[test]
+fn rejects_truncated_or_oversized_frames() {
+    assert!(Reader(&[255; 4]).text().is_none());
+    assert!(Reader(&[0, 0, 0, 2, 1]).text().is_none());
+    assert!(Reader(&[0, 0, 0, 1, 255]).text().is_none());
+    assert!(Reader(&[127, 255, 255, 255]).strings().is_none());
+    assert!(Reader(&[0; 7]).long().is_none());
+    assert!(Reader(&[0]).finish().is_none());
+}

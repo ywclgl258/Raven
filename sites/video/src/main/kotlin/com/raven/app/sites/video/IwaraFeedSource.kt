@@ -116,11 +116,12 @@ internal class IwaraFeedSource(
         val isGallery = IwaraFeed.isGalleryRequest(request)
         val resolvedRequest = if (IwaraFeed.isAccountFeed(request)) request else resolveAuthor(request)
         val url = IwaraFeed.resolveFeedUrl(resolvedRequest)
-        val (fromCache, data) = if (IwaraFeed.isAccountFeed(request)) fetchAccountPage(url) else api.fetchFeed(url)
-        val page = if (isGallery) {
-            IwaraFeed.parseImageFeed(data, resolvedRequest, fromCache)
+        val page = if (IwaraFeed.isAccountFeed(request)) {
+            val (fromCache, data) = fetchAccountPage(url)
+            if (isGallery) IwaraFeed.parseImageFeed(data, resolvedRequest, fromCache)
+            else IwaraFeed.parseVideoFeed(data, resolvedRequest, fromCache)
         } else {
-            IwaraFeed.parseVideoFeed(data, resolvedRequest, fromCache)
+            api.fetchPublicPage(url, resolvedRequest, isGallery)
         }
         val filtered = VideoSiteSupport.applyLocalFilters(
             items = page.items,

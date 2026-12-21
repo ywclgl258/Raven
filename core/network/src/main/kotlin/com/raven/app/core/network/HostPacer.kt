@@ -1,5 +1,6 @@
 package com.raven.app.core.network
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.sitespi.SitePacingPolicy
 import com.raven.app.core.sitespi.SiteRequestKind
@@ -58,19 +59,32 @@ class HostPacer(
      * @return the number of milliseconds waited (0 if immediately dispatched).
      */
     suspend fun pace(host: String, gapMs: Long, burst: Int = 1): Long {
+        if (gapMs <= 0L) return 0L
+        return schedule(host) { now, next, cooldown ->
+            RustParsers.request(42, {
+                long(now)
+                long(next)
+                long(cooldown)
+                long(gapMs)
+                int(burst)
+            }) {
+                long().also { require(it >= 0) } to long().also { require(it >= now) }
+            } ?: reserveFallback(now, next, cooldown, gapMs, burst)
+        }
+    }
+
+    private suspend inline fun schedule(host: String, reserve: (Long, Long, Long) -> Pair<Long, Long>): Long {
         val normalizedHost = host.trim().lowercase(Locale.ROOT)
-        if (normalizedHost.isEmpty() || gapMs <= 0L) return 0L
+        if (normalizedHost.isEmpty()) return 0L
         val slot = getOrCreateSlot(normalizedHost)
         var totalWaitMs = 0L
         while (true) {
             val (waitMs, cooldownVersion) = slot.mutex.withLock {
                 val now = clockMs()
-                val allowance = if (now < slot.cooldownUntilMs + BURST_RECOVERY_MS) 0L else (burst.coerceAtLeast(1) - 1) * gapMs
-                val theoretical = maxOf(now, slot.nextSlotMs)
-                val start = maxOf(now, theoretical - allowance)
-                slot.nextSlotMs = theoretical + gapMs
+                val (wait, next) = reserve(now, slot.nextSlotMs, slot.cooldownUntilMs)
+                slot.nextSlotMs = next
                 slot.lastUsedMs = now
-                (start - now).coerceAtLeast(0L) to slot.cooldownVersion
+                wait to slot.cooldownVersion
             }
             if (waitMs > 0L) {
                 if (totalWaitMs == 0L) waits.incrementAndGet()
@@ -79,6 +93,12 @@ class HostPacer(
             }
             if (cooldownVersion == slot.cooldownVersion) return totalWaitMs
         }
+    }
+
+    private fun reserveFallback(now: Long, next: Long, cooldown: Long, gap: Long, burst: Int): Pair<Long, Long> {
+        val allowance = if (now < cooldown + BURST_RECOVERY_MS) 0L else (burst.coerceAtLeast(1) - 1) * gap
+        val theoretical = maxOf(now, next)
+        return (maxOf(now, theoretical - allowance) - now).coerceAtLeast(0L) to (theoretical + gap)
     }
 
     /**
@@ -111,14 +131,49 @@ class HostPacer(
         descriptor: SiteDescriptor?,
         pacingPolicy: SitePacingPolicy = SitePacingPolicy.Default,
     ): Long {
-        val baseGap = when {
-            descriptor == null -> DEFAULT_CDN_IMAGE_GAP_MS
-            descriptor.matchesRequestHost(host) ||
-                (pacingPolicy.paceImageHosts && descriptor.matchesMediaHost(host)) ->
-                descriptor.networkProfile.imageIntervalMs.coerceAtLeast(MIN_BROWSER_IMAGE_GAP_MS)
-            else -> DEFAULT_CDN_IMAGE_GAP_MS
+        val requestHost = descriptor?.matchesRequestHost(host) == true
+        val image = ImagePacing(
+            requestHost,
+            !requestHost && pacingPolicy.paceImageHosts && descriptor?.matchesMediaHost(host) == true,
+            pacingPolicy.paceImageHosts,
+            descriptor?.networkProfile?.imageIntervalMs ?: 0L,
+            Random.nextDouble(),
+        )
+        return schedule(host) { now, next, cooldown ->
+            image.nativeReservation(now, next, cooldown)
+                ?: reserveFallback(now, next, cooldown, image.kotlinGap(), 1)
         }
-        return paceWithJitter(host, baseGap)
+    }
+
+    // One random sample survives any re-reservations triggered by a cooldown.
+    internal data class ImagePacing(
+        val requestHost: Boolean,
+        val mediaHost: Boolean,
+        val paceImages: Boolean,
+        val interval: Long,
+        val sample: Double,
+    ) {
+        fun nativeReservation(now: Long, next: Long, cooldown: Long): Pair<Long, Long>? =
+            RustParsers.request(611, {
+                long(now)
+                long(next)
+                long(cooldown)
+                flag(requestHost)
+                flag(mediaHost)
+                flag(paceImages)
+                long(interval)
+                long(sample.toBits())
+            }) {
+                long().also { require(it >= 0) } to long().also { require(it >= maxOf(now, next)) }
+            }
+
+        fun kotlinGap(): Long {
+            val base = if (requestHost || (mediaHost && paceImages)) {
+                interval.coerceAtLeast(MIN_BROWSER_IMAGE_GAP_MS)
+            } else DEFAULT_CDN_IMAGE_GAP_MS
+            val factor = (1.0 - DEFAULT_JITTER_FRACTION) + sample * (2.0 * DEFAULT_JITTER_FRACTION)
+            return (base * factor).roundToLong().coerceAtLeast(1L)
+        }
     }
 
     /**
@@ -158,11 +213,24 @@ class HostPacer(
         burstable: Boolean = false,
     ): Long {
         if (kind == SiteRequestKind.PROBE || descriptor == null) return 0L
-        val imageHostRequested = (kind == SiteRequestKind.IMAGE || BrowserHeaders.isImagePath(encodedPath)) &&
-            pacingPolicy.paceImageHosts && descriptor.matchesMediaHost(host)
-        if (!descriptor.matchesRequestHost(host) && !imageHostRequested) return 0L
-        if (kind == SiteRequestKind.MEDIA && !pacingPolicy.paceMediaRequests) return 0L
         val isImage = kind == SiteRequestKind.IMAGE || BrowserHeaders.isImagePath(encodedPath)
+        val requestHost = descriptor.matchesRequestHost(host)
+        val imageHostRequested = !requestHost && isImage && pacingPolicy.paceImageHosts && descriptor.matchesMediaHost(host)
+        RustParsers.request(41, {
+            text(kind.name)
+            flag(requestHost)
+            flag(imageHostRequested)
+            flag(isImage)
+            flag(pacingPolicy.paceImageHosts)
+            flag(pacingPolicy.paceMediaRequests)
+            flag(burstable)
+            long(descriptor.networkProfile.pageIntervalMs)
+            long(descriptor.networkProfile.imageIntervalMs)
+        }) {
+            long().also { require(it >= 0L) } to int().also { require(it in 1..3) }
+        }?.let { (gap, burst) -> return pace(host, gap, burst) }
+        if (!requestHost && !imageHostRequested) return 0L
+        if (kind == SiteRequestKind.MEDIA && !pacingPolicy.paceMediaRequests) return 0L
         val gapMs = when {
             kind == SiteRequestKind.MEDIA -> descriptor.networkProfile.pageIntervalMs
             isImage -> descriptor.networkProfile.imageIntervalMs

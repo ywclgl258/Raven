@@ -13,7 +13,6 @@ import com.raven.app.core.model.SmartShelf
 import com.raven.app.core.model.SmartShelfRule
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.WatchProgress
-import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.model.workId
 import com.raven.app.core.model.workTitle
 
@@ -131,7 +130,7 @@ object SmartShelfEvaluator {
             )
         }
 
-        for (reading in readingProgress.latestReadingByWork()) {
+        for (reading in readingProgress.readingHistoryByWork()) {
             val workUrl = reading.seriesUrl ?: reading.url
             val seed = upsertSeed(
                 siteId = reading.siteId,
@@ -195,6 +194,7 @@ object SmartShelfEvaluator {
         now: Long = System.currentTimeMillis(),
     ): List<SmartShelfEntry> {
         val spec = smartShelf.filterSpec.sanitized()
+        rustShelf(smartShelf, spec, catalog, now, MAX_RESULTS)?.let { return it.second }
         val sortByAddedAt = spec.isEmpty && smartShelf.rule == SmartShelfRule.RECENT
         return matchingEntries(smartShelf, spec, catalog, now)
             .sortedByDescending { if (sortByAddedAt) it.addedAt else it.lastActivityAt }
@@ -202,6 +202,9 @@ object SmartShelfEvaluator {
             .toList()
     }
 
-    fun countMatches(smartShelf: SmartShelf, catalog: List<SmartShelfEntry>, now: Long): Int =
-        matchingEntries(smartShelf, smartShelf.filterSpec.sanitized(), catalog, now).count()
+    fun countMatches(smartShelf: SmartShelf, catalog: List<SmartShelfEntry>, now: Long): Int {
+        val spec = smartShelf.filterSpec.sanitized()
+        return rustShelf(smartShelf, spec, catalog, now, 0)?.first
+            ?: matchingEntries(smartShelf, spec, catalog, now).count()
+    }
 }

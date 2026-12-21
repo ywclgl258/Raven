@@ -4,6 +4,7 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.CopyAppProtocol
 import com.raven.app.core.sitespi.SiteRegistry
 import java.io.IOException
 import java.util.Locale
@@ -35,6 +36,7 @@ class SiteConnectionWarmer(
     private val probeClient: OkHttpClient,
     private val siteRegistryProvider: () -> SiteRegistry,
     private val dispatchers: AppDispatchers,
+    private val networkMonitor: NetworkMonitor? = null,
     private val clockMs: () -> Long = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos) },
 ) {
     private val preconnectedAtMs = ConcurrentHashMap<String, Long>()
@@ -47,6 +49,7 @@ class SiteConnectionWarmer(
     /** Warms DNS and (optionally) pooled TLS sockets for [siteId]'s primary and API hosts. */
     suspend fun warmSite(siteId: SiteId, preconnectPrimary: Boolean = true) {
         if (!siteId.isLive) return
+        if (networkMonitor?.copyDirectEnabled?.value == true && CopyAppProtocol.supportsDirectRouting(siteId)) return
         val descriptor = siteRegistryProvider().get(siteId)?.descriptor
         if (descriptor != null) {
             if (descriptor.networkProfile.requiresAuthGate) return
@@ -97,6 +100,7 @@ class SiteConnectionWarmer(
     ) {
         val hosts = buildList {
             for (descriptor in descriptors) {
+                if (networkMonitor?.copyDirectEnabled?.value == true && CopyAppProtocol.supportsDirectRouting(descriptor.id)) continue
                 if (descriptor.id == activeSiteId || descriptor.networkProfile.requiresAuthGate) continue
                 val host = normalizeHost(descriptor.defaultHost) ?: continue
                 if (host !in this) add(host)

@@ -2,6 +2,8 @@ package com.raven.app.sites.novel
 
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.CopyAppProtocol
+import com.raven.app.core.sitespi.CopyAppConfiguration
+import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
@@ -46,7 +48,7 @@ class CopynovelDynamicConfigTest {
     private fun config(
         http: HttpClientAdapter,
         clock: () -> Long,
-    ) = CopynovelDynamicConfig(http, Json { ignoreUnknownKeys = true; isLenient = true }, clock)
+    ) = CopyAppConfiguration(SiteId.COPYNOVEL, http, Json { ignoreUnknownKeys = true; isLenient = true }, clock)
 
     @Test
     fun `refresh discovers valid hosts lowercases them and prefers android app version`() = runTest {
@@ -162,8 +164,14 @@ class CopynovelDynamicConfigTest {
         }
         val cfg = config(http) { now }
 
-        cfg.maybeRefresh("api.copy202601.com", emptyMap(), authEpoch = 42L)
+        val headers = mapOf("authorization" to "fixture", "COOKIE" to "fixture")
+        cfg.maybeRefresh("untrusted.example", headers, authEpoch = 42L)
+        assertTrue(http.requests.isEmpty())
+        cfg.maybeRefresh("api.copy202601.com", headers, authEpoch = 42L)
 
+        assertEquals(2, http.requests.size)
+        assertTrue(http.requests.all { it.headers.isEmpty() && !it.allowCookies && !it.followRedirects })
+        assertTrue(http.requests.all { it.sessionScope == RequestSessionScope.ISOLATED })
         assertFalse(http.requests.any { it.allowCache })
         assertTrue(http.requests.all { it.authEpoch == 42L })
         assertEquals("3.4.0", cfg.appVersion)

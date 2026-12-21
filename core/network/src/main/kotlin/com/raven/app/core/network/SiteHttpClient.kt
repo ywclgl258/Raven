@@ -2,15 +2,15 @@ package com.raven.app.core.network
 
 import android.os.SystemClock
 import android.util.Log
-import com.raven.app.core.sitespi.AccountDispatchGuard
-import kotlinx.coroutines.currentCoroutineContext
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.log.LogRedactor
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.AccountDispatchGuard
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
@@ -21,6 +21,7 @@ import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 
 /**
@@ -105,17 +106,13 @@ class SiteHttpClient(
         // Re-check authEpoch in case session changed while waiting in HostPacer.
         verifyAuthEpoch(request.authEpoch, effectiveSiteId)
 
-        val okHttpRequest = buildSiteHttpRequest(request, httpUrl.toString(), sessionStore)
-        val client = if (effectiveSiteId in registry.catalog.value.signedOrigins) {
-            okHttpPool.signedSiteClient
-        } else okHttpPool.clientFor(request)
-
-        val maxBytes = request.maxResponseBytes?.coerceIn(1L, MAX_BINARY_RESPONSE_BYTES)
-            ?: maxResponseBytesFor(request.kind)
         val response = withContext(dispatchers.io) {
             try {
                 currentCoroutineContext()[AccountDispatchGuard]?.check()
-                executeSiteCallCancellable(client, okHttpRequest, request.timeoutMs, maxBytes)
+                executeSiteCallCancellable(
+                    okHttpPool, request, httpUrl.toString(), sessionStore,
+                    signed = effectiveSiteId in registry.catalog.value.signedOrigins,
+                )
             } catch (ce: CancellationException) {
                 throw ce
             } catch (se: SiteException) {
@@ -138,7 +135,8 @@ class SiteHttpClient(
         // Reject stale authenticated response if session epoch mutated in flight.
         verifyAuthEpoch(request.authEpoch, effectiveSiteId)
 
-        if (response.code == 429) {
+        val action = responsePlan(response.code, checkChallenge, plugin != null && errorReporter != null)
+        if (action.penalize) {
             val retryLabel = response.retryAfterSeconds?.let { "${it}s" } ?: "default"
             rateLimitLog.record(httpUrl.host, "HTTP 429 (Retry-After=$retryLabel)")
             val cooldownMs = rateLimitCooldownMs(httpUrl.host, response.retryAfterSeconds, pacingPolicy)
@@ -149,15 +147,15 @@ class SiteHttpClient(
             RavenLog.w(NET_LOG_TAG, "HTTP 429 host=${httpUrl.host} cooldown=${cooldownMs}ms Retry-After=$retryLabel")
         }
 
-        if (checkChallenge != null || (response.code >= 400 && plugin != null && errorReporter != null)) {
-            val error = SiteHttpErrorMapper.fromResponse(response, request.siteId, checkChallenge == true)
+        if (action.raise || action.report) {
+            val error = SiteHttpErrorMapper.errorFor(action, response, request.siteId)
             if (error != null) {
-                if (plugin != null && errorReporter != null) {
+                if (action.report && plugin != null && errorReporter != null) {
                     errorReporter.recordSiteFailure(
                         plugin, error, httpUrl.host, response.finalUrl.toHttpUrlOrNull()?.host, response.code,
                     )
                 }
-                if (checkChallenge != null) throw error
+                if (action.raise) throw error
             }
         }
 
@@ -169,8 +167,15 @@ class SiteHttpClient(
         retryAfterSeconds: Long?,
         pacingPolicy: SitePacingPolicy = SitePacingPolicy.Default,
     ): Long {
+        RustParsers.request(43, {
+            long(pacingPolicy.rateLimitCooldownMs)
+            flag(retryAfterSeconds != null)
+            retryAfterSeconds?.let { long(it) }
+        }) {
+            long().also { require(it in 0..MAX_RATE_LIMIT_COOLDOWN_MS) }
+        }?.let { return it }
         val defaultMs = pacingPolicy.rateLimitCooldownMs.takeIf { it > 0L } ?: DEFAULT_RATE_LIMIT_COOLDOWN_MS
-        val serverMs = retryAfterSeconds?.coerceAtLeast(0L)?.times(1_000L)
+        val serverMs = retryAfterSeconds?.coerceIn(0L, MAX_RATE_LIMIT_COOLDOWN_MS / 1_000L)?.times(1_000L)
         return (serverMs ?: defaultMs).coerceAtMost(MAX_RATE_LIMIT_COOLDOWN_MS)
     }
     /**

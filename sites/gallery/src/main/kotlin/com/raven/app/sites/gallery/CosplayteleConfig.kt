@@ -99,6 +99,8 @@ internal val cosplaytelePostRule = PostUrlRule(
     reservedFirstSegments = RESERVED_SEGMENTS,
 )
 
+internal val cosplayteleVideoExtractor = ::extractEmbeddedVideoItems
+
 internal fun buildCosplayteleConfig(): PhotoSiteConfig = PhotoSiteConfig(
     descriptor = COSPLAYTELE_DESCRIPTOR,
     routeScheme = PhotoRouteScheme.WordPressPath(),
@@ -124,5 +126,5 @@ internal fun buildCosplayteleConfig(): PhotoSiteConfig = PhotoSiteConfig(
         customMetadataExtractor = ::extractCosplayteleMetadata,
         relatedExtractor = ::extractRelatedGalleries,
     ),
-    embeddedVideoExtractor = ::extractEmbeddedVideoItems,
+    embeddedVideoExtractor = cosplayteleVideoExtractor,
 )

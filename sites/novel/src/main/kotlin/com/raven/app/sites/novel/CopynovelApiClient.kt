@@ -10,6 +10,7 @@ import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.CopyAppHostSelector
+import com.raven.app.core.sitespi.CopyAppConfiguration
 import com.raven.app.core.sitespi.CopyAppProtocol
 import com.raven.app.core.sitespi.HostRouter
 import com.raven.app.core.sitespi.HtmlUrlCleaner
@@ -43,7 +44,7 @@ internal class CopynovelApiClient(
 ) : AuthProvider {
 
     private val hostSelector = CopyAppHostSelector(httpClient, clockMs, probePath = "/api/v3/books")
-    private val dynamicConfig = CopynovelDynamicConfig(httpClient, json, clockMs)
+    private val dynamicConfig = CopyAppConfiguration(SiteId.COPYNOVEL, httpClient, json, clockMs)
     private val random = SecureRandom()
 
     val hostRouter: HostRouter = hostSelector.router
@@ -100,27 +101,54 @@ internal class CopynovelApiClient(
         path: String,
         query: List<Pair<String, String>> = emptyList(),
         allowDynamicRefresh: Boolean = true,
-    ): JsonObject {
+    ): JsonObject = requestDecoded(path, query, allowDynamicRefresh, ::results)
+
+    /** Only a successful book or theme listing may enter a native catalog decoder. */
+    suspend fun <T : Any> requestCatalog(
+        path: String,
+        query: List<Pair<String, String>>,
+        native: (String) -> T?,
+        fallback: (JsonObject) -> T,
+    ): T {
+        require(path == "books" || path == "search/books" || path == "theme/book/count")
+        return requestDecoded(path, query, allowDynamicRefresh = true) { response ->
+            if (response.code == 200 && sessionStore?.hasSession(SiteId.COPYNOVEL) != true) {
+                native(response.bodyText().removePrefix("\uFEFF"))?.let { return@requestDecoded it }
+            }
+            fallback(results(response))
+        }
+    }
+
+    private suspend fun <T> requestDecoded(
+        path: String,
+        query: List<Pair<String, String>>,
+        allowDynamicRefresh: Boolean,
+        decode: (SiteHttpResponse) -> T,
+    ): T {
+        val token = sessionStore?.getBearerToken(SiteId.COPYNOVEL)?.takeIf { it.isNotBlank() }
         val (routeKey, ordered) = hostSelector.attempts(
             dynamicConfig.dynamicHosts,
-            includeRemoteCandidates = sessionStore?.getBearerToken(SiteId.COPYNOVEL).isNullOrBlank(),
+            includeRemoteCandidates = token == null,
         )
-        val token = sessionStore?.getBearerToken(SiteId.COPYNOVEL)?.takeIf { it.isNotBlank() }
         var lastError: Throwable? = null
+        var previous: Throwable? = null
         for (host in ordered) {
             val headers = buildCopyHeaders(token.takeIf { CopyAppProtocol.isPinnedApiHost(host) })
             val requestEpoch = if (token != null) sessionStore.authEpoch(SiteId.COPYNOVEL) else null
             try {
-                val results = executeSingleApi(host, path, query, headers, requestEpoch)
+                val results = decode(executeSingleApi(host, path, query, headers, requestEpoch))
                 hostRouter.reportHostSuccess(host, routeKey)
                 if (allowDynamicRefresh) dynamicConfig.maybeRefresh(host, headers, requestEpoch)
                 return results
             } catch (ce: CancellationException) {
                 throw ce
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
                 if (error is SiteException.Cancelled) throw error
                 if (error.isTerminalApiError()) throw error
+                val stop = CopyAppProtocol.repeatedInvalidResponse(previous, error)
+                previous = error
                 lastError = hostSelector.recordFailure(host, routeKey, lastError, error)
+                if (stop) break
             }
         }
         throw lastError ?: SiteException.Network("拷贝轻小说接口节点均不可用", siteId = SiteId.COPYNOVEL)
@@ -203,20 +231,25 @@ internal class CopynovelApiClient(
         query: List<Pair<String, String>>,
         headers: Map<String, String>,
         authEpoch: Long?,
-    ): JsonObject {
-        ensureEpoch(authEpoch)
+    ): SiteHttpResponse {
+        val pinned = CopyAppProtocol.isPinnedApiHost(host)
         val encodedPath = path.split('/').filter { it.isNotEmpty() }.joinToString("/") { HtmlUrlCleaner.encodePathSegment(it) }
         val allQuery = query.filter { it.first != "platform" } + ("platform" to "3")
         val queryString = allQuery.joinToString("&") { (k, v) ->
             "${HtmlUrlCleaner.encodeQueryParam(k)}=${HtmlUrlCleaner.encodeQueryParam(v)}"
         }
         val response = try {
-            httpClient.execute(
+            CopyAppProtocol.getApiObject(
+                httpClient,
                 SiteHttpRequest(
                     url = "https://$host/api/v3/$encodedPath?$queryString", siteId = SiteId.COPYNOVEL,
                     kind = SiteRequestKind.API, headers = headers, followRedirects = false,
+                    allowCookies = pinned,
+                    sessionScope = if (pinned) RequestSessionScope.SITE else RequestSessionScope.ISOLATED,
                     allowCache = authEpoch == null, authEpoch = authEpoch,
                 ),
+                "拷贝轻小说",
+                sessionStore,
             )
         } catch (ce: CancellationException) {
             throw ce
@@ -225,19 +258,15 @@ internal class CopynovelApiClient(
         } catch (e: Exception) {
             throw SiteException.Network("拷贝轻小说接口请求失败：${e.message ?: "未知错误"}", SiteId.COPYNOVEL, e)
         }
-        ensureEpoch(authEpoch)
-        return parseEnvelope(response).safeObject("results")
-            ?: throw SiteException.ParseError("拷贝轻小说接口返回缺少 results", siteId = SiteId.COPYNOVEL)
+        return response
     }
 
-    private fun ensureEpoch(expectedEpoch: Long?) {
-        if (expectedEpoch != null && sessionStore?.authEpoch(SiteId.COPYNOVEL) != expectedEpoch) {
-            throw SiteException.Cancelled("拷贝账号会话已切换", siteId = SiteId.COPYNOVEL)
-        }
-    }
+    private fun results(response: SiteHttpResponse): JsonObject =
+        parseEnvelope(response).safeObject("results")
+            ?: throw SiteException.ParseError("拷贝轻小说接口返回缺少 results", siteId = SiteId.COPYNOVEL)
 
     private fun parseEnvelope(response: SiteHttpResponse): JsonObject {
-        val bodyText = response.bodyText()
+        val bodyText = response.bodyText().removePrefix("\uFEFF")
         if (response.code == 210) throw mapApiError(210, bodyText.take(200), response)
         val root = runCatching { json.parseToJsonElement(bodyText).jsonObject }.getOrNull()
         if (root == null) {

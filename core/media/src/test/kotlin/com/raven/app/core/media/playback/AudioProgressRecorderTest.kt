@@ -1,5 +1,7 @@
 package com.raven.app.core.media.playback
 
+import androidx.media3.common.Player
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.WatchProgress
 import kotlinx.coroutines.CompletableDeferred
@@ -58,6 +60,38 @@ class AudioProgressRecorderTest {
         val labels = listOf("夜间 · 01", "雨天 · 01", "https://example.test/file?private")
         labels.indices.forEach { recorder.record(playbackState().copy(trackLabels = labels, currentTrackIndex = it)); runCurrent() }
         assertEquals(listOf("Work\n夜间 · 01", "Work\n雨天 · 01", "Work"), saved.map { it.title })
+    }
+
+    private fun AudioProgressRecorder.record(state: AudioPlaybackState, force: Boolean = false) {
+        val sample = AudioPlaybackSample(
+            state.trackLabels.size, state.currentTrackIndex, state.positionMs, state.durationMs,
+            Player.STATE_READY, state.isPlaying, state.isPlaying, force,
+        )
+        enqueue(state, project(state.siteId, state.mediaId, sample).history)
+    }
+
+    @Test
+    fun nativeProjectionUsesStreamCountAndMatchesHistoryAcrossPlayerTransitions() {
+        val previous = playbackState().copy(trackLabels = emptyList())
+        val sample = AudioPlaybackSample(2, 0, 7_999L, 120_000L, Player.STATE_READY, true, true, false)
+        fun check(input: AudioPlaybackSample): AudioTick {
+            val local = input.local(previous)
+            assertEquals(if (RustParsers.available) local else null, input.native(previous))
+            return local
+        }
+        assertEquals(AudioHistoryAction.SKIP, check(sample).history)
+        assertEquals(AudioHistoryAction.UPDATE, check(sample.copy(positionMs = 8_000L)).history)
+        assertEquals(AudioHistoryAction.UPDATE, check(sample.copy(playing = false)).history)
+        assertEquals(AudioHistoryAction.UPDATE, check(sample.copy(force = true)).history)
+        assertEquals(AudioHistoryAction.UPDATE, check(sample.copy(positionMs = 119_000L)).history)
+        assertEquals(AudioHistoryAction.COMPLETE, check(sample.copy(index = 5, positionMs = 114_000L)).history)
+        assertEquals(AudioHistoryAction.UPDATE, check(sample.copy(index = 1, positionMs = 0L)).history)
+        assertEquals(AudioHistoryAction.SKIP, check(sample.copy(positionMs = -1L, force = true)).history)
+        assertEquals(0L, check(sample.copy(durationMs = Long.MIN_VALUE)).duration)
+        val buffering = sample.copy(status = Player.STATE_BUFFERING, playing = false)
+        assertEquals(500, check(buffering).pollMs)
+        assertEquals(0, check(buffering.copy(playWhenReady = false)).pollMs)
+        assertEquals(true, check(buffering.copy(status = Player.STATE_ENDED)).ended)
     }
 
     private fun playbackState() = AudioPlaybackState(

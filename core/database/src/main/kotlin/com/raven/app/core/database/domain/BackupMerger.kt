@@ -1,5 +1,7 @@
 package com.raven.app.core.database.domain
 
+import com.raven.app.core.common.RustParsers
+import java.nio.ByteBuffer
 import com.raven.app.core.database.model.BackupSummary
 import com.raven.app.core.model.NovelAnnotation
 import com.raven.app.core.model.RavenBackupPayload
@@ -107,6 +109,31 @@ internal fun mergeNovelAnnotations(
     local: List<NovelAnnotation>,
     incoming: List<NovelAnnotation>,
 ): List<NovelAnnotation> {
+    if (RustParsers.available && incoming.isNotEmpty()) {
+        val all = local + incoming
+        RustParsers.request(64, {
+            val anchors = BackupKeys<AnnotationKey>()
+            val anonymous = BackupKeys<NovelAnnotation>()
+            int(RavenBackupPayload.MAX_NOVEL_ANNOTATIONS)
+            int(local.size)
+            int(all.size)
+            all.forEach { row ->
+                long(row.id)
+                int(anchors[row.mergeKey()])
+                int(if (row.createdAt == 0L) anonymous[row.copy(id = 0L)] else -1)
+                flag(row.createdAt > 0 || row.id > 0)
+                long(row.updatedAt)
+            }
+        }) {
+            buildList {
+                while (hasRemaining()) {
+                    val row = source(all)
+                    val id = long()
+                    add(if (id == row.id) row else row.copy(id = id))
+                }
+            }
+        }?.let { return it }
+    }
     val rows = local.associateByTo(linkedMapOf()) { it.id }
     val ids = local.associateTo(mutableMapOf()) { it.mergeKey() to it.id }
     // A legacy export may lack creation times and its original id may already be occupied.
@@ -136,16 +163,18 @@ internal fun mergeNovelAnnotations(
 internal fun mergeReadingSessions(
     local: List<ReadingSession>,
     incoming: List<ReadingSession>,
-): List<ReadingSession> = (local + incoming)
-    .distinctBy { session ->
-        listOf(
-            session.siteId.value,
-            session.mediaId,
-            session.mediaKind,
-            session.startedAt.toString(),
-            session.durationMs.toString(),
-            session.pagesRead.toString(),
-        ).joinToString("|")
+): List<ReadingSession> {
+    val rows = local + incoming
+    val limit = RavenBackupPayload.MAX_READING_SESSIONS
+    // A pair of valid backups can hold 400,000 sessions. A single fixed-size
+    // frame avoids text encoding, growing buffers and sending private identifiers.
+    if (RustParsers.available && rows.isNotEmpty() && rows.size <= 2 * limit) {
+        val packet = ByteBuffer.allocate(8 + rows.size * 12).putInt(limit).putInt(rows.size)
+        val keys = BackupKeys<String>()
+        rows.forEach { row -> packet.putInt(keys[row.intervalKey()]).putLong(row.startedAt) }
+        RustParsers.binary(63, packet.array()) { indices(rows.size).map(rows::get) }?.let { return it }
     }
-    .sortedByDescending { it.startedAt }
-    .take(RavenBackupPayload.MAX_READING_SESSIONS)
+    return rows.distinctBy(ReadingSession::intervalKey).sortedByDescending { it.startedAt }.take(limit)
+}
+
+private fun ReadingSession.intervalKey() = "${siteId.value}|$mediaId|$mediaKind|$startedAt|$durationMs|$pagesRead"

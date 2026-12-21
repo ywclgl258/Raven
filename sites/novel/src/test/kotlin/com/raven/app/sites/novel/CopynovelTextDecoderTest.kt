@@ -1,5 +1,6 @@
 package com.raven.app.sites.novel
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteException
 import java.nio.charset.Charset
 import org.junit.Assert.assertEquals
@@ -11,6 +12,23 @@ import org.junit.Test
  * Pure JVM tests for the CopyManga light-novel text decoder. No network, no Android runtime.
  */
 class CopynovelTextDecoderTest {
+
+    @Test
+    fun `volume index preserves server chapter offsets and strict decoding`() {
+        for (text in listOf("", "\uFEFF", "\uFEFF  首\r\n\n\uFEFF内\r末\n", "\n\n", "🦉&#65;\r\n尾")) {
+            val bytes = text.toByteArray()
+            val expected = CopynovelTextDecoder.splitLinesPreservingEmpty(CopynovelTextDecoder.decode(bytes, "UTF-8"))
+            assertEquals(expected, CopynovelTextDecoder.volumeLines(bytes, "utf8"))
+            if (RustParsers.available && bytes.isNotEmpty()) {
+                val lines = requireNotNull(CopynovelTextDecoder.nativeVolumeLines(bytes))
+                assertEquals(expected, lines)
+                assertEquals(expected.takeLast(1), lines.subList(lines.lastIndex, lines.size))
+            }
+        }
+        assertThrows(SiteException.ParseError::class.java) {
+            CopynovelTextDecoder.volumeLines(byteArrayOf(0xc3.toByte()), "UTF-8")
+        }
+    }
 
     @Test
     fun `strips only a leading BOM and preserves surrounding whitespace and blank lines`() {

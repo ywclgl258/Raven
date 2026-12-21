@@ -1,5 +1,6 @@
 package com.raven.app.sites.novel
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import java.nio.ByteBuffer
@@ -16,8 +17,39 @@ internal object CopynovelTextDecoder {
     private val LINE_BREAK_REGEX = Regex("""\r\n|\n|\r""")
     private val CHAR_REF_REGEX = Regex("""&#(?:([0-9]+)|[xX]([0-9a-fA-F]+));""")
 
+    private fun normalize(encoding: String) = encoding.trim().lowercase().replace("-", "")
+
+    fun volumeLines(bytes: ByteArray, encoding: String): List<String> {
+        if (normalize(encoding) == "utf8") nativeVolumeLines(bytes)?.let { return it }
+        return splitLinesPreservingEmpty(decode(bytes, encoding))
+    }
+
+    /** Native code validates the full UTF-8 volume. Only selected chapter lines become JVM strings. */
+    internal fun nativeVolumeLines(bytes: ByteArray): List<String>? = RustParsers.binary(323, bytes) {
+        val n = count(2 * Int.SIZE_BYTES)
+        require(n in 1..(bytes.size + 1))
+        val bounds = IntArray(n * 2)
+        var previous = -1
+        repeat(n) { row ->
+            val start = int()
+            val end = int()
+            require(start > previous && end in start..bytes.size)
+            bounds[2 * row] = start
+            bounds[2 * row + 1] = end
+            previous = end
+        }
+        require(previous == bytes.size)
+        object : AbstractList<String>() {
+            override val size = n
+            override fun get(index: Int): String {
+                if (index !in indices) throw IndexOutOfBoundsException(index.toString())
+                return bytes.decodeToString(bounds[2 * index], bounds[2 * index + 1])
+            }
+        }
+    }
+
     fun decode(bytes: ByteArray, encoding: String): String {
-        val normalized = encoding.trim().lowercase().replace("-", "")
+        val normalized = normalize(encoding)
         val charset: Charset = when (normalized) {
             "utf8" -> Charsets.UTF_8
             "gbk", "gb2312", "cp936" -> runCatching { Charset.forName("GBK") }.getOrElse {

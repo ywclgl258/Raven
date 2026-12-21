@@ -1,6 +1,8 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteException
+import kotlinx.serialization.json.jsonObject
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -34,6 +36,23 @@ class IwaraDiscussionTest {
         val photo = source.loadComments("https://www.iwara.tv/image/vid123", 0)
         assertEquals("image/vid123", photo.targets?.subjectId)
         assertEquals(setOf("1"), photo.targets?.replyCounts?.keys)
+    }
+
+    @Test
+    fun publicDiscussionFramesKeepOriginalRowIdsAvatarsAndNextOffset() {
+        val rows = (1..10).joinToString(",") { """{"id":"$it","body":"ignored"}""" }
+        val raw = """{"count":25,"results":[$rows,{},
+            {"body":"  final   row ","createdAt":"2024-01-01T12:34","user":{"username":"A",
+            "avatar":{"id":"picture","name":"a b.jpg"}}}]}"""
+        val expected = iwaraDiscussion(IwaraPayloadParser.parseJson(raw).jsonObject, "image/123", 22)
+        assertEquals("row:23", expected.comments.single().id)
+        assertEquals(24, expected.nextOffset)
+        assertEquals("final row", expected.comments.single().body)
+        assertTrue(requireNotNull(expected.targets).replyCounts.isEmpty())
+        if (RustParsers.available) {
+            assertEquals(expected, nativeIwaraDiscussion(raw, "image/123", 22))
+            assertNull(nativeIwaraDiscussion("""{"results":{}}""", "image/123", 0))
+        }
     }
 
     @Test

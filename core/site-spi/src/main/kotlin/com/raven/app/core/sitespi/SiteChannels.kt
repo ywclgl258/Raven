@@ -1,5 +1,6 @@
 package com.raven.app.core.sitespi
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteSectionSpec
 
 /** Sections the site's feed source can open directly. */
@@ -17,6 +18,14 @@ fun SitePlugin.directorySections(): List<SiteSectionSpec> {
 fun SitePlugin.featuredSections(): List<SiteSectionSpec> {
     val feeds = feedSections()
     val directories = directorySections()
+    RustParsers.request(14, {
+        strings(feeds.map { it.id })
+        strings(directories.map { it.id })
+        strings(descriptor.featuredSectionIds)
+    }) {
+        val all = feeds + directories
+        indices(all.size).map(all::get)
+    }?.let { return it }
     return buildList {
         val byId = (directories + feeds).associateBy { it.id }
         addAll(descriptor.featuredSectionIds.mapNotNull(byId::get))

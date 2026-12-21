@@ -1,6 +1,8 @@
 package com.raven.app.core.network
 
 import com.raven.app.core.common.CustomAppDispatchers
+import com.raven.app.core.common.RustParsers
+import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
@@ -55,6 +57,29 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLHandshakeException
 
 class SiteHttpClientTest {
+    @Test fun transportPlansPreserveEveryMethodAndCredentialScope() {
+        val pool = buildTestStack().pool
+        for (kind in SiteRequestKind.entries) for (method in SiteHttpMethod.entries) {
+            for (mask in 0..127) {
+                fun bit(n: Int) = mask and (1 shl n) != 0
+                val request = SiteHttpRequest(
+                    url = "https://example.test", kind = kind, method = method,
+                    followRedirects = bit(0), allowCookies = bit(1), allowRetry = bit(2),
+                    sessionScope = if (bit(3)) RequestSessionScope.ISOLATED else RequestSessionScope.SITE,
+                    allowCache = bit(4), authEpoch = if (bit(5)) 7 else null,
+                    timeoutMs = if (bit(6)) 900 else -1, maxResponseBytes = if (bit(6)) Long.MAX_VALUE else null,
+                )
+                val active = bit(1) && !bit(3) && bit(6)
+                val challenge = !bit(3) && bit(2)
+                val expected = request.kotlinPlan(active, challenge)
+                if (RustParsers.available) assertEquals(expected, request.nativePlan(active, challenge))
+                val client = pool.clientFor(request)
+                assertEquals(request.followRedirects, client.followRedirects)
+                val cookies = bit(1) && !bit(3) && kind != SiteRequestKind.IMAGE && kind != SiteRequestKind.PROBE
+                assertEquals(cookies, client.cookieJar !== CookieJar.NO_COOKIES)
+            }
+        }
+    }
     @Test fun signedOriginRejectsPrivateDnsAndUnlistedSubresourceBeforeConnection() {
         val identity = object : SitePlugin {
             override val descriptor = SiteDescriptor(
@@ -823,6 +848,17 @@ class SiteHttpClientTest {
     @Test
     fun `RavenOkHttpPool clientFor honors all flag combinations accurately`() {
         val stack = buildTestStack()
+        for (kind in SiteRequestKind.entries) for (cookies in listOf(true, false)) for (redirects in listOf(true, false)) {
+            val request = SiteHttpRequest(
+                url = "https://x.test/resource", kind = kind, allowCookies = cookies,
+                followRedirects = redirects, allowRetry = false,
+            )
+            val client = stack.pool.clientFor(request)
+            assertFalse(client.retryOnConnectionFailure)
+            assertEquals(redirects, client.followRedirects)
+            assertSame(stack.pool.connectionPool, client.connectionPool)
+            if (!cookies) assertSame(CookieJar.NO_COOKIES, client.cookieJar)
+        }
         val mediaNoCookieNoRedir = stack.pool.clientFor(
             SiteHttpRequest(url = "https://x.test/v.mp4", kind = SiteRequestKind.MEDIA, followRedirects = false, allowCookies = false),
         )
@@ -1106,6 +1142,7 @@ class SiteHttpClientTest {
         assertEquals(45_000L, stack.client.rateLimitCooldownMs("any-host.example", null, customPolicy))
         assertEquals(5_000L, stack.client.rateLimitCooldownMs("rule34video.com", null, com.raven.app.core.sitespi.SitePacingPolicy.Default))
         assertEquals(12_000L, stack.client.rateLimitCooldownMs("any-host.example", 12L, customPolicy))
+        assertEquals(900_000L, stack.client.rateLimitCooldownMs("any-host.example", Long.MAX_VALUE, customPolicy))
 
         // Coil 3 SiteTagBridgingCallFactory converts internal X-Raven-Site-Id header into SiteRequestTag and strips it
         var capturedRequest: okhttp3.Request? = null

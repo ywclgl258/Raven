@@ -66,13 +66,6 @@
       "sha256": "3118c851c6ccb3287df5358f29fcea4918d49f81cf68b8535ef6c2bf412b5e41"
     },
     {
-      "id": "cospie",
-      "status": "active",
-      "version": 4,
-      "entry": "com.raven.app.sites.video.CospieSitePlugin",
-      "sha256": "7c1154cf6ca37ff9a864b4cae1dcf38c704e14804baecf4a23ed46abc082ff38"
-    },
-    {
       "id": "javguru",
       "status": "active",
       "version": 5,

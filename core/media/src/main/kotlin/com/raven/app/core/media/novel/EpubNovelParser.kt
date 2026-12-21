@@ -125,20 +125,12 @@ class EpubNovelParser {
             if (chapters.size >= NovelImportLimits.MAX_CHAPTERS) break
             val href = opf.manifest[idref] ?: continue
             val bytes = entries[href] ?: continue
-            val paragraphs = NovelHtmlTextExtractor.extract(ByteArrayInputStream(bytes)).withinChapterLimit()
+            val paragraphs = NovelHtmlTextExtractor.extractChapter(bytes)
             if (paragraphs.isEmpty()) continue
             chapters += NovelImportChapter(id = href, title = paragraphs.first().take(80), paragraphs = paragraphs)
         }
         check(chapters.isNotEmpty()) { "EPUB 中没有可读的正文" }
         return chapters
-    }
-
-    private fun List<String>.withinChapterLimit(): List<String> {
-        var total = 0
-        return takeWhile { line ->
-            total += line.length
-            total <= NovelImportLimits.MAX_CHAPTER_CHARS
-        }
     }
 
     private fun resolveHref(baseDir: String, href: String): String {

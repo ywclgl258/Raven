@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.last
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
-import org.jsoup.Jsoup
 
 /**
  * Feed, search, and chapter-list sources for the 嬉皮漫畫 plugin.
@@ -95,31 +94,29 @@ internal class HipmhFeedSource(
 
     private suspend fun loadArchive(request: FeedRequest): FeedPage {
         val url = site.archiveUrl(request) ?: throw SiteException.Unsupported("嬉皮漫畫分类地址无效", site.id)
-        val doc = Jsoup.parse(site.fetchHtml(url, verifyArchive = true), url)
+        val kind = request.section ?: throw SiteException.Unsupported("嬉皮漫畫分类地址无效", site.id)
         val page = request.page
-        val kind = request.section
-        val container = doc.selectFirst("#manga-list-container")
-        if (kind == "author" && container == null) {
-            val items = site.parser.parseRelatedWorks(doc, "", authorPage = true)
-            // 空作者档案（作者无作品或归档页为空）是合法空结果，不是解析失败。
-            if (items.isEmpty() && page == 1 && site.parser.looksLikeArchiveEmpty(doc)) {
-                return numberedFeedPage(emptyList(), page, null, request.query)
+        val html = site.fetchHtml(url, verifyArchive = true)
+        return when (val archive = site.parser.parseArchive(html, url, kind, page)) {
+            is HipmhParser.Archive.Author -> {
+                if (archive.items.isEmpty()) return numberedFeedPage(emptyList(), page, null, request.query)
+                val total = archive.links.mapNotNull {
+                    val link = site.linkResolver.resolve(it) as? ResolvedLink.Feed
+                    link?.request?.takeIf { it.section == kind && it.query == request.query }?.page
+                }.maxOrNull()
+                numberedFeedPage(archive.items, page, total, request.query)
             }
-            if (items.isEmpty()) throw SiteException.ParseError("未找到作者作品列表", site.id)
-            val total = doc.select("a[href*='page=']").mapNotNull {
-                val link = site.linkResolver.resolve(it.absUrl("href")) as? ResolvedLink.Feed
-                link?.request?.takeIf { it.section == kind && it.query == request.query }?.page
-            }.maxOrNull()
-            return numberedFeedPage(items, page, total, request.query)
+            is HipmhParser.Archive.Api -> {
+                val api = hipmhRoute(kind, page, query = "", archiveId = archive.id)
+                    ?: "${HipmhSitePlugin.API_BASE}/v1/mangas?$kind=${archive.id}&page=$page&per_page=${HipmhSitePlugin.PAGE_SIZE}"
+                loadList(api, page, archive.title.ifBlank { request.query.orEmpty() })
+            }
         }
-        val id = container?.attr("data-$kind-id")?.toIntOrNull()?.takeIf { it > 0 }
-            ?: throw SiteException.ParseError("嬉皮漫畫页面缺少对应的分类编号", site.id)
-        val api = "${HipmhSitePlugin.API_BASE}/v1/mangas?$kind=$id&page=$page&per_page=${HipmhSitePlugin.PAGE_SIZE}"
-        return loadList(api, page, container.attr("data-page-title").ifBlank { request.query.orEmpty() })
     }
 
     private suspend fun loadList(url: String, page: Int, title: String): FeedPage {
         val body = site.fetchApi(url)
+        site.parser.rustListing(body, page, title, HipmhParser.Listing.CATALOG)?.let { return it }
         val root = runCatching { site.json.parseToJsonElement(body).jsonObject }.getOrNull()
             ?: throw SiteException.ParseError("嬉皮漫畫列表数据格式异常", siteId = SiteId.HIPMH)
         val data = root.safeObject("data")

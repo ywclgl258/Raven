@@ -143,9 +143,7 @@ class CopynovelSitePlugin @JvmOverloads constructor(
                 val textKey = "${detail.txtAddr}|${detail.txtEncoding}"
                 volumeTextCache.getOrPutSuspend(textKey) {
                     val bytes = api.fetchContentBytes(detail.txtAddr)
-                    CopynovelTextDecoder.splitLinesPreservingEmpty(
-                        CopynovelTextDecoder.decode(bytes, detail.txtEncoding),
-                    )
+                    CopynovelTextDecoder.volumeLines(bytes, detail.txtEncoding)
                 }
             }
         }

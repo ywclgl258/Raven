@@ -163,9 +163,9 @@ class VideoDownloadEngine(
 
     suspend fun remove(id: String, sourceRoot: String = "") = removal.remove(id, sourceRoot)
 
-    suspend fun movePriority(id: String, delta: Int) = queue.reorder(id) { it - delta }
+    suspend fun movePriority(id: String, delta: Int) = queue.reorder(id, delta)
 
-    suspend fun prioritize(id: String) = queue.reorder(id) { 0 }
+    suspend fun prioritize(id: String) = queue.reorder(id, delta = null)
 
     fun listDownloads(): List<Download> = projection.listDownloads()
 
@@ -191,13 +191,7 @@ class VideoDownloadEngine(
         internal const val STOP_REASON_WAITING_TURN: Int = 2
         const val PROGRESS_POLL_INTERVAL_MS: Long = 500L
 
-        fun mapMedia3State(download: Download): DownloadStatus = when (download.state) {
-            Download.STATE_COMPLETED -> DownloadStatus.COMPLETED
-            Download.STATE_DOWNLOADING -> DownloadStatus.DOWNLOADING
-            Download.STATE_FAILED -> DownloadStatus.FAILED
-            Download.STATE_STOPPED -> if (download.isWaitingForTurn()) DownloadStatus.QUEUED else DownloadStatus.PAUSED
-            Download.STATE_REMOVING -> DownloadStatus.CANCELLED
-            else -> DownloadStatus.QUEUED
-        }
+        fun mapMedia3State(download: Download): DownloadStatus =
+            listOf(download.captureTransfer()).transferPlan().status
     }
 }

@@ -127,55 +127,49 @@ class ProfileViewModel(
         webDavLastSyncAt: Long,
         webDavHasConflict: Boolean,
     ): ProfileUiState {
-        val unfinishedWatches = activity.watches
-            .asSequence()
-            .filter { CompletionPolicy.isWatchStarted(it) && !CompletionPolicy.isWatchCompleted(it) }
-            .map { watch ->
-                val resolvedKind = siteRegistry.resolveWatchMediaKind(watch.siteId, watch.quality)
-                ProfileContinueItem(
-                    siteId = watch.siteId,
-                    siteLabel = siteRegistry.displayNameFor(watch.siteId),
-                    workId = watch.mediaId,
-                    mediaId = watch.mediaId,
-                    url = watch.url,
-                    kind = resolvedKind,
-                    title = watch.title,
-                    coverUrl = watch.coverUrl,
-                    progressFraction = watch.progressFraction,
-                    resumeLabel = watch.resumeCaption(),
-                    updatedAt = watch.updatedAt,
-                    resumePage = 1,
-                    mediaItem = watch.toMediaItem().copy(kind = resolvedKind),
-                )
-            }
+        fun watchItem(watch: WatchProgress): ProfileContinueItem {
+            val resolvedKind = siteRegistry.resolveWatchMediaKind(watch.siteId, watch.quality)
+            return ProfileContinueItem(
+                siteId = watch.siteId,
+                siteLabel = siteRegistry.displayNameFor(watch.siteId),
+                workId = watch.mediaId,
+                mediaId = watch.mediaId,
+                url = watch.url,
+                kind = resolvedKind,
+                title = watch.title,
+                coverUrl = watch.coverUrl,
+                progressFraction = watch.progressFraction,
+                resumeLabel = watch.resumeCaption(),
+                updatedAt = watch.updatedAt,
+                resumePage = 1,
+                mediaItem = watch.toMediaItem().copy(kind = resolvedKind),
+            )
+        }
 
-        val unfinishedReadings = activity.readings
-            .asSequence()
-            .filter { CompletionPolicy.isReadingStarted(it) && (it.isSerialWork || !CompletionPolicy.isReadingCompleted(it)) }
-            .map { reading ->
-                ProfileContinueItem(
-                    siteId = reading.siteId,
-                    siteLabel = siteRegistry.displayNameFor(reading.siteId),
-                    workId = reading.workId,
-                    mediaId = reading.mediaId,
-                    url = reading.url,
-                    kind = reading.kind,
-                    title = reading.workTitle,
-                    coverUrl = reading.coverUrl,
-                    progressFraction = reading.progressFraction,
-                    resumeLabel = reading.workResumeCaption(),
-                    updatedAt = reading.updatedAt,
-                    resumePage = reading.currentPage.coerceAtLeast(1),
-                    mediaItem = reading.toMediaItem().copy(title = reading.workTitle),
-                    chapterTitle = reading.chapterCaption(),
-                    seriesUrl = reading.seriesUrl,
-                    seriesId = reading.seriesId,
-                )
-            }
+        fun readingItem(reading: ReadingProgress): ProfileContinueItem =
+            ProfileContinueItem(
+                siteId = reading.siteId,
+                siteLabel = siteRegistry.displayNameFor(reading.siteId),
+                workId = reading.workId,
+                mediaId = reading.mediaId,
+                url = reading.url,
+                kind = reading.kind,
+                title = reading.workTitle,
+                coverUrl = reading.coverUrl,
+                progressFraction = reading.progressFraction,
+                resumeLabel = reading.workResumeCaption(),
+                updatedAt = reading.updatedAt,
+                resumePage = reading.currentPage.coerceAtLeast(1),
+                mediaItem = reading.toMediaItem().copy(title = reading.workTitle),
+                chapterTitle = reading.chapterCaption(),
+                seriesUrl = reading.seriesUrl,
+                seriesId = reading.seriesId,
+            )
 
-        val allContinue = (unfinishedWatches + unfinishedReadings)
-            .sortedByDescending { it.updatedAt }
-            .toList()
+        val allContinue = CompletionPolicy.continueOrder(activity.watches, activity.readings).map { index ->
+            if (index < activity.watches.size) watchItem(activity.watches[index])
+            else readingItem(activity.readings[index - activity.watches.size])
+        }
 
         val watchLaterItems = activity.watchLater
 

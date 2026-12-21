@@ -14,6 +14,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -24,6 +25,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class Asmr100Batch4BTest {
+
+    @Test
+    fun directoryKeepsStableTiesAndEncodedAuthorTokens() {
+        val rows = Json.parseToJsonElement(
+            """[null, {}, {"name":" "}, {"name":"Z","count":-1}, {"name":"b","count":2},
+                {"name":" a  A ","count":"2"}, {"name":"A a","count":2}, {"name":"C"}]""",
+        ).jsonArray
+        val actors = Asmr100Parsers.parseVasDirectory(rows)
+        assertEquals(listOf("a A", "A a", "b", "C", "Z"), actors.map { it.title })
+        assertEquals(listOf(2, 2, 2, null, null), actors.map { it.itemCount })
+        assertTrue(actors.first().url.endsWith("keyword=%24va%3Aa+A%24"))
+        val circles = Asmr100Parsers.parseCirclesDirectory(rows)
+        assertEquals(actors.map { it.title }, circles.map { it.title })
+        assertTrue(circles.first().url.endsWith("keyword=%24circle%3Aa+A%24"))
+    }
 
     private fun workNode(id: Int, sourceId: String = "RJ$id", title: String = "作品$id"): JsonObject = buildJsonObject {
         put("id", id)
@@ -176,6 +192,7 @@ class Asmr100Batch4BTest {
         assertEquals(hosts.size, terminalHttp.requests.size)
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
     fun `rate limit on all mirrors does not delay after final failure`() = runTest {
         val http = FakeHttpClientAdapter()

@@ -115,10 +115,15 @@ class GalleryDetailFastReloadTest {
         assertEquals(1, chapterNetworkLoads)
         assertEquals(1, vm1.uiState.value.chapters.size)
 
-        // Re-opening the same serial comic reuses fresh detail, cached chapter list, and cached similar works (0 total requests).
+        assertEquals("Hidden related shelves must not start optional queries", 0, similarNetworkLoads)
+        vm1.loadSimilarWorks()
+        assertTrue("Visible shelves must fetch candidates", similarNetworkLoads > 0)
         val baselineSimilarLoads = similarNetworkLoads
+        vm1.loadSimilarWorks()
+        assertEquals(baselineSimilarLoads, similarNetworkLoads)
         val vm2 = buildGalleryVm(harness, detail.item, cachingLoader, listOf(plugin))
         advanceUntilIdle()
+        vm2.loadSimilarWorks()
         assertEquals(0, detailNetworkLoads)
         assertEquals(1, chapterNetworkLoads)
         assertEquals(baselineSimilarLoads, similarNetworkLoads)

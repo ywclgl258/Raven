@@ -2,6 +2,7 @@ package com.raven.app.core.database.datastore
 
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.converter.RavenTypeConverters
 import com.raven.app.core.database.datastore.SettingsKeys as Keys
 import com.raven.app.core.model.SiteId
@@ -17,7 +18,12 @@ private val sectionOpenCountsSerializer = MapSerializer(
 
 internal fun incrementSiteOpenIfAllowed(prefs: MutablePreferences, siteId: SiteId) {
     if (isIncognito(prefs, siteId)) return
-    val current = decodeSiteOpenCounts(prefs[Keys.SITE_OPEN_COUNTS]).toMutableMap()
+    val raw = prefs[Keys.SITE_OPEN_COUNTS]
+    nativeIncrementOpenCount(raw, siteId)?.let {
+        prefs[Keys.SITE_OPEN_COUNTS] = it
+        return
+    }
+    val current = decodeSiteOpenCounts(raw).toMutableMap()
     val prev = current[siteId] ?: 0
     current[siteId] = (prev + 1).coerceAtLeast(1)
     prefs[Keys.SITE_OPEN_COUNTS] = encodeSiteOpenCounts(current)
@@ -25,7 +31,12 @@ internal fun incrementSiteOpenIfAllowed(prefs: MutablePreferences, siteId: SiteI
 
 internal fun incrementSectionOpenIfAllowed(prefs: MutablePreferences, siteId: SiteId, sectionId: String) {
     if (isIncognito(prefs, siteId)) return
-    val outer = decodeSectionOpenCounts(prefs[Keys.SECTION_OPEN_COUNTS])
+    val raw = prefs[Keys.SECTION_OPEN_COUNTS]
+    nativeIncrementOpenCount(raw, siteId, sectionId)?.let {
+        prefs[Keys.SECTION_OPEN_COUNTS] = it
+        return
+    }
+    val outer = decodeSectionOpenCounts(raw)
         .mapValues { (_, inner) -> inner.toMutableMap() }
         .toMutableMap()
     val inner = outer.getOrPut(siteId) { LinkedHashMap() }
@@ -36,6 +47,56 @@ internal fun incrementSectionOpenIfAllowed(prefs: MutablePreferences, siteId: Si
 
 private fun isIncognito(prefs: Preferences, siteId: SiteId): Boolean =
     prefs[Keys.INCOGNITO_MODE] == true || siteId.value in prefs[Keys.INCOGNITO_SITE_IDS].orEmpty()
+
+// The DataStore edit owns the privacy check and atomic read/write. Only the two
+// count maps are supplied to Rust, never the rest of the preferences snapshot.
+internal fun nativeIncrementOpenCount(raw: String?, siteId: SiteId, sectionId: String? = null): String? =
+    RustParsers.request(510, {
+        int(if (sectionId == null) 1 else 2)
+        text(raw.orEmpty())
+        text(siteId.value)
+        if (sectionId != null) text(sectionId)
+    }) {
+        text().also { require(it.startsWith('{') && it.endsWith('}')) }
+    }
+
+internal data class OpenCounts(
+    val sites: Map<SiteId, Int>,
+    val sections: Map<SiteId, Map<String, Int>>,
+)
+
+internal fun nativeOpenCounts(siteRaw: String?, sectionRaw: String?): OpenCounts? {
+    if ((siteRaw.isNullOrEmpty() || siteRaw == "{}") && (sectionRaw.isNullOrEmpty() || sectionRaw == "{}")) {
+        return OpenCounts(emptyMap(), emptyMap())
+    }
+    return RustParsers.request(510, {
+        int(0)
+        text(siteRaw.orEmpty())
+        text(sectionRaw.orEmpty())
+    }) {
+        val sites = buildMap<SiteId, Int> {
+            repeat(count(8)) {
+                val site = SiteId(text())
+                val value = int()
+                require(value > 0 && put(site, value) == null)
+            }
+        }
+        val sections = buildMap<SiteId, Map<String, Int>> {
+            repeat(count(8)) {
+                val site = SiteId(text())
+                val counts = buildMap<String, Int> {
+                    repeat(count(8)) {
+                        val name = text()
+                        val value = int()
+                        require(name.isNotBlank() && value > 0 && put(name, value) == null)
+                    }
+                }
+                require(counts.isNotEmpty() && put(site, counts) == null)
+            }
+        }
+        OpenCounts(sites, sections)
+    }
+}
 
 internal fun encodeSiteOpenCounts(counts: Map<SiteId, Int>): String =
     if (counts.isEmpty()) "{}"

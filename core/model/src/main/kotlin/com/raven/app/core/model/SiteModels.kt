@@ -133,7 +133,7 @@ value class SiteId(val value: String) {
          * They stay resolvable for existing favourites, downloads and cached media, yet they are
          * never listed as active sites and never take part in browsing or cross-site search.
          */
-        val FROZEN: List<SiteId> = listOf(RETIRED_COSERSLOVE)
+        val FROZEN: List<SiteId> = listOf(RETIRED_COSERSLOVE, COSPIE)
 
         val AV_SITES: Set<SiteId> = setOf(MISSAV, HOHOJ, JAVMENU, JAV_GURU)
         val ANIME_SITES: Set<SiteId> = setOf(HUAZIDM, MXFUNS)
@@ -168,6 +168,7 @@ value class SiteId(val value: String) {
             RETIRED_JABLE to "jable.vip",
             RETIRED_SFACG to "sfacg.com",
             RETIRED_COSERSLOVE to "coserslove.com",
+            COSPIE to "cospie.xyz",
         )
 
         private val FROZEN_SET: Set<SiteId> = FROZEN.toSet()

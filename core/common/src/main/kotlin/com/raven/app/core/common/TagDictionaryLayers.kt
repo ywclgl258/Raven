@@ -42,6 +42,51 @@ internal class TagLayer(
 /** Creator namespaces carry artist/circle names, not reusable tag translations. */
 private val CREATOR_NAMESPACES: Set<String> = setOf("artist", "group", "circle", "studio")
 
+// The JNI text frame is bounded. Keep large dictionaries streaming in source order.
+private const val TAG_BATCH_SIZE = 1024
+
+private class LayerKey(val index: Int, val bare: String, val namespace: String, val fallback: Boolean)
+
+private fun Map<String, String>.forEachLayerKey(
+    scoped: Boolean,
+    community: Boolean,
+    accept: (key: LayerKey, zh: String) -> Unit,
+) {
+    entries.asSequence().chunked(TAG_BATCH_SIZE).forEach { batch ->
+        val keys = RustParsers.request(71, {
+            flag(scoped)
+            flag(community)
+            strings(CREATOR_NAMESPACES)
+            int(batch.size)
+            batch.forEach { (raw, _) ->
+                text(raw)
+                val simplified = ChineseScriptNormalizer.toSimplified(raw)
+                text(if (simplified === raw) "" else simplified)
+            }
+        }) {
+            buildList {
+                while (hasRemaining()) {
+                    val index = int().also { require(it in batch.indices) }
+                    val fallback = flag()
+                    val bare = text()
+                    val namespace = text()
+                    require(bare.isNotEmpty() && (scoped || namespace.isEmpty()))
+                    add(LayerKey(index, bare, namespace, fallback))
+                }
+            }
+        } ?: batch.mapIndexedNotNull { index, (raw, _) ->
+            val (namespace, bare) = if (scoped) TagSlugNormalizer.parseNamespacedKey(raw)
+                else "" to TagSlugNormalizer.normalizeBareSlug(raw)
+            if (bare.isEmpty()) return@mapIndexedNotNull null
+            LayerKey(index, bare, namespace, community && namespace.isNotEmpty() && namespace !in CREATOR_NAMESPACES)
+        }
+        keys.forEach { key ->
+            val zh = batch[key.index].value.trim()
+            if (zh.isNotEmpty()) accept(key, zh)
+        }
+    }
+}
+
 internal fun buildCommunityLayer(
     communityBare: Map<String, String>,
     communityNamespaced: Map<String, String>,
@@ -50,28 +95,18 @@ internal fun buildCommunityLayer(
     val normBare = LinkedHashMap<String, String>(communityBare.size)
     val normNs = LinkedHashMap<String, String>(communityNamespaced.size)
 
-    communityBare.forEach { (k, v) ->
-        val bare = TagSlugNormalizer.normalizeBareSlug(k)
-        val zh = v.trim()
-        if (bare.isNotEmpty() && zh.isNotEmpty()) {
-            explicitBare[bare] = zh
-            normBare[bare] = zh
-        }
+    communityBare.forEachLayerKey(scoped = false, community = true) { key, zh ->
+        explicitBare[key.bare] = zh
+        normBare[key.bare] = zh
     }
     val explicitBareCount = explicitBare.size
-    communityNamespaced.forEach { (k, v) ->
-        val (ns, bare) = TagSlugNormalizer.parseNamespacedKey(k)
-        val zh = v.trim()
-        if (bare.isNotEmpty() && zh.isNotEmpty()) {
-            if (ns.isNotEmpty()) {
-                normNs["$ns:$bare"] = zh
-                // Skip creator names so unrelated slugs (e.g. category:1 "Misc") cannot collide
-                // with artist/circle entries such as group:1 "1" during bare fallback lookups.
-                if (ns !in CREATOR_NAMESPACES) normBare.putIfAbsent(bare, zh)
-            } else {
-                explicitBare[bare] = zh
-                normBare[bare] = zh
-            }
+    communityNamespaced.forEachLayerKey(scoped = true, community = true) { key, zh ->
+        if (key.namespace.isNotEmpty()) {
+            normNs["${key.namespace}:${key.bare}"] = zh
+            if (key.fallback) normBare.putIfAbsent(key.bare, zh)
+        } else {
+            explicitBare[key.bare] = zh
+            normBare[key.bare] = zh
         }
     }
 
@@ -93,22 +128,14 @@ internal fun buildCustomLayer(
     val normBare = LinkedHashMap<String, String>(customBare.size)
     val normNs = LinkedHashMap<String, String>(customNamespaced.size)
 
-    customBare.forEach { (k, v) ->
-        val bare = TagSlugNormalizer.normalizeBareSlug(k)
-        val zh = v.trim()
-        if (bare.isNotEmpty() && zh.isNotEmpty()) {
-            normBare[bare] = zh
-        }
+    customBare.forEachLayerKey(scoped = false, community = false) { key, zh ->
+        normBare[key.bare] = zh
     }
-    customNamespaced.forEach { (k, v) ->
-        val (ns, bare) = TagSlugNormalizer.parseNamespacedKey(k)
-        val zh = v.trim()
-        if (bare.isNotEmpty() && zh.isNotEmpty()) {
-            if (ns.isNotEmpty()) {
-                normNs["$ns:$bare"] = zh
-            } else {
-                normBare[bare] = zh
-            }
+    customNamespaced.forEachLayerKey(scoped = true, community = false) { key, zh ->
+        if (key.namespace.isNotEmpty()) {
+            normNs["${key.namespace}:${key.bare}"] = zh
+        } else {
+            normBare[key.bare] = zh
         }
     }
 
@@ -169,12 +196,37 @@ internal fun buildReverseIndex(
         if (zhKey.isEmpty() || slug.isEmpty()) return
         acc.getOrPut(zhKey) { LinkedHashSet(2) }.add(slug)
     }
-    bareMap.forEach { (slug, zh) -> add(slug, zh) }
-    namespacedMap.forEach { (nsSlug, zh) ->
-        if (nsSlug.substringBefore(':', "") in excludedNamespaces) return@forEach
-        val bare = nsSlug.substringAfter(':', nsSlug)
-        add(bare, zh)
+    fun index(rows: Map<String, String>, scoped: Boolean) {
+        rows.entries.asSequence().chunked(TAG_BATCH_SIZE).forEach { batch ->
+            val groups = RustParsers.request(72, {
+                flag(scoped)
+                strings(excludedNamespaces)
+                int(batch.size)
+                batch.forEach { (slug, zh) ->
+                    text(slug)
+                    text(ChineseScriptNormalizer.toSimplified(zh))
+                }
+            }) {
+                buildList {
+                    while (hasRemaining()) {
+                        val zhKey = text()
+                        val count = int().also { require(it in 1..batch.size) }
+                        add(zhKey to List(count) { text() })
+                    }
+                }
+            }
+            if (groups == null) {
+                batch.forEach { (slug, zh) ->
+                    if (!scoped) add(slug, zh)
+                    else if (slug.substringBefore(':', "") !in excludedNamespaces) add(slug.substringAfter(':'), zh)
+                }
+            } else {
+                groups.forEach { (key, values) -> acc.getOrPut(key) { LinkedHashSet(2) }.addAll(values) }
+            }
+        }
     }
+    index(bareMap, scoped = false)
+    index(namespacedMap, scoped = true)
     return acc.mapValues { (_, set) -> set.toList() }
 }
 

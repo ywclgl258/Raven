@@ -11,6 +11,7 @@ import com.raven.app.sites.comic.comicSitesModule
 import com.raven.app.sites.gallery.frozenGallerySitePlugins
 import com.raven.app.sites.gallery.gallerySitesModule
 import com.raven.app.sites.novel.novelSitesModule
+import com.raven.app.sites.video.frozenVideoSitePlugins
 import com.raven.app.sites.video.videoSitesModule
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
@@ -50,7 +51,8 @@ internal fun productionRegistry(
         )
     }
     try {
-        val frozen = frozenGallerySitePlugins(http)
+        val frozen = frozenGallerySitePlugins(http) + frozenVideoSitePlugins(http, sessions)
+        check(frozen.map { it.id } == SiteId.FROZEN)
         val registry = SiteRegistry(app.koin.getAll<SitePlugin>() + frozen)
         check(registry.allPlugins().map { it.id }.toSet() == SiteId.ALL_LIVE.toSet()) {
             "Production plugin registrations must match SiteId.ALL_LIVE"

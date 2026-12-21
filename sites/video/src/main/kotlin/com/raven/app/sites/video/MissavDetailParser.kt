@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -24,7 +25,6 @@ internal object MissavDetailParser {
         streams: List<VideoStream>,
         seekPreviewVttUrl: String? = null,
     ): VideoDetail {
-        val id = canonicalUrl.trimEnd('/').substringAfterLast('/')
         val jsonLd = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)
         val heading = HtmlUrlCleaner.cleanText(doc.selectFirst("h1")?.text().orEmpty())
             .ifBlank { jsonLd?.title.orEmpty() }
@@ -43,59 +43,94 @@ internal object MissavDetailParser {
                     .firstNotNullOfOrNull { VideoSiteSupport.extractDateLabel(it.text()) },
         ) ?: jsonLd?.uploadDate
 
-        val authors = doc.select("a[href*=/actresses/]").mapNotNull { a ->
-            val rawSlug = a.attr("href").substringAfter("/actresses/").substringBefore('?').substringBefore('#').trimEnd('/')
-            if (rawSlug.isBlank() || rawSlug == "ranking" || rawSlug.contains('/')) return@mapNotNull null
-            val slug = HtmlUrlCleaner.decodeUrlComponent(rawSlug)
-            val name = HtmlUrlCleaner.cleanText(a.text()).ifBlank { slug }
+        fun links(folder: String) = doc.select("a[href*=/$folder/]").mapNotNull { a ->
+            val raw = a.attr("href").substringAfter("/$folder/").substringBefore('?').substringBefore('#').trimEnd('/')
+            if (raw.isBlank() || '/' in raw || (folder == "actresses" && raw == "ranking")) return@mapNotNull null
+            raw to HtmlUrlCleaner.cleanText(a.text())
+        }
+        val fields = Page(
+            heading, posterRaw, durationSeconds, description, dateLabel, jsonLd?.views,
+            links("actresses"), links("genres"), links("tags"),
+            doc.select("a[href*=/makers/], a[href*=/series/], a[href*=/labels/]").map {
+                it.attr("href") to HtmlUrlCleaner.cleanText(it.text())
+            },
+            MissavParser.parseCards(doc, assetOrigin),
+        )
+        return fields.detail(canonicalUrl, assetOrigin, streams, seekPreviewVttUrl)
+    }
+
+    fun parseNative(
+        html: String,
+        canonicalUrl: String,
+        assetOrigin: String,
+        streams: List<VideoStream>,
+        seekPreviewVttUrl: String?,
+    ): VideoDetail? = RustParsers.parseText(169, html) {
+        val schema = if (int() == 1) VideoJsonLdSupport.readSchema(this).metadata else null
+        val heading = text().ifBlank { schema?.title.orEmpty() }
+        val poster = text().ifBlank { schema?.thumbnailUrl.orEmpty() }
+        val duration = int().takeIf { it > 0 } ?: schema?.durationSeconds
+        val description = text().ifBlank { schema?.description.orEmpty() }
+        val dates = buildList { repeat(int()) { add(text()) } }
+        val date = dates.firstNotNullOfOrNull(VideoSiteSupport::extractDateLabel) ?: schema?.uploadDate
+        fun links() = buildList { repeat(int()) { add(text() to text()) } }
+        Page(
+            heading, poster, duration, description, date, schema?.views,
+            links(), links(), links(), links(), PublicVideoListing.Missav.readCards(this, assetOrigin),
+        )
+    }?.detail(canonicalUrl, assetOrigin, streams, seekPreviewVttUrl)
+
+    private data class Page(
+        val heading: String,
+        val posterRaw: String,
+        val durationSeconds: Int?,
+        val description: String,
+        val dateLabel: String?,
+        val views: Long?,
+        val performers: List<Pair<String, String>>,
+        val genres: List<Pair<String, String>>,
+        val labels: List<Pair<String, String>>,
+        val relations: List<Pair<String, String>>,
+        val cards: List<MediaItem>,
+    )
+
+    private fun Page.detail(
+        canonicalUrl: String,
+        assetOrigin: String,
+        streams: List<VideoStream>,
+        seekPreviewVttUrl: String?,
+    ): VideoDetail {
+        val id = canonicalUrl.trimEnd('/').substringAfterLast('/')
+        val authors = performers.map { (raw, text) ->
+            val slug = HtmlUrlCleaner.decodeUrlComponent(raw)
             AuthorRef(
-                id = slug,
-                name = name,
-                role = "actress",
+                id = slug, name = text.ifBlank { slug }, role = "actress",
                 url = "${MissavSitePlugin.BASE_URL}/actresses/${HtmlUrlCleaner.encodePathSegment(slug)}",
             )
         }.distinctBy { it.id }
 
-        val genreTags = doc.select("a[href*=/genres/]").mapNotNull { a ->
-            val rawSlug = a.attr("href").substringAfter("/genres/").substringBefore('?').substringBefore('#').trimEnd('/')
-            if (rawSlug.isBlank() || rawSlug.contains('/')) return@mapNotNull null
-            val slug = HtmlUrlCleaner.decodeUrlComponent(rawSlug)
-            val label = HtmlUrlCleaner.cleanText(a.text()).ifBlank { slug }
+        fun tags(folder: String, links: List<Pair<String, String>>) = links.map { (raw, text) ->
+            val slug = HtmlUrlCleaner.decodeUrlComponent(raw)
             TagRef(
                 slug = slug,
-                label = label,
-                url = "${MissavSitePlugin.BASE_URL}/genres/${HtmlUrlCleaner.encodePathSegment(slug)}",
+                label = text.ifBlank { slug },
+                url = "${MissavSitePlugin.BASE_URL}/$folder/${HtmlUrlCleaner.encodePathSegment(slug)}",
             )
         }
-        val extraTags = doc.select("a[href*=/tags/]").mapNotNull { a ->
-            val rawSlug = a.attr("href").substringAfter("/tags/").substringBefore('?').substringBefore('#').trimEnd('/')
-            if (rawSlug.isBlank() || rawSlug.contains('/')) return@mapNotNull null
-            val slug = HtmlUrlCleaner.decodeUrlComponent(rawSlug)
-            val label = HtmlUrlCleaner.cleanText(a.text()).ifBlank { slug }
-            TagRef(
-                slug = slug,
-                label = label,
-                url = "${MissavSitePlugin.BASE_URL}/tags/${HtmlUrlCleaner.encodePathSegment(slug)}",
-            )
-        }
-        val tags = (genreTags + extraTags).distinctBy { it.slug }
-
-        val categories = doc.select("a[href*=/makers/], a[href*=/series/], a[href*=/labels/]")
-            .mapNotNull { anchor ->
-                val href = VideoSiteSupport.resolveAbsolute(assetOrigin, anchor.attr("href"))
-                val uri = MissavSitePlugin.DESCRIPTOR.pageUriOrNull(href) ?: return@mapNotNull null
-                val parts = VideoSiteSupport.pathSegments(uri)
-                    .dropWhile { MissavModels.mirrorSegmentRegex.matches(it) || MissavModels.langPrefixRegex.matches(it) }
-                if (parts.size != 2) return@mapNotNull null
-                val (section, slug) = parts
-                val namespace = relationKinds[section] ?: return@mapNotNull null
-                if (slug.isBlank() || slug == "." || slug == ".." || '/' in slug) return@mapNotNull null
-                val label = HtmlUrlCleaner.cleanText(anchor.text()).ifBlank { slug }
-                val target = "${MissavSitePlugin.BASE_URL}/$section/${HtmlUrlCleaner.encodePathSegment(slug)}"
-                TagRef(slug, label, namespace, target)
-            }.distinctBy { it.url }
-
-        val related = MissavParser.parseCards(doc, assetOrigin).filter { it.id != id }
+        val tags = (tags("genres", genres) + tags("tags", labels)).distinctBy { it.slug }
+        val categories = relations.mapNotNull { (raw, text) ->
+            val href = VideoSiteSupport.resolveAbsolute(assetOrigin, raw)
+            val uri = MissavSitePlugin.DESCRIPTOR.pageUriOrNull(href) ?: return@mapNotNull null
+            val parts = VideoSiteSupport.pathSegments(uri)
+                .dropWhile { MissavModels.mirrorSegmentRegex.matches(it) || MissavModels.langPrefixRegex.matches(it) }
+            if (parts.size != 2) return@mapNotNull null
+            val (section, slug) = parts
+            val namespace = relationKinds[section] ?: return@mapNotNull null
+            if (slug.isBlank() || slug == "." || slug == ".." || '/' in slug) return@mapNotNull null
+            val target = "${MissavSitePlugin.BASE_URL}/$section/${HtmlUrlCleaner.encodePathSegment(slug)}"
+            TagRef(slug, text.ifBlank { slug }, namespace, target)
+        }.distinctBy { it.url }
+        val related = cards.filter { it.id != id }
 
         val item = MediaItem(
             siteId = SiteId.MISSAV,
@@ -105,7 +140,7 @@ internal object MissavDetailParser {
             title = heading.ifBlank { "作品 $id" },
             coverUrl = VideoSiteSupport.resolveAbsolute(assetOrigin, posterRaw),
             durationSeconds = durationSeconds,
-            views = jsonLd?.views,
+            views = views,
             dateLabel = dateLabel,
             author = authors.firstOrNull(),
             tags = tags,

@@ -5,6 +5,7 @@ import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.filterDirectory
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -29,6 +30,20 @@ internal suspend fun WordPressPhotoEngine.fetchDocument(
     allowCache: Boolean = true,
     timeoutMs: Long? = null,
 ): Pair<Document, Boolean> {
+    val page = fetchPage(url, headers, allowCache, timeoutMs)
+    return page.document() to page.fromCache
+}
+
+internal class GalleryHttpPage(val html: String, val location: String, val fromCache: Boolean) {
+    fun document(): Document = Jsoup.parse(html, location)
+}
+
+internal suspend fun WordPressPhotoEngine.fetchPage(
+    url: String,
+    headers: Map<String, String> = emptyMap(),
+    allowCache: Boolean = true,
+    timeoutMs: Long? = null,
+): GalleryHttpPage {
     val siteId = descriptor.id
     val response = httpClient.execute(
         SiteHttpRequest(url, siteId, headers = headers, allowCache = allowCache, timeoutMs = timeoutMs,
@@ -48,7 +63,7 @@ internal suspend fun WordPressPhotoEngine.fetchDocument(
     when (response.code) {
         in 200..299 -> {
             val effectiveBase = response.finalUrl.ifBlank { url }
-            return Jsoup.parse(body, effectiveBase) to response.fromCache
+            return GalleryHttpPage(body, effectiveBase, response.fromCache)
         }
         404 -> {
             RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} HTTP 404 url=$safeUrl")
@@ -110,17 +125,18 @@ internal suspend fun WordPressPhotoEngine.loadDirectoryEntries(
     val requestedPage = page.coerceAtLeast(1)
     val url = dirConfig.urlBuilder(descriptor.baseUrl, section, requestedPage, query)
         ?: return emptyList()
-    val (doc, _) = try {
-        this.fetchDocument(url)
+    val source = try {
+        fetchPage(url)
     } catch (error: SiteException.NotFound) {
         // Index pages past the last page are simply the end of the directory.
         if (requestedPage > 1) return emptyList()
         throw error
     }
-    val parsed = dirConfig.parser(doc, descriptor)
+    val doc by lazy(LazyThreadSafetyMode.NONE) { source.document() }
+    val parsed = source.rustDirectory(descriptor)?.entries ?: dirConfig.parser(doc, descriptor)
     // The characters index has no server-side name filter, so its search box matches locally.
     val nameFilter = query?.trim()?.takeIf { it.isNotEmpty() && section.startsWith("characters", ignoreCase = true) }
-    val entries = if (nameFilter == null) parsed else parsed.filter { it.title.contains(nameFilter, ignoreCase = true) }
+    val entries = parsed.filterDirectory(nameFilter, includeId = false)
     if (entries.isEmpty() && nameFilter == null && !looksEmpty(doc)) {
         RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} directory empty section=$section url=${LogRedactor.redactUrl(url)}")
         throw SiteException.ParseError(
@@ -131,17 +147,17 @@ internal suspend fun WordPressPhotoEngine.loadDirectoryEntries(
     return entries
 }
 
-internal suspend fun WordPressPhotoEngine.fetchPostDocument(canonical: String, contentPage: Int): Document {
+internal suspend fun WordPressPhotoEngine.fetchPostPage(canonical: String, contentPage: Int): GalleryHttpPage {
     val siteId = descriptor.id
     val rule = config.postUrlRule
     val url = rule.contentPageUrlBuilder(canonical, contentPage)
     // Only retain article content in the engine cache, after checking the response identity.
-    val (doc, _) = this.fetchDocument(url, allowCache = false)
-    if (!rule.matchesContentPage(doc.location(), canonical, contentPage, descriptor)) {
+    val page = fetchPage(url, allowCache = false)
+    if (!rule.matchesContentPage(page.location, canonical, contentPage, descriptor)) {
         RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${siteId.value} unexpected post or page redirect url=${LogRedactor.redactUrl(url)}")
         throw SiteException.ParseError("${descriptor.displayName} 图集跳转到其他作品或分页", siteId)
     }
-    return doc
+    return page
 }
 
 internal suspend fun WordPressPhotoEngine.loadAndCacheContentPage(
@@ -153,8 +169,8 @@ internal suspend fun WordPressPhotoEngine.loadAndCacheContentPage(
     if (!forceReload) {
         contentPageCache.get(key)?.let { return it }
     }
-    val doc = this.fetchPostDocument(canonical, contentPage)
-    val extracted = detailParser.extractImagesWithThumbs(doc)
+    val page = fetchPostPage(canonical, contentPage)
+    val extracted = detailParser.rustImages(page) ?: detailParser.extractImagesWithThumbs(page.document())
     if (extracted.images.isNotEmpty()) {
         contentPageCache.put(key, extracted)
     }

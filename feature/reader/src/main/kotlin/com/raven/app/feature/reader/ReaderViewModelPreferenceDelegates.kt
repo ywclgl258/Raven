@@ -7,10 +7,7 @@ import com.raven.app.core.model.ReaderFit
 import com.raven.app.core.model.ReaderMode
 import com.raven.app.core.model.ReaderStartPosition
 
-/**
- * Reader preference edit delegates. Split from `ReaderViewModel.kt` so the ViewModel file stays
- * under the 250-line budget; every function is a one-line pass-through to the controllers.
- */
+/** Reader preference edits delegated to the relevant controllers. */
 
 fun ReaderViewModel.setShowStatusBar(show: Boolean) = preferences.setShowStatusBar(show)
 fun ReaderViewModel.setTapZonesEnabled(enabled: Boolean) = preferences.setTapZonesEnabled(enabled)

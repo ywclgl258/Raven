@@ -1,0 +1,463 @@
+//! Public CopyManga and HotManga feeds. Authenticated responses, chapter access
+//! enforcement and request headers remain on the host.
+use super::catalog::primitive;
+use super::*;
+use serde_json::Value;
+use std::collections::HashSet;
+
+fn name_id<'a>(r: &mut Reader<'a>) -> Option<(&'a str, &'a str)> {
+    let name = r.text()?.trim();
+    let slug = r.text()?.trim();
+    Some((name, if slug.is_empty() { name } else { slug }))
+}
+
+fn credited(entry: &Value) -> Option<(String, String)> {
+    let name = primitive(&entry["name"]);
+    if name.is_empty() {
+        return None;
+    }
+    let slug = primitive(&entry["path_word"]);
+    Some((if slug.is_empty() { name.clone() } else { slug }, name))
+}
+
+fn number(value: &Value) -> Option<i32> {
+    primitive(value).parse().ok()
+}
+
+/// Decode the public response in one pass without projecting every row through
+/// a second JVM JSON tree. A status from the API is a valid wire result.
+pub(super) fn feed(input: &[u8], hot: bool, home: bool) -> Option<Vec<u8>> {
+    let root: Value = serde_json::from_slice(input).ok()?;
+    let mut out = Vec::new();
+    let status = match root.get("code") {
+        Some(value) if !value.is_null() => number(value)?,
+        _ => 200,
+    };
+    put_int(&mut out, status);
+    if status != 200 {
+        put_text(&mut out, &primitive(&root["message"]));
+        return Some(out);
+    }
+    let result = root.get("results")?.as_object()?;
+    if home {
+        let keys = [
+            "banners",
+            if hot { "recs" } else { "recComics" },
+            "rankDayComics",
+            "newComics",
+            "finishComics",
+        ];
+        let mut unfiltered_newest = None;
+        for key in keys {
+            let shelf = result.get(key).unwrap_or(&Value::Null);
+            let rows = if hot && key == "newComics" {
+                &[][..]
+            } else {
+                shelf
+                    .as_array()
+                    .or_else(|| shelf["list"].as_array())
+                    .map(Vec::as_slice)
+                    .unwrap_or_default()
+            };
+            let start = out.len();
+            put_int(&mut out, 0);
+            let count = write_rows(&mut out, rows, hot, !hot && key == "banners")?;
+            out[start..start + 4].copy_from_slice(&count.to_be_bytes());
+            if key == "newComics" && rows.len() != count as usize {
+                unfiltered_newest = Some(i32::try_from(rows.len()).ok()?);
+            }
+        }
+        // Preserve the original five-shelf format for ordinary responses. A
+        // filtered preview still consumes all raw entries in update/newest.
+        if let Some(raw_count) = unfiltered_newest {
+            put_int(&mut out, raw_count);
+        }
+        return Some(out);
+    }
+    let rows = result.get("list")?.as_array()?;
+    for name in ["total", "offset"] {
+        let value = result.get(name).and_then(number);
+        put_int(&mut out, i32::from(value.is_some()));
+        if let Some(n) = value {
+            put_int(&mut out, n);
+        }
+    }
+    put_int(&mut out, rows.len().try_into().ok()?);
+    write_rows(&mut out, rows, hot, false)?;
+    Some(out)
+}
+
+fn is_locked(v: &Value) -> bool {
+    let s = primitive(v);
+    s == "1" || s.eq_ignore_ascii_case("true")
+}
+
+fn write_rows(out: &mut Vec<u8>, rows: &[Value], hot: bool, banners: bool) -> Option<i32> {
+    let mut count = 0;
+    for raw in rows {
+        if banners && number(&raw["type"]).is_some_and(|kind| kind != 1) {
+            continue;
+        }
+        let raw = if banners { &raw["comic"] } else { raw };
+        let comic = raw
+            .get("comic")
+            .filter(|obj| obj.is_object())
+            .unwrap_or(raw);
+        let slug = primitive(&comic["path_word"]);
+        let name = primitive(&comic["name"]);
+        if slug.is_empty() || name.is_empty() {
+            continue;
+        }
+        count += 1;
+        if hot {
+            put_int(
+                out,
+                i32::from(is_locked(&raw["is_lock"]) || is_locked(&comic["is_lock"])),
+            );
+        }
+        put_text(out, &primitive(&comic["cover"]));
+        put_text(out, &slug);
+        put_text(out, &name);
+        put_text(out, &primitive(&comic["datetime_updated"]));
+        let (author_id, author_name) = comic["author"]
+            .as_array()
+            .and_then(|authors| authors.iter().find_map(credited))
+            .unwrap_or_default();
+        put_text(out, &author_id);
+        put_text(out, &author_name);
+        let (badge, direction) = rank(
+            number(&raw["sort"]).unwrap_or(-1),
+            number(&raw["sort_last"]).unwrap_or(-1),
+        );
+        put_text(out, &badge);
+        put_text(out, direction);
+        let views = primitive(&comic["popular"])
+            .parse::<i64>()
+            .unwrap_or_default()
+            .max(0);
+        out.extend(views.to_be_bytes());
+        let mut seen = HashSet::new();
+        let start = out.len();
+        put_int(out, 0);
+        for key in ["theme", "females", "males"] {
+            if let Some(values) = comic[key].as_array() {
+                for (id, label) in values.iter().filter_map(credited) {
+                    if seen.insert(id.clone()) {
+                        put_text(out, &id);
+                        put_text(out, &label);
+                    }
+                }
+            }
+        }
+        out[start..start + 4].copy_from_slice(&(seen.len() as i32).to_be_bytes());
+        if out.len() > crate::MAX_BYTES {
+            return None;
+        }
+    }
+    Some(count)
+}
+
+#[test]
+fn home_accepts_object_and_array_shelves_without_mixing_sites() {
+    let body = br#"{"code":200,"results":{
+        "banners":[{"name":"direct","path_word":"x","is_lock":"TRUE"}],
+        "recComics":{"list":[{"comic":{"name":"copy","path_word":"y"}}]},
+        "newComics":[{"comic":{"name":"new","path_word":"n"}}]
+    }}"#;
+    let check = |op, counts: [i32; 5]| {
+        let bytes = super::run(op, body).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(200));
+        for n in counts {
+            assert_eq!(r.int(), Some(n));
+            for _ in 0..n {
+                if op == 330 {
+                    assert_eq!(r.int(), Some(1));
+                }
+                for _ in 0..8 {
+                    r.text().unwrap();
+                }
+                assert_eq!(r.long(), Some(0));
+                assert_eq!(r.int(), Some(0));
+            }
+        }
+        r.finish().unwrap();
+    };
+    check(329, [0, 1, 0, 1, 0]);
+    check(330, [1, 0, 0, 0, 0]);
+}
+
+#[test]
+fn copy_home_filters_non_comic_banners_without_losing_the_update_position() {
+    let body = br#"{"results":{
+        "banners":[{"type":2,"comic":{"name":"ad","path_word":"skip"}},
+                   {"type":"1","comic":{"name":"yes","path_word":"keep"}}],
+        "newComics":{"list":[null,{"comic":{"name":"new","path_word":"n"}}]}
+    }}"#;
+    let bytes = super::run(329, body).unwrap();
+    let mut r = Reader(&bytes);
+    assert_eq!(r.int(), Some(200));
+    for (index, count) in [1, 0, 0, 1, 0].into_iter().enumerate() {
+        assert_eq!(r.int(), Some(count));
+        if count > 0 {
+            assert_eq!(r.text(), Some(""));
+            assert_eq!(r.text(), Some(if index == 0 { "keep" } else { "n" }));
+            for _ in 0..6 {
+                r.text().unwrap();
+            }
+            assert_eq!(r.long(), Some(0));
+            assert_eq!(r.int(), Some(0));
+        }
+    }
+    assert_eq!(r.int(), Some(2));
+    r.finish().unwrap();
+}
+
+#[test]
+fn hot_list_lock_uses_wrapper_or_comic() {
+    let body = br#"{"results":{"list":[{"comic":{"name":"a","path_word":"b","is_lock":1}}]}}"#;
+    let bytes = super::run(328, body).unwrap();
+    let mut r = Reader(&bytes);
+    for n in [200, 0, 0, 1, 1] {
+        assert_eq!(r.int(), Some(n));
+    }
+    assert_eq!(r.text(), Some(""));
+    assert_eq!(r.text(), Some("b"));
+}
+
+#[test]
+fn whole_feed_preserves_wrappers_ranking_and_tag_precedence() {
+    let input = br#"{"code":"200","results":{"total":27,"offset":"3","list":[null,{"sort":2,"sort_last":6,"comic":{"name":"Title","path_word":"book","cover":"image","popular":7800000000,"author":[{},{"name":"A"}],"theme":[{"path_word":"id","name":"first"}],"males":[{"path_word":"id","name":"duplicate"}]}}]}}"#;
+    let bytes = super::run(398, input).unwrap();
+    let mut r = Reader(&bytes);
+    for n in [200, 1, 27, 1, 3, 2] {
+        assert_eq!(r.int(), Some(n));
+    }
+    for s in ["image", "book", "Title", "", "A", "A", "↑ 4 位", "上升"] {
+        assert_eq!(r.text(), Some(s));
+    }
+    assert_eq!(r.long(), Some(7800000000));
+    assert_eq!(r.int(), Some(1));
+    assert_eq!(r.text(), Some("id"));
+    assert_eq!(r.text(), Some("first"));
+    r.finish().unwrap();
+    assert!(feed(br#"{"results":{"list":[]}}"#, false, false).is_some());
+    assert!(feed(br#"{"results":{"rows":[]}}"#, false, false).is_none());
+    let error = feed(br#"{"code":401,"message":"expired"}"#, false, false).unwrap();
+    let mut r = Reader(&error);
+    assert_eq!(r.int(), Some(401));
+    assert_eq!(r.text(), Some("expired"));
+    r.finish().unwrap();
+}
+fn rank(now: i32, previous: i32) -> (String, &'static str) {
+    if now <= 0 || previous < 0 {
+        return (String::new(), "");
+    }
+    match previous - now {
+        _ if previous == 0 => ("新上榜".into(), "新上榜"),
+        n if n > 0 => (format!("↑ {n} 位"), "上升"),
+        n if n < 0 => (format!("↓ {} 位", -n), "下降"),
+        _ => ("持平".into(), "持平"),
+    }
+}
+
+fn credits(r: &mut Reader<'_>, out: &mut Vec<u8>, first_only: bool) -> Option<()> {
+    let start = out.len();
+    if !first_only {
+        put_int(out, 0);
+    }
+    let mut count = 0i32;
+    for _ in 0..r.count()? {
+        let (name, id) = name_id(r)?;
+        if !name.is_empty() && (!first_only || count == 0) {
+            put_text(out, id);
+            put_text(out, name);
+            count += 1;
+        }
+    }
+    if !first_only {
+        out[start..start + 4].copy_from_slice(&count.to_be_bytes());
+    } else if count == 0 {
+        put_text(out, "");
+        put_text(out, "");
+    }
+    Some(())
+}
+
+fn tags(r: &mut Reader<'_>, out: &mut Vec<u8>) -> Option<()> {
+    let mut tags = Vec::new();
+    let mut seen = HashSet::new();
+    for _ in 0..3 {
+        for _ in 0..r.count()? {
+            let (name, id) = name_id(r)?;
+            if !name.is_empty() && seen.insert(id) {
+                tags.push((id, name));
+            }
+        }
+    }
+    put_int(out, tags.len() as i32);
+    for (id, name) in tags {
+        put_text(out, id);
+        put_text(out, name);
+    }
+    Some(())
+}
+
+pub(super) fn metadata(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    let region = r.text()?;
+    let status = r.text()?;
+    let restriction = r.text()?;
+    let alias = if r.int()? == 1 { Some(r.text()?) } else { None };
+    let brief = r.text()?;
+    let mut description = [region, status, restriction]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    if let Some(alias) = alias {
+        if !description.is_empty() {
+            description.push('\n');
+        }
+        description.push_str("别名：");
+        description.push_str(alias);
+    }
+    if !brief.is_empty() {
+        if !description.is_empty() {
+            description.push_str("\n\n");
+        }
+        description.push_str(brief);
+    }
+    let mut out = Vec::new();
+    put_text(&mut out, &description);
+    put_text(&mut out, region);
+    put_text(&mut out, status);
+    for _ in 0..3 {
+        put_text(&mut out, r.text()?);
+    }
+    out.extend(r.long()?.max(0).to_be_bytes());
+    credits(&mut r, &mut out, false)?;
+    tags(&mut r, &mut out)?;
+    r.finish()?;
+    Some(out)
+}
+
+pub(super) fn summaries(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    for i in 0..r.count()? {
+        let slug = r.text()?.trim();
+        let title = r.text()?.trim();
+        let popular = r.long()?.max(0);
+        let date = r.text()?.trim();
+        let (now, previous) = (r.int()?, r.int()?);
+        let start = out.len();
+        let (badge, direction) = rank(now, previous);
+        put_int(&mut out, i as i32);
+        for value in [slug, title, date] {
+            put_text(&mut out, value);
+        }
+        credits(&mut r, &mut out, true)?;
+        put_text(&mut out, &badge);
+        put_text(&mut out, direction);
+        out.extend(popular.to_be_bytes());
+        tags(&mut r, &mut out)?;
+        if slug.is_empty() || title.is_empty() {
+            out.truncate(start);
+        }
+    }
+    r.finish()?;
+    Some(out)
+}
+
+pub(super) fn chapters(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    let offset = r.int()?;
+    let page_size = r.int()?;
+    let previous_total = r.int()?;
+    let reported_total = r.int()?;
+    let count = r.count()?;
+    let total = previous_total.max(reported_total);
+    let next = offset.checked_add(count.try_into().ok()?)?;
+    let done = if total >= 0 {
+        next >= total
+    } else {
+        count < page_size as usize
+    };
+    let mut out = Vec::new();
+    put_int(&mut out, total);
+    put_int(&mut out, next);
+    put_int(&mut out, done.into());
+    let mut unique = HashSet::new();
+    for i in 0..count {
+        let id = r.text()?.trim();
+        let name = r.text()?.trim();
+        let created = r.text()?.trim();
+        if id.is_empty() {
+            return None;
+        }
+        if unique.insert(id) {
+            put_int(&mut out, i as i32);
+            put_text(&mut out, id);
+            put_text(&mut out, if name.is_empty() { id } else { name });
+            put_text(&mut out, created);
+        }
+    }
+    r.finish()?;
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rank_first_author_and_tag_deduplication_are_stable() {
+        let mut input = Vec::new();
+        put_int(&mut input, 1);
+        put_text(&mut input, " slug ");
+        put_text(&mut input, " Book ");
+        input.extend(8_000_000_000i64.to_be_bytes());
+        put_text(&mut input, "date");
+        for n in [2, 5, 2] {
+            put_int(&mut input, n);
+        }
+        for s in ["", "", "A", ""] {
+            put_text(&mut input, s);
+        }
+        for (name, id) in [("Fantasy", "one"), ("Other", "one"), ("Second", "")] {
+            put_int(&mut input, 1);
+            put_text(&mut input, name);
+            put_text(&mut input, id);
+        }
+        let bytes = summaries(Reader(&input)).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(0));
+        for field in ["slug", "Book", "date", "A", "A", "↑ 3 位", "上升"] {
+            assert_eq!(r.text(), Some(field));
+        }
+        assert_eq!(r.long(), Some(8_000_000_000));
+        assert_eq!(r.int(), Some(2));
+        for field in ["one", "Fantasy", "Second", "Second"] {
+            assert_eq!(r.text(), Some(field));
+        }
+        assert!(r.finish().is_some());
+    }
+    #[test]
+    fn chapters_use_raw_count_keep_prior_total_and_first_title() {
+        let mut input = Vec::new();
+        for n in [10, 100, 20, -1, 2] {
+            put_int(&mut input, n);
+        }
+        for s in [" 42 ", "", " date ", "42", "Second", ""] {
+            put_text(&mut input, s);
+        }
+        let bytes = chapters(Reader(&input)).unwrap();
+        let mut r = Reader(&bytes);
+        for n in [20, 12, 0, 0] {
+            assert_eq!(r.int(), Some(n));
+        }
+        for s in ["42", "42", "date"] {
+            assert_eq!(r.text(), Some(s));
+        }
+        assert!(r.finish().is_some());
+        input.pop();
+        assert!(chapters(Reader(&input)).is_none());
+    }
+}

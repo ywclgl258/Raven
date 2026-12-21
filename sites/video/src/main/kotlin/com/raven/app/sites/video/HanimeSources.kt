@@ -86,9 +86,10 @@ internal fun buildHanimeFeedSource(
             rateLimitBackoffMs = rateLimitBackoffMs,
             recognizesPage = HanimeParser::recognizesPage,
         )
-        val doc = Jsoup.parse(html, url)
+        val native = if (account == null) PublicVideoListing.Hanime.parse(html, HanimeSitePlugin.BASE_URL) else null
+        val doc by lazy(LazyThreadSafetyMode.NONE) { Jsoup.parse(html, url) }
         account?.verifyResponse(url, response, doc)
-        val cards = HanimeParser.parseCards(doc, accountList = account != null)
+        val cards = native?.items ?: HanimeParser.parseCards(doc, accountList = account != null)
         // Absolute links in an account list can carry private playlist parameters.
         val rawCards = if (account == null) cards else cards.map { it.copy(url = "${HanimeSitePlugin.BASE_URL}/watch?v=${it.id}") }
         val filtered = VideoSiteSupport.applyLocalFilters(
@@ -98,10 +99,10 @@ internal fun buildHanimeFeedSource(
             filterRating = true,
         )
         val current = request.page.coerceAtLeast(1)
-        val lastPage = doc.select("ul.pagination a[href*=page]").mapNotNull { anchor ->
+        val lastPage = if (native != null) native.lastPage else doc.select("ul.pagination a[href*=page]").mapNotNull { anchor ->
             pageParamRegex.find(anchor.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
         }.maxOrNull()
-        val heading = HtmlUrlCleaner.cleanText(
+        val heading = if (native != null) native.heading else HtmlUrlCleaner.cleanText(
             doc.selectFirst("h1, .horizontal-row-title h3")?.text().orEmpty(),
         ).ifBlank { null }
         account?.requireCurrentSession()
@@ -211,6 +212,7 @@ internal fun buildHanimeVideoSource(
             rateLimitBackoffMs = rateLimitBackoffMs,
             recognizesPage = HanimeParser::recognizesPage,
         )
-        return HanimeSitePlugin.parseDetail(Jsoup.parse(html, target), target, HanimeSitePlugin.BASE_URL)
+        return NativePlayerPage.Hanime.parse(html, target, HanimeSitePlugin.BASE_URL)
+            ?: HanimeSitePlugin.parseDetail(Jsoup.parse(html, target), target, HanimeSitePlugin.BASE_URL)
     }
 }

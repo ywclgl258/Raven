@@ -45,10 +45,8 @@ internal object DownloadEventNotifications {
         )
     }
 
-    fun stableId(downloadId: String): Int {
-        val positiveHash = downloadId.hashCode() and 0x7FFF_FFFF
-        return 10_000 + (positiveHash % 100_000)
-    }
+    fun stableId(downloadId: String): Int =
+        DownloadNotice.resolve(sensitive = false, disguised = false, idHash = downloadId.hashCode()).eventId
 
     @SuppressLint("MissingPermission")
     fun post(
@@ -64,9 +62,13 @@ internal object DownloadEventNotifications {
         withDownloadFallback("DownloadNotifications", "Unable to post a download result", Unit) {
             if (!canPostNotifications(appContext)) return@withDownloadFallback
             DownloadNotificationBuilder.ensureChannels(appContext)
-            val id = stableId(downloadId)
-            val sensitive = privacySensitive || DownloadNotifications.isLauncherDisguised(appContext)
-            val content = formatContent(isCompleted, isVideo, title, detail, sensitive)
+            val notice = DownloadNotice.resolve(
+                sensitive = privacySensitive,
+                disguised = DownloadNotifications.isLauncherDisguised(appContext),
+                idHash = downloadId.hashCode(),
+            )
+            val id = notice.eventId
+            val content = formatContent(isCompleted, isVideo, title, detail, notice.redacted)
             val icon = if (isCompleted) R.drawable.ic_raven_notification_download_done else R.drawable.ic_raven_notification_error
             val builder = NotificationCompat.Builder(appContext, DownloadNotifications.CHANNEL_DOWNLOAD_EVENTS)
                 .setSmallIcon(icon)

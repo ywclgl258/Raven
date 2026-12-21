@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
@@ -28,7 +29,7 @@ internal suspend fun NhentaiSitePlugin.executeFeed(
     }
     val url = resolveApiUrl(request, excludeTags)
     val element = try {
-        fetchJson(url)
+        fetchListing(url)
     } catch (error: SiteException.NotFound) {
         if (isSearchApiUrl(url)) return FeedPage(items = emptyList(), title = feedHeading(request))
         throw error
@@ -56,15 +57,10 @@ internal suspend fun NhentaiSitePlugin.loadDualLanguageFeed(
 
     suspend fun fetchStreamSlice(language: ComicLanguage, page: Int, excludeChinese: Boolean): StreamSlice<MediaItem> {
         val baseReq = request.copy(language = language, page = page, cursor = null)
-        var url = ComicUrl.requireParse(resolveApiUrl(baseReq, excludeTags), SiteId.NHENTAI)
-        if (excludeChinese) {
-            val existing = url.queryParameter("query").orEmpty()
-            url = url.setQueryParameter("query", "$existing -language:chinese".trim())
-        }
-        val finalUrl = url.toString()
+        val finalUrl = resolveApiUrl(baseReq, excludeTags, excludeChinese)
         return dualStreamPageCache.getOrPutSuspend(finalUrl) {
             val element = try {
-                fetchJson(finalUrl)
+                fetchListing(finalUrl)
             } catch (error: SiteException.NotFound) {
                 if (isSearchApiUrl(finalUrl)) return@getOrPutSuspend StreamSlice(items = emptyList(), hasNext = false)
                 throw error
@@ -93,7 +89,11 @@ internal suspend fun NhentaiSitePlugin.loadDualLanguageFeed(
     )
 }
 
-internal fun NhentaiSitePlugin.resolveApiUrl(request: FeedRequest, excludeTags: List<String> = emptyList()): String {
+internal fun NhentaiSitePlugin.resolveApiUrl(
+    request: FeedRequest,
+    excludeTags: List<String> = emptyList(),
+    excludeChinese: Boolean = false,
+): String {
     validatePage(request.page)
     val filters = request.advancedFilters
     val minPages = filters.minPages ?: 0
@@ -102,12 +102,28 @@ internal fun NhentaiSitePlugin.resolveApiUrl(request: FeedRequest, excludeTags: 
         throw SiteException.ParseError("页数筛选范围无效", siteId = SiteId.NHENTAI)
     }
 
-    val primaryQuery = buildQueryTerm(request)
     val categoryValue = request.category?.trim()?.takeIf { it.isNotEmpty() }
         ?: request.section?.takeIf { it in NhentaiSitePlugin.CATEGORIES }
         ?: filters.category?.trim()?.takeIf { it.isNotEmpty() }
     val languageTerm = request.language.languageKeys().firstOrNull()?.let { "language:$it" }.orEmpty()
 
+    val base = ComicUrl.requireParse("${descriptor.baseUrl}/api/v2", SiteId.NHENTAI)
+    RustParsers.request(389, {
+        int(request.page)
+        text(request.query.orEmpty())
+        text(request.scope.name)
+        text(request.section.orEmpty())
+        text(categoryValue?.let { NhentaiSitePlugin.normalizeCategory(it) }.orEmpty())
+        text(request.sort.name)
+        flag(excludeChinese)
+        int(minPages)
+        int(maxPages)
+        strings(NhentaiSitePlugin.NHENTAI_NAMESPACES)
+        strings(listOf(languageTerm))
+        strings(filters.includeTags)
+        strings(excludeTags)
+    }) { feedRoute(base) }?.let { return it }
+    val primaryQuery = buildQueryTerm(request)
     val terms = buildList {
         if (primaryQuery.isNotEmpty()) add(primaryQuery)
         if (categoryValue != null) {
@@ -121,7 +137,6 @@ internal fun NhentaiSitePlugin.resolveApiUrl(request: FeedRequest, excludeTags: 
         if (maxPages > 0) add("pages:<=$maxPages")
     }.distinct().joinToString(" ")
 
-    val base = ComicUrl.requireParse("${descriptor.baseUrl}/api/v2", SiteId.NHENTAI)
     val popularSection = isPopularSection(request)
     val popularWeekSection = isPopularWeekSection(request)
     return when {
@@ -135,11 +150,12 @@ internal fun NhentaiSitePlugin.resolveApiUrl(request: FeedRequest, excludeTags: 
                 request.sort == FeedSort.POPULAR -> "popular"
                 else -> "date"
             }
-            base.addPathSegment("search")
-                .addQueryParameter("query", terms.ifEmpty { "pages:>0" })
+            val term = terms.ifEmpty { "pages:>0" }
+            val url = base.addPathSegment("search")
+                .addQueryParameter("query", term)
                 .addQueryParameter("sort", sortParam)
                 .addQueryParameter("page", request.page.toString())
-                .toString()
+            if (excludeChinese) url.setQueryParameter("query", "$term -language:chinese").toString() else url.toString()
         }
         else -> {
             base.addPathSegment("galleries")

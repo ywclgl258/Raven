@@ -1,10 +1,35 @@
 # Raven Architecture & Engineering Blueprint (`ARCHITECTURE.md`)
 
 > **Project**: Raven (`渡鸦`) · **Application ID**: `com.raven.app` (Debug: `com.raven.app.debug`)  
-> **Architecture Baseline**: Clean Multi-Module Kotlin / Jetpack Compose Android Native Application  
+> **Architecture Baseline**: Android · Kotlin / Jetpack Compose UI · Rust business logic and plugins (migration in progress)
 > **Status**: Foundation Locked (Phase 2) — Single Source of Truth for all parallel builders
 
 ---
+
+## Rust 迁移方向
+
+目标是由 Kotlin 和 Jetpack Compose 负责 UI，Rust 承担非 UI 业务逻辑和插件实现。Android 必需的平台适配保持轻量，逐批迁移已有实现。现有 21 个 Gradle 模块继续作为 Android 构建边界。
+
+后续实施与独立验收请使用[全量 Rust 迁移方案](superpowers/plans/2026-12-21-raven-rust-core.md)和[逐站验收台账](superpowers/plans/2026-12-21-raven-rust-sites.csv)。两份文件记录待办与验收标准，实际进度以复测证据为准。
+
+| 范围 | 当前状态 |
+|---|---|
+| [站点公共逻辑](../rust/raven-parsers/src/sites.rs) | 基于活跃站点快照建立域名索引、选择首页频道、构造分页、筛选目录、合并只读评论与 Copy 系列回复。冻结站点仍只用于历史记录 |
+| [视频](../rust/raven-parsers/src/video.rs) | 13 站公开请求、列表和详情均接入 Rust，包括 Hanime1、Pornhub、R34v、Iwara、LeakGallery。按站点解析完整 HTML、JSON 或已校验的片段，已覆盖 RouVideo 新版列表与分类、MX 播放元数据、MissAV 搜索结果整页及游标、LeakGallery 新版详情、Iwara 匿名讨论、花子播放请求与分集筛选，另有视频列表日期和时长筛选、镜像排序与 429 重试判断。部分字段提取、播放授权及旧版结构由 Kotlin 处理 |
+| [漫画和小说](../rust/raven-parsers/src/books.rs) | 12 个漫画站、2 个小说站分别接入搜索、路由、目录、排序或正文处理。拷贝与热辣的匿名列表、主次书架、节点冷却排序、拷贝轻小说章节导航、Hitomi 整册路由和 Linovelib 章节导航已迁入 Rust。Manwa2、Hipmh、包子漫画、瓜子漫画、Nhentai、WNACG、JM、Copynovel 已有整页列表、章节或详情入口。[Hitomi](../rust/raven-parsers/src/hitomi.rs) 使用二进制索引、节点查询与画廊元数据解析。Rust 还生成 EH/EX、CopyManga 与热辣的请求，解析 EH/EX 详情与评论、漫蛙图片顺序、瓜子排序与章节锁定、NH 搜索与评论、Hipmh 作者归档、WNACG 系列章节、JM 公开作品详情和阅读章节整页的图片排序与去重、Copynovel 书籍与分卷索引及搜索请求。部分 DOM 提取、授权及旧结构继续由 Kotlin 处理 |
+| [图库](../rust/raven-parsers/src/gallery.rs) | 11 站接入列表、详情与图片解析，含 7 个 WordPress 站、XXCosplay、CosWives、PixiBB 和 BuonDua。WordPress 模板共用分页、图片、目录元数据与反向路由。额外处理 PixiBB 的目录与播放器、GalleryEpic 目录与按作者检索的作品列表、FoamGirl 搜索、WordPress 多段评论和 Cosplaytele 文章视频元数据。专属 HTML 片段和旧结构由宿主解析 |
+| [音频](../rust/raven-parsers/src/asmr100.rs) | ASMR100 作品详情、音轨树、字幕与说明合并、公开列表的请求规划、节点切换、作品 JSON、标签别名、筛选与分页。另有作者与标签目录、音轨选择及字幕匹配。[目录](../rust/raven-parsers/src/asmr100/catalog.rs)还负责首页分区、听单校验、作者匹配和搜索回退。账号状态由宿主管理 |
+| [网络](../rust/raven-parsers/src/network.rs) | [请求执行](../rust/raven-parsers/src/network/exchange.rs)在同一次 JNI 调用中选择共享客户端，驱动请求头、Range、请求体、超时、缓存及单次提交。[Cookie 策略](../rust/raven-parsers/src/network/cookies.rs)通过请求内匿名序号合并更新、过期删除和同账号别名，域名与凭据校验留在宿主。Rust 还处理公共浏览器请求头、图片限速、DNS 地址排序与淘汰、网络异常分类、会话恢复决策、CDN 失效处理、重试策略、限流间隔、429 冷却和响应上限。[Rust HTTPS](../rust/raven-parsers/src/network/https.rs) 使用 reqwest、Tokio 和 rustls 对符合条件的匿名无缓存 GET 和 HEAD 实际建连，支持直连与系统指定的 HTTP CONNECT 代理。Android 提供系统信任根、代理及直连 DNS，负责会话控制、请求头装配、重定向交接和取消通知。带凭据、独立签名源、依赖缓存、范围请求、图片、媒体和不支持的路由仍由 OkHttp 传输。[响应读取](../rust/raven-parsers/src/http_body.rs)直接写入 JVM 数组，普通站点响应按解码后长度校验，覆盖站点、封面、图库图片、社区词库及备份读取。[投屏 HTTP](../rust/raven-parsers/src/lan_http.rs)在宿主验证目标后通过 Rust TCP 直连私网 IPv4，禁止重定向与失败重放。投屏中继按响应头、实际可读长度及请求区间确定响应边界，播放清单仍走整页重写。投屏中继、更新包、超分下载、迁移校验及局域网媒体摘要复用有界流传输，磁盘和网络错误保持可区分 |
+| [数据库](../rust/raven-parsers/src/database.rs) | Rust 为 14 类片库内容生成 FTS4 迁移、42 条触发器、索引重建、分词和分页查询，生成隐私条件和智能书架筛选结果，并按版本给出首次建库种子和 v1→v20 升级 SQL。迁移了 127 种[查询](../rust/raven-parsers/src/database/queries.rs)和 167 种[写入](../rust/raven-parsers/src/database/mutations.rs)，覆盖收藏、历史、下载、书架、字典、阅读、订阅和备份等。[Rust](../rust/raven-parsers/src/database/transaction.rs) 在原连接上控制事务起止、批量 FTS 重建、成功提交与异常回滚，处理检索补页和订阅收件箱合并。Room 负责 SQL 执行、参数绑定、结果映射和变更通知。嵌套挂起 DAO 需要 Room 2.8.5 的事务上下文，升级依赖时须复测内部桥接、跨线程取消和异常保留。批注、阅读会话、动态、成员和词典按每条语句的绑定参数预算分批。另有 17 张表的批量恢复、收藏差量更新及下载任务跨批次重排和分组。表结构仍为 v20 |
+| [阅读](../rust/raven-parsers/src/reading.rs)、[字典](../rust/raven-parsers/src/dictionary.rs)与[备份](../rust/raven-parsers/src/merge.rs) | 追更和历史合并、阅读记录与注解归一、社区标签解析和反向索引、作品标签缓存分批编解码与去重、18 项备份合并操作。锁定私密空间时，导出筛选使用匿名关联编号统一决定书架封面、成员、智能书架、已保存搜索和关联收件箱条目的可见性。备份按下标回写宿主记录，凭据和密钥保留在原有安全边界内 |
+| [搜索](../rust/raven-parsers/src/search.rs) 与 [浏览](../rust/raven-parsers/src/browse.rs) | 排除词、跨站标题、轮询聚合去重、双语翻页游标、搜索词改写、发布时间范围过滤、已加载作品筛选、多词匹配、追更去重以及日期和指标排序 |
+| [书架](../rust/raven-parsers/src/library.rs) 与 [推荐](../rust/raven-parsers/src/recommend.rs) | 书架规则与限量排序、曝光过滤、标签时间衰减、优先标签、推荐区按需发起查询，对作者、标题及标签按搜索范围合并重复请求并保留各自的排序依据、兴趣匹配、推荐补位和智能推荐评分 |
+| [进度](../rust/raven-parsers/src/progress.rs)与[下载](../rust/raven-parsers/src/gallery/downloads.rs) | 观看和阅读进度写入前归一化、续看列表筛选与稳定排序。图库任务选择、待重试清单、通知汇总、优先级重排、离线恢复与选页修复。[媒体规则](../rust/raven-parsers/src/media.rs)处理 HLS 代理清单、清晰度选择、队列修改、重试时间与下载排序。下载筛选、分组和各站点的空间统计合并在一次遍历中，网址查询保留在宿主。Rust 还处理视频下载排队、图集并发与进度、音轨和小说断点恢复、重试截止、播放降档、音频淡出及后台服务交接决策。Rust 调度 Media3 服务交接、暂停与释放，决定视频下载队列重试、图集执行与通知可见性，并校验已下载图片文件。Android 承载服务、媒体会话、播放器与平台存储 API |
+| 本地媒体 | 自然排序、TXT 分章和 EPUB 正文、LRC 与字幕索引、离线清理候选和选页去重。删除前的再次检查仍由宿主执行 |
+| [宿主 JNI 桥](../core/common/src/main/kotlin/com/raven/app/core/common/RustParsers.kt) | 启用开关后，宿主在 Koin 初始化之前加载 APK 随附的 ARM64 库，避免首次建库或长期订阅提前绑定兼容实现。解析调用使用有界数据帧。流式读写仅在本次同步调用内引用 JVM 流和取消回调。开始 IO 或执行 SQL 之后出现异常会直接上报，避免重复消费或写入 |
+| 仍由 Kotlin 负责 | 插件接口、未迁移的详情与请求编排、OkHttp 兼容及受保护请求传输、Android DNS 和代理选择、信任锚、会话、Room 连接、实体、行映射和 DAO 兼容路径、DataStore、Media3 平台服务与部分下载执行、部分推荐与搜索规则、系统接口、界面和兼容回退 |
+
+原生库与宿主一起构建和签名。基础包通过宿主的类加载器调用同一份桥，独立更新的隔离工作进程保留 Kotlin 路径。发布引用新桥的站点时要配套更新基础包、宿主和独立插件运行库。变更 JNI 帧格式需采用新版本入口。每批迁移都要校验结果、异常、取消和降级行为，再用真机测量含 JNI 往返的耗时。构建方式和测量边界见 [性能记录](PERFORMANCE.md)。
 
 ## 1. Branding, Identity & Toolchain
 
@@ -60,7 +85,7 @@ flowchart TD
     fs[":feature:settings"]
     fw[":feature:widget<br/>Glance Home-Screen Widget"]
 
-    sv[":sites:video<br/>14 Video Plugins (12 Video + 2 Anime) · Pure JVM"]
+    sv[":sites:video<br/>13 Video Plugins (11 Video + 2 Anime) · Pure JVM"]
     sc[":sites:comic<br/>12 Comic Plugins (6 + 6 Serial) · Pure JVM"]
     sg[":sites:gallery<br/>12 Photo Plugins · Pure JVM"]
     sn[":sites:novel<br/>2 Novel Plugins · Pure JVM"]
@@ -113,7 +138,7 @@ All five `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `
 | 6 | `:core:database` | Android Lib + KSP + Room | `com.raven.app.core.database` | `RavenDatabase`, 35 Room entities (schema v20), FTS4 library index, 22 repositories, `PrivateLibraryAccess`, and `SettingsDataStore` with incognito write guards | Core Infra Builder |
 | 7 | `:core:designsystem` | Android Lib + Compose | `com.raven.app.core.designsystem` | HarmonyOS Design v5.0 (HarmonyOS Sans SC, `4/8/16/20/32dp`, Immersive Light) × Raven original palette (Dark Obsidian `#09090B` / Crimson `#FF4D58`, Light `#F8F7FA` / `#A31C30`, AA `BrandFill`/`ErrorFill`/`InkTertiary`), V2 adaptive shell (`>= 1200dp` permanent Drawer + incognito `consumeWindowInsets`), `LocalSafeCoverMode` (Boss Key), `RavenFloatingToolbar`, `Modifier.ravenDragMultiSelect`, `extractAmbientCoverColor`, sheets & HUD | Design System Builder |
 | 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | Media3 `PlayerSessionController`, `AudioPlaybackController`, `LanCastManager`, `StreamSelection`, 4-tier caches, `UnwrappingMediaDataSource`, `GalleryPageRepository` (with in-memory incognito cache), `ImageUnscrambler` rendering, `DownloadCoordinator`, `OfflineAutoCleanup` (`pinnedKeep` + `sourceRoot` + series retention), `StorageRootManager`, `LocalLibraryImporter`, `DuplicateScanner` | Media & Download Builder |
-| 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | 14 video plugins (12 video + 2 anime/serial) with JVM fixture tests | Video Sites Builder |
+| 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | 13 video plugins (11 video + 2 anime/serial) with JVM fixture tests | Video Sites Builder |
 | 10 | `:sites:comic` | Pure JVM | `com.raven.app.sites.comic` | 12 comic plugins: 6 standard (`ehentai`, `exhentai`, `nhentai`, `hitomi`, `wnacg`, `jmcomic`) + 6 serial (`mangacopy`, `relamanhua`, `manwa2`, `baozimh`, `hipmh`, `guazimanhua`) + JVM fixture tests | Comic Sites Builder |
 | 11 | `:sites:gallery` | Pure JVM | `com.raven.app.sites.gallery` | 12 photo and gallery plugins, shared `WordPressPhotoEngine`, and JVM fixture tests | Photo/Gallery Sites Builder |
 | 12 | `:sites:audio` | Pure JVM | `com.raven.app.sites.audio` | 1 audio/ASMR plugin: `asmr100` (`MediaKind.AUDIO`) + JVM fixture tests | Audio Sites Builder |
@@ -134,7 +159,7 @@ All five `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `
 4. **Zero `Thread.sleep` in OkHttp interceptors**: Rate pacing (`HostPacer`) MUST run in the `suspend` layer via `Mutex + delay` before dispatching OkHttp calls.
 5. **Zero per-request `OkHttpClient.newBuilder().build()`**: Reuse pre-built clients sharing one `ConnectionPool`, `Dispatcher`, `Ipv4FirstDns`, and `SystemProxySelector`.
 6. **Zero `AlertDialog` chaining or `revision++` force-recomposition**: All UI state flows reactively from Room/DataStore through `StateFlow<UiState>` ViewModels (`repeatOnLifecycle(STARTED)` for active pollers/timers); complex forms use single-page `ModalBottomSheet` or dedicated sub-routes.
-7. **Zero credential leakage**: Cookies and Bearer tokens are encrypted in `SessionVault` for the 9 account-capable sites (`r34v`, `hanime1`, `iwara`, `ehentai`, `exhentai`, `mangacopy`, `relamanhua`, `asmr100`, `copynovel`), plus `cospie` age-confirmation gating, and are NEVER attached to media CDN or update-server requests.
+7. **Zero credential leakage**: Cookies and Bearer tokens are encrypted in `SessionVault` for the 9 account-capable sites (`r34v`, `hanime1`, `iwara`, `ehentai`, `exhentai`, `mangacopy`, `relamanhua`, `asmr100`, `copynovel`), and are NEVER attached to media CDN or update-server requests.
 
 ---
 
@@ -151,7 +176,7 @@ Each module exposes a single top-level `val <moduleName>Module: Module` inside i
 | `:core:network` | `coreNetworkModule` | `AppDispatchers`, `ApplicationScope`, `Ipv4FirstDns`, `SystemProxySelector`, `HostPacer`, `SiteCookieJar`, `RavenOkHttpPool` (`page`, `api`, `image`, `media`, `probe`, `lan` qualifiers + isolated `externalApiClient`/`externalDownloadClient`), `HttpClientAdapter` (`SiteHttpClient`), `ImageLoader` (Coil3), `NetworkDiagnostics` |
 | `:core:database` | `coreDatabaseModule` | `RavenDatabase` (v20, 35 entities), Room DAOs incl. `LibraryFtsDao`/`LibraryQueryDao`/`PrivateLibraryDao`/`SeriesSkipRuleDao`/`FeedEventDao`, `SettingsDataStore`, `PrivateLibraryAccess`, 22 domain repositories (`HistoryRepository`, `FavoriteRepository`, `ShelfRepository`, `BookmarkRepository`, `SubscriptionRepository`, `BlockedTermsRepository`, `SearchHistoryRepository`, `DownloadStateRepository`, `BrowsePositionRepository`, `PreferencesRepository`, `TagDictionaryRepository`, `MediaTagCacheRepository`, `LikeRepository`, `SeriesSkipRuleRepository`, `LibrarySearchRepository`, `BackupDataRepository`) |
 | `:core:media` | `coreMediaModule` | `DownloadCaches`, `PlayerSessionController`, `AudioPlaybackController`, `LanCastManager`, `GalleryPageRepository`, `DownloadCoordinator`, `OfflineAutoCleanup`, `StorageRootManager`, `LocalLibraryImporter`, `DuplicateScanner`, WorkManager workers (`workerOf(...)`) |
-| `:sites:video` | `videoSitesModule` | 14 video `SitePlugin` singletons (12 video + 2 anime) bound with `bind<SitePlugin>()` |
+| `:sites:video` | `videoSitesModule` | 13 video `SitePlugin` singletons (11 video + 2 anime) bound with `bind<SitePlugin>()` |
 | `:sites:comic` | `comicSitesModule` | 12 comic `SitePlugin` singletons (6 standard + 6 serial) bound with `bind<SitePlugin>()` |
 | `:sites:gallery` | `gallerySitesModule` | 12 gallery `SitePlugin` singletons bound with `bind<SitePlugin>()` |
 | `:sites:audio` | `audioSitesModule` | 1 audio/ASMR `SitePlugin` singleton (`asmr100`) bound with `bind<SitePlugin>()` |

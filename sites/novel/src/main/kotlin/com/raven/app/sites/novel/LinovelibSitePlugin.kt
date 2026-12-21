@@ -1,5 +1,6 @@
 package com.raven.app.sites.novel
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
@@ -31,7 +32,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.withTimeoutOrNull
-import org.jsoup.Jsoup
 
 class LinovelibSitePlugin(
     private val http: HttpClientAdapter,
@@ -87,12 +87,10 @@ class LinovelibSitePlugin(
         }
 
         override suspend fun loadFeed(request: FeedRequest): FeedPage {
-            val section = resolveSection(request)
-            val page = request.page.coerceAtLeast(1)
-            val html = fetchTopSectionHtml(section.id, page)
-            val doc = Jsoup.parse(html, LinovelibDescriptor.BASE_URL)
-            val items = LinovelibParsers.parseTopList(doc)
-            val hasMore = LinovelibParsers.hasNextPageLink(doc, page, html.isBlank()) ?: (items.size >= PAGE_THRESHOLD)
+            val (section, page, path) = nativeTopRequest(request) ?: topRequest(request)
+            val html = getPageText("${LinovelibDescriptor.BASE_URL}$path")
+            val (items, next) = LinovelibParsers.parseTopPage(html, page)
+            val hasMore = next ?: (items.size >= PAGE_THRESHOLD)
             return FeedPage(
                 title = section.title,
                 items = items,
@@ -133,21 +131,12 @@ class LinovelibSitePlugin(
 
             while (currentPath != null && visited.size < MAX_SUBPAGES && visited.add(currentPath)) {
                 val html = getPageText("${LinovelibDescriptor.BASE_URL}$currentPath")
-                val parsed = LinovelibParsers.parseChapterPage(html)
+                val parsed = LinovelibParsers.chapterStep(html, novelId, chapterId, visited.size == 1)
                 if (chapterTitle.isEmpty()) chapterTitle = parsed.title
-                if (visited.size == 1 && parsed.prevHref != null && !LinovelibParsers.isSameChapterSubpage(novelId, chapterId, parsed.prevHref)) {
-                    prevUrl = "${LinovelibDescriptor.BASE_URL}${parsed.prevHref}"
-                }
+                parsed.prevHref?.let { prevUrl = "${LinovelibDescriptor.BASE_URL}$it" }
                 allBlocks += parsed.blocks
-                val candidateNext = parsed.nextHref
-                if (LinovelibParsers.isSameChapterSubpage(novelId, chapterId, candidateNext)) {
-                    currentPath = candidateNext
-                } else {
-                    nextUrl = candidateNext?.takeIf {
-                        LinovelibParsers.parseNovelPath(it)?.second != null
-                    }?.let { "${LinovelibDescriptor.BASE_URL}$it" }
-                    currentPath = null
-                }
+                nextUrl = parsed.nextHref?.let { "${LinovelibDescriptor.BASE_URL}$it" }
+                currentPath = parsed.continuation
             }
 
             return NovelChapterContent(
@@ -196,9 +185,29 @@ class LinovelibSitePlugin(
         }
     }
 
-    private suspend fun fetchTopSectionHtml(sectionId: String, page: Int): String {
-        val path = if (sectionId == "full") "topfull/allvisit" else "top/$sectionId"
-        return getPageText("${LinovelibDescriptor.BASE_URL}/$path/$page.html")
+    internal data class TopRequest(val section: SiteSectionSpec, val page: Int, val path: String)
+
+    internal fun nativeTopRequest(request: FeedRequest): TopRequest? = RustParsers.request(325, {
+        text(request.section.orEmpty())
+        text(request.sort.name)
+        int(request.page)
+        int(descriptor.sections.size)
+        descriptor.sections.forEach {
+            text(it.id)
+            text(it.defaultSort.name)
+        }
+    }) {
+        val section = descriptor.sections[int().also { require(it in descriptor.sections.indices) }]
+        val page = int().also { require(it > 0) }
+        val path = text().also { require(it.startsWith("/top/") || it.startsWith("/topfull/")) }
+        TopRequest(section, page, path)
+    }
+
+    private fun topRequest(request: FeedRequest): TopRequest {
+        val section = resolveSection(request)
+        val page = request.page.coerceAtLeast(1)
+        val path = if (section.id == "full") "topfull/allvisit" else "top/${section.id}"
+        return TopRequest(section, page, "/$path/$page.html")
     }
 
     private fun resolveSection(request: FeedRequest): SiteSectionSpec {

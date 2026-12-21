@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.MediaItem
@@ -13,7 +14,6 @@ import com.raven.app.core.sitespi.ResolvedLink
 import java.net.URI
 import java.util.Locale
 import org.jsoup.nodes.Document
-import org.jsoup.nodes.Element
 
 internal object JavMenuParser {
     const val HOST = "javmenu.com"
@@ -32,6 +32,7 @@ internal object JavMenuParser {
     private val siteId get() = SiteId.JAVMENU
 
     fun recognizesPage(html: String): Boolean {
+        VideoSiteParsing.recognizesPage(116, html)?.let { return it }
         if (html.contains("Just a moment", ignoreCase = true) ||
             html.contains("Checking your browser", ignoreCase = true) ||
             html.contains("cf-mitigated", ignoreCase = true)
@@ -46,22 +47,38 @@ internal object JavMenuParser {
             html.contains("og:url")
     }
 
+    fun nativeDirectory(page: VideoHtmlPage, prefix: String): List<DirectoryEntry>? =
+        RustParsers.parseText(135, page.html) {
+            buildList<DirectoryEntry> {
+                while (hasRemaining()) {
+                    val url = VideoSiteSupport.resolveAbsolute(page.location, text())
+                    val title = text()
+                    val cover = coverUrl(page.location, text(), text())
+                    directoryEntry(url, prefix, title, cover)?.let { add(it) }
+                }
+            }.distinctBy { it.id }
+        }
+
     fun directory(doc: Document, prefix: String): List<DirectoryEntry> =
         doc.select(".page-content .card").mapNotNull { card ->
             val link = card.selectFirst("a[href]") ?: return@mapNotNull null
-            val uri = siteUri(link.absUrl("href")) ?: return@mapNotNull null
-            val path = sitePath(uri)
-            if (!path.startsWith(prefix)) return@mapNotNull null
-            val key = path.removePrefix(prefix).takeIf(archiveKey::matches) ?: return@mapNotNull null
-            val title = card.selectFirst("h4, .series-card-text")?.text()?.trim()?.takeIf(String::isNotBlank)
-                ?: return@mapNotNull null
             val image = card.selectFirst("img")
-            DirectoryEntry(
-                siteId, key, title, "$BASE_URL$path",
-                kind = if (prefix == "/actor/") SearchScope.AUTHOR else SearchScope.TAG,
-                coverUrl = coverUrl(doc, image?.attr("data-src"), image?.attr("src")),
+            directoryEntry(
+                link.absUrl("href"), prefix, card.selectFirst("h4, .series-card-text")?.text().orEmpty().trim(),
+                coverUrl(doc.baseUri(), image?.attr("data-src"), image?.attr("src")),
             )
         }.distinctBy { it.id }
+
+    private fun directoryEntry(url: String, prefix: String, title: String, cover: String): DirectoryEntry? {
+        val path = siteUri(url)?.let(::sitePath) ?: return null
+        if (!path.startsWith(prefix) || title.isBlank()) return null
+        val key = path.removePrefix(prefix).takeIf(archiveKey::matches) ?: return null
+        return DirectoryEntry(
+            siteId, key, title, "$BASE_URL$path",
+            kind = if (prefix == "/actor/") SearchScope.AUTHOR else SearchScope.TAG,
+            coverUrl = cover,
+        )
+    }
 
     fun feed(document: Document): List<MediaItem> {
         val cards = cards(document)
@@ -78,41 +95,90 @@ internal object JavMenuParser {
         return cards
     }
 
-    fun detail(document: Document, link: ResolvedLink.Video): VideoDetail {
-        val finalLink = videoLink(document.location())
+    fun nativeFields(page: VideoHtmlPage): PublicVideoDetail? =
+        VideoBrowse.JavMenu.detail(page) { nativeCard(it, page.location) }
+
+    fun legacyFields(document: Document): PublicVideoDetail {
+        val player = document.selectFirst(PLAYER)
+        if (player == null && document.selectFirst("#primary-player, video#seo-main-video") != null) {
+            throw SiteException.ParseError("JavMenu 详情缺少可验证的作品信息", siteId)
+        }
+        return PublicVideoDetail(
+            schema = VideoJsonLdSupport.extractJsonLdVideoMetadata(document),
+            title = HtmlUrlCleaner.cleanText(document.selectFirst("h1")?.text().orEmpty()),
+            fallback = HtmlUrlCleaner.cleanText(document.selectFirst("h1.display-5")?.text().orEmpty()),
+            description = document.selectFirst("meta[property=og:description]")?.attr("content").orEmpty(),
+            covers = covers(document), tags = emptyList(), related = cards(document),
+            menu = MenuPlayerFields(
+                streamHint = player?.attr("data-m3u8"),
+                posters = listOf(player?.attr("data-poster").orEmpty(), player?.attr("poster").orEmpty()),
+                sources = player?.declaredVideoSources()?.toList().orEmpty(),
+                identity = listOf(
+                    document.selectFirst("link[rel=canonical]")?.absUrl("href").orEmpty(),
+                    document.selectFirst("meta[property=og:url]")?.absUrl("content").orEmpty(),
+                ),
+                codes = document.select(".code a[href]").map { it.absUrl("href") to it.text() },
+            ),
+        )
+    }
+
+    fun detail(location: String, link: ResolvedLink.Video, fields: PublicVideoDetail, baseUrl: String = location): VideoDetail {
+        val finalLink = videoLink(location)
         if (finalLink?.id != link.id) throw SiteException.ParseError("JavMenu 详情地址与所选作品不匹配", siteId)
-        val player = document.selectFirst(PLAYER) ?: return metadataDetail(document, finalLink)
-        val hinted = mediaUrl(player.attr("data-m3u8"), document.baseUri()).takeIf { it.isNotBlank() }
+        val player = requireNotNull(fields.menu)
+        val metadata = fields.schema
+        val cover = coverUrl(baseUrl, *player.posters.toTypedArray(), metadata?.thumbnailUrl, *fields.covers.toTypedArray())
+        val related = fields.related.filter { it.id != link.id }
+        if (player.streamHint == null) {
+            if (fields.fallback.isBlank() || player.identity.size != 2 ||
+                player.identity.any { it.isBlank() || videoLink(VideoSiteSupport.resolveAbsolute(baseUrl, it))?.id != link.id }
+            ) {
+                throw SiteException.ParseError("JavMenu 详情缺少可验证的作品信息", siteId)
+            }
+            return VideoDetail(
+                item = MediaItem(siteId, link.id, finalLink.canonicalUrl, MediaKind.VIDEO, fields.fallback, cover),
+                description = HtmlUrlCleaner.cleanText(fields.description), related = related,
+            )
+        }
+        val hinted = mediaUrl(player.streamHint, baseUrl).takeIf { it.isNotBlank() }
         val stream = hinted?.let { nativeVideoStream(it, HLS_VIDEO_MIME) }?.takeIf { it.isHls }
-            ?: player.declaredVideoSources().firstNotNullOfOrNull { source ->
-                val url = mediaUrl(source.url, document.baseUri()).takeIf { it.isNotBlank() }
+            ?: player.sources.firstNotNullOfOrNull { source ->
+                val url = mediaUrl(source.url, baseUrl).takeIf { it.isNotBlank() }
                     ?: return@firstNotNullOfOrNull null
                 nativeVideoStream(url, source.declaredType)
             }
             ?: throw SiteException.ParseError("JavMenu 主播放器未提供可识别的视频流", siteId)
-        val metadata = VideoJsonLdSupport.extractJsonLdVideoMetadata(document)
-        val title = metadata?.title.orEmpty()
-            .ifBlank { HtmlUrlCleaner.cleanText(document.selectFirst("h1")?.text().orEmpty()) }
-            .ifBlank { link.id }
         return VideoDetail(
             item = MediaItem(
                 siteId = siteId, id = link.id, url = finalLink.canonicalUrl, kind = MediaKind.VIDEO,
-                title = title, coverUrl = detailCover(document, player, metadata?.thumbnailUrl),
-                durationSeconds = metadata?.durationSeconds,
+                title = metadata?.title.orEmpty().ifBlank { fields.title }.ifBlank { link.id },
+                coverUrl = cover, durationSeconds = metadata?.durationSeconds,
                 dateLabel = metadata?.uploadDate, views = metadata?.views,
             ),
             description = metadata?.description.orEmpty(),
-            streams = listOf(stream),
-            related = cards(document).filter { it.id != link.id },
+            streams = listOf(stream), related = related,
         )
     }
 
-    fun lastPage(document: Document): Int? {
-        val current = siteUri(document.location()) ?: return null
+    fun lastPage(document: Document): Int? =
+        lastPage(document.location(), document.select("ul.pagination a.page-link[href]").eachAttr("abs:href"))
+
+    fun lastPage(location: String, links: List<String>): Int? {
+        val current = siteUri(location) ?: return null
         val currentPath = sitePath(current)
         val query = VideoSiteSupport.queryParam(current, "wd")
-        return document.select("ul.pagination a.page-link[href]").mapNotNull { node ->
-            val uri = siteUri(node.absUrl("href")) ?: return@mapNotNull null
+        val pages = links.mapNotNull(::siteUri)
+        RustParsers.request(132, {
+            text(currentPath)
+            strings(listOfNotNull(query))
+            int(pages.size)
+            pages.forEach { page ->
+                text(sitePath(page))
+                strings(listOfNotNull(VideoSiteSupport.queryParam(page, "wd")))
+                text(VideoSiteSupport.queryParam(page, "page").orEmpty())
+            }
+        }) { int() }?.let { return it.takeIf { page -> page > 0 } }
+        return pages.mapNotNull { uri ->
             if (sitePath(uri) != currentPath || VideoSiteSupport.queryParam(uri, "wd") != query) return@mapNotNull null
             VideoSiteSupport.queryParam(uri, "page")?.toIntOrNull()?.takeIf { it > 0 }
         }.maxOrNull()
@@ -134,23 +200,19 @@ internal object JavMenuParser {
         return ResolvedLink.Video(siteId, code.uppercase(Locale.ROOT), "$BASE_URL/$code")
     }
 
-    private fun metadataDetail(document: Document, link: ResolvedLink.Video): VideoDetail {
-        val title = HtmlUrlCleaner.cleanText(document.selectFirst("h1.display-5")?.text().orEmpty())
-        val canonical = document.selectFirst("link[rel=canonical]")?.absUrl("href")
-        val share = document.selectFirst("meta[property=og:url]")?.absUrl("content")
-        if (title.isBlank() || document.selectFirst("#primary-player, video#seo-main-video") != null ||
-            listOf(canonical, share).any { it == null || videoLink(it)?.id != link.id }
-        ) {
-            throw SiteException.ParseError("JavMenu 详情缺少可验证的作品信息", siteId)
-        }
-        val description = document.selectFirst("meta[property=og:description]")?.attr("content").orEmpty()
-        return VideoDetail(
-            item = MediaItem(
-                siteId, link.id, link.canonicalUrl, MediaKind.VIDEO, title,
-                coverUrl = detailCover(document, null, VideoJsonLdSupport.extractJsonLdVideoMetadata(document)?.thumbnailUrl),
-            ),
-            description = HtmlUrlCleaner.cleanText(description),
-            related = cards(document).filter { it.id != link.id },
+    fun browse(page: VideoHtmlPage): VideoBrowsePage? =
+        VideoBrowse.JavMenu.parse(page.html, page.location) { nativeCard(it, page.location) }
+
+    private fun nativeCard(card: VideoBrowseCard, location: String): MediaItem? {
+        val work = card.links.firstNotNullOfOrNull { videoLink(it.href) } ?: return null
+        if (card.title.isBlank()) return null
+        val cover = card.images.firstNotNullOfOrNull {
+            mediaUrl(it, location, isCover = true).takeIf(String::isNotBlank)
+        }.orEmpty()
+        return MediaItem(
+            siteId, work.id, work.canonicalUrl, MediaKind.VIDEO, card.title, cover,
+            durationSeconds = card.duration, extra = card.extra,
+            dateLabel = card.dates.firstOrNull()?.takeIf(String::isNotBlank),
         )
     }
 
@@ -161,7 +223,7 @@ internal object JavMenuParser {
             .ifBlank { return@mapNotNull null }
         val image = card.selectFirst("img.card-img-top") ?: card.selectFirst("img[data-src], img[data-original]")
             ?: card.selectFirst("img[src]")
-        val cover = coverUrl(document, image?.attr("data-src"), image?.attr("data-original"), image?.attr("src"))
+        val cover = coverUrl(document.baseUri(), image?.attr("data-src"), image?.attr("data-original"), image?.attr("src"))
         MediaItem(
             siteId = siteId, id = link.id, url = link.canonicalUrl, kind = MediaKind.VIDEO, title = title,
             coverUrl = cover, durationSeconds = card.listingDuration(), extra = card.videoLabels(),
@@ -169,15 +231,14 @@ internal object JavMenuParser {
         )
     }.distinctBy(MediaItem::id)
 
-    internal fun detailCover(document: Document, player: Element?, thumbnail: String?): String = coverUrl(
-        document, player?.attr("data-poster"), player?.attr("poster"), thumbnail,
-        document.selectFirst("meta[property=og:image]")?.attr("content"),
-        document.selectFirst("meta[name=twitter:image]")?.attr("content"),
+    fun covers(document: Document): List<String> = listOf(
+        document.selectFirst("meta[property=og:image]")?.attr("content").orEmpty(),
+        document.selectFirst("meta[name=twitter:image]")?.attr("content").orEmpty(),
     )
 
-    private fun coverUrl(document: Document, vararg candidates: String?): String =
+    fun coverUrl(baseUrl: String, vararg candidates: String?): String =
         candidates.firstNotNullOfOrNull { raw ->
-            mediaUrl(raw, document.baseUri(), isCover = true).takeIf(String::isNotBlank)
+            mediaUrl(raw, baseUrl, isCover = true).takeIf(String::isNotBlank)
         }.orEmpty()
 
     private fun mediaUrl(raw: String?, baseUrl: String, isCover: Boolean = false): String {

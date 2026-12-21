@@ -1,5 +1,6 @@
 package com.raven.app.core.sitespi
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteException
 
 /**
@@ -23,16 +24,12 @@ class CopyAppHostSelector(
         val candidates = buildList {
             if (includeRemoteCandidates) {
                 router.candidateHosts().forEach { if (it !in builtInHosts) add(it) }
+                dynamicHosts.forEach { if (it !in this) add(it) }
             }
-            dynamicHosts.forEach { if (it !in this) add(it) }
             builtInHosts.forEach { if (it !in this) add(it) }
         }
         val routeKey = httpClient.currentRouteKey(candidates.map { "https://$it$probePath" })
-        val preferred = router.activeHost(routeKey)
-        val ordered = buildList {
-            if (preferred in candidates) add(preferred)
-            candidates.forEach { if (it !in this) add(it) }
-        }.take(MAX_COPY_HOST_ATTEMPTS)
+        val ordered = router.copyHostOrder(routeKey, candidates, MAX_COPY_HOST_ATTEMPTS)
         return Attempts(routeKey, ordered)
     }
 
@@ -55,4 +52,22 @@ class CopyAppHostSelector(
     private companion object {
         private const val MAX_COPY_HOST_ATTEMPTS = 4
     }
+}
+
+suspend fun MirrorLeaseRouter.copyHostOrder(routeKey: String, candidates: List<String>, limit: Int): List<String> {
+    require(limit > 0 && candidates.isNotEmpty())
+    val preferred = activeHost(routeKey)
+    val cooling = diagnostics().coolingDownHosts
+    // Only anonymous indices and cooldown flags cross the bridge. The transport
+    // owns the pinned allowlist and checks it again before attaching credentials.
+    return RustParsers.request(397, {
+        int(limit)
+        int(candidates.indexOf(preferred))
+        int(candidates.size)
+        candidates.forEach { flag(it in cooling) }
+    }) {
+        val order = indices(candidates.size)
+        require(order.size == minOf(candidates.size, limit) && order.toSet().size == order.size)
+        order.map(candidates::get)
+    } ?: candidates.sortedWith(compareBy({ it in cooling }, { it != preferred })).take(limit)
 }

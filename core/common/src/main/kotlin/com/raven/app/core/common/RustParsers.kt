@@ -1,0 +1,217 @@
+package com.raven.app.core.common
+
+import com.raven.app.core.common.log.RavenLog
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.nio.BufferUnderflowException
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+/** Only the APK host opts in. An isolated worker has a separate, inactive copy of this class. */
+object RustParsers {
+    private const val MAX_INDEX = 16 shl 20
+    private const val MAX_TEXT = 2 shl 20
+
+    @Volatile
+    private var ready = false
+
+    val available: Boolean get() = ready
+
+    // Count rejected frames separately from native calls that returned no frame.
+    // A plugin cannot allocate an unbounded set of counters by sending unknown opcodes.
+    private val rejected = ConcurrentHashMap<Int, AtomicInteger>()
+
+    fun rejectedFrames(): Map<Int, Int> = rejected.mapValues { it.value.get() }
+
+    /** Available only in builds with the device-metrics feature. Counts contain no request data. */
+    fun operationCounts(): Map<Int, Pair<Int, Int>>? = request(900, { int(1) }) {
+        buildMap { while (hasRemaining()) put(int(), int() to int()) }
+    }
+
+    fun load(): Boolean {
+        if (ready) return true
+        return try {
+            System.loadLibrary("raven_parsers")
+            ready = true
+            true
+        } catch (error: UnsatisfiedLinkError) {
+            RavenLog.w("RustParsers", "Native parsers unavailable, using Kotlin", error)
+            false
+        }
+    }
+
+    @JvmStatic
+    private external fun parseV1(
+        kind: Int, data: ByteArray, argument: Long, limit: Int, ascending: Boolean,
+    ): ByteArray?
+
+    fun <T> index(data: ByteArray, offset: Int, limit: Int, ascending: Boolean, read: Frame.() -> T): T? {
+        if (!ready || data.size !in 4..MAX_INDEX || offset < 0 || limit !in 1..256) return null
+        return decode(1, data, offset.toLong(), limit, ascending, read)
+    }
+
+    fun <T> authors(json: String, circles: Boolean, read: Frame.() -> T): T? =
+        text(if (circles) 3 else 2, json, 0, read)
+
+    /** Batch domain data in a single bounded frame. Never serialize sessions or account tokens. */
+    fun <T> request(operation: Int, write: Packet.() -> Unit, read: Frame.() -> T): T? {
+        val bytes = encodePacket(write) ?: return null
+        return decode(operation, bytes, 0, 0, false, read)
+    }
+
+    fun encodePacket(write: Packet.() -> Unit): ByteArray? {
+        if (!ready) return null
+        val bytes = try {
+            val output = ByteArrayOutputStream()
+            Packet(DataOutputStream(output)).write()
+            output.toByteArray()
+        } catch (_: PacketTooLarge) {
+            RavenLog.d("RustParsers", "Oversize batch, using Kotlin")
+            return null
+        } catch (_: CharacterCodingException) {
+            RavenLog.d("RustParsers", "Invalid Unicode in batch, using Kotlin")
+            return null
+        }
+        return bytes.takeIf { it.isNotEmpty() }
+    }
+
+    fun <T> parseText(operation: Int, input: String, read: Frame.() -> T): T? =
+        text(operation, input, 0, read)
+
+    fun <T> binary(operation: Int, data: ByteArray, argument: Long = 0L, read: Frame.() -> T): T? {
+        if (!ready || data.size !in 1..MAX_INDEX) return null
+        if (operation != 63 && operation !in 318..319 && operation != 323 && operation !in 340..341) return null
+        return decode(operation, data, argument, 0, false, read)
+    }
+
+    private class PacketTooLarge : RuntimeException()
+
+    class Packet internal constructor(private val data: DataOutputStream) {
+        private fun reserve(size: Int) {
+            if (size > MAX_TEXT - data.size()) throw PacketTooLarge()
+        }
+
+        fun int(value: Int) {
+            reserve(Int.SIZE_BYTES)
+            data.writeInt(value)
+        }
+
+        fun flag(value: Boolean) = int(if (value) 1 else 0)
+
+        fun long(value: Long) {
+            reserve(Long.SIZE_BYTES)
+            data.writeLong(value)
+        }
+
+        fun text(value: String) {
+            reserve(value.length)
+            val bytes = value.encodeToByteArray(throwOnInvalidSequence = true)
+            int(bytes.size)
+            reserve(bytes.size)
+            data.write(bytes)
+        }
+
+        fun strings(values: Collection<String>) {
+            int(values.size)
+            values.forEach(::text)
+        }
+    }
+
+    internal fun naturalOrder(names: List<String>): IntArray? {
+        if (!ready || names.size !in 2..65536) return null
+        if (names.sumOf { it.length.toLong() } > MAX_TEXT / 2) return null
+        // ART and desktop JVMs differ on Unicode digit classes. Keep the platform
+        // comparator for those labels, surrogate pairs and unpaired surrogates.
+        if (names.any { s -> s.any { it.isSurrogate() || (it > '9' && it.isDigit()) } }) return null
+        val lower = names.map { it.lowercase() }
+        val size = names.indices.sumOf { (names[it].length + lower[it].length + 2) * 2 }
+        if (size > MAX_TEXT) return null
+        val bytes = ByteBuffer.allocate(size)
+        val data = bytes.asCharBuffer()
+        for (index in names.indices) {
+            val name = names[index]
+            val key = lower[index]
+            if (maxOf(name.length, key.length) > Char.MAX_VALUE.code) return null
+            data.put(name.length.toChar()).put(name).put(key.length.toChar()).put(key)
+        }
+        return decode(5, bytes.array(), 0, 0, false) {
+            val seen = BooleanArray(names.size)
+            IntArray(names.size) {
+                val index = int()
+                require(index in names.indices && !seen[index])
+                seen[index] = true
+                index
+            }
+        }
+    }
+
+    fun <T> catalog(html: String, book: String, read: Frame.() -> T): T? {
+        if (!ready) return null
+        val id = book.toLongOrNull()?.takeIf { it >= 0 && it.toString() == book } ?: return null
+        return text(4, html, id, read)
+    }
+
+    private fun <T> text(kind: Int, input: String, id: Long, read: Frame.() -> T): T? {
+        if (!ready || input.length !in 1..MAX_TEXT) return null
+        val bytes = try {
+            input.encodeToByteArray(throwOnInvalidSequence = true)
+        } catch (_: CharacterCodingException) {
+            RavenLog.d("RustParsers", "Invalid Unicode for operation $kind, using Kotlin")
+            return null
+        }
+        if (bytes.size > MAX_TEXT) return null
+        return decode(kind, bytes, id, 0, false, read)
+    }
+
+    private fun <T> decode(
+        kind: Int, bytes: ByteArray, id: Long, limit: Int, ascending: Boolean, read: Frame.() -> T,
+    ): T? {
+        val payload = try {
+            parseV1(kind, bytes, id, limit, ascending)
+        } catch (error: UnsatisfiedLinkError) {
+            ready = false
+            RavenLog.w("RustParsers", "Incompatible parser ABI, using Kotlin", error)
+            null
+        } ?: return null
+        val frame = Frame(ByteBuffer.wrap(payload))
+        val value = try {
+            frame.read().also { require(!frame.hasRemaining()) }
+        } catch (error: BufferUnderflowException) {
+            RavenLog.w("RustParsers", "Truncated parser result", error)
+            null
+        } catch (error: IllegalArgumentException) {
+            RavenLog.w("RustParsers", "Invalid parser result", error)
+            null
+        }
+        if (value == null && kind in 1..899) rejected.getOrPut(kind) { AtomicInteger() }.incrementAndGet()
+        return value
+    }
+
+    class Frame internal constructor(private val data: ByteBuffer) {
+        fun hasRemaining() = data.hasRemaining()
+        fun int() = data.int
+        fun flag(): Boolean = int().also { require(it in 0..1) } == 1
+        fun long() = data.long
+
+        /** Check the minimum encoded row length before allocating a collection. */
+        fun count(minRowBytes: Int): Int = int().also {
+            require(minRowBytes > 0 && it in 0..(data.remaining() / minRowBytes))
+        }
+
+        fun indices(size: Int): IntArray {
+            val count = int()
+            require(count in 0..size && count <= data.remaining() / Int.SIZE_BYTES)
+            return IntArray(count) { int().also { index -> require(index in 0 until size) } }
+        }
+
+        fun text(): String {
+            val size = int()
+            require(size in 0..data.remaining())
+            val start = data.position()
+            data.position(start + size)
+            return String(data.array(), start, size, Charsets.UTF_8)
+        }
+    }
+}

@@ -75,6 +75,11 @@ fun loadExternalReleaseSigning(): ExternalReleaseSigning? {
 
 val externalReleaseSigning: ExternalReleaseSigning? = loadExternalReleaseSigning()
 
+val rustPlugins = providers.gradleProperty("raven.rustPlugins").orNull?.toBooleanStrict() ?: false
+val installedBaseTest = providers.gradleProperty("raven.testInstalledBase").orNull == "true"
+val rustJni = layout.buildDirectory.dir("generated/rust/jniLibs")
+val rustDebugAssets = layout.buildDirectory.dir("generated/rust/debugAssets")
+
 android {
     namespace = "com.raven.app"
     compileSdk {
@@ -94,6 +99,7 @@ android {
         val baseDigest = file("site-base.sha256").readText().trim()
         require(baseDigest.matches(Regex("[0-9a-f]{64}")))
         buildConfigField("String", "SITE_BASE_SHA256", "\"$baseDigest\"")
+        buildConfigField("boolean", "RUST_PLUGINS", rustPlugins.toString())
         buildConfigField("String", "RELEASE_CERT_SHA256", "\"$expectedReleaseCertSha256\"")
     }
 
@@ -154,6 +160,11 @@ android {
         }
     }
 
+    if (rustPlugins) {
+        sourceSets.named("main") { jniLibs.directories.add(rustJni.get().asFile.absolutePath) }
+        sourceSets.named("debug") { assets.directories.add(rustDebugAssets.get().asFile.absolutePath) }
+    }
+
     providers.gradleProperty("raven.siteTestAssets").orNull?.let { folder ->
         sourceSets.named("androidTest") { assets.directories.add(folder) }
     }
@@ -200,6 +211,39 @@ android {
         // App-level platform logic (diagnostics, launch requests) is covered by Robolectric tests.
         unitTests.isIncludeAndroidResources = true
     }
+}
+
+if (rustPlugins) {
+    val crate = rootProject.file("rust/raven-parsers")
+    val ndk = androidComponents.sdkComponents.sdkDirectory.get().dir("ndk/${libs.versions.rustNdk.get()}")
+    val offline = gradle.startParameter.isOffline
+    val buildRustPlugins = tasks.register<Exec>("buildRustPlugins") {
+        group = "build"
+        description = "Build the optional ARM64 site parsers for API 24+"
+        workingDir(crate)
+        inputs.files(crate.resolve("Cargo.toml"), crate.resolve("Cargo.lock"))
+        inputs.dir(crate.resolve("src"))
+        inputs.property("ndk", ndk.asFile.absolutePath)
+        inputs.property("installedBaseTest", installedBaseTest)
+        outputs.file(rustJni.map { it.file("arm64-v8a/libraven_parsers.so") })
+        environment("ANDROID_NDK_HOME", ndk.asFile.absolutePath)
+        commandLine("cargo", "ndk", "-t", "arm64-v8a", "--platform", "24",
+            "-o", rustJni.get().asFile.absolutePath, "build", "--release", "--locked")
+        if (installedBaseTest) args("--features", "device-metrics")
+        if (offline) args("--offline")
+    }
+    tasks.named("preBuild") { dependsOn(buildRustPlugins) }
+
+    // Test current site sources with the matching host, without replacing the release pin.
+    val stageRustDebugSites = tasks.register<Sync>("stageRustDebugSites") {
+        dependsOn(":tools:site-canary:bundleSiteBase")
+        from(rootProject.file("tools/site-canary/build/site-base")) {
+            include("classes.dex", "sha256.txt")
+            into("rust-sites")
+        }
+        into(rustDebugAssets)
+    }
+    tasks.matching { it.name == "mergeDebugAssets" }.configureEach { dependsOn(stageRustDebugSites) }
 }
 
 kotlin {
@@ -295,7 +339,6 @@ dependencies {
     implementation(project(":core:designsystem"))
     implementation(project(":core:media"))
     // Instrumentation shares the host class loader. Bundling site classes there would shadow the pinned DEX.
-    val installedBaseTest = providers.gradleProperty("raven.testInstalledBase").orNull == "true"
     listOf("video", "comic", "gallery", "audio", "novel").forEach { group ->
         testImplementation(project(":sites:$group"))
         if (installedBaseTest) androidTestCompileOnly(project(":sites:$group"))

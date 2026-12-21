@@ -1,15 +1,22 @@
 package com.raven.app.core.database.repository
 
+import com.raven.app.core.database.Change
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.InboxDismissedDao
 import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.dao.TagSubscriptionDao
 import com.raven.app.core.database.dao.UpdateInboxDao
+import com.raven.app.core.database.entity.TagSubscriptionEntity
 import com.raven.app.core.database.filterLibraryMedia
 import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.mapper.toEntity
+import com.raven.app.core.database.nativeRoom
+import com.raven.app.core.database.read
 import com.raven.app.core.database.withLibraryVisibility
+import com.raven.app.core.database.write
+import com.raven.app.core.database.writeBatch
 import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
@@ -27,11 +34,15 @@ internal class SubscriptionTagStore(
     private val privateLibrary: PrivateLibraryAccess?,
 ) {
     fun observeAllSubscriptions(): Flow<List<TagSubscription>> =
-        tagSubscriptionDao.observeAll().map { rows -> rows.map { it.toDomain() } }
+        transactionRunner.read(Select.Subscriptions, native = { subscriptions(it) }) {
+            tagSubscriptionDao.observeAll()
+        }.map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, TagSubscription::siteId, { "" })
 
     fun observeSubscriptions(siteId: SiteId): Flow<List<TagSubscription>> =
-        tagSubscriptionDao.observeBySite(siteId.value).map { rows -> rows.map { it.toDomain() } }
+        transactionRunner.read(Select.SiteSubscriptions, siteId.value, native = { subscriptions(it) }) {
+            tagSubscriptionDao.observeBySite(siteId.value)
+        }.map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, TagSubscription::siteId, { "" })
 
     fun observeIsSubscribed(
@@ -39,21 +50,33 @@ internal class SubscriptionTagStore(
         slug: String,
         scope: SearchScope = SearchScope.TAG,
     ): Flow<Boolean> =
-        tagSubscriptionDao.observeExists(siteId.value, slug, scope).withLibraryVisibility(privateLibrary) { exists, policy ->
+        transactionRunner.read(Select.IsSubscribed, siteId.value, slug, scope.name, native = { subscribed(it) }) {
+            tagSubscriptionDao.observeExists(siteId.value, slug, scope)
+        }.withLibraryVisibility(privateLibrary) { exists, policy ->
             exists && policy?.allowsSite(siteId) != false
         }
+
+    private suspend fun find(site: String, slug: String, scope: SearchScope) =
+        transactionRunner.read(Select.Subscription, site, slug, scope.name, native = { subscription(it) }) {
+            tagSubscriptionDao.getOne(site, slug, scope)
+        }
+
+    private suspend fun maxOrder(site: String) =
+        transactionRunner.read(Select.MaxSubscription, site, native = { maxOrder(it) }) {
+            tagSubscriptionDao.getMaxSortOrder(site)
+        }
+
+    private suspend fun save(row: TagSubscriptionEntity) {
+        transactionRunner.write(Change.SaveSubscription, *row.arguments()) ?: tagSubscriptionDao.upsert(row)
+    }
 
     suspend fun subscribe(subscription: TagSubscription): TagSubscription {
         val cleanSlug = subscription.slug.trim()
         require(cleanSlug.isNotEmpty()) { "TagSubscription.slug must not be blank" }
         return transactionRunner {
-            val existing = tagSubscriptionDao.getOne(
-                subscription.siteId.value,
-                cleanSlug,
-                subscription.scope,
-            )
+            val existing = find(subscription.siteId.value, cleanSlug, subscription.scope)
             val sortOrder = existing?.sortOrder
-                ?: ((tagSubscriptionDao.getMaxSortOrder(subscription.siteId.value) ?: -1) + 1)
+                ?: ((maxOrder(subscription.siteId.value) ?: -1) + 1)
             val prepared = subscription.copy(
                 slug = cleanSlug,
                 label = subscription.label.trim().ifBlank { existing?.label ?: cleanSlug },
@@ -62,7 +85,7 @@ internal class SubscriptionTagStore(
                     ?: subscription.createdAt.takeIf { it > 0L }
                     ?: clock(),
             )
-            tagSubscriptionDao.upsert(prepared.toEntity())
+            save(prepared.toEntity())
             prepared
         }
     }
@@ -76,9 +99,11 @@ internal class SubscriptionTagStore(
     }
 
     private suspend fun deleteSubscription(siteId: SiteId, slug: String, scope: SearchScope) {
-        tagSubscriptionDao.delete(siteId.value, slug, scope)
-        updateInboxDao.deleteBySource(InboxSourceKind.TAG_SUBSCRIPTION, "${siteId.value}:${scope.name}:$slug")
-        inboxDismissedDao?.deleteBySource(InboxSourceKind.TAG_SUBSCRIPTION, "${siteId.value}:${scope.name}:$slug")
+        transactionRunner.write(Change.DeleteSubscription, siteId.value, slug, scope.name)
+            ?: tagSubscriptionDao.delete(siteId.value, slug, scope)
+        transactionRunner.removeSubscriptionInbox(
+            updateInboxDao, inboxDismissedDao, InboxSourceKind.TAG_SUBSCRIPTION, "${siteId.value}:${scope.name}:$slug",
+        )
     }
 
     /**
@@ -88,23 +113,19 @@ internal class SubscriptionTagStore(
         val cleanSlug = subscription.slug.trim()
         require(cleanSlug.isNotEmpty()) { "TagSubscription.slug must not be blank" }
         return transactionRunner {
-            val existing = tagSubscriptionDao.getOne(
-                subscription.siteId.value,
-                cleanSlug,
-                subscription.scope,
-            )
+            val existing = find(subscription.siteId.value, cleanSlug, subscription.scope)
             if (existing != null) {
                 deleteSubscription(subscription.siteId, cleanSlug, subscription.scope)
                 false
             } else {
-                val nextOrder = (tagSubscriptionDao.getMaxSortOrder(subscription.siteId.value) ?: -1) + 1
+                val nextOrder = (maxOrder(subscription.siteId.value) ?: -1) + 1
                 val prepared = subscription.copy(
                     slug = cleanSlug,
                     label = subscription.label.trim().ifBlank { cleanSlug },
                     sortOrder = nextOrder,
                     createdAt = subscription.createdAt.takeIf { it > 0L } ?: clock(),
                 )
-                tagSubscriptionDao.upsert(prepared.toEntity())
+                save(prepared.toEntity())
                 true
             }
         }
@@ -118,53 +139,59 @@ internal class SubscriptionTagStore(
     ) {
         val cleanSlug = slug.trim()
         val label = newLabel.trim().ifBlank { cleanSlug }
-        tagSubscriptionDao.updateLabel(siteId.value, cleanSlug, scope, label)
+        transactionRunner.write(Change.LabelSubscription, siteId.value, cleanSlug, scope.name, label)
+            ?: tagSubscriptionDao.updateLabel(siteId.value, cleanSlug, scope, label)
     }
+
+    private suspend fun rows(siteId: SiteId) =
+        transactionRunner.read(Select.SiteSubscriptions, siteId.value, native = { siteSubscriptions(it) }) {
+            tagSubscriptionDao.getBySite(siteId.value)
+        }
 
     suspend fun moveSubscription(siteId: SiteId, fromIndex: Int, toIndex: Int): Boolean {
         if (fromIndex == toIndex) return false
         return transactionRunner {
-            val list = tagSubscriptionDao.getBySite(siteId.value).toMutableList()
-            if (fromIndex !in list.indices || toIndex !in list.indices) return@transactionRunner false
-            val moved = list.removeAt(fromIndex)
-            list.add(toIndex, moved)
-            list.forEachIndexed { index, entity ->
-                if (entity.sortOrder != index) {
-                    tagSubscriptionDao.updateSortOrder(entity.siteId, entity.slug, entity.scope, index)
-                }
-            }
+            val current = rows(siteId)
+            if (fromIndex !in current.indices || toIndex !in current.indices) return@transactionRunner false
+            val moved = current[fromIndex]
+            reorder(current, listOf(moved.slug to moved.scope), toIndex - fromIndex)
             true
         }
     }
 
-    suspend fun reorderSubscriptions(
-        siteId: SiteId,
-        orderedKeys: List<Pair<String, SearchScope>>,
+    suspend fun reorderSubscriptions(siteId: SiteId, orderedKeys: List<Pair<String, SearchScope>>) {
+        transactionRunner { reorder(rows(siteId), orderedKeys, 0) }
+    }
+
+    private suspend fun reorder(
+        current: List<TagSubscriptionEntity>,
+        keys: List<Pair<String, SearchScope>>,
+        delta: Int,
     ) {
-        transactionRunner {
-            val existing = tagSubscriptionDao.getBySite(siteId.value)
-            val byKey = existing.associateBy { it.slug to it.scope }
-            val ordered = buildList {
-                val seen = mutableSetOf<Pair<String, SearchScope>>()
-                for (key in orderedKeys) {
-                    val entity = byKey[key]
-                    if (entity != null && seen.add(key)) add(entity)
-                }
-                for (entity in existing) {
-                    val key = entity.slug to entity.scope
-                    if (seen.add(key)) add(entity)
-                }
+        val plan = nativeRowOrder(
+            current, keys.map { it.first to it.second.name }, delta,
+            key = { it.slug to it.scope.name }, position = TagSubscriptionEntity::sortOrder,
+        )
+        val changes = plan?.changes ?: run {
+            val ordered = if (delta == 0) {
+                val remaining = current.associateBy { it.slug to it.scope }.toMutableMap()
+                keys.mapNotNull { remaining.remove(it) } + remaining.values
+            } else {
+                val index = current.indexOfFirst { (it.slug to it.scope) == keys.single() }
+                current.toMutableList().apply { add(index + delta, removeAt(index)) }
             }
-            ordered.forEachIndexed { index, entity ->
-                if (entity.sortOrder != index) {
-                    tagSubscriptionDao.updateSortOrder(entity.siteId, entity.slug, entity.scope, index)
-                }
-            }
+            ordered.mapIndexedNotNull { index, row -> if (row.sortOrder == index) null else row to index }
+        }
+        transactionRunner.nativeRoom?.writeBatch(
+            Change.PositionSubscription,
+            changes.map { (row, index) -> arrayOf<Any?>(row.siteId, row.slug, row.scope.name, index) },
+        ) ?: changes.forEach { (row, index) ->
+            tagSubscriptionDao.updateSortOrder(row.siteId, row.slug, row.scope, index)
         }
     }
 
     suspend fun clearSubscriptions(siteId: SiteId) {
-        tagSubscriptionDao.deleteBySite(siteId.value)
+        transactionRunner.write(Change.DeleteSubscriptions, siteId.value) ?: tagSubscriptionDao.deleteBySite(siteId.value)
     }
 
     suspend fun updateTagSubscriptionSchedule(
@@ -177,6 +204,10 @@ internal class SubscriptionTagStore(
     ) {
         val cleanSlug = slug.trim()
         if (cleanSlug.isEmpty()) return
+        val written = transactionRunner.write(
+            Change.UpdateSchedule, siteId.value, cleanSlug, scope.name, lastCheckedAt, avgUpdateIntervalMs, nextCheckAfterMs,
+        )
+        if (written != null) return
         if (libraryQueryDao != null) {
             libraryQueryDao.updateTagSubscriptionSchedule(
                 siteId = siteId.value,

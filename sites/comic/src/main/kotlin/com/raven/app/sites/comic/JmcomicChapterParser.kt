@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.SiteException
@@ -15,11 +16,33 @@ internal class JmcomicChapterParser(
     private val buildPageUrl: (String, Int) -> String,
 ) {
 
-    fun parseChapter(doc: Document, chapterId: String): JmcomicSitePlugin.ParsedChapter {
-        val base = ComicUrl.requireParse(doc.location(), SiteId.JMCOMIC)
+    private data class ChapterImage(val index: Int?, val original: String, val containerId: String?)
+
+    private fun chapterBase(location: String, chapterId: String): ComicUrl {
+        val base = ComicUrl.requireParse(location, SiteId.JMCOMIC)
         if (parseIdentity(base) != JmcomicSitePlugin.ResourceIdentity("photo", chapterId)) {
             throw SiteException.ParseError("禁漫天堂返回了其他章节", siteId = SiteId.JMCOMIC)
         }
+        return base
+    }
+
+    fun nativeChapter(page: JmPublicPage, chapterId: String): JmcomicSitePlugin.ParsedChapter? {
+        val base = chapterBase(page.location, chapterId)
+        return RustParsers.parseText(395, page.body) {
+            val title = text().also { require(it.isNotBlank()) }
+            val aid = if (flag()) text() else null
+            val speed = flag()
+            val displayId = text().toLongOrNull()
+            val images = buildList {
+                while (hasRemaining()) add(ChapterImage(int(), text(), if (flag()) text() else null))
+            }
+            require(images.isNotEmpty())
+            assemble(base, chapterId, title, aid, speed, displayId, images)
+        }
+    }
+
+    fun parseChapter(doc: Document, chapterId: String): JmcomicSitePlugin.ParsedChapter {
+        val base = chapterBase(doc.location(), chapterId)
         val title = HtmlUrlCleaner.cleanText(doc.selectFirst("h1.pull-left")?.text().orEmpty())
         val images = doc.select("img[id^=album_photo]")
         if (images.isEmpty() && doc.select(".scramble-page.thewayhome a[href]").any { link ->
@@ -39,15 +62,30 @@ internal class JmcomicChapterParser(
                 vars[m.groupValues[1]] = m.groupValues[3]
             }
         }
-        if (vars["aid"] != null && vars["aid"] != chapterId) {
+        val rows = images.map { image ->
+            val container = image.parent()?.takeIf { it.hasClass("scramble-page") }
+            ChapterImage(image.attr("data-page").toIntOrNull(), image.attr("data-original"), container?.id())
+        }
+        return assemble(base, chapterId, title, vars["aid"], vars["speed"] == "1", vars["scramble_id"]?.toLongOrNull(), rows)
+    }
+
+    private fun assemble(
+        base: ComicUrl,
+        chapterId: String,
+        title: String,
+        aid: String?,
+        speed: Boolean,
+        displayId: Long?,
+        images: List<ChapterImage>,
+    ): JmcomicSitePlugin.ParsedChapter {
+        if (aid != null && aid != chapterId) {
             throw SiteException.ParseError("禁漫天堂返回了其他章节脚本参数", siteId = SiteId.JMCOMIC)
         }
 
-        val indexedPages = images.map { img ->
-            val pageIdx = img.attr("data-page").toIntOrNull()?.takeIf { it >= 0 }
+        fun page(img: ChapterImage): JmcomicSitePlugin.ParsedPage {
+            val pageIdx = img.index?.takeIf { it >= 0 }
                 ?: throw SiteException.ParseError("禁漫天堂图页编号无效", siteId = SiteId.JMCOMIC)
-            val rawOriginal = img.attr("data-original")
-            val mediaUrl = validateMediaUrl(base, rawOriginal)
+            val mediaUrl = validateMediaUrl(base, img.original)
                 ?: throw SiteException.ParseError("JMComic 第 ${pageIdx + 1} 页返回未知图源", siteId = SiteId.JMCOMIC)
             val segments = mediaUrl.pathSegments
             if (segments.size != 4 ||
@@ -61,13 +99,12 @@ internal class JmcomicChapterParser(
             }
 
             val filename = segments.last()
-            val container = img.parent()?.takeIf { it.hasClass("scramble-page") }
-            val (strips, seed) = if (container == null || vars["speed"] == "1" || filename.endsWith(".gif", ignoreCase = true)) {
+            val (strips, seed) = if (img.containerId == null || speed || filename.endsWith(".gif", ignoreCase = true)) {
                 0 to null
             } else {
-                val scrambleId = vars["scramble_id"]?.toLongOrNull()
+                val scrambleId = displayId
                     ?: throw SiteException.ParseError("禁漫天堂图页缺少公开显示参数", siteId = SiteId.JMCOMIC)
-                if (vars["aid"] != chapterId || container.id() != filename) {
+                if (aid != chapterId || img.containerId != filename) {
                     throw SiteException.ParseError("禁漫天堂图页显示参数与图片地址不符", siteId = SiteId.JMCOMIC)
                 }
                 val filenameStem = filename.substringBefore('.')
@@ -80,22 +117,28 @@ internal class JmcomicChapterParser(
                 computedStrips to seedValue
             }
 
-            pageIdx to JmcomicSitePlugin.ParsedPage(
+            return JmcomicSitePlugin.ParsedPage(
                 imageUrl = mediaUrl.toString(),
                 stripCount = strips,
                 unscrambleSeed = seed,
             )
-        }.distinct().sortedBy { it.first }
+        }
 
-        if (!indexedPages.withIndex().all { it.index == it.value.first }) {
-            throw SiteException.ParseError("禁漫天堂图页列表不完整或编号重复", siteId = SiteId.JMCOMIC)
+        val pages = if (images.indices.all { images[it].index == it }) {
+            images.map(::page)
+        } else {
+            val indexed = images.map { it.index to page(it) }.distinct().sortedBy { it.first }
+            if (!indexed.indices.all { indexed[it].first == it }) {
+                throw SiteException.ParseError("禁漫天堂图页列表不完整或编号重复", siteId = SiteId.JMCOMIC)
+            }
+            indexed.map { it.second }
         }
 
         return JmcomicSitePlugin.ParsedChapter(
             id = chapterId,
             title = title,
             referer = base.toString(),
-            pages = indexedPages.map { it.second },
+            pages = pages,
         )
     }
 

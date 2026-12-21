@@ -1,5 +1,6 @@
 package com.raven.app.core.media.download
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.dao.DownloadItemDao
 import com.raven.app.core.database.dao.DownloadRetentionDao
@@ -158,6 +159,7 @@ class OfflineAutoCleanup(
                     entity.siteId !in hiddenSet
             }
             val readingByKey = readingProgressDao.getAll().associateBy { "${it.siteId}:${it.mediaId}" }
+            planCleanup(combined, completedComics, readingByKey, maxChapters, autoDeleteRead)?.let { return it }
 
             // 2. Per-series chapter retention: keep the newest N chapters per series, never deleting pinnedKeep.
             if (maxChapters > 0) {
@@ -193,6 +195,43 @@ class OfflineAutoCleanup(
         }
 
         return combined.values.sortedBy { it.updatedAt }
+    }
+
+    /** Send only numeric data. Each series and each row have a local position for this snapshot. */
+    private fun planCleanup(
+        expired: Map<String, DownloadItemEntity>,
+        completed: List<DownloadItemEntity>,
+        progressByKey: Map<String, ReadingProgressEntity>,
+        keep: Int,
+        deleteFinished: Boolean,
+    ): List<DownloadItemEntity>? {
+        if (!RustParsers.available || completed.isEmpty()) return null
+        val byAge = expired.values.toList()
+        return RustParsers.request(240, {
+            int(keep)
+            int(byAge.size)
+            byAge.forEach { long(it.updatedAt) }
+            int(completed.size)
+            val series = HashMap<String, Int>()
+            completed.forEach { item ->
+                val progress = progressByKey["${item.siteId}:${item.mediaId}"]
+                val parent = if (keep > 0) resolveSeriesId(item, progress) else null
+                val group = parent?.let { series.getOrPut("${item.siteId}:$it") { series.size } }
+                val protected = item.pinnedKeep || item.id in expired
+                val finished = deleteFinished && isFinishedSerialChapter(item, progress)
+                int(group ?: -1)
+                int((if (protected) 1 else 0) or (if (finished) 2 else 0))
+                long(item.updatedAt)
+                long(item.createdAt)
+            }
+        }) {
+            val seen = HashSet<String>()
+            indices(byAge.size + completed.size).map { position ->
+                val row = if (position < byAge.size) byAge[position] else completed[position - byAge.size]
+                require(!row.pinnedKeep && seen.add(row.id))
+                row
+            }
+        }
     }
 
     private fun isFinishedSerialChapter(entity: DownloadItemEntity, progress: ReadingProgressEntity?): Boolean {

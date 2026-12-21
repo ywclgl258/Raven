@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.DirectoryEntry
@@ -71,6 +72,7 @@ internal object PixiBBRoutes : AlbumRoutes(
         val section = request.section ?: if (request.mediaKind == MediaKind.VIDEO) "videos" else "home"
         val page = pagePath(request.page)
         val root = descriptor.baseUrl
+        request.rustGalleryUrl(204, root, section)?.let { return it }
         archives[request.scope]?.let { path ->
             return "$root/$path/${archiveSlug(query) ?: return null}/$page"
         }
@@ -125,25 +127,57 @@ internal object PixiBBRoutes : AlbumRoutes(
             build(target, title, cover)
         }
 
-    override fun items(doc: Document): List<MediaItem> = cards(doc) { work, title, cover ->
-        when (work) {
-            is ResolvedLink.Gallery -> MediaItem(descriptor.id, work.id, work.canonicalUrl, MediaKind.PHOTO, title, cover)
-            is ResolvedLink.Video -> MediaItem(descriptor.id, work.id, work.canonicalUrl, MediaKind.VIDEO, title, cover)
-            else -> null
-        }
+    override fun items(doc: Document): List<MediaItem> = cards(doc, ::media)
+
+    private fun media(work: ResolvedLink, title: String, cover: String): MediaItem? = when (work) {
+        is ResolvedLink.Gallery -> MediaItem(descriptor.id, work.id, work.canonicalUrl, MediaKind.PHOTO, title, cover)
+        is ResolvedLink.Video -> MediaItem(descriptor.id, work.id, work.canonicalUrl, MediaKind.VIDEO, title, cover)
+        else -> null
     }
 
-    fun models(doc: Document): List<DirectoryEntry> = cards(doc) { work, title, cover ->
-        val request = (work as? ResolvedLink.Feed)?.request ?: return@cards null
-        val id = request.query?.takeIf { request.scope == SearchScope.AUTHOR } ?: return@cards null
-        DirectoryEntry(descriptor.id, id, title, requireFeedUrl(request), request.scope, coverUrl = cover)
-    }.distinctBy { it.id }
+    private fun model(work: ResolvedLink, title: String, cover: String): DirectoryEntry? {
+        val request = (work as? ResolvedLink.Feed)?.request ?: return null
+        val id = request.query?.takeIf { request.scope == SearchScope.AUTHOR } ?: return null
+        return DirectoryEntry(descriptor.id, id, title, requireFeedUrl(request), request.scope, coverUrl = cover)
+    }
 
-    override fun metadata(doc: Document): ExtractedGalleryMetadata {
-        val links = doc.select(".post-information a[href]").mapNotNull { link ->
-            val request = (resolve(link.absUrl("href")) as? ResolvedLink.Feed)?.request ?: return@mapNotNull null
+    fun models(doc: Document): List<DirectoryEntry> = cards(doc, ::model).distinctBy { it.id }
+
+    private fun <T : Any> RustParsers.Frame.rows(base: String, build: (ResolvedLink, String, String) -> T?): List<T> =
+        buildList {
+            while (hasRemaining()) {
+                val href = GalleryUrlUtils.resolveAbsoluteUrl(text(), base)
+                val name = text()
+                val raw = imageSources(base).firstOrNull { !GalleryUrlUtils.isLikelyAdOrIconUrl(it) }
+                val cover = descriptor.publicMediaUrl(base, raw)?.takeUnless(GalleryUrlUtils::isLikelyAdOrIconUrl)
+                // The shared album card frame also carries BuonDua's background, page count and tags.
+                require(text().isEmpty() && int() == -1 && int() == 0)
+                val work = href?.let(::resolve) ?: continue
+                if (name.isNotBlank()) build(work, name, cover.orEmpty())?.let { add(it) }
+            }
+        }
+
+    fun nativeModels(page: GalleryHttpPage): List<DirectoryEntry>? =
+        RustParsers.parseText(234, page.html) { rows(page.location, ::model).distinctBy { it.id } }
+
+    fun nativeVideo(page: GalleryHttpPage, work: ResolvedLink.Video): VideoDetail? = RustParsers.parseText(235, page.html) {
+        val title = text()
+        require(title.isNotBlank())
+        val cover = descriptor.publicMediaUrl(page.location, text())
+        val info = metadata(List(count(8)) { GalleryUrlUtils.resolveAbsoluteUrl(text(), page.location).orEmpty() to text() })
+        val slots = List(count(4)) { text() }
+        val cards = rows(page.location, ::media)
+        videoDetail(work, title, cover, info, slots, cards)
+    }
+
+    override fun metadata(doc: Document): ExtractedGalleryMetadata =
+        metadata(doc.select(".post-information a[href]").map { it.absUrl("href") to it.text() })
+
+    override fun metadata(refs: List<Pair<String, String>>): ExtractedGalleryMetadata {
+        val links = refs.mapNotNull { (href, label) ->
+            val request = (resolve(href) as? ResolvedLink.Feed)?.request ?: return@mapNotNull null
             val slug = request.query ?: return@mapNotNull null
-            val name = link.text().takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val name = label.takeIf(String::isNotBlank) ?: return@mapNotNull null
             request.scope to TagRef(slug, name, "tag", requireFeedUrl(request))
         }.distinctBy { it.second.url }
         return ExtractedGalleryMetadata(
@@ -154,8 +188,8 @@ internal object PixiBBRoutes : AlbumRoutes(
         )
     }
 
-    override fun pageUrls(doc: Document, canonical: String): List<String> {
-        val count = doc.select("a.post-page-numbers, .page-links a").eachAttr("abs:href")
+    override fun pageUrls(doc: AlbumDocument, canonical: String): List<String> {
+        val count = doc.links
             .filter { album(it)?.canonicalUrl == canonical }
             .mapNotNull { it.substringBefore('?').trimEnd('/').substringAfterLast('/').toIntOrNull() }
             .maxOrNull() ?: 1
@@ -171,20 +205,37 @@ internal object PixiBBRoutes : AlbumRoutes(
         val title = doc.selectFirst("h1.pixibb-videos-heading, h1.post-main-title")?.text().orEmpty()
         if (title.isBlank()) throw SiteException.ParseError("未找到 PixiBB 视频标题", descriptor.id)
         val cover = descriptor.publicMediaUrl(doc.location(), doc.selectFirst("meta[property=og:image]")?.attr("content"))
-        val info = metadata(doc)
+        val slots = doc.select(".pixibb-video-card[data-embed]").eachAttr("data-embed") +
+            listOfNotNull(doc.selectFirst("iframe#pixibb-player-iframe")?.attr("src"))
+        return videoDetail(work, title, cover, metadata(doc), slots, items(doc))
+    }
+
+    private fun videoDetail(
+        work: ResolvedLink.Video, title: String, cover: String?, info: ExtractedGalleryMetadata,
+        slots: List<String>, cards: List<MediaItem>,
+    ): VideoDetail {
         val item = MediaItem(
             descriptor.id, work.id, work.canonicalUrl, MediaKind.VIDEO, title, cover.orEmpty(),
             author = info.authors.firstOrNull(), tags = info.tags,
         )
         // 第 1..N 集按页面出现位置编号；外站或无关嵌入跳号但不重编，来源与集号始终一致。
-        val slots = doc.select(".pixibb-video-card[data-embed]").eachAttr("data-embed") +
-            listOfNotNull(doc.selectFirst("iframe#pixibb-player-iframe")?.attr("src"))
-        val players = slots.asSequence().distinct().withIndex()
+        val episodes = RustParsers.request(217, { strings(slots) }) {
+            buildList {
+                while (hasRemaining()) {
+                    val index = int()
+                    val number = int()
+                    require(index in slots.indices && number in 1..slots.size && player.matches(slots[index]))
+                    add(ExternalPlayerLink("第 $number 集", slots[index], "MyVidPlay"))
+                }
+            }
+        } ?: slots.asSequence().distinct().withIndex()
             .filter { (_, url) -> player.matches(url) }
             .map { (position, url) -> ExternalPlayerLink("第 ${position + 1} 集", url, "MyVidPlay") }
-            .toList().ifEmpty { listOf(ExternalPlayerLink("打开站点播放器", item.url, descriptor.displayName)) }
+            .toList()
+        val players = episodes.ifEmpty { listOf(ExternalPlayerLink("打开站点播放器", item.url, descriptor.displayName)) }
         return VideoDetail(
-            item, externalPlayers = players, tags = info.tags, authors = info.authors, related = related(doc, item),
+            item, externalPlayers = players, tags = info.tags, authors = info.authors,
+            related = cards.distinctBy { it.browseKey }.filterNot { it.browseKey == item.browseKey }.take(24),
         )
     }
 }
@@ -200,21 +251,22 @@ private class PixiBBArchive(private val client: HttpClientAdapter) :
         if (section != MODELS || page < 1) throw SiteException.Unsupported("模特目录地址无效", id)
         if (!query.isNullOrBlank()) return if (page == 1) findModel(query.trim()) else emptyList()
         val url = PixiBBRoutes.directoryUrl(page)
-        val (doc, _) = try {
-            fetchGalleryDocument(client, descriptor, url)
+        val source = try {
+            fetchGalleryPage(client, descriptor, url)
         } catch (error: SiteException.NotFound) {
             if (page == 1) throw error
             RavenLog.w(TAG, "PixiBB 模特目录第 $page 页不存在，按无更多数据返回 (" + error.javaClass.simpleName + ")")
             return emptyList()
         }
-        if (linkResolver.canonicalize(doc.location()) != url) {
+        if (linkResolver.canonicalize(source.location) != url) {
             // Requesting past the last page redirects to page 1: that is the end of the directory.
-            if (page > 1 && linkResolver.canonicalize(doc.location()) == PixiBBRoutes.directoryUrl(1)) {
+            if (page > 1 && linkResolver.canonicalize(source.location) == PixiBBRoutes.directoryUrl(1)) {
                 return emptyList()
             }
             throw SiteException.ParseError("模特目录页码不符", id)
         }
-        return PixiBBRoutes.models(doc).ifEmpty { throw SiteException.ParseError("未找到模特目录", id) }
+        return (PixiBBRoutes.nativeModels(source) ?: PixiBBRoutes.models(source.document()))
+            .ifEmpty { throw SiteException.ParseError("未找到模特目录", id) }
     }
 
     private suspend fun findModel(query: String): List<DirectoryEntry> {
@@ -233,8 +285,8 @@ private class PixiBBArchive(private val client: HttpClientAdapter) :
 
     override suspend fun loadVideoDetail(url: String): VideoDetail {
         val work = linkResolver.resolve(url) as? ResolvedLink.Video ?: throw SiteException.Unsupported("视频地址无效", id)
-        val (doc, _) = fetchGalleryDocument(client, descriptor, work.canonicalUrl, allowCache = false)
-        if (linkResolver.resolve(doc.location()) != work) throw SiteException.ParseError("视频页跳转到其他作品", id)
-        return PixiBBRoutes.videoDetail(doc, work)
+        val source = fetchGalleryPage(client, descriptor, work.canonicalUrl, allowCache = false)
+        if (linkResolver.resolve(source.location) != work) throw SiteException.ParseError("视频页跳转到其他作品", id)
+        return PixiBBRoutes.nativeVideo(source, work) ?: PixiBBRoutes.videoDetail(source.document(), work)
     }
 }

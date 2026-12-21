@@ -70,20 +70,19 @@ class CoswivesSitePlugin(
         val normalized = request.copy(page = page)
         val url = resolveFeedUrl(normalized)
             ?: throw SiteException.Unsupported("CosWives 不支持该列表路由", id)
-        val (doc, fromCache) = try {
-            fetchGalleryDocument(http, DESCRIPTOR, url)
+        val source = try {
+            fetchGalleryPage(http, DESCRIPTOR, url)
         } catch (error: SiteException.NotFound) {
             if (isSearchLike(normalized)) return FeedPage(items = emptyList(), title = feedTitle(normalized))
             throw error
         }
-        if (resolve(doc.location()) != resolve(url)) {
+        if (resolve(source.location) != resolve(url)) {
             throw SiteException.ParseError("CosWives 返回了其他列表或页码", id)
         }
-        val items = CoswivesParsers.parseCards(doc, DESCRIPTOR)
+        val (items, totalPages) = CoswivesParsers.listing(source, DESCRIPTOR)
         if (items.isEmpty() && !isSearchLike(normalized)) {
             throw SiteException.ParseError("列表结构不可识别，站点可能已改版", siteId = id)
         }
-        val totalPages = CoswivesParsers.totalPages(doc)
         val hasMore = totalPages?.let { page < it } ?: false
         return FeedPage(
             items = items,
@@ -91,7 +90,7 @@ class CoswivesSitePlugin(
             hasMore = hasMore,
             totalPages = totalPages,
             title = feedTitle(normalized),
-            fromCache = fromCache,
+            fromCache = source.fromCache,
         )
     }
 
@@ -146,6 +145,7 @@ class CoswivesSitePlugin(
         val section = request.section?.trim().orEmpty()
         if (!request.category.isNullOrBlank()) return null
         if (request.sort != FeedSort.DEFAULT && request.sort !in descriptor.feedSorts) return null
+        request.rustGalleryUrl(205, BASE_URL, section)?.let { return it }
         val pageParam = if (page > 1) "?page=$page" else ""
         profiles[request.scope]?.let { path ->
             return "$BASE_URL/$path/${archiveSlug(query) ?: return null}$pageParam"

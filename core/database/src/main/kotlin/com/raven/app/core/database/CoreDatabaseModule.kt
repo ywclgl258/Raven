@@ -5,6 +5,11 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.database.dao.DownloadItemDao
+import com.raven.app.core.database.dao.LocalLibraryCleanupDao
+import com.raven.app.core.database.dao.LocalMediaMetadataDao
+import com.raven.app.core.database.dao.ReadingProgressDao
+import com.raven.app.core.database.dao.UpdateInboxDao
 import com.raven.app.core.database.datastore.RavenInstallState
 import com.raven.app.core.database.datastore.SettingsDataStore
 import kotlinx.coroutines.CoroutineScope
@@ -25,7 +30,7 @@ val coreDatabaseModule: Module = module {
     single<DatabaseTransactionRunner> { RoomTransactionRunner(get()) }
 
     single { get<RavenDatabase>().watchProgressDao() }
-    single { get<RavenDatabase>().readingProgressDao() }
+    single<ReadingProgressDao> { MaintenanceReading(get(), get<RavenDatabase>().readingProgressDao()) }
     single { get<RavenDatabase>().favoriteDao() }
     single { get<RavenDatabase>().shelfDao() }
     single { get<RavenDatabase>().shelfItemDao() }
@@ -35,11 +40,11 @@ val coreDatabaseModule: Module = module {
     single { get<RavenDatabase>().imageFavoriteDao() }
     single { get<RavenDatabase>().tagSubscriptionDao() }
     single { get<RavenDatabase>().savedSearchDao() }
-    single { get<RavenDatabase>().updateInboxDao() }
+    single<UpdateInboxDao> { MaintenanceInbox(get(), get<RavenDatabase>().updateInboxDao()) }
     single { get<RavenDatabase>().inboxDismissedDao() }
     single { get<RavenDatabase>().blockedTermDao() }
     single { get<RavenDatabase>().searchHistoryDao() }
-    single { get<RavenDatabase>().downloadItemDao() }
+    single<DownloadItemDao> { MaintenanceDownloads(get(), get<RavenDatabase>().downloadItemDao()) }
     single { get<RavenDatabase>().playbackPreferencesDao() }
     single { get<RavenDatabase>().readerPreferencesDao() }
     single { get<RavenDatabase>().novelPreferencesDao() }
@@ -53,12 +58,12 @@ val coreDatabaseModule: Module = module {
     single { get<RavenDatabase>().seriesFollowDao() }
     single { get<RavenDatabase>().libraryFtsDao() }
     single { get<RavenDatabase>().libraryQueryDao() }
-    single { get<RavenDatabase>().localMediaMetadataDao() }
+    single<LocalMediaMetadataDao> { LocalMetadataStore(get(), get<RavenDatabase>().localMediaMetadataDao()) }
     single { get<RavenDatabase>().seriesSkipRuleDao() }
     single { get<RavenDatabase>().favoriteFolderDao() }
     single { get<RavenDatabase>().mediaAuthorOverrideDao() }
     single { get<RavenDatabase>().mediaTagOverrideDao() }
-    single { get<RavenDatabase>().localLibraryCleanupDao() }
+    single<LocalLibraryCleanupDao> { LocalCleanupStore(get(), get<RavenDatabase>().localLibraryCleanupDao()) }
     single { get<RavenDatabase>().feedEventDao() }
 
     single {
@@ -76,6 +81,7 @@ val coreDatabaseModule: Module = module {
             get<RavenDatabase>().privateLibraryDao(),
             CoroutineScope(SupervisorJob() + dispatchers.io),
             restoreJournal = get(),
+            transactionRunner = get(),
         )
     }
 }

@@ -9,7 +9,6 @@ import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.VideoSource
-import com.raven.app.core.sitespi.stringOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import com.raven.app.core.sitespi.safeArray
@@ -24,16 +23,18 @@ internal fun asmrVideoSource(plugin: Asmr100SitePlugin): VideoSource = object : 
                 siteId = Asmr100SitePlugin.SITE_ID,
             )
         val workDeferred = async {
-            plugin.parseJsonObject(plugin.getApiJson("${Asmr100SitePlugin.API_BASE}/api/work/$numericId"))
+            plugin.getApiJson("${Asmr100SitePlugin.API_BASE}/api/work/$numericId")
         }
         val tracksDeferred = async {
-            plugin.parseJsonNodes(
+            plugin.parseTracks(
                 plugin.getApiJson("${Asmr100SitePlugin.API_BASE}/api/tracks/$numericId?v=2"),
             )
         }
-        val workJson = workDeferred.await()
-        val authors = Asmr100Parsers.voiceActorsFrom(workJson)
-        val parsedItem = Asmr100Parsers.workItemFromJson(workJson, preferMainCover = true)
+        val work = workDeferred.await()
+        val native = nativeWorkDetail(work, workId)
+        val workJson by lazy(LazyThreadSafetyMode.NONE) { plugin.parseJsonObject(work) }
+        val authors = native?.authors ?: Asmr100Parsers.voiceActorsFrom(workJson)
+        val parsedItem = native?.item ?: Asmr100Parsers.workItemFromJson(workJson, preferMainCover = true)
         val relatedDeferred = async {
             plugin.loadRelatedWorks(
                 currentWorkId = workId,
@@ -41,10 +42,7 @@ internal fun asmrVideoSource(plugin: Asmr100SitePlugin): VideoSource = object : 
                 circleName = parsedItem?.author?.name,
             )
         }
-        val tracksNodes = tracksDeferred.await()
-
-        val trackSummary = Asmr100Parsers.parseTrackTree(tracksNodes)
-        val imageOnly = trackSummary.imageCount > 0 && tracksNodes.all { it.stringOrNull("type") == "image" }
+        val (trackSummary, imageOnly) = tracksDeferred.await()
         if (trackSummary.streams.isEmpty() && !imageOnly) {
             throw SiteException.ParseError(
                 "作品没有可播放的音轨，可能已下架或为空",
@@ -83,10 +81,12 @@ internal fun asmrVideoSource(plugin: Asmr100SitePlugin): VideoSource = object : 
                 extra = baseExtra,
             )
 
-        val displayTags = Asmr100Parsers.parseWorkTags(workJson.safeArray("tags"), includeI18nAliases = false)
-        val categories = Asmr100Parsers.buildWorkCategories(workJson)
-        val description = Asmr100Parsers.buildWorkDescription(workJson, workId, trackSummary)
-        val editionRelated = Asmr100Parsers.parseRelatedEditions(workJson, workId)
+        val displayTags = native?.tags
+            ?: Asmr100Parsers.parseWorkTags(workJson.safeArray("tags"), includeI18nAliases = false)
+        val categories = native?.categories ?: Asmr100Parsers.buildWorkCategories(workJson)
+        val description = native?.description(trackSummary)
+            ?: Asmr100Parsers.buildWorkDescription(workJson, workId, trackSummary)
+        val editionRelated = native?.editions ?: Asmr100Parsers.parseRelatedEditions(workJson, workId)
         val fetchedRelated = relatedDeferred.await()
         val related = (editionRelated + fetchedRelated)
             .filterNot { it.id.equals(workId, ignoreCase = true) }
@@ -123,10 +123,9 @@ internal fun asmrVideoSource(plugin: Asmr100SitePlugin): VideoSource = object : 
             ?: throw SiteException.ParseError("无法识别音声作品地址：$url", siteId = Asmr100SitePlugin.SITE_ID)
         val numericId = plugin.resolveNumericWorkId(workId)
             ?: throw SiteException.ParseError("未找到音声作品 $workId", siteId = Asmr100SitePlugin.SITE_ID)
-        val tracksNodes = plugin.parseJsonNodes(
+        return plugin.parseTracks(
             plugin.getApiJson("${Asmr100SitePlugin.API_BASE}/api/tracks/$numericId?v=2"),
-        )
-        return Asmr100Parsers.parseTrackTree(tracksNodes)
+        ).summary
     }
 }
 

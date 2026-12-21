@@ -36,6 +36,15 @@ class SingleExchangePostTest {
         .readTimeout(1, TimeUnit.SECONDS)
         .build()
 
+    private fun buildSiteHttpRequest(request: SiteHttpRequest, url: String, sessions: InMemorySiteSessionStore): Request {
+        var built: Request? = null
+        NativeSiteExchange(request, url, sessions, false) { result, _, _, _ ->
+            check(built == null)
+            built = result
+        }.enqueue()
+        return requireNotNull(built)
+    }
+
     private fun request(server: MockWebServer, method: SiteHttpMethod = SiteHttpMethod.POST): Request {
         val request = SiteHttpRequest(
             url = server.url("/action").toString(), siteId = SiteId.HANIME1,

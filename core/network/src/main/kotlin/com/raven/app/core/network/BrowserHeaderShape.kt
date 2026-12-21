@@ -1,11 +1,14 @@
 package com.raven.app.core.network
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.sitespi.DEFAULT_ACCEPT_LANGUAGE
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType
@@ -112,66 +115,163 @@ internal object BrowserHeaders {
         }.getOrNull()
     }
 
+    // No site identity, request URL or actual header value is part of this key.
+    // Only plans without a caller-specific timeout can be shared across requests.
+    private val sharedPlans = ConcurrentHashMap<Facts, Plan>()
+
+    internal data class Facts(
+        val kind: SiteRequestKind,
+        val known: Boolean,
+        val apiHost: Boolean,
+        val imagePath: Boolean,
+        val relation: String,
+        val customAgent: Boolean,
+        val pageReferer: Boolean,
+        val mediaReferer: Boolean,
+        val base: Boolean,
+        val timeout: Long,
+        val readTimeout: Int,
+    )
+
+    internal data class Plan(
+        val customAgent: Boolean,
+        val referer: Int,
+        val mediaHook: Boolean,
+        val readTimeout: Int,
+        val language: Boolean,
+        val forceMedia: Boolean,
+        val upgrade: Boolean,
+        val accept: String,
+        val destination: String,
+        val mode: String,
+        val site: String,
+    ) {
+        fun applyDefaults(builder: Request.Builder, original: Request, descriptor: SiteDescriptor?) {
+            val profile = descriptor?.networkProfile
+            if (original.header("User-Agent") == null) {
+                val ua = if (customAgent) profile?.userAgent else null
+                builder.header("User-Agent", ua?.takeIf(String::isNotBlank) ?: SiteNetworkProfile.DEFAULT_MOBILE_UA)
+            }
+            if (descriptor == null || original.header("Referer") != null) return
+            val selected = when (referer) {
+                1 -> "${descriptor.baseUrl}/"
+                2 -> descriptor.networkProfile.referer
+                3 -> descriptor.networkProfile.mediaReferer
+                else -> return
+            }
+            builder.header("Referer", selected)
+        }
+
+        fun applyShape(builder: Request.Builder, original: Request) {
+            if (accept.isEmpty()) return
+            fun set(name: String, value: String) {
+                if (forceMedia || original.header(name) == null) builder.header(name, value)
+            }
+            set("Accept", accept)
+            set("Sec-Fetch-Dest", destination)
+            set("Sec-Fetch-Mode", mode)
+            set("Sec-Fetch-Site", site)
+            if (forceMedia) {
+                builder.removeHeader("Upgrade-Insecure-Requests").removeHeader("Sec-Fetch-User")
+            } else if (upgrade) {
+                set("Upgrade-Insecure-Requests", "1")
+            }
+            if (language && original.header("Accept-Language") == null) {
+                builder.header("Accept-Language", ACCEPT_LANGUAGE)
+            }
+        }
+    }
+
+    internal fun facts(
+        original: Request,
+        descriptor: SiteDescriptor?,
+        kind: SiteRequestKind,
+        timeout: Long? = null,
+        readTimeout: Int = 0,
+    ): Facts {
+        val host = original.url.host
+        val profile = descriptor?.networkProfile
+        val apiHost = profile?.apiHosts?.any { it.equals(host, ignoreCase = true) } == true
+        val imagePath = (kind == SiteRequestKind.PAGE || kind == SiteRequestKind.PROBE) &&
+            !apiHost && isImagePath(original.url.encodedPath)
+        // A document always uses same-origin. Other shapes rely on OkHttp's
+        // Public Suffix List and the effective referer, both kept in the host.
+        val relation = when {
+            descriptor == null -> "cross-site"
+            !imagePath && !apiHost && (kind == SiteRequestKind.PAGE || kind == SiteRequestKind.PROBE) -> "same-origin"
+            else -> resolveFetchSite(descriptor, host, original.header("Referer") ?: resolveReferer(descriptor, kind))
+        }
+        return Facts(
+            kind, descriptor != null, apiHost, imagePath, relation,
+            !profile?.userAgent.isNullOrBlank(), !profile?.referer.isNullOrBlank(),
+            !profile?.mediaReferer.isNullOrBlank(), !descriptor?.defaultHost.isNullOrBlank(),
+            timeout ?: 0L, if (timeout == null) 0 else readTimeout,
+        )
+    }
+
+    internal fun plan(input: Facts): Plan {
+        if (!RustParsers.available) return kotlinPlan(input)
+        if (input.timeout != 0L || input.readTimeout != 0) return nativePlan(input) ?: kotlinPlan(input)
+        return sharedPlans[input] ?: nativePlan(input)?.also { sharedPlans.putIfAbsent(input, it) } ?: kotlinPlan(input)
+    }
+
+    internal fun nativePlan(input: Facts): Plan? = RustParsers.request(610, {
+        text(input.kind.name)
+        flag(input.known)
+        flag(input.apiHost)
+        flag(input.imagePath)
+        flag(input.relation == "same-origin")
+        flag(input.relation == "same-site")
+        flag(input.customAgent)
+        flag(input.pageReferer)
+        flag(input.mediaReferer)
+        flag(input.base)
+        long(input.timeout)
+        int(input.readTimeout)
+    }) {
+        val plan = Plan(flag(), int(), flag(), int(), flag(), flag(), flag(), text(), text(), text(), text())
+        require(plan.referer in 0..3 && (plan.referer == 0 || input.known))
+        require(plan.readTimeout == 0 || (input.kind == SiteRequestKind.PAGE &&
+            plan.readTimeout in 1..40_000 && plan.readTimeout.toLong() <= input.timeout))
+        require(plan.forceMedia == (input.kind == SiteRequestKind.MEDIA))
+        require(plan.accept in setOf("", ACCEPT_API, ACCEPT_DOCUMENT, ACCEPT_IMAGE, "*/*"))
+        require(plan.destination in setOf("", "video", "document", "empty", "image"))
+        require(plan.mode in setOf("", "no-cors", "navigate", "cors"))
+        require(plan.site in setOf("", "same-origin", "same-site", "cross-site"))
+        plan
+    }
+
+    internal fun kotlinPlan(input: Facts): Plan = with(input) {
+        val media = kind == SiteRequestKind.MEDIA
+        val hook = known && (media || kind == SiteRequestKind.IMAGE)
+        val source = when {
+            !known -> 0
+            hook && mediaReferer -> 3
+            pageReferer -> 2
+            base -> 1
+            else -> 0
+        }
+        val override = if (kind == SiteRequestKind.PAGE && timeout > readTimeout) {
+            timeout.coerceAtMost(40_000L).toInt()
+        } else 0
+        fun shape(accept: String, dest: String, mode: String, site: String = relation) = Plan(
+            known && customAgent, source, hook, override, known, media, dest == "document", accept, dest, mode, site,
+        )
+        when {
+            media -> shape("*/*", "video", "no-cors", if (known) relation else "cross-site")
+            !known -> shape("", "", "", "")
+            kind == SiteRequestKind.API || apiHost -> shape(ACCEPT_API, "empty", "cors")
+            kind == SiteRequestKind.IMAGE || imagePath -> shape(ACCEPT_IMAGE, "image", "no-cors")
+            else -> shape(ACCEPT_DOCUMENT, "document", "navigate", "same-origin")
+        }
+    }
+
     fun applyBrowserShape(
         builder: Request.Builder,
         original: Request,
         descriptor: SiteDescriptor,
         kind: SiteRequestKind,
     ) {
-        val host = original.url.host
-        val isApiHost = descriptor.networkProfile.apiHosts.any { it.equals(host, ignoreCase = true) }
-        val effectiveReferer = original.header("Referer") ?: resolveReferer(descriptor, kind)
-        val fetchSite = resolveFetchSite(descriptor, host, effectiveReferer)
-
-        when {
-            kind == SiteRequestKind.MEDIA -> {
-                applyMediaShape(builder, fetchSite)
-            }
-            kind == SiteRequestKind.API || isApiHost -> {
-                if (original.header("Accept") == null) builder.header("Accept", ACCEPT_API)
-                setFetchHeadersIfMissing(original, builder, dest = "empty", mode = "cors", site = fetchSite)
-            }
-            kind == SiteRequestKind.IMAGE || isImagePath(original.url.encodedPath) -> {
-                if (original.header("Accept") == null) builder.header("Accept", ACCEPT_IMAGE)
-                setFetchHeadersIfMissing(
-                    original,
-                    builder,
-                    dest = "image",
-                    mode = "no-cors",
-                    site = fetchSite,
-                )
-            }
-            else -> {
-                if (original.header("Accept") == null) builder.header("Accept", ACCEPT_DOCUMENT)
-                setFetchHeadersIfMissing(original, builder, dest = "document", mode = "navigate", site = "same-origin")
-                if (original.header("Upgrade-Insecure-Requests") == null) {
-                    builder.header("Upgrade-Insecure-Requests", "1")
-                }
-            }
-        }
-        if (original.header("Accept-Language") == null) {
-            builder.header("Accept-Language", ACCEPT_LANGUAGE)
-        }
-    }
-
-    fun applyMediaShape(builder: Request.Builder, fetchSite: String) {
-        builder.header("Accept", "*/*")
-            .header("Sec-Fetch-Dest", "video")
-            .header("Sec-Fetch-Mode", "no-cors")
-            .header("Sec-Fetch-Site", fetchSite)
-            .removeHeader("Upgrade-Insecure-Requests")
-            .removeHeader("Sec-Fetch-User")
-    }
-
-    private fun setFetchHeadersIfMissing(
-        original: Request,
-        builder: Request.Builder,
-        dest: String,
-        mode: String,
-        site: String,
-    ) {
-        if (original.header("Sec-Fetch-Dest") == null) builder.header("Sec-Fetch-Dest", dest)
-        if (original.header("Sec-Fetch-Mode") == null) builder.header("Sec-Fetch-Mode", mode)
-        if (original.header("Sec-Fetch-Site") == null) builder.header("Sec-Fetch-Site", site)
+        plan(facts(original, descriptor, kind)).applyShape(builder, original)
     }
 }

@@ -2,11 +2,13 @@ package com.raven.app.core.media.reader
 
 import android.content.Context
 import android.os.Build
+import com.raven.app.core.common.ResponseStreams
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.storage.AtomicFiles
 import com.raven.app.core.media.storage.toDigestHex
 import java.io.File
 import java.io.IOException
+import java.security.DigestOutputStream
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -158,19 +160,12 @@ class UpscaleEngineInstaller internal constructor(
             val body = response.body
             val total = body.contentLength().takeIf { it > 0L } ?: artifact.sizeBytes
             val digest = MessageDigest.getInstance("SHA-256")
-            var downloaded = 0L
+            val context = currentCoroutineContext()
             body.byteStream().use { input ->
                 temp.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        currentCoroutineContext().ensureActive()
-                        digest.update(buffer, 0, read)
-                        output.write(buffer, 0, read)
-                        downloaded += read
-                        _state.value = UpscaleEngineState.Downloading(downloaded, total)
-                    }
+                    ResponseStreams.transfer(
+                        input, DigestOutputStream(output, digest), Long.MAX_VALUE, { context.ensureActive() },
+                    ) { bytes -> _state.value = UpscaleEngineState.Downloading(bytes, total) }
                 }
             }
             val actual = digest.digest().toDigestHex()

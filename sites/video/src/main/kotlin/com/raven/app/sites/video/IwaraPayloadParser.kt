@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.MediaItem
@@ -44,6 +45,49 @@ internal object IwaraPayloadParser {
     fun extractMainScriptPath(html: String): String? = mainScriptRegex.find(html)?.groupValues?.get(1)
 
     fun extractSaltFromScript(script: String): String? = saltRegex.find(script)?.groupValues?.get(1)
+
+    fun publicItem(frame: RustParsers.Frame, gallery: Boolean): MediaItem = with(frame) {
+        val id = text()
+        val title = text()
+        val slug = text()
+        val thumbId = text()
+        val thumbName = text()
+        val file = text()
+        val date = text()
+        val creatorId = text()
+        val username = text()
+        val creatorName = text()
+        val avatarId = text()
+        val avatarName = text()
+        val size = int().takeIf { it > 0 }
+        val ratio = Float.fromBits(int()).takeIf { it > 0f }
+        val embed = flag()
+        val views = long()
+        val likes = long()
+        val path = if (gallery) "images" else "videos"
+        val tags = buildList {
+            repeat(int()) {
+                val tag = text()
+                add(TagRef(slug = tag, label = tag, url = "$BASE_URL/$path?tags=${HtmlUrlCleaner.encodeQueryParam(tag)}"))
+            }
+        }
+        val avatar = if (avatarId.isBlank() || avatarName.isBlank()) "" else buildImageUrl("avatar", avatarId, avatarName)
+        MediaItem(
+            siteId = SiteId.IWARA, id = id, title = title,
+            url = canonicalUrl(if (gallery) "image" else "video", id, slug),
+            kind = if (gallery) MediaKind.PHOTO else MediaKind.VIDEO,
+            coverUrl = if (thumbId.isBlank() || thumbName.isBlank()) "" else buildImageUrl("thumbnail", thumbId, thumbName),
+            coverAspectRatio = ratio, pageCount = size.takeIf { gallery }, durationSeconds = size.takeUnless { gallery },
+            views = views, likes = likes, dateLabel = VideoSiteSupport.extractDateLabel(date),
+            author = creatorId.takeIf { it.isNotBlank() }?.let { creator(it, username, creatorName, avatar, gallery) },
+            tags = tags,
+            previewUrl = if (file.isBlank()) null else buildImageUrl("original", file, "preview.webp"),
+            extra = buildMap {
+                if (embed) put("badge", "站外视频")
+                if (embed || file.isNotBlank()) put("filter.来源", if (embed) "站外视频" else "站内视频")
+            },
+        )
+    }
 
     fun parseVideoItem(obj: JsonObject): MediaItem? {
         val id = obj.str("id")
@@ -172,8 +216,11 @@ internal object IwaraPayloadParser {
     private fun parseAuthorRef(user: JsonObject?, isGallery: Boolean): AuthorRef? {
         if (user == null) return null
         val id = user.str("id").takeIf { it.isNotBlank() } ?: return null
-        val username = user.str("username")
-        val name = user.str("name").ifBlank { username }.ifBlank { id }
+        return creator(id, user.str("username"), user.str("name"), parseAvatarUrl(user), isGallery)
+    }
+
+    private fun creator(id: String, username: String, rawName: String, avatar: String, isGallery: Boolean): AuthorRef {
+        val name = rawName.ifBlank { username }.ifBlank { id }
         val url = if (isGallery) {
             "$BASE_URL/images?user=${HtmlUrlCleaner.encodeQueryParam(id)}"
         } else {
@@ -186,7 +233,7 @@ internal object IwaraPayloadParser {
             name = name,
             role = "creator",
             url = url,
-            avatarUrl = parseAvatarUrl(user),
+            avatarUrl = avatar,
         )
     }
 

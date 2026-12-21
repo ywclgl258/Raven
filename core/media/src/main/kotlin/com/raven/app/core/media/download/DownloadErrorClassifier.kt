@@ -1,5 +1,6 @@
 package com.raven.app.core.media.download
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.media.reader.GalleryStorageException
 import com.raven.app.core.media.reader.OriginalImageDownloadFailure
 import com.raven.app.core.model.DownloadErrorCategory
@@ -46,143 +47,130 @@ object DownloadErrorClassifier {
         stage: DownloadStage = DownloadStage.DOWNLOADING_PAGE,
         nowMs: Long = System.currentTimeMillis(),
     ): ClassifiedDownloadFailure {
-        // The original-image origin may already have charged for a failed request.
-        if (error is OriginalImageDownloadFailure) {
-            val cause = error.siteError
-            return classifySiteException(cause, cause.message.orEmpty(), nowMs)
-                .copy(retryable = false, retryAtEpochMs = null)
-        }
-
-        val rawMessage = error.message?.trim().orEmpty()
-
-        if (error is SiteException) {
-            return classifySiteException(error, rawMessage, nowMs)
-        }
-
-        if (error is GalleryStorageException || stage == DownloadStage.COMMITTING) {
-            return ClassifiedDownloadFailure(
-                category = DownloadErrorCategory.STORAGE,
-                message = rawMessage.ifBlank { "无法写入下载目录，请检查存储空间和权限" },
-                retryable = false,
-            )
-        }
-
-        if (hasCertificateOrSecurityFailure(error)) {
-            if (isTlsConnectionInterruption(error)) {
-                return ClassifiedDownloadFailure(
-                    category = DownloadErrorCategory.NETWORK,
-                    message = rawMessage.ifBlank { "TLS 连接中断，请检查网络后重试" },
-                    retryable = true,
-                )
-            }
-            return ClassifiedDownloadFailure(
-                category = DownloadErrorCategory.TLS,
-                message = "安全连接校验失败，请检查系统时间、证书和网络；未关闭证书验证",
-                retryable = false,
-            )
-        }
-
-        if (error is SSLException || error is IOException) {
-            return ClassifiedDownloadFailure(
-                category = DownloadErrorCategory.NETWORK,
-                message = rawMessage.ifBlank { "网络连接中断，请稍后重试" },
-                retryable = true,
-            )
-        }
-
-        return ClassifiedDownloadFailure(
-            category = DownloadErrorCategory.UNKNOWN,
-            message = rawMessage.ifBlank { "下载失败，请重试" },
-            retryable = false,
-        )
+        val facts = facts(error, stage)
+        return facts.native(nowMs) ?: facts.local(nowMs)
     }
 
-    private fun classifySiteException(
-        error: SiteException,
-        rawMessage: String,
-        nowMs: Long,
-    ): ClassifiedDownloadFailure {
-        val mapped = error.toDownloadErrorCategory()
-        return when (error) {
-            is SiteException.RateLimited -> {
-                val waitMs = error.retryAfterSeconds
-                    ?.coerceIn(0L, MAX_RETRY_AFTER_MS / 1_000L)
-                    ?.times(1_000L)
-                ClassifiedDownloadFailure(
-                    category = DownloadErrorCategory.RATE_LIMITED,
-                    message = rawMessage.ifBlank { "原站请求过于频繁，请稍后重试" },
-                    retryable = true,
-                    retryAtEpochMs = waitMs?.let { nowMs + it },
-                )
-            }
-            is SiteException.Network -> ClassifiedDownloadFailure(
-                category = DownloadErrorCategory.NETWORK,
-                message = rawMessage.ifBlank { "网络连接失败，请稍后重试" },
-                retryable = true,
-            )
-            is SiteException.TlsError -> {
-                val transient = isTlsConnectionInterruption(error.cause ?: error)
-                if (transient) {
-                    ClassifiedDownloadFailure(
-                        category = DownloadErrorCategory.NETWORK,
-                        message = rawMessage.ifBlank { "TLS 连接中断，请稍后重试" },
-                        retryable = true,
-                    )
-                } else {
-                    ClassifiedDownloadFailure(
-                        category = DownloadErrorCategory.TLS,
-                        message = rawMessage.ifBlank { "TLS 安全连接校验失败" },
-                        retryable = false,
-                    )
-                }
-            }
-            is SiteException.Forbidden -> ClassifiedDownloadFailure(
-                category = mapped,
-                message = rawMessage.ifBlank {
-                    if (error.isChallenge) "站点触发验证挑战，请稍后重试" else "访问权限不足，请检查账号或网络"
-                },
-                retryable = error.isChallenge,
-            )
-            is SiteException.AuthRequired -> ClassifiedDownloadFailure(
-                category = DownloadErrorCategory.AUTH_REQUIRED,
-                message = rawMessage.ifBlank { "需要登录验证" },
-                retryable = false,
-            )
-            is SiteException.NotFound -> ClassifiedDownloadFailure(
-                category = DownloadErrorCategory.NOT_FOUND,
-                message = rawMessage.ifBlank { "资源不存在或已被移除" },
-                retryable = false,
-            )
-            is SiteException.QuotaExceeded -> ClassifiedDownloadFailure(
-                category = DownloadErrorCategory.QUOTA_EXCEEDED,
-                message = rawMessage.ifBlank { "原站图片或流量配额已用尽" },
-                retryable = false,
-            )
-            is SiteException.ParseError,
-            is SiteException.Unsupported,
-            -> ClassifiedDownloadFailure(
-                category = DownloadErrorCategory.SOURCE_CHANGED,
-                message = rawMessage.ifBlank { "原站页面结构或资源已变化" },
-                retryable = false,
-            )
-            is SiteException.Cancelled -> ClassifiedDownloadFailure(
-                category = DownloadErrorCategory.UNKNOWN,
-                message = rawMessage.ifBlank { "任务已取消" },
-                retryable = false,
-            )
+    internal enum class Cause {
+        NETWORK, LIMIT, TLS, DENIED, CHALLENGE, AUTH, NOT_FOUND, QUOTA, SOURCE, CANCEL, STORAGE, IO, OTHER,
+    }
+
+    internal data class Facts(
+        val error: Throwable,
+        val cause: Cause,
+        val original: Boolean,
+        val commit: Boolean,
+        val handshake: Boolean,
+        val security: Boolean,
+        val interrupted: Boolean,
+    ) {
+        private val retrySeconds get() = (error as? SiteException.RateLimited)?.retryAfterSeconds
+
+        fun native(now: Long): ClassifiedDownloadFailure? = RustParsers.request(720, {
+            text(cause.name)
+            flag(original)
+            flag(commit)
+            flag(handshake)
+            flag(security)
+            flag(interrupted)
+            long(now)
+            long(MAX_RETRY_AFTER_MS)
+            flag(retrySeconds != null)
+            retrySeconds?.let(::long)
+        }) {
+            val category = DownloadErrorCategory.valueOf(text())
+            val retry = flag()
+            val deadline = if (flag()) long() else null
+            require(!retry || !original && !nonRetryable(category))
+            require(deadline == null || retry && cause == Cause.LIMIT)
+            result(category, retry, deadline)
         }
+
+        private fun nonRetryable(category: DownloadErrorCategory) =
+            category != DownloadErrorCategory.NETWORK && category != DownloadErrorCategory.RATE_LIMITED
+
+        fun local(now: Long): ClassifiedDownloadFailure {
+            val category = when {
+                cause == Cause.TLS && interrupted && !security -> DownloadErrorCategory.NETWORK
+                error is SiteException -> error.toDownloadErrorCategory()
+                cause == Cause.STORAGE || commit -> DownloadErrorCategory.STORAGE
+                security || handshake && !interrupted -> DownloadErrorCategory.TLS
+                handshake || cause == Cause.IO -> DownloadErrorCategory.NETWORK
+                else -> DownloadErrorCategory.UNKNOWN
+            }
+            val retry = !original && !nonRetryable(category)
+            val deadline = retrySeconds?.takeIf { retry }?.let {
+                val delay = it.coerceIn(0L, MAX_RETRY_AFTER_MS / 1_000L) * 1_000L
+                if (now > Long.MAX_VALUE - delay) Long.MAX_VALUE else now + delay
+            }
+            return result(category, retry, deadline)
+        }
+
+        private fun result(category: DownloadErrorCategory, retry: Boolean, deadline: Long?): ClassifiedDownloadFailure {
+            val message = error.message.orEmpty().let { if (original) it else it.trim() }
+            val detail = when {
+                category == DownloadErrorCategory.TLS && cause != Cause.TLS -> "安全连接校验失败，请检查系统时间、证书和网络；未关闭证书验证"
+                message.isNotBlank() -> message
+                category == DownloadErrorCategory.STORAGE -> "无法写入下载目录，请检查存储空间和权限"
+                cause == Cause.TLS && category == DownloadErrorCategory.NETWORK -> "TLS 连接中断，请稍后重试"
+                cause == Cause.TLS -> "TLS 安全连接校验失败"
+                cause == Cause.NETWORK -> "网络连接失败，请稍后重试"
+                cause == Cause.LIMIT -> "原站请求过于频繁，请稍后重试"
+                cause == Cause.CHALLENGE -> "站点触发验证挑战，请稍后重试"
+                cause == Cause.DENIED -> "访问权限不足，请检查账号或网络"
+                cause == Cause.AUTH -> "需要登录验证"
+                cause == Cause.NOT_FOUND -> "资源不存在或已被移除"
+                cause == Cause.QUOTA -> "原站图片或流量配额已用尽"
+                cause == Cause.SOURCE -> "原站页面结构或资源已变化"
+                cause == Cause.CANCEL -> "任务已取消"
+                handshake -> "TLS 连接中断，请检查网络后重试"
+                cause == Cause.IO -> "网络连接中断，请稍后重试"
+                else -> "下载失败，请重试"
+            }
+            return ClassifiedDownloadFailure(category, detail, retry, deadline)
+        }
+    }
+
+    internal fun facts(failure: Throwable, stage: DownloadStage): Facts {
+        val original = failure is OriginalImageDownloadFailure
+        val error = (failure as? OriginalImageDownloadFailure)?.siteError ?: failure
+        val cause = when (error) {
+            is SiteException.Network -> Cause.NETWORK
+            is SiteException.RateLimited -> Cause.LIMIT
+            is SiteException.TlsError -> Cause.TLS
+            is SiteException.Forbidden -> if (error.isChallenge) Cause.CHALLENGE else Cause.DENIED
+            is SiteException.AuthRequired -> Cause.AUTH
+            is SiteException.NotFound -> Cause.NOT_FOUND
+            is SiteException.QuotaExceeded -> Cause.QUOTA
+            is SiteException.ParseError, is SiteException.Unsupported -> Cause.SOURCE
+            is SiteException.Cancelled -> Cause.CANCEL
+            is GalleryStorageException -> Cause.STORAGE
+            is IOException -> Cause.IO
+            else -> Cause.OTHER
+        }
+        val chain = when (cause) {
+            Cause.TLS -> causeChain(error.cause ?: error)
+            Cause.IO, Cause.OTHER -> causeChain(error)
+            else -> emptyList()
+        }
+        return Facts(
+            error, cause, original, stage == DownloadStage.COMMITTING,
+            handshake = chain.any { it is SSLHandshakeException },
+            security = chain.any { it is GeneralSecurityException || it is SSLPeerUnverifiedException },
+            interrupted = interrupted(chain),
+        )
     }
 
     fun isTlsConnectionInterruption(error: Throwable): Boolean {
         val chain = causeChain(error)
-        if (chain.none { it is SSLException }) return false
-        if (chain.any { it is GeneralSecurityException || it is SSLPeerUnverifiedException }) return false
-        if (chain.any { it is SocketException || it is SocketTimeoutException || it is EOFException }) return true
-        val messages = chain.filterIsInstance<SSLHandshakeException>()
-            .mapNotNull { it.message?.lowercase(Locale.US) }
-        return messages.any { msg ->
-            TRANSIENT_TLS_MARKERS.any(msg::contains)
-        }
+        return chain.none { it is GeneralSecurityException || it is SSLPeerUnverifiedException } && interrupted(chain)
+    }
+
+    private fun interrupted(chain: List<Throwable>): Boolean = chain.any { it is SSLException } && chain.any { error ->
+        error is SocketException || error is SocketTimeoutException || error is EOFException ||
+            error is SSLHandshakeException && error.message?.lowercase(Locale.US)?.let { message ->
+                TRANSIENT_TLS_MARKERS.any(message::contains)
+            } == true
     }
 
     fun backoffMs(attempt: Int): Long = when (attempt.coerceAtLeast(1)) {
@@ -221,11 +209,6 @@ object DownloadErrorClassifier {
         }
         return null
     }
-
-    private fun hasCertificateOrSecurityFailure(error: Throwable): Boolean =
-        causeChain(error).any {
-            it is SSLHandshakeException || it is GeneralSecurityException || it is SSLPeerUnverifiedException
-        }
 
     private fun causeChain(error: Throwable): List<Throwable> =
         generateSequence(error) { it.cause?.takeUnless { next -> next === it } }

@@ -1,6 +1,7 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.SearchQueryTerms
+import com.raven.app.core.common.parseSearchTagExclusions
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
@@ -69,6 +70,8 @@ internal data class SearchInputState(
     val crossSiteFilterSiteId: SiteId? = null,
     val lastSavedNotice: String? = null,
 ) {
+    val terms by lazy { parseSearchTagExclusions(query) }
+
     fun hasLanguageFilter(siteId: SiteId? = null): Boolean =
         (languageOverride != null && languageOverride != ComicLanguage.ALL) ||
             advancedFilters.siteLanguages.any { (id, language) ->

@@ -73,7 +73,9 @@ internal suspend fun WordPressPhotoEngine.resolvePageImageImpl(
     if (album != null) {
         val url = pageUrl.substringBefore('#')
         val images = album.images(url, forceReload) {
-            val doc = fetchPostDocument(identity.canonicalUrl, identity.contentPage)
+            val source = fetchPostPage(identity.canonicalUrl, identity.contentPage)
+            detailParser.rustImages(source, identity.contentPage)?.let { return@images it.images }
+            val doc = source.document()
             val spec = config.imageSpec as? ImageExtractionSpec.DomImages
                 ?: throw SiteException.ParseError("图集分页方式已变化，请刷新图集", descriptor.id)
             val current = doc.select(spec.contentPageLinkSelector).singleOrNull { it.hasClass("current") }

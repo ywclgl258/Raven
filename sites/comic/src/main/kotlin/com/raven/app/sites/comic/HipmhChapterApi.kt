@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
@@ -36,19 +37,15 @@ internal suspend fun HipmhSitePlugin.loadChapters(
     var page = 1
     var declaredPages: Int? = null
     while (page <= HipmhSitePlugin.MAX_CHAPTER_PAGES) {
-        val data = fetchChapterPage(shortMid, page, throwOnError) ?: break
-        data.safeInt("total_pages")?.takeIf { it > 0 }?.let { declaredPages = maxOf(declaredPages ?: 0, it) }
-        val items = data.safeArray("items")
-        if (items == null) {
-            if (throwOnError) throw truncatedChapters()
+        val before = seen.size
+        val data = fetchChapterPage(shortMid, page, seen, throwOnError) ?: break
+        data.totalPages.takeIf { it > 0 }?.let { declaredPages = maxOf(declaredPages ?: 0, it) }
+        if (seen.size == before) {
+            val promised = (declaredPages ?: 0) > 1 || data.total > 0
+            if (throwOnError && (promised || data.rawCount > 0)) throw truncatedChapters()
             break
         }
-        if (collectChapterItems(items, seen, throwOnError) == 0) {
-            val promised = (declaredPages ?: 0) > 1 || (data.safeInt("total") ?: 0) > 0
-            if (throwOnError && (promised || items.isNotEmpty())) throw truncatedChapters()
-            break
-        }
-        val hasNext = declaredPages?.let { page < it } ?: (items.size >= HipmhSitePlugin.CHAPTER_PAGE_SIZE)
+        val hasNext = declaredPages?.let { page < it } ?: (data.rawCount >= HipmhSitePlugin.CHAPTER_PAGE_SIZE)
         if (!hasNext) break
         if (page == HipmhSitePlugin.MAX_CHAPTER_PAGES && throwOnError) throw truncatedChapters()
         page++
@@ -56,11 +53,14 @@ internal suspend fun HipmhSitePlugin.loadChapters(
     return seen.values.toList()
 }
 
+private data class ChapterPageStats(val totalPages: Int, val total: Int, val rawCount: Int)
+
 private suspend fun HipmhSitePlugin.fetchChapterPage(
     shortMid: String,
     page: Int,
+    seen: MutableMap<String, ChapterEntry>,
     throwOnError: Boolean,
-): JsonObject? {
+): ChapterPageStats? {
     val body = try {
         fetchApi(
             "${HipmhSitePlugin.API_BASE}/v1/manga/chapters?mid=${encode(shortMid)}" +
@@ -72,6 +72,20 @@ private suspend fun HipmhSitePlugin.fetchChapterPage(
         if (throwOnError) throw error
         return null
     }
+    RustParsers.request(306, {
+        int(page)
+        text(body)
+    }) {
+        val stats = ChapterPageStats(int(), int(), int())
+        val entries = buildList {
+            while (hasRemaining()) add(ChapterEntry(text(), HtmlUrlCleaner.cleanText(text())))
+        }
+        require(entries.size <= stats.rawCount)
+        stats to entries
+    }?.let { (stats, entries) ->
+        entries.forEach { seen.putIfAbsent(it.hid, it) }
+        return stats
+    }
     val root = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
     val data = root?.safeObject("data")
     val status = root?.safeInt("code")
@@ -80,15 +94,20 @@ private suspend fun HipmhSitePlugin.fetchChapterPage(
         if (throwOnError) throw truncatedChapters()
         return null
     }
-    return data
+    val items = data.safeArray("items")
+    if (items == null) {
+        if (throwOnError) throw truncatedChapters()
+        return null
+    }
+    collectChapterItems(items, seen, throwOnError)
+    return ChapterPageStats(data.safeInt("total_pages") ?: 0, data.safeInt("total") ?: 0, items.size)
 }
 
 private fun collectChapterItems(
     items: List<JsonElement>,
     seen: MutableMap<String, ChapterEntry>,
     strict: Boolean,
-): Int {
-    val before = seen.size
+) {
     items.forEach { element ->
         val obj = element as? JsonObject
         val hid = obj?.safeString("hid")
@@ -99,7 +118,6 @@ private fun collectChapterItems(
         val title = HtmlUrlCleaner.cleanText(obj.safeString("title").ifBlank { "章节" })
         seen.putIfAbsent(hid, ChapterEntry(hid, title))
     }
-    return seen.size - before
 }
 
 private fun truncatedChapters() =

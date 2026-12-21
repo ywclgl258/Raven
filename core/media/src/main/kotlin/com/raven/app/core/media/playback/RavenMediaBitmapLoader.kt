@@ -11,10 +11,10 @@ import com.google.common.util.concurrent.MoreExecutors
 import com.google.common.util.concurrent.SettableFuture
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.common.ResponseStreams
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.network.awaitResponse
 import com.raven.app.core.sitespi.SiteRegistry
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -132,19 +132,8 @@ class RavenMediaBitmapLoader(
         }
     }
 
-    private fun readBoundedInputStream(stream: InputStream): ByteArray {
-        val out = ByteArrayOutputStream(minOf(maxEncodedBytes, 32 * 1024))
-        val buffer = ByteArray(8 * 1024)
-        var total = 0
-        while (true) {
-            val read = stream.read(buffer)
-            if (read < 0) break
-            total += read
-            if (total > maxEncodedBytes) throw IOException("Artwork payload exceeds max size ($maxEncodedBytes bytes)")
-            out.write(buffer, 0, read)
-        }
-        return out.toByteArray()
-    }
+    private fun readBoundedInputStream(stream: InputStream): ByteArray =
+        ResponseStreams.readBounded(stream, maxEncodedBytes, "Artwork payload exceeds max size ($maxEncodedBytes bytes)") {}
 
     companion object {
         private const val LOG_TAG = "MediaArtwork"

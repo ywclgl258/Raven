@@ -51,7 +51,7 @@ fun LanSyncScreen(
     )
 }
 
-/** 归组设备发现、配对与传输回调，保持 [LanSyncScreenContent] 的参数预算。 */
+/** 归组设备发现、配对与传输回调。 */
 private fun lanSyncActions(viewModel: LanSyncViewModel): LanSyncScreenActions = LanSyncScreenActions(
     onToggleDiscoverable = viewModel::setDiscoverable,
     onRefreshDiscovery = viewModel::refreshDiscovery,

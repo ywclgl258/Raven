@@ -1,9 +1,9 @@
 package com.raven.app.feature.settings
 
+import com.raven.app.core.common.ResponseStreams
 import com.raven.app.core.network.awaitResponse
 import com.raven.app.core.security.WebDavConfig
 import com.raven.app.core.security.WebDavCredentialStore
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -232,19 +232,8 @@ internal suspend fun readBoundedBytes(
     input: java.io.InputStream,
     maxBytes: Int,
 ): ByteArray {
-    val out = ByteArrayOutputStream()
-    val buffer = ByteArray(16 * 1024)
     val coroutineCtx = currentCoroutineContext()
-    input.use { stream ->
-        while (true) {
-            coroutineCtx.ensureActive()
-            val read = stream.read(buffer)
-            if (read < 0) break
-            if (out.size() + read > maxBytes) {
-                throw IOException("远端备份超过安全体积上限，已停止下载")
-            }
-            out.write(buffer, 0, read)
-        }
+    return input.use { stream ->
+        ResponseStreams.readBounded(stream, maxBytes, "远端备份超过安全体积上限，已停止下载") { coroutineCtx.ensureActive() }
     }
-    return out.toByteArray()
 }

@@ -38,6 +38,7 @@ class PrivateLibraryAccess(
     private val scope: CoroutineScope,
     private val restoreSyncTimeoutMs: Long = DEFAULT_RESTORE_SYNC_TIMEOUT_MS,
     private val restoreJournal: BackupRestoreJournalDao? = null,
+    private val transactionRunner: DatabaseTransactionRunner? = null,
 ) {
     data class Session(
         val unlocked: Boolean = false,
@@ -51,13 +52,17 @@ class PrivateLibraryAccess(
 
     private val observedMetadata = combine(
         settings.settings.map { it.hiddenSiteIds }.distinctUntilChanged(),
-        dao.observeHiddenLibrary(),
+        transactionRunner.read(Select.HiddenLibrary, native = { observeHidden(it) }) { dao.observeHiddenLibrary() },
         ::libraryVisibility,
     )
     private data class Snapshot(val epoch: Long, val policy: PrivateLibraryVisibility)
     private val refreshEpoch = MutableStateFlow(0L)
 
-    private val pendingRestoreId = restoreJournal?.observeRestoreId()?.distinctUntilChanged() ?: flowOf(null)
+    private val pendingRestoreId = restoreJournal?.let { journal ->
+        transactionRunner.read(Select.PendingRestore, native = { pendingRestore(it) }) {
+            journal.observeRestoreId()
+        }.distinctUntilChanged()
+    } ?: flowOf(null)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val metadata = refreshEpoch.flatMapLatest { epoch ->
@@ -89,8 +94,15 @@ class PrivateLibraryAccess(
 
     /** Call inside the caller's Room transaction when using the policy with other library rows. */
     internal suspend fun readPersistedPolicy(hiddenSites: Set<SiteId>? = null): PrivateLibraryVisibility {
-        if (restoreJournal?.get() != null) return RESTORING
-        return libraryVisibility(hiddenSites ?: settings.readPersistedSettings().hiddenSiteIds, dao.readHiddenLibrary())
+        if (restoreJournal != null) {
+            val pending = transactionRunner.read(Select.PendingRestore, native = { restoreId(it) }) {
+                restoreJournal.get()?.restoreId
+            }
+            if (pending != null) return RESTORING
+        }
+        val sites = hiddenSites ?: settings.readPersistedSettings().hiddenSiteIds
+        val rows = transactionRunner.read(Select.HiddenLibrary, native = { hidden(it) }) { dao.readHiddenLibrary() }
+        return libraryVisibility(sites, rows)
     }
 
     internal fun authorize(policy: PrivateLibraryVisibility, before: Session): PrivateLibraryVisibility {

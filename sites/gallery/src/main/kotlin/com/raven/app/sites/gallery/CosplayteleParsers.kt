@@ -37,6 +37,11 @@ internal fun extractVideoBadge(card: Element, title: String): String? {
     return GALLERY_VIDEO_BADGE.takeIf { hasDeclaredVideoCount(ariaLabels) }
 }
 
+internal fun checkedCossoraEmbed(raw: String): CossoraEmbed? {
+    val normalized = GalleryUrlUtils.resolveAbsoluteUrl(raw, COSPLAYTELE_DESCRIPTOR.baseUrl) ?: raw
+    return CosplayteleLinkResolver.parseDirectCossoraEmbed(normalized)
+}
+
 internal fun extractAllCossoraEmbeds(doc: Document): List<CossoraEmbed> {
     val root = doc.selectFirst("article") ?: doc.selectFirst("div.entry-content") ?: doc
     val embeds = LinkedHashMap<String, CossoraEmbed>()
@@ -47,8 +52,7 @@ internal fun extractAllCossoraEmbeds(doc: Document): List<CossoraEmbed> {
             frame.attr("data-lazy-src"),
         )
         for (raw in candidateUrls) {
-            val normalized = GalleryUrlUtils.resolveAbsoluteUrl(raw, COSPLAYTELE_DESCRIPTOR.baseUrl) ?: raw
-            val embed = CosplayteleLinkResolver.parseDirectCossoraEmbed(normalized) ?: continue
+            val embed = checkedCossoraEmbed(raw) ?: continue
             embeds.putIfAbsent(embed.id, embed)
         }
     }
@@ -63,9 +67,16 @@ internal fun extractEmbeddedVideoItems(
     canonicalUrl: String,
     articleTitle: String,
     coverUrl: String,
+): List<MediaItem> = embeddedVideoItems(extractAllCossoraEmbeds(doc), canonicalUrl, articleTitle, coverUrl)
+
+internal fun embeddedVideoItems(
+    embeds: List<CossoraEmbed>,
+    canonicalUrl: String,
+    articleTitle: String,
+    coverUrl: String,
 ): List<MediaItem> {
     val baseArticleUrl = canonicalUrl.substringBefore('#')
-    return extractAllCossoraEmbeds(doc).mapIndexed { index, embed ->
+    return embeds.mapIndexed { index, embed ->
         MediaItem(
             siteId = SiteId.COSPLAYTELE,
             id = embed.id,

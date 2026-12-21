@@ -1,76 +1,7 @@
 package com.raven.app.sites.comic
 
-import com.raven.app.core.model.FeedPage
-import com.raven.app.core.model.FeedSort
-import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.sitespi.offsetFeedPage
-import com.raven.app.core.sitespi.pageOffset
-import com.raven.app.core.sitespi.safeArray
-import com.raven.app.core.sitespi.safeInt
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-
-internal suspend fun RelamanhuaSitePlugin.loadRankFeed(section: String, page: Int): FeedPage {
-    val dateType = section.removePrefix("rank_")
-    val title = copyHotRankTitles.getValue(section)
-    val offset = pageOffset(page, RelamanhuaSitePlugin.PAGE_SIZE)
-    val results = api(
-        path = "ranks",
-        query = listOf(
-            "type" to "1",
-            "date_type" to dateType,
-            "audience_type" to "male",
-            "limit" to RelamanhuaSitePlugin.PAGE_SIZE.toString(),
-            "offset" to offset.toString(),
-            "platform" to "3",
-        ),
-    )
-    val items = parseSummaryList(results.safeArray("list"))
-    val total = results.safeInt("total") ?: items.size
-    return offsetFeedPage(items, page, offset, total, title, stopOnEmpty = true)
-}
-
-internal suspend fun RelamanhuaSitePlugin.searchComics(
-    query: String,
-    page: Int,
-    scope: SearchScope,
-    sort: FeedSort = FeedSort.DEFAULT,
-): FeedPage = copySearch.search(query, page, scope, sort)
-
-internal suspend fun RelamanhuaSitePlugin.loadThemeFeed(theme: String, page: Int, sort: FeedSort): FeedPage {
-    val offset = pageOffset(page, RelamanhuaSitePlugin.PAGE_SIZE)
-    val ordering = if (sort == FeedSort.POPULAR) "-popular" else "-datetime_updated"
-    val results = api(
-        path = "comics",
-        query = listOf(
-            "free_type" to "1",
-            "ordering" to ordering,
-            "theme" to theme,
-            "limit" to RelamanhuaSitePlugin.PAGE_SIZE.toString(),
-            "offset" to offset.toString(),
-            "platform" to "3",
-        ),
-    )
-    val items = parseSummaryList(results.safeArray("list"))
-    val total = results.safeInt("total") ?: 0
-    val resolvedOffset = results.safeInt("offset")?.toLong() ?: offset
-    val title = CopyHotApiSupport.THEMES.firstOrNull { it.first == theme }?.second ?: theme
-    return offsetFeedPage(items, page, resolvedOffset, total, title)
-}
-
-internal fun RelamanhuaSitePlugin.parseSummaryList(array: JsonArray?): List<MediaItem> =
-    array.orEmpty().mapNotNull { el ->
-        (el as? JsonObject)?.let {
-            CopyHotApiSupport.parseComicSummary(
-                it,
-                SiteId.RELAMANHUA,
-                descriptor.baseUrl,
-                RelamanhuaSitePlugin.WEB_COMIC_PREFIX,
-            )
-        }
-    }
 
 internal fun RelamanhuaSitePlugin.accessCacheKey(pathWord: String) =
     "${sessionStore?.authEpoch(SiteId.RELAMANHUA)}:$pathWord"

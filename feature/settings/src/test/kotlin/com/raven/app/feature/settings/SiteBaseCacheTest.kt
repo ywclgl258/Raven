@@ -89,4 +89,17 @@ class SiteBaseCacheTest {
             assertEquals(3, server.requestCount)
         }
     }
+
+    @Test fun bundledBaseIsVerifiedBeforeWritingAndReusedOffline() = runBlocking {
+        MockWebServer().use { server ->
+            val cache = cache(server)
+            assertTrue(runCatching { cache.verifiedFile { "wrong".toByteArray() } }.isFailure)
+            assertFalse(cache.file.exists())
+            val verified = cache.verifiedFile { "base".toByteArray() }
+            assertFalse(verified.canWrite())
+            assertEquals(verified, cache.verifiedFile { error("Unexpected second read") })
+            assertEquals(0, server.requestCount)
+            check(verified.setWritable(true))
+        }
+    }
 }

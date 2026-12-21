@@ -26,6 +26,7 @@ internal object XxCosplayRoutes : LinkResolver {
         val query = request.query?.trim().orEmpty()
         val section = request.section ?: LATEST
         val slug = request.category.orEmpty()
+        request.rustGalleryUrl(206, ORIGIN, section, slug)?.let { return it }
         val baseUrl = when {
             query.isNotEmpty() -> "$ORIGIN$SEARCH_PATH?q=${HtmlUrlCleaner.encodeQueryParam(query)}"
             section == LATEST && slug.isEmpty() -> "$ORIGIN/"

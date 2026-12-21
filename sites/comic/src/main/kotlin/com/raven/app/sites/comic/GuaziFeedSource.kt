@@ -99,33 +99,30 @@ internal class GuaziFeedSource(
         val query = request.query?.trim().orEmpty()
         val url = routing.resolveFeedUrl(request, page, query)
         val html = api.fetchHtml(url)
-        val doc = Jsoup.parse(html, url)
         val rank = request.section in guaziRanks
-        // 先识别显式空状态再扫描正文卡片：空页侧栏的推荐卡片绝不能被当成结果。
-        val emptyState = routing.looksLikeEmptyState(doc, html)
-        val items = if (emptyState) emptyList() else parser.parseComicCards(doc, rank)
-        if (items.isEmpty()) {
-            // An explicit site empty-state is a genuine zero-result; anything else means the
-            // markup no longer matches the parser and MUST surface as an error, not as "0 条".
-            if (emptyState) {
-                return FeedPage(
-                    items = emptyList(),
-                    nextPage = null,
-                    hasMore = false,
-                    title = query.ifEmpty { routing.sectionTitle(request.section) },
+        val title = query.ifEmpty { routing.sectionTitle(request.section) }
+        // 空页侧栏的推荐卡片不能被当成搜索结果。
+        if (routing.hasEmptyMarkup(html)) return FeedPage(items = emptyList(), nextPage = null, hasMore = false, title = title)
+        val listing = parser.parseListing(html, url, rank)
+        val (items, hasMore) = if (listing != null) {
+            listing.items to (!rank && routing.hasNextPage(listing.links.asSequence(), url, page))
+        } else {
+            val doc = Jsoup.parse(html, url)
+            if (routing.looksLikeEmptyState(doc, html)) return FeedPage(items = emptyList(), nextPage = null, hasMore = false, title = title)
+            val cards = parser.parseComicCards(doc, rank)
+            if (cards.isEmpty()) {
+                throw SiteException.ParseError(
+                    "瓜子漫画列表结构不可识别（$url）",
+                    siteId = SiteId.GUAZIMANHUA,
                 )
             }
-            throw SiteException.ParseError(
-                "瓜子漫画列表结构不可识别（$url）",
-                siteId = SiteId.GUAZIMANHUA,
-            )
+            cards to (!rank && routing.hasNextPage(doc, url, page))
         }
-        val hasMore = !rank && routing.hasNextPage(doc, url, page)
         return FeedPage(
             items = items,
             nextPage = if (hasMore) page + 1 else null,
             hasMore = hasMore,
-            title = query.ifEmpty { routing.sectionTitle(request.section) },
+            title = title,
         )
     }
 

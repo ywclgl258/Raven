@@ -3,10 +3,12 @@ package com.raven.app.sites.comic
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.common.RustParsers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.BitSet
 
 internal suspend fun HitomiSitePlugin.executeExclusionSearch(
     terms: List<HitomiSitePlugin.SearchTerm>,
@@ -117,16 +119,63 @@ private fun wordMatchCount(data: ByteArray): Int {
 }
 
 internal suspend fun pageWordMatches(data: ByteArray, offset: Int, oldest: Boolean): HitomiSearchPage {
-    // A frequent single word can exceed the boxed-set limit. Keep IDs packed and retain only one page.
+    val context = currentCoroutineContext()
+    context.ensureActive()
+    val page = rustWordPage(data, offset, oldest)
+    context.ensureActive()
+    return page ?: kotlinWordPage(data, offset, oldest)
+}
+
+internal fun rustWordPage(data: ByteArray, offset: Int, oldest: Boolean): HitomiSearchPage? =
+    RustParsers.index(data, offset, HitomiSitePlugin.PAGE_SIZE, oldest) {
+        val total = int()
+        require(total in 0..(data.size / 4 - 1))
+        val size = (total - offset).coerceIn(0, HitomiSitePlugin.PAGE_SIZE)
+        HitomiSearchPage(List(size) { int().also { require(it > 0) } }, total)
+    }
+
+internal suspend fun kotlinWordPage(data: ByteArray, offset: Int, oldest: Boolean): HitomiSearchPage {
     val count = wordMatchCount(data)
+    if (count == 0) return HitomiSearchPage(emptyList())
     val buffer = ByteBuffer.wrap(data, 4, data.size - 4).order(ByteOrder.BIG_ENDIAN)
     val context = currentCoroutineContext()
-    val ids = IntArray(count) { index ->
+    var maxId = 0
+    repeat(count) { index ->
         if ((index and 0xFFF) == 0) context.ensureActive()
-        buffer.int.also { if (it <= 0) throw SiteException.ParseError("Hitomi 搜索编号无效", siteId = SiteId.HITOMI) }
+        val id = buffer.int
+        if (id <= 0) throw SiteException.ParseError("Hitomi 搜索编号无效", siteId = SiteId.HITOMI)
+        maxId = maxOf(maxId, id)
     }
+    buffer.position(Int.SIZE_BYTES)
+    // Use a bitmap only when its storage fits the packed ID budget, even for untrusted IDs.
+    if (maxId < count * Int.SIZE_BITS) {
+        val present = BitSet(maxId + 1)
+        repeat(count) { index ->
+            if ((index and 0xFFF) == 0) context.ensureActive()
+            present.set(buffer.int)
+        }
+        return present.wordPage(offset, oldest)
+    }
+    val ids = IntArray(count)
+    buffer.asIntBuffer().get(ids)
     ids.sort()
     return pageHitomiExclusions(null, listOf(ids), emptySet(), offset, HitomiSitePlugin.PAGE_SIZE, oldest)
+}
+
+private suspend fun BitSet.wordPage(offset: Int, oldest: Boolean): HitomiSearchPage {
+    val total = cardinality()
+    if (offset !in 0 until total) return HitomiSearchPage(emptyList(), total)
+    val context = currentCoroutineContext()
+    val size = minOf(HitomiSitePlugin.PAGE_SIZE, total - offset)
+    var id = if (oldest) 0 else length()
+    val page = buildList(size) {
+        repeat(offset + size) { index ->
+            if ((index and 0xFFF) == 0) context.ensureActive()
+            id = if (oldest) nextSetBit(id + 1) else previousSetBit(id - 1)
+            if (index >= offset) add(id)
+        }
+    }
+    return HitomiSearchPage(page, total)
 }
 
 internal suspend fun HitomiSitePlugin.lookupWordInBTree(term: String): ByteArray? {
@@ -149,19 +198,10 @@ internal suspend fun HitomiSitePlugin.lookupWordInBTree(term: String): ByteArray
             throw SiteException.ParseError("Hitomi 搜索索引出现循环，请稍后重试", siteId = SiteId.HITOMI)
         }
         val nodeBytes = fetchBinary("$base.index", offset = address, length = HitomiSitePlugin.BTREE_NODE_BYTES).bytes
-        val node = HitomiSitePlugin.parseBTreeNode(nodeBytes)
-
-        var idx = 0
-        while (idx < node.keys.size && HitomiSitePlugin.compareUnsignedBytes(key, node.keys[idx]) > 0) {
-            idx++
-        }
-        if (idx < node.keys.size && HitomiSitePlugin.compareUnsignedBytes(key, node.keys[idx]) == 0) {
-            val (dataOffset, dataLength) = node.data[idx]
-            return fetchBinary("$base.data", offset = dataOffset, length = dataLength).bytes
-        }
-        val nextChild = node.children.getOrNull(idx) ?: 0L
-        if (nextChild == 0L) return null
-        address = nextChild
+        val (offset, length) = HitomiProtocol.lookupNode(nodeBytes, key)
+        if (length > 0) return fetchBinary("$base.data", offset = offset, length = length).bytes
+        if (offset == 0L) return null
+        address = offset
     }
 
     throw SiteException.ParseError("Hitomi 搜索索引层级超出上限", siteId = SiteId.HITOMI)

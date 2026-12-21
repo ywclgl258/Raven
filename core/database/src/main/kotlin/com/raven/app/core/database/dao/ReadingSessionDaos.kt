@@ -4,6 +4,8 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.RawQuery
+import androidx.sqlite.db.SupportSQLiteQuery
 import com.raven.app.core.database.entity.NovelAnnotationEntity
 import com.raven.app.core.database.entity.ReadingSessionEntity
 import kotlinx.coroutines.flow.Flow
@@ -57,6 +59,19 @@ data class ReadingSessionDailyRow(
     val durationMs: Long,
     val pagesRead: Int,
 )
+
+/** Room-backed aggregate queries. The inherited static queries are the compatibility path. */
+@Dao
+interface RoomReadingSessionDao : ReadingSessionDao {
+    @RawQuery(observedEntities = [ReadingSessionEntity::class])
+    fun observeTotal(query: SupportSQLiteQuery): Flow<Long>
+
+    @RawQuery(observedEntities = [ReadingSessionEntity::class])
+    fun observeTop(query: SupportSQLiteQuery): Flow<List<ReadingSessionAggregateRow>>
+
+    @RawQuery(observedEntities = [ReadingSessionEntity::class])
+    fun observeDaily(query: SupportSQLiteQuery): Flow<List<ReadingSessionDailyRow>>
+}
 
 /** Reading-time sessions. */
 @Dao

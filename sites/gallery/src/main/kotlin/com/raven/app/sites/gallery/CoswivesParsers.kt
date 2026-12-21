@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -32,6 +33,63 @@ internal object CoswivesParsers {
     private const val PAGER_BUTTON_SELECTOR =
         "nav button, .pager button, [class*=pager] button, [class*=pagination] button, [class*=Pagination] button"
 
+    private fun RustParsers.Frame.links(): List<Pair<String, String>> =
+        List(int().also { require(it in 0..80_000) }) { text() to GalleryUrlUtils.cleanHtmlText(text()) }
+
+    private fun RustParsers.Frame.characterLinks(descriptor: SiteDescriptor): List<TagRef> =
+        links().mapNotNull { (raw, label) ->
+            val href = GalleryUrlUtils.resolveAbsoluteUrl(raw, descriptor.baseUrl) ?: return@mapNotNull null
+            character(href, label, descriptor)
+        }.distinctBy { it.slug }
+
+    private fun RustParsers.Frame.cards(descriptor: SiteDescriptor): List<MediaItem> = buildList {
+        while (hasRemaining()) {
+            val href = text()
+            val heading = GalleryUrlUtils.cleanHtmlText(text())
+            val alt = text()
+            val title = heading.ifBlank { GalleryUrlUtils.cleanHtmlText(alt) }
+            val cover = imageSources(descriptor.baseUrl).firstOrNull { !GalleryUrlUtils.isLikelyAdOrIconUrl(it) }
+                ?.takeIf(::isCdnImage).orEmpty()
+            val author = author(text(), GalleryUrlUtils.cleanHtmlText(text()), descriptor, requireId = true)
+            val category = GalleryUrlUtils.cleanHtmlText(text())
+            val characters = characterLinks(descriptor)
+            val id = postId(href, descriptor) ?: continue
+            if (title.isBlank()) continue
+            add(albumItem(descriptor, id, title, cover, author, category, characters))
+        }
+    }.distinctBy { it.id }
+
+    fun listing(page: GalleryHttpPage, descriptor: SiteDescriptor): Pair<List<MediaItem>, Int?> =
+        RustParsers.parseText(225, page.html) {
+            val total = int().takeIf { it > 1 }
+            val items = cards(descriptor)
+            if (items.isEmpty()) null else items to total
+        } ?: page.document().let { parseCards(it, descriptor) to totalPages(it) }
+
+    fun post(page: GalleryHttpPage, descriptor: SiteDescriptor): Pair<CoswivesDetailData, List<MediaItem>> =
+        RustParsers.parseText(226, page.html) {
+            val heading = GalleryUrlUtils.cleanHtmlText(text())
+            val alternate = GalleryUrlUtils.cleanHtmlText(text())
+            val title = heading.ifBlank { alternate }.ifBlank { "CosWives" }
+            val cover = text().takeIf(::isCdnImage)
+            val authors = links().mapNotNull { (href, name) -> author(href, name, descriptor, requireId = false) }
+                .distinctBy { it.id.ifBlank { it.name } }
+            val tags = links().mapNotNull { (href, label) -> tag(href, label, descriptor) }.distinctBy { it.slug.lowercase() }
+            val categories = links().mapNotNull { (_, label) -> category(label) }.distinctBy { it.slug.lowercase() }
+            val characters = characterLinks(descriptor)
+            val images = buildList {
+                while (true) {
+                    val image = text()
+                    if (image.isEmpty()) break
+                    if (isCdnImage(image)) add(image)
+                }
+            }
+            val related = cards(descriptor)
+            if (images.isEmpty()) null else CoswivesDetailData(
+                title, images, cover ?: images.first(), authors, tags, categories, characters,
+            ) to related
+        } ?: page.document().let { parseDetail(it, descriptor) to parseCards(it, descriptor) }
+
     fun postId(rawUrl: String, descriptor: SiteDescriptor): String? {
         val absolute = GalleryUrlUtils.resolveAbsoluteUrl(rawUrl, descriptor.baseUrl) ?: return null
         val uri = descriptor.pageUriOrNull(absolute) ?: return null
@@ -52,34 +110,55 @@ internal object CoswivesParsers {
             val cover = img?.let { GalleryUrlUtils.extractImgElementUrl(it, descriptor.baseUrl) }
                 ?.takeIf(::isCdnImage).orEmpty()
             val author = card.selectFirst("a.post-card-cosplayer[href^=/cosplayer/]")?.let { anchor ->
-                val rawHref = GalleryUrlUtils.resolveAbsoluteUrl(anchor.attr("href"), descriptor.baseUrl).orEmpty()
-                val href = rawHref.takeIf { descriptor.pageUriOrNull(it) != null }.orEmpty()
                 val name = GalleryUrlUtils.cleanHtmlText(anchor.attr("title").ifBlank { anchor.text() })
-                if (name.isBlank()) null else AuthorRef(
-                    id = profileId(descriptor, rawHref, "cosplayer") ?: return@let null,
-                    name = name,
-                    role = "cosplayer",
-                    url = href,
-                )
+                author(anchor.attr("href"), name, descriptor, requireId = true)
             }
-            val tags = buildList {
-                card.selectFirst("span.card-tag")?.text()?.let { text ->
-                    val label = GalleryUrlUtils.cleanHtmlText(text)
-                    if (label.isNotBlank()) add(TagRef(slugify(label), label, namespace = "category"))
-                }
-                addAll(characters(card, descriptor))
-            }
-            MediaItem(
-                siteId = descriptor.id,
-                id = id,
-                url = "$BASE_URL/post/$id",
-                kind = MediaKind.PHOTO,
-                title = title,
-                coverUrl = cover,
-                author = author,
-                tags = tags,
-            )
+            val category = GalleryUrlUtils.cleanHtmlText(card.selectFirst("span.card-tag")?.text().orEmpty())
+            albumItem(descriptor, id, title, cover, author, category, characters(card, descriptor))
         }.distinctBy { it.id }
+
+    private fun albumItem(
+        descriptor: SiteDescriptor, id: String, title: String, cover: String, author: AuthorRef?,
+        categoryLabel: String, characters: List<TagRef>,
+    ) = MediaItem(
+        siteId = descriptor.id,
+        id = id,
+        url = "$BASE_URL/post/$id",
+        kind = MediaKind.PHOTO,
+        title = title,
+        coverUrl = cover,
+        author = author,
+        tags = listOfNotNull(category(categoryLabel)) + characters,
+    )
+
+    private fun author(raw: String, name: String, descriptor: SiteDescriptor, requireId: Boolean): AuthorRef? {
+        if (name.isBlank()) return null
+        val rawHref = GalleryUrlUtils.resolveAbsoluteUrl(raw, descriptor.baseUrl).orEmpty()
+        val href = rawHref.takeIf { descriptor.pageUriOrNull(it) != null }.orEmpty()
+        val id = profileId(descriptor, rawHref, "cosplayer")
+        if (requireId && id == null) return null
+        return AuthorRef(id = id.orEmpty(), name = name, role = "cosplayer", url = href)
+    }
+
+    private fun tag(raw: String, label: String, descriptor: SiteDescriptor): TagRef? {
+        if (label.isBlank()) return null
+        val href = GalleryUrlUtils.resolveAbsoluteUrl(raw, descriptor.baseUrl) ?: return null
+        val uri = GalleryUrlUtils.parseUri(href) ?: return null
+        if (!GalleryUrlUtils.isSafeHttps(href) || !descriptor.matchesHost(uri.host.orEmpty()) ||
+            uri.port !in setOf(-1, 443) || uri.path.trim('/').isNotEmpty()
+        ) return null
+        val slug = GalleryUrlUtils.queryParameter(uri, "tag")?.trim()?.takeIf(String::isNotBlank) ?: return null
+        return TagRef(slug = slug, label = label, namespace = "tag", url = href)
+    }
+
+    private fun category(label: String): TagRef? =
+        label.takeIf { it.isNotBlank() }?.let { TagRef(slugify(it), it, namespace = "category") }
+
+    private fun character(href: String, label: String, descriptor: SiteDescriptor): TagRef? {
+        if (label.isBlank()) return null
+        val slug = profileId(descriptor, href, "character") ?: return null
+        return TagRef(slug, label, namespace = "character", url = href)
+    }
 
     /** Only buttons inside the pager nav count; unrelated page buttons (e.g. counters) do not. */
     fun totalPages(doc: Document): Int? =
@@ -96,31 +175,15 @@ internal object CoswivesParsers {
         val cover = ogContent(doc, "og:image").takeIf(::isCdnImage) ?: images.firstOrNull().orEmpty()
         val authors = doc.select("a.post-hero-tag[href^=/cosplayer/], .post-hero-tag:not([href]), .post-hero-tag[href='']").mapNotNull { anchor ->
             val name = GalleryUrlUtils.cleanHtmlText(anchor.text())
-            if (name.isBlank()) return@mapNotNull null
-            val rawHref = anchor.attr("href").takeIf(String::isNotBlank)
-                ?.let { GalleryUrlUtils.resolveAbsoluteUrl(it, descriptor.baseUrl) }.orEmpty()
-            val href = rawHref.takeIf { descriptor.pageUriOrNull(it) != null }.orEmpty()
-            AuthorRef(
-                id = profileId(descriptor, rawHref, "cosplayer").orEmpty(),
-                name = name,
-                role = "cosplayer",
-                url = href,
-            )
+            author(anchor.attr("href"), name, descriptor, requireId = false)
         }.distinctBy { it.id.ifBlank { it.name } }
         val tags = doc.select("a.post-hero-tag[href*=\"?tag=\"]").mapNotNull { anchor ->
             val label = GalleryUrlUtils.cleanHtmlText(anchor.text())
-            if (label.isBlank()) return@mapNotNull null
-            val href = GalleryUrlUtils.resolveAbsoluteUrl(anchor.attr("href"), descriptor.baseUrl) ?: return@mapNotNull null
-            val uri = GalleryUrlUtils.parseUri(href) ?: return@mapNotNull null
-            if (!GalleryUrlUtils.isSafeHttps(href) || !descriptor.matchesHost(uri.host.orEmpty()) ||
-                uri.port !in setOf(-1, 443) || uri.path.trim('/').isNotEmpty()
-            ) return@mapNotNull null
-            val slug = GalleryUrlUtils.queryParameter(uri, "tag")?.trim()?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-            TagRef(slug = slug, label = label, namespace = "tag", url = href)
+            tag(anchor.attr("href"), label, descriptor)
         }.distinctBy { it.slug.lowercase() }
         val categories = doc.select("span.chip:not(.chip-dark)").mapNotNull { chip ->
             val label = GalleryUrlUtils.cleanHtmlText(chip.text())
-            label.takeIf { it.isNotBlank() }?.let { TagRef(slugify(it), it, namespace = "category") }
+            category(label)
         }.distinctBy { it.slug.lowercase() }
         val characters = characters(doc, descriptor, "a.post-hero-tag")
         return CoswivesDetailData(title, images, cover, authors, tags, categories, characters)
@@ -136,6 +199,14 @@ internal object CoswivesParsers {
     }
 
     private fun extractImagesFromSource(html: String): List<String> {
+        RustParsers.parseText(209, html) {
+            buildList {
+                while (hasRemaining()) {
+                    val image = text()
+                    if (isCdnImage(image)) add(image)
+                }
+            }
+        }?.let { return it }
         val rsc = JsExtractor.extractNextRscFlightChunks(html)
         val body = rsc.takeIf { it.isNotEmpty() }?.let(::imagesArrayBody) ?: rawImagesArrayBody(html)
         if (body.isNullOrBlank()) return emptyList()
@@ -176,9 +247,7 @@ internal object CoswivesParsers {
 
     private fun characters(element: Element, descriptor: SiteDescriptor, selector: String = "a"): List<TagRef> =
         element.select("$selector[href^=/character/]").mapNotNull { link ->
-            val label = GalleryUrlUtils.cleanHtmlText(link.text()).ifBlank { return@mapNotNull null }
-            val slug = profileId(descriptor, link.absUrl("href"), "character") ?: return@mapNotNull null
-            TagRef(slug, label, namespace = "character", url = link.absUrl("href"))
+            character(link.absUrl("href"), GalleryUrlUtils.cleanHtmlText(link.text()), descriptor)
         }.distinctBy { it.slug }
 
     private fun profileId(descriptor: SiteDescriptor, url: String, path: String): String? {

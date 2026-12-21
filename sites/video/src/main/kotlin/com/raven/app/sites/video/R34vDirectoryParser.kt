@@ -36,16 +36,17 @@ internal object R34vDirectoryParser {
     }
 
     fun parseStandardDirectory(html: String, segment: String, baseUrl: String = R34vSitePlugin.BASE_URL): List<DirectoryEntry> {
-        val doc = Jsoup.parse(html, baseUrl)
-        val root = doc.selectFirst(
-            "#list_categories_categories_list_items, #list_tags_tags_list_items, #list_models_models_list_items, #list_channels_channels_list_items, .thumbs",
-        ) ?: doc
-        val segRegex = segmentRegexes[segment] ?: Regex("/${Regex.escape(segment)}/([^/?#]+)/?")
         val kind = when (segment) {
             "tags" -> SearchScope.TAG
             "models" -> SearchScope.AUTHOR
             else -> SearchScope.ALL
         }
+        PublicVideoDirectory.R34v.parse(html, baseUrl, kind, "/$segment/")?.let { return it }
+        val doc = Jsoup.parse(html, baseUrl)
+        val root = doc.selectFirst(
+            "#list_categories_categories_list_items, #list_tags_tags_list_items, #list_models_models_list_items, #list_channels_channels_list_items, .thumbs",
+        ) ?: doc
+        val segRegex = segmentRegexes[segment] ?: Regex("/${Regex.escape(segment)}/([^/?#]+)/?")
         return root.select("a[href]").mapNotNull { a ->
             val slug = segRegex.find(a.attr("href"))?.groupValues?.get(1) ?: return@mapNotNull null
             val title = listOf(
@@ -70,6 +71,7 @@ internal object R34vDirectoryParser {
     }
 
     fun parseWorksDirectory(html: String, baseUrl: String = R34vSitePlugin.BASE_URL): List<DirectoryEntry> {
+        PublicVideoDirectory.R34vWorks.parse(html, baseUrl, SearchScope.CHARACTER)?.let { return it }
         val doc = Jsoup.parse(html, baseUrl)
         return doc.select("a[href]").mapNotNull { a ->
             val slug = workLinkRegex.find(a.attr("href"))?.groupValues?.get(1) ?: return@mapNotNull null
@@ -86,6 +88,7 @@ internal object R34vDirectoryParser {
     }
 
     fun parseRankingDirectory(html: String, baseUrl: String = R34vSitePlugin.BASE_URL): List<DirectoryEntry> {
+        PublicVideoDirectory.R34vRanking.parse(html, baseUrl, SearchScope.CHARACTER)?.let { return it }
         val doc = Jsoup.parse(html, baseUrl)
         val rows = doc.select("li.cs-row")
         if (rows.isNotEmpty()) {

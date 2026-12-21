@@ -10,10 +10,7 @@ import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.accountSection
 
-/**
- * Descriptor/section construction for the E-Hentai/ExHentai engine, split out of
- * [EhSharedEngine]'s companion so the engine file stays within the line budget.
- */
+/** Descriptor and section definitions shared by E-Hentai and ExHentai. */
 
 internal fun ehBuildSections(): List<SiteSectionSpec> = buildList {
     // Native site surfaces, mirroring EhViewer's discovery entries.

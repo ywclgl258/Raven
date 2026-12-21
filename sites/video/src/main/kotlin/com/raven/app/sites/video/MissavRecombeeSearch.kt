@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -28,6 +29,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.add
 
 internal data class MissavRecombeePage(val items: List<MediaItem>, val hasMore: Boolean)
+internal data class MissavSearchResult(val recommId: String, val page: MissavRecombeePage)
 
 /**
  * Fallback client-side Recombee search used by MissAV search pages when server-side HTML renders
@@ -163,12 +165,40 @@ internal class MissavRecombeeSearch(
         cdnOrigin: String,
         mirrors: List<String>,
     ): MissavRecombeePage {
+        val result = nativeResponse(body, cdnOrigin, mirrors) ?: kotlinResponse(body, cdnOrigin, mirrors)
+        if (result.recommId.isNotBlank()) {
+            synchronized(recommIds) { recommIds[normalizedQuery to page] = result.recommId }
+        }
+        return result.page
+    }
+
+    internal fun nativeResponse(body: String, cdnOrigin: String, mirrors: List<String>): MissavSearchResult? =
+        RustParsers.request(147, {
+            int(PAGE_SIZE)
+            text(body)
+        }) {
+            val recommId = text()
+            val hasMore = flag()
+            val items = buildList {
+                while (hasRemaining()) {
+                    val id = text()
+                    val title = text()
+                    val badge = text()
+                    val duration = if (flag()) int() else null
+                    val canonical = MissavRoutes.canonicalVideoUrl("${MissavSitePlugin.BASE_URL}/$id", mirrors = mirrors)
+                        ?: continue
+                    add(searchItem(id, title, badge, duration, canonical, cdnOrigin))
+                }
+            }
+            MissavSearchResult(recommId, MissavRecombeePage(items, hasMore))
+        }
+
+    internal fun kotlinResponse(body: String, cdnOrigin: String, mirrors: List<String>): MissavSearchResult {
         val root = json.parseToJsonElement(body).jsonObject
         val recommId = root["recommId"]?.jsonPrimitive?.content.orEmpty()
-        if (recommId.isNotBlank()) {
-            synchronized(recommIds) { recommIds[normalizedQuery to page] = recommId }
-        }
-        val recomms = root["recomms"]?.jsonArray ?: return MissavRecombeePage(emptyList(), false)
+        val recomms = root["recomms"]?.jsonArray ?: return MissavSearchResult(
+            recommId, MissavRecombeePage(emptyList(), false),
+        )
         val rawCount = recomms.size
         val items = recomms.mapNotNull { elem ->
             val obj = elem.jsonObject
@@ -189,20 +219,29 @@ internal class MissavRecombeeSearch(
                 values["is_uncensored_leak"]?.jsonPrimitive?.booleanOrNull == true -> "无码流出"
                 else -> null
             }
-            MediaItem(
-                siteId = SiteId.MISSAV,
-                id = id,
-                url = canonical,
-                kind = MediaKind.VIDEO,
-                title = title.ifBlank { id },
-                coverUrl = "$cdnOrigin/$id/cover-t.jpg",
-                durationSeconds = values["duration"]?.jsonPrimitive?.intOrNull,
-                previewUrl = "$cdnOrigin/$id/preview.mp4",
-                extra = buildMap { if (!badge.isNullOrBlank()) putVideoBadge(badge) },
-            )
+            searchItem(id, title.ifBlank { id }, badge, values["duration"]?.jsonPrimitive?.intOrNull, canonical, cdnOrigin)
         }
-        return MissavRecombeePage(items, rawCount >= PAGE_SIZE)
+        return MissavSearchResult(recommId, MissavRecombeePage(items, rawCount >= PAGE_SIZE))
     }
+
+    private fun searchItem(
+        id: String,
+        title: String,
+        badge: String?,
+        duration: Int?,
+        canonical: String,
+        cdnOrigin: String,
+    ): MediaItem = MediaItem(
+        siteId = SiteId.MISSAV,
+        id = id,
+        url = canonical,
+        kind = MediaKind.VIDEO,
+        title = title,
+        coverUrl = "$cdnOrigin/$id/cover-t.jpg",
+        durationSeconds = duration,
+        previewUrl = "$cdnOrigin/$id/preview.mp4",
+        extra = buildMap { if (!badge.isNullOrBlank()) putVideoBadge(badge) },
+    )
 
     private fun parseConfigFromText(text: String): RecombeeConfig? {
         val match = apiClientRegex.find(text) ?: return null

@@ -16,7 +16,7 @@ internal object GalleryImageExtraction {
         "\\.(?:svg|ico)(?:$|[?#])",
         RegexOption.IGNORE_CASE,
     )
-    private val nonContentHosts = setOf(
+    internal val nonContentHosts = setOf(
         "gravatar.com",
         "s.w.org",
         "doubleclick.net",
@@ -32,7 +32,7 @@ internal object GalleryImageExtraction {
             "(?:^|/)(?:logo|avatar|banner|icon)(?:[_-](?:author|site|ad|ads|small|thumb|header|footer|\\d+))*\\.[a-z0-9]+$",
         RegexOption.IGNORE_CASE,
     )
-    private val chromeAltLabels = setOf(
+    internal val chromeAltLabels = setOf(
         "logo",
         "site logo",
         "avatar",

@@ -1,11 +1,12 @@
 package com.raven.app.feature.settings
 
+import com.raven.app.core.common.ChineseScriptNormalizer
+import com.raven.app.core.common.ResponseStreams
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.model.TagTranslationEntry
 import com.raven.app.core.model.TagTranslationSource
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.io.IOException
 import java.util.Locale
 import java.util.zip.GZIPInputStream
 import kotlinx.serialization.Serializable
@@ -39,6 +40,7 @@ private val MARKDOWN_IMAGE_REGEX = Regex("!\\[[^\\]]*\\]\\([^)]*\\)")
 private val MARKDOWN_LINK_REGEX = Regex("\\[([^\\]]+)\\]\\([^)]*\\)")
 private val HTML_TAG_REGEX = Regex("<[^>]+>")
 private val MULTI_SPACE_REGEX = Regex("\\s+")
+private val UNICODE_SPACE = MULTI_SPACE_REGEX.matches("\u3000")
 
 internal fun selectDatabaseAsset(assets: List<GitHubReleaseAssetDto>): GitHubReleaseAssetDto? {
     if (assets.isEmpty()) return null
@@ -52,21 +54,9 @@ internal fun decodePayloadText(assetName: String, rawBytes: ByteArray): String {
     if (!isGzip) {
         return rawBytes.toString(Charsets.UTF_8)
     }
-    val out = ByteArrayOutputStream()
-    val buffer = ByteArray(32 * 1024)
-    var total = 0
-    GZIPInputStream(ByteArrayInputStream(rawBytes)).use { gzip ->
-        while (true) {
-            val read = gzip.read(buffer)
-            if (read < 0) break
-            total += read
-            if (total > MAX_DECOMPRESSED_BYTES) {
-                throw IOException("解压后的词库体积超出安全上限")
-            }
-            out.write(buffer, 0, read)
-        }
-    }
-    return out.toByteArray().toString(Charsets.UTF_8)
+    return GZIPInputStream(ByteArrayInputStream(rawBytes)).use { gzip ->
+        ResponseStreams.readBounded(gzip, MAX_DECOMPRESSED_BYTES, "解压后的词库体积超出安全上限") {}
+    }.toString(Charsets.UTF_8)
 }
 
 internal fun cleanMarkdownText(raw: String): String {
@@ -89,21 +79,36 @@ internal fun parseEhTagJson(
     for (block in parsed.data) {
         val ns = TagDictionary.normalizeNamespace(block.namespace)
         if (ns == "rows") continue
-        for ((rawSlug, item) in block.data) {
-            val cleanSlug = TagDictionary.normalizeBareSlug(rawSlug)
-            val cleanName = cleanMarkdownText(item.name)
-            if (cleanSlug.isEmpty() || cleanName.isEmpty()) continue
-            val cleanIntro = cleanMarkdownText(item.intro).take(MAX_INTRO_CHARS)
-            result.add(
-                TagTranslationEntry(
-                    namespace = ns,
-                    rawSlug = cleanSlug,
-                    chineseName = cleanName,
-                    intro = cleanIntro,
-                    source = TagTranslationSource.COMMUNITY_EHTAG,
-                    updatedAt = updatedAt,
-                ),
+        fun entry(slug: String, name: String, intro: String) =
+            TagTranslationEntry(
+                namespace = ns,
+                rawSlug = slug,
+                chineseName = name,
+                intro = intro.take(MAX_INTRO_CHARS),
+                source = TagTranslationSource.COMMUNITY_EHTAG,
+                updatedAt = updatedAt,
             )
+        // Descriptions may contain long Markdown. An oversized chunk alone uses the JVM parser.
+        block.data.entries.asSequence().chunked(256).forEach { batch ->
+            val cleaned = RustParsers.request(73, {
+                flag(UNICODE_SPACE)
+                int(batch.size)
+                batch.forEach { (slug, item) ->
+                    text(ChineseScriptNormalizer.toSimplified(slug))
+                    text(item.name)
+                    text(item.intro)
+                }
+            }) {
+                buildList {
+                    while (hasRemaining()) add(entry(text(), text(), text()))
+                }
+            } ?: batch.mapNotNull { (slug, item) ->
+                val cleanSlug = TagDictionary.normalizeBareSlug(slug)
+                val cleanName = cleanMarkdownText(item.name)
+                if (cleanSlug.isEmpty() || cleanName.isEmpty()) return@mapNotNull null
+                entry(cleanSlug, cleanName, cleanMarkdownText(item.intro))
+            }
+            result.addAll(cleaned)
         }
     }
     return result

@@ -9,12 +9,13 @@ internal val watchLaterSeedCallback = object : RoomDatabase.Callback() {
         super.onCreate(db)
         LibrarySearchIndex.installTriggers(db)
         val now = System.currentTimeMillis()
-        db.execSQL(
-            """
+        val seed = nativeSchemaStatements(0, RavenDatabase.SCHEMA_VERSION)?.single() ?: """
             INSERT OR IGNORE INTO shelves
             (id, name, note, is_pinned, is_system, cover_composite_key, created_at, modified_at)
             VALUES (?, ?, '', 0, 1, NULL, ?, ?)
-            """.trimIndent(),
+            """.trimIndent()
+        db.execSQL(
+            seed,
             arrayOf<Any>(Shelf.WATCH_LATER_ID, RavenDatabase.DEFAULT_WATCH_LATER_NAME, now, now),
         )
     }

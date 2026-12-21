@@ -1,8 +1,38 @@
 package com.raven.app.core.database
 
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.raven.app.core.common.RustParsers
 
 internal object LibrarySearchIndex {
+    // Decode the entire command list before executing any SQL. After the first statement
+    // the caller's Room transaction is the sole recovery boundary, never retry in Kotlin.
+    internal enum class Batch(val command: Int, val statements: Int) {
+        FROM_8(8, 53), FROM_9(9, 3), FROM_10(10, 101), FROM_11(11, 8),
+        INSTALL(12, 42), DROP(13, 42), REBUILD(14, 15),
+    }
+
+    internal fun nativeStatements(batch: Batch): List<String>? = RustParsers.request(50, {
+        int(batch.command)
+    }) {
+        require(int() == batch.statements)
+        List(batch.statements) { text().also { require(it.isNotBlank()) } }
+    }
+
+    private inline fun execute(db: SupportSQLiteDatabase, batch: Batch, fallback: () -> Unit) {
+        val statements = nativeStatements(batch) ?: return fallback()
+        statements.forEach { db.execSQL(it) }
+    }
+
+    fun migrateFrom8(db: SupportSQLiteDatabase) = execute(db, Batch.FROM_8) { KotlinIndex.migrateFrom8(db) }
+    fun migrateFrom9(db: SupportSQLiteDatabase) = execute(db, Batch.FROM_9) { KotlinIndex.migrateFrom9(db) }
+    fun migrateFrom10(db: SupportSQLiteDatabase) = execute(db, Batch.FROM_10) { KotlinIndex.migrateFrom10(db) }
+    fun migrateFrom11(db: SupportSQLiteDatabase) = execute(db, Batch.FROM_11) { KotlinIndex.migrateFrom11(db) }
+    fun installTriggers(db: SupportSQLiteDatabase) = execute(db, Batch.INSTALL) { KotlinIndex.installTriggers(db) }
+    fun dropTriggers(db: SupportSQLiteDatabase) = execute(db, Batch.DROP) { KotlinIndex.dropTriggers(db) }
+    fun rebuildIndex(db: SupportSQLiteDatabase) = execute(db, Batch.REBUILD) { KotlinIndex.rebuildIndex(db) }
+}
+
+private object KotlinIndex {
     // Room creates the current (v11) virtual table on fresh installs. Migrations create the
     // historical variant explicitly so every exported schema validates at its own version.
     private const val TOKENIZER = "unicode" + "61"

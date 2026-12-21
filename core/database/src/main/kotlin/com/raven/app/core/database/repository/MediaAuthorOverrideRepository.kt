@@ -1,8 +1,13 @@
 package com.raven.app.core.database.repository
 
+import com.raven.app.core.database.Change
+import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.Select
 import com.raven.app.core.database.converter.RavenTypeConverters
 import com.raven.app.core.database.dao.MediaAuthorOverrideDao
 import com.raven.app.core.database.entity.MediaAuthorOverrideEntity
+import com.raven.app.core.database.read
+import com.raven.app.core.database.write
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import kotlinx.coroutines.flow.Flow
@@ -15,34 +20,42 @@ import kotlinx.coroutines.flow.map
 class MediaAuthorOverrideRepository(
     private val dao: MediaAuthorOverrideDao,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val transactionRunner: DatabaseTransactionRunner? = null,
 ) {
     /** Map keyed by `"$siteId:$mediaId"` → overridden author tags. */
-    fun observeAll(): Flow<Map<String, List<TagRef>>> = dao.observeAll().map { rows ->
-        rows.associate { "${it.siteId}:${it.mediaId}" to decode(it) }
-    }
+    fun observeAll(): Flow<Map<String, List<TagRef>>> =
+        transactionRunner.read(Select.AuthorOverrides, native = { authorOverrides(it) }) {
+            dao.observeAll()
+        }.map { rows -> rows.associate { "${it.siteId}:${it.mediaId}" to decode(it) } }
 
     suspend fun get(siteId: SiteId, mediaId: String): List<TagRef> =
-        dao.get(siteId.value, mediaId)?.let(::decode).orEmpty()
+        transactionRunner.read(Select.AuthorOverride, siteId.value, mediaId, native = { authorOverride(it) }) {
+            dao.get(siteId.value, mediaId)
+        }?.let(::decode).orEmpty()
 
     suspend fun set(siteId: SiteId, mediaId: String, authors: List<TagRef>) {
         if (mediaId.isBlank()) return
         if (authors.isEmpty()) {
-            dao.delete(siteId.value, mediaId)
+            clear(siteId, mediaId)
             return
         }
-        dao.upsert(
-            MediaAuthorOverrideEntity(
-                siteId = siteId.value,
-                mediaId = mediaId,
-                authorsJson = RavenTypeConverters.encodeTagRefList(authors),
-                updatedAt = clock(),
-            ),
+        val row = MediaAuthorOverrideEntity(
+            siteId = siteId.value,
+            mediaId = mediaId,
+            authorsJson = RavenTypeConverters.encodeTagRefList(authors),
+            updatedAt = clock(),
         )
+        transactionRunner.write(Change.SaveAuthorOverride, row.siteId, row.mediaId, row.authorsJson, row.updatedAt)
+            ?: dao.upsert(row)
     }
 
-    suspend fun clear(siteId: SiteId, mediaId: String) = dao.delete(siteId.value, mediaId)
+    suspend fun clear(siteId: SiteId, mediaId: String) {
+        transactionRunner.write(Change.ClearAuthorOverride, siteId.value, mediaId) ?: dao.delete(siteId.value, mediaId)
+    }
 
-    suspend fun clearBySite(siteId: SiteId) = dao.deleteBySite(siteId.value)
+    suspend fun clearBySite(siteId: SiteId) {
+        transactionRunner.write(Change.ClearAuthorOverrides, siteId.value) ?: dao.deleteBySite(siteId.value)
+    }
 
     private fun decode(entity: MediaAuthorOverrideEntity): List<TagRef> =
         RavenTypeConverters.decodeTagRefList(entity.authorsJson)

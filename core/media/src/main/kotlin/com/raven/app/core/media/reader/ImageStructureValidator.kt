@@ -58,11 +58,17 @@ object ImageStructureValidator {
         return (edge.toLong() * minOf(longEdge, targetSizePx) / longEdge).toInt().coerceAtLeast(1)
     }
 
-    fun detectContainerMime(bytes: ByteArray): String? =
-        if (bytes.isEmpty()) null else ImageContainerStructure(bytes).detectMime()
+    fun detectContainerMime(bytes: ByteArray): String? {
+        if (bytes.isEmpty()) return null
+        NativeImageStructure.detect(bytes, heifOnly = false)?.let { return it.mime }
+        return ImageContainerStructure(bytes).detectMime()
+    }
 
-    fun detectHeifContainerMime(bytes: ByteArray): String? =
-        if (bytes.size < 16) null else ImageContainerStructure(bytes).heifMime()
+    fun detectHeifContainerMime(bytes: ByteArray): String? {
+        if (bytes.size < 16) return null
+        NativeImageStructure.detect(bytes, heifOnly = true)?.let { return it.mime }
+        return ImageContainerStructure(bytes).heifMime()
+    }
 
     fun extensionForMime(mime: String, bytes: ByteArray = ByteArray(0)): String = when (val type = mime.lowercase(Locale.ROOT)) {
         "image/heif", "image/heic" -> if (detectHeifContainerMime(bytes) == "image/avif") "avif" else "heic"
@@ -73,7 +79,11 @@ object ImageStructureValidator {
         bytes: ByteArray,
         maxBytes: Long = DEFAULT_MAX_GALLERY_IMAGE_BYTES,
         declaredMime: String? = null,
-    ): Boolean = bytes.size.toLong() in 1L..maxBytes && ImageContainerStructure(bytes).isComplete(declaredMime)
+    ): Boolean {
+        if (bytes.size.toLong() !in 1L..maxBytes) return false
+        return NativeImageStructure.inspect(bytes, declaredMime)?.complete
+            ?: ImageContainerStructure(bytes).isComplete(declaredMime)
+    }
 
     fun isCompleteImageFileStructure(
         file: File,
@@ -82,6 +92,7 @@ object ImageStructureValidator {
     ): Boolean = imageFileCheck("Unable to read image container") {
         val length = file.length()
         if (!file.isFile || length !in 1L..maxBytes) return false
+        NativeImageStructure.inspect(file, length, declaredMime)?.let { return it.complete }
         RandomAccessFile(file, "r").use { input ->
             ImageContainerStructure(length) { offset, buffer, count ->
                 input.seek(offset)
@@ -97,14 +108,17 @@ object ImageStructureValidator {
     ): Boolean {
         if (bytes.size.toLong() !in 1L..maxBytes) return false
         if (!requireAndroidDecoder) return isCompleteImageBytes(bytes, maxBytes)
-        val heifMime = detectHeifContainerMime(bytes)
+        val native = NativeImageStructure.inspect(bytes, declaredMime = null)
+        if (native?.mime != null && !native.complete) return false
+        val heifMime = if (native == null) detectHeifContainerMime(bytes) else native.mime
         if (heifMime == "image/avif") {
-            return isCompleteImageBytes(bytes, maxBytes) && AvifBitmapDecoder.hasValidHeader(bytes)
+            return (native?.complete ?: isCompleteImageBytes(bytes, maxBytes)) && AvifBitmapDecoder.hasValidHeader(bytes)
         }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        return bounds.outWidth > 0 && bounds.outHeight > 0 &&
-            isCompleteImageBytes(bytes, maxBytes, declaredMime = heifMime ?: bounds.outMimeType)
+        return bounds.outWidth > 0 && bounds.outHeight > 0 && (
+            native?.complete == true || isCompleteImageBytes(bytes, maxBytes, declaredMime = heifMime ?: bounds.outMimeType)
+        )
     }
 
     fun isValidImageFile(
@@ -112,17 +126,24 @@ object ImageStructureValidator {
         maxBytes: Long = DEFAULT_MAX_GALLERY_IMAGE_BYTES,
         requireAndroidDecoder: Boolean = true,
     ): Boolean = imageFileCheck("Unable to decode image bounds") {
-        if (!file.isFile || file.length() !in 1L..maxBytes) return false
-        if (!requireAndroidDecoder) return isCompleteImageFileStructure(file, maxBytes)
-        file.source().buffer().use { source ->
-            if (AvifBitmapDecoder.matches(source)) {
-                return isCompleteImageFileStructure(file, maxBytes) && AvifBitmapDecoder.hasValidHeader(source, maxBytes)
+        val length = file.length()
+        if (!file.isFile || length !in 1L..maxBytes) return false
+        val native = NativeImageStructure.inspect(file, length, declaredMime = null)
+        if (!requireAndroidDecoder) return native?.complete ?: isCompleteImageFileStructure(file, maxBytes)
+        if (native?.mime != null && !native.complete) return false
+        if (native == null || native.mime == "image/avif") {
+            file.source().buffer().use { source ->
+                if (native != null || AvifBitmapDecoder.matches(source)) {
+                    return (native?.complete ?: isCompleteImageFileStructure(file, maxBytes)) &&
+                        AvifBitmapDecoder.hasValidHeader(source, maxBytes)
+                }
             }
         }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
-        bounds.outWidth > 0 && bounds.outHeight > 0 &&
-            isCompleteImageFileStructure(file, maxBytes, declaredMime = bounds.outMimeType)
+        bounds.outWidth > 0 && bounds.outHeight > 0 && (
+            native?.complete == true || isCompleteImageFileStructure(file, maxBytes, declaredMime = bounds.outMimeType)
+        )
     }
 
     private inline fun imageFileCheck(message: String, check: () -> Boolean): Boolean = suspendRunCatching(check)

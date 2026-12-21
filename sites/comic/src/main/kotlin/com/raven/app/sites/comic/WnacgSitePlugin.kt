@@ -42,6 +42,7 @@ class WnacgSitePlugin(
     override val feedSource: FeedSource = wnacgFeedSource(this)
 
     override val searchSource: SearchSource = wnacgSearchSource(this)
+    override val seriesSource = wnacgSeriesSource(this)
 
     override suspend fun workFeatures() = comicBookFeatures
     override val gallerySource: GallerySource = wnacgGallerySource(this)
@@ -56,14 +57,6 @@ class WnacgSitePlugin(
         val IMAGE_HOST_LIST: List<String> = listOf("img2.wnimg1.ru", "img5.wnimg1.ru", "img5.qy0.ru")
         val IMAGE_HOSTS: Set<String> = IMAGE_HOST_LIST.toSet()
         internal val EMPTY_STATE_MARKERS: List<String> = listOf("沒有找到", "没有找到", "沒有相符", "没有相符")
-        internal val PAGE_SHELL_MARKERS: List<String> = listOf(
-            "wnacg", "紳士漫畫", "绅士漫画", "themes/weitu", "bodywrap", "gallary_item", "paginator", "albums-index",
-        )
-
-        internal fun isWnacgPageShell(doc: org.jsoup.nodes.Document, body: String): Boolean =
-            PAGE_SHELL_MARKERS.any { marker ->
-                body.contains(marker, ignoreCase = true) || doc.title().contains(marker, ignoreCase = true)
-            }
         internal val COVER_HOST_REGEX = Regex("""^t\d+\.(?:wnimg1|qy0)\.ru$""", RegexOption.IGNORE_CASE)
         internal val IMAGE_HOST_REGEX = Regex("""^(?:img|t)\d+\.(?:wnimg1|qy0)\.ru$""", RegexOption.IGNORE_CASE)
 
@@ -117,7 +110,7 @@ class WnacgSitePlugin(
             displayName = "WNACG",
             shortName = "WNACG",
             primaryKind = MediaKind.COMIC,
-            supportedKinds = setOf(MediaKind.COMIC),
+            supportedKinds = setOf(MediaKind.COMIC, MediaKind.SERIAL_COMIC),
             defaultHost = "www.wnacg.com",
             mirrorHosts = listOf("wnacg.com"),
             capabilities = setOf(

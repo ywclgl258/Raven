@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.GalleryDetail
@@ -12,16 +13,16 @@ import org.jsoup.nodes.Document
 internal suspend fun JmcomicSitePlugin.executeFeed(request: FeedRequest): FeedPage {
     val canonicalUrl = resolveFeedUrl(request)
     return withMirror { host ->
-        val doc = fetchDocument(canonicalUrl, host)
-        val redirectedAlbumId = searchRedirectAlbumId(request, doc)
+        val page = fetchPublicPage(canonicalUrl, host)
+        val redirectedAlbumId = searchRedirectAlbumId(request, page.location)
         when {
             isChaptersRequest(request) -> {
                 val albumId = extractChaptersAlbumId(request)
                     ?: throw SiteException.ParseError("无法识别禁漫天堂漫画编号", siteId = SiteId.JMCOMIC)
-                buildChapterFeed(parseAlbum(doc, albumId))
+                buildChapterFeed(parseAlbum(page, albumId))
             }
             redirectedAlbumId != null -> {
-                val album = parseAlbum(doc, redirectedAlbumId)
+                val album = parseAlbum(page, redirectedAlbumId)
                 FeedPage(
                     items = listOf(album.item),
                     nextPage = null,
@@ -31,7 +32,10 @@ internal suspend fun JmcomicSitePlugin.executeFeed(request: FeedRequest): FeedPa
                     title = feedHeading(request),
                 )
             }
-            else -> parseFeed(doc, request, feedHeading(request))
+            else -> {
+                val heading = feedHeading(request)
+                htmlParser.nativeFeed(page, request, heading) ?: parseFeed(page.document(), request, heading)
+            }
         }
     }
 }
@@ -45,8 +49,8 @@ internal suspend fun JmcomicSitePlugin.loadChapter(
         val cacheKey = "$routeKey|$host|$chapterId"
         chapterCache.getOrPutSuspend(cacheKey, forceReload) {
             val canonical = canonicalResourceUrl(JmcomicSitePlugin.ResourceIdentity("photo", chapterId))
-            val doc = fetchDocument(canonical, host)
-            parseChapter(doc, chapterId)
+            val page = fetchPublicPage(canonical, host)
+            htmlParser.nativeChapter(page, chapterId) ?: parseChapter(page.document(), chapterId)
         }
     }
 }
@@ -63,6 +67,19 @@ internal fun JmcomicSitePlugin.resolveFeedUrl(request: FeedRequest): String {
     var builder = ComicUrl.requireParse(descriptor.baseUrl, SiteId.JMCOMIC)
     val sortParam = JmcomicSitePlugin.sortToQueryParam(request.sort)
     val query = request.query?.trim().orEmpty()
+    val sectionSort = JmcomicSitePlugin.POPULAR_SECTION.takeIf { request.section == it.id }?.defaultSort
+    RustParsers.request(314, {
+        int(request.page)
+        text(query)
+        text(request.scope.name)
+        text(sortParam.orEmpty())
+        if (query.isEmpty()) {
+            text(request.category.orEmpty())
+            text(request.section.orEmpty())
+            text(sectionSort?.let { JmcomicSitePlugin.sortToQueryParam(it) }.orEmpty())
+            strings(JmcomicSitePlugin.CATEGORY_SLUGS)
+        }
+    }) { feedRoute(builder) }?.let { return it }
     if (query.isNotEmpty()) {
         builder = builder.addPathSegments("search/photos")
             .addQueryParameter("search_query", query)
@@ -83,22 +100,24 @@ internal fun JmcomicSitePlugin.resolveFeedUrl(request: FeedRequest): String {
     if (categorySlug != null) {
         builder = builder.addPathSegment(categorySlug)
     }
-    val sectionSort = JmcomicSitePlugin.POPULAR_SECTION.takeIf { request.section == it.id }?.defaultSort
     val order = sortParam ?: sectionSort?.let { JmcomicSitePlugin.sortToQueryParam(it) } ?: "mr"
     builder = builder.addQueryParameter("o", order)
     if (request.page > 1) builder = builder.addQueryParameter("page", request.page.toString())
     return builder.toString()
 }
 
-internal fun JmcomicSitePlugin.searchRedirectAlbumId(request: FeedRequest, doc: Document): String? {
+internal fun JmcomicSitePlugin.searchRedirectAlbumId(request: FeedRequest, location: String): String? {
     val query = request.query?.trim().orEmpty()
     if (!isValidId(query)) return null
-    val identity = parseIdentity(doc.location()) ?: return null
+    val identity = parseIdentity(location) ?: return null
     return identity.id.takeIf { identity.kind == "album" }
 }
 
 internal fun JmcomicSitePlugin.parseFeed(doc: Document, request: FeedRequest, heading: String): FeedPage =
     htmlParser.parseFeed(doc, request, heading)
+
+internal fun JmcomicSitePlugin.parseAlbum(page: JmPublicPage, expectedId: String): JmcomicSitePlugin.ParsedAlbum =
+    htmlParser.nativeAlbum(page, expectedId) ?: parseAlbum(page.document(), expectedId)
 
 internal fun JmcomicSitePlugin.parseAlbum(doc: Document, expectedId: String): JmcomicSitePlugin.ParsedAlbum =
     htmlParser.parseAlbum(doc, expectedId)

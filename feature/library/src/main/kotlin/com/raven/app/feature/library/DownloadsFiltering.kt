@@ -1,6 +1,8 @@
 package com.raven.app.feature.library
 
 import com.raven.app.core.common.NaturalSortComparator
+import com.raven.app.core.common.RustParsers
+import com.raven.app.core.common.sortedByNaturalName
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
@@ -70,7 +72,7 @@ internal fun buildDownloadSections(
 
         DownloadGroupMode.CUSTOM -> {
             val byGroup = sortedItems.groupBy { it.groupName.trim() }
-            val named = byGroup.keys.filter(String::isNotEmpty).sortedWith(NaturalSortComparator).map { name ->
+            val named = byGroup.keys.filter(String::isNotEmpty).sortedByNaturalName { it }.map { name ->
                 DownloadSection(
                     key = "CUSTOM:named:$name",
                     title = name,
@@ -165,6 +167,52 @@ internal fun buildDownloadSections(
 }
 
 internal fun sortDownloads(items: List<DownloadItem>, sort: DownloadSort): List<DownloadItem> {
+    if (items.size < 2) return items.toList()
+    return nativeDownloadOrder(items, sort) ?: kotlinDownloadOrder(items, sort)
+}
+
+internal fun nativeDownloadOrder(items: List<DownloadItem>, sort: DownloadSort): List<DownloadItem>? {
+    if (!RustParsers.available) return null
+    if (sort != DownloadSort.QUEUE && items.any { row ->
+            row.title.any { it.isSurrogate() || (it > '9' && it.isDigit()) }
+        }
+    ) return null
+    return RustParsers.request(706, {
+        text(sort.name)
+        int(items.size)
+        items.forEach { item ->
+            text(item.id)
+            if (sort != DownloadSort.QUEUE) {
+                text(item.title)
+                text(item.title.lowercase())
+            }
+            long(item.createdAt)
+            long(item.updatedAt)
+            when (sort) {
+                DownloadSort.PROGRESS -> {
+                    flag(item.status == DownloadStatus.COMPLETED)
+                    int(item.completedUnits)
+                    int(item.totalUnits)
+                    int(item.progressFraction.toRawBits())
+                }
+                DownloadSort.QUEUE -> int(item.priority)
+                DownloadSort.SIZE -> long(item.totalBytes ?: item.downloadedBytes)
+                else -> Unit
+            }
+        }
+    }) {
+        val order = indices(items.size)
+        require(order.size == items.size)
+        val seen = BooleanArray(items.size)
+        order.map { index ->
+            require(!seen[index])
+            seen[index] = true
+            items[index]
+        }
+    }
+}
+
+internal fun kotlinDownloadOrder(items: List<DownloadItem>, sort: DownloadSort): List<DownloadItem> {
     val byTitle = Comparator<DownloadItem> { left, right -> NaturalSortComparator.compare(left.title, right.title) }
     return when (sort) {
         DownloadSort.RECENT -> items.sortedWith(
@@ -176,7 +224,9 @@ internal fun sortDownloads(items: List<DownloadItem>, sort: DownloadSort): List<
         DownloadSort.OLDEST -> items.sortedWith(
             compareBy<DownloadItem> { it.createdAt }.then(byTitle).thenBy { it.id },
         )
-        DownloadSort.TITLE -> items.sortedWith(byTitle.thenByDescending { it.updatedAt }.thenBy { it.id })
+        DownloadSort.TITLE -> items.sortedWith(
+            compareByDescending<DownloadItem> { it.updatedAt }.thenBy { it.id },
+        ).sortedByNaturalName { it.title }
         DownloadSort.SIZE -> items.sortedWith(
             compareByDescending<DownloadItem> { downloadBytes(it) }.then(byTitle).thenBy { it.id },
         )

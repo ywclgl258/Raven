@@ -8,7 +8,6 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.sites.comic.HitomiProtocol.MAX_INDEX_BYTES
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.JsonObject
 
 // -------------------------------------------------------------------------
 // Network & Caching Helpers
@@ -99,30 +98,30 @@ internal suspend fun HitomiSitePlugin.fetchRouting(forceRefresh: Boolean): Hitom
     }
 }
 
-internal suspend fun HitomiSitePlugin.fetchGalleryInfo(id: String, forceRefresh: Boolean): JsonObject {
+internal suspend fun HitomiSitePlugin.fetchGalleryInfo(id: String, forceRefresh: Boolean): HitomiGalleryInfo {
     return detailCache.getOrPutSuspend(id, forceRefresh) {
         val script = fetchBinary("${HitomiSitePlugin.CDN_BASE}/galleries/$id.js", forceRefresh = forceRefresh).bytes.toString(Charsets.UTF_8)
         parseGalleryInfoScript(script, id)
     }
 }
 
-internal fun HitomiSitePlugin.parseGalleryInfoScript(script: String, expectedId: String): JsonObject =
+internal fun HitomiSitePlugin.parseGalleryInfoScript(script: String, expectedId: String): HitomiGalleryInfo =
     parser.parseGalleryInfoScript(script, expectedId)
 
 internal fun HitomiSitePlugin.parseGallerySummary(
-    obj: JsonObject,
+    obj: HitomiGalleryInfo,
     routing: HitomiSitePlugin.RoutingConfig,
 ): MediaItem =
     parser.parseGallerySummary(obj, routing)
 
 internal fun HitomiSitePlugin.parseGalleryDetail(
-    obj: JsonObject,
+    obj: HitomiGalleryInfo,
     routing: HitomiSitePlugin.RoutingConfig,
 ): GalleryDetail =
     parser.parseGalleryDetail(obj, routing)
 
 internal fun HitomiSitePlugin.parsePageImage(
-    obj: JsonObject,
+    obj: HitomiGalleryInfo,
     page: Int,
     routing: HitomiSitePlugin.RoutingConfig,
 ): GalleryPage =

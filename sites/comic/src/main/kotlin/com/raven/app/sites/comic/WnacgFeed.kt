@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -140,6 +141,13 @@ internal fun WnacgSitePlugin.resolveFeedUrl(request: FeedRequest): String {
     }
     val base = ComicUrl.requireParse(descriptor.baseUrl, SiteId.WNACG)
     val query = request.query?.trim().orEmpty()
+    RustParsers.request(315, {
+        int(request.page)
+        text(query)
+        text(request.scope.name)
+        text(request.language.name)
+        text(if (query.isEmpty()) resolveBaseCategory(request).orEmpty() else "")
+    }) { feedRoute(base) }?.let { return it }
     if (query.isNotEmpty()) {
         return when (request.scope) {
             SearchScope.TAG -> {

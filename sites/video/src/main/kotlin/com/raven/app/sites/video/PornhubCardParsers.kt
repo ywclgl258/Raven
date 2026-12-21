@@ -71,7 +71,11 @@ internal object PornhubCardParsers {
         val anchor = item.selectFirst(".usernameWrap a[href], .videoUploaderBlock a[href]") ?: return null
         val name = HtmlUrlCleaner.cleanText(anchor.text())
         if (name.isBlank()) return null
-        val absUrl = VideoSiteSupport.resolveAbsolute(baseUrl, anchor.attr("href"))
+        return cardAuthor(name, anchor.attr("href"), baseUrl)
+    }
+
+    internal fun cardAuthor(name: String, href: String, baseUrl: String): AuthorRef {
+        val absUrl = VideoSiteSupport.resolveAbsolute(baseUrl, href)
         val uri = PornhubSitePlugin.DESCRIPTOR.pageUriOrNull(absUrl)
             ?: UrlSanitizer.parseUriOrNull(absUrl)?.takeIf { absUrl.startsWith(baseUrl.trimEnd('/') + "/") }
         val segments = uri?.let { VideoSiteSupport.pathSegments(it) }.orEmpty()

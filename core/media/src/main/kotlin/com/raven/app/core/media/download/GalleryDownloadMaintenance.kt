@@ -42,16 +42,14 @@ internal class GalleryDownloadMaintenance(
         check(!queue.isActive(id)) { "请先暂停当前任务再修复" }
         val layout = pages.downloadLayout()
         val item = task.toGalleryMediaItem()
-        val selection = task.selectedPages.distinct().sorted()
+        val selection = task.selectedPages.orderedDownloadPages()
         val quality = GalleryDownloadQuality.fromValue(task.quality)
         val audit = pages.auditWriteTarget(task.siteId, task.mediaId, layout, quality)
             ?: return@withLock enqueueRepair(item, selection.takeIf { it.isNotEmpty() })
-        val damaged = (audit.missingPages + audit.corruptPages).distinct().sorted()
-        if (selection.isEmpty() && !audit.isComplete && damaged.isNotEmpty()) {
-            return@withLock enqueueRepair(item, damaged)
+        val plan = audit.repairPlan(selection)
+        if (plan.status == DownloadStatus.QUEUED) {
+            return@withLock enqueueRepair(item, plan.selectedPages)
         }
-        val valid = audit.validPages.toSet()
-        if (!selection.all { it in valid }) return@withLock enqueueRepair(item, selection)
         markRepairedComplete(task, audit, layout, selection)
     }
 

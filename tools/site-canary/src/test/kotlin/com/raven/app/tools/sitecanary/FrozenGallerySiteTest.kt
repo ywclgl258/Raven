@@ -23,6 +23,20 @@ class FrozenGallerySiteTest {
     })
 
     @Test
+    fun `Cospie records remain playable without exposing the site in discovery`() {
+        assertEquals(SiteId.ALL_LIVE + SiteId.FROZEN, registry.builtIns.map { it.id })
+        val plugin = requireNotNull(registry.record(SiteId.COSPIE))
+        assertNotNull(plugin.videoSource)
+        assertNull(registry.get(SiteId.COSPIE))
+        assertNull(registry.findForHost("cospie.xyz"))
+        assertNull(registry.findForRequestHost("www.cospie.xyz"))
+        assertNull(registry.findForMediaHost("cospie.xyz"))
+        assertNull(registry.resolveLink("https://cospie.xyz/"))
+        assertNull(registry.forRequest(null, "cospie.xyz"))
+        assertEquals(plugin, registry.forRequest(SiteId.COSPIE, "cospie.xyz"))
+    }
+
+    @Test
     fun `frozen plugin ships in the base package but is not an active site`() {
         assertTrue(registry.builtIns.map { it.id }.contains(frozenId))
         assertTrue(SiteId.ALL_LIVE.none { it == frozenId })

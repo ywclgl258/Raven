@@ -1,8 +1,10 @@
 package com.raven.app.core.database.repository
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.datastore.SettingsDataStore
+import com.raven.app.core.database.domain.BackupKeys
 import com.raven.app.core.database.domain.BackupMerger
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.ImageFavorite
@@ -10,16 +12,18 @@ import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.ReadingProgress
+import com.raven.app.core.model.SavedSearch
+import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartShelf
 import com.raven.app.core.model.TimeBookmark
+import com.raven.app.core.model.UpdateInboxItem
 import com.raven.app.core.model.WatchProgress
 
 internal fun RavenBackupPayload.filterForExport(lockedPolicy: PrivateLibraryVisibility?): RavenBackupPayload {
-    val visible = if (lockedPolicy == null) this else redactForLockedPrivateSpace(lockedPolicy)
-    // Filter after redaction so an oversized private search still identifies its inbox entries.
-    return visible.copy(savedSearches = visible.savedSearches.filter { it.query.length <= BACKUP_SEARCH_QUERY_MAX_LENGTH })
+    if (lockedPolicy != null) return redactForLockedPrivateSpace(lockedPolicy)
+    return copy(savedSearches = savedSearches.filter { it.query.length <= BACKUP_SEARCH_QUERY_MAX_LENGTH })
 }
 
 private fun RavenBackupPayload.redactForLockedPrivateSpace(
@@ -27,12 +31,6 @@ private fun RavenBackupPayload.redactForLockedPrivateSpace(
 ): RavenBackupPayload {
     fun allowsWork(siteId: SiteId, mediaId: String, seriesId: String? = null): Boolean =
         policy.allowsMedia(siteId, mediaId) && (seriesId.isNullOrBlank() || policy.allowsMedia(siteId, seriesId))
-
-    fun allowsSmartShelf(shelf: SmartShelf): Boolean {
-        val singleSite = shelf.siteIdFilter
-        if (singleSite != null && !policy.allowsSite(singleSite)) return false
-        return shelf.filterSpec.siteIds.none { raw -> !policy.allowsSite(SiteId.of(raw)) }
-    }
 
     val redactedSettings = buildMap {
         for ((key, value) in settings) {
@@ -54,40 +52,26 @@ private fun RavenBackupPayload.redactForLockedPrivateSpace(
             }
         }
     }
-    val visibleShelves = shelves.filter { !it.isHidden && policy.allowsShelf(it.id) }
-    val visibleShelfIds = visibleShelves.mapTo(hashSetOf()) { it.id }
-    val visibleItems = shelfItems.filter { it.shelfId in visibleShelfIds && policy.allowsMedia(it.siteId, it.mediaId) }
-    val hiddenSearchIds = savedSearches.filter { search ->
-        search.siteIds.any { !policy.allowsSite(it) }
-    }.mapTo(hashSetOf()) { it.id }
+    val selected = nativeLockedExportRows(policy) ?: kotlinLockedExportRows(policy)
     return copy(
         watchProgress = watchProgress.filter { policy.allowsMedia(it.siteId, it.mediaId) },
         readingProgress = readingProgress.filter { allowsWork(it.siteId, it.mediaId, it.seriesId) },
         favorites = favorites.filter { policy.allowsMedia(it.siteId, it.targetId) },
-        shelves = BackupMerger.retainValidCovers(visibleShelves, visibleItems),
-        shelfItems = visibleItems,
-        smartShelves = smartShelves.filter(::allowsSmartShelf),
+        shelves = selected.shelves,
+        shelfItems = selected.shelfItems,
+        smartShelves = selected.smartShelves,
         pageBookmarks = pageBookmarks.filter { policy.allowsMedia(it.siteId, it.mediaId) },
         timeBookmarks = timeBookmarks.filter { policy.allowsMedia(it.siteId, it.mediaId) },
         imageFavorites = imageFavorites.filter { policy.allowsMedia(it.siteId, it.mediaId) },
         tagSubscriptions = tagSubscriptions.filter { policy.allowsSite(it.siteId) },
         seriesFollows = seriesFollows.filter { policy.allowsMedia(it.siteId, it.seriesId) },
-        savedSearches = savedSearches.filterNot { it.id in hiddenSearchIds }.map { search ->
+        savedSearches = selected.savedSearches.map { search ->
             search.copy(
                 filters = search.filters.copy(siteLanguages = search.filters.siteLanguages.filterKeys(policy::allowsSite)),
                 baselinedSiteIds = search.baselinedSiteIds.filter(policy::allowsSite),
             )
         },
-        updateInbox = updateInbox.filter { entry ->
-            if (!policy.allowsMedia(entry.item.siteId, entry.item.id)) return@filter false
-            val sourceSite = entry.sourceId.substringBefore(':', "").takeIf(String::isNotBlank)?.let(SiteId::of)
-            when (entry.sourceKind) {
-                InboxSourceKind.SAVED_SEARCH -> entry.sourceId !in hiddenSearchIds
-                InboxSourceKind.TAG_SUBSCRIPTION -> sourceSite == null || policy.allowsSite(sourceSite)
-                InboxSourceKind.SERIES_FOLLOW ->
-                    sourceSite == null || policy.allowsMedia(sourceSite, entry.sourceId.substringAfter(':'))
-            }
-        },
+        updateInbox = selected.updateInbox,
         blockedTerms = blockedTerms.filter { term -> policy.allowsSite(term.siteId) },
         searchHistory = searchHistory.filter { policy.allowsSite(it.siteId) },
         playbackPreferences = playbackPreferences.filter { pref ->
@@ -103,6 +87,127 @@ private fun RavenBackupPayload.redactForLockedPrivateSpace(
         novelAnnotations = novelAnnotations.filter { policy.allowsMedia(it.siteId, it.mediaId) },
         readingSessions = readingSessions.filter { policy.allowsMedia(it.siteId, it.mediaId) },
         settings = redactedSettings,
+    )
+}
+
+// Each group retains the original row order. Only per-export equality tokens,
+// lengths and access decisions enter the native packet.
+internal data class LockedExportRows(
+    val shelves: List<Shelf>,
+    val shelfItems: List<ShelfItem>,
+    val smartShelves: List<SmartShelf>,
+    val savedSearches: List<SavedSearch>,
+    val updateInbox: List<UpdateInboxItem>,
+)
+
+private fun UpdateInboxItem.sourceSite(): SiteId? =
+    sourceId.substringBefore(':', "").takeIf(String::isNotBlank)?.let(SiteId::of)
+
+private fun UpdateInboxItem.allowsSeries(policy: PrivateLibraryVisibility): Boolean {
+    val site = sourceSite() ?: return true
+    return policy.allowsMedia(site, sourceId.substringAfter(':'))
+}
+
+private fun <T> RustParsers.Frame.selected(rows: List<T>): List<T> {
+    require(count(Int.SIZE_BYTES) == rows.size)
+    return rows.filter { flag() }
+}
+
+internal fun RavenBackupPayload.nativeLockedExportRows(policy: PrivateLibraryVisibility): LockedExportRows? {
+    if (policy.revealPrivate || policy.restoring) return null
+    if (shelves.isEmpty() && shelfItems.isEmpty() && smartShelves.isEmpty() &&
+        savedSearches.isEmpty() && updateInbox.isEmpty()
+    ) return null
+    return RustParsers.request(508, {
+        val sites = BackupKeys<SiteId>()
+        val shelfIds = BackupKeys<String>()
+        val searches = BackupKeys<String>()
+        val covers = HashMap<String, Int>()
+        int(BACKUP_SEARCH_QUERY_MAX_LENGTH)
+        int(policy.hiddenSiteIds.size)
+        policy.hiddenSiteIds.forEach { int(sites[it]) }
+
+        int(shelves.size)
+        shelves.forEach { row ->
+            int(shelfIds[row.id])
+            val cover = row.coverCompositeKey
+            int(if (cover.isNullOrBlank()) -1 else covers.getOrPut(cover) { covers.size })
+            flag(row.isHidden)
+            flag(policy.allowsShelf(row.id))
+        }
+        int(shelfItems.size)
+        shelfItems.forEach { row ->
+            int(shelfIds[row.shelfId])
+            int(if (covers.isEmpty()) -1 else covers[row.compositeKey] ?: -1)
+            flag(policy.allowsMedia(row.siteId, row.mediaId))
+        }
+        int(smartShelves.size)
+        smartShelves.forEach { row ->
+            int(row.siteIdFilter?.let { sites[it] } ?: -1)
+            int(row.filterSpec.siteIds.size)
+            row.filterSpec.siteIds.forEach { int(sites[SiteId.of(it)]) }
+        }
+        int(savedSearches.size)
+        savedSearches.forEach { row ->
+            int(searches[row.id])
+            int(row.query.length)
+            int(row.siteIds.size)
+            row.siteIds.forEach { int(sites[it]) }
+        }
+        int(updateInbox.size)
+        updateInbox.forEach { entry ->
+            flag(policy.allowsMedia(entry.item.siteId, entry.item.id))
+            when (entry.sourceKind) {
+                InboxSourceKind.SAVED_SEARCH -> {
+                    int(0)
+                    int(searches[entry.sourceId])
+                }
+                InboxSourceKind.TAG_SUBSCRIPTION -> {
+                    int(1)
+                    int(entry.sourceSite()?.let { sites[it] } ?: -1)
+                }
+                InboxSourceKind.SERIES_FOLLOW -> {
+                    int(2)
+                    flag(entry.allowsSeries(policy))
+                }
+            }
+        }
+    }) {
+        require(count(Int.SIZE_BYTES) == shelves.size)
+        val visibleShelves = shelves.mapNotNull { row ->
+            when (int()) {
+                0 -> null
+                1 -> row
+                2 -> row.copy(coverCompositeKey = null)
+                else -> throw IllegalArgumentException("Invalid shelf action")
+            }
+        }
+        LockedExportRows(visibleShelves, selected(shelfItems), selected(smartShelves), selected(savedSearches), selected(updateInbox))
+    }
+}
+
+internal fun RavenBackupPayload.kotlinLockedExportRows(policy: PrivateLibraryVisibility): LockedExportRows {
+    val visibleShelves = shelves.filter { !it.isHidden && policy.allowsShelf(it.id) }
+    val visibleShelfIds = visibleShelves.mapTo(hashSetOf()) { it.id }
+    val visibleItems = shelfItems.filter { it.shelfId in visibleShelfIds && policy.allowsMedia(it.siteId, it.mediaId) }
+    val hiddenSearchIds = savedSearches.filter { search ->
+        search.siteIds.any { !policy.allowsSite(it) }
+    }.mapTo(hashSetOf()) { it.id }
+    return LockedExportRows(
+        shelves = BackupMerger.retainValidCovers(visibleShelves, visibleItems),
+        shelfItems = visibleItems,
+        smartShelves = smartShelves.filter { shelf ->
+            shelf.siteIdFilter?.let(policy::allowsSite) != false &&
+                shelf.filterSpec.siteIds.all { policy.allowsSite(SiteId.of(it)) }
+        },
+        savedSearches = savedSearches.filter { it.id !in hiddenSearchIds && it.query.length <= BACKUP_SEARCH_QUERY_MAX_LENGTH },
+        updateInbox = updateInbox.filter { entry ->
+            policy.allowsMedia(entry.item.siteId, entry.item.id) && when (entry.sourceKind) {
+                InboxSourceKind.SAVED_SEARCH -> entry.sourceId !in hiddenSearchIds
+                InboxSourceKind.TAG_SUBSCRIPTION -> entry.sourceSite()?.let(policy::allowsSite) != false
+                InboxSourceKind.SERIES_FOLLOW -> entry.allowsSeries(policy)
+            }
+        },
     )
 }
 

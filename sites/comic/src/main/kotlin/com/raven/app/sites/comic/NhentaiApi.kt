@@ -5,9 +5,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
 
 internal suspend fun NhentaiSitePlugin.fetchCdn(forceRefresh: Boolean): NhentaiSitePlugin.NhentaiCdn {
     return cdnCache.getOrPutSuspend(NhentaiSitePlugin.CDN_CACHE_KEY, forceRefresh) {
@@ -16,39 +14,42 @@ internal suspend fun NhentaiSitePlugin.fetchCdn(forceRefresh: Boolean): NhentaiS
     }
 }
 
-internal suspend fun NhentaiSitePlugin.fetchGalleryInfo(id: String, forceRefresh: Boolean): JsonObject {
-    return fetchJson("${descriptor.baseUrl}/api/v2/galleries/$id", forceRefresh)
-        .asObjectOrThrow("nhentai 画廊详情格式无效")
-}
+internal suspend fun NhentaiSitePlugin.fetchGalleryInfo(id: String, forceRefresh: Boolean): NhentaiGallery =
+    cachedResponse("${descriptor.baseUrl}/api/v2/galleries/$id", forceRefresh) { decodeGallery(it) }
 
-internal suspend fun NhentaiSitePlugin.fetchRelatedJsonOrNull(id: String): JsonElement? =
-    runCatching { fetchJson("${descriptor.baseUrl}/api/v2/galleries/$id/related") }
+internal suspend fun NhentaiSitePlugin.fetchListing(url: String): NhentaiListing =
+    cachedResponse(url, false) { decodeListing(it) }
+
+internal suspend fun NhentaiSitePlugin.fetchRelatedOrNull(id: String): NhentaiListing? =
+    runCatching { fetchListing("${descriptor.baseUrl}/api/v2/galleries/$id/related") }
         .onFailure { if (it is CancellationException) throw it }
         .getOrNull()
 
 internal fun NhentaiSitePlugin.parseRelatedGalleries(
     id: String,
-    element: JsonElement?,
+    listing: NhentaiListing?,
     cdn: NhentaiSitePlugin.NhentaiCdn,
-): List<MediaItem> {
-    if (element == null) return emptyList()
-    val array = when (element) {
-        is JsonArray -> element
-        is JsonObject -> element["result"]?.asArrayOrNull()
-        else -> null
-    }.orEmpty()
-    return array.mapNotNull { el ->
-        (el as? JsonObject)?.let { obj -> runCatching { parseMediaItem(obj, cdn) }.getOrNull() }
-    }.filter { it.id != id }.distinctBy { it.id }
-}
+): List<MediaItem> = listing?.cards.orEmpty().mapNotNull { card ->
+    parseCardOrNull(card, cdn)
+}.filter { it.id != id }.distinctBy { it.id }
 
-internal suspend fun NhentaiSitePlugin.fetchJson(url: String, forceRefresh: Boolean = false): JsonElement {
-    return apiResponseCache.getOrPutSuspend(url, forceRefresh) {
-        requestJson(url, forceRefresh = forceRefresh)
+internal suspend fun NhentaiSitePlugin.fetchJson(url: String, forceRefresh: Boolean = false): JsonElement =
+    cachedResponse(url, forceRefresh) { NhentaiRaw(parseApiJson(it)) }.element
+
+internal suspend fun NhentaiSitePlugin.fetchCommentPage(gallery: Long, page: Int): NhentaiDiscussion =
+    cachedResponse("${descriptor.baseUrl}/api/v2/galleries/$gallery/comments?page=$page", true) {
+        NhentaiDiscussion(decodeCommentPage(it, gallery, page))
     }
-}
 
-private suspend fun NhentaiSitePlugin.requestJson(url: String, forceRefresh: Boolean): JsonElement {
+private suspend inline fun <reified T : NhentaiResponse> NhentaiSitePlugin.cachedResponse(
+    url: String,
+    forceRefresh: Boolean,
+    crossinline decode: (String) -> T,
+): T = apiResponseCache.getOrPutSuspend(T::class.java.name + ":" + url, forceRefresh) {
+    decode(requestBody(url, forceRefresh))
+} as T
+
+private suspend fun NhentaiSitePlugin.requestBody(url: String, forceRefresh: Boolean): String {
     val response = try {
         httpClient.getText(
             url = url,
@@ -105,9 +106,13 @@ private suspend fun NhentaiSitePlugin.requestJson(url: String, forceRefresh: Boo
     if (!response.isSuccessful) {
         throw SiteException.Network("nhentai 读取失败：HTTP ${response.code}", siteId = SiteId.NHENTAI)
     }
+    return response.bodyText()
+}
+
+internal fun NhentaiSitePlugin.parseApiJson(body: String): JsonElement {
     return try {
-        json.parseToJsonElement(response.bodyText())
-    } catch (e: Exception) {
+        json.parseToJsonElement(body)
+    } catch (e: kotlinx.serialization.SerializationException) {
         throw SiteException.ParseError("nhentai JSON 解析失败：${e.message}", siteId = SiteId.NHENTAI, cause = e)
     }
 }

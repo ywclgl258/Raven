@@ -1,6 +1,8 @@
 package com.raven.app.core.network
 
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteRequestKind
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -95,6 +97,42 @@ class MediaRedirectCacheTest {
                 origin.shutdown()
                 cdn.shutdown()
             }
+        }
+    }
+
+    @Test
+    fun staleCdnIsEvictedWithoutReplayingAnExplicitlyNonRetriableRequest() {
+        val origin = MockWebServer()
+        val cdn = MockWebServer()
+        origin.start()
+        cdn.start()
+        try {
+            val cdnUrl = "http://cdn.example:${cdn.port}/file"
+            origin.enqueue(MockResponse().setResponseCode(302).setHeader("Location", cdnUrl))
+            origin.enqueue(MockResponse().setResponseCode(500))
+            cdn.enqueue(MockResponse().setBody("first"))
+            cdn.enqueue(MockResponse().setResponseCode(410).setBody("expired"))
+            val cache = MediaRedirectCache(eligible = { true })
+            val client = clientOf(cache)
+            val url = origin.url("/get-file/t").toString()
+            assertEquals("first", fetchBody(client, url))
+            val policy = SiteHttpRequest(url, kind = SiteRequestKind.MEDIA, allowRetry = false)
+            val request = Request.Builder().url(url)
+                .tag(SiteRequestTag::class.java, SiteRequestTag(siteRequest = policy))
+                .header("X-Api-Key", "fixture")
+                .build()
+            client.newCall(request).execute().use {
+                assertEquals(410, it.code)
+                assertEquals("expired", it.body.string())
+            }
+            assertNull(cache.getCachedRedirect(url))
+            assertEquals(1, origin.requestCount)
+            assertEquals(2, cdn.requestCount)
+            cdn.takeRequest()
+            assertNull(cdn.takeRequest().getHeader("X-Api-Key"))
+        } finally {
+            origin.shutdown()
+            cdn.shutdown()
         }
     }
 

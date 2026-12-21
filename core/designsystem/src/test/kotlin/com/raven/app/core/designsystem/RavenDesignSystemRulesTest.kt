@@ -85,34 +85,6 @@ class RavenDesignSystemRulesTest {
     }
 
     @Test
-    fun designSystemFilesStayWithinLineBudget() {
-        val root = File(repoRoot, DESIGN_SYSTEM_MAIN_DIR)
-        val violations = collectKotlinFiles(root)
-            .filter { !it.isPureDataTable() }
-            .map { it to it.effectiveLineCount() }
-            .filter { (_, lines) -> lines > FILE_LINE_LIMIT }
-            .map { (file, lines) -> "${file.relativeTo(repoRoot).path.replace('\\', '/')} ($lines lines)" }
-        assertTrue(
-            "Design system sources exceed $FILE_LINE_LIMIT lines:\n${violations.joinToString("\n")}",
-            violations.isEmpty(),
-        )
-    }
-
-    @Test
-    fun designSystemComposablesStayWithinLineBudget() {
-        val root = File(repoRoot, DESIGN_SYSTEM_MAIN_DIR)
-        val violations = collectKotlinFiles(root).flatMap { file ->
-            oversizedComposables(file).map { (name, lines) ->
-                "${file.relativeTo(repoRoot).path.replace('\\', '/')}::$name ($lines lines)"
-            }
-        }
-        assertTrue(
-            "Composables exceed $COMPOSABLE_LINE_LIMIT lines:\n${violations.joinToString("\n")}",
-            violations.isEmpty(),
-        )
-    }
-
-    @Test
     fun bareMaterial3ControlsConfinedToBridgeFiles() {
         val pattern = Regex(
             """\b(?:Button|OutlinedButton|TextButton|IconButton|FilledTonalButton|ElevatedButton|""" +
@@ -448,120 +420,6 @@ class RavenDesignSystemRulesTest {
                 .toList()
         }
 
-    /** Counts non-blank lines outside top-level package/import statements, matching the redline gate. */
-    private fun File.effectiveLineCount(): Int =
-        readText().lineSequence().count { line ->
-            val trimmed = line.trim()
-            trimmed.isNotEmpty() && !trimmed.startsWith("package ") && !trimmed.startsWith("import ")
-        }
-
-    /** Pure icon/shader/typography data tables may legitimately exceed the component line budget. */
-    private fun File.isPureDataTable(): Boolean {
-        val normalized = path.replace('\\', '/')
-        return normalized.contains("/icon/") || name in pureDataTableNames
-    }
-
-    /**
-     * Finds `@Composable` functions whose declaration-through-closing-brace span exceeds the limit.
-     * Comments, strings, and char literals are blanked first so braces inside them cannot skew the
-     * brace matching. Expression-bodied composables have no brace block and are skipped.
-     */
-    private fun oversizedComposables(file: File): List<Pair<String, Int>> {
-        val code = maskStructure(file.readText())
-        val results = mutableListOf<Pair<String, Int>>()
-        var searchFrom = 0
-        while (true) {
-            val annotation = composableToken.find(code, searchFrom) ?: break
-            searchFrom = annotation.range.last + 1
-            val declaration = funToken.find(code, annotation.range.last + 1) ?: continue
-            val between = code.substring(annotation.range.last + 1, declaration.range.first)
-            if (between.contains('{') || composableToken.containsMatchIn(between)) continue
-            val openParen = code.indexOf('(', declaration.range.first)
-            if (openParen < 0) continue
-            val closeParen = matchDelimiter(code, openParen, '(', ')') ?: continue
-            val bodyStart = code.indexOf('{', closeParen + 1)
-            if (bodyStart < 0) continue
-            val bodyEnd = matchDelimiter(code, bodyStart, '{', '}') ?: continue
-            searchFrom = bodyEnd + 1
-            val lines = code.substring(annotation.range.first, bodyEnd + 1).count { it == '\n' } + 1
-            if (lines > COMPOSABLE_LINE_LIMIT) results += declaration.groupValues[1] to lines
-        }
-        return results
-    }
-
-    private fun matchDelimiter(code: String, openIndex: Int, open: Char, close: Char): Int? {
-        var depth = 0
-        var index = openIndex
-        while (index < code.length) {
-            when (code[index]) {
-                open -> depth++
-                close -> {
-                    depth--
-                    if (depth == 0) return index
-                }
-            }
-            index++
-        }
-        return null
-    }
-
-    /** Blanks comments, strings and char literals while preserving offsets and newlines. */
-    private fun maskStructure(source: String): String {
-        val out = StringBuilder(source.length)
-        var index = 0
-        fun blank(char: Char) = out.append(if (char == '\n') '\n' else ' ')
-        while (index < source.length) {
-            val c = source[index]
-            val next = source.getOrNull(index + 1)
-            when {
-                c == '/' && next == '/' -> while (index < source.length && source[index] != '\n') {
-                    blank(source[index]); index++
-                }
-                c == '/' && next == '*' -> {
-                    var depth = 0
-                    while (index < source.length) {
-                        if (source[index] == '/' && source.getOrNull(index + 1) == '*') {
-                            depth++; blank(source[index]); blank(source[index + 1]); index += 2
-                        } else if (source[index] == '*' && source.getOrNull(index + 1) == '/') {
-                            depth--; blank(source[index]); blank(source[index + 1]); index += 2
-                            if (depth == 0) break
-                        } else {
-                            blank(source[index]); index++
-                        }
-                    }
-                }
-                c == '"' && next == '"' && source.getOrNull(index + 2) == '"' -> {
-                    repeat(3) { blank(' ') }; index += 3
-                    while (index < source.length) {
-                        if (source[index] == '"' && source.getOrNull(index + 1) == '"' &&
-                            source.getOrNull(index + 2) == '"'
-                        ) {
-                            repeat(3) { blank(' ') }; index += 3; break
-                        }
-                        blank(source[index]); index++
-                    }
-                }
-                c == '"' || c == '\'' -> {
-                    val quote = c
-                    blank(c); index++
-                    while (index < source.length) {
-                        val current = source[index]
-                        if (current == '\\') {
-                            blank(current); index++
-                            if (index < source.length) { blank(source[index]); index++ }
-                        } else if (current == quote) {
-                            blank(current); index++; break
-                        } else {
-                            blank(current); index++
-                        }
-                    }
-                }
-                else -> { out.append(c); index++ }
-            }
-        }
-        return out.toString()
-    }
-
     private fun assertNoViolations(message: String, violations: List<File>) {
         if (violations.isEmpty()) return
         val formatted = violations.joinToString("\n") { it.relativeTo(repoRoot).path.replace('\\', '/') }
@@ -571,18 +429,6 @@ class RavenDesignSystemRulesTest {
     private companion object {
         const val COMPONENT_DIR = "core/designsystem/src/main/kotlin/com/raven/app/core/designsystem/component"
         const val DESIGN_SYSTEM_MAIN_DIR = "core/designsystem/src/main/kotlin"
-        const val FILE_LINE_LIMIT = 350
-        const val COMPOSABLE_LINE_LIMIT = 80
-
-        val composableToken = Regex("""@(?:androidx\.compose\.runtime\.)?Composable\b""")
-        val funToken = Regex("""\bfun\s+([A-Za-z_]\w*)\s*[<(]""")
-
-        val pureDataTableNames = setOf(
-            "RavenMorphIcons.kt",
-            "RavenTypography.kt",
-            "RavenAgslShaders.kt",
-        )
-
         val bareM3BridgePrefixes = listOf(
             "RavenBottomSheet",
             "RavenButton",

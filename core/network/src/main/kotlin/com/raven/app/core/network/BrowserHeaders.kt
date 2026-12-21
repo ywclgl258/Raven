@@ -1,7 +1,6 @@
 package com.raven.app.core.network
 
 import com.raven.app.core.model.SiteException
-import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteAuthCancelledException
 import com.raven.app.core.sitespi.SiteHttpMethod
@@ -41,19 +40,20 @@ internal class SiteRequestHeaderInterceptor(
         // header and NO stored credential or site decoration is added on top of it.
         val isolated = tag?.siteRequest?.sessionScope == RequestSessionScope.ISOLATED
 
-        val builder = original.newBuilder()
-        applyUserAgent(builder, original, descriptor)
-        if (plugin != null && descriptor != null) {
-            applyReferer(builder, original, descriptor, effectiveKind)
-            applySiteHeaders(builder, original, plugin, descriptor, tag, host, effectiveKind, isolated)
-            applyMediaHeaders(builder, original, plugin, effectiveKind)
-            BrowserHeaders.applyBrowserShape(builder, original, descriptor, effectiveKind)
-        } else if (effectiveKind == SiteRequestKind.MEDIA) {
-            BrowserHeaders.applyMediaShape(builder, fetchSite = "cross-site")
-        }
         val timeout = tag?.siteRequest?.timeoutMs
-        val transport = if (effectiveKind == SiteRequestKind.PAGE && timeout != null && timeout > chain.readTimeoutMillis()) {
-            chain.withReadTimeout(timeout.coerceAtMost(40_000L).toInt(), TimeUnit.MILLISECONDS)
+        val plan = BrowserHeaders.plan(
+            BrowserHeaders.facts(original, descriptor, effectiveKind, timeout, chain.readTimeoutMillis()),
+        )
+        val builder = original.newBuilder()
+        plan.applyDefaults(builder, original, descriptor)
+        if (plugin != null && descriptor != null) {
+            // Explicit site tags, request-host matching and credential gating stay local.
+            applySiteHeaders(builder, original, plugin, descriptor, tag, host, effectiveKind, isolated)
+            if (plan.mediaHook) applyMediaHeaders(builder, original, plugin, effectiveKind)
+        }
+        plan.applyShape(builder, original)
+        val transport = if (plan.readTimeout > 0) {
+            chain.withReadTimeout(plan.readTimeout, TimeUnit.MILLISECONDS)
         } else chain
         return transport.proceed(builder.build())
     }
@@ -62,29 +62,6 @@ internal class SiteRequestHeaderInterceptor(
         val registry = siteRegistryProvider()
         val tagged = tag?.siteId?.let { registry.record(it) }
         return tagged ?: registry.findForMediaHost(host)
-    }
-
-    /** Cloudflare rejects a blank User-Agent; always guarantee a non-blank UA. */
-    private fun applyUserAgent(
-        builder: Request.Builder,
-        original: Request,
-        descriptor: com.raven.app.core.model.SiteDescriptor?,
-    ) {
-        if (original.header("User-Agent") != null) return
-        val ua = descriptor?.networkProfile?.userAgent?.takeIf { it.isNotBlank() }
-            ?: SiteNetworkProfile.DEFAULT_MOBILE_UA
-        builder.header("User-Agent", ua)
-    }
-
-    private fun applyReferer(
-        builder: Request.Builder,
-        original: Request,
-        descriptor: com.raven.app.core.model.SiteDescriptor,
-        effectiveKind: SiteRequestKind,
-    ) {
-        if (original.header("Referer") != null) return
-        val referer = BrowserHeaders.resolveReferer(descriptor, effectiveKind) ?: return
-        builder.header("Referer", referer)
     }
 
     /** Attaches site-specific headers (e.g. Iwara Origin/x-site & Bearer on apiHosts). */

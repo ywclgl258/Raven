@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
@@ -10,69 +11,64 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
-import kotlinx.serialization.json.JsonObject
 
 /** Builds [GalleryDetail] from a Hitomi `galleryinfo` JSON object. */
 internal class HitomiGalleryDetailParser(
     private val descriptor: SiteDescriptor,
 ) {
     fun parseGallerySummary(
-        obj: JsonObject,
+        obj: HitomiGalleryInfo,
         routing: HitomiSitePlugin.RoutingConfig,
     ): MediaItem = parseInternal(obj, routing, includePages = false, related = emptyList()).item
 
     fun parseGalleryDetail(
-        obj: JsonObject,
+        obj: HitomiGalleryInfo,
         routing: HitomiSitePlugin.RoutingConfig,
         related: List<MediaItem> = emptyList(),
     ): GalleryDetail = parseInternal(obj, routing, includePages = true, related = related)
 
     private fun parseInternal(
-        obj: JsonObject,
+        obj: HitomiGalleryInfo,
         routing: HitomiSitePlugin.RoutingConfig,
         includePages: Boolean,
         related: List<MediaItem>,
     ): GalleryDetail {
-        val id = obj.hitomiStringOrEmpty("id")
+        val id = obj.id
         if (!DIGITS_ONLY_REGEX.matches(id)) {
             throw SiteException.ParseError("Hitomi 画廊编号无效：$id", siteId = SiteId.HITOMI)
         }
-        val files = obj["files"]?.hitomiAsArrayOrNull()
+        val files = obj.files
             ?: throw SiteException.ParseError("Hitomi 未返回图页", siteId = SiteId.HITOMI)
         if (files.isEmpty()) {
             throw SiteException.ParseError("此条目没有漫画图页", siteId = SiteId.HITOMI)
         }
 
-        val firstFile = files[0].hitomiAsObjectOrNull()
+        val firstFile = files[0]
             ?: throw SiteException.ParseError("Hitomi 首页图元数据无效", siteId = SiteId.HITOMI)
-        val firstHash = firstFile.hitomiStringOrEmpty("hash")
-        val coverWidth = firstFile.hitomiIntOrZero("width")
-        val coverHeight = firstFile.hitomiIntOrZero("height")
+        val firstHash = firstFile.hash
+        val coverWidth = firstFile.width
+        val coverHeight = firstFile.height
         val aspectRatio = if (coverWidth > 0 && coverHeight > 0) coverWidth.toFloat() / coverHeight.toFloat() else null
 
-        val title = HtmlUrlCleaner.cleanText(
-            obj.hitomiStringOrEmpty("title").ifBlank { obj.hitomiStringOrEmpty("japanese_title") },
-        )
-        val japaneseTitle = HtmlUrlCleaner.cleanText(obj.hitomiStringOrEmpty("japanese_title"))
-        val language = HtmlUrlCleaner.cleanText(
-            obj.hitomiStringOrEmpty("language_localname").ifBlank { obj.hitomiStringOrEmpty("language") },
-        )
-        val type = HtmlUrlCleaner.cleanText(obj.hitomiStringOrEmpty("type"))
-        val date = HtmlUrlCleaner.cleanText(obj.hitomiStringOrEmpty("date"))
+        val title = HtmlUrlCleaner.cleanText(obj.title)
+        val japaneseTitle = HtmlUrlCleaner.cleanText(obj.japaneseTitle)
+        val language = HtmlUrlCleaner.cleanText(obj.language)
+        val type = HtmlUrlCleaner.cleanText(obj.type)
+        val date = HtmlUrlCleaner.cleanText(obj.date)
 
         val pages = if (includePages) {
-            files.mapIndexed { idx, el ->
-                val fileObj = el.hitomiAsObjectOrNull()
+            nativePages(id, files, routing) ?: files.mapIndexed { idx, el ->
+                val fileObj = el
                     ?: throw SiteException.ParseError("Hitomi 第 ${idx + 1} 页元数据无效", siteId = SiteId.HITOMI)
-                val hash = fileObj.hitomiStringOrEmpty("hash")
+                val hash = fileObj.hash
                 val pageNum = idx + 1
                 GalleryPage(
                     index = pageNum,
                     pageUrl = "${descriptor.baseUrl}/reader/$id.html#$pageNum",
                     imageUrl = routing.imageUrl(hash),
                     thumbUrl = routing.thumbUrl(hash),
-                    width = fileObj.hitomiIntOrZero("width").takeIf { it > 0 },
-                    height = fileObj.hitomiIntOrZero("height").takeIf { it > 0 },
+                    width = fileObj.width.takeIf { it > 0 },
+                    height = fileObj.height.takeIf { it > 0 },
                 )
             }
         } else {
@@ -94,26 +90,17 @@ internal class HitomiGalleryDetailParser(
             emptyList()
         }
 
-        for ((arrayKey, propKey, defaultField) in FACET_SPECS) {
-            obj[arrayKey]?.hitomiAsArrayOrNull()?.forEach { raw ->
-                val itemObj = raw.hitomiAsObjectOrNull() ?: return@forEach
-                val name = HtmlUrlCleaner.cleanText(itemObj.hitomiStringOrEmpty(propKey))
-                if (name.isEmpty()) return@forEach
-                val namespace = when {
-                    arrayKey == "tags" && itemObj.hitomiStringOrEmpty("female") == "1" -> "female"
-                    arrayKey == "tags" && itemObj.hitomiStringOrEmpty("male") == "1" -> "male"
-                    else -> defaultField
-                }
-                val facetQuery = "$namespace:${name.replace(' ', '_')}"
-                val searchUrl = "${descriptor.baseUrl}/search.html?query=${HtmlUrlCleaner.encodeQueryParam(facetQuery)}"
-
-                val tagRef = TagRef(slug = facetQuery, label = name, namespace = namespace, url = searchUrl)
-                tags.add(tagRef)
-                when (arrayKey) {
-                    "artists" -> authors.add(AuthorRef(id = name, name = name, role = "artist", url = searchUrl))
-                    "groups" -> authors.add(AuthorRef(id = name, name = name, role = "group", url = searchUrl))
-                    "characters" -> characters.add(tagRef)
-                }
+        for (facet in obj.facets) {
+            val name = HtmlUrlCleaner.cleanText(facet.name)
+            if (name.isEmpty()) continue
+            val namespace = facet.namespace
+            val facetQuery = "$namespace:${name.replace(' ', '_')}"
+            val searchUrl = "${descriptor.baseUrl}/search.html?query=${HtmlUrlCleaner.encodeQueryParam(facetQuery)}"
+            val tagRef = TagRef(slug = facetQuery, label = name, namespace = namespace, url = searchUrl)
+            tags.add(tagRef)
+            when (namespace) {
+                "artist", "group" -> authors.add(AuthorRef(id = name, name = name, role = namespace, url = searchUrl))
+                "character" -> characters.add(tagRef)
             }
         }
 
@@ -134,7 +121,7 @@ internal class HitomiGalleryDetailParser(
             url = "${descriptor.baseUrl}/galleries/$id.html",
             kind = MediaKind.COMIC,
             title = title.ifBlank { "Gallery $id" },
-            coverUrl = routing.thumbUrl(firstHash),
+            coverUrl = pages.firstOrNull()?.thumbUrl ?: routing.thumbUrl(firstHash),
             coverAspectRatio = aspectRatio,
             pageCount = totalFiles,
             dateLabel = date.ifBlank { null },
@@ -161,14 +148,40 @@ internal class HitomiGalleryDetailParser(
         )
     }
 
+    internal fun nativePages(
+        id: String,
+        files: List<HitomiFile?>,
+        routing: HitomiSitePlugin.RoutingConfig,
+    ): List<GalleryPage>? = RustParsers.request(331, {
+        text(routing.prefix)
+        int(routing.defaultServer)
+        int(routing.overrides.size)
+        routing.overrides.forEach { (slot, server) ->
+            int(slot)
+            int(server)
+        }
+        int(files.size)
+        files.forEach { file ->
+            text(file?.hash.orEmpty())
+            int(file?.width ?: 0)
+            int(file?.height ?: 0)
+        }
+    }) {
+        val size = count(4 * Int.SIZE_BYTES)
+        require(size == files.size)
+        List(size) { index ->
+            GalleryPage(
+                index = index + 1,
+                pageUrl = "${descriptor.baseUrl}/reader/$id.html#${index + 1}",
+                imageUrl = text(),
+                thumbUrl = text(),
+                width = int().takeIf { it > 0 },
+                height = int().takeIf { it > 0 },
+            )
+        }
+    }
+
     private companion object {
         private val DIGITS_ONLY_REGEX = Regex("""^\d+$""")
-        private val FACET_SPECS = listOf(
-            Triple("artists", "artist", "artist"),
-            Triple("groups", "group", "group"),
-            Triple("parodys", "parody", "series"),
-            Triple("characters", "character", "character"),
-            Triple("tags", "tag", "tag"),
-        )
     }
 }

@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.raven.app.core.database.RavenDatabase
+import com.raven.app.core.database.RoomTransactionRunner
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.storage.LocalLibraryImporter
@@ -42,7 +43,7 @@ class LanGalleryImportAndroidTest {
         val root = File(context.cacheDir, "lan-gallery-${UUID.randomUUID()}").apply { mkdirs() }
         val db = Room.inMemoryDatabaseBuilder(context, RavenDatabase::class.java).build()
         try {
-            val downloads = DownloadStateRepository(db.downloadItemDao())
+            val downloads = DownloadStateRepository(db.downloadItemDao(), transactionRunner = RoomTransactionRunner(db))
             val item = MediaItem(SiteId.NHENTAI, "package", "https://example.test/book", MediaKind.COMIC, "Source")
             val pages = (1..5).map { GalleryPage(it, "${item.url}/$it") }
             val detail = GalleryDetail(item, pageCount = 5, pages = pages)

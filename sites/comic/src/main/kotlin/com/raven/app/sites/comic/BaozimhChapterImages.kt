@@ -1,10 +1,10 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRequestKind
-import org.jsoup.Jsoup
 
 internal suspend fun BaozimhSitePlugin.loadChapterPages(
     comicId: String,
@@ -43,8 +43,8 @@ internal suspend fun BaozimhSitePlugin.resolveChapterPage(pageUrl: String, force
     }
     // The local offset includes a repeated seam image even though the continuous index skips it.
     val image = withChapterMirror(comicId, file) { url, host ->
-        val doc = Jsoup.parse(executeTextChecked(url, host, SiteRequestKind.PAGE), url)
-        parser.extractImagesFromChapterDoc(doc).getOrNull(offset) ?: throw IncompleteChapter("子页图片缺失")
+        val body = executeTextChecked(url, host, SiteRequestKind.PAGE)
+        parser.parseChapterPage(body, url).images.getOrNull(offset) ?: throw IncompleteChapter("子页图片缺失")
     }
     return GalleryPage(index = index, pageUrl = pageUrl, imageUrl = applyImageCdn(image, cdn))
 }
@@ -82,27 +82,28 @@ private suspend fun BaozimhSitePlugin.fetchAllChapterSubPages(
     comicId: String,
     slot: String,
 ): List<GalleryPage> {
-    val collected = linkedMapOf<String, GalleryPage>()
+    val parts = mutableListOf<BaoziChapterPart>()
     val visited = hashSetOf<String>()
     var currentUrl = firstUrl
     repeat(BaozimhSitePlugin.MAX_SUB_PAGES) {
         val file = currentUrl.substringBefore('?').substringBefore('#').substringAfterLast('/').removeSuffix(".html")
         if (!visited.add(file)) throw IncompleteChapter("分页出现循环")
-        val doc = Jsoup.parse(executeTextChecked(currentUrl, host, SiteRequestKind.PAGE), currentUrl)
-        val images = parser.extractImagesFromChapterDoc(doc)
+        val body = executeTextChecked(currentUrl, host, SiteRequestKind.PAGE)
+        val (images, nextHref) = parser.parseChapterPage(body, currentUrl)
         if (images.isEmpty()) throw IncompleteChapter("第 ${visited.size} 段图片缺失")
-        images.forEachIndexed { offset, url ->
-            collected.getOrPut(url) {
-                val index = collected.size + 1
-                val subpage = if (file == slot) "" else "?offset=$offset"
-                val pageUrl = "${descriptor.baseUrl}/comic/chapter/$comicId/$file.html$subpage#$index"
-                GalleryPage(index = index, pageUrl = pageUrl, imageUrl = url)
+        parts.add(BaoziChapterPart(file, images))
+        if (nextHref == null) {
+            val root = "${descriptor.baseUrl}/comic/chapter/$comicId"
+            return nativeChapterPages(root, slot, parts) ?: buildList {
+                val seen = hashSetOf<String>()
+                parts.forEach { part ->
+                    part.images.forEachIndexed { offset, url ->
+                        if (seen.add(url)) add(part.page(root, slot, offset, size + 1))
+                    }
+                }
             }
         }
-        val next = doc.select("div.next_chapter a").firstOrNull { link ->
-            link.text().contains("下一頁") || link.text().contains("下一页")
-        } ?: return collected.values.toList()
-        val resolved = ComicUrl.parse(currentUrl)?.resolve(next.attr("href"))
+        val resolved = ComicUrl.parse(currentUrl)?.resolve(nextHref)
         val nextFile = resolved?.encodedPath?.substringAfterLast('/')?.removeSuffix(".html")
         if (resolved == null || !resolved.isHttps || !matchesContentHost(resolved.host) ||
             !resolved.encodedPath.endsWith("/comic/chapter/$comicId/$nextFile.html") ||
@@ -111,4 +112,28 @@ private suspend fun BaozimhSitePlugin.fetchAllChapterSubPages(
         currentUrl = resolved.toString()
     }
     throw IncompleteChapter("已达到 ${BaozimhSitePlugin.MAX_SUB_PAGES} 段上限")
+}
+
+internal data class BaoziChapterPart(val file: String, val images: List<String>) {
+    fun page(root: String, slot: String, offset: Int, index: Int): GalleryPage {
+        val suffix = if (file == slot) "" else "?offset=$offset"
+        return GalleryPage(index = index, pageUrl = "$root/$file.html$suffix#$index", imageUrl = images[offset])
+    }
+}
+
+internal fun nativeChapterPages(
+    root: String,
+    slot: String,
+    parts: List<BaoziChapterPart>,
+): List<GalleryPage>? = RustParsers.request(327, {
+    int(parts.size)
+    parts.forEach { strings(it.images) }
+}) {
+    val size = count(2 * Int.SIZE_BYTES)
+    require(size in 1..parts.sumOf { it.images.size })
+    List(size) { index ->
+        val part = parts[int().also { require(it in parts.indices) }]
+        val offset = int().also { require(it in part.images.indices) }
+        part.page(root, slot, offset, index + 1)
+    }
 }

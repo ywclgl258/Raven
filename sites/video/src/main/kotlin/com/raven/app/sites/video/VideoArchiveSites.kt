@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.SearchScriptHint
@@ -87,6 +88,7 @@ private abstract class VideoRoutes(
         raw.trim().lowercase(Locale.ROOT).replace(whitespaceRegex, "-").trim('-')
 
     open fun recognizesPage(html: String): Boolean {
+        VideoSiteParsing.recognizesPage(119, html)?.let { return it }
         if (isInterstitial(html)) return false
         return html.contains("list-videos", ignoreCase = true) ||
             html.contains("thumb-holder", ignoreCase = true) ||
@@ -118,6 +120,7 @@ private object GuruRoutes : VideoRoutes(
 
     override fun feedUrl(request: FeedRequest): String? {
         if (request.section !in listOf(null, "latest") && request.query.isNullOrBlank()) return null
+        VideoFeedRoute.JavGuru.url(request, base)?.let { return it }
         val page = if (request.page > 1) "page/${request.page}/" else ""
         val query = request.query?.trim().orEmpty()
         return "$base/$page" + if (query.isBlank()) "" else "?s=${HtmlUrlCleaner.encodeQueryParam(query)}"
@@ -191,6 +194,9 @@ private object XasiatRoutes : VideoRoutes(
         val query = request.query?.trim().orEmpty()
         val section = request.section ?: descriptor.sections.first().id
         if (query == "." || query == "..") return null
+        VideoFeedRoute.Xasiat.url(request, base) {
+            text(descriptor.sections.firstOrNull { it.id == section }?.id.orEmpty())
+        }?.let { return it }
         val path = if (query.isNotBlank()) "search/${HtmlUrlCleaner.encodePathSegment(query)}"
             else descriptor.sections.find { it.id == section }?.id ?: return null
         return "$base/$path/" + if (request.page > 1) "${request.page}/" else ""
@@ -229,8 +235,8 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val url = linkResolver.requireFeedUrl(request)
-        val (doc, cached) = try {
-            http.fetchVideoDocument(
+        val page = try {
+            http.fetchVideoPage(
                 descriptor, url, true,
                 recognizesPage = linkResolver::recognizesPage,
                 acceptsUrl = { linkResolver.acceptsUrl(url, it) },
@@ -242,19 +248,39 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
             throw notFound
         }
         val query = request.query?.trim().orEmpty()
+        val native = parser.parse(page.html, page.location) { nativeCard(it, page.location) }
+        val section = request.section ?: descriptor.sections.first().id
+        val title = request.query ?: descriptor.sections.firstOrNull { it.id == section }?.title
+        if (native != null) {
+            return numberedFeedPage(native.items, request.page, linkResolver.lastPage(native.links, request), title, page.fromCache)
+        }
+        val doc = page.document
         val explicitEmpty = query.isNotEmpty() && linkResolver.acceptsEmptySearch(doc)
         val items = if (explicitEmpty) emptyList() else cards(doc).toList()
         if (items.isEmpty() && !explicitEmpty) {
             throw SiteException.ParseError("未找到可识别的视频列表", id)
         }
         val links = doc.select("a[href]").eachAttr("abs:href")
-        val section = request.section ?: descriptor.sections.first().id
-        val title = request.query ?: descriptor.sections.firstOrNull { it.id == section }?.title
-        return numberedFeedPage(items, request.page, linkResolver.lastPage(links, request), title, cached)
+        return numberedFeedPage(items, request.page, linkResolver.lastPage(links, request), title, page.fromCache)
     }
 
     override suspend fun search(request: FeedRequest): FeedPage =
         if (request.query.isNullOrBlank()) FeedPage(items = emptyList()) else loadFeed(request)
+
+    private val parser = if (linkResolver === GuruRoutes) VideoBrowse.JavGuru else VideoBrowse.Xasiat
+
+    private fun nativeCard(card: VideoBrowseCard, location: String): MediaItem? {
+        val (link, work) = card.links.firstNotNullOfOrNull { link ->
+            linkResolver.video(link.href)?.let { link to it }
+        } ?: return null
+        val title = card.title.ifBlank { link.title }.ifBlank { card.fallback }.ifBlank { link.label }
+        if (title.isBlank()) return null
+        val cover = card.images.firstNotNullOfOrNull { descriptor.publicMediaUrl(location, it) }
+        return MediaItem(
+            id, work.id, work.canonicalUrl, MediaKind.VIDEO, title, cover.orEmpty(),
+            durationSeconds = card.duration, extra = card.extra,
+        )
+    }
 
     private fun cards(doc: Document, excludeId: String? = null) =
         linkResolver.cardScopes(doc).asSequence()
@@ -292,18 +318,21 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
 
     private fun discover(url: String, sourceId: String?): Flow<VideoDetail> = flow {
         val work = linkResolver.video(url) ?: throw SiteException.Unsupported("无效的视频链接", id)
-        val (doc, _) = http.fetchVideoDocument(
+        val page = http.fetchVideoPage(
             descriptor, work.canonicalUrl, false,
             recognizesPage = linkResolver::recognizesPage,
             acceptsUrl = { linkResolver.video(it)?.id == work.id },
         )
-        val meta = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)
-        val title = VideoCardFields.title(doc.selectFirst("h1")?.text(), meta?.title)
+        val doc = page.document
+        val native = parser.detail(page) { nativeCard(it, page.location) }
+        val meta = if (native != null) native.schema else VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)
+        val title = VideoCardFields.title(native?.title ?: doc.selectFirst("h1")?.text(), meta?.title)
         if (title.isBlank()) throw SiteException.ParseError("未找到视频标题", id)
-        val cover = listOf(
+        val covers = native?.covers?.takeIf { it.size == 3 }?.let { listOf(it[0], meta?.thumbnailUrl, it[1], it[2]) } ?: listOf(
             doc.selectFirst("meta[property=og:image]")?.attr("content"), meta?.thumbnailUrl,
             doc.selectFirst("video[poster]")?.attr("poster"), doc.selectFirst(".large-screenimg img, .entry-content img")?.attr("src"),
-        ).firstNotNullOfOrNull { descriptor.publicMediaUrl(doc.location(), it) }
+        )
+        val cover = covers.firstNotNullOfOrNull { descriptor.publicMediaUrl(doc.location(), it) }
         val item = MediaItem(
             id, work.id, work.canonicalUrl, MediaKind.VIDEO, title, cover.orEmpty(),
             durationSeconds = meta?.durationSeconds, views = meta?.views, dateLabel = meta?.uploadDate,
@@ -312,7 +341,7 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
         val players = if (streams.isEmpty()) listOf(ExternalPlayerLink("打开原网页", work.canonicalUrl)) else emptyList()
         val detail = VideoDetail(
             item, meta?.description.orEmpty(), streams, externalPlayers = players,
-            related = cards(doc, work.id).take(24).toList(),
+            related = (native?.related?.asSequence()?.filter { it.id != work.id } ?: cards(doc, work.id)).take(24).toList(),
         )
         emitAll(linkResolver.resolvePlayback(http, doc, detail, sourceId))
     }
@@ -320,7 +349,17 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
     private fun streams(doc: Document, workId: String): List<VideoStream> {
         val sources = doc.select("video").asSequence().flatMap { it.declaredVideoSources() }
         val config = doc.select("script:not([src])").asSequence().flatMap { script ->
-            val fields = streamField.findAll(script.data()).associate {
+            val data = script.data()
+            RustParsers.parseText(128, data) {
+                buildList {
+                    while (hasRemaining()) {
+                        val url = JsExtractor.unescapeJsString(text())
+                        val quality = JsExtractor.unescapeJsString(text())
+                        add(NativeVideoSource(url, quality = quality))
+                    }
+                }
+            }?.let { return@flatMap it.asSequence() }
+            val fields = streamField.findAll(data).associate {
                 it.groupValues[1] to JsExtractor.unescapeJsString(it.groupValues[2])
             }
             fields.asSequence().filter { !it.key.endsWith("_text") }.map { (key, value) ->

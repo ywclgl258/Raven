@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.SearchScriptHint
@@ -40,6 +41,15 @@ internal data class AnimeLink(val series: String, val source: String = "", val e
 
 internal data class Episode(val link: AnimeLink, val line: String, val label: String)
 
+internal fun RustParsers.Frame.episodes(key: String): List<Episode> = buildList {
+    while (hasRemaining()) {
+        val number = int()
+        val code = text()
+        require(number > 0 && code.isNotBlank())
+        add(Episode(AnimeLink(key, code, number), text(), text()))
+    }
+}
+
 internal data class AnimeSeries(
     val item: MediaItem,
     val description: String,
@@ -47,6 +57,20 @@ internal data class AnimeSeries(
     val preferredLine: String? = null,
 ) {
     fun select(target: AnimeLink): Episode? {
+        RustParsers.request(109, {
+            int(target.episode)
+            text(target.source)
+            int(if (preferredLine == null) 0 else 1)
+            preferredLine?.let { text(it) }
+            int(episodes.size)
+            episodes.forEach {
+                int(it.link.episode)
+                text(it.link.source)
+                text(it.line)
+            }
+        }) {
+            int().also { require(it == -1 || it in episodes.indices) }
+        }?.let { return episodes.getOrNull(it) }
         val candidates = episodes.filter { it.link.episode == target.episode }
         if (target.source.isNotEmpty()) return candidates.firstOrNull { it.link.source == target.source }
         return candidates.firstOrNull { it.line == preferredLine } ?: candidates.firstOrNull()
@@ -148,10 +172,11 @@ internal abstract class AnimeSite(
 
     // The isolated plugin boundary accepts at most 1,000 items including the current episode.
     private fun episodeWindow(episodes: List<Episode>, selected: Episode): List<Episode> {
-        if (episodes.size <= 999) return episodes
+        if (episodes.size <= RELATED_EPISODE_LIMIT) return episodes
+        nativeEpisodeWindow(episodes, selected)?.let { return it }
         val lines = episodes.groupBy { it.link.source }.values
-            .sortedByDescending { it.first().link.source == selected.link.source }.take(999)
-        val size = 999 / lines.size
+            .sortedByDescending { it.first().link.source == selected.link.source }.take(RELATED_EPISODE_LIMIT)
+        val size = RELATED_EPISODE_LIMIT / lines.size
         return lines.flatMap { line ->
             val index = line.indexOfFirst { it.link.episode == selected.link.episode }
             val start = (index - size / 2).coerceIn(0, (line.size - size).coerceAtLeast(0))
@@ -159,3 +184,17 @@ internal abstract class AnimeSite(
         }
     }
 }
+
+private const val RELATED_EPISODE_LIMIT = 999
+
+internal fun nativeEpisodeWindow(episodes: List<Episode>, selected: Episode): List<Episode>? =
+    RustParsers.request(421, {
+        int(RELATED_EPISODE_LIMIT)
+        text(selected.link.source)
+        int(selected.link.episode)
+        int(episodes.size)
+        episodes.forEach {
+            text(it.link.source)
+            int(it.link.episode)
+        }
+    }) { indices(episodes.size).map(episodes::get) }

@@ -1,5 +1,6 @@
 package com.raven.app.core.database.domain
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.domain.BackupMerger.MAX_FAVORITES_PER_SITE
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.ImageFavorite
@@ -7,28 +8,60 @@ import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.SiteId
 import java.util.UUID
 
-internal fun mergeFavorites(local: List<FavoriteItem>, incoming: List<FavoriteItem>): List<FavoriteItem> {
-    val byKey = linkedMapOf<String, FavoriteItem>()
-    fun accept(entry: FavoriteItem, preferOnTie: Boolean) {
-        if (entry.targetId.isBlank()) return
-        val prev = byKey[entry.compositeKey]
-        if (prev == null || entry.addedAt.isNewerThan(prev.addedAt, preferOnTie)) {
-            byKey[entry.compositeKey] = entry
-        }
-    }
-    local.forEach { accept(it, preferOnTie = false) }
-    incoming.forEach { accept(it, preferOnTie = true) }
-    return byKey.values
-        .groupBy { it.siteId }
-        .values
-        .flatMap { siteList -> siteList.sortedByDescending { it.addedAt }.take(MAX_FAVORITES_PER_SITE) }
-        .sortedByDescending { it.addedAt }
-}
+internal fun mergeFavorites(local: List<FavoriteItem>, incoming: List<FavoriteItem>): List<FavoriteItem> =
+    mergeRecentBySite(
+        local.filter { it.targetId.isNotBlank() },
+        incoming.filter { it.targetId.isNotBlank() },
+        MAX_FAVORITES_PER_SITE,
+        FavoriteItem::siteId,
+        FavoriteItem::compositeKey,
+        FavoriteItem::addedAt,
+    )
 
 internal fun mergeImageFavorites(
     local: List<ImageFavorite>,
     incoming: List<ImageFavorite>,
 ): List<ImageFavorite> {
+    if (RustParsers.available && (local.isNotEmpty() || incoming.isNotEmpty())) {
+        fun valid(row: ImageFavorite) = row.mediaId.isNotBlank() && row.pageIndex >= 0
+        val first = local.filter(::valid)
+        val rows = first + incoming.filter(::valid)
+        RustParsers.request(402, {
+            val pages = BackupKeys<ImageFavoritePageKey>()
+            val ids = BackupKeys<String>()
+            val localPages = local.mapTo(HashSet(local.size), ImageFavorite::pageKey)
+            int(RavenBackupPayload.MAX_IMAGE_FAVORITES)
+            int(first.size)
+            int(rows.size)
+            rows.forEach { row ->
+                val page = row.pageKey()
+                int(pages[page])
+                int(if (row.id.isBlank()) -1 else ids[row.id])
+                long(row.addedAt)
+                int(presentFields(row.mediaTitle, row.pageUrl, row.imageUrl))
+                flag(page in localPages)
+            }
+        }) {
+            buildList {
+                while (hasRemaining()) {
+                    val base = source(rows)
+                    val title = source(rows).mediaTitle
+                    val page = source(rows).pageUrl
+                    val image = source(rows).imageUrl
+                    val id = int().also { require(it == -1 || it in rows.indices) }
+                    add(
+                        base.copy(
+                            id = rows.getOrNull(id)?.id.orEmpty(),
+                            pageIndex = base.pageIndex.coerceAtLeast(1),
+                            mediaTitle = title,
+                            pageUrl = page,
+                            imageUrl = image,
+                        ),
+                    )
+                }
+            }
+        }?.let { return it.assignImageIds() }
+    }
     val byPage = linkedMapOf<ImageFavoritePageKey, ImageFavorite>()
     val localIds = HashSet<String>(local.size)
 
@@ -67,8 +100,12 @@ internal fun mergeImageFavorites(
         limit = RavenBackupPayload.MAX_IMAGE_FAVORITES,
         key = ImageFavorite::pageKey,
     )
-    val usedIds = HashSet<String>(retained.size)
-    return retained.map { favorite ->
+    return retained.assignImageIds()
+}
+
+private fun List<ImageFavorite>.assignImageIds(): List<ImageFavorite> {
+    val usedIds = HashSet<String>(size)
+    return map { favorite ->
         val safeId = favorite.id.uniqueBackupId(usedIds)
         if (safeId == favorite.id) favorite else favorite.copy(id = safeId)
     }
@@ -99,6 +136,11 @@ internal fun <T, K> keepLocalFirst(
 ): List<T> {
     if (merged.size <= limit) return merged
     val localKeys = local.mapTo(HashSet(local.size), key)
+    RustParsers.request(62, {
+        int(limit)
+        int(merged.size)
+        merged.forEach { flag(key(it) in localKeys) }
+    }) { indices(merged.size).map(merged::get) }?.let { return it }
     val keptLocal = merged.filter { key(it) in localKeys }
     if (keptLocal.size >= limit) return keptLocal.take(limit)
     val keptIncoming = merged.asSequence().filter { key(it) !in localKeys }.take(limit - keptLocal.size)

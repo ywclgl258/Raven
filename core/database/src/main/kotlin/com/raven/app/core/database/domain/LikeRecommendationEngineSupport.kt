@@ -52,6 +52,7 @@ internal fun computeTagWeightsInternal(
     limit: Int,
 ): List<LikedTagWeight> {
     if (likes.isEmpty()) return emptyList()
+    nativeTagWeights(likes, nowMs, limit)?.let { return it }
 
     data class Accumulator(
         var representative: TagRef,

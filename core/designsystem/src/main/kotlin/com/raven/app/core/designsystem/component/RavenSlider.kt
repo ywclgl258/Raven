@@ -58,7 +58,6 @@ internal val SliderHorizontalPad = 11.dp
  * - Enforces `>= 48dp` touch height, RTL direction, keyboard arrow stepping, and TalkBack
  *   [progressSemantics] + [setProgress].
  */
-@Suppress("LongParameterList")
 @Composable
 fun RavenSlider(
     value: Float,

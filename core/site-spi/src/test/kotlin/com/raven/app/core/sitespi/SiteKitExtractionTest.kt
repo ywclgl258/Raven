@@ -72,6 +72,9 @@ class SiteKitExtractionTest {
 
     @Test
     fun `html url cleaner normalizes whitespace entities encoding extensions and fragments`() {
+        assertEquals("声優ABC", HtmlUrlCleaner.cleanText("声優ABC"))
+        assertEquals("AB", HtmlUrlCleaner.cleanText("A\ufeff\u200bB"))
+        assertEquals("A B", HtmlUrlCleaner.cleanText("\u3000A\u00a0\tB\u3000"))
         assertEquals("Hello World", HtmlUrlCleaner.cleanText("  Hello\u200b\u00a0  World \n "))
         assertEquals("Tom & Jerry's <Show> \"1\" A", HtmlUrlCleaner.decodeBasicHtmlEntities("Tom &amp; Jerry&#39;s &lt;Show&gt; &quot;1&quot; &#x41;"))
         // Prevent double-decoding &amp;#60; -> &#60; -> <

@@ -6,18 +6,22 @@ import org.jsoup.nodes.Element
 internal fun Element.videoLabels(
     extras: MutableMap<String, String>.() -> Unit = {},
 ): Map<String, String> = buildMap {
-    val quality = this@videoLabels.selectFirst("[data-quality], .video-quality, .quality, .resolution")
-    val label = quality?.attr("data-quality").orEmpty().ifBlank { quality?.text().orEmpty() }
-    val height = VideoSiteSupport.parseStreamHeight(label)
+    val height = VideoSiteSupport.parseStreamHeight(this@videoLabels.listingQualityLabel())
     if (height > 0) put("filter.标注画质", "${height}p")
     extras()
 }
 
-internal fun Element.listingDuration(): Int? {
-    val duration = selectFirst("[itemprop=duration], .video-item-duration, .duration, .time") ?: return null
-    val raw = duration.attr("content").ifBlank { duration.attr("datetime") }.ifBlank { duration.text() }
-    return VideoSiteSupport.parseDurationSeconds(raw)
+internal fun Element.listingQualityLabel(): String {
+    val quality = selectFirst("[data-quality], .video-quality, .quality, .resolution")
+    return quality?.attr("data-quality").orEmpty().ifBlank { quality?.text().orEmpty() }
 }
+
+internal fun Element.listingDurationLabel(): String {
+    val duration = selectFirst("[itemprop=duration], .video-item-duration, .duration, .time") ?: return ""
+    return duration.attr("content").ifBlank { duration.attr("datetime") }.ifBlank { duration.text() }
+}
+
+internal fun Element.listingDuration(): Int? = VideoSiteSupport.parseDurationSeconds(listingDurationLabel())
 
 internal fun MutableMap<String, String>.putVideoBadge(badge: String) {
     put("badge", badge)

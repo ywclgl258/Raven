@@ -1,16 +1,21 @@
 package com.raven.app.core.database.repository
 
+import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.dao.LibraryFtsDao
 import com.raven.app.core.database.dao.LibrarySearchRow
+import com.raven.app.core.database.dao.RoomLibraryFtsDao
+import com.raven.app.core.database.dao.nativeSearch
 import com.raven.app.core.database.domain.LibrarySearchHit
 import com.raven.app.core.database.domain.LibrarySearchSource
+import com.raven.app.core.database.nativeRoom
 import com.raven.app.core.model.SiteId
 
 /** Searches library records under the current private-library policy. */
 class LibrarySearchRepository(
     private val libraryFtsDao: LibraryFtsDao,
     private val privateLibrary: PrivateLibraryAccess,
+    private val transactionRunner: DatabaseTransactionRunner? = null,
 ) {
     suspend fun search(
         query: String,
@@ -19,12 +24,13 @@ class LibrarySearchRepository(
     ): List<LibrarySearchHit> {
         val policy = privateLibrary.current(includeUnlocked)
         if (policy.restoring) return emptyList()
-        return libraryFtsDao.search(
-            query = query,
-            limit = limit,
-            hiddenSites = policy.hiddenSiteIds.map { it.value },
-            revealPrivate = policy.revealPrivate,
-        ).map(LibrarySearchRow::toSearchHit)
+        val hidden = policy.hiddenSiteIds.map { it.value }
+        val runner = transactionRunner.nativeRoom
+        val native = if (runner != null && libraryFtsDao is RoomLibraryFtsDao) {
+            runner { libraryFtsDao.nativeSearch(query, limit, hidden, policy.revealPrivate) }
+        } else null
+        return (native ?: libraryFtsDao.search(query, limit, hidden, policy.revealPrivate))
+            .map(LibrarySearchRow::toSearchHit)
     }
 }
 

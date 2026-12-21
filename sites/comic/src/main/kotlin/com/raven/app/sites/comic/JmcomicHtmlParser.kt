@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.FeedPage
@@ -40,12 +41,51 @@ internal class JmcomicHtmlParser(
         val likes: Long? = null,
     )
 
+    fun nativeFeed(page: JmPublicPage, request: FeedRequest, heading: String): FeedPage? {
+        val base = ComicUrl.requireParse(page.location, SiteId.JMCOMIC)
+        return RustParsers.request(372, {
+            strings(if (base.encodedPath.trimEnd('/') == SEARCH_PATH) EMPTY_SEARCH_MARKERS else emptyList())
+            text(page.body)
+        }) {
+            fun readCount() = int().also { require(it in 0..page.body.length) }
+            val links = buildList<String> { repeat(readCount()) { add(text()) } }
+            val cards = readCards(base)
+            if (cards.isEmpty()) null else assembleFeed(base, request, heading, cards, false, links.asSequence())
+        }
+    }
+
+    private fun RustParsers.Frame.readCards(base: ComicUrl): List<Card> = buildList<Card> {
+        while (hasRemaining()) {
+            val identity = base.resolve(text())?.let(parseIdentity)
+            val title = HtmlUrlCleaner.cleanText(text())
+            val cover = jmCoverUrl(base, listOf(text(), text(), text()), validateMediaUrl)
+            val author = jmAuthor(descriptor, text())
+            val likes = parseJmCompactCount(text())
+            val tags = buildList<TagRef> {
+                repeat(count(4)) { add(jmTag(descriptor, HtmlUrlCleaner.cleanText(text()))) }
+            }
+            if (identity?.kind == "album" && title.isNotBlank()) {
+                add(Card(identity, title, cover, author, tags, likes))
+            }
+        }
+    }
+
     fun parseFeed(doc: Document, request: FeedRequest, heading: String): FeedPage {
         val base = ComicUrl.requireParse(doc.location(), SiteId.JMCOMIC)
         val cards = parseCards(doc)
         val isEmptySearch = base.encodedPath.trimEnd('/') == SEARCH_PATH &&
             (cards.isEmpty() || hasEmptySearchMarker(doc))
 
+        val links = doc.select(".pagination a[href], .pagination option[value]").asSequence().map { el ->
+            el.attr(if (el.tagName().equals("option", ignoreCase = true)) "value" else "href")
+        }
+        return assembleFeed(base, request, heading, cards, isEmptySearch, links)
+    }
+
+    private fun assembleFeed(
+        base: ComicUrl, request: FeedRequest, heading: String, cards: List<Card>,
+        isEmptySearch: Boolean, links: Sequence<String>,
+    ): FeedPage {
         val entries = if (isEmptySearch) {
             emptyList()
         } else {
@@ -67,12 +107,11 @@ internal class JmcomicHtmlParser(
         }
 
         val activeFeed = parseFeedLink(base)
-            ?: throw SiteException.ParseError("无法识别禁漫天堂列表地址：${doc.location()}", siteId = SiteId.JMCOMIC)
+            ?: throw SiteException.ParseError("无法识别禁漫天堂列表地址：$base", siteId = SiteId.JMCOMIC)
         val nextPage = if (request.page < Int.MAX_VALUE) request.page + 1 else null
         val hasNext = entries.isNotEmpty() && nextPage != null &&
-            doc.select(".pagination a[href], .pagination option[value]").any { el ->
-                val attr = if (el.tagName().equals("option", ignoreCase = true)) "value" else "href"
-                val target = base.resolve(el.attr(attr)) ?: return@any false
+            links.any { href ->
+                val target = base.resolve(href) ?: return@any false
                 val targetFeed = parseFeedLink(target) ?: return@any false
                 sameJmPaginationFeed(targetFeed, activeFeed.copy(page = nextPage))
             }
@@ -127,6 +166,42 @@ internal class JmcomicHtmlParser(
         }
     }
 
+    data class AlbumFields(
+        val episodes: List<JmcomicSitePlugin.Episode>,
+        val tags: List<TagRef>,
+        val authors: List<AuthorRef>,
+        val characters: List<TagRef>,
+    )
+
+    fun nativeAlbumFields(
+        rows: List<JmcomicSitePlugin.Episode>, tags: List<String>, authors: List<String>, characters: List<String>,
+    ): AlbumFields? = RustParsers.request(378, {
+        int(rows.size)
+        rows.forEach {
+            text(it.id)
+            text(it.title)
+        }
+        strings(tags)
+        strings(authors)
+        strings(characters)
+    }) {
+        fun count(limit: Int) = int().also { require(it in 0..limit) }
+        val episodes = buildList<JmcomicSitePlugin.Episode> {
+            repeat(count(rows.size)) {
+                val id = text().also { require(it.isNotBlank() && it.all(Char::isDigit)) }
+                add(JmcomicSitePlugin.Episode(id, text()))
+            }
+        }
+        val topics = buildList<TagRef> { repeat(count(tags.size)) { add(jmTag(descriptor, text())) } }
+        val artists = buildList<AuthorRef> {
+            repeat(count(authors.size)) { jmAuthor(descriptor, text())?.let(::add) }
+        }
+        val actors = buildList<TagRef> {
+            repeat(count(characters.size)) { add(jmTag(descriptor, text(), namespace = "character", mainTag = "0")) }
+        }
+        AlbumFields(episodes, topics, artists, actors)
+    }
+
     fun parseAlbum(doc: Document, expectedId: String): JmcomicSitePlugin.ParsedAlbum {
         val base = ComicUrl.requireParse(doc.location(), SiteId.JMCOMIC)
         val title = HtmlUrlCleaner.cleanText(doc.selectFirst("#book-name")?.text().orEmpty())
@@ -138,11 +213,25 @@ internal class JmcomicHtmlParser(
             throw SiteException.ParseError("禁漫天堂返回了其他漫画", siteId = SiteId.JMCOMIC)
         }
 
-        val episodes = doc.select("#episode-block .episode a[href]").mapNotNull { anchor ->
+        val episodeRows = doc.select("#episode-block .episode a[href]").mapNotNull { anchor ->
             val chapterId = extractJmChapterId(base, anchor, parseIdentity) ?: return@mapNotNull null
-            val label = HtmlUrlCleaner.cleanText(anchor.text()).ifBlank { "章节 $chapterId" }
-            JmcomicSitePlugin.Episode(chapterId, label)
-        }.distinctBy { it.id }
+            JmcomicSitePlugin.Episode(chapterId, HtmlUrlCleaner.cleanText(anchor.text()))
+        }
+        val tagLinks = doc.select(
+            "span[data-type=tags] a, #intro-block .tag-block a, .tag-block a[href*='/search/photos'], .tags a",
+        )
+        val authorLinks = doc.select("span[data-type=author] a, #intro-block .author-block a")
+        val characterLinks = doc.select("span[data-type=actor] a, span[data-type=works] a")
+        val fields = if (RustParsers.available) {
+            nativeAlbumFields(
+                episodeRows, tagLinks.map { HtmlUrlCleaner.cleanText(it.text()) },
+                authorLinks.map { HtmlUrlCleaner.cleanText(it.text()) },
+                characterLinks.map { HtmlUrlCleaner.cleanText(it.text()) },
+            )
+        } else null
+        val episodes = fields?.episodes ?: episodeRows.distinctBy { it.id }.map {
+            if (it.title.isBlank()) it.copy(title = "章节 ${it.id}") else it
+        }
 
         val readingId = doc.select("a.reading[href]")
             .firstNotNullOfOrNull { extractJmChapterId(base, it, parseIdentity) }
@@ -164,20 +253,10 @@ internal class JmcomicHtmlParser(
             doc.selectFirst("meta[name=description]")?.attr("content").orEmpty(),
         )
 
-        val detailTags = parseJmTagAnchors(
-            descriptor,
-            doc.select(
-                "span[data-type=tags] a, #intro-block .tag-block a, .tag-block a[href*='/search/photos'], .tags a",
-            ),
-        )
-        val detailAuthors = doc.select("span[data-type=author] a, #intro-block .author-block a")
-            .mapNotNull { parseJmAuthorAnchor(descriptor, it) }
-            .distinctBy { it.id }
-        val detailCharacters = parseJmTagAnchors(
-            descriptor,
-            doc.select("span[data-type=actor] a, span[data-type=works] a"),
-            namespace = "character",
-            mainTag = "0",
+        val detailTags = fields?.tags ?: parseJmTagAnchors(descriptor, tagLinks)
+        val detailAuthors = fields?.authors ?: authorLinks.mapNotNull { parseJmAuthorAnchor(descriptor, it) }.distinctBy { it.id }
+        val detailCharacters = fields?.characters ?: parseJmTagAnchors(
+            descriptor, characterLinks, namespace = "character", mainTag = "0",
         )
         val likes = doc.selectFirst("#albim_likes_$expectedId, span[id^=albim_likes_]")
             ?.text()?.let(::parseJmCompactCount)
@@ -188,10 +267,79 @@ internal class JmcomicHtmlParser(
                 .ifBlank { doc.selectFirst("span[itemprop=datePublished]")?.text().orEmpty() },
         ).ifBlank { null }
 
-        val related = parseCards(
+        val recommendations = parseCards(
             doc,
             "#related-block .list-col, .related-albums .list-col, .owl-carousel .list-col, #related_list .list-col",
-        ).filterNot { it.identity.id == expectedId }
+        )
+        return assembleAlbum(
+            expectedIdentity, title, coverUrl, likes, views, dateLabel, readingId, description,
+            AlbumFields(episodes, detailTags, detailAuthors, detailCharacters), recommendations, parseJmComments(doc),
+        )
+    }
+
+    fun nativeAlbum(page: JmPublicPage, expectedId: String): JmcomicSitePlugin.ParsedAlbum? {
+        val base = ComicUrl.requireParse(page.location, SiteId.JMCOMIC)
+        val identity = JmcomicSitePlugin.ResourceIdentity("album", expectedId)
+        if (parseIdentity(base) != identity) return null
+        fun chapter(href: String): String? =
+            base.resolve(href)?.let(parseIdentity)?.takeIf { it.kind == "photo" }?.id
+
+        return RustParsers.request(396, {
+            text(expectedId)
+            text(page.body)
+        }) {
+            val title = text().also { require(it.isNotBlank()) }
+            val description = text()
+            val likes = parseJmCompactCount(text())
+            val views = parseJmCompactCount(text())
+            val date = text().ifBlank { null }
+            var cover = ""
+            repeat(count(12)) {
+                val urls = listOf(text(), text(), text())
+                if (cover.isEmpty()) cover = jmCoverUrl(base, urls, validateMediaUrl)
+            }
+            val episodes = buildList {
+                val seen = hashSetOf<String>()
+                repeat(count(8)) {
+                    val id = chapter(text())
+                    val label = text()
+                    if (id != null && seen.add(id)) {
+                        add(JmcomicSitePlugin.Episode(id, label.ifBlank { "章节 $id" }))
+                    }
+                }
+            }
+            val direct = List(count(4)) { text() }
+            val menu = List(count(4)) { text() }
+            val readingId = direct.firstNotNullOfOrNull(::chapter)
+                ?: episodes.firstOrNull()?.id
+                ?: menu.firstNotNullOfOrNull { chapter(it)?.takeIf { id -> id == expectedId } }
+            val tags = List(count(4)) { jmTag(descriptor, text()) }
+            val authors = List(count(4)) { jmAuthor(descriptor, text()) }.filterNotNull()
+            val characters = List(count(4)) { jmTag(descriptor, text(), namespace = "character", mainTag = "0") }
+            val comments = List(count(16)) { CommentItem(text(), text(), text(), text()) }
+            val related = readCards(base)
+            if (readingId == null) return@request null
+            assembleAlbum(
+                identity, title, cover, likes, views, date, readingId, description,
+                AlbumFields(episodes, tags, authors, characters), related, comments,
+            )
+        }
+    }
+
+    private fun assembleAlbum(
+        expectedIdentity: JmcomicSitePlugin.ResourceIdentity,
+        title: String,
+        coverUrl: String,
+        likes: Long?,
+        views: Long?,
+        dateLabel: String?,
+        readingId: String,
+        description: String,
+        fields: AlbumFields,
+        recommendations: List<Card>,
+        comments: List<CommentItem>,
+    ): JmcomicSitePlugin.ParsedAlbum {
+        val related = recommendations.filterNot { it.identity.id == expectedIdentity.id }
             .map { card ->
                 buildJmMediaItem(
                     identity = card.identity,
@@ -204,26 +352,24 @@ internal class JmcomicHtmlParser(
                 )
             }.distinctBy { it.id }
 
-        val comments = parseJmComments(doc)
-
         return JmcomicSitePlugin.ParsedAlbum(
             item = buildJmMediaItem(
                 identity = expectedIdentity,
                 title = title,
                 coverUrl = coverUrl,
                 canonicalResourceUrl = canonicalResourceUrl,
-                author = detailAuthors.firstOrNull(),
-                tags = detailTags,
+                author = fields.authors.firstOrNull(),
+                tags = fields.tags,
                 likes = likes,
                 views = views,
                 dateLabel = dateLabel,
             ),
             readingId = readingId,
-            episodes = episodes,
+            episodes = fields.episodes,
             description = description,
-            tags = detailTags,
-            authors = detailAuthors,
-            characters = detailCharacters,
+            tags = fields.tags,
+            authors = fields.authors,
+            characters = fields.characters,
             related = related,
             comments = comments,
         )
@@ -250,6 +396,9 @@ internal class JmcomicHtmlParser(
             title = "全部章节",
         )
     }
+
+    fun nativeChapter(page: JmPublicPage, chapterId: String): JmcomicSitePlugin.ParsedChapter? =
+        chapterParser.nativeChapter(page, chapterId)
 
     fun parseChapter(doc: Document, chapterId: String): JmcomicSitePlugin.ParsedChapter =
         chapterParser.parseChapter(doc, chapterId)

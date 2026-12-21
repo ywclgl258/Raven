@@ -18,6 +18,7 @@ internal class GalleryLoadActions(
     val completeSafExport: (PreparedExport, Uri?, Context) -> Unit,
     val handleCommand: suspend (Long, suspend (GalleryDetailEvent.RequestSaveDocument) -> Unit) -> Unit,
     val refreshChapters: () -> Unit,
+    val loadSimilarWorks: suspend () -> Unit,
 )
 
 /** 书签与章节下载。 */
@@ -99,6 +100,7 @@ internal fun galleryDetailActions(viewModel: GalleryDetailViewModel, work: Reade
         },
         handleCommand = viewModel::handleCommand,
         refreshChapters = viewModel::refreshChapters,
+        loadSimilarWorks = viewModel::loadSimilarWorks,
     ),
     chapterActions = GalleryChapterActions(
         deleteBookmark = viewModel::deleteBookmark,

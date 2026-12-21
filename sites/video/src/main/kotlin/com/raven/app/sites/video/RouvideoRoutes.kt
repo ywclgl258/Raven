@@ -13,6 +13,7 @@ import org.jsoup.nodes.Document
  */
 internal object RouvideoRoutes {
     fun resolveFeedUrl(request: FeedRequest, baseUrl: String = RouvideoSitePlugin.BASE_URL): String {
+        VideoFeedRoute.Rouvideo.url(request, baseUrl)?.let { return it }
         val base = baseUrl.trimEnd('/')
         val page = request.page.coerceAtLeast(1)
         fun paged(url: String): String = appendPageQuery(url, page)
@@ -32,6 +33,7 @@ internal object RouvideoRoutes {
             }
         }
         if (category.isNotEmpty()) {
+            if (section == "t") return paged("$base/t/${HtmlUrlCleaner.encodePathSegment(category)}")
             return paged("$base/v?tag=${HtmlUrlCleaner.encodeQueryParam(category)}")
         }
         val path = section.ifBlank { "home" }.trim('/')
@@ -74,11 +76,15 @@ internal object RouvideoRoutes {
 
     fun totalPages(doc: Document, currentPage: Int): Int {
         RouvideoCatalog.pages(doc)?.let { return it.coerceAtLeast(currentPage) }
+        return totalPages(doc.location(), doc.select("a[href*=page=]").eachAttr("abs:href"), currentPage)
+    }
+
+    fun totalPages(location: String, links: List<String>, currentPage: Int): Int {
         val site = RouvideoSitePlugin.DESCRIPTOR
-        val current = site.pageUriOrNull(doc.location()) ?: return currentPage
+        val current = site.pageUriOrNull(location) ?: return currentPage
         val filters = VideoSiteSupport.parseQueryParams(current) - "page"
-        return doc.select("a[href*=page=]").mapNotNull { link ->
-            val uri = site.pageUriOrNull(link.absUrl("href")) ?: return@mapNotNull null
+        return links.mapNotNull { link ->
+            val uri = site.pageUriOrNull(link) ?: return@mapNotNull null
             val params = VideoSiteSupport.parseQueryParams(uri)
             if (uri.rawPath != current.rawPath || params - "page" != filters) return@mapNotNull null
             params["page"]?.singleOrNull()?.toIntOrNull()
@@ -93,11 +99,13 @@ internal object RouvideoRoutes {
     )
 
     fun recognizesPage(html: String): Boolean {
+        VideoSiteParsing.recognizesPage(123, html)?.let { return it }
         if (html.contains("Just a moment", ignoreCase = true) ||
             html.contains("Checking your browser", ignoreCase = true) ||
             html.contains("cf-mitigated", ignoreCase = true)
         ) return false
         return html.contains("href=\"/v/") || html.contains("href='/v/") ||
+            html.contains("href=\"/t/") || html.contains("href='/t/") ||
             html.contains("/s/") || html.contains("/cat") ||
             html.contains("tag=") || html.contains("rou.video/v/") ||
             RouvideoCatalog.recognizes(html) || emptyMarkers.any { html.contains(it, ignoreCase = true) }

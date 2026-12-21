@@ -1,6 +1,7 @@
 package com.raven.app.sites.comic
 
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedSort
@@ -17,11 +18,9 @@ import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.offsetFeedPage
 import com.raven.app.core.sitespi.pageOffset
 import com.raven.app.core.sitespi.safeArray
-import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeString
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -213,7 +212,7 @@ internal object CopyHotApiSupport {
 internal class CopyHotSearchFlow(
     private val pageSize: Int,
     private val api: suspend (String, List<Pair<String, String>>) -> JsonObject,
-    private val parseList: (JsonArray?) -> List<MediaItem>,
+    private val feed: CopyFeedRequest,
 ) {
     private val authorSlugCache = LruCache<String, String>(CACHE_ENTRIES, CACHE_TTL_MS)
     private val tagTextFallback = LruCache<String, Boolean>(CACHE_ENTRIES, CACHE_TTL_MS)
@@ -229,30 +228,27 @@ internal class CopyHotSearchFlow(
         val results = when (scope) {
             SearchScope.AUTHOR -> searchAuthor(query, offset, ordering)
             SearchScope.TAG -> searchTag(query, page, offset, ordering)
-            else -> api("search/comic", textParams(query, offset))
+            else -> feed("search/comic", textParams(query, offset))
         }
-        val items = parseList(results.safeArray("list"))
-        val total = results.safeInt("total") ?: 0
-        val resolvedOffset = results.safeInt("offset")?.toLong() ?: offset
-        return offsetFeedPage(items, page, resolvedOffset, total, query, stopOnEmpty = true)
+        return offsetFeedPage(results.items, page, results.offset?.toLong() ?: offset, results.total ?: 0, query, stopOnEmpty = true)
     }
 
-    private suspend fun searchAuthor(query: String, offset: Long, ordering: String): JsonObject {
+    private suspend fun searchAuthor(query: String, offset: Long, ordering: String): CopyFeedRows {
         resolveAuthorSlug(query)?.let { slug ->
-            return api("comics", filterParams("author", slug, ordering, offset))
+            return feed("comics", filterParams("author", slug, ordering, offset))
         }
-        return api("search/comic", textParams(query, offset, qType = "author"))
+        return feed("search/comic", textParams(query, offset, qType = "author"))
     }
 
-    private suspend fun searchTag(query: String, page: Int, offset: Long, ordering: String): JsonObject {
+    private suspend fun searchTag(query: String, page: Int, offset: Long, ordering: String): CopyFeedRows {
         if (tagTextFallback.get(query) != true) {
             CopyHotApiSupport.resolveThemeSlug(query)?.let { theme ->
-                val themed = api("comics", filterParams("theme", theme, ordering, offset))
-                if (page > 1 || parseList(themed.safeArray("list")).isNotEmpty()) return themed
+                val themed = feed("comics", filterParams("theme", theme, ordering, offset))
+                if (page > 1 || themed.items.isNotEmpty()) return themed
                 tagTextFallback.put(query, true)
             }
         }
-        return api("search/comic", textParams(query, offset))
+        return feed("search/comic", textParams(query, offset))
     }
 
     /**
@@ -288,23 +284,34 @@ internal class CopyHotSearchFlow(
             author.safeString("path_word").takeIf(String::isNotBlank)
         }
 
-    private fun filterParams(key: String, value: String, ordering: String, offset: Long) = listOf(
-        "free_type" to "1",
-        "ordering" to ordering,
-        key to value,
-        "limit" to pageSize.toString(),
-        "offset" to offset.toString(),
-        "platform" to "3",
-    )
+    private fun nativeParams(key: String, value: String, ordering: String, limit: Int, offset: Long) =
+        RustParsers.request(382, {
+            text(key)
+            text(value)
+            text(ordering)
+            int(limit)
+            long(offset)
+        }) { copyCatalogParams() }
 
-    private fun textParams(query: String, offset: Long, qType: String = "", limit: Int = pageSize) = listOf(
-        "platform" to "3",
-        "q" to query,
-        "q_type" to qType,
-        "free_type" to "1",
-        "limit" to limit.toString(),
-        "offset" to offset.toString(),
-    )
+    private fun filterParams(key: String, value: String, ordering: String, offset: Long) =
+        nativeParams(key, value, ordering, pageSize, offset) ?: listOf(
+            "free_type" to "1",
+            "ordering" to ordering,
+            key to value,
+            "limit" to pageSize.toString(),
+            "offset" to offset.toString(),
+            "platform" to "3",
+        )
+
+    private fun textParams(query: String, offset: Long, qType: String = "", limit: Int = pageSize) =
+        nativeParams(if (qType == "author") "q_author" else "q", query, "", limit, offset) ?: listOf(
+            "platform" to "3",
+            "q" to query,
+            "q_type" to qType,
+            "free_type" to "1",
+            "limit" to limit.toString(),
+            "offset" to offset.toString(),
+        )
 
     private companion object {
         private const val AUTHOR_PROBE_LIMIT = 5

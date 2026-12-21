@@ -2,8 +2,10 @@ package com.raven.app.sites.comic
 
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.CopyAppProtocol
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.MirrorLeaseRouter
+import com.raven.app.core.sitespi.copyHostOrder
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 
@@ -21,15 +23,20 @@ internal class CopyHotFallbackStrategy(
     suspend fun request(
         path: String,
         query: List<Pair<String, String>>,
-    ): JsonObject {
+    ): JsonObject = requestDecoded(path, query, decode = CopyResponse::results)
+
+    suspend fun <T> requestDecoded(
+        path: String,
+        query: List<Pair<String, String>>,
+        maxAttempts: Int = MAX_HOT_FALLBACK_ATTEMPTS,
+        decode: (CopyResponse) -> T,
+    ): T {
         val routeKey = httpClient.currentRouteKey(
             CopyHotApiSupport.HOTMANGA_API_HOSTS.map { "https://$it/api/v3/comics" },
         )
-        val preferred = hotFallbackRouter.activeHost(routeKey)
-        val ordered = buildList {
-            if (preferred.isNotBlank()) add(preferred)
-            CopyHotApiSupport.HOTMANGA_API_HOSTS.forEach { if (it !in this) add(it) }
-        }.take(MAX_HOT_FALLBACK_ATTEMPTS)
+        val ordered = hotFallbackRouter.copyHostOrder(
+            routeKey, CopyHotApiSupport.HOTMANGA_API_HOSTS, minOf(maxAttempts, MAX_HOT_FALLBACK_ATTEMPTS),
+        )
 
         val headers = CopyHotApiSupport.buildHotmangaHeaders()
         var lastError: Throwable? = null
@@ -40,13 +47,16 @@ internal class CopyHotFallbackStrategy(
                     path = path,
                     query = query,
                     headers = headers,
+                    decode = decode,
                 )
                 hotFallbackRouter.reportHostSuccess(host, routeKey)
                 return results
             } catch (ce: CancellationException) {
                 throw ce
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
+                if (error is SiteException.Cancelled) throw error
                 hotFallbackRouter.reportHostFailure(host, routeKey, error)
+                if (CopyAppProtocol.repeatedInvalidResponse(lastError, error)) throw error
                 lastError = error
             }
         }

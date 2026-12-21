@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
@@ -19,6 +20,13 @@ internal fun buildDirectoryUrl(
     page: Int,
     query: String?,
 ): String? {
+    RustParsers.request(232, {
+        text(section)
+        int(page)
+        text(query.orEmpty())
+    }) {
+        text().also { require(it.isEmpty() || it.startsWith("/en/")) }
+    }?.let { return it.takeIf(String::isNotEmpty)?.let { path -> baseUrl + path } }
     val trimmedSection = section.trim()
     val requestedPage = page.toLong().coerceAtLeast(1L)
     if (trimmedSection.startsWith("series:") || trimmedSection.startsWith("parody:")) {
@@ -126,4 +134,55 @@ internal fun parseDirectoryDocument(
             itemCount = itemCount,
         )
     }.distinctBy { it.kind to it.id }
+}
+
+internal data class EpicDirectory(
+    val entries: List<DirectoryEntry>,
+    val totalPages: Int?,
+    val explicitlyEmpty: Boolean = false,
+)
+
+internal fun GalleryHttpPage.rustDirectory(descriptor: SiteDescriptor): EpicDirectory? {
+    if (descriptor.id != GALLERY_EPIC_DESCRIPTOR.id || !RustParsers.available) return null
+    val base = location.ifBlank { descriptor.baseUrl }
+    val path = GalleryUrlUtils.parseUri(base)?.rawPath.orEmpty()
+    val (scope, route) = when {
+        path.startsWith("/en/parodies") -> SearchScope.TAG to GALLERY_EPIC_PARODY_LINK_REGEX
+        path.startsWith("/en/parody/") || path.startsWith("/en/characters") ->
+            SearchScope.CHARACTER to GALLERY_EPIC_CHARACTER_LINK_REGEX
+        else -> SearchScope.AUTHOR to GALLERY_EPIC_COSER_LINK_REGEX
+    }
+    return RustParsers.request(233, {
+        text(path)
+        text(html)
+    }) {
+        val header = int()
+        val empty = header == EMPTY_GALLERY_LISTING
+        val size = if (empty) count(4) else header
+        require(size in 0..80_000)
+        val nav = List(size) { text() }
+        require(!empty || !hasRemaining())
+        val entries = buildList {
+            while (hasRemaining()) {
+                val href = text()
+                val title = GalleryUrlUtils.cleanHtmlText(text())
+                val count = int().takeIf { it > 0 }
+                val cover = imageSources(base).firstOrNull { !GalleryUrlUtils.isLikelyAdOrIconUrl(it) }.orEmpty()
+                val url = GalleryUrlUtils.resolveAbsoluteUrl(href, base) ?: continue
+                val uri = GalleryUrlUtils.parseUri(url) ?: continue
+                if (!uri.scheme.equals("https", true) || !descriptor.matchesHost(uri.host.orEmpty().lowercase())) continue
+                val raw = route.matchEntire(uri.rawPath.orEmpty())?.groupValues?.get(1) ?: continue
+                val id = if (scope == SearchScope.TAG) "series:$raw" else raw
+                if (title.isBlank()) continue
+                add(
+                    DirectoryEntry(
+                        descriptor.id, id, title, url, scope,
+                        subtitle = count?.let { "$it 套图集" }.orEmpty(),
+                        coverUrl = cover, itemCount = count,
+                    ),
+                )
+            }
+        }.distinctBy { it.kind to it.id }
+        EpicDirectory(entries, epicDirectoryTotalPages(base, nav), empty)
+    }
 }

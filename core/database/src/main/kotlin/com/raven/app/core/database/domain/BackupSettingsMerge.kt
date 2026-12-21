@@ -1,6 +1,7 @@
 package com.raven.app.core.database.domain
 
 import com.raven.app.core.common.ChineseScriptNormalizer
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.domain.BackupMerger.MAX_BLOCKED_PER_SITE
@@ -29,33 +30,56 @@ internal fun mergePortableSettings(local: Map<String, String>, incoming: Map<Str
 internal fun mergePlaybackPreferences(
     local: List<PlaybackPreferences>,
     incoming: List<PlaybackPreferences>,
-): List<PlaybackPreferences> = (local.asSequence() + incoming.asSequence())
-    .map { it.sanitized() }
-    .associateBy { it.siteId?.value ?: "*" }
-    .values.toList()
+): List<PlaybackPreferences> =
+    preferenceOverrides(local + incoming) { it.siteId?.value ?: "*" }.map { it.sanitized() }
 
 internal fun mergeReaderPreferences(local: List<ReaderPreferences>, incoming: List<ReaderPreferences>): List<ReaderPreferences> =
-    (local.asSequence() + incoming.asSequence())
-        .map { it.sanitized() }
-        .associateBy { "${it.siteId?.value ?: "*"}:${it.mediaId.orEmpty()}" }
-        .values.toList()
+    preferenceOverrides(local + incoming) {
+        "${it.siteId?.value ?: "*"}:${it.mediaId?.takeIf(String::isNotBlank).orEmpty()}"
+    }.map { it.sanitized() }
+
+private fun <T> preferenceOverrides(rows: List<T>, key: (T) -> String): List<T> {
+    if (rows.size < 2) return rows
+    return RustParsers.request(407, {
+        val keys = BackupKeys<String>()
+        int(rows.size)
+        rows.forEach { int(keys[key(it)]) }
+    }) { indices(rows.size).map(rows::get) } ?: rows.associateBy(key).values.toList()
+}
 
 private val legacyBlockedTermWhitespace = Regex("\\s+")
 
 internal fun mergeBlockedTerms(local: List<BlockedTerm>, incoming: List<BlockedTerm>): List<BlockedTerm> {
-    val byKey = linkedMapOf<String, BlockedTerm>()
-    fun accept(entry: BlockedTerm) {
+    val rows = (local.asSequence() + incoming.asSequence()).mapNotNull { entry ->
         val normalized = ChineseScriptNormalizer.toSimplified(entry.term.trim())
             .replace(legacyBlockedTermWhitespace, " ")
             .lowercase()
-        if (normalized.isEmpty()) return
-        val key = "${entry.siteId.value}:$normalized"
+        if (normalized.isEmpty()) null else entry.copy(term = normalized)
+    }.toList()
+    if (rows.isEmpty()) return emptyList()
+    RustParsers.request(69, {
+        val keys = BackupKeys<String>()
+        val sites = rows.map { it.siteId.value }.distinct().sorted().withIndex().associate { it.value to it.index }
+        int(MAX_BLOCKED_PER_SITE)
+        int(0)
+        int(rows.size)
+        rows.forEach { row ->
+            int(keys["${row.siteId.value}:${row.term}"])
+            int(sites.getValue(row.siteId.value))
+            long(row.createdAt)
+        }
+    }) {
+        buildList {
+            while (hasRemaining()) add(source(rows).copy(createdAt = long()))
+        }
+    }?.let { return it }
+    val byKey = linkedMapOf<String, BlockedTerm>()
+    rows.forEach { entry ->
+        val key = "${entry.siteId.value}:${entry.term}"
         val prev = byKey[key]
-        byKey[key] = if (prev == null) entry.copy(term = normalized)
+        byKey[key] = if (prev == null) entry
         else prev.copy(createdAt = minPositive(prev.createdAt, entry.createdAt))
     }
-    local.forEach(::accept)
-    incoming.forEach(::accept)
     return byKey.values
         .groupBy { it.siteId }
         .values
@@ -67,14 +91,13 @@ internal fun mergeCustomTagTranslations(
     local: List<TagTranslationEntry>,
     incoming: List<TagTranslationEntry>,
 ): List<TagTranslationEntry> {
-    val byKey = linkedMapOf<Pair<String, String>, TagTranslationEntry>()
-    fun accept(entry: TagTranslationEntry, preferOnTie: Boolean) {
+    fun normalize(entry: TagTranslationEntry): TagTranslationEntry? {
         val (embeddedNs, barePart) = TagDictionary.splitNamespace(entry.rawSlug)
         val slug = TagDictionary.normalizeBareSlug(barePart)
         val ns = TagDictionary.normalizeNamespace(entry.namespace).ifEmpty { embeddedNs }
         val zh = entry.chineseName.trim()
-        if (slug.isEmpty() || zh.isEmpty()) return
-        val normalized = entry.copy(
+        if (slug.isEmpty() || zh.isEmpty()) return null
+        return entry.copy(
             namespace = ns,
             rawSlug = slug,
             chineseName = zh,
@@ -82,15 +105,31 @@ internal fun mergeCustomTagTranslations(
             source = TagTranslationSource.USER_CUSTOM,
             updatedAt = entry.updatedAt.coerceAtLeast(0L),
         )
-        val key = ns to slug
-        val prev = byKey[key]
-        if (prev == null || normalized.updatedAt.isNewerThan(prev.updatedAt, preferOnTie)) {
-            byKey[key] = normalized
-        }
     }
-    local.forEach { accept(it, preferOnTie = false) }
-    incoming.forEach { accept(it, preferOnTie = true) }
-    val merged = byKey.values.sortedWith(
+    val first = local.mapNotNull(::normalize)
+    val rows = first + incoming.mapNotNull(::normalize)
+    if (rows.isEmpty()) return emptyList()
+    val winners = RustParsers.request(403, {
+        val keys = BackupKeys<Pair<String, String>>()
+        int(rows.size)
+        int(first.size)
+        int(rows.size)
+        rows.forEach { entry ->
+            int(keys[entry.namespace to entry.rawSlug])
+            long(entry.updatedAt)
+        }
+    }) { indices(rows.size).map(rows::get) } ?: run {
+        val byKey = linkedMapOf<Pair<String, String>, TagTranslationEntry>()
+        rows.forEachIndexed { index, entry ->
+            val key = entry.namespace to entry.rawSlug
+            val prev = byKey[key]
+            if (prev == null || entry.updatedAt.isNewerThan(prev.updatedAt, index >= first.size)) {
+                byKey[key] = entry
+            }
+        }
+        byKey.values
+    }
+    val merged = winners.sortedWith(
         compareByDescending<TagTranslationEntry> { it.updatedAt }
             .thenBy { it.namespace }
             .thenBy { it.rawSlug },

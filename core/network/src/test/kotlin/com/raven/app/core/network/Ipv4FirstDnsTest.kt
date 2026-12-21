@@ -21,6 +21,53 @@ import org.junit.Test
 class Ipv4FirstDnsTest {
 
     @Test
+    fun routeChangeDoesNotJoinOrCacheAnOldLookup() {
+        val old = InetAddress.getByAddress(byteArrayOf(1, 1, 1, 1))
+        val fresh = InetAddress.getByAddress(byteArrayOf(2, 2, 2, 2))
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val calls = AtomicInteger()
+        val dns = Ipv4FirstDns(Dns {
+            if (calls.incrementAndGet() == 1) {
+                entered.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                listOf(old)
+            } else listOf(fresh)
+        })
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val first = executor.submit<List<InetAddress>> { dns.lookup("route.example") }
+            assertTrue(entered.await(3, TimeUnit.SECONDS))
+            dns.invalidateAll()
+            assertEquals(listOf(fresh), dns.lookup("route.example"))
+            release.countDown()
+            assertEquals(listOf(old), first.get(3, TimeUnit.SECONDS))
+            assertEquals(listOf(fresh), dns.lookup("route.example"))
+            assertEquals(2, calls.get())
+        } finally {
+            release.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun singleEntryCacheIsBoundedAndNeverServesARecordFromTheFuture() {
+        val now = AtomicLong(100)
+        val calls = AtomicInteger()
+        val dns = Ipv4FirstDns(
+            delegate = Dns { calls.incrementAndGet(); listOf(InetAddress.getLoopbackAddress()) },
+            ttlMs = 10, maxEntries = 1, clockMs = now::get,
+        )
+        dns.lookup("one.example")
+        dns.lookup("two.example")
+        assertEquals(1, dns.cachedHostCount)
+        dns.lookup("two.example")
+        now.set(99)
+        dns.lookup("two.example")
+        assertEquals(3, calls.get())
+    }
+
+    @Test
     fun `orders IPv4 ahead of IPv6 and serves positive hits from TTL cache until invalidated`() {
         val now = AtomicLong(1_000L)
         val lookups = AtomicInteger(0)

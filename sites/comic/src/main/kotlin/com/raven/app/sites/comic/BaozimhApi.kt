@@ -10,12 +10,10 @@ import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import org.jsoup.Jsoup
 
 internal suspend fun BaozimhSitePlugin.loadNewReleasesFeed(): FeedPage = withMirror { host ->
     val html = executeTextChecked("https://$host/list/new", host, SiteRequestKind.PAGE)
-    val doc = Jsoup.parse(html, "https://$host")
-    val items = parser.parseCardElements(doc, host)
+    val items = parser.parseCardElements(html, host)
     if (items.isEmpty()) {
         throw SiteException.ParseError("包子漫畫最新上架列表为空", siteId = SiteId.BAOZIMH)
     }
@@ -24,8 +22,7 @@ internal suspend fun BaozimhSitePlugin.loadNewReleasesFeed(): FeedPage = withMir
 
 internal suspend fun BaozimhSitePlugin.loadCategoryList(slug: String): FeedPage = withMirror { host ->
     val html = executeTextChecked("https://$host/list/$slug", host, SiteRequestKind.PAGE)
-    val doc = Jsoup.parse(html, "https://$host")
-    val items = parser.parseCardElements(doc, host)
+    val items = parser.parseCardElements(html, host)
     FeedPage(
         items = items,
         hasMore = false,
@@ -39,8 +36,7 @@ internal suspend fun BaozimhSitePlugin.searchComics(query: String): FeedPage = w
         .addQueryParameter("q", query)
         .toString()
     val html = executeTextChecked(url, host, SiteRequestKind.PAGE)
-    val doc = Jsoup.parse(html, "https://$host")
-    val items = parser.parseCardElements(doc, host)
+    val items = parser.parseCardElements(html, host)
     FeedPage(items = items, hasMore = false, nextPage = null, title = query)
 }
 
@@ -52,12 +48,7 @@ internal suspend fun BaozimhSitePlugin.fetchComicDetail(
         withMirror { host ->
             val url = "https://$host/comic/$comicId"
             val html = executeTextChecked(url, host, SiteRequestKind.PAGE)
-            val doc = Jsoup.parse(html, url)
-            val detail = parser.parseComicDetail(doc, comicId, host)
-            if (detail.chapters.isEmpty() && doc.selectFirst(".empty_chapters_tips") == null) {
-                throw SiteException.ParseError("未能识别章节目录，请刷新作品详情", siteId = SiteId.BAOZIMH)
-            }
-            detail
+            parser.parseComicDetail(html, comicId, host)
         }
     }
 }

@@ -226,7 +226,7 @@ class NovelBatch4BTest {
 
         http.response = SiteHttpResponse(403, "", body = "<html>Just a moment...</html>".toByteArray())
         var error = runCatching { plugin.feedSource.loadFeed(request) }.exceptionOrNull()
-        assertTrue(error is SiteException.Forbidden && (error as SiteException.Forbidden).isChallenge)
+        assertTrue(error is SiteException.Forbidden && error.isChallenge)
 
         http.response = SiteHttpResponse(404, "", body = "missing".toByteArray())
         error = runCatching { plugin.feedSource.loadFeed(request) }.exceptionOrNull()
@@ -242,7 +242,7 @@ class NovelBatch4BTest {
 
         http.response = SiteHttpResponse(200, "", body = "<html>Checking your browser...</html>".toByteArray())
         error = runCatching { plugin.feedSource.loadFeed(request) }.exceptionOrNull()
-        assertTrue(error is SiteException.Forbidden && (error as SiteException.Forbidden).isChallenge)
+        assertTrue(error is SiteException.Forbidden && error.isChallenge)
 
         http.response = SiteHttpResponse(
             200,
@@ -251,7 +251,7 @@ class NovelBatch4BTest {
             body = linovelibCard(1).toByteArray(),
         )
         error = runCatching { plugin.feedSource.loadFeed(request) }.exceptionOrNull()
-        assertTrue(error is SiteException.Forbidden && (error as SiteException.Forbidden).isChallenge)
+        assertTrue(error is SiteException.Forbidden && error.isChallenge)
     }
 
     @Test

@@ -2,12 +2,17 @@ package com.raven.app.core.database.dao
 
 import androidx.room.ColumnInfo
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Query
+import androidx.room.RawQuery
 import androidx.room.Transaction
+import androidx.sqlite.db.SimpleSQLiteQuery
+import androidx.sqlite.db.SupportSQLiteQuery
+import com.raven.app.core.common.RustParsers
+import com.raven.app.core.database.Select
 import com.raven.app.core.database.entity.SmartShelfEntity
-import com.raven.app.core.database.mapper.toDomain
+import com.raven.app.core.database.visibleSmartShelves
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.SmartShelf
 
 /** Room projection. The row ID orders records and distinguishes entries for the same work. */
 data class LibrarySearchRow(
@@ -25,6 +30,24 @@ data class LibrarySearchRow(
 )
 
 @Dao
+abstract class RoomLibraryFtsDao : LibraryFtsDao() {
+    @RawQuery
+    internal abstract suspend fun searchCandidates(query: SupportSQLiteQuery): List<LibrarySearchCandidate>
+
+    @RawQuery
+    internal abstract suspend fun searchRows(query: SupportSQLiteQuery): List<LibrarySearchRow>
+
+    @RawQuery
+    internal abstract suspend fun smartShelves(query: SupportSQLiteQuery): List<SmartShelfEntity>
+}
+
+internal data class LibrarySearchCandidate(
+    @Embedded val hit: LibrarySearchRow,
+    @ColumnInfo(name = "shelf_site") val shelfSite: String?,
+    @ColumnInfo(name = "shelf_filter") val shelfFilter: String?,
+)
+
+@Dao
 abstract class LibraryFtsDao {
     /** Searches literal user text. Prefix matches come first, then literal infix matches. */
     @Transaction
@@ -36,19 +59,38 @@ abstract class LibraryFtsDao {
     ): List<LibrarySearchRow> {
         if (limit <= 0) return emptyList()
         val fragment = query.trim().take(256)
-        val matchQuery = libraryPrefixQuery(fragment) ?: return emptyList()
-        val boundedLimit = limit.coerceAtMost(200)
+        val (matchQuery, boundedLimit) = RustParsers.request(51, {
+            text(fragment)
+            int(limit)
+        }) {
+            text() to int().also { require(it in 1..minOf(limit, 200)) }
+        } ?: (libraryPrefixQuery(fragment).orEmpty() to limit.coerceAtMost(200))
+        if (matchQuery.isEmpty()) return emptyList()
         val hiddenSiteIds = if (revealPrivate) emptySet() else hiddenSites.mapTo(hashSetOf(), SiteId::of)
-        val prefix = collectVisibleHits(boundedLimit, hiddenSiteIds) { maxRowId, batchSize ->
-            searchPrefix(matchQuery, maxRowId, batchSize, hiddenSites, revealPrivate)
+        suspend fun page(term: String, excluded: List<Long>?, size: Int): List<LibrarySearchRow> {
+            val sql = nativeLibraryPage(excluded?.size, hiddenSites.size)
+            return collectVisibleHits(size, hiddenSiteIds) { maxRowId, batchSize ->
+                if (this is RoomLibraryFtsDao && sql != null) {
+                    val args = buildList<Any> {
+                        addAll(excluded.orEmpty())
+                        add(term)
+                        add(maxRowId)
+                        add(revealPrivate)
+                        addAll(hiddenSites)
+                        add(batchSize)
+                    }
+                    searchRows(SimpleSQLiteQuery(sql, args.toTypedArray()))
+                } else if (excluded == null) {
+                    searchPrefix(term, maxRowId, batchSize, hiddenSites, revealPrivate)
+                } else {
+                    searchInfix(term, excluded, maxRowId, batchSize, hiddenSites, revealPrivate)
+                }
+            }
         }
+        val prefix = page(matchQuery, null, boundedLimit)
         val remaining = boundedLimit - prefix.size
         if (remaining == 0) return prefix
-
-        val excluded = prefix.map(LibrarySearchRow::rowId)
-        return prefix + collectVisibleHits(remaining, hiddenSiteIds) { maxRowId, batchSize ->
-            searchInfix(fragment, excluded, maxRowId, batchSize, hiddenSites, revealPrivate)
-        }
+        return prefix + page(fragment, prefix.map(LibrarySearchRow::rowId), remaining)
     }
 
     // Page through candidates because multi-site smart-shelf visibility requires decoding the filter.
@@ -85,12 +127,14 @@ abstract class LibraryFtsDao {
             .distinct()
             .toList()
         if (smartShelfIds.isEmpty()) return hits
-        val shelvesById = loadSmartShelvesByIds(smartShelfIds).associateBy { it.id }
-        return hits.filter { hit ->
-            if (hit.source != "smart_shelves") return@filter true
-            val entity = shelvesById[hit.targetId] ?: return@filter false
-            isSmartShelfVisibleForHiddenSites(entity.toDomain(), hiddenSiteIds)
+        val sql = Select.SmartShelvesByIds.sql(smartShelfIds.size)
+        val shelves = if (this is RoomLibraryFtsDao && sql != null) {
+            smartShelves(SimpleSQLiteQuery(sql, smartShelfIds.toTypedArray()))
+        } else {
+            loadSmartShelvesByIds(smartShelfIds)
         }
+        val visibleIds = shelves.visibleSmartShelves(hiddenSiteIds).mapTo(hashSetOf()) { it.id }
+        return hits.filter { it.source != "smart_shelves" || it.targetId in visibleIds }
     }
 
     @Query("SELECT * FROM smart_shelves WHERE id IN (:ids)")
@@ -116,14 +160,15 @@ abstract class LibraryFtsDao {
     ): List<LibrarySearchRow>
 }
 
-internal fun isSmartShelfVisibleForHiddenSites(
-    shelf: SmartShelf,
-    hiddenSiteIds: Set<SiteId>,
-): Boolean {
-    if (hiddenSiteIds.isEmpty()) return true
-    val singleSite = shelf.siteIdFilter
-    if (singleSite != null && singleSite in hiddenSiteIds) return false
-    return shelf.filterSpec.siteIds.none { raw -> SiteId.of(raw) in hiddenSiteIds }
+/** Rust builds the full query. User text and private identifiers are bound on the Room connection. */
+internal fun nativeLibraryPage(excluded: Int?, hidden: Int): String? = RustParsers.request(503, {
+    int(excluded ?: -1)
+    int(hidden)
+}) {
+    val sql = text()
+    require(sql.startsWith("WITH hidden_members AS (") && sql.endsWith("ORDER BY rowid DESC LIMIT ?"))
+    require(sql.count { it == '?' } == 4 + (excluded ?: 0) + hidden)
+    sql
 }
 
 // Keep query syntax separate from user text. CJK words can also match within a token via infix search.

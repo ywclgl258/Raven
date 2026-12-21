@@ -1,12 +1,16 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.common.MediaDateParser
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.VideoCardFields
 import java.net.URI
 import kotlin.math.roundToLong
 
 internal object VideoSiteParsing {
+    fun recognizesPage(operation: Int, html: String): Boolean? =
+        RustParsers.parseText(operation, html) { int().also { require(it in 0..1) } == 1 }
+
     private val colonDurationRegex = Regex("^(\\d+):(\\d{2})(?::(\\d{2}))?$")
     private val chineseDurationRegex = Regex("^(?:(\\d+)\\s*(?:小時|小时|時|时))?(?:(\\d+)\\s*分)?(?:(\\d+)\\s*秒)?$")
     private val isoDurationRegex = Regex("^PT(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?$", RegexOption.IGNORE_CASE)
@@ -41,6 +45,7 @@ internal object VideoSiteParsing {
     fun parseDurationSeconds(raw: String?): Int? {
         val text = HtmlUrlCleaner.cleanText(raw.orEmpty())
         if (text.isEmpty()) return null
+        RustParsers.parseText(100, text) { int() }?.let { seconds -> return seconds.takeIf { it > 0 } }
 
         colonDurationRegex.matchEntire(text)?.let { match ->
             val a = match.groupValues[1].toIntOrNull() ?: return null
@@ -76,6 +81,7 @@ internal object VideoSiteParsing {
     fun parseCount(raw: String?): Long? {
         val text = HtmlUrlCleaner.cleanText(raw.orEmpty())
         if (text.isEmpty()) return null
+        RustParsers.parseText(101, text) { long() }?.let { views -> return views.takeIf { it >= 0 } }
         val match = countNumberRegex.find(text) ?: return null
         val base = match.groupValues[1].replace(",", "").toDoubleOrNull() ?: return null
         val suffix = match.groupValues[2]
@@ -95,6 +101,9 @@ internal object VideoSiteParsing {
     fun parseRatingStars(raw: String?): Float? {
         val text = HtmlUrlCleaner.cleanText(raw.orEmpty())
         if (text.isEmpty()) return null
+        RustParsers.parseText(102, text) { Float.fromBits(int()) }?.let { stars ->
+            return stars.takeIf { it in 0f..5f }
+        }
         val match = ratingRegex.matchEntire(text) ?: return null
         val value = match.groupValues[1].toFloatOrNull() ?: return null
         val unit = match.groupValues[2]
@@ -110,6 +119,7 @@ internal object VideoSiteParsing {
     fun parseStreamHeightFromFilename(rawFilename: String): Int {
         val clean = rawFilename.substringBefore('?').substringBefore('#').trim()
         if (clean.isEmpty()) return 0
+        RustParsers.parseText(103, clean) { int() }?.let { return it }
         if (fourKRegex.containsMatchIn(clean)) return 2160
         if (twoKRegex.containsMatchIn(clean)) return 1440
         explicitHeightRegex.find(clean)?.groupValues?.get(1)?.toIntOrNull()
@@ -130,6 +140,7 @@ internal object VideoSiteParsing {
     fun parseStreamHeight(label: String): Int {
         val text = label.trim()
         if (text.isEmpty()) return 0
+        if ('?' !in text && '#' !in text) RustParsers.parseText(104, text) { int() }?.let { return it }
         parseStreamHeightFromFilename(text).takeIf { it > 0 }?.let { return it }
         return heightRegex.find(text)?.groupValues?.get(1)?.toIntOrNull()
             ?.takeIf { it in 144..4320 } ?: 0

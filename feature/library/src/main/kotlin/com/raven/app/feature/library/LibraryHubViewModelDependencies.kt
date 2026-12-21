@@ -11,12 +11,7 @@ import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.sitespi.SiteRegistry
 
-/**
- * [LibraryHubViewModel] 的全部依赖。
- *
- * 依赖数量超过仓库「构造器参数 ≤ 12」红线，因此收敛进一个 `data class`：
- * `data class` 的构造器被红线脚本显式豁免，构造点（Koin、测试）只需改动调用方式。
- */
+/** [LibraryHubViewModel] 的依赖集合。 */
 data class LibraryHubViewModelDependencies(
     val shelfRepository: ShelfRepository,
     val historyRepository: HistoryRepository,

@@ -1,5 +1,6 @@
 package com.raven.app.sites.audio
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.SiteHttpMethod
@@ -18,116 +19,72 @@ private const val EMPTY_SEARCH_RESPONSE: String = """{"works":[],"pagination":{"
 
 // ---- transport ----
 
-internal suspend fun Asmr100SitePlugin.getApiJson(url: String): String {
-    var lastError: SiteException? = null
-    for (host in orderedApiBases()) {
-        val target = if (host == Asmr100SitePlugin.API_BASE) {
-            url
-        } else {
-            url.replaceFirst(Asmr100SitePlugin.API_BASE, host)
-        }
-        try {
-            val response = http.execute(
-                SiteHttpRequest(
-                    url = target,
-                    siteId = Asmr100SitePlugin.SITE_ID,
-                    method = SiteHttpMethod.GET,
-                    kind = SiteRequestKind.API,
-                    allowCache = true,
-                ),
-            )
-            if (response.isSuccessful) {
-                val text = response.bodyText()
-                if (Asmr100SitePlugin.looksLikeJson(text)) {
-                    preferredApiBase = host
-                    return text
-                }
-                RavenLog.w(
-                    "Asmr100",
-                    "non-JSON API response from $target: ${text.take(160)}",
-                )
-                lastError = SiteException.ParseError(
-                    "音声 API 节点 $host 返回了非 JSON 内容",
-                    siteId = Asmr100SitePlugin.SITE_ID,
-                )
-                continue
-            }
-            lastError = this.toSiteException(response)
-            if (response.code == 401 || response.code == 404) throw lastError
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (se: SiteException) {
-            if (se is SiteException.NotFound || se is SiteException.AuthRequired) throw se
-            lastError = se
-        } catch (io: IOException) {
-            lastError = SiteException.Network(
-                "音声 API 请求失败：${io.message.orEmpty()}",
-                siteId = Asmr100SitePlugin.SITE_ID,
-                cause = io,
-            )
-        }
+internal suspend fun Asmr100SitePlugin.getApiJson(url: String): String =
+    requestJson(url, body = null, allowCache = true)
+
+internal suspend fun Asmr100SitePlugin.postApiJson(path: String, body: String, allowCache: Boolean): String =
+    requestJson(path, body.encodeToByteArray(), allowCache)
+
+private fun nextOrigin(preferred: Int, attempt: Int, search: Boolean, error: SiteException?): Int {
+    val count = Asmr100Constants.API_BASE_CANDIDATES.size
+    return RustParsers.request(34, {
+        int(count)
+        int(preferred)
+        int(attempt)
+        flag(search)
+        int(when (error) {
+            is SiteException.AuthRequired -> 401
+            is SiteException.NotFound -> 404
+            else -> 0
+        })
+    }) {
+        int().also { require(it in -2 until count) }
+    } ?: when {
+        error is SiteException.AuthRequired || (error is SiteException.NotFound && !search) -> -1
+        attempt == count -> if (error is SiteException.NotFound && search) -2 else -1
+        attempt == 0 -> preferred
+        attempt <= preferred -> attempt - 1
+        else -> attempt
     }
-    throw lastError ?: SiteException.Network("音声 API 全部节点不可用", siteId = Asmr100SitePlugin.SITE_ID)
 }
 
-internal suspend fun Asmr100SitePlugin.postApiJson(
-    path: String,
-    body: String,
-    allowCache: Boolean,
-): String {
+private suspend fun Asmr100SitePlugin.requestJson(target: String, body: ByteArray?, allowCache: Boolean): String {
+    val hosts = Asmr100Constants.API_BASE_CANDIDATES
+    val preferred = hosts.indexOf(preferredApiBase).coerceAtLeast(0)
+    val search = body != null && target == "/api/search/"
+    val template = SiteHttpRequest(
+        url = if (body == null) target else Asmr100Constants.API_BASE + target,
+        siteId = id, kind = SiteRequestKind.API, allowCache = allowCache,
+        method = if (body == null) SiteHttpMethod.GET else SiteHttpMethod.POST,
+        headers = if (body == null) emptyMap() else mapOf("Content-Type" to "application/json"),
+        body = body,
+    )
     var lastError: SiteException? = null
-    val isSearch = path == "/api/search/"
-    for (host in orderedApiBases()) {
-        try {
-            val response = http.execute(
-                SiteHttpRequest(
-                    url = "$host$path",
-                    siteId = Asmr100SitePlugin.SITE_ID,
-                    method = SiteHttpMethod.POST,
-                    kind = SiteRequestKind.API,
-                    headers = mapOf("Content-Type" to "application/json"),
-                    body = body.encodeToByteArray(),
-                    allowCache = allowCache,
-                ),
-            )
+    for (attempt in 0..hosts.size) {
+        val index = nextOrigin(preferred, attempt, search, lastError)
+        if (index == -2 && search && lastError is SiteException.NotFound) return EMPTY_SEARCH_RESPONSE
+        val host = hosts.getOrNull(index) ?: break
+        val url = template.url.replaceFirst(Asmr100Constants.API_BASE, host)
+        lastError = try {
+            val response = http.execute(template.copy(url = url))
             if (response.isSuccessful) {
                 val text = response.bodyText()
                 if (Asmr100SitePlugin.looksLikeJson(text)) {
                     preferredApiBase = host
                     return text
                 }
-                RavenLog.w(
-                    "Asmr100",
-                    "non-JSON POST response from $host$path: ${text.take(160)}",
-                )
-                lastError = SiteException.ParseError(
-                    "音声 API 节点 $host 返回了非 JSON 内容",
-                    siteId = Asmr100SitePlugin.SITE_ID,
-                )
-                continue
-            }
-            lastError = this.toSiteException(response)
-            if (response.code == 401) throw lastError
-            if (response.code == 404) {
-                if (isSearch) continue
-                throw lastError
-            }
+                RavenLog.w("Asmr100", "non-JSON API response from $host")
+                SiteException.ParseError("音声 API 节点 $host 返回了非 JSON 内容", siteId = id)
+            } else toSiteException(response)
         } catch (ce: CancellationException) {
             throw ce
         } catch (se: SiteException) {
-            if (se is SiteException.AuthRequired) throw se
-            if (se is SiteException.NotFound && !isSearch) throw se
-            lastError = se
+            se
         } catch (io: IOException) {
-            lastError = SiteException.Network(
-                "音声 API 请求失败：${io.message.orEmpty()}",
-                siteId = Asmr100SitePlugin.SITE_ID,
-                cause = io,
-            )
+            SiteException.Network("音声 API 请求失败：${io.message.orEmpty()}", siteId = id, cause = io)
         }
     }
-    if (isSearch && lastError is SiteException.NotFound) return EMPTY_SEARCH_RESPONSE
-    throw lastError ?: SiteException.Network("音声 API 全部节点不可用", siteId = Asmr100SitePlugin.SITE_ID)
+    throw lastError ?: SiteException.Network("音声 API 全部节点不可用", siteId = id)
 }
 
 internal fun Asmr100SitePlugin.toSiteException(response: SiteHttpResponse): SiteException = when (response.code) {
@@ -157,7 +114,7 @@ internal fun Asmr100SitePlugin.parseJsonObject(text: String): JsonObject =
     try {
         Json.parseToJsonElement(text).jsonObject
     } catch (error: IllegalArgumentException) {
-        RavenLog.w("Asmr100", "invalid JSON object payload: ${text.take(300)}")
+        RavenLog.w("Asmr100", "invalid JSON object, length=${text.length}")
         throw SiteException.ParseError("音声 API 响应不是合法 JSON", siteId = Asmr100SitePlugin.SITE_ID, cause = error)
     }
 
@@ -165,7 +122,7 @@ internal fun Asmr100SitePlugin.parseJsonArray(text: String): JsonArray =
     try {
         Json.parseToJsonElement(text).jsonArray
     } catch (error: IllegalArgumentException) {
-        RavenLog.w("Asmr100", "invalid JSON array payload: ${text.take(300)}")
+        RavenLog.w("Asmr100", "invalid JSON array, length=${text.length}")
         throw SiteException.ParseError(
             "音声目录 API 响应不是合法 JSON 数组",
             siteId = Asmr100SitePlugin.SITE_ID,
@@ -182,6 +139,6 @@ internal fun Asmr100SitePlugin.parseJsonNodes(text: String): List<JsonObject> =
             else -> emptyList()
         }
     } catch (error: IllegalArgumentException) {
-        RavenLog.w("Asmr100", "invalid JSON payload: ${text.take(300)}")
+        RavenLog.w("Asmr100", "invalid JSON, length=${text.length}")
         throw SiteException.ParseError("音声 API 响应不是合法 JSON", siteId = Asmr100SitePlugin.SITE_ID, cause = error)
     }

@@ -160,6 +160,9 @@ class FoamGirlSitePluginTest {
         assertEquals(2, page.nextPage)
         assertEquals(second, plugin.canonicalize("$BASE/page/2?s=red%20tree&post_type=post"))
         assertEquals(NEXT_POST, plugin.search(request.copy(page = 2)).items.single().id)
+        val count = "<div class=filter-tag><div class=fl_list><span>A total of 10 articles were found</span></div></div>"
+        http.stubHtml(first, count + listing(POST))
+        assertEquals(POST, plugin.search(request).items.single().id)
         http.stubHtml(first, "<div class=filter-tag><div class=fl_list><span>A total of 0 articles were found</span></div></div>")
         assertTrue(plugin.search(request).items.isEmpty())
         http.stubHtml(first, listing(POST), finalUrl = "$BASE/")

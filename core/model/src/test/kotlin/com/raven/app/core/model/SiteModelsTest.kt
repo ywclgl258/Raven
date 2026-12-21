@@ -59,11 +59,14 @@ class SiteModelsTest {
     }
 
     @Test
-    fun `site catalog has 40 live media sources plus local and retired IDs`() {
-        assertEquals(14, SiteId.VIDEO_SITES.size)
+    fun `site catalog has 39 live media sources plus local and retired IDs`() {
+        assertEquals(13, SiteId.VIDEO_SITES.size)
         assertEquals(setOf(SiteId.HUAZIDM, SiteId.MXFUNS), SiteId.ANIME_SITES)
         assertTrue(SiteId.VIDEO_SITES.containsAll(SiteId.ANIME_SITES))
-        assertTrue(SiteId.COSPIE in SiteId.VIDEO_SITES)
+        assertFalse(SiteId.COSPIE in SiteId.VIDEO_SITES)
+        assertTrue(SiteId.COSPIE.isKnown && SiteId.COSPIE.isRetired && SiteId.COSPIE.isFrozen)
+        assertEquals("cospie.xyz", SiteId.RETIRED_HOSTS[SiteId.COSPIE])
+        assertEquals(null, SiteManifest.preconnectHostOf(SiteId.COSPIE))
         assertTrue(SiteId.RETIRED_COSERTV in SiteId.RETIRED_HOSTS)
         assertFalse(SiteId.RETIRED_COSERTV in SiteId.VIDEO_SITES)
         assertTrue(SiteId.RETIRED_ASMRPLEASURE in SiteId.RETIRED_HOSTS)
@@ -92,11 +95,11 @@ class SiteModelsTest {
         assertTrue(SiteId.COPYNOVEL in SiteId.NOVEL_SITES)
         assertTrue(SiteId.RETIRED_SFACG in SiteId.RETIRED_HOSTS)
         assertFalse(SiteId.RETIRED_SFACG in SiteId.NOVEL_SITES)
-        assertEquals(40, SiteId.ALL_LIVE.size)
+        assertEquals(39, SiteId.ALL_LIVE.size)
         assertEquals(SiteId.HANIME1, SiteId.ALL_LIVE.first())
         assertEquals(SiteId.COPYNOVEL, SiteId.ALL_LIVE.last())
-        assertEquals(40, SiteId.ALL_LIVE.toSet().size)
-        assertEquals(41, SiteId.LIBRARY_SOURCES.size)
+        assertEquals(39, SiteId.ALL_LIVE.toSet().size)
+        assertEquals(40, SiteId.LIBRARY_SOURCES.size)
         assertTrue(SiteId.LOCAL.isLocal)
         assertFalse(SiteId.LOCAL.isLive)
         assertTrue(SiteId.GLOBAL.isGlobal)
@@ -126,7 +129,7 @@ class SiteModelsTest {
         assertFalse(SiteId.RETIRED_COSERSLOVE.isLive)
         assertTrue(SiteId.RETIRED_COSERSLOVE.isRetired)
         assertTrue(SiteId.RETIRED_COSERSLOVE in SiteId.RETIRED_HOSTS)
-        assertEquals(listOf(SiteId.RETIRED_COSERSLOVE), SiteId.FROZEN)
+        assertEquals(listOf(SiteId.RETIRED_COSERSLOVE, SiteId.COSPIE), SiteId.FROZEN)
         assertTrue(SiteId.RETIRED_COSERSLOVE.isFrozen)
         assertFalse(SiteId.RETIRED_COSERTV.isFrozen)
         assertFalse(SiteId.RETIRED_COSERSLOVE in SiteId.ALL_LIVE)

@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.MediaItem
@@ -28,7 +29,7 @@ import org.jsoup.Jsoup
 
 class HuaziSitePlugin(http: HttpClientAdapter) : SitePlugin by Huazi(http)
 
-private class Huazi(http: HttpClientAdapter) : AnimeSite(
+internal class Huazi(http: HttpClientAdapter) : AnimeSite(
     http, SiteId.HUAZIDM, "花子动漫", "www.huazidm.com",
     listOf(
         SiteSectionSpec("latest", "最新更新"), SiteSectionSpec("20", "连载动画"),
@@ -41,6 +42,9 @@ private class Huazi(http: HttpClientAdapter) : AnimeSite(
     ),
 ) {
     override fun feedUrl(request: FeedRequest): String? {
+        VideoFeedRoute.Huazi.url(request, base) {
+            text(section(request.section)?.id.orEmpty())
+        }?.let { return it }
         val query = request.query?.trim().orEmpty()
         if (query.isNotEmpty()) return "$base/search?q=${HtmlUrlCleaner.encodeQueryParam(query)}"
         val key = section(request.section)?.id ?: return null
@@ -87,12 +91,12 @@ private class Huazi(http: HttpClientAdapter) : AnimeSite(
         return json
     }
 
-    private suspend fun catalog(path: String): Pair<JsonObject, Boolean> {
+    private suspend fun catalog(path: String): Pair<String, Boolean> {
         val (reply, body) = VideoSiteSupport.fetchApiText(http, id, "$base/api/catalog/$path")
         if (reply.finalUrl.isNotBlank() && descriptor.pageUriOrNull(reply.finalUrl) == null) {
             throw SiteException.ParseError("花子动漫接口跳转到了站外", id)
         }
-        return response(body) to reply.fromCache
+        return body to reply.fromCache
     }
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
@@ -104,7 +108,22 @@ private class Huazi(http: HttpClientAdapter) : AnimeSite(
             val type = section?.id?.toIntOrNull()
             if (type == null) "items?" else "items?typeId=$type&"
         }
-        val (data, cached) = catalog("${route}page=$page&pageSize=24")
+        val (body, cached) = catalog("${route}page=$page&pageSize=24")
+        RustParsers.parseText(176, body) {
+            val pages = int()
+            val items = buildList {
+                while (hasRemaining()) {
+                    val key = int().also { require(it > 0) }.toString()
+                    val title = text()
+                    val poster = text()
+                    val label = text()
+                    val subject = int().takeIf { it > 0 }
+                    add(item(key, title, poster, subject, label))
+                }
+            }
+            numberedFeedPage(items, page, pages, query.ifBlank { section?.title }, cached)
+        }?.let { return it }
+        val data = response(body)
         val rawList = data.safeArray("list")
         val total = data.safeInt("total") ?: rawList?.size ?: 0
         if (rawList == null && total > 0) throw SiteException.ParseError("未找到番剧列表", id)
@@ -121,19 +140,47 @@ private class Huazi(http: HttpClientAdapter) : AnimeSite(
         val title = data.safeString("vodName").ifBlank { return null }
         val image = data.safeString("vodPic").let { if (it.startsWith("http://")) "https://" + it.removePrefix("http://") else it }
         val subject = data.safeInt("vodBgmId")?.takeIf { it > 0 }
+        return item(key, title, image, subject, data.safeString("vodRemarks"))
+    }
+
+    private fun item(key: String, title: String, image: String, subject: Int?, remarks: String): MediaItem {
         return MediaItem(
             id, key, videoUrl(AnimeLink(key)), MediaKind.VIDEO, title,
             coverUrl = descriptor.publicMediaUrl(base, image).orEmpty(),
-            dateLabel = data.safeString("vodRemarks"),
+            dateLabel = remarks,
             extra = subject?.let { mapOf(VideoEpisode.BANGUMI_SUBJECT to it.toString()) }.orEmpty(),
         )
     }
 
+    internal fun nativeSeries(body: String, key: String): AnimeSeries? =
+        RustParsers.parseText(420, body) {
+            require(int().toString() == key)
+            val title = text()
+            val poster = text()
+            val remarks = text()
+            val subject = int().takeIf { it > 0 }
+            AnimeSeries(item(key, title, poster, subject, remarks), text(), episodes(key))
+        }
+
     override suspend fun series(key: String): AnimeSeries {
-        val data = catalog("item/$key").first.safeObject("data") ?: throw SiteException.NotFound("未找到番剧", id)
+        val body = catalog("item/$key").first
+        nativeSeries(body, key)?.let { return it }
+        val data = response(body).safeObject("data") ?: throw SiteException.NotFound("未找到番剧", id)
         val item = card(data)?.takeIf { it.id == key } ?: throw SiteException.ParseError("番剧详情不匹配", id)
-        val episodes = data.safeArray("playSources").orEmpty().filterIsInstance<JsonObject>()
-            .flatMap { source -> episodes(key, source) }.distinctBy { it.link }
+        val sources = data.safeArray("playSources").orEmpty().filterIsInstance<JsonObject>()
+        val episodes = RustParsers.request(129, {
+            int(sources.size)
+            sources.forEach { source ->
+                text(source.safeString("sourceCode"))
+                text(source.safeString("sourceName"))
+                val list = source.safeArray("episodes").orEmpty()
+                int(list.size)
+                list.forEach { episode ->
+                    int(if (episode is JsonObject) 1 else 0)
+                    if (episode is JsonObject) text(episode.safeString("name"))
+                }
+            }
+        }) { episodes(key) } ?: sources.flatMap { source -> episodes(key, source) }.distinctBy { it.link }
         val intro = data.safeString("vodContent").ifBlank { data.safeString("vodBlurb") }
         return AnimeSeries(item, Jsoup.parse(intro).text(), episodes)
     }
@@ -147,14 +194,28 @@ private class Huazi(http: HttpClientAdapter) : AnimeSite(
         }
     }
 
+    internal fun nativePlaybackRequest(link: AnimeLink): String? =
+        RustParsers.request(422, {
+            int(link.series.toInt())
+            text(link.source)
+            int(link.episode)
+        }) { text() }
+
+    internal fun nativePlayback(body: String): Pair<String, String>? =
+        RustParsers.parseText(423, body) {
+            if (hasRemaining()) text() to text() else "" to ""
+        }
+
     override suspend fun stream(link: AnimeLink): VideoStream? {
-        val payload = buildJsonObject {
+        val payload = nativePlaybackRequest(link) ?: buildJsonObject {
             put("vodId", link.series.toInt())
             put("sourceCode", link.source)
             put("ep", link.episode)
-        }
-        val reply = http.postJson("$base/api/stream/open", payload.toString(), id)
-        val data = response(VideoSiteSupport.ensureSuccess(reply, id, checkChallenge = false))
+        }.toString()
+        val reply = http.postJson("$base/api/stream/open", payload, id)
+        val body = VideoSiteSupport.ensureSuccess(reply, id, checkChallenge = false)
+        nativePlayback(body)?.let { (url, type) -> return if (url.isBlank()) null else media(url, type) }
+        val data = response(body)
         if (!data.safeBool("ok")) return null
         val type = mapOf("mp4" to "video/mp4", "m3u8" to HLS_VIDEO_MIME)[data.safeString("kind")]
         return media(data.safeString("playUrl"), type.orEmpty())

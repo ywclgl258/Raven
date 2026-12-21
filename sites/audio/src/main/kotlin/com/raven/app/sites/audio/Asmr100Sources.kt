@@ -1,5 +1,6 @@
 package com.raven.app.sites.audio
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.SearchScriptHint
@@ -98,12 +99,19 @@ internal fun asmrFeedSource(plugin: Asmr100SitePlugin): FeedSource = object : Fe
                     )
                 }
             },
-            assemble = { latestPage, optional ->
+            assemble = assemble@{ latestPage, optional ->
                 val popularPage = optional?.popularPair?.first
                 val popularSeeAll = optional?.popularPair?.second ?: popularRequest
                 val recommendPage = optional?.recommendPage
                 val subtitledPage = optional?.subtitledPage
                 val topRatedPage = optional?.topRatedPage
+
+                if (RustParsers.available) {
+                    nativeHome(
+                        listOf(popularPage, recommendPage, subtitledPage, topRatedPage, latestPage),
+                        listOf(popularSeeAll, recommendRequest, subtitledRequest, topRatedRequest, latestRequest),
+                    )?.let { return@assemble it }
+                }
 
                 val distinctRecommendPage = recommendPage?.takeIf { rec ->
                     rec.items.isNotEmpty() &&
@@ -236,6 +244,20 @@ internal fun asmrDirectorySource(plugin: Asmr100SitePlugin): DirectorySource = o
             .ifBlank { Asmr100QueryBuilder.DIR_TAGS }
         val allEntries = plugin.loadAllDirectoryEntries(normalizedSection)
         val needle = query?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val pageSize = Asmr100QueryBuilder.DIRECTORY_PAGE_SIZE
+        if (needle.isNotEmpty()) {
+            RustParsers.request(36, {
+                int(page)
+                int(pageSize)
+                text(needle)
+                int(allEntries.size)
+                allEntries.forEach {
+                    text(it.title)
+                    text(it.id)
+                    text(it.subtitle)
+                }
+            }) { indices(allEntries.size).map(allEntries::get) }?.let { return it }
+        }
         val filtered = if (needle.isEmpty()) {
             allEntries
         } else {
@@ -246,7 +268,6 @@ internal fun asmrDirectorySource(plugin: Asmr100SitePlugin): DirectorySource = o
             }
         }
         val safePage = page.coerceAtLeast(1)
-        val pageSize = Asmr100QueryBuilder.DIRECTORY_PAGE_SIZE
         val fromIndexLong = (safePage.toLong() - 1L) * pageSize
         if (fromIndexLong >= filtered.size) return emptyList()
         val fromIndex = fromIndexLong.toInt()
@@ -256,4 +277,33 @@ internal fun asmrDirectorySource(plugin: Asmr100SitePlugin): DirectorySource = o
 
     override fun directorySections(): List<SiteSectionSpec> =
         plugin.descriptor.sections.filter { it.isDirectory }
+}
+
+internal fun nativeHome(pages: List<FeedPage?>, requests: List<FeedRequest>): HomeFeed? {
+    val latest = requireNotNull(pages.last())
+    fun items(group: Int) = requireNotNull(pages.getOrNull(group)).items
+    return RustParsers.request(35, {
+        flag(requests.first().section == Asmr100QueryBuilder.SECTION_RECOMMENDER)
+        pages.forEach { page ->
+            val list = page?.items.orEmpty()
+            int(list.size)
+            list.forEach { text(it.id) }
+        }
+    }) {
+        val heroes = List(int().also { require(it in 0..6) }) {
+            requireNotNull(items(int()).getOrNull(int()))
+        }
+        val rows = buildList {
+            while (hasRemaining()) {
+                val group = int()
+                val entries = items(group)
+                add(FeedSection(
+                    id = text(), title = text(), subtitle = text(), isRanked = flag(),
+                    items = entries.take(int().also { require(it in 1..entries.size) }),
+                    seeAllRequest = requests[group],
+                ))
+            }
+        }
+        HomeFeed(Asmr100SitePlugin.SITE_ID, heroes, rows, latest, latest.fromCache, requests.last())
+    }
 }

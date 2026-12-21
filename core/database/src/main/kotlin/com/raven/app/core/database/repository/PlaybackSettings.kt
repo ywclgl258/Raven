@@ -1,5 +1,6 @@
 package com.raven.app.core.database.repository
 
+import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.dao.PlaybackPreferencesDao
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.model.PlaybackPreferences
@@ -11,9 +12,10 @@ import kotlinx.coroutines.flow.Flow
 class PlaybackSettings internal constructor(
     private val settingsDataStore: SettingsDataStore,
     playbackPreferencesDao: PlaybackPreferencesDao,
+    transactionRunner: DatabaseTransactionRunner? = null,
 ) {
 
-    private val playbackAccess = PlaybackPreferencesAccess(playbackPreferencesDao, settingsDataStore.settings)
+    private val playbackAccess = PlaybackPreferencesAccess(playbackPreferencesDao, settingsDataStore.settings, transactionRunner)
 
     suspend fun setAutoFullscreen(enabled: Boolean) = settingsDataStore.playback.setAutoFullscreen(enabled)
 

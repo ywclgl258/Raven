@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
@@ -393,6 +394,38 @@ class VideoSitesBatch2FixesTest {
             FeedRequest(SiteId.MISSAV, query = "missing", scope = SearchScope.ALL),
         )
         assertTrue(empty.items.isEmpty())
+    }
+
+    @Test
+    fun nativeSearchResponseMatchesKotlinBeforeAndAfterInvalidIdsAreRemoved() {
+        val search = MissavRecombeeSearch(FakeHttpClientAdapter())
+        val origin = "https://cdn.example.org"
+        val rows = listOf(
+            """{"id":" sample-12-chinese-subtitle ","values":{"title":"Original","title_zh":"本地化","duration":"7029",
+                "has_chinese_subtitle":true,"is_uncensored_leak":true}}""",
+            """{"id":"sample-13-uncensored-leak","values":{"title_zh":" ","title":"Original","duration":0,
+                "is_uncensored_leak":"true"}}""",
+            """{"id":"sample-14-english-subtitle","values":{"duration":"n/a"}}""",
+            """{"id":"sample-14-english-subtitle"}""",
+        ) + List(MissavRecombeeSearch.PAGE_SIZE - 4) { """{"id":"bad"}""" }
+        val body = """{"recommId":"page-two","recomms":[${rows.joinToString(",")}]}"""
+        val expected = search.kotlinResponse(body, origin, emptyList())
+        assertEquals("page-two", expected.recommId)
+        assertTrue(expected.page.hasMore)
+        assertEquals(4, expected.page.items.size)
+        assertEquals("SAMPLE-12 本地化", expected.page.items.first().title)
+        assertEquals("中文字幕", expected.page.items.first().extra["badge"])
+        assertEquals(0, expected.page.items[1].durationSeconds)
+        assertNull(expected.page.items[2].durationSeconds)
+        assertEquals(expected.page.items[2], expected.page.items[3])
+        for (payload in listOf(body, """{"recomms":[]}""", """{"recommId":"empty"}""")) {
+            val native = search.nativeResponse(payload, origin, emptyList())
+            if (RustParsers.available) {
+                assertEquals(search.kotlinResponse(payload, origin, emptyList()), checkNotNull(native))
+            } else {
+                assertNull(native)
+            }
+        }
     }
 
     @Test

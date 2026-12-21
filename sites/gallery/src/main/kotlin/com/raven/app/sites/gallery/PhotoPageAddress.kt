@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
@@ -60,6 +61,11 @@ object PhotoPageAddress {
 
         val canonical = canonicalizePostUrl(rawUrl) ?: return null
         val fragment = uri.rawFragment.orEmpty()
+        RustParsers.parseText(211, fragment) {
+            PhotoPageIdentity(canonical, int(), int(), int()).also {
+                require(it.flatIndex > 0 && it.contentPage > 0 && it.offset >= 0)
+            }
+        }?.let { return it }
         val match = fragmentRegex.matchEntire(fragment) ?: return null
         val flatIndex = match.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
         val contentPage = match.groupValues[2].toIntOrNull()?.takeIf { it > 0 } ?: return null
@@ -85,26 +91,42 @@ object PhotoPageAddress {
         require(pageSizes.isNotEmpty() && pageSizes.all { it > 0 }) {
             "Each content page must contain at least one image"
         }
+        val pageUrls = pageSizes.indices.map { HtmlUrlCleaner.stripFragment(contentPageUrlFor(it + 1)) }
+        fun pageAt(index: Int, page: Int, offset: Int, address: String): GalleryPage {
+            val image = resolvedImagesByPage[page]?.getOrNull(offset).orEmpty()
+            val thumb = resolvedThumbsByPage[page]?.getOrNull(offset)
+            return GalleryPage(
+                index = index,
+                pageUrl = address,
+                imageUrl = image,
+                thumbUrl = thumb?.takeIf { it.isNotBlank() && it != image },
+            )
+        }
+        RustParsers.request(210, {
+            int(pageSizes.size)
+            pageSizes.forEachIndexed { index, count ->
+                int(count)
+                text(pageUrls[index])
+            }
+        }) {
+            buildList {
+                while (hasRemaining()) {
+                    val page = int()
+                    val offset = int()
+                    require(page in 1..pageSizes.size && offset in 0 until pageSizes[page - 1])
+                    add(pageAt(size + 1, page, offset, text()))
+                }
+                require(size == pageSizes.sum())
+            }
+        }?.let { return it }
         return buildList(pageSizes.sum()) {
             pageSizes.forEachIndexed { zeroBasedPage, count ->
                 val contentPage = zeroBasedPage + 1
-                val basePageUrl = contentPageUrlFor(contentPage)
-                val pageImages = resolvedImagesByPage[contentPage]
-                val pageThumbs = resolvedThumbsByPage[contentPage]
+                val basePageUrl = pageUrls[zeroBasedPage]
                 repeat(count) { offset ->
                     val flatIndex = size + 1
-                    val imageUrl = pageImages?.getOrNull(offset).orEmpty()
-                    val thumbCandidate = pageThumbs?.getOrNull(offset)?.takeIf {
-                        it.isNotBlank() && it != imageUrl
-                    }
-                    add(
-                        GalleryPage(
-                            index = flatIndex,
-                            pageUrl = encode(basePageUrl, flatIndex, contentPage, offset),
-                            imageUrl = imageUrl,
-                            thumbUrl = thumbCandidate,
-                        ),
-                    )
+                    val address = encode(basePageUrl, flatIndex, contentPage, offset)
+                    add(pageAt(flatIndex, contentPage, offset, address))
                 }
             }
         }

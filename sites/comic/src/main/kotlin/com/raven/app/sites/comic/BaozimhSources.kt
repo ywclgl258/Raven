@@ -96,6 +96,7 @@ internal fun baozimhFeedSource(plugin: BaozimhSitePlugin): FeedSource = object :
                 .addQueryParameter("__amp_source_origin", "https://$host")
                 .toString()
             val resp = plugin.executeTextChecked(url, host, com.raven.app.core.sitespi.SiteRequestKind.API)
+            plugin.parser.rustAmpFeed(resp, page, plugin.sectionTitle(section))?.let { return@withMirror it }
             val root = runCatching { plugin.json.parseToJsonElement(resp).jsonObject }.getOrNull()
                 ?: throw SiteException.ParseError("包子漫畫列表 JSON 格式异常", siteId = SiteId.BAOZIMH)
             val entries = root.safeArray("items")

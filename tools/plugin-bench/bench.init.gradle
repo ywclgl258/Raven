@@ -1,0 +1,56 @@
+// Opt-in, isolated source set. Reuse Raven's Kotlin toolchain, site jars and pinned D8.
+gradle.projectsEvaluated {
+    def canary = gradle.rootProject.findProject(':tools:site-canary')
+    if (canary == null) return
+    def folder = canary.file('../plugin-bench')
+    def bench = canary.sourceSets.create('pluginBench')
+    bench.kotlin.srcDir(new File(folder, 'kotlin'))
+    def android = new File(System.getenv('ANDROID_HOME'), 'platforms/android-37.1/android.jar')
+    def jsoup = canary.configurations.runtimeClasspath.filter { it.name.startsWith('jsoup-') }
+    bench.compileClasspath = canary.configurations.compileClasspath + jsoup + canary.files(android)
+    canary.tasks.named('compilePluginBenchKotlin') {
+        friendPaths.from(bench.compileClasspath.filter {
+            it.name in ['common.jar', 'site-spi.jar'] || it.path.contains(File.separator + 'sites' + File.separator)
+        })
+    }
+    def runner = canary.tasks.register('pluginBenchJar', Jar) {
+        from bench.output
+        archiveClassifier.set('plugin-bench')
+    }
+    def crate = gradle.rootProject.file('rust/raven-parsers')
+    def desktopRust = canary.tasks.register('pluginBenchRustHost', Exec) {
+        workingDir crate
+        commandLine 'cargo', 'build', '--release', '--locked'
+        if (gradle.startParameter.offline) args '--offline'
+    }
+    canary.tasks.register('pluginBenchDesktop', JavaExec) {
+        dependsOn desktopRust, runner
+        classpath = bench.output + canary.configurations.runtimeClasspath + canary.files(android)
+        mainClass.set('bench.ParserBench')
+        systemProperty 'java.library.path', new File(crate, 'target/release').absolutePath
+        args 'desktop'
+        def result = new File(folder, 'build/desktop.csv')
+        def stream = new ByteArrayOutputStream()
+        standardOutput = stream
+        doLast {
+            result.parentFile.mkdirs()
+            result.bytes = stream.toByteArray()
+        }
+    }
+    def inputs = canary.configurations.runtimeClasspath.filter {
+        it.name ==~ /(?:comic|audio|novel|gallery|model|common|site-spi|jsoup-.*|kotlin-stdlib-.*|kotlinx-.*)\.jar/
+    }
+    canary.tasks.register('pluginBenchDex', JavaExec) {
+        dependsOn runner, inputs
+        classpath = canary.configurations.siteCompiler
+        mainClass.set('com.android.tools.r8.D8')
+        def output = new File(folder, 'build/bench.jar')
+        doFirst {
+            output.parentFile.mkdirs()
+            args '--release', '--min-api', '24', '--lib',
+                android,
+                '--output', output, runner.get().archiveFile.get().asFile
+            args inputs.files
+        }
+    }
+}

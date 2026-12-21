@@ -25,16 +25,22 @@ internal fun parseJmTagAnchors(
         if (label.isEmpty()) continue
         val key = label.lowercase()
         if (seen.add(key)) {
-            val searchUrl = "${descriptor.baseUrl}/search/photos?search_query=${HtmlUrlCleaner.encodeQueryParam(label)}&main_tag=$mainTag"
-            result.add(TagRef(slug = label, label = label, namespace = namespace, url = searchUrl))
+            result.add(jmTag(descriptor, label, namespace, mainTag))
         }
     }
     return result
 }
 
-internal fun parseJmAuthorAnchor(descriptor: SiteDescriptor, anchor: Element?): AuthorRef? {
-    if (anchor == null) return null
-    val name = HtmlUrlCleaner.cleanText(anchor.text()).trim()
+internal fun jmTag(descriptor: SiteDescriptor, label: String, namespace: String = "", mainTag: String = "3"): TagRef {
+    val searchUrl = "${descriptor.baseUrl}/search/photos?search_query=${HtmlUrlCleaner.encodeQueryParam(label)}&main_tag=$mainTag"
+    return TagRef(slug = label, label = label, namespace = namespace, url = searchUrl)
+}
+
+internal fun parseJmAuthorAnchor(descriptor: SiteDescriptor, anchor: Element?): AuthorRef? =
+    jmAuthor(descriptor, anchor?.text().orEmpty())
+
+internal fun jmAuthor(descriptor: SiteDescriptor, raw: String): AuthorRef? {
+    val name = HtmlUrlCleaner.cleanText(raw).trim()
     if (name.isEmpty()) return null
     val searchUrl = "${descriptor.baseUrl}/search/photos?search_query=${HtmlUrlCleaner.encodeQueryParam(name)}&main_tag=2"
     return AuthorRef(id = name, name = name, role = "author", url = searchUrl)
@@ -90,10 +96,15 @@ internal fun extractJmCoverUrl(
     base: ComicUrl,
     img: Element?,
     validateMediaUrl: (ComicUrl, String) -> ComicUrl?,
+): String = if (img == null) "" else jmCoverUrl(base, JM_COVER_ATTRS.map { img.attr(it) }, validateMediaUrl)
+
+internal fun jmCoverUrl(
+    base: ComicUrl,
+    candidates: List<String>,
+    validateMediaUrl: (ComicUrl, String) -> ComicUrl?,
 ): String {
-    if (img == null) return ""
-    for (attr in JM_COVER_ATTRS) {
-        val resolved = validateMediaUrl(base, img.attr(attr)) ?: continue
+    for (candidate in candidates) {
+        val resolved = validateMediaUrl(base, candidate) ?: continue
         val segs = resolved.pathSegments
         if (segs.size == 3 && segs.take(2) == listOf("media", "albums") && JM_COVER_FILE_REGEX.matches(segs.last())) {
             return resolved.toString()

@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
@@ -29,7 +30,40 @@ internal fun EhHtmlParser.ehParseFeed(
     val personal = target?.isEhWatched == true || target?.encodedPath == "/favorites.php"
     if (personal) validateAccountAccess(doc)
     val rows = (doc.select("table.itg tr") + doc.select(".itg .gl1t")).distinct()
-    val parsed = rows.mapNotNull { row ->
+    val records = publicListings(rows)
+    if (records.isEmpty()) validateEmptyFeed(doc)
+    val languages = clientLanguage.languageKeys()
+    val native = if (personal || records.isEmpty()) null else nativeListings(records, languages, baseUrl)
+    val filteredItems = native ?: kotlinListings(records, languages, baseUrl)
+
+    val nextCursor = ehExtractNextCursor(doc, baseUrl, descriptor)
+    if (personal && nextCursor != null) {
+        val section = if (target.isEhWatched == true) "watched" else "favorites"
+        if (ComicUrl.parseStrictHttps(nextCursor)?.matchesEhFeed(descriptor, section) != true) {
+            throw SiteException.ParseError("原站列表翻页地址异常", siteId)
+        }
+    }
+
+    return FeedPage(
+        items = filteredItems,
+        nextPage = if (nextCursor != null) page + 1 else null,
+        nextCursor = nextCursor,
+        hasMore = nextCursor != null,
+        title = heading,
+    )
+}
+
+internal class EhListing(
+    val row: Element,
+    val image: Element?,
+    val gid: String,
+    val canonical: String,
+    val title: String,
+    val category: String,
+)
+
+internal fun EhHtmlParser.publicListings(rows: List<Element>): List<EhListing> =
+    rows.mapNotNull { row ->
         val anchor = row.selectFirst(".glname a[href*=/g/], a[href*=/g/]") ?: return@mapNotNull null
         val canonical = ehCanonicalGalleryUrl(anchor.absUrl("href"), descriptor) ?: return@mapNotNull null
         val gid = EhSharedEngine.GALLERY_PATH_REGEX.find(ComicUrl.requireParse(canonical, siteId).encodedPath)
@@ -42,74 +76,124 @@ internal fun EhHtmlParser.ehParseFeed(
         if (title.isBlank()) return@mapNotNull null
 
         val imageEl = row.selectFirst(".glthumb img, .gl3t img, img")
-        val thumb = imageEl?.let { img ->
-            ehNormalizeThumbUrl(img.attr("data-src").ifBlank { img.attr("src") }, baseUrl)
-        }.orEmpty()
-        val width = extractImageDimension(imageEl, "width")
-        val height = extractImageDimension(imageEl, "height")
-        val aspectRatio = if (width > 0 && height > 0) width.toFloat() / height.toFloat() else null
-        val pageCount = PAGES_COUNT_REGEX.find(row.text())
-            ?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
-        val categoryText = HtmlUrlCleaner.cleanText(row.selectFirst(".cn, .cs")?.text().orEmpty())
-        val languageTags = row.select("[title^=language:]")
-            .map { it.attr("title").substringAfter(':').trim().lowercase() }
-            .filter { it.isNotEmpty() && it != "translated" }
-        val listingTags = parseListingTags(row, categoryText)
-        val dateLabel = HtmlUrlCleaner.cleanText(
-            row.selectFirst("div[id^=posted_]")?.text().orEmpty(),
-        ).ifBlank { null }
-        val uploaderAnchor = row.selectFirst("a[href*=/uploader/]")
-        val uploaderName = HtmlUrlCleaner.cleanText(uploaderAnchor?.text().orEmpty())
-        val author = if (uploaderName.isNotEmpty()) {
-            val uploaderUrl = ComicUrl.requireParse(descriptor.baseUrl, siteId)
-                .setQueryParameter("f_search", "uploader:\"$uploaderName\"")
-                .toString()
-            AuthorRef(id = uploaderName, name = uploaderName, role = "uploader", url = uploaderUrl)
-        } else {
-            null
+        val category = HtmlUrlCleaner.cleanText(row.selectFirst(".cn, .cs")?.text().orEmpty())
+        EhListing(row, imageEl, gid, canonical, title, category)
+    }
+
+// Only public, visible listing fields cross JNI. Keep URLs and site-specific
+// tokens on the host, and exclude account lists from this path.
+internal fun EhHtmlParser.nativeListings(
+    records: List<EhListing>,
+    languages: List<String>,
+    baseUrl: String,
+): List<MediaItem>? {
+    if (!RustParsers.available || records.any { row ->
+            val style = row.image?.attr("style").orEmpty()
+            style.contains("url", ignoreCase = true) || style.contains("://")
         }
-        val extra = buildMap {
-            if (categoryText.isNotEmpty()) put("category", categoryText)
+    ) return null
+    return RustParsers.request(373, {
+        strings(languages)
+        int(records.size)
+        records.forEach { entry ->
+            text(entry.gid)
+            text(entry.image?.attr("width").orEmpty())
+            text(entry.image?.attr("height").orEmpty())
+            text(entry.image?.attr("style").orEmpty())
+            text(entry.row.text())
+            text(entry.category)
+            strings(entry.row.select("[title^=language:]").map { it.attr("title") })
+            strings(entry.row.select(".gt[title], .gtl[title]").map { it.attr("title") })
         }
-
-        MediaItem(
-            siteId = siteId,
-            id = gid,
-            url = canonical,
-            kind = MediaKind.COMIC,
-            title = title,
-            coverUrl = thumb,
-            coverAspectRatio = aspectRatio,
-            pageCount = pageCount,
-            dateLabel = dateLabel,
-            author = author,
-            language = languageTags.firstOrNull(),
-            tags = listingTags,
-            extra = extra,
-        ) to languageTags
-    }.distinctBy { it.first.id }
-
-    if (parsed.isEmpty()) validateEmptyFeed(doc)
-
-    val nextCursor = ehExtractNextCursor(doc, baseUrl, descriptor)
-    if (personal && nextCursor != null) {
-        val section = if (target.isEhWatched == true) "watched" else "favorites"
-        if (ComicUrl.parseStrictHttps(nextCursor)?.matchesEhFeed(descriptor, section) != true) {
-            throw SiteException.ParseError("原站列表翻页地址异常", siteId)
+    }) {
+        buildList<MediaItem> {
+            while (hasRemaining()) {
+                val record = records[int().also { require(it in records.indices) }]
+                val width = int()
+                val height = int()
+                val pages = int().takeIf { it >= 0 }
+                val language = text().ifEmpty { null }
+                val tags = buildList<TagRef> {
+                    repeat(int().also { require(it >= 0) }) {
+                        val ns = text()
+                        val label = text()
+                        val slug = if (ns.isEmpty()) label else "$ns:$label"
+                        add(TagRef(slug = slug, label = label, namespace = ns))
+                    }
+                    if (flag()) add(categoryTag(record.category))
+                }
+                add(listingItem(record, baseUrl, width, height, pages, language, tags))
+            }
         }
     }
-    val requiredLanguages = clientLanguage.languageKeys()
-    val filteredItems = parsed
-        .filter { (_, langs) -> requiredLanguages.isEmpty() || langs.any(requiredLanguages::contains) }
-        .map { it.first }
+}
 
-    return FeedPage(
-        items = filteredItems,
-        nextPage = if (nextCursor != null) page + 1 else null,
-        nextCursor = nextCursor,
-        hasMore = nextCursor != null,
-        title = heading,
+internal fun EhHtmlParser.kotlinListings(
+    records: List<EhListing>,
+    languages: List<String>,
+    baseUrl: String,
+): List<MediaItem> = records.distinctBy { it.gid }.mapNotNull { record ->
+    val imageEl = record.image
+    val row = record.row
+    val categoryText = record.category
+    val width = extractImageDimension(imageEl, "width")
+    val height = extractImageDimension(imageEl, "height")
+    val pageCount = PAGES_COUNT_REGEX.find(row.text())
+        ?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
+    val languageTags = row.select("[title^=language:]")
+        .map { it.attr("title").substringAfter(':').trim().lowercase() }
+        .filter { it.isNotEmpty() && it != "translated" }
+    val listingTags = parseListingTags(row, categoryText)
+    if (languages.isNotEmpty() && languageTags.none(languages::contains)) return@mapNotNull null
+    listingItem(record, baseUrl, width, height, pageCount, languageTags.firstOrNull(), listingTags)
+}
+
+private fun EhHtmlParser.listingItem(
+    record: EhListing, baseUrl: String, width: Int, height: Int, pages: Int?,
+    language: String?, tags: List<TagRef>,
+): MediaItem {
+    val row = record.row
+    val categoryText = record.category
+    val thumb = record.image?.let { img ->
+        ehNormalizeThumbUrl(img.attr("data-src").ifBlank { img.attr("src") }, baseUrl)
+    }.orEmpty()
+    val dateLabel = HtmlUrlCleaner.cleanText(
+        row.selectFirst("div[id^=posted_]")?.text().orEmpty(),
+    ).ifBlank { null }
+    val uploaderAnchor = row.selectFirst("a[href*=/uploader/]")
+    val uploaderName = HtmlUrlCleaner.cleanText(uploaderAnchor?.text().orEmpty())
+    val author = if (uploaderName.isNotEmpty()) {
+        val uploaderUrl = ComicUrl.requireParse(descriptor.baseUrl, siteId)
+            .setQueryParameter("f_search", "uploader:\"$uploaderName\"")
+            .toString()
+        AuthorRef(id = uploaderName, name = uploaderName, role = "uploader", url = uploaderUrl)
+    } else {
+        null
+    }
+    val extra = buildMap {
+        if (categoryText.isNotEmpty()) put("category", categoryText)
+    }
+
+    return MediaItem(
+        siteId = siteId,
+        id = record.gid,
+        url = record.canonical,
+        kind = MediaKind.COMIC,
+        title = record.title,
+        coverUrl = thumb,
+        coverAspectRatio = if (width > 0 && height > 0) width.toFloat() / height.toFloat() else null,
+        pageCount = pages,
+        dateLabel = dateLabel,
+        author = author,
+        language = language,
+        tags = tags,
+        extra = extra,
     )
+}
+
+private fun categoryTag(category: String): TagRef {
+    val label = EhSharedEngine.CATEGORIES[EhSharedEngine.resolveCategoryKey(category).orEmpty()] ?: category
+    return TagRef(slug = category.lowercase(), label = label, namespace = "category")
 }
 
 internal fun EhHtmlParser.validateAccountAccess(doc: Document) {
@@ -167,8 +251,7 @@ private fun parseListingTags(row: Element, categoryText: String): List<TagRef> {
     if (categoryText.isNotEmpty()) {
         val catSlug = categoryText.lowercase()
         if (seen.add("category:$catSlug")) {
-            val catLabel = EhSharedEngine.CATEGORIES[EhSharedEngine.resolveCategoryKey(categoryText).orEmpty()] ?: categoryText
-            result.add(TagRef(slug = catSlug, label = catLabel, namespace = "category"))
+            result.add(categoryTag(categoryText))
         }
     }
     return result

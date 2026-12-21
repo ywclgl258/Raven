@@ -1,8 +1,35 @@
 package com.raven.app.core.media.playback
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.model.qualityCaption
 import com.raven.app.core.model.sourceId
+
+private fun RustParsers.Packet.stream(stream: VideoStream?, same: Boolean, tried: Boolean) {
+    text(stream?.quality.orEmpty())
+    text(stream?.label.orEmpty())
+    text(stream?.qualityCaption.orEmpty())
+    text(stream?.sourceId.orEmpty())
+    flag(same)
+    flag(tried)
+}
+
+/** A missing index (-1) is a completed choice. Only a missing native result needs compatibility logic. */
+internal fun nativeStreamIndex(
+    action: String,
+    streams: List<VideoStream>,
+    current: VideoStream? = null,
+    tried: Set<String> = emptySet(),
+    preference: String = "",
+): Int? = RustParsers.request(705, {
+    text(action)
+    text(preference)
+    stream(current, same = false, tried = false)
+    int(streams.size)
+    streams.forEach { stream(it, it.url == current?.url, it.url in tried) }
+}) {
+    int().also { require(it == -1 || it in streams.indices) }
+}
 
 /**
  * Pure quality selection and bitrate estimation strategy.
@@ -77,6 +104,7 @@ object StreamSelector {
      */
     fun preferred(streams: List<VideoStream>, preferredQuality: String): VideoStream? {
         if (streams.isEmpty()) return null
+        nativeStreamIndex("preferred", streams, preference = preferredQuality)?.let { return streams.getOrNull(it) }
         val normalized = preferredQuality.trim()
         if (normalized.isNotEmpty()) {
             streams.firstOrNull {
@@ -103,6 +131,9 @@ object StreamSelector {
      * retain its quality tier rather than introducing a bandwidth-driven downgrade.
      */
     fun afterRefresh(streams: List<VideoStream>, previous: VideoStream, bandwidthKbps: Int): VideoStream {
+        nativeStreamIndex("refresh", streams, previous)?.let {
+            return requireNotNull(streams.getOrNull(it)) { "刷新后没有可用的清晰度" }
+        }
         val candidates = previous.sourceId?.let { id ->
             streams.filter { it.sourceId == id }.ifEmpty { streams }
         } ?: streams
@@ -118,8 +149,10 @@ object StreamSelector {
     /**
      * Returns the next lower resolution below [current], or `null` if already at the lowest / unknown tier.
      */
-    fun lower(streams: List<VideoStream>, current: VideoStream): VideoStream? =
-        lowerCandidates(streams, current).maxByOrNull { extractHeight(it) }
+    fun lower(streams: List<VideoStream>, current: VideoStream): VideoStream? {
+        nativeStreamIndex("lower", streams, current)?.let { return streams.getOrNull(it) }
+        return lowerCandidates(streams, current).maxByOrNull { extractHeight(it) }
+    }
 
     private fun lowerCandidates(streams: List<VideoStream>, current: VideoStream): List<VideoStream> {
         val currentHeight = extractHeight(current)
@@ -143,6 +176,7 @@ internal fun chooseCompatibleFallbackStream(
     current: VideoStream,
     attemptedUrls: Set<String>,
 ): VideoStream? {
+    nativeStreamIndex("compatible", available, current, attemptedUrls)?.let { return available.getOrNull(it) }
     val candidates = available.filter { it.url != current.url && it.url !in attemptedUrls }
     if (candidates.isEmpty()) return null
     val currentHeight = StreamSelector.extractHeight(current)
@@ -161,6 +195,7 @@ internal fun chooseSameTierFallbackStream(
     current: VideoStream,
     attemptedUrls: Set<String>,
 ): VideoStream? {
+    nativeStreamIndex("same", available, current, attemptedUrls)?.let { return available.getOrNull(it) }
     val currentHeight = StreamSelector.extractHeight(current)
     if (currentHeight <= 0) return null
     return available.firstOrNull { stream ->
@@ -176,6 +211,7 @@ internal fun chooseLowerFallbackStream(
     current: VideoStream,
     attemptedUrls: Set<String>,
 ): VideoStream? {
+    nativeStreamIndex("lowerFallback", available, current, attemptedUrls)?.let { return available.getOrNull(it) }
     val currentHeight = StreamSelector.extractHeight(current)
     if (currentHeight <= 0) return null
     return available

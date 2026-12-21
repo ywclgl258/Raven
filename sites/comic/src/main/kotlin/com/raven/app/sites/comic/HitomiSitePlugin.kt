@@ -18,7 +18,6 @@ import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 
 /**
  * Hitomi (`SiteId.HITOMI`) plugin reading public binary `.nozomi` indexes via HTTP 206 Range requests,
@@ -44,7 +43,7 @@ class HitomiSitePlugin @JvmOverloads constructor(
         ttlMs = GG_ROUTING_TTL_MS,
         clockMs = clockMs,
     )
-    internal val detailCache = LruCache<String, JsonObject>(maxEntries = 128, clockMs = clockMs)
+    internal val detailCache = LruCache<String, HitomiGalleryInfo>(maxEntries = 128, clockMs = clockMs)
     internal val searchCache = LruCache<String, HitomiSearchPage>(
         maxEntries = 8,
         ttlMs = SEARCH_CACHE_TTL_MS,

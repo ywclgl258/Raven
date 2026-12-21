@@ -1,8 +1,12 @@
 package com.raven.app.sites.audio
 
+import com.raven.app.core.common.RustParsers
+import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 internal sealed interface Asmr100FeedPlan {
     /** User supplied an empty/blank DSL query (e.g. `$$$` or `$tag:$`); return an empty page without network I/O. */
@@ -107,6 +111,51 @@ internal object Asmr100FeedPlanBuilder {
         apiBase: String = Asmr100Constants.API_BASE,
         randomSeed: Int = 42,
         recommenderUuidProvider: () -> String = { "" },
+    ): Asmr100FeedPlan {
+        val native = nativeFeedPlan(request, apiBase, randomSeed)
+        if (native is Asmr100FeedPlan.RecommendForUserPost) {
+            val fields = native.body + ("recommenderUuid" to JsonPrimitive(recommenderUuidProvider()))
+            return native.copy(body = JsonObject(fields))
+        }
+        return native ?: kotlinFeedPlan(request, apiBase, randomSeed, recommenderUuidProvider)
+    }
+
+    internal fun nativeFeedPlan(request: FeedRequest, apiBase: String, randomSeed: Int): Asmr100FeedPlan? =
+        RustParsers.request(32, {
+            val filters = request.advancedFilters
+            text(request.section.orEmpty())
+            text(effectiveCategory(request).orEmpty())
+            text(request.sort.name)
+            int(request.page)
+            int(Asmr100Constants.PAGE_SIZE)
+            int(randomSeed)
+            text(request.query.orEmpty())
+            text(request.scope.name)
+            val language = filters.siteLanguages[Asmr100Constants.SITE_ID]?.takeUnless { it == ComicLanguage.ALL }
+            text((language ?: request.language).name)
+            strings(filters.includeTags)
+            strings(filters.excludeTags)
+            text(filters.brand.orEmpty())
+            int(filters.minDurationMinutes ?: 0)
+            int(filters.maxDurationMinutes ?: 0)
+            int(filters.minRating ?: 0)
+        }) {
+            fun body() = requireNotNull(Json.parseToJsonElement(text()) as? JsonObject)
+            when (int()) {
+                0 -> Asmr100FeedPlan.Empty
+                1 -> Asmr100FeedPlan.WorksGet(apiBase + text().also { require(it.startsWith("/api/works?")) })
+                2 -> Asmr100FeedPlan.PopularPost(body())
+                3 -> Asmr100FeedPlan.RecommendForUserPost(body())
+                4 -> Asmr100FeedPlan.SearchPost(body(), if (hasRemaining()) body() else null)
+                else -> null
+            }
+        }
+
+    internal fun kotlinFeedPlan(
+        request: FeedRequest,
+        apiBase: String,
+        randomSeed: Int,
+        recommenderUuidProvider: () -> String,
     ): Asmr100FeedPlan {
         val page = request.page.coerceAtLeast(1)
         val subtitleOnly = isSubtitleRequested(request)

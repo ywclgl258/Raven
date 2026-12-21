@@ -15,9 +15,7 @@ import com.raven.app.feature.library.LibraryHubShelfActions
 import com.raven.app.feature.library.LibraryHubTopBarStates
 import com.raven.app.feature.library.LibraryNavigator
 
-/**
- * Library hub preview. Debug variant only; never ships and stays outside the redline file budgets.
- */
+/** Library hub preview for the debug variant. */
 @Preview(name = "Library hub", widthDp = 360, heightDp = 780)
 @Composable
 private fun LibraryHubPreview() {

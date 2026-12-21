@@ -1,5 +1,6 @@
 package com.raven.app.sites.audio
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
@@ -33,97 +34,76 @@ internal suspend fun Asmr100SitePlugin.executeFeed(
         randomSeed = randomSeed ?: 42,
         recommenderUuidProvider = asmrAuthProvider::resolveRecommenderUuid,
     )
-    val root = when (plan) {
+    val unfiltered = plan is Asmr100FeedPlan.WorksGet && feedRequest.query.isNullOrBlank()
+    fun fromRoot(root: JsonObject) = parseFeedResponse(root, feedRequest, page, randomSeed, unfiltered)
+    val json = when (plan) {
         is Asmr100FeedPlan.Empty -> return FeedPage(
-            items = emptyList(),
-            nextPage = null,
-            hasMore = false,
-            totalCount = 0,
-            title = Asmr100SitePlugin.feedTitle(feedRequest),
-            fromCache = false,
+            items = emptyList(), nextPage = null, hasMore = false, totalCount = 0,
+            title = Asmr100SitePlugin.feedTitle(feedRequest), fromCache = false,
         )
-        is Asmr100FeedPlan.WorksGet -> parseJsonObject(this.getApiJson(plan.url))
-        is Asmr100FeedPlan.PopularPost -> parseJsonObject(
-            this.postApiJson(
-                path = "/api/recommender/popular",
-                body = plan.body.toString(),
-                allowCache = true,
-            ),
-        )
-        is Asmr100FeedPlan.RecommendForUserPost -> parseJsonObject(
-            this.postApiJson(
-                path = "/api/recommender/recommend-for-user",
-                body = plan.body.toString(),
-                allowCache = false,
-            ),
-        )
-        is Asmr100FeedPlan.SearchPost -> this.executeSearchPlan(feedRequest, page, plan)
+        is Asmr100FeedPlan.WorksGet -> getApiJson(plan.url)
+        is Asmr100FeedPlan.PopularPost -> postApiJson("/api/recommender/popular", plan.body.toString(), allowCache = true)
+        is Asmr100FeedPlan.RecommendForUserPost ->
+            postApiJson("/api/recommender/recommend-for-user", plan.body.toString(), allowCache = false)
+        is Asmr100FeedPlan.SearchPost -> {
+            if (plan.authorCircleFallbackBody != null) executeSearchPlan(feedRequest, page, plan)
+            else postApiJson("/api/search/", plan.body.toString(), allowCache = false)
+        }
     }
-    return this.parseFeedResponse(
-        root = root,
-        request = feedRequest,
-        page = page,
-        randomSeed = randomSeed,
-        isUnfilteredCatalog = plan is Asmr100FeedPlan.WorksGet && feedRequest.query.isNullOrBlank(),
-    )
+    return nativeWorks(json, feedRequest, page, randomSeed, unfiltered) ?: fromRoot(parseJsonObject(json))
 }
 
-internal suspend fun Asmr100SitePlugin.executeSearchPlan(
+private suspend fun Asmr100SitePlugin.executeSearchPlan(
     request: FeedRequest,
     page: Int,
     plan: Asmr100FeedPlan.SearchPost,
-): JsonObject {
-    val fallbackBody = plan.authorCircleFallbackBody
-    val cacheKey = request.copy(
-        page = 1,
-        cursor = null,
-        query = request.query?.trim()?.lowercase(Locale.ROOT),
-    )
-    if (fallbackBody != null && page > 1) {
-        if (authorCircleFallbackCache.get(cacheKey) == true) {
-            return parseJsonObject(this.postApiJson("/api/search/", fallbackBody.toString(), allowCache = false))
+): String {
+    val circle = requireNotNull(plan.authorCircleFallbackBody)
+    val cacheKey = request.copy(page = 1, cursor = null, query = request.query?.trim()?.lowercase(Locale.ROOT))
+    suspend fun fetch(body: JsonObject) = postApiJson("/api/search/", body.toString(), allowCache = false)
+    if (page > 1 && authorCircleFallbackCache.get(cacheKey) == true) return fetch(circle)
+
+    fun decide(stage: String, response: String): String {
+        val root = parseJsonObject(response)
+        val hasRows = root.safeArray("works")?.isEmpty() != true
+        val total = root.safeObject("pagination")?.safeLong("totalCount") ?: 0L
+        return RustParsers.request(37, {
+            int(page)
+            text(stage)
+            flag(hasRows)
+            long(total)
+        }) { text() } ?: when {
+            hasRows || total != 0L -> when (stage) {
+                "primary" -> "rememberPrimary"
+                "circle" -> "rememberCircle"
+                else -> "keepPrimary"
+            }
+            stage == "primary" && page > 1 -> "probeFirst"
+            stage == "circle" -> "keepPrimary"
+            else -> "tryCircle"
         }
-        val primaryRoot = parseJsonObject(this.postApiJson("/api/search/", plan.body.toString(), allowCache = false))
-        if (!isEmptySearchRoot(primaryRoot)) {
+    }
+
+    // Fallback applies only to a decision. An already issued POST is never repeated.
+    val primary = fetch(plan.body)
+    when (decide("primary", primary)) {
+        "rememberPrimary" -> {
             authorCircleFallbackCache.put(cacheKey, false)
-            return primaryRoot
+            return primary
         }
-        // Cache miss (expired/evicted/direct page jump): probe page 1 of `$va:` before assuming circle.
-        val probeBody = JsonObject(plan.body + ("page" to JsonPrimitive(1)))
-        val probeRoot = suspendRunCatching {
-            parseJsonObject(this.postApiJson("/api/search/", probeBody.toString(), allowCache = false))
-        }.getOrNull()
-        if (probeRoot == null || !isEmptySearchRoot(probeRoot)) return primaryRoot
-        val fallbackRoot = suspendRunCatching {
-            parseJsonObject(this.postApiJson("/api/search/", fallbackBody.toString(), allowCache = false))
-        }.getOrNull()
-        if (fallbackRoot != null && !isEmptySearchRoot(fallbackRoot)) {
-            authorCircleFallbackCache.put(cacheKey, true)
-            return fallbackRoot
+        "probeFirst" -> {
+            val probe = JsonObject(plan.body + ("page" to JsonPrimitive(1)))
+            val decision = suspendRunCatching { decide("probe", fetch(probe)) }.getOrNull()
+            if (decision != "tryCircle") return primary
         }
-        return primaryRoot
+        "tryCircle" -> Unit
+        else -> return primary
     }
-    val primaryRoot = parseJsonObject(this.postApiJson("/api/search/", plan.body.toString(), allowCache = false))
-    if (fallbackBody == null || page != 1) return primaryRoot
-
-    if (isEmptySearchRoot(primaryRoot)) {
-        val fallbackRoot = suspendRunCatching {
-            parseJsonObject(this.postApiJson("/api/search/", fallbackBody.toString(), allowCache = false))
-        }.getOrNull()
-        if (fallbackRoot != null && !isEmptySearchRoot(fallbackRoot)) {
-            authorCircleFallbackCache.put(cacheKey, true)
-            return fallbackRoot
-        }
-    } else {
-        authorCircleFallbackCache.put(cacheKey, false)
-    }
-    return primaryRoot
-}
-
-private fun isEmptySearchRoot(root: JsonObject): Boolean {
-    val works = root.safeArray("works") ?: return false
-    val count = root.safeObject("pagination")?.safeLong("totalCount") ?: 0L
-    return works.isEmpty() && count == 0L
+    val alternative = suspendRunCatching {
+        fetch(circle).takeIf { decide("circle", it) == "rememberCircle" }
+    }.getOrNull() ?: return primary
+    authorCircleFallbackCache.put(cacheKey, true)
+    return alternative
 }
 
 internal fun Asmr100SitePlugin.parseFeedResponse(
@@ -136,6 +116,11 @@ internal fun Asmr100SitePlugin.parseFeedResponse(
 ): FeedPage {
     val works = root.safeArray("works")
         ?: throw SiteException.ParseError("音声列表缺少 works 数组，API 可能已改版", siteId = Asmr100SitePlugin.SITE_ID)
+    if (personal && RustParsers.available) {
+        val catalog = JsonObject(root.filterKeys { it == "works" || it == "pagination" })
+        nativeWorks(catalog.toString(), request, page, randomSeed, false, personal = root)
+            ?.let { return it }
+    }
     val rawItems = works.mapNotNull { node -> node as? JsonObject }
         .mapNotNull { node ->
             val item = Asmr100Parsers.workItemFromJson(node)
@@ -175,9 +160,23 @@ internal fun Asmr100SitePlugin.parseFeedResponse(
 internal fun JsonObject.hasNextAccountPage(page: Int, returned: Int): Boolean {
     fun invalid(): Nothing = throw SiteException.ParseError("原站听单或分页数据不完整，请重试", Asmr100SitePlugin.SITE_ID)
     val pagination = safeObject("pagination") ?: invalid()
-    val count = pagination.safeInt("totalCount")?.takeIf { it >= returned } ?: invalid()
-    val size = pagination.safeInt("pageSize")?.takeIf { it > 0 } ?: invalid()
-    if (pagination.safeInt("currentPage") != page || (returned == 0 && count > 0)) invalid()
+    val count = pagination.safeInt("totalCount") ?: invalid()
+    val size = pagination.safeInt("pageSize") ?: invalid()
+    val current = pagination.safeInt("currentPage") ?: invalid()
+    RustParsers.request(38, {
+        int(page)
+        int(returned)
+        int(count)
+        int(size)
+        int(current)
+    }) { int() }?.let {
+        return when (it) {
+            0 -> false
+            1 -> true
+            else -> invalid()
+        }
+    }
+    if (page < 1 || count < returned || size <= 0 || current != page || (returned == 0 && count > 0)) invalid()
     return page.toLong() * size < count
 }
 

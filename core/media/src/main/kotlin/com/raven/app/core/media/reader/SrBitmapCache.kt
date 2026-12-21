@@ -10,8 +10,6 @@ import com.raven.app.core.media.storage.AtomicFiles
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,8 +28,7 @@ class SrBitmapCache(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val writeMutex = Mutex()
     private val extension = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "webp" else "jpg"
-    private val generation = AtomicLong(0L)
-    private val writeGenerations = ConcurrentHashMap<String, Long>()
+    private val writeGenerations = mutableMapOf<String, Any>()
     private val memoryLock = Any()
 
     private val memory = object : LruCache<String, Bitmap>(MEMORY_BUDGET_BYTES) {
@@ -90,21 +87,27 @@ class SrBitmapCache(context: Context) {
             return null
         }
         if (sampleSize == 1) {
-            putMemoryIfNotSmaller(key, bitmap)
+            synchronized(memoryLock) { putMemoryIfNotSmaller(key, bitmap) }
         }
         return bitmap
     }
 
     suspend fun remove(key: String) = writeMutex.withLock {
-        nextGeneration(key)
-        synchronized(memoryLock) { memory.remove(key) }
+        synchronized(memoryLock) {
+            writeGenerations.remove(key)
+            memory.remove(key)
+        }
         fileFor(key).delete()
     }
 
     suspend fun put(key: String, bitmap: Bitmap, interactive: Boolean) {
         if (bitmap.isRecycled) return
-        val writeGeneration = nextGeneration(key)
-        putMemoryIfNotSmaller(key, bitmap)
+        // Only remove/clear invalidate pending writes. The serialized disk comparison below
+        // must still see a larger image when a smaller one arrives before compression starts.
+        val writeGeneration = synchronized(memoryLock) {
+            putMemoryIfNotSmaller(key, bitmap)
+            writeGenerations.getOrPut(key) { Any() }
+        }
         // Never block the reader on WebP encoding. Offline batches wait for the single writer.
         if (interactive) {
             if (!writeMutex.tryLock()) return
@@ -113,7 +116,7 @@ class SrBitmapCache(context: Context) {
         }
         scope.launch {
             try {
-                if (writeGenerations[key] != writeGeneration || bitmap.isRecycled) return@launch
+                if (synchronized(memoryLock) { writeGenerations[key] !== writeGeneration } || bitmap.isRecycled) return@launch
                 if (diskPixelCount(fileFor(key)) <= bitmap.pixelCount()) {
                     write(key, bitmap)
                     evictDisk()
@@ -134,20 +137,11 @@ class SrBitmapCache(context: Context) {
 
     internal suspend fun awaitPendingWrites() = writeMutex.withLock {}
 
-    private fun nextGeneration(key: String): Long {
-        val next = generation.incrementAndGet()
-        writeGenerations[key] = next
-        return next
-    }
-
     private fun putMemoryIfNotSmaller(key: String, bitmap: Bitmap) {
         val newPixels = bitmap.pixelCount()
-        // Compare and put under one lock so concurrent puts of different sizes stay ordered.
-        synchronized(memoryLock) {
-            val existing = memory.get(key)
-            if (existing == null || existing.isRecycled || newPixels >= existing.pixelCount()) {
-                memory.put(key, bitmap)
-            }
+        val existing = memory.get(key)
+        if (existing == null || existing.isRecycled || newPixels >= existing.pixelCount()) {
+            memory.put(key, bitmap)
         }
     }
 
@@ -174,9 +168,10 @@ class SrBitmapCache(context: Context) {
     }
 
     fun clear() {
-        generation.incrementAndGet()
-        writeGenerations.clear()
-        synchronized(memoryLock) { memory.evictAll() }
+        synchronized(memoryLock) {
+            writeGenerations.clear()
+            memory.evictAll()
+        }
         scope.launch {
             writeMutex.withLock { diskDir.listFiles()?.forEach { it.delete() } }
         }

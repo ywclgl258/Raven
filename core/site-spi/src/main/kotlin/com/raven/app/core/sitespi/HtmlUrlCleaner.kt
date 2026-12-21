@@ -16,12 +16,15 @@ object HtmlUrlCleaner {
     /**
      * Removes zero-width spaces / BOM, converts NBSP to regular space, collapses whitespace, and trims.
      */
-    fun cleanText(raw: String): String = raw
-        .replace("\u200b", "")
-        .replace("\ufeff", "")
-        .replace('\u00a0', ' ')
-        .replace(whitespaceRegex, " ")
-        .trim()
+    fun cleanText(raw: String): String {
+        // Most directory names need no replacements. ICU also treats NEL as whitespace.
+        if (raw.none { it == '\u200b' || it == '\ufeff' || it == '\u0085' || it.isWhitespace() }) return raw
+        return raw.replace("\u200b", "")
+            .replace("\ufeff", "")
+            .replace('\u00a0', ' ')
+            .replace(whitespaceRegex, " ")
+            .trim()
+    }
 
     /**
      * Decodes standard named, decimal, and hex HTML entities in pure Kotlin (zero Jsoup dependency).

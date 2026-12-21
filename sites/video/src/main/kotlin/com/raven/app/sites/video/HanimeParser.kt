@@ -28,6 +28,7 @@ internal object HanimeParser {
     private val emptyMarkers = listOf("沒有找到", "没有找到", "找不到", "暫無", "暂无", "No results")
 
     fun recognizesPage(html: String): Boolean {
+        VideoSiteParsing.recognizesPage(114, html)?.let { return it }
         if (html.contains("Just a moment", ignoreCase = true) ||
             html.contains("Checking your browser", ignoreCase = true) ||
             html.contains("cf-mitigated", ignoreCase = true)
@@ -197,12 +198,17 @@ internal object HanimeParser {
         } else {
             emptyList()
         }
-        return (sourceTags.ifEmpty { directVideoTags }).mapNotNull { src ->
+        val candidates = (sourceTags.ifEmpty { directVideoTags }).mapNotNull { src ->
             val rawUrl = src.attr("src").ifBlank { src.absUrl("src") }.trim()
             val resolved = VideoSiteSupport.resolveAbsolute(baseUrl, rawUrl)
             if (!resolved.startsWith("http")) return@mapNotNull null
-            val size = src.attr("size").trim()
-            val type = src.attr("type").trim()
+            NativeVideoSource(resolved, src.attr("type").trim(), src.attr("size").trim())
+        }.distinctBy { it.url }
+        if (candidates.isNotEmpty()) candidates.rankedStreams(126)?.let { return it }
+        return candidates.map { candidate ->
+            val resolved = candidate.url
+            val size = candidate.quality
+            val type = candidate.declaredType
             val cleanPath = resolved.substringBefore('?').substringBefore('#')
             val isHls = cleanPath.endsWith(".m3u8", ignoreCase = true) ||
                 type.contains("mpegurl", ignoreCase = true)
@@ -221,7 +227,7 @@ internal object HanimeParser {
                 isHls = isHls,
                 mimeTypeHint = resolveStreamMimeHint(cleanPath, type, isHls),
             )
-        }.distinctBy { it.url }.let { parsed ->
+        }.let { parsed ->
             val used = mutableSetOf<String>()
             parsed.map { stream ->
                 if (used.add(stream.label)) {

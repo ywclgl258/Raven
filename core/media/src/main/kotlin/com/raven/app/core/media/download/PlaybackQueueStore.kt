@@ -81,8 +81,14 @@ class PlaybackQueueStore(
         shelfId: String,
         items: List<MediaItem>,
         offlineOnly: Boolean = false,
+    ): PlaybackQueueSession = startUnique(title, shelfId, items.uniqueQueueItems(), offlineOnly)
+
+    private fun startUnique(
+        title: String,
+        shelfId: String,
+        unique: List<MediaItem>,
+        offlineOnly: Boolean,
     ): PlaybackQueueSession {
-        val unique = items.distinctBy { it.compositeKey }
         require(unique.isNotEmpty() && unique.size <= MAX_QUEUE_ITEMS) {
             "队列条目数必须在 1..$MAX_QUEUE_ITEMS 之间"
         }
@@ -107,10 +113,10 @@ class PlaybackQueueStore(
         candidates: List<MediaItem>,
         isOfflineReady: suspend (MediaItem) -> Boolean,
     ): OfflineQueueStartResult = withContext(dispatchers.io) {
-        val unique = candidates.distinctBy { it.compositeKey }
+        val unique = candidates.uniqueQueueItems()
         val ready = unique.filter { isOfflineReady(it) }
         check(ready.isNotEmpty()) { "当前筛选下没有完整可离线打开的未完成作品" }
-        val session = start(title = title, shelfId = shelfId, items = ready, offlineOnly = true)
+        val session = startUnique(title, shelfId, ready, offlineOnly = true)
         OfflineQueueStartResult(
             session = session,
             skippedCount = unique.size - ready.size,

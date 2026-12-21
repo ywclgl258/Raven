@@ -15,9 +15,6 @@ internal object MorphFlatten {
         val endDy: Float,
     )
 
-    // Complexity matches the pre-split MorphIconEngine.flattenPieces waiver; kept local so moving
-    // the function does not reshuffle the shared detekt baseline.
-    @Suppress("CyclomaticComplexMethod")
     internal fun flattenPieces(stroke: MorphStroke): List<FlattenedPiece> {
         val pieces = mutableListOf<FlattenedPiece>()
         var curX = 0f

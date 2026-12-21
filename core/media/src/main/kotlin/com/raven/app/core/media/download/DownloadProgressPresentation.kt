@@ -77,22 +77,24 @@ internal object DownloadProgressPresentation {
         return fallback.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
     }
 
+    fun displayPercent(percentDownloaded: Float, bytesDownloaded: Long, contentLength: Long): Int = when {
+        percentDownloaded >= 0f && percentDownloaded.isFinite() -> percentDownloaded.roundToInt().coerceIn(0, 100)
+        contentLength > 0L && bytesDownloaded > 0L ->
+            ((bytesDownloaded.toDouble() / contentLength.toDouble()) * 100.0).roundToInt().coerceIn(0, 99)
+        else -> -1
+    }
+
     fun videoText(
         title: String,
         percentDownloaded: Float,
         bytesDownloaded: Long,
         contentLength: Long,
         waitingForNetwork: Boolean,
+        computedPercent: Int = displayPercent(percentDownloaded, bytesDownloaded, contentLength),
     ): String {
         val cleanTitle = title.ifBlank { "视频任务" }
         if (waitingForNetwork) return "等待网络条件 · $cleanTitle"
         val safeBytes = bytesDownloaded.coerceAtLeast(0L)
-        val computedPercent = when {
-            percentDownloaded >= 0f && percentDownloaded.isFinite() -> percentDownloaded.roundToInt().coerceIn(0, 100)
-            contentLength > 0L && safeBytes > 0L ->
-                ((safeBytes.toDouble() / contentLength.toDouble()) * 100.0).roundToInt().coerceIn(0, 99)
-            else -> -1
-        }
         val downloaded = formatByteSize(safeBytes)
         if (computedPercent >= 0) {
             val size = if (contentLength > 0L) "$downloaded / ${formatByteSize(contentLength)}" else "已下载 $downloaded"

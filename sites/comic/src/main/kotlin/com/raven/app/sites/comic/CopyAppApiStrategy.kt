@@ -9,6 +9,8 @@ import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.CopyAppProtocol
+import com.raven.app.core.sitespi.CopyAppConfiguration
+import com.raven.app.core.sitespi.CopyAppHostSelector
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
@@ -36,10 +38,10 @@ internal class CopyAppApiStrategy(
     private val displayName: String,
     private val transport: CopyApiTransport,
 ) : AuthProvider {
-    private val cooldown = Copy210CooldownState(httpClient, clockMs)
+    private val cooldown = CopyAppHostSelector(httpClient, clockMs)
     val hostRouter = cooldown.router
 
-    private val config = CopyAppConfigRefresher(httpClient, json, clockMs)
+    private val config = CopyAppConfiguration(SiteId.MANGACOPY, httpClient, json, clockMs)
 
     fun interactions(replies: WorkReplySource) = copyCommentInteractions(
         SiteId.MANGACOPY, httpClient, sessionStore, MangacopySitePlugin.BASE_URL,
@@ -66,7 +68,7 @@ internal class CopyAppApiStrategy(
         // Hosts discovered at runtime via `/system/network2` are transport-only: they are never
         // trusted with the account password or the issued token.
         val headers = CopyHotApiSupport.buildCopyAppHeaders(
-            version = config.version,
+            version = config.appVersion,
             device = device,
             pseudoId = pseudo,
             epochMillis = clockMs(),
@@ -150,15 +152,23 @@ internal class CopyAppApiStrategy(
         path: String,
         query: List<Pair<String, String>>,
         allowDynamicRefresh: Boolean,
-    ): JsonObject {
-        val (routeKey, ordered) = cooldown.attempts(
-            config.hosts,
-            includeRemoteCandidates = sessionStore?.getBearerToken(SiteId.MANGACOPY).isNullOrBlank(),
-        )
-        val token = sessionStore?.getBearerToken(SiteId.MANGACOPY)?.takeIf { it.isNotBlank() }
-        var lastError: Throwable? = null
+    ): JsonObject = requestDecoded(path, query, allowDynamicRefresh, decode = CopyResponse::results)
 
-        for (host in ordered) {
+    suspend fun <T> requestDecoded(
+        path: String,
+        query: List<Pair<String, String>>,
+        allowDynamicRefresh: Boolean,
+        maxAttempts: Int = Int.MAX_VALUE,
+        decode: (CopyResponse) -> T,
+    ): T {
+        val token = sessionStore?.getBearerToken(SiteId.MANGACOPY)?.takeIf { it.isNotBlank() }
+        val (routeKey, ordered) = cooldown.attempts(
+            config.dynamicHosts,
+            includeRemoteCandidates = token == null,
+        )
+        var lastError: Throwable? = null
+        var previous: Throwable? = null
+        for (host in if (maxAttempts >= ordered.size) ordered else ordered.take(maxAttempts)) {
             // Token confinement: only pinned official API hosts receive `Authorization: Token …`.
             // Runtime-discovered hosts still get the app signature headers (they need those), but
             // never the account credential.
@@ -173,6 +183,7 @@ internal class CopyAppApiStrategy(
                     query = query,
                     headers = headers,
                     authEpoch = requestEpoch,
+                    decode = decode,
                 )
                 hostRouter.reportHostSuccess(host, routeKey)
                 if (allowDynamicRefresh) {
@@ -181,9 +192,12 @@ internal class CopyAppApiStrategy(
                 return results
             } catch (ce: CancellationException) {
                 throw ce
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
                 if (error is SiteException.Cancelled) throw error
+                val stop = CopyAppProtocol.repeatedInvalidResponse(previous, error)
+                previous = error
                 lastError = cooldown.recordFailure(host, routeKey, lastError, error)
+                if (stop) break
             }
         }
         throw lastError ?: SiteException.Network("拷贝漫画接口节点均不可用", siteId = SiteId.MANGACOPY)
@@ -202,7 +216,7 @@ internal class CopyAppApiStrategy(
     private fun buildCopyHeaders(token: String?): Map<String, String> {
         val (device, pseudo) = CopyHotApiSupport.stableDeviceIdentity(sessionStore, SiteId.MANGACOPY)
         return CopyHotApiSupport.buildCopyAppHeaders(
-            version = config.version,
+            version = config.appVersion,
             device = device,
             pseudoId = pseudo,
             token = token,

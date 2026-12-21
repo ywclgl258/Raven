@@ -1,7 +1,6 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.parseSearchTagExclusions
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -37,7 +36,7 @@ internal class CrossSiteSearchRequests(
                 if (!auth.isAuthenticated) throw SiteException.AuthRequired("需要登录", plugin.id)
             }
             val request = buildSearchRequest(
-                plugin, source, parseSearchTagExclusions(input.query), input, defaultLanguage,
+                plugin, source, input.terms, input, defaultLanguage,
             ).copy(page = page, cursor = cursor)
             if (!request.hasSearchCriteria(input)) return@withPermit FeedPage(emptyList())
             withContext(dispatchers.io) { sessionStore.searchAtEpoch(plugin, epoch, source, request) }

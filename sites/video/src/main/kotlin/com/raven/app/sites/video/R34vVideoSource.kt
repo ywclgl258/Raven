@@ -44,7 +44,7 @@ internal class R34vVideoSource(
             hasExpectedContent = html.contains("flashvars"),
             authRequiredMessage = "此视频需要登录后观看",
         )?.let { throw it }
-        return R34vParser.parseDetail(html, target, BASE_URL)
+        return NativePlayerPage.R34v.parse(html, target, BASE_URL) ?: R34vParser.parseDetail(html, target, BASE_URL)
     }
 }
 
@@ -70,14 +70,19 @@ internal fun parseR34vPlaybackStreams(fv: Map<String, String>, baseUrl: String):
 }
 
 internal fun parseR34vDownloadStreams(doc: Document, baseUrl: String): List<VideoStream> =
-    doc.select("a[href*=download=true]").mapNotNull { a ->
+    r34vDownloads(doc.select("a[href*=download=true]").map { a ->
         val href = a.attr("href")
-        val resolved = VideoSiteSupport.resolveAbsolute(baseUrl, href)
-        val uri = UrlSanitizer.parseUriOrNull(resolved) ?: return@mapNotNull null
-        if (VideoSiteSupport.queryParam(uri, "download") != "true") return@mapNotNull null
         val label = downloadQualityRegex.find(href)?.groupValues?.get(1)?.let { "${it}p" }
             ?: qualityTextRegex.find(a.text())?.value
             ?: "原画"
+        href to label
+    }, baseUrl)
+
+internal fun r34vDownloads(candidates: List<Pair<String, String>>, baseUrl: String): List<VideoStream> =
+    candidates.mapNotNull { (href, label) ->
+        val resolved = VideoSiteSupport.resolveAbsolute(baseUrl, href)
+        val uri = UrlSanitizer.parseUriOrNull(resolved) ?: return@mapNotNull null
+        if (VideoSiteSupport.queryParam(uri, "download") != "true") return@mapNotNull null
         VideoStream(
             quality = label,
             label = label,

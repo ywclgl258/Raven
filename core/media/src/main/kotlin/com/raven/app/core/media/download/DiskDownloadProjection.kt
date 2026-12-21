@@ -67,6 +67,7 @@ internal data class GalleryScanProjection(
 
 /** Reconcile the user's current download request with the pages verified on disk. */
 internal fun resolveGalleryScanProjection(record: DiskSidecarRecord, existing: DownloadItem?): GalleryScanProjection {
+    record.rustScanProjection(existing)?.let { return it }
     val whole = record.status == DownloadStatus.COMPLETED && record.intactSelection.isEmpty() &&
         record.totalPages > 0 && record.completedPages == record.totalPages
     if (whole) return GalleryScanProjection(DownloadStatus.COMPLETED, emptyList(), record.completedPages)
@@ -75,7 +76,7 @@ internal fun resolveGalleryScanProjection(record: DiskSidecarRecord, existing: D
     val selection = if (pending != null && pending.selectedPages.isEmpty()) {
         emptyList() // A pending whole-book request still needs every missing page.
     } else {
-        (record.declaredSelection + record.intactSelection + existing?.selectedPages.orEmpty()).distinct().sorted()
+        (record.declaredSelection + record.intactSelection + existing?.selectedPages.orEmpty()).orderedDownloadPages()
     }
     val verified = (record.validPages + record.intactSelection).toSet()
     val completed = if (selection.isEmpty()) record.completedPages else selection.count { it in verified }

@@ -1,5 +1,6 @@
 package com.raven.app.core.media.novel
 
+import com.raven.app.core.common.RustParsers
 import java.io.InputStream
 
 /**
@@ -25,7 +26,27 @@ internal object NovelHtmlTextExtractor {
         return extract(html)
     }
 
+    fun extractChapter(bytes: ByteArray): List<String> =
+        RustParsers.binary(341, bytes) { readParagraphs(NovelImportLimits.MAX_CHAPTER_CHARS) } ?: run {
+            var total = 0
+            extract(bytes.inputStream()).takeWhile { line ->
+                total += line.length
+                total <= NovelImportLimits.MAX_CHAPTER_CHARS
+            }
+        }
+
+    private fun RustParsers.Frame.readParagraphs(limit: Int): List<String> = buildList {
+        var total = 0
+        while (hasRemaining()) {
+            val line = text()
+            total += line.length
+            require(line.length in 1..NovelImportLimits.MAX_PARAGRAPH_CHARS && total <= limit)
+            add(line)
+        }
+    }
+
     fun extract(html: String): List<String> {
+        RustParsers.parseText(343, html) { readParagraphs(Int.MAX_VALUE) }?.let { return it }
         val withoutBlocks = DROP_BLOCK.replace(html, " ")
         val withBreaks = BLOCK_BREAK.replace(withoutBlocks, "\n")
         val withoutTags = TAG.replace(withBreaks, "")

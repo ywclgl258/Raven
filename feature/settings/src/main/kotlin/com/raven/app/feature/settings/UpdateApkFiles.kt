@@ -1,10 +1,15 @@
 package com.raven.app.feature.settings
 
+import com.raven.app.core.common.ResponseLimitExceeded
+import com.raven.app.core.common.ResponseStreams
 import com.raven.app.core.network.awaitResponse
 import java.io.File
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.DigestInputStream
+import java.security.DigestOutputStream
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -117,21 +122,17 @@ internal class UpdateApkFiles(
         checkActive: () -> Unit,
         onProgress: (UpdateDownloadProgress) -> Unit,
     ): Long {
-        var received = 0L
-        val buffer = ByteArray(64 * 1024)
-        while (true) {
-            checkActive()
-            val read = readFromUpdateSource { input.read(buffer) }
-            if (read < 0) break
-            if (read > totalBytes - received) {
-                throw UpdateVerificationException("安装包大小超出发布声明，已中止下载")
-            }
-            received += read
-            output.write(buffer, 0, read)
-            digest.update(buffer, 0, read)
-            onProgress(UpdateDownloadProgress(received, totalBytes))
+        // Only a source failure may retry on a different mirror. Disk errors must propagate unchanged.
+        val source = object : FilterInputStream(input) {
+            override fun read(bytes: ByteArray): Int = readFromUpdateSource { input.read(bytes) }
         }
-        return received
+        return try {
+            ResponseStreams.transfer(source, DigestOutputStream(output, digest), totalBytes, checkActive) {
+                onProgress(UpdateDownloadProgress(it, totalBytes))
+            }
+        } catch (error: ResponseLimitExceeded) {
+            throw UpdateVerificationException("安装包大小超出发布声明，已中止下载", error)
+        }
     }
 
     suspend fun findVerified(asset: RavenReleaseAsset, releaseTag: String): File? {
@@ -185,14 +186,8 @@ internal class UpdateApkFiles(
 
 private fun sha256File(file: File, checkActive: () -> Unit): String {
     val digest = MessageDigest.getInstance("SHA-256")
-    val buffer = ByteArray(64 * 1024)
     file.inputStream().use { input ->
-        while (true) {
-            checkActive()
-            val count = input.read(buffer)
-            if (count < 0) break
-            digest.update(buffer, 0, count)
-        }
+        ResponseStreams.transfer(DigestInputStream(input, digest), null, Long.MAX_VALUE, checkActive)
     }
     return updateDigestHex(digest.digest())
 }

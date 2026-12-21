@@ -89,6 +89,41 @@ class GuazimanhuaChapterTest {
     )
 
     @Test
+    fun fullListingUsesMatchingPaginationAndTrustedImagesOnly() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = GuazimanhuaSitePlugin(http)
+        val url = "${plugin.descriptor.baseUrl}/category.php?sort=update&page=1"
+        val html = """
+            <a href="https://example.invalid/comic.php?id=432">Untrusted</a>
+            <li><a href="comic.php?id=88"><img data-src="//example.invalid/rejected.jpg"
+              data-original="//img.guazicdn.com/88.jpg"></a>
+            <h4>Title &amp; subtitle</h4><p class="meta">Writer · A · B · A</p>
+            <span class="score">9.5</span><span class="genre">完结</span></li>
+            <a href="?page=2&amp;sort=update">Next</a>
+        """.trimIndent()
+        http.onUrlText(url, html)
+        val page = plugin.feedSource.loadFeed(FeedRequest(plugin.id, section = "latest"))
+        val expected = GuaziParser(plugin.descriptor).parseComicCards(org.jsoup.Jsoup.parse(html, url))
+        assertEquals(expected, page.items)
+        assertEquals("88", page.items.single().id)
+        assertEquals("https://img.guazicdn.com/88.jpg", page.items.single().coverUrl)
+        assertEquals(2, page.nextPage)
+    }
+
+    @Test
+    fun explicitEmptySearchSuppressesSidebarRecommendations() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = GuazimanhuaSitePlugin(http)
+        http.onUrlText(
+            "${plugin.descriptor.baseUrl}/category.php?keyword=test&sort=hits&page=1",
+            """<p>暂<span>无数据</span></p><aside><a href="/comic.php?id=4">Sidebar</a></aside>""",
+        )
+        val page = plugin.feedSource.loadFeed(FeedRequest(plugin.id, query = "test"))
+        assertTrue(page.items.isEmpty())
+        assertEquals(null, page.nextPage)
+    }
+
+    @Test
     fun singleDimensionCategoryLinksRoundTripWithoutCombiningFilters() {
         val plugin = GuazimanhuaSitePlugin(FakeHttpClientAdapter())
         val routing = GuaziRouting(plugin.descriptor)

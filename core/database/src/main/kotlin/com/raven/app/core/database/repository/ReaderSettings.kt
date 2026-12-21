@@ -1,5 +1,6 @@
 package com.raven.app.core.database.repository
 
+import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.dao.ReaderPreferencesDao
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.model.NovelTypographySettings
@@ -11,9 +12,10 @@ import kotlinx.coroutines.flow.Flow
 class ReaderSettings internal constructor(
     private val settingsDataStore: SettingsDataStore,
     readerPreferencesDao: ReaderPreferencesDao,
+    transactionRunner: DatabaseTransactionRunner? = null,
 ) {
 
-    private val readerAccess = ReaderPreferencesAccess(readerPreferencesDao)
+    private val readerAccess = ReaderPreferencesAccess(readerPreferencesDao, transactionRunner)
 
     suspend fun setReaderTapZonesEnabled(enabled: Boolean) = settingsDataStore.reader.setReaderTapZonesEnabled(enabled)
 

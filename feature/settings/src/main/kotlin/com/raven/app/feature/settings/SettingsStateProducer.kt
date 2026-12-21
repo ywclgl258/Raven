@@ -18,7 +18,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 
-private data class NetworkSummary(val isMetered: Boolean, val isConnected: Boolean, val routeEpoch: Long)
+private data class NetworkSummary(
+    val isMetered: Boolean, val isConnected: Boolean, val routeEpoch: Long, val copyDirect: Boolean,
+)
 
 internal fun settingsUiState(
     scope: CoroutineScope,
@@ -34,8 +36,10 @@ internal fun settingsUiState(
     val tagStats = tagDictionary?.observeStats() ?: flowOf(
         TagDictionaryStats(builtInCount = TagDictionary.default.builtInSize, communityCount = 0, customCount = 0),
     )
-    val network = combine(networkMonitor.isMetered, networkMonitor.isConnected, networkMonitor.routeEpoch) { metered, connected, epoch ->
-        NetworkSummary(metered, connected, epoch)
+    val network = combine(
+        networkMonitor.connectivity, networkMonitor.routeEpoch, networkMonitor.copyDirectEnabled,
+    ) { connectivity, epoch, direct ->
+        NetworkSummary(connectivity.isMetered, connectivity.isConnected, epoch, direct)
     }
     val visibility = privateLibrary?.observe() ?: flowOf<PrivateLibraryVisibility?>(null)
     val lockSession = appLockCoordinator?.state ?: flowOf(AppLockSessionState())
@@ -66,6 +70,7 @@ internal fun settingsUiState(
             isMeteredNetwork = net.isMetered,
             isConnectedNetwork = net.isConnected,
             routeEpoch = net.routeEpoch,
+            copyDirectEnabled = net.copyDirect,
             diagnostics = aux.diagnostics,
             updateState = aux.updateState,
             appInfo = appInfo,
@@ -75,6 +80,7 @@ internal fun settingsUiState(
         scope = scope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = SettingsUiState(
+            copyDirectEnabled = networkMonitor.copyDirectEnabled.value,
             allSites = sites.allDescriptors(),
             authSites = initialAuthSiteItems(sites),
             appInfo = appInfo,

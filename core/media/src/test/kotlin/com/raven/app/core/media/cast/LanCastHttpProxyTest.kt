@@ -1,5 +1,6 @@
 package com.raven.app.core.media.cast
 
+import com.raven.app.core.common.RustParsers
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.Inet4Address
@@ -14,6 +15,40 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LanCastHttpProxyTest {
+    @Test
+    fun manifestPlansPreserveVariantContextAndNeverReplayCallbackFailures() {
+        val playlist = "\uFEFF#EXTM3U\r\n#EXT-X-STREAM-INF:BANDWIDTH=42\r#memo\n?next=1\n" +
+            "#EXT-X-MEDIA:URI=\"../a.m3u8\",URI=\"DATA:audio/basic,abc\"\nseg.ts#anchor"
+        val base = "https://example.test/list/index.m3u8?current=1"
+        if (RustParsers.available) {
+            val parts = requireNotNull(LanCastHlsPlaylist.nativePlan(playlist))
+            assertEquals(listOf(true, true, false), parts.filter { it.reference != null }.map { it.manifest })
+        }
+        val refs = mutableListOf<Pair<String, Boolean>>()
+        val mapped = LanCastHlsPlaylist.rewrite(playlist, base) { child, isPlaylist ->
+            refs.add(child to isPlaylist)
+            "local${refs.size}"
+        }
+        assertEquals(
+            listOf("https://example.test/list/index.m3u8?next=1" to true, "https://example.test/a.m3u8" to true,
+                "https://example.test/list/seg.ts" to false),
+            refs,
+        )
+        assertEquals(
+            "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=42\n#memo\nlocal1\n" +
+                "#EXT-X-MEDIA:URI=\"local2\",URI=\"DATA:audio/basic,abc\"\nlocal3\n",
+            mapped,
+        )
+        var calls = 0
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            LanCastHlsPlaylist.rewrite(playlist, base) { _, _ ->
+                calls++
+                throw IllegalArgumentException("Registration failed")
+            }
+        }
+        assertEquals(1, calls)
+    }
+
     @Test
     fun `streams full and ranged bytes and closes its source and port`() {
         val bytes = ByteArray(64) { it.toByte() }

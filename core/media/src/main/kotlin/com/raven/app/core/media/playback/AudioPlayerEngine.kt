@@ -28,7 +28,8 @@ internal class AudioPlayerEngine(
     private val timer: AudioSleepTimer,
     private val currentWork: () -> AudioWorkPlayback?,
     private val onTrackChanged: () -> Unit,
-    private val recordProgress: (AudioPlaybackState, Boolean) -> Unit,
+    private val progressRecorder: AudioProgressRecorder,
+    private val allowProgress: (AudioPlaybackState) -> Boolean,
 ) {
     var player: ExoPlayer? = null
         private set
@@ -148,7 +149,25 @@ internal class AudioPlayerEngine(
 
     fun sync(forceSave: Boolean = false) {
         val exo = player ?: return
-        val work = currentWork() ?: return
+        val pollMs = publish(exo, forceSave)
+        if (pollMs == 0 || tickerJob?.isActive == true) return
+        tickerJob = scope.launch {
+            var next = pollMs
+            while (isActive && next > 0) {
+                delay(next.toLong())
+                if (exo !== player) break
+                next = publish(exo, false)
+            }
+        }
+    }
+
+    private fun publish(exo: ExoPlayer, forceSave: Boolean): Int {
+        val work = currentWork() ?: return 0
+        val sample = AudioPlaybackSample(
+            work.streams.size, exo.currentMediaItemIndex, exo.currentPosition, exo.duration,
+            exo.playbackState, exo.playWhenReady, exo.isPlaying, forceSave,
+        )
+        val tick = progressRecorder.project(work.siteId, work.mediaId, sample)
         val snapshot = AudioPlaybackState(
             siteId = work.siteId,
             mediaId = work.mediaId,
@@ -156,38 +175,24 @@ internal class AudioPlayerEngine(
             title = work.title,
             coverUrl = work.coverUrl,
             trackLabels = work.trackLabels,
-            currentTrackIndex = exo.currentMediaItemIndex.coerceIn(0, work.streams.lastIndex.coerceAtLeast(0)),
-            isPlaying = exo.isPlaying,
-            isBuffering = exo.playbackState == Player.STATE_BUFFERING && exo.playWhenReady,
-            positionMs = exo.currentPosition.coerceAtLeast(0L),
-            durationMs = exo.duration.takeIf { it > 0L } ?: 0L,
+            currentTrackIndex = tick.track,
+            isPlaying = sample.playing,
+            isBuffering = tick.buffering,
+            positionMs = tick.position,
+            durationMs = tick.duration,
             speed = exo.playbackParameters.speed,
             errorMessage = lastErrorMessage,
             repeatMode = _repeatMode.value,
-            isEnded = exo.playbackState == Player.STATE_ENDED,
+            isEnded = tick.ended,
             queueToken = work.queueToken,
             shuffleMode = exo.shuffleModeEnabled,
         )
         _state.value = snapshot
-        recordProgress(snapshot, forceSave)
-        startTickerIfNeeded(exo)
-    }
-
-    private fun startTickerIfNeeded(exo: ExoPlayer) {
-        if (!needsTicker(exo) || tickerJob?.isActive == true) return
-        tickerJob = scope.launch {
-            while (isActive && needsTicker(exo)) {
-                _state.value?.copy(positionMs = exo.currentPosition.coerceAtLeast(0L))?.let { snapshot ->
-                    _state.value = snapshot
-                    recordProgress(snapshot, false)
-                }
-                delay(POSITION_POLL_MS)
-            }
+        if (tick.history != AudioHistoryAction.SKIP && allowProgress(snapshot)) {
+            progressRecorder.enqueue(snapshot, tick.history)
         }
+        return tick.pollMs
     }
-
-    private fun needsTicker(exo: ExoPlayer): Boolean =
-        exo.isPlaying || (exo.playWhenReady && exo.playbackState == Player.STATE_BUFFERING)
 
     fun stop() {
         resetError()
@@ -204,9 +209,5 @@ internal class AudioPlayerEngine(
         player?.removeAnalyticsListener(analyticsListener)
         player?.release()
         player = null
-    }
-
-    private companion object {
-        const val POSITION_POLL_MS = 500L
     }
 }

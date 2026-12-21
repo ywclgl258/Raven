@@ -1,6 +1,6 @@
 package com.raven.app.core.media.storage
 
-import com.raven.app.core.common.NaturalSortComparator
+import com.raven.app.core.common.sortedByNaturalName
 import com.raven.app.core.common.formatByteSize
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.reader.ImageStructureValidator
@@ -58,7 +58,7 @@ internal class LocalImportWriter(
             onProgress("已导入 ${files.size} 页")
         }
         check(files.isNotEmpty()) { "没有找到支持的图片（JPG、PNG、WebP、GIF、BMP、AVIF、HEIF、HEIC）" }
-        val sorted = files.sortedWith { first, second -> NaturalSortComparator.compare(first.first, second.first) }.map { it.second }
+        val sorted = files.sortedByNaturalName { it.first }.map { it.second }
         val id = comicId(sorted)
         catalog.getBook(id)?.takeIf { catalog.isComicComplete(id) }?.let { return@withStaging it }
         val finalNames = arrangePages(staging, sorted)

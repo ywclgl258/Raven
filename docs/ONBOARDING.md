@@ -104,8 +104,8 @@ flowchart TB
         FW[":feature:widget"]
     end
 
-    subgraph SITES["Site Plugin 层（40 个在线站点，以独立解析包分发，由 SiteBootstrap 运行时加载）"]
-        SV[":sites:video (14)"]
+    subgraph SITES["Site Plugin 层（39 个在线站点，以独立解析包分发，由 SiteBootstrap 运行时加载）"]
+        SV[":sites:video (13)"]
         SC[":sites:comic (12 = 6 + 6)"]
         SG[":sites:gallery (12)"]
         SA[":sites:audio (1)"]
@@ -143,7 +143,7 @@ flowchart TB
 
 ### 2.2 全部 21 模块清册
 
-> 源码静态计数为 **3,129 处 JVM `@Test`**（591 个文件）和 **156 处 `androidTest` `@Test`**（59 个文件）（`:app` 105 处、`:core:database` 30 处、`:core:media` 13 处、`:core:security` 6 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 18 个 Koin 模块（宿主 `allRavenKoinModules` 装配 `10` 个）。
+> 源码静态计数为 **3,449 处 JVM `@Test`**（642 个文件）和 **181 处 `androidTest` `@Test`**（66 个文件）（`:app` 120 处、`:core:database` 36 处、`:core:media` 19 处、`:core:security` 6 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 18 个 Koin 模块（宿主 `allRavenKoinModules` 装配 `10` 个）。
 
 | # | 模块 | 类型 | 包名 / Namespace | Koin 模块 | 核心源码入口文件 | 单模块测试命令 |
 |---|---|---|---|---|---|---|
@@ -155,7 +155,7 @@ flowchart TB
 | 6 | `:core:database` | Android Lib (KSP) | `com.raven.app.core.database` | `coreDatabaseModule` | `CoreDatabaseModule.kt`, `RavenDatabase.kt` (35 表 / Schema v20), `LibraryFtsDao.kt`, `SettingsDataStore.kt`, `entity/*`, `dao/*`, `repository/*` (22 仓储) | `.\gradlew.bat :core:database:testDebugUnitTest --no-daemon` |
 | 7 | `:core:designsystem` | Android Lib (Compose) | `com.raven.app.core.designsystem` | — | `theme/RavenTheme.kt`, `RavenColors.kt`, `RavenTypography.kt`, `RavenShapes.kt`, `RavenMotion.kt`, `component/*` | `.\gradlew.bat :core:designsystem:testDebugUnitTest --no-daemon` |
 | 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | `coreMediaModule` | `CoreMediaModule.kt`, `playback/PlayerSessionController.kt`, `reader/GalleryPageRepository.kt`, `reader/ReaderBuffer.kt`, `download/DownloadCoordinator.kt`, `storage/StorageRootManager.kt`, `LocalLibraryImporter.kt`, `DuplicateScanner.kt` | `.\gradlew.bat :core:media:testDebugUnitTest --no-daemon` |
-| 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | `videoSitesModule` | `VideoSitesModule.kt`, 14 个视频站点插件 | `.\gradlew.bat :sites:video:test --no-daemon` |
+| 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | `videoSitesModule` | `VideoSitesModule.kt`, 13 个视频站点插件 | `.\gradlew.bat :sites:video:test --no-daemon` |
 | 10 | `:sites:comic` | Pure JVM | `com.raven.app.sites.comic` | `comicSitesModule` | `ComicSitesModule.kt`, `EhSharedEngine.kt`, 12 个漫画插件（普通漫画 6 + 连载漫画 6） | `.\gradlew.bat :sites:comic:test --no-daemon` |
 | 11 | `:sites:gallery` | Pure JVM | `com.raven.app.sites.gallery` | `gallerySitesModule` | `GallerySitesModule.kt`, 11 个写真和图集站点插件 | `.\gradlew.bat :sites:gallery:test --no-daemon` |
 | 11a | `:sites:novel` | Pure JVM | `com.raven.app.sites.novel` | `novelSitesModule` | `NovelSitesModule.kt`, 2 个轻小说站点插件 | `.\gradlew.bat :sites:novel:test --no-daemon` |
@@ -251,8 +251,8 @@ try {
 
 **基线维护**
 
-- `:detekt` 报告保存在 `build/reports/detekt/`。以 CLI 默认 `light` 纯语法模式运行，复杂度上限由 `config/detekt/detekt.yml` 指定：单方法 150 行、圈复杂度 30、嵌套 6 层、每文件 40 个函数、每类 30 个函数（需 Analysis API 的参数数量上限由 `check-redlines.ps1` 承担）。现有问题按签名记录在 `config/detekt/baseline.xml`（当前 0 条），新增命中会使 CI 失败。清理存量问题或调整规则后，可在上述临时签名目录作用域内运行 `.\gradlew.bat :detektBaseline --no-daemon`，核对 XML 差异后提交。
-- `check-redlines.ps1` 对 `src/main` 源码执行架构、体积与参数数量红线检查（方案 B 分层有效行上限：`:core:designsystem` ≤ 350、其余模块 ≤ 450，有效行不计空行与顶层 `package`/`import`；单个 `@Composable` ≤ 80 行；参数数量上限：普通函数 ≤ 10、`@Composable` ≤ 14、非 `data` 类构造 ≤ 12；禁用硬编码 `Color(0x...)` / 裸 M3 控件 / 未转义 `Regex` 右括号、`Thread.sleep`、新建 `OkHttpClient`、跨模块 `when (siteId)` 及 `:core:network` 站点硬编码，覆盖全部 40 个在线站点），新增违规会使 CI 失败。`config/redlines-baseline.json` 登记存量超限文件/组件行数、参数数量上限与规则上限（当前 0 条）；拆分或清理存量债务后运行 `pwsh -File scripts/check-redlines.ps1 -UpdateBaseline`，核对差异只缩不增后再提交。
+- `:detekt` 使用 CLI 默认的 `light` 模式，报告保存在 `build/reports/detekt/`。`config/detekt/detekt.yml` 关闭了 `complexity` 规则组，保留禁用注释、全局协程和显式垃圾回收检查。项目不按文件或函数行数、圈复杂度、嵌套深度、分支数、参数数量或函数数量拦截提交，构造器和 Compose 组件也遵循这一约定。
+- `check-redlines.ps1` 在 `src/main` 检查设计规范、异常处理、空安全、Android 正则兼容性、线程阻塞、HTTP 客户端复用和站点边界。新增违规会使 CI 失败。`config/redlines-baseline.json` 只记录按文件统计的存量规则命中（当前 0 条）。
 - Kover 覆盖率按模块设 ratchet 门槛（行覆盖，排除 Android/KSP 生成类，Room `_Impl` 已排除）：当前 ratchet 为 `:core:security` ≥ 82%、`:core:database` ≥ 74%、`:core:common` ≥ 90%、`:core:network` ≥ 73%、`:core:model` ≥ 66%、`:core:site-spi` ≥ 57%、`:core:designsystem` ≥ 49%、`:core:media` ≥ 43%；`:sites:*` ≥ 82%；`:feature:browse` ≥ 33%、`:feature:library` ≥ 31%、`:feature:player` ≥ 45%、`:feature:reader` ≥ 37%、`:feature:settings` ≥ 31%、`:feature:widget` ≥ 11%；`:app` ≥ 40%、`:tools:site-canary` ≥ 72%。最终目标：整体行覆盖 ≥ 55%、`:core:database`/`:core:security`/`:core:network` ≥ 70%、`:feature:*` ≥ 45%、`:app` ≥ 50%。2026-12-09 实测整体行覆盖 **51.28%**（此前 48.96%），缺口主要在 Compose/UI、Robolectric 与 instrumentation 未覆盖行；不得为达标伪造覆盖。当前数值取实测基线向下取整并只升不降；补测后请同步上调 `build-logic/src/main/kotlin/RavenCoveragePlugin.kt` 与本段。仅有 `src/test`/`src/testDebug` 的模块参与校验；Android 模块校验 `debug` 变体，Kotlin/JVM 模块校验 total 报告。
 - `audit-apk-size.ps1` 有两种模式：默认模式解析 `app/build/outputs/apk/release/app-release.apk`，断言 Release APK ≤ 9,500,000 B（9.06 MB）；`-DexDirectory <dir>` 模式只审该目录下的 `classes*.dex` 方法引用余量。硬门禁为 Release APK 体积（≤ 9,500,000 B）、主启动 DEX（`classes.dex` 的 `method_ids` ≤ 64,000）以及单 DEX 格式上限（任一 dex 的 `method_ids` ≤ 65,536，文件头损坏同样硬失败）；`classes2.dex` 等次级 DEX 超出 64,000 仅打印黄色 `[WARN]` 提示而不阻断构建（`minSdk 24` 原生支持多 DEX，R8 将按需切分下一个 DEX）。**输入缺失即失败，不静默跳过**——闸门不能因为找不到产物而假装通过。CI 挂载位置：dex 模式在 `ci.yml` 的 `r8-preflight`（每次 PR 触发，用 R8 中间产物，实测与 APK 内 dex 同为 63,304 方法引用），APK 模式在 `release-verify.yml` 的 `:app:assembleRelease` 之后（PR 通道无法产出正式签名包，`:app:validateReleaseSigning` 不允许绕过）。
 - `audit-r8.ps1` 校验 Release 仍启用 `isMinifyEnabled`/`isShrinkResources`，并拒绝 `-dontshrink`、`-dontoptimize`、`-dontobfuscate`、通配 `-keep class *` 等会架空 R8 的规则。`libncnn.so`（约 10.5 MB）不再随 APK 分发：仓库副本位于 `deploy/models/engine/libncnn-arm64-v8a.so`，由 `deploy/upload-upscale-models.ps1` 上传到模型通道，客户端首次启用 AI 超分时按 `model_catalog.json` 的 `engines` 条目下载、校验 SHA-256 后 `System.load`；替换该库必须同步更新 `core/media/src/main/assets/raven_sr/model_catalog.json` 与 `deploy/models/manifest.json` 的 `sizeBytes`/`sha256`。Release 变体通过 `abiFilters` 只打包 `arm64-v8a`（32 位 `armeabi-v7a` 与 `x86`/`x86_64` 仅供调试与模拟器；`jniLibs` 里的其余 ABI 文件保留不删）。

@@ -1,6 +1,8 @@
 package com.raven.app.sites.audio
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AdvancedSearchFilters
+import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
@@ -10,6 +12,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.ResolvedLink
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
@@ -24,6 +27,119 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class Asmr100SitePluginTest {
+    @Test
+    fun personalPagesValidateBeforeCachingAndRetainRawCountAfterFilters() {
+        val request = FeedRequest(SiteId.ASMR100, advancedFilters = AdvancedSearchFilters(minRating = 4))
+        val plugin = pluginFor(FakeHttpClientAdapter())
+        fun page(current: Int) = Json.parseToJsonElement(
+            """{"works":[{"id":12,"title":"A","rate_average_2dp":2.0}],
+               "pagination":{"totalCount":13,"pageSize":12,"currentPage":$current}}""",
+        ) as JsonObject
+        if (RustParsers.available) {
+            val invalid = page(2)
+            try {
+                plugin.nativeWorks(invalid.toString(), request, 1, null, false, invalid)
+                fail("wrong page")
+            } catch (error: SiteException.ParseError) {
+                assertEquals(SiteId.ASMR100, error.siteId)
+                assertNull(plugin.workNumericIdCache.get("RJ12"))
+            }
+        }
+        val result = plugin.parseFeedResponse(page(1), request, 1, null, false, personal = true)
+        assertTrue(result.items.isEmpty())
+        assertEquals(2, result.nextPage)
+        assertNull(result.title)
+        assertEquals(12, plugin.workNumericIdCache.get("RJ12"))
+    }
+
+    @Test
+    fun publicWorksKeepLocalizedAliasesFiltersPagingAndCacheEntries() {
+        val json = """
+            {"works":[null, {"title":"no id"},
+              {"id":1,"source_id":" rj01 ","title":" A  B ","duration":120,"rate_average_2dp":4.5,
+               "has_subtitle":true,"nsfw":false,"dl_count":999,"review_count":7,"release":"2025-10-11",
+               "work_attributes":"CHI_HANT","circle":{"name":"A & B","id":5},
+               "vas":[{"id":"voice-A","name":"声优A"},{"id":13,"name":"声优a"},{"id":"voice-B","name":"声优B"}],
+               "tags":[{"name":"abc","count":123,"i18n":{"zh-cn":{"name":"中文"},"ja-jp":"日本語","en-us":"ABC"}},
+                       {"i18n":{"ja-jp":"か","en-us":"alias"}}]},
+              {"id":2,"title":"Skip","rate_average_2dp":2.5,"duration":34},
+              {"id":3,"title":"C","source_id":"RJ01"},{"id":4,"title":"D","translation_info":{"lang":"kor"}}],
+              "pagination":{"pageSize":24,"totalCount":75}}
+        """.trimIndent()
+        val request = FeedRequest(SiteId.ASMR100, page = 2, advancedFilters = AdvancedSearchFilters(
+            minDurationMinutes = 1, maxDurationMinutes = 3, minRating = 4,
+        ))
+        val plugin = pluginFor(FakeHttpClientAdapter())
+        val actual = plugin.nativeWorks(json, request, 2, 77, false)
+        if (!RustParsers.available) {
+            assertNull(actual)
+            return
+        }
+        assertEquals(3, plugin.workNumericIdCache.get("RJ01"))
+        assertEquals(2, plugin.workNumericIdCache.get("RJ2"))
+        val expected = plugin.parseFeedResponse(Json.parseToJsonElement(json) as JsonObject, request, 2, 77, false)
+        assertEquals(expected, actual)
+        assertNull(plugin.nativeWorks("{}", request, 2, 77, false))
+    }
+
+    @Test
+    fun nativeWorkAndDescriptionPreserveDisplayTagsCreditsAndEditions() {
+        val json = """
+            {"id":8,"source_id":" bj08 ","title":"Sample","circle":{"name":"Circle","id":15},
+             "mainCoverUrl":"main","thumbnailCoverUrl":"small","age_category_string":"General",
+             "vas":[{"id":"voice-a","name":"A"},{"id":"voice-2","name":"a"},{"name":"B"}],
+             "tags":[{"name":"primary","i18n":{"zh-cn":"中文","en-us":"alias"}},{"name":"alias","count":3}],
+             "translation_info":{"lang":"chi_Hans"},"release":"2024-06-01","create_date":"2024-07-01",
+             "dl_count":4,"price":800,"rate_average_2dp":4.7,"review_count":3,"rate_count":19,
+             "other_language_editions_in_db":[{"id":1,"title":"Original","source_id":"BJ08"},
+              {"id":2,"title":"Second","lang":"ENG"},{"id":2,"title":"Duplicate"},
+              {"id":3,"source_id":"rj03","title":"Third","lang":"JPN"}]}
+        """.trimIndent()
+        val workId = "BJ08"
+        val actual = nativeWorkDetail(json, workId)
+        if (!RustParsers.available) {
+            assertNull(actual)
+            return
+        }
+        requireNotNull(actual)
+        val node = Json.parseToJsonElement(json) as JsonObject
+        val tracks = Asmr100TrackSummary(emptyList(), emptyList(), 3, 4, 2, 3602)
+        assertEquals(Asmr100Parsers.workItemFromJson(node, true), actual.item)
+        assertEquals(Asmr100Parsers.voiceActorsFrom(node), actual.authors)
+        assertEquals(Asmr100Parsers.parseWorkTags(node["tags"] as JsonArray, false), actual.tags)
+        assertEquals(Asmr100Parsers.buildWorkCategories(node), actual.categories)
+        assertEquals(Asmr100Parsers.parseRelatedEditions(node, workId), actual.editions)
+        assertEquals(Asmr100Parsers.buildWorkDescription(node, workId, tracks), actual.description(tracks))
+        assertNull(nativeWorkDetail("{}", workId))
+    }
+
+    @Test
+    fun catalogAndSearchPlansKeepSortSeedExclusionsAndAuthorFallback() {
+        val api = Asmr100Constants.API_BASE
+        val builder = Asmr100FeedPlanBuilder
+        val sections = listOf("latest", "recent", "subtitled", "random", "whisper", "recommend", "recommender")
+        val requests = sections.flatMap { section ->
+            FeedSort.entries.map { sort -> FeedRequest(SiteId.ASMR100, section = section, page = 2, sort = sort) }
+        }
+        val filters = AdvancedSearchFilters(
+            includeTags = listOf("tag A", "tag A"), excludeTags = listOf("-tag B"),
+            brand = "Studio", minDurationMinutes = 5, maxDurationMinutes = 90, minRating = 3,
+        )
+        for ((index, base) in requests.withIndex()) {
+            val filtered = base.copy(
+                query = " 声 优 ", scope = SearchScope.entries[index % SearchScope.entries.size],
+                language = ComicLanguage.entries[index % ComicLanguage.entries.size], advancedFilters = filters,
+            )
+            for (request in listOf(base, filtered)) {
+                if (RustParsers.available) assertTrue(builder.nativeFeedPlan(request, api, 123) != null)
+                assertEquals(
+                    builder.kotlinFeedPlan(request, api, 123) { "local-id" },
+                    builder.buildFeedPlan(request, api, 123) { "local-id" },
+                )
+            }
+        }
+    }
+
     @Test
     fun imageOnlyWorkPreservesMetadataWithoutInventingAudio() = runBlocking {
         val http = FakeHttpClientAdapter()

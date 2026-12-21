@@ -31,11 +31,11 @@ data class SiteManifestEntry(
 
 internal object SiteManifest {
     /** Sites gated by authentication or explicit age confirmation (never preconnected anonymously). */
-    private val gatedPreconnectIds: Set<SiteId> = setOf(SiteId.EXHENTAI, SiteId.COSPIE)
+    private val gatedPreconnectIds: Set<SiteId> = setOf(SiteId.EXHENTAI)
 
     /** Every live site exactly once; group declaration order drives switcher order. */
     val entries: List<SiteManifestEntry> = listOf(
-        // Video (14, including anime)
+        // Video (13, including anime)
         entry(SiteId.HANIME1, SiteGroup.VIDEO, "hanime1.me"),
         entry(SiteId.R34V, SiteGroup.VIDEO, "rule34video.com"),
         entry(SiteId.IWARA, SiteGroup.VIDEO, "www.iwara.tv", "iwara.tv"),
@@ -45,7 +45,6 @@ internal object SiteManifest {
         entry(SiteId.HOHOJ, SiteGroup.VIDEO, "hohoj.tv"),
         entry(SiteId.LEAKGALLERY, SiteGroup.VIDEO, "leakgallery.com"),
         entry(SiteId.JAVMENU, SiteGroup.VIDEO, "javmenu.com"),
-        entry(SiteId.COSPIE, SiteGroup.VIDEO, "cospie.xyz"),
         entry(SiteId.JAV_GURU, SiteGroup.VIDEO, "jav.guru"),
         entry(SiteId.XASIAT, SiteGroup.VIDEO, "www.xasiat.com", "xasiat.com"),
         entry(SiteId.HUAZIDM, SiteGroup.VIDEO, "www.huazidm.com", "huazidm.com"),

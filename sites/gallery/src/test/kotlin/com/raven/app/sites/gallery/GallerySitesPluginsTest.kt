@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
@@ -22,6 +23,56 @@ import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 
 class GallerySitesPluginsTest {
+
+    @Test
+    fun articleBridgePreservesAllSevenTemplatesAndDeclinesUnsupportedBaseOverrides() {
+        val foam = """
+            <h1>Foam</h1><div id="image_div">
+              <a class="imageclick-imgbox" href="https://cdn.foamgirl.net/wp-content/uploads/album/one.jpg"></a>
+            </div>
+            <div class="nav-links page_imges"><a class="page-numbers" href="/123_2.html">2</a></div>
+        """
+        val cosblay = """
+            <article><h1>Album</h1><div class="entry-content">
+              <img src="https://cosblay.com/wp-content/uploads/2026/photo.jpg">
+            </div><a rel="tag" href="/tag/ocean/">Ocean</a><a rel="author" href="/author/art/">Art</a>
+            <aside><a rel="tag" href="/tag/other/">Other</a></aside></article>
+            <ol class="comment-list"><li class="comment" id="comment-8"><article>
+              <div class="comment-author"><b>Test</b></div><div class="comment-content"><p>Message</p></div>
+            </article></li></ol>
+        """
+        listOf(
+            Triple(buildFourKhdConfig(), "/content/04/sample-set-one.html", FOURKHD_CONTENT_1_HTML),
+            Triple(buildEveriaConfig(), "/2026/11/29/sample-set/", EVERIA_CONTENT_1_HTML),
+            Triple(buildFourKupConfig(), "/sample-set-one/", FOURKUP_CONTENT_HTML),
+            Triple(buildCosplayteleConfig(), "/sample-set/", COSPLAYTELE_CONTENT_HTML),
+            Triple(buildGalleryEpicConfig(), "/en/cosplay/10824", GALLERYEPIC_CONTENT_HTML),
+            Triple(buildFoamGirlConfig(), "/123.html", foam),
+            Triple(buildCosblayConfig(), "/sample-set/", cosblay),
+        ).forEach { (config, path, html) ->
+            val engine = WordPressPhotoEngine(config, FakeHttpClientAdapter())
+            val canonical = config.descriptor.baseUrl + path
+            val page = GalleryHttpPage(html, canonical, false)
+            val parser = engine.detailParser
+            val doc = page.document()
+            val native = engine.rustArticle(page, canonical)
+            assertNull(engine.rustArticle(GalleryHttpPage("<base href='/other/'>$html", canonical, false), canonical))
+            if (!RustParsers.available) {
+                assertNull(native)
+                return@forEach
+            }
+            requireNotNull(native) { config.descriptor.displayName }
+            assertEquals(parser.extractImagesWithThumbs(doc), native.media)
+            assertEquals(parser.extractContentPageCount(doc), native.pageCount)
+            assertEquals(parser.extractDetailTitle(doc), native.title)
+            assertEquals(parser.extractDetailDate(doc), native.date)
+            assertEquals(parser.extractDetailCover(doc, native.media.images), native.coverUrl)
+            assertEquals(parser.extractDetailAspectRatio(doc), native.ratio)
+            assertEquals(parser.extractDetailMetadata(doc), native.metadata)
+            assertEquals(parser.extractDetailRelated(doc, canonical), native.related)
+            assertEquals(parser.extractDetailComments(doc), native.comments)
+        }
+    }
 
     // ============================================================================================
     // 1. 4KHD (FourKhdSitePlugin)
@@ -509,6 +560,12 @@ class GallerySitesPluginsTest {
         assertEquals(1, markedMissing.pageCount)
         assertTrue(markedMissing.embeddedVideos.isEmpty())
 
+        if (RustParsers.available) {
+            val source = plugin.engine.fetchPostPage(twoVideoUrl, 1)
+            val native = checkNotNull(plugin.engine.rustArticle(source, twoVideoUrl))
+            assertEquals(extractAllCossoraEmbeds(source.document()), native.embeds)
+            assertEquals(plugin.engine.extractImages(source.document()), native.media.images)
+        }
         val twoVideos = plugin.gallerySource.loadGalleryDetail(twoVideoUrl)
         assertEquals(1, twoVideos.pageCount)
         assertEquals(listOf("video-$firstUuid", "video-$secondUuid"), twoVideos.embeddedVideos.map { it.id })
@@ -663,10 +720,18 @@ class GallerySitesPluginsTest {
             <!DOCTYPE html><html><head><title>Video Only - Cosplaytele</title></head><body>
               <article class="post"><div class="entry-content single-page">
                 <iframe data-src="//cossora.stream/embed/$embedUuid"></iframe>
+                <iframe data-lazy-src="https://other.invalid/embed/$embedUuid"></iframe>
+                <img src="https://cosplaytele.com/wp-content/uploads/2026/12/sidebar.webp">
               </div></article>
             </body></html>
             """.trimIndent(),
         )
+        if (RustParsers.available) {
+            val source = cosplay.engine.fetchPostPage(videoOnlyUrl, 1)
+            val native = checkNotNull(cosplay.engine.rustArticle(source, videoOnlyUrl))
+            assertTrue(native.media.images.isEmpty())
+            assertEquals(extractAllCossoraEmbeds(source.document()), native.embeds)
+        }
         val pureVideoDetail = cosplay.gallerySource.loadGalleryDetail(videoOnlyUrl)
         assertEquals(0, pureVideoDetail.pageCount)
         assertTrue(pureVideoDetail.pages.isEmpty())

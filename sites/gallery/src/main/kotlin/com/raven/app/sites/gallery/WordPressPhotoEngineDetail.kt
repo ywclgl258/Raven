@@ -20,14 +20,23 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
         RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} unrecognized gallery URL=${LogRedactor.redactUrl(url)}")
         throw SiteException.ParseError("无法识别 ${descriptor.displayName} 图集地址", descriptor.id)
     }
-    val firstDoc = this.fetchPostDocument(canonical, contentPage = 1)
-    val firstExtracted = detailParser.extractImagesWithThumbs(firstDoc)
-    val title = detailParser.extractDetailTitle(firstDoc)
-    val coverUrl = detailParser.extractDetailCover(firstDoc, firstExtracted.images)
-    val embeddedVideos = config.embeddedVideoExtractor
-        ?.invoke(firstDoc, canonical, title, coverUrl)
-        .orEmpty()
-        .filter { it.kind == MediaKind.VIDEO && it.id.isNotBlank() && it.url.isNotBlank() }
+    val source = fetchPostPage(canonical, contentPage = 1)
+    val native = rustArticle(source, canonical)
+    val firstDoc by lazy(LazyThreadSafetyMode.NONE) {
+        if (native == null) source.document() else Document(source.location)
+    }
+    val firstExtracted = native?.media ?: detailParser.extractImagesWithThumbs(firstDoc)
+    val title = native?.title ?: detailParser.extractDetailTitle(firstDoc)
+    val coverUrl = native?.coverUrl ?: detailParser.extractDetailCover(firstDoc, firstExtracted.images)
+    val extractor = config.embeddedVideoExtractor
+    val embeds = native?.embeds
+    val embeddedVideos = when {
+        extractor == null -> emptyList()
+        extractor === cosplayteleVideoExtractor && embeds != null ->
+            embeddedVideoItems(embeds, canonical, title, coverUrl)
+        // A custom extractor may use elements beyond the native iframe projection.
+        else -> extractor(if (native == null) firstDoc else source.document(), canonical, title, coverUrl)
+    }.filter { it.kind == MediaKind.VIDEO && it.id.isNotBlank() && it.url.isNotBlank() }
         .distinctBy { it.id }
 
     if (firstExtracted.images.isEmpty() && embeddedVideos.isEmpty()) {
@@ -38,12 +47,13 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
         )
     }
 
-    val sizes = config.indexedPageSizes?.invoke(firstDoc, title, firstExtracted.images.size)?.takeIf { index ->
-        val linkedPages = detailParser.extractContentPageCount(firstDoc)
+    val linkedPages = native?.pageCount ?: detailParser.extractContentPageCount(firstDoc)
+    val indexSizes = if (native == null) config.indexedPageSizes?.invoke(firstDoc, title, firstExtracted.images.size) else native.indexedSizes
+    val sizes = indexSizes?.takeIf { index ->
         linkedPages == index.size ||
             (linkedPages == index.size + 1 && loadRequiredPage(canonical, linkedPages).images.isEmpty())
     }
-    val contentPageCount = sizes?.size ?: validateContentPageCount(firstDoc, canonical)
+    val contentPageCount = sizes?.size ?: validateContentPageCount(linkedPages, canonical)
     val pages = when {
         sizes != null -> PhotoPageAddress.buildPages(
             sizes, { config.postUrlRule.contentPageUrlBuilder(canonical, it) },
@@ -53,11 +63,11 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
         else -> loadCompleteAlbum(canonical, firstExtracted, contentPageCount)
     }
 
-    val metadata = detailParser.extractDetailMetadata(firstDoc)
-    val dateLabel = detailParser.extractDetailDate(firstDoc, canonical)
-    val aspectRatio = detailParser.extractDetailAspectRatio(firstDoc)
-    val related = detailParser.extractDetailRelated(firstDoc, canonical)
-    val comments = detailParser.extractDetailComments(firstDoc)
+    val metadata = native?.metadata ?: detailParser.extractDetailMetadata(firstDoc)
+    val dateLabel = native?.date ?: detailParser.extractDetailDate(firstDoc, canonical)
+    val aspectRatio = if (native != null) native.ratio else detailParser.extractDetailAspectRatio(firstDoc)
+    val related = native?.related ?: detailParser.extractDetailRelated(firstDoc, canonical)
+    val comments = native?.comments ?: detailParser.extractDetailComments(firstDoc)
     val postId = extractPostId(canonical) ?: run {
         RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} unable to derive post ID url=${LogRedactor.redactUrl(canonical)}")
         throw SiteException.ParseError("无法解析 ${descriptor.displayName} 作品编号", descriptor.id)
@@ -76,11 +86,15 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
         author = metadata.authors.firstOrNull(),
         tags = metadata.tags,
         extra = buildMap {
-            config.detailLabels?.invoke(firstDoc, pages, contentPageCount)?.let(::putAll)
+            val labels = native?.aiEnhanced?.let { ai ->
+                fourKupLabels(ai, pages.size, pages.count { it.originalImageUrl != null })
+            } ?: config.detailLabels?.invoke(firstDoc, pages, contentPageCount)
+            labels?.let(::putAll)
             if (sizes != null) put("albumBlockSize", sizes.first().toString())
         },
     )
-    val description = config.metadataSpec.descriptionBuilder?.invoke(firstDoc, totalImages, contentPageCount)
+    val description = native?.description?.ifBlank { "共 $totalImages 张" }
+        ?: config.metadataSpec.descriptionBuilder?.invoke(firstDoc, totalImages, contentPageCount)
         ?: detailParser.defaultDescription(totalImages, contentPageCount)
 
     return GalleryDetail(
@@ -141,8 +155,10 @@ private suspend fun WordPressPhotoEngine.loadRequiredPage(canonical: String, pag
     }
 }
 
-internal fun WordPressPhotoEngine.validateContentPageCount(doc: Document, canonical: String): Int {
-    val claimed = detailParser.extractContentPageCount(doc)
+internal fun WordPressPhotoEngine.validateContentPageCount(doc: Document, canonical: String): Int =
+    validateContentPageCount(detailParser.extractContentPageCount(doc), canonical)
+
+private fun WordPressPhotoEngine.validateContentPageCount(claimed: Int, canonical: String): Int {
     if (claimed !in 1..WordPressPhotoEngine.MAX_CONTENT_PAGES) {
         RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} invalid content page count=$claimed url=${LogRedactor.redactUrl(canonical)}")
         throw SiteException.ParseError(

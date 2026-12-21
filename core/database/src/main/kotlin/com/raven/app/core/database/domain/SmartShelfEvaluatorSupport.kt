@@ -1,6 +1,7 @@
 package com.raven.app.core.database.domain
 
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.model.SmartShelfEntry
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.FavoriteKind
@@ -11,6 +12,57 @@ import com.raven.app.core.model.SmartShelfRule
 import com.raven.app.core.model.TagRef
 
 internal const val DAY_MS: Long = 24L * 60L * 60L * 1000L
+
+internal fun rustShelf(
+    shelf: SmartShelf,
+    spec: SmartShelfFilterSpec,
+    catalog: List<SmartShelfEntry>,
+    now: Long,
+    limit: Int,
+): Pair<Int, List<SmartShelfEntry>>? = RustParsers.request(20, {
+    long(now)
+    int(limit)
+    text(if (spec.isEmpty) shelf.rule.name else "")
+    strings(if (spec.isEmpty) listOfNotNull(shelf.siteIdFilter?.value) else spec.siteIds)
+    strings(if (spec.isEmpty) listOfNotNull(shelf.mediaKindFilter?.name) else spec.mediaKinds)
+    int(if (spec.offlineOnly) 1 else 0)
+    text(spec.completedState)
+    int(spec.updatedWithinDays)
+    val include = spec.includeTags.map(::tagKey).filter { it.second.isNotBlank() }
+    val exclude = spec.excludeTags.map(::tagKey).filter { it.second.isNotBlank() }
+    for (tags in listOf(include, exclude)) {
+        int(tags.size)
+        for ((namespace, name) in tags) {
+            text(namespace)
+            text(name)
+        }
+    }
+    int(catalog.size)
+    for (entry in catalog) {
+        text(entry.siteId.value)
+        text(entry.kind.name)
+        long(entry.addedAt)
+        long(entry.lastActivityAt)
+        int(if (entry.isOffline) 1 else 0)
+        int(if (entry.started) 1 else 0)
+        int(if (entry.completed) 1 else 0)
+        val tags = if (include.isEmpty() && exclude.isEmpty()) emptyList() else entry.tags
+        int(tags.size * 2)
+        for (tag in tags) {
+            for (raw in listOf(tag.slug, tag.label)) {
+                val (namespace, name) = tagKey(raw)
+                text(namespace.ifBlank { tag.namespace.trim().lowercase() })
+                text(name)
+            }
+        }
+    }
+}) {
+    val total = int()
+    require(total in 0..catalog.size)
+    val order = indices(catalog.size)
+    require(order.size == minOf(limit, total))
+    total to order.map(catalog::get)
+}
 
 internal fun matchingEntries(
     smartShelf: SmartShelf,

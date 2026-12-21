@@ -29,8 +29,9 @@ internal fun buildPornhubVideoSource(
             url = target,
             rateLimitBackoffMs = rateLimitBackoffMs,
         )
-        val doc = Jsoup.parse(html, target)
-        val rawStreams = PornhubSitePlugin.extractStreams(doc)
+        val native = NativePlayerPage.Pornhub.parse(html, target, PornhubSitePlugin.BASE_URL)
+        val doc by lazy(LazyThreadSafetyMode.NONE) { Jsoup.parse(html, target) }
+        val rawStreams = native?.streams ?: PornhubSitePlugin.extractStreams(doc)
         val streams = if (rawStreams.isNotEmpty() && rawStreams.all { PornhubParser.isGetMediaEndpoint(it.url) }) {
             resolveGetMediaEndpoints(http, rateLimitBackoffMs, rawStreams, target).ifEmpty { rawStreams }
         } else {
@@ -39,7 +40,8 @@ internal fun buildPornhubVideoSource(
         if (streams.isEmpty()) {
             throw SiteException.ParseError("详情页没有播放地址，可能需要登录或站点已改版", siteId = SiteId.PORNHUB)
         }
-        return PornhubSitePlugin.parseDetail(doc, target, PornhubSitePlugin.BASE_URL, streams)
+        return native?.copy(streams = streams, downloadStreams = streams.filterNot { it.isHls })
+            ?: PornhubSitePlugin.parseDetail(doc, target, PornhubSitePlugin.BASE_URL, streams)
     }
 }
 

@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -70,6 +71,10 @@ internal object IwaraFeed {
         accountEndpoints[request.section]?.let {
             return "$base/$it?page=$page&limit=$PAGE_LIMIT"
         }
+        VideoFeedRoute.Iwara.url(request, base) {
+            int(if (isGalleryRequest(request)) 1 else 0)
+            int(PAGE_LIMIT)
+        }?.let { return it }
         val query = request.query?.trim().orEmpty()
         val isSearch = request.scope == SearchScope.ALL && query.isNotEmpty()
         val mediaType = if (isGalleryRequest(request)) "images" else "videos"
@@ -96,6 +101,20 @@ internal object IwaraFeed {
             "${HtmlUrlCleaner.encodeQueryParam(key)}=${HtmlUrlCleaner.encodeQueryParam(value)}"
         }
         return "$base/$endpoint?$queryString"
+    }
+
+    fun publicPage(text: String, request: FeedRequest, gallery: Boolean, cached: Boolean): FeedPage? {
+        if (isAccountFeed(request) || request.section == AccountFolders.SECTION) return null
+        return RustParsers.parseText(if (gallery) 178 else 177, text) {
+            val current = int().takeUnless { it == -1 } ?: request.page
+            val pages = int()
+            val count = int()
+            val items = buildList {
+                while (hasRemaining()) add(IwaraPayloadParser.publicItem(this@parseText, gallery))
+            }
+            numberedFeedPage(items, current, pages, request.query?.takeIf { it.isNotBlank() }, cached)
+                .copy(totalCount = count)
+        }
     }
 
     fun parseVideoFeed(data: JsonElement, request: FeedRequest, fromCache: Boolean): FeedPage =

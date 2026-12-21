@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedSection
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.database.repository.observeSeriesFollows
@@ -247,6 +248,7 @@ internal class HomeFeedStateFlow(
 }
 
 internal fun unreadFollowChapters(follows: List<SeriesFollow>, inbox: List<UpdateInboxItem>): List<MediaItem> {
+    nativeUnreadChapters(follows, inbox)?.let { return it }
     val active = follows.associateBy { "${it.siteId.value}:${it.seriesId}" }
     return inbox.asSequence()
         .filter { !it.isRead && it.sourceKind == InboxSourceKind.SERIES_FOLLOW && it.item.siteId == active[it.sourceId]?.siteId }
@@ -255,4 +257,26 @@ internal fun unreadFollowChapters(follows: List<SeriesFollow>, inbox: List<Updat
         .distinctBy { it.browseKey }
         .take(12)
         .toList()
+}
+
+internal fun nativeUnreadChapters(
+    follows: List<SeriesFollow>,
+    inbox: List<UpdateInboxItem>,
+): List<MediaItem>? = RustParsers.request(93, {
+    int(follows.size)
+    follows.forEach {
+        text(it.siteId.value)
+        text(it.seriesId)
+    }
+    int(inbox.size)
+    inbox.forEach {
+        flag(it.isRead)
+        flag(it.sourceKind == InboxSourceKind.SERIES_FOLLOW)
+        text(it.sourceId)
+        text(it.item.siteId.value)
+        text(it.item.browseKey)
+        long(it.discoveredAt)
+    }
+}) {
+    indices(inbox.size).also { require(it.size <= 12) }.map { inbox[it].item }
 }

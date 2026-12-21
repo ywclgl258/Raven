@@ -7,6 +7,7 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.runBlocking
@@ -240,6 +241,14 @@ class RavenDatabaseMigrationTest {
         }
     }
 
+    private fun schemaCalls(): Int {
+        val counts = checkNotNull(RustParsers.operationCounts()) { "Expected device-metrics" }
+        val (returned, missing) = counts[507] ?: (0 to 0)
+        assertEquals(0, missing)
+        assertEquals(0, RustParsers.rejectedFrames()[507] ?: 0)
+        return returned
+    }
+
     private fun verifyUpgrade(oldVersion: Int) {
         val name = "raven-upgrade-from-$oldVersion.db"
         val context = instrumentation.targetContext
@@ -283,10 +292,14 @@ class RavenDatabaseMigrationTest {
                     db.execSQL("INSERT INTO reading_progress (site_id, media_id, url, title, cover_url, kind, current_page, total_pages, scroll_offset_px, updated_at, completed, series_id) VALUES ('r34v', 'gallery:1', 'https://rule34video.com/g/3/', 'Gallery', '', 'COMIC', 1, 2, 0, 1002, 0, NULL)")
                 }
             }
+            val strict = InstrumentationRegistry.getArguments().getString("ravenStrictNative").toBoolean()
+            if (strict) check(RustParsers.load()) { "Expected the ARM64 database test library" }
+            val before = if (strict) schemaCalls() else 0
             helper.runMigrationsAndValidate(
                 name, RavenDatabase.SCHEMA_VERSION, true,
                 *RavenDatabase.ALL_MIGRATIONS,
             ).close()
+            if (strict) assertEquals(RavenDatabase.SCHEMA_VERSION - oldVersion, schemaCalls() - before)
             val room = Room.databaseBuilder(context, RavenDatabase::class.java, name).build()
             try {
                 val db = room.openHelper.writableDatabase

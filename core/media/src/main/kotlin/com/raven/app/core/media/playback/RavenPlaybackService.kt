@@ -9,8 +9,12 @@ import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.raven.app.core.database.datastore.SettingsDataStore
+import com.raven.app.core.media.MediaEffect.*
+import com.raven.app.core.media.MediaEvent
 import com.raven.app.core.media.R
+import com.raven.app.core.media.driveMedia
 import com.raven.app.core.media.download.DownloadNotifications
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -34,13 +38,16 @@ class RavenPlaybackService : MediaSessionService() {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             pauseCheckpoint?.cancel()
             pauseCheckpoint = null
-            if (!playWhenReady) request?.let(::checkpointAfterPause)
+            request?.let { current ->
+                val decision = PlaybackSignal.Pause(isCurrent(current), playWhenReady).resolve()
+                if (decision.action == ServiceAction.CHECKPOINT) checkpointAfterPause(current)
+            }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) = updateProgressCheckpointing()
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_ENDED || playbackState == Player.STATE_IDLE) stopPlayback()
+            if (PlaybackSignal.PlayerState(playbackState).resolve().action == ServiceAction.STOP) stopPlayback()
         }
     }
 
@@ -63,13 +70,13 @@ class RavenPlaybackService : MediaSessionService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_START_PLAYBACK) {
             val pending = controller.backgroundPlayback.request
-            if (pending == null || pending.engine.playbackState == Player.STATE_ENDED ||
-                pending.engine.playbackState == Player.STATE_IDLE
-            ) {
-                stopPlayback()
-                pending?.let(controller.backgroundPlayback::serviceLost)
-            } else if (request !== pending) {
-                attach(pending)
+            val start = PlaybackSignal.VideoStart(
+                pending != null, request === pending, pending?.engine?.playbackState ?: Player.STATE_IDLE,
+            )
+            when (start.resolve().action) {
+                ServiceAction.STOP -> dispatch(MediaEvent.VIDEO_STOP, pending)
+                ServiceAction.ATTACH -> dispatch(MediaEvent.VIDEO_ATTACH, checkNotNull(pending))
+                else -> Unit
             }
         }
         super.onStartCommand(intent, flags, startId)
@@ -83,33 +90,64 @@ class RavenPlaybackService : MediaSessionService() {
     override fun onTaskRemoved(rootIntent: Intent?) = stopPlayback()
 
     override fun onDestroy() {
-        val previous = request
-        detach()
-        scope.cancel()
-        clearListener()
-        previous?.let(controller.backgroundPlayback::serviceLost)
-        super.onDestroy()
+        try {
+            dispatch(MediaEvent.VIDEO_DESTROY)
+        } finally {
+            super.onDestroy()
+        }
     }
 
-    private fun attach(pending: PlayerBackgroundPlayback.Request) {
-        detach()
-        request = pending
-        pending.onRevoked = {
-            detach()
-            stopSelf()
+    private fun stopPlayback() = dispatch(MediaEvent.VIDEO_STOP)
+
+    private fun dispatch(event: MediaEvent, pending: PlayerBackgroundPlayback.Request? = null) {
+        val previous = request
+        driveMedia(event) { effect ->
+            when (effect) {
+                CANCEL_SETTINGS -> settingsJob.also { settingsJob = null }?.cancel()
+                CANCEL_PROGRESS -> progressJob.also { progressJob = null }?.cancel()
+                CANCEL_CHECKPOINT -> pauseCheckpoint.also { pauseCheckpoint = null }?.cancel()
+                CLEAR_REVOKE -> request?.onRevoked = null
+                REMOVE_LISTENER -> request?.engine?.removeListener(playbackListener)
+                CHECKPOINT -> request?.checkpointProgress?.invoke(true)
+                CLEAR_REQUEST -> request = null
+                REMOVE_SESSION -> {
+                    val current = session
+                    session = null
+                    if (current != null && sessions.contains(current)) {
+                        removeSession(current)
+                        onUpdateNotificationAsync(current, false)
+                    }
+                }
+                ADD_SESSION -> {
+                    val next = checkNotNull(pending).session
+                    session = next
+                    addSession(next)
+                }
+                ADD_LISTENER -> {
+                    request = checkNotNull(pending)
+                    pending.engine.addListener(playbackListener)
+                }
+                PUBLISH_REQUEST -> checkNotNull(pending).onRevoked = { dispatch(MediaEvent.VIDEO_REVOKE) }
+                TRACK_PROGRESS -> updateProgressCheckpointing()
+                OBSERVE_SETTINGS -> observeSettings(checkNotNull(pending))
+                LOST_PREVIOUS -> previous?.let { controller.backgroundPlayback.serviceLost(it) }
+                LOST_PENDING -> if (pending != null && pending !== previous) controller.backgroundPlayback.serviceLost(pending)
+                CANCEL_SCOPE -> scope.cancel()
+                CLEAR_LISTENER -> clearListener()
+                STOP_SERVICE -> stopSelf()
+                else -> error("Unexpected video playback operation $effect")
+            }
         }
-        val session = pending.session
-        this.session = session
-        pending.engine.addListener(playbackListener)
-        addSession(session)
-        updateProgressCheckpointing()
-        settingsJob = scope.launch {
+    }
+
+    private fun observeSettings(pending: PlayerBackgroundPlayback.Request) {
+        // A synchronous first emission can immediately revoke the handoff.
+        settingsJob = scope.launch(start = CoroutineStart.LAZY) {
             settingsDataStore.settings.collect { settings ->
-                if (controller.backgroundPlayback.request !== pending) return@collect
-                if (!settings.backgroundAudioPlayback) {
-                    stopPlayback()
-                } else {
-                    pending.sessionPlayer.setPresentation(
+                val signal = PlaybackSignal.Settings(isCurrent(pending), settings.backgroundAudioPlayback)
+                when (signal.resolve().action) {
+                    ServiceAction.STOP -> stopPlayback()
+                    ServiceAction.PRESENT -> pending.sessionPlayer.setPresentation(
                         pending.metadata,
                         privateMetadata = settingsDataStore.privacy.isIncognitoForSite(pending.siteId) ||
                             settings.shouldRedactPlaybackMetadata(
@@ -117,38 +155,15 @@ class RavenPlaybackService : MediaSessionService() {
                                 launcherDisguised = DownloadNotifications.isLauncherDisguised(this@RavenPlaybackService),
                             ),
                     )
+                    else -> Unit
                 }
             }
         }
+        settingsJob?.start()
     }
 
-    private fun stopPlayback() {
-        val previous = request
-        detach()
-        previous?.let(controller.backgroundPlayback::serviceLost)
-        stopSelf()
-    }
-
-    private fun detach() {
-        settingsJob?.cancel()
-        settingsJob = null
-        progressJob?.cancel()
-        progressJob = null
-        pauseCheckpoint?.cancel()
-        pauseCheckpoint = null
-        request?.let { current ->
-            current.onRevoked = null
-            current.engine.removeListener(playbackListener)
-            current.checkpointProgress(true)
-        }
-        request = null
-        val current = session
-        session = null
-        if (current != null && sessions.contains(current)) {
-            removeSession(current)
-            onUpdateNotificationAsync(current, /* startInForeground = */ false)
-        }
-    }
+    private fun isCurrent(candidate: PlayerBackgroundPlayback.Request): Boolean =
+        request === candidate && controller.backgroundPlayback.request === candidate
 
     private fun checkpointAfterPause(paused: PlayerBackgroundPlayback.Request) {
         val engine = paused.engine
@@ -156,23 +171,30 @@ class RavenPlaybackService : MediaSessionService() {
         // and updates the position. Return to the application looper after that command has run.
         pauseCheckpoint = engine.createMessage { _, _ ->
             pauseCheckpoint = null
-            if (request === paused && !engine.playWhenReady) paused.checkpointProgress(true)
+            val decision = PlaybackSignal.Pause(isCurrent(paused), engine.playWhenReady).resolve()
+            if (decision.action == ServiceAction.CHECKPOINT) paused.checkpointProgress(true)
         }.setLooper(engine.applicationLooper).send()
     }
 
     private fun updateProgressCheckpointing() {
         progressJob?.cancel()
-        val current = request
-        progressJob = if (current?.engine?.isPlaying == true) scope.launch {
+        progressJob = null
+        val current = request ?: return
+        fun next() = PlaybackSignal.Progress(isCurrent(current), current.engine.isPlaying).resolve()
+        val initial = next()
+        if (initial.action != ServiceAction.POLL) return
+        progressJob = scope.launch {
+            var plan = initial
             while (isActive) {
-                delay(PROGRESS_CHECKPOINT_INTERVAL_MS)
-                if (current.engine.isPlaying) current.checkpointProgress(false)
+                delay(plan.intervalMs)
+                plan = next()
+                if (plan.action != ServiceAction.POLL) break
+                current.checkpointProgress(false)
             }
-        } else null
+        }
     }
 
     companion object {
-        private const val PROGRESS_CHECKPOINT_INTERVAL_MS = 5_000L
         private const val NOTIFICATION_ID = 43
         internal const val ACTION_START_PLAYBACK = "com.raven.app.action.START_BACKGROUND_PLAYBACK"
     }

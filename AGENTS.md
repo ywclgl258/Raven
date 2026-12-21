@@ -8,7 +8,7 @@
 
 | 维度 | 强制规范 |
 |---|---|
-| **应用形态** | Kotlin + Jetpack Compose + 21 模块 Clean Architecture 原生 Android 客户端。批准的 SDK 基线为 `minSdk = 24`、`targetSdk = 36`、`compileSdk` 使用 API 37.1，JDK 与 JVM 字节码基线为 17。 |
+| **应用形态** | 21 模块 Clean Architecture 原生 Android 客户端。目标架构中 Kotlin + Jetpack Compose 负责 UI，Rust 负责业务逻辑、共享计算与站点插件。现有 Kotlin 业务代码及 Android 平台桥接分阶段迁移，见 [架构说明](docs/ARCHITECTURE.md)。批准的 SDK 基线为 `minSdk = 24`、`targetSdk = 36`、`compileSdk` 使用 API 37.1，JDK 与 JVM 字节码基线为 17。 |
 | **包名边界** | 正式版 `applicationId = com.raven.app`；开发版 Debug `applicationId = com.raven.app.debug`（可并存，禁止混发） |
 | **版本元数据唯一源** | 根目录 [release.properties](release.properties) 统一提供 `versionName`、`versionCode`、`releaseCertificate`；当前源码为 `1.1.15` / `versionCode = 56`（以 `release.properties` 为准）。**每次正式发布必须严格递增 `versionCode` 并更新 `versionName`** |
 | **工具链红线** | 插件与依赖版本以 [版本目录](gradle/libs.versions.toml) 为准，Gradle 发行版以 [Wrapper 配置](gradle/wrapper/gradle-wrapper.properties) 为准。优先采用与批准 SDK 基线兼容的最新稳定版本，在目录中固定版本并核对上游兼容矩阵、AAR 元数据、Kotlin 元数据及传递依赖。Android 模块使用 AGP 内置 Kotlin，严禁启用 `org.jetbrains.kotlin.android` 与 `kotlin-kapt`。仅 `:core:database` 使用 KSP。升级核对项见 [接手指南](docs/ONBOARDING.md#13-四大环境与工具链避坑红线)。 |
@@ -19,15 +19,14 @@
 
 ---
 
-## 2. 代码精简、反臃肿与交付前自查红线（AI Agent 强制执行）
+## 2. 代码维护与交付前自查（AI Agent 强制执行）
 
-所有 AI Agent（Codex / AGY / Pi 等）在编写或修改 Kotlin、Jetpack Compose、Gradle 脚本及前端落地页代码时，**严禁堆砌复制粘贴的“面条代码”或盲目过度设计**，必须严格遵守以下条款：
+Kotlin、Jetpack Compose、Gradle 脚本及前端落地页按职责、可读性和实际维护成本组织代码。
 
-### 2.1 数据驱动与反重复红线（DRY & 表驱动）
-- **禁止面条式 `when` / `if-else` 链**：除状态机核心流转外，严禁在 UI 层或业务层编写超过 3 个分支的重复渲染/映射 `when` 或 `if-else`；必须改用 `Map` 字典映射、密封类（`sealed interface`）多态分发或配置数据列表循环渲染。
-- **Compose 组件拆解与体积红线**：
-  - 单个 `@Composable` 函数严禁超过 **80 行**；单个 `.kt` 文件按方案 B 分层有效行上限：`:core:designsystem` ≤ **350 有效行**，其余模块 ≤ **450 有效行**（有效行不计空行与顶层 `package`/`import`，纯数据配置表除外）。严禁为凑行数机械拆分，强关联的 State + Screen + `private` 子组件应保持在同一文件。改动若导致文件超限，必须先按职责拆分私有子组件或独立文件，再行添加新功能。
-  - 相同或高度相似的 UI 布局/修饰符（`Modifier`）组合出现 **≥ 2 次**时，必须抽离为可复用的无状态 `@Composable` 组件或 `Modifier` 扩展函数，禁止复制粘贴整段布局块。
+### 2.1 代码组织与复用
+- 新增非 UI 业务逻辑优先在 Rust 实现。平台 API 通过薄桥接调用，Kotlin 兼容路径与 Rust 共用行为契约，迁移时验证完整结果、回退行为和真机性能。插件下发包不得携带原生动态库。
+- 全项目取消文件和函数行数、圈复杂度、嵌套深度、分支数、参数数量和函数数量的硬性限制。此规则同样适用于构造器和 `@Composable`。不要为满足数字指标机械拆分代码、压行或打包参数。
+- 根据语义选择直接分支、数据映射或共享组件。相关的状态、页面和私有组件可以放在同一文件，是否抽取公共逻辑由维护需要决定。
 - **站点插件零拷贝接入**：在 `:sites:*` 新增或修改站点解析逻辑时，公共 HTTP 请求头、分页构造、正则安全转义（`\}` / `\]`）与解析工具必须复用 `:core:*` 已有基建，严禁跨站点复制粘贴大段解析模板。
 
 ### 2.2 禁止过度设计与假修复（Anti-Overengineering & No Fake Fix）
@@ -38,14 +37,14 @@
 
 ### 2.3 交付前强制自查清单（Pre-Completion Self-Audit）
 在结束任何代码修改任务并向用户汇报前，Agent **必须**在内部完成以下 5 项核对（若任一项不通过，必须先重构修复再输出最终答复）：
-1. **瘦身检查**：本次改动是否存在重复粘贴的代码块、超过 3 层的嵌套或可合并为 `Map`/循环的冗余分支？是否已精简到最少行数？
+1. **可维护性检查**：代码职责和数据流是否清楚？是否有容易造成行为不一致的重复逻辑？
 2. **红线回归**：是否误触 `Color(0x...)` 硬编码、`#FF8DB4`、套娃 `AlertDialog`、未转义正则 `\}`/`\]`、`Thread.sleep` 或跨模块 `when (siteId)`？
 3. **边界与空安全**：是否处理了网络超时、空列表、空字段（避免非空断言 `!!` 导致崩溃）以及 Compose 重组（Recomposition）性能隐患？
 4. **越界破坏检查**：是否意外删除了原有功能、修改了无关模块或破坏了既有接口契约？
 5. **编译与静态验证**：修改完成后，优先运行最小范围的 Gradle 编译/检查命令（如 `:app:compileDebugKotlin` 或对应受影响模块的 `:sites:xxx:compileDebugKotlin`）确认零编译错误，**切勿直接执行未授权的 Git 推送或发版命令**。
 
 ### 2.4 Kotlin & 原生 Android 核心编码约束
-- **拒绝 Java 式预测性抽象**：严禁单实现接口（`IXxx` / `XxxImpl`）与仅单行透传的空壳 UseCase；优先使用顶层函数、扩展函数、`data class`、`sealed interface`；仅当真实存在 **≥ 3 处复用**或明确多实现时才抽离抽象。
+- **按需抽象**：根据业务边界选择顶层函数、扩展函数、`data class`、`sealed interface` 或其他合适的结构。抽象与复用没有固定次数要求。
 - **信任 Kotlin 类型系统与结构化并发**：内部调用信任非空类型，禁止冗余 `?.` 判空；异常捕获仅限网络 / IO / 外部边界；严禁 `catch (e: Exception)` 静默吞异常，严禁拦截 `CancellationException`（捕获后必须先原样 rethrow）。
 - **Compose 严守单向数据流与派生状态**：能直接计算或经 `derivedStateOf` 得出的状态，禁止另建 `mutableStateOf` + `LaunchedEffect` 同步；子组件只接收不可变 State 与 Lambda 回调，**严禁向非 Screen Composable 传递 ViewModel**。
 - **优先 Kotlin 标准库声明式表达**：集合转换一律使用 `map` / `filter` / `associateBy` / `groupBy` 等标准库算子；禁止 `tempList` + 标志位循环；删除复述代码字面意思的废话注释。
@@ -139,5 +138,5 @@ apksigner verify --verbose --print-certs --min-sdk-version 23 --max-sdk-version 
 - 签名配置、备份、CI 注入与验签实操：[docs/SIGNING.md](docs/SIGNING.md)
 - 新开发者接手、环境红线与日常开发命令：[docs/ONBOARDING.md](docs/ONBOARDING.md)
 - 21 模块系统架构与工程契约：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- 40 站插件架构与新站接入：[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)
+- 39 站插件架构与新站接入：[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)
 - 数据、媒体内核、加密备份与更新器：[docs/DATA_MEDIA_SECURITY.md](docs/DATA_MEDIA_SECURITY.md)

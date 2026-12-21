@@ -63,7 +63,7 @@ internal enum class SettingsSection(
     ),
     NETWORK(
         SettingsGroup.SITES, R.string.settings_diagnostics,
-        "网络诊断与镜像状态 代理 连通性 路由 镜像 测速 mirror diagnostics dns tls proxy",
+        "网络诊断与镜像状态 拷贝漫画 拷贝轻小说 直连 分流 代理 连通性 路由 镜像 测速 mirror diagnostics dns tls proxy vpn",
         rows = { NetworkDiagnosticsRow() },
     ),
     QUALITY(

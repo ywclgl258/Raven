@@ -42,10 +42,7 @@ import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.media.playback.AudioRepeatMode
 import kotlinx.coroutines.flow.StateFlow
 
-/**
- * Callbacks consumed by the audio panel. Grouping them keeps the panel and expanded controls
- * composables within the parameter budget.
- */
+/** Callbacks shared by the audio panel and expanded controls. */
 internal class AudioPanelActions(
     val onPrimaryPlayPause: () -> Unit,
     val onSeekTo: (Long) -> Unit,

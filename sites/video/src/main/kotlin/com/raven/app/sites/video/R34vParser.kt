@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.MediaItem
@@ -27,6 +28,7 @@ internal object R34vParser {
     )
 
     fun recognizesPage(html: String): Boolean {
+        VideoSiteParsing.recognizesPage(118, html)?.let { return it }
         if (html.contains("Just a moment", ignoreCase = true) ||
             html.contains("Checking your browser", ignoreCase = true) ||
             html.contains("cf-mitigated", ignoreCase = true)
@@ -120,6 +122,18 @@ internal object R34vParser {
         baseUrl: String = R34vSitePlugin.BASE_URL,
         fromCache: Boolean = false,
     ): FeedPage {
+        PublicVideoListing.R34v.parse(html, baseUrl)?.let { page ->
+            val current = page.page ?: request.page.coerceAtLeast(1)
+            val total = if (request.isR34vRecommendation) 1 else maxOf(current, page.lastPage ?: current)
+            return FeedPage(
+                items = page.items,
+                nextPage = (current + 1).takeIf { current < total },
+                hasMore = current < total,
+                totalPages = total,
+                title = page.heading,
+                fromCache = fromCache,
+            )
+        }
         val doc = Jsoup.parse(html, baseUrl)
         val videos = parseCards(doc, baseUrl)
         if (videos.isEmpty() && doc.selectFirst(".thumbs") == null) {
@@ -164,7 +178,11 @@ internal object R34vParser {
         for (script in scripts) {
             val block = JsExtractor.extractBraceObject(script, "flashvars") ?: continue
             val inner = block.removePrefix("{").removeSuffix("}")
-            val fields = flashvarFieldRegex.findAll(inner).associate { m ->
+            val fields = RustParsers.parseText(112, inner) {
+                buildMap {
+                    while (hasRemaining()) put(text(), JsExtractor.unescapeJsString(text()))
+                }
+            } ?: flashvarFieldRegex.findAll(inner).associate { m ->
                 m.groupValues[1] to JsExtractor.unescapeJsString(m.groupValues[3])
             }
             if (fields.isNotEmpty()) return fields

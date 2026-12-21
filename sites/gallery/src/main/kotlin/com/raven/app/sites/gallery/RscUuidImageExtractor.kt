@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.sitespi.JsExtractor
 import java.util.Locale
 import org.jsoup.nodes.Document
@@ -24,6 +25,9 @@ internal object RscUuidImageExtractor {
     }
 
     private fun extractFromSource(rawHtml: String, cdnPrefix: String): List<String> {
+        RustParsers.parseText(208, rawHtml) {
+            buildList { while (hasRemaining()) add(cdnPrefix + text()) }
+        }?.let { return it }
         val unescapedRsc = JsExtractor.extractNextRscFlightChunks(rawHtml)
 
         val matchedArrays = ArrayList<String>()

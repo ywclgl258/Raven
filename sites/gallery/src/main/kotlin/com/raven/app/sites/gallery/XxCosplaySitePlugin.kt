@@ -29,8 +29,7 @@ import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.getHtmlPage
-import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
+import com.raven.app.core.sitespi.filterDirectory
 
 class XxCosplaySitePlugin(
     private val httpClient: HttpClientAdapter,
@@ -64,8 +63,7 @@ class XxCosplaySitePlugin(
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val url = XxCosplayRoutes.feedUrl(request)
             ?: throw SiteException.Unsupported("XXCosplay 列表路由不可用", id)
-        val (document, fromCache) = fetchDocument(url)
-        return XxCosplayParser.feed(document, request, fromCache)
+        return XxCosplayParser.feed(fetchPage(url), request)
     }
 
     override suspend fun search(request: FeedRequest): FeedPage {
@@ -85,15 +83,14 @@ class XxCosplaySitePlugin(
     override suspend fun loadDirectory(section: String, page: Int, query: String?): List<DirectoryEntry> {
         val url = XxCosplayRoutes.directoryUrl(section, page)
             ?: throw SiteException.Unsupported("XXCosplay 目录分区不可用", id)
-        val (document, _) = try {
-            fetchDocument(url)
+        val source = try {
+            fetchPage(url)
         } catch (error: SiteException.NotFound) {
             if (page > 1) return emptyList()
             throw error
         }
-        val entries = XxCosplayParser.directory(document, section)
-        val filter = query?.trim().orEmpty()
-        return entries.filter { it.title.contains(filter, ignoreCase = true) || it.id.contains(filter, ignoreCase = true) }
+        val entries = XxCosplayParser.directory(source, section)
+        return entries.filterDirectory(query)
     }
 
     override fun directorySections(): List<SiteSectionSpec> = DIRECTORY_SECTIONS
@@ -125,21 +122,20 @@ class XxCosplaySitePlugin(
             return fetchGallery(album, allowCache = false)
         }
         return galleries.getOrPutSuspend(album.canonicalUrl) {
-            val (document, _) = fetchDocument(album.canonicalUrl, allowCache = true)
-            XxCosplayParser.detail(document, album)
+            XxCosplayParser.album(fetchPage(album.canonicalUrl), album).detail
         }
     }
 
     private suspend fun fetchGallery(album: ResolvedLink.Gallery, allowCache: Boolean): GalleryDetail {
-        val (document, _) = fetchDocument(album.canonicalUrl, allowCache)
-        return XxCosplayParser.detail(document, album).also { galleries.put(album.canonicalUrl, it) }
+        val page = fetchPage(album.canonicalUrl, allowCache)
+        return XxCosplayParser.album(page, album).detail.also { galleries.put(album.canonicalUrl, it) }
     }
 
     private fun requireAlbum(url: String): ResolvedLink.Gallery =
         (linkResolver.resolve(url) as? ResolvedLink.Gallery)
             ?: throw SiteException.ParseError("无法识别 XXCosplay 图集地址", id)
 
-    internal suspend fun fetchDocument(url: String, allowCache: Boolean = true): Pair<Document, Boolean> {
+    internal suspend fun fetchPage(url: String, allowCache: Boolean = true): XxArchivePage {
         val response = httpClient.getHtmlPage(url, descriptor, allowCache = allowCache)
         val body = response.bodyText()
         val challenged = GalleryUrlUtils.isChallengeHtml(body, response.header("cf-mitigated"))
@@ -162,7 +158,7 @@ class XxCosplaySitePlugin(
         if (XxCosplayRoutes.siteUri(finalUrl) == null) {
             throw SiteException.ParseError("XXCosplay 返回了无法识别的页面地址", id)
         }
-        return Jsoup.parse(body, finalUrl) to response.fromCache
+        return XxArchivePage(body, finalUrl, response.fromCache)
     }
 
     companion object {

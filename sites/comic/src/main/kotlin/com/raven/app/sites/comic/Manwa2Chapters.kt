@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
@@ -38,7 +39,7 @@ internal suspend fun Manwa2SitePlugin.loadChapterDetail(
     rawUrl: String,
 ): GalleryDetail = coroutineScope {
     val metaDeferred = async {
-        runCatching { parser.parseComicMeta(fetchComicDetail(comicId), comicId) }
+        runCatching { fetchComicDetail(comicId) }
             .onFailure { if (it is CancellationException) throw it }
             .getOrNull()
     }
@@ -101,15 +102,10 @@ internal suspend fun Manwa2SitePlugin.loadChapterImages(chapterId: String, force
     var emptyRetries = 0
     while (page <= totalPages && page <= Manwa2SitePlugin.MAX_IMAGE_PAGES) {
         val url = "https://$host/api/comic/image/$chapterId?page=$page&page_size=${Manwa2SitePlugin.IMAGE_PAGE_SIZE}"
-        val data = fetchApiData(url, host, allowCache = false) as? JsonObject
-            ?: throw SiteException.ParseError("漫蛙2章节图页格式异常", siteId = SiteId.MANWA2)
-        val imageEntries = data.safeArray("images").orEmpty()
-        val imgs = imageEntries.mapNotNull { el ->
-            (el as? JsonObject)?.safeString("url")?.takeIf { it.isNotBlank() }
-        }
-        val declaredPages = data.safeObject("pagination")?.safeInt("totalPages")
-        totalPages = maxOf(totalPages, declaredPages ?: 1)
-        if (imgs.isEmpty() || imgs.size != imageEntries.size) {
+        val body = fetchApiBody(url, host, allowCache = false)
+        val (declaredPages, imgs) = parseImagePage(body)
+        totalPages = maxOf(totalPages, declaredPages)
+        if (imgs.isEmpty()) {
             if (emptyRetries < Manwa2SitePlugin.MAX_EMPTY_PAGE_RETRIES) {
                 emptyRetries++
                 continue
@@ -130,6 +126,20 @@ internal suspend fun Manwa2SitePlugin.loadChapterImages(chapterId: String, force
     }
     chapterImageCache.put(chapterId, collected)
     return collected
+}
+
+private fun Manwa2SitePlugin.parseImagePage(body: String): Pair<Int, List<String>> {
+    RustParsers.parseText(386, body) {
+        int() to buildList { while (hasRemaining()) add(text().also { require(it.isNotBlank()) }) }
+    }?.let { return it }
+    val data = parseApiData(body) as? JsonObject
+        ?: throw SiteException.ParseError("漫蛙2章节图页格式异常", siteId = SiteId.MANWA2)
+    val declaredPages = data.safeObject("pagination")?.safeInt("totalPages") ?: 1
+    val entries = data.safeArray("images").orEmpty()
+    val urls = entries.mapNotNull { entry ->
+        (entry as? JsonObject)?.safeString("url")?.takeIf { it.isNotBlank() }
+    }
+    return declaredPages to urls.takeIf { it.size == entries.size }.orEmpty()
 }
 
 internal fun Manwa2SitePlugin.pageAddress(comicId: String, chapterId: String, pageIndex: Int, cdnIdx: Int): String {

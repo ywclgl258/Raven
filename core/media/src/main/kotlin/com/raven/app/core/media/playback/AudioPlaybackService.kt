@@ -6,7 +6,10 @@ import android.content.Intent
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.raven.app.core.media.MediaEffect.*
+import com.raven.app.core.media.MediaEvent
 import com.raven.app.core.media.R
+import com.raven.app.core.media.driveMedia
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -61,41 +64,53 @@ class AudioPlaybackService : MediaSessionService() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         // 音声语义：后台继续播放；仅当没有活动会话或已暂停且无人续播时才退出服务。
         val playing = controller.state.value?.isPlaying == true
-        if (!playing) stopAudio()
+        if (PlaybackSignal.AudioRemoved(playing).resolve().action == ServiceAction.STOP) stopAudio()
     }
 
     override fun onDestroy() {
-        observeJob?.cancel()
-        observeJob = null
-        detach()
-        scope.cancel()
-        clearListener()
-        super.onDestroy()
+        try {
+            dispatch(MediaEvent.AUDIO_DESTROY)
+        } finally {
+            super.onDestroy()
+        }
     }
 
     private fun attach(session: MediaSession?): MediaSession? {
-        if (session == null) return null
-        if (attachedSession !== session) {
-            detach()
-            attachedSession = session
-            addSession(session)
+        val plan = PlaybackSignal.AudioAttach(session != null, attachedSession === session).resolve()
+        return when (plan.action) {
+            ServiceAction.ATTACH -> {
+                dispatch(MediaEvent.AUDIO_ATTACH, checkNotNull(session))
+                attachedSession
+            }
+            ServiceAction.RETAIN -> session
+            else -> null
         }
-        return session
     }
 
-    private fun stopAudio() {
-        detach()
-        stopSelf()
-    }
+    private fun stopAudio() = dispatch(MediaEvent.AUDIO_STOP)
 
-    private fun detach() {
-        val current = attachedSession ?: return
-        attachedSession = null
-        // Media3 automatically removes a session from MediaSessionService when session.release()
-        // runs on controller.stop(); guard with sessions.contains(...) to avoid IllegalArgumentException.
-        if (sessions.contains(current)) {
-            removeSession(current)
-            onUpdateNotificationAsync(current, /* startInForeground = */ false)
+    private fun dispatch(event: MediaEvent, next: MediaSession? = null) {
+        driveMedia(event) { effect ->
+            when (effect) {
+                CANCEL_OBSERVER -> observeJob.also { observeJob = null }?.cancel()
+                ADD_SESSION -> {
+                    attachedSession = checkNotNull(next)
+                    addSession(next)
+                }
+                REMOVE_SESSION -> {
+                    // Media3 drops sessions released by the controller before this callback.
+                    val current = attachedSession
+                    attachedSession = null
+                    if (current != null && sessions.contains(current)) {
+                        removeSession(current)
+                        onUpdateNotificationAsync(current, false)
+                    }
+                }
+                CANCEL_SCOPE -> scope.cancel()
+                CLEAR_LISTENER -> clearListener()
+                STOP_SERVICE -> stopSelf()
+                else -> error("Unexpected audio playback operation $effect")
+            }
         }
     }
 

@@ -1,8 +1,10 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.sites.comic.CopyHotApiSupport.ChapterEntry
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import com.raven.app.core.sitespi.safeBool
 import com.raven.app.core.sitespi.safeString
@@ -51,16 +53,61 @@ private suspend fun readChapterGroup(
         if (page.safeInt("offset")?.let { it != offset } == true) return false
         val rows = page.safeArray("list") ?: return false
         val total = page.safeInt("total")
-        if (total != null && total >= 0) expectedTotal = maxOf(expectedTotal ?: 0, total)
-        val entries = rows.map { (it as? JsonObject)?.toChapter(groupPath, groupName) ?: return false }
+        val batch = nativeChapterPage(rows, groupPath, groupName, offset, expectedTotal, total)
+        if (batch != null) {
+            expectedTotal = batch.total
+        } else if (total != null && total >= 0) {
+            expectedTotal = maxOf(expectedTotal ?: 0, total)
+        }
+        val entries = batch?.entries ?: rows.map { (it as? JsonObject)?.toChapter(groupPath, groupName) ?: return false }
         if (rows.isNotEmpty() && !groupIds.addAll(entries.map { it.uuid })) return false
         entries.forEach { chapters.putIfAbsent(it.uuid, it) }
-        offset += rows.size
+        offset = batch?.nextOffset ?: (offset + rows.size)
         // Some servers cap the requested page size or drop the total on later pages.
-        if (expectedTotal?.let { offset >= it } ?: (rows.size < CHAPTER_PAGE_SIZE)) return true
+        if (batch?.complete ?: expectedTotal?.let { offset >= it } ?: (rows.size < CHAPTER_PAGE_SIZE)) return true
         if (rows.isEmpty()) return false
     }
     return false
+}
+
+internal class CopyChapterPage(
+    val total: Int?,
+    val nextOffset: Int,
+    val complete: Boolean,
+    val entries: List<ChapterEntry>,
+)
+
+internal fun nativeChapterPage(
+    rows: JsonArray, groupPath: String, groupName: String, offset: Int, previousTotal: Int?, total: Int?,
+): CopyChapterPage? = RustParsers.request(377, {
+    int(offset)
+    int(CHAPTER_PAGE_SIZE)
+    int(previousTotal ?: -1)
+    int(total ?: -1)
+    int(rows.size)
+    rows.forEach { value ->
+        val row = value as? JsonObject
+        text(row?.safeString("uuid").orEmpty())
+        text(row?.safeString("name").orEmpty())
+        text(row?.safeString("datetime_created").orEmpty())
+    }
+}) {
+    val expected = int().takeIf { it >= 0 }
+    val next = int().also { require(it.toLong() == offset.toLong() + rows.size) }
+    val complete = flag()
+    val entries = buildList {
+        while (hasRemaining()) {
+            val row = requireNotNull(rows[int().also { require(it in rows.indices) }] as? JsonObject)
+            val id = text().also { require(it.isNotBlank() && it == row.safeString("uuid")) }
+            add(
+                ChapterEntry(
+                    uuid = id, name = text(), groupPathWord = groupPath, groupName = groupName,
+                    datetimeCreated = text().ifEmpty { null }, locked = row.safeBool("is_lock"),
+                ),
+            )
+        }
+    }
+    CopyChapterPage(expected, next, complete, entries)
 }
 
 private fun JsonObject.toChapter(groupPath: String, groupName: String): ChapterEntry? {

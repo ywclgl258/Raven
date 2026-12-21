@@ -1,5 +1,6 @@
 package com.raven.app.sites.audio
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.sitespi.suspendRunCatching
@@ -20,6 +21,12 @@ internal suspend fun Asmr100SitePlugin.loadAllDirectoryEntries(section: String):
     }
     return directoryCache.getOrPutSuspend(section) {
         val text = this.getApiJson("${Asmr100SitePlugin.API_BASE}$path")
+        val native = if (section == Asmr100QueryBuilder.DIR_TAGS) {
+            Asmr100DirectoryParsers.rustTags(text)
+        } else {
+            Asmr100DirectoryParsers.rustAuthors(section, text)
+        }
+        if (native != null) return@getOrPutSuspend native
         val array = this.parseJsonArray(text)
         when (section) {
             Asmr100QueryBuilder.DIR_TAGS -> Asmr100Parsers.parseTagsDirectory(array)
@@ -74,6 +81,13 @@ internal suspend fun Asmr100SitePlugin.resolveNumericWorkId(workId: String): Int
         sort = "desc",
     ).toString()
     val text = this.postApiJson("/api/search/", body, allowCache = true)
+    RustParsers.request(39, {
+        text(normalizedId)
+        text(text)
+    }) { int() }?.let { numericId ->
+        workNumericIdCache.put(normalizedId, numericId)
+        return numericId
+    }
     val root = this.parseJsonObject(text)
     val works = root.safeArray("works") ?: return null
     val match = works.mapNotNull { it as? JsonObject }.firstOrNull { node ->

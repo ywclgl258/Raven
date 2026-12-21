@@ -90,7 +90,9 @@ internal fun wnacgFeedSource(plugin: WnacgSitePlugin): FeedSource = object : Fee
         )
     }
 
-    override suspend fun loadFeed(request: FeedRequest): FeedPage = plugin.executeFeed(request)
+    override suspend fun loadFeed(request: FeedRequest): FeedPage = if (request.section == "chapters") {
+        FeedPage(items = plugin.seriesSource.loadChapters(request.category.orEmpty()), title = "全部章节")
+    } else plugin.executeFeed(request)
 
     override fun supportedSorts(request: FeedRequest): List<FeedSort> = listOf(FeedSort.NEWEST)
 }

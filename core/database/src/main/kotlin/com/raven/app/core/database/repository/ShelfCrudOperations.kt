@@ -1,11 +1,16 @@
 package com.raven.app.core.database.repository
 
+import com.raven.app.core.database.Change
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.ShelfDao
 import com.raven.app.core.database.dao.ShelfItemDao
+import com.raven.app.core.database.entity.ShelfEntity
 import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.mapper.toEntity
+import com.raven.app.core.database.read
+import com.raven.app.core.database.write
 import com.raven.app.core.model.Shelf
 import java.util.UUID
 
@@ -22,13 +27,20 @@ internal class ShelfCrudOperations(
     private val ensureWatchLater: suspend () -> Unit,
     private val nextModifiedAt: (Long) -> Long,
 ) {
+    private suspend fun findShelf(id: String) =
+        transactionRunner.read(Select.Shelf, id, native = { shelf(it) }) { shelfDao.getById(id) }
+
+    private suspend fun save(row: ShelfEntity) {
+        transactionRunner.write(Change.SaveShelf, *row.arguments()) ?: shelfDao.upsert(row)
+    }
+
     suspend fun setShelfHidden(shelfId: String, hidden: Boolean) {
         check(privateLibrary?.session?.value?.unlocked == true)
         transactionRunner {
-            val shelf = requireNotNull(shelfDao.getById(shelfId))
+            val shelf = requireNotNull(findShelf(shelfId))
             require(!shelf.isSystem) { "内置片单不支持隐藏" }
             if (shelf.isHidden != hidden) {
-                shelfDao.upsert(shelf.copy(isHidden = hidden, modifiedAt = nextModifiedAt(shelf.modifiedAt)))
+                save(shelf.copy(isHidden = hidden, modifiedAt = nextModifiedAt(shelf.modifiedAt)))
             }
         }
     }
@@ -61,7 +73,7 @@ internal class ShelfCrudOperations(
             createdAt = now,
             modifiedAt = now,
         )
-        shelfDao.upsert(shelf.toEntity())
+        save(shelf.toEntity())
         return shelf
     }
 
@@ -74,7 +86,7 @@ internal class ShelfCrudOperations(
         clearCover: Boolean = false,
     ): Shelf = transactionRunner {
         if (shelfId == Shelf.WATCH_LATER_ID) ensureWatchLater()
-        val existing = requireNotNull(shelfDao.getById(shelfId)) { "Shelf not found: $shelfId" }.toDomain()
+        val existing = requireNotNull(findShelf(shelfId)) { "Shelf not found: $shelfId" }.toDomain()
 
         val nextName = name?.trim() ?: existing.name
         val nextNote = note?.trim() ?: existing.note
@@ -95,7 +107,10 @@ internal class ShelfCrudOperations(
             require(nextName == existing.name) { "Built-in watch-later shelf cannot be renamed" }
         }
         if (nextCover != null) {
-            val items = shelfItemDao.getByShelf(shelfId)
+            val items =
+                transactionRunner.read(Select.ShelfItems, shelfId, native = { shelfItems(it) }) {
+                    shelfItemDao.getByShelf(shelfId)
+                }
             require(items.any { "${it.siteId}:${it.mediaId}" == nextCover }) {
                 "Cover item $nextCover is not in shelf $shelfId"
             }
@@ -108,12 +123,12 @@ internal class ShelfCrudOperations(
             coverCompositeKey = nextCover,
             modifiedAt = nextModifiedAt(existing.modifiedAt),
         )
-        shelfDao.upsert(updated.toEntity())
+        save(updated.toEntity())
         updated
     }
 
     suspend fun deleteShelf(shelfId: String) {
         require(shelfId != Shelf.WATCH_LATER_ID) { "Built-in watch-later shelf cannot be deleted" }
-        shelfDao.deleteById(shelfId)
+        transactionRunner.write(Change.DeleteShelf, shelfId) ?: shelfDao.deleteById(shelfId)
     }
 }

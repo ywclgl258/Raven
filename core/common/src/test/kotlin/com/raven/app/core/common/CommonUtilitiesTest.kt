@@ -24,6 +24,12 @@ class CommonUtilitiesTest {
     fun `natural sort orders numbered filenames humanly`() {
         val input = listOf("page10.jpg", "page2.jpg", "page1.jpg", "page003.jpg", "page100.jpg", "cover.jpg")
         val sorted = input.sortedWith(NaturalSortComparator)
+        assertEquals(sorted, input.sortedByNaturalName { it })
+        val labels = listOf("A1", "A!", "a001", "A1", "第20章", "第3章", "", "01", "000").withIndex().toList()
+        assertEquals(
+            labels.sortedWith { a, b -> NaturalSortComparator.compare(a.value, b.value) },
+            labels.sortedByNaturalName { it.value },
+        )
         assertEquals(
             listOf("cover.jpg", "page1.jpg", "page2.jpg", "page003.jpg", "page10.jpg", "page100.jpg"),
             sorted,

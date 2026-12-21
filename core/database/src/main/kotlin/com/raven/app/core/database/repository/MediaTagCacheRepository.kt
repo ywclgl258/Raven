@@ -1,11 +1,15 @@
 package com.raven.app.core.database.repository
 
-import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.database.Change
 import com.raven.app.core.database.DatabaseTransactionRunner
-import com.raven.app.core.database.converter.RavenTypeConverters
+import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.dao.MediaTagCacheDao
 import com.raven.app.core.database.entity.MediaTagCacheEntity
+import com.raven.app.core.database.nativeRoom
+import com.raven.app.core.database.read
+import com.raven.app.core.database.write
+import com.raven.app.core.database.writeBatch
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import kotlinx.coroutines.flow.Flow
@@ -27,27 +31,24 @@ class MediaTagCacheRepository(
      * Observes cached tags for [siteId], keyed by `MediaItem.compositeKey` (`"${siteId.value}:$mediaId"`).
      */
     fun observeTagsBySite(siteId: SiteId): Flow<Map<String, List<TagRef>>> =
-        mediaTagCacheDao.observeBySite(siteId.value).map(::toCompositeKeyMap)
+        transactionRunner.read(Select.TagRowsBySite, siteId.value, native = { observeTags(it) }) {
+            mediaTagCacheDao.observeBySite(siteId.value)
+        }.map(::toCompositeKeyMap)
 
     /**
      * Observes all cached tags across all sites, keyed by `MediaItem.compositeKey` (`"${siteId.value}:$mediaId"`).
      */
     fun observeAllTags(): Flow<Map<String, List<TagRef>>> =
-        mediaTagCacheDao.observeAll().map(::toCompositeKeyMap)
+        observeRows().map(::toCompositeKeyMap)
 
     /** Observes site-provided author tags, keyed by `MediaItem.compositeKey`. */
     fun observeAllAuthors(): Flow<Map<String, List<TagRef>>> =
-        mediaTagCacheDao.observeAll().map { rows ->
-            rows.mapNotNull { row ->
-                val authors = runCatching { RavenTypeConverters.decodeTagRefList(row.authorsJson) }
-                    .getOrDefault(emptyList())
-                if (authors.isEmpty()) null else "${row.siteId}:${row.mediaId}" to authors
-            }.toMap()
-        }
+        observeRows().map { rows -> toCompositeKeyMap(rows, MediaTagCacheEntity::authorsJson) }
 
-    suspend fun getTags(siteId: SiteId, mediaId: String): List<TagRef> {        if (mediaId.isBlank()) return emptyList()
-        val entity = mediaTagCacheDao.getOne(siteId.value, mediaId) ?: return emptyList()
-        return RavenTypeConverters.decodeTagRefList(entity.tagsJson)
+    suspend fun getTags(siteId: SiteId, mediaId: String): List<TagRef> {
+        if (mediaId.isBlank()) return emptyList()
+        val entity = getRow(siteId.value, mediaId) ?: return emptyList()
+        return listOf(entity.tagsJson).decodedTagRows().single()
     }
 
     /**
@@ -84,80 +85,47 @@ class MediaTagCacheRepository(
         tags: Collection<TagRef>,
         bypassIncognito: Boolean = false,
     ) {
-        if (mediaId.isBlank() || tags.isEmpty()) return
-        if (!bypassIncognito && isIncognito(siteId)) return
-        val normalized = deduplicateTags(tags)
-        if (normalized.isEmpty()) return
-        transactionRunner {
-            val existingRow = mediaTagCacheDao.getOne(siteId.value, mediaId)
-            val existing = existingRow?.let { RavenTypeConverters.decodeTagRefList(it.tagsJson) }.orEmpty()
-            val merged = if (existing.isEmpty()) normalized else deduplicateTags(existing + normalized)
-            mediaTagCacheDao.upsert(
-                MediaTagCacheEntity(
-                    siteId = siteId.value,
-                    mediaId = mediaId,
-                    tagsJson = RavenTypeConverters.encodeTagRefList(merged),
-                    authorsJson = existingRow?.authorsJson ?: "[]",
-                    updatedAt = clock(),
-                ),
-            )
-            mediaTagCacheDao.prune(maxEntries)
-        }
+        upsertBatch(mapOf((siteId to mediaId) to tags), bypassIncognito)
     }
 
     suspend fun upsertBatch(
         entries: Map<Pair<SiteId, String>, Collection<TagRef>>,
         bypassIncognito: Boolean = false,
     ) {
-        if (entries.isEmpty()) return
-        val allowedEntries = LinkedHashMap<Pair<SiteId, String>, List<TagRef>>(entries.size)
-        val incognitoBySite = HashMap<SiteId, Boolean>()
-        for ((key, tags) in entries) {
-            val (siteId, mediaId) = key
-            if (mediaId.isBlank() || tags.isEmpty()) continue
-            if (!bypassIncognito) {
-                val blocked = incognitoBySite.getOrPut(siteId) { isIncognito(siteId) }
-                if (blocked) continue
-            }
-            val normalized = deduplicateTags(tags)
-            if (normalized.isNotEmpty()) {
-                allowedEntries[key] = normalized
-            }
-        }
-        if (allowedEntries.isEmpty()) return
+        val allowed = entries.entries.filter { it.key.second.isNotBlank() && it.value.isNotEmpty() }
+            .groupBy { it.key.first }
+            .filterKeys { bypassIncognito || !isIncognito(it) }
+        if (allowed.isEmpty()) return
         val now = clock()
         transactionRunner {
-            val bySite = allowedEntries.entries.groupBy { it.key.first.value }
-            val toUpsert = ArrayList<MediaTagCacheEntity>(allowedEntries.size)
-            for ((siteIdValue, siteEntries) in bySite) {
-                val mediaIds = siteEntries.map { it.key.second }
-                val existingByMediaId = loadExistingBySite(siteIdValue, mediaIds)
-                    .associateBy { it.mediaId }
-                for ((key, normalized) in siteEntries) {
-                    val mediaId = key.second
-                    val existingRow = existingByMediaId[mediaId]
-                    val existing = existingRow
-                        ?.let { RavenTypeConverters.decodeTagRefList(it.tagsJson) }
-                        .orEmpty()
-                    val merged = if (existing.isEmpty()) normalized else deduplicateTags(existing + normalized)
-                    toUpsert.add(
-                        MediaTagCacheEntity(
-                            siteId = siteIdValue,
-                            mediaId = mediaId,
-                            tagsJson = RavenTypeConverters.encodeTagRefList(merged),
-                            authorsJson = existingRow?.authorsJson ?: "[]",
-                            updatedAt = now,
-                        ),
-                    )
-                }
+            val written = allowed.entries.sumOf { (site, rows) ->
+                val existing = loadExistingBySite(site.value, rows.map { it.key.second }).associateBy { it.mediaId }
+                rows.chunked(UPSERT_CHUNK_SIZE).sumOf { chunk -> writeBatch(chunk, existing, now) }
             }
-            if (toUpsert.isNotEmpty()) {
-                toUpsert.chunked(UPSERT_CHUNK_SIZE).forEach { chunk ->
-                    mediaTagCacheDao.upsertAll(chunk)
-                }
-                mediaTagCacheDao.prune(maxEntries)
-            }
+            if (written > 0) transactionRunner.write(Change.PruneTags, maxEntries) ?: mediaTagCacheDao.prune(maxEntries)
         }
+    }
+
+    private suspend fun writeBatch(
+        rows: List<Map.Entry<Pair<SiteId, String>, Collection<TagRef>>>,
+        existing: Map<String, MediaTagCacheEntity>,
+        now: Long,
+    ): Int {
+        val old = rows.map { existing[it.key.second]?.tagsJson ?: "[]" }.decodedTagRows()
+        val encoded = rows.mapIndexed { i, entry -> TagUpdate(old[i], entry.value) }.encodedTagUpdates()
+        val changes = rows.mapIndexedNotNull { i, entry ->
+            val (site, mediaId) = entry.key
+            val json = encoded[i] ?: return@mapIndexedNotNull null
+            MediaTagCacheEntity(
+                siteId = site.value, mediaId = mediaId, tagsJson = json,
+                authorsJson = existing[mediaId]?.authorsJson ?: "[]", updatedAt = now,
+            )
+        }
+        if (changes.isNotEmpty()) {
+            transactionRunner.nativeRoom?.writeBatch(Change.SaveTags, changes.map { it.arguments() })
+                ?: mediaTagCacheDao.upsertAll(changes)
+        }
+        return changes.size
     }
 
     suspend fun upsertAuthors(
@@ -166,68 +134,71 @@ class MediaTagCacheRepository(
         authors: Collection<TagRef>,
     ) {
         if (mediaId.isBlank()) return
-        val normalized = deduplicateTags(authors)
+        val encoded = listOf(TagUpdate(emptyList(), authors)).encodedTagUpdates().single() ?: "[]"
         transactionRunner {
-            val existingRow = mediaTagCacheDao.getOne(siteId.value, mediaId)
+            val existingRow = getRow(siteId.value, mediaId)
             // Preserve cached tags; only replace the author column.
-            mediaTagCacheDao.upsert(
-                MediaTagCacheEntity(
-                    siteId = siteId.value,
-                    mediaId = mediaId,
-                    tagsJson = existingRow?.tagsJson ?: "[]",
-                    authorsJson = RavenTypeConverters.encodeTagRefList(normalized),
-                    updatedAt = clock(),
-                ),
+            val row = MediaTagCacheEntity(
+                siteId = siteId.value,
+                mediaId = mediaId,
+                tagsJson = existingRow?.tagsJson ?: "[]",
+                authorsJson = encoded,
+                updatedAt = clock(),
             )
+            transactionRunner.write(Change.SaveTags, *row.arguments()) ?: mediaTagCacheDao.upsert(row)
         }
     }
+
+    private fun observeRows() = transactionRunner.read(Select.TagRows, native = { observeTags(it) }) {
+        mediaTagCacheDao.observeAll()
+    }
+
+    private suspend fun getRow(siteId: String, mediaId: String) =
+        transactionRunner.read(Select.TagRow, siteId, mediaId, native = { tag(it) }) {
+            mediaTagCacheDao.getOne(siteId, mediaId)
+        }
+
+    private fun MediaTagCacheEntity.arguments() = arrayOf<Any?>(siteId, mediaId, tagsJson, authorsJson, updatedAt)
 
     private suspend fun loadExistingBySite(
         siteId: String,
         mediaIds: List<String>,
     ): List<MediaTagCacheEntity> {
         if (mediaIds.isEmpty()) return emptyList()
+        if (mediaIds.size == 1) return listOfNotNull(getRow(siteId, mediaIds.single()))
         if (libraryQueryDao != null) {
             return mediaIds.distinct()
                 .chunked(SQLITE_BIND_CHUNK_SIZE)
-                .flatMap { chunk -> libraryQueryDao.getMediaTagsBySiteAndIds(siteId, chunk) }
+                .flatMap { chunk ->
+                    transactionRunner.read(Select.TagRowsByIds, siteId, *chunk.toTypedArray(), native = { tags(it) }) {
+                        libraryQueryDao.getMediaTagsBySiteAndIds(siteId, chunk)
+                    }
+                }
         }
         val wanted = mediaIds.toHashSet()
-        return mediaTagCacheDao.getBySite(siteId).filter { it.mediaId in wanted }
+        return transactionRunner.read(Select.TagRowsBySite, siteId, native = { tags(it) }) {
+            mediaTagCacheDao.getBySite(siteId)
+        }.filter { it.mediaId in wanted }
     }
 
     suspend fun clearSite(siteId: SiteId) {
-        mediaTagCacheDao.deleteBySite(siteId.value)
+        transactionRunner.write(Change.DeleteSiteTags, siteId.value) ?: mediaTagCacheDao.deleteBySite(siteId.value)
     }
 
     suspend fun clearAll() {
-        mediaTagCacheDao.deleteAll()
+        transactionRunner.write(Change.DeleteAllTags) ?: mediaTagCacheDao.deleteAll()
     }
 
-    private fun toCompositeKeyMap(rows: List<MediaTagCacheEntity>): Map<String, List<TagRef>> {
-        if (rows.isEmpty()) return emptyMap()
-        return buildMap(rows.size) {
-            for (row in rows) {
-                val decoded = RavenTypeConverters.decodeTagRefList(row.tagsJson)
-                if (decoded.isNotEmpty()) {
-                    put("${row.siteId}:${row.mediaId}", decoded)
-                }
+    private fun toCompositeKeyMap(
+        rows: List<MediaTagCacheEntity>,
+        json: (MediaTagCacheEntity) -> String = MediaTagCacheEntity::tagsJson,
+    ): Map<String, List<TagRef>> = buildMap(rows.size) {
+        rows.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
+            val decoded = chunk.map(json).decodedTagRows()
+            chunk.forEachIndexed { index, row ->
+                if (decoded[index].isNotEmpty()) put("${row.siteId}:${row.mediaId}", decoded[index])
             }
         }
-    }
-
-    private fun deduplicateTags(tags: Collection<TagRef>): List<TagRef> {
-        val seen = LinkedHashMap<String, TagRef>(tags.size)
-        for (tag in tags) {
-            val bare = TagDictionary.normalizeBareSlug(TagDictionary.splitNamespace(tag.slug).second)
-            val labelBare = TagDictionary.normalizeBareSlug(TagDictionary.splitNamespace(tag.label).second)
-            val keyBase = bare.ifEmpty { labelBare }
-            if (keyBase.isEmpty()) continue
-            val ns = tag.namespace.trim().lowercase()
-            val dedupeKey = "$ns:$keyBase"
-            seen.putIfAbsent(dedupeKey, tag)
-        }
-        return seen.values.toList()
     }
 
     companion object {

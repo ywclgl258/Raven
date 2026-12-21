@@ -1,6 +1,7 @@
 package com.raven.app.sites.audio
 
 import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import kotlinx.serialization.json.JsonObject
@@ -54,11 +55,29 @@ internal object Asmr100TrackParser {
         fun nextOrder(): Int = order++
     }
 
-    fun parseTrackTree(rootNodes: List<JsonObject>): Asmr100TrackSummary {
-        val collector = TrackTreeCollector()
-        rootNodes.forEach { walkTrackNode(it, "", collector) }
+    private class TrackSelection(
+        val streams: List<RawAudioTrack>,
+        val downloads: List<RawAudioTrack>,
+        val unique: (RawAudioTrack) -> Boolean,
+    )
 
-        val grouped = collector.audio.groupBy { it.folderGroup to it.stem }
+    private fun selectTracks(tracks: List<RawAudioTrack>): TrackSelection {
+        RustParsers.request(31, {
+            int(tracks.size)
+            for (track in tracks) {
+                text(track.folderGroup)
+                text(track.stem)
+                text(track.extension)
+                text(track.siteDownloadExtension.orEmpty())
+            }
+        }) {
+            val streams = indices(tracks.size).map(tracks::get)
+            val downloads = indices(tracks.size).map(tracks::get)
+            val unique = BooleanArray(tracks.size)
+            indices(tracks.size).forEach { unique[it] = true }
+            TrackSelection(streams, downloads) { unique[it.order] }
+        }?.let { return it }
+        val grouped = tracks.groupBy { it.folderGroup to it.stem }
         val streamBest = selectBestByPriority(grouped, streamExtensionPriority)
         val downloadTracks = grouped.values.flatMap { group ->
             group.filter { it.siteDownloadExtension != null }
@@ -67,12 +86,19 @@ internal object Asmr100TrackParser {
         }
 
         val groupCounts = grouped.keys.groupingBy { it.second.lowercase(Locale.ROOT) }.eachCount()
+        return TrackSelection(streamBest, downloadTracks) { groupCounts[it.stem.lowercase(Locale.ROOT)] == 1 }
+    }
+
+    fun parseTrackTree(rootNodes: List<JsonObject>): Asmr100TrackSummary {
+        val collector = TrackTreeCollector()
+        rootNodes.forEach { walkTrackNode(it, "", collector) }
+        val selection = selectTracks(collector.audio)
         fun subtitlesFor(track: RawAudioTrack, extension: String = track.extension) = collector.subtitles.forTrack(
             track.stem, track.folderPath, track.folderGroup, extension,
-            uniqueGroup = groupCounts[track.stem.lowercase(Locale.ROOT)] == 1,
+            uniqueGroup = selection.unique(track),
         )
 
-        val streams = streamBest.map { track ->
+        val streams = selection.streams.map { track ->
             val subtitles = subtitlesFor(track)
             val bandwidth = track.sizeBytes?.takeIf { track.durationSeconds > 0 }
                 ?.let { it * 8L / track.durationSeconds }
@@ -87,7 +113,7 @@ internal object Asmr100TrackParser {
             )
         }
 
-        val downloadStreams = downloadTracks.map { track ->
+        val downloadStreams = selection.downloads.map { track ->
             val nativeExtension = track.siteDownloadExtension
             val extension = nativeExtension ?: track.extension
             val subtitles = subtitlesFor(track, extension)
@@ -107,7 +133,7 @@ internal object Asmr100TrackParser {
             )
         }
 
-        val totalDuration = streamBest.sumOf { it.durationSeconds }
+        val totalDuration = selection.streams.sumOf { it.durationSeconds }
         return Asmr100TrackSummary(
             streams = streams,
             downloadStreams = downloadStreams,

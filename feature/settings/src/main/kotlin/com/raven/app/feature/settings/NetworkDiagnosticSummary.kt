@@ -58,7 +58,7 @@ internal fun NetworkDiagnosticSummary(state: NetworkDiagnosticsUiState, report: 
             )
             RavenGroupedDivider()
             RavenGroupedRow(
-                title = "系统代理",
+                title = "站点网络路径",
                 subtitle = report.proxyDescription,
             )
             RavenGroupedDivider()

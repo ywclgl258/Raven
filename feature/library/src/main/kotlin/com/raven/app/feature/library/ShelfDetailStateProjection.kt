@@ -1,6 +1,6 @@
 package com.raven.app.feature.library
 
-import com.raven.app.core.common.NaturalSortComparator
+import com.raven.app.core.common.sortedByNaturalName
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.domain.CompletionPolicy
 import com.raven.app.core.database.model.SmartShelfEntry
@@ -249,6 +249,6 @@ private fun filterAndSort(
         ShelfViewSort.MANUAL -> filtered.sortedBy { it.position }
         ShelfViewSort.NEWEST -> filtered.sortedByDescending { it.addedAt }
         ShelfViewSort.OLDEST -> filtered.sortedBy { it.addedAt }
-        ShelfViewSort.TITLE_AZ -> filtered.sortedWith { a, b -> NaturalSortComparator.compare(a.title, b.title) }
+        ShelfViewSort.TITLE_AZ -> filtered.sortedByNaturalName { it.title }
     }
 }

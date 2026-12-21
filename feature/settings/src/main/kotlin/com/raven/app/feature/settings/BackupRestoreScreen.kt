@@ -51,7 +51,7 @@ fun BackupRestoreScreen(
     )
 }
 
-/** 归组备份、恢复与 WebDAV 回调，保持 [BackupRestoreScreenContent] 的参数预算。 */
+/** 归组备份、恢复与 WebDAV 回调。 */
 private fun backupRestoreActions(
     viewModel: BackupRestoreViewModel,
     documents: BackupDocumentActions,

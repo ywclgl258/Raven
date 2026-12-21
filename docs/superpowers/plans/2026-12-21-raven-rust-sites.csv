@@ -1,0 +1,42 @@
+siteId,分组,状态,基线入口,基础包索引版本,专项回归（另核对全部已声明能力）,能力差异清单,Rust入口,脱敏回放,内置基础包,实际选择路径,真机业务链,Kotlin业务回退次数,证据目录,执行结论,独立验收
+hanime1,VIDEO,活跃,com.raven.app.sites.video.HanimeSitePlugin,5,首页多架、作者搜索、会话过期,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+r34v,VIDEO,活跃,com.raven.app.sites.video.R34vSitePlugin,5,多级目录、排行分页、账号频道,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+iwara,VIDEO,活跃,com.raven.app.sites.video.IwaraSitePlugin,4,视频与图库分流、关注分页、评论,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+missav,VIDEO,活跃,com.raven.app.sites.video.MissavSitePlugin,5,镜像、整页搜索游标、播放源,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+rouvideo,VIDEO,活跃,com.raven.app.sites.video.RouvideoSitePlugin,5,分类与系列、列表结构变体、详情,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+pornhub,VIDEO,活跃,com.raven.app.sites.video.PornhubSitePlugin,5,目录、搜索筛选、播放授权,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+hohoj,VIDEO,活跃,com.raven.app.sites.video.HohojSitePlugin,5,首页分类、关键词分页、播放源,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+leakgallery,VIDEO,活跃,com.raven.app.sites.video.LeakGallerySitePlugin,4,首批列表、标签、详情资源,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+javmenu,VIDEO,活跃,com.raven.app.sites.video.JavMenuSitePlugin,5,搜索、站内验证状态、详情,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+javguru,VIDEO,活跃,com.raven.app.sites.video.JavGuruSitePlugin,5,分组、验证状态、播放页,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+xasiat,VIDEO,活跃,com.raven.app.sites.video.XasiatSitePlugin,5,搜索、验证状态、详情播放,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+huazidm,VIDEO,活跃,com.raven.app.sites.video.HuaziSitePlugin,1,分集选线、验证码状态、搜索,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+mxfuns,VIDEO,活跃,com.raven.app.sites.video.MxFunsSitePlugin,1,分类分页、分集与播放元数据,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+ehentai,COMIC,活跃,com.raven.app.sites.comic.EhentaiSitePlugin,4,多维搜索、排除标签、详情评论与翻页,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+exhentai,COMIC,活跃,com.raven.app.sites.comic.ExhentaiSitePlugin,4,与 EH 共用路径的脱敏回放、独立主机和登录门槛，不做线上授权,待盘点,待定位,待测,待测,待测,仅授权豁免，门槛待测,未测,待提供,未提交,未验收
+nhentai,COMIC,活跃,com.raven.app.sites.comic.NhentaiSitePlugin,4,搜索过滤、详情、页数与图序,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+hitomi,COMIC,活跃,com.raven.app.sites.comic.HitomiSitePlugin,4,二进制索引、节点与整册路由,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+wnacg,COMIC,活跃,com.raven.app.sites.comic.WnacgSitePlugin,4,中日分类、系列、分页与图序,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+jmcomic,COMIC,活跃,com.raven.app.sites.comic.JmcomicSitePlugin,4,镜像、多章节、图片去重与解码,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+mangacopy,SERIAL_COMIC,活跃,com.raven.app.sites.comic.MangacopySitePlugin,6,对照 1.1.15、首页主次书架、章节与图序、封面和直连,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+relamanhua,SERIAL_COMIC,活跃,com.raven.app.sites.comic.RelamanhuaSitePlugin,5,免费筛选、节点切换、目录与账号态,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+manwa2,SERIAL_COMIC,活跃,com.raven.app.sites.comic.Manwa2SitePlugin,4,章节多页、换线与图片顺序,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+baozimh,SERIAL_COMIC,活跃,com.raven.app.sites.comic.BaozimhSitePlugin,4,AMP 分类、搜索、章节与阅读页,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+hipmh,SERIAL_COMIC,活跃,com.raven.app.sites.comic.HipmhSitePlugin,4,旧排行入口、作者归档和章节,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+guazimanhua,SERIAL_COMIC,活跃,com.raven.app.sites.comic.GuazimanhuaSitePlugin,5,JSON-LD 与 DOM 目录、章节锁定及排序,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+4khd,PHOTO,活跃,com.raven.app.sites.gallery.FourKhdSitePlugin,4,热门入口、标签与多页图集,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+everia,PHOTO,活跃,com.raven.app.sites.gallery.EveriaSitePlugin,4,详情多页合并、图源域变化,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+4kup,PHOTO,活跃,com.raven.app.sites.gallery.FourKupSitePlugin,4,正文灯箱、标签与图序,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+galleryepic,PHOTO,活跃,com.raven.app.sites.gallery.GalleryEpicSitePlugin,4,多级目录、作者检索、作品列表,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+cosplaytele,PHOTO,活跃,com.raven.app.sites.gallery.CosplayteleSitePlugin,4,图集和内嵌视频分流,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+foamgirl,PHOTO,活跃,com.raven.app.sites.gallery.FoamGirlSitePlugin,4,归档分页、多页与单页预览,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+xxcosplay,PHOTO,活跃,com.raven.app.sites.gallery.XxCosplaySitePlugin,4,作者与标签目录、搜索分页,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+coswives,PHOTO,活跃,com.raven.app.sites.gallery.CoswivesSitePlugin,4,RSC 图数组完整性与去重,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+cosblay,PHOTO,活跃,com.raven.app.sites.gallery.CosblaySitePlugin,4,分类归档、多页图集、不显示搜索,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+buondua,PHOTO,活跃,com.raven.app.sites.gallery.BuonDuaSitePlugin,4,验证状态、正文合并顺序,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+pixibb,PHOTO,活跃,com.raven.app.sites.gallery.PixiBBSitePlugin,4,跨域详情、播放器及分集,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+asmr100,AUDIO,活跃,com.raven.app.sites.audio.Asmr100SitePlugin,4,听单、目录、音轨树、字幕与切源,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+linovelib,NOVEL,活跃,com.raven.app.sites.novel.LinovelibSitePlugin,4,目录、正文分页与上下章,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+copynovel,NOVEL,活跃,com.raven.app.sites.novel.CopynovelSitePlugin,5,对照 1.1.15、分卷、正文与上下章、封面和直连,待盘点,待定位,待测,待测,待测,待测,未测,待提供,未提交,未验收
+coserslove,PHOTO,冻结,com.raven.app.sites.gallery.CosersloveSitePlugin,未列入活跃索引,仅历史记录与已有下载，切站、搜索、发现均排除,待盘点,待定位,待测,待测,仅记录入口,历史与离线待测,未测,待提供,未提交,未验收
+cospie,VIDEO,冻结,com.raven.app.sites.video.CospieSitePlugin,未列入活跃索引,已下线，仅历史记录与已有下载，禁止在线探测,待盘点,待定位,待测,待测,仅记录入口,历史与离线待测,未测,待提供,未提交,未验收

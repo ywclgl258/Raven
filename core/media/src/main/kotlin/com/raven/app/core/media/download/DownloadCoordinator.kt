@@ -168,7 +168,7 @@ class DownloadCoordinator(
     suspend fun pauseAll() = withContext(dispatchers.io) {
         engines.video.pauseAll()
         engines.file.pauseAll()
-        engines.gallery.allTasks().filter { it.status in ACTIVE_GALLERY_DOWNLOAD_STATUSES }
+        DownloadBatch.PAUSE_GALLERIES.select(engines.gallery.allTasks())
             .forEach { engines.gallery.pause(it.id) }
     }
 
@@ -176,7 +176,7 @@ class DownloadCoordinator(
         infrastructure.storageRootManager.checkDownloadsAllowed()
         engines.video.resumeAll()
         engines.file.resumeAll()
-        engines.gallery.allTasks().filter { it.status == DownloadStatus.PAUSED }
+        DownloadBatch.RESUME_GALLERIES.select(engines.gallery.allTasks())
             .forEach { engines.gallery.resume(it.id) }
     }
 
@@ -190,13 +190,11 @@ class DownloadCoordinator(
     }
 
     suspend fun retryAllFailed(ids: Collection<String>? = null): Int = withContext(dispatchers.io) {
-        val targetSet = ids?.toSet()
         val failed = downloadStateRepository.observeByStatus(DownloadStatus.FAILED).first()
-        failed.count { item ->
-            (targetSet == null || item.id in targetSet) &&
-                withDownloadFallback("DownloadCoordinator", "Unable to retry a failed download", false) {
-                    retryFailed(item.id)
-                }
+        DownloadBatch.RETRY_FAILED.select(failed, ids).count { item ->
+            withDownloadFallback("DownloadCoordinator", "Unable to retry a failed download", false) {
+                retryFailed(item.id)
+            }
         }
     }
 

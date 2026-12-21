@@ -1,10 +1,11 @@
 package com.raven.app.core.media.reader
 
+import com.raven.app.core.common.ResponseLimitExceeded
+import com.raven.app.core.common.ResponseStreams
 import com.raven.app.core.media.download.DownloadErrorClassifier
 import com.raven.app.core.media.reader.GalleryPageRepository.Companion.MAX_GALLERY_IMAGE_BYTES
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
-import java.io.ByteArrayOutputStream
 import okhttp3.Response
 
 internal sealed interface GalleryImageResponse {
@@ -42,23 +43,16 @@ internal fun readGalleryImageResponse(
         return GalleryImageResponse.Rejected(galleryImageHttpError(response, siteId, retryAfter), responseHost, response.code, cooldownMs)
     }
 
-    val out = ByteArrayOutputStream()
-    val buffer = ByteArray(16 * 1024)
-    val stream = response.body.byteStream()
-    while (true) {
-        checkActive()
-        val count = stream.read(buffer)
-        if (count < 0) break
-        if (out.size() + count > MAX_GALLERY_IMAGE_BYTES) {
-            return GalleryImageResponse.Rejected(
-                SiteException.ParseError("单张图片超过 24 MiB 限制", siteId = siteId),
-                responseHost,
-                response.code,
-            )
-        }
-        out.write(buffer, 0, count)
+    return try {
+        val bytes = ResponseStreams.read(response.body.byteStream(), -1L, MAX_GALLERY_IMAGE_BYTES, checkActive)
+        GalleryImageResponse.Image(bytes)
+    } catch (error: ResponseLimitExceeded) {
+        GalleryImageResponse.Rejected(
+            SiteException.ParseError("单张图片超过 24 MiB 限制", siteId = siteId, cause = error),
+            responseHost,
+            response.code,
+        )
     }
-    return GalleryImageResponse.Image(out.toByteArray())
 }
 
 private fun galleryImageHttpError(response: Response, siteId: SiteId, retryAfter: Long?): SiteException {

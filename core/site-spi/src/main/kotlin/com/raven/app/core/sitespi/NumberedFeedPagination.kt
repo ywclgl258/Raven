@@ -1,5 +1,6 @@
 package com.raven.app.core.sitespi
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.MediaItem
 
@@ -14,6 +15,7 @@ fun pageOffset(page: Int, pageSize: Int): Long {
  * the remaining query parameters and fragment. Page one removes stale page parameters.
  */
 fun appendPageQuery(url: String, page: Int): String {
+    RustParsers.request(15, { text(url); int(page) }) { text() }?.let { return it }
     val fragmentIndex = url.indexOf('#')
     val withoutFragment = if (fragmentIndex >= 0) url.substring(0, fragmentIndex) else url
     val fragment = if (fragmentIndex >= 0) url.substring(fragmentIndex) else ""

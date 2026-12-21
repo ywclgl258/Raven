@@ -18,12 +18,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 
-/**
- * 当前站点及其可见站点集合。
- *
- * 这些参数原本逐个平铺在 `buildSearchUiState` 的签名里，收敛成一个 `data class` 后
- * 构造器参数从 13 个降到 9 个（`data class` 的构造器被红线脚本显式豁免）。
- */
+/** 当前站点及其可见站点集合。 */
 internal data class SearchSiteContext(
     val activeSiteId: SiteId,
     val activePlugin: SitePlugin?,
@@ -79,7 +74,7 @@ internal fun buildSearchUiState(
     )
     val dateFiltered = dateFilter(advancedFilters.hasDateFilter, advancedFilters)
     val kindMatches = (single.mediaKind ?: activeDescriptor?.primaryKind) == resultKind
-    val singleSlice = if (!singleMode || !kindMatches) SingleSiteSlice(emptyList(), 0, false) else singleSiteSlice(
+    val singleSlice = if (!singleMode || !kindMatches) emptySingleSlice else singleSiteSlice(
         single = single,
         activeSiteId = activeSiteId,
         credentialEpoch = credentialEpoch,
@@ -100,7 +95,8 @@ internal fun buildSearchUiState(
         translateTags = translateTags,
     )
 
-    val showDiscovery = singleMode && resultKind == activeDescriptor?.primaryKind && !(singleSlice.aligned && single.hasSearched)
+    val visibleSingle = singleSlice.result
+    val showDiscovery = singleMode && resultKind == activeDescriptor?.primaryKind && !visibleSingle.hasSearched
     val hotWorks = discovery?.takeIf { showDiscovery }?.works.orEmpty()
         .distinctBy { it.browseKey }
         .take(SearchViewModel.MAX_HOT_WORKS_RANKING)
@@ -165,16 +161,16 @@ internal fun buildSearchUiState(
         searchHistory = db.history?.takeIf { it.siteId == input.mode.historySiteId(activeSiteId) }?.entries.orEmpty(),
         savedSearches = db.savedSearches.filter { it.matchesSource(input.mode, activeSiteId, singleCrossSource) },
         singleSiteItems = singleSlice.items,
-        singleSiteIsDirectory = singleSlice.aligned && single.isDirectoryResults,
-        singleSiteLoading = singleSlice.aligned && single.isLoading,
-        singleSiteLoadingMore = singleSlice.aligned && single.isLoadingMore,
-        singleSiteHasMore = singleSlice.aligned && single.hasMore,
-        singleSiteAuthRequired = singleSlice.aligned && single.authRequired,
-        singleSiteError = if (singleSlice.aligned) single.errorMessage else null,
-        singleSiteConnectionIssue = singleSlice.aligned && single.connectionIssue,
-        singleSitePaginationError = if (singleSlice.aligned) single.paginationErrorMessage else null,
-        singleSiteFallbackHint = single.fallbackHint?.takeIf { singleSlice.aligned },
-        hasSearchedSingleSite = singleSlice.aligned && single.hasSearched,
+        singleSiteIsDirectory = visibleSingle.isDirectoryResults,
+        singleSiteLoading = visibleSingle.isLoading,
+        singleSiteLoadingMore = visibleSingle.isLoadingMore,
+        singleSiteHasMore = visibleSingle.hasMore,
+        singleSiteAuthRequired = visibleSingle.authRequired,
+        singleSiteError = visibleSingle.errorMessage,
+        singleSiteConnectionIssue = visibleSingle.connectionIssue,
+        singleSitePaginationError = visibleSingle.paginationErrorMessage,
+        singleSiteFallbackHint = visibleSingle.fallbackHint,
+        hasSearchedSingleSite = visibleSingle.hasSearched,
         singleSiteFilteredOutCount = singleSlice.filteredOutCount,
         selectedCrossSiteIds = selectedCrossIds,
         crossSiteBuckets = orderedCrossBuckets,
@@ -240,20 +236,18 @@ private fun sortPlan(
     resultKind: MediaKind?,
     effectiveScope: SearchScope,
 ): SearchSortPlan {
-    val singleNativeSorts = SearchViewModel.resolveNativeSearchSorts(activePlugin, effectiveScope)
-    val singleLocalSorts = SearchViewModel.buildLocalFallbackSorts(
-        primaryKind = resultKind,
-        nativeSorts = singleNativeSorts,
-    )
-    val nativeSorts = if (input.mode == SearchMode.SINGLE_SITE) singleNativeSorts else SearchViewModel.CROSS_SITE_SORTS
-    val localSorts = if (input.mode == SearchMode.SINGLE_SITE) singleLocalSorts else emptyList()
-    val availableSorts = nativeSorts + localSorts
+    val singleMode = input.mode == SearchMode.SINGLE_SITE
+    val nativeSorts = if (singleMode) {
+        SearchViewModel.resolveNativeSearchSorts(activePlugin, effectiveScope)
+    } else SearchViewModel.CROSS_SITE_SORTS
+    val localSorts = if (singleMode) SearchViewModel.buildLocalFallbackSorts(resultKind, nativeSorts) else emptyList()
+    val availableSorts = if (localSorts.isEmpty()) nativeSorts else nativeSorts + localSorts
     val effectiveSort = when {
         input.sort == FeedSort.DEFAULT -> nativeSorts.first()
         input.sort in availableSorts -> input.sort
         else -> nativeSorts.first()
     }
-    val isLocalSortActive = input.mode == SearchMode.SINGLE_SITE && effectiveSort !in singleNativeSorts
+    val isLocalSortActive = effectiveSort !in nativeSorts
     return SearchSortPlan(nativeSorts, localSorts, availableSorts, effectiveSort, isLocalSortActive)
 }
 
@@ -270,7 +264,9 @@ private fun tagSuggestions(
     return tagDictionary.suggest(activeToken, limit = 8)
 }
 
-private class SingleSiteSlice(val items: List<MediaItem>, val filteredOutCount: Int, val aligned: Boolean)
+private class SingleSiteSlice(val items: List<MediaItem>, val filteredOutCount: Int, val result: SingleSiteResultState)
+
+private val emptySingleSlice = SingleSiteSlice(emptyList(), 0, SingleSiteResultState())
 
 private fun singleSiteSlice(
     single: SingleSiteResultState,
@@ -283,7 +279,7 @@ private fun singleSiteSlice(
     translateTags: Boolean,
 ): SingleSiteSlice {
     val aligned = single.siteId == activeSiteId && single.authEpoch == credentialEpoch(activeSiteId)
-    if (!aligned) return SingleSiteSlice(emptyList(), 0, false)
+    if (!aligned) return emptySingleSlice
     val base = dateFiltered(single.rawItems).withLocalizedTags(tagDictionary, translateTags)
     val filteredOut = (single.rawItems.size - base.size).coerceAtLeast(0)
     val items = if (isLocalSortActive && !single.isDirectoryResults) {
@@ -291,12 +287,12 @@ private fun singleSiteSlice(
     } else {
         base
     }
-    return SingleSiteSlice(items, filteredOut, true)
+    return SingleSiteSlice(items, filteredOut, single)
 }
 
 private fun dateFilter(hasDateFilter: Boolean, advancedFilters: AdvancedSearchFilters): (List<MediaItem>) -> List<MediaItem> =
     if (hasDateFilter) {
-        { items -> items.filter { it.matchesSearchDate(advancedFilters) } }
+        { items -> items.filterSearchDates(advancedFilters) }
     } else {
         { items -> items }
     }
@@ -330,7 +326,9 @@ private fun mixedMediaItems(
         return sortMediaItemsClientSide(interleaveCrossSiteBuckets(buckets), effectiveSort)
     }
     if (buckets.size <= 1) return buckets.firstOrNull()?.items.orEmpty()
-    val visibleItems = buckets.flatMap { it.items }.associateBy { it.browseKey }
+    val items = buckets.flatMap { it.items }
+    nativeVisibleSearchOrder(items, resultOrder)?.let { return it }
+    val visibleItems = items.associateBy { it.browseKey }
     return resultOrder.mapNotNull(visibleItems::get)
 }
 

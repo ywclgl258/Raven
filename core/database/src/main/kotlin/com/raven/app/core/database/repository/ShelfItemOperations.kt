@@ -1,9 +1,16 @@
 package com.raven.app.core.database.repository
 
+import com.raven.app.core.database.Change
 import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.ShelfDao
 import com.raven.app.core.database.dao.ShelfItemDao
+import com.raven.app.core.database.entity.ShelfItemEntity
 import com.raven.app.core.database.mapper.toEntity
+import com.raven.app.core.database.nativeRoom
+import com.raven.app.core.database.read
+import com.raven.app.core.database.write
+import com.raven.app.core.database.writeBatch
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
@@ -20,92 +27,84 @@ internal class ShelfItemOperations(
     private val ensureWatchLater: suspend () -> Unit,
     private val nextModifiedAt: (Long) -> Long,
 ) {
-    suspend fun addItem(shelfId: String, item: ShelfItem): Boolean {
-        require(item.mediaId.isNotBlank()) { "ShelfItem.mediaId must not be blank" }
-        return transactionRunner {
-            if (shelfId == Shelf.WATCH_LATER_ID) ensureWatchLater()
-            val shelf = requireNotNull(shelfDao.getById(shelfId)) { "Shelf not found: $shelfId" }
-            val existing = shelfItemDao.getOne(shelfId, item.siteId.value, item.mediaId)
-            if (existing != null) return@transactionRunner false
+    private suspend fun findShelf(id: String) =
+        transactionRunner.read(Select.Shelf, id, native = { shelf(it) }) { shelfDao.getById(id) }
 
-            val nextPos = (shelfItemDao.getMaxPosition(shelfId) ?: -1) + 1
-            val now = clock()
-            val prepared = item.copy(
-                shelfId = shelfId,
-                position = nextPos,
-                addedAt = item.addedAt.takeIf { it > 0L } ?: now,
-            )
-            shelfItemDao.upsert(prepared.toEntity())
-            shelfDao.updateModifiedAt(shelfId, nextModifiedAt(shelf.modifiedAt))
-            true
-        }
+    private suspend fun items(id: String) =
+        transactionRunner.read(Select.ShelfItems, id, native = { shelfItems(it) }) { shelfItemDao.getByShelf(id) }
+
+    private suspend fun touch(id: String, updated: Long) {
+        transactionRunner.write(Change.TouchShelf, id, updated) ?: shelfDao.updateModifiedAt(id, updated)
     }
+
+    suspend fun addItem(shelfId: String, item: ShelfItem): Boolean = addItems(shelfId, listOf(item)) > 0
 
     suspend fun addItems(shelfId: String, items: List<ShelfItem>): Int {
         if (items.isEmpty()) return 0
         require(items.all { it.mediaId.isNotBlank() }) { "ShelfItem.mediaId must not be blank" }
         return transactionRunner {
             if (shelfId == Shelf.WATCH_LATER_ID) ensureWatchLater()
-            val shelf = requireNotNull(shelfDao.getById(shelfId)) { "Shelf not found: $shelfId" }
-            val existingKeys = shelfItemDao.getByShelf(shelfId)
-                .mapTo(mutableSetOf()) { "${it.siteId}:${it.mediaId}" }
-            var nextPos = (shelfItemDao.getMaxPosition(shelfId) ?: -1) + 1
+            val shelf = requireNotNull(findShelf(shelfId)) { "Shelf not found: $shelfId" }
             val now = clock()
-            val toInsert = buildList {
-                for (item in items) {
-                    if (existingKeys.add(item.compositeKey)) {
-                        add(
-                            item.copy(
-                                shelfId = shelfId,
-                                position = nextPos++,
-                                addedAt = item.addedAt.takeIf { it > 0L } ?: now,
-                            ).toEntity(),
-                        )
-                    }
-                }
-            }
-            if (toInsert.isNotEmpty()) {
-                shelfItemDao.upsertAll(toInsert)
-                shelfDao.updateModifiedAt(shelfId, nextModifiedAt(shelf.modifiedAt))
-            }
-            toInsert.size
+            val count = transactionRunner.nativeRoom?.writeBatch(
+                Change.AddShelfItem, items.map { it.appendArguments(shelfId, now) },
+            ) ?: appendWithDao(shelfId, items, now)
+            if (count > 0) touch(shelfId, nextModifiedAt(shelf.modifiedAt))
+            count
         }
+    }
+
+    private fun ShelfItem.appendArguments(shelf: String, now: Long): Array<Any?> = arrayOf(
+        shelf, siteId.value, mediaId, url, kind.name, title, coverUrl, addedAt.takeIf { it > 0 } ?: now,
+        completed, durationSeconds, pageCount, completionChangedAt,
+    )
+
+    private suspend fun appendWithDao(shelfId: String, items: List<ShelfItem>, now: Long): Int {
+        val existing = if (items.size == 1) {
+            val item = items.first()
+            if (shelfItemDao.getOne(shelfId, item.siteId.value, item.mediaId) != null) return 0
+            emptySet()
+        } else {
+            shelfItemDao.getByShelf(shelfId).mapTo(mutableSetOf()) { it.siteId to it.mediaId }
+        }
+        val next = (shelfItemDao.getMaxPosition(shelfId) ?: -1) + 1
+        val rows = items.distinctBy { it.siteId to it.mediaId }
+            .filterNot { (it.siteId.value to it.mediaId) in existing }
+            .mapIndexed { i, item ->
+                item.copy(
+                    shelfId = shelfId, position = next + i, addedAt = item.addedAt.takeIf { it > 0L } ?: now,
+                ).toEntity()
+            }
+        if (rows.isNotEmpty()) shelfItemDao.upsertAll(rows)
+        return rows.size
     }
 
     suspend fun toggleItem(shelfId: String, item: ShelfItem): Boolean = transactionRunner {
         if (shelfId == Shelf.WATCH_LATER_ID) ensureWatchLater()
-        val existing = shelfItemDao.getOne(shelfId, item.siteId.value, item.mediaId)
-        if (existing != null) {
-            removeItemInternal(shelfId, item.siteId, item.mediaId)
-            false
-        } else {
-            val shelf = requireNotNull(shelfDao.getById(shelfId)) { "Shelf not found: $shelfId" }
-            val nextPos = (shelfItemDao.getMaxPosition(shelfId) ?: -1) + 1
-            val now = clock()
-            shelfItemDao.upsert(
-                item.copy(
-                    shelfId = shelfId,
-                    position = nextPos,
-                    addedAt = item.addedAt.takeIf { it > 0L } ?: now,
-                ).toEntity(),
-            )
-            shelfDao.updateModifiedAt(shelfId, nextModifiedAt(shelf.modifiedAt))
-            true
-        }
+        val shelf = requireNotNull(findShelf(shelfId)) { "Shelf not found: $shelfId" }
+        val now = clock()
+        val added = transactionRunner.write(Change.ToggleShelfItem, *item.appendArguments(shelfId, now))
+            ?: appendWithDao(shelfId, listOf(item), now).also {
+                if (it == 0) shelfItemDao.delete(shelfId, item.siteId.value, item.mediaId)
+            }
+        val updated = nextModifiedAt(shelf.modifiedAt)
+        if (added > 0) touch(shelfId, updated) else resetCover(shelfId, item.siteId, item.mediaId, updated)
+        added > 0
     }
 
     suspend fun removeItem(shelfId: String, siteId: SiteId, mediaId: String) {
         transactionRunner {
-            removeItemInternal(shelfId, siteId, mediaId)
+            val shelf = findShelf(shelfId) ?: return@transactionRunner
+            transactionRunner.write(Change.DeleteShelfItem, shelfId, siteId.value, mediaId)
+                ?: shelfItemDao.delete(shelfId, siteId.value, mediaId)
+            resetCover(shelfId, siteId, mediaId, nextModifiedAt(shelf.modifiedAt))
         }
     }
 
-    private suspend fun removeItemInternal(shelfId: String, siteId: SiteId, mediaId: String) {
-        val shelf = shelfDao.getById(shelfId) ?: return
-        shelfItemDao.delete(shelfId, siteId.value, mediaId)
-        val bumped = nextModifiedAt(shelf.modifiedAt)
-        shelfDao.clearCoverIfMatching(shelfId, "${siteId.value}:$mediaId", bumped)
-        shelfDao.updateModifiedAt(shelfId, bumped)
+    private suspend fun resetCover(shelfId: String, siteId: SiteId, mediaId: String, updated: Long) {
+        if (transactionRunner.write(Change.ResetShelfCover, shelfId, siteId.value, mediaId, updated) != null) return
+        shelfDao.clearCoverIfMatching(shelfId, "${siteId.value}:$mediaId", updated)
+        shelfDao.updateModifiedAt(shelfId, updated)
     }
 
     suspend fun setItemCompleted(
@@ -115,63 +114,53 @@ internal class ShelfItemOperations(
         completed: Boolean,
     ) {
         transactionRunner {
-            val shelf = shelfDao.getById(shelfId) ?: return@transactionRunner
+            val shelf = findShelf(shelfId) ?: return@transactionRunner
             val changedAt = nextModifiedAt(shelf.modifiedAt)
-            shelfItemDao.updateCompleted(shelfId, siteId.value, mediaId, completed, changedAt)
-            shelfDao.updateModifiedAt(shelfId, changedAt)
+            transactionRunner.write(Change.CompleteShelfItem, shelfId, siteId.value, mediaId, completed, changedAt)
+                ?: shelfItemDao.updateCompleted(shelfId, siteId.value, mediaId, completed, changedAt)
+            touch(shelfId, changedAt)
         }
     }
 
-    suspend fun moveItem(
-        shelfId: String,
-        siteId: SiteId,
-        mediaId: String,
+    suspend fun moveItem(shelfId: String, siteId: SiteId, mediaId: String, delta: Int): Boolean =
+        delta != 0 && reorder(shelfId, listOf(siteId to mediaId), delta)
+
+    suspend fun reorderItems(shelfId: String, orderedKeys: List<Pair<SiteId, String>>) {
+        reorder(shelfId, orderedKeys, 0)
+    }
+
+    private suspend fun reorder(shelfId: String, keys: List<Pair<SiteId, String>>, delta: Int): Boolean = transactionRunner {
+        val shelf = findShelf(shelfId) ?: return@transactionRunner false
+        val existing = items(shelfId)
+        val plan = nativeRowOrder(
+            existing, keys.map { it.first.value to it.second }, delta,
+            key = { it.siteId to it.mediaId }, position = ShelfItemEntity::position,
+        ) ?: fallbackPositions(existing, keys, delta)
+        val changes = plan.changes ?: return@transactionRunner false
+        transactionRunner.nativeRoom?.writeBatch(
+            Change.PositionShelfItem, changes.map { (row, position) -> arrayOf<Any?>(shelfId, row.siteId, row.mediaId, position) },
+        ) ?: changes.forEach { (row, position) ->
+            shelfItemDao.updatePosition(shelfId, row.siteId, row.mediaId, position)
+        }
+        touch(shelfId, nextModifiedAt(shelf.modifiedAt))
+        true
+    }
+
+    private fun fallbackPositions(
+        existing: List<ShelfItemEntity>,
+        keys: List<Pair<SiteId, String>>,
         delta: Int,
-    ): Boolean {
-        if (delta == 0) return false
-        return transactionRunner {
-            val shelf = shelfDao.getById(shelfId) ?: return@transactionRunner false
-            val items = shelfItemDao.getByShelf(shelfId).toMutableList()
-            val from = items.indexOfFirst { it.siteId == siteId.value && it.mediaId == mediaId }
+    ): RowOrder<ShelfItemEntity> {
+        val ordered = if (delta != 0) {
+            val (site, id) = keys.single()
+            val from = existing.indexOfFirst { it.siteId == site.value && it.mediaId == id }
             val to = from + delta
-            if (from !in items.indices || to !in items.indices) return@transactionRunner false
-            val moved = items.removeAt(from)
-            items.add(to, moved)
-            items.forEachIndexed { index, entity ->
-                if (entity.position != index) {
-                    shelfItemDao.updatePosition(shelfId, entity.siteId, entity.mediaId, index)
-                }
-            }
-            shelfDao.updateModifiedAt(shelfId, nextModifiedAt(shelf.modifiedAt))
-            true
+            if (from !in existing.indices || to !in existing.indices) return RowOrder(null)
+            existing.toMutableList().apply { add(to, removeAt(from)) }
+        } else {
+            val remaining = existing.associateBy { SiteId(it.siteId) to it.mediaId }.toMutableMap()
+            keys.mapNotNull { remaining.remove(it) } + remaining.values
         }
-    }
-
-    suspend fun reorderItems(
-        shelfId: String,
-        orderedKeys: List<Pair<SiteId, String>>,
-    ) {
-        transactionRunner {
-            val shelf = shelfDao.getById(shelfId) ?: return@transactionRunner
-            val existing = shelfItemDao.getByShelf(shelfId)
-            val byKey = existing.associateBy { SiteId(it.siteId) to it.mediaId }
-            val ordered = buildList {
-                val seen = mutableSetOf<Pair<SiteId, String>>()
-                for (key in orderedKeys) {
-                    val entity = byKey[key]
-                    if (entity != null && seen.add(key)) add(entity)
-                }
-                for (entity in existing) {
-                    val key = SiteId(entity.siteId) to entity.mediaId
-                    if (seen.add(key)) add(entity)
-                }
-            }
-            ordered.forEachIndexed { index, entity ->
-                if (entity.position != index) {
-                    shelfItemDao.updatePosition(shelfId, entity.siteId, entity.mediaId, index)
-                }
-            }
-            shelfDao.updateModifiedAt(shelfId, nextModifiedAt(shelf.modifiedAt))
-        }
+        return RowOrder(ordered.mapIndexedNotNull { index, row -> if (row.position == index) null else row to index })
     }
 }

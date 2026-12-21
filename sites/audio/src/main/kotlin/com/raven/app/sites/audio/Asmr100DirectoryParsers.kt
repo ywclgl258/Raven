@@ -3,28 +3,26 @@ package com.raven.app.sites.audio
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.sitespi.HtmlUrlCleaner
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import java.util.Locale
-import com.raven.app.core.sitespi.stringOrNull
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.stringOrNull
+import java.util.Locale
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 
 /** Maps `/api/tags/`, `/api/vas/` and `/api/circles/` arrays into directory entries. */
 internal object Asmr100DirectoryParsers {
 
     fun parseTagsDirectory(array: JsonArray): List<DirectoryEntry> =
-        array.mapNotNull { node ->
-            val obj = node as? JsonObject ?: return@mapNotNull null
-            val rawName = obj.stringOrNull("name")?.let(HtmlUrlCleaner::cleanText)?.takeIf { it.isNotBlank() }
+        array.directoryEntries { obj, rawName, count ->
             val i18n = obj.safeObject("i18n")
             val zhCn = i18n?.i18nName("zh-cn")
             val zhTw = i18n?.i18nName("zh-tw")
             val jaJp = i18n?.i18nName("ja-jp")
             val enUs = i18n?.i18nName("en-us")
-            val primarySlug = rawName ?: zhCn ?: zhTw ?: jaJp ?: enUs ?: return@mapNotNull null
+            val primarySlug = rawName ?: zhCn ?: zhTw ?: jaJp ?: enUs ?: return@directoryEntries null
             val title = Asmr100WorkParsers.chooseDisplayLabel(rawName, zhCn, zhTw, jaJp, enUs) ?: primarySlug
-            val count = obj.safeInt("count")?.takeIf { it >= 0 }
             val subtitle = listOfNotNull(jaJp, enUs, rawName)
                 .distinctBy { it.lowercase(Locale.ROOT) }
                 .filterNot { it.equals(title, ignoreCase = true) }
@@ -39,48 +37,78 @@ internal object Asmr100DirectoryParsers {
                 subtitle = subtitle,
                 itemCount = count,
             )
-        }.sortedWith(
-            compareByDescending<DirectoryEntry> { it.itemCount ?: 0 }
-                .thenBy { it.title.lowercase(Locale.ROOT) },
+        }
+
+    private enum class Authors(val prefix: String, val subtitle: String) {
+        VA(Asmr100QueryBuilder.VA_PREFIX, "声优 / CV"),
+        CIRCLE(Asmr100QueryBuilder.CIRCLE_PREFIX, "社团");
+
+        fun entry(name: String, count: Int?, url: String) = DirectoryEntry(
+            siteId = Asmr100QueryBuilder.SITE_ID,
+            id = prefix + name,
+            title = name,
+            url = url,
+            kind = SearchScope.AUTHOR,
+            subtitle = subtitle,
+            itemCount = count,
         )
+    }
+
+    internal fun rustTags(json: String): List<DirectoryEntry>? = RustParsers.parseText(30, json) {
+        buildList {
+            while (hasRemaining()) {
+                val count = int().takeIf { it >= 0 }
+                val slug = text()
+                val title = text()
+                val subtitle = text()
+                add(DirectoryEntry(
+                    siteId = Asmr100QueryBuilder.SITE_ID, id = slug, title = title,
+                    url = "${Asmr100QueryBuilder.BASE_URL}/works?keyword=${text()}",
+                    kind = SearchScope.TAG, subtitle = subtitle, itemCount = count,
+                ))
+            }
+        }
+    }
+
+    internal fun rustAuthors(section: String, json: String): List<DirectoryEntry>? {
+        val authors = when (section) {
+            Asmr100QueryBuilder.DIR_VAS -> Authors.VA
+            Asmr100QueryBuilder.DIR_CIRCLES -> Authors.CIRCLE
+            else -> return null
+        }
+        return RustParsers.authors(json, authors == Authors.CIRCLE) {
+            buildList {
+                while (hasRemaining()) {
+                    val count = int().takeIf { it >= 0 }
+                    val name = text()
+                    val url = "${Asmr100QueryBuilder.BASE_URL}/works?keyword=${text()}"
+                    add(authors.entry(name, count, url))
+                }
+            }
+        }
+    }
 
     fun parseVasDirectory(array: JsonArray): List<DirectoryEntry> =
-        array.mapNotNull { node ->
-            val obj = node as? JsonObject ?: return@mapNotNull null
-            val name = obj.stringOrNull("name")?.let(HtmlUrlCleaner::cleanText)?.takeIf { it.isNotBlank() }
-                ?: return@mapNotNull null
-            val count = obj.safeInt("count")?.takeIf { it >= 0 }
-            DirectoryEntry(
-                siteId = Asmr100QueryBuilder.SITE_ID,
-                id = "${Asmr100QueryBuilder.VA_PREFIX}$name",
-                title = name,
-                url = Asmr100QueryBuilder.directoryWorkUrl("\$va:$name\$"),
-                kind = SearchScope.AUTHOR,
-                subtitle = "声优 / CV",
-                itemCount = count,
-            )
-        }.sortedWith(
-            compareByDescending<DirectoryEntry> { it.itemCount ?: 0 }
-                .thenBy { it.title.lowercase(Locale.ROOT) },
-        )
+        array.authors(Authors.VA)
 
     fun parseCirclesDirectory(array: JsonArray): List<DirectoryEntry> =
-        array.mapNotNull { node ->
-            val obj = node as? JsonObject ?: return@mapNotNull null
-            val name = obj.stringOrNull("name")?.let(HtmlUrlCleaner::cleanText)?.takeIf { it.isNotBlank() }
-                ?: return@mapNotNull null
-            val count = obj.safeInt("count")?.takeIf { it >= 0 }
-            DirectoryEntry(
-                siteId = Asmr100QueryBuilder.SITE_ID,
-                id = "${Asmr100QueryBuilder.CIRCLE_PREFIX}$name",
-                title = name,
-                url = Asmr100QueryBuilder.directoryWorkUrl("\$circle:$name\$"),
-                kind = SearchScope.AUTHOR,
-                subtitle = "社团",
-                itemCount = count,
-            )
-        }.sortedWith(
-            compareByDescending<DirectoryEntry> { it.itemCount ?: 0 }
-                .thenBy { it.title.lowercase(Locale.ROOT) },
-        )
+        array.authors(Authors.CIRCLE)
+
+    private fun JsonArray.authors(authors: Authors) =
+        directoryEntries { _, name, count ->
+            if (name == null) return@directoryEntries null
+            val token = "\$${authors.prefix}$name\$"
+            authors.entry(name, count, Asmr100QueryBuilder.directoryWorkUrl(token))
+        }
+
+    private inline fun JsonArray.directoryEntries(
+        entry: (JsonObject, String?, Int?) -> DirectoryEntry?,
+    ): List<DirectoryEntry> = mapNotNull { node ->
+        val obj = node as? JsonObject ?: return@mapNotNull null
+        val name = obj.stringOrNull("name")?.let(HtmlUrlCleaner::cleanText)?.takeIf { it.isNotEmpty() }
+        val item = entry(obj, name, obj.safeInt("count")?.takeIf { it >= 0 }) ?: return@mapNotNull null
+        item to item.title.lowercase(Locale.ROOT)
+    }.sortedWith(
+        compareByDescending<Pair<DirectoryEntry, String>> { it.first.itemCount ?: 0 }.thenBy { it.second },
+    ).map { it.first }
 }

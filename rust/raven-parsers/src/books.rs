@@ -1,0 +1,293 @@
+//! Comic catalog, search, and novel parsing. No filesystem or network access.
+use crate::{
+    put_int, put_text,
+    wire::{indices, Reader},
+};
+use regex::Regex;
+use std::sync::LazyLock;
+mod baozi;
+mod catalog;
+mod chapters;
+mod copy_feed;
+mod copy_hot;
+mod copy_novel;
+mod eh;
+mod feeds;
+mod guazi;
+mod hipmh_work;
+mod hitomi_info;
+mod jm_chapter;
+mod jm_feed;
+mod linovelib_nav;
+mod local;
+mod nhentai;
+mod query;
+mod wnacg;
+
+pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
+    match kind {
+        300 => group_volume(Reader(input)),
+        301 => paragraphs(Reader(input)),
+        302 => image_order(Reader(input)),
+        303..=306 => chapters::run(kind, Reader(input)),
+        310 | 311 => query::combine(kind == 311, Reader(input)),
+        312 => crate::hitomi::routing(std::str::from_utf8(input).ok()?),
+        313 => crate::hitomi::terms(Reader(input)),
+        314 => feeds::jmcomic(Reader(input)),
+        315 => feeds::wnacg(Reader(input)),
+        316 => crate::linovelib::fragment(input),
+        317 => crate::linovelib::ranking(Reader(input)),
+        320 => crate::linovelib::detail(input),
+        321 => wnacg::cards(input),
+        322 => copy_novel::volume(input),
+        323 => copy_novel::line_index(input),
+        324 => wnacg::legacy(input),
+        325 => crate::linovelib::top_request(Reader(input)),
+        326 => copy_novel::requests(Reader(input)),
+        327 => baozi::stitch(Reader(input)),
+        328 => copy_hot::feed(input, true, false),
+        329 | 330 => copy_hot::feed(input, kind == 330, true),
+        331 => hitomi_info::pages(Reader(input)),
+        332 => linovelib_nav::step(Reader(input)),
+        333 => copy_feed::configuration(input),
+        334 => copy_novel::selected_chapter(Reader(input)),
+        335 => copy_feed::next_offset(Reader(input)),
+        340 | 342 => local::txt(input, kind == 340),
+        341 | 343 => local::html(input, kind == 341),
+        350..=356 => catalog::run(kind, input),
+        357..=360 => baozi::run(kind, input),
+        361 | 362 => copy_novel::catalog(input, kind == 362),
+        363 => guazi::listing(Reader(input)),
+        364 => guazi::chapters(input),
+        365 => guazi::chapter_page(input),
+        366 | 367 => nhentai::parse(input, kind == 367),
+        368 => hitomi_info::gallery(input),
+        369 => wnacg::detail(input),
+        370 => wnacg::slides(input),
+        371 => hipmh_work::parse(input),
+        372 => jm_feed::listing(Reader(input)),
+        373 => eh::listing(Reader(input)),
+        374 => eh::taxonomy(Reader(input)),
+        375 => eh::previews(Reader(input)),
+        376 => copy_hot::summaries(Reader(input)),
+        377 => copy_hot::chapters(Reader(input)),
+        378 => jm_feed::album(Reader(input)),
+        379 => copy_novel::book(Reader(input)),
+        380 => copy_feed::browse(Reader(input)),
+        381 => copy_hot::metadata(Reader(input)),
+        382 => copy_feed::search(Reader(input)),
+        383 => query::gallery_route(Reader(input)),
+        384 => eh::detail(Reader(input)),
+        385 | 386 => catalog::run(kind, input),
+        387 => guazi::detail(input),
+        388 => feeds::guazi(Reader(input)),
+        389 => query::nhentai_route(Reader(input)),
+        390 => feeds::hipmh(Reader(input)),
+        391 => hipmh_work::archive(Reader(input)),
+        392 => catalog::manwa_html(Reader(input)),
+        393 => eh::comments(Reader(input)),
+        394 => nhentai::comments(Reader(input)),
+        395 => jm_chapter::parse(input),
+        396 => jm_feed::album_page(Reader(input)),
+        397 => copy_feed::host_order(Reader(input)),
+        398 => copy_hot::feed(input, false, false),
+        399 => copy_novel::search_page(Reader(input)),
+        _ => None,
+    }
+}
+
+use crate::dom::rich_text as inline_text;
+
+fn chapter_label<'a>(name: &'a str, volume: &str) -> &'a str {
+    let title = name.trim();
+    if !volume.is_empty() {
+        if let Some(rest) = title.strip_prefix(volume) {
+            if rest.starts_with(|c: char| c.is_whitespace() || matches!(c, '·' | '・' | '：' | ':'))
+            {
+                return rest.trim();
+            }
+        }
+    }
+    title
+}
+
+// Preserve the original row index for deep links and retain the first row's
+// title even if its illustration is rejected. Unknown rows break image groups.
+fn visit_groups(mut r: Reader<'_>, mut emit: impl FnMut(i32, &str, &[String])) -> Option<()> {
+    let volume = r.text()?.trim();
+    let entries = (0..r.count()?)
+        .map(|_| Some((r.int()?, r.text()?, r.text()?)))
+        .collect::<Option<Vec<_>>>()?;
+    r.finish()?;
+    let mut i = 0;
+    let mut ordinal = 0;
+    while i < entries.len() {
+        let start = i;
+        let (kind, raw, _) = entries[i];
+        let title = chapter_label(raw, volume);
+        if kind == 1 {
+            ordinal += 1;
+            if title.is_empty() {
+                emit(i as i32, &format!("第{ordinal}章"), &[]);
+            } else {
+                emit(i as i32, title, &[]);
+            }
+            i += 1;
+        } else if kind == 2 {
+            let mut urls = Vec::new();
+            while i < entries.len() && entries[i].0 == 2 {
+                let url = entries[i].2.trim();
+                if url
+                    .get(..7)
+                    .is_some_and(|s| s.eq_ignore_ascii_case("http://"))
+                {
+                    urls.push(format!("https://{}", &url[7..]));
+                } else if url.starts_with("https://") {
+                    urls.push(url.to_owned());
+                }
+                i += 1;
+            }
+            if urls.is_empty() {
+                continue;
+            }
+            if urls.len() == 1 {
+                emit(
+                    start as i32,
+                    if title.is_empty() { "插图" } else { title },
+                    &urls,
+                );
+            } else {
+                emit(start as i32, &format!("插图 ({}P)", urls.len()), &urls);
+            }
+        } else {
+            i += 1;
+        }
+    }
+    Some(())
+}
+
+fn write_group(out: &mut Vec<u8>, index: i32, title: &str, urls: &[String]) {
+    put_int(out, index);
+    put_int(out, urls.len() as i32);
+    put_text(out, title);
+    for url in urls {
+        put_text(out, url);
+    }
+}
+
+fn group_volume(r: Reader<'_>) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    visit_groups(r, |index, title, urls| {
+        write_group(&mut out, index, title, urls)
+    })?;
+    Some(out)
+}
+
+static ENTITY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"&#(?:([0-9]+)|[xX]([0-9a-fA-F]+));").unwrap());
+
+fn paragraphs(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    for _ in 0..r.count()? {
+        let text = r.text()?;
+        if !text.contains("&#") {
+            if !text.trim().is_empty() {
+                put_text(&mut out, text);
+            }
+            continue;
+        }
+        let decoded = ENTITY.replace_all(text, |m: &regex::Captures<'_>| {
+            let code = match m.get(1) {
+                Some(d) => d.as_str().parse::<u32>().ok(),
+                None => u32::from_str_radix(&m[2], 16).ok(),
+            };
+            code.filter(|n| *n >= 0x20 && !matches!(n, 0x7f..=0x9f | 0x2028 | 0x2029))
+                .and_then(char::from_u32)
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| m[0].to_owned())
+        });
+        if !decoded.trim().is_empty() {
+            put_text(&mut out, &decoded);
+        }
+    }
+    r.finish()?;
+    Some(out)
+}
+
+// Both CopyManga and Relamanhua supply source -> target page permutations.
+fn image_order(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    let size = r.count()?;
+    let mut order = vec![usize::MAX; size];
+    for index in 0..size {
+        let slot = r.int()? as usize;
+        if slot >= size || order[slot] != usize::MAX {
+            return None;
+        }
+        order[slot] = index;
+    }
+    r.finish()?;
+    Some(indices(order))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn packet_decoders_reject_truncated_lengths() {
+        for opcode in [
+            300, 301, 302, 303, 304, 305, 306, 310, 311, 313, 314, 315, 317,
+        ] {
+            for bytes in [
+                b"\x00\x00\x00\x01".as_slice(),
+                b"\x7f\xff\xff\xff",
+                b"\xff\xff\xff\xff",
+                b"\x00",
+            ] {
+                assert!(run(opcode, bytes).is_none(), "opcode {opcode}");
+            }
+        }
+    }
+    #[test]
+    fn volume_keeps_sparse_indices_and_nonrecursive_text() {
+        let mut data = Vec::new();
+        put_text(&mut data, "卷一");
+        put_int(&mut data, 5);
+        for (kind, name, url) in [
+            (1, "卷一 序章", ""),
+            (0, "", ""),
+            (2, "图", "x"),
+            (2, "", "http://img/1"),
+            (1, "", ""),
+        ] {
+            put_int(&mut data, kind);
+            put_text(&mut data, name);
+            put_text(&mut data, url);
+        }
+        let bytes = run(300, &data).unwrap();
+        let mut r = Reader(&bytes);
+        for (n, title, count) in [(0, "序章", 0), (2, "图", 1), (4, "第2章", 0)] {
+            assert_eq!(r.int(), Some(n));
+            assert_eq!(r.int(), Some(count));
+            assert_eq!(r.text(), Some(title));
+            if count > 0 {
+                assert_eq!(r.text(), Some("https://img/1"));
+            }
+        }
+        assert_eq!(r.finish(), Some(()));
+        data.clear();
+        put_int(&mut data, 2);
+        put_text(&mut data, " &#x41;&#38;#65; &#xDFFF; &#10;");
+        put_text(&mut data, "&#32;");
+        let bytes = run(301, &data).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(r.text(), Some(" A&#65; &#xDFFF; &#10;"));
+        assert_eq!(r.finish(), Some(()));
+    }
+    #[test]
+    fn image_order_requires_complete_permutation() {
+        assert_eq!(run(302, &indices([2, 0, 1])), Some(indices([1, 2, 0])));
+        assert_eq!(run(302, &indices([0, 0])), None);
+        assert_eq!(run(302, &indices([1])), None);
+    }
+}

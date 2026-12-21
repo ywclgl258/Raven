@@ -1,5 +1,6 @@
 package com.raven.app.sites.novel
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
@@ -73,6 +74,10 @@ class LinovelibSitePluginTest {
         rank("topfull/allvisit/1", 41)
         val plugin = LinovelibSitePlugin(http)
         assertNull(plugin.searchSource)
+        if (RustParsers.available) {
+            val request = FeedRequest(SiteId.LINOVELIB, section = "allvisit", sort = FeedSort.VIEWS_MONTH, page = 2)
+            assertEquals("/top/monthvisit/2.html", requireNotNull(plugin.nativeTopRequest(request)).path)
+        }
         suspend fun book(section: String, sort: FeedSort, page: Int = 1) =
             plugin.feedSource.loadFeed(FeedRequest(SiteId.LINOVELIB, section = section, sort = sort, page = page))
         assertEquals("12", book("allvisit", FeedSort.DEFAULT, 2).items.single().id)

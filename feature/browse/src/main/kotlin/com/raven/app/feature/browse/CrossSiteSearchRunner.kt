@@ -2,7 +2,6 @@ package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.TagDictionary
-import com.raven.app.core.common.parseSearchTagExclusions
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.MediaItem
@@ -108,17 +107,14 @@ internal class CrossSiteSearchRunner(
                     markBucketIdle(siteId)
                     return@launchSite
                 }
-                val merged = mergeUniqueMediaItems(existing.items, page.items)
-                val emptyPageHasNext = page.items.isEmpty() && page.nextPage?.let { it > nextPage } == true
-                val progressed = merged.size > existing.items.size || emptyPageHasNext ||
-                    (page.nextCursor != null && page.nextCursor != existing.nextCursor)
+                val merged = mergeFeedPage(existing.items, page, nextPage, existing.nextCursor)
                 val bucket = existing.copy(
-                    status = if (merged.isEmpty()) CrossSiteStatus.EMPTY else CrossSiteStatus.SUCCESS,
-                    items = merged,
+                    status = if (merged.items.isEmpty()) CrossSiteStatus.EMPTY else CrossSiteStatus.SUCCESS,
+                    items = merged.items,
                     currentPage = nextPage,
                     nextPage = page.nextPage,
                     nextCursor = page.nextCursor,
-                    hasMore = page.hasMore && progressed,
+                    hasMore = merged.hasMore,
                     isLoadingMore = false,
                     errorMessage = null,
                 )
@@ -225,18 +221,15 @@ internal class CrossSiteSearchRunner(
             ensureActive()
             if (!isCurrent(plugin, generation, epoch)) return null
 
-            val merged = mergeUniqueMediaItems(currentItems, page.items)
-            val emptyPageHasNext = page.items.isEmpty() && page.nextPage?.let { it > pageToLoad } == true
-            val progressed = merged.size > currentItems.size || emptyPageHasNext ||
-                (page.nextCursor != null && page.nextCursor != nextCursor)
-            val dateFilteredEmpty = input.advancedFilters.hasDateFilter && merged.isNotEmpty() &&
-                merged.none { it.matchesSearchDate(input.advancedFilters) }
-            val canSkip = page.hasMore && progressed && autoSkipped < MAX_AUTO_SKIP_FILTERED_PAGES && dateFilteredEmpty
-            currentItems = merged
+            val merged = mergeFeedPage(currentItems, page, pageToLoad, nextCursor)
+            val dateFilteredEmpty = input.advancedFilters.hasDateFilter && merged.items.isNotEmpty() &&
+                merged.items.filterSearchDates(input.advancedFilters).isEmpty()
+            val canSkip = merged.hasMore && autoSkipped < MAX_AUTO_SKIP_FILTERED_PAGES && dateFilteredEmpty
+            currentItems = merged.items
             currentPageNum = pageToLoad
             nextPageNum = page.nextPage
             nextCursor = page.nextCursor
-            hasMore = page.hasMore && progressed
+            hasMore = merged.hasMore
             if (!canSkip) break
             autoSkipped++
         }
@@ -273,7 +266,7 @@ internal class CrossSiteSearchRunner(
         coroutineContext.ensureActive()
         val keywordScope = source.crossSiteKeywordScope()
         val baseRequest = buildSearchRequest(
-            plugin, source, parseSearchTagExclusions(input.query),
+            plugin, source, input.terms,
             input.copy(scope = keywordScope), defaultLanguage,
         ).copy(page = 1, cursor = null)
         val profile = source.searchQueryProfile

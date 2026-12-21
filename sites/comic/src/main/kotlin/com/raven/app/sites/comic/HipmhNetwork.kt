@@ -19,8 +19,10 @@ import com.raven.app.core.sitespi.safePrimitiveContent
 
 internal suspend fun HipmhSitePlugin.searchMangas(query: String, page: Int): FeedPage {
     val dedicatedResult = runCatching {
-        val url = "${HipmhSitePlugin.API_BASE}/v1/search?q=${encode(query)}&page=$page&page_size=${HipmhSitePlugin.SEARCH_PAGE_SIZE}"
+        val url = hipmhRoute(null, page, query, search = true)
+            ?: "${HipmhSitePlugin.API_BASE}/v1/search?q=${encode(query)}&page=$page&page_size=${HipmhSitePlugin.SEARCH_PAGE_SIZE}"
         val body = fetchApi(url)
+        parser.rustListing(body, page, query, HipmhParser.Listing.SEARCH)?.let { return@runCatching it }
         val root = json.parseToJsonElement(body).jsonObject
         val data = root.safeObject("data") ?: return@runCatching null
         val rawItems = data.safeArray("data") ?: data.safeArray("items") ?: return@runCatching null
@@ -47,6 +49,7 @@ internal suspend fun HipmhSitePlugin.searchMangas(query: String, page: Int): Fee
     // Fallback to `/v1/mangas?keyword=...`
     val fallbackUrl = buildListUrl(section = null, page = page, query = query)
     val body = fetchApi(fallbackUrl)
+    parser.rustListing(body, page, query, HipmhParser.Listing.KEYWORD)?.let { return it }
     val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
         ?: throw SiteException.ParseError("嬉皮漫畫搜索数据格式异常", siteId = SiteId.HIPMH)
     val data = root.safeObject("data")

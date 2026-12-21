@@ -1,6 +1,8 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
@@ -42,35 +44,46 @@ internal class Manwa2Parser(
         val related: List<MediaItem>,
     )
 
-    fun parseCateHtmlCards(doc: Document, host: String): List<MediaItem> {
-        val seen = LinkedHashMap<String, MediaItem>()
-        doc.select("a[href*=/comic/]").forEach { anchor ->
-            val href = anchor.attr("href").trim()
-            val comicId = (href.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-                ?.let { extractComicId(it) }
-                ?: extractComicId("https://$host$href")) ?: return@forEach
+    fun parseCateHtml(html: String, host: String, page: Int): Pair<List<MediaItem>, Boolean> =
+        RustParsers.request(392, {
+            int(page)
+            text(html)
+        }) {
+            val more = flag()
+            val cards = buildList<MediaItem> {
+                while (hasRemaining()) htmlCard(host, text(), text(), text())?.let(::add)
+            }.distinctBy { it.id }
+            cards to more
+        } ?: org.jsoup.Jsoup.parse(html, "https://$host").let { doc ->
+            val more = doc.select("a[href*=\"page=${page + 1}\"], li.next:not(.disabled)").isNotEmpty()
+            parseCateHtmlCards(doc, host) to more
+        }
+
+    fun parseCateHtmlCards(doc: Document, host: String): List<MediaItem> =
+        doc.select("a[href*=/comic/]").mapNotNull { anchor ->
             val img = anchor.selectFirst("img") ?: anchor.parent()?.selectFirst("img")
             val rawCover = img?.attr("data-src")?.takeIf { it.isNotBlank() }
                 ?: img?.attr("data-original")?.takeIf { it.isNotBlank() }
                 ?: img?.attr("src").orEmpty()
             val title = anchor.attr("title").ifBlank {
-                anchor.selectFirst("h3, h4, p, .title, .name")?.text()
-                    ?: anchor.text()
-            }.let { HtmlUrlCleaner.cleanText(it) }
-            if (title.isBlank()) return@forEach
-            seen.putIfAbsent(
-                comicId,
-                MediaItem(
-                    siteId = SiteId.MANWA2,
-                    id = comicId,
-                    url = "${descriptor.baseUrl}/comic/$comicId",
-                    kind = MediaKind.SERIAL_COMIC,
-                    title = title,
-                    coverUrl = rewriteImageHost(rawCover, 0),
-                ),
-            )
-        }
-        return seen.values.toList()
+                anchor.selectFirst("h3, h4, p, .title, .name")?.text() ?: anchor.text()
+            }
+            htmlCard(host, anchor.attr("href"), title, rawCover)
+        }.distinctBy { it.id }
+
+    private fun htmlCard(host: String, rawHref: String, name: String, cover: String): MediaItem? {
+        val href = rawHref.trim()
+        val id = href.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+            ?.let(extractComicId) ?: extractComicId("https://$host$href") ?: return null
+        val title = HtmlUrlCleaner.cleanText(name).ifBlank { return null }
+        return MediaItem(
+            siteId = SiteId.MANWA2,
+            id = id,
+            url = "${descriptor.baseUrl}/comic/$id",
+            kind = MediaKind.SERIAL_COMIC,
+            title = title,
+            coverUrl = rewriteImageHost(cover, 0),
+        )
     }
 
     private fun publicationStatus(obj: JsonObject) =
@@ -79,6 +92,75 @@ internal class Manwa2Parser(
             2 -> "已完结"
             else -> HtmlUrlCleaner.cleanText(obj.safeString("status")).takeIf { it.isNotBlank() }
         }
+
+    fun rustFeed(body: String, page: Int, heading: String, search: Boolean): FeedPage? =
+        RustParsers.parseText(if (search) 352 else 351, body) {
+            val reported = int()
+            val items = readCards(search)
+            val total = reported.takeIf { it >= 0 } ?: items.size
+            val pageSize = if (search) Manwa2SitePlugin.SEARCH_PAGE_SIZE else Manwa2SitePlugin.PAGE_SIZE
+            val more = page * pageSize < total && items.isNotEmpty()
+            FeedPage(items = items, hasMore = more, nextPage = if (more) page + 1 else null, totalCount = total, title = heading)
+        }
+
+    private fun RustParsers.Frame.readCards(search: Boolean): List<MediaItem> = buildList {
+        while (hasRemaining()) {
+            val numericId = text()
+            val path = text()
+            val title = text()
+            val cover = text()
+            val author = text()
+            val tags = text()
+            val status = HtmlUrlCleaner.cleanText(text()).takeIf { it.isNotBlank() }
+            val date = if (search) null else text().ifEmpty { null }
+            val views = if (search) null else long().takeIf { it > 0 }
+            val likes = if (search) null else long().takeIf { it > 0 }
+            val id = numericId.takeIf { it.toIntOrNull() != null }
+                ?: extractComicId("https://${descriptor.defaultHost}$path")
+                ?: continue
+            add(MediaItem(
+                siteId = SiteId.MANWA2,
+                id = id,
+                url = "${descriptor.baseUrl}/comic/$id",
+                kind = MediaKind.SERIAL_COMIC,
+                title = HtmlUrlCleaner.cleanText(title),
+                coverUrl = rewriteImageHost(cover, 0),
+                views = views,
+                likes = likes,
+                dateLabel = date,
+                author = author.takeIf { it.isNotEmpty() }?.let { AuthorRef(id = it, name = HtmlUrlCleaner.cleanText(it)) },
+                tags = parseTags(tags),
+                extra = status?.let { mapOf("status" to it) }.orEmpty(),
+            ))
+        }
+    }
+
+    fun rustComicMeta(body: String, comicId: String): ComicMeta? = RustParsers.parseText(385, body) {
+        val title = HtmlUrlCleaner.cleanText(text().ifBlank { "漫画 $comicId" })
+        val cover = rewriteImageHost(text(), 0)
+        val status = text().ifBlank { null }
+        val date = text().ifBlank { null }
+        val description = text()
+        val views = long().takeIf { it > 0L }
+        val likes = long().takeIf { it > 0L }
+        val authors = buildList {
+            repeat(int().also { require(it >= 0) }) {
+                val name = text()
+                add(AuthorRef(id = name, name = name))
+            }
+        }
+        val tags = buildList {
+            repeat(int().also { require(it >= 0) }) {
+                val label = text()
+                add(TagRef(slug = label, label = label))
+            }
+        }
+        val related = readCards(search = false).filterNot { it.id == comicId }.distinctBy { it.id }
+        ComicMeta(title, cover, authors, tags, statusCategory(status), status, date, description, views, likes, related)
+    }
+
+    private fun statusCategory(status: String?): List<TagRef> =
+        if (status.isNullOrBlank()) emptyList() else listOf(TagRef(slug = status, label = status, namespace = "status"))
 
     fun parseCateComic(obj: JsonObject): MediaItem? {
         val urlPath = obj.safeString("url").takeIf { it.isNotBlank() }
@@ -153,7 +235,15 @@ internal class Manwa2Parser(
                 .ifBlank { null }
             ChapterEntry(id = id, title = HtmlUrlCleaner.cleanText(title), sortId = sortId, dateLabel = date)
         }
-        return parsed.sortedBy { it.sortId }.distinctBy { it.id }
+        return RustParsers.request(303, {
+            int(parsed.size)
+            parsed.forEach {
+                text(it.id)
+                long(it.sortId.toBits())
+            }
+        }) {
+            indices(parsed.size).map(parsed::get)
+        } ?: parsed.sortedBy { it.sortId }.distinctBy { it.id }
     }
 
     fun parseComicMeta(obj: JsonObject, comicId: String): ComicMeta {
@@ -165,11 +255,7 @@ internal class Manwa2Parser(
             .map { AuthorRef(id = it, name = it) }
         val tags = parseTags(obj.safeString("tags"))
         val statusLabel = publicationStatus(obj)
-        val categories = if (!statusLabel.isNullOrBlank()) {
-            listOf(TagRef(slug = statusLabel, label = statusLabel, namespace = "status"))
-        } else {
-            emptyList()
-        }
+        val categories = statusCategory(statusLabel)
         val views = obj.safeLong("tHits")?.takeIf { it > 0 }
         val likes = obj.safeLong("collection")?.takeIf { it > 0 }
         val dateLabel = obj.safeString("updateTime")

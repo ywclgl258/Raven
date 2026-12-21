@@ -87,11 +87,21 @@ internal suspend fun JmcomicSitePlugin.probeMirror(host: String): Boolean {
     }
 }
 
+internal class JmPublicPage(val body: String, val location: String) {
+    fun document(): Document = Jsoup.parse(body, location)
+}
+
 internal suspend fun JmcomicSitePlugin.fetchDocument(
     canonicalUrl: String,
     host: String,
     kind: SiteRequestKind = SiteRequestKind.PAGE,
-): Document {
+): Document = fetchPublicPage(canonicalUrl, host, kind).document()
+
+internal suspend fun JmcomicSitePlugin.fetchPublicPage(
+    canonicalUrl: String,
+    host: String,
+    kind: SiteRequestKind = SiteRequestKind.PAGE,
+): JmPublicPage {
     val initial = ComicUrl.requireParse(canonicalUrl, SiteId.JMCOMIC).withHost(host)
     var current = initial
 
@@ -177,7 +187,7 @@ internal suspend fun JmcomicSitePlugin.fetchDocument(
             throw SiteException.Network("禁漫天堂返回空响应", siteId = SiteId.JMCOMIC)
         }
         val finalLocation = response.finalUrl.takeIf { it.isNotBlank() } ?: current.toString()
-        return Jsoup.parse(response.bodyText(), finalLocation)
+        return JmPublicPage(response.bodyText(), finalLocation)
     }
 
     throw SiteException.Network("禁漫天堂页面跳转次数过多", siteId = SiteId.JMCOMIC)

@@ -59,14 +59,10 @@ internal class LanCastMediaOpener private constructor(
         try {
             val opened = source.open(builder.build())
             val headers = source.responseHeaders
-            val contentRange = header(headers, "Content-Range")
-            val total = lengthFor(uri).takeIf { it >= 0 }
-                ?: rangeTotal(contentRange)
-                ?: header(headers, "Content-Length")?.toLongOrNull()?.takeIf { it >= 0 && contentRange == null }
-                ?: opened.takeIf { it >= 0 && position == 0L && length < 0 }
-                ?: UNKNOWN
-            val lengthFromTotal = if (total >= 0) (total - position).coerceAtLeast(0) else UNKNOWN
-            val available = listOf(opened, lengthFromTotal, length).filter { it >= 0 }.minOrNull() ?: UNKNOWN
+            val (total, available) = lanCastLengths(
+                lengthFor(uri), opened, position, length,
+                header(headers, "Content-Range"), header(headers, "Content-Length"),
+            )
             return object : LanCastByteSource {
                 override val availableLength = available
                 override val totalLength = total
@@ -80,7 +76,7 @@ internal class LanCastMediaOpener private constructor(
         } catch (error: Throwable) {
             tryMediaOperation("LanCast", "Could not close relay data source after open failure", ::closeSource)
             if (error is HttpDataSource.InvalidResponseCodeException && error.responseCode == 416) {
-                throw LanCastRangeException(rangeTotal(header(error.headerFields, "Content-Range")) ?: UNKNOWN)
+                throw LanCastRangeException(lanCastRangeTotal(header(error.headerFields, "Content-Range")) ?: UNKNOWN)
             }
             if (error is IOException && DataSourceException.isCausedByPositionOutOfRange(error)) {
                 throw LanCastRangeException(lengthFor(uri))
@@ -154,9 +150,6 @@ internal class LanCastMediaOpener private constructor(
                 }
             }
         }
-
-        private fun rangeTotal(contentRange: String?): Long? =
-            contentRange?.substringAfterLast('/')?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
 
         private fun header(headers: Map<String, List<String>>, name: String): String? =
             headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull()

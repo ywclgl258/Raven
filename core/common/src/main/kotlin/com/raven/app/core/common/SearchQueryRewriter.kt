@@ -11,7 +11,7 @@ data class SearchQueryCandidate(
 )
 
 /**
- * Pure-JVM generic query rewrite rules for the layer-1 fuzzy fallback (no network IO).
+ * Generic query rewrite rules for the layer-1 fuzzy fallback (no network IO).
  * Order: dictionary Chinese -> English tag, simplified <-> traditional script, noise strip,
  * core-term relaxation. The scheduler applies the per-mode budget.
  */
@@ -119,6 +119,7 @@ object SearchQueryRewriter {
 
     /** Removes bracketed modifier groups, quoted phrases and punctuation; DSL/quoted tokens keep their original position. */
     fun stripNoise(query: String): String {
+        nativeTerms(query)?.let { return it.first }
         val masked = maskProtected(query)
         // Non-native tokens such as [C104] fill bracket groups so the bracket group regex does not swallow them.
         var text = masked.text.replace(BRACKET_GROUP, " ").replace(PUNCTUATION, " ")
@@ -133,6 +134,7 @@ object SearchQueryRewriter {
      * masked out first, so a quoted phrase is never split into fragments.
      */
     fun coreTerm(query: String): String? {
+        nativeTerms(query)?.let { return it.second }
         val masked = maskProtected(query)
         val tokens = masked.text.split(WHITESPACE).map { it.trim() }.filter { it.isNotEmpty() }
         if (tokens.size < 2) return null
@@ -142,6 +144,10 @@ object SearchQueryRewriter {
             .maxByOrNull { it.length } ?: return null
         if (core.isProtectedPlaceholder()) return null
         return core.takeIf { it != query }
+    }
+
+    private fun nativeTerms(query: String): Pair<String, String?>? = RustParsers.parseText(19, query) {
+        text() to text().ifEmpty { null }
     }
 
     /** Replaces protected ranges with placeholders so they survive whitespace splitting intact. */

@@ -38,7 +38,7 @@ internal class BatchDownloadEnqueue(
     fun start(items: List<MediaItem>, groupName: String) {
         val job = synchronized(lock) {
             check(batchJob == null) { "已有一批作品正在加入下载，请稍候" }
-            val unique = items.distinctBy { it.compositeKey }
+            val unique = items.uniqueQueueItems()
             val running = scope.launch(dispatcher, start = CoroutineStart.LAZY) {
                 for (item in unique) {
                     currentCoroutineContext().ensureActive()

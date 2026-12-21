@@ -56,8 +56,8 @@ internal val databaseRepositoriesModule: Module = module {
         )
     }
     single { FavoriteFolderRepository(dao = get(), transactionRunner = get()) }
-    single { MediaAuthorOverrideRepository(dao = get()) }
-    single { MediaTagOverrideRepository(dao = get()) }
+    single { MediaAuthorOverrideRepository(dao = get(), transactionRunner = get()) }
+    single { MediaTagOverrideRepository(dao = get(), transactionRunner = get()) }
     single {
         val settingsStore = get<SettingsDataStore>()
         LikeRepository(
@@ -124,6 +124,7 @@ internal val databaseRepositoriesModule: Module = module {
     single {
         DownloadStateRepository(
             downloadItemDao = get(),
+            transactionRunner = get(),
             privateLibrary = get(),
             libraryQueryDao = get(),
         )
@@ -138,15 +139,17 @@ internal val databaseRepositoriesModule: Module = module {
     }
     single {
         PreferencesRepository(
+            transactionRunner = get(),
             settingsDataStore = get(),
             playbackPreferencesDao = get(),
             readerPreferencesDao = get(),
         )
     }
-    single { NovelPreferencesRepository(dao = get()) }
+    single { NovelPreferencesRepository(dao = get(), transactionRunner = get()) }
     single {
         val settingsStore = get<SettingsDataStore>()
         NovelAnnotationRepository(
+            transactionRunner = get(),
             dao = get(),
             isIncognito = { siteId: SiteId -> settingsStore.privacy.isIncognitoForSiteAsync(siteId.value) },
         )
@@ -154,6 +157,7 @@ internal val databaseRepositoriesModule: Module = module {
     single {
         val settingsStore = get<SettingsDataStore>()
         ReadingSessionRepository(
+            transactionRunner = get(),
             dao = get(),
             isIncognito = { siteId: SiteId -> settingsStore.privacy.isIncognitoForSiteAsync(siteId.value) },
         )
@@ -177,6 +181,7 @@ internal val databaseRepositoriesModule: Module = module {
     single {
         SeriesSkipRuleRepository(
             seriesSkipRuleDao = get(),
+            transactionRunner = get(),
         )
     }
     single {
@@ -193,6 +198,7 @@ internal val databaseRepositoriesModule: Module = module {
         LibrarySearchRepository(
             libraryFtsDao = get(),
             privateLibrary = get(),
+            transactionRunner = get(),
         )
     }
     single {

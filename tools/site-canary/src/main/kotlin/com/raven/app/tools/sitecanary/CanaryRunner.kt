@@ -79,12 +79,12 @@ internal class CanaryRunner(
     private val stageTimeoutMs: Long = 45_000L,
     private val detailPlugin: (SitePlugin) -> SitePlugin = { it },
 ) {
-    suspend fun run(): CanaryReport = coroutineScope {
+    suspend fun run(includeSearch: Boolean = true, includeSeries: Boolean = false): CanaryReport = coroutineScope {
         val slots = Semaphore(3)
-        CanaryReport(plugins.map { plugin -> async { slots.withPermit { runSite(plugin) } } }.awaitAll())
+        CanaryReport(plugins.map { plugin -> async { slots.withPermit { runSite(plugin, includeSearch, includeSeries) } } }.awaitAll())
     }
 
-    private suspend fun runSite(plugin: SitePlugin): SiteResult {
+    private suspend fun runSite(plugin: SitePlugin, includeSearch: Boolean, includeSeries: Boolean): SiteResult {
         val started = TimeSource.Monotonic.markNow()
         val descriptor = plugin.descriptor
         if (descriptor.hasCapability(SiteCapability.AGE_CONFIRMATION)) {
@@ -108,7 +108,9 @@ internal class CanaryRunner(
             items
         }
         val source = plugin.searchSource
-        val search = if (source == null) {
+        val search = if (!includeSearch) {
+            Measurement<List<MediaItem>>(skipped("search", "not-requested"))
+        } else if (source == null) {
             Measurement<List<MediaItem>>(skipped("search", "search-unavailable"))
         } else measure("search", descriptor) {
             source.publicSearchItems(descriptor)
@@ -127,7 +129,21 @@ internal class CanaryRunner(
         } else {
             measure("detail", descriptor) { loadDetail(detailPlugin(plugin), sample) }.result
         }
-        return SiteResult(plugin.id.value, started.elapsedNow().inWholeMilliseconds, listOf(home.result, search.result, detail))
+        val stages = buildList {
+            add(home.result)
+            add(search.result)
+            add(detail)
+            if (includeSeries && sample?.kind == MediaKind.SERIAL_COMIC && detail.outcome == "passed") {
+                val series = plugin.seriesSource
+                if (series != null) add(measure("series", descriptor) {
+                    val chapters = series.loadChapters(sample.id)
+                    if (chapters.none { it.siteId == plugin.id && it.id.isNotBlank() && it.title.isNotBlank() }) {
+                        throw SiteException.ParseError("Series did not contain any usable chapters", plugin.id)
+                    }
+                }.result)
+            }
+        }
+        return SiteResult(plugin.id.value, started.elapsedNow().inWholeMilliseconds, stages)
     }
 
     private suspend fun SearchSource.publicSearchItems(descriptor: SiteDescriptor): List<MediaItem> {

@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.MediaItem
@@ -31,6 +32,7 @@ internal object HohojParser {
     )
 
     fun recognizesPage(html: String): Boolean {
+        VideoSiteParsing.recognizesPage(115, html)?.let { return it }
         if (html.contains("Just a moment", ignoreCase = true) ||
             html.contains("Checking your browser", ignoreCase = true) ||
             html.contains("cf-mitigated", ignoreCase = true)
@@ -47,6 +49,17 @@ internal object HohojParser {
     fun parseCards(doc: Document): List<MediaItem> = doc.select(".video-item > a[href]")
         .mapNotNull(::parseCard)
         .distinctBy { it.id }
+
+    fun browse(html: String, location: String) = VideoBrowse.Hohoj.parse(html, location, ::nativeCard)
+
+    private fun nativeCard(card: VideoBrowseCard): MediaItem? {
+        val id = videoId(resolvedSiteUri(card.links.first().href)) ?: return null
+        if (card.title.isBlank()) return null
+        return MediaItem(
+            SiteId.HOHOJ, id, videoUrl(id), MediaKind.VIDEO, card.title, coverUrl(card.images.firstOrNull()),
+            durationSeconds = card.duration, extra = card.extra, rating = card.rating,
+        )
+    }
 
     private fun parseCard(anchor: Element): MediaItem? {
         val id = videoId(resolvedSiteUri(anchor.attr("href"))) ?: return null
@@ -72,11 +85,21 @@ internal object HohojParser {
         return emptyMarkers.any { text.contains(it, ignoreCase = true) }
     }
 
-    fun lastPage(doc: Document): Int? = doc.select("ul.pagination a.page-link").mapNotNull { link ->
-        listOf(link.attr("onclick"), link.attr("href")).firstNotNullOfOrNull { action ->
-            pageCall.matchEntire(action.trim())?.groupValues?.get(1)?.toIntOrNull()
-        }
-    }.maxOrNull()
+    fun lastPage(doc: Document): Int? {
+        val links = doc.select("ul.pagination a.page-link")
+        RustParsers.request(124, {
+            int(links.size)
+            links.forEach { link ->
+                text(link.attr("onclick"))
+                text(link.attr("href"))
+            }
+        }) { int() }?.let { return it.takeIf { page -> page >= 0 } }
+        return links.mapNotNull { link ->
+            listOf(link.attr("onclick"), link.attr("href")).firstNotNullOfOrNull { action ->
+                pageCall.matchEntire(action.trim())?.groupValues?.get(1)?.toIntOrNull()
+            }
+        }.maxOrNull()
+    }
 
     data class Category(val id: String, val name: String) {
         // Directory navigation must preserve the name the site expects alongside the numeric ID.
@@ -84,9 +107,16 @@ internal object HohojParser {
         val url: String get() = "$BASE_URL/main_ctg?id=$id&name=${HtmlUrlCleaner.encodeQueryParam(name)}"
     }
 
-    fun parseCategories(doc: Document): List<DirectoryEntry> = doc.select("a[href*=/main_ctg?]")
-        .mapNotNull { anchor ->
-            val category = resolvedSiteUri(anchor.attr("href"))?.let(::categoryFromUri) ?: return@mapNotNull null
+    fun nativeCategories(html: String): List<DirectoryEntry>? = RustParsers.parseText(134, html) {
+        categories(List(count(4)) { text() })
+    }
+
+    fun parseCategories(doc: Document): List<DirectoryEntry> =
+        categories(doc.select("a[href*=/main_ctg?]").eachAttr("href"))
+
+    private fun categories(hrefs: List<String>): List<DirectoryEntry> =
+        hrefs.mapNotNull { href ->
+            val category = resolvedSiteUri(href)?.let(::categoryFromUri) ?: return@mapNotNull null
             DirectoryEntry(
                 siteId = SiteId.HOHOJ,
                 id = category.key,
@@ -128,6 +158,13 @@ internal object HohojParser {
         return VideoSiteSupport.parseQueryParams(uri)["id"]?.singleOrNull()?.takeIf(numericId::matches)
     }
 
+    fun nativeStream(page: VideoHtmlPage): VideoStream? = RustParsers.parseText(198, page.html) {
+        val declared = videoSources()
+        val scripts = buildList { while (hasRemaining()) add(text()) }
+        declared.firstNotNullOfOrNull { toHls(it.url, it.declaredType) }
+            ?: scripts.firstNotNullOfOrNull { toHls(JsExtractor.unescapeJsString(it), null) }
+    }
+
     fun parseStream(doc: Document): VideoStream? {
         val player = doc.select("video#my-video").singleOrNull() ?: return null
         return player.declaredVideoSources().firstNotNullOfOrNull { toHls(it.url, it.declaredType) }
@@ -147,6 +184,22 @@ internal object HohojParser {
         return nativeVideoStream(HtmlUrlCleaner.stripFragment(url), declaredType.orEmpty())?.takeIf { it.isHls }
     }
 
+    fun nativeFields(page: VideoHtmlPage): PublicVideoDetail? = VideoBrowse.Hohoj.detail(page, ::nativeCard)
+
+    fun nativeDetail(page: VideoHtmlPage, id: String, stream: VideoStream): VideoDetail? =
+        nativeFields(page)?.let { nativeDetail(it, id, stream) }
+
+    fun nativeDetail(fields: PublicVideoDetail, id: String, stream: VideoStream): VideoDetail {
+        val meta = fields.schema
+        val title = fields.title.ifBlank { meta?.title.orEmpty() }.ifBlank { fields.fallback }
+        val cover = coverUrl(fields.covers.firstOrNull()).ifBlank { coverUrl(meta?.thumbnailUrl) }
+        val tags = fields.tags.map { TagRef(slug = it) }
+        return detail(
+            id, stream, meta, title, cover, fields.description.ifBlank { meta?.description.orEmpty() },
+            tags, fields.related,
+        )
+    }
+
     fun parseDetail(doc: Document, id: String, stream: VideoStream): VideoDetail {
         val jsonLd = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)
         val title = HtmlUrlCleaner.cleanText(doc.selectFirst("meta[property=og:title]")?.attr("content").orEmpty())
@@ -162,6 +215,13 @@ internal object HohojParser {
             val label = HtmlUrlCleaner.cleanText(meta.attr("content"))
             label.takeIf { it.isNotEmpty() }?.let { TagRef(slug = it) }
         }.distinctBy { it.slug }
+        return detail(id, stream, jsonLd, title, cover, description, tags, parseCards(doc))
+    }
+
+    private fun detail(
+        id: String, stream: VideoStream, jsonLd: VideoJsonLdSupport.JsonLdVideoMetadata?,
+        title: String, cover: String, description: String, tags: List<TagRef>, related: List<MediaItem>,
+    ): VideoDetail {
         return VideoDetail(
             item = MediaItem(
                 siteId = SiteId.HOHOJ,
@@ -178,7 +238,7 @@ internal object HohojParser {
             description = description,
             streams = listOf(stream),
             tags = tags,
-            related = parseCards(doc).filter { it.id != id },
+            related = related.filter { it.id != id },
         )
     }
 

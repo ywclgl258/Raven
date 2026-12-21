@@ -113,7 +113,7 @@ internal fun nhentaiGallerySource(plugin: NhentaiSitePlugin): GallerySource = ob
             ?: throw SiteException.ParseError("无法识别 nhentai 画廊地址：$url", siteId = SiteId.NHENTAI)
         val infoDeferred = async { plugin.fetchGalleryInfo(id, forceRefresh = false) }
         val cdnDeferred = async { plugin.fetchCdn(forceRefresh = false) }
-        val relatedRawDeferred = async { plugin.fetchRelatedJsonOrNull(id) }
+        val relatedRawDeferred = async { plugin.fetchRelatedOrNull(id) }
         val info = infoDeferred.await()
         val cdn = cdnDeferred.await()
         val detail = plugin.parseGalleryDetail(info, cdn)

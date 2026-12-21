@@ -75,7 +75,7 @@ internal data class GalleryDetailLoaderBindings(
     val snackbar: (String) -> Unit,
 )
 
-/** Loads the route's gallery and starts the dependent chapter and recommendation lookups. */
+/** Loads the gallery and chapters. The related shelf initiates optional searches on demand. */
 internal class GalleryDetailLoader(
     private val route: RavenRoute.GalleryDetail,
     dependencies: GalleryDetailLoaderDependencies,
@@ -120,10 +120,9 @@ internal class GalleryDetailLoader(
             update = { state.update(it) },
             snackbar = snackbar,
             setActiveMediaId = personal::setActiveMediaId,
-            onChapterResumed = { detail, resolvedId ->
+            onChapterResumed = { detail, _ ->
                 personal.cacheDetailTags(detail)
                 similar.resetFor(detail)
-                similar.refresh(detail, resolvedId)
             },
         ),
     )
@@ -273,10 +272,7 @@ internal class GalleryDetailLoader(
                 errorMessage = null,
             )
         }
-        if (changed && !route.offlineOnly) {
-            similar.refresh(detail, resolvedId)
-            if (previous == null) chapters.autoResume(detail)
-        }
+        if (changed && !route.offlineOnly && previous == null) chapters.autoResume(detail)
     }
 
     private fun showLoadFailure(error: Throwable) {

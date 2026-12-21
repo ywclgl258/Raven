@@ -2,21 +2,39 @@ package com.raven.app.sites.comic
 
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
-import org.jsoup.Jsoup
+import com.raven.app.core.sitespi.SeriesSource
+
+internal fun wnacgSeriesSource(plugin: WnacgSitePlugin): SeriesSource = object : SeriesSource {
+    override suspend fun loadChapters(seriesId: String): List<MediaItem> {
+        if (seriesId.toLongOrNull()?.let { it > 0 && it.toString() == seriesId } != true) {
+            throw SiteException.ParseError("WNACG 作品编号无效", SiteId.WNACG)
+        }
+        val canonical = "${plugin.descriptor.baseUrl}/photos-index-aid-$seriesId.html"
+        return plugin.readMetadata(plugin.fetchDesktopHtml(canonical), canonical).chapters
+    }
+}
 
 internal fun wnacgGallerySource(plugin: WnacgSitePlugin): GallerySource = object : GallerySource {
     override suspend fun loadGalleryDetail(url: String): GalleryDetail {
-        val canonical = plugin.canonicalGalleryUrl(url)
+        val target = url.takeIf { it.startsWith("https://") }?.let { WN_CHAPTER.matchEntire(it.substringBefore('#')) }
+        val canonical = target?.let { "${plugin.descriptor.baseUrl}/photos-index-aid-${it.groupValues[2]}.html" }
+            ?: plugin.canonicalGalleryUrl(url)
             ?: throw SiteException.ParseError("无法识别 WNACG 画廊地址：$url", siteId = SiteId.WNACG)
-        val doc = Jsoup.parse(plugin.fetchDesktopHtml(canonical), canonical)
-        val imageUrls = plugin.loadGalleryImageUrls(canonical, forceReload = false, doc)
-        return plugin.parseGalleryDetail(doc, canonical, imageUrls).also {
-            plugin.imageListCache.put(canonical, imageUrls)
+        val metadata = plugin.readMetadata(plugin.fetchDesktopHtml(canonical), canonical)
+        val chapter = if (target == null) metadata.chapters.firstOrNull() else {
+            metadata.chapters.firstOrNull { it.extra["chapterId"] == target.groupValues[1] }
+                ?: throw SiteException.ParseError("WNACG 章节与当前作品不匹配", SiteId.WNACG)
+        }
+        val address = chapter?.url ?: canonical
+        val imageUrls = plugin.loadGalleryImageUrls(address, forceReload = false, chapter != null || metadata.useSlides)
+        return plugin.parseGalleryDetail(metadata, canonical, imageUrls, chapter, target != null).also {
+            plugin.imageListCache.put(address, imageUrls)
         }
     }
 
@@ -31,9 +49,10 @@ internal fun wnacgGallerySource(plugin: WnacgSitePlugin): GallerySource = object
         if (!forceReload) {
             detail.pages.firstOrNull { it.index == pageIndex && it.imageUrl.isNotBlank() }?.let { return it }
         }
-        val canonical = plugin.canonicalGalleryUrl(detail.item.url)
+        val address = detail.pages.firstOrNull { it.index == pageIndex }?.pageUrl
+            ?: plugin.canonicalGalleryUrl(detail.item.url)?.let { "$it#$pageIndex" }
             ?: throw SiteException.ParseError("无法识别 WNACG 画廊地址：${detail.item.url}", siteId = SiteId.WNACG)
-        return resolvePageImage("$canonical#$pageIndex", preferOriginal = false, forceReload = forceReload)
+        return resolvePageImage(address, preferOriginal = false, forceReload = forceReload)
     }
 
     override suspend fun resolvePageImage(

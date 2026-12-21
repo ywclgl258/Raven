@@ -1,6 +1,7 @@
 package com.raven.app.core.network
 
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.RequestSessionScope
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
@@ -113,7 +114,11 @@ class MediaRedirectCache(
 
     internal fun interceptApplication(chain: Interceptor.Chain): Response {
         val original = chain.request()
-        if (!eligible(original.url)) {
+        val policy = original.tag(SiteRequestTag::class.java)?.siteRequest
+        if ((original.method != "GET" && original.method != "HEAD") ||
+            policy?.followRedirects == false || policy?.sessionScope == RequestSessionScope.ISOLATED ||
+            !eligible(original.url)
+        ) {
             return chain.proceed(original)
         }
         val key = original.url.toString()
@@ -127,17 +132,22 @@ class MediaRedirectCache(
                 .tag(RedirectOriginTag::class.java, tag)
                 .url(hit.targetUrl)
             if (crossHost) {
-                directBuilder.removeHeader("Authorization")
-                    .removeHeader("Cookie")
+                original.headers.names().filter { CrossHostCredentialGuardInterceptor.isCredentialHeader(it) }
+                    .forEach(directBuilder::removeHeader)
             }
             val directRequest = directBuilder.build()
             val directResponse = chain.proceed(directRequest)
-            if (directResponse.code !in INVALIDATION_CODES) {
-                return directResponse
-            }
+            if (directResponse.isSuccessful) return directResponse
+            val action = redirectDecision(
+                directResponse.code, policy?.allowRetry != false,
+                current = accountId == null || currentEpoch(accountId) == epoch,
+                cancelled = chain.call().isCanceled(),
+            )
+            if (!action.invalidate) return directResponse
+            removeIfMatching(key, hit)
+            if (!action.refresh) return directResponse
             val rejectedCode = directResponse.code
             directResponse.close()
-            removeIfMatching(key, hit)
             rateLimitLog?.record(original.url.host, "CDN HTTP $rejectedCode，重新解析媒体地址")
         }
         val originRequest = original.newBuilder()

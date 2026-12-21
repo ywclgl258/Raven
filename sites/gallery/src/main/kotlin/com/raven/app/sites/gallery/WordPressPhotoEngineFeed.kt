@@ -14,7 +14,7 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.numberedFeedPage
-import org.jsoup.nodes.Document
+import com.raven.app.core.sitespi.filterDirectory
 
 /** Home, feed, and search loading for [WordPressPhotoEngine]. */
 
@@ -55,7 +55,8 @@ internal suspend fun WordPressPhotoEngine.loadFeedPage(request: FeedRequest): Fe
     } catch (error: SiteException.NotFound) {
         if (request.query.isNullOrBlank()) throw error
         when {
-            request.scope == SearchScope.ALL -> FeedPage(items = emptyList(), title = feedTitle(request))
+            request.scope == SearchScope.ALL || config.routeScheme is PhotoRouteScheme.GalleryEpicRoutes ->
+                FeedPage(items = emptyList(), title = feedTitle(request))
             // The scoped listing's page numbers say nothing about the keyword results.
             SearchScope.ALL in supportedScopes -> this.searchFeed(request.copy(page = 1, scope = SearchScope.ALL))
             else -> FeedPage(items = emptyList(), title = feedTitle(request))
@@ -65,15 +66,57 @@ internal suspend fun WordPressPhotoEngine.loadFeedPage(request: FeedRequest): Fe
 
 private suspend fun WordPressPhotoEngine.loadFeedDocument(request: FeedRequest): FeedPage {
     val page = request.page.coerceAtLeast(1)
-    val url = resolveFeedUrl(request)
+    val epic = config.routeScheme is PhotoRouteScheme.GalleryEpicRoutes
+    val target = if (epic && !request.query.isNullOrBlank()) {
+        resolveEpicWorkFeed(request) ?: return FeedPage(emptyList(), title = feedTitle(request))
+    } else request
+    val url = resolveFeedUrl(target)
     val timeout = if (request.query.isNullOrBlank()) null else 40_000L
-    val (doc, fromCache) = this.fetchDocument(url, timeoutMs = timeout)
-    if (timeout != null && config.routeScheme !is PhotoRouteScheme.GalleryEpicRoutes &&
-        !sameListedFeed(resolve(url), resolve(doc.location()))
-    ) {
-        throw SiteException.ParseError("${descriptor.displayName} 搜索结果跳转到了其他列表", descriptor.id)
+    val source = fetchPage(url, timeoutMs = timeout)
+    if (timeout != null) {
+        val valid = if (epic) sameEpicPath(url, source.location) else sameListedFeed(resolve(url), resolve(source.location))
+        if (!valid) throw SiteException.ParseError("${descriptor.displayName} 搜索结果跳转到了其他列表", descriptor.id)
     }
-    return parseFeedDocument(doc, request.copy(page = page), fromCache)
+    val normalized = request.copy(page = page)
+    return cardParser.rustFeed(source, normalized)
+        ?: parseFeedDocument(source.document(), normalized, source.fromCache)
+}
+
+// FeedSource callers need works, while SearchSource intentionally returns a directory.
+// Name lookup always starts at directory page one. Only the exact match is followed,
+// and the requested page belongs to that author's works, never to the directory.
+private suspend fun WordPressPhotoEngine.resolveEpicWorkFeed(request: FeedRequest): FeedRequest? {
+    val query = request.query.orEmpty().trim()
+    val lookup = resolveFeedUrl(request.copy(page = 1))
+    val scope = when (GalleryUrlUtils.parseUri(lookup)?.rawPath) {
+        "/en/cosers/1" -> SearchScope.AUTHOR
+        "/en/characters/1" -> SearchScope.CHARACTER
+        else -> return request
+    }
+    if (scope == SearchScope.CHARACTER && request.page > 1) return null
+    val source = fetchPage(lookup, timeoutMs = 40_000L)
+    if (!sameEpicPath(lookup, source.location)) {
+        throw SiteException.ParseError("GalleryEpic 目录跳转到了其他列表", descriptor.id)
+    }
+    val directory = source.rustDirectory(descriptor) ?: source.document().let { doc ->
+        EpicDirectory(parseDirectoryDocument(doc, descriptor), null, looksEmpty(doc))
+    }
+    if (directory.entries.isEmpty() && !directory.explicitlyEmpty) {
+        throw SiteException.ParseError("GalleryEpic 未返回可识别的目录", descriptor.id)
+    }
+    val entry = directory.entries.firstOrNull {
+        it.kind == scope && it.title.trim().equals(query, ignoreCase = true) && PHOTO_ENGINE_NUMERIC_REGEX.matches(it.id)
+    } ?: return null
+    return request.copy(query = entry.id, scope = scope, section = null, category = null)
+}
+
+private fun sameEpicPath(expected: String, actual: String): Boolean {
+    val requested = GalleryUrlUtils.parseUri(expected) ?: return false
+    val returned = GalleryUrlUtils.parseUri(actual) ?: return false
+    return requested.scheme.equals(returned.scheme, ignoreCase = true) &&
+        requested.host.equals(returned.host, ignoreCase = true) &&
+        requested.rawPath.trimEnd('/') == returned.rawPath.trimEnd('/') &&
+        GalleryUrlUtils.queryParameter(requested, "coserName") == GalleryUrlUtils.queryParameter(returned, "coserName")
 }
 
 /**
@@ -116,13 +159,16 @@ internal suspend fun WordPressPhotoEngine.searchFeed(request: FeedRequest): Feed
     if (useDirectorySearch) {
         val activeDirConfig = requireNotNull(dirConfig)
         val url = resolveFeedUrl(normalized)
-        val (doc, fromCache) = try {
-            this.fetchDocument(url)
+        val source = try {
+            fetchPage(url)
         } catch (error: SiteException.NotFound) {
             if (page > 1) return FeedPage(items = emptyList(), title = feedTitle(normalized))
             throw error
         }
-        val entries = directoryEntriesFor(activeDirConfig, doc, normalized)
+        val fromCache = source.fromCache
+        val doc by lazy(LazyThreadSafetyMode.NONE) { source.document() }
+        val directory = source.rustDirectory(descriptor)
+        val entries = directoryEntriesFor(directory?.entries ?: activeDirConfig.parser(doc, descriptor), normalized)
         if (entries.isEmpty()) {
             if (trimmedQuery.isNotEmpty() || looksEmpty(doc)) {
                 return FeedPage(items = emptyList(), title = feedTitle(normalized), fromCache = fromCache)
@@ -133,7 +179,7 @@ internal suspend fun WordPressPhotoEngine.searchFeed(request: FeedRequest): Feed
                 siteId = siteId,
             )
         }
-        val parsedTotal = activeDirConfig.directoryTotalPages?.invoke(doc) ?: parseTotalPages(doc)
+        val parsedTotal = directory?.totalPages ?: activeDirConfig.directoryTotalPages?.invoke(doc) ?: parseTotalPages(doc)
         return numberedFeedPage(
             items = entries.map { entry ->
                 MediaItem(
@@ -160,15 +206,9 @@ internal suspend fun WordPressPhotoEngine.searchFeed(request: FeedRequest): Feed
 }
 
 /** GalleryEpic character names are matched client-side on the shared characters directory page. */
-private fun WordPressPhotoEngine.directoryEntriesFor(
-    dirConfig: DirectoryConfig,
-    doc: Document,
-    request: FeedRequest,
-): List<DirectoryEntry> {
-    val entries = dirConfig.parser(doc, descriptor)
-    val query = request.query?.trim().orEmpty()
-    if (query.isEmpty() || request.scope != SearchScope.CHARACTER) return entries
-    return entries.filter { it.title.contains(query, ignoreCase = true) }
+private fun directoryEntriesFor(entries: List<DirectoryEntry>, request: FeedRequest): List<DirectoryEntry> {
+    if (request.scope != SearchScope.CHARACTER) return entries
+    return entries.filterDirectory(request.query, includeId = false)
 }
 
 private val PHOTO_ENGINE_NUMERIC_REGEX = Regex("^[1-9]\\d*$")

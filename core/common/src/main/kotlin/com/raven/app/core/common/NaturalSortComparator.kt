@@ -12,8 +12,17 @@ object NaturalSortComparator : Comparator<String> {
         if (a == null) return -1
         if (b == null) return 1
 
-        val left = tokenRegex.findAll(a.lowercase()).map { it.value }.toList()
-        val right = tokenRegex.findAll(b.lowercase()).map { it.value }.toList()
+        return compareKeys(tokens(a), tokens(b), a, b)
+    }
+
+    private fun tokens(value: String) = tokenRegex.findAll(value.lowercase()).map { it.value }.toList()
+
+    internal fun kotlinOrder(names: List<String>): List<Int> {
+        val keys = names.map(::tokens)
+        return names.indices.sortedWith { a, b -> compareKeys(keys[a], keys[b], names[a], names[b]) }
+    }
+
+    private fun compareKeys(left: List<String>, right: List<String>, a: String, b: String): Int {
         val limit = minOf(left.size, right.size)
 
         for (i in 0 until limit) {
@@ -33,4 +42,13 @@ object NaturalSortComparator : Comparator<String> {
         val sizeCmp = left.size.compareTo(right.size)
         return if (sizeCmp != 0) sizeCmp else a.compareTo(b)
     }
+}
+
+/** Sort one batch across JNI and retain the original order of equal labels. */
+fun <T> List<T>.sortedByNaturalName(name: (T) -> String): List<T> {
+    if (size < 2) return toList()
+    val items = if (this is RandomAccess) this else toList()
+    val names = items.map(name)
+    val order = RustParsers.naturalOrder(names)
+    return order?.map(items::get) ?: NaturalSortComparator.kotlinOrder(names).map(items::get)
 }

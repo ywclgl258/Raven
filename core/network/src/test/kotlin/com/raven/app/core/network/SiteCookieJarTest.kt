@@ -26,6 +26,35 @@ import org.junit.Test
 
 class SiteCookieJarTest {
 
+    @Test
+    fun pathsSurviveAliasSuppressionAndDefaultsOverrideEveryMatchingPath() {
+        fun row(name: String, path: String, host: String) =
+            Cookie.Builder().name(name).value("value").path(path).domain(host).build()
+        val direct = listOf("a", "b").flatMap { name ->
+            listOf("/", "/work").map { path -> row(name, path, "one.example") }
+        }
+        val aliases = listOf("a", "b", "c", "c").mapIndexed { index, name ->
+            row(name, "/$index", "two.example")
+        }
+        assertEquals(direct.take(2) + aliases[2], selectCookies(direct, aliases, setOf("b")))
+    }
+
+    @Test
+    fun batchReconciliationPreservesUnrelatedPathsAndAppliesDeletionsInHeaderOrder() {
+        val descriptor = plugin(SiteId.IWARA, "one.example").descriptor
+        fun row(host: String, path: String, expires: Long) = Cookie.Builder()
+            .name("item").value("v$expires").path(path).domain(host).expiresAt(expires).build()
+        val alias = row("two.example", "/", 100)
+        val root = row("one.example", "/", 100)
+        val deeper = row("one.example", "/work", 100)
+        val delete = row("one.example", "/", 1)
+        val replace = row("one.example", "/", 101)
+        val stored = listOf(alias, root, deeper)
+        assertEquals(listOf(alias, deeper), reconcileCookies(stored, listOf(delete), descriptor, 5))
+        assertEquals(listOf(deeper), reconcileCookies(stored, listOf(replace, delete), descriptor, 5))
+        assertEquals(listOf(deeper, replace), reconcileCookies(stored, listOf(delete, replace), descriptor, 5))
+    }
+
     private fun plugin(
         id: SiteId,
         host: String,

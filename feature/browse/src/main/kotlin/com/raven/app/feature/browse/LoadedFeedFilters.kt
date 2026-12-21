@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 
@@ -46,7 +47,37 @@ internal data class LoadedSelection(
 
 internal class LoadedFeedIndex(private val items: List<MediaItem>) {
     private val rows = items.map { it.facets() }
-    val choices: Map<String, List<String>> = rows.asSequence().flatMap { it.entries }
+    val choices: Map<String, List<String>> = nativeChoices() ?: fallbackChoices()
+
+    private fun RustParsers.Packet.writeFields(fields: Map<String, String>) {
+        int(fields.size)
+        fields.forEach { (name, value) ->
+            text(name)
+            text(value)
+        }
+    }
+
+    private fun RustParsers.Packet.writeItem(index: Int, item: MediaItem) {
+        writeFields(rows[index])
+        text(item.author?.name.orEmpty())
+        int(item.tags.size)
+        item.tags.forEach { text(it.label) }
+    }
+
+    internal fun nativeChoices(): Map<String, List<String>>? = RustParsers.request(91, {
+        int(items.size)
+        items.forEachIndexed { index, item -> writeItem(index, item) }
+    }) {
+        buildMap {
+            repeat(count(2 * Int.SIZE_BYTES)) {
+                val name = text()
+                val values = List(count(Int.SIZE_BYTES)) { text() }
+                put(name, values)
+            }
+        }
+    }
+
+    private fun fallbackChoices() = rows.asSequence().flatMap { it.entries }
         .groupBy({ it.key }, { it.value })
         .filterValues { it.size < items.size || it.distinct().size > 1 }
         .entries.take(10).associate { it.key to it.value.distinct().take(24) } + frequentChoices()
@@ -64,6 +95,7 @@ internal class LoadedFeedIndex(private val items: List<MediaItem>) {
     fun filter(selection: LoadedSelection): List<MediaItem> {
         if (!selection.active) return items
         val words = selection.query.trim().split(WHITESPACE).filter(String::isNotBlank)
+        nativeFilter(selection.fields, words)?.let { return it }
         return items.filterIndexed { index, item ->
             val fields = rows[index]
             selection.fields.all { (name, value) ->
@@ -74,6 +106,28 @@ internal class LoadedFeedIndex(private val items: List<MediaItem>) {
                 }
             } &&
                 words.all { word -> item.matchesWord(word) || fields.values.any { it.contains(word, true) } }
+        }
+    }
+
+    internal fun nativeFilter(fields: Map<String, String>, words: List<String>): List<MediaItem>? {
+        // A null author and an empty author string are distinct under exact field matching.
+        if (fields["创作者"] == "") return null
+        return RustParsers.request(92, {
+            writeFields(fields)
+            strings(words)
+            int(items.size)
+            items.forEachIndexed { index, item ->
+                writeItem(index, item)
+                if (words.isNotEmpty()) {
+                    text(item.id)
+                    int(1 + item.tags.size + SEARCH_KEYS.size)
+                    text(item.title)
+                    item.tags.forEach { text(it.slug) }
+                    SEARCH_KEYS.forEach { text(item.extra[it].orEmpty()) }
+                }
+            }
+        }) {
+            indices(items.size).map(items::get)
         }
     }
 

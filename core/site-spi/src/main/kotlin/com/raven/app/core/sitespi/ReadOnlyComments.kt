@@ -1,5 +1,6 @@
 package com.raven.app.core.sitespi
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.WorkLayout
@@ -29,13 +30,30 @@ fun List<CommentItem>.discussionPage(
     stableId: (String) -> Boolean,
 ): WorkCommentPage {
     require(offset >= 0)
-    val rows = distinctBy { it.id }
-    val page = rows.drop(offset).take(100)
-    val counts = page.filter { it.hasStableId }.map { it.id }.filter(stableId).associateWith { 0 }
-    return WorkCommentPage(
-        comments = page,
-        nextOffset = (offset + page.size).takeIf { it < rows.size },
-        total = rows.size,
-        targets = CommentTargets(subjectId, counts),
-    )
+    val result = nativeDiscussionPage(offset) ?: run {
+        val rows = distinctBy { it.id }
+        val page = rows.drop(offset).take(DISCUSSION_PAGE_SIZE)
+        WorkCommentPage(page, (offset + page.size).takeIf { it < rows.size }, rows.size)
+    }
+    val counts = result.comments.filter { it.hasStableId }.map { it.id }.filter(stableId).associateWith { 0 }
+    return result.copy(targets = CommentTargets(subjectId, counts))
+}
+
+private const val DISCUSSION_PAGE_SIZE = 100
+
+internal fun List<CommentItem>.nativeDiscussionPage(offset: Int): WorkCommentPage? {
+    val rows = this
+    return RustParsers.request(48, {
+        int(offset)
+        int(DISCUSSION_PAGE_SIZE)
+        int(rows.size)
+        rows.forEach { text(it.id) }
+    }) {
+        val total = int().also { require(it in 0..rows.size) }
+        val next = int().takeIf { it >= 0 }
+        val page = indices(rows.size)
+        require(page.size == (total - offset).coerceIn(0, DISCUSSION_PAGE_SIZE))
+        require(next == (offset + page.size).takeIf { it < total })
+        WorkCommentPage(page.map(rows::get), next, total)
+    }
 }

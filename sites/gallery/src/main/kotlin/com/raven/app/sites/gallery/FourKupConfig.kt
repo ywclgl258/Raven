@@ -123,13 +123,17 @@ private val postRule = PostUrlRule(
     reservedFirstSegments = RESERVED_SEGMENTS,
 )
 
+internal fun fourKupLabels(ai: Boolean, total: Int, full: Int): Map<String, String> {
+    val source = if (ai) "AI 增强 · " else ""
+    return mapOf("galleryStatus" to "${source}$full 张灯箱原图 · ${total - full} 张仅预览")
+}
+
 internal fun buildFourKupConfig(): PhotoSiteConfig = PhotoSiteConfig(
     descriptor = DESCRIPTOR,
     restrictMediaHosts = true,
     detailLabels = { doc, pages, _ ->
-        val full = pages.count { it.originalImageUrl != null }
-        val source = if (doc.selectFirst("a[href*=/category/ai-enhanced/], article.category-ai-enhanced") != null) "AI 增强 · " else ""
-        mapOf("galleryStatus" to "${source}$full 张灯箱原图 · ${pages.size - full} 张仅预览")
+        val ai = doc.selectFirst("a[href*=/category/ai-enhanced/], article.category-ai-enhanced") != null
+        fourKupLabels(ai, pages.size, pages.count { it.originalImageUrl != null })
     },
     routeScheme = PhotoRouteScheme.WordPressPath(),
     postUrlRule = postRule,

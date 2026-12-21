@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
@@ -48,7 +49,8 @@ internal class EhFeedQuery(
                 if (!cursor.matchesEhFeed(descriptor, request.section) || !cursor.matchesFavoriteGroup(request)) {
                     throw SiteException.ParseError("原站翻页地址无效，请刷新列表", siteId = siteId)
                 }
-                return applyFiltersAndLanguage(cursor, request, fromCursor = true, allowTagExclusions = allowTagExclusions)
+                return nativeFeedUrl(request, cursor, fromCursor = true, allowTagExclusions = allowTagExclusions)
+                    ?: applyFiltersAndLanguage(cursor, request, fromCursor = true, allowTagExclusions = allowTagExclusions)
             }
             if (cursorRaw.length <= EH_MAX_URL_LENGTH) {
                 throw SiteException.ParseError("原站翻页地址无效，请刷新列表", siteId = siteId)
@@ -56,6 +58,7 @@ internal class EhFeedQuery(
         }
 
         var builder = ComicUrl.requireParse(descriptor.baseUrl, siteId)
+        nativeFeedUrl(request, builder, fromCursor = false, allowTagExclusions = allowTagExclusions)?.let { return it }
         when (request.section) {
             // Native pages that share the standard gallery-list markup.
             "toplist" -> builder = builder.addPathSegment("toplist.php").setQueryParameter("tl", "1")
@@ -82,6 +85,42 @@ internal class EhFeedQuery(
         }
 
         return applyFiltersAndLanguage(builder, request, fromCursor = false, allowTagExclusions = allowTagExclusions)
+    }
+
+    internal fun nativeFeedUrl(
+        request: FeedRequest, base: ComicUrl, fromCursor: Boolean, allowTagExclusions: Boolean,
+    ): String? = RustParsers.request(383, {
+        val filters = request.advancedFilters
+        val directCategory = EhSharedEngine.resolveCategoryKey(request.category)
+            ?: request.section?.takeIf { it in EhSharedEngine.CATEGORIES }
+        val prior = base.queryParameter("f_search").takeIf { fromCursor }
+        text(request.section.orEmpty())
+        flag(isPopularRequest(request))
+        flag(fromCursor)
+        flag(base.encodedPath == "/")
+        flag(prior != null)
+        if (prior != null) text(prior)
+        text(request.favoriteGroup.orEmpty())
+        int(directCategory?.toInt() ?: 0)
+        int(if (filters.category.isNullOrBlank()) 0 else EhSharedEngine.resolveCategoryKey(filters.category)?.toInt() ?: -1)
+        text(request.query.orEmpty())
+        text(request.scope.name)
+        flag(allowTagExclusions)
+        flag(!filters.copy(excludeTags = emptyList()).isEmpty)
+        int(filters.minPages ?: 0)
+        int(filters.maxPages ?: 0)
+        int(filters.minRating ?: 0)
+        strings(EH_SEARCH_NAMESPACES)
+        strings(EhSharedEngine.buildLanguageTerms(request.language))
+        strings(filters.includeTags)
+        strings(filters.excludeTags)
+    }) {
+        val segment = text()
+        require(!fromCursor || segment.isEmpty())
+        var url = if (segment.isEmpty()) base else base.addPathSegment(segment)
+        while (hasRemaining()) url = url.setQueryParameter(text(), text())
+        require(url.matchesEhFeed(descriptor, request.section) && url.matchesFavoriteGroup(request))
+        url.toString()
     }
 
     fun isPopularRequest(request: FeedRequest): Boolean =
@@ -130,17 +169,24 @@ internal class EhFeedQuery(
         }
 
         val languageTerms = EhSharedEngine.buildLanguageTerms(request.language)
-        val includeTerms = filters.includeTags.mapNotNull { formatSearchTag(it, exclude = false) }
-        val excludeTerms = filters.excludeTags.mapNotNull { formatSearchTag(it, exclude = true) }
-
-        val existingTokens = tokenizeSearchTerms(baseQuery)
-        val combinedTerms = (existingTokens + languageTerms + includeTerms + excludeTerms)
-            .map(String::trim)
-            .filter(String::isNotEmpty)
-            .distinct()
+        val combinedTerms = RustParsers.request(310, {
+            text(baseQuery)
+            strings(EH_SEARCH_NAMESPACES)
+            strings(languageTerms)
+            strings(filters.includeTags)
+            strings(filters.excludeTags)
+        }) { text() } ?: run {
+            val includeTerms = filters.includeTags.mapNotNull { formatSearchTag(it, exclude = false) }
+            val excludeTerms = filters.excludeTags.mapNotNull { formatSearchTag(it, exclude = true) }
+            (tokenizeSearchTerms(baseQuery) + languageTerms + includeTerms + excludeTerms)
+                .map(String::trim)
+                .filter(String::isNotEmpty)
+                .distinct()
+                .joinToString(" ")
+        }
 
         if (combinedTerms.isNotEmpty() || url.queryParameter("f_search") != null) {
-            url = url.setQueryParameter("f_search", combinedTerms.joinToString(" "))
+            url = url.setQueryParameter("f_search", combinedTerms)
         }
 
         if (request.language != ComicLanguage.ALL) {

@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
@@ -16,6 +17,30 @@ import org.junit.Test
  * and shared [WordPressPhotoCardParser] / [WordPressPhotoDetailParser] helpers.
  */
 class GallerySitesUpgradesTest {
+
+    @Test
+    fun everiaWholeListingMatchesTheDocumentParserIncludingPaginationAndCache() {
+        val source = GalleryHttpPage(
+            html = """
+                <main><article class="blog-entry post category-japan tag-test">
+                  <div class="thumbnail"><img width="400" height="600" src="/cover.jpg"></div>
+                  <h2 class="entry-title"><a href="/2026/11/29/album/">Forest &amp; Light [48P]</a></h2>
+                </article><a class="page-numbers" href="/page/3/">3</a></main>
+                <article class="post"><h2 class="entry-title"><a href="/2026/11/29/sidebar/">Sidebar</a></h2></article>
+            """,
+            location = "https://everia.club/",
+            fromCache = true,
+        )
+        val config = buildEveriaConfig()
+        val parser = WordPressPhotoCardParser(config, WordPressPhotoRoutes(config))
+        val request = FeedRequest(SiteId.EVERIA, section = "latest")
+        val expected = parser.parseFeedDocument(source.document(), request, source.fromCache)
+        assertEquals("album", expected.items.single().id)
+        assertEquals(3, expected.totalPages)
+        assertTrue(expected.fromCache)
+        val native = parser.rustFeed(source, request)
+        if (RustParsers.available) assertEquals(expected, native) else assertNull(native)
+    }
 
     @Test
     fun fourKhdExtractsPublishedMetaDateAndRelatedGalleriesFromBasicE() = runTest {
@@ -176,7 +201,7 @@ class GallerySitesUpgradesTest {
                         <div class="comment-author"><b class="fn">Alice</b></div>
                         <div class="comment-metadata"><time datetime="2026-11-29T23:00:00+00:00">Nov 29</time></div>
                       </footer>
-                      <div class="comment-content"><p>Great lighting and quality!</p></div>
+                      <div class="comment-content"><p>Great <em>lighting</em>!</p><p>And<br>quality!</p></div>
                     </article>
                     <ol class="children">
                       <li id="comment-502" class="comment">
@@ -214,11 +239,17 @@ class GallerySitesUpgradesTest {
         assertEquals(2, detail.comments.size)
         assertEquals("501", detail.comments[0].id)
         assertEquals("Alice", detail.comments[0].author)
-        assertEquals("Great lighting and quality!", detail.comments[0].body)
+        assertEquals("Great lighting! And quality!", detail.comments[0].body)
         assertEquals("2026-11-29 23:00", detail.comments[0].timestampLabel)
         assertEquals("502", detail.comments[1].id)
         assertEquals("Bob", detail.comments[1].author)
         assertEquals("Agreed!", detail.comments[1].body)
+        if (RustParsers.available) {
+            val source = plugin.engine.fetchPostPage(postUrl, 1)
+            val expected = plugin.engine.extractDetailComments(source.document())
+            assertEquals(expected, checkNotNull(source.rustComments()))
+            assertEquals(expected, checkNotNull(plugin.engine.rustArticle(source, postUrl)).comments)
+        }
         val page = plugin.commentSource.loadComments(postUrl, 0)
         assertEquals(detail.comments, page.comments)
         assertEquals(setOf("501", "502"), page.targets?.replyCounts?.keys)

@@ -14,19 +14,39 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.C
 import androidx.media3.common.text.Cue
 import androidx.media3.extractor.text.CuesWithTiming
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.Locale
 
-/** One document's cues on the video's position clock, independent of the video seek buffer. */
-class PlayerExternalSubtitle internal constructor(
-    val label: String,
-    samples: List<CuesWithTiming>,
-) {
-    private val cues = samples.sortedBy(CuesWithTiming::startTimeUs)
-    private val prefixEnds = LongArray(cues.size)
-    private val changeTimes = buildSet {
+private class SubtitleIndex(
+    val cues: List<CuesWithTiming>,
+    val prefixEnds: LongArray,
+    val changeTimes: LongArray,
+)
+
+/** Send only times, retaining the original styled Media3 cues and document metadata. */
+private fun indexSubtitles(samples: List<CuesWithTiming>): SubtitleIndex {
+    RustParsers.request(141, {
+        int(samples.size)
+        samples.forEach { group ->
+            long(group.startTimeUs)
+            long(group.endTimeUs)
+        }
+    }) {
+        val order = indices(samples.size)
+        require(order.size == samples.size)
+        val cues = order.map(samples::get)
+        val prefixEnds = LongArray(order.size) { long() }
+        val changeCount = int()
+        require(changeCount in 0..2 * samples.size)
+        val changes = LongArray(changeCount) { long() }
+        SubtitleIndex(cues, prefixEnds, changes)
+    }?.let { return it }
+    val cues = samples.sortedBy(CuesWithTiming::startTimeUs)
+    val prefixEnds = LongArray(cues.size)
+    val changeTimes = buildSet {
         var lastEnd = Long.MIN_VALUE
         cues.forEachIndexed { index, group ->
             prefixEnds[index] = maxOf(lastEnd, group.endTimeUs)
@@ -35,10 +55,20 @@ class PlayerExternalSubtitle internal constructor(
             add(group.endTimeUs)
         }
     }.sorted().toLongArray()
+    return SubtitleIndex(cues, prefixEnds, changeTimes)
+}
+
+/** One document's cues on the video's position clock, independent of the video seek buffer. */
+class PlayerExternalSubtitle internal constructor(
+    val label: String,
+    samples: List<CuesWithTiming>,
+) {
+    private val timeline = indexSubtitles(samples)
 
     fun cuesAt(positionMs: Long, offsetMs: Int): List<Cue> {
         val timeUs = (positionMs - offsetMs) * 1_000L
-        val first = firstAfter(prefixEnds, timeUs)
+        val cues = timeline.cues
+        val first = firstAfter(timeline.prefixEnds, timeUs)
         if (first == cues.size) return emptyList()
         return buildList {
             for (i in first until cues.size) {
@@ -50,7 +80,7 @@ class PlayerExternalSubtitle internal constructor(
     }
 
     /** Flattens cue groups into timestamped lyric lines for the full-screen lyrics page. */
-    internal fun toLyricLines(): List<AudioLyricLine> = cues.mapNotNull { group ->
+    internal fun toLyricLines(): List<AudioLyricLine> = timeline.cues.mapNotNull { group ->
         val text = group.cues.mapNotNull { it.text }.joinToString("\n").trim()
         if (text.isEmpty() || group.startTimeUs == C.TIME_UNSET) {
             null
@@ -61,6 +91,7 @@ class PlayerExternalSubtitle internal constructor(
 
     fun timeToNextCueChangeMs(positionMs: Long, offsetMs: Int): Long? {
         val timeUs = (positionMs - offsetMs) * 1_000L
+        val changeTimes = timeline.changeTimes
         val next = changeTimes.getOrNull(firstAfter(changeTimes, timeUs)) ?: return null
         return (next - timeUs + 999L) / 1_000L
     }

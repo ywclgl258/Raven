@@ -103,7 +103,7 @@ internal object WordPressMetadataParsers {
         return TagRef(slug = slug, label = label, namespace = namespace, url = href)
     }
 
-    private fun slugFromUrlOrText(url: String, fallback: String): String {
+    internal fun slugFromUrlOrText(url: String, fallback: String): String {
         val lastSeg = GalleryUrlUtils.parseUri(url)?.let { GalleryUrlUtils.pathSegments(it).lastOrNull() }
         return lastSeg?.takeIf { it.isNotBlank() } ?: fallback.lowercase(Locale.ROOT).replace(METADATA_WHITESPACE_REGEX, "-")
     }

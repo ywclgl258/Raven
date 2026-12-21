@@ -31,7 +31,7 @@ import kotlinx.coroutines.flow.last
 private suspend fun JmcomicSitePlugin.loadAlbum(albumId: String, preferredHost: String? = null) =
     withMirror(preferredHost) { host ->
         val url = canonicalResourceUrl(JmcomicSitePlugin.ResourceIdentity("album", albumId))
-        parseAlbum(fetchDocument(url, host), albumId)
+        parseAlbum(fetchPublicPage(url, host), albumId)
     }
 
 private fun JmcomicSitePlugin.ParsedAlbum.missingChapter(id: String) = GalleryDetail(

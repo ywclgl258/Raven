@@ -9,12 +9,14 @@ import androidx.compose.ui.res.stringResource
 import com.raven.app.core.designsystem.component.RavenExpandableSection
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
+import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthMode
+import com.raven.app.core.sitespi.CopyAppProtocol
 import java.util.Locale
 
 @Composable
@@ -156,6 +158,16 @@ internal fun SettingsListContent.SiteAccessRows() {
 @Composable
 internal fun SettingsListContent.NetworkDiagnosticsRow() {
     val activeSiteId = uiState.activeSite?.id ?: uiState.settings.activeSiteId
+    if (uiState.allSites.any { CopyAppProtocol.supportsDirectRouting(it.id) }) {
+        RavenGroupedSwitchRow(
+            title = "拷贝站点直连",
+            subtitle = "拷贝漫画和拷贝轻小说通过本机网络直连，不经过 VPN 或系统代理。站点可见真实出口 IP，需 VPN 允许分流。",
+            checked = uiState.copyDirectEnabled,
+            onCheckedChange = actions.diagnostics.onCopyDirectChange,
+            modifier = Modifier.testTag("settings_copy_direct"),
+        )
+        RavenGroupedDivider()
+    }
     RavenGroupedRow(
         title = "网络诊断与镜像状态",
         subtitle = "查看系统代理、路由纪元 #${uiState.routeEpoch}、站点镜像租约与 DNS/TLS 实测",

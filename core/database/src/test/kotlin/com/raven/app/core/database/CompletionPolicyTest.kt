@@ -13,6 +13,27 @@ import org.junit.Test
 class CompletionPolicyTest {
 
     @Test
+    fun normalizedRowsAndStableContinueOrderMatchAtAllThresholds() {
+        val durations = listOf(-1L, 0L, 1L, 40_000L, 40_001L, 123_456L, Long.MAX_VALUE)
+        val watches = durations.flatMap { duration ->
+            listOf(-1L, 0L, 1L, duration - 20_001, duration - 20_000, duration).flatMap { position ->
+                listOf(null, "track:0", "track:3", "track:x").map { marker ->
+                    watch(position, duration).copy(quality = marker, updatedAt = position)
+                }
+            }
+        }
+        val readings = listOf(-1, 0, 1, 4, 5, 8).flatMap { page ->
+            listOf(reading(page, 5), reading(page, 5, true).copy(seriesId = "series"), reading(page, 0))
+        }
+        assertEquals(watches.map(CompletionPolicy::normalizeWatch), CompletionPolicy.watchRows(watches))
+        assertEquals(readings.map(CompletionPolicy::normalizeReading), CompletionPolicy.readingRows(readings))
+        assertEquals(
+            CompletionPolicy.kotlinContinueOrder(watches, readings).toList(),
+            CompletionPolicy.continueOrder(watches, readings).toList(),
+        )
+    }
+
+    @Test
     fun `short clips under 40s require reaching duration or explicit completion`() {
         val midShort = watch(positionMs = 25_000L, durationMs = 30_000L)
         assertTrue(CompletionPolicy.isShortClip(midShort.durationMs))

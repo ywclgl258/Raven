@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.datastore.DiscoveryInterest
 import com.raven.app.core.database.datastore.DiscoveryScope
@@ -117,6 +118,55 @@ internal fun rankDiscoveryInterests(
     label: String,
 ): List<SmartRecommendationCard> {
     if (!interest.enabled) return emptyList()
+    val matches = nativeDiscoveryMatches(interest, candidates, homeKeys) ?: discoveryMatches(interest, candidates, homeKeys)
+    return matches.map { SmartRecommendationCard(it.item, siteLabel, "兴趣命中 · $label", emptyList(), 0.0) }
+}
+
+internal fun nativeDiscoveryMatches(
+    interest: DiscoveryInterest,
+    candidates: List<DiscoveryCandidate>,
+    homeKeys: Set<String>,
+): List<DiscoveryCandidate>? {
+    val tag = interest.tag?.discoveryTagKey()
+    if (!interest.enabled || interest.tag != null && tag == null) return emptyList()
+    return RustParsers.request(90, {
+        text(interest.scope.siteId.value)
+        text(interest.scope.kind.name)
+        flag(interest.sectionId != null)
+        interest.sectionId?.let(::text)
+        flag(tag != null)
+        if (tag != null) {
+            text(tag.first)
+            text(tag.second)
+        }
+        strings(homeKeys)
+        int(candidates.size)
+        for ((item, sectionId) in candidates) {
+            text(item.siteId.value)
+            text(item.kind.name)
+            flag(sectionId != null)
+            sectionId?.let(::text)
+            flag(item.id.isNotBlank() && item.title.isNotBlank() && item.url.isNotBlank() && !item.isDirectoryEntryItem())
+            text(item.discoveryWorkKey())
+            if (tag != null) {
+                int(item.tags.size)
+                item.tags.forEach {
+                    text(it.namespace)
+                    text(it.slug)
+                    text(it.label)
+                }
+            }
+        }
+    }) {
+        indices(candidates.size).also { require(it.isEmpty() || it.size in 3..6) }.map(candidates::get)
+    }
+}
+
+private fun discoveryMatches(
+    interest: DiscoveryInterest,
+    candidates: List<DiscoveryCandidate>,
+    homeKeys: Set<String>,
+): List<DiscoveryCandidate> {
     val selectedTag = interest.tag?.discoveryTagKey()
     val matches = candidates.asSequence()
         .filter { (item, sectionId) ->
@@ -128,7 +178,6 @@ internal fun rankDiscoveryInterests(
         .distinctBy { it.item.discoveryWorkKey() }
         .sortedBy { it.item.discoveryWorkKey() in homeKeys }
         .take(6)
-        .map { SmartRecommendationCard(it.item, siteLabel, "兴趣命中 · $label", emptyList(), 0.0) }
         .toList()
     return matches.takeIf { it.size >= 3 }.orEmpty()
 }

@@ -1,6 +1,7 @@
 package com.raven.app.core.database.domain
 
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.common.RustParsers
 
 /**
  * Keeps a fresh recommendation batch free of works the user already rejected.
@@ -24,6 +25,17 @@ object FeedExposureFilter {
         excludedKeys: Set<String>,
         blockedKeys: Set<String> = emptySet(),
     ): List<MediaItem> {
+        if (candidates.isEmpty() || (excludedKeys.isEmpty() && blockedKeys.isEmpty())) return candidates
+        RustParsers.request(21, {
+            int(candidates.size)
+            for (item in candidates) {
+                int(when (item.compositeKey) {
+                    in blockedKeys -> 2
+                    in excludedKeys -> 1
+                    else -> 0
+                })
+            }
+        }) { indices(candidates.size).map(candidates::get) }?.let { return it }
         val allowed = if (blockedKeys.isEmpty()) candidates else {
             candidates.filterNot { it.compositeKey in blockedKeys }
         }

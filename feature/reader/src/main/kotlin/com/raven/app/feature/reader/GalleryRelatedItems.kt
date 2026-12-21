@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -37,10 +38,14 @@ internal fun LazyListScope.galleryCommentItems(
 internal fun LazyListScope.galleryRelatedItems(
     uiState: GalleryDetailUiState,
     onOpenRelated: (MediaItem) -> Unit,
+    loadSimilarWorks: suspend () -> Unit,
 ) {
     val relatedItems = uiState.relatedItems
-    if (relatedItems.isNotEmpty()) {
-        item(key = "related") {
+    val discover = !uiState.offlineOnly && !uiState.isLocal && !uiState.siteId.isFrozen && !uiState.isLoading
+    if (relatedItems.isEmpty() && !discover) return
+    item(key = "related") {
+        if (discover) LaunchedEffect(uiState.detail) { loadSimilarWorks() }
+        if (relatedItems.isNotEmpty()) {
             RavenHorizontalShelf(
                 title = "相似推荐",
                 subtitle = "${relatedItems.size} 部作品",

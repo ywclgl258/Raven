@@ -7,12 +7,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartShelfFilterSpec
 import com.raven.app.core.model.SmartShelfRule
 
-/**
- * 「鸦巢」资料库枢纽的片单写操作回调集合。
- *
- * 片单与智能片单的增删改回调同属一族职责，收进一个 `data class` 后
- * `LibraryHubScreenContent` / `HubContentHost` 的参数数量降到仓库红线以内。
- */
+/** 资料库普通片单和智能片单的写操作回调。 */
 data class LibraryHubShelfActions(
     val onCreateShelf: (name: String, note: String, isPinned: Boolean) -> Unit,
     val onUpdateShelf: (shelfId: String, name: String, note: String, isPinned: Boolean) -> Unit,

@@ -50,10 +50,12 @@ import org.koin.dsl.module
 /**
  * Opt in with -e ravenSites all or a plus-separated list of live IDs.
  * Add -e ravenSource base with -Praven.testInstalledBase=true to isolate the verified local DEX.
+ * For a failed site, -e ravenProbe true calls its feed directly and reports only exception types.
  * Timings end at the first usable ViewModel state, before rendering or media playback.
  */
 @RunWith(AndroidJUnit4::class)
 class LiveSiteTimingAndroidTest {
+    private lateinit var metrics: NativeDeviceMetrics
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val koin get() = GlobalContext.get()
     private val prefs by lazy { koin.get<PreferencesRepository>() }
@@ -65,6 +67,8 @@ class LiveSiteTimingAndroidTest {
         val arguments = InstrumentationRegistry.getArguments()
         val selection = arguments.getString("ravenSites").orEmpty()
         val baseOnly = arguments.getString("ravenSource") == "base"
+        val probe = arguments.getString("ravenProbe").toBoolean()
+        val skipExHentai = arguments.getString("ravenSkipExHentai").toBoolean()
         assumeTrue(selection.isNotBlank())
         val requested = selection.split('+').toSet()
         val ids = SiteId.ALL_LIVE.filter { selection == "all" || it.value in requested }
@@ -73,6 +77,10 @@ class LiveSiteTimingAndroidTest {
             check(withTimeoutOrNull(60_000) { koin.get<SiteBootstrap>().awaitNavigation() } == SiteStartup.READY)
             val allowed = access.current(includeUnlocked = false)
             val targets = ids.filter { id ->
+                if (skipExHentai && id == SiteId.EXHENTAI) {
+                    emit(id, "skip", 0, "auth")
+                    return@filter false
+                }
                 val eligible = allowed.allowsSite(id) && registry.get(id) != null
                 if (!eligible) emit(id, "skip", 0, "unavailable")
                 eligible
@@ -86,24 +94,44 @@ class LiveSiteTimingAndroidTest {
                 check(loader is DexClassLoader && base.all { it.javaClass.classLoader === loader })
                 SiteCatalog(base, installed.statuses.filterKeys { it in SiteId.ALL_LIVE })
             } else installed
-            Log.i("RavenTiming", "base=${BuildConfig.SITE_BASE_SHA256} baseOnly=$baseOnly")
-            val original = prefs.currentSettings().activeSiteId
-            val root = File(instrumentation.targetContext.cacheDir, "timing-${System.nanoTime()}")
-            val before = restoreBindings()
+            Log.i("RavenTiming", "baseOnly=$baseOnly rustEnabled=${BuildConfig.RUST_PLUGINS}")
+            metrics = NativeDeviceMetrics()
             try {
                 if (baseOnly) registry.install(catalog)
-                installCaches(root)
-                targets.chunked(4).forEach { group ->
-                    measureGroup(group)
-                    check(registry.catalog.value === catalog) { "Source changed during measurement" }
-                }
+                if (probe) targets.forEach { probeHome(it, catalog) } else measureViews(targets, catalog)
             } finally {
                 if (baseOnly && registry.catalog.value === catalog) registry.install(installed)
-                prefs.sites.setActiveSiteId(original)
-                koin.loadModules(listOf(before))
-                if (root.exists()) check(root.deleteRecursively())
-                check(prefs.currentSettings().activeSiteId == original)
             }
+            metrics.report()
+        }
+    }
+
+    private suspend fun probeHome(site: SiteId, catalog: SiteCatalog) {
+        check(registry.catalog.value === catalog)
+        measure(site, "probe") {
+            val source = registry.get(site)?.feedSource ?: return@measure Sample("unavailable")
+            val feed = withContext(Dispatchers.IO) { source.loadHome() }
+            val populated = !feed.primaryFeedPage?.items.isNullOrEmpty() ||
+                feed.sections.any { it.items.isNotEmpty() } || feed.heroItems.isNotEmpty()
+            Sample(if (populated) "ok" else "empty")
+        }
+    }
+
+    private suspend fun measureViews(targets: List<SiteId>, catalog: SiteCatalog) {
+        val original = prefs.currentSettings().activeSiteId
+        val root = File(instrumentation.targetContext.cacheDir, "timing-${System.nanoTime()}")
+        val before = restoreBindings()
+        try {
+            installCaches(root)
+            targets.chunked(4).forEach { group ->
+                measureGroup(group)
+                check(registry.catalog.value === catalog) { "Source changed during measurement" }
+            }
+        } finally {
+            prefs.sites.setActiveSiteId(original)
+            koin.loadModules(listOf(before))
+            if (root.exists()) check(root.deleteRecursively())
+            check(prefs.currentSettings().activeSiteId == original)
         }
     }
 
@@ -166,6 +194,14 @@ class LiveSiteTimingAndroidTest {
                 val store = ViewModelStore()
                 try {
                     measure(site, "D$pass") { store.detail(item) }
+                    if (item.kind.isGallery && InstrumentationRegistry.getArguments().getString("ravenRelated").toBoolean()) {
+                        val vm = store.resolve<GalleryDetailViewModel>()
+                        withContext(Dispatchers.Main.immediate) {
+                            checkNotNull(withTimeoutOrNull(60_000L) { vm.loadSimilarWorks() }) {
+                                "Related discovery did not complete"
+                            }
+                        }
+                    }
                     delay(600)
                 } finally {
                     store.closeModels()
@@ -234,9 +270,12 @@ class LiveSiteTimingAndroidTest {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            Sample(error.javaClass.simpleName)
+            val types = generateSequence<Throwable>(error) { it.cause }.take(6)
+                .joinToString("_") { it.javaClass.simpleName.ifEmpty { "unknown" } }
+            Sample(types)
         }
         emit(site, phase, SystemClock.elapsedRealtime() - start, result.status)
+        metrics.checkpoint(site.value, phase)
         return result
     }
 

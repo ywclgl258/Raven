@@ -58,7 +58,16 @@ class MangacopySitePlugin @JvmOverloads constructor(
     private val apiTransport = CopyApiTransport(httpClient, sessionStore, json, descriptor.displayName)
     private val copyApp = CopyAppApiStrategy(httpClient, sessionStore, json, clockMs, descriptor.displayName, apiTransport)
     private val hotFallback = CopyHotFallbackStrategy(httpClient, apiTransport, clockMs)
-    private val catalog = CopyCatalogSource(descriptor, clockMs, ::apiCopyOrHot)
+    private val catalog = CopyCatalogSource(
+        descriptor, clockMs, ::apiCopyOrHot,
+        feed = { path, query -> apiDecoded(path, query) { it.feed(descriptor) } },
+        legacyFeed = { path, query -> apiDecoded(path, query, maxAttempts = 1) { it.feed(descriptor) } },
+        home = {
+            copyApp.requestDecoded(
+                "h5/homeIndex2", listOf("platform" to "3"), allowDynamicRefresh = true, maxAttempts = 2,
+            ) { it.home(descriptor) }
+        },
+    )
     private val chapterImages = MangacopyChapterImageLoader(
         copyApp = copyApp,
         hotFallback = hotFallback,
@@ -128,15 +137,27 @@ class MangacopySitePlugin @JvmOverloads constructor(
     private suspend fun apiCopyOrHot(
         path: String,
         query: List<Pair<String, String>>,
-    ): JsonObject {
+    ): JsonObject = apiDecoded(path, query, decode = CopyResponse::results)
+
+    private suspend fun <T> apiDecoded(
+        path: String,
+        query: List<Pair<String, String>>,
+        maxAttempts: Int = Int.MAX_VALUE,
+        decode: (CopyResponse) -> T,
+    ): T {
         val copyError = try {
-            return copyApp.request(path, query, allowDynamicRefresh = true)
+            return copyApp.requestDecoded(
+                path, query, allowDynamicRefresh = true, maxAttempts = maxAttempts, decode = decode,
+            )
         } catch (ce: CancellationException) {
             throw ce
-        } catch (error: Throwable) {
+        } catch (error: Exception) {
             error
         }
 
+        // COPY's discovery, updates, recommendation positions and rankings are
+        // source-specific. Only the ordinary shared list may use HOT as a mirror.
+        if (path == "update/newest" || path == "recs" || path == "ranks" || path.startsWith("h5/")) throw copyError
         val shouldFallbackToHot = copyError is SiteException.Forbidden ||
             copyError is SiteException.RateLimited ||
             copyError is SiteException.Network ||
@@ -145,10 +166,17 @@ class MangacopySitePlugin @JvmOverloads constructor(
         if (!shouldFallbackToHot) throw copyError
 
         return try {
-            hotFallback.request(path, query)
+            val hotQuery = when (path) {
+                "comics" -> query.filterNot { it.first == "platform" }
+                "search/comic" -> query + ("_update" to "true")
+                else -> query
+            }
+            hotFallback.requestDecoded(path, hotQuery, maxAttempts, decode)
         } catch (ce: CancellationException) {
             throw ce
-        } catch (_: Throwable) {
+        } catch (error: Exception) {
+            if (error is SiteException.Cancelled) throw error
+            if (copyError !== error) copyError.addSuppressed(error)
             throw copyError
         }
     }

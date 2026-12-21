@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -34,7 +35,14 @@ internal object VideoJsonLdSupport {
         doc: Document,
         matchesWork: (String) -> Boolean = { true },
     ): JsonLdVideoMetadata? {
-        for (videoObj in videoObjects(doc)) {
+        for (script in scripts(doc)) {
+            val native = nativeVideo(script)
+            if (native != null) {
+                val item = native.firstOrNull() ?: continue
+                if (matchesWork(item.workUrl) && item.metadata != JsonLdVideoMetadata()) return item.metadata
+                continue
+            }
+            val videoObj = parseScript(script) ?: continue
             if (!matchesWork(videoObj.workUrl())) continue
             val title = HtmlUrlCleaner.cleanText(videoObj.strVal("name"))
             val description = HtmlUrlCleaner.cleanText(videoObj.strVal("description"))
@@ -65,17 +73,40 @@ internal object VideoJsonLdSupport {
     }
 
     fun workBoundContentUrls(doc: Document, matchesWork: (String) -> Boolean): Sequence<String> =
-        videoObjects(doc).filter { matchesWork(it.workUrl()) }
-            .map { it.strVal("contentUrl") }.filter(String::isNotBlank)
+        scripts(doc).mapNotNull { script ->
+            val native = nativeVideo(script)
+            if (native != null) native.firstOrNull()?.takeIf { matchesWork(it.workUrl) }?.contentUrl
+            else parseScript(script)?.takeIf { matchesWork(it.workUrl()) }?.strVal("contentUrl")
+        }.filter(String::isNotBlank)
 
     private fun JsonObject.workUrl() = strVal("url").ifBlank { strVal("mainEntityOfPage") }
 
-    private fun videoObjects(doc: Document): Sequence<JsonObject> =
-        doc.select("script[type=application/ld+json]").asSequence().mapNotNull { script ->
-            val raw = script.data().trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
-            val root = runCatching { lenientJson.parseToJsonElement(raw) }.getOrNull() ?: return@mapNotNull null
-            findVideoObject(root)
-        }
+    internal data class SchemaVideo(val workUrl: String, val contentUrl: String, val metadata: JsonLdVideoMetadata)
+
+    private fun scripts(doc: Document) = doc.select("script[type=application/ld+json]")
+        .asSequence().map { it.data().trim() }.filter(String::isNotEmpty)
+
+    private fun nativeVideo(script: String): List<SchemaVideo>? = RustParsers.parseText(108, script) {
+        if (!hasRemaining()) return@parseText emptyList()
+        listOf(readSchema(this))
+    }
+
+    internal fun readSchema(frame: RustParsers.Frame): SchemaVideo = with(frame) {
+        val workUrl = text()
+        val contentUrl = text()
+        val metadata = JsonLdVideoMetadata(
+            title = text(),
+            description = text(),
+            thumbnailUrl = text(),
+            uploadDate = VideoSiteSupport.extractDateLabel(text()),
+            durationSeconds = int().takeIf { it > 0 },
+            views = long().takeIf { it >= 0 },
+        )
+        SchemaVideo(workUrl, contentUrl, metadata)
+    }
+
+    private fun parseScript(script: String): JsonObject? =
+        runCatching { lenientJson.parseToJsonElement(script) }.getOrNull()?.let(::findVideoObject)
 
     private fun findVideoObject(element: JsonElement): JsonObject? = when (element) {
         is JsonObject -> {

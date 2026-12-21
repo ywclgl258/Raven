@@ -39,6 +39,7 @@ internal class RavenOkHttpClientVariants(
         .build()
 
     private val credentialGuard = CrossHostCredentialGuardInterceptor(siteRegistryProvider, sessionStoreProvider)
+    private val publicHttp = PublicHttpTransport(sharedBase, httpCache != null, sessionStoreProvider)
 
     /**
      * Outermost application interceptor on every cookie-bearing client: captures the account
@@ -57,6 +58,7 @@ internal class RavenOkHttpClientVariants(
         .cache(httpCache)
         .addInterceptor(cookieEpochGuard)
         .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.PAGE, siteRegistryProvider))
+        .addInterceptor(publicHttp)
         .addNetworkInterceptor(credentialGuard)
         .build()
 
@@ -68,6 +70,7 @@ internal class RavenOkHttpClientVariants(
         .cache(httpCache)
         .addInterceptor(cookieEpochGuard)
         .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.API, siteRegistryProvider))
+        .addInterceptor(publicHttp)
         .addNetworkInterceptor(credentialGuard)
         .build()
 
@@ -138,6 +141,7 @@ internal class RavenOkHttpClientVariants(
         .followSslRedirects(false)
         .retryOnConnectionFailure(false)
         .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.PROBE, siteRegistryProvider))
+        .addInterceptor(publicHttp)
         .build()
 
     val pageNoRetryClient: OkHttpClient = pageClient.newBuilder()
@@ -177,12 +181,24 @@ internal class RavenOkHttpClientVariants(
         .cookieJar(CookieJar.NO_COOKIES)
         .build()
 
-    val imageNoRedirectClient: OkHttpClient = imageClient.newBuilder()
+    val imageNoRetryClient: OkHttpClient = imageClient.newBuilder()
+        .retryOnConnectionFailure(false)
+        .build()
+
+    val imageNoRedirectClient: OkHttpClient = imageNoRetryClient.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
         .build()
 
-    val mediaNoRedirectClient: OkHttpClient = mediaClient.newBuilder()
+    val mediaNoRetryClient: OkHttpClient = mediaClient.newBuilder()
+        .retryOnConnectionFailure(false)
+        .build()
+
+    val mediaNoCookieNoRetryClient: OkHttpClient = mediaNoRetryClient.newBuilder()
+        .cookieJar(CookieJar.NO_COOKIES)
+        .build()
+
+    val mediaNoRedirectClient: OkHttpClient = mediaNoRetryClient.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
         .build()

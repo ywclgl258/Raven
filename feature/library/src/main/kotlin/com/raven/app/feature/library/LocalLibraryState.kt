@@ -1,6 +1,6 @@
 package com.raven.app.feature.library
 
-import com.raven.app.core.common.NaturalSortComparator
+import com.raven.app.core.common.sortedByNaturalName
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.media.storage.LocalBook
 import com.raven.app.core.media.storage.LocalLibraryImporter
@@ -71,9 +71,7 @@ internal fun LocalLibraryControls.toUiState(
     }
     val sorted = when (sort) {
         LocalLibrarySort.RECENT -> filtered.sortedByDescending { it.importedAt }
-        LocalLibrarySort.TITLE -> filtered.sortedWith { a, b ->
-            NaturalSortComparator.compare(a.title, b.title)
-        }
+        LocalLibrarySort.TITLE -> filtered.sortedByNaturalName { it.title }
         LocalLibrarySort.SIZE -> filtered.sortedByDescending { it.bytes }
     }
     val mediaMap = sorted.associate { book -> book.id to localLibraryImporter.toMediaItem(book) }

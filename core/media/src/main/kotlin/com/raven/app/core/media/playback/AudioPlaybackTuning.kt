@@ -77,15 +77,13 @@ internal class AudioPlaybackTuning(
         scope.launch { settings.playback.setAudioSeekStepSeconds(clamped) }
     }
 
-    /** Smoothly ramps the player volume to silence over [fadeMs]; call [restoreVolume] afterwards. */
-    suspend fun fadeOut(fadeMs: Long) {
+    /** Smoothly ramps the player volume to silence over [steps]; call [restoreVolume] afterwards. */
+    suspend fun fadeOut(steps: List<AudioFadeStep>) {
         val exo = player() ?: return
         preFadeVolume = exo.volume
-        val steps = (fadeMs / FADE_STEP_MS).toInt().coerceIn(1, MAX_FADE_STEPS)
-        val stepDelayMs = (fadeMs / steps).coerceAtLeast(1L)
-        for (step in 1..steps) {
-            exo.volume = (preFadeVolume * (1f - step.toFloat() / steps)).coerceIn(0f, 1f)
-            delay(stepDelayMs)
+        for (step in steps) {
+            exo.volume = (preFadeVolume * step.gain).coerceIn(0f, 1f)
+            delay(step.delayMs.toLong())
         }
     }
 
@@ -105,7 +103,5 @@ internal class AudioPlaybackTuning(
 
     private companion object {
         const val SPEED_PERSIST_DEBOUNCE_MS = 400L
-        const val FADE_STEP_MS = 250L
-        const val MAX_FADE_STEPS = 40
     }
 }

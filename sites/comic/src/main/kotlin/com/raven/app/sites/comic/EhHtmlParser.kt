@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.GalleryDetail
@@ -71,8 +72,8 @@ internal class EhHtmlParser(
     fun parseGalleryDetail(body: String, canonicalUrl: String): GalleryDetail =
         ehParseGalleryDetail(body, canonicalUrl)
 
-    fun parsePreviewLinks(doc: Document): List<GalleryPage> =
-        doc.select("#gdt a[href]").mapNotNull { anchor ->
+    fun parsePreviewLinks(doc: Document): List<GalleryPage> {
+        val pages = doc.select("#gdt a[href]").mapNotNull { anchor ->
             val href = anchor.absUrl("href")
             val index = ehExtractPageIndex(href, descriptor) ?: return@mapNotNull null
             val thumb = anchor.selectFirst("img")?.let { img ->
@@ -83,7 +84,14 @@ internal class EhHtmlParser(
                 pageUrl = href,
                 thumbUrl = thumb?.takeIf { it.isNotEmpty() },
             )
-        }.distinctBy { it.index }.sortedBy { it.index }
+        }
+        return RustParsers.request(375, {
+            int(pages.size)
+            pages.forEach { int(it.index) }
+        }) {
+            indices(pages.size).map(pages::get)
+        } ?: pages.distinctBy { it.index }.sortedBy { it.index }
+    }
 
     fun parsePageImage(
         body: String,

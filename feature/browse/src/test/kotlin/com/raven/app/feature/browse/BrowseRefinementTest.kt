@@ -1,6 +1,9 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.common.RustParsers
+import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.InboxSourceKind
+import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.SeriesFollow
 import com.raven.app.core.model.UpdateInboxItem
 import app.cash.turbine.test
@@ -171,8 +174,42 @@ class BrowseRefinementTest {
             fresh.copy(isRead = true),
             fresh.copy(item = chapter.copy(siteId = SiteId.RELAMANHUA)),
         )
+        if (RustParsers.available) {
+            val next = fresh.copy(item = chapter.copy(id = "series:3"), discoveredAt = 5)
+            val newer = fresh.copy(item = chapter.copy(title = "Revised"), discoveredAt = 6)
+            val native = nativeUnreadChapters(listOf(work), stale + fresh + next + newer)
+            assertEquals(listOf(newer.item, next.item), native)
+        }
         assertEquals(emptyList<Any>(), unreadFollowChapters(listOf(work), stale))
         assertEquals(listOf(chapter), unreadFollowChapters(listOf(work), stale + fresh + fresh.copy(id = "duplicate")))
+    }
+
+    @Test
+    fun loadedFiltersDeduplicatePerRowAndMatchMultipleFieldsWithoutIndexingPrivateExtras() {
+        val first = sampleMediaItem(SiteId.IWARA, "42").copy(
+            title = "Yellow", author = AuthorRef("artist", "Creator"), durationSeconds = 99,
+            tags = listOf(TagRef("sea", "海"), TagRef("sea", "海"), TagRef("single"), TagRef("single")),
+            extra = mapOf("summary" to "深蓝", "filter.系列" to "Atlas", "internal" to "excluded"),
+        )
+        val items = listOf(
+            first, first.copy(id = "142", tags = listOf(TagRef("sea", "海"))),
+            first.copy(id = "43", author = null, tags = emptyList(), durationSeconds = 1800, extra = emptyMap()),
+        )
+        val index = LoadedFeedIndex(items)
+        assertEquals(listOf("海"), index.choices["常见标签"])
+        assertEquals(listOf("Creator"), index.choices["创作者"])
+        assertEquals(listOf("不足 5 分钟", "20–59 分钟"), index.choices["时长"])
+        val fields = mapOf("常见标签" to "海", "创作者" to "Creator", "系列" to "Atlas")
+        val words = listOf("42", "YELLOW", "creator", "海", "SEa", "深蓝", "atlas")
+        assertEquals(listOf(first), index.filter(LoadedSelection(words.joinToString(" "), fields)))
+        assertEquals(items.take(2), index.filter(LoadedSelection(fields = fields)))
+        assertEquals(emptyList<Any>(), index.filter(LoadedSelection("excluded")))
+        if (RustParsers.available) {
+            assertEquals(index.choices, index.nativeChoices())
+            assertEquals(listOf(first), index.nativeFilter(fields, words))
+            assertEquals(items.take(2), index.nativeFilter(fields, emptyList()))
+            assertEquals(emptyMap<String, List<String>>(), LoadedFeedIndex(emptyList()).nativeChoices())
+        }
     }
 
     @Test

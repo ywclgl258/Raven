@@ -20,7 +20,11 @@ import androidx.media3.exoplayer.source.ForwardingTimeline
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.MediaSession
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.media.MediaEffect
+import com.raven.app.core.media.MediaEffect.*
+import com.raven.app.core.media.MediaEvent
 import com.raven.app.core.media.R
+import com.raven.app.core.media.driveMedia
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.CancellationException
 
@@ -70,10 +74,15 @@ internal class PlayerBackgroundPlayback(
         artworkUrl: String,
         checkpointProgress: (force: Boolean) -> Unit,
     ): Boolean {
-        if (!player.playWhenReady || player.currentMediaItem == null ||
-            player.playbackState !in Player.STATE_BUFFERING..Player.STATE_READY
-        ) return false
-        if (request != null) return true
+        val decision = PlaybackSignal.Handoff(
+            player.playbackState, player.playWhenReady, player.currentMediaItem != null, request != null, offline,
+        ).resolve()
+        val wakeMode = when (decision.action) {
+            ServiceAction.START_LOCAL -> C.WAKE_MODE_LOCAL
+            ServiceAction.START_NETWORK -> C.WAKE_MODE_NETWORK
+            ServiceAction.RETAIN -> return true
+            else -> return false
+        }
         val bridge = checkNotNull(sessionPlayer)
         val session = checkNotNull(mediaSession)
         val presentation = resolveMediaSessionPresentation(
@@ -88,27 +97,28 @@ internal class PlayerBackgroundPlayback(
             .setArtworkUri(presentation.artworkUriString?.let(::playbackArtworkUri))
             .build()
         val videoEnabled = C.TRACK_TYPE_VIDEO !in player.trackSelectionParameters.disabledTrackTypes
-        session.setSessionActivity(sessionActivity)
-        request = Request(player, bridge, session, detail, siteId, videoEnabled, checkpointProgress)
-        bridge.setControlsEnabled(true)
-        if (videoEnabled) setVideoTrackDisabled(player, disabled = true)
-        player.setWakeMode(if (offline) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
+        val pending = Request(player, bridge, session, detail, siteId, videoEnabled, checkpointProgress)
         return try {
-            // Use ContextCompat.startForegroundService so API 26+ honors foreground promotion
-            // immediately when handing off from a backgrounding Activity, while API 24-25 use startService.
-            ContextCompat.startForegroundService(context, serviceIntent)
+            driveMedia(MediaEvent.HANDOFF) { effect ->
+                when (effect) {
+                    SET_ACTIVITY -> session.setSessionActivity(sessionActivity)
+                    ENABLE_CONTROLS -> bridge.setControlsEnabled(true)
+                    DISABLE_VIDEO -> if (videoEnabled) setVideoTrackDisabled(player, disabled = true)
+                    SET_WAKE -> player.setWakeMode(wakeMode)
+                    START_SERVICE -> checkNotNull(ContextCompat.startForegroundService(context, serviceIntent))
+                    PUBLISH_REQUEST -> request = pending
+                    else -> restore(pending, effect)
+                }
+            }
             true
         } catch (cancelled: CancellationException) {
-            clearRequest()
             throw cancelled
         } catch (error: IllegalStateException) {
             RavenLog.w("Player", "Could not start background playback", error)
-            clearRequest()
             onStartFailed("后台音频播放启动受限，请检查通知或后台运行权限")
             false
         } catch (error: SecurityException) {
             RavenLog.w("Player", "Could not start background playback", error)
-            clearRequest()
             onStartFailed("后台音频播放权限受限，请检查系统通知权限")
             false
         }
@@ -117,35 +127,53 @@ internal class PlayerBackgroundPlayback(
     fun stop() {
         val active = request ?: return
         val revoke = active.onRevoked
-        revoke?.invoke()
-        clearRequest()
-        if (revoke == null) context.stopService(serviceIntent)
+        try {
+            revoke?.invoke()
+        } finally {
+            clearRequest()
+            if (revoke == null) context.stopService(serviceIntent)
+        }
     }
 
     fun serviceLost(lost: Request) {
         if (request !== lost) return
-        clearRequest()
-        lost.engine.pause()
+        try {
+            clearRequest()
+        } finally {
+            lost.engine.pause()
+        }
     }
 
     fun release() {
-        stop()
-        mediaSession?.release()
-        mediaSession = null
-        sessionPlayer = null
+        driveMedia(MediaEvent.RELEASE) { effect ->
+            when (effect) {
+                STOP_HANDOFF -> stop()
+                RELEASE_SESSION -> mediaSession?.release()
+                CLEAR_PLAYER -> {
+                    mediaSession = null
+                    sessionPlayer = null
+                }
+                else -> error("Unexpected player release operation $effect")
+            }
+        }
     }
 
     private fun clearRequest() {
         val active = request ?: return
         request = null
-        active.sessionPlayer.setControlsEnabled(hostVisible)
-        active.sessionPlayer.setPresentation(MediaMetadata.EMPTY, privateMetadata = true)
-        active.session.setSessionActivity(null)
-        if (active.restoreVideo) {
-            setVideoTrackDisabled(active.engine, disabled = false)
-            onVideoTrackRestored()
+        driveMedia(MediaEvent.RESTORE) { restore(active, it) }
+    }
+
+    private fun restore(active: Request, effect: MediaEffect) {
+        when (effect) {
+            RESTORE_CONTROLS -> active.sessionPlayer.setControlsEnabled(hostVisible)
+            CLEAR_METADATA -> active.sessionPlayer.setPresentation(MediaMetadata.EMPTY, privateMetadata = true)
+            CLEAR_ACTIVITY -> active.session.setSessionActivity(null)
+            RESTORE_VIDEO -> if (active.restoreVideo) setVideoTrackDisabled(active.engine, disabled = false)
+            RESTORED -> if (active.restoreVideo) onVideoTrackRestored()
+            CLEAR_WAKE -> active.engine.setWakeMode(C.WAKE_MODE_NONE)
+            else -> error("Unexpected player restore operation $effect")
         }
-        active.engine.setWakeMode(C.WAKE_MODE_NONE)
     }
 
     private fun setVideoTrackDisabled(player: ExoPlayer, disabled: Boolean) {

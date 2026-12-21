@@ -2,6 +2,8 @@ package com.raven.app.sites.video
 
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthProvider
@@ -21,7 +23,13 @@ internal class IwaraApi(
     private val rateLimitBackoffMs: Long,
 ) {
     suspend fun fetchObject(url: String, allowCache: Boolean = true, authEpoch: Long? = null): JsonObject =
-        fetchJson(url, allowCache = allowCache, authEpoch = authEpoch).second as? JsonObject
+        decodeObject(fetchBody(url, allowCache = allowCache, authEpoch = authEpoch).second)
+
+    suspend fun fetchCommentBody(url: String, authEpoch: Long): String =
+        fetchBody(url, allowCache = false, authEpoch = authEpoch).second
+
+    fun decodeObject(text: String): JsonObject =
+        decodeBody(text) as? JsonObject
             ?: throw SiteException.ParseError("站点返回了非 JSON 对象结构", siteId = SiteId.IWARA)
 
     suspend fun fetchSignedSourceList(url: String, signatureHeaders: Map<String, String>): JsonArray =
@@ -31,12 +39,30 @@ internal class IwaraApi(
     suspend fun fetchFeed(url: String, authEpoch: Long? = null): Pair<Boolean, JsonElement> =
         fetchJson(url, allowCache = authEpoch == null, authEpoch = authEpoch)
 
+    suspend fun fetchPublicPage(url: String, request: FeedRequest, gallery: Boolean): FeedPage {
+        val (cached, text) = fetchBody(url, allowCache = true)
+        IwaraFeed.publicPage(text, request, gallery, cached)?.let { return it }
+        val data = decodeBody(text)
+        return if (gallery) IwaraFeed.parseImageFeed(data, request, cached)
+        else IwaraFeed.parseVideoFeed(data, request, cached)
+    }
+
     private suspend fun fetchJson(
         url: String,
         extraHeaders: Map<String, String> = emptyMap(),
         allowCache: Boolean,
         authEpoch: Long? = null,
     ): Pair<Boolean, JsonElement> {
+        val (cached, text) = fetchBody(url, extraHeaders, allowCache, authEpoch)
+        return cached to decodeBody(text)
+    }
+
+    private suspend fun fetchBody(
+        url: String,
+        extraHeaders: Map<String, String> = emptyMap(),
+        allowCache: Boolean,
+        authEpoch: Long? = null,
+    ): Pair<Boolean, String> {
         val host = UrlSanitizer.extractHost(url).orEmpty()
         val probe = SiteHttpRequest(url = url, siteId = SiteId.IWARA, allowCache = allowCache, authEpoch = authEpoch)
         val headers = authProvider.decorateRequestHeaders(probe, host) + extraHeaders
@@ -49,6 +75,10 @@ internal class IwaraApi(
             authEpoch = authEpoch,
             rateLimitBackoffMs = rateLimitBackoffMs,
         )
+        return response.fromCache to text
+    }
+
+    private fun decodeBody(text: String): JsonElement {
         val element = try {
             IwaraPayloadParser.parseJson(text)
         } catch (e: Exception) {
@@ -57,7 +87,7 @@ internal class IwaraApi(
         if (element !is JsonObject && element !is JsonArray) {
             throw SiteException.ParseError("站点返回了非 JSON 数据，请稍后重试或调整网络", siteId = SiteId.IWARA)
         }
-        return response.fromCache to element
+        return element
     }
 
     suspend fun fetchOptionalResults(url: String, authEpoch: Long? = null): JsonArray = try {

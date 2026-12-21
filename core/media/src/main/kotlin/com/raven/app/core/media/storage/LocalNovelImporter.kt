@@ -3,7 +3,6 @@ package com.raven.app.core.media.storage
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.novel.EpubNovelParser
 import com.raven.app.core.media.novel.NovelImportBook
-import com.raven.app.core.media.novel.NovelTextDecoding
 import com.raven.app.core.media.novel.TxtNovelParser
 import com.raven.app.core.model.MediaKind
 import java.io.File
@@ -42,7 +41,7 @@ class LocalNovelImporter(
         onProgress("正在识别 TXT 编码…")
         val raw = input.use { it.readBytes() }
         check(raw.size <= MAX_TXT_BYTES) { "TXT 文件超过 64 MiB 上限" }
-        val parsed = TxtNovelParser.parse(NovelTextDecoding.decode(raw), fallbackTitle = title.ifBlank { "本地小说" })
+        val parsed = TxtNovelParser.parseBytes(raw, fallbackTitle = title.ifBlank { "本地小说" })
         return write(parsed, title.ifBlank { parsed.title }, onProgress)
     }
 

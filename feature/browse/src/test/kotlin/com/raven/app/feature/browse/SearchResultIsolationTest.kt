@@ -1,6 +1,7 @@
 package com.raven.app.feature.browse
 
 import app.cash.turbine.test
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
@@ -300,6 +301,35 @@ class SearchResultIsolationTest {
             assertEquals(listOf(album, first, second), expectMostRecentItem().singleSiteItems)
             assertEquals(listOf(1, 2, 3), plugin.searchRequests.map { it.page })
             cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `pagination distinguishes repeated cards from advancing cursors and filtered pages`() {
+        val first = sampleMediaItem(SiteId.IWARA, "42")
+        val second = first.copy(kind = MediaKind.PHOTO)
+        val revised = first.copy(title = "Changed")
+        val before = listOf(first)
+        val duplicate = FeedPage(listOf(revised), nextPage = 2, hasMore = true)
+        val cases = listOf(
+            duplicate to MergedFeedPage(before, false, false),
+            duplicate.copy(nextCursor = "same") to MergedFeedPage(before, false, false),
+            duplicate.copy(nextCursor = "changed") to MergedFeedPage(before, true, false),
+            duplicate.copy(items = emptyList()) to MergedFeedPage(before, true, true),
+            duplicate.copy(items = emptyList(), nextPage = 1) to MergedFeedPage(before, false, false),
+            duplicate.copy(items = listOf(revised, second, second)) to MergedFeedPage(before + second, true, false),
+            duplicate.copy(items = listOf(second), hasMore = false) to MergedFeedPage(before + second, false, false),
+        )
+        for ((page, expected) in cases) {
+            assertEquals(expected, mergeFeedPage(before, page, 1, "same"))
+            if (RustParsers.available) {
+                val changed = page.nextCursor != null && page.nextCursor != "same"
+                assertEquals(expected, nativeMergeFeedPage(before, page, 1, changed))
+            }
+        }
+        if (RustParsers.available) {
+            val order = listOf("hidden", second.browseKey, first.browseKey, first.browseKey, first.browseKey)
+            assertEquals(listOf(second, revised, revised, revised), nativeVisibleSearchOrder(listOf(first, second, revised), order))
         }
     }
 

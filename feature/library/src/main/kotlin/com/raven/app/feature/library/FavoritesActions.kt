@@ -11,10 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/**
- * Folder/author/shelf mutations for the favorites screen, kept out of the ViewModel to respect the
- * 250-line redline. All work dispatches to IO and reports through [LibraryActionFeedback].
- */
+/** Folder, author and shelf changes run on IO and report through [LibraryActionFeedback]. */
 internal class FavoritesActions(
     private val scope: CoroutineScope,
     private val dispatchers: AppDispatchers,

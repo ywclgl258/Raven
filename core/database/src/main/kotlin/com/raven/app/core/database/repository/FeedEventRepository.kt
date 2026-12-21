@@ -1,9 +1,15 @@
 package com.raven.app.core.database.repository
 
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.database.Change
 import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.FeedEventDao
 import com.raven.app.core.database.entity.FeedEventEntity
+import com.raven.app.core.database.nativeRoom
+import com.raven.app.core.database.read
+import com.raven.app.core.database.write
+import com.raven.app.core.database.writeBatch
 import com.raven.app.core.model.FeedEvent
 import com.raven.app.core.model.FeedEventKind
 import com.raven.app.core.model.SiteId
@@ -96,7 +102,10 @@ class FeedEventRepository(
             if (buffer.isEmpty()) emptyList() else buffer.toList().also { buffer.clear() }
         }
         if (pending.isNotEmpty()) {
-            transactionRunner { dao.insertAll(pending) }
+            val written = transactionRunner.nativeRoom?.writeBatch(
+                Change.AppendEvents, pending.map { arrayOf<Any?>(it.siteId, it.mediaId, it.eventType, it.occurredAt) },
+            )
+            if (written == null) transactionRunner { dao.insertAll(pending) }
         }
         pruneIfDue()
         return pending.size
@@ -108,33 +117,47 @@ class FeedEventRepository(
      * Blocked works keep their own row budget so an explicit block survives the age window.
      */
     suspend fun prune(): Int = transactionRunner {
-        dao.deleteOlderThan(clock() - retentionMs, FeedEventKind.BLOCK) +
-            dao.deleteBeyondKeep(maxRows, FeedEventKind.BLOCK) +
-            dao.deleteBlockedBeyondKeep(maxBlockedRows, FeedEventKind.BLOCK)
+        val cutoff = clock() - retentionMs
+        val block = FeedEventKind.BLOCK
+        val expired = transactionRunner.write(Change.ExpireEvents, block, cutoff) ?: dao.deleteOlderThan(cutoff, block)
+        val extra = transactionRunner.write(Change.PruneEvents, block, maxRows) ?: dao.deleteBeyondKeep(maxRows, block)
+        val blocks = transactionRunner.write(Change.PruneBlocks, block, maxBlockedRows)
+            ?: dao.deleteBlockedBeyondKeep(maxBlockedRows, block)
+        expired + extra + blocks
     }
 
     /** Composite `siteId:mediaId` keys of the works exposed since [since], for exposure dedup. */
     suspend fun exposedKeys(since: Long): Set<String> =
-        dao.keysOfTypeSince(FeedEventKind.IMPRESSION, since).toSet()
+        keysSince(FeedEventKind.IMPRESSION, since)
 
     /** Composite `siteId:mediaId` keys of the works explicitly skipped since [since]. */
     suspend fun skippedKeys(since: Long): Set<String> =
-        dao.keysOfTypeSince(FeedEventKind.SKIP, since).toSet()
+        keysSince(FeedEventKind.SKIP, since)
 
     /** Composite `siteId:mediaId` keys of the works merely scrolled past since [since]. */
     suspend fun passedKeys(since: Long): Set<String> =
-        dao.keysOfTypeSince(FeedEventKind.PASS, since).toSet()
+        keysSince(FeedEventKind.PASS, since)
 
     /** Composite `siteId:mediaId` keys of every work the user blocked; these never expire. */
-    suspend fun blockedKeys(): Set<String> = dao.keysOfType(FeedEventKind.BLOCK).toSet()
+    suspend fun blockedKeys(): Set<String> =
+        transactionRunner.read(Select.EventKeys, FeedEventKind.BLOCK, native = { eventKeys(it) }) {
+            dao.keysOfType(FeedEventKind.BLOCK)
+        }.toSet()
+
+    private suspend fun keysSince(kind: String, since: Long): Set<String> =
+        transactionRunner.read(Select.EventKeysSince, kind, since, native = { eventKeys(it) }) {
+            dao.keysOfTypeSince(kind, since)
+        }.toSet()
 
     /** Clears every block so previously suppressed works can be recommended again. */
     suspend fun unblockAll(): Int = transactionRunner {
-        dao.deleteAllOfType(FeedEventKind.BLOCK)
+        transactionRunner.write(Change.Unblock, FeedEventKind.BLOCK) ?: dao.deleteAllOfType(FeedEventKind.BLOCK)
     }
 
     /** Number of rows currently stored. */
-    suspend fun count(): Int = dao.count()
+    suspend fun count(): Int = transactionRunner.read(Select.EventCount, native = { eventCount(it) }) {
+        dao.count()
+    }
 
     private suspend fun pruneIfDue() {
         val now = clock()

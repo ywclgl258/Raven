@@ -1,13 +1,20 @@
 package com.raven.app.core.database.repository
 
+import com.raven.app.core.database.Change
 import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.FavoriteIdentity
 import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.Select
+import com.raven.app.core.database.converter.RavenTypeConverters
 import com.raven.app.core.database.dao.FavoriteDao
 import com.raven.app.core.database.entity.FavoriteEntity
 import com.raven.app.core.database.filterLibraryMedia
 import com.raven.app.core.database.mapper.toDomain
-import com.raven.app.core.database.withLibraryVisibility
 import com.raven.app.core.database.mapper.toEntity
+import com.raven.app.core.database.read
+import com.raven.app.core.database.withLibraryVisibility
+import com.raven.app.core.database.write
+import com.raven.app.core.database.writeBatch
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.SiteId
@@ -23,35 +30,55 @@ class FavoriteRepository(
     private val clock: () -> Long = System::currentTimeMillis,
     private val privateLibrary: PrivateLibraryAccess? = null,
 ) {
-    fun observeAll(): Flow<List<FavoriteItem>> = favoriteDao.observeAll().visible()
+    fun observeAll(): Flow<List<FavoriteItem>> =
+        transactionRunner.read(Select.Favorites, native = { favorites(it) }) {
+            favoriteDao.observeAll()
+        }.visible()
 
     /** Observes only media work favorites (VIDEO / COMIC / PHOTO), excluding legacy tag favorites. */
-    fun observeMediaFavorites(): Flow<List<FavoriteItem>> = favoriteDao.observeMediaFavorites().visible()
+    fun observeMediaFavorites(): Flow<List<FavoriteItem>> =
+        transactionRunner.read(Select.MediaFavorites, native = { favorites(it) }) {
+            favoriteDao.observeMediaFavorites()
+        }.visible()
 
-    fun observeBySite(siteId: SiteId): Flow<List<FavoriteItem>> = favoriteDao.observeBySite(siteId.value).visible()
+    fun observeBySite(siteId: SiteId): Flow<List<FavoriteItem>> =
+        transactionRunner.read(Select.FavoritesBySite, siteId.value, native = { favorites(it) }) {
+            favoriteDao.observeBySite(siteId.value)
+        }.visible()
 
-    fun observeByKind(kind: FavoriteKind): Flow<List<FavoriteItem>> = favoriteDao.observeByKind(kind).visible()
+    fun observeByKind(kind: FavoriteKind): Flow<List<FavoriteItem>> =
+        transactionRunner.read(Select.FavoritesByKind, kind.name, native = { favorites(it) }) {
+            favoriteDao.observeByKind(kind)
+        }.visible()
 
     fun observeBySiteAndKind(siteId: SiteId, kind: FavoriteKind): Flow<List<FavoriteItem>> =
-        favoriteDao.observeBySiteAndKind(siteId.value, kind).visible()
+        transactionRunner.read(Select.FavoritesBySiteAndKind, siteId.value, kind.name, native = { favorites(it) }) {
+            favoriteDao.observeBySiteAndKind(siteId.value, kind)
+        }.visible()
 
     fun observeIsFavorite(siteId: SiteId, kind: FavoriteKind, targetId: String): Flow<Boolean> =
-        favoriteDao.observeExists(siteId.value, kind, targetId).withLibraryVisibility(privateLibrary) { exists, policy ->
+        transactionRunner.read(Select.IsFavorite, siteId.value, kind.name, targetId, native = { isFavorite(it) }) {
+            favoriteDao.observeExists(siteId.value, kind, targetId)
+        }.withLibraryVisibility(privateLibrary) { exists, policy ->
             exists && policy?.allowsMedia(siteId, targetId) != false
         }
 
     suspend fun isFavorite(siteId: SiteId, kind: FavoriteKind, targetId: String): Boolean =
         privateLibrary?.current()?.allowsMedia(siteId, targetId) != false &&
-            favoriteDao.exists(siteId.value, kind, targetId)
+            transactionRunner.read(Select.IsFavorite, siteId.value, kind.name, targetId, native = { exists(it) }) {
+                favoriteDao.exists(siteId.value, kind, targetId)
+            }
 
     suspend fun add(item: FavoriteItem) {
         require(item.targetId.isNotBlank()) { "FavoriteItem.targetId must not be blank" }
         val stamped = if (item.addedAt > 0L) item else item.copy(addedAt = clock())
-        favoriteDao.upsert(stamped.toEntity())
+        val row = stamped.toEntity()
+        save(row, Change.SaveFavorite) ?: favoriteDao.upsert(row)
     }
 
     suspend fun remove(siteId: SiteId, kind: FavoriteKind, targetId: String) {
-        favoriteDao.delete(siteId.value, kind, targetId)
+        transactionRunner.write(Change.DeleteFavorite, siteId.value, kind.name, targetId)
+            ?: favoriteDao.delete(siteId.value, kind, targetId)
     }
 
     /**
@@ -59,14 +86,16 @@ class FavoriteRepository(
      */
     suspend fun toggle(item: FavoriteItem): Boolean {
         require(item.targetId.isNotBlank()) { "FavoriteItem.targetId must not be blank" }
+        val stamped = if (item.addedAt > 0L) item else item.copy(addedAt = clock())
+        val row = stamped.toEntity()
+        save(row, Change.ToggleFavorite)?.let { return it != 0 }
         return transactionRunner {
             val exists = favoriteDao.exists(item.siteId.value, item.kind, item.targetId)
             if (exists) {
                 favoriteDao.delete(item.siteId.value, item.kind, item.targetId)
                 false
             } else {
-                val stamped = if (item.addedAt > 0L) item else item.copy(addedAt = clock())
-                favoriteDao.upsert(stamped.toEntity())
+                favoriteDao.upsert(row)
                 true
             }
         }
@@ -76,12 +105,20 @@ class FavoriteRepository(
         val policy = privateLibrary?.policyForBulkMutation()
         if (policy?.allowsSite(siteId) == false) return@transactionRunner
         if (policy == null || policy.revealPrivate || !policy.hasPrivateData) {
-            favoriteDao.deleteBySite(siteId.value)
+            transactionRunner.write(Change.DeleteFavoriteSite, siteId.value) ?: favoriteDao.deleteBySite(siteId.value)
         } else {
-            favoriteDao.getAll().filter { it.siteId == siteId.value && policy.allowsMedia(siteId, it.targetId) }
-                .forEach { favoriteDao.delete(it.siteId, it.kind, it.targetId) }
+            val rows = transactionRunner.read(Select.VisibleFavoriteKeys, siteId.value, native = { favoriteIdentities(it) }) {
+                favoriteDao.getAll().map { FavoriteIdentity(it.siteId, it.kind, it.targetId) }
+            }.filter { it.siteId == siteId.value && policy.allowsMedia(siteId, it.targetId) }
+            transactionRunner.writeBatch(Change.DeleteFavorite, rows.map { arrayOf(it.siteId, it.kind.name, it.targetId) })
+                ?: rows.forEach { favoriteDao.delete(it.siteId, it.kind, it.targetId) }
         }
     }
+
+    private suspend fun save(row: FavoriteEntity, change: Change): Int? = transactionRunner.write(
+        change, row.siteId, row.kind.name, row.targetId, row.title, row.url, row.coverUrl,
+        row.addedAt, RavenTypeConverters().fromStringMap(row.extra),
+    )
 
     private fun Flow<List<FavoriteEntity>>.visible(): Flow<List<FavoriteItem>> =
         map { rows -> rows.map { it.toDomain() } }

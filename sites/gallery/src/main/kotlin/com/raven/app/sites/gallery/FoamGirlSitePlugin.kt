@@ -49,14 +49,16 @@ class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource
             throw SiteException.Unsupported("FoamGirl 仅支持最新写真和关键词搜索", id)
         }
         val url = foamGirlArchiveUrl(request.page, request.query)
-        val (doc, fromCache) = engine.fetchDocument(url)
-        if (foamArchive(doc.location()) != foamArchive(url)) {
+        val source = engine.fetchPage(url)
+        if (foamArchive(source.location) != foamArchive(url)) {
             throw SiteException.ParseError("FoamGirl 返回了其他搜索条件或页码", id)
         }
+        engine.cardParser.rustFeed(source, request)?.let { return it }
+        val doc = source.document()
         if (!request.query.isNullOrBlank() && foamGirlEmptyResult(doc)) {
-            return FeedPage(emptyList(), title = request.query, fromCache = fromCache)
+            return FeedPage(emptyList(), title = request.query, fromCache = source.fromCache)
         }
-        return engine.parseFeedDocument(doc, request, fromCache)
+        return engine.parseFeedDocument(doc, request, source.fromCache)
     }
 
     override fun canHandle(url: String): Boolean = resolve(url) != null
@@ -69,9 +71,7 @@ class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource
 
     private fun foamGirlEmptyResult(doc: Document): Boolean {
         val count = doc.selectFirst(".filter-tag .fl_list span")?.text().orEmpty()
-        return count.contains("A total of 0", ignoreCase = true) ||
-            count.contains("0 articles", ignoreCase = true) ||
-            engine.looksEmpty(doc)
+        return EMPTY_COUNT.containsMatchIn(count) || engine.looksEmpty(doc)
     }
 
     override fun resolve(url: String): ResolvedLink? {
@@ -80,3 +80,5 @@ class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource
         return foamArchive(url)?.let { ResolvedLink.Feed(it) }
     }
 }
+
+private val EMPTY_COUNT = Regex("""(?:a total of 0\b|\b0 articles\b)""", RegexOption.IGNORE_CASE)

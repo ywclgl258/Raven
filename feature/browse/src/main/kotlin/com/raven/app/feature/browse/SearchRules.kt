@@ -1,6 +1,7 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.MediaDateParser
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.SearchQueryTerms
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
@@ -28,6 +29,16 @@ import com.raven.app.core.sitespi.SiteSessionStore
 internal fun interleaveCrossSiteBuckets(buckets: List<CrossSiteBucketState>): List<MediaItem> {
     val lists = buckets.map { it.items }.filter { it.isNotEmpty() }
     if (lists.isEmpty()) return emptyList()
+    RustParsers.request(12, {
+        int(lists.size)
+        for (items in lists) {
+            int(items.size)
+            items.forEach { text(it.browseKey) }
+        }
+    }) {
+        val items = lists.flatten()
+        indices(items.size).map(items::get)
+    }?.let { return it }
     val maxLen = lists.maxOf { it.size }
     val result = ArrayList<MediaItem>(lists.sumOf { it.size })
     val seen = HashSet<String>()
@@ -127,8 +138,26 @@ internal fun FeedRequest.hasSearchCriteria(input: SearchInputState): Boolean =
     query != null || !advancedFilters.isEmpty ||
         (language != ComicLanguage.ALL && input.hasLanguageFilter(siteId))
 
-internal fun MediaItem.matchesSearchDate(filters: AdvancedSearchFilters): Boolean =
-    MediaDateParser.matchesDateRange(dateLabel, filters.publishedFrom, filters.publishedTo)
+internal fun List<MediaItem>.filterSearchDates(filters: AdvancedSearchFilters): List<MediaItem> {
+    if (isEmpty()) return this
+    val now = MediaDateParser.currentUtcEpochDay()
+    val from = MediaDateParser.parseIsoDateToEpochDay(filters.publishedFrom) ?: Long.MIN_VALUE
+    val to = MediaDateParser.parseIsoDateToEpochDay(filters.publishedTo) ?: Long.MAX_VALUE
+    if (from == Long.MIN_VALUE && to == Long.MAX_VALUE) return this
+    val range = minOf(from, to)..maxOf(from, to)
+    val items = this
+    return RustParsers.request(17, {
+        long(now)
+        long(range.first)
+        long(range.last)
+        int(items.size)
+        items.forEach { text(it.dateLabel.orEmpty()) }
+    }) {
+        indices(items.size).map(items::get)
+    } ?: filter { item ->
+        MediaDateParser.parseMediaDateLabelToEpochDay(item.dateLabel, now)?.let { it in range } == true
+    }
+}
 
 /**
  * Determines whether a search result page represents directory jump entries rather than normal

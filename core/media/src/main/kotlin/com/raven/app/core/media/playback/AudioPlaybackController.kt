@@ -43,7 +43,7 @@ class AudioPlaybackController(
     private var currentWork: AudioWorkPlayback? = null
     internal val timer: AudioSleepTimer = AudioSleepTimer(scope, ::pause, ::fadeOutAudio, ::restoreAudioVolume)
     internal val engine: AudioPlayerEngine = AudioPlayerEngine(
-        appContext, scope, timer, { currentWork }, { updateSessionPresentation() }, ::recordProgress,
+        appContext, scope, timer, { currentWork }, { updateSessionPresentation() }, progressRecorder, ::allowProgress,
     )
     internal val tuning: AudioPlaybackTuning = AudioPlaybackTuning(scope, settingsDataStore) { engine.player }
     internal val session: AudioMediaSession = AudioMediaSession(
@@ -145,21 +145,7 @@ class AudioPlaybackController(
         engine.sync()
     }
 
-
-
     val seekStepMs: Long get() = tuning.seekStepMs
-
-
-
-
-
-
-
-
-
-
-
-
 
     /** Retries the current track with new streams, preserving the playback position. */
     fun retryWithStreams(streams: List<VideoStream>, trackLabels: List<String> = emptyList()) {
@@ -203,13 +189,11 @@ class AudioPlaybackController(
         session.present(work, explicitIndex ?: engine.player?.currentMediaItemIndex ?: 0)
     }
 
-    private fun recordProgress(snapshot: AudioPlaybackState, force: Boolean) {
-        if (settingsDataStore.privacy.isIncognitoForSite(snapshot.siteId)) return
-        if (privateLibrary != null && privateLibrary.snapshot()?.allowsMedia(snapshot.siteId, snapshot.mediaId) != true) return
-        progressRecorder.record(snapshot, force)
-    }
+    private fun allowProgress(snapshot: AudioPlaybackState): Boolean =
+        !settingsDataStore.privacy.isIncognitoForSite(snapshot.siteId) &&
+            (privateLibrary == null || privateLibrary.snapshot()?.allowsMedia(snapshot.siteId, snapshot.mediaId) == true)
 
-    private suspend fun fadeOutAudio(fadeMs: Long): Unit = tuning.fadeOut(fadeMs)
+    private suspend fun fadeOutAudio(steps: List<AudioFadeStep>): Unit = tuning.fadeOut(steps)
 
     private fun restoreAudioVolume(): Unit = tuning.restoreVolume()
 

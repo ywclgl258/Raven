@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import org.jsoup.nodes.Element
@@ -85,6 +86,11 @@ internal object GalleryUrlUtils {
      * Supports both width descriptors (`1200w`) and pixel density descriptors (`2x`).
      */
     fun pickBestSrcsetUrl(srcset: String, baseUrl: String): String? {
+        RustParsers.parseText(207, srcset) {
+            buildList { while (hasRemaining()) add(text()) }
+        }?.let { ranked ->
+            return ranked.firstNotNullOfOrNull { resolveAbsoluteUrl(it, baseUrl) }
+        }
         var bestUrl: String? = null
         var bestScore = -1.0
         for ((url, descriptor) in GallerySrcset.candidates(srcset)) {

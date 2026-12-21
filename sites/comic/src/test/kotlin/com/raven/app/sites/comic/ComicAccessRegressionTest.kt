@@ -12,6 +12,25 @@ import org.junit.Test
 
 class ComicAccessRegressionTest {
     @Test
+    fun wordPageMatchesSortedDistinctForDenseAndSparseIds() = runTest {
+        val dense = List(137) { (it * 41 % 89) + 1 }
+        val sparse = dense + listOf(Int.MAX_VALUE, Int.MAX_VALUE, 500_000)
+        for (ids in listOf(emptyList(), dense, sparse, listOf(63, 1), listOf(64, 1))) {
+            val data = ByteBuffer.allocate((ids.size + 1) * 4).putInt(ids.size)
+            ids.forEach(data::putInt)
+            val unique = ids.distinct().sorted()
+            for (oldest in listOf(false, true)) {
+                val ordered = if (oldest) unique else unique.asReversed()
+                for (offset in listOf(0, 12, 84, unique.size, Int.MAX_VALUE)) {
+                    val page = pageWordMatches(data.array(), offset, oldest)
+                    assertEquals(ordered.drop(offset).take(HitomiSitePlugin.PAGE_SIZE), page.ids)
+                    assertEquals(unique.size, page.totalCount)
+                }
+            }
+        }
+    }
+
+    @Test
     fun largeWordResultsStayPackedAndPageInBothDirections() = runTest {
         val count = 510_000
         val data = ByteBuffer.allocate((count + 1) * 4).putInt(count)

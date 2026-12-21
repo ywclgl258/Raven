@@ -1,5 +1,6 @@
 package com.raven.app.core.database.domain
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.LikedMedia
 import com.raven.app.core.model.MediaItem
@@ -182,6 +183,15 @@ class LikeRecommendationEngineTest {
             candidates = candidates,
         )
         assertEquals(listOf("cand_two_tags", "cand_one_tag"), recs.map { it.item.id })
+        val priority = LikeRecommendationEngine.selectPrioritizedTags(candidates.last().tags, weights)
+        assertEquals(listOf("cyberpunk", "noir"), priority.map { it.slug })
+        if (RustParsers.available) {
+            assertEquals(weights, nativeTagWeights(likes, now, 40))
+            assertEquals(priority, nativePriority(candidates.last().tags, weights, 3))
+            assertEquals(recs, nativeSmart(likes, weights, candidates, emptyMap(), emptyMap(), 36))
+            val query = SimilarWorkQuery("Two Tags", emptyList(), emptyList(), "other:source", "source", candidates)
+            assertEquals("cand_two_tags", nativeSimilar(query, SimilarWorkSignals())?.firstOrNull()?.id)
+        }
     }
 
     @Test

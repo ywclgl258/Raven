@@ -59,6 +59,8 @@ class GalleryDownloadEngine(
 
     suspend fun allTasks(): List<DownloadItem> = queue.allTasks()
 
+    internal suspend fun queueSnapshot() = downloadStateRepository.galleryQueueSnapshot()
+
     suspend fun getTask(id: String): DownloadItem? = queue.getTask(id)
 
     suspend fun enqueue(
@@ -73,7 +75,7 @@ class GalleryDownloadEngine(
         storageRootManager.requireDownloadSpace()
         require(item.kind.isGallery && item.id.isNotBlank()) { "仅支持图集或写真作品下载" }
         require(selectedPages?.all { it > 0 } != false) { "页码必须大于零" }
-        val selection = selectedPages?.distinct()?.sorted()
+        val selection = selectedPages?.orderedDownloadPages()
         require(selection?.isNotEmpty() != false) { "请至少选择一页" }
         val queued = queue.enqueue(
             item, downloadId(item), selection, groupName.trim(), recheckSavedPages,
@@ -85,13 +87,13 @@ class GalleryDownloadEngine(
 
     suspend fun pause(id: String) = withContext(dispatchers.io) { queue.pause(id) }
 
-    suspend fun resume(id: String): Boolean = requeue(id, RESUMABLE_STATUSES)
+    suspend fun resume(id: String): Boolean = requeue(id, GalleryStep.Resume)
 
-    suspend fun retryFailed(id: String): Boolean = requeue(id, RETRYABLE_STATUSES)
+    suspend fun retryFailed(id: String): Boolean = requeue(id, GalleryStep.Retry)
 
-    private suspend fun requeue(id: String, statuses: Set<DownloadStatus>): Boolean = withContext(dispatchers.io) {
+    private suspend fun requeue(id: String, step: GalleryStep): Boolean = withContext(dispatchers.io) {
         galleryPageRepository.checkDownloadsAllowed()
-        val resumed = queue.requeue(id, statuses)
+        val resumed = queue.requeue(id, step)
         if (resumed && canRun) startForegroundWorker()
         resumed
     }
@@ -103,18 +105,7 @@ class GalleryDownloadEngine(
     suspend fun movePriority(id: String, delta: Int) = withContext(dispatchers.io) {
         if (delta == 0) return@withContext
         queue.editPriorities {
-            val ordered = allTasks().filter { it.status != DownloadStatus.COMPLETED && it.status != DownloadStatus.CANCELLED }
-                .sortedWith(compareByDescending<DownloadItem> { it.priority }.thenBy { it.createdAt })
-                .toMutableList()
-            val from = ordered.indexOfFirst { it.id == id }
-            val to = from + delta
-            if (from !in ordered.indices || to !in ordered.indices) return@editPriorities
-            ordered.add(to, ordered.removeAt(from))
-            ordered.forEachIndexed { index, task ->
-                val priority = ordered.size - index
-                if (task.priority != priority) downloadStateRepository.updatePriority(task.id, priority)
-            }
-            queue.notifyChange()
+            if (downloadStateRepository.moveGalleryPriority(id, delta)) queue.notifyChange()
         }
     }
 
@@ -140,15 +131,13 @@ class GalleryDownloadEngine(
     }
 
     suspend fun resumePending(): Boolean = withContext(dispatchers.io) {
-        val tasks = allTasks()
-        for (task in tasks) {
-            if (task.status == DownloadStatus.RETRY_WAIT) retry.schedule(task)
-        }
-        if (canRun && tasks.any { it.isRunnableGalleryTask }) resumeForegroundWorker() else true
+        val pending = queueSnapshot()
+        pending.retries.forEach { retry.schedule(it) }
+        if (canRun && pending.runnableCount > 0) resumeForegroundWorker() else true
     }
 
     suspend fun pauseForTimeout() = withContext(dispatchers.io + NonCancellable) {
-        allTasks().filter { it.status in ACTIVE_GALLERY_DOWNLOAD_STATUSES }.forEach { task ->
+        DownloadBatch.PAUSE_GALLERIES.select(allTasks()).forEach { task ->
             queue.pause(task.id, message = "系统后台下载时限已到，点击继续即可恢复")
         }
     }
@@ -187,7 +176,7 @@ class GalleryDownloadEngine(
     private fun markForegroundStartBlocked() {
         applicationScope.launch(dispatchers.io) {
             withDownloadFallback("GalleryDownloadEngine", "Unable to update a blocked gallery queue", Unit) {
-                allTasks().filter { it.status == DownloadStatus.QUEUED }.forEach { task ->
+                DownloadBatch.BLOCKED_GALLERIES.select(allTasks()).forEach { task ->
                     queue.updateIf(task.id, predicate = { it.status == DownloadStatus.QUEUED }) { current ->
                         current.copy(
                             status = if (galleryPageRepository.downloadsAllowed) DownloadStatus.PAUSED else DownloadStatus.QUEUED,
@@ -201,8 +190,6 @@ class GalleryDownloadEngine(
     }
 
     companion object {
-        private val RESUMABLE_STATUSES = setOf(DownloadStatus.PAUSED, DownloadStatus.FAILED, DownloadStatus.RETRY_WAIT)
-        private val RETRYABLE_STATUSES = setOf(DownloadStatus.FAILED, DownloadStatus.CANCELLED)
         const val MAX_PAGE_WORKERS: Int = 3
     }
 }

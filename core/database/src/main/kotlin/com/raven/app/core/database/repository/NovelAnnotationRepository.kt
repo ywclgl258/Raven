@@ -1,8 +1,16 @@
 package com.raven.app.core.database.repository
 
+import com.raven.app.core.database.Change
+import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.NovelAnnotationDao
+import com.raven.app.core.database.insert
+import com.raven.app.core.database.mapper.annotationRows
 import com.raven.app.core.database.mapper.toDomain
-import com.raven.app.core.database.mapper.toEntity
+import com.raven.app.core.database.nativeRoom
+import com.raven.app.core.database.read
+import com.raven.app.core.database.write
+import com.raven.app.core.database.writeBatch
 import com.raven.app.core.model.NovelAnnotation
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.flow.Flow
@@ -14,15 +22,20 @@ import kotlinx.coroutines.flow.map
  */
 class NovelAnnotationRepository(
     private val dao: NovelAnnotationDao,
+    private val transactionRunner: DatabaseTransactionRunner? = null,
     private val isIncognito: suspend (SiteId) -> Boolean = { false },
 ) {
     /** Ordered chapter → block → character, the natural scroll order inside a book. */
     fun observeForBook(siteId: SiteId, mediaId: String): Flow<List<NovelAnnotation>> =
-        dao.observeForBook(siteId.value, mediaId).map { rows -> rows.map { it.toDomain() } }
+        transactionRunner.read(Select.BookAnnotations, siteId.value, mediaId, native = { annotations(it) }) {
+            dao.observeForBook(siteId.value, mediaId)
+        }.map { rows -> rows.map { it.toDomain() } }
 
     /** Most recent first, for a "bookmarks & notes" overview sheet. */
     fun observeRecentForBook(siteId: SiteId, mediaId: String): Flow<List<NovelAnnotation>> =
-        dao.observeRecentForBook(siteId.value, mediaId).map { rows -> rows.map { it.toDomain() } }
+        transactionRunner.read(Select.RecentAnnotations, siteId.value, mediaId, native = { annotations(it) }) {
+            dao.observeRecentForBook(siteId.value, mediaId)
+        }.map { rows -> rows.map { it.toDomain() } }
 
     /**
      * Inserts a new annotation (`id = 0`) or updates an existing one. Returns the row id, or
@@ -31,15 +44,25 @@ class NovelAnnotationRepository(
      */
     suspend fun upsert(annotation: NovelAnnotation, bypassIncognito: Boolean = false): Long {
         if (!bypassIncognito && isIncognito(annotation.siteId)) return NovelAnnotation.ID_UNASSIGNED
-        return dao.upsert(annotation.toEntity())
+        val row = listOf(annotation).annotationRows().single()
+        return transactionRunner.insert(Change.SaveAnnotation, row.arguments()) ?: dao.upsert(row)
     }
 
-    suspend fun delete(id: Long) = dao.deleteById(id)
+    suspend fun delete(id: Long) {
+        transactionRunner.write(Change.DeleteAnnotation, id) ?: dao.deleteById(id)
+    }
 
     /** Export path: all rows for the encrypted backup. */
-    suspend fun getAllRows(): List<NovelAnnotation> = dao.getAll().map { it.toDomain() }
+    suspend fun getAllRows(): List<NovelAnnotation> =
+        transactionRunner.read(Select.Annotations, native = { loadNovelAnnotation(it) }) { dao.getAll() }.map { it.toDomain() }
 
-    suspend fun replaceAllRows(rows: List<NovelAnnotation>) = dao.upsertAll(rows.map { it.toEntity() })
+    suspend fun replaceAllRows(rows: List<NovelAnnotation>) {
+        val entities = rows.annotationRows()
+        transactionRunner.nativeRoom?.writeBatch(Change.SaveAnnotation, entities.map { it.arguments() })
+            ?: dao.upsertAll(entities)
+    }
 
-    suspend fun deleteAll() = dao.deleteAll()
+    suspend fun deleteAll() {
+        transactionRunner.write(Change.ClearAnnotations) ?: dao.deleteAll()
+    }
 }

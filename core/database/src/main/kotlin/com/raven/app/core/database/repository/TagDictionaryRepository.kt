@@ -1,11 +1,19 @@
 package com.raven.app.core.database.repository
 
+import com.raven.app.core.common.ChineseScriptNormalizer
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.database.Change
 import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.TagTranslationDao
 import com.raven.app.core.database.entity.TagTranslationEntity
 import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.model.TagDictionaryStats
+import com.raven.app.core.database.nativeRoom
+import com.raven.app.core.database.read
+import com.raven.app.core.database.write
+import com.raven.app.core.database.writeBatch
 import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.TagTranslationEntry
 import com.raven.app.core.model.TagTranslationSource
@@ -35,9 +43,23 @@ class TagDictionaryRepository(
     /** Monotonic counter incremented every time [hydrateRuntimeDictionary] refreshes [runtimeDictionary]. */
     fun observeRevision(): StateFlow<Long> = _revision.asStateFlow()
 
+    private fun countFor(source: TagTranslationSource) =
+        transactionRunner.read(Select.TranslationCount, source.name, native = { translationCount(it) }) {
+            tagTranslationDao.observeCountBySource(source)
+        }
+
+    private suspend fun translationsFor(source: TagTranslationSource) =
+        transactionRunner.read(Select.Translations, source.name, native = { loadTagTranslation(it) }) {
+            tagTranslationDao.getBySource(source)
+        }
+
+    private suspend fun clearSource(source: TagTranslationSource) {
+        transactionRunner.write(Change.RemoveTranslations, source.name) ?: tagTranslationDao.deleteBySource(source)
+    }
+
     fun observeStats(): Flow<TagDictionaryStats> = combine(
-        tagTranslationDao.observeCountBySource(TagTranslationSource.COMMUNITY_EHTAG),
-        tagTranslationDao.observeCountBySource(TagTranslationSource.USER_CUSTOM),
+        countFor(TagTranslationSource.COMMUNITY_EHTAG),
+        countFor(TagTranslationSource.USER_CUSTOM),
     ) { communityCount, customCount ->
         TagDictionaryStats(
             builtInCount = runtimeDictionary.builtInSize,
@@ -47,17 +69,20 @@ class TagDictionaryRepository(
     }
 
     fun observeCustomEntries(): Flow<List<TagTranslationEntry>> =
-        tagTranslationDao.observeBySource(TagTranslationSource.USER_CUSTOM)
-            .map { rows -> rows.map { it.toDomain() } }
+        transactionRunner.read(Select.Translations, TagTranslationSource.USER_CUSTOM.name, native = { translations(it) }) {
+            tagTranslationDao.observeBySource(TagTranslationSource.USER_CUSTOM)
+        }.map { rows -> rows.map { it.toDomain() } }
 
     suspend fun getCustomEntries(): List<TagTranslationEntry> =
-        tagTranslationDao.getBySource(TagTranslationSource.USER_CUSTOM).map { it.toDomain() }
+        translationsFor(TagTranslationSource.USER_CUSTOM).map { it.toDomain() }
 
     suspend fun searchEntries(query: String, limit: Int = 50): List<TagTranslationEntry> {
         val trimmed = query.trim()
         if (trimmed.isEmpty() || limit <= 0) return emptyList()
         val escaped = escapeLikeQuery(trimmed)
-        return tagTranslationDao.search(escaped, limit).map { it.toDomain() }
+        return transactionRunner.read(Select.FindTranslations, escaped, escaped, limit, native = { loadTagTranslation(it) }) {
+            tagTranslationDao.search(escaped, limit)
+        }.map { it.toDomain() }
     }
 
     /**
@@ -76,18 +101,17 @@ class TagDictionaryRepository(
         val trimmedZh = chineseName.trim()
         if (normalizedSlug.isEmpty() || trimmedZh.isEmpty()) return false
 
-        tagTranslationDao.upsert(
-            TagTranslationEntity(
-                // Clamped to the backup-export bounds: the editor must not be able to persist a
-                // translation that would later make the whole backup fail validation.
-                namespace = normalizedNs.take(RavenBackupPayload.MAX_TAG_NAMESPACE_LENGTH),
-                rawSlug = normalizedSlug.take(RavenBackupPayload.MAX_TAG_SLUG_LENGTH),
-                source = TagTranslationSource.USER_CUSTOM,
-                chineseName = trimmedZh.take(RavenBackupPayload.MAX_TAG_CHINESE_NAME_LENGTH),
-                intro = intro.trim().take(RavenBackupPayload.MAX_TAG_INTRO_LENGTH),
-                updatedAt = clock(),
-            ),
+        val row = TagTranslationEntity(
+            // Clamped to the backup-export bounds: the editor must not be able to persist a
+            // translation that would later make the whole backup fail validation.
+            namespace = normalizedNs.take(RavenBackupPayload.MAX_TAG_NAMESPACE_LENGTH),
+            rawSlug = normalizedSlug.take(RavenBackupPayload.MAX_TAG_SLUG_LENGTH),
+            source = TagTranslationSource.USER_CUSTOM,
+            chineseName = trimmedZh.take(RavenBackupPayload.MAX_TAG_CHINESE_NAME_LENGTH),
+            intro = intro.trim().take(RavenBackupPayload.MAX_TAG_INTRO_LENGTH),
+            updatedAt = clock(),
         )
+        transactionRunner.write(Change.SaveTranslation, *row.arguments()) ?: tagTranslationDao.upsert(row)
         hydrateCustomLayer()
         return true
     }
@@ -104,11 +128,9 @@ class TagDictionaryRepository(
         val normalizedSlug = TagDictionary.normalizeBareSlug(barePart)
         val normalizedNs = TagDictionary.normalizeNamespace(namespace).ifEmpty { embeddedNs }
         if (normalizedSlug.isEmpty()) return
-        tagTranslationDao.delete(
-            source = TagTranslationSource.USER_CUSTOM,
-            namespace = normalizedNs,
-            rawSlug = normalizedSlug,
-        )
+        val source = TagTranslationSource.USER_CUSTOM
+        transactionRunner.write(Change.DeleteTranslation, source.name, normalizedNs, normalizedSlug)
+            ?: tagTranslationDao.delete(source, normalizedNs, normalizedSlug)
         hydrateCustomLayer()
     }
 
@@ -116,7 +138,7 @@ class TagDictionaryRepository(
         deleteCustomEntry(rawSlug, namespace)
 
     suspend fun clearCustomEntries() {
-        tagTranslationDao.deleteBySource(TagTranslationSource.USER_CUSTOM)
+        clearSource(TagTranslationSource.USER_CUSTOM)
         hydrateCustomLayer()
     }
 
@@ -125,33 +147,18 @@ class TagDictionaryRepository(
      * SQLite-friendly chunked upserts) and immediately rehydrates [runtimeDictionary].
      */
     suspend fun replaceCommunityEntries(entries: List<TagTranslationEntry>): Int {
-        val now = clock()
-        val deduped = LinkedHashMap<Pair<String, String>, TagTranslationEntity>(entries.size)
-        for (entry in entries) {
-            val (embeddedNs, barePart) = TagDictionary.splitNamespace(entry.rawSlug)
-            val normalizedSlug = TagDictionary.normalizeBareSlug(barePart)
-            val normalizedNs = TagDictionary.normalizeNamespace(entry.namespace).ifEmpty { embeddedNs }
-            val zh = entry.chineseName.trim()
-            if (normalizedSlug.isEmpty() || zh.isEmpty()) continue
-            deduped[normalizedNs to normalizedSlug] = TagTranslationEntity(
-                namespace = normalizedNs,
-                rawSlug = normalizedSlug,
-                source = TagTranslationSource.COMMUNITY_EHTAG,
-                chineseName = zh,
-                intro = entry.intro.trim(),
-                updatedAt = if (entry.updatedAt > 0L) entry.updatedAt else now,
-            )
-        }
-
-        val normalizedList = deduped.values.toList()
+        val normalizedList = prepareCommunityEntries(entries, clock())
         // Community packs carry 40,000+ rows; suspend per-row FTS triggers during bulk replace
         // so `DELETE FROM library_search_fts WHERE sync_key = ...` does not degenerate to O(N^2)
         // and starve the single SQLite write connection.
         transactionRunner.runWithoutFtsTriggers {
-            tagTranslationDao.deleteBySource(TagTranslationSource.COMMUNITY_EHTAG)
+            clearSource(TagTranslationSource.COMMUNITY_EHTAG)
             // Keep bind parameters <= 900 per statement for API 24 SQLite compatibility (6 cols * 150 = 900).
-            normalizedList.chunked(UPSERT_CHUNK_SIZE).forEach { chunk ->
-                tagTranslationDao.upsertAll(chunk)
+            normalizedList.asSequence().chunked(UPSERT_CHUNK_SIZE).forEach { chunk ->
+                transactionRunner.nativeRoom?.writeBatch(
+                    Change.ImportTranslations,
+                    chunk.map { it.arguments() },
+                ) ?: tagTranslationDao.upsertAll(chunk)
             }
         }
         hydrateCommunityLayer()
@@ -163,13 +170,13 @@ class TagDictionaryRepository(
 
     suspend fun clearCommunityEntries() {
         transactionRunner.runWithoutFtsTriggers {
-            tagTranslationDao.deleteBySource(TagTranslationSource.COMMUNITY_EHTAG)
+            clearSource(TagTranslationSource.COMMUNITY_EHTAG)
         }
         hydrateCommunityLayer()
     }
 
     suspend fun hydrateCustomLayer(): Int = hydrateMutex.withLock {
-        val customRows = tagTranslationDao.getBySource(TagTranslationSource.USER_CUSTOM)
+        val customRows = translationsFor(TagTranslationSource.USER_CUSTOM)
         val (customBare, customNamespaced) = partitionRows(customRows)
         runtimeDictionary.updateCustomLayer(
             customBare = customBare,
@@ -180,7 +187,7 @@ class TagDictionaryRepository(
     }
 
     suspend fun hydrateCommunityLayer(): Int = hydrateMutex.withLock {
-        val communityRows = tagTranslationDao.getBySource(TagTranslationSource.COMMUNITY_EHTAG)
+        val communityRows = translationsFor(TagTranslationSource.COMMUNITY_EHTAG)
         val (communityBare, communityNamespaced) = partitionRows(communityRows)
         runtimeDictionary.updateCommunityLayer(
             communityBare = communityBare,
@@ -195,8 +202,8 @@ class TagDictionaryRepository(
      * atomically into [runtimeDictionary] via [TagDictionary.updateDynamicLayers].
      */
     suspend fun hydrateRuntimeDictionary(): TagDictionaryStats = hydrateMutex.withLock {
-        val communityRows = tagTranslationDao.getBySource(TagTranslationSource.COMMUNITY_EHTAG)
-        val customRows = tagTranslationDao.getBySource(TagTranslationSource.USER_CUSTOM)
+        val communityRows = translationsFor(TagTranslationSource.COMMUNITY_EHTAG)
+        val customRows = translationsFor(TagTranslationSource.USER_CUSTOM)
 
         val (communityBare, communityNamespaced) = partitionRows(communityRows)
         val (customBare, customNamespaced) = partitionRows(customRows)
@@ -238,3 +245,51 @@ class TagDictionaryRepository(
         private const val UPSERT_CHUNK_SIZE: Int = 150
     }
 }
+
+/** Resolve duplicate keys across JNI batches before entering the single Room transaction. */
+internal fun prepareCommunityEntries(entries: List<TagTranslationEntry>, now: Long): Collection<TagTranslationEntity> {
+    val unique = LinkedHashMap<Pair<String, String>, TagTranslationEntity>(entries.size)
+    entries.asSequence().chunked(1024).forEach { batch ->
+        val rows = RustParsers.request(70, {
+            long(now)
+            int(batch.size)
+            batch.forEach { entry ->
+                long(entry.updatedAt)
+                flag(entry.chineseName.isNotBlank())
+                text(entry.namespace)
+                text(entry.rawSlug)
+                val simplified = ChineseScriptNormalizer.toSimplified(entry.rawSlug)
+                text(if (simplified === entry.rawSlug) "" else simplified)
+            }
+        }) {
+            buildList {
+                while (hasRemaining()) {
+                    val index = int().also { require(it in batch.indices) }
+                    val namespace = text()
+                    val slug = text()
+                    val updatedAt = long()
+                    require(slug.isNotEmpty() && batch[index].chineseName.isNotBlank())
+                    add(batch[index].communityRow(namespace, slug, updatedAt))
+                }
+            }
+        } ?: batch.mapNotNull { entry ->
+            val (embedded, bare) = TagDictionary.splitNamespace(entry.rawSlug)
+            val slug = TagDictionary.normalizeBareSlug(bare)
+            if (slug.isEmpty() || entry.chineseName.isBlank()) return@mapNotNull null
+            val namespace = TagDictionary.normalizeNamespace(entry.namespace).ifEmpty { embedded }
+            entry.communityRow(namespace, slug, entry.updatedAt.takeIf { it > 0L } ?: now)
+        }
+        rows.forEach { row -> unique[row.namespace to row.rawSlug] = row }
+    }
+    return unique.values
+}
+
+private fun TagTranslationEntry.communityRow(namespace: String, slug: String, timestamp: Long) =
+    TagTranslationEntity(
+        namespace = namespace,
+        rawSlug = slug,
+        source = TagTranslationSource.COMMUNITY_EHTAG,
+        chineseName = chineseName.trim(),
+        intro = intro.trim(),
+        updatedAt = timestamp,
+    )

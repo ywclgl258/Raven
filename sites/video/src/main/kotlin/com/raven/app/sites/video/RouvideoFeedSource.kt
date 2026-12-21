@@ -100,9 +100,10 @@ internal class RouvideoFeedSource(
                 else -> throw notFound
             }
         }
-        val doc = Jsoup.parse(html, url)
-        val items = RouvideoSitePlugin.parseCards(doc, RouvideoSitePlugin.BASE_URL)
-        if (items.isEmpty() && !RouvideoSitePlugin.looksEmpty(doc)) {
+        val native = RouvideoParser.browse(html, url)
+        val doc by lazy(LazyThreadSafetyMode.NONE) { Jsoup.parse(html, url) }
+        val items = native?.items ?: RouvideoSitePlugin.parseCards(doc, RouvideoSitePlugin.BASE_URL)
+        if (native == null && items.isEmpty() && !RouvideoSitePlugin.looksEmpty(doc)) {
             throw SiteException.ParseError("rou.video 未返回可识别的列表，站点可能已改版", siteId = SiteId.ROUVIDEO)
         }
         val filtered = VideoSiteSupport.applyLocalFilters(
@@ -113,7 +114,9 @@ internal class RouvideoFeedSource(
             filterDateRange = true,
         )
         val current = request.page.coerceAtLeast(1)
-        val total = RouvideoSitePlugin.totalPages(doc, current)
+        val total = if (native != null) {
+            native.pages?.coerceAtLeast(current) ?: RouvideoRoutes.totalPages(url, native.links, current)
+        } else RouvideoSitePlugin.totalPages(doc, current)
         return numberedFeedPage(
             items = filtered,
             page = current,

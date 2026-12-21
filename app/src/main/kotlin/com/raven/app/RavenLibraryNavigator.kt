@@ -20,7 +20,6 @@ internal fun rememberRavenLibraryNavigator(
     RavenLibraryNavigator(navController, hostActions, openSearchRoute, navigateReaderRoute)
 }
 
-@Suppress("TooManyFunctions")
 private class RavenLibraryNavigator(
     private val navController: NavHostController,
     private val hostActions: MainActivityHostActions,

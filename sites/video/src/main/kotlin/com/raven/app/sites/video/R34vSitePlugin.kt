@@ -31,6 +31,7 @@ import com.raven.app.core.sitespi.progressiveHomeFeed
 import com.raven.app.core.sitespi.readAccount
 import com.raven.app.core.sitespi.rejectSession
 import com.raven.app.core.sitespi.suspendRunCatching
+import com.raven.app.core.sitespi.filterDirectory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.last
 import org.jsoup.nodes.Element
@@ -210,14 +211,7 @@ class R34vSitePlugin @JvmOverloads constructor(
                     authRequiredMessage = "此目录需要登录，请在设置中登录",
                 )?.let { throw it }
             }
-            val q = query?.trim().orEmpty()
-            return if (q.isEmpty()) {
-                entries
-            } else {
-                entries.filter {
-                    it.title.contains(q, ignoreCase = true) || it.id.contains(q, ignoreCase = true)
-                }
-            }
+            return entries.filterDirectory(query)
         }
 
         override fun directorySections(): List<SiteSectionSpec> =

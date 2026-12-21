@@ -1,5 +1,8 @@
 package com.raven.app.core.network
 
+import com.raven.app.core.common.ResponseLimitExceeded
+import com.raven.app.core.common.RustParsers
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
@@ -7,9 +10,12 @@ import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.CacheControl
 import okhttp3.Call
@@ -19,63 +25,113 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
-/** Converts a Raven [SiteHttpRequest] into an OkHttp [Request] with cache/auth-scope guards. */
-internal fun buildSiteHttpRequest(
-    request: SiteHttpRequest,
+/**
+ * Rust chooses the route and queues the call. Account headers stay on the JVM.
+ * Only eligible anonymous reads can reach the native HTTPS connection pool.
+ */
+internal class NativeSiteExchange(
+    private val request: SiteHttpRequest,
     url: String,
-    sessionStore: SiteSessionStore,
-): Request {
-    val builder = Request.Builder()
+    sessions: SiteSessionStore,
+    private val signed: Boolean,
+    private val queue: (Request, String, Long, Long) -> Unit,
+) {
+    private val builder = Request.Builder()
         .url(url)
         .tag(SiteRequestTag::class.java, SiteRequestTag(siteId = request.siteId, siteRequest = request))
-    if (request.kind == SiteRequestKind.API && !request.followRedirects && !request.allowRetry) {
+    private val site = request.siteId?.takeIf { request.sessionScope == RequestSessionScope.SITE }
+    private val active = site != null && request.allowCookies && sessions.hasSession(site)
+    private val challenge = site != null && sessions.getChallengeSession(site) != null
+    private val hasRange = !request.rangeHeader.isNullOrBlank()
+
+    private external fun enqueueV1(policy: ByteArray, signed: Boolean, headers: Boolean, range: Boolean)
+
+    fun enqueue() {
+        val bytes = RustParsers.encodePacket { request.writePolicy(this, active, challenge) }
+        if (bytes != null) {
+            require(bytes.size in 1..128)
+            // An exception from a JVM callback may follow dispatch. Never replay this request.
+            enqueueV1(bytes, signed, request.headers.isNotEmpty(), hasRange)
+            return
+        }
+        val plan = request.kotlinPlan(active, challenge)
+        if (plan.singleExchange) singleExchange()
+        copyHeaders()
+        if (hasRange) applyRange()
+        if (plan.noStore) disableCache()
+        applyMethod(request.method.name, plan.hasBody, plan.oneShot)
+        submit(if (signed) "signed" else plan.client, plan.timeoutMs ?: 0L, plan.maxBytes)
+    }
+
+    private fun singleExchange() {
         builder.tag(SiteExchangePermit::class.java, SiteExchangePermit())
     }
 
-    for ((name, value) in request.headers) {
-        builder.header(name, value)
+    private fun copyHeaders() {
+        request.headers.forEach { (name, value) -> builder.header(name, value) }
     }
-    request.rangeHeader?.takeIf { it.isNotBlank() }?.let { range ->
-        builder.header("Range", range)
+
+    private fun applyRange() {
+        builder.header("Range", requireNotNull(request.rangeHeader))
     }
-    // Account-scoped requests (authEpoch present) must never be answered from the shared
-    // OkHttp response cache: that cache is keyed by URL only, so a personalized PAGE/API body
-    // fetched for account A would otherwise be replayed to account B or after a logout.
-    // Plugin-level `allowCache = false` is honoured as well.
-    val siteId = request.siteId
-    val scopedSiteId = siteId?.takeIf { request.sessionScope == RequestSessionScope.SITE }
-    val hasSiteSession = scopedSiteId != null && request.allowCookies && sessionStore.hasSession(scopedSiteId)
-    val hasChallengeSession = scopedSiteId != null && sessionStore.getChallengeSession(scopedSiteId) != null
-    if (!request.allowCache || request.authEpoch != null || hasSiteSession || hasChallengeSession) {
+
+    private fun disableCache() {
         builder.cacheControl(CacheControl.Builder().noCache().noStore().build())
     }
 
-    when (request.method) {
-        SiteHttpMethod.GET -> builder.get()
-        SiteHttpMethod.HEAD -> builder.head()
-        SiteHttpMethod.POST, SiteHttpMethod.PUT, SiteHttpMethod.DELETE -> {
-            val mediaType = request.contentType?.toMediaTypeOrNull()
-            val rawBody = (request.body ?: ByteArray(0)).toRequestBody(mediaType)
-            val body = if (!request.allowRetry) SingleUseRequestBody(rawBody) else rawBody
-            builder.method(request.method.name, body)
-        }
+    private fun publicRead(limit: Long) {
+        check(!signed && !active && !challenge && !hasRange && request.authEpoch == null)
+        check(request.sessionScope == RequestSessionScope.SITE)
+        check(request.method == SiteHttpMethod.GET || request.method == SiteHttpMethod.HEAD)
+        check(limit in 1..(32L shl 20))
+        builder.tag(NativePublicRead::class.java, NativePublicRead(limit.toInt()))
     }
-    return builder.build()
+
+    private fun applyMethod(method: String, hasBody: Boolean, oneShot: Boolean) {
+        require(method == request.method.name)
+        require(hasBody == (request.method != SiteHttpMethod.GET && request.method != SiteHttpMethod.HEAD))
+        require(!hasBody || request.allowRetry || oneShot)
+        val body = if (hasBody) {
+            val raw = (request.body ?: ByteArray(0)).toRequestBody(request.contentType?.toMediaTypeOrNull())
+            if (oneShot) SingleUseRequestBody(raw) else raw
+        } else null
+        builder.method(method, body)
+    }
+
+    private fun submit(route: String, timeoutMs: Long, maxBytes: Long) {
+        require(signed == (route == "signed"))
+        require(maxBytes in 1L..(32L shl 20) && timeoutMs >= 0L)
+        val built = builder.build()
+        if (!request.allowCache || request.authEpoch != null || active || challenge) {
+            check(built.cacheControl.noCache && built.cacheControl.noStore)
+        }
+        queue(built, route, timeoutMs, maxBytes)
+    }
 }
 
-/** Enqueues [request] on [client], returning a fully-buffered bounded [SiteHttpResponse]. */
 internal suspend fun executeSiteCallCancellable(
-    client: okhttp3.OkHttpClient,
-    request: Request,
-    timeoutMs: Long?,
-    maxResponseBytes: Long,
+    pool: RavenOkHttpPool,
+    request: SiteHttpRequest,
+    url: String,
+    sessions: SiteSessionStore,
+    signed: Boolean,
 ): SiteHttpResponse = suspendCancellableCoroutine { continuation ->
-    val call = client.newCall(request)
-    if (timeoutMs != null && timeoutMs > 0L) {
-        call.timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS)
-    }
-    continuation.invokeOnCancellation { call.cancel() }
-    call.enqueue(object : Callback {
+    NativeSiteExchange(request, url, sessions, signed) { built, route, timeoutMs, limit ->
+        val client = if (signed) pool.signedSiteClient else pool.clientFor(request, route)
+        val call = client.newCall(built)
+        if (timeoutMs > 0L) call.timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS)
+        call.enqueueResponse(continuation, limit, request)
+    }.enqueue()
+}
+
+internal fun Call.enqueueResponse(
+    continuation: CancellableContinuation<SiteHttpResponse>,
+    maxResponseBytes: Long,
+    request: SiteHttpRequest,
+) {
+    continuation.invokeOnCancellation { cancel() }
+    if (!continuation.isActive) return
+    enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) {
             if (continuation.isActive) {
                 continuation.resumeWithException(e)
@@ -89,7 +145,21 @@ internal suspend fun executeSiteCallCancellable(
             }
             try {
                 val result = response.use { res ->
-                    val bytes = readBoundedBytes(res.body, maxResponseBytes, continuation)
+                    val bytes = try {
+                        if (res.shouldReadBody(request)) {
+                            readBoundedBytes(res.body, maxResponseBytes, continuation)
+                        } else ByteArray(0)
+                    } catch (failure: IOException) {
+                        SiteBodyDiagnostics.record(request, res.code, continuation.isCancelled, call.isCanceled(), failure)
+                        // Cancelling an in-progress HTTP/2 read unblocks it with a stream reset.
+                        // A transport timeout may also cancel the call, but its caller is still active.
+                        if (continuation.isCancelled) return
+                        throw failure
+                    }
+                    if (!continuation.isActive) return
+                    if (request.kind == SiteRequestKind.API && res.code == 200) {
+                        SiteBodyDiagnostics.inspectApi(request, bytes)
+                    }
                     val headersMap = LinkedHashMap<String, MutableList<String>>()
                     val okHeaders = res.headers
                     for (i in 0 until okHeaders.size) {
@@ -109,10 +179,77 @@ internal suspend fun executeSiteCallCancellable(
                     continuation.resume(result)
                 }
             } catch (e: Throwable) {
+                // Resume the suspended caller with the original exception, including cancellation.
                 if (continuation.isActive) {
                     continuation.resumeWithException(e)
                 }
             }
         }
     })
+}
+
+private fun Response.shouldReadBody(policy: SiteHttpRequest): Boolean {
+    val head = request.method == "HEAD"
+    if (code == 200 && !head) return true
+    val media = policy.kind == SiteRequestKind.MEDIA && request.method == "GET"
+    val ranged = !policy.rangeHeader.isNullOrBlank()
+    return RustParsers.request(612, {
+        int(code)
+        flag(head)
+        flag(media)
+        flag(ranged)
+        flag(policy.followRedirects)
+    }) { flag() } ?: when {
+        head || code in 100..199 || code == 204 || code == 205 || code == 304 -> false
+        media && ranged && !policy.followRedirects && isRedirect -> false
+        else -> true
+    }
+}
+
+/** Instrumented runs only. No host, path, user input, exception message or response is retained. */
+object SiteBodyDiagnostics {
+    private val instrumented by lazy { RustParsers.operationCounts() != null }
+    private val interrupted = ConcurrentHashMap<String, AtomicInteger>()
+    private val unexpectedApi = ConcurrentHashMap<String, AtomicInteger>()
+
+    fun counts(): Map<String, Int> = interrupted.mapValues { it.value.get() }
+    fun apiCounts(): Map<String, Int> = unexpectedApi.mapValues { it.value.get() }
+
+    // An API may legitimately serve text. These coarse categories are diagnostic only.
+    internal fun inspectApi(request: SiteHttpRequest, bytes: ByteArray) {
+        if (!RustParsers.available || !instrumented || request.method != SiteHttpMethod.GET) return
+        val site = request.siteId?.takeIf { it in SiteId.ALL_LIVE } ?: return
+        val first = bytes.firstOrNull { it.toInt() !in 9..13 && it.toInt() != 32 }?.toInt()
+        val shape = when (first) {
+            123, 91 -> return
+            60 -> "markup"
+            null -> "empty"
+            else -> "other"
+        }
+        val length = when (bytes.size) {
+            in 0..8 -> "tiny"
+            in 9..256 -> "short"
+            else -> "large"
+        }
+        unexpectedApi.getOrPut("${site.value}|$shape|$length") { AtomicInteger() }.incrementAndGet()
+    }
+
+    internal fun record(
+        request: SiteHttpRequest, status: Int, cancelled: Boolean, callCancelled: Boolean, error: IOException,
+    ) {
+        if (!RustParsers.available || !instrumented) return
+        val reason = when (error) {
+            is ResponseLimitExceeded -> "limit"
+            is java.net.SocketTimeoutException -> "timeout"
+            is java.io.InterruptedIOException -> "interrupted"
+            is java.net.ProtocolException -> "protocol"
+            is java.io.EOFException -> "eof"
+            is java.net.SocketException -> "socket"
+            is javax.net.ssl.SSLException -> "tls"
+            else -> if (error.javaClass.simpleName == "StreamResetException") "reset" else "io"
+        }
+        val site = request.siteId?.takeIf { it in SiteId.ALL_LIVE }?.value ?: "other"
+        val key = "$site|${request.kind}|${request.method}|${status / 100}|$cancelled|$callCancelled|$reason"
+        interrupted.getOrPut(key) { AtomicInteger() }.incrementAndGet()
+    }
 }

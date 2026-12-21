@@ -304,6 +304,41 @@ class FileDownloadEngineTest {
         scope.cancel()
     }
 
+    @Test
+    fun resumeBatchesCachedRunsAndRejectsShortFetchBeforePublishingCompletion() = runBlocking {
+        val dao = FakeDao()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val storage = storage()
+        val source = RecordingSource(DownloadKind.NOVEL)
+        val engine = FileDownloadEngine(storage, DownloadStateRepository(dao), scope, listOf(source))
+        try {
+            val site = SiteId.of("copynovel")
+            val folder = engine.folderFor(site, "volume", DownloadKind.NOVEL, storage.ensure(StorageLocation.PRIVATE))
+            folder.mkdirs()
+            val units = List(317) { index ->
+                val name = "chapter-$index.json"
+                File(folder, name).writeText("x")
+                FileUnit(name, name, expectedBytes = 1L)
+            }
+            val spec = FileDownloadSpec(site, "volume", DownloadKind.NOVEL, "volume", units = units)
+            val item = engine.enqueue(spec)
+            waitFor { dao.rows[item.id]?.status == DownloadStatus.COMPLETED }
+            assertEquals(3, dao.progressWrites)
+            assertEquals(317L, dao.rows[item.id]?.downloadedBytes)
+            assertEquals(317L, dao.rows[item.id]?.totalBytes)
+            assertTrue(source.written.isEmpty())
+
+            File(folder, units[4].fileName).delete()
+            engine.enqueue(spec)
+            waitFor { dao.rows[item.id]?.status == DownloadStatus.FAILED }
+            assertEquals(4, dao.rows[item.id]?.completedUnits)
+            assertEquals(4L, dao.rows[item.id]?.downloadedBytes)
+            assertEquals(listOf(units[4].fileName), source.written)
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private suspend fun waitFor(condition: () -> Boolean) {
         repeat(200) {
             if (condition()) return
@@ -332,6 +367,8 @@ class FileDownloadEngineTest {
 
     private class FakeDao : DownloadItemDao {
         private val items = MutableStateFlow<Map<String, DownloadItemEntity>>(emptyMap())
+        var progressWrites = 0
+            private set
         val rows: Map<String, DownloadItemEntity> get() = items.value
 
         override fun observeAll(): Flow<List<DownloadItemEntity>> = items.map { it.values.toList() }
@@ -378,6 +415,7 @@ class FileDownloadEngineTest {
             updatedAt: Long,
         ) {
             val existing = items.value[id] ?: return
+            progressWrites++
             upsert(existing.copy(progressFraction = progressFraction, completedUnits = completedUnits, totalUnits = totalUnits, downloadedBytes = downloadedBytes, totalBytes = totalBytes, updatedAt = updatedAt))
         }
 

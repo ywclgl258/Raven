@@ -40,10 +40,18 @@ internal class LanCastControlTransport(
         if (target.any { it == '\r' || it == '\n' }) throw IOException("非法请求路径")
         val hostHeader = if (port == 80) host else "$host:$port"
 
+        if (LanCastDiscovery.isRfc1918Ipv4(host)) {
+            NativeLanHttp.request(method, target, hostHeader, headers, body, currentCoroutineContext())
+                ?.let { return@withContext it }
+        }
+
         Socket().use { socket ->
             socket.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
             socket.soTimeout = READ_TIMEOUT_MS
             val output = BufferedOutputStream(socket.getOutputStream())
+            NativeLanHttp.exchange(
+                socket.getInputStream(), output, method, target, hostHeader, headers, body, currentCoroutineContext(),
+            )?.let { return@withContext it }
             val head = buildString {
                 append(method).append(' ').append(target).append(" HTTP/1.1\r\n")
                 append("Host: ").append(hostHeader).append("\r\n")

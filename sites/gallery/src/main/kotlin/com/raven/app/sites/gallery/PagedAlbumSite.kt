@@ -32,15 +32,16 @@ import kotlinx.coroutines.sync.withLock
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
-internal abstract class AlbumRoutes(descriptor: SiteDescriptor, private val imageSelector: String) :
+internal abstract class AlbumRoutes(descriptor: SiteDescriptor, val imageSelector: String) :
     SitePageRoutes(descriptor) {
     abstract fun items(doc: Document): List<MediaItem>
     abstract fun metadata(doc: Document): ExtractedGalleryMetadata
+    abstract fun metadata(refs: List<Pair<String, String>>): ExtractedGalleryMetadata
     abstract fun isEmptySearch(doc: Document): Boolean
     fun related(doc: Document, item: MediaItem) =
         items(doc).distinctBy { it.browseKey }.filterNot { it.browseKey == item.browseKey }.take(24)
-    open fun indexedPages(doc: Document, canonical: String, first: List<String>): List<GalleryPage>? = null
-    abstract fun pageUrls(doc: Document, canonical: String): List<String>
+    open fun indexedPages(doc: AlbumDocument, canonical: String, first: List<String>): List<GalleryPage>? = null
+    abstract fun pageUrls(doc: AlbumDocument, canonical: String): List<String>
     abstract fun isPageUrl(url: String, identity: PhotoPageIdentity): Boolean
     fun album(url: String) = resolve(url) as? ResolvedLink.Gallery
 
@@ -50,10 +51,28 @@ internal abstract class AlbumRoutes(descriptor: SiteDescriptor, private val imag
         return descriptor.publicMediaUrl(img.baseUri(), raw)?.takeUnless(GalleryUrlUtils::isLikelyAdOrIconUrl)
     }
 
-    open fun images(doc: Document): List<String> =
-        doc.select(imageSelector).mapNotNull(::image).distinct().ifEmpty {
+    open fun validateHeading(heading: String, location: String) = Unit
+
+    private val imagesOnly = ImageExtractionSpec.DomImages(
+        containerSelectors = emptyList(), imageSelector = imageSelector, excludedContainerSelectors = emptyList(),
+    )
+
+    fun images(page: GalleryHttpPage): List<String> {
+        val mode = if (descriptor.id == SiteId.BUONDUA) 3 else 2
+        val parsed = page.rustImageNodes(imagesOnly, mode) ?: return images(page.document())
+        validateHeading(parsed.heading, page.location)
+        return parsed.nodes.mapNotNull { node ->
+            val raw = node.sources.firstOrNull { !GalleryUrlUtils.isLikelyAdOrIconUrl(it) }
+            descriptor.publicMediaUrl(page.location, raw)?.takeUnless(GalleryUrlUtils::isLikelyAdOrIconUrl)
+        }.distinct().ifEmpty { images(page.document()) }
+    }
+
+    fun images(doc: Document): List<String> {
+        validateHeading(doc.selectFirst("h1")?.text().orEmpty(), doc.location())
+        return doc.select(imageSelector).mapNotNull(::image).distinct().ifEmpty {
             throw SiteException.ParseError("图集分页没有可浏览的图片", descriptor.id)
         }
+    }
 
     fun checkedPages(count: Int, url: (Int) -> String): List<String> {
         if (count !in 1..WordPressPhotoEngine.MAX_CONTENT_PAGES) {
@@ -107,34 +126,35 @@ internal open class PagedAlbumSite(
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val url = linkResolver.requireFeedUrl(request)
-        val (doc, cached) = fetchGalleryDocument(http, descriptor, url)
+        val source = fetchGalleryPage(http, descriptor, url)
         val expected = linkResolver.resolve(url)
-        if (expected !is ResolvedLink.Feed || linkResolver.resolve(doc.location()) != expected) {
+        if (expected !is ResolvedLink.Feed || linkResolver.resolve(source.location) != expected) {
             throw SiteException.ParseError("图集列表跳转到其他分区、查询或页码，请重试", id)
         }
-        val items = linkResolver.items(doc).distinctBy { it.id }
-        if (items.isEmpty() && (request.query.isNullOrBlank() || !linkResolver.isEmptySearch(doc))) {
+        val doc = linkResolver.albumDocument(source, detail = false)
+        val items = doc.cards.distinctBy { it.id }
+        if (items.isEmpty() && request.query.isNullOrBlank()) {
             throw SiteException.ParseError("未找到作品列表", id)
         }
-        val last = linkResolver.lastPage(doc.select("a[href]").eachAttr("abs:href"), request)
-        return numberedFeedPage(items, request.page, last, request.query, cached)
+        val last = linkResolver.lastPage(doc.links, request)
+        return numberedFeedPage(items, request.page, last, request.query, source.fromCache)
     }
 
-    private suspend fun document(url: String, canonical: String, reload: Boolean): Document {
+    private suspend fun albumPage(url: String, canonical: String, reload: Boolean): GalleryHttpPage {
         if (linkResolver.album(url)?.canonicalUrl != canonical) throw SiteException.Unsupported("图集分页地址无效", id)
-        val (doc, _) = fetchGalleryDocument(http, descriptor, url, allowCache = !reload)
-        if (linkResolver.album(doc.location())?.canonicalUrl != canonical ||
-            (url != canonical && doc.location().substringBefore('#') == canonical)
+        val source = fetchGalleryPage(http, descriptor, url, allowCache = !reload)
+        if (linkResolver.album(source.location)?.canonicalUrl != canonical ||
+            (url != canonical && source.location.substringBefore('#') == canonical)
         ) {
             throw SiteException.ParseError("图集分页跳转到其他作品", id)
         }
-        return doc
+        return source
     }
 
     private suspend fun images(
         url: String, canonical: String, reload: Boolean, index: AlbumIndexes.AlbumIndex? = null,
     ): List<String> {
-        suspend fun load() = linkResolver.images(document(url, canonical, reload = reload))
+        suspend fun load() = linkResolver.images(albumPage(url, canonical, reload = reload))
         if (index != null) return index.images(url, reload) { load() }
         if (!reload) imageCache.get(url)?.let { return it }
         val lock = synchronized(pageLocks) { pageLocks.getOrPut(url) { Mutex() } }
@@ -150,21 +170,21 @@ internal open class PagedAlbumSite(
     override suspend fun loadGalleryDetail(url: String): GalleryDetail {
         val work = linkResolver.album(url) ?: throw SiteException.Unsupported("无效的图集链接", id)
         val canonical = work.canonicalUrl
-        val first = document(canonical, canonical, reload = false)
-        val title = first.selectFirst("h1, .page-header h2, .article-header h2")?.text().orEmpty().ifBlank { first.title() }
-        if (title.isBlank()) throw SiteException.ParseError("未找到图集标题", id)
-        val initial = linkResolver.images(first)
+        val first = linkResolver.albumDocument(albumPage(canonical, canonical, reload = false), detail = true)
+        val title = first.title
+        val initial = first.initial
         val indexed = linkResolver.indexedPages(first, canonical, initial)
         val pages = indexed ?: enumeratePages(linkResolver.pageUrls(first, canonical), initial, title)
         val extra = if (indexed != null) mapOf("albumBlockSize" to initial.size.toString()) else emptyMap()
-        val info = linkResolver.metadata(first)
+        val info = first.metadata
         val item = MediaItem(
             id, work.id, canonical, MediaKind.PHOTO, title, initial.first(),
             pageCount = pages.size, extra = extra, tags = info.tags, author = info.authors.firstOrNull(),
         )
         val detail = GalleryDetail(
             item, pageCount = pages.size, pages = pages, previewPageSize = initial.size,
-            tags = info.tags, authors = info.authors, related = linkResolver.related(first, item),
+            tags = info.tags, authors = info.authors,
+            related = first.cards.distinctBy { it.browseKey }.filterNot { it.browseKey == item.browseKey }.take(24),
         )
         indexes.indexFor(detail)
         return detail

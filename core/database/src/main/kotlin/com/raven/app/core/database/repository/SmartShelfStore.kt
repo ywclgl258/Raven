@@ -1,13 +1,19 @@
 package com.raven.app.core.database.repository
 
+import com.raven.app.core.database.Change
+import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.PrivateLibraryVisibility
+import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.SmartShelfDao
-import com.raven.app.core.database.dao.isSmartShelfVisibleForHiddenSites
+import com.raven.app.core.database.entity.SmartShelfEntity
 import com.raven.app.core.database.mapper.sanitized
 import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.mapper.toEntity
+import com.raven.app.core.database.read
+import com.raven.app.core.database.visibleSmartShelves
 import com.raven.app.core.database.withLibraryVisibility
+import com.raven.app.core.database.write
 import com.raven.app.core.model.SmartShelf
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
@@ -19,28 +25,29 @@ internal class SmartShelfStore(
     private val smartShelfDao: SmartShelfDao,
     private val privateLibrary: PrivateLibraryAccess?,
     private val clock: () -> Long,
+    private val transactionRunner: DatabaseTransactionRunner,
 ) {
     fun observeSmartShelves(): Flow<List<SmartShelf>> =
-        smartShelfDao.observeAll().withLibraryVisibility(privateLibrary) { rows, policy ->
-            rows.mapNotNull { row ->
-                row.toDomain().takeIf { shelf -> isSmartShelfVisible(shelf, policy) }
-            }
+        transactionRunner.read(Select.SmartShelves, native = { smartShelves(it) }) {
+            smartShelfDao.observeAll()
+        }.withLibraryVisibility(privateLibrary) { rows, policy ->
+            rows.visibleRows(policy).map { it.toDomain() }
         }
 
     fun observeSmartShelf(id: String): Flow<SmartShelf?> =
-        smartShelfDao.observeById(id).withLibraryVisibility(privateLibrary) { row, policy ->
-            row?.toDomain()?.takeIf { shelf -> isSmartShelfVisible(shelf, policy) }
+        transactionRunner.read(Select.SmartShelf, id, native = { observeSmartShelf(it) }) {
+            smartShelfDao.observeById(id)
+        }.withLibraryVisibility(privateLibrary) { row, policy ->
+            listOfNotNull(row).visibleRows(policy).singleOrNull()?.toDomain()
         }
 
-    internal fun isSmartShelfVisible(
-        shelf: SmartShelf,
-        policy: PrivateLibraryVisibility?,
-    ): Boolean {
-        if (policy == null) return true
-        if (policy.restoring) return false
-        if (policy.revealPrivate) return true
-        return isSmartShelfVisibleForHiddenSites(shelf, policy.hiddenSiteIds)
-    }
+    private fun List<SmartShelfEntity>.visibleRows(policy: PrivateLibraryVisibility?): List<SmartShelfEntity> =
+        when {
+            policy == null -> this
+            policy.restoring -> emptyList()
+            policy.revealPrivate -> this
+            else -> visibleSmartShelves(policy.hiddenSiteIds)
+        }
 
     suspend fun saveSmartShelf(smartShelf: SmartShelf): SmartShelf {
         val cleanName = smartShelf.name.trim()
@@ -53,11 +60,15 @@ internal class SmartShelfStore(
             createdAt = smartShelf.createdAt.takeIf { it > 0L } ?: clock(),
             filterSpec = smartShelf.filterSpec.sanitized(),
         )
-        smartShelfDao.upsert(prepared.toEntity())
+        val row = prepared.toEntity()
+        transactionRunner.write(
+            Change.SaveSmart, row.id, row.name, row.rule.name, row.mediaKindFilter?.name, row.siteIdFilter,
+            row.isPinned, row.createdAt, row.filterJson,
+        ) ?: smartShelfDao.upsert(row)
         return prepared
     }
 
     suspend fun deleteSmartShelf(id: String) {
-        smartShelfDao.deleteById(id)
+        transactionRunner.write(Change.DeleteSmart, id) ?: smartShelfDao.deleteById(id)
     }
 }

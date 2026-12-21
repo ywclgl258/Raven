@@ -15,12 +15,23 @@ internal fun WordPressPhotoRoutes.resolveFeedUrl(request: FeedRequest): String {
     val category = request.category?.trim().orEmpty()
     val section = request.section?.trim().orEmpty()
     return when (val scheme = config.routeScheme) {
-        is PhotoRouteScheme.WordPressPath ->
-            wordpressPathUrl(scheme, request, page, base, query, category, section)
-        is PhotoRouteScheme.QueryParamWithPathSearch ->
-            queryParamPathUrl(scheme, request, page, base, query, category, section)
+        is PhotoRouteScheme.WordPressPath -> request.rustGalleryUrl(200, base, section, category) {
+            text(scheme.searchQueryParam)
+            text(scheme.categoryQueryParam.orEmpty())
+            text(scheme.popularPath.orEmpty())
+            text(scheme.sectionPaths[category].orEmpty())
+            text(scheme.sectionPaths[section].orEmpty())
+            text(descriptor.sections.firstOrNull { it.id == section }?.category.orEmpty())
+        } ?: wordpressPathUrl(scheme, request, page, base, query, category, section)
+        is PhotoRouteScheme.QueryParamWithPathSearch -> request.rustGalleryUrl(201, base, section, category) {
+            text(scheme.pageQueryParam)
+            text(scheme.popularPath)
+            text(scheme.categoryPathPrefix)
+            text(scheme.searchPathPrefix)
+        } ?: queryParamPathUrl(scheme, request, page, base, query, category, section)
         is PhotoRouteScheme.GalleryEpicRoutes ->
-            galleryEpicUrl(request, page, base, query, category, section)
+            request.rustGalleryUrl(202, base, section, category)
+                ?: galleryEpicUrl(request, page, base, query, category, section)
     }
 }
 

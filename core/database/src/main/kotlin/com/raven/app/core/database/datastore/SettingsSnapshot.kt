@@ -39,14 +39,17 @@ internal fun mapSettingsSnapshot(prefs: Preferences, installState: RavenInstallS
         }
     }
 
+    val siteCounts = prefs[Keys.SITE_OPEN_COUNTS]
+    val sectionCounts = prefs[Keys.SECTION_OPEN_COUNTS]
+    val openCounts = nativeOpenCounts(siteCounts, sectionCounts)
     return AppSettings(
         activeSiteId = decodeSiteId(prefs[Keys.ACTIVE_SITE_ID]) ?: AppSettings.DEFAULT_ACTIVE_SITE_ID,
         startupDefaultSiteId = decodeSiteId(prefs[Keys.STARTUP_DEFAULT_SITE_ID]),
         pinnedSiteIds = decodeSiteIdList(prefs[Keys.PINNED_SITE_IDS]).distinct(),
         dynamicSiteSorting = prefs.getOrDefault(Keys.DYNAMIC_SITE_SORTING, AppSettings.DEFAULT_DYNAMIC_SITE_SORTING),
         crossSearchSiteIds = decodeSiteIdList(prefs[Keys.CROSS_SEARCH_SITE_IDS]).distinct(),
-        siteOpenCounts = decodeSiteOpenCounts(prefs[Keys.SITE_OPEN_COUNTS]),
-        sectionOpenCounts = decodeSectionOpenCounts(prefs[Keys.SECTION_OPEN_COUNTS]),
+        siteOpenCounts = openCounts?.sites ?: decodeSiteOpenCounts(siteCounts),
+        sectionOpenCounts = openCounts?.sections ?: decodeSectionOpenCounts(sectionCounts),
         siteLanguages = languages,
         siteExploreFilters = exploreFilters,
         translateTags = prefs.getOrDefault(Keys.TRANSLATE_TAGS, true),

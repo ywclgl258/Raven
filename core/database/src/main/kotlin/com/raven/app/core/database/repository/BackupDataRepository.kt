@@ -37,17 +37,17 @@ class BackupDataRepository(
     private val settingsDataStore: SettingsDataStore,
     private val transactionRunner: DatabaseTransactionRunner,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val backupRestoreJournalDao: BackupRestoreJournalDao? = null,
+    backupRestoreJournalDao: BackupRestoreJournalDao? = null,
     private val tagDictionaryRepository: TagDictionaryRepository? = null,
     private val privateLibrary: PrivateLibraryAccess? = null,
 ) {
     private val backupMutex = Mutex()
 
-    private val snapshotReader = BackupSnapshotReader(daos)
+    private val snapshotReader = BackupSnapshotReader(daos, transactionRunner)
 
-    private val payloadWriter = BackupPayloadWriter(daos)
+    private val payloadWriter = BackupPayloadWriter(daos, transactionRunner)
 
-    private val journalStore = BackupRestoreJournalStore(backupRestoreJournalDao)
+    private val journalStore = BackupRestoreJournalStore(backupRestoreJournalDao, transactionRunner)
 
     fun summarize(payload: RavenBackupPayload): BackupSummary = BackupMerger.summarize(payload)
 
@@ -134,7 +134,7 @@ class BackupDataRepository(
                 portableSettings = portableSettings,
             )
             val combined = BackupMerger.merge(local = local, incoming = incoming, now = now)
-            payloadWriter.writePayloadToDatabase(combined)
+            payloadWriter.writePayloadToDatabase(combined, local.favorites)
             combined to journalStore.writeRestoreJournal(combined, now)
         }
 
@@ -146,7 +146,7 @@ class BackupDataRepository(
     suspend fun recoverPendingSettings(): Boolean = backupMutex.withLock { recoverPendingSettingsLocked() }
 
     private suspend fun recoverPendingSettingsLocked(): Boolean {
-        val journal = backupRestoreJournalDao?.get() ?: return false
+        val journal = journalStore.pending() ?: return false
         val replay = suspend { completeRestore(journal.restoreId) { journalStore.toSettingsSnapshot(journal) } }
         privateLibrary?.duringRestore(replay) ?: replay()
         return true
@@ -162,7 +162,7 @@ class BackupDataRepository(
             settingsDataStore.commitBackupSettings(restoreId, snapshot)
             settingsCommitted = true
             tagDictionaryRepository?.hydrateCustomLayer()
-            if (restoreId != null) backupRestoreJournalDao?.clear(restoreId)
+            if (restoreId != null) journalStore.clear(restoreId)
         } catch (ce: CancellationException) {
             throw ce
         } catch (failure: Exception) {

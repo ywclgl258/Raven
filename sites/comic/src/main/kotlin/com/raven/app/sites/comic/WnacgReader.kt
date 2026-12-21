@@ -1,22 +1,25 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.JsExtractor
 import kotlinx.serialization.SerializationException
-import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
 
 internal suspend fun WnacgSitePlugin.loadGalleryImageUrls(
     canonical: String,
     forceReload: Boolean,
-    detail: Document? = null,
+    slides: Boolean? = null,
 ): List<String> {
-    val doc = detail ?: Jsoup.parse(fetchDesktopHtml(canonical, allowCache = !forceReload), canonical)
-    val aid = extractGalleryId(canonical)
-    val useSlides = doc.select("a[href*=photos-slide-aid-]").any {
-        canonicalGalleryUrl(it.absUrl("href")) == canonical
-    }
+    val chapter = WN_CHAPTER.matchEntire(canonical)
+    val aid = chapter?.groupValues?.get(1) ?: extractGalleryId(canonical)
+    val useSlides = slides ?: if (chapter != null) {
+        val parent = "${descriptor.baseUrl}/photos-index-aid-${chapter.groupValues[2]}.html"
+        if (readMetadata(fetchDesktopHtml(parent, allowCache = !forceReload), parent).chapters.none { it.url == canonical }) {
+            throw SiteException.ParseError("WNACG 章节与当前作品不匹配", SiteId.WNACG)
+        }
+        true
+    } else readMetadata(fetchDesktopHtml(canonical, allowCache = !forceReload), canonical).useSlides
     val route = if (useSlides) "item" else "gallery"
     val readerUrl = "${descriptor.baseUrl}/photos-$route-aid-$aid.html"
     val body = fetchDesktopHtml(readerUrl, allowCache = !forceReload)
@@ -33,7 +36,13 @@ internal suspend fun WnacgSitePlugin.loadGalleryImageUrls(
     }
 }
 
+internal fun nativeSlideImageUrls(body: String): List<String>? =
+    RustParsers.parseText(370, body) {
+        buildList<String> { while (hasRemaining()) add(text()) }
+    }
+
 private fun WnacgSitePlugin.slideImageUrls(body: String): List<String> {
+    nativeSlideImageUrls(body)?.let { return it }
     val payload = JsExtractor.extractBraceObject(body, "mReader.initData(")
         ?: throw SiteException.ParseError("WNACG 未返回阅读数据", SiteId.WNACG)
     // Other fields in initData can be JavaScript expressions. Only page_url is JSON.
@@ -48,7 +57,13 @@ private fun WnacgSitePlugin.slideImageUrls(body: String): List<String> {
     }
 }
 
+internal fun nativeLegacyImageUrls(body: String): List<String>? =
+    RustParsers.parseText(324, body) {
+        buildList<String> { while (hasRemaining()) add(text()) }
+    }
+
 private fun WnacgSitePlugin.legacyImageUrls(body: String): List<String> {
+    nativeLegacyImageUrls(body)?.let { return it }
     val unpackedScript = unpackDocumentWriteln(body) ?: body
     val arrayLiteral = extractImgListArray(unpackedScript)
         ?: throw SiteException.ParseError("WNACG 未返回可识别的图页列表", siteId = SiteId.WNACG)

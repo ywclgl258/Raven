@@ -67,13 +67,11 @@ class RelamanhuaSitePlugin @JvmOverloads constructor(
         clockMs = clockMs,
     )
 
-    internal val copySearch = CopyHotSearchFlow(
-        pageSize = PAGE_SIZE,
-        api = { path, params -> api(path, params) },
-        parseList = { array -> parseSummaryList(array) },
-    )
-
     override val descriptor: SiteDescriptor = DESCRIPTOR
+    internal val apiTransport = CopyApiTransport(httpClient, sessionStore, json, descriptor.displayName, descriptor.id)
+    internal val catalog = CopyCatalogFeedRequests(descriptor, ::api) { path, query ->
+        apiDecoded(path, query) { it.feed(descriptor) }
+    }
 
     override val hostRouter: HostRouter = apiRouter
 
@@ -122,7 +120,6 @@ class RelamanhuaSitePlugin @JvmOverloads constructor(
         const val API_BASE: String = "https://mapi.hotmangasg.com/api/v3"
         internal const val WEB_COMIC_PREFIX = "/v2h5/details/comic"
 
-        internal const val PAGE_SIZE = 30
         internal const val MAX_HOST_ATTEMPTS = 4
         private const val DETAIL_CACHE_TTL_MS = 5 * 60 * 1_000L
         private const val CHAPTER_CACHE_TTL_MS = 30 * 60 * 1_000L

@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.CommentTargets
@@ -10,15 +11,37 @@ import com.raven.app.core.sitespi.WorkCommentSource
 import com.raven.app.core.sitespi.pageUriOrNull
 import kotlinx.serialization.json.JsonObject
 
+internal class NhentaiDiscussion(val page: WorkCommentPage) : NhentaiResponse
+
 internal fun NhentaiSitePlugin.galleryComments() = WorkCommentSource { url, offset ->
     val work = descriptor.pageUriOrNull(url)?.let { linkResolver.resolve(url) as? ResolvedLink.Gallery }
     val gallery = work?.id?.toLongOrNull()?.takeIf { it > 0 }
         ?: throw SiteException.Unsupported("无法识别 nhentai 评论所属画廊", id)
     // The API owns the page size. Keep the cursor as a zero-based page index.
     require(offset in 0 until NhentaiSitePlugin.MAX_PAGE)
-    val page = offset + 1
-    val root = fetchJson("${descriptor.baseUrl}/api/v2/galleries/$gallery/comments?page=$page", forceRefresh = true)
-        .asObjectOrThrow("nhentai 评论响应格式异常")
+    fetchCommentPage(gallery, offset + 1).page
+}
+
+internal fun NhentaiSitePlugin.decodeCommentPage(body: String, gallery: Long, page: Int): WorkCommentPage {
+    RustParsers.request(394, {
+        long(gallery)
+        int(page)
+        text(body)
+    }) {
+        val next = int().takeIf { it > 0 }
+        val total = int().takeIf { it >= 0 }
+        val comments = buildList<CommentItem> {
+            while (hasRemaining()) {
+                val key = long().also { require(it > 0) }.toString()
+                val name = text()
+                val message = text()
+                val date = long().takeIf { it in 1..253402300799L }?.let(::formatEpochSecondsDate).orEmpty()
+                add(CommentItem(key, name, message, date))
+            }
+        }
+        WorkCommentPage(comments, next, total, CommentTargets(gallery.toString(), comments.associate { it.id to 0 }))
+    }?.let { return it }
+    val root = parseApiJson(body).asObjectOrThrow("nhentai 评论响应格式异常")
     val rows = root["result"]?.asArrayOrNull() ?: throw SiteException.ParseError("nhentai 未返回评论列表", id)
     val pages = root.intOrZero("num_pages")
     val total = root.longOrNull("total")?.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt()
@@ -30,7 +53,7 @@ internal fun NhentaiSitePlugin.galleryComments() = WorkCommentSource { url, offs
     if (comments.isEmpty() && (rows.isNotEmpty() || (page == 1 && (total ?: 0) > 0))) {
         throw SiteException.ParseError("nhentai 未返回可识别的评论", id)
     }
-    WorkCommentPage(
+    return WorkCommentPage(
         comments, page.takeIf { it < pages && rows.isNotEmpty() }, total,
         CommentTargets(gallery.toString(), comments.associate { it.id to 0 }),
     )

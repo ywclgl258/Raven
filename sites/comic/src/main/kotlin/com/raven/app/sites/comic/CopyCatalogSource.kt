@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.AdvancedFilterField
@@ -19,11 +20,10 @@ import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.copyAccountSections
-import com.raven.app.core.sitespi.progressiveHomeFeed
 import com.raven.app.core.sitespi.safeArray
 import com.raven.app.core.sitespi.safeObject
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.last
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -33,11 +33,14 @@ internal class CopyCatalogSource(
 
     private val descriptor: SiteDescriptor,
     clockMs: () -> Long,
-    private val apiCopyOrHot: suspend (String, List<Pair<String, String>>) -> JsonObject,
+    apiCopyOrHot: suspend (String, List<Pair<String, String>>) -> JsonObject,
+    feed: CopyFeedRequest,
+    legacyFeed: CopyFeedRequest,
+    private val home: suspend () -> CopyHomeRows,
 ) : FeedSource, SearchSource, SeriesSource {
     override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ZH_HANS)
 
-    private val feeds = CopyCatalogFeedRequests(descriptor, apiCopyOrHot)
+    private val feeds = CopyCatalogFeedRequests(descriptor, apiCopyOrHot, legacyFeed, feed)
     private val detailApi = CopyCatalogDetailApi(descriptor, clockMs, apiCopyOrHot)
 
     override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
@@ -45,68 +48,67 @@ internal class CopyCatalogSource(
     override fun homeUpdates(
         language: ComicLanguage,
         mediaKind: com.raven.app.core.model.MediaKind?,
-    ): Flow<HomeFeed> {
-        val latestRequest = FeedRequest(siteId = SiteId.MANGACOPY, section = "latest", sort = FeedSort.NEWEST)
-        return progressiveHomeFeed(
-            concurrent = true,
-            loadPrimary = { loadFeed(latestRequest) },
-            loadSecondary = {
-                runCatching { apiCopyOrHot("h5/homeIndex2", listOf("platform" to "3")) }
-                    .onFailure { if (it is CancellationException) throw it }
-                    .getOrNull()
-            },
-            assemble = { primary, homeData ->
-                if (homeData == null) {
-                    HomeFeed(
-                        siteId = SiteId.MANGACOPY,
-                        primaryFeedPage = primary,
-                        primaryFeedRequest = latestRequest,
-                    )
-                } else {
-                    val banners = homeData.safeArray("banners").orEmpty().mapNotNull { el ->
-                        val obj = el as? JsonObject ?: return@mapNotNull null
-                        val comic = obj.safeObject("comic") ?: return@mapNotNull null
-                        CopyHotApiSupport.parseComicSummary(comic, SiteId.MANGACOPY, descriptor.baseUrl)
-                    }
-                    val recs = parseCopySummaryList(homeList(homeData, "recComics"), descriptor)
-                    val rankDay = parseCopySummaryList(homeList(homeData, "rankDayComics"), descriptor)
-                    val newest = parseCopySummaryList(homeList(homeData, "newComics"), descriptor)
-                    val finished = parseCopySummaryList(homeList(homeData, "finishComics"), descriptor)
-
-                    val sections = buildList {
-                        fun addShelf(id: String, title: String, items: List<MediaItem>, isRanked: Boolean = false) {
-                            if (items.isEmpty()) return
-                            val request = latestRequest.takeIf { it.section == id }
-                                ?: FeedRequest(siteId = SiteId.MANGACOPY, section = id)
-                            add(
-                                FeedSection(
-                                    id = id, title = title, items = items, seeAllRequest = request, isRanked = isRanked,
-                                    subtitle = if (isRanked) "查看全部为男频榜" else "",
-                                ),
-                            )
-                        }
-                        addShelf("recs", "推荐漫画", recs)
-                        addShelf("rank_day", "日榜热门", rankDay, isRanked = true)
-                        addShelf("latest", "最近更新", newest)
-                        addShelf("finish", "已完结", finished)
-                    }
-                    HomeFeed(
-                        siteId = SiteId.MANGACOPY,
-                        heroItems = banners.ifEmpty { recs.take(6) },
-                        sections = sections,
-                        primaryFeedPage = primary,
-                        primaryFeedRequest = latestRequest,
-                    )
-                }
-            },
+    ): Flow<HomeFeed> = flow {
+        val latest = FeedRequest(siteId = SiteId.MANGACOPY, section = "latest", sort = FeedSort.NEWEST)
+        val homeData = try {
+            home()
+        } catch (error: SiteException) {
+            if (!error.canUseLegacyCatalog()) throw error
+            RavenLog.w("Mangacopy", "首页接口不可用，尝试漫画列表 (${error.javaClass.simpleName})")
+            val fallback = feeds.legacyLatest(original = error)
+            if (fallback.items.isEmpty()) throw error
+            emit(HomeFeed(siteId = descriptor.id, primaryFeedPage = fallback, primaryFeedRequest = latest))
+            return@flow
+        }
+        val (banners, recs, rankDay, newest, finished) = homeData
+        val sections = buildList {
+            fun addShelf(id: String, title: String, items: List<MediaItem>, isRanked: Boolean = false) {
+                if (items.isEmpty()) return
+                val request = latest.takeIf { it.section == id } ?: FeedRequest(siteId = descriptor.id, section = id)
+                add(
+                    FeedSection(
+                        id = id, title = title, items = items, seeAllRequest = request, isRanked = isRanked,
+                        subtitle = if (isRanked) "查看全部为男频榜" else "",
+                    ),
+                )
+            }
+            addShelf("recs", "推荐漫画", recs)
+            addShelf("rank_day", "日榜热门", rankDay, isRanked = true)
+            addShelf("latest", "最近更新", newest)
+            addShelf("finish", "已完结", finished)
+        }
+        val content = HomeFeed(
+            siteId = descriptor.id, heroItems = banners.ifEmpty { recs.take(6) }, sections = sections,
         )
+        if (newest.isNotEmpty()) {
+            val preview = FeedPage(
+                items = newest, title = "最近更新", nextPage = 2, hasMore = true,
+                nextCursor = "update/newest:${homeData.newestCount}",
+            )
+            emit(content.copy(primaryFeedPage = preview, primaryFeedRequest = latest))
+            return@flow
+        }
+
+        val hasShelves = banners.isNotEmpty() || sections.isNotEmpty()
+        if (hasShelves) emit(content)
+        val fallback = try {
+            feeds.legacyLatest()
+        } catch (error: SiteException) {
+            if (!hasShelves || !error.canUseLegacyCatalog()) throw error
+            RavenLog.w("Mangacopy", "旧版首页的漫画列表加载失败 (${error.javaClass.simpleName})")
+            return@flow
+        }
+        if (fallback.items.isNotEmpty()) {
+            emit(content.copy(primaryFeedPage = fallback, primaryFeedRequest = latest))
+        } else if (!hasShelves) {
+            throw SiteException.ParseError("拷贝漫画首页结构不可识别", siteId = descriptor.id)
+        }
     }
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
-        val page = request.page.coerceAtLeast(1)
         val query = request.query?.trim().orEmpty()
         if (query.isNotEmpty()) {
-            return feeds.searchComics(query, page, request.scope, request.sort)
+            return feeds.search(request)
         }
         val section = request.section?.trim()?.lowercase().orEmpty()
         if (section == "chapters") {
@@ -115,38 +117,7 @@ internal class CopyCatalogSource(
             return detailApi.loadChapterFeed(pathWord)
         }
 
-        return when (section) {
-            "recs" -> feeds.loadRecsFeed(page)
-            in copyHotRankTitles -> feeds.loadRankFeed(section, page)
-            "finish" -> feeds.loadComicsFeed(
-                page = page,
-                ordering = if (request.sort == FeedSort.POPULAR) "-popular" else "-datetime_updated",
-                theme = CopyHotApiSupport.resolveThemeSlug(request.category ?: request.advancedFilters.category),
-                top = "finish",
-                title = "已完结",
-            )
-            else -> {
-                val theme = section.removePrefix("theme_").takeIf { section.startsWith("theme_") }
-                    ?: CopyHotApiSupport.resolveThemeSlug(request.category ?: request.advancedFilters.category)
-                val ordering = if (section == "popular" || request.sort == FeedSort.POPULAR) {
-                    "-popular"
-                } else {
-                    "-datetime_updated"
-                }
-                val title = when {
-                    theme != null -> CopyHotApiSupport.THEMES.firstOrNull { it.first == theme }?.second ?: theme
-                    ordering == "-popular" -> "人气"
-                    else -> "最近更新"
-                }
-                feeds.loadComicsFeed(
-                    page = page,
-                    ordering = ordering,
-                    theme = theme,
-                    top = null,
-                    title = title,
-                )
-            }
-        }
+        return feeds.browse(request)
     }
 
     override fun supportedSorts(request: FeedRequest): List<FeedSort> = when {
@@ -160,19 +131,7 @@ internal class CopyCatalogSource(
         return detailApi.loadChapterFeed(seriesId.trim(), forceRefresh = true).items
     }
 
-    override suspend fun search(request: FeedRequest): FeedPage {
-        val query = request.query?.trim().orEmpty()
-        val page = request.page.coerceAtLeast(1)
-        if (query.isEmpty()) {
-            // 空关键词 + 分类筛选：路由到题材列表 `/api/v3/comics?theme=`，让 CATEGORY 过滤真正生效。
-            val theme = CopyHotApiSupport.resolveThemeSlug(request.category ?: request.advancedFilters.category)
-                ?: throw SiteException.ParseError("拷贝漫画搜索关键词不能为空", siteId = SiteId.MANGACOPY)
-            val ordering = if (request.sort == FeedSort.POPULAR) "-popular" else "-datetime_updated"
-            val title = CopyHotApiSupport.THEMES.firstOrNull { it.first == theme }?.second ?: theme
-            return feeds.loadComicsFeed(page, ordering, theme, top = null, title = title)
-        }
-        return feeds.searchComics(query, page, request.scope, request.sort)
-    }
+    override suspend fun search(request: FeedRequest): FeedPage = feeds.search(request)
 
     override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR)
 

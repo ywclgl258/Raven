@@ -13,10 +13,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/**
- * Chapter progress + reading-history persistence. Kept out of [NovelReaderViewModel] so the
- * ViewModel stays under the 250-line budget; throttling and latest-position tracking live here.
- */
+/** Tracks the latest chapter position and throttles reading-history writes. */
 internal class NovelReaderProgressDelegate(
     private val scope: CoroutineScope,
     private val dispatchers: AppDispatchers,

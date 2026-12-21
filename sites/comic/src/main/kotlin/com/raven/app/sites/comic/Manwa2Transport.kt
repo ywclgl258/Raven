@@ -11,11 +11,11 @@ import kotlinx.serialization.json.jsonObject
 import com.raven.app.core.sitespi.safeString
 import com.raven.app.core.sitespi.safeInt
 
-internal suspend fun Manwa2SitePlugin.fetchApiData(
+internal suspend fun Manwa2SitePlugin.fetchApiBody(
     url: String,
     host: String,
     allowCache: Boolean = true,
-): JsonElement {
+): String {
     val response = try {
         httpClient.getText(
             url = url,
@@ -36,7 +36,11 @@ internal suspend fun Manwa2SitePlugin.fetchApiData(
         )
     }
     response.throwIfNotSuccessful(SiteId.MANWA2, descriptor.displayName)
-    val root = runCatching { json.parseToJsonElement(response.bodyText()).jsonObject }.getOrNull()
+    return response.bodyText()
+}
+
+internal fun Manwa2SitePlugin.parseApiData(body: String): JsonElement {
+    val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
         ?: throw SiteException.ParseError("漫蛙2接口响应格式异常", siteId = SiteId.MANWA2)
     val code = root.safeInt("code") ?: 200
     if (code != 200) {

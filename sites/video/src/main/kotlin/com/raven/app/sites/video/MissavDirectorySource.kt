@@ -7,6 +7,7 @@ import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HostRouter
 import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.filterDirectory
 import org.jsoup.Jsoup
 
 /**
@@ -43,8 +44,15 @@ internal class MissavDirectorySource(
             recognizesPage = { body -> body.contains(segment, ignoreCase = true) },
         )
         val assetOrigin = VideoSiteSupport.hostOrigin(response.finalUrl, baseUrl)
+        val entries = PublicVideoDirectory.Missav.parse(html, assetOrigin, kind, segment)
+            ?: parseDirectory(html, assetOrigin, kind, segment)
+        return entries.filterDirectory(query)
+    }
+
+    private fun parseDirectory(html: String, assetOrigin: String, kind: SearchScope, segment: String): List<DirectoryEntry> {
+        val baseUrl = MissavSitePlugin.BASE_URL
         val doc = Jsoup.parse(html, assetOrigin)
-        val entries = doc.select("a[href*=$segment]").mapNotNull { a ->
+        return doc.select("a[href*=$segment]").mapNotNull { a ->
             val rawHref = a.attr("href")
             val rawSlug = rawHref.substringAfter(segment).substringBefore('?').substringBefore('#').trimEnd('/')
             if (rawSlug.isBlank() || rawSlug == "ranking" || rawSlug.contains('/')) return@mapNotNull null
@@ -69,12 +77,6 @@ internal class MissavDirectorySource(
                 itemCount = VideoSiteSupport.parseCount(countText)?.toInt(),
             )
         }.distinctBy { it.id }
-        val q = query?.trim().orEmpty()
-        return if (q.isEmpty()) {
-            entries
-        } else {
-            entries.filter { it.title.contains(q, ignoreCase = true) || it.id.contains(q, ignoreCase = true) }
-        }
     }
 
     override fun directorySections() = MissavSitePlugin.DESCRIPTOR.sections.filter { it.isDirectory }

@@ -1,5 +1,7 @@
 package com.raven.app.core.media.novel
 
+import com.raven.app.core.common.RustParsers
+
 /**
  * Splits decoded TXT into chapters. Recognizes common Chinese headings (`第X章/卷/回/节/集`,
  * `Chapter N`, `序章/楔子/番外/后记`). When nothing matches — or matches are too sparse — it falls
@@ -14,7 +16,33 @@ object TxtNovelParser {
     )
     private val BLANK_LINE = Regex("\\n\\s*\\n")
 
+    internal fun parseBytes(bytes: ByteArray, fallbackTitle: String): NovelImportBook =
+        RustParsers.binary(340, bytes) { readBook(fallbackTitle) }
+            ?: parse(NovelTextDecoding.decode(bytes), fallbackTitle)
+
+    private fun RustParsers.Frame.readBook(fallbackTitle: String): NovelImportBook {
+        val title = text().ifEmpty { fallbackTitle }
+        val chapters = buildList {
+            while (hasRemaining()) {
+                require(size < NovelImportLimits.MAX_CHAPTERS)
+                val heading = text()
+                val count = int()
+                require(heading.length <= 80 && count > 0)
+                val paragraphs = buildList {
+                    repeat(count) {
+                        val line = text()
+                        require(line.length in 1..NovelImportLimits.MAX_PARAGRAPH_CHARS)
+                        add(line)
+                    }
+                }
+                add(NovelImportChapter(id = "txt-$size", title = heading, paragraphs = paragraphs))
+            }
+        }
+        return NovelImportBook(title = title, chapters = chapters)
+    }
+
     fun parse(raw: String, fallbackTitle: String = "本地小说"): NovelImportBook {
+        RustParsers.parseText(342, raw) { readBook(fallbackTitle) }?.let { return it }
         val normalized = raw.replace("\r\n", "\n").replace('\r', '\n').trim()
         require(normalized.isNotEmpty()) { "TXT 文件为空" }
         val title = normalized.lineSequence().firstOrNull { it.isNotBlank() }

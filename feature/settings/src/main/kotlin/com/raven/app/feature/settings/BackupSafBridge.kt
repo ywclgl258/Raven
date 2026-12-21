@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.net.toUri
 import com.raven.app.core.common.AppDispatchers
-import java.io.ByteArrayOutputStream
+import com.raven.app.core.common.ResponseStreams
 import java.io.IOException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** Storage Access Framework I/O behind URI strings so the backup ViewModel can run in JVM tests. */
@@ -36,18 +38,11 @@ class AndroidBackupSafBridge(
         val resolver = context.applicationContext.contentResolver
         val input = resolver.openInputStream(uri)
             ?: throw IOException("无法读取所选备份文件")
+        val jobContext = currentCoroutineContext()
         input.use { stream ->
-            val out = ByteArrayOutputStream()
-            val buffer = ByteArray(16 * 1024)
-            while (true) {
-                val read = stream.read(buffer)
-                if (read < 0) break
-                if (out.size() + read > maxBytes) {
-                    throw IOException("备份文件超过最大体积上限，已停止读取")
-                }
-                out.write(buffer, 0, read)
+            ResponseStreams.readBounded(stream, maxBytes, "备份文件超过最大体积上限，已停止读取") {
+                jobContext.ensureActive()
             }
-            out.toByteArray()
         }
     }
 

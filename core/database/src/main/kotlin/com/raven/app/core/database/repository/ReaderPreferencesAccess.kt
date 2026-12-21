@@ -1,9 +1,14 @@
 package com.raven.app.core.database.repository
 
+import com.raven.app.core.database.Change
+import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.ReaderPreferencesDao
 import com.raven.app.core.database.entity.ReaderPreferencesEntity
 import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.mapper.toEntity
+import com.raven.app.core.database.read
+import com.raven.app.core.database.write
 import com.raven.app.core.model.ReaderPreferences
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.flow.Flow
@@ -13,21 +18,27 @@ import kotlinx.coroutines.flow.map
 /** Room-backed global `"*"`, per-site, and per-book [ReaderPreferences] access. */
 internal class ReaderPreferencesAccess(
     private val readerPreferencesDao: ReaderPreferencesDao,
+    private val transactionRunner: DatabaseTransactionRunner? = null,
 ) {
+    private fun observe(siteId: String, mediaId: String) =
+        transactionRunner.read(Select.Reader, siteId, mediaId, native = { observeReader(it) }) {
+            readerPreferencesDao.observe(siteId, mediaId)
+        }
+
     fun observeGlobalReaderPreferences(): Flow<ReaderPreferences> =
-        readerPreferencesDao.observe(
+        observe(
             ReaderPreferencesEntity.GLOBAL_SITE_ID,
             ReaderPreferencesEntity.SITE_DEFAULT_MEDIA_ID,
         ).map { it?.toDomain() ?: ReaderPreferences() }
 
     fun observeSiteReaderPreferences(siteId: SiteId): Flow<ReaderPreferences?> =
-        readerPreferencesDao.observe(
+        observe(
             siteId.value,
             ReaderPreferencesEntity.SITE_DEFAULT_MEDIA_ID,
         ).map { it?.toDomain() }
 
     fun observeBookReaderPreferences(siteId: SiteId, mediaId: String): Flow<ReaderPreferences?> =
-        readerPreferencesDao.observe(siteId.value, mediaId).map { it?.toDomain() }
+        observe(siteId.value, mediaId).map { it?.toDomain() }
 
     /**
      * Resolves effective reader preferences for `(siteId, mediaId)`:
@@ -37,16 +48,27 @@ internal class ReaderPreferencesAccess(
         siteId: SiteId,
         mediaId: String,
     ): Flow<ReaderPreferences> =
-        combine(
-            observeBookReaderPreferences(siteId, mediaId),
-            observeSiteReaderPreferences(siteId),
-            observeGlobalReaderPreferences(),
-        ) { bookOverride, siteOverride, globalDefault ->
-            bookOverride ?: siteOverride?.copy(mediaId = mediaId) ?: globalDefault.copy(siteId = siteId, mediaId = mediaId)
+        transactionRunner.read(
+            Select.EffectiveReader, siteId.value, mediaId, siteId.value,
+            native = { query ->
+                observeReader(query).map { row ->
+                    (row?.toDomain() ?: ReaderPreferences()).copy(siteId = siteId, mediaId = mediaId)
+                }
+            },
+        ) {
+            combine(
+                observeBookReaderPreferences(siteId, mediaId),
+                observeSiteReaderPreferences(siteId),
+                observeGlobalReaderPreferences(),
+            ) { bookOverride, siteOverride, globalDefault ->
+                bookOverride ?: siteOverride?.copy(mediaId = mediaId) ?: globalDefault.copy(siteId = siteId, mediaId = mediaId)
+            }
         }
 
     suspend fun getEffectiveReaderPreferences(siteId: SiteId, mediaId: String): ReaderPreferences {
-        val row = readerPreferencesDao.getEffective(siteId.value, mediaId)
+        val row = transactionRunner.read(
+            Select.EffectiveReader, siteId.value, mediaId, siteId.value, native = { reader(it) },
+        ) { readerPreferencesDao.getEffective(siteId.value, mediaId) }
         val preferences = row?.toDomain() ?: ReaderPreferences()
         return if (row?.siteId == siteId.value && row.mediaId == mediaId) {
             preferences
@@ -56,17 +78,15 @@ internal class ReaderPreferencesAccess(
     }
 
     suspend fun saveReaderPreferences(preferences: ReaderPreferences) {
-        readerPreferencesDao.upsert(preferences.toEntity())
+        val row = preferences.toEntity()
+        transactionRunner.write(Change.SaveReader, *row.arguments()) ?: readerPreferencesDao.upsert(row)
     }
 
     suspend fun resetBookReaderPreferences(siteId: SiteId, mediaId: String) {
-        readerPreferencesDao.delete(siteId.value, mediaId)
+        transactionRunner.write(Change.DeleteReader, siteId.value, mediaId) ?: readerPreferencesDao.delete(siteId.value, mediaId)
     }
 
     suspend fun resetSiteReaderPreferences(siteId: SiteId) {
-        readerPreferencesDao.delete(
-            siteId.value,
-            ReaderPreferencesEntity.SITE_DEFAULT_MEDIA_ID,
-        )
+        resetBookReaderPreferences(siteId, ReaderPreferencesEntity.SITE_DEFAULT_MEDIA_ID)
     }
 }

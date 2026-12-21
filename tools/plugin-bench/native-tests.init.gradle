@@ -1,0 +1,83 @@
+// Opt-in desktop JNI regression run. The normal Gradle Test tasks still exercise Kotlin fallback.
+// A library instrumentation APK does not share the host's classloader or lib directory.
+// Only the explicitly instrumented ARM64 database and media tests use the matching host binary.
+gradle.beforeProject { target ->
+    if (!(target.path in [':core:database', ':core:media']) || target.findProperty('raven.rustPlugins') != 'true' ||
+            target.findProperty('raven.testInstalledBase') != 'true') return
+    target.pluginManager.withPlugin('com.android.library') {
+        target.androidComponents.finalizeDsl { android ->
+            def lib = target.rootProject.project(':app').layout.buildDirectory.dir('generated/rust/jniLibs')
+            android.sourceSets.getByName('androidTest').jniLibs.directories.add(lib.get().asFile.absolutePath)
+        }
+        target.tasks.matching { it.name == 'mergeDebugAndroidTestJniLibFolders' }.configureEach {
+            dependsOn ':app:buildRustPlugins'
+        }
+    }
+}
+
+gradle.projectsEvaluated {
+    def root = gradle.rootProject
+    if (root.findProject(':tools:site-canary') == null) return
+    def crate = root.file('rust/raven-parsers')
+    def offline = gradle.startParameter.offline
+    def build = root.tasks.register('buildRustHost', Exec) {
+        workingDir crate
+        commandLine 'cargo', 'build', '--locked'
+        if (root.hasProperty('raven.nativeAudit') || root.hasProperty('raven.nativeCoverage')) {
+            args '--features', 'device-metrics'
+        }
+        if (offline) args '--offline'
+    }
+    def canary = root.project(':tools:site-canary')
+    canary.tasks.register('nativePublicAudit', JavaExec) {
+        def names = root.findProperty('raven.nativeAudit')
+        def port = root.findProperty('raven.nativeAuditProxyPort')
+        if (port) systemProperty 'raven.nativeAuditProxyPort', port
+        dependsOn build, canary.tasks.named('testClasses')
+        classpath = canary.sourceSets.test.runtimeClasspath
+        mainClass.set('com.raven.app.tools.sitecanary.NativePublicAudit')
+        systemProperty 'java.library.path', new File(crate, 'target/debug').absolutePath
+        doFirst {
+            if (!names) throw new GradleException('Select sites explicitly with -Praven.nativeAudit')
+            args names, canary.layout.buildDirectory.file('native-tests/public-audit.txt').get().asFile
+        }
+    }
+    def suite = root.tasks.register('nativeRegression')
+    def modules = [':core:common', ':core:site-spi', ':sites:video', ':sites:comic',
+                   ':sites:audio', ':sites:gallery', ':sites:novel', ':core:database', ':core:media', ':core:network',
+                   ':feature:browse', ':feature:settings', ':feature:library', ':feature:reader']
+    def filters = [
+        ':core:network': '.*',
+        ':core:database': '.*',
+        ':core:media': '.*',
+        ':feature:reader': '.*(GalleryCandidates|FrozenSiteSimilarDiscovery|GalleryDetailFastReload|ReaderWave3Upgrades)Test',
+        ':feature:settings': '.*(EhTagTranslationSyncer|WebDavSyncClient|RavenUpdater|LanMediaPackageValidation|LanMediaResume)Test',
+        ':feature:library': '.*(ProfileViewModel|DownloadsViewModel|DownloadsTagSnapshot)Test',
+        ':feature:browse': '.*(SearchResultIsolation|SingleSiteSearchCancellation|SearchUiStateFactory|BrowseMapping|WaveBBatch1BFixes|ExploreRecommendationRanking|ExploreInterests|BrowseRefinement)Test'
+    ]
+    modules.each { path ->
+        def target = root.project(path)
+        def tests = target.tasks.named(filters.containsKey(path) ? 'testDebugUnitTest' : 'test', Test)
+        def run = target.tasks.register('nativeRegression', JavaExec) {
+            def task = tests.get()
+            dependsOn build, task.testClassesDirs, task.classpath
+            classpath = task.classpath
+            workingDir target.projectDir
+            mainClass.set(root.file('tools/plugin-bench/NativeSuite.java').absolutePath)
+            systemProperty 'java.library.path', new File(crate, 'target/debug').absolutePath
+            systemProperty 'suite.filter', filters.getOrDefault(path, '.*')
+            if (root.hasProperty('raven.nativeCoverage')) {
+                systemProperty 'suite.coverage', 'true'
+            }
+            def report = target.layout.buildDirectory.file('native-tests/result.txt').get().asFile
+            systemProperty 'suite.report', report.absolutePath
+            outputs.file(report)
+            outputs.upToDateWhen { false }
+            doFirst {
+                report.parentFile.mkdirs()
+                args task.testClassesDirs.files*.absolutePath
+            }
+        }
+        suite.configure { dependsOn run }
+    }
+}

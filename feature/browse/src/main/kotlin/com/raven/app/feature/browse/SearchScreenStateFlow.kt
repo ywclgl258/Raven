@@ -29,12 +29,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 
-/**
- * [SearchScreenStateFlow] 的依赖集合。
- *
- * 依赖数量远超仓库「构造器参数 ≤ 12」红线，因此收敛进一个 `data class`：
- * `data class` 的构造器被红线脚本显式豁免。
- */
+/** [SearchScreenStateFlow] 的依赖集合。 */
 internal data class SearchScreenStateDependencies(
     val registry: SiteRegistry,
     val preferences: PreferencesRepository,

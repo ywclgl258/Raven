@@ -55,11 +55,13 @@ internal class VideoDownloadProjection(
             if (generationGuard.isStale(id, generation)) return
             val meta = metadata.decode(authoritative) ?: return
             val existing = repository.getById(id)
-            val status = VideoDownloadEngine.mapMedia3State(authoritative)
+            val progress = listOf(authoritative.captureTransfer()).transferPlan(
+                existing?.progressFraction ?: 0f, existing?.totalBytes,
+            )
             mutationLock.withLock {
                 if (generationGuard.isStale(id, generation)) return
-                val recoveryError = if (status == DownloadStatus.COMPLETED) saveRecoveryIndex(authoritative, meta) else null
-                val item = projectedRecord(authoritative, meta, status, existing, finalException, recoveryError)
+                val recoveryError = if (progress.status == DownloadStatus.COMPLETED) saveRecoveryIndex(authoritative, meta) else null
+                val item = projectedRecord(authoritative, meta, progress, existing, finalException, recoveryError)
                 repository.upsert(item)
             }
         }
@@ -100,11 +102,12 @@ internal class VideoDownloadProjection(
     private fun projectedRecord(
         download: Download,
         meta: VideoDownloadMeta,
-        status: DownloadStatus,
+        progress: VideoTransferPlan,
         existing: DownloadItem?,
         finalException: Exception?,
         recoveryError: String?,
     ): DownloadItem {
+        val status = progress.status
         val isFailed = status == DownloadStatus.FAILED
         val isCompleted = status == DownloadStatus.COMPLETED
         val failure = if (isFailed && finalException != null) {
@@ -113,17 +116,6 @@ internal class VideoDownloadProjection(
         } else {
             null
         }
-        val fraction = DownloadProgressPresentation.videoFraction(
-            percentDownloaded = download.percentDownloaded,
-            bytesDownloaded = download.bytesDownloaded,
-            contentLength = download.contentLength,
-            isCompleted = isCompleted,
-            fallback = if (status == DownloadStatus.DOWNLOADING || status == DownloadStatus.PAUSED) {
-                existing?.progressFraction ?: 0f
-            } else {
-                0f
-            },
-        )
         val errorCategory = when {
             isFailed -> failure?.category ?: DownloadErrorCategory.NETWORK
             recoveryError != null -> DownloadErrorCategory.STORAGE
@@ -142,11 +134,11 @@ internal class VideoDownloadProjection(
             isSiteDownload = meta.isSiteDownload ?: existing?.isSiteDownload,
             tags = meta.tags.ifEmpty { existing?.tags.orEmpty() },
             groupName = existing?.groupName ?: meta.groupName,
-            progressFraction = fraction,
+            progressFraction = progress.fraction,
             completedUnits = if (isCompleted) 1 else 0,
             totalUnits = 1,
-            downloadedBytes = download.bytesDownloaded.coerceAtLeast(0L),
-            totalBytes = download.contentLength.takeIf { it > 0L } ?: existing?.totalBytes,
+            downloadedBytes = progress.downloadedBytes,
+            totalBytes = progress.totalBytes,
             errorCategory = errorCategory,
             errorMessage = if (isFailed) failure?.message ?: "视频下载失败" else recoveryError,
             priority = existing?.priority ?: meta.priority,

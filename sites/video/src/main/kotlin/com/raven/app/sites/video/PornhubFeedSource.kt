@@ -76,8 +76,9 @@ internal fun buildPornhubFeedSource(
             rateLimitBackoffMs = rateLimitBackoffMs,
             recognizesPage = PornhubParser::recognizesPage,
         )
-        val doc = Jsoup.parse(html, url)
-        val items = PornhubSitePlugin.parseCards(doc, PornhubSitePlugin.BASE_URL)
+        val native = PublicVideoListing.Pornhub.parse(html, PornhubSitePlugin.BASE_URL)
+        val doc by lazy(LazyThreadSafetyMode.NONE) { Jsoup.parse(html, url) }
+        val items = native?.items ?: PornhubSitePlugin.parseCards(doc, PornhubSitePlugin.BASE_URL)
         if (items.isEmpty() && !PornhubSitePlugin.looksEmpty(doc)) {
             throw SiteException.ParseError("Pornhub 未返回可识别的列表，站点可能已改版或要求登录", siteId = SiteId.PORNHUB)
         }
@@ -88,7 +89,7 @@ internal fun buildPornhubFeedSource(
             filterRating = true,
             filterDateRange = true,
         )
-        val total = PornhubSitePlugin.totalPages(doc, current)
+        val total = if (native != null) maxOf(current, native.lastPage ?: current) else PornhubSitePlugin.totalPages(doc, current)
         return numberedFeedPage(
             items = filtered,
             page = current,
@@ -120,11 +121,12 @@ internal fun buildPornhubFeedSource(
                 }
                 throw net
             }
-            val doc = Jsoup.parse(html, candidateUrl)
-            val items = PornhubSitePlugin.parseCards(doc, PornhubSitePlugin.BASE_URL)
+            val native = PublicVideoListing.Pornhub.parse(html, PornhubSitePlugin.BASE_URL)
+            val doc by lazy(LazyThreadSafetyMode.NONE) { Jsoup.parse(html, candidateUrl) }
+            val items = native?.items ?: PornhubSitePlugin.parseCards(doc, PornhubSitePlugin.BASE_URL)
             if (items.isNotEmpty()) {
                 authorBaseCache.put(cacheKey, candidateUrl.substringBefore('?'))
-                val total = PornhubSitePlugin.totalPages(doc, current)
+                val total = if (native != null) maxOf(current, native.lastPage ?: current) else PornhubSitePlugin.totalPages(doc, current)
                 val filtered = VideoSiteSupport.applyLocalFilters(
                     items = items,
                     filters = request.advancedFilters,

@@ -30,11 +30,13 @@ class SiteBaseCache(
      * streamed, and callers load the file by path so ART can compile it like any secondary dex
      * instead of interpreting an in-memory copy on every launch.
      */
-    suspend fun verifiedFile(): File {
+    suspend fun verifiedFile(bundled: (() -> ByteArray)? = null): File {
         if (file.isFile && file.length() in 1L..MAX_BYTES.toLong() && !file.canWrite() && file.sha256Hex() == pin) {
             return file
         }
-        val bytes = requireNotNull(sources.firstAvailable { channel ->
+        val bytes = bundled?.invoke()?.also {
+            require(it.size in 1..MAX_BYTES && channelDigest(it) == pin) { "Invalid bundled site baseline" }
+        } ?: requireNotNull(sources.firstAvailable { channel ->
             val download = channel.fetch(channel.manifestUrl.toString(), MAX_BYTES)
             if (download.code == 404) return@firstAvailable null
             require(download.code == 200 && channelDigest(download.bytes) == pin) { "Invalid site baseline" }

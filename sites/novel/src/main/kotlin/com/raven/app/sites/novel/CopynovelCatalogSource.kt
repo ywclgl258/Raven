@@ -1,7 +1,9 @@
 package com.raven.app.sites.novel
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.SearchScriptHint
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.DirectoryEntry
@@ -27,6 +29,7 @@ import kotlinx.coroutines.flow.last
 import kotlinx.serialization.json.JsonObject
 import com.raven.app.core.sitespi.safeString
 import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.filterDirectory
 
 /** CopyManga light novel feed, search, and theme directory source. */
 internal class CopynovelCatalogSource(
@@ -50,9 +53,16 @@ internal class CopynovelCatalogSource(
         val latestRequest = FeedRequest(SiteId.COPYNOVEL, section = "latest", sort = FeedSort.NEWEST)
         val popularRequest = FeedRequest(SiteId.COPYNOVEL, section = "popular", sort = FeedSort.POPULAR)
         return progressiveHomeFeed(
-            concurrent = true,
-            loadPrimary = { fetchBooksPage(1, "-datetime_updated", null, null, "最近更新") },
-            loadSecondary = { fetchBooksPage(1, "-popular", null, null, "人气热门") },
+            concurrent = false,
+            loadPrimary = { fetchBooksPage(1, "-datetime_updated", null, "最近更新") },
+            loadSecondary = {
+                try {
+                    fetchBooksPage(1, "-popular", null, "人气热门")
+                } catch (error: SiteException.Network) {
+                    RavenLog.w("Copynovel", "热门榜网络异常，保留最近更新")
+                    null
+                }
+            },
             assemble = { latest, popular ->
                 val sections = buildList {
                     if (popular != null && popular.items.isNotEmpty()) {
@@ -92,7 +102,7 @@ internal class CopynovelCatalogSource(
             ordering == "-popular" -> "人气热门"
             else -> "最近更新"
         }
-        return fetchBooksPage(page, ordering, theme = theme, author = null, title = title)
+        return fetchBooksPage(page, ordering, theme = theme, title = title)
     }
 
     override fun supportedSorts(request: FeedRequest): List<FeedSort> =
@@ -114,7 +124,7 @@ internal class CopynovelCatalogSource(
         if (query.isEmpty()) {
             val theme = resolveTheme(category)
                 ?: throw SiteException.ParseError("拷贝轻小说搜索关键词不能为空", siteId = SiteId.COPYNOVEL)
-            return fetchBooksPage(page, orderingFor(request.sort), theme = theme, author = null, title = themeTitle(theme, category))
+            return fetchBooksPage(page, orderingFor(request.sort), theme = theme, title = themeTitle(theme, category))
         }
         return searchBooks(query, page, request.scope, request.sort, category)
     }
@@ -126,31 +136,30 @@ internal class CopynovelCatalogSource(
 
     override suspend fun loadDirectory(section: String, page: Int, query: String?): List<DirectoryEntry> {
         if (page > 1) return emptyList()
-        val all = loadThemes()
-        val filter = query?.trim()?.takeIf { it.isNotEmpty() } ?: return all
-        return all.filter { it.title.contains(filter, ignoreCase = true) || it.id.contains(filter, ignoreCase = true) }
+        return loadThemes().filterDirectory(query)
     }
 
-    private suspend fun fetchBooksPage(
+    private suspend fun fetchBooksPage(page: Int, ordering: String, theme: String?, title: String): FeedPage {
+        val offset = pageOffset(page, PAGE_SIZE)
+        val route = catalogPlan(offset, ordering, theme).single()
+        return loadBookList(route.path, route.params, page, offset, title)
+    }
+
+    private suspend fun loadBookList(
+        path: String,
+        params: List<Pair<String, String>>,
         page: Int,
-        ordering: String,
-        theme: String?,
-        author: String?,
+        offset: Long,
         title: String,
-    ): FeedPage {
-        val requestedOffset = pageOffset(page, PAGE_SIZE)
-        val params = buildList {
-            add("ordering" to ordering)
-            add("limit" to PAGE_SIZE.toString())
-            add("offset" to requestedOffset.toString())
-            if (!theme.isNullOrBlank()) add("theme" to theme)
-            if (!author.isNullOrBlank()) add("author" to author)
+    ) = api.requestCatalog(path, params, native = { CopynovelParsers.rustBooks(it, page, offset, title) }) { results ->
+        val rows = results.safeArray("list")
+            ?: throw SiteException.ParseError("拷贝轻小说接口未返回作品列表", siteId = SiteId.COPYNOVEL)
+        val items = rows.mapNotNull { (it as? JsonObject)?.let(CopynovelParsers::parseBookSummary) }
+        if (rows.isNotEmpty() && items.isEmpty()) {
+            throw SiteException.ParseError("拷贝轻小说作品列表结构不可识别", siteId = SiteId.COPYNOVEL)
         }
-        val results = api.request("books", params)
-        val items = results.safeArray("list").orEmpty().mapNotNull { (it as? JsonObject)?.let(CopynovelParsers::parseBookSummary) }
         val total = results.safeInt("total") ?: 0
-        val offset = results.safeInt("offset")?.toLong() ?: requestedOffset
-        return offsetFeedPage(items, page, offset, total, title)
+        offsetFeedPage(items, page, results.safeInt("offset")?.toLong() ?: offset, total, title)
     }
 
     private suspend fun searchBooks(
@@ -160,51 +169,45 @@ internal class CopynovelCatalogSource(
         sort: FeedSort,
         categoryRaw: String?,
     ): FeedPage {
-        val ordering = orderingFor(sort)
-        val categoryTheme = resolveTheme(categoryRaw)
-        if (scope == SearchScope.AUTHOR) {
-            val authorPage = fetchBooksPage(page, ordering, theme = categoryTheme, author = query, title = query)
-            if (authorPage.items.isNotEmpty() || (authorPage.totalCount ?: 0) > 0) {
-                return applyCategoryFilter(authorPage, categoryTheme, categoryRaw)
-            }
-            val qTypePage = searchBooksEndpoint(query, page, qType = "author", title = query, categoryTheme, categoryRaw)
-            if (qTypePage.items.isNotEmpty() || (qTypePage.totalCount ?: 0) > 0) return qTypePage
-            return searchBooksEndpoint(query, page, qType = "", title = query, categoryTheme, categoryRaw)
-        }
-        if (scope == SearchScope.TAG) {
-            val resolvedTheme = resolveTheme(query)
-            if (resolvedTheme != null) {
-                val themePage = fetchBooksPage(page, ordering, theme = resolvedTheme, author = null, title = query)
-                if (themePage.items.isNotEmpty() || (themePage.totalCount ?: 0) > 0) {
-                    return applyCategoryFilter(themePage, categoryTheme, categoryRaw)
-                }
-            }
-        }
-        return searchBooksEndpoint(query, page, qType = "", title = query, categoryTheme, categoryRaw)
-    }
-
-    private suspend fun searchBooksEndpoint(
-        query: String,
-        page: Int,
-        qType: String,
-        title: String,
-        categoryTheme: String?,
-        categoryRaw: String?,
-    ): FeedPage {
+        val theme = resolveTheme(categoryRaw)
+        val tag = if (scope == SearchScope.TAG) resolveTheme(query) else null
         val offset = pageOffset(page, PAGE_SIZE)
-        val params = buildList {
-            add("q" to query)
-            add("q_type" to qType)
-            if (!categoryTheme.isNullOrBlank()) add("theme" to categoryTheme)
-            add("limit" to PAGE_SIZE.toString())
-            add("offset" to offset.toString())
+        val routes = catalogPlan(offset, orderingFor(sort), theme, query, scope, tag)
+        for ((index, route) in routes.withIndex()) {
+            val result = loadBookList(route.path, route.params, page, offset, query)
+            val direct = route.path == "books"
+            val last = index == routes.lastIndex
+            val selection = RustParsers.request(399, {
+                flag(direct)
+                flag(last)
+                int(result.totalCount ?: 0)
+                text(theme.orEmpty())
+                text(categoryRaw.orEmpty())
+                int(result.items.size)
+                result.items.forEach { item ->
+                    int(item.tags.size)
+                    item.tags.forEach { tag ->
+                        text(tag.slug)
+                        text(tag.label)
+                    }
+                }
+            }) {
+                val accept = flag()
+                val selected = indices(result.items.size)
+                require((1 until selected.size).all { selected[it - 1] < selected[it] })
+                require(!last || accept)
+                accept to selected
+            }
+            if (selection != null) {
+                if (!selection.first) continue
+                val indices = selection.second
+                return if (indices.size == result.items.size) result else result.copy(items = indices.map(result.items::get))
+            }
+            val filtered = applyCategoryFilter(result, theme, categoryRaw)
+            val candidate = if (direct) result else filtered
+            if (last || candidate.items.isNotEmpty() || (candidate.totalCount ?: 0) > 0) return filtered
         }
-        val results = api.request("search/books", params)
-        val items = results.safeArray("list").orEmpty().mapNotNull { (it as? JsonObject)?.let(CopynovelParsers::parseBookSummary) }
-        val total = results.safeInt("total") ?: 0
-        val resolvedOffset = results.safeInt("offset")?.toLong() ?: offset
-        val pageResult = offsetFeedPage(items, page, resolvedOffset, total, title)
-        return applyCategoryFilter(pageResult, categoryTheme, categoryRaw)
+        error("Missing catalog route")
     }
 
     private fun applyCategoryFilter(page: FeedPage, theme: String?, rawCategory: String?): FeedPage {
@@ -243,36 +246,110 @@ internal class CopynovelCatalogSource(
     private fun orderingFor(sort: FeedSort): String =
         if (sort == FeedSort.NEWEST) "-datetime_updated" else "-popular"
 
-    private suspend fun fetchAllThemes(): List<DirectoryEntry> {
-        val out = mutableListOf<DirectoryEntry>()
+    private data class ThemesPage(val items: List<DirectoryEntry>, val nextOffset: Int?)
+
+    private fun themeEntry(slug: String, name: String, count: Int?) = DirectoryEntry(
+        siteId = SiteId.COPYNOVEL,
+        id = slug,
+        title = HtmlUrlCleaner.cleanText(name).ifBlank { slug },
+        url = "${CopynovelDescriptor.BASE_URL}/books?theme=$slug",
+        kind = SearchScope.TAG,
+        itemCount = count,
+    )
+
+    private suspend fun fetchAllThemes(): List<DirectoryEntry> = buildList {
         var offset = 0
         while (true) {
-            val results = api.request("theme/book/count", listOf("free_type" to "1", "limit" to "500", "offset" to offset.toString()))
-            val list = results.safeArray("list").orEmpty()
-            list.forEach { el ->
-                val obj = el as? JsonObject ?: return@forEach
-                val slug = obj.safeString("path_word").takeIf { it.isNotEmpty() } ?: return@forEach
-                val name = HtmlUrlCleaner.cleanText(obj.safeString("name")).ifBlank { slug }
-                out += DirectoryEntry(
-                    siteId = SiteId.COPYNOVEL,
-                    id = slug,
-                    title = name,
-                    url = "${CopynovelDescriptor.BASE_URL}/books?theme=$slug",
-                    kind = SearchScope.TAG,
-                    itemCount = obj.safeInt("count"),
-                )
+            fun nextOffset(start: Int, count: Int, total: Int) =
+                (start + count).takeIf { count > 0 && it < total && it > offset }
+
+            val params = listOf("free_type" to "1", "limit" to "500", "offset" to offset.toString())
+            val page = api.requestCatalog("theme/book/count", params, native = { body ->
+                RustParsers.parseText(362, body) {
+                    val total = int()
+                    val start = int().takeIf { it >= 0 } ?: offset
+                    val size = int()
+                    val items = buildList {
+                        while (hasRemaining()) add(themeEntry(text(), text(), int().takeIf { it >= 0 }))
+                    }
+                    ThemesPage(items, nextOffset(start, size, total))
+                }
+            }) { results ->
+                val list = results.safeArray("list")
+                    ?: throw SiteException.ParseError("拷贝轻小说接口未返回题材列表", siteId = SiteId.COPYNOVEL)
+                val entries = list.mapNotNull { el ->
+                    val obj = el as? JsonObject ?: return@mapNotNull null
+                    val slug = obj.safeString("path_word").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                    themeEntry(slug, obj.safeString("name"), obj.safeInt("count"))
+                }
+                val total = results.safeInt("total") ?: 0
+                ThemesPage(entries, nextOffset(results.safeInt("offset") ?: offset, list.size, total))
             }
-            val total = results.safeInt("total") ?: 0
-            val respOffset = results.safeInt("offset") ?: offset
-            val next = respOffset + list.size
-            if (list.isEmpty() || next >= total || next <= offset) break
-            offset = next
+            addAll(page.items)
+            offset = page.nextOffset ?: break
         }
-        return out
     }
 
     private companion object {
-        private const val PAGE_SIZE = 18
         private const val THEMES_CACHE_TTL_MS = 30 * 60 * 1_000L
+    }
+}
+
+private const val PAGE_SIZE = 18
+internal data class CopynovelRequest(val path: String, val params: List<Pair<String, String>>)
+
+internal fun nativeCatalogPlan(
+    offset: Long,
+    ordering: String,
+    theme: String?,
+    query: String,
+    scope: SearchScope,
+    tag: String?,
+): List<CopynovelRequest>? = RustParsers.request(326, {
+    int(PAGE_SIZE)
+    long(offset)
+    text(ordering)
+    text(theme.orEmpty().ifBlank { "" })
+    text(query)
+    text(scope.name)
+    text(tag.orEmpty())
+}) {
+    buildList<CopynovelRequest> {
+        while (hasRemaining()) {
+            val path = if (flag()) "search/books" else "books"
+            val params = List(count(2 * Int.SIZE_BYTES)) { text() to text() }
+            add(CopynovelRequest(path, params))
+        }
+    }.also { require(it.size in 1..3 && (query.isNotEmpty() || it.size == 1)) }
+}
+
+private fun catalogPlan(
+    offset: Long,
+    ordering: String,
+    theme: String?,
+    query: String = "",
+    scope: SearchScope = SearchScope.ALL,
+    tag: String? = null,
+): List<CopynovelRequest> {
+    nativeCatalogPlan(offset, ordering, theme, query, scope, tag)?.let { return it }
+    fun books(category: String?, author: String? = null) = CopynovelRequest("books", buildList {
+        add("ordering" to ordering)
+        add("limit" to PAGE_SIZE.toString())
+        add("offset" to offset.toString())
+        if (!category.isNullOrBlank()) add("theme" to category)
+        if (!author.isNullOrBlank()) add("author" to author)
+    })
+    fun search(type: String) = CopynovelRequest("search/books", buildList {
+        add("q" to query)
+        add("q_type" to type)
+        if (!theme.isNullOrBlank()) add("theme" to theme)
+        add("limit" to PAGE_SIZE.toString())
+        add("offset" to offset.toString())
+    })
+    return when {
+        query.isEmpty() -> listOf(books(theme))
+        scope == SearchScope.AUTHOR -> listOf(books(theme, query), search("author"), search(""))
+        scope == SearchScope.TAG && tag != null -> listOf(books(tag), search(""))
+        else -> listOf(search(""))
     }
 }

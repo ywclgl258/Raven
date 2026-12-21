@@ -1,5 +1,6 @@
 package com.raven.app.sites.novel
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
@@ -127,6 +128,101 @@ class CopynovelSitePluginTest {
         assertEquals(1, themes.size)
         assertEquals("qihuan", themes.single().id)
         assertEquals(42, themes.single().itemCount)
+    }
+
+    @Test
+    fun `invalid cached reply is fetched once without cache and accepts a UTF8 BOM`() = runTest {
+        val http = RecordingHttp { req ->
+            when {
+                URI(req.url).path != "/api/v3/books" -> jsonResp(req.url, """{"api":[]}""")
+                req.allowCache -> SiteHttpResponse(200, req.url, body = "error".toByteArray(), fromCache = true)
+                else -> {
+                    val response = jsonResp(req.url, """{"list":[${bookJson()}]}""")
+                    response.copy(body = "\uFEFF \n".toByteArray() + response.body)
+                }
+            }
+        }
+        val result = CopynovelSitePlugin(http).feedSource.loadFeed(FeedRequest(SiteId.COPYNOVEL))
+        assertEquals("overlord", result.items.single().id)
+        val requests = http.requests.filter { URI(it.url).path == "/api/v3/books" }
+        assertEquals(listOf(true, false), requests.map { it.allowCache })
+        assertEquals(1, requests.distinctBy { it.url }.size)
+    }
+
+    @Test
+    fun `tiny upstream error retries a distinct host and optional shelf errors preserve the primary feed`() = runTest {
+        val hosts = mutableListOf<String>()
+        val http = RecordingHttp { req ->
+            val uri = URI(req.url)
+            if (uri.path != "/api/v3/books") return@RecordingHttp jsonResp(req.url, """{"api":[]}""")
+            hosts += uri.host
+            if (hosts.size == 2) jsonResp(req.url, """{"list":[${bookJson()}]}""")
+            else SiteHttpResponse(200, req.url, body = "error".toByteArray())
+        }
+        val home = CopynovelSitePlugin(http).feedSource.loadHome()
+        assertEquals("overlord", home.primaryFeedPage?.items?.single()?.id)
+        assertEquals(listOf("latest"), home.sections.map { it.id })
+        assertEquals(4, hosts.size)
+        assertTrue(hosts[0] != hosts[1])
+    }
+
+    @Test
+    fun `two consecutive upstream errors stop retries even after a higher ranked parse error`() = runTest {
+        var reads = 0
+        val http = RecordingHttp { req ->
+            reads++
+            if (reads == 1) throw SiteException.ParseError("malformed envelope", siteId = SiteId.COPYNOVEL)
+            SiteHttpResponse(200, req.url, body = "error".encodeToByteArray())
+        }
+        val failure = runCatching { CopynovelSitePlugin(http).feedSource.loadHome() }.exceptionOrNull()
+        assertTrue(failure is SiteException.ParseError)
+        assertEquals(3, reads)
+    }
+
+    @Test
+    fun `non object responses bypass the catalog decoder but do not return an empty page`() = runTest {
+        val http = RecordingHttp { req -> SiteHttpResponse(200, req.url, body = "invalid".toByteArray()) }
+        val failure = runCatching {
+            CopynovelSitePlugin(http).feedSource.loadHome()
+        }.exceptionOrNull()
+        assertTrue(failure is SiteException.Network && failure.message.contains("JSON") && !failure.message.contains("invalid"))
+        assertEquals(2, http.requests.size)
+        assertTrue(http.requests.none { it.url.contains("-popular") })
+    }
+
+    @Test
+    fun `malformed catalogs cannot masquerade as empty pages`() = runTest {
+        for (results in listOf("{}", """{"list":[{"unknown":1}]}""")) {
+            val http = RecordingHttp { req -> jsonResp(req.url, results) }
+            val plugin = CopynovelSitePlugin(http, InMemorySiteSessionStore()) { 1_700_000_000_000L }
+            val failure = runCatching { plugin.feedSource.loadFeed(FeedRequest(SiteId.COPYNOVEL)) }.exceptionOrNull()
+            assertTrue(failure is SiteException.ParseError)
+        }
+    }
+
+    @Test
+    fun `author retries use typed and then plain queries without changing the page`() = runTest {
+        val http = RecordingHttp { req ->
+            when (URI(req.url).rawPath) {
+                "/api/v3/books", "/api/v3/search/books" -> jsonResp(req.url, """{"list":[],"total":0,"offset":18}""")
+                else -> jsonResp(req.url, """{"api":[],"version":"3.1.1"}""")
+            }
+        }
+        val plugin = CopynovelSitePlugin(http, InMemorySiteSessionStore()) { 1_700_000_000_000L }
+        val request = FeedRequest(SiteId.COPYNOVEL, query = "writer", scope = SearchScope.AUTHOR, page = 2)
+        assertTrue(plugin.searchSource.search(request).items.isEmpty())
+        val urls = http.requests.map { URI(it.url) }.filter { it.rawPath.endsWith("/books") }
+        assertEquals(listOf("/api/v3/books", "/api/v3/search/books", "/api/v3/search/books"), urls.map { it.rawPath })
+        assertTrue(urls.all { it.query.contains("offset=18") })
+        assertTrue(urls[0].query.contains("author=writer"))
+        assertTrue(urls[1].query.contains("q_type=author"))
+        assertTrue(urls[2].query.split('&').contains("q_type="))
+        if (RustParsers.available) {
+            val author = requireNotNull(nativeCatalogPlan(18L, "-popular", null, "writer", SearchScope.AUTHOR, null))
+            assertEquals(listOf("books", "search/books", "search/books"), author.map { it.path })
+            val tag = requireNotNull(nativeCatalogPlan(18L, "-datetime_updated", "filter", "label", SearchScope.TAG, "mapped"))
+            assertEquals(listOf("mapped", "filter"), tag.map { it.params.toMap()["theme"] })
+        }
     }
 
     @Test

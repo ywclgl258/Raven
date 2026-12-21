@@ -1,6 +1,9 @@
 package com.raven.app.sites.novel
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.NovelChapterRef
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 
 internal object CopynovelModels {
@@ -65,7 +68,69 @@ internal object CopynovelModels {
             )
         }
 
-    fun groupVolumeEntries(volume: CopyVolumeSummary): List<GroupedEntry> {
+    private fun RustParsers.Packet.writeEntries(volume: CopyVolumeSummary) {
+        text(volume.name)
+        int(volume.contents.size)
+        volume.contents.forEach { entry ->
+            int(entry.contentType)
+            text(entry.name)
+            text(if (entry.isImage) entry.content.orEmpty() else "")
+        }
+    }
+
+    private fun RustParsers.Frame.readEntry(volume: CopyVolumeSummary): GroupedEntry {
+        val index = int()
+        val size = int()
+        require(index in volume.contents.indices && size in 0..(volume.contents.size - index))
+        val entry = volume.contents[index]
+        require(if (size == 0) entry.isText else entry.isImage)
+        return GroupedEntry(
+            entryIndex = index,
+            chapterId = "${volume.id}-e$index",
+            title = text(),
+            isImageGroup = size > 0,
+            textEntry = entry.takeIf { it.isText },
+            imageUrls = List(size) { text().also { require(it.startsWith("https://")) } },
+        )
+    }
+
+    internal data class ChapterSelection(val entry: GroupedEntry, val previous: String?, val next: String?)
+
+    fun selectChapter(volume: CopyVolumeSummary, target: Int?, openLast: Boolean): ChapterSelection {
+        fun emptyVolume(): Nothing =
+            throw SiteException.ParseError("该卷暂无可阅读章节", siteId = SiteId.COPYNOVEL)
+
+        RustParsers.request(334, {
+            int(target ?: 0)
+            flag(openLast)
+            text(volume.id)
+            text(volume.prevId.orEmpty())
+            text(volume.nextId.orEmpty())
+            writeEntries(volume)
+        }) {
+            if (!flag()) emptyVolume()
+            val previous = text().ifEmpty { null }
+            val next = text().ifEmpty { null }
+            ChapterSelection(readEntry(volume), previous, next)
+        }?.let { return it }
+        val entries = kotlinGroups(volume)
+        if (entries.isEmpty()) emptyVolume()
+        val index = when {
+            openLast -> entries.lastIndex
+            target != null -> findGroupIndex(entries, target)
+            else -> 0
+        }
+        val previous = entries.getOrNull(index - 1)?.chapterId ?: volume.prevId?.let { "$it-last" }
+        val next = entries.getOrNull(index + 1)?.chapterId ?: volume.nextId
+        return ChapterSelection(entries[index], previous, next)
+    }
+
+    fun groupVolumeEntries(volume: CopyVolumeSummary): List<GroupedEntry> =
+        RustParsers.request(300, { writeEntries(volume) }) {
+            buildList { while (hasRemaining()) add(readEntry(volume)) }
+        } ?: kotlinGroups(volume)
+
+    private fun kotlinGroups(volume: CopyVolumeSummary): List<GroupedEntry> {
         val out = mutableListOf<GroupedEntry>()
         val entries = volume.contents
         var i = 0

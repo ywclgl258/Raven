@@ -1,0 +1,405 @@
+//! Public list/search HTML returned by the site's cookie-free transport.
+use super::*;
+use crate::dom::document;
+use scraper::{ElementRef, Html, Selector};
+use std::collections::HashSet;
+
+fn first<'a>(node: ElementRef<'a>, selector: &Selector) -> Option<ElementRef<'a>> {
+    if selector.matches(&node) {
+        Some(node)
+    } else {
+        node.select(selector).next()
+    }
+}
+
+fn field(node: ElementRef<'_>, selector: &Selector) -> Option<String> {
+    first(node, selector).map_or_else(|| Some(String::new()), inline_text)
+}
+
+fn cards(doc: &Html, out: &mut Vec<u8>, related: bool) -> Option<()> {
+    let container = Selector::parse(if related {
+        "#related-block .list-col, .related-albums .list-col, .owl-carousel .list-col, #related_list .list-col"
+    } else {
+        ".list-col"
+    }).ok()?;
+    let overlay = Selector::parse(".thumb-overlay-albums, .thumb-overlay").ok()?;
+    let anchor = Selector::parse("a[href]").ok()?;
+    let heading = Selector::parse(".video-title").ok()?;
+    let tags = Selector::parse(".tags a, .label-tags a").ok()?;
+    let author = Selector::parse(
+        r#".title-truncate a[href*="/search/photos" i], .author a, a[data-type="author" i]"#,
+    )
+    .ok()?;
+    let likes =
+        Selector::parse(r#".label-loveicon span, .love-count, span[id^="albim_likes_" i]"#).ok()?;
+    let image = Selector::parse("img").ok()?;
+    let start = out.len();
+    for card in doc.select(&container) {
+        if card
+            .ancestors()
+            .filter_map(ElementRef::wrap)
+            .any(|parent| container.matches(&parent))
+        {
+            return None;
+        }
+        let Some(layer) = first(card, &overlay) else {
+            continue;
+        };
+        let Some(link) = first(layer, &anchor) else {
+            continue;
+        };
+        let title = field(card, &heading)?;
+        if title.is_empty() {
+            continue;
+        }
+        let img = first(layer, &image);
+        let attr = |key| img.and_then(|el| el.attr(key)).unwrap_or_default();
+        for value in [
+            link.attr("href")?,
+            &title,
+            attr("data-original"),
+            attr("data-src"),
+            attr("src"),
+            &field(card, &author)?,
+            &field(card, &likes)?,
+        ] {
+            put_text(out, value);
+        }
+        let mut labels = Vec::new();
+        let mut seen = HashSet::new();
+        for node in card.select(&tags) {
+            let text = inline_text(node)?;
+            let label = text.strip_prefix('#').unwrap_or(&text).trim();
+            if label.contains('\u{feff}') {
+                return None;
+            }
+            if !label.is_empty() && seen.insert(label.to_lowercase()) {
+                labels.push(label.to_owned());
+            }
+        }
+        put_int(out, labels.len() as i32);
+        for label in labels {
+            put_text(out, &label);
+        }
+    }
+    (related || out.len() > start).then_some(())
+}
+
+pub(super) fn listing(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    let markers = r.strings()?;
+    let html = r.text()?;
+    r.finish()?;
+    let doc = document(html)?;
+    if !markers.is_empty() {
+        // Empty notices outside the list override sidebar recommendations.
+        // Let the existing DOM parser confirm ambiguous matches.
+        let text = doc
+            .root_element()
+            .text()
+            .collect::<String>()
+            .replace(['\u{200b}', '\u{ad}'], "")
+            .to_lowercase();
+        if markers.iter().any(|s| text.contains(&s.to_lowercase())) {
+            return None;
+        }
+    }
+    let pagination = Selector::parse(".pagination a[href], .pagination option[value]").ok()?;
+    let pages: Vec<_> = doc.select(&pagination).collect();
+    let mut out = Vec::new();
+    put_int(&mut out, pages.len() as i32);
+    for node in pages {
+        let key = if node.value().name() == "option" {
+            "value"
+        } else {
+            "href"
+        };
+        put_text(&mut out, node.attr(key)?);
+    }
+    cards(&doc, &mut out, false)?;
+    Some(out)
+}
+
+// Album identity and each episode link have already been checked by the
+// host. Do not accept raw account fields, links, or reader state here.
+pub(super) fn album(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut ids = HashSet::new();
+    let mut episodes = Vec::new();
+    for _ in 0..r.count()? {
+        let id = r.text()?;
+        let name = r.text()?;
+        if id.is_empty() || !id.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        if ids.insert(id) {
+            episodes.push((id, name));
+        }
+    }
+    put_int(&mut out, episodes.len() as i32);
+    for (id, name) in episodes {
+        put_text(&mut out, id);
+        if name.trim().is_empty() {
+            put_text(&mut out, &format!("章节 {id}"));
+        } else {
+            put_text(&mut out, name);
+        }
+    }
+    for is_author in [false, true, false] {
+        write_labels(&mut out, r.strings()?, is_author);
+    }
+    r.finish()?;
+    Some(out)
+}
+
+fn write_labels<S: AsRef<str>>(out: &mut Vec<u8>, labels: Vec<S>, is_author: bool) {
+    let start = out.len();
+    put_int(out, 0);
+    let mut seen = HashSet::new();
+    for raw in labels {
+        let raw = raw.as_ref();
+        let name = if is_author {
+            raw.trim()
+        } else {
+            raw.strip_prefix('#').unwrap_or(raw).trim()
+        };
+        let key = if is_author {
+            name.to_string()
+        } else {
+            name.to_lowercase()
+        };
+        if !name.is_empty() && seen.insert(key) {
+            put_text(out, name);
+        }
+    }
+    out[start..start + 4].copy_from_slice(&(seen.len() as i32).to_be_bytes());
+}
+
+// Only cookie-free, access-checked public pages use this entry. Never resolve
+// episode links here: host aliases and allowed image origins remain in the app.
+pub(super) fn album_page(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    let id = r.text()?;
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let doc = document(r.text()?)?;
+    r.finish()?;
+    let root = doc.root_element();
+    let value = |css: &str| field(root, &Selector::parse(css).ok()?);
+    let title = catalog::clean(&value("#book-name")?);
+    if title.is_empty() {
+        return None;
+    }
+    let description = doc
+        .select(&Selector::parse(r#"meta[name="description" i]"#).ok()?)
+        .next()
+        .and_then(|m| m.attr("content"))
+        .unwrap_or_default();
+    let likes = value(&format!(r#"#albim_likes_{id}, span[id^="albim_likes_" i]"#))?;
+    let views = value(r#"span[itemprop="interactionCount" i]"#)?;
+    let mut date = value(r#"span[itemprop="dateModified" i]"#)?;
+    if date.trim().is_empty() {
+        date = value(r#"span[itemprop="datePublished" i]"#)?;
+    }
+    let mut out = Vec::new();
+    for s in [
+        &title,
+        &catalog::clean(description),
+        &likes,
+        &views,
+        &catalog::clean(&date),
+    ] {
+        put_text(&mut out, s);
+    }
+    let images = Selector::parse(r#"img[itemprop="image" i]"#).ok()?;
+    let covers: Vec<_> = doc.select(&images).collect();
+    put_int(&mut out, covers.len() as i32);
+    for cover in covers {
+        for attr in ["data-original", "data-src", "src"] {
+            put_text(&mut out, cover.attr(attr).unwrap_or_default());
+        }
+    }
+    let menu = Selector::parse(&format!(r#".read-block .reading[data-aid="{id}"]"#)).ok()?;
+    for (index, css) in [
+        "#episode-block .episode a[href]",
+        "a.reading[href]",
+        ".thumb-overlay > a[href]",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if index == 2 && doc.select(&menu).next().is_none() {
+            put_int(&mut out, 0);
+            continue;
+        }
+        let selector = Selector::parse(css).ok()?;
+        let links: Vec<_> = doc.select(&selector).collect();
+        put_int(&mut out, links.len() as i32);
+        for a in links {
+            put_text(&mut out, a.attr("href")?);
+            if index == 0 {
+                put_text(&mut out, &catalog::clean(&inline_text(a)?));
+            }
+        }
+    }
+    for (author, css) in [
+        (
+            false,
+            r#"span[data-type="tags" i] a, #intro-block .tag-block a, .tag-block a[href*="/search/photos" i], .tags a"#,
+        ),
+        (
+            true,
+            r#"span[data-type="author" i] a, #intro-block .author-block a"#,
+        ),
+        (
+            false,
+            r#"span[data-type="actor" i] a, span[data-type="works" i] a"#,
+        ),
+    ] {
+        let selector = Selector::parse(css).ok()?;
+        let labels = doc
+            .select(&selector)
+            .map(|a| Some(catalog::clean(&inline_text(a)?)))
+            .collect::<Option<Vec<_>>>()?;
+        write_labels(&mut out, labels, author);
+    }
+    write_comments(&doc, &mut out)?;
+    cards(&doc, &mut out, true)?;
+    Some(out)
+}
+
+fn write_comments(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
+    let rows = Selector::parse(
+        "#comment-block .timeline-item, .panel-body .comment-item, .comment-list .comment-item",
+    )
+    .ok()?;
+    let content = Selector::parse(".timeline-content, .comment-content, .comment-text, p").ok()?;
+    let author = Selector::parse(".timeline-username, .comment-author, .username, a").ok()?;
+    let date = Selector::parse(".timeline-date, .comment-time, time, .date").ok()?;
+    let start = out.len();
+    put_int(out, 0);
+    let mut count = 0i32;
+    for (index, row) in doc.select(&rows).enumerate() {
+        let body = catalog::clean(&field(row, &content)?);
+        if body.is_empty() {
+            continue;
+        }
+        let name = catalog::clean(&field(row, &author)?);
+        let fallback = format!("jm-c-{}", index + 1);
+        let id = ["data-cid", "id"]
+            .into_iter()
+            .filter_map(|k| row.attr(k))
+            .find(|s| !s.trim().is_empty())
+            .unwrap_or(&fallback);
+        put_text(out, id);
+        put_text(out, if name.is_empty() { "匿名" } else { &name });
+        put_text(out, &body);
+        put_text(out, &catalog::clean(&field(row, &date)?));
+        count += 1;
+    }
+    out[start..start + 4].copy_from_slice(&count.to_be_bytes());
+    Some(())
+}
+
+#[test]
+fn album_keeps_episode_order_and_facet_specific_case_rules() {
+    let mut input = Vec::new();
+    put_int(&mut input, 3);
+    for field in ["11", "", "10", "Second", "11", "Other"] {
+        put_text(&mut input, field);
+    }
+    for pair in [["#One", "one"], ["A", "a"], ["#X", "x"]] {
+        put_int(&mut input, 2);
+        for value in pair {
+            put_text(&mut input, value);
+        }
+    }
+    let bytes = album(Reader(&input)).unwrap();
+    let mut r = Reader(&bytes);
+    assert_eq!(r.int(), Some(2));
+    for value in ["11", "章节 11", "10", "Second"] {
+        assert_eq!(r.text(), Some(value));
+    }
+    assert_eq!(r.strings(), Some(vec!["One"]));
+    assert_eq!(r.strings(), Some(vec!["A", "a"]));
+    assert_eq!(r.strings(), Some(vec!["X"]));
+    assert!(r.finish().is_some());
+}
+
+#[test]
+fn list_contains_raw_links_deduplicated_tags_and_ordered_media_candidates() {
+    fn parse(html: &str) -> Option<Vec<u8>> {
+        let mut req = Vec::new();
+        put_int(&mut req, 1);
+        put_text(&mut req, "没有找到");
+        put_text(&mut req, html);
+        listing(Reader(&req))
+    }
+    let body = r#"<div class="list-col"><a class="thumb-overlay" href="/album/3">
+      <img data-original="//cover" src="placeholder"></a><div class="video-title">Series</div>
+      <span class="tags"><a>#tag</a><a>TAG</a></span><a data-type="author">By</a>
+      <span class="love-count">2.4K</span></div><div class="pagination"><option value="/next">2</option></div>"#;
+    let bytes = parse(body).unwrap();
+    let mut r = Reader(&bytes);
+    assert_eq!(r.strings(), Some(vec!["/next"]));
+    for field in [
+        "/album/3",
+        "Series",
+        "//cover",
+        "",
+        "placeholder",
+        "By",
+        "2.4K",
+    ] {
+        assert_eq!(r.text(), Some(field));
+    }
+    assert_eq!(r.strings(), Some(vec!["tag"]));
+    assert!(r.finish().is_some());
+    assert!(parse(&format!("<p>没有找到</p>{body}")).is_none());
+}
+
+#[test]
+fn album_document_reads_all_sections_and_keeps_original_comment_positions() {
+    let read = |html: &str| {
+        let mut input = Vec::new();
+        put_text(&mut input, "9");
+        put_text(&mut input, html);
+        album_page(Reader(&input))
+    };
+    let html = r#"<meta name="description" content="One &amp; Two"><h1 id="book-name">A<b>B</b></h1>
+        <span id="albim_likes_9">1.2K</span><span itemprop="interactionCount">42</span>
+        <span itemprop="datePublished">2025</span><img itemprop="image" data-src="cover">
+        <div id="episode-block"><div class="episode"><a href="/photo/20">Title</a></div></div>
+        <a class="reading" href="/photo/21">Read</a>
+        <div class="read-block"><div class="reading" data-aid="9"></div></div>
+        <div class="thumb-overlay"><a href="/photo/9">Cover</a></div>
+        <span data-type="tags"><a>#One</a><a>ONE</a></span><span data-type="author"><a>author</a></span>
+        <span data-type="actor"><a>name</a></span>
+        <div class="panel-body"><div class="comment-item"></div><div class="comment-item"><p>body</p><time>date</time></div></div>
+        <aside class="related-albums"><div class="list-col"><a class="thumb-overlay" href="/album/3"></a>
+        <b class="video-title">related</b></div></aside>"#;
+    let bytes = read(html).unwrap();
+    let mut r = Reader(&bytes);
+    for field in ["AB", "One & Two", "1.2K", "42", "2025"] {
+        assert_eq!(r.text(), Some(field));
+    }
+    assert_eq!(r.int(), Some(1));
+    for field in ["", "cover", ""] {
+        assert_eq!(r.text(), Some(field));
+    }
+    assert_eq!(r.int(), Some(1));
+    assert_eq!(r.text(), Some("/photo/20"));
+    assert_eq!(r.text(), Some("Title"));
+    for field in ["/photo/21", "/photo/9", "One", "author", "name"] {
+        assert_eq!(r.strings(), Some(vec![field]));
+    }
+    assert_eq!(r.int(), Some(1));
+    for field in [
+        "jm-c-2", "匿名", "body", "date", "/album/3", "related", "", "", "", "", "",
+    ] {
+        assert_eq!(r.text(), Some(field));
+    }
+    assert_eq!(r.int(), Some(0));
+    assert!(r.finish().is_some());
+    assert!(read("<h1>verify</h1>").is_none());
+    assert!(read("<h1 id='book-name'>  </h1>").is_none());
+}

@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.SiteDescriptor
@@ -31,6 +32,16 @@ internal class GuaziRouting(
 
     fun resolveFeedUrl(request: FeedRequest, page: Int, query: String): String {
         val section = request.section?.trim()?.lowercase().orEmpty()
+        RustParsers.request(388, {
+            int(page)
+            text(section)
+            text(request.category.orEmpty())
+            text(query)
+            text(request.sort.name)
+            val rank = guaziRanks[section]
+            flag(rank != null)
+            if (rank != null) text(rank.first)
+        }) { feedRoute(ComicUrl.requireParse(descriptor.baseUrl, descriptor.id)) }?.let { return it }
         guaziRanks[section]?.let { (param, _) ->
             if (page != 1 || query.isNotEmpty() || !request.category.isNullOrBlank()) {
                 throw SiteException.Unsupported("瓜子漫画榜单仅支持完整列表", descriptor.id)
@@ -56,11 +67,14 @@ internal class GuaziRouting(
      * 服务端分页链接可能省略或附加默认参数（`sort=update`、`cid=0` 等），因此只对比两侧
      * 显式可比较的键：共同键必须等值，但单侧新增/缺失的默认参数不能截断分页。
      */
-    fun hasNextPage(doc: org.jsoup.nodes.Document, url: String, page: Int): Boolean {
+    fun hasNextPage(doc: org.jsoup.nodes.Document, url: String, page: Int): Boolean =
+        hasNextPage(doc.select("a[href]").asSequence().map { it.absUrl("href") }, url, page)
+
+    fun hasNextPage(links: Sequence<String>, url: String, page: Int): Boolean {
         val current = ComicUrl.parse(url) ?: return false
         val filters = current.queryParams.filterNot { it.first == "page" }.toMap()
-        return doc.select("a[href]").any { link ->
-            val next = ComicUrl.parseStrictHttps(link.absUrl("href")) ?: return@any false
+        return links.any { link ->
+            val next = ComicUrl.parseStrictHttps(link) ?: return@any false
             next.host == current.host && next.encodedPath == current.encodedPath &&
                 next.queryParameter("page")?.toIntOrNull() == page + 1 &&
                 filtersCompatible(filters, next.queryParams.filterNot { it.first == "page" }.toMap())
@@ -120,11 +134,13 @@ internal class GuaziRouting(
      */
     fun looksLikeEmptyState(doc: org.jsoup.nodes.Document, html: String): Boolean {
         val text = doc.text()
-        return EMPTY_STATE_MARKERS.any { text.contains(it, ignoreCase = true) } ||
-            html.contains("未找到相关漫画", ignoreCase = true) ||
+        return guaziEmptyStateMarkers.any { text.contains(it, ignoreCase = true) } || hasEmptyMarkup(html)
+    }
+
+    fun hasEmptyMarkup(html: String): Boolean =
+        html.contains("未找到相关漫画", ignoreCase = true) ||
             html.contains("没有找到相关结果", ignoreCase = true) ||
             EMPTY_LIST_SELECTOR_REGEX.containsMatchIn(html)
-    }
 
     fun sectionTitle(section: String?): String =
         FeedTitles.sectionTitle(GuazimanhuaSitePlugin.SECTIONS, section, "最近更新", ignoreCase = true)
@@ -150,7 +166,7 @@ internal class GuaziRouting(
 }
 
 /** Feed-level empty-state markers (site copy when a category/search has no comics). */
-private val EMPTY_STATE_MARKERS = listOf(
+internal val guaziEmptyStateMarkers = listOf(
     "暂无漫画",
     "暂无内容",
     "暂无数据",

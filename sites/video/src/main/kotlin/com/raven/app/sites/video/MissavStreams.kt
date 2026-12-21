@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.Base62Packer
 
@@ -21,6 +22,28 @@ internal object MissavStreams {
     ): Pair<List<VideoStream>, String?> {
         val unpackedBlocks = Base62Packer.unpackAll(html)
         val candidates = unpackedBlocks + html
+        RustParsers.request(110, { strings(candidates) }) {
+            val vtt = text().takeIf { it.isNotEmpty() }?.let {
+                VideoSiteSupport.resolveAbsolute(assetOrigin, it).also { url -> require(url.isNotBlank()) }
+            }
+            val sources = buildList {
+                while (hasRemaining()) {
+                    val quality = text()
+                    val url = text()
+                    require(url.startsWith("http://", true) || url.startsWith("https://", true))
+                    add(
+                        VideoStream(
+                            quality = quality,
+                            label = if (quality == "auto") "自动" else quality,
+                            url = url,
+                            isHls = true,
+                            mimeTypeHint = "application/vnd.apple.mpegurl",
+                        ),
+                    )
+                }
+            }
+            sources to vtt
+        }?.let { return it }
         val streams = LinkedHashMap<String, VideoStream>()
         var vttUrl: String? = null
 

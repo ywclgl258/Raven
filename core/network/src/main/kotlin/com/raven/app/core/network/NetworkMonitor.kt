@@ -43,6 +43,11 @@ class NetworkMonitor(
 
     private val _routeEpoch = MutableStateFlow(0L)
     val routeEpoch: StateFlow<Long> = _routeEpoch.asStateFlow()
+    internal val copyNetwork = CopyDirectNetwork(context) {
+        synchronized(stateLock) { _routeEpoch.value += 1L }
+    }
+    val copyDirectEnabled get() = copyNetwork.enabled
+    fun setCopyDirectEnabled(enabled: Boolean) = copyNetwork.setEnabled(enabled)
 
     private val _connectivity = MutableStateFlow(NetworkConnectivity(isConnected = true, isMetered = false))
     val connectivity: StateFlow<NetworkConnectivity> = _connectivity.asStateFlow()
@@ -86,6 +91,7 @@ class NetworkMonitor(
 
         val cm = runCatching { appContext.getSystemService(ConnectivityManager::class.java) }.getOrNull()
         if (cm != null) {
+            copyNetwork.start(cm)
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull()
@@ -135,6 +141,7 @@ class NetworkMonitor(
         val appContext = context?.applicationContext ?: return
         if (!started.compareAndSet(true, false)) return
         val cm = runCatching { appContext.getSystemService(ConnectivityManager::class.java) }.getOrNull()
+        copyNetwork.stop(cm)
         networkCallback?.let { cb ->
             runCatching { cm?.unregisterNetworkCallback(cb) }
             networkCallback = null
@@ -171,6 +178,7 @@ class NetworkMonitor(
             _routeEpoch.value += 1L
         }
         connectionPool.evictAll()
+        NativePublicHttp.evictIdle()
         invalidationListeners.forEach { listener -> runCatching { listener() } }
     }
 

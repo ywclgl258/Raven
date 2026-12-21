@@ -14,6 +14,7 @@ private val viewKeyRegex = Regex("^[0-9a-z]{8,24}$", RegexOption.IGNORE_CASE)
 private val slugCleanupRegex = Regex("[^a-z0-9_-]+")
 
 internal fun resolveFeedUrl(request: FeedRequest, baseUrl: String = PornhubSitePlugin.BASE_URL): String {
+    VideoFeedRoute.Pornhub.url(request, baseUrl)?.let { return it }
     val base = baseUrl.trimEnd('/')
     val page = request.page.coerceAtLeast(1)
 
@@ -110,6 +111,7 @@ internal fun resolveAuthorCandidateUrls(
     request: FeedRequest,
     baseUrl: String = PornhubSitePlugin.BASE_URL,
 ): List<String> {
+    VideoFeedRoute.PornhubAuthors.authorUrls(request, baseUrl)?.let { return it }
     val base = baseUrl.trimEnd('/')
     val query = request.query?.trim().orEmpty()
     val page = request.page.coerceAtLeast(1)

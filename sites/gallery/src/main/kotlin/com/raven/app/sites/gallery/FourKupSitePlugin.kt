@@ -46,8 +46,9 @@ class FourKupSitePlugin(
             ?: throw SiteException.ParseError("无法识别图集地址", id)
         val post = engine.routes.extractPostId(canonical)
             ?: throw SiteException.ParseError("未取得图集编号", id)
-        val document = engine.fetchPostDocument(canonical, contentPage = 1)
-        engine.extractDetailComments(document).discussionPage(post, offset) { key -> key.all(Char::isDigit) }
+        val page = engine.fetchPostPage(canonical, contentPage = 1)
+        val comments = page.rustComments() ?: engine.extractDetailComments(page.document())
+        comments.discussionPage(post, offset) { key -> key.all(Char::isDigit) }
     }
 
     override suspend fun workFeatures() = readOnlyDiscussion(

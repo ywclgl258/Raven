@@ -13,6 +13,7 @@ import java.util.Locale
  */
 internal object MissavRoutes {
     fun resolveFeedUrl(request: FeedRequest, baseUrl: String = MissavSitePlugin.BASE_URL): String {
+        VideoFeedRoute.Missav.url(request, baseUrl)?.let { return it }
         val base = baseUrl.trimEnd('/')
         val page = request.page.coerceAtLeast(1)
         fun paged(url: String): String = appendPageQuery(url, page)

@@ -12,6 +12,7 @@ internal fun WnacgSitePlugin.parsePageIdentity(raw: String): WnacgSitePlugin.Pag
     val index = parsed.fragment?.toIntOrNull()?.takeIf { it > 0 && it.toString() == parsed.fragment }
         ?: return null
     val canonical = canonicalGalleryUrl(raw) ?: return null
+    if (WN_CHAPTER.matches(parsed.encodedPath)) return WnacgSitePlugin.PageIdentity(descriptor.baseUrl + parsed.encodedPath, index)
     return WnacgSitePlugin.PageIdentity(canonical = canonical, index = index)
 }
 

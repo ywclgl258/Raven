@@ -1,38 +1,56 @@
 package com.raven.app.core.database.repository
 
+import com.raven.app.core.database.Change
+import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.BackupRestoreJournalDao
 import com.raven.app.core.database.entity.BackupRestoreJournalEntity
+import com.raven.app.core.database.read
+import com.raven.app.core.database.write
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.SiteId
+import java.util.UUID
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
-import java.util.UUID
 
 /**
  * Encodes the settings journal atomically with a Room restore and decodes it for replay.
  *
  * The journal is lenient-only: blobs are written by this class and read after a potential upgrade.
  */
-internal class BackupRestoreJournalStore(private val dao: BackupRestoreJournalDao?) {
+internal class BackupRestoreJournalStore(
+    private val dao: BackupRestoreJournalDao?,
+    private val transactionRunner: DatabaseTransactionRunner,
+) {
+    suspend fun pending(): BackupRestoreJournalEntity? {
+        val dao = dao ?: return null
+        return transactionRunner.read(Select.RestoreJournal, native = { journal(it) }) { dao.get() }
+    }
+
+    suspend fun clear(restoreId: String) {
+        val dao = dao ?: return
+        transactionRunner.write(Change.ClearJournal, restoreId) ?: dao.clear(restoreId)
+    }
+
     suspend fun writeRestoreJournal(payload: RavenBackupPayload, now: Long): String? {
         val dao = dao ?: return null
         val restoreId = UUID.randomUUID().toString()
-        dao.put(
-            BackupRestoreJournalEntity(
-                restoreId = restoreId,
-                createdAt = now,
-                settingsJson = JOURNAL_JSON_ENCODER.encodeToString(
-                    MapSerializer(String.serializer(), String.serializer()),
-                    payload.settings,
-                ),
-                siteLanguagesJson = JOURNAL_JSON_ENCODER.encodeToString(
-                    MapSerializer(String.serializer(), String.serializer()),
-                    payload.siteLanguages.entries.associate { (siteId, language) -> siteId.value to language.name },
-                ),
+        val entry = BackupRestoreJournalEntity(
+            restoreId = restoreId,
+            createdAt = now,
+            settingsJson = JOURNAL_JSON_ENCODER.encodeToString(
+                MapSerializer(String.serializer(), String.serializer()),
+                payload.settings,
+            ),
+            siteLanguagesJson = JOURNAL_JSON_ENCODER.encodeToString(
+                MapSerializer(String.serializer(), String.serializer()),
+                payload.siteLanguages.entries.associate { (siteId, language) -> siteId.value to language.name },
             ),
         )
+        transactionRunner.write(Change.PutJournal, restoreId, now, entry.settingsJson, entry.siteLanguagesJson)
+            ?: dao.put(entry)
         return restoreId
     }
 

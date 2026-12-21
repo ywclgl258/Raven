@@ -1,19 +1,26 @@
 package com.raven.app.core.database.repository
 
+import com.raven.app.core.database.Change
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.Select
+import com.raven.app.core.database.converter.RavenTypeConverters
 import com.raven.app.core.database.dao.InboxDismissedDao
 import com.raven.app.core.database.dao.SeriesFollowDao
 import com.raven.app.core.database.dao.UpdateInboxDao
+import com.raven.app.core.database.domain.seriesCatalogDelta
+import com.raven.app.core.database.domain.seriesSchedule
+import com.raven.app.core.database.domain.uniqueChapterIds
+import com.raven.app.core.database.entity.SeriesFollowEntity
 import com.raven.app.core.database.filterLibraryMedia
 import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.mapper.toEntity
+import com.raven.app.core.database.read
+import com.raven.app.core.database.write
 import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SeriesCatalogIntegrity
 import com.raven.app.core.model.SeriesFollow
-import com.raven.app.core.model.classifySeriesCatalog
-import com.raven.app.core.model.computeSmartUpdateSchedule
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.UpdateInboxItem
 import kotlinx.coroutines.flow.Flow
@@ -31,29 +38,40 @@ internal class SubscriptionSeriesFollowStore(
 ) {
     fun observeSeriesFollows(): Flow<List<SeriesFollow>> {
         val dao = seriesFollowDao ?: return flowOf(emptyList())
-        return dao.observeAll().map { rows -> rows.map { it.toDomain() } }
+        return transactionRunner.read(Select.Series, native = { series(it) }) {
+            dao.observeAll()
+        }.map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, SeriesFollow::siteId, SeriesFollow::seriesId)
     }
 
     fun observeSeriesFollows(siteId: SiteId): Flow<List<SeriesFollow>> {
         val dao = seriesFollowDao ?: return flowOf(emptyList())
-        return dao.observeBySite(siteId.value).map { rows -> rows.map { it.toDomain() } }
+        return transactionRunner.read(Select.SiteSeries, siteId.value, native = { series(it) }) {
+            dao.observeBySite(siteId.value)
+        }.map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, SeriesFollow::siteId, SeriesFollow::seriesId)
+    }
+
+    private suspend fun SeriesFollowDao.find(site: String, id: String) =
+        transactionRunner.read(Select.Follow, site, id, native = { follow(it) }) { getOne(site, id) }
+
+    private suspend fun SeriesFollowDao.save(row: SeriesFollowEntity) {
+        transactionRunner.write(Change.SaveFollow, *row.arguments()) ?: upsert(row)
     }
 
     suspend fun followSeries(follow: SeriesFollow, chapters: List<MediaItem>) {
         validateSeriesCatalog(follow, chapters)
         val dao = requireNotNull(seriesFollowDao) { "seriesFollowDao is required" }
         transactionRunner {
-            if (dao.getOne(follow.siteId.value, follow.seriesId) != null) return@transactionRunner
+            if (dao.find(follow.siteId.value, follow.seriesId) != null) return@transactionRunner
             val checkedAt = clock()
             val prepared = follow.copy(
                 title = follow.title.trim().ifBlank { follow.seriesId },
                 createdAt = checkedAt,
                 lastCheckedAt = checkedAt,
-                seenChapterIds = chapters.map { it.id }.distinct(),
+                seenChapterIds = uniqueChapterIds(chapters.map { it.id }),
             )
-            dao.upsert(prepared.toEntity())
+            dao.save(prepared.toEntity())
         }
     }
 
@@ -65,13 +83,11 @@ internal class SubscriptionSeriesFollowStore(
         require(seriesId.isNotBlank() && chapterId.isNotBlank()) { "章节标识为空，无法记录已读" }
         val dao = requireNotNull(seriesFollowDao) { "seriesFollowDao is required" }
         return transactionRunner {
-            val existing = dao.getOne(siteId.value, seriesId) ?: return@transactionRunner false
+            val existing = dao.find(siteId.value, seriesId) ?: return@transactionRunner false
             if (chapterId in existing.seenChapterIds) return@transactionRunner true
-            dao.updateSeen(
-                siteId.value,
-                seriesId,
-                (existing.seenChapterIds + chapterId).distinct(),
-            )
+            val ids = uniqueChapterIds(existing.seenChapterIds + chapterId)
+            transactionRunner.write(Change.MarkSeen, siteId.value, seriesId, RavenTypeConverters().fromStringList(ids))
+                ?: dao.updateSeen(siteId.value, seriesId, ids)
             true
         }
     }
@@ -89,16 +105,16 @@ internal class SubscriptionSeriesFollowStore(
         validateSeriesCatalogShape(follow, chapters)
         val dao = requireNotNull(seriesFollowDao) { "seriesFollowDao is required" }
         return transactionRunner {
-            val existing = dao.getOne(follow.siteId.value, follow.seriesId)
+            val existing = dao.find(follow.siteId.value, follow.seriesId)
                 ?: return@transactionRunner SeriesSyncOutcome.Rejected
             if (existing.createdAt != follow.createdAt) return@transactionRunner SeriesSyncOutcome.Rejected
-            when (classifySeriesCatalog(existing.seenChapterIds, chapters)) {
+            val delta = seriesCatalogDelta(existing.seenChapterIds, chapters)
+            when (delta.integrity) {
                 SeriesCatalogIntegrity.EMPTY, SeriesCatalogIntegrity.TRUNCATED ->
                     SeriesSyncOutcome.CatalogIncomplete
                 SeriesCatalogIntegrity.REORDERED -> SeriesSyncOutcome.Reordered
                 SeriesCatalogIntegrity.COMPLETE -> {
-                    val seen = existing.seenChapterIds.toSet()
-                    val newChapters = chapters.filter { it.id !in seen }.distinctBy { it.id }
+                    val newChapters = delta.added
                     if (newChapters.isNotEmpty()) {
                         val sourceId = "${follow.siteId.value}:${follow.seriesId}"
                         val items = newChapters.map { ch ->
@@ -115,15 +131,15 @@ internal class SubscriptionSeriesFollowStore(
                         inboxStore.upsertInboxItems(items)
                     }
                     val now = clock()
-                    val (nextAvg, nextAfter) = computeSmartUpdateSchedule(
+                    val (nextAvg, nextAfter) = seriesSchedule(
                         previousLastCheckedAt = existing.lastCheckedAt,
                         previousAvgIntervalMs = existing.avgUpdateIntervalMs,
                         discoveredCount = newChapters.size,
                         nowMs = now,
                     )
-                    dao.upsert(
+                    dao.save(
                         existing.copy(
-                            seenChapterIds = (existing.seenChapterIds + newChapters.map { it.id }).distinct(),
+                            seenChapterIds = delta.baseline,
                             lastCheckedAt = now,
                             avgUpdateIntervalMs = nextAvg,
                             nextCheckAfterMs = nextAfter,
@@ -147,21 +163,20 @@ internal class SubscriptionSeriesFollowStore(
 
     suspend fun setSeriesAutoDownload(siteId: SiteId, seriesId: String, autoDownload: Boolean) {
         val dao = requireNotNull(seriesFollowDao) { "seriesFollowDao is required" }
-        dao.setAutoDownload(siteId.value, seriesId, autoDownload)
+        transactionRunner.write(Change.AutoDownload, siteId.value, seriesId, autoDownload)
+            ?: dao.setAutoDownload(siteId.value, seriesId, autoDownload)
     }
 
     /** Creation time of the follow that exists right now, or null when it is gone. */
     suspend fun seriesFollowCreatedAt(siteId: SiteId, seriesId: String): Long? =
-        seriesFollowDao?.getOne(siteId.value, seriesId)?.createdAt
+        seriesFollowDao?.find(siteId.value, seriesId)?.createdAt
 
     suspend fun unfollowSeries(siteId: SiteId, seriesId: String) {
         val dao = seriesFollowDao ?: return
         transactionRunner {
-            dao.delete(siteId.value, seriesId)
-            updateInboxDao.deleteBySource(InboxSourceKind.SERIES_FOLLOW, "${siteId.value}:$seriesId")
-            inboxDismissedDao?.deleteBySource(
-                InboxSourceKind.SERIES_FOLLOW,
-                "${siteId.value}:$seriesId",
+            transactionRunner.write(Change.RemoveFollow, siteId.value, seriesId) ?: dao.delete(siteId.value, seriesId)
+            transactionRunner.removeSubscriptionInbox(
+                updateInboxDao, inboxDismissedDao, InboxSourceKind.SERIES_FOLLOW, "${siteId.value}:$seriesId",
             )
         }
     }

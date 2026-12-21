@@ -8,12 +8,10 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.getHtmlPage
 import kotlinx.coroutines.CancellationException
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
 /**
@@ -33,14 +31,10 @@ internal class GuaziApi(
             ?: throw SiteException.ParseError("无法识别瓜子漫画章节地址：$url", siteId = SiteId.GUAZIMANHUA)
         val canonicalChapterUrl = "${descriptor.baseUrl}/chapter.php?id=$chapterId"
         val html = fetchHtml(canonicalChapterUrl)
-        val doc = Jsoup.parse(html, canonicalChapterUrl)
-        val comicId = doc.selectFirst("a[href*='comic.php?id=']")?.attr("href")
-            ?.substringAfter("id=", "")?.substringBefore("&")
-            ?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
-            .orEmpty()
-        val title = HtmlUrlCleaner.cleanText(doc.title().substringBefore("漫画在线阅读"))
-            .ifBlank { "章节 $chapterId" }
-        val pages = loadChapterPages(chapterId, preloadedHtml = html, preloadedDoc = doc)
+        val chapter = parseGuaziChapter(html, canonicalChapterUrl, descriptor)
+        val comicId = chapter.comicId
+        val title = chapter.title.ifBlank { "章节 $chapterId" }
+        val pages = cacheChapterPages(chapterId, chapter.pages, allowEmpty = false)
         return GalleryDetail(
             item = MediaItem(
                 siteId = SiteId.GUAZIMANHUA,
@@ -73,7 +67,11 @@ internal class GuaziApi(
             chapterPagesCache.get(chapterId)?.let { return it }
         }
         val html = preloadedHtml ?: fetchHtml(url, allowCache = allowCache)
-        val pages = parseGuaziChapterPages(html, url, descriptor, preloadedDoc)
+        val pages = parseGuaziChapter(html, url, descriptor, preloadedDoc).pages
+        return cacheChapterPages(chapterId, pages, allowEmpty)
+    }
+
+    private fun cacheChapterPages(chapterId: String, pages: List<GalleryPage>, allowEmpty: Boolean): List<GalleryPage> {
         if (pages.isEmpty() && !allowEmpty) {
             throw SiteException.ParseError("瓜子漫画章节未找到可浏览的图片", SiteId.GUAZIMANHUA)
         }
@@ -86,8 +84,7 @@ internal class GuaziApi(
     suspend fun buildChapterFeed(comicId: String, forSync: Boolean = false): FeedPage {
         val canonical = "${descriptor.baseUrl}/comic.php?id=$comicId"
         val html = fetchHtml(canonical, allowCache = !forSync)
-        val doc = Jsoup.parse(html, canonical)
-        val chapters = parser.parseChapterEntries(doc, strict = forSync)
+        val chapters = parser.parseChapterEntries(html, canonical, strict = forSync)
         val items = chapters.map { chapter ->
             MediaItem(
                 siteId = SiteId.GUAZIMANHUA,

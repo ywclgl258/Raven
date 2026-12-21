@@ -1,11 +1,13 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.LogRedactor
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.numberedFeedPage
 import java.net.URI
@@ -22,6 +24,95 @@ internal class WordPressPhotoCardParser(
 ) {
     private val descriptor get() = config.descriptor
     private val siteId get() = descriptor.id
+
+    private enum class Layout(val code: Int) {
+        WORDPRESS(0), BLOCKS(1), TELE(2), FOAM(3), EPIC(4),
+    }
+
+    /** A complete native listing avoids constructing a second DOM on Android. */
+    internal fun rustFeed(page: GalleryHttpPage, request: FeedRequest): FeedPage? {
+        if (!RustParsers.available) return null
+        val spec = config.cardSpec
+        val layout = when (siteId) {
+            SiteId.FOURKHD -> Layout.BLOCKS
+            SiteId.COSPLAYTELE -> Layout.TELE
+            SiteId.FOAMGIRL -> Layout.FOAM
+            SiteId.GALLERYEPIC -> Layout.EPIC
+            else -> Layout.WORDPRESS
+        }
+        val pager = when (layout) {
+            Layout.FOAM -> "nav.navigation.pagination .nav-links a.page-numbers[href]"
+            Layout.EPIC -> "a[href]"
+            Layout.BLOCKS -> "a.page-numbers[href]"
+            else -> spec.pagerLinkSelector
+        }
+        val foamSearch = layout == Layout.FOAM && !request.query.isNullOrBlank()
+        return RustParsers.request(222, {
+            int(if (foamSearch) 5 else layout.code)
+            text(spec.primaryContainerSelector.orEmpty())
+            strings(spec.itemSelectors)
+            strings(spec.linkSelectors)
+            strings(spec.thumbSelectors)
+            int(if (spec.requireThumbMatch) 1 else 0)
+            text(spec.dateSelector.orEmpty())
+            text(pager)
+            text(page.html)
+        }) {
+            val base = page.location.ifBlank { descriptor.baseUrl }
+            val current = GalleryUrlUtils.parseUri(base)
+            val header = int()
+            if (header == -1 && foamSearch) return@request FeedPage(emptyList(), title = request.query, fromCache = page.fromCache)
+            val empty = header == EMPTY_GALLERY_LISTING
+            val navCount = if (empty) int() else header
+            require(navCount in 0..80_000)
+            val nav = List(navCount) { text() to int() }
+            require(!empty || !hasRemaining())
+            val total = when (layout) {
+                Layout.EPIC -> epicFeedTotalPages(base, nav.map { it.first })
+                Layout.FOAM -> {
+                    val query = foamArchive(base)?.query
+                    nav.mapNotNull { (href, _) -> GalleryUrlUtils.resolveAbsoluteUrl(href, base)?.let(::foamArchive) }
+                        .filter { it.query == query }.maxOfOrNull { it.page }
+                }
+                else -> nav.mapNotNull { (href, number) ->
+                    number.takeIf {
+                        it > 0 && (layout == Layout.BLOCKS || current == null || anchorTargetsCurrentListing(href, current, base))
+                    }
+                }.maxOrNull()
+            }
+            val items = buildList {
+                while (hasRemaining()) {
+                    val href = text()
+                    val title = GalleryUrlUtils.cleanHtmlText(text())
+                    val date = GalleryUrlUtils.cleanHtmlText(text())
+                    val count = int().takeIf { it > 0 }
+                    val views = long().takeIf { it >= 0 }
+                    val badge = GALLERY_VIDEO_BADGE.takeIf { int() == 1 }
+                    val width = int()
+                    val height = int()
+                    val ratio = if (width > 0 && height > 0) width.toFloat() / height else spec.defaultAspectRatio
+                    val cover = imageSources(base).firstOrNull { !GalleryUrlUtils.isLikelyAdOrIconUrl(it) }
+                        ?.takeIf(config::allowsMedia).orEmpty()
+                    val tags = buildList {
+                        repeat(int().also { require(it in 0..80_000) }) {
+                            val namespace = text()
+                            val slug = text()
+                            val label = GalleryUrlUtils.cleanHtmlText(text())
+                            if (label.isNotEmpty()) add(TagRef(slug, label, namespace))
+                        }
+                    }
+                    if (title.isBlank()) continue
+                    val absolute = GalleryUrlUtils.resolveAbsoluteUrl(href, base) ?: continue
+                    val canonical = routes.canonicalizePostUrl(absolute) ?: continue
+                    val id = routes.extractPostId(canonical) ?: continue
+                    add(listingItem(id, canonical, title, cover, ratio, count, views, date.ifBlank { extractDatedUrlDate(canonical) }, tags, badge))
+                }
+            }.distinctBy { it.id }
+            if (items.isEmpty() && !empty) null else numberedFeedPage(
+                items, request.page.coerceAtLeast(1), total, routes.feedTitle(request), page.fromCache,
+            )
+        }
+    }
 
     fun parseFeedDocument(doc: Document, request: FeedRequest, fromCache: Boolean = false): FeedPage {
         val page = request.page.coerceAtLeast(1)
@@ -97,17 +188,33 @@ internal class WordPressPhotoCardParser(
         }
         val aspectRatio = GalleryUrlUtils.extractAspectRatio(thumbEl) ?: spec.defaultAspectRatio
         val views = spec.viewsExtractor?.invoke(card)
+        val metadata = listingMetadata(card, title, canonical)
         val dateLabel = spec.dateExtractor?.invoke(card)?.takeIf { it.isNotBlank() }
             ?: spec.dateSelector?.takeIf { it.isNotBlank() }
                 ?.let { card.selectFirst(it)?.text() }
                 ?.let { GalleryUrlUtils.cleanHtmlText(it) }
                 ?.takeIf { it.isNotBlank() }
-            ?: extractDatedUrlDate(canonical)
+            ?: metadata.date
         val pageCount = spec.pageCountExtractor?.invoke(card, title)
-            ?: extractPhotoCountFromTitle(title)
-        val cardTags = extractCardListingTags(card)
+            ?: metadata.photoCount
+        val cardTags = metadata.tags
         val badge = spec.badgeExtractor?.invoke(card, title)?.takeIf { it.isNotBlank() }
 
+        return listingItem(postId, canonical, title, coverUrl, aspectRatio, pageCount, views, dateLabel, cardTags, badge)
+    }
+
+    private fun listingItem(
+        postId: String,
+        canonical: String,
+        title: String,
+        coverUrl: String,
+        aspectRatio: Float?,
+        pageCount: Int?,
+        views: Long?,
+        dateLabel: String?,
+        cardTags: List<TagRef>,
+        badge: String?,
+    ): MediaItem {
         return MediaItem(
             siteId = siteId,
             id = postId,
@@ -126,6 +233,33 @@ internal class WordPressPhotoCardParser(
             },
         )
     }
+
+    private data class ListingMetadata(val photoCount: Int?, val date: String?, val tags: List<TagRef>)
+
+    private fun listingMetadata(card: Element, title: String, canonical: String): ListingMetadata =
+        RustParsers.request(213, {
+            text(title)
+            text(canonical)
+            strings(card.classNames())
+            val anchors = card.select("a[rel~=tag], a[href*=/tag/]")
+            int(anchors.size)
+            anchors.forEach {
+                text(it.attr("href"))
+                text(GalleryUrlUtils.cleanHtmlText(it.text()))
+            }
+        }) {
+            val count = int().takeIf { it > 0 }
+            val date = text().takeIf(String::isNotEmpty)
+            val tags = buildList {
+                while (hasRemaining()) {
+                    val namespace = text()
+                    val slug = text()
+                    val label = GalleryUrlUtils.cleanHtmlText(text()).trim()
+                    if (label.isNotEmpty()) add(TagRef(slug, label, namespace))
+                }
+            }
+            ListingMetadata(count, date, tags)
+        } ?: ListingMetadata(extractPhotoCountFromTitle(title), extractDatedUrlDate(canonical), extractCardListingTags(card))
 
     private fun extractCardListingTags(card: Element): List<TagRef> {
         val result = ArrayList<TagRef>()
@@ -172,12 +306,20 @@ internal class WordPressPhotoCardParser(
 
     fun parseTotalPages(doc: Document): Int? {
         config.cardSpec.totalPagesExtractor?.let { return it(doc) }
-        val links = doc.select(config.cardSpec.pagerLinkSelector)
         val current = doc.location().takeIf { it.isNotBlank() }?.let(GalleryUrlUtils::parseUri)
-        return links.mapNotNull { anchor ->
-            if (current != null && !anchorTargetsCurrentListing(anchor, current, doc.location())) {
-                return@mapNotNull null
+        val links = doc.select(config.cardSpec.pagerLinkSelector).filter { anchor ->
+            current == null || anchorTargetsCurrentListing(
+                anchor.absUrl("href").ifBlank { anchor.attr("href") }, current, doc.location(),
+            )
+        }
+        RustParsers.request(214, {
+            links.forEach { anchor ->
+                text(anchor.attr("data-paged"))
+                text(anchor.attr("href"))
+                text(anchor.text())
             }
+        }) { int() }?.let { return it.takeIf { page -> page > 0 } }
+        return links.mapNotNull { anchor ->
             anchor.attr("data-paged").trim().toIntOrNull()?.takeIf { it > 0 }
                 ?: PAGE_NUMBER_ATTR_REGEX.find(anchor.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
                 ?: anchor.text().trim().replace(",", "").toIntOrNull()
@@ -185,8 +327,7 @@ internal class WordPressPhotoCardParser(
     }
 
     /** Rejects stray `page/` links that belong to other lists, tags, or post content pages. */
-    private fun anchorTargetsCurrentListing(anchor: Element, current: URI, baseUrl: String): Boolean {
-        val rawHref = anchor.absUrl("href").ifBlank { anchor.attr("href") }
+    private fun anchorTargetsCurrentListing(rawHref: String, current: URI, baseUrl: String): Boolean {
         val resolved = GalleryUrlUtils.resolveAbsoluteUrl(rawHref, baseUrl) ?: return false
         val uri = GalleryUrlUtils.parseUri(resolved) ?: return false
         val host = uri.host?.lowercase(Locale.ROOT) ?: return false

@@ -1,5 +1,6 @@
 package com.raven.app.core.database.domain
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.WatchProgress
 
@@ -62,7 +63,66 @@ object CompletionPolicy {
         ?.substringAfter(':')
         ?.takeIf { index -> index.isNotEmpty() && index.all { it in '0'..'9' } }
 
-    fun resolveWatchProgress(progress: WatchProgress): WatchProgress {
+    private fun RustParsers.Packet.watch(progress: WatchProgress) {
+        long(progress.positionMs)
+        long(progress.durationMs)
+        flag(progress.completed)
+        flag(progress.audioTrackMarker() != null)
+    }
+
+    private fun RustParsers.Packet.reading(progress: ReadingProgress) {
+        int(progress.currentPage)
+        int(progress.totalPages)
+        flag(progress.completed)
+    }
+
+    internal fun watchRows(rows: List<WatchProgress>): List<WatchProgress> = RustParsers.request(53, {
+        int(rows.size)
+        rows.forEach { watch(it) }
+    }) {
+        rows.map { it.copy(positionMs = long(), durationMs = long(), completed = flag()) }
+    } ?: rows.map(::normalizeWatch)
+
+    internal fun readingRows(rows: List<ReadingProgress>): List<ReadingProgress> = RustParsers.request(54, {
+        int(rows.size)
+        rows.forEach { reading(it) }
+    }) {
+        rows.map { it.copy(currentPage = int(), totalPages = int(), completed = flag()) }
+    } ?: rows.map(::normalizeReading)
+
+    /** Stable indices into watches followed by readings. No URLs, titles or IDs cross JNI. */
+    fun continueOrder(watches: List<WatchProgress>, readings: List<ReadingProgress>): IntArray =
+        RustParsers.request(55, {
+            int(watches.size)
+            watches.forEach {
+                watch(it)
+                long(it.updatedAt)
+            }
+            int(readings.size)
+            readings.forEach {
+                reading(it)
+                flag(it.seriesId != null)
+                long(it.updatedAt)
+            }
+        }) {
+            indices(watches.size + readings.size)
+        } ?: kotlinContinueOrder(watches, readings)
+
+    internal fun kotlinContinueOrder(watches: List<WatchProgress>, readings: List<ReadingProgress>): IntArray {
+        val video = watches.indices.filter { isWatchStarted(watches[it]) && !isWatchCompleted(watches[it]) }
+        val books = readings.indices.filter {
+            val row = readings[it]
+            isReadingStarted(row) && (row.seriesId != null || !isReadingCompleted(row))
+        }.map { it + watches.size }
+        return (video + books).sortedByDescending { i ->
+            if (i < watches.size) watches[i].updatedAt else readings[i - watches.size].updatedAt
+        }.toIntArray()
+    }
+
+    fun resolveWatchProgress(progress: WatchProgress): WatchProgress =
+        if (RustParsers.available) watchRows(listOf(progress)).single() else normalizeWatch(progress)
+
+    internal fun normalizeWatch(progress: WatchProgress): WatchProgress {
         val safePosition = progress.positionMs.coerceAtLeast(0L)
         val safeDuration = progress.durationMs.coerceAtLeast(0L)
         val normalized = progress.copy(positionMs = safePosition, durationMs = safeDuration)
@@ -78,7 +138,10 @@ object CompletionPolicy {
     fun isReadingResumable(progress: ReadingProgress): Boolean =
         isReadingStarted(progress) && !isReadingCompleted(progress)
 
-    fun resolveReadingProgress(progress: ReadingProgress): ReadingProgress {
+    fun resolveReadingProgress(progress: ReadingProgress): ReadingProgress =
+        if (RustParsers.available) readingRows(listOf(progress)).single() else normalizeReading(progress)
+
+    internal fun normalizeReading(progress: ReadingProgress): ReadingProgress {
         val safeTotal = progress.totalPages.coerceAtLeast(0)
         val safePage = if (safeTotal > 0) {
             progress.currentPage.coerceIn(1, safeTotal)

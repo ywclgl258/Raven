@@ -26,6 +26,50 @@ class NovelImportParsersTest {
     }
 
     @Test
+    fun `txt import keeps byte and decoded forms consistent across encodings`() {
+        val text = "书名\r\n第一章 标题\r 正文 \n  \n😀\r\n序章\nChapter IV: Then\nPart II\n"
+        val expected = NovelImportBook(
+            title = "书名",
+            chapters = listOf(
+                NovelImportChapter("txt-0", "第一章 标题", listOf("正文", "😀")),
+                NovelImportChapter("txt-1", "Chapter IV: Then", listOf("Part II")),
+            ),
+        )
+        assertEquals(expected, TxtNovelParser.parse(text))
+        val bom = "\uFEFF$text"
+        for (encoding in listOf(Charsets.UTF_8, Charsets.UTF_16LE, Charsets.UTF_16BE)) {
+            assertEquals(expected, TxtNovelParser.parseBytes(bom.toByteArray(encoding), "备用"))
+        }
+        val gb = "序章\n开头\n后记\n结束".toByteArray(charset("GB18030"))
+        val imported = TxtNovelParser.parseBytes(gb, "备用")
+        assertEquals("备用", imported.title)
+        assertEquals(listOf("开头", "结束"), imported.chapters.flatMap { it.paragraphs })
+    }
+
+    @Test
+    fun `txt chunk boundaries account for supplementary characters and paragraph breaks`() {
+        val first = "😀".repeat(3_000)
+        val second = "字".repeat(3_000)
+        val parsed = TxtNovelParser.parseBytes("$first\n$second".toByteArray(), "备用")
+        assertEquals("备用", parsed.title)
+        assertEquals(listOf(first.take(40), second.take(40)), parsed.chapters.map { it.title })
+        assertEquals(listOf(first, second), parsed.chapters.flatMap { it.paragraphs })
+    }
+
+    @Test
+    fun `epub drops markup and truncates only after decoding entities`() {
+        val text = "<head><title>skip</title></head><p>A&amp;B&nbsp;&#x41;&mdash;&#x1F600;</p>" +
+            "<script>skip</script><div>a<b>b</b><br>c</div><p>&amp;#39; &amp;nbsp; &#x110000; &amp;#65;</p>"
+        val expected = listOf("A&B A—😀", "ab", "c", "' &nbsp; &#x110000; A")
+        assertEquals(expected, NovelHtmlTextExtractor.extract(text))
+        assertEquals(expected, NovelHtmlTextExtractor.extractChapter(text.toByteArray()))
+        val full = "A".repeat(NovelImportLimits.MAX_PARAGRAPH_CHARS)
+        val lines = NovelImportLimits.MAX_CHAPTER_CHARS / full.length
+        val html = "<p>${full}B</p>".repeat(lines + 1)
+        assertEquals(List(lines) { full }, NovelHtmlTextExtractor.extractChapter(html.toByteArray()))
+    }
+
+    @Test
     fun `txt parser splits on chapter headings`() {
         val raw = """
             测试小说

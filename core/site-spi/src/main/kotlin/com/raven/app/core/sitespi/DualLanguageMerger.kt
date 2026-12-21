@@ -1,5 +1,6 @@
 package com.raven.app.core.sitespi
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteException
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -69,12 +70,42 @@ data class MergedPage<T>(
 )
 
 /**
- * Pure-Kotlin dual-stream cursor merger for `ComicLanguage.CHINESE_AND_JAPANESE`
+ * Dual-stream cursor merger for `ComicLanguage.CHINESE_AND_JAPANESE`
  * (shared by nhentai and Hitomi when no native OR query operator exists).
  */
 object DualLanguageMerger {
 
     private const val MAX_CONSECUTIVE_EMPTY_PAGES = 5
+
+    private data class Batch<T>(val usedA: Int, val usedB: Int, val turn: Int, val items: List<T>)
+
+    private fun <T> mergeBatch(
+        a: List<T>, b: List<T>, strategy: DualMergeStrategy, turn: Int, remaining: Int,
+        seen: Set<String>, idOf: (T) -> String,
+    ): Batch<T>? = RustParsers.request(18, {
+        flag(strategy == DualMergeStrategy.INTERLEAVED)
+        int(turn % 2)
+        int(remaining)
+        strings(seen)
+        for (slice in listOf(a, b)) {
+            int(slice.size)
+            slice.forEach { text(idOf(it)) }
+        }
+    }) {
+        val usedA = int().also { require(it in 0..a.size) }
+        val usedB = int().also { require(it in 0..b.size) }
+        val next = int().also { require(it in 0..1) }
+        require(remaining == 0 || usedA > 0 || usedB > 0)
+        val chosen = buildList {
+            while (hasRemaining()) {
+                val source = flag()
+                val offset = int()
+                require(size < remaining && offset in 0 until (if (source) usedB else usedA))
+                add(if (source) b[offset] else a[offset])
+            }
+        }
+        Batch(usedA, usedB, next, chosen)
+    }
 
     private fun <T> chooseStream(
         a: T?,
@@ -151,9 +182,30 @@ object DualLanguageMerger {
         val seenIds = initial.emittedIds.toMutableSet()
         var turn = initial.nextStream
 
-        while (merged.size < pageSize) {
+        while (true) {
             val headA = peek(0)
             val headB = peek(1)
+            if (headA == null && headB == null) break
+            if (RustParsers.available) {
+                fun slice(stream: Int): List<T> {
+                    val items = cache[stream][pages[stream]]?.items ?: return emptyList()
+                    return items.subList(indices[stream], items.size)
+                }
+                val a = slice(0)
+                val b = slice(1)
+                val plan = if (a.any { it == null } || b.any { it == null }) null
+                else mergeBatch(a, b, strategy, turn, pageSize - merged.size, seenIds, idOf)
+                if (plan != null) {
+                    if (plan.usedA == 0 && plan.usedB == 0) break
+                    indices[0] += plan.usedA
+                    indices[1] += plan.usedB
+                    turn = plan.turn
+                    plan.items.forEach { seenIds.add(idOf(it)) }
+                    merged.addAll(plan.items)
+                    continue
+                }
+            }
+            if (merged.size == pageSize) break
             val chosenStream = chooseStream(headA, headB, strategy, turn, idOf)
             val chosenItem = (if (chosenStream == 0) headA else headB) ?: break
             indices[chosenStream]++

@@ -10,6 +10,9 @@ private const val NEGATIVE_TAG_PREFIX = "\$-tag:"
 /** Separates standalone tag exclusions while keeping quoted and hyphenated search text intact. */
 fun parseSearchTagExclusions(query: String): SearchQueryTerms {
     if ('-' !in query) return SearchQueryTerms(query, emptyList())
+    RustParsers.parseText(10, query) {
+        SearchQueryTerms(text(), buildList { while (hasRemaining()) add(text()) })
+    }?.let { return it }
 
     var index = 0
     var retainedStart = 0

@@ -106,8 +106,10 @@ class MissavSitePlugin @JvmOverloads constructor(
                 throw notFound
             }
             val assetOrigin = VideoSiteSupport.hostOrigin(response.finalUrl, BASE_URL)
-            val doc = Jsoup.parse(html, assetOrigin)
-            val items = parseCards(doc, assetOrigin, hostRouter.candidateHosts())
+            val mirrors = hostRouter.candidateHosts()
+            val native = PublicVideoListing.Missav.parse(html, assetOrigin, mirrors)
+            val doc by lazy(LazyThreadSafetyMode.NONE) { Jsoup.parse(html, assetOrigin) }
+            val items = native?.items ?: parseCards(doc, assetOrigin, mirrors)
             val query = request.query?.trim().orEmpty()
             if (items.isEmpty() && query.isNotEmpty() && MissavRecombeeSearch.isRecombeeSearchPage(html)) {
                 val recombee = recombeeSearch.searchPage(
@@ -146,7 +148,7 @@ class MissavSitePlugin @JvmOverloads constructor(
                 filterDateRange = true,
             )
             val current = request.page.coerceAtLeast(1)
-            val total = lastPage(doc)
+            val total = if (native != null) native.lastPage else lastPage(doc)
             return numberedFeedPage(
                 items = filtered,
                 page = current,
@@ -200,12 +202,12 @@ class MissavSitePlugin @JvmOverloads constructor(
                 rateLimitBackoffMs = rateLimitBackoffMs,
             )
             val assetOrigin = VideoSiteSupport.hostOrigin(response.finalUrl, BASE_URL)
-            val doc = Jsoup.parse(html, assetOrigin)
             val (streams, vttUrl) = extractStreamsAndVtt(html, assetOrigin)
             if (streams.isEmpty()) {
                 throw SiteException.ParseError("详情页没有播放地址，可能需要登录或站点已改版", siteId = SiteId.MISSAV)
             }
-            return parseDetail(doc, canonicalUrl, assetOrigin, streams, vttUrl)
+            return MissavDetailParser.parseNative(html, canonicalUrl, assetOrigin, streams, vttUrl)
+                ?: parseDetail(Jsoup.parse(html, assetOrigin), canonicalUrl, assetOrigin, streams, vttUrl)
         }
     }
     override val directorySource: DirectorySource = MissavDirectorySource(http, hostRouter, rateLimitBackoffMs)

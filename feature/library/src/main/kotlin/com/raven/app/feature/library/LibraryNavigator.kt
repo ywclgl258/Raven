@@ -13,7 +13,6 @@ import com.raven.app.core.model.destination
  * `:app` wires this to Type-Safe Navigation Compose (`NavController`) and `PlayerActivity`
  * without introducing any feature-to-feature module dependencies.
  */
-@Suppress("TooManyFunctions")
 interface LibraryNavigator {
     fun openVideo(
         siteId: SiteId,

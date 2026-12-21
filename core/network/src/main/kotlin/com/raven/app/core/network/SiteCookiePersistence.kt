@@ -1,6 +1,8 @@
 package com.raven.app.core.network
 
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.common.RustParsers
+import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.security.SessionVaultException
 import com.raven.app.core.sitespi.SitePlugin
@@ -32,23 +34,13 @@ internal class SiteCookiePersistence(
         store.withLock {
             try {
                 if (store.authEpoch(accountId) != dispatchEpoch) return@withLock
-                val bucket = store.loadCookies(plugin, now).toMutableList()
-                var mutated = false
-                for (cookie in cookies) {
-                    if (!descriptor.matchesHost(cookie.domain) || SiteCookieCodec.isChallengeClearance(descriptor, cookie.name)) continue
-                    if (cookie.expiresAt <= now) {
-                        // Explicit deletion still has to be applied to the persisted bucket.
-                        if (bucket.removeAll { existing -> SiteCookieCodec.sameCookieIdentity(existing, cookie) }) mutated = true
-                        continue
-                    }
-                    bucket.removeAll { existing ->
-                        SiteCookieCodec.sameCookieIdentity(existing, cookie) ||
-                            (!descriptor.matchesHost(existing.domain) && existing.name == cookie.name)
-                    }
-                    bucket.add(cookie)
-                    mutated = true
+                val permitted = cookies.filter {
+                    descriptor.matchesHost(it.domain) && !SiteCookieCodec.isChallengeClearance(descriptor, it.name)
                 }
-                if (!mutated) return@withLock
+                if (permitted.isEmpty()) return@withLock
+                val stored = store.loadCookies(plugin, now)
+                val bucket = reconcileCookies(stored, permitted, descriptor, now)
+                if (bucket == stored) return@withLock
 
                 // Compare-and-write under the store's lock: a logout/login that bumped the epoch
                 // after this request left rejects the write atomically and keeps the session cleared.
@@ -80,16 +72,13 @@ internal class SiteCookiePersistence(
                 descriptor.matchesHost(cookie.domain) &&
                 cookie.matches(url)
         }
-        val directNames = directMatches.mapTo(HashSet()) { it.name }
         val defaultBareHost = descriptor.defaultHost.trim().lowercase(Locale.ROOT).removePrefix("www.")
         val aliasedMatches = if (defaultBareHost.isEmpty()) {
             emptyList()
         } else {
-            val seenAliasNames = HashSet<String>()
             stored.mapNotNull { cookie ->
                 if (SiteCookieCodec.isChallengeClearance(descriptor, cookie.name)) return@mapNotNull null
                 if (cookie.expiresAt <= now) return@mapNotNull null
-                if (cookie.name in directNames || cookie.name in seenAliasNames) return@mapNotNull null
                 // Same-descriptor cookies (e.g. apex host-only vs www subdomain) keep strict matching.
                 if (descriptor.matchesHost(cookie.domain)) return@mapNotNull null
                 // Only synthesize host-matched copies for alias descriptors of the same account.
@@ -106,17 +95,12 @@ internal class SiteCookiePersistence(
                             if (cookie.httpOnly) httpOnly()
                         }
                         .build()
-                }.getOrNull()?.takeIf { it.matches(url) }?.also { seenAliasNames.add(cookie.name) }
+                }.getOrNull()?.takeIf { it.matches(url) }
             }
         }
-        val effectiveStored = directMatches + aliasedMatches
-
-        if (!url.isHttps) return effectiveStored
-        val defaults = plugin.authProvider.defaultCookies(url.host)
-        if (defaults.isEmpty()) {
-            return effectiveStored
-        }
-        val filtered = effectiveStored.filterNot { it.name in defaults.keys }
+        val defaults = if (url.isHttps) plugin.authProvider.defaultCookies(url.host) else emptyMap()
+        val filtered = selectCookies(directMatches, aliasedMatches, defaults.keys)
+        if (defaults.isEmpty()) return filtered
         val injected = defaults.mapNotNull { (name, value) ->
             if (SiteCookieCodec.isChallengeClearance(descriptor, name)) return@mapNotNull null
             runCatching {
@@ -142,5 +126,69 @@ internal class SiteCookiePersistence(
         store.withLock {
             store.clear(accountId)
         }
+    }
+}
+
+/** Equality tokens are scoped to one call and never contain a cookie name or value. */
+private fun MutableMap<String, Int>.token(key: String): Int = getOrPut(key) { size }
+
+internal fun reconcileCookies(
+    stored: List<Cookie>, permitted: List<Cookie>, descriptor: SiteDescriptor, now: Long,
+): List<Cookie> {
+    val rows = stored + permitted
+    return RustParsers.request(606, {
+        val names = HashMap<String, Int>()
+        val domains = HashMap<String, Int>()
+        val paths = HashMap<String, Int>()
+        int(stored.size)
+        int(rows.size)
+        rows.forEach { cookie ->
+            int(names.token(cookie.name))
+            int(domains.token(cookie.domain.lowercase(Locale.ROOT)))
+            int(paths.token(cookie.path))
+            flag(descriptor.matchesHost(cookie.domain))
+            flag(cookie.expiresAt <= now)
+        }
+    }) {
+        var previous = -1
+        indices(rows.size).map { index ->
+            require(index > previous)
+            previous = index
+            rows[index].also { require(index < stored.size || it.expiresAt > now) }
+        }
+    } ?: stored.toMutableList().apply {
+        permitted.forEach { cookie ->
+            val live = cookie.expiresAt > now
+            removeAll { existing ->
+                SiteCookieCodec.sameCookieIdentity(existing, cookie) ||
+                    (live && !descriptor.matchesHost(existing.domain) && existing.name == cookie.name)
+            }
+            if (live) add(cookie)
+        }
+    }
+}
+
+internal fun selectCookies(direct: List<Cookie>, aliases: List<Cookie>, defaults: Set<String>): List<Cookie> {
+    if (aliases.isEmpty() && (direct.isEmpty() || defaults.isEmpty())) return direct
+    val rows = direct + aliases
+    return RustParsers.request(607, {
+        val names = HashMap<String, Int>()
+        int(defaults.size)
+        defaults.forEach { int(names.token(it)) }
+        int(rows.size)
+        rows.forEachIndexed { index, cookie ->
+            int(names.token(cookie.name))
+            flag(index >= direct.size)
+        }
+    }) {
+        var previous = -1
+        indices(rows.size).map { index ->
+            require(index > previous)
+            previous = index
+            rows[index].also { require(it.name !in defaults) }
+        }
+    } ?: run {
+        val taken = direct.mapTo(defaults.toMutableSet()) { it.name }
+        direct.filterNot { it.name in defaults } + aliases.filter { taken.add(it.name) }
     }
 }

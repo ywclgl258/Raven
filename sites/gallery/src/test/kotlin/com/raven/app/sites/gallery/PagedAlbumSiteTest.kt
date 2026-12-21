@@ -193,6 +193,18 @@ class PagedAlbumSiteTest {
     }
 
     @Test
+    fun queryOnlyPaginationKeepsTheBuonDuaArticlePath() = runTest {
+        http.stubHtml(work, """
+            <h1>Forest (2 photos)</h1>
+            <div class="article-fulltext"><img src="/first.jpg"></div>
+            <a href="?start=1">2</a>
+        """)
+        http.stubHtml("$work?start=1", """<div class="article-fulltext"><img src="/second.jpg"></div>""")
+        val detail = requireNotNull(buon.gallerySource).loadGalleryDetail(work)
+        assertEquals(listOf("$root/first.jpg", "$root/second.jpg"), detail.pages.map { it.imageUrl })
+    }
+
+    @Test
     fun buonDuaAlbumKeepsVariablePageSizesAndSupportsStartLinks() = runTest {
         http.stubHtml(work, """
             <h1>Forest (3 photos) - ( Page 1 / 2 )</h1><a href="$work?start=1">2</a>

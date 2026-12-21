@@ -1,12 +1,15 @@
 package com.raven.app.core.database.repository
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.DownloadCatalogRow
 import com.raven.app.core.database.domain.SmartShelfEvaluator
 import com.raven.app.core.database.filterLibraryMedia
 import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.model.SmartShelfEntry
+import com.raven.app.core.database.read
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.FavoriteItem
@@ -34,6 +37,7 @@ private const val CATALOG_SHARE_STOP_TIMEOUT_MS: Long = 5_000L
  * Catalog flow assembly and smart-shelf evaluation extracted from [ShelfRepository].
  */
 internal class ShelfCatalogFlow(
+    private val transactionRunner: DatabaseTransactionRunner,
     private val daos: ShelfDaos,
     private val mediaTagCacheRepository: MediaTagCacheRepository?,
     private val privateLibrary: PrivateLibraryAccess?,
@@ -45,13 +49,21 @@ internal class ShelfCatalogFlow(
     @OptIn(FlowPreview::class)
     private fun buildCatalogFlow(): Flow<List<SmartShelfEntry>> {
         val progressAndFavs = combine(
-            daos.watchProgressDao.observeAll().map { rows -> rows.map { it.toDomain() } },
-            daos.readingProgressDao.observeAll().map { rows -> rows.map { it.toDomain() } },
-            daos.favoriteDao.observeMediaFavorites().map { rows -> rows.map { it.toDomain() } },
+            transactionRunner.read(Select.Watches, native = { watches(it) }) {
+                daos.watchProgressDao.observeAll()
+            }.map { rows -> rows.map { it.toDomain() } },
+            transactionRunner.read(Select.Readings, native = { readings(it) }) {
+                daos.readingProgressDao.observeAll()
+            }.map { rows -> rows.map { it.toDomain() } },
+            transactionRunner.read(Select.MediaFavorites, native = { favorites(it) }) {
+                daos.favoriteDao.observeMediaFavorites()
+            }.map { rows -> rows.map { it.toDomain() } },
         ) { watches, readings, favs -> Triple(watches, readings, favs) }
 
         val catalogDownloads = (
-            daos.libraryQueryDao?.observeDownloadCatalogRows()
+            transactionRunner.read(Select.DownloadCatalog, native = { catalogDownloads(it) }) {
+                daos.libraryQueryDao?.observeDownloadCatalogRows()
+            }
                 ?: daos.downloadItemDao.observeAll().map { rows ->
                     rows.map { row ->
                         DownloadCatalogRow(
@@ -72,7 +84,9 @@ internal class ShelfCatalogFlow(
             .map { rows -> rows.map(DownloadCatalogRow::toCatalogDownloadItem) }
 
         val shelvesAndDownloads = combine(
-            daos.shelfItemDao.observeAll().map { rows -> rows.map { it.toDomain() } },
+            transactionRunner.read(Select.AllShelfItems, native = { observeItems(it) }) {
+                daos.shelfItemDao.observeAll()
+            }.map { rows -> rows.map { it.toDomain() } },
             catalogDownloads,
         ) { shelfItems, downloads -> shelfItems to downloads }
 

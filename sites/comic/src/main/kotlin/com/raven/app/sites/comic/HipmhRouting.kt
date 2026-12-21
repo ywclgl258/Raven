@@ -1,12 +1,29 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.FeedTitles
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 
-/**
- * URL, section, and id routing helpers for the 嬉皮漫畫 plugin.
- */
+internal fun hipmhRoute(
+    section: String?,
+    page: Int,
+    query: String,
+    sort: FeedSort? = null,
+    archiveId: Int = 0,
+    search: Boolean = false,
+): String? = RustParsers.request(390, {
+    val id = section?.trim()?.lowercase().orEmpty()
+    int(page)
+    int(if (search) HipmhSitePlugin.SEARCH_PAGE_SIZE else HipmhSitePlugin.PAGE_SIZE)
+    text(id)
+    text(query)
+    text(sort?.name.orEmpty())
+    int(HipmhSitePlugin.GENRE_IDS[id] ?: 0)
+    int(archiveId)
+    flag(search)
+}) { feedRoute(ComicUrl.requireParse(HipmhSitePlugin.API_BASE, SiteId.HIPMH)) }
 
 /**
  * Builds `/v1/mangas` URLs. `sort` overrides the section's default only where the site actually
@@ -14,6 +31,7 @@ import com.raven.app.core.sitespi.HtmlUrlCleaner
  * the generic list entry (no section filters). `supportedSorts` mirrors this exactly.
  */
 internal fun buildListUrl(section: String?, page: Int, query: String, sort: FeedSort? = null): String {
+    hipmhRoute(section, page, query, sort)?.let { return it }
     val params = mutableListOf<String>()
     if (query.isNotEmpty()) {
         params += "keyword=${encode(query)}"

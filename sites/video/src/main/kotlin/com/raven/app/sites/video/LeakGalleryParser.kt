@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -34,6 +35,7 @@ internal object LeakGalleryParser {
     )
 
     fun recognizesPage(html: String): Boolean {
+        VideoSiteParsing.recognizesPage(117, html)?.let { return it }
         if (html.contains("Just a moment", ignoreCase = true) ||
             html.contains("Checking your browser", ignoreCase = true) ||
             html.contains("cf-mitigated", ignoreCase = true)
@@ -47,6 +49,76 @@ internal object LeakGalleryParser {
 
     data class PublicCard(val item: MediaItem, val file: String?) {
         fun detail(): VideoDetail? = file?.let { VideoDetail(item = item, streams = listOf(mp4(it, "公开列表"))) }
+    }
+
+    fun feed(page: VideoHtmlPage): List<PublicCard> =
+        nativeFeed(page)?.takeIf { it.isNotEmpty() } ?: feed(page.document)
+
+    internal fun nativeFeed(page: VideoHtmlPage): List<PublicCard>? =
+        RustParsers.request(192, { text(page.html); text("") }) { readCards(page.location) }
+
+    internal fun nativeDetail(page: VideoHtmlPage, link: ResolvedLink.Video): VideoDetail? {
+        if (videoLink(page.location)?.id != link.id) throw parseError("详情跳转到了其他作品")
+        return RustParsers.request(193, { text(page.html); text(link.id) }) {
+            val canonical = if (flag()) {
+                videoLink(VideoSiteSupport.resolveAbsolute(page.location, text()))?.takeIf { it.id == link.id }
+                    ?: throw parseError("详情地址与所选视频不匹配")
+            } else link
+            val sources = List(count(4)) { text() }
+            val fallbackTitle = text()
+            val cover = cdnUrl(text(), page.location)
+            val description = text()
+            val record = readRecord()
+            require(record.id == link.id)
+            val url = streamUrl(page.location, sources, record.path) ?: throw parseError("详情未提供有效的 MP4 地址")
+            val title = record.caption.ifBlank { fallbackTitle }.ifBlank { "视频 ${link.id}" }
+            val work = record.media(canonical, title, cover)
+            VideoDetail(
+                item = work, description = description, streams = listOf(mp4(url, "原画")), tags = work.tags,
+                related = readCards(page.location).map { it.item }.filterNot { it.id == link.id },
+            )
+        }
+    }
+
+    private data class Record(
+        val id: String, val caption: String, val title: String, val path: String, val thumbnail: String,
+        val date: String?, val seconds: Int?, val views: Long?, val likes: Long?, val tags: List<TagRef>,
+    ) {
+        fun media(link: ResolvedLink.Video, heading: String, cover: String) = MediaItem(
+            siteId, link.id, link.canonicalUrl, MediaKind.VIDEO, heading,
+            coverUrl = cover.ifBlank { cdnUrl(thumbnail, CDN_ROOT) },
+            durationSeconds = seconds, views = views, likes = likes, dateLabel = date, tags = tags,
+        )
+    }
+
+    private fun RustParsers.Frame.readRecord() = Record(
+        text(), text(), text(), text(), text(), text().ifBlank { null },
+        int().takeIf { it > 0 }, long().takeIf { it >= 0 }, long().takeIf { it >= 0 },
+        List(count(4)) {
+            val slug = text()
+            TagRef(slug, url = "$BASE_URL/tag/${HtmlUrlCleaner.encodePathSegment(slug)}")
+        },
+    )
+
+    private fun RustParsers.Frame.readCards(location: String): List<PublicCard> {
+        val byId = buildMap {
+            repeat(count(48)) {
+                val record = readRecord()
+                put(record.id, record)
+            }
+        }
+        return buildList {
+            while (hasRemaining()) {
+                val href = text()
+                val heading = text()
+                val image = text()
+                val link = videoLink(VideoSiteSupport.resolveAbsolute(location, href)) ?: continue
+                val row = byId[link.id] ?: continue
+                val title = heading.ifBlank { row.caption }.ifBlank { row.title }
+                if (title.isBlank()) continue
+                add(PublicCard(row.media(link, title, cdnUrl(image, location)), publicFile(row.path)))
+            }
+        }.distinctBy { it.item.id }
     }
 
     fun feed(document: Document): List<PublicCard> {
@@ -86,7 +158,10 @@ internal object LeakGalleryParser {
         val record = state(document).values.filterIsInstance<JsonObject>()
             .firstOrNull { it.mediaId() == link.id && it.isVideo() }
             ?: throw parseError("详情缺少匹配的视频数据")
-        val stream = streamUrl(document, record.text("file_path")) ?: throw parseError("详情未提供有效的 MP4 地址")
+        val stream = streamUrl(
+            document.baseUri(), document.select("""video > source[type="video/mp4"][src]""").map { it.attr("src") },
+            record.text("file_path"),
+        ) ?: throw parseError("详情未提供有效的 MP4 地址")
         val title = clean(record.text("caption_title")).ifBlank { docTitle(document) }.ifBlank { "视频 ${link.id}" }
         val poster = cdnUrl(document.selectFirst("meta[property=og:image]")?.attr("content").orEmpty(), document.baseUri())
         val work = item(canonical, title, poster, record)
@@ -113,22 +188,52 @@ internal object LeakGalleryParser {
     }
 
     private fun cards(document: Document, records: List<JsonObject>): List<PublicCard> {
-        val byId = records.distinct().groupBy { it.mediaId() }
-        return document.select(CARD).mapNotNull { card ->
+        val distinct = records.distinct()
+        val byId = RustParsers.request(130, {
+            int(distinct.size)
+            distinct.forEach { record ->
+                text(record.mediaId().orEmpty())
+                int(if (record.isVideo()) 1 else 0)
+            }
+        }) {
+            indices(distinct.size).associate { index ->
+                val record = distinct[index]
+                record.mediaId() to record
+            }
+        } ?: distinct.groupBy { it.mediaId() }.mapValues { (_, group) -> group.singleOrNull()?.takeIf { it.isVideo() } }
+        val rows = document.select(CARD).mapNotNull { card ->
             val link = videoLink(card.absUrl("href")) ?: return@mapNotNull null
-            val record = byId[link.id]?.singleOrNull()?.takeIf { it.isVideo() } ?: return@mapNotNull null
+            val record = byId[link.id] ?: return@mapNotNull null
+            Triple(card, link, record)
+        }
+        fun result(index: Int, title: String): PublicCard {
+            val (card, link, record) = rows[index]
+            val cover = cdnUrl(card.selectFirst(".thumbnail-container img[src]")?.attr("src").orEmpty(), document.baseUri())
+            return PublicCard(item(link, title, cover, record), publicFile(record.text("file_path")))
+        }
+        return RustParsers.request(180, {
+            int(rows.size)
+            rows.forEach { (card, link, record) ->
+                text(link.id)
+                text(card.selectFirst("p.media-title")?.text().orEmpty())
+                text(record.text("caption_title"))
+                text(record.text("title"))
+            }
+        }) {
+            buildList {
+                while (hasRemaining()) add(result(int().also { require(it in rows.indices) }, text()))
+            }
+        } ?: rows.mapIndexedNotNull { index, (card, _, record) ->
             val title = clean(card.selectFirst("p.media-title")?.text().orEmpty())
                 .ifBlank { clean(record.text("caption_title")) }
                 .ifBlank { clean(record.text("title")) }
-            if (title.isBlank()) return@mapNotNull null
-            val cover = cdnUrl(card.selectFirst(".thumbnail-container img[src]")?.attr("src").orEmpty(), document.baseUri())
-            PublicCard(item(link, title, cover, record), publicFile(record))
+            if (title.isBlank()) return@mapIndexedNotNull null
+            result(index, title)
         }.distinctBy { it.item.id }
     }
 
     // The index supplies a relative file name, never an arbitrary URL or a preview-derived path.
-    private fun publicFile(record: JsonObject): String? {
-        val path = record.text("file_path")
+    private fun publicFile(path: String): String? {
         if (!path.endsWith(".mp4", ignoreCase = true)) return null
         if (path.any { it !in 'a'..'z' && it !in 'A'..'Z' && it !in '0'..'9' && it !in "/_-." }) return null
         if (path.split('/').any { it.isEmpty() || it == "." || it == ".." }) return null
@@ -157,12 +262,12 @@ internal object LeakGalleryParser {
             }.distinctBy(TagRef::slug),
     )
 
-    private fun streamUrl(document: Document, filePath: String): String? {
+    private fun streamUrl(location: String, sources: List<String>, filePath: String): String? {
         val expectedPath = httpsUri(cdnUrl(filePath, CDN_ROOT))?.rawPath?.takeIf { it.endsWith(".mp4", ignoreCase = true) }
             ?: return null
         // Use the player source only when the site's media record describes that same file.
-        return document.select("""video > source[type="video/mp4"][src]""").firstNotNullOfOrNull { source ->
-            val url = cdnUrl(source.attr("src"), document.baseUri())
+        return sources.firstNotNullOfOrNull { source ->
+            val url = cdnUrl(source, location)
             url.takeIf { httpsUri(it)?.rawPath == expectedPath }
         }
     }

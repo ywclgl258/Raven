@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import java.nio.BufferUnderflowException
@@ -29,6 +30,20 @@ internal object HitomiProtocol {
 
     /** Pure regex-only `gg.js` parser — remote JavaScript is NEVER evaluated. */
     fun parseGgRouting(script: String): HitomiSitePlugin.RoutingConfig {
+        RustParsers.parseText(312, script) {
+            val prefix = text()
+            val defaultServer = int()
+            val overrides = buildMap {
+                while (hasRemaining()) {
+                    val bucket = int()
+                    val server = int()
+                    require(bucket in 0..4095 && server in 0..1)
+                    put(bucket, server)
+                }
+            }
+            require(defaultServer in 0..1 && overrides.isNotEmpty())
+            HitomiSitePlugin.RoutingConfig(prefix, defaultServer, overrides)
+        }?.let { return it }
         val prefix = GG_PREFIX_REGEX.find(script)?.groupValues?.get(1)
             ?: throw SiteException.ParseError("Hitomi 图片路由格式已变化（缺少 b 前缀）", siteId = SiteId.HITOMI)
         val defaultServer = GG_DEFAULT_REGEX.find(script)?.groupValues?.get(1)?.toIntOrNull()
@@ -57,6 +72,9 @@ internal object HitomiProtocol {
 
     fun sortedNozomiIds(bytes: ByteArray): IntArray {
         val count = nozomiIdCount(bytes)
+        RustParsers.binary(318, bytes) {
+            IntArray(count) { int().also { id -> require(id > 0) } }
+        }?.let { return it }
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
         return IntArray(count) { buffer.readNozomiId() }.apply { sort() }
     }
@@ -96,6 +114,27 @@ internal object HitomiProtocol {
             if (id <= 0) throw SiteException.ParseError("Hitomi 排行编号无效：$id", siteId = SiteId.HITOMI)
             visit(index, id)
             byteOffset += step
+        }
+    }
+
+    /** Positive length is a data slice. A zero length points at the next node or a missing leaf. */
+    fun lookupNode(bytes: ByteArray, key: ByteArray): Pair<Long, Int> {
+        if (key.size == Int.SIZE_BYTES && RustParsers.available) {
+            val lookupKey = ByteBuffer.wrap(key).order(ByteOrder.BIG_ENDIAN).int.toLong()
+            RustParsers.binary(319, bytes, lookupKey) {
+                val offset = long()
+                val length = int()
+                require(offset >= 0 && length in 0..MAX_INDEX_BYTES)
+                offset to length
+            }?.let { return it }
+        }
+        val node = parseBTreeNode(bytes)
+        var index = 0
+        while (index < node.keys.size && compareUnsignedBytes(key, node.keys[index]) > 0) index++
+        return if (index < node.keys.size && compareUnsignedBytes(key, node.keys[index]) == 0) {
+            node.data[index]
+        } else {
+            (node.children.getOrNull(index) ?: 0L) to 0
         }
     }
 
@@ -153,6 +192,14 @@ internal object HitomiProtocol {
         MessageDigest.getInstance("SHA-256").digest(term.toByteArray(Charsets.UTF_8)).copyOf(4)
 
     fun parseTerms(query: String): List<HitomiSitePlugin.SearchTerm> {
+        RustParsers.request(313, {
+            text(query.lowercase())
+            strings(VALID_FACET_FIELDS)
+        }) {
+            buildList {
+                while (hasRemaining()) add(HitomiSitePlugin.SearchTerm(excluded = int() != 0, value = text()))
+            }
+        }?.let { return it }
         val terms = ArrayList<HitomiSitePlugin.SearchTerm>()
         for (match in QUERY_TERM_REGEX.findAll(query.lowercase())) {
             val raw = match.value

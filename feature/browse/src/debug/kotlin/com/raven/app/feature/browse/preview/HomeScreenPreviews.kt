@@ -19,10 +19,7 @@ import com.raven.app.feature.browse.HomeFeedActions
 import com.raven.app.feature.browse.HomeScreenContent
 import com.raven.app.feature.browse.SiteSwitcherActions
 
-/**
- * Home screen preview. Debug variant only, so it never ships and never counts against the
- * `scripts/check-redlines.ps1` file budgets (the gate scans `src/main` only).
- */
+/** Home screen preview for the debug variant. */
 @Preview(name = "Home", widthDp = 360, heightDp = 780)
 @Composable
 private fun HomeScreenPreview() {

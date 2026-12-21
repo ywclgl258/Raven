@@ -81,17 +81,15 @@ internal class LanCastRelayResponse(
         open(output, resource, range.start, requested)?.use { body ->
             val total = body.totalLength.takeIf { it >= 0 } ?: knownTotal
             val length = body.availableLength
-            if (length == 0L || (total >= 0 && range.start >= total)) {
-                unsatisfiable(output, total)
-            } else if (length < 0 || range.start > Long.MAX_VALUE - length ||
-                isPlaylistMime(body.contentType)
-            ) {
-                serveWhole = true
-            } else {
-                val end = range.start + length - 1
-                val contentRange = "Content-Range: bytes ${range.start}-$end/${total.takeIf { it >= 0 } ?: "*"}\r\n"
-                writeHeaders(output, "206 Partial Content", length, contentType(resource, body), true, contentRange)
-                if (!head) copy(body, output, ByteArray(STREAM_BUFFER_BYTES), length)
+            when (val segment = lanCastSegment(range.start, total, length, body.contentType)) {
+                LanCastRange.Unsatisfiable -> unsatisfiable(output, total)
+                LanCastRange.Full -> serveWhole = true
+                is LanCastRange.Partial -> {
+                    val end = requireNotNull(segment.endInclusive)
+                    val contentRange = "Content-Range: bytes ${segment.start}-$end/${total.takeIf { it >= 0 } ?: "*"}\r\n"
+                    writeHeaders(output, "206 Partial Content", length, contentType(resource, body), true, contentRange)
+                    if (!head) copy(body, output, ByteArray(STREAM_BUFFER_BYTES), length)
+                }
             }
         }
         if (serveWhole) serveFull(output, resource, head)
@@ -116,24 +114,18 @@ internal class LanCastRelayResponse(
     private fun readPlaylist(body: LanCastByteSource, buffer: ByteArray, prefixSize: Int): String {
         val out = ByteArrayOutputStream()
         out.write(buffer, 0, prefixSize)
-        while (!isClosed()) {
-            val count = body.read(buffer, 0, buffer.size)
-            if (count <= 0) return out.toString(Charsets.UTF_8.name())
-            if (count > MAX_PLAYLIST_BYTES - out.size()) throw IOException("HLS 清单过大")
-            out.write(buffer, 0, count)
-        }
-        throw IOException("投屏已断开")
+        val room = MAX_PLAYLIST_BYTES - prefixSize
+        val received = NativeLanHttp.relay(body, out, buffer, room + 1L, ::checkOpen)
+        if (received > room) throw IOException("HLS 清单过大")
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    private fun checkOpen() {
+        if (isClosed()) throw IOException("投屏已断开")
     }
 
     private fun copy(body: LanCastByteSource, output: OutputStream, buffer: ByteArray, size: Long) {
-        var remaining = size
-        while (!isClosed() && remaining != 0L) {
-            val limit = if (remaining < 0L) buffer.size else minOf(remaining, buffer.size.toLong()).toInt()
-            val count = body.read(buffer, 0, limit)
-            if (count <= 0) break
-            output.write(buffer, 0, count)
-            if (remaining > 0L) remaining -= count
-        }
+        NativeLanHttp.relay(body, output, buffer, if (size < 0L) Long.MAX_VALUE else size, ::checkOpen)
     }
 
     private companion object {
@@ -141,10 +133,5 @@ internal class LanCastRelayResponse(
         const val STREAM_BUFFER_BYTES = 32 * 1024
         const val SNIFF_BYTES = 10
         const val UNKNOWN = LanCastByteSource.UNKNOWN_LENGTH
-
-        fun isPlaylistMime(contentType: String?): Boolean {
-            val mime = contentType?.substringBefore(';')?.trim() ?: return false
-            return mime.equals(LanCastHlsPlaylist.MIME_HLS, true) || mime.equals("application/x-mpegURL", true)
-        }
     }
 }

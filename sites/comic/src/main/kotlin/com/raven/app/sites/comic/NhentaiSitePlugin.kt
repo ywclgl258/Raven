@@ -20,7 +20,6 @@ import com.raven.app.core.sitespi.SitePacingPolicy
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.StreamSlice
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
 
 /**
  * nhentai (`SiteId.NHENTAI`) plugin backed by the public `/api/v2/` REST API.
@@ -45,7 +44,7 @@ class NhentaiSitePlugin @JvmOverloads constructor(
         ttlMs = CDN_CACHE_TTL_MS,
         clockMs = clockMs,
     )
-    internal val apiResponseCache = LruCache<String, JsonElement>(
+    internal val apiResponseCache = LruCache<String, NhentaiResponse>(
         maxEntries = API_RESPONSE_CACHE_ENTRIES,
         ttlMs = API_RESPONSE_CACHE_TTL_MS,
         clockMs = clockMs,
