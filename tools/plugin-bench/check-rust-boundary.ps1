@@ -84,7 +84,7 @@ function Get-TokenRegex {
     $rawString = '"""[\s\S]*?"""(?!")'
     $string = '"(?:\\[^\r\n]|[^"\\\r\n])*"'
     $character = "'(?:\\[^\r\n]|[^'\\\r\n])'"
-    $comment = '//[^\r\n]*|/\*(?:(?>[^*/]+|/(?!\*)|\*(?!/))|/\*(?<Depth>)|/(?<-Depth>))*(?(Depth)(?!))'
+    $comment = '//[^\r\n]*|/\*(?:(?>[^*/]+|/(?!\*)|\*(?!/))|/\*(?<Depth>)|\*/(?<-Depth>))*(?(Depth)(?!))\*/'
     return [regex]("$rawString|$string|$character|(?<comment>$comment)")
 }
 
@@ -319,36 +319,81 @@ function Get-SiteClassIndex([string]$rootPath) {
     return $index
 }
 
+function Get-ClassParts([string]$text, [string]$name) {
+    $match = [regex]::Match($text, "\b(?:class|object)\s+$name\b")
+    if (!$match.Success) { return $null }
+    $start = $match.Index + $match.Length
+    $i = $start
+    $depth = 0
+    $headerEnd = -1
+    while ($i -lt $text.Length) {
+        $ch = $text[$i]
+        if ($ch -eq '(') { $depth++ }
+        elseif ($ch -eq ')') { $depth-- }
+        elseif ($ch -eq '{' -and $depth -le 0) { $headerEnd = $i; break }
+        $i++
+    }
+    if ($headerEnd -lt 0) { return $null }
+    $header = $text.Substring($start, $headerEnd - $start)
+    $i = $headerEnd + 1
+    $depth = 1
+    $bodyStart = $i
+    while ($i -lt $text.Length -and $depth -gt 0) {
+        $ch = $text[$i]
+        if ($ch -eq '{') { $depth++ } elseif ($ch -eq '}') { $depth-- }
+        $i++
+    }
+    $body = if ($i -gt $bodyStart) { $text.Substring($bodyStart, $i - $bodyStart - 1) } else { '' }
+    $afterConstructor = $header
+    $paren = 0
+    $seen = $false
+    for ($k = 0; $k -lt $header.Length; $k++) {
+        $ch = $header[$k]
+        if ($ch -eq '(') { $paren++; $seen = $true }
+        elseif ($ch -eq ')') { $paren-- }
+        if ($seen -and $paren -eq 0) {
+            $afterConstructor = $header.Substring($k + 1)
+            break
+        }
+    }
+    $supertype = ''
+    $superMatch = [regex]::Match($afterConstructor, ':\s*([A-Za-z_]\w*)')
+    if ($superMatch.Success) { $supertype = $superMatch.Groups[1].Value }
+    $delegate = ''
+    $byMatch = [regex]::Match($afterConstructor, '\bby\s+([A-Za-z_]\w*)')
+    if ($byMatch.Success) { $delegate = $byMatch.Groups[1].Value }
+    return [pscustomobject]@{ Header = $header; Body = $body; SuperType = $supertype; Delegate = $delegate }
+}
+
 function Get-PluginDeclaration([string]$rootPath, [string]$entryClass) {
     $index = Get-SiteClassIndex $rootPath
     if (!$index.ContainsKey($entryClass)) {
         return [pscustomobject]@{ Found = $false; Path = ''; Capabilities = @() }
     }
-    $entry = $index[$entryClass]
     $capabilities = @()
     $visited = @{}
     $queue = @($entryClass)
     while ($queue.Count -gt 0) {
-        $name = $queue[0]
-        $queue = if ($queue.Count -gt 1) { $queue[1..($queue.Count - 1)] } else { @() }
+        $name = [string]$queue[0]
+        $queue = @($queue | Select-Object -Skip 1)
         if ($visited.ContainsKey($name)) { continue }
         $visited[$name] = $true
         if (!$index.ContainsKey($name)) { continue }
         $declaration = $index[$name]
-        foreach ($match in [regex]::Matches($declaration.Text, 'override\s+val\s+(\w+)')) {
+        $parts = Get-ClassParts $declaration.Text $name
+        if ($null -eq $parts) { continue }
+        foreach ($match in [regex]::Matches($parts.Body, 'override\s+val\s+(\w+)')) {
             $capabilities += $match.Groups[1].Value
         }
-        $header = [regex]::Match($declaration.Text, "\b(?:class|object)\s+$name\b[^{;]{0,800}")
-        if ($header.Success) {
-            $byMatch = [regex]::Match($header.Value, '\bby\s+([A-Za-z_]\w*)')
-            if ($byMatch.Success) { $queue += $byMatch.Groups[1].Value }
-            $superMatch = [regex]::Match($header.Value, ':\s*([A-Za-z_]\w*)')
-            if ($superMatch.Success) { $queue += $superMatch.Groups[1].Value }
+        foreach ($match in [regex]::Matches($parts.Header, 'override\s+val\s+(\w+)')) {
+            $capabilities += $match.Groups[1].Value
         }
+        if ($parts.SuperType -and $parts.SuperType -ne 'SitePlugin') { $queue += $parts.SuperType }
+        if ($parts.Delegate) { $queue += $parts.Delegate }
     }
     return [pscustomobject]@{
         Found = $true
-        Path = Get-RelativeUnixPath $entry.Path $rootPath
+        Path = Get-RelativeUnixPath $index[$entryClass].Path $rootPath
         Capabilities = @($capabilities | Select-Object -Unique)
     }
 }
@@ -547,7 +592,15 @@ function Get-DeviceReportErrors([string]$path, [string]$rootPath, [string]$ledge
 function Write-CapabilityLedger([string]$rootPath, [string]$ledgerPath, [string]$capabilitiesPath) {
     $model = Get-SiteModel $rootPath
     $rows = @(Import-Csv -LiteralPath $ledgerPath)
+    $existing = @{}
+    if (Test-Path -LiteralPath $capabilitiesPath) {
+        foreach ($row in @(Import-Csv -LiteralPath $capabilitiesPath)) {
+            $key = "$(Get-Field $row 'siteId')|$(Get-Field $row '能力')|$(Get-Field $row '插件来源')|$(Get-Field $row '场景')"
+            $existing[$key] = $row
+        }
+    }
     $out = @()
+    $seen = @{}
     foreach ($row in $rows) {
         $id = (Get-Field $row 'siteId').Trim()
         $group = (Get-Field $row '分组').Trim()
@@ -563,22 +616,43 @@ function Write-CapabilityLedger([string]$rootPath, [string]$ledgerPath, [string]
             if ($cacheCapabilities -contains $capability) { $scenarios += '旧缓存' }
             foreach ($source in $sources) {
                 foreach ($scenario in $scenarios) {
+                    $key = "$id|$capability|$source|$scenario"
+                    $seen[$key] = $true
+                    $prior = if ($existing.ContainsKey($key)) { $existing[$key] } else { $null }
                     $out += [pscustomobject][ordered]@{
                         siteId = $id
                         分组 = $group
                         能力 = $capability
                         插件来源 = $source
                         场景 = $scenario
-                        基线行为 = '待采集'
-                        预期 = '待采集'
-                        实际 = '未测'
-                        执行引擎 = '未测'
-                        是否回退 = '未测'
-                        证据 = '待提供'
-                        备注 = ''
+                        基线行为 = if ($null -ne $prior) { (Get-Field $prior '基线行为') } else { '待采集' }
+                        预期 = if ($null -ne $prior) { (Get-Field $prior '预期') } else { '待采集' }
+                        实际 = if ($null -ne $prior) { (Get-Field $prior '实际') } else { '未测' }
+                        执行引擎 = if ($null -ne $prior) { (Get-Field $prior '执行引擎') } else { '未测' }
+                        是否回退 = if ($null -ne $prior) { (Get-Field $prior '是否回退') } else { '未测' }
+                        证据 = if ($null -ne $prior) { (Get-Field $prior '证据') } else { '待提供' }
+                        备注 = if ($null -ne $prior) { (Get-Field $prior '备注') } else { '' }
                     }
                 }
             }
+        }
+    }
+    foreach ($key in ($existing.Keys | Sort-Object)) {
+        if ($seen.ContainsKey($key)) { continue }
+        $prior = $existing[$key]
+        $out += [pscustomobject][ordered]@{
+            siteId = (Get-Field $prior 'siteId')
+            分组 = (Get-Field $prior '分组')
+            能力 = (Get-Field $prior '能力')
+            插件来源 = (Get-Field $prior '插件来源')
+            场景 = (Get-Field $prior '场景')
+            基线行为 = (Get-Field $prior '基线行为')
+            预期 = (Get-Field $prior '预期')
+            实际 = (Get-Field $prior '实际')
+            执行引擎 = (Get-Field $prior '执行引擎')
+            是否回退 = (Get-Field $prior '是否回退')
+            证据 = (Get-Field $prior '证据')
+            备注 = (Get-Field $prior '备注')
         }
     }
     $out | Export-Csv -LiteralPath $capabilitiesPath -NoTypeInformation -Encoding utf8
