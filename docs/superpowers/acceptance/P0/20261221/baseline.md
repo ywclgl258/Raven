@@ -59,6 +59,7 @@
 - 只在 `com.raven.app.debug` 做真机调试；正式包 `com.raven.app`、签名、版本与用户数据未被触碰。
 - 设备网络条件（2026-12-21 采集）：Wi-Fi 已连接，默认网络为 WIFI 且标记 NOT_VPN，无 VPN 网络代理，飞行模式关闭；不记录 SSID 与局域网地址以外的标识。
 - 两套 Debug 构建分别产出并保存摘要：普通构建不含 `libraven_parsers.so`，候选构建含之；输出目录 `build/rust-acceptance/P0/apk/`。
+- 试过两次真机 `LiveSiteTimingAndroidTest`（-e ravenSites mangacopy+copynovel -e ravenMetrics true）：第一次在首页阶段 4 分钟无输出、前台运行 300 秒超时，第二次报告 `INSTRUMENTATION_RESULT: shortMsg=Process crashed.`（`INSTRUMENTATION_CODE: 0`），日志未定位到明确的 native fault。两次均**不算通过**，原报分别存于 `build/rust-acceptance/P0/device-live.txt` 与 `device-live-copy.txt`。这不改变迁移前代码的行为结论，P1 排查真机故障前不得据此宣称业务链通过。
 - 正式发布证书校验链路未修改。
 
 ## 5. 门禁结果（本批实际执行）
