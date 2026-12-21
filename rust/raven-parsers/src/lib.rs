@@ -2,6 +2,7 @@
 mod asmr100;
 mod books;
 mod browse;
+mod contract;
 mod database;
 #[cfg(feature = "device-metrics")]
 mod device_metrics;
