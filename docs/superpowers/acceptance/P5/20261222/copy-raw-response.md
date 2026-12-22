@@ -89,7 +89,8 @@ Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过�
      （v99、origin=update、摘要=基础包索引）前后对 `registry.get(id).linkResolver` 重放合法/异站 URL，
      解析结果与 base 逐项一致；见 [device-update-linkresolver-20261222.txt](device-update-linkresolver-20261222.txt)
      与 [logcat](device-update-linkresolver-logcat-20261222.txt)。`PublicSitePlugin` 以 `SitePlugin by host` 委托宿主
-     linkResolver，故未证明 worker 内独立 resolver 执行。
+     linkResolver，故未证明 worker 内独立 resolver 执行。该用例未启用 `setLegacyForbidden`/`legacyCounts`，
+     回退次数保持「未测」（计划第 300 行口径：回退次数填实际计数，未采集写未测）。
    其余 72 行仍「待采集/未测/待提供」（`update` 余 58 行、base 场景缺口 14 行）。口径（Codex 咨询结论）：
    base=当前内建基础包 DEX，update=签名校验后实际启用的更新包；基线行为=迁移前同输入观测。
 3. **未覆盖能力**：账号写入（`request`/`login` 流程）、评论（`CopyCommentBook` 的 362/393 以外）、链接解析、限流、
