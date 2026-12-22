@@ -8,8 +8,16 @@ import com.raven.app.core.database.NativeSqliteConnection
 import com.raven.app.core.database.RavenDatabase
 import com.raven.app.core.database.RoomTransactionRunner
 import com.raven.app.core.database.RustCommitNotifier
+import com.raven.app.core.database.repository.BookmarkRepository
+import com.raven.app.core.database.repository.BrowsePositionRepository
+import com.raven.app.core.database.repository.FavoriteFolderRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
+import com.raven.app.core.database.repository.NovelPreferencesRepository
+import com.raven.app.core.database.model.BrowsePosition
+import com.raven.app.core.model.ImageFavorite
+import com.raven.app.core.database.model.NovelReadingDirection
+import com.raven.app.core.database.model.NovelTypographySettings
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.MediaKind
@@ -284,6 +292,7 @@ class RoomRustWriteComparisonAndroidTest {
             durationMs = 1_000,
             updatedAt = 2,
         )
+        var createdFolderId = ""
         val newReading = ReadingProgress(
             siteId = SiteId.NHENTAI,
             mediaId = "new-r",
@@ -330,6 +339,32 @@ class RoomRustWriteComparisonAndroidTest {
                     val history = HistoryRepository(room.watchProgressDao(), room.readingProgressDao(), tx)
                     history.saveWatchProgress(newWatch)
                     history.saveReadingProgress(newReading)
+                    val folders = FavoriteFolderRepository(room.favoriteFolderDao(), tx, clock = { 7L })
+                    val folder = folders.create("Ab Folder")
+                    createdFolderId = folder.id
+                    folders.assign(folder.id, listOf(seedFavorite, newFavorite))
+                    val bookmarks = BookmarkRepository(
+                        room.pageBookmarkDao(),
+                        room.timeBookmarkDao(),
+                        room.imageFavoriteDao(),
+                        tx,
+                    )
+                    bookmarks.saveImageFavorite(
+                        ImageFavorite(
+                            id = "img-1",
+                            siteId = SiteId.NHENTAI,
+                            mediaId = "new-fav",
+                            mediaTitle = "New Orbit",
+                            pageUrl = "https://example.invalid/p",
+                            imageUrl = "https://example.invalid/i.jpg",
+                            pageIndex = 2,
+                            addedAt = 4,
+                        ),
+                    )
+                    BrowsePositionRepository(room.browsePositionDao(), tx)
+                        .save(BrowsePosition("pos-1", SiteId.R34V, "work-1", 3, "shelf-a", 5))
+                    NovelPreferencesRepository(room.novelPreferencesDao(), tx)
+                        .saveBook(SiteId.NHENTAI, "series-x", NovelTypographySettings(fontSizeSp = 18, readingDirection = NovelReadingDirection.PAGED_LTR, themeId = "sepia", keepScreenOn = true, brightnessPercent = 80, autoScrollSpeedDp = 12, lineHeight = 1.5f, paragraphSpacingDp = 8, paragraphIndentChars = 2, horizontalMarginDp = 16))
                 } finally {
                     room.close()
                 }
@@ -368,8 +403,51 @@ class RoomRustWriteComparisonAndroidTest {
                         ),
                     ),
                 )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO favorite_folders (id, name, position, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                        listOf(createdFolderId, "Ab Folder", 0L, 7L, 7L),
+                    ),
+                )
+                listOf("seed-fav", "new-fav").forEach { targetId ->
+                    assertEquals(
+                        1,
+                        rust.execute(
+                            "INSERT OR IGNORE INTO favorite_folder_items (folder_id, site_id, kind, target_id, added_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                            listOf(createdFolderId, "nhentai", "COMIC", targetId, 7L),
+                        ),
+                    )
+                }
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO image_favorites (id, site_id, media_id, media_title, page_url, image_url, page_index, added_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                        listOf("img-1", "nhentai", "new-fav", "New Orbit", "https://example.invalid/p", "https://example.invalid/i.jpg", 2L, 4L),
+                    ),
+                )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO browse_positions (position_key, site_id, work_id, through_page, shelf_id, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                        listOf("pos-1", "r34v", "work-1", 3L, "shelf-a", 5L),
+                    ),
+                )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO novel_preferences (site_id, media_id, font_size_sp, line_height, paragraph_spacing_dp, paragraph_indent_chars, horizontal_margin_dp, reading_direction, theme_id, keep_screen_on, brightness_percent, auto_scroll_speed_dp) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                        listOf("nhentai", "series-x", 18L, 1.5, 8L, 2L, 16L, "PAGED_LTR", "sepia", 1L, 80L, 12L),
+                    ),
+                )
                 assertTrue(
-                    rust.takeCommittedChanges().containsAll(listOf("favorites", "watch_progress", "reading_progress")),
+                    rust.takeCommittedChanges().containsAll(
+                        listOf(
+                            "favorites", "watch_progress", "reading_progress",
+                            "favorite_folders", "favorite_folder_items", "image_favorites",
+                            "browse_positions", "novel_preferences",
+                        ),
+                    ),
                 )
             }
 
