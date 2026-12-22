@@ -67,7 +67,7 @@ IMAGE、MEDIA、Range、POST/写入、签名源、账号 epoch、隔离会话、
 | 1 | ~~P3 设备侧复跑四项用例~~ **已完成 2026-12-22** | — | 逐项 `OK (1 test)`；原始输出、APK/.so 摘要与覆盖缺口见 `docs/superpowers/acceptance/P3/20261222/device-evidence.md`（含 copynovel 小说正文 `novel|ok`；未覆盖：封面直连、目录逐页断言） |
 | 2 | 媒体/封面/下载零整包消费 | 依赖 1 的设备证据（已就绪）与播放链路 | 流直接进播放器与落盘，中断后不产生半份文件 |
 | 3 | ~~P3 逐类传输归属核对表~~ **已完成 2026-12-22** | — | 16 类逐项判定，见 `docs/superpowers/acceptance/P3/20261222/transport-ownership-checklist.md` |
-| 4 | P5 站点逐能力收口（先拷贝双站）— **进行中** | — | 已落：拷贝双站 `raw_response_to_complete_result` 桌面契约 23 项（直调 comic 10 + novel 7；插件级 armed comic 3 + novel 3）；376/377/381/302/300/334 已改 Rust 直读原始 JSON（packet 预切清零，Rust 单测 367→368）。见 `docs/superpowers/acceptance/P5/20261222/copy-raw-response.md`；仍待其余能力、能力 CSV、P5 逐能力真机基线 |
+| 4 | P5 站点逐能力收口（先拷贝双站）— **进行中** | — | 已落：拷贝双站 `raw_response_to_complete_result` 桌面契约 23 项（直调 comic 10 + novel 7；插件级 armed comic 3 + novel 3）；376/377/381/302/300/334 已改 Rust 直读原始 JSON（packet 预切清零，Rust 单测 367→368）。见 `docs/superpowers/acceptance/P5/20261222/copy-raw-response.md`；能力 CSV 已部分回填（拷贝双站 9/124 行）；仍待其余能力、能力 CSV 余行、P5 逐能力真机基线 |
 | 5 | P4 数据库与偏好独占 | 风险最高 | 停用 Room 回调后查询/写入/订阅/重启一致，旧数据无损；盘点见 `docs/superpowers/acceptance/P4/20261222/status.md` |
 | 6 | P6/P7 下载与播放状态机 | 依赖 4、5 | 续传不拼出损坏文件；后台重启不重复起两份任务 |
 | 7 | P8 全仓清零 | 依赖 4–6 | 能力表中未归类项为零 |
@@ -91,7 +91,7 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
 第 3 项（逐类归属核对表）与第 10 项（`bridges.csv`）已在 2026-12-22 完成，见上表。
 第 4 项的拷贝双站首刀（`raw_response_to_complete_result` 桌面契约）已在 2026-12-22 落盘，见上表与 `docs/superpowers/acceptance/P5/20261222/copy-raw-response.md`。
 平板已于 2026-12-22 恢复在线，第 1 项四项设备用例已复跑通过（见 `docs/superpowers/acceptance/P3/20261222/device-evidence.md`）。
-下一步从第 4 项剩余（拷贝双站其余能力、逐站填能力 CSV、P5 逐能力真机基线、copynovel 正文等设备缺口）或第 2 项（媒体零整包消费）入手。
+下一步从第 4 项剩余（拷贝双站其余能力、能力 CSV 余行、P5 逐能力真机基线）或第 2 项（媒体零整包消费）入手。
 
 ---
 

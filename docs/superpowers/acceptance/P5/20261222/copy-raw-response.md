@@ -75,9 +75,14 @@ Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过�
    `CopyVolumeDetail.volumeJson` 与 `parseNovelDetail` 对齐的行 JSON 传入）。仍以 Kotlin 对象模型（frame 解码）打底的：
    `readEntry(volume)` 回填 `GroupedEntry` 时查 `volume.contents[index]`（模型来自 322/379 的 frame 解码）。
    其他站点（`baozi`/`guazi`/`eh`/`jm`/`wnacg` 等）仍有 packet 形式，属 P5 后续批次。
-2. **能力表未填**：`docs/superpowers/plans/2026-12-21-raven-rust-capabilities.csv` 的 mangacopy/copynovel 行仍为
-   「待采集/未测/待提供」；本契约测试未采集逐能力基线（设备侧证据另见
-   [P3/20261222/device-evidence.md](../../P3/20261222/device-evidence.md)）。
+2. **能力表部分回填（2026-12-22）**：`docs/superpowers/plans/2026-12-21-raven-rust-capabilities.csv` 的
+   mangacopy/copynovel 共 124 行中已填 9 行：
+   - 首页与频道 base 正常/错误 × 两站（4 行）：1.1.15 固定 DEX 对照真机证据（`comparePublicHome` fixture/live、
+     `controlledServerMatchesBothVersions`）；
+   - 连载目录与章节 / 搜索 / 图集与看图（mangacopy）与 目录 / 小说正文与章节（copynovel）base 正常（5 行）：
+     填预期与桌面 armed 契约证据，实际/执行引擎/是否回退保持未测（桌面实例不等于 base DEX 设备实测）。
+   其余行仍「待采集/未测/待提供」；update 包、旧缓存、未授权等场景未采集。口径见 [P4 前 Codex 咨询结论]
+   （base=当前内建基础包 DEX，update=签名校验后实际启用的更新包；基线行为=迁移前同输入观测）。
 3. **未覆盖能力**：账号写入（`request`/`login` 流程）、评论（`CopyCommentBook` 的 362/393 以外）、链接解析、限流、
    旧缓存、封面与图片处理、媒体钩子；`relamanhua` 只覆盖了首页/列表/章节页直调；插件级流程未覆盖 `relamanhua` 与
    `copynovel` 阅读正文（章节 TXT 解码与 301 段落过滤）。
@@ -85,6 +90,7 @@ Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过�
 首页/列表分页游标/作者搜索/详情/章节图序/书籍详情/分卷分组，请求方法、路径与查询参数已断言。
 
 4. **真机**：平板 2026-12-22 恢复在线；P3 设备用例与 `LiveSiteTimingAndroidTest` 拷贝双站已跑（见
-   [P3/20261222/device-evidence.md](../../P3/20261222/device-evidence.md)）。仍未覆盖：copynovel 小说正文（LiveJourney 停在
-   detail catalog）、封面直连（需用户开启直连并配系统代理）、目录逐页断言；P5 的逐能力真机基线尚未采集。
+   [P3/20261222/device-evidence.md](../../P3/20261222/device-evidence.md)）。copynovel 小说正文已由第二轮
+   `LiveJourneyAndroidTest -e card 2` 覆盖（`detail|novel → novel|ok`）。仍未覆盖：封面直连（需用户开启直连并配系统代理）、
+   目录逐页断言；P5 的逐能力真机基线（base/update 双来源）尚未采集。
 5. **退役站兼容**：`coserslove`/`cospie` 的 `RETIRED_HOSTS` 断言等属 P5 另一条，不在本次范围。
