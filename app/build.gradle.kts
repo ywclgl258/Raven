@@ -77,6 +77,8 @@ val externalReleaseSigning: ExternalReleaseSigning? = loadExternalReleaseSigning
 
 val rustPlugins = providers.gradleProperty("raven.rustPlugins").orNull?.toBooleanStrict() ?: false
 val installedBaseTest = providers.gradleProperty("raven.testInstalledBase").orNull == "true"
+// P4 experiment: opt-in Rust SQLite connection layer in the app JNI library (adds bundled SQLite).
+val rustSqlite = providers.gradleProperty("raven.rustSqlite").orNull == "true"
 val rustJni = layout.buildDirectory.dir("generated/rust/jniLibs")
 val rustDebugAssets = layout.buildDirectory.dir("generated/rust/debugAssets")
 
@@ -100,6 +102,7 @@ android {
         require(baseDigest.matches(Regex("[0-9a-f]{64}")))
         buildConfigField("String", "SITE_BASE_SHA256", "\"$baseDigest\"")
         buildConfigField("boolean", "RUST_PLUGINS", rustPlugins.toString())
+        buildConfigField("boolean", "RUST_SQLITE", rustSqlite.toString())
         buildConfigField("String", "RELEASE_CERT_SHA256", "\"$expectedReleaseCertSha256\"")
     }
 
@@ -225,11 +228,13 @@ if (rustPlugins) {
         inputs.dir(crate.resolve("src"))
         inputs.property("ndk", ndk.asFile.absolutePath)
         inputs.property("installedBaseTest", installedBaseTest)
+        inputs.property("sqliteFeature", rustSqlite)
         outputs.file(rustJni.map { it.file("arm64-v8a/libraven_parsers.so") })
         environment("ANDROID_NDK_HOME", ndk.asFile.absolutePath)
         commandLine("cargo", "ndk", "-t", "arm64-v8a", "--platform", "24",
             "-o", rustJni.get().asFile.absolutePath, "build", "--release", "--locked")
         if (installedBaseTest) args("--features", "device-metrics")
+        if (rustSqlite) args("--features", "sqlite")
         if (offline) args("--offline")
     }
     tasks.named("preBuild") { dependsOn(buildRustPlugins) }

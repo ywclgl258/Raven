@@ -52,12 +52,21 @@
 | `large_batch_stays_consistent_across_commit_and_rollback` | 5000 行事务提交后计数/边界正确；下一事务先成功写 10000、再重复键报错，未提交释放 → 10000 行也回滚（5000 行不变） |
 | `disk_full_failure_keeps_committed_state_and_reports_no_change` | `PRAGMA max_page_count = page_count+1` 后 1MB 写入 → `SQLITE_FULL`；**不发布** `committed_changes`；已提交行保留；放开上限后可写 |
 
+## 3.1 设备对照：Room 写路径 vs Rust 连接（2026-12-22）
+
+- 以 `-Praven.rustPlugins=true -Praven.testInstalledBase=true -Praven.rustSqlite=true` 构建 debug + androidTest（Gradle 新增 `raven.rustSqlite` 属性 → `buildRustPlugins` 追加 `--features sqlite`，`BuildConfig.RUST_SQLITE` 标识，release 默认仍不带 SQLite）。arm64 `libraven_parsers.so` 由 8,554,760 → 10,534,464 字节（+1,979,704）。
+- 真机 `RoomRustWriteComparisonAndroidTest#room_and_rust_connection_see_the_same_favorite_rows`（`192.168.0.104:43593`，API 37）→ `OK (1 test)`，原始输出 `device-room-rust-write-compare-20261222.txt`：
+  - Room 文件库经 `FavoriteRepository.add` 写 1 条 → Room `openHelper` 原生查询的 8 列字符串行 == `NativeSqliteConnection.open(file).query(...)` 逐列一致；
+  - Rust `INSERT` 第 2 条 → `takeCommittedChanges()==["favorites"]`；
+  - 重开 Room `observeBySiteAndKind` 读回 `b`,`a`（`added_at` 倒序），`From Rust` 标题与空 `extra` 正确。
+- 说明：这是同文件上的 Room 写→Rust 读、Rust 写→Room 读的一轮对照；未切单一写入方，未做双方并发持锁窗口。
+
 ## 4. 仍未做（步骤 3 剩余）
 
 1. 语句缓存/限量已做（`prepare_cached`，默认上限 32，容量可调）；取消语义已测：中断 SELECT 只中止语句、显式事务保持打开（drop 后回滚），中断 INSERT/UPDATE/DELETE 时 SQLite 自动回滚整个显式事务（`sqlite3.h` 文档，用例以 `Tx::is_autocommit()` 验证）；仍缺查询/超时/取消沿调用链（协程/宿主）传递。
 2. 提交后变更列表已测（TEMP 脏表 + TEMP 触发器，提交成功后发布），但尚未与 Room `InvalidationTracker` / 订阅刷新对接；同一 `execute_batch` 里「新建表后立即插入」的行不计入通知（触发器在该批结束后安装），逐行触发器写入开销待测。
 3. JNI 暴露已做（op 550..557 + `NativeSqliteConnection`，静待 `hot buildRustHost` 的 host 库带 `--features sqlite`）；`connection.rs` 仍无生产调用方，待切单一写入方后接入。
-4. 与 Room 写路径的逐语句对照：同输入下 Rust 行映射 vs Room DAO 结果；`PRAGMA`/FTS 与设备 SQLite 的一致性。
+4. 与 Room 写路径的逐语句对照仅完成首轮设备对照（§3.1，favorites 表 1 条 Room 写 + Rust 写）；仍缺逐 DAO/逐语句的成对对照与 `PRAGMA`/FTS 写入对照（FTS 与设备 SQLite 对照已在 §5 与 sqlite-driver-check §6）。
 5. 离线场景：空库、大库（20k 行导入 + 删除 + VACUUM + WAL checkpoint）、重复写、磁盘满、异常回滚与单写者锁争用已由 §3 测试覆盖；设备 SQLite 对照已做（平台 3.50.6 vs bundled 3.55.0，见 [sqlite-driver-check.md](sqlite-driver-check.md) §6）；仍缺「隐身模式」在连接层的明确语义。
 6. 切换单一写入方（cutover）与 `no_room_writer_after_cutover` 正向验收；步骤 4–6 全部未动。
 

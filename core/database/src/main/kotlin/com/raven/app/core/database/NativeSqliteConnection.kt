@@ -9,7 +9,7 @@ import java.io.Closeable
  * with a status flag; SQLite failures surface as [IllegalStateException] with the native
  * message instead of an empty result. Nothing in production calls this yet.
  */
-internal class NativeSqliteConnection private constructor(private val handle: Int) : Closeable {
+class NativeSqliteConnection private constructor(private val handle: Int) : Closeable {
     fun execute(sql: String, params: List<Any?> = emptyList()): Int =
         outcome(551, { text(sql); writeParams(params) }) { int() }
 
