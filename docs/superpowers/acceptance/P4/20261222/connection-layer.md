@@ -54,7 +54,7 @@
 
 ## 3.1 设备对照：Room 写路径 vs Rust 连接（2026-12-22）
 
-- 以 `-Praven.rustPlugins=true -Praven.testInstalledBase=true -Praven.rustSqlite=true` 构建 debug + androidTest（Gradle 新增 `raven.rustSqlite` 属性 → `buildRustPlugins` 追加 `--features sqlite`，`BuildConfig.RUST_SQLITE` 标识，release 默认仍不带 SQLite）。arm64 `libraven_parsers.so` 由 8,554,760 → 10,534,464 字节（+1,979,704）。
+- 以 `-Praven.rustPlugins=true -Praven.testInstalledBase=true -Praven.rustSqlite=true` 构建 debug + androidTest（Gradle 新增 `raven.rustSqlite` 属性 → `buildRustPlugins` 追加 `--features sqlite`，`BuildConfig.RUST_SQLITE` 标识，release 默认仍不带 SQLite）。同一 HEAD、同一 NDK 28.2.13676358、`arm64-v8a` release 实测：`--features device-metrics` = **8,560,120** 字节；`--features device-metrics,sqlite` = **10,536,128** 字节；sqlite 净增益 **+1,976,008** 字节（+23.1%）。单独 `--features sqlite` 为 10,534,464（不带 metrics，不作基线）。
 - 真机 `RoomRustWriteComparisonAndroidTest#room_and_rust_connection_see_the_same_favorite_rows`（`192.168.0.104:43593`，API 37）→ `OK (1 test)`，原始输出 `device-room-rust-write-compare-20261222.txt`：
   - Room 文件库经 `FavoriteRepository.add` 写 1 条 → Room `openHelper` 原生查询的 8 列字符串行 == `NativeSqliteConnection.open(file).query(...)` 逐列一致；
   - Rust `INSERT` 第 2 条 → `takeCommittedChanges()==["favorites"]`；
