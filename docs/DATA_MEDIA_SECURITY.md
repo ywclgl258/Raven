@@ -242,6 +242,7 @@ Rust 原生 HTTPS 只承接「匿名、无凭据、无 Range、不可缓存」�
 | 应用更新与站点基础包通道 | `externalApiClient` / `externalDownloadClient` | OkHttp（签名与摘要校验在 Rust 侧完成） | 未迁 |
 | WebDAV 备份、反馈诊断、词典与镜像清单同步 | `externalApiClient` | OkHttp | 未迁 |
 | 站点挑战回退 | `ChallengeFallbackHttpClient`（包装 `HttpClientAdapter`） | 随被代理的请求种类 | 未迁 |
+| 第三方 TTS 合成 | `apiClient` | OkHttp（请求不带站点标记，不进入原生读） | 未迁 |
 | 登录与浏览器验证页面 | 系统 WebView | WebView 自带网络栈 | 按计划单列，不纳入迁移 |
 
 其它要点：
