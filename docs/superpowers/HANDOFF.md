@@ -18,7 +18,7 @@
 | P2 插件独立更新 | 已完成 | 主机能力门槛 + 引擎声明强制执行 + 真机实测 |
 | P3 Rust 实际联网 | 进行中（约完成三分之二） | 匿名公开读已由原生承担；媒体/写入/凭据类仍走 OkHttp |
 | P4 Rust 独占数据库与偏好 | 未开始 | Room 仍掌握连接、绑定、执行与映射 |
-| P5 五组站点逐能力收口 | 进行中 | 拷贝双站已有桌面 `raw_response_to_complete_result` 契约测试（17 项）；其余站点与能力仍由 Kotlin 预切与补字段 |
+| P5 五组站点逐能力收口 | 进行中 | 拷贝双站已有桌面 `raw_response_to_complete_result` 契约测试（23 项：直调 17 + 插件级 armed 6）；其余站点与能力仍由 Kotlin 预切与补字段 |
 | P6 下载、文件与后台任务 | 未开始 | 队列、恢复、校验、清理仍在 Kotlin |
 | P7 播放、阅读、投屏与媒体服务 | 未开始 | 会话、进度、源切换仍由宿主决定 |
 | P8 全仓剩余业务清零 | 未开始 | 浏览/片库/备份/更新/后台等仍在 Kotlin |
@@ -134,12 +134,12 @@ adb devices                            # 看平板是否在线
 
 ### P4–P9　未开始（P5 已开首刀）
 
-首刀记录见 [P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)：拷贝双站 `raw_response_to_complete_result` 桌面契约（comic 10 项 + novel 7 项）。
+首刀记录见 [P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)：拷贝双站 `raw_response_to_complete_result` 桌面契约（直调 comic 10 + novel 7，插件级 armed comic 3 + novel 3，共 23 项）。
 
 | 批次 | 现状（交接时实测） |
 |---|---|
 | P4 数据库与偏好 | Rust 已有 `database.rs` 与部分操作号，但 Room 仍掌握连接、绑定、执行、映射与通知；71 个固定偏好键与 2 类动态站点键仍由 DataStore 持有 |
-| P5 站点收口 | **进行中（首刀 2026-12-22）**：拷贝双站 `raw_response_to_complete_result` 契约测试已落（comic 10 项、novel 7 项，见 [acceptance/P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)）；39 个活跃站点仍有 40 个生产文件直接调用 `RustParsers.*`，Kotlin 仍会预切 packet/补字段，能力表未填，`rust-rules` 解释器仍缺 |
+| P5 站点收口 | **进行中（首刀 2026-12-22）**：拷贝双站 `raw_response_to_complete_result` 契约测试已落（直调 comic 10 + novel 7，插件级 armed comic 3 + novel 3，共 23 项，见 [acceptance/P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)）；39 个活跃站点仍有 40 个生产文件直接调用 `RustParsers.*`，Kotlin 仍会预切 packet/补字段，能力表未填，`rust-rules` 解释器仍缺 |
 | P6 下载与后台任务 | `core/media` 下 20+ 生产文件已调用 Rust 规划类函数，但队列状态机、恢复、校验与清理仍由 Kotlin 决定 |
 | P7 播放与阅读 | 播放队列、进度、源切换、投屏规则仍在宿主 |
 | P8 全仓清零 | 浏览与片库、备份与账号、更新与后台等仍在 Kotlin |
@@ -194,7 +194,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 .\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
 ```
 
-当前基线数字：Rust 双配置各 **367** 项测试通过；JVM `@Test` **3519** 处（650 个文件）、`androidTest` `@Test` **184** 处（68 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
+当前基线数字：Rust 双配置各 **367** 项测试通过；JVM `@Test` **3525** 处（652 个文件）、`androidTest` `@Test` **184** 处（68 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
 
 ## 5. 未完成清单（建议接手顺序）
 
@@ -203,7 +203,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 | 1 | P3 设备侧复跑四项用例 | 平板离线，`adb connect 192.168.0.104:43593` 超时 | 逐项 `OK (1 test)`，原始输出另存到 `docs/superpowers/acceptance/P3/20261221/` |
 | 2 | 媒体/封面/下载零整包消费 | 依赖 1 的设备证据与播放链路 | 流直接进播放器与落盘，进程被中断后不产生半份文件 |
 | 3 | ~~P3 逐类传输归属核对表~~ **已完成 2026-12-22** | — | [acceptance/P3/20261222/transport-ownership-checklist.md](acceptance/P3/20261222/transport-ownership-checklist.md)：16 类逐项判定，附隐藏连接清点 |
-| 4 | P5 站点逐能力收口（先拷贝双站）— **进行中，2026-12-22 首刀** | 剩余能力与真机复跑受 1 限制 | 已落：拷贝双站 `raw_response_to_complete_result` 桌面契约（comic 10 项 + novel 7 项，armed `setLegacyForbidden`），见 [acceptance/P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)。仍待：其余能力与 relamanhua 其余链路、包编码改 Rust 直读原始 JSON、逐站填能力 CSV、真机 |
+| 4 | P5 站点逐能力收口（先拷贝双站）— **进行中，2026-12-22 首刀** | 剩余能力与真机复跑受 1 限制 | 已落：拷贝双站 `raw_response_to_complete_result` 桌面契约（直调 comic 10 + novel 7，插件级 armed comic 3 + novel 3，共 23 项，全部 `setLegacyForbidden`），见 [acceptance/P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)。仍待：其余能力与 relamanhua 其余链路、packet 预切改 Rust 直读原始 JSON、逐站填能力 CSV、真机 |
 | 5 | P4 数据库与偏好独占 | 风险最高，需先做回退演练 | 停用 Room 回调后查询/写入/订阅/重启一致，旧数据无损 |
 | 6 | P6/P7 下载与播放状态机 | 依赖 4、5 | 续传不拼出损坏文件；后台重启不重复起两份任务 |
 | 7 | P8 全仓清零 | 依赖 4–6 | `boundary.csv` 中未归类项为零 |
