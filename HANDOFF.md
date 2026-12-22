@@ -73,7 +73,7 @@ IMAGE、MEDIA、Range、POST/写入、签名源、账号 epoch、隔离会话、
 | 7 | P8 全仓清零 | 依赖 4–6 | 能力表中未归类项为零 |
 | 8 | P9 构建切换与旧路径退出 | 依赖 7 | 不传实验参数即走 Rust；缺库/错 ABI/坏协议版本明确报错 |
 | 9 | P10 独立验收 | 依赖 8，须由验收人执行 | 四项结论分别签署，执行者不得代签 |
-| 10 | ~~补齐 `bridges.csv`~~ **已完成 2026-12-22** | — | 16 条平台桥（10 个规则条目），违规 362 → 346；见 `docs/superpowers/acceptance/P0/20261222/platform-bridges.md` |
+| 10 | ~~补齐 `bridges.csv`~~ **已完成 2026-12-22** | — | 16 条平台桥（10 个规则条目），违规 427 → 411（同版扫描器）；同轮修正 `kotlin_fallback` 规则误报/漏报，见 `docs/superpowers/acceptance/P0/20261222/platform-bridges.md` |
 
 第 1 项指的四条命令：
 

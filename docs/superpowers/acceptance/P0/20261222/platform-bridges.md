@@ -24,11 +24,14 @@ pwsh -NoProfile -File tools/plugin-bench/check-rust-boundary.ps1
 
 | | 登记前 | 登记后（本次） |
 |---|---:|---:|
-| 边界违规（待迁） | 362 | **346** |
+| 边界违规（待迁） | 427 | **411** |
 | 已登记平台桥 | 0 | **16** |
 | 生产源码文件 | 2,217 | 2,217 |
 
 本轮登记 10 条规则条目，命中 16 个代码位置（`CoreSecurityModule.kt` 一处规则匹配 5 行）。
+
+上述对照用同一版扫描器测量。当日早些时候记录的 362 → 346 来自旧的 `kotlin_fallback` 规则；
+本轮同时修正了该规则的误报与漏报（见第 4 节），两版口径不能混比。
 
 ## 2. 已登记的平台桥
 
@@ -62,8 +65,31 @@ pwsh -NoProfile -File tools/plugin-bench/check-rust-boundary.ps1
 ## 4. 与既有文档的差异
 
 `docs/superpowers/acceptance/P0/20261221/baseline.md` 第 6 节记录的是登记前的基线（345 条违规、0 条平台桥）。
-本次补录后违规为 346 条、平台桥 16 条。基线文档作为 P0 当日的原始快照**不回改**，
+本次补录后违规为 411 条、平台桥 16 条。基线文档作为 P0 当日的原始快照**不回改**，
 当前数字以本文件与生成的 CSV 为准。
+
+### 扫描器 `kotlin_fallback` 规则修正
+
+旧规则在 `RustParsers.*(` 命中位置向后 400 字符内找 `?:`，有两个方向的问题：
+
+| 问题 | 表现 | 归因 |
+|---|---|---|
+| 误报 | 参数默认值里的 Elvis（如 `comic?.safeObject("comic") ?: raw`）被当成 Kotlin 回退 | 窗口从调用起点算，含调用参数与读帧 lambda |
+| 漏报 | 读帧 lambda 很长时，真回退（`} ?: fallback()` 或 `}?.let { return it }`）落在 400 字符之外 | 同上 |
+
+改为 `LookaheadAfterCall`：先按括号配对找到调用（含尾随 lambda）的结束位置，再只认「结果参与回退」的形状：
+
+1. 同一语句内，调用结果后出现 `?:`；
+2. 赋值形式：`val x = <调用>` 之后 400 字符内出现 `?:` 且片段里有 `x`（如 `return x?.map(...) ?: kotlin()`）；
+3. 早返回形式：调用结果直接接 `?.let { ... return ... }`（原生成功即返回，失败继续走下面的 Kotlin 实现）。
+
+扫描器自测新增三组夹具：`FixtureAssignFallback.kt`（赋值后 Elvis）、`FixtureEarlyReturn.kt`（`?.let { return }`）、
+`FixtureNoFallback.kt`（调用内 Elvis 默认值，不得命中）。实测从 91 条变为 156 条 `kotlin_fallback`：
+移除 33 条误报、补回 98 条真实回退。所有 16 条平台桥位置不受影响。
+
+> 仍有一类回退不在该规则视野内：包装函数（`fun nativeX() = RustParsers...`）的**调用方**用
+> `nativeX(...) ?: kotlinX(...)` 回退，扫描器只匹配 `RustParsers.*(`，看不到包装函数调用。
+> 这类回退在 `boundary.csv` 中由包装函数定义行之外的位置体现，P9 逐文件复查时按函数对清理。
 
 ## 5. 未覆盖的桥接面
 

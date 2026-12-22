@@ -207,7 +207,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 | 7 | P8 全仓清零 | 依赖 4–6 | `boundary.csv` 中未归类项为零 |
 | 8 | P9 构建切换与旧路径退出 | 依赖 7 | 不传实验参数即走 Rust；缺库/错 ABI/坏协议版本明确报错 |
 | 9 | P10 独立验收 | 依赖 8，且须由验收人执行 | 四项结论分别签署，不得由执行者代签 |
-| 10 | ~~补齐 `bridges.csv`~~ **已完成 2026-12-22** | — | 登记 10 条规则条目（16 个位置），违规从 362 降到 346；见 [acceptance/P0/20261222/platform-bridges.md](acceptance/P0/20261222/platform-bridges.md) |
+| 10 | ~~补齐 `bridges.csv`~~ **已完成 2026-12-22** | — | 登记 10 条规则条目（16 个位置），违规 427 → 411（同版扫描器）；同时修正 `kotlin_fallback` 规则（移除 33 条误报、补回 98 条真实回退，自测新增三组夹具）；见 [acceptance/P0/20261222/platform-bridges.md](acceptance/P0/20261222/platform-bridges.md) |
 
 ## 6. 接手者红线与注意事项
 

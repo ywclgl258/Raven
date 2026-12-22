@@ -68,7 +68,7 @@ $rules = @(
     @{ Category = 'kotlin_fallback'; Phase = 'P9'
        Pattern = '\bRustParsers\s*\.\s*\w+\s*\('
        Modules = '.'
-       Lookahead = '\?:'
+       LookaheadAfterCall = '?:'
        Note = 'Rust 结果为空时回退 Kotlin 实现' }
     @{ Category = 'kotlin_fallback'; Phase = 'P9'
        Pattern = '\bNaturalSortComparator\s*\.\s*kotlinOrder\s*\('
@@ -151,6 +151,95 @@ function Get-LineNumber([string]$code, [int]$index) {
     return ([regex]::Matches($code.Substring(0, $index), "\n")).Count + 1
 }
 
+function Test-FallbackAfterCall([string]$code, [int]$matchStart, [int]$openParenIndex, [string]$marker) {
+    # A Kotlin fallback is an elvis on the Rust call result: directly after the call in the
+    # same statement, or through the variable it was assigned to. An elvis inside the call
+    # arguments or its reader lambda is a decode default and is not reported.
+    $open = [char]'('
+    $close = [char]')'
+    $lbrace = [char]'{'
+    $rbrace = [char]'}'
+    $depth = 0
+    $i = $openParenIndex
+    $len = $code.Length
+    while ($i -lt $len) {
+        $c = $code[$i]
+        if ($c -eq $open) { $depth++ }
+        elseif ($c -eq $close) {
+            $depth--
+            if ($depth -eq 0) { break }
+        }
+        $i++
+    }
+    if ($i -ge $len) { return $false }
+    $i++
+    while ($i -lt $len) {
+        $c = $code[$i]
+        if ($c -ne ' ' -and $c -ne "`t" -and $c -ne "`r" -and $c -ne "`n") { break }
+        $i++
+    }
+    if ($i -lt $len -and $code[$i] -eq $lbrace) {
+        $braceDepth = 0
+        while ($i -lt $len) {
+            $c = $code[$i]
+            if ($c -eq $lbrace) { $braceDepth++ }
+            elseif ($c -eq $rbrace) {
+                $braceDepth--
+                if ($braceDepth -eq 0) { break }
+            }
+            $i++
+        }
+        if ($i -ge $len) { return $false }
+        $i++
+    }
+    $statementStart = [regex]::new('^(?:val|var|fun|return|if|for|while|when|try|class|object|interface|data|sealed|enum|companion|import|package|private|internal|public|protected|override|abstract|@|\})')
+    $name = ''
+    $lineStart = $code.LastIndexOf([char]10, [Math]::Max(0, $matchStart - 1))
+    if ($lineStart -lt 0) { $lineStart = 0 } else { $lineStart++ }
+    $assign = [regex]::Match($code.Substring($lineStart, $matchStart - $lineStart), '\b(?:val|var)\s+(\w+)\s*(?::[^=\r\n]+)?=\s*$')
+    if ($assign.Success) { $name = $assign.Groups[1].Value }
+    $segmentStart = $i
+    $depth = 0
+    # Native success path returns early: ...?.let { return it } then Kotlin continues below.
+    $earlyReturn = [regex]::new('\?\.let\s*\{[^{}]*\breturn\b')
+    # Direct form: the elvis is on the call result inside the same statement.
+    while ($i -lt $len) {
+        $c = $code[$i]
+        if ($depth -eq 0 -and $marker.Length -eq 2 -and $c -eq $marker[0] -and ($i + 1) -lt $len -and $code[$i + 1] -eq $marker[1]) { return $true }
+        if ($depth -eq 0 -and $c -eq [char]'?' -and ($i + 1) -lt $len -and $code[$i + 1] -eq [char]'.') {
+            $early = $earlyReturn.Match($code, $i)
+            if ($early.Success -and $early.Index -eq $i) { return $true }
+        }
+        if ($c -eq $open -or $c -eq $lbrace -or $c -eq [char]'[') { $depth++ }
+        elseif ($c -eq $close -or $c -eq $rbrace -or $c -eq [char]']') {
+            if ($depth -eq 0) { if ($c -eq $rbrace) { break } } else { $depth-- }
+        } elseif ($depth -eq 0 -and $c -eq [char]';') { break }
+        elseif ($depth -eq 0 -and $c -eq [char]10) {
+            $j = $i + 1
+            while ($j -lt $len -and ($code[$j] -eq ' ' -or $code[$j] -eq [char]9 -or $code[$j] -eq [char]13 -or $code[$j] -eq [char]10)) { $j++ }
+            if ($j -ge $len) { break }
+            if ($statementStart.IsMatch($code.Substring($j, [Math]::Min(48, $len - $j)))) { break }
+        }
+        $i++
+    }
+    if (-not $name) { return $false }
+    # Assignment form: the receiving variable is elvis-checked within the next 400 chars.
+    $nameRegex = [regex]::new('\b' + [regex]::Escape($name) + '\b')
+    $limit = [Math]::Min($len, $segmentStart + 400)
+    $k = $segmentStart
+    $depth = 0
+    while ($k -lt $limit) {
+        $c = $code[$k]
+        if ($depth -eq 0 -and $marker.Length -eq 2 -and $c -eq $marker[0] -and ($k + 1) -lt $len -and $code[$k + 1] -eq $marker[1]) {
+            return $nameRegex.IsMatch($code.Substring($segmentStart, $k - $segmentStart))
+        }
+        if ($c -eq $open -or $c -eq $lbrace -or $c -eq [char]'[') { $depth++ }
+        elseif ($c -eq $close -or $c -eq $rbrace -or $c -eq [char]']') { if ($depth -gt 0) { $depth-- } }
+        $k++
+    }
+    return $false
+}
+
 function Get-AllowList([string]$path) {
     if (!(Test-Path -LiteralPath $path)) { return @() }
     $raw = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
@@ -218,6 +307,10 @@ function Invoke-BoundaryScan([string]$rootPath, [object[]]$allow) {
                     if ($span -le 0) { continue }
                     $window = $code.Substring($match.Index, $span)
                     if ($window -notmatch $rule.Lookahead) { continue }
+                }
+                if ($rule.ContainsKey('LookaheadAfterCall')) {
+                    $openParen = $match.Index + $match.Length - 1
+                    if (-not (Test-FallbackAfterCall $code $match.Index $openParen ([string]$rule.LookaheadAfterCall))) { continue }
                 }
                 $line = Get-LineNumber $code $match.Index
                 $symbol = Get-EnclosingSymbol $code $match.Index
@@ -772,6 +865,50 @@ object Clean {
     }
 }
 '@
+        Write-FixtureFile (Join-Path $fixture 'core/common/src/main/kotlin/com/raven/app/core/common/FixtureAssignFallback.kt') @'
+package com.raven.app.core.common
+
+object FixtureAssignFallback {
+    // Assignment form: the variable receives the Rust result and is elvis-checked next line.
+    fun decode(names: List<String>, items: List<String>): List<String> {
+        val order = RustParsers.request(9, { text(names.size.toString()) }) {
+            buildList { while (hasRemaining()) add(text()) }
+        }
+        return order ?: items
+    }
+}
+'@
+        Write-FixtureFile (Join-Path $fixture 'core/common/src/main/kotlin/com/raven/app/core/common/FixtureEarlyReturn.kt') @'
+package com.raven.app.core.common
+
+object FixtureEarlyReturn {
+    // Native success returns early; when Rust is unavailable the Kotlin path below runs.
+    fun decode(names: List<String>): List<String>? {
+        RustParsers.request(9, { text(names.size.toString()) }) {
+            buildList { while (hasRemaining()) add(text()) }
+        }?.let { return it }
+        return names.takeIf { it.isNotEmpty() }
+    }
+}
+'@
+        Write-FixtureFile (Join-Path $fixture 'core/common/src/main/kotlin/com/raven/app/core/common/FixtureNoFallback.kt') @'
+package com.raven.app.core.common
+
+object FixtureNoFallback {
+    // The elvis operators inside the call arguments and the reader lambda are decode
+    // defaults; they are not a Kotlin implementation fallback after the call returns.
+    fun decode(rows: List<Int>): List<String> =
+        RustParsers.request(1, {
+            int(rows.size)
+            rows.forEach { long(it.toLong() ?: 0L) }
+        }) {
+            buildList {
+                while (hasRemaining()) add(text() ?: "")
+            }
+        }
+}
+'@
+
         $ledgerPath = Join-Path $fixture 'docs/superpowers/plans/sites.csv'
         Write-FixtureFile $ledgerPath @'
 siteId,分组,状态,基线入口,能力差异清单
@@ -788,6 +925,12 @@ frozenv,VIDEO,冻结,com.raven.app.sites.video.FrozenvSitePlugin,capabilities.cs
         }
         $cleanHits = @($scan.Violations | Where-Object { $_.Path -like '*Clean.kt' })
         if ($cleanHits.Count -ne 0) { $failures += "负例文件 Clean.kt 被误报 $($cleanHits.Count) 次" }
+        $noFallbackHits = @($scan.Violations | Where-Object { $_.Path -like '*FixtureNoFallback.kt' })
+        if ($noFallbackHits.Count -ne 0) { $failures += "调用内 Elvis 默认值被误报 $($noFallbackHits.Count) 次" }
+        $assignHits = @($scan.Violations | Where-Object { $_.Path -like '*FixtureAssignFallback.kt' -and $_.Category -eq 'kotlin_fallback' })
+        if ($assignHits.Count -eq 0) { $failures += '赋值后下一行 Elvis 回退没有被报告' }
+        $earlyHits = @($scan.Violations | Where-Object { $_.Path -like '*FixtureEarlyReturn.kt' -and $_.Category -eq 'kotlin_fallback' })
+        if ($earlyHits.Count -eq 0) { $failures += '?.let 早返回回退没有被报告' }
 
         $coverage = Get-CoverageErrors $fixture $ledgerPath $capabilitiesPath
         if ($coverage.Count -ne 0) { $failures += "完整夹具出现覆盖错误：$($coverage -join '；')" }
