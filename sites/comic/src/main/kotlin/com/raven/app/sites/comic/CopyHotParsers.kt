@@ -52,26 +52,11 @@ internal object CopyHotParsers {
         siteId: SiteId,
         baseUrl: String,
         prefix: String = "/comic",
-    ): List<MediaItem>? = RustParsers.request(376, {
-        int(rows.size)
-        rows.forEach { element ->
-            val raw = element as? JsonObject
-            val comic = raw?.safeObject("comic") ?: raw
-            text(comic?.safeString("path_word").orEmpty())
-            text(comic?.safeString("name").orEmpty())
-            long(comic?.safeLong("popular") ?: 0L)
-            text(comic?.safeString("datetime_updated").orEmpty())
-            int(raw?.safeInt("sort") ?: -1)
-            int(raw?.safeInt("sort_last") ?: -1)
-            writeCredits(comic)
-        }
-    }) {
-        buildList<MediaItem> {
+    ): List<MediaItem>? = RustParsers.parseText(376, rows.toString()) {
+        buildList {
             while (hasRemaining()) {
-                val raw = requireNotNull(rows[int().also { require(it in rows.indices) }] as? JsonObject)
-                val comic = raw.safeObject("comic") ?: raw
-                val locked = comic.safeBool("is_lock") || raw.safeBool("is_lock")
-                add(readSummary(siteId, baseUrl, prefix, comic.safeString("cover"), locked))
+                val locked = flag()
+                add(readSummary(siteId, baseUrl, prefix, text(), locked))
             }
         }
     }
@@ -224,56 +209,30 @@ internal object CopyHotParsers {
         )
     }
 
-    internal fun nativeMetadata(comic: JsonObject): CopyHotApiSupport.ComicMetadata? = RustParsers.request(381, {
-        text(comic.safeObject("region")?.safeString("display").orEmpty())
-        text(comic.safeObject("status")?.safeString("display").orEmpty())
-        text(comic.safeObject("restrict")?.safeString("display").orEmpty())
-        val alias = comic.safeString("alias")
-        flag(alias.isNotEmpty())
-        if (alias.isNotEmpty()) text(HtmlUrlCleaner.cleanText(alias))
-        text(HtmlUrlCleaner.cleanText(comic.safeString("brief")))
-        text(comic.safeString("datetime_updated"))
-        text(comic.safeString("uuid"))
-        text(comic.safeObject("last_chapter")?.safeString("name").orEmpty())
-        long(comic.safeLong("popular") ?: 0L)
-        writeCredits(comic)
-    }) {
-        val description = text()
-        val region = text().ifEmpty { null }
-        val status = text().ifEmpty { null }
-        val updated = text().ifEmpty { null }
-        val uuid = text().ifEmpty { null }
-        val last = text().ifEmpty { null }
-        val views = long().takeIf { it > 0 }
-        val authors = buildList {
-            repeat(int().also { require(it >= 0) }) {
-                add(AuthorRef(id = text(), name = HtmlUrlCleaner.cleanText(text())))
+    internal fun nativeMetadata(comic: JsonObject): CopyHotApiSupport.ComicMetadata? =
+        RustParsers.parseText(381, comic.toString()) {
+            val description = text()
+            val region = text().ifEmpty { null }
+            val status = text().ifEmpty { null }
+            val updated = text().ifEmpty { null }
+            val uuid = text().ifEmpty { null }
+            val last = text().ifEmpty { null }
+            val views = long().takeIf { it > 0 }
+            val authors = buildList {
+                repeat(int().also { require(it >= 0) }) {
+                    add(AuthorRef(id = text(), name = HtmlUrlCleaner.cleanText(text())))
+                }
             }
+            CopyHotApiSupport.ComicMetadata(
+                authors = authors, tags = readTags(), description = description, statusLabel = status,
+                popular = views, updatedAt = updated, comicUuid = uuid, regionLabel = region,
+                lastChapterName = last, categories = categories(region, status),
+            )
         }
-        CopyHotApiSupport.ComicMetadata(
-            authors = authors, tags = readTags(), description = description, statusLabel = status,
-            popular = views, updatedAt = updated, comicUuid = uuid, regionLabel = region,
-            lastChapterName = last, categories = categories(region, status),
-        )
-    }
 
     private fun categories(region: String?, status: String?): List<TagRef> = buildList {
         if (!region.isNullOrBlank()) add(TagRef(slug = region, label = region, namespace = "region"))
         if (!status.isNullOrBlank()) add(TagRef(slug = status, label = status, namespace = "status"))
-    }
-
-    private fun RustParsers.Packet.writeCredits(comic: JsonObject?) {
-        fun names(key: String) {
-            val entries = comic?.safeArray(key).orEmpty()
-            int(entries.size)
-            entries.forEach { entry ->
-                val obj = entry as? JsonObject
-                text(obj?.safeString("name").orEmpty())
-                text(obj?.safeString("path_word").orEmpty())
-            }
-        }
-        names("author")
-        COMIC_TAG_FIELDS.forEach(::names)
     }
 
     private fun RustParsers.Frame.readTags(): List<TagRef> = buildList {
@@ -300,6 +259,8 @@ internal object CopyHotParsers {
      * a valid `words` index permutation (used by CopyManga `/chapter2/`).
      */
     fun orderChapterImages(chapterObj: JsonObject): List<String> {
+        RustParsers.parseText(302, chapterObj.toString()) { List(count(Int.SIZE_BYTES)) { text() } }
+            ?.let { return it }
         val rawUrls = (chapterObj["contents"] as? JsonArray).orEmpty().mapNotNull { el ->
             (el as? JsonObject)?.safeString("url")?.takeIf { it.isNotBlank() }
         }
@@ -308,12 +269,6 @@ internal object CopyHotParsers {
         if (wordsArr.size != rawUrls.size) return rawUrls
         val indices = wordsArr.mapNotNull { it.safePrimitiveContent()?.toIntOrNull() }
         if (indices.size != rawUrls.size) return rawUrls
-        RustParsers.request(302, {
-            int(indices.size)
-            indices.forEach(::int)
-        }) {
-            this.indices(rawUrls.size).also { require(it.size == rawUrls.size) }.map(rawUrls::get)
-        }?.let { return it }
         if (indices.toSet().size != rawUrls.size || indices.any { it !in rawUrls.indices }) {
             return rawUrls
         }

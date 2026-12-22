@@ -48,12 +48,28 @@ pwsh -NoProfile -File tools/plugin-bench/check-site-coverage.ps1 -Fixtures -Stri
 夹具覆盖里 `missing` 增量来自负例（403/210/畸形/空结构/非对象行）：原生对这些输入返回空帧是**期望行为**，
 不计为漏迁；但 `check-site-coverage.ps1` 在非夹具模式的 `-Strict` 下会把 `missing` 视为欠覆盖，届时需按负例分组看待。
 
+## 3.1 后续增量：消除 376 / 381 / 302 的 Kotlin packet 预切（2026-12-22）
+
+操作号语义不变（376 列表摘要、381 详情元数据、302 图序重排），输入编码从 Kotlin 拼的 packet 改为**原始 JSON**
+（输出帧同步调整，Kotlin 与 Rust 同提交更新；`NativeSuite` 覆盖计数与既有断言保持）。
+
+| 操作号 | 之前 | 现在（Rust 直读原始 JSON） | 输出帧变化 |
+|---|---|---|---|
+| 376 `summaries` | Kotlin 逐行抽 slug/name/popular/date/sort/credits 成 packet | `rows.toString()` 数组直入；Rust 复用 `write_rows(..., hot=true)` | 每行新增 `locked`+`cover`，去掉行索引号 |
+| 381 `metadata` | Kotlin 抽 display/alias/brief/credits 并 `cleanText` 成 packet | `comic.toString()` 对象直入；Rust 做字段提取、`clean_text`、描述拼接、作者与标签 | 不变 |
+| 302 `image_order` | Kotlin 抽 `contents[].url` 与 `words[]` 成 int packet | `chapterObj.toString()` 直入；Rust 完成 URL 收集、置换校验与回退原序、返回有序 URL | 由 `indices(IntArray)` 改为 `count + urls` |
+
+Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过（原 367，新增 `metadata_reads_the_raw_comic_object_without_a_host_packet`，
+并改写 `rank_first_author_and_tag_deduplication_are_stable` 与 `image_order_requires_complete_permutation` 为 JSON 输入 + 回退分支断言）。
+桌面 JNI：comic `ran=265`、novel `ran=81`，新增桌面用例后 `op=376 cleanTests=7 returned=19`、`op=381 14/19`、`op=302 7/7`；
+`check-site-coverage.ps1 -Fixtures -Strict` 仍 `covered=19/19 previous=35`，`allMissing=196` 不变。
+
 ## 4. 仍未完成（P5 剩余）
 
-1. **Kotlin 仍在预切/补字段**：`CopyHotParsers.nativeSummaries`（376，Kotlin 逐行打包）、`nativeMetadata`（381，Kotlin 打包）、
-   `orderChapterImages`（302，Kotlin 打包）、`nativeChapterPage`（377，Kotlin 打包）与
-   `CopynovelModels.groupVolumeEntries`/`selectChapter`（300/334，Kotlin 打包）仍由 Kotlin 从 `JsonObject` 逐字段编码成 packet；
-   已是 Rust 直读原始 JSON 的：`nativeHome`/`nativeFeed`（329/330/328/398）、`rustBooks`（361/362）、
+1. **Kotlin 仍在预切/补字段**：`CopyHotParsers.nativeChapterPage`（377，Kotlin 打包 offset/total/rows）与
+   `CopynovelModels.groupVolumeEntries`/`selectChapter`（300/334，Kotlin 从已解析模型打包）仍由 Kotlin 逐字段编码成 packet；
+   已是 Rust 直读原始 JSON 的：`nativeSummaries`（376）、`nativeMetadata`（381）、`orderChapterImages`（302）、
+   `nativeHome`/`nativeFeed`（329/330/328/398）、`rustBooks`（361/362）、
    `CopynovelParsers.readBook`（379，Kotlin 只做 `toString`）、`parseVolumeDetail`（322，Kotlin 只过滤 `txt_addr`）。
 2. **能力表未填**：`docs/superpowers/plans/2026-12-21-raven-rust-capabilities.csv` 的 mangacopy/copynovel 行仍为
    「待采集/未测/待提供」；本次测试未含真机、未采集基线行为。

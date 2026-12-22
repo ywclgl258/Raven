@@ -1,15 +1,9 @@
 //! Public CopyManga and HotManga feeds. Authenticated responses, chapter access
 //! enforcement and request headers remain on the host.
-use super::catalog::primitive;
+use super::catalog::{clean, primitive};
 use super::*;
 use serde_json::Value;
 use std::collections::HashSet;
-
-fn name_id<'a>(r: &mut Reader<'a>) -> Option<(&'a str, &'a str)> {
-    let name = r.text()?.trim();
-    let slug = r.text()?.trim();
-    Some((name, if slug.is_empty() { name } else { slug }))
-}
 
 fn credited(entry: &Value) -> Option<(String, String)> {
     let name = primitive(&entry["name"]);
@@ -261,55 +255,50 @@ fn rank(now: i32, previous: i32) -> (String, &'static str) {
     }
 }
 
-fn credits(r: &mut Reader<'_>, out: &mut Vec<u8>, first_only: bool) -> Option<()> {
-    let start = out.len();
-    if !first_only {
-        put_int(out, 0);
+fn write_authors(out: &mut Vec<u8>, comic: &Value) {
+    let authors: Vec<(String, String)> = comic["author"]
+        .as_array()
+        .map(|entries| entries.iter().filter_map(credited).collect())
+        .unwrap_or_default();
+    put_int(out, authors.len() as i32);
+    for (id, name) in authors {
+        put_text(out, &id);
+        put_text(out, &name);
     }
-    let mut count = 0i32;
-    for _ in 0..r.count()? {
-        let (name, id) = name_id(r)?;
-        if !name.is_empty() && (!first_only || count == 0) {
-            put_text(out, id);
-            put_text(out, name);
-            count += 1;
-        }
-    }
-    if !first_only {
-        out[start..start + 4].copy_from_slice(&count.to_be_bytes());
-    } else if count == 0 {
-        put_text(out, "");
-        put_text(out, "");
-    }
-    Some(())
 }
 
-fn tags(r: &mut Reader<'_>, out: &mut Vec<u8>) -> Option<()> {
+fn write_tags(out: &mut Vec<u8>, comic: &Value) {
     let mut tags = Vec::new();
     let mut seen = HashSet::new();
-    for _ in 0..3 {
-        for _ in 0..r.count()? {
-            let (name, id) = name_id(r)?;
-            if !name.is_empty() && seen.insert(id) {
-                tags.push((id, name));
+    for key in ["theme", "females", "males"] {
+        if let Some(values) = comic[key].as_array() {
+            for (id, name) in values.iter().filter_map(credited) {
+                if seen.insert(id.clone()) {
+                    tags.push((id, name));
+                }
             }
         }
     }
     put_int(out, tags.len() as i32);
     for (id, name) in tags {
-        put_text(out, id);
-        put_text(out, name);
+        put_text(out, &id);
+        put_text(out, &name);
     }
-    Some(())
 }
 
-pub(super) fn metadata(mut r: Reader<'_>) -> Option<Vec<u8>> {
-    let region = r.text()?;
-    let status = r.text()?;
-    let restriction = r.text()?;
-    let alias = if r.int()? == 1 { Some(r.text()?) } else { None };
-    let brief = r.text()?;
-    let mut description = [region, status, restriction]
+/// Raw JSON comic object -> metadata frame. The host sends the object as-is.
+pub(super) fn metadata(input: &[u8]) -> Option<Vec<u8>> {
+    let comic: Value = serde_json::from_slice(input).ok()?;
+    if !comic.is_object() {
+        return None;
+    }
+    let region = primitive(&comic["region"]["display"]);
+    let status = primitive(&comic["status"]["display"]);
+    let restriction = primitive(&comic["restrict"]["display"]);
+    let raw_alias = primitive(&comic["alias"]);
+    let alias = (!raw_alias.is_empty()).then(|| clean(&raw_alias));
+    let brief = clean(&primitive(&comic["brief"]));
+    let mut description = [region.as_str(), status.as_str(), restriction.as_str()]
         .into_iter()
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
@@ -319,52 +308,43 @@ pub(super) fn metadata(mut r: Reader<'_>) -> Option<Vec<u8>> {
             description.push('\n');
         }
         description.push_str("别名：");
-        description.push_str(alias);
+        description.push_str(&alias);
     }
     if !brief.is_empty() {
         if !description.is_empty() {
             description.push_str("\n\n");
         }
-        description.push_str(brief);
+        description.push_str(&brief);
     }
     let mut out = Vec::new();
     put_text(&mut out, &description);
-    put_text(&mut out, region);
-    put_text(&mut out, status);
-    for _ in 0..3 {
-        put_text(&mut out, r.text()?);
+    put_text(&mut out, &region);
+    put_text(&mut out, &status);
+    for value in [
+        primitive(&comic["datetime_updated"]),
+        primitive(&comic["uuid"]),
+        primitive(&comic["last_chapter"]["name"]),
+    ] {
+        put_text(&mut out, &value);
     }
-    out.extend(r.long()?.max(0).to_be_bytes());
-    credits(&mut r, &mut out, false)?;
-    tags(&mut r, &mut out)?;
-    r.finish()?;
+    out.extend(
+        primitive(&comic["popular"])
+            .parse::<i64>()
+            .unwrap_or_default()
+            .max(0)
+            .to_be_bytes(),
+    );
+    write_authors(&mut out, &comic);
+    write_tags(&mut out, &comic);
     Some(out)
 }
 
-pub(super) fn summaries(mut r: Reader<'_>) -> Option<Vec<u8>> {
+/// Raw JSON row array -> summary frame, sharing the feed row projection.
+pub(super) fn summaries(input: &[u8]) -> Option<Vec<u8>> {
+    let rows: Value = serde_json::from_slice(input).ok()?;
+    let rows = rows.as_array()?;
     let mut out = Vec::new();
-    for i in 0..r.count()? {
-        let slug = r.text()?.trim();
-        let title = r.text()?.trim();
-        let popular = r.long()?.max(0);
-        let date = r.text()?.trim();
-        let (now, previous) = (r.int()?, r.int()?);
-        let start = out.len();
-        let (badge, direction) = rank(now, previous);
-        put_int(&mut out, i as i32);
-        for value in [slug, title, date] {
-            put_text(&mut out, value);
-        }
-        credits(&mut r, &mut out, true)?;
-        put_text(&mut out, &badge);
-        put_text(&mut out, direction);
-        out.extend(popular.to_be_bytes());
-        tags(&mut r, &mut out)?;
-        if slug.is_empty() || title.is_empty() {
-            out.truncate(start);
-        }
-    }
-    r.finish()?;
+    write_rows(&mut out, rows, true, false)?;
     Some(out)
 }
 
@@ -409,26 +389,17 @@ mod tests {
     use super::*;
     #[test]
     fn rank_first_author_and_tag_deduplication_are_stable() {
-        let mut input = Vec::new();
-        put_int(&mut input, 1);
-        put_text(&mut input, " slug ");
-        put_text(&mut input, " Book ");
-        input.extend(8_000_000_000i64.to_be_bytes());
-        put_text(&mut input, "date");
-        for n in [2, 5, 2] {
-            put_int(&mut input, n);
-        }
-        for s in ["", "", "A", ""] {
-            put_text(&mut input, s);
-        }
-        for (name, id) in [("Fantasy", "one"), ("Other", "one"), ("Second", "")] {
-            put_int(&mut input, 1);
-            put_text(&mut input, name);
-            put_text(&mut input, id);
-        }
-        let bytes = summaries(Reader(&input)).unwrap();
+        let input = br#"[{"sort":2,"sort_last":5,"comic":{
+            "name":" Book ","path_word":" slug ","cover":" https://img.example/c.jpg ",
+            "popular":8000000000,"datetime_updated":"date","is_lock":"TRUE",
+            "author":[{},{"name":"A"}],
+            "theme":[{"name":"Fantasy","path_word":"one"}],
+            "females":[{"name":"Other","path_word":"one"}],
+            "males":[{"name":"Second"}]}}]"#;
+        let bytes = super::run(376, input).unwrap();
         let mut r = Reader(&bytes);
-        assert_eq!(r.int(), Some(0));
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.text(), Some("https://img.example/c.jpg"));
         for field in ["slug", "Book", "date", "A", "A", "↑ 3 位", "上升"] {
             assert_eq!(r.text(), Some(field));
         }
@@ -438,6 +409,34 @@ mod tests {
             assert_eq!(r.text(), Some(field));
         }
         assert!(r.finish().is_some());
+        assert!(super::run(376, br#"{"not":"an array"}"#).is_none());
+    }
+    #[test]
+    fn metadata_reads_the_raw_comic_object_without_a_host_packet() {
+        let input = r#"{"alias":" 别名 ","brief":"简介 \u200b 文本","region":{"display":"地区"},
+            "status":{"display":"完结"},"restrict":"非对象","datetime_updated":"2026-12-08",
+            "uuid":"u-1","last_chapter":{"name":"最终话"},"popular":7000000000,
+            "author":[{"name":"甲","path_word":"a1"},{"name":""},{"name":"乙"}],
+            "theme":[{"name":"奇幻","path_word":"qihuan"}],
+            "females":[{"name":"后","path_word":"qihuan"}],
+            "males":[{"name":"男"}]}"#;
+        let bytes = super::run(381, input.as_bytes()).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(r.text(), Some("地区 · 完结\n别名：别名\n\n简介 文本"));
+        for field in ["地区", "完结", "2026-12-08", "u-1", "最终话"] {
+            assert_eq!(r.text(), Some(field));
+        }
+        assert_eq!(r.long(), Some(7_000_000_000));
+        assert_eq!(r.int(), Some(2));
+        for field in ["a1", "甲", "乙", "乙"] {
+            assert_eq!(r.text(), Some(field));
+        }
+        assert_eq!(r.int(), Some(2));
+        for field in ["qihuan", "奇幻", "男", "男"] {
+            assert_eq!(r.text(), Some(field));
+        }
+        assert!(r.finish().is_some());
+        assert!(super::run(381, b"[]").is_none());
     }
     #[test]
     fn chapters_use_raw_count_keep_prior_total_and_first_title() {

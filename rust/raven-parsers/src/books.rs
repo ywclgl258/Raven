@@ -28,7 +28,7 @@ pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
     match kind {
         300 => group_volume(Reader(input)),
         301 => paragraphs(Reader(input)),
-        302 => image_order(Reader(input)),
+        302 => image_order(input),
         303..=306 => chapters::run(kind, Reader(input)),
         310 | 311 => query::combine(kind == 311, Reader(input)),
         312 => crate::hitomi::routing(std::str::from_utf8(input).ok()?),
@@ -69,12 +69,12 @@ pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
         373 => eh::listing(Reader(input)),
         374 => eh::taxonomy(Reader(input)),
         375 => eh::previews(Reader(input)),
-        376 => copy_hot::summaries(Reader(input)),
+        376 => copy_hot::summaries(input),
         377 => copy_hot::chapters(Reader(input)),
         378 => jm_feed::album(Reader(input)),
         379 => copy_novel::book(Reader(input)),
         380 => copy_feed::browse(Reader(input)),
-        381 => copy_hot::metadata(Reader(input)),
+        381 => copy_hot::metadata(input),
         382 => copy_feed::search(Reader(input)),
         383 => query::gallery_route(Reader(input)),
         384 => eh::detail(Reader(input)),
@@ -214,19 +214,55 @@ fn paragraphs(mut r: Reader<'_>) -> Option<Vec<u8>> {
     Some(out)
 }
 
-// Both CopyManga and Relamanhua supply source -> target page permutations.
-fn image_order(mut r: Reader<'_>) -> Option<Vec<u8>> {
-    let size = r.count()?;
-    let mut order = vec![usize::MAX; size];
-    for index in 0..size {
-        let slot = r.int()? as usize;
-        if slot >= size || order[slot] != usize::MAX {
-            return None;
-        }
-        order[slot] = index;
+// Both CopyManga and Relamanhua supply source -> target page permutations. The raw
+// chapter JSON is read here so the host no longer extracts `contents[].url` and `words`.
+fn primitive_int(value: &serde_json::Value) -> Option<i32> {
+    match value {
+        serde_json::Value::Number(n) => n.as_i64().and_then(|v| i32::try_from(v).ok()),
+        serde_json::Value::String(s) => s.parse::<i32>().ok(),
+        _ => None,
     }
-    r.finish()?;
-    Some(indices(order))
+}
+
+fn image_order(input: &[u8]) -> Option<Vec<u8>> {
+    let chapter: serde_json::Value = serde_json::from_slice(input).ok()?;
+    let raw: Vec<String> = chapter["contents"]
+        .as_array()
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(|entry| {
+                    let url = catalog::primitive(&entry["url"]);
+                    (!url.is_empty()).then_some(url)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let ordered = match chapter.get("words").and_then(serde_json::Value::as_array) {
+        Some(words) if words.len() == raw.len() => {
+            let indices: Vec<i32> = words.iter().filter_map(primitive_int).collect();
+            let unique: std::collections::HashSet<i32> = indices.iter().copied().collect();
+            let valid = indices.len() == raw.len()
+                && unique.len() == raw.len()
+                && indices.iter().all(|i| *i >= 0 && (*i as usize) < raw.len());
+            if valid {
+                let mut ordered = vec![String::new(); raw.len()];
+                for (index, slot) in indices.into_iter().enumerate() {
+                    ordered[slot as usize] = raw[index].clone();
+                }
+                ordered.into_iter().filter(|url| !url.is_empty()).collect()
+            } else {
+                raw.clone()
+            }
+        }
+        _ => raw.clone(),
+    };
+    let mut out = Vec::new();
+    put_int(&mut out, ordered.len() as i32);
+    for url in ordered {
+        put_text(&mut out, &url);
+    }
+    Some(out)
 }
 
 #[cfg(test)]
@@ -286,8 +322,31 @@ mod tests {
     }
     #[test]
     fn image_order_requires_complete_permutation() {
-        assert_eq!(run(302, &indices([2, 0, 1])), Some(indices([1, 2, 0])));
-        assert_eq!(run(302, &indices([0, 0])), None);
-        assert_eq!(run(302, &indices([1])), None);
+        let order = |chapter: &str| run(302, chapter.as_bytes());
+        let body = r#"{"contents":[{"url":"c"},{"url":"a"},{"url":"b"}],"words":[2,0,1]}"#;
+        let bytes = order(body).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(3));
+        for url in ["a", "b", "c"] {
+            assert_eq!(r.text(), Some(url));
+        }
+        assert_eq!(r.finish(), Some(()));
+        // Missing, mismatched or repeated slots fall back to the source order.
+        for fallback in [
+            r#"{"contents":[{"url":"a"},{"url":"b"}],"words":[0,0]}"#,
+            r#"{"contents":[{"url":"a"},{"url":"b"}],"words":[1]}"#,
+            r#"{"contents":[{"url":"a"},{"url":"b"}]}"#,
+            r#"{"contents":[{"url":"a"},{"url":"b"}],"words":["x",0]}"#,
+            r#"{"contents":[{"url":"a"},{"url":"b"}],"words":[2,0]}"#,
+        ] {
+            let bytes = order(fallback).unwrap();
+            let mut r = Reader(&bytes);
+            assert_eq!(r.int(), Some(2));
+            assert_eq!(r.text(), Some("a"));
+            assert_eq!(r.text(), Some("b"));
+        }
+        let empty = order(r#"{"contents":[]}"#).unwrap();
+        assert_eq!(empty, 0i32.to_be_bytes());
+        assert_eq!(order("not json"), None);
     }
 }
