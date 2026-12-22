@@ -556,10 +556,20 @@ mod tests {
             }
             tx.commit().unwrap();
         }
+        assert_eq!(
+            conn.query("SELECT COUNT(*) FROM bulk", &[]).unwrap(),
+            vec![vec![int(20_000)]]
+        );
         assert_eq!(conn.take_committed_changes(), vec!["bulk".to_string()]);
         conn.execute("DELETE FROM bulk WHERE id >= ?1", &[int(10_000)]).unwrap();
+        assert_eq!(conn.take_committed_changes(), vec!["bulk".to_string()]);
         conn.execute_batch("VACUUM;").unwrap();
-        conn.query("PRAGMA wal_checkpoint(TRUNCATE)", &[]).unwrap();
+        assert!(conn.take_committed_changes().is_empty(), "VACUUM itself must publish nothing");
+        assert_eq!(
+            conn.query("PRAGMA wal_checkpoint(TRUNCATE)", &[]).unwrap(),
+            vec![vec![int(0), int(0), int(0)]],
+            "checkpoint must not be busy or retain WAL frames"
+        );
         assert_eq!(
             conn.query("SELECT COUNT(*), MAX(id) FROM bulk", &[]).unwrap(),
             vec![vec![int(10_000), int(9_999)]]
@@ -569,6 +579,11 @@ mod tests {
         conn.execute("INSERT INTO bulk (id, body) VALUES (?1, ?2)", &[int(10_000), text("after")])
             .unwrap();
         assert_eq!(conn.take_committed_changes(), vec!["bulk".to_string()]);
+        assert_eq!(
+            conn.query("SELECT COUNT(*) FROM bulk", &[]).unwrap(),
+            vec![vec![int(10_001)]]
+        );
+        assert!(conn.take_committed_changes().is_empty());
     }
 
     #[test]
