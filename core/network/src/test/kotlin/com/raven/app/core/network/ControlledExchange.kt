@@ -55,6 +55,27 @@ internal object ControlledTls {
 
     fun server(): MockWebServer = MockWebServer().also { it.useHttps(server.sslSocketFactory(), false) }
 
+    /** A second authority that no client trusts, used to prove the certificate check is enforced. */
+    val untrustedAuthority: HeldCertificate = HeldCertificate.Builder()
+        .certificateAuthority(0)
+        .commonName("Raven Untrusted Authority")
+        .build()
+
+    val untrustedLeaf: HeldCertificate = HeldCertificate.Builder()
+        .addSubjectAlternativeName(HOST)
+        .addSubjectAlternativeName(NEXT_HOST)
+        .commonName(HOST)
+        .signedBy(untrustedAuthority)
+        .build()
+
+    private val untrustedServerCertificates: HandshakeCertificates = HandshakeCertificates.Builder()
+        .heldCertificate(untrustedLeaf, untrustedAuthority.certificate)
+        .build()
+
+    fun untrusted(): MockWebServer = MockWebServer().also {
+        it.useHttps(untrustedServerCertificates.sslSocketFactory(), false)
+    }
+
     fun url(port: Int, path: String): String = "https://" + HOST + ":" + port + path
 
     fun serverSocket(): SSLServerSocket {

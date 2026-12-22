@@ -516,6 +516,21 @@ class NativeSiteExchangeTest {
     }
 
     @Test
+    fun anUntrustedCertificateIsRejectedAsATlsFailure() {
+        ControlledTls.untrusted().use { server ->
+            server.start()
+            server.enqueue(MockResponse().setResponseCode(200).setBody("never"))
+            val probe = exchangeProbe(sessions, followRedirects = false)
+            val error = assertThrows(SSLException::class.java) {
+                runExchange(publicRead(server.port, "/page"), sessions, probe)
+            }
+            assertTrue("the host must see a TLS failure: " + error.message, SiteHttpErrorMapper.isTlsFailure(error))
+            // The handshake fails before any network hop, on both engines.
+            assertOldClientHops(probe, nativeHops = emptyList(), fallbackHops = emptyList())
+        }
+    }
+
+    @Test
     fun delayedFirstByteTimesOutWithoutReplay() {
         ControlledTls.server().use { server ->
             server.start()

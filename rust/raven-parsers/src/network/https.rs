@@ -180,13 +180,17 @@ enum Failure {
     Network,
     /// The connection never produced a response, so a retry cannot replay a partial read.
     Connect,
+    /// The certificate or the handshake was rejected. A permanent failure for this route.
+    Tls,
     Setup,
 }
 
 fn network_error(error: reqwest::Error) -> Failure {
     if error.is_timeout() {
         Failure::Timeout
-    } else if error.is_connect() && !mentions_tls(&error) {
+    } else if mentions_tls(&error) {
+        Failure::Tls
+    } else if error.is_connect() {
         Failure::Connect
     } else {
         Failure::Network
@@ -444,7 +448,7 @@ pub extern "system" fn Java_com_raven_app_core_network_NativePublicHttp_readV1(
                     Failure::Cancelled => 812,
                     Failure::Timeout => 813,
                     Failure::Limit => 814,
-                    Failure::Network | Failure::Connect => 815,
+                    Failure::Network | Failure::Connect | Failure::Tls => 815,
                     Failure::Setup => 816,
                 };
                 crate::device_metrics::record(category, false);
@@ -486,6 +490,7 @@ pub extern "system" fn Java_com_raven_app_core_network_NativePublicHttp_readV1(
             Failure::Network | Failure::Connect => {
                 ("java/io/IOException", "HTTPS transport failed")
             }
+            Failure::Tls => ("javax/net/ssl/SSLException", "HTTPS TLS handshake failed"),
             Failure::Setup => ("java/io/IOException", "Cannot initialize HTTPS transport"),
         };
         let _ = env.throw_new(class, message);
