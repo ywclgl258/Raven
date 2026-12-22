@@ -113,6 +113,7 @@ internal class PublicHttpTransport(
             int(chain.readTimeoutMillis())
             int(native.limit)
             flag(policy.followRedirects)
+            flag(policy.allowRetry)
             text(endpoint)
             int(addresses.size)
             addresses.forEach { text(requireNotNull(it.hostAddress)) }

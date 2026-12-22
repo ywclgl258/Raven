@@ -250,6 +250,7 @@ Rust 原生 HTTPS 只承接「匿名、无凭据、无 Range、不可缓存」�
 - 拷贝双站直连开启时 `CopyDirectNetwork` 会移除 `PublicHttpTransport`：原生传输自行建连，无法继承 `Network.getSocketFactory()`，直连流量因此留在 OkHttp。
 - 原生连接池按网络代次隔离：网络或代理变更时 `NetworkMonitor.invalidateRoute()` 调用 `NativePublicHttp.evictIdle()`，Rust 侧推进代次并丢弃旧代次客户端，下一次读取重建 TLS 会话与 DNS 结果。
 - 原生读自行完成 TLS、代理 CONNECT、gzip 解压、读超时与长度上限；宿主不再二次解压。
+- 原生读的重试与 OkHttp 对齐：只有连接阶段失败（尚未收到响应头）且请求允许重试、并且走直连路由时才重试一次；已经开始传输正文的读取、代理隧道失败都不重放。
 
 ### 2.2 DNS、代理与网络路由感知
 

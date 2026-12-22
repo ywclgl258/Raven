@@ -64,6 +64,7 @@ struct Read {
     read_ms: u64,
     limit: usize,
     follow: bool,
+    retry: bool,
 }
 
 fn public_header(name: &str) -> bool {
@@ -111,6 +112,7 @@ fn parse(mut input: Reader<'_>) -> Option<Read> {
     let read_ms = u64::try_from(input.int()?).ok()?;
     let limit = usize::try_from(input.int()?).ok()?;
     let follow = super::flag(&mut input)?;
+    let retry = super::flag(&mut input)?;
     if connect_ms == 0 || read_ms == 0 || !(1..=32 << 20).contains(&limit) {
         return None;
     }
@@ -157,6 +159,7 @@ fn parse(mut input: Reader<'_>) -> Option<Read> {
         read_ms,
         limit,
         follow,
+        retry,
     })
 }
 
@@ -166,12 +169,16 @@ enum Failure {
     Cancelled,
     Limit,
     Network,
+    /// The connection never produced a response, so a retry cannot replay a partial read.
+    Connect,
     Setup,
 }
 
 fn network_error(error: reqwest::Error) -> Failure {
     if error.is_timeout() {
         Failure::Timeout
+    } else if error.is_connect() {
+        Failure::Connect
     } else {
         Failure::Network
     }
@@ -251,17 +258,41 @@ struct Response {
     body: Vec<u8>,
 }
 
+async fn send(client: &Client, read: &Read) -> Result<reqwest::Response, Failure> {
+    let stall = Duration::from_millis(read.read_ms);
+    let request = client
+        .request(read.method.clone(), read.url.clone())
+        .headers(read.headers.clone());
+    match tokio::time::timeout(stall, request.send()).await {
+        Err(_) => Err(Failure::Timeout),
+        Ok(Err(error)) => Err(network_error(error)),
+        Ok(Ok(response)) => Ok(response),
+    }
+}
+
+/// A retry is allowed only when the request never received a response and the caller
+/// permitted it. A read that already delivered bytes is never replayed.
+fn should_retry(read: &Read, attempt: usize, failure: &Failure) -> bool {
+    // A tunnel failure is never replayed: the proxy already saw this request once.
+    attempt == 0 && read.retry && read.route.proxy.is_none() && matches!(failure, Failure::Connect)
+}
+
 async fn exchange(client: Client, read: Read) -> Result<Response, Failure> {
     let head = read.method == Method::HEAD;
     let stall = Duration::from_millis(read.read_ms);
-    let send = client
-        .request(read.method, read.url)
-        .headers(read.headers)
-        .send();
-    let mut response = tokio::time::timeout(stall, send)
-        .await
-        .map_err(|_| Failure::Timeout)?
-        .map_err(network_error)?;
+    let mut attempt = 0;
+    let mut response = loop {
+        match send(&client, &read).await {
+            Ok(response) => break response,
+            // A connection that never produced a response may be retried once. A read that
+            // already delivered bytes is never replayed.
+            Err(failure) if should_retry(&read, attempt, &failure) => {
+                attempt += 1;
+                continue;
+            }
+            Err(error) => return Err(error),
+        }
+    };
     let code = response.status().as_u16();
     let mut headers = Vec::new();
     for (key, value) in response.headers() {
@@ -385,7 +416,7 @@ pub extern "system" fn Java_com_raven_app_core_network_NativePublicHttp_readV1(
                     Failure::Cancelled => 812,
                     Failure::Timeout => 813,
                     Failure::Limit => 814,
-                    Failure::Network => 815,
+                    Failure::Network | Failure::Connect => 815,
                     Failure::Setup => 816,
                 };
                 crate::device_metrics::record(category, false);
@@ -424,7 +455,9 @@ pub extern "system" fn Java_com_raven_app_core_network_NativePublicHttp_readV1(
                 "com/raven/app/core/common/ResponseLimitExceeded",
                 "HTTPS response exceeds configured limit",
             ),
-            Failure::Network => ("java/io/IOException", "HTTPS transport failed"),
+            Failure::Network | Failure::Connect => {
+                ("java/io/IOException", "HTTPS transport failed")
+            }
             Failure::Setup => ("java/io/IOException", "Cannot initialize HTTPS transport"),
         };
         let _ = env.throw_new(class, message);
@@ -442,7 +475,7 @@ mod tests {
         let mut buf = Vec::new();
         put_text(&mut buf, url);
         put_text(&mut buf, method);
-        for n in [1000, 1500, 8, 1, 0, 1] {
+        for n in [1000, 1500, 8, 1, 1, 0, 1] {
             put_int(&mut buf, n);
         }
         put_text(&mut buf, "127.0.0.1");
@@ -562,7 +595,7 @@ mod tests {
         let mut data = Vec::new();
         put_text(&mut data, "https://proxy-test.invalid/");
         put_text(&mut data, "GET");
-        for n in [1000, 1500, 8, 1] {
+        for n in [1000, 1500, 8, 1, 1] {
             put_int(&mut data, n);
         }
         put_text(&mut data, &endpoint.to_string());
@@ -574,7 +607,7 @@ mod tests {
             let client = client_for(&read.route, &[]).unwrap();
             assert!(matches!(
                 exchange(client, read).await,
-                Err(Failure::Network)
+                Err(Failure::Connect)
             ));
         });
         remote.join().unwrap();
@@ -597,6 +630,29 @@ mod tests {
         ));
         assert_eq!(result, Err(Failure::Cancelled));
         assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn only_a_connection_failure_may_be_retried_once() {
+        let mut read = parse(Reader(&request("https://example.org/", "GET", "Accept"))).unwrap();
+        read.retry = true;
+        assert!(should_retry(&read, 0, &Failure::Connect));
+        assert!(!should_retry(&read, 1, &Failure::Connect));
+        assert!(!should_retry(&read, 0, &Failure::Network));
+        assert!(!should_retry(&read, 0, &Failure::Timeout));
+        assert!(!should_retry(&read, 0, &Failure::Limit));
+
+        let mut forbidden =
+            parse(Reader(&request("https://example.org/", "GET", "Accept"))).unwrap();
+        forbidden.retry = false;
+        assert!(!should_retry(&forbidden, 0, &Failure::Connect));
+
+        // A tunnel failure is never replayed: the proxy already received the request once.
+        let mut tunnelled =
+            parse(Reader(&request("https://example.org/", "GET", "Accept"))).unwrap();
+        tunnelled.retry = true;
+        tunnelled.route.proxy = Some("127.0.0.1:8080".parse().unwrap());
+        assert!(!should_retry(&tunnelled, 0, &Failure::Connect));
     }
 
     #[test]
