@@ -11,6 +11,7 @@ import com.raven.app.core.database.RustCommitNotifier
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.BrowsePositionRepository
 import com.raven.app.core.database.repository.FavoriteFolderRepository
+import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.FeedEventRepository
 import com.raven.app.core.database.repository.HistoryRepository
@@ -29,6 +30,9 @@ import com.raven.app.core.model.ImageFavorite
 import com.raven.app.core.database.model.NovelReadingDirection
 import com.raven.app.core.database.model.NovelTypographySettings
 import com.raven.app.core.model.FavoriteItem
+import com.raven.app.core.model.DownloadItem
+import com.raven.app.core.model.DownloadKind
+import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.FeedEvent
 import com.raven.app.core.model.FeedEventKind
@@ -38,6 +42,7 @@ import com.raven.app.core.model.NovelAnnotation
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.StorageLocation
 import com.raven.app.core.model.SeriesSkipRule
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.TagRef
@@ -505,6 +510,36 @@ class RoomRustWriteComparisonAndroidTest {
                             updatedAt = 42L,
                         ),
                     )
+                    DownloadStateRepository(room.downloadItemDao(), clock = { 51L }).upsert(
+                        DownloadItem(
+                            id = "dl-1",
+                            siteId = SiteId.NHENTAI,
+                            mediaId = "new-fav",
+                            url = "https://example.invalid/download",
+                            title = "Downloaded Work",
+                            coverUrl = "",
+                            kind = DownloadKind.COMIC,
+                            status = DownloadStatus.QUEUED,
+                            quality = null,
+                            groupName = "grp",
+                            progressFraction = 0.5f,
+                            completedUnits = 2,
+                            totalUnits = 4,
+                            downloadedBytes = 1_024L,
+                            totalBytes = 2_048L,
+                            selectedPages = listOf(1, 3),
+                            errorCategory = null,
+                            errorMessage = null,
+                            retryAtEpochMs = null,
+                            priority = 2,
+                            storageLocation = StorageLocation.PRIVATE,
+                            localPath = null,
+                            createdAt = 51L,
+                            updatedAt = 51L,
+                            pinnedKeep = true,
+                            isSiteDownload = false,
+                        ),
+                    )
                 } finally {
                     room.close()
                 }
@@ -664,6 +699,17 @@ class RoomRustWriteComparisonAndroidTest {
                         listOf(0L, "nhentai", "new-r", "ch-1", "Chapter 1", 2L, 5L, 10L, 20L, "ex", "note", "#ff0000", 41L, 42L),
                     ),
                 )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO download_items (id, site_id, media_id, url, title, cover_url, kind, status, quality, group_name, progress_fraction, completed_units, total_units, downloaded_bytes, total_bytes, selected_pages, error_category, error_message, retry_at_epoch_ms, priority, storage_location, local_path, created_at, updated_at, pinned_keep, is_site_download, tags_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27)",
+                        listOf(
+                            "dl-1", "nhentai", "new-fav", "https://example.invalid/download", "Downloaded Work", "",
+                            "COMIC", "QUEUED", null, "grp", 0.5, 2L, 4L, 1_024L, 2_048L, "[1,3]",
+                            null, null, null, 2L, "PRIVATE", null, 51L, 51L, 1L, 0L, "[]",
+                        ),
+                    ),
+                )
                 assertTrue(
                     rust.takeCommittedChanges().containsAll(
                         listOf(
@@ -674,7 +720,7 @@ class RoomRustWriteComparisonAndroidTest {
                             "media_likes", "series_skip_rules",
                             "shelves", "shelf_items", "feed_events",
                             "media_author_overrides", "media_tag_overrides", "reading_sessions",
-                            "novel_annotations",
+                            "novel_annotations", "download_items",
                         ),
                     ),
                 )
@@ -782,6 +828,18 @@ class RoomRustWriteComparisonAndroidTest {
                         ),
                         roomState.getValue("novel_annotations").single(),
                     )
+                    val downloadRow = roomState.getValue("download_items").single()
+                    assertEquals("str:dl-1", downloadRow[0])
+                    assertEquals("str:COMIC", downloadRow[6])
+                    assertEquals("str:QUEUED", downloadRow[7])
+                    assertEquals("null", downloadRow[8])
+                    assertEquals("real:0.5", downloadRow[10])
+                    assertEquals("str:[1,3]", downloadRow[15])
+                    assertEquals("null", downloadRow[16])
+                    assertEquals("null", downloadRow[21])
+                    assertEquals("int:51", downloadRow[22])
+                    assertEquals("int:1", downloadRow[24])
+                    assertEquals("str:[]", downloadRow[26])
 
                     val fts = "SELECT target_id FROM library_search_fts WHERE library_search_fts MATCH 'orbit' ORDER BY target_id"
                     val roomHits = roomCopy.query(fts)
