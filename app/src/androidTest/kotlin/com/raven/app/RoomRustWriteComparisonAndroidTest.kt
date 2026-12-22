@@ -12,6 +12,7 @@ import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.BrowsePositionRepository
 import com.raven.app.core.database.repository.FavoriteFolderRepository
 import com.raven.app.core.database.repository.FavoriteRepository
+import com.raven.app.core.database.repository.FeedEventRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.LikeRepository
 import com.raven.app.core.database.repository.NovelPreferencesRepository
@@ -25,6 +26,8 @@ import com.raven.app.core.database.model.NovelReadingDirection
 import com.raven.app.core.database.model.NovelTypographySettings
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
+import com.raven.app.core.model.FeedEvent
+import com.raven.app.core.model.FeedEventKind
 import com.raven.app.core.model.LikedMedia
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.PageBookmark
@@ -463,6 +466,9 @@ class RoomRustWriteComparisonAndroidTest {
                             completed = false,
                         ),
                     )
+                    val feedEvents = FeedEventRepository(room.feedEventDao(), tx, clock = { 23L })
+                    feedEvents.record(FeedEvent(SiteId.NHENTAI, "new-fav", FeedEventKind.IMPRESSION, occurredAt = 23))
+                    feedEvents.flush()
                 } finally {
                     room.close()
                 }
@@ -587,6 +593,13 @@ class RoomRustWriteComparisonAndroidTest {
                         listOf("shelf-a", "nhentai", "new-fav", "https://example.invalid/shelf", "COMIC", "Shelf Comic", "", 0L, 21L, 0L, null, null, null),
                     ),
                 )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO feed_events (site_id, media_id, event_type, occurred_at) VALUES (?1, ?2, ?3, ?4)",
+                        listOf("nhentai", "new-fav", FeedEventKind.IMPRESSION, 23L),
+                    ),
+                )
                 assertTrue(
                     rust.takeCommittedChanges().containsAll(
                         listOf(
@@ -595,7 +608,7 @@ class RoomRustWriteComparisonAndroidTest {
                             "browse_positions", "novel_preferences",
                             "search_history", "page_bookmarks", "time_bookmarks",
                             "media_likes", "series_skip_rules",
-                            "shelves", "shelf_items",
+                            "shelves", "shelf_items", "feed_events",
                         ),
                     ),
                 )
@@ -680,6 +693,10 @@ class RoomRustWriteComparisonAndroidTest {
                             "str:Shelf Comic", "str:", "int:0", "int:21", "int:0", "null", "null", "null",
                         ),
                         roomState.getValue("shelf_items").single(),
+                    )
+                    assertEquals(
+                        listOf("int:1", "str:nhentai", "str:new-fav", "str:" + FeedEventKind.IMPRESSION, "int:23"),
+                        roomState.getValue("feed_events").single(),
                     )
 
                     val fts = "SELECT target_id FROM library_search_fts WHERE library_search_fts MATCH 'orbit' ORDER BY target_id"
