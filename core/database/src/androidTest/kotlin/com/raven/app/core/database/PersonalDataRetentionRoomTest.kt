@@ -387,6 +387,41 @@ class PersonalDataRetentionRoomTest {
         assertTrue(dao.getAll().isEmpty())
     }
 
+    @Test
+    fun legacy_room_writer_is_detected_when_jvm_writes_are_forbidden() = withDatabase { room ->
+        val dao = room.favoriteDao()
+        val repo = FavoriteRepository(dao, RoomTransactionRunner(room))
+        val item = FavoriteItem(SiteId.NHENTAI, "writer-probe", FavoriteKind.COMIC, "Writer probe", "", addedAt = 1)
+        val db = room.openHelper.writableDatabase
+        db.execSQL(
+            """
+            CREATE TEMP TRIGGER forbid_room_favorite_insert
+            BEFORE INSERT ON main.favorites
+            BEGIN
+                SELECT RAISE(ABORT, 'P4_ROOM_WRITE_FORBIDDEN');
+            END
+            """.trimIndent(),
+        )
+        try {
+            val failure = try {
+                repo.add(item)
+                error("Expected the legacy Room writer to be blocked")
+            } catch (blocked: SQLiteConstraintException) {
+                blocked
+            }
+            assertTrue(
+                "Unexpected failure: ${failure.message}",
+                failure.message.orEmpty().contains("P4_ROOM_WRITE_FORBIDDEN"),
+            )
+            assertTrue(dao.getAll().isEmpty())
+        } finally {
+            db.execSQL("DROP TRIGGER IF EXISTS temp.forbid_room_favorite_insert")
+        }
+        // The same operation succeeds once the write ban is lifted: the fixture is intact.
+        repo.add(item)
+        assertEquals(listOf(item), dao.getAll().map { it.toDomain() })
+    }
+
     private fun withDatabase(block: suspend (RavenDatabase) -> Unit) = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val room = Room.inMemoryDatabaseBuilder(context, RavenDatabase::class.java).build()
