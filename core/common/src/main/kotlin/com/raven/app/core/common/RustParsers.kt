@@ -295,6 +295,12 @@ object RustParsers {
             int(values.size)
             values.forEach(::text)
         }
+
+        fun bytes(value: ByteArray) {
+            int(value.size)
+            reserve(value.size)
+            data.write(value)
+        }
     }
 
     internal fun naturalOrder(names: List<String>): IntArray? {
@@ -423,6 +429,14 @@ object RustParsers {
             val start = data.position()
             data.position(start + size)
             return String(data.array(), start, size, Charsets.UTF_8)
+        }
+
+        fun bytes(): ByteArray {
+            val size = int()
+            require(size in 0..data.remaining())
+            val value = ByteArray(size)
+            data.get(value)
+            return value
         }
     }
 }

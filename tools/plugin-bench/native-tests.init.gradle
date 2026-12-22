@@ -23,6 +23,9 @@ gradle.projectsEvaluated {
     def build = root.tasks.register('buildRustHost', Exec) {
         workingDir crate
         commandLine 'cargo', 'build', '--locked'
+        // The host library used by nativeRegression also carries the P4 SQLite connection ops
+        // (550..557) so NativeSqliteConnectionTest can reach them without the Android build.
+        args '--features', 'sqlite'
         if (root.hasProperty('raven.nativeAudit') || root.hasProperty('raven.nativeCoverage')) {
             args '--features', 'device-metrics'
         }

@@ -1,0 +1,94 @@
+package com.raven.app.core.database
+
+import com.raven.app.core.common.RustParsers
+import java.io.File
+import java.nio.file.Files
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+/** P4 step 3: drives the JNI SQLite connection layer (host library built with `sqlite`). */
+class NativeSqliteConnectionTest {
+    @Test
+    fun memory_connection_round_trips_values_and_reports_commits() {
+        assumeTrue(RustParsers.load())
+        NativeSqliteConnection.openInMemory().use { connection ->
+            assertEquals(
+                0,
+                connection.execute("CREATE TABLE kv (k TEXT PRIMARY KEY, v INTEGER, r REAL, b BLOB, n TEXT)"),
+            )
+            assertEquals(
+                1,
+                connection.execute(
+                    "INSERT INTO kv (k, v, r, b, n) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    listOf("a", 42L, 1.5, byteArrayOf(1, 2, 3), null),
+                ),
+            )
+            assertEquals(listOf("kv"), connection.takeCommittedChanges())
+            val rows = connection.query("SELECT k, v, r, b, n FROM kv WHERE k = ?1", listOf("a"))
+            assertEquals(1, rows.size)
+            assertEquals("a", rows[0][0])
+            assertEquals(42L, rows[0][1])
+            assertEquals(1.5, rows[0][2])
+            assertTrue((rows[0][3] as ByteArray).contentEquals(byteArrayOf(1, 2, 3)))
+            assertEquals(null, rows[0][4])
+        }
+    }
+
+    @Test
+    fun transaction_rollback_hides_changes_and_constraint_errors_are_flagged() {
+        assumeTrue(RustParsers.load())
+        NativeSqliteConnection.openInMemory().use { connection ->
+            connection.execute("CREATE TABLE kv (k TEXT PRIMARY KEY)")
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute("INSERT INTO kv (k) VALUES (?1)", listOf("rolled-back"))
+            connection.execute("ROLLBACK")
+            assertTrue(connection.query("SELECT k FROM kv").isEmpty())
+            assertTrue(connection.takeCommittedChanges().isEmpty())
+
+            assertEquals(1, connection.execute("INSERT INTO kv (k) VALUES (?1)", listOf("kept")))
+            assertEquals(listOf("kv"), connection.takeCommittedChanges())
+            val error = assertThrows(IllegalStateException::class.java) {
+                connection.execute("INSERT INTO kv (k) VALUES (?1)", listOf("kept"))
+            }
+            assertTrue(error.message.orEmpty().contains("UNIQUE"))
+        }
+    }
+
+    @Test
+    fun snapshot_copy_matches_the_source_and_checks_pass() {
+        assumeTrue(RustParsers.load())
+        val dir = Files.createTempDirectory("raven-native-sqlite").toFile()
+        try {
+            val source = File(dir, "source.db")
+            val copy = File(dir, "copy.db")
+            NativeSqliteConnection.open(source.absolutePath).use { connection ->
+                connection.execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+                connection.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", listOf(1, "海贼王"))
+                connection.snapshotTo(copy.absolutePath)
+                assertEquals("ok", connection.integrityCheck())
+                assertEquals(Triple(0, 0, 0), connection.walCheckpointTruncate())
+            }
+            NativeSqliteConnection.open(copy.absolutePath).use { connection ->
+                assertEquals("ok", connection.integrityCheck())
+                assertEquals(
+                    listOf(listOf<Any?>(1L, "海贼王")),
+                    connection.query("SELECT id, name FROM items"),
+                )
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun closed_connection_is_rejected() {
+        assumeTrue(RustParsers.load())
+        val connection = NativeSqliteConnection.openInMemory()
+        connection.close()
+        val error = assertThrows(IllegalStateException::class.java) { connection.query("SELECT 1") }
+        assertTrue(error.message.orEmpty().contains("unknown connection"))
+    }
+}

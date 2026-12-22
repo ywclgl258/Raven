@@ -16,6 +16,8 @@ mod schema;
 mod search_pages;
 mod shelves;
 mod subscriptions;
+#[cfg(feature = "sqlite")]
+mod live;
 #[cfg(all(test, feature = "sqlite"))]
 mod sqlite_schema_tests;
 mod transaction;
@@ -499,6 +501,8 @@ pub fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
         511 => mutations::priority_changes(r),
         512 => search_pages::next(r),
         513 => subscriptions::saved_search(r),
+        #[cfg(feature = "sqlite")]
+        550..=557 => live::run(kind, data),
         _ => None,
     }
 }
