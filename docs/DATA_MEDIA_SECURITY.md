@@ -225,6 +225,31 @@ flowchart LR
 | `RavenOkHttpPool.externalApiClient` | `externalApiClient` | `5s / 15s / 25s` | `CookieJar.NO_COOKIES` | 无 | `followSslRedirects(false)`、零站点 Cookie/拦截器 | `RavenUpdater` 元数据、`WebDavSyncClient`、`FeedbackClient`、词典/镜像清单同步 |
 | `RavenOkHttpPool.externalDownloadClient` | `externalDownloadClient` | `5s / 30s / 无限制 (0)` | `CookieJar.NO_COOKIES` | 无 | 无总超时、零站点 Cookie/拦截器 | `RavenUpdater` APK 下载、外部大文件下载 |
 
+### 2.1.1 原生传输归属现状（P3）
+
+Rust 原生 HTTPS 只承接「匿名、无凭据、无 Range、不可缓存」的 `PAGE` / `API` / `PROBE` 读取，其余请求仍由 OkHttp 执行。判定入口是 `PublicHttpTransport`，未迁种类在 `TransportOwnershipTest.transport_owner_by_request_kind` 中逐项列出，`NativeSiteExchangeTest.unmigratedKindsAreCaughtByTheOldClient` 用受控服务端证明它们确实仍由旧客户端执行。
+
+| 业务流 | 客户端 | 执行引擎 | 状态 |
+| :--- | :--- | :--- | :--- |
+| 站点页面读（kind=PAGE） | `pageClient` | Rust `readV1`（匿名、无凭据、无 Range、不可缓存时） | 已迁 |
+| 站点接口读（kind=API） | `apiClient` | 同上 | 已迁 |
+| 跳转后的后续跳 | 同上 | Rust 逐跳重新判定系统代理与 DNS | 已迁 |
+| 站点镜像连通探测 | `probeClient` | OkHttp（探测请求不带站点标记，不进入原生读） | 未迁 |
+| 封面与图库图片（Coil、`GalleryPageRepository`） | `imageClient` | OkHttp | 未迁 |
+| 视频与音频播放（Media3） | `mediaClient` | OkHttp | 未迁 |
+| 媒体与封面下载 | `mediaClient` / `externalDownloadClient` | OkHttp | 未迁 |
+| 局域网投屏中继 | `lanClient`、`MediaTransportDataSourceFactory.lanCastClient` | OkHttp | 未迁 |
+| 应用更新与站点基础包通道 | `externalApiClient` / `externalDownloadClient` | OkHttp（签名与摘要校验在 Rust 侧完成） | 未迁 |
+| WebDAV 备份、反馈诊断、词典与镜像清单同步 | `externalApiClient` | OkHttp | 未迁 |
+| 站点挑战回退 | `ChallengeFallbackHttpClient`（包装 `HttpClientAdapter`） | 随被代理的请求种类 | 未迁 |
+| 登录与浏览器验证页面 | 系统 WebView | WebView 自带网络栈 | 按计划单列，不纳入迁移 |
+
+其它要点：
+
+- 拷贝双站直连开启时 `CopyDirectNetwork` 会移除 `PublicHttpTransport`：原生传输自行建连，无法继承 `Network.getSocketFactory()`，直连流量因此留在 OkHttp。
+- 原生连接池按网络代次隔离：网络或代理变更时 `NetworkMonitor.invalidateRoute()` 调用 `NativePublicHttp.evictIdle()`，Rust 侧推进代次并丢弃旧代次客户端，下一次读取重建 TLS 会话与 DNS 结果。
+- 原生读自行完成 TLS、代理 CONNECT、gzip 解压、读超时与长度上限；宿主不再二次解压。
+
 ### 2.2 DNS、代理与网络路由感知
 
 #### 拷贝站点直连

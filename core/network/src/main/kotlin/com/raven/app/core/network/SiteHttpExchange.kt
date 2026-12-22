@@ -238,18 +238,28 @@ object SiteBodyDiagnostics {
         request: SiteHttpRequest, status: Int, cancelled: Boolean, callCancelled: Boolean, error: IOException,
     ) {
         if (!RustParsers.available || !instrumented) return
-        val reason = when (error) {
-            is ResponseLimitExceeded -> "limit"
-            is java.net.SocketTimeoutException -> "timeout"
-            is java.io.InterruptedIOException -> "interrupted"
-            is java.net.ProtocolException -> "protocol"
-            is java.io.EOFException -> "eof"
-            is java.net.SocketException -> "socket"
-            is javax.net.ssl.SSLException -> "tls"
-            else -> if (error.javaClass.simpleName == "StreamResetException") "reset" else "io"
-        }
+        val reason = readFailureReason(error)
         val site = request.siteId?.takeIf { it in SiteId.ALL_LIVE }?.value ?: "other"
         val key = "$site|${request.kind}|${request.method}|${status / 100}|$cancelled|$callCancelled|$reason"
         interrupted.getOrPut(key) { AtomicInteger() }.incrementAndGet()
     }
 }
+
+/**
+ * Transport failure category for the read report. The caller cancellation and the underlying
+ * call cancellation are reported separately: only both layers count as a cancelled read.
+ */
+internal fun readFailureReason(error: IOException): String = when (error) {
+    is ResponseLimitExceeded -> "limit"
+    is java.net.SocketTimeoutException -> "timeout"
+    is java.io.InterruptedIOException -> "interrupted"
+    is java.net.ProtocolException -> "protocol"
+    is java.io.EOFException -> "eof"
+    is java.net.SocketException -> "socket"
+    is javax.net.ssl.SSLException -> "tls"
+    else -> if (error.javaClass.simpleName == "StreamResetException") "reset" else "io"
+}
+
+/** A read counts as cancelled only when the caller and the underlying call both cancelled. */
+internal fun isCancelledRead(cancelled: Boolean, callCancelled: Boolean): Boolean =
+    cancelled && callCancelled
