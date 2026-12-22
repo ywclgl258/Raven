@@ -141,7 +141,7 @@ adb devices                            # 看平板是否在线
 | 批次 | 现状（交接时实测） |
 |---|---|
 | P4 数据库与偏好 | Rust 已有 `database.rs` 与部分操作号，但 Room 仍掌握连接、绑定、执行、映射与通知；71 个固定偏好键与 2 类动态站点键仍由 DataStore 持有 |
-| P5 站点收口 | **进行中（首刀 2026-12-22）**：拷贝双站 `raw_response_to_complete_result` 契约测试已落（直调 comic 10 + novel 7，插件级 armed comic 3 + novel 3，共 23 项，见 [acceptance/P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)）；39 个活跃站点仍有 40 个生产文件直接调用 `RustParsers.*`，Kotlin 仍会预切 packet/补字段，能力表已回填拷贝双站 38/124 行的预期/证据（其余 86 行待采集），`rust-rules` 解释器仍缺 |
+| P5 站点收口 | **进行中（首刀 2026-12-22）**：拷贝双站 `raw_response_to_complete_result` 契约测试已落（直调 comic 10 + novel 7，插件级 armed comic 3 + novel 3，共 23 项，见 [acceptance/P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)）；39 个活跃站点仍有 40 个生产文件直接调用 `RustParsers.*`，Kotlin 仍会预切 packet/补字段，能力表已回填拷贝双站 43/124 行的预期/证据（其余 81 行待采集），`rust-rules` 解释器仍缺 |
 | P6 下载与后台任务 | `core/media` 下 20+ 生产文件已调用 Rust 规划类函数，但队列状态机、恢复、校验与清理仍由 Kotlin 决定 |
 | P7 播放与阅读 | 播放队列、进度、源切换、投屏规则仍在宿主 |
 | P8 全仓清零 | 浏览与片库、备份与账号、更新与后台等仍在 Kotlin |
@@ -205,7 +205,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 | 1 | ~~P3 设备侧复跑四项用例~~ **已完成 2026-12-22** | — | 逐项 `OK (1 test)`；原始输出与摘要见 [acceptance/P3/20261222/device-evidence.md](acceptance/P3/20261222/device-evidence.md)。含 copynovel 小说正文（`novel|ok`）。未覆盖：封面直连、目录逐页断言 |
 | 2 | 媒体/封面/下载零整包消费 | 依赖 1 的设备证据与播放链路 | 流直接进播放器与落盘，进程被中断后不产生半份文件 |
 | 3 | ~~P3 逐类传输归属核对表~~ **已完成 2026-12-22** | — | [acceptance/P3/20261222/transport-ownership-checklist.md](acceptance/P3/20261222/transport-ownership-checklist.md)：16 类逐项判定，附隐藏连接清点 |
-| 4 | P5 站点逐能力收口（先拷贝双站）— **进行中，2026-12-22 首刀** | — | 已落：拷贝双站 `raw_response_to_complete_result` 桌面契约（直调 comic 10 + novel 7，插件级 armed comic 3 + novel 3，共 23 项，全部 `setLegacyForbidden`）；376/377/381/302/300/334 已改 Rust 直读原始 JSON（拷贝双站 packet 预切清零，Rust 单测 367→368）。见 [acceptance/P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)。能力 CSV 已部分回填（拷贝双站 38/124 行的预期/证据，口径见 [P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md) §4.2）；仍待：其余能力与 relamanhua 其余链路、能力 CSV 余行、P5 逐能力真机基线；其他站点 packet 预切属后续批次 |
+| 4 | P5 站点逐能力收口（先拷贝双站）— **进行中，2026-12-22 首刀** | — | 已落：拷贝双站 `raw_response_to_complete_result` 桌面契约（直调 comic 10 + novel 7，插件级 armed comic 3 + novel 3，共 23 项，全部 `setLegacyForbidden`）；376/377/381/302/300/334 已改 Rust 直读原始 JSON（拷贝双站 packet 预切清零，Rust 单测 367→368）。见 [acceptance/P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)。能力 CSV 已部分回填（拷贝双站 43/124 行的预期/证据，口径见 [P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md) §4.2）；仍待：其余能力与 relamanhua 其余链路、能力 CSV 余行、P5 逐能力真机基线；其他站点 packet 预切属后续批次 |
 | 5 | P4 数据库与偏好独占 | 风险最高，需先做回退演练 | 停用 Room 回调后查询/写入/订阅/重启一致，旧数据无损。开工盘点见 [acceptance/P4/20261222/status.md](acceptance/P4/20261222/status.md) |
 | 6 | P6/P7 下载与播放状态机 | 依赖 4、5 | 续传不拼出损坏文件；后台重启不重复起两份任务 |
 | 7 | P8 全仓清零 | 依赖 4–6 | `boundary.csv` 中未归类项为零 |
