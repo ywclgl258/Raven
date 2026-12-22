@@ -1,3 +1,4 @@
+#![cfg(feature = "sqlite")]
 //! P4 step 2: validate the Rust-owned SQLite driver (rusqlite + bundled SQLite) against the
 //! exported Room v20 schema on a throwaway database. Nothing here opens an application
 //! database: every connection is in-memory.

@@ -1,0 +1,51 @@
+# P4 步骤 3 首刀：Rust 侧 SQLite 连接层（2026-12-22）
+
+范围：计划第 134 行——「Rust 管理连接生命周期、参数绑定、预编译、游标、行映射、事务、并发、取消与
+提交后通知。先在同源的两个隔离副本上对比查询结果和写入后的完整逻辑状态，再切单一写入方……」。
+本轮只落「连接层 + 影子库对照」，**未切任何写入方**，Room 仍是唯一写入方。
+
+## 1. 入口与开关
+
+| 项 | 值 |
+|---|---|
+| 模块 | `rust/raven-parsers/src/database/connection.rs`（`database.rs` 中 `#[cfg(feature = "sqlite")] pub(crate) mod connection;`） |
+| 开关 | `Cargo.toml`：`rusqlite = { version = "=0.44.0", features = ["bundled"], optional = true }`；`sqlite = ["dep:rusqlite"]` |
+| 默认构建 | 不启用 `sqlite`：release `libraven_parsers.so` 仍不含 SQLite；`cargo test --locked` 368 单测（sqlite 用例按 cfg 跳过） |
+| 启用后 | `cargo test --locked --features sqlite` / `--all-features`：**374 单测 + 6 集成**；Android `arm64-v8a` `cargo ndk -- test --features sqlite --no-run` 编译通过 |
+| 现状 | 只有本模块与测试引用；`#[allow(dead_code)]` 标注「等下一步 JNI 接入」；无任何生产调用 |
+
+## 2. 已实现的连接语义
+
+- `Connection::open_in_memory()` / `Connection::open(path)`：生命周期归 `Connection`（Drop 关闭）。
+- 配置：`busy_timeout = 5s`；`PRAGMA foreign_keys = ON`（显式，不依赖编译默认）；文件库 `journal_mode=WAL, synchronous=NORMAL`。
+- `execute(sql, &[SqlValue]) -> usize`：参数绑定用 `rusqlite::types::Value`（Null/Integer/Text/Real/Blob），返回变更行数。
+- `query(sql, &[SqlValue]) -> Vec<Vec<SqlValue>>`：每次 `prepare` → 游标迭代 → 按列序取每列值；空结果返回空 Vec。
+- `transaction() -> Tx`：`BEGIN IMMEDIATE`；`Tx::{execute, query, commit}`；未 `commit` 即 Drop 自动回滚；返回错误时事务对象释放也会回滚。
+
+## 3. 测试（`connection::tests`，4 项）
+
+| 测试 | 断言 |
+|---|---|
+| `prepared_queries_bind_values_and_map_rows_in_column_order` | 绑定 `i64::MAX/i64::MIN/NULL/空串/中文` 往返；`SELECT` 列序 `note, score, label` 按请求顺序映射；无命中返回空 |
+| `transaction_rolls_back_on_drop_and_commits_on_commit` | 事务内 `INSERT` 不提交即释放 → 表为空；再次事务内 `Tx::query` 可见 → `commit` 后可见 |
+| `isolated_copies_match_full_logical_state_until_one_writes` | 由 `20.json` 建文件库并复制为两份隔离副本；两边做相同 `favorites` 写入（`BEGIN IMMEDIATE`）后**全表全行逻辑状态**（`sqlite_master` 所有非 `sqlite_%` 表、排除 `library_search_fts_*` 影子表、按 `rowid` 排序）逐项相等；只在一份再写后两份不等 |
+| `second_writer_hits_busy_until_the_immediate_transaction_commits` | A 持有 `BEGIN IMMEDIATE` 时，B（`busy_timeout=0`）写入返回 `SQLITE_BUSY`；A 提交后 B 写入成功且行序正确 |
+
+## 4. 仍未做（步骤 3 剩余）
+
+1. 语句缓存/限量与预编译复用（当前每次 `prepare`）。
+2. 取消（查询中断/cancel token）与提交后失效通知（Room `InvalidationTracker` 替代）。
+3. JNI 暴露与 `make`/`database.rs` 操作号接线；`database/connection.rs` 目前无生产调用方（`dead_code` 允许）。
+4. 与 Room 写路径的逐语句对照：同输入下 Rust 行映射 vs Room DAO 结果；`PRAGMA`/FTS 与设备 SQLite 的一致性。
+5. 离线场景补测：空库、大库、重复写、磁盘满、隐身模式、异常回滚（本轮只有单写者 busy 冲突）。
+6. 切换单一写入方（cutover）与 `no_room_writer_after_cutover` 正向验收；步骤 4–6 全部未动。
+
+## 5. 复跑
+
+```powershell
+cd D:\Raven\rust\raven-parsers
+cargo test --locked --features sqlite
+cargo clippy --all-targets --all-features --locked -- -D warnings
+$env:ANDROID_NDK_HOME = "D:\androidsdk\ndk\28.2.13676358"
+cargo ndk -t arm64-v8a --platform 24 -- test --features sqlite --no-run
+```

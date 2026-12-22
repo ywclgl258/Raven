@@ -1,0 +1,307 @@
+//! P4 step 3: Rust-owned SQLite connection layer (feature `sqlite`).
+//!
+//! Owns connection lifecycle, pragmas, parameter binding, prepared statements, cursor → row
+//! mapping, and transactions that roll back on drop. Still open for step 3: statement cache
+//! limits, cancellation, post-commit notification, the JNI surface and the cutover. Nothing
+//! outside tests uses this yet, so the release cdylib stays SQLite-free until the feature is
+//! enabled.
+
+use rusqlite::types::Value as SqlValue;
+use rusqlite::{
+    params_from_iter, Connection as RawConnection, Error as SqliteError, OpenFlags, Transaction,
+    TransactionBehavior,
+};
+use std::path::Path;
+use std::time::Duration;
+
+pub(crate) type Row = Vec<SqlValue>;
+
+pub(crate) struct Connection {
+    inner: RawConnection,
+}
+
+pub(crate) struct Tx<'a> {
+    inner: Transaction<'a>,
+}
+
+fn execute_on(inner: &RawConnection, sql: &str, params: &[SqlValue]) -> Result<usize, SqliteError> {
+    inner.execute(sql, params_from_iter(params.iter()))
+}
+
+fn query_on(
+    inner: &RawConnection,
+    sql: &str,
+    params: &[SqlValue],
+) -> Result<Vec<Row>, SqliteError> {
+    let mut statement = inner.prepare(sql)?;
+    let columns = statement.column_count();
+    let mut rows = statement.query(params_from_iter(params.iter()))?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next()? {
+        let mut values = Vec::with_capacity(columns);
+        for index in 0..columns {
+            values.push(row.get::<_, SqlValue>(index)?);
+        }
+        out.push(values);
+    }
+    Ok(out)
+}
+
+fn configure(inner: &RawConnection, wal: bool) -> Result<(), SqliteError> {
+    inner.busy_timeout(Duration::from_secs(5))?;
+    // Same explicit contract as Room: foreign keys are enabled per connection, not left to
+    // whatever the compile-time default happens to be.
+    inner.execute_batch("PRAGMA foreign_keys = ON;")?;
+    if wal {
+        inner.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
+    }
+    Ok(())
+}
+
+impl Connection {
+    pub(crate) fn open_in_memory() -> Result<Self, SqliteError> {
+        let inner = RawConnection::open_in_memory()?;
+        configure(&inner, false)?;
+        Ok(Self { inner })
+    }
+
+    pub(crate) fn open(path: &Path) -> Result<Self, SqliteError> {
+        let inner = RawConnection::open_with_flags(path, OpenFlags::default())?;
+        configure(&inner, true)?;
+        Ok(Self { inner })
+    }
+
+    pub(crate) fn execute(&self, sql: &str, params: &[SqlValue]) -> Result<usize, SqliteError> {
+        execute_on(&self.inner, sql, params)
+    }
+
+    pub(crate) fn execute_batch(&self, sql: &str) -> Result<(), SqliteError> {
+        self.inner.execute_batch(sql)
+    }
+
+    pub(crate) fn query(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Row>, SqliteError> {
+        query_on(&self.inner, sql, params)
+    }
+
+    pub(crate) fn busy_timeout(&self, timeout: Duration) -> Result<(), SqliteError> {
+        self.inner.busy_timeout(timeout)
+    }
+
+    /// `BEGIN IMMEDIATE`: a transaction that rolls back when dropped without `commit`.
+    pub(crate) fn transaction(&mut self) -> Result<Tx<'_>, SqliteError> {
+        Ok(Tx {
+            inner: self.inner.transaction_with_behavior(TransactionBehavior::Immediate)?,
+        })
+    }
+}
+
+impl Tx<'_> {
+    pub(crate) fn execute(&self, sql: &str, params: &[SqlValue]) -> Result<usize, SqliteError> {
+        execute_on(&self.inner, sql, params)
+    }
+
+    pub(crate) fn query(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Row>, SqliteError> {
+        query_on(&self.inner, sql, params)
+    }
+
+    pub(crate) fn commit(self) -> Result<(), SqliteError> {
+        self.inner.commit()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::ErrorCode;
+    use serde_json::Value;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static NEXT_DB: AtomicU32 = AtomicU32::new(0);
+
+    fn text(value: &str) -> SqlValue {
+        SqlValue::Text(value.to_owned())
+    }
+
+    fn int(value: i64) -> SqlValue {
+        SqlValue::Integer(value)
+    }
+
+    fn temp_path(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "raven-connection-{tag}-{}-{}",
+            std::process::id(),
+            NEXT_DB.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("db.sqlite")
+    }
+
+    fn schema_v20() -> Value {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("core")
+            .join("database")
+            .join("schemas")
+            .join("com.raven.app.core.database.RavenDatabase")
+            .join("20.json");
+        let text = std::fs::read_to_string(&path).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    /// Builds the exported v20 schema on a file database and closes it so WAL is flushed.
+    fn create_v20_file(path: &Path) {
+        let conn = Connection::open(path).unwrap();
+        let doc = schema_v20();
+        let db = &doc["database"];
+        for query in db["setupQueries"].as_array().unwrap() {
+            conn.execute_batch(query.as_str().unwrap()).unwrap();
+        }
+        for entity in db["entities"].as_array().unwrap() {
+            let table = entity["tableName"].as_str().unwrap();
+            let create = entity["createSql"].as_str().unwrap().replace("${TABLE_NAME}", table);
+            conn.execute_batch(&create).unwrap_or_else(|e| panic!("create {table}: {e}"));
+            for index in entity.get("indices").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) {
+                let sql = index["createSql"].as_str().unwrap().replace("${TABLE_NAME}", table);
+                conn.execute_batch(&sql).unwrap_or_else(|e| panic!("index on {table}: {e}"));
+            }
+        }
+    }
+
+    fn logical_state(conn: &Connection) -> Vec<(String, Vec<Row>)> {
+        let tables = conn
+            .query(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+                &[],
+            )
+            .unwrap();
+        tables
+            .into_iter()
+            .filter_map(|row| match &row[0] {
+                SqlValue::Text(name) if !name.starts_with("library_search_fts_") => Some(name.clone()),
+                _ => None,
+            })
+            .map(|name| {
+                let rows = conn
+                    .query(&format!("SELECT * FROM \"{name}\" ORDER BY rowid"), &[])
+                    .unwrap();
+                (name, rows)
+            })
+            .collect()
+    }
+
+    fn insert_favorite(conn: &mut Connection, target_id: &str, title: &str) {
+        let tx = conn.transaction().unwrap();
+        tx.execute(
+            "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            &[
+                text("mangacopy"),
+                text("SERIAL_COMIC"),
+                text(target_id),
+                text(title),
+                text("https://example.invalid/c"),
+                text(""),
+                int(1),
+                text("{}"),
+            ],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+    }
+
+    #[test]
+    fn prepared_queries_bind_values_and_map_rows_in_column_order() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE items (id INTEGER PRIMARY KEY, label TEXT, score INTEGER, note TEXT);",
+        )
+        .unwrap();
+        let insert = "INSERT INTO items (id, label, score, note) VALUES (?1, ?2, ?3, ?4)";
+        assert_eq!(
+            conn.execute(insert, &[int(1), text("海贼王"), int(i64::MAX), SqlValue::Null])
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            conn.execute(insert, &[int(2), text("Berserk"), int(i64::MIN), text("")])
+                .unwrap(),
+            1
+        );
+        let rows = conn
+            .query("SELECT note, score, label FROM items WHERE id >= ?1 ORDER BY id", &[int(1)])
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                vec![SqlValue::Null, int(i64::MAX), text("海贼王")],
+                vec![text(""), int(i64::MIN), text("Berserk")],
+            ]
+        );
+        let none: Vec<Row> = conn.query("SELECT id FROM items WHERE id = ?1", &[int(99)]).unwrap();
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn transaction_rolls_back_on_drop_and_commits_on_commit() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE t (v TEXT NOT NULL);").unwrap();
+        {
+            let tx = conn.transaction().unwrap();
+            tx.execute("INSERT INTO t (v) VALUES (?1)", &[text("rolled-back")]).unwrap();
+            // dropped without commit → rollback
+        }
+        assert!(conn.query("SELECT v FROM t", &[]).unwrap().is_empty());
+        {
+            let tx = conn.transaction().unwrap();
+            tx.execute("INSERT INTO t (v) VALUES (?1)", &[text("kept")]).unwrap();
+            assert_eq!(tx.query("SELECT v FROM t", &[]).unwrap(), vec![vec![text("kept")]]);
+            tx.commit().unwrap();
+        }
+        assert_eq!(conn.query("SELECT v FROM t", &[]).unwrap(), vec![vec![text("kept")]]);
+    }
+
+    #[test]
+    fn isolated_copies_match_full_logical_state_until_one_writes() {
+        let base = temp_path("copies");
+        create_v20_file(&base);
+        let copy_a = base.with_file_name("a.sqlite");
+        let copy_b = base.with_file_name("b.sqlite");
+        std::fs::copy(&base, &copy_a).unwrap();
+        std::fs::copy(&base, &copy_b).unwrap();
+        let mut a = Connection::open(&copy_a).unwrap();
+        let mut b = Connection::open(&copy_b).unwrap();
+        insert_favorite(&mut a, "same-1", "进击的巨人");
+        insert_favorite(&mut b, "same-1", "进击的巨人");
+        assert_eq!(logical_state(&a), logical_state(&b));
+        assert!(!logical_state(&a).is_empty());
+
+        insert_favorite(&mut a, "only-a", "海贼王");
+        assert_ne!(logical_state(&a), logical_state(&b));
+    }
+
+    #[test]
+    fn second_writer_hits_busy_until_the_immediate_transaction_commits() {
+        let path = temp_path("busy");
+        {
+            let setup = Connection::open(&path).unwrap();
+            setup.execute_batch("CREATE TABLE t (v TEXT NOT NULL);").unwrap();
+        }
+        let mut first = Connection::open(&path).unwrap();
+        let second = Connection::open(&path).unwrap();
+        second.busy_timeout(Duration::from_millis(0)).unwrap();
+        let tx = first.transaction().unwrap();
+        tx.execute("INSERT INTO t (v) VALUES (?1)", &[text("first")]).unwrap();
+        let blocked = second
+            .execute("INSERT INTO t (v) VALUES (?1)", &[text("second")])
+            .unwrap_err();
+        assert_eq!(blocked.sqlite_error_code(), Some(ErrorCode::DatabaseBusy));
+        tx.commit().unwrap();
+        second.execute("INSERT INTO t (v) VALUES (?1)", &[text("second")]).unwrap();
+        assert_eq!(
+            second.query("SELECT v FROM t ORDER BY rowid", &[]).unwrap(),
+            vec![vec![text("first")], vec![text("second")]]
+        );
+    }
+}

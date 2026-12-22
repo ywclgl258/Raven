@@ -18,7 +18,7 @@
 | P1 | JNI 契约、取消、可观测性 | ✅ 已完成（契约层） |
 | P2 | 插件独立更新与原生代码分发 | ✅ 已完成 |
 | P3 | Rust 实际联网 | 🔶 进行中，约完成三分之二 |
-| P4 | Rust 独占业务数据库与偏好设置 | 🔶 步骤 1 测试 + 步骤 2 驱动/schema 核对已有证据，主体未开始 |
+| P4 | Rust 独占业务数据库与偏好设置 | 🔶 步骤 1 测试、步骤 2 驱动/schema 核对、步骤 3 连接层首刀已有证据；主体未开始 |
 | P5 | 五组站点插件逐能力收口 | 🔶 进行中（拷贝双站 `raw_response_to_complete_result` 桌面契约 23 项已落：直调 17 + 插件级 armed 6，其余未开始） |
 | P6 | 下载、文件与后台任务 | ❌ 未开始 |
 | P7 | 播放、阅读、投屏与媒体服务 | ❌ 未开始 |
@@ -68,7 +68,7 @@ IMAGE、MEDIA、Range、POST/写入、签名源、账号 epoch、隔离会话、
 | 2 | 媒体/封面/下载零整包消费 | 依赖 1 的设备证据（已就绪）与播放链路 | 流直接进播放器与落盘，中断后不产生半份文件 |
 | 3 | ~~P3 逐类传输归属核对表~~ **已完成 2026-12-22** | — | 16 类逐项判定，见 `docs/superpowers/acceptance/P3/20261222/transport-ownership-checklist.md` |
 | 4 | P5 站点逐能力收口（先拷贝双站）— **进行中** | — | 已落：拷贝双站 `raw_response_to_complete_result` 桌面契约 23 项（直调 comic 10 + novel 7；插件级 armed comic 3 + novel 3）；376/377/381/302/300/334 已改 Rust 直读原始 JSON（packet 预切清零，Rust 单测 367→368）。见 `docs/superpowers/acceptance/P5/20261222/copy-raw-response.md`；能力 CSV 已部分回填（拷贝双站 52/124 行的预期/证据）；仍待其余能力、能力 CSV 余行、P5 逐能力真机基线 |
-| 5 | P4 数据库与偏好独占 | 风险最高 | 停用 Room 回调后查询/写入/订阅/重启一致，旧数据无损；盘点见 `docs/superpowers/acceptance/P4/20261222/status.md`，驱动/schema 核对见 `docs/superpowers/acceptance/P4/20261222/sqlite-driver-check.md` |
+| 5 | P4 数据库与偏好独占 | 风险最高 | 停用 Room 回调后查询/写入/订阅/重启一致，旧数据无损；盘点见 `docs/superpowers/acceptance/P4/20261222/status.md`，驱动/schema 核对见 `docs/superpowers/acceptance/P4/20261222/sqlite-driver-check.md`，连接层首刀见 `docs/superpowers/acceptance/P4/20261222/connection-layer.md` |
 | 6 | P6/P7 下载与播放状态机 | 依赖 4、5 | 续传不拼出损坏文件；后台重启不重复起两份任务 |
 | 7 | P8 全仓清零 | 依赖 4–6 | 能力表中未归类项为零 |
 | 8 | P9 构建切换与旧路径退出 | 依赖 7 | 不传实验参数即走 Rust；缺库/错 ABI/坏协议版本明确报错 |
