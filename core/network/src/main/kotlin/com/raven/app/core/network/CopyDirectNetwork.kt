@@ -18,7 +18,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.HttpUrl
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Response
 
 /** A shared CDN name alone never grants permission to leave the system route. */
 internal fun useCopyDirect(enabled: Boolean, id: SiteId?, url: HttpUrl): Boolean =
@@ -134,6 +136,25 @@ internal class CopyDirectNetwork(context: Context?, private val onRouteChanged: 
     }
 }
 
+/**
+ * Keeps a direct-route request inside the allow-listed hosts. A redirect that leaves the
+ * allow-list stops the request instead of handing the next hop to the system route.
+ */
+internal class CopyDirectRouteGuard(private val closedProvider: () -> Boolean = { false }) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val id = request.tag(SiteRequestTag::class.java)?.siteId
+        if (closedProvider() || !useCopyDirect(true, id, request.url)) throw IOException("拷贝直连请求范围无效")
+        val response = chain.proceed(request)
+        val next = if (response.isRedirect) response.header("Location")?.let(request.url::resolve) else null
+        if (next != null && !useCopyDirect(true, id, next)) {
+            response.close()
+            throw IOException("拷贝直连不允许跳转至其他站点")
+        }
+        return response
+    }
+}
+
 /** One client per existing variant for the lifetime of the selected physical network. */
 internal class NetworkBoundClients(private val sockets: SocketFactory, resolver: Dns) {
     private val dns = Ipv4FirstDns(Dns { host ->
@@ -161,18 +182,7 @@ internal class NetworkBoundClients(private val sockets: SocketFactory, resolver:
                     chain.proceed(chain.request())
                 }
             }
-            .addNetworkInterceptor { chain ->
-                val request = chain.request()
-                val id = request.tag(SiteRequestTag::class.java)?.siteId
-                if (closed || !useCopyDirect(true, id, request.url)) throw IOException("拷贝直连请求范围无效")
-                val response = chain.proceed(request)
-                val next = if (response.isRedirect) response.header("Location")?.let(request.url::resolve) else null
-                if (next != null && !useCopyDirect(true, id, next)) {
-                    response.close()
-                    throw IOException("拷贝直连不允许跳转至其他站点")
-                }
-                response
-            }
+            .addNetworkInterceptor(CopyDirectRouteGuard { closed })
             .build()
     }
 
