@@ -1,0 +1,201 @@
+# Raven Rust 迁移 · 交接说明
+
+> 这份文档是**自包含**的：读完它，你不需要再问任何人，就能知道现在做到哪、剩下的从哪下手、哪些坑不能踩。
+> 文档写于 2026-12-22，仓库位置 `D:\Raven`，分支 `main`。
+> 更细的逐批次证据在 `docs/superpowers/acceptance/`，详细索引在 `docs/superpowers/HANDOFF.md`。
+
+---
+
+## 1. 一分钟读懂现状
+
+我们在把 Raven（渡鸦）Android 客户端的业务逻辑从 Kotlin 迁到 Rust：**界面和交互留在 Kotlin，站点插件、网络、存储、下载、媒体策略等业务执行迁到 Rust**。方案与验收标准在 `docs/superpowers/plans/2026-12-21-raven-rust-core.md`。
+
+**迁移没有做完。** 当前进度：
+
+| 批次 | 内容 | 状态 |
+|---|---|---|
+| P0 | 锁定比较对象、覆盖分母、边界扫描器 | ✅ 已完成 |
+| P1 | JNI 契约、取消、可观测性 | ✅ 已完成（契约层） |
+| P2 | 插件独立更新与原生代码分发 | ✅ 已完成 |
+| P3 | Rust 实际联网 | 🔶 进行中，约完成三分之二 |
+| P4 | Rust 独占业务数据库与偏好设置 | ❌ 未开始 |
+| P5 | 五组站点插件逐能力收口 | ❌ 未开始 |
+| P6 | 下载、文件与后台任务 | ❌ 未开始 |
+| P7 | 播放、阅读、投屏与媒体服务 | ❌ 未开始 |
+| P8 | 全仓剩余业务清零 | ❌ 未开始 |
+| P9 | 普通构建切换与旧路径退出 | ❌ 未开始 |
+| P10 | 独立验收与交付 | ❌ 未开始 |
+
+**所以：不要把当前状态当成「迁完了」。** 允许对外说的只有：匿名公开读的传输链路已经由 Rust 执行并有桌面证据；其余部分仍在 Kotlin。
+
+---
+
+## 2. 已经做好的（可以放心依赖）
+
+### P3 传输侧：Rust 已实际联网的判定
+
+以下能力由 Rust 执行，且有可复现的桌面原生回归证据：
+
+- **共享连接池与网络代次隔离**：网络或代理变更后，旧代次客户端被丢弃，下一次读取重建 TLS 会话。
+- **建连、TLS 与证书校验**：证书被拒时报 `SSLException`（归类为 TLS 错误），证书失败不重试。
+- **代理协商与代理切换**：经系统 HTTP 代理取数时，目标域名由代理解析；切换代理后另建隧道，旧隧道不复用。
+- **重定向**：逐跳由原生发出，每跳重新判定代理、DNS 与凭据范围；跨域跳转不带凭据头，HTTP 降级不跟随，21 跳后停止。
+- **解压、读超时、长度上限**：gzip 解码后的正文同样受上限约束；超限立刻停止，正文不会整份进入内存。
+- **重试语义**：只有连接级失败（尚未收到响应头）且请求允许重试、且走直连路由时才重试一次；已开始传输正文的读取与代理隧道失败都不重放。
+- **缓存协商**：条件请求（`If-None-Match` / `If-Modified-Since`）由原生承接并原样返回验证头；可缓存的读仍归 OkHttp 缓存。
+- **增量流式交付**（最近一批）：原生读放到后台线程分块下发，宿主按需拉取；取消、调用超时与长度上限都在读取过程中判定。
+
+### 其它已完成批次
+
+- **P0 基线**：迁移前工作区快照冻结、逐能力表（345 行）、未归因表（99 行）、边界扫描器 `tools/plugin-bench/check-rust-boundary.ps1`。
+- **P1 契约**：`rust/raven-parsers/src/contract.rs` 的 V2 帧与结果分类、`cancel(requestId)`、写幂等与 `FileJournal`、遥测计数、禁止旧业务测试模式。
+- **P2 插件更新**：清单 schema 1→3 递进、`minHostVersion` 主机门槛、`engine` 声明被**强制执行**（声明 `rust-rules` 却无加载器即拒包，绝不退回 Kotlin）、已接受包持久化与回滚、真机端独立更新实测。
+
+---
+
+## 3. 还没做的（接手从这里开始）
+
+### 3.1 仍在 Kotlin 执行的传输类别
+
+IMAGE、MEDIA、Range、POST/写入、签名源、账号 epoch、隔离会话、凭据头请求、可缓存读、已存会话，以及更新通道、备份同步、投屏、局域网通信与登录验证页面 —— 这些**仍然由 OkHttp 执行**，是 P5/P6/P7 的目标。
+逐项归属见 `docs/DATA_MEDIA_SECURITY.md` 的「原生传输归属现状（P3）」。
+
+### 3.2 建议接手顺序
+
+| # | 事项 | 阻塞 | 验收标准 |
+|---|---|---|---|
+| 1 | P3 设备侧复跑四项用例 | 平板离线 | 逐项 `OK (1 test)`，原始输出存入 `docs/superpowers/acceptance/P3/20261221/` |
+| 2 | 媒体/封面/下载零整包消费 | 依赖 1 | 流直接进播放器与落盘，中断后不产生半份文件 |
+| 3 | P3 逐类传输归属核对表 | 无 | 每类给出「原生 / OkHttp / 不适用 / 未测」 |
+| 4 | P5 站点逐能力收口（先拷贝双站） | 依赖 1–3 | 每站每能力有输入→输出断言，Kotlin 不再预切与补字段 |
+| 5 | P4 数据库与偏好独占 | 风险最高 | 停用 Room 回调后查询/写入/订阅/重启一致，旧数据无损 |
+| 6 | P6/P7 下载与播放状态机 | 依赖 4、5 | 续传不拼出损坏文件；后台重启不重复起两份任务 |
+| 7 | P8 全仓清零 | 依赖 4–6 | 能力表中未归类项为零 |
+| 8 | P9 构建切换与旧路径退出 | 依赖 7 | 不传实验参数即走 Rust；缺库/错 ABI/坏协议版本明确报错 |
+| 9 | P10 独立验收 | 依赖 8，须由验收人执行 | 四项结论分别签署，执行者不得代签 |
+| 10 | 补齐 `bridges.csv`（当前是空文件） | 无 | 每个残留平台桥有输入、输出、依赖与保留原因 |
+
+第 1 项指的四条命令：
+
+```powershell
+$runner = 'com.raven.app.debug.test/androidx.test.runner.AndroidJUnitRunner'
+adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#controlledServerCapturesUnmigratedKindsAndErrors $runner
+adb shell am instrument -w -r -e class com.raven.app.CopyVersionComparisonAndroidTest#controlledServerMatchesBothVersions -e ravenCopyCompare controlled $runner
+adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#publicPageOpensANativeConnection -e ravenPublicTransport true $runner
+```
+
+外加拷贝双站真机实时对照（首页、二次打开、搜索、详情、目录、漫画图页、小说正文、封面）。
+
+### 3.3 平板离线时先做什么
+
+第 3 项（逐类归属核对表）与第 10 项（`bridges.csv`）都不依赖设备，从这两项入手即可。
+
+---
+
+## 4. 第一个小时怎么过
+
+```powershell
+# 1. 看未推送的成果，别 reset
+git log --oneline origin/main..HEAD
+
+# 2. 确认基线是绿的
+.\gradlew.bat testDebugUnitTest detekt --no-daemon
+pwsh -NoProfile -File scripts/check-redlines.ps1
+pwsh -NoProfile -File scripts/audit-stats.ps1 -Verify
+cargo test --manifest-path rust/raven-parsers/Cargo.toml --locked --all-features
+cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-targets --all-features -- -D warnings
+
+# 3. 看设备是否在线
+adb devices
+```
+
+当前基线数字（用来对照你跑出来的结果）：Rust 两种特性配置各 **367** 项测试通过；JVM `@Test` **3502** 处（648 个文件）、`androidTest` `@Test` **184** 处（68 个文件）；21 个模块、35 张 Room 表、39 个活跃站点、22 个领域仓储、版本 1.1.15 / versionCode 56。
+
+原生回归（需要先构建宿主原生库）：
+
+```powershell
+.\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
+```
+
+---
+
+## 5. 仓库现状与三条纪律
+
+| 项目 | 值 |
+|---|---|
+| 分支 | `main` |
+| 领先 `origin/main` | 50+ 个提交，**全部未推送**（本文件写下时为 55 个，以 `git log --oneline origin/main..HEAD | Measure-Object -Line` 现场核对） |
+| 版本 | 1.1.15 / versionCode 56（`release.properties` 是唯一源） |
+| 正式签名 | 未触碰；证书指纹仍为 `1F9407…52F3A` |
+| 目标设备 | 平板 `192.168.0.104:43593`，arm64-v8a / API 37，**当前离线** |
+
+**纪律（来自 `AGENTS.md`，必须遵守）：**
+
+1. **默认只做本地 commit。** 不 push、不打 tag、不创建或修改 GitHub Release、不对外分发安装包。不要 `git reset --hard` 到 `origin/main`——那会丢掉这 50+ 个提交的全部成果。
+2. **真机只在 `com.raven.app.debug` 上调试。** 不触碰正式包 `com.raven.app`、发布证书、签名材料与用户数据；不清数据、不卸载用户应用。
+3. **不因某站超时、授权不足或旧路径难迁而删功能、放宽断言或缩小测试分母。** 设备相关的结论在设备可用前一律写「未测」，不要按推测填。
+
+其它高频红线：视频自动播放绝不自动全屏；禁止跨模块 `when (siteId)`、全局可变 `SiteRegistry.current`、`Thread.sleep`、每请求新建 `OkHttpClient`、吞异常、硬编码 `Color(0x...)`、套娃 `AlertDialog`；正则里的字面量 `}` 与 `]` 必须转义为 `\}` / `\]`（桌面 JVM 不报错，ART 会崩）。
+
+---
+
+## 6. 最近这批改动（增量流式交付）的语义变化
+
+这批改动把「原生一次性读完整份正文再返回」换成「后台线程读 + 消费方按需拉取」：
+
+| 环节 | 归属 |
+|---|---|
+| `openV1(packet)` | 调用线程：校验请求包、加载平台信任根、登记句柄即返回；返回 0 表示发包前不可用，宿主回退 OkHttp |
+| 后台读取 | Rust 运行时线程：响应流在 `raven-https` 线程读取，正文切成 ≤64KB 投递块，经深度 4 的有界队列下发 |
+| `nextV1(handle, waitMs)` | 消费线程：拉取 pending / head / chunk / done / failed；宿主每 50ms 轮询取消标记 |
+| `closeV1(handle)` | 任一线程：释放句柄并中止后台任务 |
+
+**接手后必须知道的三点：**
+
+1. `readV1` 已删除，改为 `openV1` / `nextV1` / `closeV1`；Rust 请求包**末尾新增一个整数字段**（本跳剩余调用超时）。改包格式必须 Kotlin 与 Rust 两端同步，否则解析会被判为不可用并静默回退 OkHttp。
+2. 流式正文的 `ResponseBody.contentLength()` 返回 `-1`，长度上限由 Rust 在读取过程中执行，Kotlin 侧按同一上限兜底。
+3. 响应头里的 `Set-Cookie` 现在随响应头到达即入库（与 OkHttp `BridgeInterceptor` 一致）；此前正文截断会连带丢弃该 Cookie。
+
+另外两点避免误传：**页面读取的消费方仍把正文收成 `ByteArray`**（`SiteHttpResponse.body` 契约未变）；**本轮没有测量峰值内存，不要引用内存收益结论**。
+
+证据：`docs/superpowers/acceptance/P3/20261221/incremental-delivery.md`（设计与判定）、`incremental-delivery-before.txt`（迁移前失败依据）、`controlled-server-scenarios.md`（场景矩阵）。
+
+---
+
+## 7. 关键文件地图
+
+| 想了解 | 打开 |
+|---|---|
+| 工程红线、发布纪律 | `AGENTS.md` |
+| 架构与模块边界 | `docs/ARCHITECTURE.md` |
+| 新人上手、工具链、日常命令 | `docs/ONBOARDING.md` |
+| 迁移方案与验收标准 | `docs/superpowers/plans/2026-12-21-raven-rust-core.md` |
+| 迁移进度、逐批次交接、未完成清单 | `docs/superpowers/HANDOFF.md` |
+| 各批次证据 | `docs/superpowers/acceptance/{P0,P1,P2,P3}/` |
+| 传输归属现状（哪些归 Rust） | `docs/DATA_MEDIA_SECURITY.md` 的「原生传输归属现状（P3）」 |
+| 原生传输实现 | `rust/raven-parsers/src/network/https.rs` |
+| 传输宿主桥接 | `core/network/src/main/kotlin/com/raven/app/core/network/PublicHttpTransport.kt` |
+| 受控服务端夹具与用例 | `core/network/src/test/kotlin/com/raven/app/core/network/{ControlledExchange,NativeSiteExchangeTest}.kt` |
+| 站点插件与站点清单 | `docs/SITE_PLUGIN_GUIDE.md`、`core/model/.../SiteManifest.kt` |
+
+---
+
+## 8. 每批的工作方式（沿用现有惯例）
+
+1. **先写能暴露旧行为的测试**，保留失败依据（原始输出要留档）。
+2. 再实现，再复测。
+3. 提交**本地** commit，附可复现证据。
+4. 每批写明**仍在 Kotlin 执行的逻辑**是什么。
+5. 提交前跑四道门禁：`testDebugUnitTest` + `detekt`、`check-redlines.ps1`、`audit-stats.ps1 -Verify`、Rust 的 fmt/test/clippy。
+6. 增删 `@Test` 后必须同步 `README.md` 与 `docs/ONBOARDING.md` 的计数，并用 `audit-stats.ps1 -Verify` 复核。
+
+---
+
+## 9. 联系方式与提问
+
+遇到不确定时按这个顺序查：
+
+1. 本文件 → `docs/superpowers/HANDOFF.md` → `docs/superpowers/acceptance/` 对应批次目录。
+2. 代码里搜 `RustParsers.`、`NativePublicRead`、`PublicHttpTransport` 看实际归属。
+3. `docs/DATA_MEDIA_SECURITY.md` 的归属表。
+4. 仍不确定再问原执行者——**但先确认答案能被证据文件支撑**，不要凭印象填表。
