@@ -23,6 +23,38 @@
 | P9 普通构建切换与旧路径退出 | 未开始 | 默认构建仍走 Kotlin 业务路径 |
 | P10 独立验收与交付 | 未开始 | 四项验收结论全部「未验收」 |
 
+## 0.1 怎么向别人说明（三句话版）
+
+> **给新接手的人，第一段这么说就够了：**
+>
+> 我们在把 Raven 的业务从 Kotlin 迁到 Rust，方案和验收标准都在 `docs/superpowers/` 里。
+> **进度看 `docs/superpowers/HANDOFF.md`，证据看 `docs/superpowers/acceptance/`。**
+> 现在做到 P3（网络原生化），P4–P9 没开始，P10 独立验收没开始，所以**不要把现在的状态当成「迁完了」**。
+
+| 他要做什么 | 让他先看哪里 | 从哪开始动手 |
+|---|---|---|
+| **了解整体** | `README.md` 的模块说明 → `docs/ONBOARDING.md` → `docs/superpowers/HANDOFF.md` 第 0、2 节 | 不用动手，先能说清「哪些归 Rust、哪些还在 Kotlin」 |
+| **判断某个能力归谁** | `docs/DATA_MEDIA_SECURITY.md` 的「原生传输归属现状（P3）」→ `docs/superpowers/acceptance/P3/20261221/README.md` | 认领一项归属后，先补一条「负例」测试证明它确实还在旧路径 |
+| **接手写代码** | `docs/superpowers/HANDOFF.md` 第 5 节「未完成清单」 | 从清单第 1 或第 3 项开始；每批按「先写失败测试 → 再实现 → 再复测 → 本地提交」走 |
+| **验收 / 出结论** | `docs/superpowers/acceptance/P3/20261221/` 各证据文件 → 方案 P10 段 | 执行者不能自己签「通过」，必须独立构建、独立复跑 |
+
+**三条纪律要当面说清：**
+
+1. `main` 领先 `origin/main` **53 个未推送提交**，全是我们这几批的成果，**不要 reset、不要重新 clone 覆盖**。
+2. 默认只做**本地 commit**：不 push、不打 tag、不建 GitHub Release、不发安装包（AGENTS.md 红线）。
+3. 真机只在 `com.raven.app.debug` 上调试；平板 `192.168.0.104:43593` 当前离线，设备相关结论一律标「未测」，不要按推测填。
+
+**第一个小时的固定动作（照做即可）：**
+
+```powershell
+git log --oneline origin/main..HEAD   # 看未推送的 53 个提交
+.\gradlew.bat testDebugUnitTest detekt --no-daemon
+pwsh -NoProfile -File scripts/check-redlines.ps1
+pwsh -NoProfile -File scripts/audit-stats.ps1 -Verify
+cargo test --manifest-path rust/raven-parsers/Cargo.toml --locked --all-features
+adb devices                            # 看平板是否在线
+```
+
 ## 1. 仓库与提交状态
 
 | 项目 | 值 |

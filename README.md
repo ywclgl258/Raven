@@ -122,7 +122,7 @@ Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原�
 | [DESIGN_GUIDE.md](DESIGN_GUIDE.md) | 设计手册 v5.0（HarmonyOS 设计语言）：色彩、字阶、圆角、间隔、布局、沉浸光感、动效与红线 |
 | [docs/DESIGN_RESOURCES.md](docs/DESIGN_RESOURCES.md) | 设计资源指南：HarmonyOS 官方资源入口、已引入字体资源与许可、更新流程 |
 | [docs/ONBOARDING.md](docs/ONBOARDING.md) | 新开发者接手与日常开发指南（环境、AGP 9、API 37.1 红线、8 条代码红线） |
-| [docs/superpowers/HANDOFF.md](docs/superpowers/HANDOFF.md) | Rust 全量迁移交接记录：P0–P10 逐批次完成情况、证据索引、未完成清单与接手顺序 |
+| [docs/superpowers/HANDOFF.md](docs/superpowers/HANDOFF.md) | Rust 全量迁移交接记录：P0–P10 逐批次完成情况、证据索引、未完成清单与接手顺序（含「怎么向别人说明」话术） |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 系统架构与工程蓝图：21 模块依赖 DAG、Koin 装配、加密备份与站点协议 |
 | [docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md) | 39 站维护与新站接入：组合式 SitePlugin SPI 与可选能力、跨站工具、站点总表、排障与契约测试 |
 | [docs/SIGNING.md](docs/SIGNING.md) | 正式版签名、备份、CI 注入与验签实操 |
