@@ -64,7 +64,7 @@
   - 比较：`PRAGMA main.table_list` 中全部 `type='table'`（排除 `sqlite_%`）按 `ORDER BY rowid` 全行逐列，**保留类型**（`int:`/`str:`/`null`/`real:`/`blob:` 前缀规范化）；A、B 完全相等；显式断言新 favorite 行 `added_at=2`（int）、`extra="{}"`，新 watch 行 `position_ms=500`/`duration_ms=1000`/`completed=0`（int）/`quality=NULL`，新 reading 14 列（`kind=NOVEL`、`current_page=3`、`scroll_offset_px=120`、`series_id=series-a`、`series_title=Series A`、`series_url=NULL`）。
   - FTS：`MATCH 'orbit'` A、B 结果相等且包含 `seed-fav`、`new-fav`；`MATCH 'read'` 结果相等且包含 `new-r`（reading_progress 源）。
   - 真机结果 `OK (3 tests)`（本用例 + 上两条互通用例）。
-- `rust_commit_notifies_room_observers`：Room 打开期间注册 `InvalidationTracker.Observer("favorites")`；Rust 连接写 1 条 favorite → `takeCommittedChanges()==["favorites"]` → `RustCommitNotifier(room).notifyCommitted(changes)`（反射调用 Room 2.8.5 内部 `InvalidationTracker.notifyObserversByTableNames$room_runtime`）→ Observer 收到含 `favorites` 的 `onInvalidated`。
+- `rust_commit_notifies_room_observers`：Room 打开期间先用 `repository.observeAll().produceIn(this)` 收第一条发射并断言只有 `seed-fav`（证明订阅已建立、不是写后首个查询），注册 `InvalidationTracker.Observer("favorites")`；Rust 连接写 1 条 favorite → `takeCommittedChanges()==["favorites"]` → `RustCommitNotifier(room).notifyCommitted(changes)`（反射 `TriggerBasedInvalidationTracker.observedTableVersions.increment(ids)` + `notifyObserversByTableNames$room_runtime`）→ 同 Flow 收到第二条发射 `rust-fav`+`seed-fav`，Observer 收到含 `favorites` 的 `onInvalidated`。
 - 说明：同源双隔离副本对照已按计划第 134 行方式落地（不再逐表追加以同文件顺序读写为主的用例）；同文件互通保留为冒烟证据。仍未切单一写入方，未做双方并发持锁窗口。
 
 ## 4. 仍未做（步骤 3 剩余）
