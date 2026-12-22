@@ -10,14 +10,14 @@
 
 | 项 | 值 |
 |---|---|
-| crate | `rusqlite = "=0.44.0"`（`features = ["bundled"]`），`rust/raven-parsers/Cargo.toml` 的 `[dev-dependencies]` |
+| crate | `rusqlite = "=0.44.0"`（`features = ["bundled"]`，optional），`rust/raven-parsers/Cargo.toml` 的 `[dependencies]`；feature `sqlite = ["dep:rusqlite"]` |
 | 底层 | `libsqlite3-sys 0.41.0`（bundled 静态编译 SQLite **3.55.0**，`cc` 调 MSVC 1944） |
-| 当前链接位置 | **仅 host 测试**：`cargo test --test sqlite_v20_schema`；release `libraven_parsers.so` 未链接 SQLite（体积不变） |
+| 当前链接位置 | **仅启用 `sqlite` feature 时**（host 测试与 `--features sqlite` 构建）：`cargo test --locked --features sqlite`；默认构建与 release `libraven_parsers.so` 不链接 SQLite（体积不变） |
 | 宿主机 | `x86_64-pc-windows-msvc`，`sqlite=3.55.0 / rusqlite=3.55.0` |
-| Android 交叉 | `cargo ndk -t arm64-v8a --platform 24 -- test --test sqlite_v20_schema --no-run` 成功（NDK 28.2.13676358）；只构建不运行 |
+| Android 交叉 | `cargo ndk -t arm64-v8a --platform 24 -- test --features sqlite --no-run` 成功（NDK 28.2.13676358）；只构建不运行 |
 | 当前 ABI 面 | `app/build.gradle.kts` `abiFilters = ["arm64-v8a"]`；其它 ABI 属 P9「多 ABI」 |
 | 编译选项（相关） | `ENABLE_FTS3`、`ENABLE_FTS3_PARENTHESIS`、`ENABLE_FTS5`、`ENABLE_RTREE`、`ENABLE_STAT4`、`ENABLE_LOAD_EXTENSION`、`DEFAULT_FOREIGN_KEYS`、`DEFAULT_WAL_SYNCHRONOUS=2`、`DEFAULT_SYNCHRONOUS=2`、`DEFAULT_PAGE_SIZE=4096`、`THREADSAFE=1` |
-| 测试文件 | `rust/raven-parsers/tests/sqlite_v20_schema.rs`（全部 `:memory:`，不打开任何应用库） |
+| 测试文件 | `rust/raven-parsers/tests/sqlite_v20_schema.rs`（6 项集成）与 `rust/raven-parsers/src/database/sqlite_schema_tests.rs`（2 项单测），均按 `feature = "sqlite"` 门控，全部 `:memory:`，不打开任何应用库 |
 
 兼容性提示（下一步接生产前必须定）：
 
@@ -53,19 +53,20 @@
 
 ## 3. 没做 / 下一步
 
-1. **没有**把 `rusqlite` 从 `[dev-dependencies]` 提升为 release 依赖——继续步骤 3 时再以特性开关（如
-   `sqlite` feature）接入，并量测各 ABI 体积与启动开销。
+1. **没有**默认启用 `sqlite` feature——release `libraven_parsers.so` 仍不链接 SQLite；接入 JNI/cutover 时
+   再开启并量测各 ABI 体积与启动开销。
 2. **没有**在设备上运行 Rust SQLite（bundled 3.55.0 vs Android 系统 SQLite 的差异只在 host 观察）。
 3. **历史升级**：Rust 侧已能在一次性库把 v1 逐级迁移到 v20，验证旧记录保留与 FTS 回填/触发器同步（见上）；但迁移里的**内置片单/种子数据**与设备上 `MigrationTestHelper` 的 Room 校验未由 Rust 覆盖。
 4. **没有**核对「内置片单」种子数据与 `Migrations` 里写入的默认行。
-5. 步骤 3（连接/绑定/游标/事务/通知 + 双隔离副本对比）未开始；本文件只记录驱动与 schema 面。
+5. 步骤 3 仅完成首刀连接层（[connection-layer.md](connection-layer.md)）；语句缓存限量、取消、提交后通知、JNI 暴露、与 Room 对照、cutover 未做。
 
 ## 4. 复跑命令
 
 ```powershell
 cd D:\Raven\rust\raven-parsers
-cargo test --locked sqlite_v20_schema sqlite_schema_tests -- --nocapture
+cargo test --locked --features sqlite --test sqlite_v20_schema -- --nocapture
+cargo test --locked --features sqlite --lib sqlite_schema_tests -- --nocapture
 # Android arm64 交叉编译检查（只构建，不运行）：
 $env:ANDROID_NDK_HOME = "D:\androidsdk\ndk\28.2.13676358"
-cargo ndk -t arm64-v8a --platform 24 -- test --test sqlite_v20_schema --no-run
+cargo ndk -t arm64-v8a --platform 24 -- test --features sqlite --no-run
 ```
