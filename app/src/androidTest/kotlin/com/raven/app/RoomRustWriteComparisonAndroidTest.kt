@@ -16,6 +16,8 @@ import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.LikeRepository
 import com.raven.app.core.database.repository.NovelPreferencesRepository
 import com.raven.app.core.database.repository.SearchHistoryRepository
+import com.raven.app.core.database.repository.ShelfDaos
+import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SeriesSkipRuleRepository
 import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.model.ImageFavorite
@@ -29,6 +31,7 @@ import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SeriesSkipRule
+import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TimeBookmark
 import com.raven.app.core.model.WatchProgress
@@ -431,6 +434,35 @@ class RoomRustWriteComparisonAndroidTest {
                                 updatedAt = 15,
                             ),
                         )
+                    val shelves = ShelfRepository(
+                        ShelfDaos(
+                            room.shelfDao(),
+                            room.shelfItemDao(),
+                            room.smartShelfDao(),
+                            room.watchProgressDao(),
+                            room.readingProgressDao(),
+                            room.favoriteDao(),
+                            room.downloadItemDao(),
+                        ),
+                        tx,
+                        clock = { 19L },
+                    )
+                    shelves.createShelf(name = "Ab Shelf", note = "shelf note", isPinned = true, id = "shelf-a")
+                    shelves.addItem(
+                        "shelf-a",
+                        ShelfItem(
+                            shelfId = "shelf-a",
+                            siteId = SiteId.NHENTAI,
+                            mediaId = "new-fav",
+                            url = "https://example.invalid/shelf",
+                            kind = MediaKind.COMIC,
+                            title = "Shelf Comic",
+                            coverUrl = "",
+                            position = 0,
+                            addedAt = 21L,
+                            completed = false,
+                        ),
+                    )
                 } finally {
                     room.close()
                 }
@@ -541,6 +573,20 @@ class RoomRustWriteComparisonAndroidTest {
                         listOf("r34v", "series-k", 100L, 200L, 300L, 0L, 15L),
                     ),
                 )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO shelves (id, name, note, is_pinned, is_system, cover_composite_key, created_at, modified_at, is_hidden) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                        listOf("shelf-a", "Ab Shelf", "shelf note", 1L, 0L, null, 19L, 20L, 0L),
+                    ),
+                )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO shelf_items (shelf_id, site_id, media_id, url, kind, title, cover_url, position, added_at, completed, duration_seconds, page_count, completion_changed_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                        listOf("shelf-a", "nhentai", "new-fav", "https://example.invalid/shelf", "COMIC", "Shelf Comic", "", 0L, 21L, 0L, null, null, null),
+                    ),
+                )
                 assertTrue(
                     rust.takeCommittedChanges().containsAll(
                         listOf(
@@ -549,6 +595,7 @@ class RoomRustWriteComparisonAndroidTest {
                             "browse_positions", "novel_preferences",
                             "search_history", "page_bookmarks", "time_bookmarks",
                             "media_likes", "series_skip_rules",
+                            "shelves", "shelf_items",
                         ),
                     ),
                 )
@@ -620,6 +667,19 @@ class RoomRustWriteComparisonAndroidTest {
                             "str:r34v", "str:series-k", "int:100", "int:200", "int:300", "int:0", "int:15",
                         ),
                         roomState.getValue("series_skip_rules").single(),
+                    )
+                    assertEquals(
+                        listOf(
+                            "str:shelf-a", "str:Ab Shelf", "str:shelf note", "int:1", "int:0", "null", "int:19", "int:20", "int:0",
+                        ),
+                        roomState.getValue("shelves").single(),
+                    )
+                    assertEquals(
+                        listOf(
+                            "str:shelf-a", "str:nhentai", "str:new-fav", "str:https://example.invalid/shelf", "str:COMIC",
+                            "str:Shelf Comic", "str:", "int:0", "int:21", "int:0", "null", "null", "null",
+                        ),
+                        roomState.getValue("shelf_items").single(),
                     )
 
                     val fts = "SELECT target_id FROM library_search_fts WHERE library_search_fts MATCH 'orbit' ORDER BY target_id"
