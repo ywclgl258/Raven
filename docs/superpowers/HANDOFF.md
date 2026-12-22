@@ -42,14 +42,14 @@
 
 **三条纪律要当面说清：**
 
-1. `main` 领先 `origin/main` **53 个未推送提交**，全是我们这几批的成果，**不要 reset、不要重新 clone 覆盖**。
+1. `main` 领先 `origin/main` **50+ 个未推送提交**，全是我们这几批的成果，**不要 reset、不要重新 clone 覆盖**（现场数量以 `git log --oneline origin/main..HEAD | Measure-Object -Line` 为准）。
 2. 默认只做**本地 commit**：不 push、不打 tag、不建 GitHub Release、不发安装包（AGENTS.md 红线）。
 3. 真机只在 `com.raven.app.debug` 上调试；平板 `192.168.0.104:43593` 当前离线，设备相关结论一律标「未测」，不要按推测填。
 
 **第一个小时的固定动作（照做即可）：**
 
 ```powershell
-git log --oneline origin/main..HEAD   # 看未推送的 53 个提交
+git log --oneline origin/main..HEAD   # 看未推送的提交
 .\gradlew.bat testDebugUnitTest detekt --no-daemon
 pwsh -NoProfile -File scripts/check-redlines.ps1
 pwsh -NoProfile -File scripts/audit-stats.ps1 -Verify
@@ -63,13 +63,13 @@ adb devices                            # 看平板是否在线
 |---|---|
 | 分支 | `main` |
 | HEAD | `eb02b220`（校正增量交付的原生归因计数） |
-| 领先 `origin/main` | **53 个提交，全部未推送** |
+| 领先 `origin/main` | **50+ 个提交，全部未推送**（现场数量以 `git log --oneline origin/main..HEAD` 为准） |
 | 版本 | 1.1.15 / versionCode 56（`release.properties` 唯一源） |
 | 正式签名 | 未触碰，证书指纹仍为 `1F9407…52F3A` |
 
-未推送的 53 个提交覆盖 P0 基线、P1 契约、P2 插件更新、P3 网络原生化，以及本轮的增量流式交付。
+未推送的提交覆盖 P0 基线、P1 契约、P2 插件更新、P3 网络原生化，增量流式交付，以及 2026-12-22 补录的逐类归属核对表与平台桥登记。
 **红线提醒：默认只做本地提交，不 push、不打 tag、不创建或修改 GitHub Release、不对外分发安装包。**
-接手者请勿 `git reset --hard` 到 `origin/main`，那会丢掉这 53 个提交的全部成果。
+接手者请勿 `git reset --hard` 到 `origin/main`，那会丢掉这些提交的全部成果。
 
 ## 2. 逐批次交接
 
@@ -79,7 +79,7 @@ adb devices                            # 看平板是否在线
 |---|---|
 | 交付物 | `docs/superpowers/acceptance/P0/20261221/`：`baseline.md`、`boundary.csv`（345 行能力记录）、`miss-attribution.csv`（99 行）、`nativeRegression.log`；`tools/plugin-bench/check-rust-boundary.ps1` 边界扫描器 |
 | 已完成 | 迁移前提交与工作区快照冻结、工具链与三档构建参数、APK/原生库/基础包摘要、逐能力表与扫描器负例自测 |
-| 未完成 | `bridges.csv` **目前为空**，平台桥登记尚未逐条填写；能力表中大量 `Evidence` 仍为「待提供」 |
+| 未完成 | 平台桥已补录 16 条（见 [P0/20261222/platform-bridges.md](acceptance/P0/20261222/platform-bridges.md)）；能力表中大量 `Evidence` 仍为「待提供」 |
 | 接手入口 | `tools/plugin-bench/check-rust-boundary.ps1`、`docs/superpowers/acceptance/P0/20261221/boundary.csv` |
 
 ### P1　确定 JNI 契约、取消与可观测性（契约层已完成）
@@ -125,7 +125,12 @@ adb devices                            # 看平板是否在线
    - `RustTransportAndroidTest#publicPageOpensANativeConnection`
    - 拷贝双站真机实时对照：首页、二次打开、搜索、详情、目录、漫画图页、小说正文、封面
 2. 媒体、封面与下载链路的零整包消费（把流直接喂给播放器或落盘）——见本轮文档的「边界与未做」。
-3. 计划要求的「逐类核对」表（匿名读、认证读写、Cookie 更新、签名源、缓存协商、Range、图片封面、Coil、Media3、下载、WebDAV、订阅、更新器、投屏中继、局域网通信，以及 WebView/SDK/后台预取的隐藏连接）尚未逐项清点。
+3. ~~计划要求的「逐类核对」表~~ **已完成 2026-12-22**：见
+   [acceptance/P3/20261222/transport-ownership-checklist.md](acceptance/P3/20261222/transport-ownership-checklist.md)。
+   核对后有三处与旧文档不同，已同步修正 `docs/DATA_MEDIA_SECURITY.md`：
+   - `PROBE` 有两条路径——`NetworkDiagnostics.diagnose` 带站点身份走原生读，`SiteConnectionWarmer` 预热探测走 OkHttp；
+   - 第三方 TTS 用的是站点 `apiClient` 而非 `externalApiClient`，迁移时须改判；
+   - `ChallengeFetchScript` 注入的同源 `fetch` 让**站点业务 GET/POST 走 WebView 栈**，属 P5/P7 待迁。
 
 ### P4–P9　未开始
 
@@ -195,14 +200,14 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 |---|---|---|---|
 | 1 | P3 设备侧复跑四项用例 | 平板离线，`adb connect 192.168.0.104:43593` 超时 | 逐项 `OK (1 test)`，原始输出另存到 `docs/superpowers/acceptance/P3/20261221/` |
 | 2 | 媒体/封面/下载零整包消费 | 依赖 1 的设备证据与播放链路 | 流直接进播放器与落盘，进程被中断后不产生半份文件 |
-| 3 | P3 逐类传输归属核对表 | 无 | 计划 P3 第三条逐类给出「原生 / OkHttp / 不适用 / 未测」 |
+| 3 | ~~P3 逐类传输归属核对表~~ **已完成 2026-12-22** | — | [acceptance/P3/20261222/transport-ownership-checklist.md](acceptance/P3/20261222/transport-ownership-checklist.md)：16 类逐项判定，附隐藏连接清点 |
 | 4 | P5 站点逐能力收口（先拷贝双站） | 需要 1–3 | 每站每能力有输入→输出断言；Kotlin 不再预切与补字段 |
 | 5 | P4 数据库与偏好独占 | 风险最高，需先做回退演练 | 停用 Room 回调后查询/写入/订阅/重启一致，旧数据无损 |
 | 6 | P6/P7 下载与播放状态机 | 依赖 4、5 | 续传不拼出损坏文件；后台重启不重复起两份任务 |
 | 7 | P8 全仓清零 | 依赖 4–6 | `boundary.csv` 中未归类项为零 |
 | 8 | P9 构建切换与旧路径退出 | 依赖 7 | 不传实验参数即走 Rust；缺库/错 ABI/坏协议版本明确报错 |
 | 9 | P10 独立验收 | 依赖 8，且须由验收人执行 | 四项结论分别签署，不得由执行者代签 |
-| 10 | 补齐 `bridges.csv` | 无 | 每个残留平台桥有输入、输出、依赖与保留原因 |
+| 10 | ~~补齐 `bridges.csv`~~ **已完成 2026-12-22** | — | 登记 10 条规则条目（16 个位置），违规从 362 降到 346；见 [acceptance/P0/20261222/platform-bridges.md](acceptance/P0/20261222/platform-bridges.md) |
 
 ## 6. 接手者红线与注意事项
 
@@ -218,7 +223,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 ## 7. 建议的第一个小时
 
 1. 读 `AGENTS.md`、本文件、`docs/superpowers/acceptance/P3/20261221/README.md`。
-2. `git log --oneline origin/main..HEAD` 看清未推送的 53 个提交，不要 reset。
+2. `git log --oneline origin/main..HEAD` 看清未推送的提交，不要 reset。
 3. 跑第 4 节的四道门禁，确认基线是绿的。
 4. `adb devices` 看平板是否在线；在线则先补第 5 节第 1 项的四条设备用例。
 5. 平板仍离线时，从第 5 节第 3 或第 10 项（都不依赖设备）入手。

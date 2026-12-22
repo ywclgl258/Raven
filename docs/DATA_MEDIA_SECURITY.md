@@ -234,7 +234,8 @@ Rust 原生 HTTPS 只承接「匿名、无凭据、无 Range、不可缓存」�
 | 站点页面读（kind=PAGE） | `pageClient` | Rust 流式读（`openV1`/`nextV1`/`closeV1`，匿名、无凭据、无 Range、不可缓存时） | 已迁 |
 | 站点接口读（kind=API） | `apiClient` | 同上 | 已迁 |
 | 跳转后的后续跳 | 同上 | Rust 逐跳重新判定系统代理与 DNS | 已迁 |
-| 站点镜像连通探测 | `probeClient` | OkHttp（探测请求不带站点标记，不进入原生读） | 未迁 |
+| 站点网络诊断探测（kind=PROBE） | `apiClient` / `probeClient` | Rust 流式读（带站点身份且匿名时，`NetworkDiagnostics.diagnose` 走 `SiteHttpClient`） | 已迁 |
+| 站点预热探测（favicon HEAD） | `probeClient` | OkHttp（`SiteConnectionWarmer` 直接构造请求，不带站点标记，不进入原生读） | 未迁 |
 | 封面与图库图片（Coil、`GalleryPageRepository`） | `imageClient` | OkHttp | 未迁 |
 | 视频与音频播放（Media3） | `mediaClient` | OkHttp | 未迁 |
 | 媒体与封面下载 | `mediaClient` / `externalDownloadClient` | OkHttp | 未迁 |
@@ -242,10 +243,13 @@ Rust 原生 HTTPS 只承接「匿名、无凭据、无 Range、不可缓存」�
 | 应用更新与站点基础包通道 | `externalApiClient` / `externalDownloadClient` | OkHttp（签名与摘要校验在 Rust 侧完成） | 未迁 |
 | WebDAV 备份、反馈诊断、词典与镜像清单同步 | `externalApiClient` | OkHttp | 未迁 |
 | 站点挑战回退 | `ChallengeFallbackHttpClient`（包装 `HttpClientAdapter`） | 随被代理的请求种类 | 未迁 |
-| 第三方 TTS 合成 | `apiClient` | OkHttp（请求不带站点标记，不进入原生读） | 未迁 |
+| 第三方 TTS 合成 | `apiClient` | OkHttp（请求不带站点标记，不进入原生读；但用的是站点 `apiClient` 而非 `externalApiClient`，迁移时须改判） | 未迁 |
 | 登录与浏览器验证页面 | 系统 WebView | WebView 自带网络栈 | 按计划单列，不纳入迁移 |
+| 挑战页同源 fetch（站点业务读走 WebView 栈） | 系统 WebView | WebView 自带网络栈（注入 `fetch(url, {credentials:"include"})`） | 未迁（计划禁止用 WebView 偷做常规业务请求） |
 
 其它要点：
+
+- 逐类归属核对表（原生 / OkHttp / 不适用 / 未测）见 [docs/superpowers/acceptance/P3/20261222/transport-ownership-checklist.md](superpowers/acceptance/P3/20261222/transport-ownership-checklist.md)。
 
 - 拷贝双站直连开启时 `CopyDirectNetwork` 会移除 `PublicHttpTransport`：原生传输自行建连，无法继承 `Network.getSocketFactory()`，直连流量因此留在 OkHttp。
 - 原生连接池按网络代次隔离：网络或代理变更时 `NetworkMonitor.invalidateRoute()` 调用 `NativePublicHttp.evictIdle()`，Rust 侧推进代次并丢弃旧代次客户端，下一次读取重建 TLS 会话与 DNS 结果。

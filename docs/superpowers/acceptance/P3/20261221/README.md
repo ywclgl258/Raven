@@ -13,6 +13,7 @@
 | [native-regression-network.txt](native-regression-network.txt) | 桌面原生回归的历史输出与逐用例归因（`ran=164`，P3 早期片段；本段的最新结果见 [incremental-delivery.md](incremental-delivery.md)） |
 | [device-transport-controlled-run1.txt](device-transport-controlled-run1.txt) / [run2](device-transport-controlled-run2.txt) | 平板：传输受控场景（设备在线时采集） |
 | [device-copy-controlled-run1.txt](device-copy-controlled-run1.txt) / [run2](device-copy-controlled-run2.txt) / [run3](device-copy-controlled-run3.txt) | 平板：拷贝双站版本对照受控场景 |
+| [../20261222/transport-ownership-checklist.md](../20261222/transport-ownership-checklist.md) | 逐类传输归属核对表：16 类逐项给出「原生 / OkHttp / 不适用 / 未测」，含 WebView、第三方 SDK、后台预取的隐藏连接清点 |
 
 ## 已由原生读承担（桌面回归已证实）
 

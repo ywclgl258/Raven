@@ -1,4 +1,105 @@
 {
-  "$comment": "P0 边界扫描器的平台桥登记表。每条只登记确实只返回系统事实或执行明确指令的 Android 接入，必须写明原因与所属批次。",
-  "allow": []
+  "$comment": "P0 边界扫描器的平台桥登记表。每条只登记确实只返回系统事实或执行明确指令的 Android 接入，必须写明原因与所属批次。登记后该违规点不再计入待迁分母，但不代表业务已迁到 Rust。",
+  "allow": [
+    {
+      "category": "prefs_store",
+      "path": "core/security/src/main/kotlin/com/raven/app/core/security/CoreSecurityModule.kt",
+      "phase": "P4",
+      "input": "Keystore 密钥别名 + 待加密明文（会话凭据、隐私锁 PIN、WebDAV 凭据、TTS 源配置、局域网信任凭据）",
+      "output": "AES-256-GCM 密文（Base64）与解密后的明文；解密失败一律抛 SessionVaultException，不回落明文",
+      "platform": "android.security.keystore.KeyStore + android.content.SharedPreferences",
+      "reason": "Android Keystore 的密钥材料不得离开 Keystore，密钥无法迁到 Rust；JVM 侧只负责「按别名取密钥做加解密」这一明确指令，密钥生成、保管与使用范围全部由系统控制。Rust 侧只持不透明句柄与密文。",
+      "test": "core/security/src/test/.../SessionVaultMigrationTest.kt; core/security/src/test/.../PrivacyAndWebDavStoreTest.kt"
+    },
+    {
+      "category": "prefs_store",
+      "path": "core/security/src/main/kotlin/com/raven/app/core/security/SessionVault.kt",
+      "phase": "P4",
+      "input": "SiteId + 键名 + 密文载荷",
+      "output": "存取会话记录的 SharedPreferences 句柄；载荷在写入前已由 AndroidKeyStoreVaultCipher 加密",
+      "platform": "android.content.SharedPreferences（存储）+ Android Keystore（由 cipher 负责）",
+      "reason": "与上一条同源：这是 Keystore 密文的落盘位置。SharedPreferences 只是密文容器，容器迁移归 P4，但 Keystore 依赖本身不可移除。",
+      "test": "core/security/src/test/.../SessionVaultMigrationTest.kt"
+    },
+    {
+      "category": "prefs_store",
+      "path": "core/security/src/main/kotlin/com/raven/app/core/security/PrivacyLockStore.kt",
+      "phase": "P4",
+      "input": "隐私锁 PIN / decoy PIN / 尝试计数",
+      "output": "加解密后的 PIN 记录与计数；PBKDF2 参数由 PinKdf 固定",
+      "platform": "android.content.SharedPreferences + android.security.keystore",
+      "reason": "PIN 校验必须能在锁屏场景独立完成，依赖 Keystore；此处只执行「按 keyAlias 加解密」这一明确指令，不决定何时锁定。",
+      "test": "core/security/src/test/.../PrivacyAndWebDavStoreTest.kt"
+    },
+    {
+      "category": "prefs_store",
+      "path": "core/security/src/main/kotlin/com/raven/app/core/security/WebDavCredentialStore.kt",
+      "phase": "P4",
+      "input": "用户自有 WebDAV 的用户名与口令",
+      "output": "加解密后的凭据记录",
+      "platform": "android.content.SharedPreferences + android.security.keystore",
+      "reason": "同 Keystore 密文容器。凭据明文只在实际向用户自己的 WebDAV 发请求时短暂使用，不参与站点业务决策。",
+      "test": "core/security/src/test/.../PrivacyAndWebDavStoreTest.kt"
+    },
+    {
+      "category": "prefs_store",
+      "path": "core/security/src/main/kotlin/com/raven/app/core/security/NovelTtsSourceStore.kt",
+      "phase": "P4",
+      "input": "用户自配 TTS 端点地址与 API key",
+      "output": "加解密后的端点配置",
+      "platform": "android.content.SharedPreferences + android.security.keystore",
+      "reason": "同 Keystore 密文容器；第三方 TTS 端点由用户配置，Raven 不决定其内容。",
+      "test": "core/security/src/test/.../NovelTtsSourceStoreTest.kt"
+    },
+    {
+      "category": "prefs_store",
+      "path": "core/security/src/main/kotlin/com/raven/app/core/security/LanSyncTrustStore.kt",
+      "phase": "P4",
+      "input": "局域网同步的对端身份与共享密钥材料",
+      "output": "加解密后的信任记录",
+      "platform": "android.content.SharedPreferences + android.security.keystore",
+      "reason": "同 Keystore 密文容器；局域网配对密钥材料不可迁出 Keystore。",
+      "test": "core/security/src/test/.../LanSyncTrustStoreTest.kt"
+    },
+    {
+      "category": "native_load_fallback",
+      "path": "core/media/src/main/kotlin/com/raven/app/core/media/reader/NcnnImageUpscalerBridge.kt",
+      "phase": "P9",
+      "input": "已解码的 Bitmap + 放大倍率与输出尺寸上限",
+      "output": "放大后的 Bitmap，或 null（保留原图预览）",
+      "platform": "libncnn.so / libraven_sr.so（Vulkan/NCNN 原生推理），由 android.os.System.loadLibrary 装载",
+      "reason": "这是可选的端侧 AI 放大加速器，不属于站点业务。原生库缺失时保留原图预览即可继续工作，因此「缺库回落」在这里不是业务回退，而是该加速能力不可用。P9 的目标是让缺库成为明确报错或明确的构建期状态，而不是静默换执行者。",
+      "test": "core/media/src/test/.../reader/UpscaleModelManagerTest.kt; core/media/src/androidTest/.../reader/UpscaleModelManagerAndroidTest.kt"
+    },
+    {
+      "category": "service_retry",
+      "path": "feature/settings/src/main/kotlin/com/raven/app/feature/settings/auth/WebViewChallengeHtmlTransport.kt",
+      "phase": "P5",
+      "input": "WebView 视图对象与轮询间隔（EXPAND_POLL_INTERVAL_MS）",
+      "output": "DOM 稳定判定后的页面快照回调；无请求重试、无失败重排",
+      "platform": "android.view.View.postDelayed + android.os.Handler.postDelayed",
+      "reason": "这是 WebView 页内 DOM 稳定检测的 UI 计时器与 3 分钟空闲回收，属于用户可见界面的节奏控制，不是业务任务重试。业务重试语义（失败分类、退避、续传）由 DownloadErrorClassifier / GalleryDownloadRetry 承担，仍在 P6 待迁。",
+      "test": "core/network/src/test/.../ChallengeFallbackHttpClientTest.kt"
+    },
+    {
+      "category": "service_retry",
+      "path": "feature/settings/src/main/kotlin/com/raven/app/feature/settings/auth/SiteAuthVerification.kt",
+      "phase": "P5",
+      "input": "WebView 视图对象与延迟时长",
+      "output": "挑战通过后的自动保存回调；不重发任何请求",
+      "platform": "android.view.View.postDelayed",
+      "reason": "登录挑战页自动保存的 UI 计时器，只决定何时读取一次页内状态，不参与请求重试或调度。",
+      "test": "core/network/src/test/.../ChallengePassthroughTest.kt"
+    },
+    {
+      "category": "service_retry",
+      "path": "feature/settings/src/main/kotlin/com/raven/app/feature/settings/auth/GalleryUnlockActivity.kt",
+      "phase": "P5",
+      "input": "WebView 视图对象与轮询间隔（POLL_INTERVAL_MS）",
+      "output": "图库解锁页的图片 URL 收集结果；不重发请求",
+      "platform": "android.view.View.postDelayed",
+      "reason": "图库解锁页的页内图片 URL 轮询是 UI 节奏控制，不是业务重试。",
+      "test": "feature/settings/src/test/.../auth/GalleryUnlockScriptsTest.kt"
+    }
+  ]
 }
