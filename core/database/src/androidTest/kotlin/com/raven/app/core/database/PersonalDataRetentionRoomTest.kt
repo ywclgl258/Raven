@@ -372,6 +372,21 @@ class PersonalDataRetentionRoomTest {
         assertEquals("", repo.topBooks(ReadingSessionKind.COMIC, since = 110).first().single().mediaTitle)
     }
 
+    @Test
+    fun rollback_emits_no_rows() = withDatabase { room ->
+        val dao = room.favoriteDao()
+        val favorite = FavoriteItem(SiteId.NHENTAI, "rolled-back", FavoriteKind.COMIC, "title", "", addedAt = 1)
+        val runner = RoomTransactionRunner(room)
+        val failure = runCatching {
+            runner {
+                dao.restoreFavorites(listOf(favorite))
+                error("abort before commit")
+            }
+        }
+        assertTrue(failure.isFailure)
+        assertTrue(dao.getAll().isEmpty())
+    }
+
     private fun withDatabase(block: suspend (RavenDatabase) -> Unit) = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val room = Room.inMemoryDatabaseBuilder(context, RavenDatabase::class.java).build()
