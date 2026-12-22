@@ -40,6 +40,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class NativeSiteExchangeTest {
@@ -543,7 +544,7 @@ class NativeSiteExchangeTest {
                 val probe = exchangeProbe(
                     sessions,
                     followRedirects = false,
-                    proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress(InetAddress.getLoopbackAddress(), proxy.port)),
+                    proxyProvider = { Proxy(Proxy.Type.HTTP, InetSocketAddress(InetAddress.getLoopbackAddress(), proxy.port)) },
                     dnsLookups = lookups,
                 )
                 val snapshot = runExchange(publicRead(server.port, "/page"), sessions, probe)
@@ -555,6 +556,42 @@ class NativeSiteExchangeTest {
                 )
                 assertEquals("the proxy owns the destination name", emptyList<String>(), lookups)
                 assertOldClientHops(probe, nativeHops = emptyList(), fallbackHops = listOf("GET /page"))
+            }
+        }
+    }
+
+    @Test
+    fun aProxyChangeOpensANewTunnelOnTheNativePath() {
+        assumeTrue("The native transport owns this hop", RustParsers.available)
+        ConnectProxy { "127.0.0.1" }.use { first ->
+            ConnectProxy { "127.0.0.1" }.use { second ->
+                ControlledTls.server().use { server ->
+                    server.start()
+                    server.enqueue(MockResponse().setResponseCode(200).setBody("first-proxy"))
+                    server.enqueue(MockResponse().setResponseCode(200).setBody("second-proxy"))
+                    var current = Proxy(
+                        Proxy.Type.HTTP,
+                        InetSocketAddress(InetAddress.getLoopbackAddress(), first.port),
+                    )
+                    val probe = exchangeProbe(sessions, followRedirects = false, proxyProvider = { current })
+                    val one = runExchange(publicRead(server.port, "/one"), sessions, probe)
+                    assertEquals("first-proxy", one.body)
+                    assertEquals(listOf(ControlledTls.HOST + ":" + server.port), first.connects())
+                    // A proxy change drops the pooled tunnel, so the next read opens a new one.
+                    NativePublicHttp.evictIdle()
+                    current = Proxy(
+                        Proxy.Type.HTTP,
+                        InetSocketAddress(InetAddress.getLoopbackAddress(), second.port),
+                    )
+                    val two = runExchange(publicRead(server.port, "/two"), sessions, probe)
+                    assertEquals("second-proxy", two.body)
+                    assertEquals(
+                        "the old tunnel must not be reused",
+                        listOf(ControlledTls.HOST + ":" + server.port),
+                        first.connects(),
+                    )
+                    assertEquals(listOf(ControlledTls.HOST + ":" + server.port), second.connects())
+                }
             }
         }
     }

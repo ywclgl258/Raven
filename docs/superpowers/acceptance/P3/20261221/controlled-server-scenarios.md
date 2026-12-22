@@ -27,13 +27,19 @@ Rust 的信任根在进程内只初始化一次，因此桌面回归里所有受
 | 跨主机跳转 | 302 → `https://next.exchange.example:<port>/next` → 200 | 第二跳重新解析代理与 DNS，换主机后仍走原生读；旧客户端 0 次命中 |
 | 连接池代次 | 网络变更触发 `evictIdle` | 原生连接池按代次隔离，旧代次客户端被丢弃，下一次读取重建 TLS 会话 |
 | 拷贝直连跳转隔离 | 终止拦截器返回 302 | 跳到许可表之外时请求以「拷贝直连不允许跳转至其他站点」失败，且外部主机从未被请求（`CopyDirectRouteGuardTest`） |
-| 重试语义 | 连接级失败 | 仅在未收到响应头、请求允许重试且走直连路由时重试一次；已开始正文的读取与代理隧道失败都不重放（Rust `only_a_connection_failure_may_be_retried_once`） |
-| 代理路由 | 本地 CONNECT 代理转发到受控 TLS 服务端 | 原生读经代理取数，代理收到 `CONNECT 目标:端口`，目标域名不在本地解析（本地 DNS 查询为空），旧客户端在原生模式下 0 次命中 || 证书校验 | 服务端使用不受信任的 CA | 握手被拒绝，原生读把失败报成 `SSLException`，宿主据此归类为 TLS 错误而不是普通网络故障；两种引擎表现一致（`anUntrustedCertificateIsRejectedAsATlsFailure`） || 直连网络选择 | 候选网络能力 | 只有已验证、非 VPN、有互联网能力的网络可以承载直连，顺序为以太网 → Wi-Fi → 移动网络（`onlyAValidatedNonVpnNetworkMayCarryTheDirectRoute`） |
-| 直连代次失效 | 直连网络切换或开关关闭 | 旧直连客户端立即以「拷贝直连网络已切换」失败，不再触达网络（`aSwitchedDirectNetworkStopsItsOwnRequestsWithoutTouchingTheNetwork`） || 缓存协商 | 条件请求 `If-None-Match`、带缓存头的 200、可缓存读 | 条件请求由原生读承接并原样返回 `ETag` 与 `Cache-Control`（304 无正文，旧客户端 0 次命中）；可缓存的读仍由 OkHttp 缓存处理，完全不进入原生读（该用例 op 811 无增长） |
-| 解压后上限 | gzip 高压缩比正文（64KB 零字节压缩成 96 字节），读取上限 1KB | 原生读先解压再按上限判定，超出即以长度不匹配失败（op 814），高压缩比正文不会撑爆内存 || 流式上限 | 分块传输 32MB 正文，读取上限 128KB | 原生读在超过上限时立刻停止并以长度不匹配失败（op 814），整份正文从未送达（服务端观测到的送达字节远小于总量） || 跳转安全 | 跨域跳转、HTTP 降级、跳转死循环、跳转中途出现会话 | 跨域跳转不带任何凭据头；HTTP 降级不跟随；21 跳后以 `ProtocolException` 停止；中途出现会话时该跳交回受守卫客户端（`aCrossHostHopCarriesNoCredentialHeaders`、`aRedirectToPlainHttpIsNotFollowed`、`aRedirectLoopStopsAtTheHopLimit`、`aSessionThatAppearsMidCallReturnsThatHopToTheGuardedClient`） |
+| 重试语义 | 连接级失败 | 仅在未收到响应头、请求允许重试且走直连路由时重试一次；已开始正文的读取与代理隧道失败都不重放（Rust `the_retry_loop_attempts_once_more_for_a_connection_failure_only`） |
+| 代理路由 | 本地 CONNECT 代理转发到受控 TLS 服务端 | 原生读经代理取数，代理收到 `CONNECT 目标:端口`，目标域名不在本地解析（本地 DNS 查询为空），旧客户端在原生模式下 0 次命中 |
+| 代理变更 | 两个本地 CONNECT 代理先后接管 | 原生路径下切换代理会丢弃旧隧道，下一次读取在新的代理上建隧道，旧代理不再被复用（`aProxyChangeOpensANewTunnelOnTheNativePath`，仅在原生引擎下验证） |
+| 证书校验 | 服务端使用不受信任的 CA | 握手被拒绝，原生读把失败报成 `SSLException`，宿主据此归类为 TLS 错误而不是普通网络故障；两种引擎表现一致（`anUntrustedCertificateIsRejectedAsATlsFailure`） |
+| 直连网络选择 | 候选网络能力 | 只有已验证、非 VPN、有互联网能力的网络可以承载直连，顺序为以太网 → Wi-Fi → 移动网络（`onlyAValidatedNonVpnNetworkMayCarryTheDirectRoute`） |
+| 直连代次失效 | 直连网络切换或开关关闭 | 旧直连客户端立即以「拷贝直连网络已切换」失败，不再触达网络（`aSwitchedDirectNetworkStopsItsOwnRequestsWithoutTouchingTheNetwork`） |
+| 缓存协商 | 条件请求 `If-None-Match`、带缓存头的 200、可缓存读 | 条件请求由原生读承接并原样返回 `ETag` 与 `Cache-Control`（304 无正文，旧客户端 0 次命中）；可缓存的读仍由 OkHttp 缓存处理，完全不进入原生读（该用例 op 811 无增长） |
+| 解压后上限 | gzip 高压缩比正文（64KB 零字节压缩成 96 字节），读取上限 1KB | 原生读先解压再按上限判定，超出即以长度不匹配失败（op 814），高压缩比正文不会撑爆内存 |
+| 流式上限 | 分块传输 32MB 正文，读取上限 128KB | 原生读在超过上限时立刻停止并以长度不匹配失败（op 814），整份正文从未送达（服务端观测到的送达字节远小于总量） |
+| 跳转安全 | 跨域跳转、HTTP 降级、跳转死循环、跳转中途出现会话 | 跨域跳转不带任何凭据头；HTTP 降级不跟随；21 跳后以 `ProtocolException` 停止；中途出现会话时该跳交回受守卫客户端（`aCrossHostHopCarriesNoCredentialHeaders`、`aRedirectToPlainHttpIsNotFollowed`、`aRedirectLoopStopsAtTheHopLimit`、`aSessionThatAppearsMidCallReturnsThatHopToTheGuardedClient`） |
 | 路由代次 | 解析 DNS 期间发生网络变更 | 旧代次的路由快照被 Rust 拒绝，回到 OkHttp 重新解析（Rust `a_route_from_an_older_generation_is_rejected`） |
-| 重试次数 | 注入确定性的发送结果 | 连接级失败最多尝试 2 次；已开始正文的读取与证书校验失败只尝试 1 次（Rust `the_retry_loop_attempts_once_more_for_a_connection_failure_only`、`a_certificate_failure_is_never_treated_asARetryableConnection`） || 连接复用与代次 | keep-alive TLS 服务端计数连接 | 连续两次读取只建立 1 条连接；`evictIdle` 后下一次读取新建连接（原生 2 条，OkHttp 回退仍复用旧连接） |
-| 并发读取 | 同一主机两个并发原生读 | 两个响应各自完整，不串；服务端收到 2 次请求 |
+| 重试次数 | 注入确定性的发送结果 | 连接级失败最多尝试 2 次；已开始正文的读取与证书校验失败只尝试 1 次（Rust `the_retry_loop_attempts_once_more_for_a_connection_failure_only`、`a_certificate_failure_is_never_a_retryable_connection`） |
+| 连接复用与代次 | keep-alive TLS 服务端计数连接 | 连续两次读取只建立 1 条连接；`evictIdle` 后下一次读取新建连接（原生 2 条，OkHttp 回退仍复用旧连接） |
 | 未迁种类捕获 | 200 正常响应 | IMAGE / MEDIA / Range / POST / 签名源 / 账号 epoch / 隔离会话 / 凭据头 / 可缓存读 / 已存会话 共 10 组全部命中旧客户端网络层；其中凭据头、可缓存读、已存会话虽带原生标记，仍在进入原生包之前被宿主守卫拦下 |
 
 原生归因（`core/network/build/native-tests/result.txt`）：`ran=150 failed=0`，op 811 成功 3 次、op 813 超时 1 次、op 815 网络失败 2 次；`unmigratedKindsAreCaughtByTheOldClient` 的原生读计数为 0。

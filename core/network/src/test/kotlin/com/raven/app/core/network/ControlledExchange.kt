@@ -119,7 +119,7 @@ internal fun exchangeProbe(
     callTimeoutMs: Long = 0L,
     hasCache: Boolean = false,
     blockOldClient: Boolean = RustParsers.available,
-    proxy: Proxy? = null,
+    proxyProvider: () -> Proxy? = { null },
     dnsLookups: MutableList<String>? = null,
 ): ExchangeProbe {
     val dns = Ipv4FirstDns(
@@ -129,6 +129,7 @@ internal fun exchangeProbe(
         },
     )
     val selector = SystemProxySelector {
+        val proxy = proxyProvider()
         if (proxy == null) {
             null
         } else {
