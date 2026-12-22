@@ -7,8 +7,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.raven.app.core.database.NativeSqliteConnection
 import com.raven.app.core.database.entity.BackupRestoreJournalEntity
 import com.raven.app.core.database.entity.BlockedTermEntity
+import com.raven.app.core.database.entity.LocalMediaMetadataEntity
 import com.raven.app.core.database.entity.PlaybackPreferencesEntity
+import com.raven.app.core.database.entity.ReaderPreferencesEntity
 import com.raven.app.core.database.entity.TagTranslationEntity
+import com.raven.app.core.database.converter.RavenReadingTypeConverters
+import com.raven.app.core.database.converter.RavenTypeConverters
 import com.raven.app.core.database.RavenDatabase
 import com.raven.app.core.database.RoomTransactionRunner
 import com.raven.app.core.database.RustCommitNotifier
@@ -21,11 +25,13 @@ import com.raven.app.core.database.repository.FeedEventRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.LikeRepository
 import com.raven.app.core.database.repository.MediaAuthorOverrideRepository
+import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.MediaTagOverrideRepository
 import com.raven.app.core.database.repository.NovelAnnotationRepository
 import com.raven.app.core.database.repository.NovelPreferencesRepository
 import com.raven.app.core.database.repository.ReadingSessionRepository
 import com.raven.app.core.database.repository.SearchHistoryRepository
+import com.raven.app.core.database.repository.saveSavedSearch
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.database.repository.followSeries
 import com.raven.app.core.database.repository.ShelfDaos
@@ -48,7 +54,14 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.NovelAnnotation
 import com.raven.app.core.model.PageBookmark
+import com.raven.app.core.model.ReaderFit
+import com.raven.app.core.model.ReaderMode
+import com.raven.app.core.model.AdvancedSearchFilters
+import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.ReaderStartPosition
 import com.raven.app.core.model.ReadingProgress
+import com.raven.app.core.model.SavedSearch
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.StorageLocation
 import com.raven.app.core.model.SeriesSkipRule
@@ -328,6 +341,11 @@ class RoomRustWriteComparisonAndroidTest {
             positionMs = 500,
             durationMs = 1_000,
             updatedAt = 2,
+        )
+        val savedFiltersJson = RavenTypeConverters().fromAdvancedSearchFilters(AdvancedSearchFilters())
+        val savedSiteIdsJson = RavenTypeConverters().fromStringList(listOf("nhentai"))
+        val inboxJson = RavenTypeConverters().fromMediaItem(
+            MediaItem(SiteId.NHENTAI, "new-fav", "https://example.invalid/new", MediaKind.COMIC, "New Orbit"),
         )
         var createdFolderId = ""
         val newReading = ReadingProgress(
@@ -630,6 +648,74 @@ class RoomRustWriteComparisonAndroidTest {
                             updatedAt = 77L,
                         ),
                     )
+                    room.localMediaMetadataDao().upsert(
+                        LocalMediaMetadataEntity(
+                            localId = "local-1",
+                            title = "Local Title",
+                            author = "Local Author",
+                            series = "Local Series",
+                            language = "zh",
+                            tags = null,
+                            customCoverPage = 3,
+                            updatedAt = 81L,
+                        ),
+                    )
+                    room.readerPreferencesDao().upsert(
+                        ReaderPreferencesEntity(
+                            siteId = "nhentai",
+                            mediaId = "new-r",
+                            mode = ReaderMode.LTR,
+                            fit = ReaderFit.ORIGINAL,
+                            startPosition = ReaderStartPosition.FIRST,
+                            cropPercent = 5,
+                            combineCover = true,
+                            preferOriginalImages = true,
+                            volumeKeyPaging = false,
+                            reverseVolumeKeys = true,
+                            keepScreenOn = true,
+                            brightnessPercent = 70,
+                            colorFilter = "SEPIA",
+                            colorFilterIntensity = 60,
+                            autoTrimMargins = true,
+                            autoScrollSpeedDp = 90,
+                            spreadPageOffset = 2,
+                            spreadSoloWidePages = false,
+                            spreadPageShift = 3,
+                            tapZonePreset = "CLASSIC",
+                            stripPageGapDp = 4,
+                            smartEdgeBackground = true,
+                            autoWebtoonDetect = false,
+                            backgroundPalette = "OBSIDIAN",
+                            pageAnimation = "SLIDE",
+                            tapZoneActions = null,
+                        ),
+                    )
+                    MediaTagCacheRepository(room.mediaTagCacheDao(), tx, clock = { 83L })
+                        .upsertTags(SiteId.NHENTAI, "new-fav", listOf(TagRef("elf", "精灵")))
+                    subscriptions.upsertInboxItems(
+                        listOf(
+                            UpdateInboxItem(
+                                id = "in-1",
+                                sourceKind = InboxSourceKind.SAVED_SEARCH,
+                                sourceId = "ss-1",
+                                sourceLabel = "Saved One",
+                                item = MediaItem(SiteId.NHENTAI, "new-fav", "https://example.invalid/new", MediaKind.COMIC, "New Orbit"),
+                                discoveredAt = 87L,
+                            ),
+                        ),
+                    )
+                    subscriptions.saveSavedSearch(
+                        SavedSearch(
+                            id = "ss-1",
+                            name = "Saved One",
+                            query = " orbit ",
+                            scope = SearchScope.ALL,
+                            siteIds = listOf(SiteId.NHENTAI),
+                            sort = FeedSort.NEWEST,
+                            language = ComicLanguage.ALL,
+                            createdAt = 85L,
+                        ),
+                    )
                 } finally {
                     room.close()
                 }
@@ -849,6 +935,51 @@ class RoomRustWriteComparisonAndroidTest {
                         listOf("", "elf", "BUILTIN", "精灵", "intro text", 77L),
                     ),
                 )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO local_media_metadata (local_id, title, author, series, language, tags_json, custom_cover_page, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                        listOf("local-1", "Local Title", "Local Author", "Local Series", "zh", null, 3L, 81L),
+                    ),
+                )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO reader_preferences (site_id, media_id, mode, fit, start_position, crop_percent, combine_cover, prefer_original_images, volume_key_paging, reverse_volume_keys, keep_screen_on, brightness_percent, color_filter, color_filter_intensity, auto_trim_margins, auto_scroll_speed_dp, spread_page_offset, spread_solo_wide_pages, spread_page_shift, tap_zone_preset, strip_page_gap_dp, smart_edge_background, auto_webtoon_detect, background_palette, page_animation, tap_zone_actions) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
+                        listOf(
+                            "nhentai", "new-r", "LTR", "ORIGINAL", "FIRST", 5L, 1L, 1L, 0L, 1L, 1L, 70L,
+                            "SEPIA", 60L, 1L, 90L, 2L, 0L, 3L, "CLASSIC", 4L, 1L, 0L, "OBSIDIAN", "SLIDE", null,
+                        ),
+                    ),
+                )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO media_tag_cache (site_id, media_id, tags_json, authors_json, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                        listOf(
+                            "nhentai", "new-fav",
+                            "[{\"slug\":\"elf\",\"label\":\"精灵\",\"namespace\":\"\",\"url\":\"\",\"count\":null}]",
+                            "[]", 83L,
+                        ),
+                    ),
+                )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO update_inbox (id, source_kind, source_id, source_label, site_id, media_id, item_json, discovered_at, is_read) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                        listOf("in-1", "SAVED_SEARCH", "ss-1", "Saved One", "nhentai", "new-fav", inboxJson, 87L, 0L),
+                    ),
+                )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO saved_searches (id, name, query, scope, site_ids, media_kind, sort, language, filters, created_at, last_checked_at, baseline_site_ids) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                        listOf(
+                            "ss-1", "Saved One", "orbit", "ALL", savedSiteIdsJson, null, "NEWEST", "ALL",
+                            savedFiltersJson, 85L, null, "[]",
+                        ),
+                    ),
+                )
                 assertTrue(
                     rust.takeCommittedChanges().containsAll(
                         listOf(
@@ -862,6 +993,8 @@ class RoomRustWriteComparisonAndroidTest {
                             "novel_annotations", "download_items", "playback_preferences",
                             "tag_subscriptions", "series_follows",
                             "inbox_dismissed", "blocked_terms", "backup_restore_journal", "tag_translations",
+                            "local_media_metadata", "reader_preferences", "media_tag_cache",
+                            "update_inbox", "saved_searches",
                         ),
                     ),
                 )
@@ -1023,6 +1156,44 @@ class RoomRustWriteComparisonAndroidTest {
                     assertEquals(
                         listOf("str:", "str:elf", "str:BUILTIN", "str:精灵", "str:intro text", "int:77"),
                         roomState.getValue("tag_translations").single(),
+                    )
+                    assertEquals(
+                        listOf(
+                            "str:local-1", "str:Local Title", "str:Local Author", "str:Local Series",
+                            "str:zh", "null", "int:3", "int:81",
+                        ),
+                        roomState.getValue("local_media_metadata").single(),
+                    )
+                    assertEquals(
+                        listOf(
+                            "str:nhentai", "str:new-r", "str:LTR", "str:ORIGINAL", "str:FIRST", "int:5",
+                            "int:1", "int:1", "int:0", "int:1", "int:1", "int:70", "str:SEPIA", "int:60",
+                            "int:1", "int:90", "int:2", "int:0", "int:3", "str:CLASSIC", "int:4", "int:1",
+                            "int:0", "str:OBSIDIAN", "str:SLIDE", "null",
+                        ),
+                        roomState.getValue("reader_preferences").single(),
+                    )
+                    assertEquals(
+                        listOf(
+                            "str:nhentai", "str:new-fav",
+                            "str:[{\"slug\":\"elf\",\"label\":\"精灵\",\"namespace\":\"\",\"url\":\"\",\"count\":null}]",
+                            "str:[]", "int:83",
+                        ),
+                        roomState.getValue("media_tag_cache").single(),
+                    )
+                    assertEquals(
+                        listOf(
+                            "str:in-1", "str:SAVED_SEARCH", "str:ss-1", "str:Saved One",
+                            "str:nhentai", "str:new-fav", "str:$inboxJson", "int:87", "int:0",
+                        ),
+                        roomState.getValue("update_inbox").single(),
+                    )
+                    assertEquals(
+                        listOf(
+                            "str:ss-1", "str:Saved One", "str:orbit", "str:ALL", "str:$savedSiteIdsJson",
+                            "null", "str:NEWEST", "str:ALL", "str:$savedFiltersJson", "int:85", "null", "str:[]",
+                        ),
+                        roomState.getValue("saved_searches").single(),
                     )
 
                     val fts = "SELECT target_id FROM library_search_fts WHERE library_search_fts MATCH 'orbit' ORDER BY target_id"
