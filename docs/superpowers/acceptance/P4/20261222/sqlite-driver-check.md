@@ -70,3 +70,11 @@ cargo test --locked --features sqlite --lib sqlite_schema_tests -- --nocapture
 $env:ANDROID_NDK_HOME = "D:\androidsdk\ndk\28.2.13676358"
 cargo ndk -t arm64-v8a --platform 24 -- test --features sqlite --no-run
 ```
+
+## 6. 设备 SQLite 对照（2026-12-22）
+
+真机 `25079RPDCC`（API 37）新增 `PlatformSqliteProbeAndroidTest#platformSqliteReportsVersionAndMatchesBundledSemantics`，原始输出 `device-platform-sqlite-20261222.txt`：
+
+- Android 平台 SQLite：`sqlite_version() = 3.50.6`；bundled（rusqlite 0.44.0 / libsqlite3-sys 0.41.0）为 `3.55.0`。
+- 一致：`FTS4` 可用（`MATCH 'overlord'` → 1，`'berserk'` → 0）；默认 BINARY 排序 `'' < 'A' < 'a' < 'b' < '中' < '😀'`。
+- 默认不同：平台 `PRAGMA foreign_keys = 0`、`journal_mode = persist`（未开 WAL）；bundled 由连接层显式 `foreign_keys = ON`、文件库 `WAL`。设备上 `PRAGMA compile_options` 返回空（系统 SQLite 未暴露），bundled 的 FTS 编译选项已在 §1 记录。
