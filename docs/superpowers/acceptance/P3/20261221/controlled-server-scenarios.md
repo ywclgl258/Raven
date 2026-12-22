@@ -26,6 +26,8 @@ Rust 的信任根在进程内只初始化一次，因此桌面回归里所有受
 | 不同 Range 响应 | `bytes=0-3` → 206 + Content-Range；无 Range → 200 全量；`bytes=100-` → 416 | 三次均由旧客户端发出；带 Range 的请求不会进入原生读（op 811 不增长），无 Range 的对照请求才由原生读处理 |
 | 跨主机跳转 | 302 → `https://next.exchange.example:<port>/next` → 200 | 第二跳重新解析代理与 DNS，换主机后仍走原生读；旧客户端 0 次命中 |
 | 连接池代次 | 网络变更触发 `evictIdle` | 原生连接池按代次隔离，旧代次客户端被丢弃，下一次读取重建 TLS 会话 |
+| 连接复用与代次 | keep-alive TLS 服务端计数连接 | 连续两次读取只建立 1 条连接；`evictIdle` 后下一次读取新建连接（原生 2 条，OkHttp 回退仍复用旧连接） |
+| 并发读取 | 同一主机两个并发原生读 | 两个响应各自完整，不串；服务端收到 2 次请求 |
 | 未迁种类捕获 | 200 正常响应 | IMAGE / MEDIA / Range / POST / 签名源 / 账号 epoch / 隔离会话 / 凭据头 / 可缓存读 / 已存会话 共 10 组全部命中旧客户端网络层；其中凭据头、可缓存读、已存会话虽带原生标记，仍在进入原生包之前被宿主守卫拦下 |
 
 原生归因（`core/network/build/native-tests/result.txt`）：`ran=150 failed=0`，op 811 成功 3 次、op 813 超时 1 次、op 815 网络失败 2 次；`unmigratedKindsAreCaughtByTheOldClient` 的原生读计数为 0。

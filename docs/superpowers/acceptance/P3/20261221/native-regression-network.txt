@@ -1,4 +1,4 @@
-ran=151 skipped=0 ignored=0 failed=0
+ran=155 skipped=0 ignored=0 failed=0
 op=13 cleanTests=78 returned=90 missing=0 rejected=0
 op=40 cleanTests=5 returned=6431 missing=0 rejected=0
 op=41 cleanTests=26 returned=88 missing=0 rejected=0
@@ -17,11 +17,11 @@ op=609 cleanTests=1 returned=1 missing=0 rejected=0
 op=610 cleanTests=20 returned=1001 missing=0 rejected=0
 op=611 cleanTests=3 returned=483 missing=0 rejected=0
 op=612 cleanTests=9 returned=24 missing=0 rejected=0
-op=801 cleanTests=37 returned=158 missing=3 rejected=0
+op=801 cleanTests=39 returned=163 missing=3 rejected=0
 op=802 cleanTests=19 returned=58 missing=8 rejected=0
 op=807 cleanTests=0 returned=0 missing=6 rejected=0
 op=809 cleanTests=0 returned=0 missing=2 rejected=0
-op=811 cleanTests=4 returned=6 missing=3 rejected=0
+op=811 cleanTests=6 returned=11 missing=3 rejected=0
 op=813 cleanTests=0 returned=0 missing=1 rejected=0
 op=815 cleanTests=0 returned=0 missing=2 rejected=0
 source=miss|801|com.raven.app.core.network.NativeSiteExchangeTest#callbackExceptionsAreNotReplacedOrRetried count=3
@@ -313,9 +313,11 @@ source=ok|801|com.raven.app.core.network.AccountSaveReadbackTest#switchingAfterR
 source=ok|801|com.raven.app.core.network.AccountSaveReadbackTest#switchingWhileQueuedForPostIsRejectedByTheNativeClientBeforeSending count=2
 source=ok|801|com.raven.app.core.network.AccountSaveReadbackTest#timedOutAfterCommitNeedsOnlyAReadAndCannotReplayTheConfirmation count=4
 source=ok|801|com.raven.app.core.network.AccountSaveReadbackTest#trafficCounterCatchesTwoSeparatelyBuiltPostsEvenWithASingleExchangeGuard count=2
+source=ok|801|com.raven.app.core.network.NativeSiteExchangeTest#concurrentNativeReadsKeepTheirOwnResponses count=2
 source=ok|801|com.raven.app.core.network.NativeSiteExchangeTest#delayedFirstByteTimesOutWithoutReplay count=1
 source=ok|801|com.raven.app.core.network.NativeSiteExchangeTest#followedRedirectKeepsEveryHopOnTheNativePath count=1
 source=ok|801|com.raven.app.core.network.NativeSiteExchangeTest#nativePublicReadOwnsTheRedirectResponseWithoutFollowingIt count=1
+source=ok|801|com.raven.app.core.network.NativeSiteExchangeTest#nativeReadsReuseOneConnectionUntilTheNetworkGenerationChanges count=3
 source=ok|801|com.raven.app.core.network.NativeSiteExchangeTest#onlyAnonymousPublicReadsReceiveANativeTransportBudget count=8
 source=ok|801|com.raven.app.core.network.NativeSiteExchangeTest#rangeResponsesStayWithTheOldClient count=3
 source=ok|801|com.raven.app.core.network.NativeSiteExchangeTest#redirectedHopReevaluatesTheRouteForTheNewHost count=1
@@ -362,7 +364,9 @@ source=ok|802|com.raven.app.core.network.SiteHttpClientTest#maps HTTP status cod
 source=ok|802|com.raven.app.core.network.SiteHttpClientTest#the API response body obeys a per-request byte budget count=1
 source=ok|802|com.raven.app.core.network.SiteImageTransportUnwrapTest#image client uses the media host hook and preserves responses the hook declines count=2
 source=ok|802|com.raven.app.core.network.SiteResponseCancellationTest#redirectDocumentDoesNotConsumeTheMediaProbeBudgetButPartialPayloadsStillDo count=1
+source=ok|811|com.raven.app.core.network.NativeSiteExchangeTest#concurrentNativeReadsKeepTheirOwnResponses count=2
 source=ok|811|com.raven.app.core.network.NativeSiteExchangeTest#followedRedirectKeepsEveryHopOnTheNativePath count=2
 source=ok|811|com.raven.app.core.network.NativeSiteExchangeTest#nativePublicReadOwnsTheRedirectResponseWithoutFollowingIt count=1
+source=ok|811|com.raven.app.core.network.NativeSiteExchangeTest#nativeReadsReuseOneConnectionUntilTheNetworkGenerationChanges count=3
 source=ok|811|com.raven.app.core.network.NativeSiteExchangeTest#rangeResponsesStayWithTheOldClient count=1
 source=ok|811|com.raven.app.core.network.NativeSiteExchangeTest#redirectedHopReevaluatesTheRouteForTheNewHost count=2

@@ -17,6 +17,10 @@ import java.net.UnknownHostException
 import java.security.cert.CertificateException
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
 import okhttp3.Request
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -266,6 +270,44 @@ class NativeSiteExchangeTest {
                 nativeHops = emptyList(),
                 fallbackHops = listOf("GET /start", "GET /next"),
             )
+        }
+    }
+
+    @Test
+    fun nativeReadsReuseOneConnectionUntilTheNetworkGenerationChanges() {
+        CountingTlsServer().use { server ->
+            val probe = exchangeProbe(sessions, followRedirects = false)
+            val first = runExchange(publicRead(server.port, "/page"), sessions, probe)
+            assertEquals("payload", first.body)
+            val second = runExchange(publicRead(server.port, "/page"), sessions, probe)
+            assertEquals("payload", second.body)
+            assertEquals("two reads must share one connection", 1, server.acceptedCount())
+            assertEquals(2, server.requestCount())
+
+            // A network change drops the pooled client, so the next read opens a new connection.
+            NativePublicHttp.evictIdle()
+            val third = runExchange(publicRead(server.port, "/page"), sessions, probe)
+            assertEquals("payload", third.body)
+            assertEquals(
+                "the evicted generation must not reuse the old connection",
+                if (RustParsers.available) 2 else 1,
+                server.acceptedCount(),
+            )
+            assertEquals(3, server.requestCount())
+        }
+    }
+
+    @Test
+    fun concurrentNativeReadsKeepTheirOwnResponses() {
+        CountingTlsServer(mapOf("/alpha" to "first", "/beta" to "second")).use { server ->
+            val probe = exchangeProbe(sessions, followRedirects = false)
+            val results = runBlocking {
+                listOf("/alpha", "/beta").map { path ->
+                    async(Dispatchers.IO) { runExchange(publicRead(server.port, path), sessions, probe) }
+                }.awaitAll()
+            }
+            assertEquals(listOf("first", "second"), results.map { it.body })
+            assertEquals(2, server.requestCount())
         }
     }
 

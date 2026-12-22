@@ -213,3 +213,87 @@ internal class AbortiveTlsServer : Closeable {
         worker.join(1_000L)
     }
 }
+
+/** TLS server that keeps connections alive and counts how many sockets were accepted. */
+internal class CountingTlsServer(private val bodies: Map<String, String> = mapOf("/page" to "payload")) : Closeable {
+    private val socket: SSLServerSocket = ControlledTls.serverSocket()
+    private val accepted = AtomicInteger()
+    private val requests = CopyOnWriteArrayList<String>()
+    val errors: MutableList<String> = CopyOnWriteArrayList()
+
+    val port: Int get() = socket.localPort
+
+    private val worker = Thread(Runnable { serve() }, "controlled-counting-tls").apply {
+        isDaemon = true
+        start()
+    }
+
+    private fun serve() {
+        while (!socket.isClosed) {
+            val peer = try {
+                socket.accept() as SSLSocket
+            } catch (error: IOException) {
+                errors += error.javaClass.simpleName
+                null
+            } ?: continue
+            accepted.incrementAndGet()
+            Thread(Runnable { handle(peer) }, "controlled-counting-tls-conn").apply {
+                isDaemon = true
+                start()
+            }
+        }
+    }
+
+    private fun handle(peer: SSLSocket) {
+        try {
+            peer.soTimeout = 5_000
+            val input = peer.getInputStream()
+            val output = peer.getOutputStream()
+            val buffer = ByteArray(4096)
+            var pending = ""
+            while (true) {
+                var head: String
+                if (pending.contains("\r\n\r\n")) {
+                    head = pending.substringBefore("\r\n\r\n")
+                    pending = pending.substringAfter("\r\n\r\n")
+                } else {
+                    val builder = StringBuilder(pending)
+                    while (!builder.toString().contains("\r\n\r\n")) {
+                        val read = input.read(buffer)
+                        if (read < 0) return
+                        builder.append(String(buffer, 0, read, Charsets.UTF_8))
+                    }
+                    val all = builder.toString()
+                    head = all.substringBefore("\r\n\r\n")
+                    pending = all.substringAfter("\r\n\r\n")
+                }
+                val path = head.substringAfter(" ").substringBefore(" ")
+                requests += path
+                val payload = (bodies[path] ?: bodies.values.first()).toByteArray()
+                output.write(
+                    ("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: " +
+                        payload.size + "\r\n\r\n").toByteArray(),
+                )
+                output.write(payload)
+                output.flush()
+            }
+        } catch (error: IOException) {
+            errors += error.javaClass.simpleName
+        } finally {
+            try {
+                peer.close()
+            } catch (error: IOException) {
+                errors += error.javaClass.simpleName
+            }
+        }
+    }
+
+    fun acceptedCount(): Int = accepted.get()
+
+    fun requestCount(): Int = requests.size
+
+    override fun close() {
+        socket.close()
+        worker.join(1_000L)
+    }
+}
