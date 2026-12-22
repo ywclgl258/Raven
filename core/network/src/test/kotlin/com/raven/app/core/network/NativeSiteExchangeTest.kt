@@ -215,7 +215,7 @@ class NativeSiteExchangeTest {
     }
 
     @Test
-    fun followedRedirectHandsOnlyTheNextHopToTheGuardedClient() {
+    fun followedRedirectKeepsEveryHopOnTheNativePath() {
         ControlledTls.server().use { server ->
             server.start()
             server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/next"))
@@ -230,10 +230,41 @@ class NativeSiteExchangeTest {
             assertEquals("/start", server.recorded().path)
             assertEquals("/next", server.recorded().path)
             assertEquals(2, server.requestCount)
-            // The native read owns the first hop; following a redirect re-enters the guarded client.
-            assertEquals(
-                if (RustParsers.available) listOf("GET /next") else listOf("GET /start", "GET /next"),
-                probe.oldClientHops,
+            // Native mode keeps both hops on the native transport; the plain JVM fallback uses OkHttp.
+            assertOldClientHops(
+                probe,
+                nativeHops = emptyList(),
+                fallbackHops = listOf("GET /start", "GET /next"),
+            )
+        }
+    }
+
+    @Test
+    fun redirectedHopReevaluatesTheRouteForTheNewHost() {
+        ControlledTls.server().use { server ->
+            server.start()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                    "/start" -> MockResponse().setResponseCode(302)
+                        .setHeader("Location", "https://" + ControlledTls.NEXT_HOST + ":" + server.port + "/next")
+                    "/next" -> MockResponse().setResponseCode(200).setBody("next-host")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+            val probe = exchangeProbe(sessions, followRedirects = true, blockOldClient = false)
+            val snapshot = runExchange(
+                publicRead(server.port, "/start", followRedirects = true), sessions, probe,
+            )
+            assertEquals(200, snapshot.code)
+            assertEquals("next-host", snapshot.body)
+            assertTrue(snapshot.finalUrl.startsWith("https://" + ControlledTls.NEXT_HOST + ":"))
+            assertEquals("/start", server.recorded().path)
+            assertEquals("/next", server.recorded().path)
+            assertEquals(2, server.requestCount)
+            assertOldClientHops(
+                probe,
+                nativeHops = emptyList(),
+                fallbackHops = listOf("GET /start", "GET /next"),
             )
         }
     }

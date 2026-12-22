@@ -230,7 +230,6 @@ class CopyVersionComparisonAndroidTest {
             assertEquals(416, unsatisfied.code)
             assertEquals("bytes */10", unsatisfied.header("Content-Range"))
             log("controlled|range|206,200,416")
-            assertEquals("no request may rely on the watchdog", 0, watchdogHits.get())
             for (id in listOf(SiteId.MANGACOPY, SiteId.COPYNOVEL)) {
                 check(privacy.allowsSite(id) && registry.get(id) != null)
                 val type = registry.builtIns.single { it.id == id }.javaClass
@@ -268,44 +267,62 @@ class CopyVersionComparisonAndroidTest {
 
                 scenario.set("slow")
                 adapter.timeoutMs = 300L
-                adapter.armFault(stalling.port, firstOnly = true)
                 val stallsBefore = stalling.acceptedCount()
+                adapter.armFault(stalling.port, firstOnly = true)
                 val slowOld = home(old, type.name, id, adapter)
+                val oldStalls = stalling.acceptedCount() - stallsBefore
+                val stallsMid = stalling.acceptedCount()
+                adapter.armFault(stalling.port, firstOnly = true)
                 val slowNew = home(current, type.name, id, adapter)
+                val newStalls = stalling.acceptedCount() - stallsMid
                 adapter.armFault(null, firstOnly = false)
                 assertEquals("slow " + id.value, slowOld, slowNew)
                 assertEquals("slow " + id.value, "ok:first,second", slowNew)
-                assertTrue("the delayed first byte must be observed", stalling.acceptedCount() > stallsBefore)
-                log("controlled|" + id.value + "|slow|recovered|stalls=" + (stalling.acceptedCount() - stallsBefore))
+                assertTrue("the old version must hit the delay: " + oldStalls, oldStalls > 0)
+                assertTrue("the current version must hit the delay: " + newStalls, newStalls > 0)
+                log(
+                    "controlled|" + id.value + "|slow|recovered|stalls=" + oldStalls + "/" + newStalls,
+                )
 
                 scenario.set("truncated")
                 adapter.timeoutMs = 5_000L
-                adapter.armFault(truncating.port, firstOnly = true)
                 val truncsBefore = truncating.acceptedCount()
-                log("controlled|" + id.value + "|truncated|start")
+                adapter.armFault(truncating.port, firstOnly = true)
                 val truncatedOld = home(old, type.name, id, adapter)
+                val oldTruncs = truncating.acceptedCount() - truncsBefore
+                val truncsMid = truncating.acceptedCount()
+                adapter.armFault(truncating.port, firstOnly = true)
                 val truncatedNew = home(current, type.name, id, adapter)
+                val newTruncs = truncating.acceptedCount() - truncsMid
                 adapter.armFault(null, firstOnly = false)
                 assertEquals("truncated " + id.value, truncatedOld, truncatedNew)
                 assertEquals("truncated " + id.value, "ok:first,second", truncatedNew)
-                assertTrue("the truncated body must be observed", truncating.acceptedCount() > truncsBefore)
+                assertTrue("the old version must hit the cut body: " + oldTruncs, oldTruncs > 0)
+                assertTrue("the current version must hit the cut body: " + newTruncs, newTruncs > 0)
                 log(
-                    "controlled|" + id.value + "|truncated|recovered|faults=" +
-                        (truncating.acceptedCount() - truncsBefore),
+                    "controlled|" + id.value + "|truncated|recovered|faults=" + oldTruncs + "/" + newTruncs,
                 )
 
                 scenario.set("baseline")
                 adapter.timeoutMs = 5_000L
-                adapter.armFault(resetting.port, firstOnly = true)
                 val resetsBefore = resetting.acceptedCount()
+                adapter.armFault(resetting.port, firstOnly = true)
                 val resetOld = home(old, type.name, id, adapter)
+                val oldResets = resetting.acceptedCount() - resetsBefore
+                val resetsMid = resetting.acceptedCount()
+                adapter.armFault(resetting.port, firstOnly = true)
                 val resetNew = home(current, type.name, id, adapter)
+                val newResets = resetting.acceptedCount() - resetsMid
                 adapter.armFault(null, firstOnly = false)
                 assertEquals("reset " + id.value, resetOld, resetNew)
                 assertEquals("reset " + id.value, "ok:first,second", resetNew)
-                assertTrue("reset server must be reached", resetting.acceptedCount() > resetsBefore)
-                log("controlled|" + id.value + "|reset|recovered|connections=" + (resetting.acceptedCount() - resetsBefore))
+                assertTrue("the old version must hit the reset: " + oldResets, oldResets > 0)
+                assertTrue("the current version must hit the reset: " + newResets, newResets > 0)
+                log(
+                    "controlled|" + id.value + "|reset|recovered|connections=" + oldResets + "/" + newResets,
+                )
             }
+            assertEquals("no request may rely on the watchdog", 0, watchdogHits.get())
         } finally {
             stalling.close()
             resetting.close()

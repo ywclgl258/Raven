@@ -2,12 +2,14 @@ package com.raven.app.core.network
 
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.sitespi.RequestSessionScope
+import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.IOException
 import java.net.InetSocketAddress
+import java.net.ProtocolException
 import java.net.Proxy
 import java.nio.ByteBuffer
 import java.security.cert.CertificateEncodingException
@@ -55,21 +57,56 @@ internal class PublicHttpTransport(
             chain.cookieJar.loadForRequest(request.url).isNotEmpty()
         ) return chain.proceed(request)
 
+        val call = chain.call()
+        var current = request
+        var redirects = 0
+        while (true) {
+            // Every hop re-reads the system proxy and DNS: a redirect can change the route.
+            val packet = packet(chain, current, policy, native) ?: return chain.proceed(current)
+            val response = NativePublicHttp(base, call).read(packet, current) ?: return chain.proceed(current)
+            val cookies = Cookie.parseAll(current.url, response.headers)
+            if (cookies.isNotEmpty()) chain.cookieJar.saveFromResponse(current.url, cookies)
+            if (!policy.followRedirects || !response.isRedirect) return response
+            val next = response.header("Location")?.let(current.url::resolve) ?: return response
+            if (!next.isHttps || next.username.isNotEmpty() || next.password.isNotEmpty()) return response
+            redirects++
+            if (redirects > MAX_REDIRECTS) {
+                response.close()
+                throw ProtocolException("Too many follow-up requests: " + redirects)
+            }
+            val followUp = current.newBuilder().url(next).build()
+            // A cookie set by this hop or a host guard change returns the request to OkHttp.
+            if (!followUp.isPublicRead() || chain.cookieJar.loadForRequest(next).isNotEmpty()) {
+                response.close()
+                return chain.proceed(followUp)
+            }
+            response.close()
+            current = followUp
+        }
+    }
+
+    /** Builds one native hop packet after re-evaluating the system proxy and DNS addresses. */
+    private fun packet(
+        chain: Interceptor.Chain,
+        request: Request,
+        policy: SiteHttpRequest,
+        native: NativePublicRead,
+    ): ByteArray? {
         // PAC and system proxy errors propagate. A selected proxy never falls back to direct.
-        val route = base.proxySelector.select(request.url.toUri()).singleOrNull() ?: return chain.proceed(request)
+        val route = base.proxySelector.select(request.url.toUri()).singleOrNull() ?: return null
         val endpoint = when (route.type()) {
             Proxy.Type.DIRECT -> ""
             Proxy.Type.HTTP -> {
-                val proxy = route.address() as? InetSocketAddress ?: return chain.proceed(request)
+                val proxy = route.address() as? InetSocketAddress ?: return null
                 val address = proxy.address ?: base.dns.lookup(proxy.hostString).firstOrNull()
                     ?: throw IOException("System proxy address unavailable")
                 val ip = address.hostAddress ?: throw IOException("Missing proxy address")
-                if (':' in ip) "[$ip]:${proxy.port}" else "$ip:${proxy.port}"
+                if (':' in ip) "[" + ip + "]:" + proxy.port else ip + ":" + proxy.port
             }
-            else -> return chain.proceed(request)
+            else -> return null
         }
         val addresses = if (endpoint.isEmpty()) base.dns.lookup(request.url.host) else emptyList()
-        val packet = RustParsers.encodePacket {
+        return RustParsers.encodePacket {
             text(request.url.toString())
             text(request.method)
             int(chain.connectTimeoutMillis())
@@ -81,22 +118,12 @@ internal class PublicHttpTransport(
             addresses.forEach { text(requireNotNull(it.hostAddress)) }
             int(request.headers.size)
             request.headers.forEach { (name, value) -> text(name); text(value) }
-        } ?: return chain.proceed(request)
-
-        val exchange = NativePublicHttp(base, chain.call())
-        val response = exchange.read(packet, request) ?: return chain.proceed(request)
-        val cookies = Cookie.parseAll(request.url, response.headers)
-        if (cookies.isNotEmpty()) chain.cookieJar.saveFromResponse(request.url, cookies)
-        if (!policy.followRedirects || !response.isRedirect) return response
-        val next = response.header("Location")?.let(request.url::resolve) ?: return response
-        if (!next.isHttps || next.username.isNotEmpty() || next.password.isNotEmpty()) return response
-        // A redirect can change the account scope and proxy. Only the next hop is dispatched.
-        response.close()
-        return chain.proceed(request.newBuilder().url(next).build())
+        }
     }
 
     private companion object {
         val publicKinds = setOf(SiteRequestKind.PAGE, SiteRequestKind.API, SiteRequestKind.PROBE)
+        const val MAX_REDIRECTS: Int = 20
     }
 }
 

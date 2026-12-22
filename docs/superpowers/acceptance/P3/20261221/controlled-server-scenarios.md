@@ -19,11 +19,13 @@ Rust 的信任根在进程内只初始化一次，因此桌面回归里所有受
 | 场景 | 服务端行为 | 期望与实际 |
 |---|---|---|
 | 跳转（不跟随） | 302 + Location | 原生读拿到 302 与 Location，不自行跟随；服务端只收到 1 次请求；旧客户端网络层 0 次命中（阻断器未触发） |
-| 跳转（跟随） | 302 → 200 | 第 1 跳由原生读发出，第 2 跳回到受守卫的 OkHttp 客户端（当前未迁）；服务端 2 次请求，旧客户端命中 `GET /next` |
+| 跳转（跟随） | 302 → 200 | 两跳都由原生读发出；服务端 2 次请求，旧客户端 0 次命中 |
 | 延迟首字节 | 头部延迟 1.5s，读超时 200ms | 抛出 `SocketTimeoutException`（原生归因 op 813 Timeout）；服务端只收到 1 次请求，无重放 |
 | 半截正文 | 声明 2048 字节、只发 1024 后断开 | 抛出 `IOException`（op 815 Network）；服务端 1 次请求，无重放 |
 | 重置连接 | TLS 握手后 SO_LINGER=0 关闭 | 抛出 `IOException`（op 815）；只建立 1 次连接，无重放 |
 | 不同 Range 响应 | `bytes=0-3` → 206 + Content-Range；无 Range → 200 全量；`bytes=100-` → 416 | 三次均由旧客户端发出；带 Range 的请求不会进入原生读（op 811 不增长），无 Range 的对照请求才由原生读处理 |
+| 跨主机跳转 | 302 → `https://next.exchange.example:<port>/next` → 200 | 第二跳重新解析代理与 DNS，换主机后仍走原生读；旧客户端 0 次命中 |
+| 连接池代次 | 网络变更触发 `evictIdle` | 原生连接池按代次隔离，旧代次客户端被丢弃，下一次读取重建 TLS 会话 |
 | 未迁种类捕获 | 200 正常响应 | IMAGE / MEDIA / Range / POST / 签名源 / 账号 epoch / 隔离会话 / 凭据头 / 可缓存读 / 已存会话 共 10 组全部命中旧客户端网络层；其中凭据头、可缓存读、已存会话虽带原生标记，仍在进入原生包之前被宿主守卫拦下 |
 
 原生归因（`core/network/build/native-tests/result.txt`）：`ran=150 failed=0`，op 811 成功 3 次、op 813 超时 1 次、op 815 网络失败 2 次；`unmigratedKindsAreCaughtByTheOldClient` 的原生读计数为 0。
@@ -43,6 +45,18 @@ Rust 的信任根在进程内只初始化一次，因此桌面回归里所有受
 
 - 设备上的原生 HTTPS 无法接入自签受控服务端：Rust 的信任根进程内只初始化一次，设备只有系统信任锚。因此「原生引擎 + 受控服务端」由桌面 `nativeRegression` 覆盖，设备侧原生路径仍以真实站点验证（`publicPageOpensANativeConnection`）。
 - 1.1.15 基础包在全部主机失败时会逐个镜像重试，因此故障只注入首个请求，其余请求走正常受控响应，避免分钟级耗时；失败类型另由单次直连探针断言为 `SiteException.Network`。
+
+## 本轮实现（P3 第二段：原生持有连接池与重定向）
+
+| 改动 | 文件 | 说明 |
+|---|---|---|
+| 原生连接池按网络代次隔离 | `rust/raven-parsers/src/network/https.rs` | `Route` 增加 `generation`；`evictV1`（网络/代理变更时由 `NetworkMonitor.invalidateRoute`、`RavenOkHttpPool.evictIdleConnections` 调用）推进代次并丢弃旧代次客户端，下一次读取重建 TLS 会话与 DNS 解析结果 |
+| 重定向逐跳由原生承担 | `core/network/.../PublicHttpTransport.kt` | 跟随跳转时每一跳重新读取系统代理与 DNS，再发一次原生读；仅当该跳出现 Cookie 或守卫不再满足匿名读条件时，才把这一跳交回 OkHttp。跳数上限 20，与 OkHttp 一致 |
+| 解压归属 | `rust/raven-parsers/src/network/https.rs` | `gzip_encoded_bodies_are_decoded_by_the_native_read`：gzip 正文由原生读解码后再交给 Kotlin，宿主不再二次解压 |
+| 代次单测 | `rust/raven-parsers/src/network/https.rs` | `eviction_drops_clients_from_older_network_generations_and_rebuilds_them` |
+| 跳转用例 | `core/network/src/test/.../NativeSiteExchangeTest.kt` | `followedRedirectKeepsEveryHopOnTheNativePath`、`redirectedHopReevaluatesTheRouteForTheNewHost` |
+
+原生归因变化：`followedRedirectKeepsEveryHopOnTheNativePath` 与 `redirectedHopReevaluatesTheRouteForTheNewHost` 的 op 811 计数均为 2（两跳都由原生读发出），桌面回归 `ran=151 failed=0`。
 
 ## 复现命令
 

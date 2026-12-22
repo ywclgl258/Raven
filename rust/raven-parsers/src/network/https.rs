@@ -26,6 +26,26 @@ const MAX_ROOTS: usize = 4 << 20;
 static RUNTIME: OnceLock<Result<Runtime, std::io::Error>> = OnceLock::new();
 static ROOTS: OnceLock<Vec<Certificate>> = OnceLock::new();
 static POOL: Mutex<VecDeque<(Route, Client)>> = Mutex::new(VecDeque::new());
+static GENERATION: OnceLock<Mutex<u64>> = OnceLock::new();
+
+fn generation() -> u64 {
+    let cell = GENERATION.get_or_init(|| Mutex::new(1));
+    *cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn next_generation() -> u64 {
+    let cell = GENERATION.get_or_init(|| Mutex::new(1));
+    let mut current = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    *current = current.wrapping_add(1);
+    *current
+}
+
+fn evict_older_generations() {
+    let current = generation();
+    if let Ok(mut pool) = POOL.lock() {
+        pool.retain(|(route, _)| route.generation == current);
+    }
+}
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 struct Route {
@@ -33,6 +53,7 @@ struct Route {
     proxy: Option<SocketAddr>,
     addresses: Vec<SocketAddr>,
     connect_ms: u64,
+    generation: u64,
 }
 
 struct Read {
@@ -131,6 +152,7 @@ fn parse(mut input: Reader<'_>) -> Option<Read> {
             proxy,
             addresses,
             connect_ms,
+            generation: 0,
         },
         read_ms,
         limit,
@@ -187,8 +209,12 @@ fn load_roots(env: &mut JNIEnv<'_>, bridge: &JObject<'_>) -> Option<&'static [Ce
 }
 
 fn client_for(route: &Route, roots: &[Certificate]) -> Result<Client, Failure> {
-    let mut pool = POOL.lock().map_err(|_| Failure::Setup)?;
-    if let Some(i) = pool.iter().position(|(key, _)| key == route) {
+    let route = Route {
+        generation: generation(),
+        ..route.clone()
+    };
+    let mut pool = POOL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(i) = pool.iter().position(|(key, _)| key == &route) {
         let item = pool.remove(i).ok_or(Failure::Setup)?;
         let client = item.1.clone();
         pool.push_front(item);
@@ -213,7 +239,7 @@ fn client_for(route: &Route, roots: &[Certificate]) -> Result<Client, Failure> {
         builder = builder.add_root_certificate(cert.clone());
     }
     let client = builder.build().map_err(|_| Failure::Setup)?;
-    pool.push_front((route.clone(), client.clone()));
+    pool.push_front((route, client.clone()));
     pool.truncate(24);
     Ok(client)
 }
@@ -322,9 +348,10 @@ pub extern "system" fn Java_com_raven_app_core_network_NativePublicHttp_evictV1(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) {
-    if let Ok(mut pool) = POOL.lock() {
-        pool.clear();
-    }
+    next_generation();
+    // Clients from older generations already built their TLS sessions against a previous
+    // DNS answer or proxy; dropping them lets the next read rebuild both.
+    evict_older_generations();
 }
 
 #[no_mangle]
@@ -454,6 +481,10 @@ mod tests {
     }
 
     fn local(response: &'static [u8]) -> Result<Response, Failure> {
+        local_with_limit(response, 8)
+    }
+
+    fn local_with_limit(response: &'static [u8], limit: usize) -> Result<Response, Failure> {
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = server.local_addr().unwrap();
         let remote = std::thread::spawn(move || {
@@ -467,6 +498,7 @@ mod tests {
         let result = runtime.block_on(async {
             let mut read =
                 parse(Reader(&request("https://example.org/", "GET", "Accept"))).unwrap();
+            read.limit = limit;
             read.url = Url::parse(&format!("http://{address}/")).unwrap();
             let client = Client::builder()
                 .no_proxy()
@@ -565,5 +597,55 @@ mod tests {
         ));
         assert_eq!(result, Err(Failure::Cancelled));
         assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn gzip_encoded_bodies_are_decoded_by_the_native_read() {
+        let raw: &'static [u8] = b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 31\r\n\r\n\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x0a\xcb\x48\xcd\xc9\xc9\xd7\x2d\xcf\x2f\xca\x49\x01\x00\x5b\x02\xd4\xb1\x0b\x00\x00\x00";
+        let response = local_with_limit(raw, 1024).unwrap();
+        assert_eq!(response.body, b"hello-world");
+    }
+
+    #[test]
+    fn eviction_drops_clients_from_older_network_generations_and_rebuilds_them() {
+        let route = |host: &str| Route {
+            host: host.to_owned(),
+            proxy: None,
+            addresses: vec!["127.0.0.1:443".parse().unwrap()],
+            connect_ms: 1000,
+            generation: 0,
+        };
+        let key = route("generation-a.example");
+        let pooled = |host: &str| {
+            POOL.lock()
+                .unwrap()
+                .iter()
+                .filter(|(stored, _)| stored.host == host)
+                .count()
+        };
+        let generations = |host: &str| -> Vec<u64> {
+            POOL.lock()
+                .unwrap()
+                .iter()
+                .filter(|(stored, _)| stored.host == host)
+                .map(|(stored, _)| stored.generation)
+                .collect()
+        };
+        let _first = client_for(&key, &[]).unwrap();
+        let _reused = client_for(&key, &[]).unwrap();
+        assert_eq!(pooled(&key.host), 1);
+        let before = generations(&key.host);
+        assert_eq!(before.len(), 1);
+
+        // A newer generation evicts the old entry and the next read rebuilds one client.
+        next_generation();
+        evict_older_generations();
+        assert_eq!(pooled(&key.host), 0);
+        let _rebuilt = client_for(&key, &[]).unwrap();
+        let after = generations(&key.host);
+        assert_eq!(after.len(), 1);
+        assert_ne!(before, after);
+        let _again = client_for(&key, &[]).unwrap();
+        assert_eq!(pooled(&key.host), 1);
     }
 }
