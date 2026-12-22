@@ -10,7 +10,7 @@ use crate::{put_int, put_text};
 use rusqlite::types::Value as SqlValue;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 const TAG_NULL: i32 = 0;
 const TAG_INTEGER: i32 = 1;
@@ -20,7 +20,7 @@ const TAG_BLOB: i32 = 4;
 
 struct Live {
     next: i32,
-    connections: HashMap<i32, Connection>,
+    connections: HashMap<i32, Arc<Mutex<Connection>>>,
 }
 
 static LIVE: LazyLock<Mutex<Live>> =
@@ -165,7 +165,7 @@ fn open(path: &str) -> Vec<u8> {
             let mut state = live().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             let handle = state.next;
             state.next = state.next.wrapping_add(1);
-            state.connections.insert(handle, connection);
+            state.connections.insert(handle, Arc::new(Mutex::new(connection)));
             put_int(&mut out, 1);
             put_int(&mut out, handle);
         }
@@ -174,13 +174,22 @@ fn open(path: &str) -> Vec<u8> {
     out
 }
 
+fn connection(handle: i32) -> Option<Arc<Mutex<Connection>>> {
+    live()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .connections
+        .get(&handle)
+        .cloned()
+}
+
 fn execute(handle: i32, sql: &str, params: &[SqlValue]) -> Vec<u8> {
     let mut out = Vec::new();
-    let state = live().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(connection) = state.connections.get(&handle) else {
+    let Some(connection) = connection(handle) else {
         fail(&mut out, "unknown connection");
         return out;
     };
+    let connection = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     match connection.execute(sql, params) {
         Ok(changes) => {
             put_int(&mut out, 1);
@@ -193,11 +202,11 @@ fn execute(handle: i32, sql: &str, params: &[SqlValue]) -> Vec<u8> {
 
 fn query(handle: i32, sql: &str, params: &[SqlValue]) -> Vec<u8> {
     let mut out = Vec::new();
-    let state = live().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(connection) = state.connections.get(&handle) else {
+    let Some(connection) = connection(handle) else {
         fail(&mut out, "unknown connection");
         return out;
     };
+    let connection = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     match connection.query(sql, params) {
         Ok(rows) => {
             put_int(&mut out, 1);
@@ -229,11 +238,11 @@ fn close(handle: i32) -> Vec<u8> {
 
 fn take_changes(handle: i32) -> Vec<u8> {
     let mut out = Vec::new();
-    let state = live().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(connection) = state.connections.get(&handle) else {
+    let Some(connection) = connection(handle) else {
         fail(&mut out, "unknown connection");
         return out;
     };
+    let connection = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let changes = connection.take_committed_changes();
     put_int(&mut out, 1);
     put_int(&mut out, changes.len() as i32);
@@ -245,11 +254,11 @@ fn take_changes(handle: i32) -> Vec<u8> {
 
 fn snapshot(handle: i32, path: &str) -> Vec<u8> {
     let mut out = Vec::new();
-    let state = live().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(connection) = state.connections.get(&handle) else {
+    let Some(connection) = connection(handle) else {
         fail(&mut out, "unknown connection");
         return out;
     };
+    let connection = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     match connection.snapshot_to(Path::new(path)) {
         Ok(()) => put_int(&mut out, 1),
         Err(error) => fail(&mut out, &error.to_string()),
@@ -259,11 +268,11 @@ fn snapshot(handle: i32, path: &str) -> Vec<u8> {
 
 fn integrity(handle: i32) -> Vec<u8> {
     let mut out = Vec::new();
-    let state = live().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(connection) = state.connections.get(&handle) else {
+    let Some(connection) = connection(handle) else {
         fail(&mut out, "unknown connection");
         return out;
     };
+    let connection = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     match connection.integrity_check() {
         Ok(result) => {
             put_int(&mut out, 1);
@@ -276,11 +285,11 @@ fn integrity(handle: i32) -> Vec<u8> {
 
 fn checkpoint(handle: i32) -> Vec<u8> {
     let mut out = Vec::new();
-    let state = live().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(connection) = state.connections.get(&handle) else {
+    let Some(connection) = connection(handle) else {
         fail(&mut out, "unknown connection");
         return out;
     };
+    let connection = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     match connection.wal_checkpoint_truncate() {
         Ok((busy, log, checkpointed)) => {
             put_int(&mut out, 1);
@@ -475,5 +484,104 @@ mod tests {
             }
         }
         panic!("second insert must fail");
+    }
+
+    fn execute_request(handle: i32, sql: &str, params: Vec<Vec<u8>>) -> Vec<u8> {
+        let mut out = int(handle);
+        out.extend(text(sql));
+        out.extend(int(params.len() as i32));
+        for param in params {
+            out.extend(param);
+        }
+        out
+    }
+
+    fn text_param(value: &str) -> Vec<u8> {
+        let mut out = int(TAG_TEXT);
+        out.extend(text(value));
+        out
+    }
+
+    fn temp_path(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("raven-live-{}-{}", name, std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("db.sqlite");
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+        }
+        path
+    }
+
+    fn open_handle(path: &str) -> i32 {
+        let opened = call(550, &text(path));
+        let mut r = Reader(&opened);
+        assert_eq!(r.int(), Some(1));
+        r.int().unwrap()
+    }
+
+    #[test]
+    fn a_busy_writer_on_one_handle_does_not_block_another_handles_commit() {
+        let path = temp_path("busy-window");
+        let path = path.to_str().unwrap().to_owned();
+        let handle_a = open_handle(&path);
+        let handle_b = open_handle(&path);
+        for (handle, sql) in [
+            (handle_a, "CREATE TABLE t (v TEXT NOT NULL)"),
+            (handle_a, "BEGIN IMMEDIATE"),
+        ] {
+            let response = call(551, &execute_request(handle, sql, vec![]));
+            let mut r = Reader(&response);
+            assert_eq!(r.int(), Some(1), "{sql}");
+            assert!(r.int().is_some(), "{sql} changes");
+            assert!(r.finish().is_some());
+        }
+        let inserted = call(
+            551,
+            &execute_request(
+                handle_a,
+                "INSERT INTO t (v) VALUES (?1)",
+                vec![text_param("first")],
+            ),
+        );
+        assert_eq!(Reader(&inserted).int(), Some(1));
+
+        // B waits in SQLite's busy handler while A owns the write lock. It must not hold the
+        // handle registry lock, or A could never commit and B would just time out.
+        let waiting = execute_request(
+            handle_b,
+            "INSERT INTO t (v) VALUES (?1)",
+            vec![text_param("second")],
+        );
+        let worker = std::thread::spawn(move || call(551, &waiting));
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        let started = std::time::Instant::now();
+        let committed = call(551, &execute_request(handle_a, "COMMIT", vec![]));
+        let mut r = Reader(&committed);
+        assert_eq!(r.int(), Some(1));
+        assert!(r.int().is_some());
+        assert!(r.finish().is_some());
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "COMMIT was blocked by the waiting writer"
+        );
+        let second = worker.join().unwrap();
+        let mut r = Reader(&second);
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.int(), Some(1));
+        assert!(r.finish().is_some());
+
+        let rows = call(
+            552,
+            &execute_request(handle_a, "SELECT v FROM t ORDER BY rowid", vec![]),
+        );
+        let mut r = Reader(&rows);
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.int(), Some(2));
+        for expected in ["first", "second"] {
+            assert_eq!(r.int(), Some(1));
+            assert_eq!(r.int(), Some(TAG_TEXT));
+            assert_eq!(r.text(), Some(expected));
+        }
+        assert!(r.finish().is_some());
     }
 }

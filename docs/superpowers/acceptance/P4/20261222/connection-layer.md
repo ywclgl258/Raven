@@ -11,7 +11,7 @@
 | 模块 | `rust/raven-parsers/src/database/connection.rs`（`database.rs` 中 `#[cfg(feature = "sqlite")] pub(crate) mod connection;`） |
 | 开关 | `Cargo.toml`：`rusqlite = { version = "=0.44.0", features = ["bundled"], optional = true }`；`sqlite = ["dep:rusqlite"]` |
 | 默认构建 | 不启用 `sqlite`：release `libraven_parsers.so` 仍不含 SQLite；`cargo test --locked` 368 单测（sqlite 用例按 cfg 跳过） |
-| 启用后 | `cargo test --locked --features sqlite` / `--all-features`：**389 单测 + 6 集成**；Android `arm64-v8a` `cargo ndk -- test --features sqlite --no-run` 编译通过 |
+| 启用后 | `cargo test --locked --features sqlite` / `--all-features`：**390 单测 + 6 集成**；Android `arm64-v8a` `cargo ndk -- test --features sqlite --no-run` 编译通过 |
 | 现状 | 只有本模块与测试引用；`#[allow(dead_code)]` 标注「等下一步 JNI 接入」；无任何生产调用 |
 
 ## 2. 已实现的连接语义
@@ -65,14 +65,15 @@
   - FTS：`MATCH 'orbit'` A、B 结果相等且包含 `seed-fav`、`new-fav`；`MATCH 'read'` 结果相等且包含 `new-r`（reading_progress 源）。
   - 真机结果 `OK (3 tests)`（本用例 + 上两条互通用例）。
 - `rust_commit_notifies_room_observers`：Room 打开期间先用 `repository.observeAll().produceIn(this)` 收第一条发射并断言只有 `seed-fav`（证明订阅已建立、不是写后首个查询），注册 `InvalidationTracker.Observer("favorites")`；Rust 连接写 1 条 favorite → `takeCommittedChanges()==["favorites"]` → `RustCommitNotifier(room).notifyCommitted(changes)`（反射 `TriggerBasedInvalidationTracker.observedTableVersions.increment(ids)` + `notifyObserversByTableNames$room_runtime`）→ 同 Flow 收到第二条发射 `rust-fav`+`seed-fav`，Observer 收到含 `favorites` 的 `onInvalidated`。
-- 说明：同源双隔离副本对照已按计划第 134 行方式落地（不再逐表追加以同文件顺序读写为主的用例）；同文件互通保留为冒烟证据。仍未切单一写入方，未做双方并发持锁窗口。
+- 说明：同源双隔离副本对照已按计划第 134 行方式落地（不再逐表追加以同文件顺序读写为主的用例）；同文件互通保留为冒烟证据。仍未切单一写入方。
+- `a_busy_writer_on_one_handle_does_not_block_another_handles_commit`（`live.rs`，sqlite 特性）：经 op 550 打开 A/B 两个句柄（同文件），A `BEGIN IMMEDIATE`+写 `first`；B 线程写 `second` 在 SQLite busy handler 等待；150ms 后主线程经 A `COMMIT` 在 <2s 内返回（修复前 JNI 注册表的全局 `LIVE` 锁被 B 持着等 SQLite，A 的 COMMIT 被挡到 B 5s 超时；现改为表存 `Arc<Mutex<Connection>>` 查柄后释放全局锁，仅锁目标连接），B 随后成功，表内 `first`/`second` 行齐全。
 
 ## 4. 仍未做（步骤 3 剩余）
 
 1. 语句缓存/限量已做（`prepare_cached`，默认上限 32，容量可调）；取消语义已测：中断 SELECT 只中止语句、显式事务保持打开（drop 后回滚），中断 INSERT/UPDATE/DELETE 时 SQLite 自动回滚整个显式事务（`sqlite3.h` 文档，用例以 `Tx::is_autocommit()` 验证）；仍缺查询/超时/取消沿调用链（协程/宿主）传递。
 2. 提交后变更列表已测（TEMP 脏表 + TEMP 触发器，提交成功后发布）。`RustCommitNotifier`（Room 2.8.5 内部）双通道已真机验证（§3.1）：`notifyObserversByTableNames$room_runtime` 驱动显式 `InvalidationTracker.Observer`；同批写反射 `TriggerBasedInvalidationTracker.observedTableVersions.increment(ids)` 驱动 DAO `createFlow` —— `observeAll().first { size==2 }` 在 15s 内发射。依赖内部方法/字段名，Room 升级时需复审。仍缺：同一 `execute_batch` 里「新建表后立即插入」的行不计入通知（触发器在该批结束后安装），逐行触发器写入开销待测。
 3. JNI 暴露已做（op 550..557 + `NativeSqliteConnection`，静待 `hot buildRustHost` 的 host 库带 `--features sqlite`）；`connection.rs` 仍无生产调用方，待切单一写入方后接入。
-4. 与 Room 写路径的设备对照：`favorites`/`watch_progress` 的同文件互通 + 同源 A/B 双隔离副本全表全行（含类型）与 FTS MATCH 一致已通过（§3.1）；仍缺逐 DAO 方法覆盖（其余表批量走 A/B 方式）与并发持锁窗口。
+4. 与 Room 写路径的设备对照：`favorites`/`watch_progress` 的同文件互通 + 同源 A/B 双隔离副本全表全行（含类型）与 FTS MATCH 一致已通过（§3.1）；JNI 句柄并发持锁窗口已测（§3 最后行：`Arc<Mutex<Connection>>` 按连接加锁）；仍缺逐 DAO 方法覆盖（其余表批量走 A/B 方式）。
 5. 离线场景：空库、大库（20k 行导入 + 删除 + VACUUM + WAL checkpoint）、重复写、磁盘满、异常回滚与单写者锁争用已由 §3 测试覆盖；设备 SQLite 对照已做（平台 3.50.6 vs bundled 3.55.0，见 [sqlite-driver-check.md](sqlite-driver-check.md) §6）。隐身模式语义：由仓储层 `isIncognito` 门禁在进入写入前拦截（现有 JVM 测试 `CoreDataWave1FixesTest` 已覆盖 DataStore + 4 个仓储，另有 `LikeRepositoryIncognitoTest`/`NovelReadingV18Test`/`FeedEventRepositoryTest`）；连接层不感知隐身，任何到达 Rust 连接层的写入都应被写。cutover 接线时需保证 Rust 写入路径仍走同一仓储门禁，并在设备上复验。
 6. 切换单一写入方（cutover）与 `no_room_writer_after_cutover` 正向验收；步骤 4–6 全部未动。
 
