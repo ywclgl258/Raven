@@ -198,6 +198,46 @@ impl Connection {
         self.inner.get_interrupt_handle()
     }
 
+    /// Writes a transactionally consistent copy of the live database (WAL included) to
+    /// `target` using `VACUUM INTO`. The target must not exist yet.
+    pub(crate) fn snapshot_to(&self, target: &Path) -> Result<(), SqliteError> {
+        let target = target
+            .to_str()
+            .ok_or_else(|| SqliteError::InvalidPath(target.to_path_buf()))?;
+        self.inner.execute("VACUUM INTO ?1", [target])?;
+        Ok(())
+    }
+
+    /// Runs SQLite's full `PRAGMA integrity_check` and returns `"ok"` or the first problem.
+    pub(crate) fn integrity_check(&self) -> Result<String, SqliteError> {
+        let rows = self.query("PRAGMA integrity_check", &[])?;
+        let value = rows
+            .first()
+            .and_then(|row| row.first())
+            .cloned()
+            .unwrap_or(SqlValue::Null);
+        match value {
+            SqlValue::Text(text) => Ok(text),
+            other => Ok(format!("{other:?}")),
+        }
+    }
+
+    /// `PRAGMA foreign_key_check`; empty means every foreign key is satisfied.
+    pub(crate) fn foreign_key_check(&self) -> Result<Vec<Row>, SqliteError> {
+        self.query("PRAGMA foreign_key_check", &[])
+    }
+
+    /// `PRAGMA wal_checkpoint(TRUNCATE)` → `(busy, log, checkpointed)`.
+    pub(crate) fn wal_checkpoint_truncate(&self) -> Result<(i64, i64, i64), SqliteError> {
+        let rows = self.query("PRAGMA wal_checkpoint(TRUNCATE)", &[])?;
+        let row = rows.first().ok_or(SqliteError::QueryReturnedNoRows)?;
+        let value = |index: usize| match row.get(index) {
+            Some(SqlValue::Integer(number)) => Ok(*number),
+            _ => Err(SqliteError::InvalidQuery),
+        };
+        Ok((value(0)?, value(1)?, value(2)?))
+    }
+
     /// `BEGIN IMMEDIATE`: a transaction that rolls back when dropped without `commit`.
     pub(crate) fn transaction(&mut self) -> Result<Tx<'_>, SqliteError> {
         self.inner.execute_batch("BEGIN IMMEDIATE;")?;
@@ -584,6 +624,40 @@ mod tests {
             vec![vec![int(10_001)]]
         );
         assert!(conn.take_committed_changes().is_empty());
+    }
+
+    #[test]
+    fn snapshot_copy_is_consistent_and_passes_integrity_and_foreign_key_checks() {
+        let source_path = temp_path("snapshot-source");
+        let snapshot_path = source_path.with_file_name("snapshot.sqlite");
+        let mut source = Connection::open(&source_path).unwrap();
+        source
+            .execute_batch(
+                "CREATE TABLE parent (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+                 CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES parent(id));",
+            )
+            .unwrap();
+        {
+            let tx = source.transaction().unwrap();
+            tx.execute("INSERT INTO parent (id, name) VALUES (?1, ?2)", &[int(1), text("海贼王")])
+                .unwrap();
+            tx.execute("INSERT INTO child (id, parent_id) VALUES (?1, ?2)", &[int(10), int(1)])
+                .unwrap();
+            tx.commit().unwrap();
+        }
+        source.snapshot_to(&snapshot_path).unwrap();
+        assert_eq!(source.foreign_key_check().unwrap(), Vec::<Row>::new());
+        assert_eq!(source.integrity_check().unwrap(), "ok");
+        assert_eq!(source.wal_checkpoint_truncate().unwrap(), (0, 0, 0));
+
+        let snapshot = Connection::open(&snapshot_path).unwrap();
+        assert_eq!(snapshot.integrity_check().unwrap(), "ok");
+        assert_eq!(snapshot.foreign_key_check().unwrap(), Vec::<Row>::new());
+        assert_eq!(
+            snapshot.query("SELECT name FROM parent", &[]).unwrap(),
+            vec![vec![text("海贼王")]]
+        );
+        assert_eq!(snapshot.query("SELECT COUNT(*) FROM child", &[]).unwrap(), vec![vec![int(1)]]);
     }
 
     #[test]

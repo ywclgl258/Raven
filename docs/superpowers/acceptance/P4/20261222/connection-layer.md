@@ -11,7 +11,7 @@
 | 模块 | `rust/raven-parsers/src/database/connection.rs`（`database.rs` 中 `#[cfg(feature = "sqlite")] pub(crate) mod connection;`） |
 | 开关 | `Cargo.toml`：`rusqlite = { version = "=0.44.0", features = ["bundled"], optional = true }`；`sqlite = ["dep:rusqlite"]` |
 | 默认构建 | 不启用 `sqlite`：release `libraven_parsers.so` 仍不含 SQLite；`cargo test --locked` 368 单测（sqlite 用例按 cfg 跳过） |
-| 启用后 | `cargo test --locked --features sqlite` / `--all-features`：**383 单测 + 6 集成**；Android `arm64-v8a` `cargo ndk -- test --features sqlite --no-run` 编译通过 |
+| 启用后 | `cargo test --locked --features sqlite` / `--all-features`：**384 单测 + 6 集成**；Android `arm64-v8a` `cargo ndk -- test --features sqlite --no-run` 编译通过 |
 | 现状 | 只有本模块与测试引用；`#[allow(dead_code)]` 标注「等下一步 JNI 接入」；无任何生产调用 |
 
 ## 2. 已实现的连接语义
@@ -23,8 +23,10 @@
 - `transaction() -> Tx`：`BEGIN IMMEDIATE`；`Tx::{execute, query, commit}`；未 `commit` 即 Drop 自动回滚；返回错误时事务对象释放也会回滚。
 - `take_committed_changes() -> Vec<String>`：连接建立时在 TEMP 库建 `raven_dirty_tables` 表，并为 `main` 下每个真实行表建 TEMP 触发器（insert/update/delete → 记录表名去重；虚拟表与 FTS 影子表除外）。TEMP 表的写入随事务/SAVEPOINT 一起回滚，所以只在 `COMMIT` **成功后**（`Tx::commit` 返回 Ok 或自动提交语句成功返回后）读取并发布，失败/回滚/`ROLLBACK TO` 撤销的表不会发布；调用后取走并清空。
 - `interrupt_handle() -> InterruptHandle`：跨线程调用 `interrupt()` 中止本连接上正在执行的语句（返回 `SQLITE_INTERRUPT`）。
+- `snapshot_to(path)`：`VACUUM INTO ?1` 从活库（含 WAL）导出事务一致副本到新路径。
+- `integrity_check()` / `foreign_key_check()` / `wal_checkpoint_truncate()`：`PRAGMA integrity_check`、`PRAGMA foreign_key_check`、`PRAGMA wal_checkpoint(TRUNCATE)` 的封装（步骤 4 维护窗口的基础件）。
 
-## 3. 测试（`connection::tests`，13 项）
+## 3. 测试（`connection::tests`，14 项）
 
 | 测试 | 断言 |
 |---|---|
@@ -36,6 +38,7 @@
 | `savepoint_rollback_table_is_not_published_by_the_outer_commit` | `BEGIN; INSERT a; SAVEPOINT s; INSERT b; ROLLBACK TO s; RELEASE s; COMMIT` → 只发布 `a`，`b` 无行且不出现于变更列表 |
 | `cached_statements_reuse_by_sql_and_respect_capacity_bound` | 容量降到 2：同一 INSERT 第一次执行后 `SQLITE_STMTSTATUS_RUN=2`，第二次后 `=4`（同一缓存语句复用，非重新 prepare）；随后执行 B、C 两条 SQL 后再次取该 INSERT 的 `RUN=0`（LRU 淘汰后为新建语句） |
 | `large_import_with_delete_vacuum_and_wal_checkpoint_stays_consistent` | 文件库单事务导入 20,000 行 → 断言 `COUNT=20_000` 并取走 `["bulk"]`；`DELETE` 一半后再取走 `["bulk"]`；`VACUUM` 后断言不再发布；`wal_checkpoint(TRUNCATE)` 返回 `[0,0,0]`；计数/`MAX(id)`/`integrity_check` 正确；VACUUM 后 TEMP 触发器仍生效（新写入发布 `["bulk"]`，`COUNT=10_001`） |
+| `snapshot_copy_is_consistent_and_passes_integrity_and_foreign_key_checks` | 带父子外键的文件库事务提交后 `snapshot_to` 导出副本：源与副本 `integrity_check=ok`、`foreign_key_check` 空、`wal_checkpoint(TRUNCATE)=(0,0,0)`，副本数据与源一致（`name=海贼王`、`child=1`） |
 | `interrupt_handle_cancels_a_running_query` | 工作线程执行递归 CTE 查询，主线程 30ms 后 `interrupt()` → `SQLITE_INTERRUPT` |
 | `empty_database_has_no_schema_and_enforces_foreign_keys` | 空库 `sqlite_master` 无表、`PRAGMA foreign_keys=1`、`quick_check=ok` |
 | `duplicate_writes_report_constraint_errors_without_partial_state` | 主键重复 → `SQLITE_CONSTRAINT`；`INSERT OR IGNORE` 0 行；原行未被改写 |
