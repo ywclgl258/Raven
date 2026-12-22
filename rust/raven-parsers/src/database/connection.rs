@@ -158,6 +158,7 @@ fn mark_dirty(conn: &RawConnection, tables: &[String]) -> Result<(), SqliteError
     Ok(())
 }
 
+
 fn schema_may_change(sql: &str) -> bool {
     let head = sql.trim_start();
     ["CREATE", "DROP", "ALTER"].iter().any(|keyword| {
@@ -206,22 +207,60 @@ impl Connection {
     }
 
     pub(crate) fn execute_batch(&self, sql: &str) -> Result<(), SqliteError> {
-        // Tables created (or dropped and recreated) inside a batch can receive rows before
-        // their TEMP triggers exist. After the batch, any table that still has no triggers
-        // but holds rows is marked dirty conservatively. Even a failed batch may have
-        // committed earlier statements, so tracking stays consistent before returning.
-        let outcome = self.inner.execute_batch(sql);
+        // Split the batch with SQLite's own statement parser so each statement can be
+        // followed by tracking maintenance and a publish when the connection is back in
+        // autocommit mode. A later statement (e.g. BEGIN ... ROLLBACK) therefore cannot
+        // roll back the notification of an earlier committed INSERT.
+        use rusqlite::fallible_iterator::FallibleIterator;
+
+        let mut batch = rusqlite::Batch::new(&self.inner, sql);
+        loop {
+            let statement = batch.next();
+            match statement {
+                Ok(Some(mut statement)) => {
+                    // Statements that return rows have no effect; execute_batch simply runs
+                    // their query logic. `raw_execute` is not available, so a non-DML result
+                    // (ExecuteReturnedResults) from a read-only statement is accepted.
+                    let ran = statement.execute([]).or_else(|error| {
+                        if matches!(error, rusqlite::Error::ExecuteReturnedResults) {
+                            Ok(0)
+                        } else {
+                            Err(error)
+                        }
+                    });
+                    drop(statement);
+                    self.maintain_tracking_after(ran.is_ok())?;
+                    if let Err(error) = ran {
+                        self.publish_committed()?;
+                        return Err(error);
+                    }
+                }
+                Ok(None) => break,
+                Err(error) => {
+                    self.publish_committed()?;
+                    return Err(error);
+                }
+            }
+        }
+        self.publish_committed()
+    }
+
+    /// Conservatively marks tables that have rows but no TEMP dirty trigger. Called after a
+    /// statement that may have created (or dropped and recreated) a table: the new table has
+    /// no triggers yet, so anything already inserted into it must be reported at commit.
+    fn maintain_tracking_after(&self, changed_schema: bool) -> Result<(), SqliteError> {
         let tracked = tracked_tables(&self.inner)?;
         install_dirty_tracking(&self.inner)?;
+        if !changed_schema {
+            return Ok(());
+        }
         let mut missed = Vec::new();
         for table in main_table_names(&self.inner)? {
             if !tracked.contains(&table) && table_has_rows(&self.inner, &table)? {
                 missed.push(table);
             }
         }
-        mark_dirty(&self.inner, &missed)?;
-        self.publish_committed()?;
-        outcome
+        mark_dirty(&self.inner, &missed)
     }
 
     pub(crate) fn query(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Row>, SqliteError> {
@@ -939,5 +978,35 @@ mod tests {
         conn.execute_batch("CREATE TABLE empty_one (v TEXT); CREATE TABLE empty_two (v TEXT);")
             .unwrap();
         assert!(conn.take_committed_changes().is_empty());
+    }
+
+    #[test]
+    fn batch_publishes_committed_inserts_before_a_later_begin_and_rollback() {
+        let conn = Connection::open_in_memory().unwrap();
+        assert!(
+            conn.execute_batch(
+                "CREATE TABLE x (v INTEGER NOT NULL);
+                 INSERT INTO x (v) VALUES (1);
+                 BEGIN;
+                 INSERT INTO x (v) VALUES (2);
+                 ROLLBACK;"
+            )
+            .is_ok()
+        );
+        // The first INSERT committed in autocommit mode and must be published even though the
+        // batch later opened a transaction and rolled it back.
+        assert_eq!(conn.take_committed_changes(), vec!["x".to_string()]);
+        assert_eq!(conn.query("SELECT v FROM x", &[]).unwrap(), vec![vec![int(1)]]);
+
+        // A batch whose whole content is inside one transaction publishes once at commit.
+        conn.execute_batch(
+            "BEGIN; INSERT INTO x (v) VALUES (3); INSERT INTO x (v) VALUES (4); COMMIT;",
+        )
+        .unwrap();
+        assert_eq!(conn.take_committed_changes(), vec!["x".to_string()]);
+        assert_eq!(
+            conn.query("SELECT COUNT(*) FROM x", &[]).unwrap(),
+            vec![vec![int(3)]]
+        );
     }
 }

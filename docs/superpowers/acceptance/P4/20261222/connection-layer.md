@@ -11,7 +11,7 @@
 | 模块 | `rust/raven-parsers/src/database/connection.rs`（`database.rs` 中 `#[cfg(feature = "sqlite")] pub(crate) mod connection;`） |
 | 开关 | `Cargo.toml`：`rusqlite = { version = "=0.44.0", features = ["bundled"], optional = true }`；`sqlite = ["dep:rusqlite"]` |
 | 默认构建 | 不启用 `sqlite`：release `libraven_parsers.so` 仍不含 SQLite；`cargo test --locked` 368 单测（sqlite 用例按 cfg 跳过） |
-| 启用后 | `cargo test --locked --features sqlite` / `--all-features`：**391 单测 + 6 集成**；Android `arm64-v8a` `cargo ndk -- test --features sqlite --no-run` 编译通过 |
+| 启用后 | `cargo test --locked --features sqlite` / `--all-features`：**392 单测 + 6 集成**；Android `arm64-v8a` `cargo ndk -- test --features sqlite --no-run` 编译通过 |
 | 现状 | 只有本模块与测试引用；`#[allow(dead_code)]` 标注「等下一步 JNI 接入」；无任何生产调用 |
 
 ## 2. 已实现的连接语义
@@ -27,7 +27,7 @@
 - `snapshot_to(path)`：`VACUUM INTO ?1` 从活库（含 WAL）导出事务一致副本到新路径。
 - `integrity_check()` / `foreign_key_check()` / `wal_checkpoint_truncate()`：`PRAGMA integrity_check`、`PRAGMA foreign_key_check`、`PRAGMA wal_checkpoint(TRUNCATE)` 的封装（步骤 4 维护窗口的基础件）。
 
-## 3. 测试（`connection::tests`，17 项）
+## 3. 测试（`connection::tests`，18 项）
 
 | 测试 | 断言 |
 |---|---|
@@ -37,6 +37,7 @@
 | `second_writer_hits_busy_until_the_immediate_transaction_commits` | A 持有 `BEGIN IMMEDIATE` 时，B（`busy_timeout=0`）写入返回 `SQLITE_BUSY`；A 提交后 B 写入成功且行序正确 |
 | `committed_table_changes_are_published_only_after_commit` | 回滚事务不发布；提交事务（a 写两次、b 写一次）→ `["a","b"]`（去重）；取走后清空；自动提交的 INSERT 也发布 `b` |
 | `savepoint_rollback_table_is_not_published_by_the_outer_commit` | `BEGIN; INSERT a; SAVEPOINT s; INSERT b; ROLLBACK TO s; RELEASE s; COMMIT` → 只发布 `a`，`b` 无行且不出现于变更列表 |
+| `batch_publishes_committed_inserts_before_a_later_begin_and_rollback` | 批内 `CREATE x; INSERT 1; BEGIN; INSERT 2; ROLLBACK;` → 第一条自提交 INSERT 已发布 `["x"]`（不被后面的 ROLLBACK 吞掉）；批内整段 `BEGIN … COMMIT` 只在提交后发布一次 |
 | `ddl_changes_in_a_batch_report_tables_that_received_rows` | `CREATE TABLE fresh; INSERT fresh; INSERT seed` 同批 → 发布 `["fresh","seed"]`（fresh 批后无 TEMP 触发器但已有行，种子表由已装触发器记录）；`DROP TABLE fresh; CREATE TABLE fresh; INSERT fresh` 同批（删表会丢掉 TEMP 触发器）→ 仍发布 `["fresh"]`；只建两张空表 → 不发布 |
 | `cached_statements_reuse_by_sql_and_respect_capacity_bound` | 容量降到 2：同一 INSERT 第一次执行后 `SQLITE_STMTSTATUS_RUN=2`，第二次后 `=4`（同一缓存语句复用，非重新 prepare）；随后执行 B、C 两条 SQL 后再次取该 INSERT 的 `RUN=0`（LRU 淘汰后为新建语句） |
 | `large_import_with_delete_vacuum_and_wal_checkpoint_stays_consistent` | 文件库单事务导入 20,000 行 → 断言 `COUNT=20_000` 并取走 `["bulk"]`；`DELETE` 一半后再取走 `["bulk"]`；`VACUUM` 后断言不再发布；`wal_checkpoint(TRUNCATE)` 返回 `[0,0,0]`；计数/`MAX(id)`/`integrity_check` 正确；VACUUM 后 TEMP 触发器仍生效（新写入发布 `["bulk"]`，`COUNT=10_001`） |
@@ -72,7 +73,7 @@
 ## 4. 仍未做（步骤 3 剩余）
 
 1. 语句缓存/限量已做（`prepare_cached`，默认上限 32，容量可调）；取消语义已测：中断 SELECT 只中止语句、显式事务保持打开（drop 后回滚），中断 INSERT/UPDATE/DELETE 时 SQLite 自动回滚整个显式事务（`sqlite3.h` 文档，用例以 `Tx::is_autocommit()` 验证）；仍缺查询/超时/取消沿调用链（协程/宿主）传递。
-2. 提交后变更列表已测（TEMP 脏表 + TEMP 触发器，提交成功后发布）。`RustCommitNotifier`（Room 2.8.5 内部）双通道已真机验证（§3.1）：`notifyObserversByTableNames$room_runtime` 驱动显式 `InvalidationTracker.Observer`；同批写反射 `TriggerBasedInvalidationTracker.observedTableVersions.increment(ids)` 驱动 DAO `createFlow` —— `observeAll().first { size==2 }` 在 15s 内发射。依赖内部方法/字段名，Room 升级时需复审。同一 `execute_batch` 内新建/删除重建后插入行的通知缺口已补：批后按「缺触发器的 main 表 ∧ 表非空」保守标脏（`ddl_changes_in_a_batch_report_tables_that_received_rows`）；逐行触发器写入开销待测。
+2. 提交后变更列表已测（TEMP 脏表 + TEMP 触发器，提交成功后发布）。`RustCommitNotifier`（Room 2.8.5 内部）双通道已真机验证（§3.1）：`notifyObserversByTableNames$room_runtime` 驱动显式 `InvalidationTracker.Observer`；同批写反射 `TriggerBasedInvalidationTracker.observedTableVersions.increment(ids)` 驱动 DAO `createFlow` —— `observeAll().first { size==2 }` 在 15s 内发射。依赖内部方法/字段名，Room 升级时需复审。同一 `execute_batch` 内新建/删除重建后插入行的通知缺口已补：改用 `rusqlite::Batch` 逐句执行，每句后补装触发器、对缺触发器的非空 main 表保守标脏并 `publish_committed()`（`ddl_changes_in_a_batch_report_tables_that_received_rows`、`batch_publishes_committed_inserts_before_a_later_begin_and_rollback`，修复「批尾 BEGIN+ROLLBACK 把前面已提交 INSERT 的通知一起回滚」）；逐行触发器写入开销待测。
 3. JNI 暴露已做（op 550..557 + `NativeSqliteConnection`，静待 `hot buildRustHost` 的 host 库带 `--features sqlite`）；`connection.rs` 仍无生产调用方，待切单一写入方后接入。
 4. 与 Room 写路径的设备对照：`favorites`/`watch_progress` 的同文件互通 + 同源 A/B 双隔离副本全表全行（含类型）与 FTS MATCH 一致已通过（§3.1）；JNI 句柄并发持锁窗口已测（§3 最后行：`Arc<Mutex<Connection>>` 按连接加锁）；仍缺逐 DAO 方法覆盖（其余表批量走 A/B 方式）。
 5. 离线场景：空库、大库（20k 行导入 + 删除 + VACUUM + WAL checkpoint）、重复写、磁盘满、异常回滚与单写者锁争用已由 §3 测试覆盖；设备 SQLite 对照已做（平台 3.50.6 vs bundled 3.55.0，见 [sqlite-driver-check.md](sqlite-driver-check.md) §6）。隐身模式语义：由仓储层 `isIncognito` 门禁在进入写入前拦截（现有 JVM 测试 `CoreDataWave1FixesTest` 已覆盖 DataStore + 4 个仓储，另有 `LikeRepositoryIncognitoTest`/`NovelReadingV18Test`/`FeedEventRepositoryTest`）；连接层不感知隐身，任何到达 Rust 连接层的写入都应被写。cutover 接线时需保证 Rust 写入路径仍走同一仓储门禁，并在设备上复验。
