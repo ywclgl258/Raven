@@ -1,0 +1,71 @@
+# P4 步骤 2：Rust SQLite 驱动与 v20 一次性测试库核对（2026-12-22）
+
+范围：计划第 133 行——「在一次性测试库验证 Rust SQLite 驱动及构建选项。按现有 v20 的 35 个实体逐一
+核对表、列、默认值、索引、约束、FTS4、分词器、触发器、内置片单、排序、空值、长整数和历史版本升级。
+验证各 ABI，记录 SQLite 链接方式与兼容性。保持既有数据语义，禁止破坏性重建。」
+
+本轮只做到「驱动可行性 + v20 schema 逐实体核对」，**没有**动生产库、没有把 SQLite 链接进 app。
+
+## 1. 驱动与链接方式
+
+| 项 | 值 |
+|---|---|
+| crate | `rusqlite = "=0.44.0"`（`features = ["bundled"]`），`rust/raven-parsers/Cargo.toml` 的 `[dev-dependencies]` |
+| 底层 | `libsqlite3-sys 0.41.0`（bundled 静态编译 SQLite **3.55.0**，`cc` 调 MSVC 1944） |
+| 当前链接位置 | **仅 host 测试**：`cargo test --test sqlite_v20_schema`；release `libraven_parsers.so` 未链接 SQLite（体积不变） |
+| 宿主机 | `x86_64-pc-windows-msvc`，`sqlite=3.55.0 / rusqlite=3.55.0` |
+| Android 交叉 | `cargo ndk -t arm64-v8a --platform 24 -- test --test sqlite_v20_schema --no-run` 成功（NDK 28.2.13676358）；只构建不运行 |
+| 当前 ABI 面 | `app/build.gradle.kts` `abiFilters = ["arm64-v8a"]`；其它 ABI 属 P9「多 ABI」 |
+| 编译选项（相关） | `ENABLE_FTS3`、`ENABLE_FTS3_PARENTHESIS`、`ENABLE_FTS5`、`ENABLE_RTREE`、`ENABLE_STAT4`、`ENABLE_LOAD_EXTENSION`、`DEFAULT_FOREIGN_KEYS`、`DEFAULT_WAL_SYNCHRONOUS=2`、`DEFAULT_SYNCHRONOUS=2`、`DEFAULT_PAGE_SIZE=4096`、`THREADSAFE=1` |
+| 测试文件 | `rust/raven-parsers/tests/sqlite_v20_schema.rs`（全部 `:memory:`，不打开任何应用库） |
+
+兼容性提示（下一步接生产前必须定）：
+
+- **FTS 语法**：bundled 开了 `ENABLE_FTS3_PARENTHESIS`（括号视为 FTS 语法），Android 系统 SQLite 默认不带；
+  迁移后 FTS 查询串里的括号/运算符语义需与现有 Room 查询逐条比对，或改用同一套构建选项。
+- **扩展加载**：bundled 开着 `ENABLE_LOAD_EXTENSION`；Rust 侧连接后必须立即
+  `sqlite3_enable_load_extension(db, 0)`（或关联关闭），不允许加载扩展。
+- **外键默认**：bundled 编译期 `DEFAULT_FOREIGN_KEYS`（默认开），Android 系统 SQLite 默认关、Room 靠
+  `PRAGMA foreign_keys=ON`。Rust 每次建连接显式设置，不依赖编译默认。
+- **同步/日志**：bundled `DEFAULT_WAL_SYNCHRONOUS=2` / `DEFAULT_SYNCHRONOUS=2`；与现有 Room 行为一致前要显式 PRAGMA。
+- **随机性**：`ENABLE_API_ARMOR`、`ENABLE_COLUMN_METADATA`、`ENABLE_DBSTAT_VTAB` 等随 bundled 带来，无副作用。
+
+## 2. v20 一次性测试库核对结果（6 个测试全部通过）
+
+数据来源：`core/database/schemas/com.raven.app.core.database.RavenDatabase/20.json`，按
+`setupQueries`（`room_master_table`）→ 各实体 `createSql`（`${TABLE_NAME}` 替换）→ 各实体 `indices[].createSql` 建库。
+
+| 核对项 | 结果 | 证据（测试名） |
+|---|---|---|
+| 实体/表 | 35 个实体全部建出，列名与顺序逐一等于导出 `fields` | `v20_schema_creates_all_thirty_five_entities…` |
+| 列约束 | 非 FTS 表 34 个：`PRAGMA table_info.notnull` 与导出 `notNull` 逐一相等 | 同上 |
+| 默认值 | 14 个实体共 **38** 处 `DEFAULT`，`PRAGMA table_info.dflt_value` 逐字相等 | 同上 |
+| 索引 | **47** 个 `indices[].createSql` 全部在 `sqlite_master` 存在（DESC 25 个、复合 26 个、唯一索引 0 个） | 同上 |
+| 外键 | `shelf_items → shelves(id)`（1 列，CASCADE）；`favorite_folder_items → favorite_folders(id)`（1 列）+ `favorites(site_id,kind,target_id)`（3 列）；`PRAGMA foreign_keys=ON` 后缺失父行被拒 | `foreign_keys_are_enforced_when_enabled` |
+| CHECK | v20 无 `CHECK(...)` 约束（此前 grep 命中的 `CHECK` 是 `last_checked_at` 子串，已核实） | 结构扫描 |
+| FTS4 | `library_search_fts` 按导出 `USING FTS4(..., tokenize=…)` 建成；插入一行后 `MATCH 'overlord'` 命中 1、`MATCH 'berserk'` 命中 0（分词器按导出原样使用，未打印） | `fts4_table_accepts_rows_and_matches_with_the_exported_tokenizer` |
+| 触发器 | v20 导出 `createSql` 中无 `TRIGGER`（0 个） | 结构扫描 |
+| 长整数 | `watch_progress.position_ms = i64::MAX`、`duration_ms = i64::MIN` 往返精确 | `long_integers_and_binary_collation_round_trip` |
+| 排序/空值 | 默认 BINARY 排序：`'' < 'A' < 'a' < 'b' < '中' < '😀'`（UTF-8 字节/码点序）；NULL 与空串由 schema `NOT NULL`/可空前缀区分，测试用空串覆盖 | 同上 |
+| 内置片单 | 导出 JSON 不含种子数据（内置片单在 Kotlin 迁移/初始化代码里），本轮未在 Rust 核对 | —— |
+| 历史升级 | `1.json`…`20.json` 共 20 份全部解析并声明 `database.version == 文件名`；升级 SQL 本身在 Kotlin `Migrations` + Room `MigrationTestHelper`，Rust 尚未执行 | `exported_history_schemas_declare_their_versions` |
+| 驱动自报 | `SELECT sqlite_version()` 非空；`PRAGMA compile_options` 含 `ENABLE_FTS3`/`ENABLE_FTS3_PARENTHESIS` | `bundled_driver_reports_its_sqlite_version_and_fts_support` |
+
+## 3. 没做 / 下一步
+
+1. **没有**把 `rusqlite` 从 `[dev-dependencies]` 提升为 release 依赖——继续步骤 3 时再以特性开关（如
+   `sqlite` feature）接入，并量测各 ABI 体积与启动开销。
+2. **没有**在设备上运行 Rust SQLite（bundled 3.55.0 vs Android 系统 SQLite 的差异只在 host 观察）。
+3. **没有**在 Rust 里执行 1→20 的历史迁移；历史升级仍由 Room `MigrationTestHelper` 覆盖，迁移 SQL 也还在 Kotlin。
+4. **没有**核对「内置片单」种子数据与 `Migrations` 里写入的默认行。
+5. 步骤 3（连接/绑定/游标/事务/通知 + 双隔离副本对比）未开始；本文件只记录驱动与 schema 面。
+
+## 4. 复跑命令
+
+```powershell
+cd D:\Raven\rust\raven-parsers
+cargo test --test sqlite_v20_schema --locked -- --nocapture
+# Android arm64 交叉编译检查（只构建，不运行）：
+$env:ANDROID_NDK_HOME = "D:\androidsdk\ndk\28.2.13676358"
+cargo ndk -t arm64-v8a --platform 24 -- test --test sqlite_v20_schema --no-run
+```
