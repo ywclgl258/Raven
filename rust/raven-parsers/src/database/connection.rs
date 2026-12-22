@@ -175,6 +175,12 @@ impl Connection {
         query_on(&self.inner, sql, params)
     }
 
+    /// True when no explicit transaction is open on this connection.
+    #[cfg(test)]
+    pub(crate) fn is_autocommit(&self) -> bool {
+        self.inner.is_autocommit()
+    }
+
     pub(crate) fn busy_timeout(&self, timeout: Duration) -> Result<(), SqliteError> {
         self.inner.busy_timeout(timeout)
     }
@@ -279,6 +285,12 @@ impl Connection {
 impl Tx<'_> {
     pub(crate) fn execute(&self, sql: &str, params: &[SqlValue]) -> Result<usize, SqliteError> {
         execute_on(&self.conn.inner, sql, params)
+    }
+
+    /// True when SQLite already rolled the transaction back (for example after an interrupted
+    /// write inside an explicit transaction).
+    pub(crate) fn is_autocommit(&self) -> bool {
+        self.conn.inner.is_autocommit()
     }
 
     pub(crate) fn query(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Row>, SqliteError> {
@@ -658,11 +670,11 @@ mod tests {
     }
 
     #[test]
-    fn interrupt_inside_a_transaction_leaves_the_transaction_to_roll_back() {
+    fn interrupt_inside_a_transaction_keeps_a_read_transaction_open() {
         let mut conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("CREATE TABLE t (v TEXT NOT NULL);").unwrap();
         let interrupt = conn.interrupt_handle();
-        let error = std::thread::scope(|scope| {
+        let (error, pending) = std::thread::scope(|scope| {
             let tx = conn.transaction().unwrap();
             tx.execute("INSERT INTO t (v) VALUES (?1)", &[text("pending")]).unwrap();
             let worker = scope.spawn(move || {
@@ -673,15 +685,49 @@ mod tests {
                         &[],
                     )
                     .unwrap_err();
-                drop(tx);
-                error
+                // Interrupting a SELECT only aborts the statement; the explicit transaction stays open.
+                let pending = tx.query("SELECT COUNT(*) FROM t", &[]).unwrap()[0][0].clone();
+                (error, pending)
             });
             std::thread::sleep(Duration::from_millis(30));
             interrupt.interrupt();
             worker.join().unwrap()
         });
         assert_eq!(error.sqlite_error_code(), Some(ErrorCode::OperationInterrupted));
+        assert_eq!(pending, int(1), "an interrupted SELECT must not roll back the transaction");
+        assert!(conn.is_autocommit());
         assert!(conn.query("SELECT v FROM t", &[]).unwrap().is_empty());
+        assert!(conn.take_committed_changes().is_empty());
+    }
+
+    #[test]
+    fn interrupt_of_a_write_inside_a_transaction_rolls_the_transaction_back() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE t (v TEXT NOT NULL);").unwrap();
+        let interrupt = conn.interrupt_handle();
+        let (error, autocommit) = std::thread::scope(|scope| {
+            let tx = conn.transaction().unwrap();
+            tx.execute("INSERT INTO t (v) VALUES (?1)", &[text("pending")]).unwrap();
+            let worker = scope.spawn(move || {
+                let error = tx
+                    .execute(
+                        "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 1000000000)
+                         INSERT INTO t (v) SELECT 'x' FROM n",
+                        &[],
+                    )
+                    .unwrap_err();
+                (error, tx.is_autocommit())
+            });
+            std::thread::sleep(Duration::from_millis(30));
+            interrupt.interrupt();
+            worker.join().unwrap()
+        });
+        assert_eq!(error.sqlite_error_code(), Some(ErrorCode::OperationInterrupted));
+        assert!(
+            autocommit,
+            "SQLite rolls an explicit transaction back when an interrupted INSERT/UPDATE/DELETE runs inside it"
+        );
+        assert_eq!(conn.query("SELECT COUNT(*) FROM t", &[]).unwrap(), vec![vec![int(0)]]);
         assert!(conn.take_committed_changes().is_empty());
     }
 

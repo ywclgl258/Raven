@@ -11,7 +11,7 @@
 | 模块 | `rust/raven-parsers/src/database/connection.rs`（`database.rs` 中 `#[cfg(feature = "sqlite")] pub(crate) mod connection;`） |
 | 开关 | `Cargo.toml`：`rusqlite = { version = "=0.44.0", features = ["bundled"], optional = true }`；`sqlite = ["dep:rusqlite"]` |
 | 默认构建 | 不启用 `sqlite`：release `libraven_parsers.so` 仍不含 SQLite；`cargo test --locked` 368 单测（sqlite 用例按 cfg 跳过） |
-| 启用后 | `cargo test --locked --features sqlite` / `--all-features`：**388 单测 + 6 集成**；Android `arm64-v8a` `cargo ndk -- test --features sqlite --no-run` 编译通过 |
+| 启用后 | `cargo test --locked --features sqlite` / `--all-features`：**389 单测 + 6 集成**；Android `arm64-v8a` `cargo ndk -- test --features sqlite --no-run` 编译通过 |
 | 现状 | 只有本模块与测试引用；`#[allow(dead_code)]` 标注「等下一步 JNI 接入」；无任何生产调用 |
 
 ## 2. 已实现的连接语义
@@ -27,7 +27,7 @@
 - `snapshot_to(path)`：`VACUUM INTO ?1` 从活库（含 WAL）导出事务一致副本到新路径。
 - `integrity_check()` / `foreign_key_check()` / `wal_checkpoint_truncate()`：`PRAGMA integrity_check`、`PRAGMA foreign_key_check`、`PRAGMA wal_checkpoint(TRUNCATE)` 的封装（步骤 4 维护窗口的基础件）。
 
-## 3. 测试（`connection::tests`，15 项）
+## 3. 测试（`connection::tests`，16 项）
 
 | 测试 | 断言 |
 |---|---|
@@ -45,7 +45,8 @@
 | `live.rs: malformed_requests_with_trailing_bytes_have_no_side_effects` | 带尾字节的 550/551/553/554 在**执行前**被拒绝：不泄漏句柄、不提交 INSERT、不排空变更列表、不关闭连接 |
 | `NativeSqliteConnectionTest`（JVM，`feature=sqlite` 的 host 库 4 项） | 内存库参数往返（Text/Long/Double/Blob/Null）与变更通知；`BEGIN IMMEDIATE`/`ROLLBACK` 不发布、重复键抛 `IllegalStateException`(UNIQUE)；`snapshotTo` 副本一致性（integrity ok、checkpoint `(0,0,0)`、数据一致）；关闭后查询报 `unknown connection` |
 | `interrupt_handle_cancels_a_running_query` | 工作线程执行递归 CTE 查询，主线程 30ms 后 `interrupt()` → `SQLITE_INTERRUPT` |
-| `interrupt_inside_a_transaction_leaves_the_transaction_to_roll_back` | 事务内先写一行再跑长查询，`interrupt()` 中止查询（`SQLITE_INTERRUPT`）；事务被 drop 回滚，先前写入不可见且无提交通知 |
+| `interrupt_inside_a_transaction_keeps_a_read_transaction_open` | 事务内先写一行再跑长 SELECT，`interrupt()` 中止查询（`SQLITE_INTERRUPT`）；**drop 之前**经 `Tx::query` 仍可见 `pending`（显式事务仍开），drop 后才回滚且无提交通知 |
+| `interrupt_of_a_write_inside_a_transaction_rolls_the_transaction_back` | 事务内对递归 CTE 做长 INSERT，`interrupt()` 中止后 `Tx::is_autocommit()==true`（SQLite 自动回滚整个显式事务），`pending` 也不可见、无提交通知 |
 | `empty_database_has_no_schema_and_enforces_foreign_keys` | 空库 `sqlite_master` 无表、`PRAGMA foreign_keys=1`、`quick_check=ok` |
 | `duplicate_writes_report_constraint_errors_without_partial_state` | 主键重复 → `SQLITE_CONSTRAINT`；`INSERT OR IGNORE` 0 行；原行未被改写 |
 | `large_batch_stays_consistent_across_commit_and_rollback` | 5000 行事务提交后计数/边界正确；下一事务先成功写 10000、再重复键报错，未提交释放 → 10000 行也回滚（5000 行不变） |
@@ -53,7 +54,7 @@
 
 ## 4. 仍未做（步骤 3 剩余）
 
-1. 语句缓存/限量已做（`prepare_cached`，默认上限 32，容量可调）；取消句柄与事务中取消已测（中止后事务由调用方回滚、不发布）；仍缺查询/超时/取消沿调用链（协程/宿主）传递。
+1. 语句缓存/限量已做（`prepare_cached`，默认上限 32，容量可调）；取消语义已测：中断 SELECT 只中止语句、显式事务保持打开（drop 后回滚），中断 INSERT/UPDATE/DELETE 时 SQLite 自动回滚整个显式事务（`sqlite3.h` 文档，用例以 `Tx::is_autocommit()` 验证）；仍缺查询/超时/取消沿调用链（协程/宿主）传递。
 2. 提交后变更列表已测（TEMP 脏表 + TEMP 触发器，提交成功后发布），但尚未与 Room `InvalidationTracker` / 订阅刷新对接；同一 `execute_batch` 里「新建表后立即插入」的行不计入通知（触发器在该批结束后安装），逐行触发器写入开销待测。
 3. JNI 暴露已做（op 550..557 + `NativeSqliteConnection`，静待 `hot buildRustHost` 的 host 库带 `--features sqlite`）；`connection.rs` 仍无生产调用方，待切单一写入方后接入。
 4. 与 Room 写路径的逐语句对照：同输入下 Rust 行映射 vs Room DAO 结果；`PRAGMA`/FTS 与设备 SQLite 的一致性。
