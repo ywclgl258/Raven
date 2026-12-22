@@ -84,25 +84,17 @@ internal fun nativeChapterPage(
     int(CHAPTER_PAGE_SIZE)
     int(previousTotal ?: -1)
     int(total ?: -1)
-    int(rows.size)
-    rows.forEach { value ->
-        val row = value as? JsonObject
-        text(row?.safeString("uuid").orEmpty())
-        text(row?.safeString("name").orEmpty())
-        text(row?.safeString("datetime_created").orEmpty())
-    }
+    text(rows.toString())
 }) {
     val expected = int().takeIf { it >= 0 }
     val next = int().also { require(it.toLong() == offset.toLong() + rows.size) }
     val complete = flag()
     val entries = buildList {
         while (hasRemaining()) {
-            val row = requireNotNull(rows[int().also { require(it in rows.indices) }] as? JsonObject)
-            val id = text().also { require(it.isNotBlank() && it == row.safeString("uuid")) }
             add(
                 ChapterEntry(
-                    uuid = id, name = text(), groupPathWord = groupPath, groupName = groupName,
-                    datetimeCreated = text().ifEmpty { null }, locked = row.safeBool("is_lock"),
+                    uuid = text(), name = text(), groupPathWord = groupPath, groupName = groupName,
+                    datetimeCreated = text().ifEmpty { null }, locked = flag(),
                 ),
             )
         }

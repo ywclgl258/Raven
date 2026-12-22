@@ -70,7 +70,7 @@ pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
         374 => eh::taxonomy(Reader(input)),
         375 => eh::previews(Reader(input)),
         376 => copy_hot::summaries(input),
-        377 => copy_hot::chapters(Reader(input)),
+        377 => copy_hot::chapters(input),
         378 => jm_feed::album(Reader(input)),
         379 => copy_novel::book(Reader(input)),
         380 => copy_feed::browse(Reader(input)),

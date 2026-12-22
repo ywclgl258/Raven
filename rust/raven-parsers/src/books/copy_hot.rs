@@ -348,39 +348,42 @@ pub(super) fn summaries(input: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-pub(super) fn chapters(mut r: Reader<'_>) -> Option<Vec<u8>> {
+pub(super) fn chapters(input: &[u8]) -> Option<Vec<u8>> {
+    let mut r = Reader(input);
     let offset = r.int()?;
     let page_size = r.int()?;
     let previous_total = r.int()?;
     let reported_total = r.int()?;
-    let count = r.count()?;
+    let rows: Value = serde_json::from_str(r.text()?).ok()?;
+    r.finish()?;
+    let rows = rows.as_array()?;
+    let count = rows.len();
     let total = previous_total.max(reported_total);
-    let next = offset.checked_add(count.try_into().ok()?)?;
+    let next = offset.checked_add(i32::try_from(count).ok()?)?;
     let done = if total >= 0 {
         next >= total
     } else {
-        count < page_size as usize
+        count < usize::try_from(page_size).ok()?
     };
     let mut out = Vec::new();
     put_int(&mut out, total);
     put_int(&mut out, next);
-    put_int(&mut out, done.into());
+    put_int(&mut out, i32::from(done));
     let mut unique = HashSet::new();
-    for i in 0..count {
-        let id = r.text()?.trim();
-        let name = r.text()?.trim();
-        let created = r.text()?.trim();
+    for row in rows {
+        let id = primitive(&row["uuid"]);
+        let name = primitive(&row["name"]);
+        let created = primitive(&row["datetime_created"]);
         if id.is_empty() {
             return None;
         }
-        if unique.insert(id) {
-            put_int(&mut out, i as i32);
-            put_text(&mut out, id);
-            put_text(&mut out, if name.is_empty() { id } else { name });
-            put_text(&mut out, created);
+        if unique.insert(id.clone()) {
+            put_text(&mut out, &id);
+            put_text(&mut out, if name.is_empty() { &id } else { &name });
+            put_text(&mut out, &created);
+            put_int(&mut out, i32::from(is_locked(&row["is_lock"])));
         }
     }
-    r.finish()?;
     Some(out)
 }
 
@@ -440,23 +443,33 @@ mod tests {
     }
     #[test]
     fn chapters_use_raw_count_keep_prior_total_and_first_title() {
+        let rows = r#"[{"uuid":" 42 ","name":"","datetime_created":" date ","is_lock":1},
+            {"uuid":"42","name":"Second"},{"uuid":"43","name":"Third"}]"#;
         let mut input = Vec::new();
-        for n in [10, 100, 20, -1, 2] {
+        for n in [10, 100, 20, -1] {
             put_int(&mut input, n);
         }
-        for s in [" 42 ", "", " date ", "42", "Second", ""] {
-            put_text(&mut input, s);
-        }
-        let bytes = chapters(Reader(&input)).unwrap();
+        put_text(&mut input, rows);
+        let bytes = chapters(&input).unwrap();
         let mut r = Reader(&bytes);
-        for n in [20, 12, 0, 0] {
+        for n in [20, 13, 0] {
             assert_eq!(r.int(), Some(n));
         }
+        // Duplicate uuid "42" is dropped; a blank title falls back to the uuid.
         for s in ["42", "42", "date"] {
             assert_eq!(r.text(), Some(s));
         }
+        assert_eq!(r.int(), Some(1));
+        for s in ["43", "Third", ""] {
+            assert_eq!(r.text(), Some(s));
+        }
+        assert_eq!(r.int(), Some(0));
         assert!(r.finish().is_some());
-        input.pop();
-        assert!(chapters(Reader(&input)).is_none());
+        let mut missing_id = Vec::new();
+        for n in [0, 100, -1, -1] {
+            put_int(&mut missing_id, n);
+        }
+        put_text(&mut missing_id, r#"[{"name":"no id"}]"#);
+        assert!(chapters(&missing_id).is_none());
     }
 }

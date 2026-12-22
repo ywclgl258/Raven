@@ -203,7 +203,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 | 1 | P3 设备侧复跑四项用例 | 平板离线，`adb connect 192.168.0.104:43593` 超时 | 逐项 `OK (1 test)`，原始输出另存到 `docs/superpowers/acceptance/P3/20261221/` |
 | 2 | 媒体/封面/下载零整包消费 | 依赖 1 的设备证据与播放链路 | 流直接进播放器与落盘，进程被中断后不产生半份文件 |
 | 3 | ~~P3 逐类传输归属核对表~~ **已完成 2026-12-22** | — | [acceptance/P3/20261222/transport-ownership-checklist.md](acceptance/P3/20261222/transport-ownership-checklist.md)：16 类逐项判定，附隐藏连接清点 |
-| 4 | P5 站点逐能力收口（先拷贝双站）— **进行中，2026-12-22 首刀** | 剩余能力与真机复跑受 1 限制 | 已落：拷贝双站 `raw_response_to_complete_result` 桌面契约（直调 comic 10 + novel 7，插件级 armed comic 3 + novel 3，共 23 项，全部 `setLegacyForbidden`）；376/381/302 已改 Rust 直读原始 JSON（Rust 单测 367→368）。见 [acceptance/P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)。仍待：377/300/334 的 packet 预切、其余能力与 relamanhua 其余链路、逐站填能力 CSV、真机 |
+| 4 | P5 站点逐能力收口（先拷贝双站）— **进行中，2026-12-22 首刀** | 剩余能力与真机复跑受 1 限制 | 已落：拷贝双站 `raw_response_to_complete_result` 桌面契约（直调 comic 10 + novel 7，插件级 armed comic 3 + novel 3，共 23 项，全部 `setLegacyForbidden`）；376/381/302 已改 Rust 直读原始 JSON（Rust 单测 367→368）。见 [acceptance/P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)。377 也已改 Rust 直读 rows JSON（368 项 Rust 单测不变）。仍待：300/334 的 packet 预切、其余能力与 relamanhua 其余链路、逐站填能力 CSV、真机 |
 | 5 | P4 数据库与偏好独占 | 风险最高，需先做回退演练 | 停用 Room 回调后查询/写入/订阅/重启一致，旧数据无损 |
 | 6 | P6/P7 下载与播放状态机 | 依赖 4、5 | 续传不拼出损坏文件；后台重启不重复起两份任务 |
 | 7 | P8 全仓清零 | 依赖 4–6 | `boundary.csv` 中未归类项为零 |
