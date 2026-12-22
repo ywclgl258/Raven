@@ -103,7 +103,14 @@ internal class PublicHttpTransport(
             }
             val followUp = current.newBuilder().url(next).build()
             // A cookie set by this hop or a host guard change returns the request to OkHttp.
-            if (!followUp.isPublicRead() || chain.cookieJar.loadForRequest(next).isNotEmpty()) {
+            val guarded = try {
+                !followUp.isPublicRead() || chain.cookieJar.loadForRequest(next).isNotEmpty()
+            } catch (error: Throwable) {
+                // The native stream must not outlive an exceptional exit.
+                response.close()
+                throw error
+            }
+            if (guarded) {
                 response.close()
                 return chain.proceed(followUp)
             }
@@ -326,7 +333,13 @@ internal class NativePublicHttp(private val client: OkHttpClient, private val ca
                     EVENT_PENDING -> if (call.isCanceled()) {
                         throw InterruptedIOException("HTTPS request cancelled")
                     }
-                    EVENT_HEAD -> head = build(handle, request, event)
+                    EVENT_HEAD -> {
+                        if (call.isCanceled()) {
+                            closeV1(handle)
+                            throw InterruptedIOException("HTTPS request cancelled")
+                        }
+                        head = build(handle, request, event)
+                    }
                     EVENT_DONE -> throw IOException("HTTPS read finished without a response")
                     EVENT_FAILED -> throw nativeFailure(event.getOrNull(1)?.toInt() ?: FAILURE_SETUP)
                     else -> throw IOException("Invalid HTTPS stream event")

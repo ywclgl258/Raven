@@ -734,9 +734,37 @@ class NativeSiteExchangeTest {
     }
 
     @Test
+    fun aFailingRedirectCookieLookupStopsTheRedirectChain() {
+        ControlledTls.server().use { server ->
+            server.start()
+            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/next"))
+            val probe = exchangeProbe(
+                sessions,
+                followRedirects = true,
+                cookieJar = ThrowingLookupCookieJar(),
+            )
+            val error = assertThrows(IOException::class.java) {
+                runExchange(publicRead(server.port, "/start", followRedirects = true), sessions, probe)
+            }
+            assertTrue(
+                "the lookup failure must reach the caller, got " + error,
+                error.message?.contains("cookie lookup failed") == true,
+            )
+            assertEquals("the redirect must not be dispatched", 1, server.requestCount)
+        }
+    }
+
+    @Test
     fun aFailingCookieStoreClosesTheNativeStream() {
         PeerCloseTlsServer().use { server ->
-            val probe = exchangeProbe(sessions, followRedirects = false, cookieJar = ThrowingCookieJar())
+            // The read timeout must outlast the peer-close assertion, so only the explicit
+            // cleanup can end the connection.
+            val probe = exchangeProbe(
+                sessions,
+                followRedirects = false,
+                readTimeoutMs = 8_000L,
+                cookieJar = ThrowingCookieJar(),
+            )
             val error = assertThrows(IOException::class.java) {
                 runExchange(publicRead(server.port, "/cookie"), sessions, probe)
             }

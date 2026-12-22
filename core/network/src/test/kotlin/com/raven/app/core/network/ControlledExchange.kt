@@ -521,6 +521,18 @@ internal class RecordingCookieJar : CookieJar {
     override fun loadForRequest(url: HttpUrl): List<Cookie> = emptyList()
 }
 
+/** A cookie jar that fails while the redirect target is looked up. */
+internal class ThrowingLookupCookieJar : CookieJar {
+    private val lookups = AtomicInteger()
+
+    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = Unit
+
+    override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        if (lookups.incrementAndGet() > 1) throw IOException("cookie lookup failed")
+        return emptyList()
+    }
+}
+
 /** A cookie jar that fails while the response headers are being stored. */
 internal class ThrowingCookieJar : CookieJar {
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {

@@ -10,7 +10,7 @@
 | [incremental-delivery.md](incremental-delivery.md) | 增量流式交付：后台原生读 + 宿主按需拉取的线格式、取消与调用超时预算、迁移前后判定 |
 | [incremental-delivery-before.txt](incremental-delivery-before.txt) | 迁移前旧实现的失败依据（`ran=176 failed=3`） |
 | [read-interruption-classification.md](read-interruption-classification.md) | 读取中断的分类规则与确定性故障注入；保留 P0 两次历史中断为「证据不足」 |
-| [native-regression-network.txt](native-regression-network.txt) | 桌面原生回归的完整输出与逐用例归因（op 811/813/814/815 等） |
+| [native-regression-network.txt](native-regression-network.txt) | 桌面原生回归的历史输出与逐用例归因（`ran=164`，P3 早期片段；本段的最新结果见 [incremental-delivery.md](incremental-delivery.md)） |
 | [device-transport-controlled-run1.txt](device-transport-controlled-run1.txt) / [run2](device-transport-controlled-run2.txt) | 平板：传输受控场景（设备在线时采集） |
 | [device-copy-controlled-run1.txt](device-copy-controlled-run1.txt) / [run2](device-copy-controlled-run2.txt) / [run3](device-copy-controlled-run3.txt) | 平板：拷贝双站版本对照受控场景 |
 
