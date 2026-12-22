@@ -653,11 +653,8 @@ mod tests {
         let snapshot = Connection::open(&snapshot_path).unwrap();
         assert_eq!(snapshot.integrity_check().unwrap(), "ok");
         assert_eq!(snapshot.foreign_key_check().unwrap(), Vec::<Row>::new());
-        assert_eq!(
-            snapshot.query("SELECT name FROM parent", &[]).unwrap(),
-            vec![vec![text("海贼王")]]
-        );
-        assert_eq!(snapshot.query("SELECT COUNT(*) FROM child", &[]).unwrap(), vec![vec![int(1)]]);
+        assert_eq!(snapshot.wal_checkpoint_truncate().unwrap(), (0, 0, 0));
+        assert_eq!(logical_state(&source), logical_state(&snapshot));
     }
 
     #[test]
