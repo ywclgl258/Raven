@@ -684,6 +684,74 @@ class NativeSiteExchangeTest {
     }
 
     @Test
+    fun aCancelledCallIsNotDispatchedAfterTheNameResolutionFinishes() {
+        ControlledTls.server().use { server ->
+            server.start()
+            val lookup = java.util.concurrent.CountDownLatch(1)
+            val release = java.util.concurrent.CountDownLatch(1)
+            val probe = exchangeProbe(
+                sessions,
+                followRedirects = false,
+                beforeLookup = {
+                    lookup.countDown()
+                    release.await(2_000L, TimeUnit.MILLISECONDS)
+                },
+            )
+            var call: Call? = null
+            var failure: Throwable? = null
+            val worker = Thread(Runnable {
+                try {
+                    NativeSiteExchange(
+                        publicRead(server.port, "/dns"),
+                        ControlledTls.url(server.port, "/dns"),
+                        sessions,
+                        false,
+                    ) { built, _, _, _ ->
+                        val created = probe.client.newCall(built)
+                        call = created
+                        created.execute().close()
+                    }.enqueue()
+                } catch (error: Throwable) {
+                    failure = error
+                }
+            }, "dns-cancel").apply {
+                isDaemon = true
+                start()
+            }
+            assertTrue("the name resolution must start", lookup.await(2_000L, TimeUnit.MILLISECONDS))
+            call?.cancel()
+            release.countDown()
+            worker.join(3_000L)
+            assertFalse("the cancelled request must stop", worker.isAlive)
+            val error = failure
+            assertTrue("expected a cancelled read, got " + error, error is IOException)
+            assertTrue(
+                "the failure must name the cancellation, got " + error,
+                error?.message?.lowercase()?.contains("cancel") == true,
+            )
+            assertEquals("the cancelled call must not reach the server", 0, server.requestCount)
+        }
+    }
+
+    @Test
+    fun aFailingCookieStoreClosesTheNativeStream() {
+        PeerCloseTlsServer().use { server ->
+            val probe = exchangeProbe(sessions, followRedirects = false, cookieJar = ThrowingCookieJar())
+            val error = assertThrows(IOException::class.java) {
+                runExchange(publicRead(server.port, "/cookie"), sessions, probe)
+            }
+            assertTrue(
+                "the cookie failure must reach the caller, got " + error,
+                error.message?.contains("cookie store failed") == true,
+            )
+            assertTrue(
+                "the native stream must be closed after the cookie failure",
+                server.awaitPeerClosed(3_000L),
+            )
+        }
+    }
+
+    @Test
     fun aCancelledContinuousStreamStopsPromptly() {
         StreamingTlsServer(chunk = ByteArray(64 * 1024), chunks = 64).use { server ->
             val probe = exchangeProbe(sessions, followRedirects = false, readTimeoutMs = 4_000L)

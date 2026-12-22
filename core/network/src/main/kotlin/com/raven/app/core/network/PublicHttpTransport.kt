@@ -84,8 +84,15 @@ internal class PublicHttpTransport(
             val packet = packet(chain, current, policy, native, deadlineNanos)
                 ?: return chain.proceed(current)
             val response = NativePublicHttp(base, call).open(packet, current) ?: return chain.proceed(current)
-            val cookies = Cookie.parseAll(current.url, response.headers)
-            if (cookies.isNotEmpty()) chain.cookieJar.saveFromResponse(current.url, cookies)
+            try {
+                val cookies = Cookie.parseAll(current.url, response.headers)
+                if (cookies.isNotEmpty()) chain.cookieJar.saveFromResponse(current.url, cookies)
+            } catch (error: Throwable) {
+                // The native stream stays open until the body is closed, so a failing cookie jar
+                // must not leave the background read running.
+                response.close()
+                throw error
+            }
             if (!policy.followRedirects || !response.isRedirect) return response
             val next = response.header("Location")?.let(current.url::resolve) ?: return response
             if (!next.isHttps || next.username.isNotEmpty() || next.password.isNotEmpty()) return response
@@ -133,6 +140,10 @@ internal class PublicHttpTransport(
         // The budget covers the name resolution above, so it is measured after the lookup.
         val totalMs = deadlineNanos?.let { (it - System.nanoTime() + 999_999L) / 1_000_000L } ?: 0L
         if (deadlineNanos != null && totalMs <= 0L) {
+            throw InterruptedIOException("HTTPS request cancelled")
+        }
+        // A call cancelled while the name was resolved must not open a connection.
+        if (chain.call().isCanceled()) {
             throw InterruptedIOException("HTTPS request cancelled")
         }
         return RustParsers.encodePacket {
@@ -304,6 +315,7 @@ internal class NativePublicHttp(private val client: OkHttpClient, private val ca
     private external fun closeV1(handle: Long)
 
     fun open(packet: ByteArray, request: Request): Response? {
+        if (call.isCanceled()) throw InterruptedIOException("HTTPS request cancelled")
         val handle = openV1(packet)
         if (handle <= 0L) return null
         var head: Response? = null

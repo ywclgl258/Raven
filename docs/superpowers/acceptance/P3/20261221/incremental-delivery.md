@@ -37,7 +37,7 @@
 | `core/network/.../PublicHttpTransport.kt` | `NativePublicHttp.open` 拉取响应头并返回流式 `ResponseBody`；`NativePublicBody` 按需拉取正文块；请求包带上跨跳共享的剩余超时 |
 | `core/network/.../SiteHttpBodyReader.kt` | 原生流正文走 Kotlin 侧有界读取，不再经 JNI `readV2` 把正文再读一遍 |
 | `core/network/src/test/.../ControlledExchange.kt` | 新增 `PacedTlsServer`（先发半截正文、等待消费方取走再发后半截）与 `RecordingCookieJar` |
-| `core/network/src/test/.../NativeSiteExchangeTest.kt` | 新增 4 个受控用例：增量交付、停滞正文取消、调用超时、截断正文与 Cookie |
+| `core/network/src/test/.../NativeSiteExchangeTest.kt` | 新增 6 个受控用例：增量交付、停滞正文取消、调用超时、截断正文与 Cookie、连续正文取消、DNS 解析期间取消 |
 | `core/network/src/test/.../SiteHttpBodyReaderTest.kt` | 未知长度响应体的有界读取 |
 
 ## 迁移前的失败依据
@@ -54,11 +54,13 @@
 | 连续正文取消 | 分块持续下发 4MB 正文 | 取消后读取立即失败（<2s），不会被持续到达的正文块饿死 |
 | 调用超时 | 同上，请求 `timeoutMs=800ms` | 800ms 到期后读取失败（抛 `IOException`），不等服务端的 2s 挂起；op 812 |
 | 截断正文与 Cookie | 声明 2048 字节只发 1024 后断开，并带 `Set-Cookie` | 正文读失败（op 815），但响应头里的 Cookie 仍然入库（与 OkHttp 的 `BridgeInterceptor` 一致） |
+| DNS 解析期间取消 | DNS 解析挂起，解析完成前取消调用 | 取消在解析完成后立即生效，请求不会到达服务端（服务端请求数为 0） |
+| Cookie 存储失败 | Cookie 罐在保存响应头时抛异常 | 异常原样上抛，原生流被关闭，服务端观测到对端断开 |
 | 既有 173 条原生用例 | — | 全部保持原判定：延迟首字节仍归 op 813 超时，超限仍归 op 814，证书与网络失败仍归 op 815 |
 
-原生归因（`core/network/build/native-tests/result.txt`）：`ran=178 skipped=0 ignored=0 failed=0`；op 811 成功 41 次、失败 9 次；op 812 失败 2 次、op 813 失败 1 次、op 814 失败 2 次、op 815 失败 4 次。
+原生归因（`core/network/build/native-tests/result.txt`）：`ran=180 skipped=0 ignored=0 failed=0`；op 811 成功 41 次、失败 11 次；op 812 失败 4 次、op 813 失败 1 次、op 814 失败 2 次、op 815 失败 4 次。
 
-Rust 侧单测：`cargo test --locked` 与 `cargo test --locked --all-features` 各 367 项通过；另有 3 项只针对流式内部行为的用例：
+Rust 侧单测：`cargo test --locked` 与 `cargo test --locked --all-features` 各 367 项通过；其中 5 项只针对流式内部行为：
 
 | 用例 | 判定 |
 |---|---|
@@ -66,6 +68,7 @@ Rust 侧单测：`cargo test --locked` 与 `cargo test --locked --all-features` 
 | `a_paused_consumer_does_not_block_the_native_read_past_its_budget` | 消费方停读、队列塞满时，原生读仍按预算终止并给出取消 |
 | `a_stream_stops_at_its_total_time_budget` | 总预算到期即终止读取 |
 | `large_reads_are_delivered_in_bounded_blocks` | 投递块不超过 64KB |
+| `stream_events_encode_their_kind_and_failure_category` | 事件编码与失败类别一一对应 |
 
 ## 边界与未做
 

@@ -125,10 +125,12 @@ internal fun exchangeProbe(
     proxyProvider: () -> Proxy? = { null },
     dnsLookups: MutableList<String>? = null,
     cookieJar: CookieJar = CookieJar.NO_COOKIES,
+    beforeLookup: ((String) -> Unit)? = null,
 ): ExchangeProbe {
     val dns = Ipv4FirstDns(
         Dns { host ->
             dnsLookups?.add(host)
+            beforeLookup?.invoke(host)
             listOf(ControlledTls.loopback)
         },
     )
@@ -517,6 +519,75 @@ internal class RecordingCookieJar : CookieJar {
     }
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> = emptyList()
+}
+
+/** A cookie jar that fails while the response headers are being stored. */
+internal class ThrowingCookieJar : CookieJar {
+    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        throw IOException("cookie store failed")
+    }
+
+    override fun loadForRequest(url: HttpUrl): List<Cookie> = emptyList()
+}
+
+/** TLS server that reports when the peer closes the connection in the middle of a body. */
+internal class PeerCloseTlsServer : Closeable {
+    private val socket: SSLServerSocket = ControlledTls.serverSocket()
+    private val closed = java.util.concurrent.CountDownLatch(1)
+    val serverErrors: MutableList<String> = CopyOnWriteArrayList()
+
+    val port: Int get() = socket.localPort
+
+    private val worker = Thread(Runnable { serve() }, "controlled-peer-close-tls").apply {
+        isDaemon = true
+        start()
+    }
+
+    private fun serve() {
+        val peer = try {
+            socket.accept() as SSLSocket
+        } catch (error: IOException) {
+            if (!socket.isClosed) serverErrors += error.javaClass.simpleName
+            null
+        } ?: return
+        try {
+            peer.soTimeout = 5_000
+            val input = peer.getInputStream()
+            val output = peer.getOutputStream()
+            val buffer = ByteArray(4096)
+            var head = ""
+            while (!head.contains("\r\n\r\n")) {
+                val read = input.read(buffer)
+                if (read < 0) return
+                head += String(buffer, 0, read, Charsets.UTF_8)
+            }
+            output.write(
+                ("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nSet-Cookie: s=1; Path=/\r\n" +
+                    "Content-Length: 100\r\n\r\nfirst").toByteArray(),
+            )
+            output.flush()
+            // The peer closes the connection when it stops reading the body.
+            while (input.read(buffer) >= 0) {
+                // Any trailing request bytes are ignored.
+            }
+            closed.countDown()
+        } catch (error: IOException) {
+            serverErrors += error.javaClass.simpleName
+        } finally {
+            try {
+                peer.close()
+            } catch (error: IOException) {
+                serverErrors += error.javaClass.simpleName
+            }
+        }
+    }
+
+    fun awaitPeerClosed(timeoutMs: Long): Boolean = closed.await(timeoutMs, TimeUnit.MILLISECONDS)
+
+    override fun close() {
+        socket.close()
+        worker.join(1_000L)
+    }
 }
 
 /** A loopback HTTP proxy that records CONNECT targets and relays the tunnel to the origin. */
