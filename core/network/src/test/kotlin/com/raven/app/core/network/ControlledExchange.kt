@@ -1,0 +1,215 @@
+package com.raven.app.core.network
+
+import com.raven.app.core.common.RustParsers
+import com.raven.app.core.sitespi.InMemorySiteSessionStore
+import com.raven.app.core.sitespi.SiteHttpRequest
+import java.io.Closeable
+import java.io.IOException
+import java.net.InetAddress
+import java.security.KeyStore
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLServerSocket
+import javax.net.ssl.SSLSocket
+import okhttp3.Dns
+import okhttp3.Headers
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
+
+/**
+ * Loopback TLS fixture for controlled-server transport scenarios. Rust keeps one trusted root
+ * set per process (OnceLock), so every scenario chains its server certificate to [authority].
+ */
+internal object ControlledTls {
+    const val HOST: String = "exchange.example"
+    private const val PASSWORD: String = "fixture"
+    const val NEXT_HOST: String = "next.exchange.example"
+
+    val loopback: InetAddress = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
+
+    val authority: HeldCertificate = HeldCertificate.Builder()
+        .certificateAuthority(0)
+        .commonName("Raven Controlled Exchange Authority")
+        .build()
+
+    val leaf: HeldCertificate = HeldCertificate.Builder()
+        .addSubjectAlternativeName(HOST)
+        .addSubjectAlternativeName(NEXT_HOST)
+        .commonName(HOST)
+        .signedBy(authority)
+        .build()
+
+    val server: HandshakeCertificates = HandshakeCertificates.Builder()
+        .heldCertificate(leaf, authority.certificate)
+        .build()
+
+    val client: HandshakeCertificates = HandshakeCertificates.Builder()
+        .addTrustedCertificate(authority.certificate)
+        .build()
+
+    fun server(): MockWebServer = MockWebServer().also { it.useHttps(server.sslSocketFactory(), false) }
+
+    fun url(port: Int, path: String): String = "https://" + HOST + ":" + port + path
+
+    fun serverSocket(): SSLServerSocket {
+        val store = KeyStore.getInstance(KeyStore.getDefaultType())
+        store.load(null, null)
+        store.setKeyEntry(
+            "exchange",
+            leaf.keyPair.private,
+            PASSWORD.toCharArray(),
+            arrayOf(leaf.certificate, authority.certificate),
+        )
+        val managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
+        managers.init(store, PASSWORD.toCharArray())
+        val context = SSLContext.getInstance("TLS")
+        context.init(managers.keyManagers, null, null)
+        return context.serverSocketFactory.createServerSocket(0, 5, loopback) as SSLServerSocket
+    }
+}
+
+/** Records and optionally blocks every request that reaches OkHttp's network layer. */
+internal class ExchangeProbe(
+    val client: OkHttpClient,
+    private val hops: List<String>,
+    val blockedOldClient: Boolean,
+) {
+    val oldClientHops: List<String> get() = hops.toList()
+}
+
+internal fun exchangeProbe(
+    sessions: InMemorySiteSessionStore,
+    followRedirects: Boolean,
+    readTimeoutMs: Long = 2_000L,
+    callTimeoutMs: Long = 0L,
+    hasCache: Boolean = false,
+    blockOldClient: Boolean = RustParsers.available,
+): ExchangeProbe {
+    val dns = Ipv4FirstDns(Dns { listOf(ControlledTls.loopback) })
+    val selector = SystemProxySelector { null }
+    val base = OkHttpClient.Builder()
+        .dns(dns)
+        .proxySelector(selector)
+        .sslSocketFactory(ControlledTls.client.sslSocketFactory(), ControlledTls.client.trustManager)
+        .followRedirects(followRedirects)
+        .followSslRedirects(followRedirects)
+        .retryOnConnectionFailure(false)
+        .connectTimeout(1L, TimeUnit.SECONDS)
+        .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
+        .callTimeout(callTimeoutMs, TimeUnit.MILLISECONDS)
+        .build()
+    val hops = CopyOnWriteArrayList<String>()
+    val client = base.newBuilder()
+        .addInterceptor(PublicHttpTransport(base, hasCache) { sessions })
+        .addNetworkInterceptor { chain ->
+            val request = chain.request()
+            hops += request.method + " " + request.url.encodedPath
+            if (blockOldClient) {
+                throw AssertionError("old OkHttp client reached the network: " + request.url.encodedPath)
+            }
+            chain.proceed(request)
+        }
+        .build()
+    return ExchangeProbe(client, hops, blockOldClient)
+}
+
+internal data class ExchangeSnapshot(
+    val code: Int,
+    val body: String,
+    val finalUrl: String,
+    val headers: Headers,
+    val nativeTagged: Boolean,
+)
+
+/** Runs one request through the real exchange planner and the supplied transport stack. */
+internal fun runExchange(
+    request: SiteHttpRequest,
+    sessions: InMemorySiteSessionStore,
+    probe: ExchangeProbe,
+    url: String = request.url,
+    signed: Boolean = false,
+): ExchangeSnapshot {
+    var snapshot: ExchangeSnapshot? = null
+    var failure: Throwable? = null
+    NativeSiteExchange(request, url, sessions, signed) { built, _, timeoutMs, _ ->
+        val call = probe.client.newCall(built)
+        if (timeoutMs > 0L) call.timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS)
+        val tagged = built.tag(NativePublicRead::class.java) != null
+        try {
+            call.execute().use { response ->
+                val bytes = response.body.bytes()
+                snapshot = ExchangeSnapshot(
+                    code = response.code,
+                    body = bytes.decodeToString(),
+                    finalUrl = response.request.url.toString(),
+                    headers = response.headers,
+                    nativeTagged = tagged,
+                )
+            }
+        } catch (error: Throwable) {
+            failure = error
+        }
+    }.enqueue()
+    failure?.let { throw it }
+    return checkNotNull(snapshot)
+}
+
+/** Accepts a TLS connection, consumes the request head, then aborts with a TCP reset. */
+internal class AbortiveTlsServer : Closeable {
+    private val socket: SSLServerSocket = ControlledTls.serverSocket()
+    private val accepted = AtomicInteger()
+    val serverErrors: MutableList<String> = CopyOnWriteArrayList()
+
+    val port: Int get() = socket.localPort
+    val url: String get() = ControlledTls.url(port, "/reset")
+
+    private val worker = Thread(Runnable { serve() }, "controlled-abortive-tls").apply {
+        isDaemon = true
+        start()
+    }
+
+    private fun serve() {
+        while (!socket.isClosed) {
+            val peer = try {
+                socket.accept() as SSLSocket
+            } catch (error: IOException) {
+                serverErrors += error.javaClass.simpleName
+                null
+            } ?: continue
+            accepted.incrementAndGet()
+            try {
+                peer.soTimeout = 2_000
+                peer.startHandshake()
+                val input = peer.inputStream
+                val buffer = ByteArray(1024)
+                var head = ""
+                while (head.length < 8_192 && !head.contains("\r\n\r\n")) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    head += buffer.copyOf(read).decodeToString()
+                }
+                peer.setSoLinger(true, 0)
+            } catch (error: IOException) {
+                serverErrors += error.javaClass.simpleName
+            } finally {
+                try {
+                    peer.close()
+                } catch (error: IOException) {
+                    serverErrors += error.javaClass.simpleName
+                }
+            }
+        }
+    }
+
+    fun acceptedCount(): Int = accepted.get()
+
+    override fun close() {
+        socket.close()
+        worker.join(1_000L)
+    }
+}

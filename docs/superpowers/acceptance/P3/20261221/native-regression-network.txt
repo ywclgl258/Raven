@@ -1,0 +1,366 @@
+ran=150 skipped=0 ignored=0 failed=0
+op=13 cleanTests=78 returned=90 missing=0 rejected=0
+op=40 cleanTests=5 returned=6431 missing=0 rejected=0
+op=41 cleanTests=26 returned=88 missing=0 rejected=0
+op=42 cleanTests=31 returned=120 missing=0 rejected=0
+op=43 cleanTests=2 returned=6 missing=0 rejected=0
+op=600 cleanTests=21 returned=270 missing=0 rejected=0
+op=601 cleanTests=6 returned=13 missing=0 rejected=0
+op=602 cleanTests=18 returned=28 missing=0 rejected=0
+op=603 cleanTests=14 returned=37 missing=0 rejected=0
+op=604 cleanTests=3 returned=68 missing=0 rejected=0
+op=605 cleanTests=8 returned=21 missing=0 rejected=0
+op=606 cleanTests=11 returned=20 missing=0 rejected=0
+op=607 cleanTests=3 returned=6 missing=0 rejected=0
+op=608 cleanTests=3 returned=5 missing=0 rejected=0
+op=609 cleanTests=1 returned=1 missing=0 rejected=0
+op=610 cleanTests=20 returned=1001 missing=0 rejected=0
+op=611 cleanTests=3 returned=483 missing=0 rejected=0
+op=612 cleanTests=9 returned=24 missing=0 rejected=0
+op=801 cleanTests=36 returned=157 missing=3 rejected=0
+op=802 cleanTests=19 returned=58 missing=8 rejected=0
+op=807 cleanTests=0 returned=0 missing=6 rejected=0
+op=809 cleanTests=0 returned=0 missing=2 rejected=0
+op=811 cleanTests=3 returned=3 missing=3 rejected=0
+op=813 cleanTests=0 returned=0 missing=1 rejected=0
+op=815 cleanTests=0 returned=0 missing=2 rejected=0
+source=miss|801|com.raven.app.core.network.NativeSiteExchangeTest#callbackExceptionsAreNotReplacedOrRetried count=3
+source=miss|802|com.raven.app.core.network.SiteHttpBodyReaderTest#reads bodies within the cap and rejects oversize payloads count=1
+source=miss|802|com.raven.app.core.network.SiteHttpClientTest#the API response body obeys a per-request byte budget count=1
+source=miss|802|com.raven.app.core.network.SiteResponseCancellationTest#aPeerClosingMidBodyFailsAnActiveCallerAndDoesNotReplay count=1
+source=miss|802|com.raven.app.core.network.SiteResponseCancellationTest#cancellingAnInProgressReadReleasesTheCallWithoutReplayingIt count=1
+source=miss|802|com.raven.app.core.network.SiteResponseCancellationTest#redirectDocumentDoesNotConsumeTheMediaProbeBudgetButPartialPayloadsStillDo count=4
+source=miss|807|com.raven.app.core.network.SiteHttpBodyReaderTest#reads bodies within the cap and rejects oversize payloads count=1
+source=miss|807|com.raven.app.core.network.SiteHttpClientTest#the API response body obeys a per-request byte budget count=1
+source=miss|807|com.raven.app.core.network.SiteResponseCancellationTest#redirectDocumentDoesNotConsumeTheMediaProbeBudgetButPartialPayloadsStillDo count=4
+source=miss|809|com.raven.app.core.network.SiteResponseCancellationTest#aPeerClosingMidBodyFailsAnActiveCallerAndDoesNotReplay count=1
+source=miss|809|com.raven.app.core.network.SiteResponseCancellationTest#cancellingAnInProgressReadReleasesTheCallWithoutReplayingIt count=1
+source=miss|811|com.raven.app.core.network.NativeSiteExchangeTest#delayedFirstByteTimesOutWithoutReplay count=1
+source=miss|811|com.raven.app.core.network.NativeSiteExchangeTest#resetConnectionFailsWithoutReplay count=1
+source=miss|811|com.raven.app.core.network.NativeSiteExchangeTest#truncatedBodyFailsWithoutReplay count=1
+source=miss|813|com.raven.app.core.network.NativeSiteExchangeTest#delayedFirstByteTimesOutWithoutReplay count=1
+source=miss|815|com.raven.app.core.network.NativeSiteExchangeTest#resetConnectionFailsWithoutReplay count=1
+source=miss|815|com.raven.app.core.network.NativeSiteExchangeTest#truncatedBodyFailsWithoutReplay count=1
+source=ok|13|com.raven.app.core.network.AccountSaveReadbackTest#addAndRemoveEachRequireFreshConsentAndAnIndependentReadback count=1
+source=ok|13|com.raven.app.core.network.AccountSaveReadbackTest#productionReviewRechecksPrivacyAfterHostPacing count=1
+source=ok|13|com.raven.app.core.network.AccountSaveReadbackTest#productionReviewUsesFreshReadOnePostAndUncachedReadback count=1
+source=ok|13|com.raven.app.core.network.AccountSaveReadbackTest#rejectionPreservesTheExistingStateAndConsumesConsent count=1
+source=ok|13|com.raven.app.core.network.AccountSaveReadbackTest#repeatedTargetsCancellationAndAnotherClientReachingTheGoalSendNoWrite count=1
+source=ok|13|com.raven.app.core.network.AccountSaveReadbackTest#replacedIdentityAndReopenedSessionInvalidateTheConfirmation count=1
+source=ok|13|com.raven.app.core.network.AccountSaveReadbackTest#switchingAfterReceiptSuppressesTheOldAccountResponse count=1
+source=ok|13|com.raven.app.core.network.AccountSaveReadbackTest#switchingWhileQueuedForPostIsRejectedByTheNativeClientBeforeSending count=1
+source=ok|13|com.raven.app.core.network.AccountSaveReadbackTest#timedOutAfterCommitNeedsOnlyAReadAndCannotReplayTheConfirmation count=1
+source=ok|13|com.raven.app.core.network.AccountSaveReadbackTest#trafficCounterCatchesTwoSeparatelyBuiltPostsEvenWithASingleExchangeGuard count=1
+source=ok|13|com.raven.app.core.network.ChallengeFallbackHttpClientTest#api opt in routes post through browser without dom expansion count=1
+source=ok|13|com.raven.app.core.network.ChallengeFallbackHttpClientTest#binary media responses are not decoded as challenge text count=1
+source=ok|13|com.raven.app.core.network.ChallengeFallbackHttpClientTest#browser fallback returning challenge still clears stale session count=1
+source=ok|13|com.raven.app.core.network.ChallengeFallbackHttpClientTest#challenge falls back to browser only with a valid user session count=1
+source=ok|13|com.raven.app.core.network.ChallengeFallbackHttpClientTest#challenge from another host keeps the session count=1
+source=ok|13|com.raven.app.core.network.ChallengeFallbackHttpClientTest#epochBoundPagesNeverUseBrowserEvenWhenPreferred count=3
+source=ok|13|com.raven.app.core.network.ChallengeFallbackHttpClientTest#http 200 html challenge still falls back to the browser count=1
+source=ok|13|com.raven.app.core.network.ChallengeFallbackHttpClientTest#http 200 html with real content and passive challenge script preserves the session count=1
+source=ok|13|com.raven.app.core.network.ChallengeFallbackHttpClientTest#http 200 json mentioning challenge markers preserves the valid session count=1
+source=ok|13|com.raven.app.core.network.ChallengeFallbackHttpClientTest#inFlightSessionReplacementPreventsBrowserRetry count=1
+source=ok|13|com.raven.app.core.network.ChallengeFallbackHttpClientTest#isolatedProbeWithoutEpochCannotRevokePublicClearance count=1
+source=ok|13|com.raven.app.core.network.ChallengeFallbackHttpClientTest#non challenge response never invokes transport count=1
+source=ok|13|com.raven.app.core.network.ChallengeFallbackHttpClientTest#non page requests do not use the browser fallback count=1
+source=ok|13|com.raven.app.core.network.ChallengeFallbackHttpClientTest#preferred browser channel returning challenge clears preference and session count=2
+source=ok|13|com.raven.app.core.network.ChallengeFallbackHttpClientTest#preferredBrowserNeverReplaysOneShotOrCredentialBearingRequests count=6
+source=ok|13|com.raven.app.core.network.ChallengeFallbackHttpClientTest#same origin challenge lazily clears the stale session count=1
+source=ok|13|com.raven.app.core.network.ChallengeFallbackHttpClientTest#unavailablePreferredBrowserFallsBackOnlyOnce count=2
+source=ok|13|com.raven.app.core.network.ChallengeFallbackHttpClientTest#verified browser channel is preferred on later requests count=2
+source=ok|13|com.raven.app.core.network.ChallengePassthroughTest#clearance merges with site cookies only on its issuing origin across redirects count=1
+source=ok|13|com.raven.app.core.network.ChallengePassthroughTest#image and no-jar page clients retain scoped clearance while excluding stored account cookies count=1
+source=ok|13|com.raven.app.core.network.ChallengePassthroughTest#isolated request keeps caller supplied clearance cookie on official host count=1
+source=ok|13|com.raven.app.core.network.FetchSiteHeadersTest#imageAndMediaRequestsEmitSameSiteForSubdomainMediaHostsAndCrossSiteForForeignCdns count=1
+source=ok|13|com.raven.app.core.network.FetchSiteHeadersTest#slowPageTimeoutIsBoundedAndDoesNotCarryToOtherCalls count=1
+source=ok|13|com.raven.app.core.network.Ipv4FirstDnsTest#imageClient isolates its Dispatcher from page and api clients while sharing ConnectionPool count=1
+source=ok|13|com.raven.app.core.network.NetworkDiagnosticsTargetTest#missingRequestedPluginDoesNotProbeADifferentRegisteredSite count=1
+source=ok|13|com.raven.app.core.network.NetworkDiagnosticsTargetTest#missingTargetHasNoHostHttpStatusProxyLookupOrProbe count=1
+source=ok|13|com.raven.app.core.network.SessionCacheInvalidationBindingTest#vault epoch change invalidates MediaRedirectCache and evicts OkHttp HTTP cache count=1
+source=ok|13|com.raven.app.core.network.SingleExchangePostTest#onlyHostScopedPostsReceiveTheStoredTokenEvenWithoutCookies count=1
+source=ok|13|com.raven.app.core.network.SiteCookieJarTest#E-Hentai and ExHentai share one cookie bucket and one auth epoch count=1
+source=ok|13|com.raven.app.core.network.SiteCookieJarTest#EX-domain jar cookies are sent on EH requests and vice versa while unrelated sites receive none count=1
+source=ok|13|com.raven.app.core.network.SiteCookieJarTest#batchReconciliationPreservesUnrelatedPathsAndAppliesDeletionsInHeaderOrder count=1
+source=ok|13|com.raven.app.core.network.SiteCookieJarTest#cookie value rotation through Set-Cookie updates the jar without bumping the epoch count=1
+source=ok|13|com.raven.app.core.network.SiteCookieJarTest#delayed Set-Cookie after re-login under a new epoch is rejected too count=1
+source=ok|13|com.raven.app.core.network.SiteCookieJarTest#delayed Set-Cookie that arrives after logout does not restore the cleared session count=1
+source=ok|13|com.raven.app.core.network.SiteCookieJarTest#encodes host-only and domain cookies explicitly without widening host-only scope count=1
+source=ok|13|com.raven.app.core.network.SiteCookieJarTest#expired cookie is tombstoned and never resurrected from the plain summary count=1
+source=ok|13|com.raven.app.core.network.SiteCookieJarTest#identical renewal Set-Cookie does not bump the epoch or invalidate in-flight requests count=1
+source=ok|13|com.raven.app.core.network.SiteCookieJarTest#isolates cookies per site enforces host-only scoping and never sends cookies to CDNs or update hosts count=1
+source=ok|13|com.raven.app.core.network.SiteCookieJarTest#merges AuthProvider defaultCookies and interoperates with direct SiteSessionStore imports count=1
+source=ok|13|com.raven.app.core.network.SiteCookieJarTest#out-of-scope cookie callbacks cannot read or write a registered site count=1
+source=ok|13|com.raven.app.core.network.SiteCookieJarTest#pathsSurviveAliasSuppressionAndDefaultsOverrideEveryMatchingPath count=1
+source=ok|13|com.raven.app.core.network.SiteCookieJarTest#saveFromResponse degrades gracefully when SessionVaultException occurs count=1
+source=ok|13|com.raven.app.core.network.SiteCookieJarTest#two concurrent same-URL requests completing out of order each keep their own epoch pairing count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#ISOLATED probe sends only candidate cookies and never persists response Set-Cookie count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#ISOLATED scope selects a no-cookie client so a candidate handshake never touches the jar count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#NetworkMonitor increments routeEpoch updates isMetered and changes currentRouteKey count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#RavenImageExtras partitions cache keys by SiteId and NetworkDiagnostics reports live probe count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#RavenOkHttpPool clientFor honors all flag combinations accurately count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#a non-replayable API GET only sends one request after Retry-After zero count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#account-scoped API redirects hand off without credentials and the image client stops the next hop count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#account-scoped PAGE and API requests never replay the shared HTTP cache across account change count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#attaches site headers and Bearer strictly on allowed API hosts and strips credentials on CDNs and update hosts count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#cross-host 302 redirect strips manually attached Cookie and Authorization while preserving unscoped WebDAV Basic auth count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#end-to-end late Set-Cookie after logout cannot restore the session through real OkHttp count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#evictHttpCache drops cached bodies so a later unauthenticated request refetches count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#external clients follow redirects without reading or writing site credentials count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#integrates MediaRedirectCache on MEDIA requests through SiteHttpClient count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#interceptor-level Iwara epoch cancellation surfaces as SiteException Cancelled and a safe IOException count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#maps HTTP status codes and TLS or transport failures to typed SiteException and logs 429 count=2
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#mediaClient attaches site headers before MediaRedirectCache rewrites to CDN and honors declarative pacingPolicy count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#pre-built clients share one transport pool DNS and proxy selector while isolating image dispatcher count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#reconnecting to a metered default publishes both network flags together count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#rejects stale authEpoch with SiteException Cancelled before hitting the network count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#shared clients keep unscoped calls and redirects out of the site cookie jar count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#signedOriginRejectsPrivateDnsAndUnlistedSubresourceBeforeConnection count=2
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#the API response body obeys a per-request byte budget count=1
+source=ok|13|com.raven.app.core.network.SiteHttpClientTest#transportPlansPreserveEveryMethodAndCredentialScope count=1
+source=ok|13|com.raven.app.core.network.SiteImageTransportUnwrapTest#image client uses the media host hook and preserves responses the hook declines count=1
+source=ok|40|com.raven.app.core.network.ChallengePassthroughTest#image and no-jar page clients retain scoped clearance while excluding stored account cookies count=1
+source=ok|40|com.raven.app.core.network.ChallengePassthroughTest#isolated request keeps caller supplied clearance cookie on official host count=1
+source=ok|40|com.raven.app.core.network.SiteHttpClientTest#ISOLATED scope selects a no-cookie client so a candidate handshake never touches the jar count=5
+source=ok|40|com.raven.app.core.network.SiteHttpClientTest#RavenOkHttpPool clientFor honors all flag combinations accurately count=24
+source=ok|40|com.raven.app.core.network.SiteHttpClientTest#transportPlansPreserveEveryMethodAndCredentialScope count=6400
+source=ok|41|com.raven.app.core.network.AccountSaveReadbackTest#addAndRemoveEachRequireFreshConsentAndAnIndependentReadback count=9
+source=ok|41|com.raven.app.core.network.AccountSaveReadbackTest#productionReviewRechecksPrivacyAfterHostPacing count=3
+source=ok|41|com.raven.app.core.network.AccountSaveReadbackTest#productionReviewUsesFreshReadOnePostAndUncachedReadback count=8
+source=ok|41|com.raven.app.core.network.AccountSaveReadbackTest#rejectionPreservesTheExistingStateAndConsumesConsent count=4
+source=ok|41|com.raven.app.core.network.AccountSaveReadbackTest#repeatedTargetsCancellationAndAnotherClientReachingTheGoalSendNoWrite count=7
+source=ok|41|com.raven.app.core.network.AccountSaveReadbackTest#replacedIdentityAndReopenedSessionInvalidateTheConfirmation count=2
+source=ok|41|com.raven.app.core.network.AccountSaveReadbackTest#switchingAfterReceiptSuppressesTheOldAccountResponse count=3
+source=ok|41|com.raven.app.core.network.AccountSaveReadbackTest#switchingWhileQueuedForPostIsRejectedByTheNativeClientBeforeSending count=3
+source=ok|41|com.raven.app.core.network.AccountSaveReadbackTest#timedOutAfterCommitNeedsOnlyAReadAndCannotReplayTheConfirmation count=4
+source=ok|41|com.raven.app.core.network.AccountSaveReadbackTest#trafficCounterCatchesTwoSeparatelyBuiltPostsEvenWithASingleExchangeGuard count=2
+source=ok|41|com.raven.app.core.network.HostPacerTest#a penalized host loses its burst until it has recovered count=4
+source=ok|41|com.raven.app.core.network.HostPacerTest#account-scoped or write requests never burst count=3
+source=ok|41|com.raven.app.core.network.HostPacerTest#idle host lets a page burst start together then keeps the long-run rate count=5
+source=ok|41|com.raven.app.core.network.HostPacerTest#media domain images join pacing only when policy opts in count=3
+source=ok|41|com.raven.app.core.network.HostPacerTest#paces page image and R34V media while bypassing CDN and probes count=6
+source=ok|41|com.raven.app.core.network.HostPacerTest#strict sites keep one-at-a-time pacing count=3
+source=ok|41|com.raven.app.core.network.SiteHttpClientTest#ISOLATED probe sends only candidate cookies and never persists response Set-Cookie count=1
+source=ok|41|com.raven.app.core.network.SiteHttpClientTest#a non-replayable API GET only sends one request after Retry-After zero count=1
+source=ok|41|com.raven.app.core.network.SiteHttpClientTest#account-scoped API redirects hand off without credentials and the image client stops the next hop count=1
+source=ok|41|com.raven.app.core.network.SiteHttpClientTest#account-scoped PAGE and API requests never replay the shared HTTP cache across account change count=2
+source=ok|41|com.raven.app.core.network.SiteHttpClientTest#attaches site headers and Bearer strictly on allowed API hosts and strips credentials on CDNs and update hosts count=3
+source=ok|41|com.raven.app.core.network.SiteHttpClientTest#cross-host 302 redirect strips manually attached Cookie and Authorization while preserving unscoped WebDAV Basic auth count=1
+source=ok|41|com.raven.app.core.network.SiteHttpClientTest#end-to-end late Set-Cookie after logout cannot restore the session through real OkHttp count=2
+source=ok|41|com.raven.app.core.network.SiteHttpClientTest#integrates MediaRedirectCache on MEDIA requests through SiteHttpClient count=2
+source=ok|41|com.raven.app.core.network.SiteHttpClientTest#maps HTTP status codes and TLS or transport failures to typed SiteException and logs 429 count=4
+source=ok|41|com.raven.app.core.network.SiteHttpClientTest#the API response body obeys a per-request byte budget count=2
+source=ok|42|com.raven.app.core.network.AccountSaveReadbackTest#addAndRemoveEachRequireFreshConsentAndAnIndependentReadback count=9
+source=ok|42|com.raven.app.core.network.AccountSaveReadbackTest#productionReviewRechecksPrivacyAfterHostPacing count=3
+source=ok|42|com.raven.app.core.network.AccountSaveReadbackTest#productionReviewUsesFreshReadOnePostAndUncachedReadback count=8
+source=ok|42|com.raven.app.core.network.AccountSaveReadbackTest#rejectionPreservesTheExistingStateAndConsumesConsent count=4
+source=ok|42|com.raven.app.core.network.AccountSaveReadbackTest#repeatedTargetsCancellationAndAnotherClientReachingTheGoalSendNoWrite count=7
+source=ok|42|com.raven.app.core.network.AccountSaveReadbackTest#replacedIdentityAndReopenedSessionInvalidateTheConfirmation count=2
+source=ok|42|com.raven.app.core.network.AccountSaveReadbackTest#switchingAfterReceiptSuppressesTheOldAccountResponse count=3
+source=ok|42|com.raven.app.core.network.AccountSaveReadbackTest#switchingWhileQueuedForPostIsRejectedByTheNativeClientBeforeSending count=3
+source=ok|42|com.raven.app.core.network.AccountSaveReadbackTest#timedOutAfterCommitNeedsOnlyAReadAndCannotReplayTheConfirmation count=4
+source=ok|42|com.raven.app.core.network.AccountSaveReadbackTest#trafficCounterCatchesTwoSeparatelyBuiltPostsEvenWithASingleExchangeGuard count=2
+source=ok|42|com.raven.app.core.network.HostPacerTest#a penalized host loses its burst until it has recovered count=4
+source=ok|42|com.raven.app.core.network.HostPacerTest#account-scoped or write requests never burst count=3
+source=ok|42|com.raven.app.core.network.HostPacerTest#cancelling a waiting coroutine aborts cleanly without blocking peers count=3
+source=ok|42|com.raven.app.core.network.HostPacerTest#concurrent coroutines reserve unique staggered slots without blocking threads count=5
+source=ok|42|com.raven.app.core.network.HostPacerTest#cooldown reschedules queued requests without a burst count=5
+source=ok|42|com.raven.app.core.network.HostPacerTest#distinct hosts pace independently count=2
+source=ok|42|com.raven.app.core.network.HostPacerTest#idle host lets a page burst start together then keeps the long-run rate count=5
+source=ok|42|com.raven.app.core.network.HostPacerTest#media domain images join pacing only when policy opts in count=2
+source=ok|42|com.raven.app.core.network.HostPacerTest#paces page image and R34V media while bypassing CDN and probes count=4
+source=ok|42|com.raven.app.core.network.HostPacerTest#prunes idle host slots when tracked hosts exceed maxSlots ceiling count=20
+source=ok|42|com.raven.app.core.network.HostPacerTest#staggers starts by gap and catches up immediately after idle count=3
+source=ok|42|com.raven.app.core.network.HostPacerTest#strict sites keep one-at-a-time pacing count=3
+source=ok|42|com.raven.app.core.network.SiteHttpClientTest#ISOLATED probe sends only candidate cookies and never persists response Set-Cookie count=1
+source=ok|42|com.raven.app.core.network.SiteHttpClientTest#a non-replayable API GET only sends one request after Retry-After zero count=1
+source=ok|42|com.raven.app.core.network.SiteHttpClientTest#account-scoped API redirects hand off without credentials and the image client stops the next hop count=1
+source=ok|42|com.raven.app.core.network.SiteHttpClientTest#account-scoped PAGE and API requests never replay the shared HTTP cache across account change count=2
+source=ok|42|com.raven.app.core.network.SiteHttpClientTest#attaches site headers and Bearer strictly on allowed API hosts and strips credentials on CDNs and update hosts count=2
+source=ok|42|com.raven.app.core.network.SiteHttpClientTest#cross-host 302 redirect strips manually attached Cookie and Authorization while preserving unscoped WebDAV Basic auth count=1
+source=ok|42|com.raven.app.core.network.SiteHttpClientTest#end-to-end late Set-Cookie after logout cannot restore the session through real OkHttp count=2
+source=ok|42|com.raven.app.core.network.SiteHttpClientTest#maps HTTP status codes and TLS or transport failures to typed SiteException and logs 429 count=4
+source=ok|42|com.raven.app.core.network.SiteHttpClientTest#the API response body obeys a per-request byte budget count=2
+source=ok|43|com.raven.app.core.network.SiteHttpClientTest#maps HTTP status codes and TLS or transport failures to typed SiteException and logs 429 count=2
+source=ok|43|com.raven.app.core.network.SiteHttpClientTest#mediaClient attaches site headers before MediaRedirectCache rewrites to CDN and honors declarative pacingPolicy count=4
+source=ok|600|com.raven.app.core.network.AccountSaveReadbackTest#addAndRemoveEachRequireFreshConsentAndAnIndependentReadback count=9
+source=ok|600|com.raven.app.core.network.AccountSaveReadbackTest#productionReviewRechecksPrivacyAfterHostPacing count=2
+source=ok|600|com.raven.app.core.network.AccountSaveReadbackTest#productionReviewUsesFreshReadOnePostAndUncachedReadback count=8
+source=ok|600|com.raven.app.core.network.AccountSaveReadbackTest#rejectionPreservesTheExistingStateAndConsumesConsent count=4
+source=ok|600|com.raven.app.core.network.AccountSaveReadbackTest#repeatedTargetsCancellationAndAnotherClientReachingTheGoalSendNoWrite count=7
+source=ok|600|com.raven.app.core.network.AccountSaveReadbackTest#replacedIdentityAndReopenedSessionInvalidateTheConfirmation count=2
+source=ok|600|com.raven.app.core.network.AccountSaveReadbackTest#switchingAfterReceiptSuppressesTheOldAccountResponse count=2
+source=ok|600|com.raven.app.core.network.AccountSaveReadbackTest#switchingWhileQueuedForPostIsRejectedByTheNativeClientBeforeSending count=2
+source=ok|600|com.raven.app.core.network.AccountSaveReadbackTest#timedOutAfterCommitNeedsOnlyAReadAndCannotReplayTheConfirmation count=3
+source=ok|600|com.raven.app.core.network.AccountSaveReadbackTest#trafficCounterCatchesTwoSeparatelyBuiltPostsEvenWithASingleExchangeGuard count=2
+source=ok|600|com.raven.app.core.network.NativeSiteExchangeTest#rawReportedAndCheckedStatusesAgreeIncludingBrowserValidation count=204
+source=ok|600|com.raven.app.core.network.SiteHttpClientTest#ISOLATED probe sends only candidate cookies and never persists response Set-Cookie count=1
+source=ok|600|com.raven.app.core.network.SiteHttpClientTest#RavenImageExtras partitions cache keys by SiteId and NetworkDiagnostics reports live probe count=1
+source=ok|600|com.raven.app.core.network.SiteHttpClientTest#account-scoped API redirects hand off without credentials and the image client stops the next hop count=1
+source=ok|600|com.raven.app.core.network.SiteHttpClientTest#account-scoped PAGE and API requests never replay the shared HTTP cache across account change count=2
+source=ok|600|com.raven.app.core.network.SiteHttpClientTest#attaches site headers and Bearer strictly on allowed API hosts and strips credentials on CDNs and update hosts count=4
+source=ok|600|com.raven.app.core.network.SiteHttpClientTest#cross-host 302 redirect strips manually attached Cookie and Authorization while preserving unscoped WebDAV Basic auth count=1
+source=ok|600|com.raven.app.core.network.SiteHttpClientTest#end-to-end late Set-Cookie after logout cannot restore the session through real OkHttp count=2
+source=ok|600|com.raven.app.core.network.SiteHttpClientTest#integrates MediaRedirectCache on MEDIA requests through SiteHttpClient count=2
+source=ok|600|com.raven.app.core.network.SiteHttpClientTest#maps HTTP status codes and TLS or transport failures to typed SiteException and logs 429 count=10
+source=ok|600|com.raven.app.core.network.SiteHttpClientTest#the API response body obeys a per-request byte budget count=1
+source=ok|601|com.raven.app.core.network.AccountSaveReadbackTest#timedOutAfterCommitNeedsOnlyAReadAndCannotReplayTheConfirmation count=1
+source=ok|601|com.raven.app.core.network.NativeSiteExchangeTest#typedAndTransportFailureChainsPreserveIdentityAndDiagnosticPriority count=7
+source=ok|601|com.raven.app.core.network.SiteHttpClientTest#a non-replayable API GET only sends one request after Retry-After zero count=1
+source=ok|601|com.raven.app.core.network.SiteHttpClientTest#interceptor-level Iwara epoch cancellation surfaces as SiteException Cancelled and a safe IOException count=1
+source=ok|601|com.raven.app.core.network.SiteHttpClientTest#maps HTTP status codes and TLS or transport failures to typed SiteException and logs 429 count=2
+source=ok|601|com.raven.app.core.network.SiteHttpClientTest#the API response body obeys a per-request byte budget count=1
+source=ok|602|com.raven.app.core.network.ChallengeFallbackHttpClientTest#api opt in routes post through browser without dom expansion count=1
+source=ok|602|com.raven.app.core.network.ChallengeFallbackHttpClientTest#binary media responses are not decoded as challenge text count=1
+source=ok|602|com.raven.app.core.network.ChallengeFallbackHttpClientTest#browser fallback returning challenge still clears stale session count=1
+source=ok|602|com.raven.app.core.network.ChallengeFallbackHttpClientTest#challenge falls back to browser only with a valid user session count=1
+source=ok|602|com.raven.app.core.network.ChallengeFallbackHttpClientTest#challenge from another host keeps the session count=1
+source=ok|602|com.raven.app.core.network.ChallengeFallbackHttpClientTest#epochBoundPagesNeverUseBrowserEvenWhenPreferred count=3
+source=ok|602|com.raven.app.core.network.ChallengeFallbackHttpClientTest#http 200 html challenge still falls back to the browser count=1
+source=ok|602|com.raven.app.core.network.ChallengeFallbackHttpClientTest#http 200 html with real content and passive challenge script preserves the session count=1
+source=ok|602|com.raven.app.core.network.ChallengeFallbackHttpClientTest#http 200 json mentioning challenge markers preserves the valid session count=1
+source=ok|602|com.raven.app.core.network.ChallengeFallbackHttpClientTest#inFlightSessionReplacementPreventsBrowserRetry count=1
+source=ok|602|com.raven.app.core.network.ChallengeFallbackHttpClientTest#isolatedProbeWithoutEpochCannotRevokePublicClearance count=1
+source=ok|602|com.raven.app.core.network.ChallengeFallbackHttpClientTest#non challenge response never invokes transport count=1
+source=ok|602|com.raven.app.core.network.ChallengeFallbackHttpClientTest#non page requests do not use the browser fallback count=1
+source=ok|602|com.raven.app.core.network.ChallengeFallbackHttpClientTest#preferred browser channel returning challenge clears preference and session count=2
+source=ok|602|com.raven.app.core.network.ChallengeFallbackHttpClientTest#preferredBrowserNeverReplaysOneShotOrCredentialBearingRequests count=6
+source=ok|602|com.raven.app.core.network.ChallengeFallbackHttpClientTest#same origin challenge lazily clears the stale session count=1
+source=ok|602|com.raven.app.core.network.ChallengeFallbackHttpClientTest#unavailablePreferredBrowserFallsBackOnlyOnce count=2
+source=ok|602|com.raven.app.core.network.ChallengeFallbackHttpClientTest#verified browser channel is preferred on later requests count=2
+source=ok|603|com.raven.app.core.network.ChallengeFallbackHttpClientTest#api opt in routes post through browser without dom expansion count=2
+source=ok|603|com.raven.app.core.network.ChallengeFallbackHttpClientTest#browser fallback returning challenge still clears stale session count=2
+source=ok|603|com.raven.app.core.network.ChallengeFallbackHttpClientTest#challenge falls back to browser only with a valid user session count=2
+source=ok|603|com.raven.app.core.network.ChallengeFallbackHttpClientTest#challenge from another host keeps the session count=1
+source=ok|603|com.raven.app.core.network.ChallengeFallbackHttpClientTest#epochBoundPagesNeverUseBrowserEvenWhenPreferred count=4
+source=ok|603|com.raven.app.core.network.ChallengeFallbackHttpClientTest#http 200 html challenge still falls back to the browser count=2
+source=ok|603|com.raven.app.core.network.ChallengeFallbackHttpClientTest#inFlightSessionReplacementPreventsBrowserRetry count=1
+source=ok|603|com.raven.app.core.network.ChallengeFallbackHttpClientTest#isolatedProbeWithoutEpochCannotRevokePublicClearance count=2
+source=ok|603|com.raven.app.core.network.ChallengeFallbackHttpClientTest#non page requests do not use the browser fallback count=1
+source=ok|603|com.raven.app.core.network.ChallengeFallbackHttpClientTest#preferred browser channel returning challenge clears preference and session count=3
+source=ok|603|com.raven.app.core.network.ChallengeFallbackHttpClientTest#preferredBrowserNeverReplaysOneShotOrCredentialBearingRequests count=9
+source=ok|603|com.raven.app.core.network.ChallengeFallbackHttpClientTest#same origin challenge lazily clears the stale session count=2
+source=ok|603|com.raven.app.core.network.ChallengeFallbackHttpClientTest#unavailablePreferredBrowserFallsBackOnlyOnce count=4
+source=ok|603|com.raven.app.core.network.ChallengeFallbackHttpClientTest#verified browser channel is preferred on later requests count=2
+source=ok|604|com.raven.app.core.network.MediaRedirectCacheTest#invalidates cached redirect on 403 404 and 410 and re-resolves transparently within the same call count=3
+source=ok|604|com.raven.app.core.network.MediaRedirectCacheTest#staleCdnIsEvictedWithoutReplayingAnExplicitlyNonRetriableRequest count=1
+source=ok|604|com.raven.app.core.network.NativeSiteExchangeTest#rejectedMediaOnlyRefreshesForLiveRetriableRequests count=64
+source=ok|605|com.raven.app.core.network.ChallengeFallbackHttpClientTest#browser fallback returning challenge still clears stale session count=1
+source=ok|605|com.raven.app.core.network.ChallengeFallbackHttpClientTest#http 200 html challenge still falls back to the browser count=1
+source=ok|605|com.raven.app.core.network.ChallengeFallbackHttpClientTest#http 200 html with real content and passive challenge script preserves the session count=1
+source=ok|605|com.raven.app.core.network.ChallengeFallbackHttpClientTest#preferred browser channel returning challenge clears preference and session count=1
+source=ok|605|com.raven.app.core.network.SiteHttpErrorMapperTest#cloudflareHardBlockPageStartsTheBrowserFallback count=2
+source=ok|605|com.raven.app.core.network.SiteHttpErrorMapperTest#http200HtmlChallengesAreDetectedWithoutPageContent count=6
+source=ok|605|com.raven.app.core.network.SiteHttpErrorMapperTest#http200HtmlWithRealContentIsNotAChallenge count=6
+source=ok|605|com.raven.app.core.network.SiteHttpErrorMapperTest#ordinaryPagesMentioningCloudflareAreNotChallenges count=3
+source=ok|606|com.raven.app.core.network.ChallengePassthroughTest#clearance merges with site cookies only on its issuing origin across redirects count=1
+source=ok|606|com.raven.app.core.network.SiteCookieJarTest#E-Hentai and ExHentai share one cookie bucket and one auth epoch count=1
+source=ok|606|com.raven.app.core.network.SiteCookieJarTest#EX-domain jar cookies are sent on EH requests and vice versa while unrelated sites receive none count=2
+source=ok|606|com.raven.app.core.network.SiteCookieJarTest#batchReconciliationPreservesUnrelatedPathsAndAppliesDeletionsInHeaderOrder count=3
+source=ok|606|com.raven.app.core.network.SiteCookieJarTest#cookie value rotation through Set-Cookie updates the jar without bumping the epoch count=2
+source=ok|606|com.raven.app.core.network.SiteCookieJarTest#delayed Set-Cookie after re-login under a new epoch is rejected too count=2
+source=ok|606|com.raven.app.core.network.SiteCookieJarTest#delayed Set-Cookie that arrives after logout does not restore the cleared session count=1
+source=ok|606|com.raven.app.core.network.SiteCookieJarTest#expired cookie is tombstoned and never resurrected from the plain summary count=1
+source=ok|606|com.raven.app.core.network.SiteCookieJarTest#identical renewal Set-Cookie does not bump the epoch or invalidate in-flight requests count=4
+source=ok|606|com.raven.app.core.network.SiteCookieJarTest#isolates cookies per site enforces host-only scoping and never sends cookies to CDNs or update hosts count=1
+source=ok|606|com.raven.app.core.network.SiteCookieJarTest#two concurrent same-URL requests completing out of order each keep their own epoch pairing count=2
+source=ok|607|com.raven.app.core.network.SiteCookieJarTest#EX-domain jar cookies are sent on EH requests and vice versa while unrelated sites receive none count=3
+source=ok|607|com.raven.app.core.network.SiteCookieJarTest#merges AuthProvider defaultCookies and interoperates with direct SiteSessionStore imports count=2
+source=ok|607|com.raven.app.core.network.SiteCookieJarTest#pathsSurviveAliasSuppressionAndDefaultsOverrideEveryMatchingPath count=1
+source=ok|608|com.raven.app.core.network.Ipv4FirstDnsTest#orders IPv4 ahead of IPv6 and serves positive hits from TTL cache until invalidated count=3
+source=ok|608|com.raven.app.core.network.SiteHttpClientTest#Ipv4FirstDns orders IPv4 ahead of IPv6 stably count=1
+source=ok|608|com.raven.app.core.network.SiteHttpClientTest#cross-host 302 redirect strips manually attached Cookie and Authorization while preserving unscoped WebDAV Basic auth count=1
+source=ok|609|com.raven.app.core.network.Ipv4FirstDnsTest#singleEntryCacheIsBoundedAndNeverServesARecordFromTheFuture count=1
+source=ok|610|com.raven.app.core.network.AccountSaveReadbackTest#addAndRemoveEachRequireFreshConsentAndAnIndependentReadback count=9
+source=ok|610|com.raven.app.core.network.AccountSaveReadbackTest#productionReviewRechecksPrivacyAfterHostPacing count=2
+source=ok|610|com.raven.app.core.network.AccountSaveReadbackTest#productionReviewUsesFreshReadOnePostAndUncachedReadback count=8
+source=ok|610|com.raven.app.core.network.AccountSaveReadbackTest#rejectionPreservesTheExistingStateAndConsumesConsent count=4
+source=ok|610|com.raven.app.core.network.AccountSaveReadbackTest#repeatedTargetsCancellationAndAnotherClientReachingTheGoalSendNoWrite count=7
+source=ok|610|com.raven.app.core.network.AccountSaveReadbackTest#replacedIdentityAndReopenedSessionInvalidateTheConfirmation count=2
+source=ok|610|com.raven.app.core.network.AccountSaveReadbackTest#switchingAfterReceiptSuppressesTheOldAccountResponse count=3
+source=ok|610|com.raven.app.core.network.AccountSaveReadbackTest#switchingWhileQueuedForPostIsRejectedByTheNativeClientBeforeSending count=2
+source=ok|610|com.raven.app.core.network.AccountSaveReadbackTest#timedOutAfterCommitNeedsOnlyAReadAndCannotReplayTheConfirmation count=4
+source=ok|610|com.raven.app.core.network.AccountSaveReadbackTest#trafficCounterCatchesTwoSeparatelyBuiltPostsEvenWithASingleExchangeGuard count=2
+source=ok|610|com.raven.app.core.network.ChallengePassthroughTest#clearance merges with site cookies only on its issuing origin across redirects count=1
+source=ok|610|com.raven.app.core.network.ChallengePassthroughTest#image and no-jar page clients retain scoped clearance while excluding stored account cookies count=1
+source=ok|610|com.raven.app.core.network.FetchSiteHeadersTest#apiRequestsUseResolvedFetchSiteAndJsonAccept count=1
+source=ok|610|com.raven.app.core.network.FetchSiteHeadersTest#imageAndMediaRequestsEmitSameSiteForSubdomainMediaHostsAndCrossSiteForForeignCdns count=5
+source=ok|610|com.raven.app.core.network.FetchSiteHeadersTest#nativePlansMatchHostPolicyAcrossProfilesFetchRelationsAndTimeouts count=943
+source=ok|610|com.raven.app.core.network.FetchSiteHeadersTest#slowPageTimeoutIsBoundedAndDoesNotCarryToOtherCalls count=3
+source=ok|610|com.raven.app.core.network.FetchSiteHeadersTest#unregisteredMediaClearsNavigationHeadersWithoutAddingReferrerOrLanguage count=1
+source=ok|610|com.raven.app.core.network.SingleExchangePostTest#onlyHostScopedPostsReceiveTheStoredTokenEvenWithoutCookies count=1
+source=ok|610|com.raven.app.core.network.SiteHttpClientTest#maps HTTP status codes and TLS or transport failures to typed SiteException and logs 429 count=1
+source=ok|610|com.raven.app.core.network.SiteImageTransportUnwrapTest#image client uses the media host hook and preserves responses the hook declines count=1
+source=ok|611|com.raven.app.core.network.HostPacerTest#media domain images join pacing only when policy opts in count=1
+source=ok|611|com.raven.app.core.network.HostPacerTest#nativeImageSlotMatchesTheOriginalGapAndWaitForEveryHostPolicy count=480
+source=ok|611|com.raven.app.core.network.HostPacerTest#penalize enforces host cooldown and paceForImageWithJitter staggers bursts count=2
+source=ok|612|com.raven.app.core.network.AccountSaveReadbackTest#addAndRemoveEachRequireFreshConsentAndAnIndependentReadback count=2
+source=ok|612|com.raven.app.core.network.AccountSaveReadbackTest#productionReviewUsesFreshReadOnePostAndUncachedReadback count=2
+source=ok|612|com.raven.app.core.network.AccountSaveReadbackTest#rejectionPreservesTheExistingStateAndConsumesConsent count=1
+source=ok|612|com.raven.app.core.network.AccountSaveReadbackTest#switchingAfterReceiptSuppressesTheOldAccountResponse count=1
+source=ok|612|com.raven.app.core.network.AccountSaveReadbackTest#trafficCounterCatchesTwoSeparatelyBuiltPostsEvenWithASingleExchangeGuard count=2
+source=ok|612|com.raven.app.core.network.SiteHttpClientTest#account-scoped API redirects hand off without credentials and the image client stops the next hop count=1
+source=ok|612|com.raven.app.core.network.SiteHttpClientTest#maps HTTP status codes and TLS or transport failures to typed SiteException and logs 429 count=3
+source=ok|612|com.raven.app.core.network.SiteResponseCancellationTest#headersOnBodylessResponsesDoNotAllocateOrReadTheAdvertisedResource count=2
+source=ok|612|com.raven.app.core.network.SiteResponseCancellationTest#redirectDocumentDoesNotConsumeTheMediaProbeBudgetButPartialPayloadsStillDo count=10
+source=ok|801|com.raven.app.core.network.AccountSaveReadbackTest#addAndRemoveEachRequireFreshConsentAndAnIndependentReadback count=9
+source=ok|801|com.raven.app.core.network.AccountSaveReadbackTest#productionReviewRechecksPrivacyAfterHostPacing count=2
+source=ok|801|com.raven.app.core.network.AccountSaveReadbackTest#productionReviewUsesFreshReadOnePostAndUncachedReadback count=8
+source=ok|801|com.raven.app.core.network.AccountSaveReadbackTest#rejectionPreservesTheExistingStateAndConsumesConsent count=4
+source=ok|801|com.raven.app.core.network.AccountSaveReadbackTest#repeatedTargetsCancellationAndAnotherClientReachingTheGoalSendNoWrite count=7
+source=ok|801|com.raven.app.core.network.AccountSaveReadbackTest#replacedIdentityAndReopenedSessionInvalidateTheConfirmation count=2
+source=ok|801|com.raven.app.core.network.AccountSaveReadbackTest#switchingAfterReceiptSuppressesTheOldAccountResponse count=3
+source=ok|801|com.raven.app.core.network.AccountSaveReadbackTest#switchingWhileQueuedForPostIsRejectedByTheNativeClientBeforeSending count=2
+source=ok|801|com.raven.app.core.network.AccountSaveReadbackTest#timedOutAfterCommitNeedsOnlyAReadAndCannotReplayTheConfirmation count=4
+source=ok|801|com.raven.app.core.network.AccountSaveReadbackTest#trafficCounterCatchesTwoSeparatelyBuiltPostsEvenWithASingleExchangeGuard count=2
+source=ok|801|com.raven.app.core.network.NativeSiteExchangeTest#delayedFirstByteTimesOutWithoutReplay count=1
+source=ok|801|com.raven.app.core.network.NativeSiteExchangeTest#followedRedirectHandsOnlyTheNextHopToTheGuardedClient count=1
+source=ok|801|com.raven.app.core.network.NativeSiteExchangeTest#nativePublicReadOwnsTheRedirectResponseWithoutFollowingIt count=1
+source=ok|801|com.raven.app.core.network.NativeSiteExchangeTest#onlyAnonymousPublicReadsReceiveANativeTransportBudget count=8
+source=ok|801|com.raven.app.core.network.NativeSiteExchangeTest#rangeResponsesStayWithTheOldClient count=3
+source=ok|801|com.raven.app.core.network.NativeSiteExchangeTest#resetConnectionFailsWithoutReplay count=1
+source=ok|801|com.raven.app.core.network.NativeSiteExchangeTest#sameManagedCallReceivesTheRoutedRequestAndItsBudgetOnce count=20
+source=ok|801|com.raven.app.core.network.NativeSiteExchangeTest#truncatedBodyFailsWithoutReplay count=1
+source=ok|801|com.raven.app.core.network.NativeSiteExchangeTest#unmigratedKindsAreCaughtByTheOldClient count=10
+source=ok|801|com.raven.app.core.network.SingleExchangePostTest#disconnectOrTimeoutAfterReceiptDoesNotResubmit count=2
+source=ok|801|com.raven.app.core.network.SingleExchangePostTest#onlyHostScopedPostsReceiveTheStoredTokenEvenWithoutCookies count=2
+source=ok|801|com.raven.app.core.network.SingleExchangePostTest#progressAndRemovalUseOneNetworkExchangeEvenWhenCloned count=2
+source=ok|801|com.raven.app.core.network.SingleExchangePostTest#redirectsThrottlingAndRejectionNeverReplayTheBody count=6
+source=ok|801|com.raven.app.core.network.SingleExchangePostTest#repeatingOneConfirmedCallCannotConsumeASecondResponse count=1
+source=ok|801|com.raven.app.core.network.SiteHttpClientTest#ISOLATED probe sends only candidate cookies and never persists response Set-Cookie count=1
+source=ok|801|com.raven.app.core.network.SiteHttpClientTest#RavenImageExtras partitions cache keys by SiteId and NetworkDiagnostics reports live probe count=1
+source=ok|801|com.raven.app.core.network.SiteHttpClientTest#a non-replayable API GET only sends one request after Retry-After zero count=1
+source=ok|801|com.raven.app.core.network.SiteHttpClientTest#account-scoped API redirects hand off without credentials and the image client stops the next hop count=1
+source=ok|801|com.raven.app.core.network.SiteHttpClientTest#account-scoped PAGE and API requests never replay the shared HTTP cache across account change count=2
+source=ok|801|com.raven.app.core.network.SiteHttpClientTest#attaches site headers and Bearer strictly on allowed API hosts and strips credentials on CDNs and update hosts count=4
+source=ok|801|com.raven.app.core.network.SiteHttpClientTest#cross-host 302 redirect strips manually attached Cookie and Authorization while preserving unscoped WebDAV Basic auth count=1
+source=ok|801|com.raven.app.core.network.SiteHttpClientTest#end-to-end late Set-Cookie after logout cannot restore the session through real OkHttp count=2
+source=ok|801|com.raven.app.core.network.SiteHttpClientTest#integrates MediaRedirectCache on MEDIA requests through SiteHttpClient count=2
+source=ok|801|com.raven.app.core.network.SiteHttpClientTest#maps HTTP status codes and TLS or transport failures to typed SiteException and logs 429 count=5
+source=ok|801|com.raven.app.core.network.SiteHttpClientTest#the API response body obeys a per-request byte budget count=2
+source=ok|801|com.raven.app.core.network.TransportOwnershipTest#transport_owner_by_request_kind count=33
+source=ok|802|com.raven.app.core.network.AccountSaveReadbackTest#addAndRemoveEachRequireFreshConsentAndAnIndependentReadback count=7
+source=ok|802|com.raven.app.core.network.AccountSaveReadbackTest#productionReviewRechecksPrivacyAfterHostPacing count=2
+source=ok|802|com.raven.app.core.network.AccountSaveReadbackTest#productionReviewUsesFreshReadOnePostAndUncachedReadback count=6
+source=ok|802|com.raven.app.core.network.AccountSaveReadbackTest#rejectionPreservesTheExistingStateAndConsumesConsent count=4
+source=ok|802|com.raven.app.core.network.AccountSaveReadbackTest#repeatedTargetsCancellationAndAnotherClientReachingTheGoalSendNoWrite count=7
+source=ok|802|com.raven.app.core.network.AccountSaveReadbackTest#replacedIdentityAndReopenedSessionInvalidateTheConfirmation count=2
+source=ok|802|com.raven.app.core.network.AccountSaveReadbackTest#switchingAfterReceiptSuppressesTheOldAccountResponse count=2
+source=ok|802|com.raven.app.core.network.AccountSaveReadbackTest#switchingWhileQueuedForPostIsRejectedByTheNativeClientBeforeSending count=2
+source=ok|802|com.raven.app.core.network.AccountSaveReadbackTest#timedOutAfterCommitNeedsOnlyAReadAndCannotReplayTheConfirmation count=3
+source=ok|802|com.raven.app.core.network.SiteHttpBodyReaderTest#reads bodies within the cap and rejects oversize payloads count=1
+source=ok|802|com.raven.app.core.network.SiteHttpClientTest#ISOLATED probe sends only candidate cookies and never persists response Set-Cookie count=1
+source=ok|802|com.raven.app.core.network.SiteHttpClientTest#RavenImageExtras partitions cache keys by SiteId and NetworkDiagnostics reports live probe count=1
+source=ok|802|com.raven.app.core.network.SiteHttpClientTest#account-scoped API redirects hand off without credentials and the image client stops the next hop count=1
+source=ok|802|com.raven.app.core.network.SiteHttpClientTest#account-scoped PAGE and API requests never replay the shared HTTP cache across account change count=2
+source=ok|802|com.raven.app.core.network.SiteHttpClientTest#attaches site headers and Bearer strictly on allowed API hosts and strips credentials on CDNs and update hosts count=4
+source=ok|802|com.raven.app.core.network.SiteHttpClientTest#cross-host 302 redirect strips manually attached Cookie and Authorization while preserving unscoped WebDAV Basic auth count=1
+source=ok|802|com.raven.app.core.network.SiteHttpClientTest#end-to-end late Set-Cookie after logout cannot restore the session through real OkHttp count=2
+source=ok|802|com.raven.app.core.network.SiteHttpClientTest#integrates MediaRedirectCache on MEDIA requests through SiteHttpClient count=2
+source=ok|802|com.raven.app.core.network.SiteHttpClientTest#maps HTTP status codes and TLS or transport failures to typed SiteException and logs 429 count=4
+source=ok|802|com.raven.app.core.network.SiteHttpClientTest#the API response body obeys a per-request byte budget count=1
+source=ok|802|com.raven.app.core.network.SiteImageTransportUnwrapTest#image client uses the media host hook and preserves responses the hook declines count=2
+source=ok|802|com.raven.app.core.network.SiteResponseCancellationTest#redirectDocumentDoesNotConsumeTheMediaProbeBudgetButPartialPayloadsStillDo count=1
+source=ok|811|com.raven.app.core.network.NativeSiteExchangeTest#followedRedirectHandsOnlyTheNextHopToTheGuardedClient count=1
+source=ok|811|com.raven.app.core.network.NativeSiteExchangeTest#nativePublicReadOwnsTheRedirectResponseWithoutFollowingIt count=1
+source=ok|811|com.raven.app.core.network.NativeSiteExchangeTest#rangeResponsesStayWithTheOldClient count=1

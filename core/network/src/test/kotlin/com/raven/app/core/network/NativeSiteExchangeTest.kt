@@ -10,14 +10,22 @@ import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
+import java.util.concurrent.TimeUnit
 import java.net.UnknownHostException
 import java.security.cert.CertificateException
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.CancellationException
 import okhttp3.Request
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -162,6 +170,228 @@ class NativeSiteExchangeTest {
             val expected = kotlinResponsePlan(status, check, reporter)
             if (RustParsers.available) assertEquals(expected, nativeResponsePlan(status, check, reporter))
             assertEquals(expected, responsePlan(status, check, reporter))
+        }
+    }
+
+    private fun publicRead(
+        port: Int,
+        path: String,
+        followRedirects: Boolean = false,
+        timeoutMs: Long? = null,
+    ): SiteHttpRequest = SiteHttpRequest(
+        url = ControlledTls.url(port, path),
+        siteId = SiteId.IWARA,
+        kind = SiteRequestKind.PAGE,
+        followRedirects = followRedirects,
+        allowCookies = false,
+        allowCache = false,
+        allowRetry = false,
+        timeoutMs = timeoutMs,
+        maxResponseBytes = 4096L,
+    )
+
+    private fun MockWebServer.recorded(): RecordedRequest =
+        requireNotNull(takeRequest(2, TimeUnit.SECONDS))
+
+    private fun assertOldClientHops(probe: ExchangeProbe, nativeHops: List<String>, fallbackHops: List<String>) {
+        assertEquals(if (RustParsers.available) nativeHops else fallbackHops, probe.oldClientHops)
+    }
+
+    @Test
+    fun nativePublicReadOwnsTheRedirectResponseWithoutFollowingIt() {
+        ControlledTls.server().use { server ->
+            server.start()
+            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/next"))
+            val probe = exchangeProbe(sessions, followRedirects = false)
+            val snapshot = runExchange(publicRead(server.port, "/start"), sessions, probe)
+            assertEquals(302, snapshot.code)
+            assertEquals("/next", snapshot.headers["Location"])
+            assertEquals("", snapshot.body)
+            assertEquals("/start", server.recorded().path)
+            assertEquals(1, server.requestCount)
+            if (RustParsers.available) assertTrue(snapshot.nativeTagged)
+            assertOldClientHops(probe, nativeHops = emptyList(), fallbackHops = listOf("GET /start"))
+        }
+    }
+
+    @Test
+    fun followedRedirectHandsOnlyTheNextHopToTheGuardedClient() {
+        ControlledTls.server().use { server ->
+            server.start()
+            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/next"))
+            server.enqueue(MockResponse().setResponseCode(200).setBody("next-page"))
+            val probe = exchangeProbe(sessions, followRedirects = true, blockOldClient = false)
+            val snapshot = runExchange(
+                publicRead(server.port, "/start", followRedirects = true), sessions, probe,
+            )
+            assertEquals(200, snapshot.code)
+            assertEquals("next-page", snapshot.body)
+            assertTrue(snapshot.finalUrl.endsWith("/next"))
+            assertEquals("/start", server.recorded().path)
+            assertEquals("/next", server.recorded().path)
+            assertEquals(2, server.requestCount)
+            // The native read owns the first hop; following a redirect re-enters the guarded client.
+            assertEquals(
+                if (RustParsers.available) listOf("GET /next") else listOf("GET /start", "GET /next"),
+                probe.oldClientHops,
+            )
+        }
+    }
+
+    @Test
+    fun delayedFirstByteTimesOutWithoutReplay() {
+        ControlledTls.server().use { server ->
+            server.start()
+            server.enqueue(MockResponse().setHeadersDelay(800L, TimeUnit.MILLISECONDS).setBody("late"))
+            val probe = exchangeProbe(sessions, followRedirects = false, readTimeoutMs = 200L, callTimeoutMs = 200L)
+            val started = System.nanoTime()
+            assertThrows(InterruptedIOException::class.java) {
+                runExchange(publicRead(server.port, "/slow", timeoutMs = 200L), sessions, probe)
+            }
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+            assertTrue("timeout must stay bounded, took " + elapsedMs + "ms", elapsedMs < 5_000L)
+            assertEquals("/slow", server.recorded().path)
+            assertEquals(1, server.requestCount)
+            assertOldClientHops(probe, nativeHops = emptyList(), fallbackHops = listOf("GET /slow"))
+        }
+    }
+
+    @Test
+    fun truncatedBodyFailsWithoutReplay() {
+        ControlledTls.server().use { server ->
+            server.start()
+            server.enqueue(
+                MockResponse()
+                    .setBody(Buffer().write(ByteArray(2 * 1024)))
+                    .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),
+            )
+            val probe = exchangeProbe(sessions, followRedirects = false)
+            val error = assertThrows(IOException::class.java) {
+                runExchange(publicRead(server.port, "/truncated"), sessions, probe)
+            }
+            assertFalse(error is InterruptedIOException)
+            assertEquals("/truncated", server.recorded().path)
+            assertEquals(1, server.requestCount)
+            assertOldClientHops(probe, nativeHops = emptyList(), fallbackHops = listOf("GET /truncated"))
+        }
+    }
+
+    @Test
+    fun resetConnectionFailsWithoutReplay() {
+        AbortiveTlsServer().use { server ->
+            val probe = exchangeProbe(sessions, followRedirects = false)
+            assertThrows(IOException::class.java) {
+                runExchange(publicRead(server.port, "/reset"), sessions, probe)
+            }
+            assertEquals(1, server.acceptedCount())
+            assertOldClientHops(probe, nativeHops = emptyList(), fallbackHops = listOf("GET /reset"))
+        }
+    }
+
+    @Test
+    fun rangeResponsesStayWithTheOldClient() {
+        ControlledTls.server().use { server ->
+            server.start()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.getHeader("Range")) {
+                    null -> MockResponse().setResponseCode(200).setBody("0123456789")
+                    "bytes=0-3" -> MockResponse().setResponseCode(206)
+                        .setHeader("Content-Range", "bytes 0-3/10").setBody("0123")
+                    "bytes=100-" -> MockResponse().setResponseCode(416)
+                        .setHeader("Content-Range", "bytes */10").setBody("")
+                    else -> MockResponse().setResponseCode(400)
+                }
+            }
+            val probe = exchangeProbe(sessions, followRedirects = false, blockOldClient = false)
+            fun ranged(value: String?): ExchangeSnapshot = runExchange(
+                SiteHttpRequest(
+                    url = ControlledTls.url(server.port, "/bytes"),
+                    siteId = SiteId.IWARA,
+                    kind = SiteRequestKind.PAGE,
+                    rangeHeader = value,
+                    followRedirects = false,
+                    allowCookies = false,
+                    allowCache = false,
+                    allowRetry = false,
+                    maxResponseBytes = 4096L,
+                ),
+                sessions,
+                probe,
+            )
+            val partial = ranged("bytes=0-3")
+            assertEquals(206, partial.code)
+            assertEquals("0123", partial.body)
+            assertEquals("bytes 0-3/10", partial.headers["Content-Range"])
+            assertFalse("a ranged read must stay on the old client", partial.nativeTagged)
+            val full = ranged(null)
+            assertEquals(200, full.code)
+            assertEquals("0123456789", full.body)
+            assertEquals(RustParsers.available, full.nativeTagged)
+            val unsatisfied = ranged("bytes=100-")
+            assertEquals(416, unsatisfied.code)
+            assertFalse(unsatisfied.nativeTagged)
+            assertEquals(3, server.requestCount)
+            assertEquals(
+                if (RustParsers.available) listOf("GET /bytes", "GET /bytes")
+                else listOf("GET /bytes", "GET /bytes", "GET /bytes"),
+                probe.oldClientHops,
+            )
+        }
+    }
+
+    @Test
+    fun unmigratedKindsAreCaughtByTheOldClient() {
+        ControlledTls.server().use { server ->
+            server.start()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    MockResponse().setResponseCode(200).setBody("legacy")
+            }
+            val probe = exchangeProbe(sessions, followRedirects = true, hasCache = true, blockOldClient = false)
+            val url = ControlledTls.url(server.port, "/legacy")
+            fun base(kind: SiteRequestKind = SiteRequestKind.PAGE): SiteHttpRequest = SiteHttpRequest(
+                url = url,
+                siteId = SiteId.IWARA,
+                kind = kind,
+                followRedirects = false,
+                allowCookies = false,
+                allowCache = false,
+                allowRetry = false,
+            )
+            fun caught(label: String, request: SiteHttpRequest, signed: Boolean = false, tagged: Boolean? = false) {
+                val before = probe.oldClientHops.size
+                val snapshot = runExchange(request, sessions, probe, signed = signed)
+                assertEquals(label, 200, snapshot.code)
+                assertEquals(label, "legacy", snapshot.body)
+                assertEquals(label + " must reach OkHttp's network", before + 1, probe.oldClientHops.size)
+                if (tagged != null && RustParsers.available) {
+                    assertEquals(label + " must not enter the native read", tagged, snapshot.nativeTagged)
+                }
+            }
+            caught("image", base(SiteRequestKind.IMAGE))
+            caught("media", base(SiteRequestKind.MEDIA))
+            caught("range", base().copy(rangeHeader = "bytes=0-1"))
+            caught(
+                "post",
+                base(SiteRequestKind.API).copy(
+                    method = SiteHttpMethod.POST,
+                    body = "sample".encodeToByteArray(),
+                    contentType = "text/plain",
+                ),
+            )
+            caught("signed-origin", base(), signed = true)
+            caught("account-epoch", base().copy(authEpoch = 0L))
+            caught("isolated-scope", base().copy(sessionScope = RequestSessionScope.ISOLATED))
+            // These stay tagged for planning but the host guard rejects them before the native packet.
+            caught("credential-header", base().copy(headers = mapOf("Authorization" to "Bearer fixture")), tagged = null)
+            caught(
+                "follow-and-retry",
+                base().copy(followRedirects = true, allowCache = true, allowRetry = true),
+                tagged = null,
+            )
+            sessions.saveCookies(SiteId.IWARA, mapOf("s" to "fixture"))
+            caught("stored-session", base(), tagged = null)
+            assertEquals(10, server.requestCount)
         }
     }
 }

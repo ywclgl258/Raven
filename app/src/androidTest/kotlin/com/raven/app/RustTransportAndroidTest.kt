@@ -4,19 +4,44 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.network.HostPacer
+import com.raven.app.core.network.Ipv4FirstDns
+import com.raven.app.core.network.MediaRedirectCache
+import com.raven.app.core.network.NetworkMonitor
+import com.raven.app.core.network.PeerTracker
+import com.raven.app.core.network.RateLimitLog
 import com.raven.app.core.network.RavenOkHttpPool
+import com.raven.app.core.network.SiteCookieJar
+import com.raven.app.core.network.SiteHttpClient
+import com.raven.app.core.network.SystemProxySelector
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.feature.settings.SiteBaseCache
 import dalvik.system.DexClassLoader
+import java.net.InetAddress
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
+import okhttp3.Dns
+import okhttp3.mockwebserver.Dispatcher as MockDispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -73,4 +98,116 @@ class RustTransportAndroidTest {
             metrics.report()
         }
     }
+
+    @Test
+    fun controlledServerCapturesUnmigratedKindsAndErrors() = runBlocking(Dispatchers.IO) {
+        check(RustParsers.load())
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val loopback = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
+        val selector = SystemProxySelector { null }
+        val store = InMemorySiteSessionStore()
+        val registry = SiteRegistry(emptyList())
+        val connectionPool = ConnectionPool()
+        val monitor = NetworkMonitor(context, selector, connectionPool)
+        val pool = RavenOkHttpPool(
+            cacheDir = null,
+            connectionPool = connectionPool,
+            dispatcher = Dispatcher(),
+            dns = Ipv4FirstDns(Dns { listOf(loopback) }),
+            proxySelector = selector,
+            cookieJar = SiteCookieJar(store, registry),
+            mediaRedirectCache = MediaRedirectCache(eligible = { false }),
+            peerTracker = PeerTracker(),
+            siteRegistryProvider = { registry },
+            sessionStoreProvider = { store },
+            networkMonitor = monitor,
+        )
+        val client = SiteHttpClient(pool, HostPacer(), store, monitor, RateLimitLog(), registry)
+        val nativeReads = { checkNotNull(RustParsers.operationCounts())[811]?.first ?: 0 }
+        val before = nativeReads()
+        // Cleartext loopback never reaches the native read path: these kinds stay on the old client.
+        MockWebServer().use { server ->
+            server.dispatcher = object : MockDispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    return when (request.path?.substringBefore('?').orEmpty()) {
+                        "/legacy" -> MockResponse().setResponseCode(200).setBody("legacy")
+                        "/redirect" -> MockResponse().setResponseCode(302).setHeader("Location", "/redirected")
+                        "/redirected" -> MockResponse().setResponseCode(200).setBody("redirected")
+                        "/slow" -> MockResponse().setHeadersDelay(1_500L, TimeUnit.MILLISECONDS).setBody("late")
+                        "/truncated" -> MockResponse()
+                            .setBody(Buffer().write(ByteArray(2 * 1024)))
+                            .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+                        "/bytes" -> when (request.getHeader("Range")) {
+                            null -> MockResponse().setResponseCode(200).setBody("0123456789")
+                            "bytes=0-3" -> MockResponse().setResponseCode(206)
+                                .setHeader("Content-Range", "bytes 0-3/10").setBody("0123")
+                            "bytes=100-" -> MockResponse().setResponseCode(416)
+                                .setHeader("Content-Range", "bytes */10").setBody("")
+                            else -> MockResponse().setResponseCode(400)
+                        }
+                        else -> MockResponse().setResponseCode(404)
+                    }
+                }
+            }
+            server.start()
+            val base = "http://127.0.0.1:" + server.port
+            fun request(
+                path: String,
+                kind: SiteRequestKind = SiteRequestKind.PAGE,
+                range: String? = null,
+                timeoutMs: Long? = null,
+                followRedirects: Boolean = false,
+            ): SiteHttpRequest = SiteHttpRequest(
+                url = base + path,
+                siteId = SiteId.IWARA,
+                kind = kind,
+                rangeHeader = range,
+                timeoutMs = timeoutMs,
+                followRedirects = followRedirects,
+                allowCookies = false,
+                allowCache = false,
+                allowRetry = false,
+            )
+            val page = client.execute(request("/legacy"))
+            assertEquals(200, page.code)
+            assertEquals("legacy", page.bodyText())
+            val image = client.execute(request("/legacy", kind = SiteRequestKind.IMAGE))
+            assertEquals(200, image.code)
+            val media = client.execute(request("/legacy", kind = SiteRequestKind.MEDIA))
+            assertEquals(200, media.code)
+            val follow = client.execute(request("/redirect", followRedirects = true))
+            assertEquals(200, follow.code)
+            assertEquals("redirected", follow.bodyText())
+            val partial = client.execute(request("/bytes", kind = SiteRequestKind.IMAGE, range = "bytes=0-3"))
+            assertEquals(206, partial.code)
+            assertEquals("0123", partial.bodyText())
+            assertEquals("bytes 0-3/10", partial.header("Content-Range"))
+            val full = client.execute(request("/bytes", kind = SiteRequestKind.IMAGE))
+            assertEquals(200, full.code)
+            assertEquals("0123456789", full.bodyText())
+            val unsatisfied = client.execute(request("/bytes", kind = SiteRequestKind.IMAGE, range = "bytes=100-"))
+            assertEquals(416, unsatisfied.code)
+            assertEquals("bytes */10", unsatisfied.header("Content-Range"))
+            val slow = runCatching { client.execute(request("/slow", timeoutMs = 400L)) }.exceptionOrNull()
+            assertTrue("delayed first byte must fail as a network error: " + slow, slow is SiteException.Network)
+            val truncated = runCatching { client.execute(request("/truncated")) }.exceptionOrNull()
+            assertTrue("truncated body must fail as a network error: " + truncated, truncated is SiteException.Network)
+            assertEquals(10, server.requestCount)
+        }
+        AbortiveServer().use { reset ->
+            val request = SiteHttpRequest(
+                url = "http://127.0.0.1:" + reset.port + "/reset",
+                siteId = SiteId.IWARA,
+                followRedirects = false,
+                allowCookies = false,
+                allowCache = false,
+                allowRetry = false,
+            )
+            val failure = runCatching { client.execute(request) }.exceptionOrNull()
+            assertTrue("connection reset must fail as a network error: " + failure, failure is SiteException.Network)
+            assertEquals(1, reset.acceptedCount())
+        }
+        assertEquals("cleartext loopback reads must stay off the native read path", before, nativeReads())
+    }
+
 }
