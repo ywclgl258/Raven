@@ -17,7 +17,7 @@
 | P1 JNI 契约、取消与可观测性 | 已完成（契约层） | V2 帧、取消、遥测、禁止旧业务模式、幂等写 |
 | P2 插件独立更新 | 已完成 | 主机能力门槛 + 引擎声明强制执行 + 真机实测 |
 | P3 Rust 实际联网 | 进行中（约完成三分之二） | 匿名公开读已由原生承担；媒体/写入/凭据类仍走 OkHttp |
-| P4 Rust 独占数据库与偏好 | 未开始 | Room 仍掌握连接、绑定、执行与映射 |
+| P4 Rust 独占数据库与偏好 | 未开始（已盘点） | Room 仍掌握连接、绑定、执行与映射；现状见 [acceptance/P4/20261222/status.md](acceptance/P4/20261222/status.md) |
 | P5 五组站点逐能力收口 | 进行中 | 拷贝双站已有桌面 `raw_response_to_complete_result` 契约测试（23 项：直调 17 + 插件级 armed 6）；其余站点与能力仍由 Kotlin 预切与补字段 |
 | P6 下载、文件与后台任务 | 未开始 | 队列、恢复、校验、清理仍在 Kotlin |
 | P7 播放、阅读、投屏与媒体服务 | 未开始 | 会话、进度、源切换仍由宿主决定 |
@@ -206,7 +206,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 | 2 | 媒体/封面/下载零整包消费 | 依赖 1 的设备证据与播放链路 | 流直接进播放器与落盘，进程被中断后不产生半份文件 |
 | 3 | ~~P3 逐类传输归属核对表~~ **已完成 2026-12-22** | — | [acceptance/P3/20261222/transport-ownership-checklist.md](acceptance/P3/20261222/transport-ownership-checklist.md)：16 类逐项判定，附隐藏连接清点 |
 | 4 | P5 站点逐能力收口（先拷贝双站）— **进行中，2026-12-22 首刀** | — | 已落：拷贝双站 `raw_response_to_complete_result` 桌面契约（直调 comic 10 + novel 7，插件级 armed comic 3 + novel 3，共 23 项，全部 `setLegacyForbidden`）；376/377/381/302/300/334 已改 Rust 直读原始 JSON（拷贝双站 packet 预切清零，Rust 单测 367→368）。见 [acceptance/P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)。仍待：其余能力与 relamanhua 其余链路、逐站填能力 CSV、P5 逐能力真机基线；其他站点 packet 预切属后续批次 |
-| 5 | P4 数据库与偏好独占 | 风险最高，需先做回退演练 | 停用 Room 回调后查询/写入/订阅/重启一致，旧数据无损 |
+| 5 | P4 数据库与偏好独占 | 风险最高，需先做回退演练 | 停用 Room 回调后查询/写入/订阅/重启一致，旧数据无损。开工盘点见 [acceptance/P4/20261222/status.md](acceptance/P4/20261222/status.md) |
 | 6 | P6/P7 下载与播放状态机 | 依赖 4、5 | 续传不拼出损坏文件；后台重启不重复起两份任务 |
 | 7 | P8 全仓清零 | 依赖 4–6 | `boundary.csv` 中未归类项为零 |
 | 8 | P9 构建切换与旧路径退出 | 依赖 7 | 不传实验参数即走 Rust；缺库/错 ABI/坏协议版本明确报错 |

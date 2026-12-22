@@ -1,0 +1,88 @@
+# P4 现状核对表（2026-12-22，开工盘点）
+
+对应 `docs/superpowers/plans/2026-12-21-raven-rust-core.md` P4（129–140 行）。只做盘点，不改代码。
+结论：**P4 未开工**——Rust 只做「生成 SQL / 驱动参数计划」，SQLite 连接、绑定、执行、行映射、事务启动与失效通知仍全部由 Room 持有。
+
+## 1. Rust 侧已有能力
+
+`rust/raven-parsers/src/lib.rs:89` 把 `500..=599` 分发给 `database::run`；另有两个 JNI 导出。
+
+| 操作号 | 位置 | 能力 |
+|---|---|---|
+| `50` | `database.rs:475` → `maintenance(mode)` | FTS/维护批处理 SQL（版本 8..14 的批次数见 `database.rs` 测试） |
+| `51` | `database.rs:480` → `search(r)` | 搜索匹配串与限制的构造 |
+| `52` | `database.rs:481` → `page(r, false)` | 分页/慢查询 SQL |
+| `500` | `database.rs:482` → `queries::select(r, false)` | SELECT 模板（Room `@RawQuery` 使用） |
+| `501` | `database.rs:483` → `shelves::order(r)` | 书架稳定排序计划（源行索引） |
+| `502` | `database.rs:484` → `shelves::summaries(r)` | 书架摘要组 |
+| `503` | `database.rs:485` → `page(r, true)` | 原生页（`LibraryFtsDao.nativeLibraryPage`） |
+| `504` | `database.rs:486` → `queries::select(r, true)` | 带观察的 SELECT 模板 |
+| `505` | `database.rs:487` → `shelves::visible(r)` | 智能书架可见性（`SmartShelfVisibility.kt:32`） |
+| `506` | `database.rs:488` → `backup::removed_favorites(r)` | 备份恢复删除集（只删不在快照的收藏） |
+| `507` | `database.rs:489` → `schema::plan(r)` | 迁移 SQL 计划（`NativeSchemaMigration.kt:11`） |
+| `508` | `database.rs:490` → `backup::locked_export(r)` | 锁定导出（`BackupExportFilters.kt:121`） |
+| `509` | `database.rs:491` → `backup::favorite_delta(r)` | 收藏增量（`BackupPayloadWriter.kt:164`） |
+| `510` | `database.rs:492` → `open_counts::run(r)` | DataStore 计数顺序 JSON（`SettingsOpenCounts.kt:54/72`） |
+| `511` | `database.rs:493` → `mutations::priority_changes(r)` | 下载优先级批量变更（`DownloadQueueSnapshot.kt:83`） |
+| `512` | `database.rs:494` → `search_pages::next(r)` | 搜索 keyset 下一页（`NativeLibrarySearch.kt:27`） |
+| `513` | `database.rs:495` → `subscriptions::saved_search(r)` | 订阅合并 |
+| JNI `NativeWriter.mutateV1` | `database/mutations.rs:629` | 逐条调用宿主回调 `execute(sql,row,columns)`，绑定与执行在 JVM；`database.rs` 之外的 `Change` 枚举（`NativeWriter.kt:10–192`，167 项（操作号 510–701），含 510/511 等与 DataStore 计数共用编号） |
+| JNI `NativeRoomTransaction.transactionV1` | `database/transaction.rs:73` | 在 Room 当前事务/连接上驱动 `begin/execute/successful/end` 回调（`NativeRoomTransaction.kt:24`） |
+
+各模块一句话（`rust/raven-parsers/src/database/`）：
+- `queries.rs` SELECT 模板；`search_pages.rs` keyset 搜索；`shelves.rs` 排序与摘要；`schema.rs` 迁移计划/触发器；`backup.rs` 恢复删除集与导出增量；`subscriptions.rs` 订阅合并；`open_counts.rs` 计数顺序；`mutations.rs` 变更 SQL 生成；`transaction.rs` 事务驱动。
+
+## 2. Kotlin 写路径现状（谁掌握 SQLite）
+
+| 文件 | 角色 |
+|---|---|
+| `core/database/.../RavenDatabase.kt:124-133` | `@Database` 35 实体（`SCHEMA_VERSION = 20`，:177），`nativeQueries(): NativeQueries`（:134）是 `@RawQuery` 入口；Room 建连接、跑迁移、持有 InvalidationTracker |
+| `core/database/.../DatabaseTransactionRunner.kt:24-64` | `RoomTransactionRunner.transaction()`：Rust 可用时走 `RoomWriterContext.run(...)` 内的 `NativeRoomTransaction`（:58），否则 `database.withTransaction`（:50）。**事务边界仍由 Room 提供**（`beginTransaction/endTransaction/setTransactionSuccessful` 在 `NativeRoomTransaction.kt:29-41`） |
+| `core/database/.../NativeRoomTransaction.kt:14-80` | 一次同步 `transactionV1` JNI 调用；回调内 `database.openHelper.writableDatabase.execSQL(sql)` 执行 Rust 返回的 SQL |
+| `core/database/.../NativeWriter.kt:185-215`（`Change` 枚举 :10–192） | `NativeWriter.run(change, columns, rows)` → `mutateV1`；回调 `execute(sql,row,columns)` 里用 `bindStatement` 把参数绑到 Room 的 `SupportSQLiteStatement` 并执行，返回 `sqlite3_changes()`（`mutations.rs`）。缺库 `UnsatisfiedLinkError` 且 `!started` 时返回 null（:205-208）由调用方落回 Room 写法 |
+| `core/database/.../NativeQueries.kt:206-260` | `@Dao @RawQuery`；`read(select,args,native,fallback)`：SQL 由 `Select.sql()` 生成，参数由 Room 绑定，行映射/`Flow` 由 Room 完成（Rust 只出 SQL 文本） |
+| `core/database/.../NativeSchemaMigration.kt:11` | `nativeSchemaStatements(from,to)` → op 507；迁移语句名单 |
+| `core/database/.../LibrarySearchIndex.kt:14` | `nativeStatements(50)` → FTS/维护 SQL；不依赖 `database/transaction.rs` |
+| `core/database/.../Dao/*.kt`（`LibraryFtsDao.kt:62,71,164`、`NativeLibrarySearch.kt:27`） | DAO 层调 `RustParsers.request(50..55/500..513)` 生成 SQL，执行仍走 Room |
+| `core/database/.../domain/CompletionPolicy.kt:79-95` | 观看/阅读进度过滤规则（op 53-55），纯函数 |
+
+**缺口（P4 要解决的）**：
+- 连接生命周期：`RavenDatabase`/Room `RoomDatabase` 构建连接；Rust 没有自己的 connection pool、prepared statement cache、cursor、row mapper。
+- 写入路径：`NativeWriter.mutateV1` 每条 SQL 都跨 JNI 回到 Kotlin `SupportSQLiteStatement` 执行；`bindStatement`（`NativeWriter.kt:221-250`）仍在 Kotlin 绑值。
+- 事务：`RoomTransactionRunner`/`NativeRoomTransaction` 以 Room 的 `beginTransaction`/`endTransaction` 为边界。
+- 通知：Room InvalidationTracker 仍由 Room 负责 Flow 刷新，Rust 没有「提交后通知」。
+- 缺库回退：`DatabaseTransactionRunner.kt:49/60`（`withTransaction` 回退）、`NativeWriter.kt:203`（`!RustParsers.available → null`）、`NativeQueries.kt:206`（`?.let` 回退）、`SmartShelfVisibility.kt`、`CompletionPolicy.kt` 等多处。
+- 迁移：`NativeSchemaMigration.kt:11` 只从 op 507 拿 SQL；升级仍由 Room `Migrations` 执行（`MigrationsFoundation.kt`、`Migration13To14..19To20.kt`）。
+
+## 3. 偏好设置现状
+
+- `SettingsDataStore.kt:158` 之后是 `createDataStore(context)`：文件 `raven_settings.preferences_pb`（`preferencesDataStoreFile`）。
+- 按能力分组的 store：`discovery`、`sites`、`playback`、`reader`、`privacy`、`appearance`、`downloads`、`sync`、`tutorials`（`SettingsDataStore.kt:26-40`）。
+- `prefs_store` 类别共 8 处（`docs/superpowers/acceptance/P0/20261221/boundary.csv`）：
+  - `app/src/main/kotlin/com/raven/app/AppModule.kt:87`（runner）
+  - `app/src/main/kotlin/com/raven/app/RavenDiagnostics.kt:47`（preferences）
+  - `app/src/main/kotlin/com/raven/app/SiteBootstrap.kt:45`（declarations）
+  - `core/database/.../CoreDatabaseModule.kt:71`（directory）
+  - `core/database/.../datastore/SettingsDataStore.kt:158`（createDataStore）
+  - `core/media/.../playback/PlayerSubtitleDocuments.kt:142`（preferences）
+  - `core/network/.../CopyDirectNetwork.kt:54`（preferences）
+  - `feature/browse/.../ExploreTastePreferences.kt:20`（Context）
+- `platform-bridges.md` 明确：这些 DataStore 偏好存储不属于平台桥，P4 要迁移 71 个固定偏好键 + 2 类动态站点键。
+- 现成契约：`SettingsOpenCounts.kt:54/72`（op 510）已经由 Rust 决定计数顺序 JSON；`NativeWriter.Change.Restore*` 也在 Rust（510..524）。
+
+## 4. P4 清单逐项差距（对应计划 131–140 行）
+
+| # | 计划项 | 现状 | 缺口 / 第一步 |
+|---|---|---|---|
+| 1 | 先扩展 `RavenDatabaseMigrationTest`、`PersonalDataRetentionRoomTest`、`NativeLibraryDatabaseTest`；新增 `power_loss_keeps_one_complete_state`、`rollback_emits_no_rows`、`no_room_writer_after_cutover`；禁止 JVM 写入后旧实现暴露仍依赖 Room 的路径 | 三个测试文件已有大量用例（`NativeLibraryDatabaseTest` 约 26 个、`RavenDatabaseMigrationTest` 迁移 1..20、`PersonalDataRetentionRoomTest` 约 10 个），但**计划点名的三个负例测试均不存在**（grep 无命中） | 第一步：在 `NativeLibraryDatabaseTest` 加 JDBC 文件库的断电/回滚负例；在 androidTest 加 Room 失效联动负例；`no_room_writer_after_cutover` 先写为暴露旧 Room 写路径的失败用例 |
+| 2 | 一次性测试库验证 Rust SQLite 驱动及构建选项；按 v20 的 35 实体核对表/列/默认值/索引/约束/FTS4/分词器/触发器/内置片单/排序/空值/长整数/历史升级；验证各 ABI，记录 SQLite 链接方式 | 现有 `NativeLibraryDatabaseTest` 用 JDBC `jdbc:sqlite::memory:` + 导出 schema（`20.json`）跑 Rust 生成的 SQL，覆盖部分表；`allNativeStatementsMatchTheVersion20SchemaAndArgumentCounts` 是现成锚点；Rust 自身未带 SQLite 驱动（SQLite 由 Android 系统/Room 提供） | 第一步：盘点 `Sqlite` 依赖与各 ABI 可用性；逐实体建核对表（先 35 表 × 列/约束/FTS） |
+| 3 | Rust 管理连接生命周期、参数绑定、预编译、游标、行映射、事务、并发、取消与提交后通知；同源双隔离副本对比后切单一写入方；离线对照空库/大库/重复写/锁争用/磁盘满/隐身/异常回滚 | 当前 Rust 只产出 SQL 与参数跨度；绑定在 `NativeWriter.bindStatement`（Kotlin），事务边界是 Room，行映射是 Room DAO/`@RawQuery` | 这是 P4 主体，工作量最大；第一步是在 `database.rs` 建立连接/语句句柄层（可先只在 JVM 测试里用 rusqlite 影子库对比） |
+| 4 | 维护窗口阻止新写入、等在途事务完成并关句柄；WAL checkpoint 后副本、完整性/外键/FTS 验证；迁移前中后强杀重启可重复 | 无维护窗口、无切换代码；`RavenDatabase` 直接单连接 Room | 第一步：设计 `maintenance` 开关与迁移前的 `PRAGMA integrity_check` / `wal_checkpoint(TRUNCATE)` 流程 |
+| 5 | 71 固定键 + 2 动态站点键迁移；保留默认值/分流开关/隐私/旧备份恢复日志/未完成下载；一次性可重入导入；Keystore 密钥原位 | 全部仍在 DataStore/SharedPreferences；8 处 `prefs_store` 使用点（见 §3）；`SettingsOpenCounts` 的 op 510 是唯一已 Rust 化的部分 | 第一步：生成 71 键清单（从 `SettingsDataStore` 与各 store 提取），定义导入格式与成功标记 |
+| 6 | 回退演练：切换后新增收藏/进度；优先磁盘格式兼容，否则增量合并/向前修复；禁止旧快照覆盖新写入；停用 Room 回调后真实查询/写入/订阅刷新/重启一致 | 无回退演练；当前 Room 是唯一写入方，Rust 仅辅助 | 依赖 3 完成后再做 |
+
+## 5. 与 P0/P3/P5 的接口
+
+- P5 已把拷贝双站解析改 Rust 读原始 JSON（`376/377/381/302/300/334`），数据库写入契约未动；
+- P6/P7 依赖 P4 的持久化与订阅通知，P4 未完成前不要拆 P6 的下载状态机；
+- 现有边界扫描器 `kotlin_fallback` 规则包含 `database` 相关包（`docs/superpowers/acceptance/P0/20261222/platform-bridges.md`）。
