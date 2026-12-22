@@ -186,21 +186,24 @@ fn number(value: &Value) -> Option<i32> {
 }
 
 /// Reuse the exact grouping rules of the chapter list, but emit only the
-/// chosen entry and its two neighbours when opening a chapter.
+/// chosen entry and its two neighbours when opening a chapter. The volume is
+/// read from raw JSON (`id`/`prev`/`next`/`name`/`contents`).
 pub(super) fn selected_chapter(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let target = r.int()?;
     let last = r.int()?;
     if !(0..=1).contains(&last) {
         return None;
     }
-    let id = r.text()?;
-    let prev = r.text()?;
-    let next = r.text()?;
+    let volume: Value = serde_json::from_str(r.text()?).ok()?;
+    r.finish()?;
+    let id = primitive(&volume["id"]);
+    let prev = primitive(&volume["prev"]);
+    let next = primitive(&volume["next"]);
     let mut previous = None;
     let mut selected = None;
     let mut following = None;
     let mut group = Vec::new();
-    visit_groups(r, |index, title, urls| {
+    volume_groups(&volume, |index, title, urls| {
         if selected.is_none() || last == 1 || index <= target {
             previous = selected.replace(index);
             group.clear();
@@ -217,7 +220,7 @@ pub(super) fn selected_chapter(mut r: Reader<'_>) -> Option<Vec<u8>> {
             None if !prev.is_empty() => format!("{prev}-last"),
             None => String::new(),
         };
-        let after = following.map_or_else(|| next.to_owned(), |n| format!("{id}-e{n}"));
+        let after = following.map_or_else(|| next.clone(), |n| format!("{id}-e{n}"));
         put_text(&mut out, &prior);
         put_text(&mut out, &after);
         out.extend(group);
@@ -227,24 +230,16 @@ pub(super) fn selected_chapter(mut r: Reader<'_>) -> Option<Vec<u8>> {
 
 #[test]
 fn open_enclosing_image_and_last_entry_without_shipping_the_whole_volume() {
+    let volume = r#"{"id":"7","name":"Volume","prev":"6","next":"8","contents":[
+        {"name":"Volume Start","content_type":1},
+        {"name":"Illustration","content_type":2,"content":"invalid"},
+        {"name":"","content_type":2,"content":"http://example.invalid/i"},
+        {"name":"Final","content_type":1}]}"#;
     let open = |target: i32, last: i32| {
         let mut input = Vec::new();
         put_int(&mut input, target);
         put_int(&mut input, last);
-        for field in ["7", "6", "8", "Volume"] {
-            put_text(&mut input, field);
-        }
-        put_int(&mut input, 4);
-        for (kind, label, url) in [
-            (1, "Volume Start", ""),
-            (2, "Illustration", "invalid"),
-            (2, "", "http://example.invalid/i"),
-            (1, "Final", ""),
-        ] {
-            put_int(&mut input, kind);
-            put_text(&mut input, label);
-            put_text(&mut input, url);
-        }
+        put_text(&mut input, volume);
         super::run(334, &input).unwrap()
     };
     for (target, last, prev, next, index, title) in [

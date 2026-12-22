@@ -121,7 +121,7 @@ class CopynovelSitePlugin @JvmOverloads constructor(
                 ?: throw SiteException.ParseError("分卷地址缺少卷编号：$volumeUrl", siteId = SiteId.COPYNOVEL)
             val detail = fetchVolumeDetail(target.pathWord, volumeId)
             ensureVolumeAccessible(detail)
-            return CopynovelModels.buildVolumeChapters(target.pathWord, detail.volume)
+            return CopynovelModels.buildVolumeChapters(target.pathWord, detail.volume, detail.volumeJson)
         }
 
         override suspend fun loadChapterContent(chapterUrl: String): NovelChapterContent {

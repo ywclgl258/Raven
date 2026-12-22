@@ -48,9 +48,9 @@ pwsh -NoProfile -File tools/plugin-bench/check-site-coverage.ps1 -Fixtures -Stri
 夹具覆盖里 `missing` 增量来自负例（403/210/畸形/空结构/非对象行）：原生对这些输入返回空帧是**期望行为**，
 不计为漏迁；但 `check-site-coverage.ps1` 在非夹具模式的 `-Strict` 下会把 `missing` 视为欠覆盖，届时需按负例分组看待。
 
-## 3.1 后续增量：消除 376 / 377 / 381 / 302 的 Kotlin packet 预切（2026-12-22）
+## 3.1 后续增量：消除 376 / 377 / 381 / 302 / 300 / 334 的 Kotlin packet 预切（2026-12-22）
 
-操作号语义不变（376 列表摘要、377 章节页、381 详情元数据、302 图序重排），输入编码从 Kotlin 拼的 packet 改为**原始 JSON**
+操作号语义不变（376 列表摘要、377 章节页、381 详情元数据、302 图序重排、300 分卷分组、334 选章），输入编码从 Kotlin 拼的 packet 改为**原始 JSON**
 （输出帧同步调整，Kotlin 与 Rust 同提交更新；`NativeSuite` 覆盖计数与既有断言保持）。
 
 | 操作号 | 之前 | 现在（Rust 直读原始 JSON） | 输出帧变化 |
@@ -59,6 +59,8 @@ pwsh -NoProfile -File tools/plugin-bench/check-site-coverage.ps1 -Fixtures -Stri
 | 381 `metadata` | Kotlin 抽 display/alias/brief/credits 并 `cleanText` 成 packet | `comic.toString()` 对象直入；Rust 做字段提取、`clean_text`、描述拼接、作者与标签 | 不变 |
 | 302 `image_order` | Kotlin 抽 `contents[].url` 与 `words[]` 成 int packet | `chapterObj.toString()` 直入；Rust 完成 URL 收集、置换校验与回退原序、返回有序 URL | 由 `indices(IntArray)` 改为 `count + urls` |
 | 377 `chapters` | Kotlin 逐行抽 `uuid`/`name`/`datetime_created` 成 packet | 仅保留 4 个分页标量参数，行数组以 `rows.toString()` 直入；Rust 解析 JSON、去重、输出 `locked` | 每行去掉行索引，新增 `locked` 标志 |
+| 300 `group_volume` | Kotlin 从 `CopyVolumeSummary` 打包 name/contents 成 packet | 原始卷 JSON（`id/name/prev/next/contents`）直入；Rust 做 `clean_text` 与 `content_type` 解析 | 不变（index/size/title/urls） |
+| 334 `selected_chapter` | Kotlin 打包 target/openLast/id/prev/next/contents | 只保留 `target`/`openLast` 两个标量，卷 JSON 以 `text(volumeJson)` 直入 | 不变（flag/prev/next + group） |
 
 Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过（原 367，新增 `metadata_reads_the_raw_comic_object_without_a_host_packet`，
 并改写 `rank_first_author_and_tag_deduplication_are_stable` 与 `image_order_requires_complete_permutation` 为 JSON 输入 + 回退分支断言）。
@@ -67,18 +69,22 @@ Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过�
 
 ## 4. 仍未完成（P5 剩余）
 
-1. **Kotlin 仍在预切/补字段**：`CopynovelModels.groupVolumeEntries`/`selectChapter`（300/334，Kotlin 从已解析模型
-   `CopyVolumeSummary` 逐字段打包，需把原始卷 JSON 传到模型层）仍由 Kotlin 编码成 packet；
-   已是 Rust 直读原始 JSON 的：`nativeSummaries`（376）、`nativeChapterPage`（377）、`nativeMetadata`（381）、
-   `orderChapterImages`（302）、`nativeHome`/`nativeFeed`（329/330/328/398）、`rustBooks`（361/362）、
-   `CopynovelParsers.readBook`（379，Kotlin 只做 `toString`）、`parseVolumeDetail`（322，Kotlin 只过滤 `txt_addr`）。
+1. **拷贝双站的 packet 预切已清零**：`nativeSummaries`（376）、`nativeChapterPage`（377）、`nativeMetadata`（381）、
+   `orderChapterImages`（302）、`CopyHotParsers` 原有直读（329/330/328/398）、`rustBooks`（361/362）、`readBook`（379）、
+   `parseVolumeDetail`（322，仅过滤 `txt_addr`）、`CopynovelModels.groupVolumeEntries`/`selectChapter`（300/334，经
+   `CopyVolumeDetail.volumeJson` 与 `parseNovelDetail` 对齐的行 JSON 传入）。仍以 Kotlin 对象模型（frame 解码）打底的：
+   `readEntry(volume)` 回填 `GroupedEntry` 时查 `volume.contents[index]`（模型来自 322/379 的 frame 解码）。
+   其他站点（`baozi`/`guazi`/`eh`/`jm`/`wnacg` 等）仍有 packet 形式，属 P5 后续批次。
 2. **能力表未填**：`docs/superpowers/plans/2026-12-21-raven-rust-capabilities.csv` 的 mangacopy/copynovel 行仍为
-   「待采集/未测/待提供」；本次测试未含真机、未采集基线行为。
+   「待采集/未测/待提供」；本契约测试未采集逐能力基线（设备侧证据另见
+   [P3/20261222/device-evidence.md](../../P3/20261222/device-evidence.md)）。
 3. **未覆盖能力**：账号写入（`request`/`login` 流程）、评论（`CopyCommentBook` 的 362/393 以外）、链接解析、限流、
    旧缓存、封面与图片处理、媒体钩子；`relamanhua` 只覆盖了首页/列表/章节页直调；插件级流程未覆盖 `relamanhua` 与
    `copynovel` 阅读正文（章节 TXT 解码与 301 段落过滤）。
 **已覆盖（本轮补）**：插件级 armed 流程（`MangacopyNativePluginFlowTest`、`CopynovelNativePluginFlowTest`）——
 首页/列表分页游标/作者搜索/详情/章节图序/书籍详情/分卷分组，请求方法、路径与查询参数已断言。
 
-4. **真机**：平板离线（`adb connect 192.168.0.104:43593` 超时），真机业务链与回退次数未测。
+4. **真机**：平板 2026-12-22 恢复在线；P3 设备用例与 `LiveSiteTimingAndroidTest` 拷贝双站已跑（见
+   [P3/20261222/device-evidence.md](../../P3/20261222/device-evidence.md)）。仍未覆盖：copynovel 小说正文（LiveJourney 停在
+   detail catalog）、封面直连（需用户开启直连并配系统代理）、目录逐页断言；P5 的逐能力真机基线尚未采集。
 5. **退役站兼容**：`coserslove`/`cospie` 的 `RETIRED_HOSTS` 断言等属 P5 另一条，不在本次范围。

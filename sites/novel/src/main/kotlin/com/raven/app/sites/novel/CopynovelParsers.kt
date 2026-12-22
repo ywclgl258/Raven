@@ -129,15 +129,23 @@ internal object CopynovelParsers {
         )
 
     fun parseNovelDetail(pathWord: String, detailResults: JsonObject, volumesResults: JsonObject): NovelDetail {
-        val book = readBook(detailResults.safeObject("book") ?: detailResults, volumesResults.safeArray("list") ?: JsonArray(emptyList()))
+        val rows = volumesResults.safeArray("list") ?: JsonArray(emptyList())
+        val book = readBook(detailResults.safeObject("book") ?: detailResults, rows)
+        // Same non-empty-id filter as the native volume decoder, so indices align row-for-row.
+        val rawVolumes = rows.filterIsInstance<JsonObject>().filter { it.safeString("id").isNotEmpty() }
         val authors = book.authors.map { AuthorRef(id = it.slug, name = it.label) }
-        val volumes = book.volumes.map { vol ->
+        val volumes = book.volumes.mapIndexed { index, vol ->
+            val volumeJson = rawVolumes.getOrNull(index)?.toString()
             NovelVolume(
                 id = vol.id,
                 title = vol.name,
                 detailUrl = "${CopynovelDescriptor.BASE_URL}/book/$pathWord/volume/${vol.id}",
                 lazyChapters = vol.contents.isEmpty(),
-                chapters = if (vol.contents.isNotEmpty()) CopynovelModels.buildVolumeChapters(pathWord, vol) else emptyList(),
+                chapters = if (vol.contents.isNotEmpty()) {
+                    CopynovelModels.buildVolumeChapters(pathWord, vol, volumeJson)
+                } else {
+                    emptyList()
+                },
             )
         }
         val item = MediaItem(
@@ -168,10 +176,8 @@ internal object CopynovelParsers {
         val book = results.safeObject("book")
         val volObj = results.safeObject("volume")
             ?: throw SiteException.ParseError("轻小说分卷数据为空", siteId = SiteId.COPYNOVEL)
-        val native = if (RustParsers.available) {
-            val fields = JsonObject(volObj.filterKeys { it != "txt_addr" })
-            RustParsers.parseText(322, fields.toString()) { readVolume() }
-        } else null
+        val fields = JsonObject(volObj.filterKeys { it != "txt_addr" })
+        val native = RustParsers.parseText(322, fields.toString()) { readVolume() }
         val volume = native ?: parseVolumeSummary(volObj)
             ?: throw SiteException.ParseError("轻小说分卷编号缺失", siteId = SiteId.COPYNOVEL)
         return CopyVolumeDetail(
@@ -184,6 +190,7 @@ internal object CopynovelParsers {
             isLoggedIn = results.safeBool("is_login"),
             isMobileBound = results.safeBool("is_mobile_bind"),
             isVip = results.safeBool("is_vip"),
+            volumeJson = fields.toString(),
         )
     }
 
@@ -209,7 +216,8 @@ internal object CopynovelParsers {
         openLast: Boolean,
         decodedLinesProvider: suspend () -> List<String>,
     ): NovelChapterContent {
-        val (target, previous, next) = CopynovelModels.selectChapter(detail.volume, targetEntryIndex, openLast)
+        val (target, previous, next) =
+            CopynovelModels.selectChapter(detail.volume, targetEntryIndex, openLast, detail.volumeJson)
         val blocks: List<NovelContentBlock> = if (target.isImageGroup) {
             target.imageUrls.map { NovelContentBlock.Image(url = it, referer = "${CopynovelDescriptor.BASE_URL}/") }
         } else {

@@ -26,7 +26,7 @@ mod wnacg;
 
 pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
     match kind {
-        300 => group_volume(Reader(input)),
+        300 => group_volume(input),
         301 => paragraphs(Reader(input)),
         302 => image_order(input),
         303..=306 => chapters::run(kind, Reader(input)),
@@ -113,19 +113,36 @@ fn chapter_label<'a>(name: &'a str, volume: &str) -> &'a str {
 
 // Preserve the original row index for deep links and retain the first row's
 // title even if its illustration is rejected. Unknown rows break image groups.
-fn visit_groups(mut r: Reader<'_>, mut emit: impl FnMut(i32, &str, &[String])) -> Option<()> {
-    let volume = r.text()?.trim();
-    let entries = (0..r.count()?)
-        .map(|_| Some((r.int()?, r.text()?, r.text()?)))
-        .collect::<Option<Vec<_>>>()?;
-    r.finish()?;
+// The raw volume JSON is read here so the host no longer extracts entry fields.
+pub(super) fn volume_groups(
+    volume: &serde_json::Value,
+    mut emit: impl FnMut(i32, &str, &[String]),
+) -> Option<()> {
+    let id = catalog::primitive(&volume["id"]);
+    let cleaned = crate::sites::clean_text(&catalog::primitive(&volume["name"]));
+    let name = if cleaned.is_empty() { format!("第 {id} 卷") } else { cleaned };
+    let entries: Vec<(i32, String, String)> = volume["contents"]
+        .as_array()
+        .map(|contents| {
+            contents
+                .iter()
+                .map(|entry| {
+                    (
+                        catalog::primitive(&entry["content_type"]).parse::<i32>().unwrap_or(0),
+                        crate::sites::clean_text(&catalog::primitive(&entry["name"])),
+                        catalog::primitive(&entry["content"]),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let mut i = 0;
     let mut ordinal = 0;
     while i < entries.len() {
         let start = i;
-        let (kind, raw, _) = entries[i];
-        let title = chapter_label(raw, volume);
-        if kind == 1 {
+        let (kind, raw, _) = &entries[i];
+        let title = chapter_label(raw, &name);
+        if *kind == 1 {
             ordinal += 1;
             if title.is_empty() {
                 emit(i as i32, &format!("第{ordinal}章"), &[]);
@@ -133,7 +150,7 @@ fn visit_groups(mut r: Reader<'_>, mut emit: impl FnMut(i32, &str, &[String])) -
                 emit(i as i32, title, &[]);
             }
             i += 1;
-        } else if kind == 2 {
+        } else if *kind == 2 {
             let mut urls = Vec::new();
             while i < entries.len() && entries[i].0 == 2 {
                 let url = entries[i].2.trim();
@@ -175,9 +192,10 @@ fn write_group(out: &mut Vec<u8>, index: i32, title: &str, urls: &[String]) {
     }
 }
 
-fn group_volume(r: Reader<'_>) -> Option<Vec<u8>> {
+fn group_volume(input: &[u8]) -> Option<Vec<u8>> {
+    let volume: serde_json::Value = serde_json::from_slice(input).ok()?;
     let mut out = Vec::new();
-    visit_groups(r, |index, title, urls| {
+    volume_groups(&volume, |index, title, urls| {
         write_group(&mut out, index, title, urls)
     })?;
     Some(out)
@@ -286,21 +304,13 @@ mod tests {
     }
     #[test]
     fn volume_keeps_sparse_indices_and_nonrecursive_text() {
-        let mut data = Vec::new();
-        put_text(&mut data, "卷一");
-        put_int(&mut data, 5);
-        for (kind, name, url) in [
-            (1, "卷一 序章", ""),
-            (0, "", ""),
-            (2, "图", "x"),
-            (2, "", "http://img/1"),
-            (1, "", ""),
-        ] {
-            put_int(&mut data, kind);
-            put_text(&mut data, name);
-            put_text(&mut data, url);
-        }
-        let bytes = run(300, &data).unwrap();
+        let volume = r#"{"id":"7","name":" 卷一 ","contents":[
+            {"name":"卷一 序章","content_type":1},
+            {"name":"","content_type":0},
+            {"name":"图","content_type":2,"content":"x"},
+            {"name":"","content_type":2,"content":"http://img/1"},
+            {"name":"","content_type":1}]}"#;
+        let bytes = run(300, volume.as_bytes()).unwrap();
         let mut r = Reader(&bytes);
         for (n, title, count) in [(0, "序章", 0), (2, "图", 1), (4, "第2章", 0)] {
             assert_eq!(r.int(), Some(n));
@@ -311,7 +321,15 @@ mod tests {
             }
         }
         assert_eq!(r.finish(), Some(()));
-        data.clear();
+        // A blank volume name falls back to the id-based title used by the host model.
+        let unnamed = r#"{"id":"3","content":[],"contents":[{"name":"","content_type":1}]}"#;
+        let bytes = run(300, unnamed.as_bytes()).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(0));
+        assert_eq!(r.int(), Some(0));
+        assert_eq!(r.text(), Some("第1章"));
+        assert!(run(300, b"not json").is_none());
+        let mut data = Vec::new();
         put_int(&mut data, 2);
         put_text(&mut data, " &#x41;&#38;#65; &#xDFFF; &#10;");
         put_text(&mut data, "&#32;");

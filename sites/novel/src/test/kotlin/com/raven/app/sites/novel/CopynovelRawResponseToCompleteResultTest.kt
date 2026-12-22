@@ -147,6 +147,7 @@ class CopynovelRawResponseToCompleteResultTest {
             isLoggedIn = false,
             isMobileBound = true,
             isVip = false,
+            volumeJson = JsonObject(results.safeObject("volume")!!.filterKeys { it != "txt_addr" }).toString(),
         )
         withLegacyForbidden {
             assertEquals(expected, CopynovelParsers.parseVolumeDetail("fallback", results))
