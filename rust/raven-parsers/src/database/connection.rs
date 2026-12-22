@@ -658,6 +658,34 @@ mod tests {
     }
 
     #[test]
+    fn interrupt_inside_a_transaction_leaves_the_transaction_to_roll_back() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE t (v TEXT NOT NULL);").unwrap();
+        let interrupt = conn.interrupt_handle();
+        let error = std::thread::scope(|scope| {
+            let tx = conn.transaction().unwrap();
+            tx.execute("INSERT INTO t (v) VALUES (?1)", &[text("pending")]).unwrap();
+            let worker = scope.spawn(move || {
+                let error = tx
+                    .query(
+                        "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 1000000000)
+                         SELECT count(*) FROM n",
+                        &[],
+                    )
+                    .unwrap_err();
+                drop(tx);
+                error
+            });
+            std::thread::sleep(Duration::from_millis(30));
+            interrupt.interrupt();
+            worker.join().unwrap()
+        });
+        assert_eq!(error.sqlite_error_code(), Some(ErrorCode::OperationInterrupted));
+        assert!(conn.query("SELECT v FROM t", &[]).unwrap().is_empty());
+        assert!(conn.take_committed_changes().is_empty());
+    }
+
+    #[test]
     fn interrupt_handle_cancels_a_running_query() {
         let conn = Connection::open_in_memory().unwrap();
         let handle = conn.interrupt_handle();
