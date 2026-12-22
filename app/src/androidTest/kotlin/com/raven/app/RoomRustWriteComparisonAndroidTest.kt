@@ -5,7 +5,10 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.raven.app.core.database.NativeSqliteConnection
+import com.raven.app.core.database.entity.BackupRestoreJournalEntity
+import com.raven.app.core.database.entity.BlockedTermEntity
 import com.raven.app.core.database.entity.PlaybackPreferencesEntity
+import com.raven.app.core.database.entity.TagTranslationEntity
 import com.raven.app.core.database.RavenDatabase
 import com.raven.app.core.database.RoomTransactionRunner
 import com.raven.app.core.database.RustCommitNotifier
@@ -30,6 +33,7 @@ import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SeriesSkipRuleRepository
 import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.model.ImageFavorite
+import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.database.model.NovelReadingDirection
 import com.raven.app.core.database.model.NovelTypographySettings
 import com.raven.app.core.model.FavoriteItem
@@ -52,6 +56,8 @@ import com.raven.app.core.model.SeriesFollow
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.TagSubscription
+import com.raven.app.core.model.TagTranslationSource
+import com.raven.app.core.model.UpdateInboxItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TimeBookmark
 import com.raven.app.core.model.WatchProgress
@@ -595,6 +601,35 @@ class RoomRustWriteComparisonAndroidTest {
                             ),
                         ),
                     )
+                    subscriptions.dismissInboxItem(
+                        UpdateInboxItem(
+                            id = "ub-1",
+                            sourceKind = InboxSourceKind.TAG_SUBSCRIPTION,
+                            sourceId = "nhentai:elf",
+                            sourceLabel = "精灵",
+                            item = MediaItem(SiteId.NHENTAI, "new-fav", "https://example.invalid/new", MediaKind.COMIC, "New Orbit"),
+                            discoveredAt = 70L,
+                        ),
+                    )
+                    room.blockedTermDao().upsert(BlockedTermEntity("nhentai", "spoiler", 73L))
+                    room.backupRestoreJournalDao().put(
+                        BackupRestoreJournalEntity(
+                            restoreId = "restore-1",
+                            createdAt = 75L,
+                            settingsJson = "{\"theme\":\"dark\"}",
+                            siteLanguagesJson = "{\"nhentai\":\"zh\"}",
+                        ),
+                    )
+                    room.tagTranslationDao().upsert(
+                        TagTranslationEntity(
+                            namespace = "",
+                            rawSlug = "elf",
+                            source = TagTranslationSource.BUILTIN,
+                            chineseName = "精灵",
+                            intro = "intro text",
+                            updatedAt = 77L,
+                        ),
+                    )
                 } finally {
                     room.close()
                 }
@@ -786,6 +821,34 @@ class RoomRustWriteComparisonAndroidTest {
                         listOf("nhentai", "series-1", "Series Title", "https://example.invalid/series", "", 63L, 63L, "[\"ch-1\"]", 0L, null, null),
                     ),
                 )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO inbox_dismissed (entry_key, source_kind, source_id, item_key, dismissed_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                        listOf("TAG_SUBSCRIPTION:nhentai:elf:nhentai:new-fav", "TAG_SUBSCRIPTION", "nhentai:elf", "nhentai:new-fav", 63L),
+                    ),
+                )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO blocked_terms (site_id, term, created_at) VALUES (?1, ?2, ?3)",
+                        listOf("nhentai", "spoiler", 73L),
+                    ),
+                )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO backup_restore_journal (id, restore_id, created_at, settings_json, site_languages_json) VALUES (?1, ?2, ?3, ?4, ?5)",
+                        listOf(1L, "restore-1", 75L, "{\"theme\":\"dark\"}", "{\"nhentai\":\"zh\"}"),
+                    ),
+                )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO tag_translations (namespace, raw_slug, source, chinese_name, intro, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                        listOf("", "elf", "BUILTIN", "精灵", "intro text", 77L),
+                    ),
+                )
                 assertTrue(
                     rust.takeCommittedChanges().containsAll(
                         listOf(
@@ -798,6 +861,7 @@ class RoomRustWriteComparisonAndroidTest {
                             "media_author_overrides", "media_tag_overrides", "reading_sessions",
                             "novel_annotations", "download_items", "playback_preferences",
                             "tag_subscriptions", "series_follows",
+                            "inbox_dismissed", "blocked_terms", "backup_restore_journal", "tag_translations",
                         ),
                     ),
                 )
@@ -937,6 +1001,28 @@ class RoomRustWriteComparisonAndroidTest {
                             "str:", "int:63", "int:63", "str:[\"ch-1\"]", "int:0", "null", "null",
                         ),
                         roomState.getValue("series_follows").single(),
+                    )
+                    assertEquals(
+                        listOf(
+                            "str:TAG_SUBSCRIPTION:nhentai:elf:nhentai:new-fav", "str:TAG_SUBSCRIPTION",
+                            "str:nhentai:elf", "str:nhentai:new-fav", "int:63",
+                        ),
+                        roomState.getValue("inbox_dismissed").single(),
+                    )
+                    assertEquals(
+                        listOf("str:nhentai", "str:spoiler", "int:73"),
+                        roomState.getValue("blocked_terms").single(),
+                    )
+                    assertEquals(
+                        listOf(
+                            "int:1", "str:restore-1", "int:75",
+                            "str:{\"theme\":\"dark\"}", "str:{\"nhentai\":\"zh\"}",
+                        ),
+                        roomState.getValue("backup_restore_journal").single(),
+                    )
+                    assertEquals(
+                        listOf("str:", "str:elf", "str:BUILTIN", "str:精灵", "str:intro text", "int:77"),
+                        roomState.getValue("tag_translations").single(),
                     )
 
                     val fts = "SELECT target_id FROM library_search_fts WHERE library_search_fts MATCH 'orbit' ORDER BY target_id"
