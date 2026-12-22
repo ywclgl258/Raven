@@ -73,7 +73,7 @@
 2. 提交后变更列表已测（TEMP 脏表 + TEMP 触发器，提交成功后发布）。`RustCommitNotifier`（Room 2.8.5 内部）双通道已真机验证（§3.1）：`notifyObserversByTableNames$room_runtime` 驱动显式 `InvalidationTracker.Observer`；同批写反射 `TriggerBasedInvalidationTracker.observedTableVersions.increment(ids)` 驱动 DAO `createFlow` —— `observeAll().first { size==2 }` 在 15s 内发射。依赖内部方法/字段名，Room 升级时需复审。仍缺：同一 `execute_batch` 里「新建表后立即插入」的行不计入通知（触发器在该批结束后安装），逐行触发器写入开销待测。
 3. JNI 暴露已做（op 550..557 + `NativeSqliteConnection`，静待 `hot buildRustHost` 的 host 库带 `--features sqlite`）；`connection.rs` 仍无生产调用方，待切单一写入方后接入。
 4. 与 Room 写路径的设备对照：`favorites`/`watch_progress` 的同文件互通 + 同源 A/B 双隔离副本全表全行（含类型）与 FTS MATCH 一致已通过（§3.1）；仍缺逐 DAO 方法覆盖（其余表批量走 A/B 方式）与并发持锁窗口。
-5. 离线场景：空库、大库（20k 行导入 + 删除 + VACUUM + WAL checkpoint）、重复写、磁盘满、异常回滚与单写者锁争用已由 §3 测试覆盖；设备 SQLite 对照已做（平台 3.50.6 vs bundled 3.55.0，见 [sqlite-driver-check.md](sqlite-driver-check.md) §6）；仍缺「隐身模式」在连接层的明确语义。
+5. 离线场景：空库、大库（20k 行导入 + 删除 + VACUUM + WAL checkpoint）、重复写、磁盘满、异常回滚与单写者锁争用已由 §3 测试覆盖；设备 SQLite 对照已做（平台 3.50.6 vs bundled 3.55.0，见 [sqlite-driver-check.md](sqlite-driver-check.md) §6）。隐身模式语义：由仓储层 `isIncognito` 门禁在进入写入前拦截（现有 JVM 测试 `CoreDataWave1FixesTest` 已覆盖 DataStore + 4 个仓储，另有 `LikeRepositoryIncognitoTest`/`NovelReadingV18Test`/`FeedEventRepositoryTest`）；连接层不感知隐身，任何到达 Rust 连接层的写入都应被写。cutover 接线时需保证 Rust 写入路径仍走同一仓储门禁，并在设备上复验。
 6. 切换单一写入方（cutover）与 `no_room_writer_after_cutover` 正向验收；步骤 4–6 全部未动。
 
 ## 5. 复跑
