@@ -6,18 +6,21 @@
 //! outside tests uses this yet, so the release cdylib stays SQLite-free until the feature is
 //! enabled.
 
+use rusqlite::hooks::Action;
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{
-    params_from_iter, Connection as RawConnection, Error as SqliteError, OpenFlags, Transaction,
-    TransactionBehavior,
+    params_from_iter, Connection as RawConnection, Error as SqliteError, InterruptHandle,
+    OpenFlags, Transaction, TransactionBehavior,
 };
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub(crate) type Row = Vec<SqlValue>;
 
 pub(crate) struct Connection {
     inner: RawConnection,
+    committed: Arc<Mutex<Vec<String>>>,
 }
 
 pub(crate) struct Tx<'a> {
@@ -47,7 +50,10 @@ fn query_on(
     Ok(out)
 }
 
-fn configure(inner: &RawConnection, wal: bool) -> Result<(), SqliteError> {
+fn configure(
+    inner: &mut RawConnection,
+    wal: bool,
+) -> Result<Arc<Mutex<Vec<String>>>, SqliteError> {
     inner.busy_timeout(Duration::from_secs(5))?;
     // Same explicit contract as Room: foreign keys are enabled per connection, not left to
     // whatever the compile-time default happens to be.
@@ -55,20 +61,53 @@ fn configure(inner: &RawConnection, wal: bool) -> Result<(), SqliteError> {
     if wal {
         inner.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
     }
-    Ok(())
+    // Post-commit notification: collect touched tables per transaction, publish them only
+    // when SQLite commits and drop them when it rolls back.
+    let pending: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let committed: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    {
+        let pending = Arc::clone(&pending);
+        inner.update_hook(Some(move |_action: Action, _db: &str, table: &str, _rowid: i64| {
+            let mut pending = pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if !pending.iter().any(|name| name == table) {
+                pending.push(table.to_owned());
+            }
+        }))?;
+    }
+    {
+        let pending = Arc::clone(&pending);
+        let committed = Arc::clone(&committed);
+        inner.commit_hook(Some(move || {
+            let mut pending = pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut committed = committed.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            for table in pending.drain(..) {
+                if !committed.contains(&table) {
+                    committed.push(table);
+                }
+            }
+            false
+        }))?;
+    }
+    {
+        let pending = Arc::clone(&pending);
+        inner.rollback_hook(Some(move || {
+            pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+        }))?;
+    }
+    Ok(committed)
 }
 
 impl Connection {
     pub(crate) fn open_in_memory() -> Result<Self, SqliteError> {
-        let inner = RawConnection::open_in_memory()?;
-        configure(&inner, false)?;
-        Ok(Self { inner })
+        let mut inner = RawConnection::open_in_memory()?;
+        let committed = configure(&mut inner, false)?;
+        Ok(Self { inner, committed })
     }
 
     pub(crate) fn open(path: &Path) -> Result<Self, SqliteError> {
-        let inner = RawConnection::open_with_flags(path, OpenFlags::default())?;
-        configure(&inner, true)?;
-        Ok(Self { inner })
+        let mut inner = RawConnection::open_with_flags(path, OpenFlags::default())?;
+        let committed = configure(&mut inner, true)?;
+        Ok(Self { inner, committed })
     }
 
     pub(crate) fn execute(&self, sql: &str, params: &[SqlValue]) -> Result<usize, SqliteError> {
@@ -85,6 +124,17 @@ impl Connection {
 
     pub(crate) fn busy_timeout(&self, timeout: Duration) -> Result<(), SqliteError> {
         self.inner.busy_timeout(timeout)
+    }
+
+    /// Tables touched by committed transactions since the last call (deduplicated).
+    pub(crate) fn take_committed_changes(&self) -> Vec<String> {
+        let mut committed = self.committed.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::mem::take(&mut *committed)
+    }
+
+    /// Cancels whatever statement is running on this connection from another thread.
+    pub(crate) fn interrupt_handle(&self) -> InterruptHandle {
+        self.inner.get_interrupt_handle()
     }
 
     /// `BEGIN IMMEDIATE`: a transaction that rolls back when dropped without `commit`.
@@ -303,5 +353,50 @@ mod tests {
             second.query("SELECT v FROM t ORDER BY rowid", &[]).unwrap(),
             vec![vec![text("first")], vec![text("second")]]
         );
+    }
+
+    #[test]
+    fn committed_table_changes_are_published_only_after_commit() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE a (v TEXT NOT NULL); CREATE TABLE b (v TEXT NOT NULL);")
+            .unwrap();
+        assert!(conn.take_committed_changes().is_empty());
+        {
+            let tx = conn.transaction().unwrap();
+            tx.execute("INSERT INTO a (v) VALUES (?1)", &[text("rolled-back")]).unwrap();
+        }
+        assert!(conn.take_committed_changes().is_empty());
+
+        {
+            let tx = conn.transaction().unwrap();
+            tx.execute("INSERT INTO a (v) VALUES (?1)", &[text("one")]).unwrap();
+            tx.execute("INSERT INTO a (v) VALUES (?1)", &[text("two")]).unwrap();
+            tx.execute("INSERT INTO b (v) VALUES (?1)", &[text("three")]).unwrap();
+            tx.commit().unwrap();
+        }
+        let mut changed = conn.take_committed_changes();
+        changed.sort();
+        assert_eq!(changed, vec!["a".to_string(), "b".to_string()]);
+        assert!(conn.take_committed_changes().is_empty());
+
+        conn.execute("INSERT INTO b (v) VALUES (?1)", &[text("autocommit")]).unwrap();
+        assert_eq!(conn.take_committed_changes(), vec!["b".to_string()]);
+    }
+
+    #[test]
+    fn interrupt_handle_cancels_a_running_query() {
+        let conn = Connection::open_in_memory().unwrap();
+        let handle = conn.interrupt_handle();
+        let worker = std::thread::spawn(move || {
+            conn.query(
+                "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 1000000000)
+                 SELECT count(*) FROM n",
+                &[],
+            )
+        });
+        std::thread::sleep(Duration::from_millis(30));
+        handle.interrupt();
+        let error = worker.join().unwrap().unwrap_err();
+        assert_eq!(error.sqlite_error_code(), Some(ErrorCode::OperationInterrupted));
     }
 }

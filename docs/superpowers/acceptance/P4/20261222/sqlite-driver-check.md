@@ -58,7 +58,7 @@
 2. **没有**在设备上运行 Rust SQLite（bundled 3.55.0 vs Android 系统 SQLite 的差异只在 host 观察）。
 3. **历史升级**：Rust 侧已能在一次性库把 v1 逐级迁移到 v20，验证旧记录保留与 FTS 回填/触发器同步（见上）；但迁移里的**内置片单/种子数据**与设备上 `MigrationTestHelper` 的 Room 校验未由 Rust 覆盖。
 4. **没有**核对「内置片单」种子数据与 `Migrations` 里写入的默认行。
-5. 步骤 3 仅完成首刀连接层（[connection-layer.md](connection-layer.md)）；语句缓存限量、取消、提交后通知、JNI 暴露、与 Room 对照、cutover 未做。
+5. 步骤 3 仅完成连接层首刀 + 取消（interrupt）与提交后变更列表（[connection-layer.md](connection-layer.md)）；语句缓存限量、JNI 暴露、与 Room 对照、cutover 未做。
 
 ## 4. 复跑命令
 
