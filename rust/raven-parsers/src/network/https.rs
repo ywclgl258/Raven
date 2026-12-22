@@ -72,6 +72,8 @@ fn public_header(name: &str) -> bool {
             | "accept-language"
             | "cache-control"
             | "pragma"
+            | "if-none-match"
+            | "if-modified-since"
             | "referer"
             | "origin"
             | "user-agent"
@@ -548,6 +550,10 @@ mod tests {
             "Host",
         ] {
             assert!(parse(Reader(&request(url, "GET", header))).is_none());
+        }
+        // A conditional read stays anonymous and may be answered by the native transport.
+        for header in ["If-None-Match", "If-Modified-Since"] {
+            assert!(parse(Reader(&request(url, "GET", header))).is_some());
         }
         for invalid in [
             "http://example.org/",

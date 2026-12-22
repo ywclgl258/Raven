@@ -1,5 +1,6 @@
 package com.raven.app.core.network
 
+import com.raven.app.core.common.ResponseLimitExceeded
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteException
@@ -404,6 +405,82 @@ class NativeSiteExchangeTest {
             assertEquals("next-page", snapshot.body)
             assertEquals(2, server.requestCount)
             assertOldClientHops(probe, nativeHops = listOf("GET /next"), fallbackHops = listOf("GET /start", "GET /next"))
+        }
+    }
+
+    @Test
+    fun aConditionalReadIsAnsweredByTheNativeRead() {
+        ControlledTls.server().use { server ->
+            server.start()
+            server.enqueue(
+                MockResponse().setResponseCode(304)
+                    .setHeader("ETag", "\"v1\"")
+                    .setHeader("Cache-Control", "max-age=60"),
+            )
+            val probe = exchangeProbe(sessions, followRedirects = false)
+            val request = SiteHttpRequest(
+                url = ControlledTls.url(server.port, "/page"),
+                siteId = SiteId.IWARA,
+                kind = SiteRequestKind.PAGE,
+                headers = mapOf("If-None-Match" to "\"v1\""),
+                followRedirects = false,
+                allowCookies = false,
+                allowCache = false,
+                allowRetry = false,
+            )
+            val snapshot = runExchange(request, sessions, probe)
+            assertEquals(304, snapshot.code)
+            assertEquals("\"v1\"", snapshot.headers["ETag"])
+            assertEquals("max-age=60", snapshot.headers["Cache-Control"])
+            assertEquals("", snapshot.body)
+            assertOldClientHops(probe, nativeHops = emptyList(), fallbackHops = listOf("GET /page"))
+        }
+    }
+
+    @Test
+    fun aNativeReadStopsAtTheLimitInsteadOfDrainingTheBody() {
+        StreamingTlsServer().use { server ->
+            val probe = exchangeProbe(sessions, followRedirects = false)
+            val request = SiteHttpRequest(
+                url = ControlledTls.url(server.port, "/stream"),
+                siteId = SiteId.IWARA,
+                kind = SiteRequestKind.PAGE,
+                followRedirects = false,
+                allowCookies = false,
+                allowCache = false,
+                allowRetry = false,
+                maxResponseBytes = 128L * 1024L,
+            )
+            assertThrows(ResponseLimitExceeded::class.java) { runExchange(request, sessions, probe) }
+            server.awaitCompletion(2_000L)
+            assertTrue(
+                "the body must not be delivered: " + server.writtenBytes(),
+                server.writtenBytes() < 32L * 1024L * 1024L,
+            )
+            assertOldClientHops(probe, nativeHops = emptyList(), fallbackHops = listOf("GET /stream"))
+        }
+    }
+
+    @Test
+    fun aCacheableReadStaysWithTheOkHttpCache() {
+        ControlledTls.server().use { server ->
+            server.start()
+            server.enqueue(MockResponse().setResponseCode(200).setBody("cached"))
+            val probe = exchangeProbe(sessions, followRedirects = true, hasCache = true, blockOldClient = false)
+            val request = SiteHttpRequest(
+                url = ControlledTls.url(server.port, "/page"),
+                siteId = SiteId.IWARA,
+                kind = SiteRequestKind.PAGE,
+                followRedirects = true,
+                allowCookies = false,
+                allowCache = true,
+                allowRetry = true,
+            )
+            val snapshot = runExchange(request, sessions, probe)
+            assertEquals(200, snapshot.code)
+            assertEquals("cached", snapshot.body)
+            // A cacheable read belongs to the OkHttp cache, so the native read must not take it.
+            assertOldClientHops(probe, nativeHops = listOf("GET /page"), fallbackHops = listOf("GET /page"))
         }
     }
 

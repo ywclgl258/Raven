@@ -28,7 +28,8 @@ Rust 的信任根在进程内只初始化一次，因此桌面回归里所有受
 | 连接池代次 | 网络变更触发 `evictIdle` | 原生连接池按代次隔离，旧代次客户端被丢弃，下一次读取重建 TLS 会话 |
 | 拷贝直连跳转隔离 | 终止拦截器返回 302 | 跳到许可表之外时请求以「拷贝直连不允许跳转至其他站点」失败，且外部主机从未被请求（`CopyDirectRouteGuardTest`） |
 | 重试语义 | 连接级失败 | 仅在未收到响应头、请求允许重试且走直连路由时重试一次；已开始正文的读取与代理隧道失败都不重放（Rust `only_a_connection_failure_may_be_retried_once`） |
-| 跳转安全 | 跨域跳转、HTTP 降级、跳转死循环、跳转中途出现会话 | 跨域跳转不带任何凭据头；HTTP 降级不跟随；21 跳后以 `ProtocolException` 停止；中途出现会话时该跳交回受守卫客户端（`aCrossHostHopCarriesNoCredentialHeaders`、`aRedirectToPlainHttpIsNotFollowed`、`aRedirectLoopStopsAtTheHopLimit`、`aSessionThatAppearsMidCallReturnsThatHopToTheGuardedClient`） |
+| 缓存协商 | 条件请求 `If-None-Match`、带缓存头的 200、可缓存读 | 条件请求由原生读承接并原样返回 `ETag` 与 `Cache-Control`（304 无正文，旧客户端 0 次命中）；可缓存的读仍由 OkHttp 缓存处理，完全不进入原生读（该用例 op 811 无增长） |
+| 流式上限 | 分块传输 32MB 正文，读取上限 128KB | 原生读在超过上限时立刻停止并以长度不匹配失败（op 814），整份正文从未送达（服务端观测到的送达字节远小于总量） || 跳转安全 | 跨域跳转、HTTP 降级、跳转死循环、跳转中途出现会话 | 跨域跳转不带任何凭据头；HTTP 降级不跟随；21 跳后以 `ProtocolException` 停止；中途出现会话时该跳交回受守卫客户端（`aCrossHostHopCarriesNoCredentialHeaders`、`aRedirectToPlainHttpIsNotFollowed`、`aRedirectLoopStopsAtTheHopLimit`、`aSessionThatAppearsMidCallReturnsThatHopToTheGuardedClient`） |
 | 路由代次 | 解析 DNS 期间发生网络变更 | 旧代次的路由快照被 Rust 拒绝，回到 OkHttp 重新解析（Rust `a_route_from_an_older_generation_is_rejected`） |
 | 重试次数 | 注入确定性的发送结果 | 连接级失败最多尝试 2 次；已开始正文的读取与证书校验失败只尝试 1 次（Rust `the_retry_loop_attempts_once_more_for_a_connection_failure_only`、`a_certificate_failure_is_never_treated_asARetryableConnection`） || 连接复用与代次 | keep-alive TLS 服务端计数连接 | 连续两次读取只建立 1 条连接；`evictIdle` 后下一次读取新建连接（原生 2 条，OkHttp 回退仍复用旧连接） |
 | 并发读取 | 同一主机两个并发原生读 | 两个响应各自完整，不串；服务端收到 2 次请求 |

@@ -9,6 +9,7 @@ import java.net.InetAddress
 import java.security.KeyStore
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
@@ -140,9 +141,10 @@ internal fun runExchange(
         val call = probe.client.newCall(built)
         if (timeoutMs > 0L) call.timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS)
         val tagged = built.tag(NativePublicRead::class.java) != null
+        val limit = request.maxResponseBytes ?: 16L * 1024L * 1024L
         try {
             call.execute().use { response ->
-                val bytes = response.body.bytes()
+                val bytes = readBoundedBytes(response.body, limit)
                 snapshot = ExchangeSnapshot(
                     code = response.code,
                     body = bytes.decodeToString(),
@@ -291,6 +293,92 @@ internal class CountingTlsServer(private val bodies: Map<String, String> = mapOf
     fun acceptedCount(): Int = accepted.get()
 
     fun requestCount(): Int = requests.size
+
+    override fun close() {
+        socket.close()
+        worker.join(1_000L)
+    }
+}
+
+/** TLS server that streams a chunked body and records whether the peer stopped reading. */
+internal class StreamingTlsServer(
+    private val chunk: ByteArray = ByteArray(256 * 1024),
+    private val chunks: Int = 128,
+) : Closeable {
+    private val socket: SSLServerSocket = ControlledTls.serverSocket()
+    private val written = AtomicInteger()
+    private val aborted = AtomicBoolean(false)
+    private val done = java.util.concurrent.CountDownLatch(1)
+    val serverErrors: MutableList<String> = CopyOnWriteArrayList()
+
+    val port: Int get() = socket.localPort
+
+    private val worker = Thread(Runnable { serve() }, "controlled-streaming-tls").apply {
+        isDaemon = true
+        start()
+    }
+
+    private fun serve() {
+        while (!socket.isClosed) {
+            val peer = try {
+                socket.accept() as SSLSocket
+            } catch (error: IOException) {
+                serverErrors += error.javaClass.simpleName
+                null
+            } ?: continue
+            Thread(Runnable { stream(peer) }, "controlled-streaming-tls-conn").apply {
+                isDaemon = true
+                start()
+            }
+        }
+    }
+
+    private fun stream(peer: SSLSocket) {
+        try {
+            peer.soTimeout = 5_000
+            val input = peer.getInputStream()
+            val output = peer.getOutputStream()
+            val buffer = ByteArray(4096)
+            var head = ""
+            while (!head.contains("\r\n\r\n")) {
+                val read = input.read(buffer)
+                if (read < 0) return
+                head += String(buffer, 0, read, Charsets.UTF_8)
+            }
+            output.write(
+                ("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n" +
+                    "Transfer-Encoding: chunked\r\n\r\n").toByteArray(),
+            )
+            output.flush()
+            repeat(chunks) {
+                output.write(chunk.size.toString(16).toByteArray())
+                output.write("\r\n".toByteArray())
+                output.write(chunk)
+                output.write("\r\n".toByteArray())
+                output.flush()
+                written.addAndGet(chunk.size)
+            }
+            output.write("0\r\n\r\n".toByteArray())
+            output.flush()
+        } catch (error: IOException) {
+            aborted.set(true)
+            serverErrors += error.javaClass.simpleName
+        } finally {
+            try {
+                peer.close()
+            } catch (error: IOException) {
+                serverErrors += error.javaClass.simpleName
+            }
+            done.countDown()
+        }
+    }
+
+    /** Waits for the transfer to end; a peer that stopped reading leaves the writer blocked. */
+    fun awaitCompletion(timeoutMs: Long): Boolean = done.await(timeoutMs, TimeUnit.MILLISECONDS)
+
+    fun writtenBytes(): Int = written.get()
+
+    fun peerAborted(): Boolean = aborted.get()
 
     override fun close() {
         socket.close()
