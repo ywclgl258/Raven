@@ -47,15 +47,13 @@ class PlatformSqliteProbeAndroidTest {
                 c.getInt(0)
             }
             val options = buildList {
-                runCatching {
-                    db.rawQuery("PRAGMA compile_options", null).use { cursor ->
-                        while (cursor.moveToNext()) add(cursor.getString(0))
-                    }
+                db.rawQuery("PRAGMA compile_options", null).use { cursor ->
+                    while (cursor.moveToNext()) add(cursor.getString(0))
                 }
             }
-            val ftsOptions = options.filter { it.contains("FTS") }.joinToString(",")
             val message = "version=$version;foreign_keys=$foreignKeys;journal=$journal;" +
-                "fts=overlord:$hits,berserk:$misses;ordering=${ordered == expected};ftsOptions=$ftsOptions"
+                "fts=overlord:$hits,berserk:$misses;ordering=${ordered == expected};" +
+                "options=${options.size};compileOptions=${options.joinToString(",")}"
             instrumentation.sendStatus(2, Bundle().apply { putString("ravenSqlite", message) })
 
             assertEquals(1, hits)
