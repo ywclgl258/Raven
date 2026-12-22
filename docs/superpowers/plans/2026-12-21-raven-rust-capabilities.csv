@@ -1678,7 +1678,7 @@
 "copynovel","NOVEL","链接解析","update","正常","待采集","待采集","未测","未测","未测","待提供",""
 "copynovel","NOVEL","链接解析","update","错误","待采集","待采集","未测","未测","未测","待提供",""
 "copynovel","NOVEL","限流","base","正常","待采集","待采集","未测","未测","未测","待提供",""
-"copynovel","NOVEL","限流","base","错误","待采集","HTTP 429 → SiteException.RateLimited（含 Retry-After）","未测","未测","未测","sites/novel/src/test/kotlin/com/raven/app/sites/novel/NovelBatch4BTest.kt:235-237; CopynovelApiClient.kt:292","离线 JVM 契约（429→RateLimited，Retry-After=7）；DEX/真机未采集"
+"copynovel","NOVEL","限流","base","错误","待采集","HTTP 429 → SiteException.RateLimited（含 Retry-After）","未测","未测","未测","sites/novel/src/test/kotlin/com/raven/app/sites/novel/CopynovelSitePluginTest.kt#http 429 maps to RateLimited with Retry-After; CopynovelApiClient.kt:292","离线 JVM 契约（copynovel 独立 429 夹具，Retry-After=7，2026-12-22 跑通）；DEX/真机未采集"
 "copynovel","NOVEL","限流","update","正常","待采集","待采集","未测","未测","未测","待提供",""
 "copynovel","NOVEL","限流","update","错误","待采集","待采集","未测","未测","未测","待提供",""
 "copynovel","NOVEL","旧缓存","base","正常","待采集","待采集","未测","未测","未测","待提供",""

@@ -196,7 +196,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 .\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
 ```
 
-当前基线数字：Rust 双配置各 **368** 项测试通过；JVM `@Test` **3527** 处（652 个文件）、`androidTest` `@Test` **187** 处（68 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
+当前基线数字：Rust 双配置各 **368** 项测试通过；JVM `@Test` **3528** 处（652 个文件）、`androidTest` `@Test` **187** 处（68 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
 
 ## 5. 未完成清单（建议接手顺序）
 

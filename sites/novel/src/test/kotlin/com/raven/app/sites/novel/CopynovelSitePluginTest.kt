@@ -150,6 +150,25 @@ class CopynovelSitePluginTest {
     }
 
     @Test
+    fun `http 429 maps to RateLimited with Retry-After`() = runTest {
+        val http = RecordingHttp { req ->
+            SiteHttpResponse(
+                code = 429,
+                finalUrl = req.url,
+                headers = mapOf("Retry-After" to listOf("7")),
+                body = ByteArray(0),
+            )
+        }
+        val error = runCatching {
+            CopynovelSitePlugin(http).feedSource.loadFeed(FeedRequest(siteId = SiteId.COPYNOVEL))
+        }.exceptionOrNull()
+        assertTrue(
+            "expected RateLimited(7), got $error",
+            error is SiteException.RateLimited && error.retryAfterSeconds == 7L,
+        )
+    }
+
+    @Test
     fun `tiny upstream error retries a distinct host and optional shelf errors preserve the primary feed`() = runTest {
         val hosts = mutableListOf<String>()
         val http = RecordingHttp { req ->
