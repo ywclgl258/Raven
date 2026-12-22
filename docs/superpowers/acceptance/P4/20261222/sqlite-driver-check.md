@@ -30,7 +30,7 @@
 - **同步/日志**：bundled `DEFAULT_WAL_SYNCHRONOUS=2` / `DEFAULT_SYNCHRONOUS=2`；与现有 Room 行为一致前要显式 PRAGMA。
 - **随机性**：`ENABLE_API_ARMOR`、`ENABLE_COLUMN_METADATA`、`ENABLE_DBSTAT_VTAB` 等随 bundled 带来，无副作用。
 
-## 2. v20 一次性测试库核对结果（6 个测试全部通过）
+## 2. v20 一次性测试库核对结果（设备无关：6 个集成测试 + 1 个单测全部通过）
 
 数据来源：`core/database/schemas/com.raven.app.core.database.RavenDatabase/20.json`，按
 `setupQueries`（`room_master_table`）→ 各实体 `createSql`（`${TABLE_NAME}` 替换）→ 各实体 `indices[].createSql` 建库。
@@ -43,8 +43,8 @@
 | 索引 | **47** 个 `indices[].createSql` 全部在 `sqlite_master` 存在（DESC 25 个、复合 26 个、唯一索引 0 个） | 同上 |
 | 外键 | `shelf_items → shelves(id)`（1 列，CASCADE）；`favorite_folder_items → favorite_folders(id)`（1 列）+ `favorites(site_id,kind,target_id)`（3 列）；`PRAGMA foreign_keys=ON` 后缺失父行被拒 | `foreign_keys_are_enforced_when_enabled` |
 | CHECK | v20 无 `CHECK(...)` 约束（此前 grep 命中的 `CHECK` 是 `last_checked_at` 子串，已核实） | 结构扫描 |
-| FTS4 | `library_search_fts` 按导出 `USING FTS4(..., tokenize=…)` 建成；插入一行后 `MATCH 'overlord'` 命中 1、`MATCH 'berserk'` 命中 0（分词器按导出原样使用，未打印） | `fts4_table_accepts_rows_and_matches_with_the_exported_tokenizer` |
-| 触发器 | v20 导出 `createSql` 中无 `TRIGGER`（0 个） | 结构扫描 |
+| FTS4 | `library_search_fts` 按导出 `USING FTS4(..., tokenize=…)` 建成；直接插一行后 `MATCH 'overlord'` 命中 1、`MATCH 'berserk'` 命中 0（分词器按导出原样使用，未打印）。注意：直接插 FTS 表**不能**证明真实写入路径，见下一行 | `fts4_table_accepts_rows_and_matches_with_the_exported_tokenizer` |
+| 触发器 | 导出 JSON 的 `createSql` 不含 `TRIGGER`，但真实库在 `RavenDatabaseSeed.onCreate` 调 `LibrarySearchIndex.installTriggers` 安装 42 条触发器（14 源表 × 增/改/删；Rust op 50 command 12 生成，Kotlin fallback 同 SQL）。本轮把 `database::run(50, [12])` 的 42 条真实 DDL 装入一次性库，`sqlite_master` 得 42 个 `library_search_sync_*`，再用源表 `favorites` 做 INSERT（`MATCH '海贼王'` 命中 1、source=favorites）→ UPDATE 标题（旧词 0、`火影忍者` 命中 1）→ DELETE（命中 0） | `database::sqlite_schema_tests::install_batch_triggers_keep_the_fts_index_in_sync` |
 | 长整数 | `watch_progress.position_ms = i64::MAX`、`duration_ms = i64::MIN` 往返精确 | `long_integers_and_binary_collation_round_trip` |
 | 排序/空值 | 默认 BINARY 排序：`'' < 'A' < 'a' < 'b' < '中' < '😀'`（UTF-8 字节/码点序）；NULL 与空串由 schema `NOT NULL`/可空前缀区分，测试用空串覆盖 | 同上 |
 | 内置片单 | 导出 JSON 不含种子数据（内置片单在 Kotlin 迁移/初始化代码里），本轮未在 Rust 核对 | —— |
@@ -64,7 +64,7 @@
 
 ```powershell
 cd D:\Raven\rust\raven-parsers
-cargo test --test sqlite_v20_schema --locked -- --nocapture
+cargo test --locked sqlite_v20_schema sqlite_schema_tests -- --nocapture
 # Android arm64 交叉编译检查（只构建，不运行）：
 $env:ANDROID_NDK_HOME = "D:\androidsdk\ndk\28.2.13676358"
 cargo ndk -t arm64-v8a --platform 24 -- test --test sqlite_v20_schema --no-run

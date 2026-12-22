@@ -12,6 +12,8 @@ mod schema;
 mod search_pages;
 mod shelves;
 mod subscriptions;
+#[cfg(test)]
+mod sqlite_schema_tests;
 mod transaction;
 
 const TABLE: &str = "library_search_fts";
