@@ -14,6 +14,7 @@ import com.raven.app.core.database.repository.FavoriteFolderRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.NovelPreferencesRepository
+import com.raven.app.core.database.repository.SearchHistoryRepository
 import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.model.ImageFavorite
 import com.raven.app.core.database.model.NovelReadingDirection
@@ -21,8 +22,11 @@ import com.raven.app.core.database.model.NovelTypographySettings
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.ReadingProgress
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.TimeBookmark
 import com.raven.app.core.model.WatchProgress
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.produceIn
@@ -365,6 +369,39 @@ class RoomRustWriteComparisonAndroidTest {
                         .save(BrowsePosition("pos-1", SiteId.R34V, "work-1", 3, "shelf-a", 5))
                     NovelPreferencesRepository(room.novelPreferencesDao(), tx)
                         .saveBook(SiteId.NHENTAI, "series-x", NovelTypographySettings(fontSizeSp = 18, readingDirection = NovelReadingDirection.PAGED_LTR, themeId = "sepia", keepScreenOn = true, brightnessPercent = 80, autoScrollSpeedDp = 12, lineHeight = 1.5f, paragraphSpacingDp = 8, paragraphIndentChars = 2, horizontalMarginDp = 16))
+                    SearchHistoryRepository(room.searchHistoryDao(), tx, clock = { 9L })
+                        .recordSearch(SiteId.NHENTAI, "orbit query", SearchScope.ALL)
+                    bookmarks.savePageBookmark(
+                        PageBookmark(
+                            id = "pg-1",
+                            siteId = SiteId.NHENTAI,
+                            mediaId = "new-fav",
+                            url = "https://example.invalid/p",
+                            title = "New Orbit",
+                            coverUrl = "",
+                            page = 4,
+                            totalPages = 50,
+                            scrollOffsetPx = 30,
+                            note = "note",
+                            createdAt = 12,
+                        ),
+                    )
+                    bookmarks.saveTimeBookmark(
+                        TimeBookmark(
+                            id = "tb-1",
+                            siteId = SiteId.R34V,
+                            mediaId = "new-w",
+                            url = "",
+                            title = "New Watch",
+                            coverUrl = "",
+                            positionMs = 250,
+                            durationMs = 1_000,
+                            label = "cut",
+                            groupName = "grp",
+                            createdAt = 13,
+                            endPositionMs = 600,
+                        ),
+                    )
                 } finally {
                     room.close()
                 }
@@ -440,12 +477,34 @@ class RoomRustWriteComparisonAndroidTest {
                         listOf("nhentai", "series-x", 18L, 1.5, 8L, 2L, 16L, "PAGED_LTR", "sepia", 1L, 80L, 12L),
                     ),
                 )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO search_history (site_id, query, scope, searched_at) VALUES (?1, ?2, ?3, ?4)",
+                        listOf("nhentai", "orbit query", "ALL", 9L),
+                    ),
+                )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO page_bookmarks (id, site_id, media_id, url, title, cover_url, page, total_pages, scroll_offset_px, note, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                        listOf("pg-1", "nhentai", "new-fav", "https://example.invalid/p", "New Orbit", "", 4L, 50L, 30L, "note", 12L),
+                    ),
+                )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO time_bookmarks (id, site_id, media_id, url, title, cover_url, position_ms, duration_ms, label, group_name, created_at, end_position_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                        listOf("tb-1", "r34v", "new-w", "", "New Watch", "", 250L, 1_000L, "cut", "grp", 13L, 600L),
+                    ),
+                )
                 assertTrue(
                     rust.takeCommittedChanges().containsAll(
                         listOf(
                             "favorites", "watch_progress", "reading_progress",
                             "favorite_folders", "favorite_folder_items", "image_favorites",
                             "browse_positions", "novel_preferences",
+                            "search_history", "page_bookmarks", "time_bookmarks",
                         ),
                     ),
                 )
@@ -486,6 +545,24 @@ class RoomRustWriteComparisonAndroidTest {
                             "str:series-a", "str:Series A", "null",
                         ),
                         readingRow,
+                    )
+                    assertEquals(
+                        listOf("str:nhentai", "str:orbit query", "str:ALL", "int:9"),
+                        roomState.getValue("search_history").single(),
+                    )
+                    assertEquals(
+                        listOf(
+                            "str:pg-1", "str:nhentai", "str:new-fav", "str:https://example.invalid/p", "str:New Orbit",
+                            "str:", "int:4", "int:50", "int:30", "str:note", "int:12",
+                        ),
+                        roomState.getValue("page_bookmarks").single(),
+                    )
+                    assertEquals(
+                        listOf(
+                            "str:tb-1", "str:r34v", "str:new-w", "str:", "str:New Watch", "str:",
+                            "int:250", "int:1000", "str:cut", "str:grp", "int:13", "int:600",
+                        ),
+                        roomState.getValue("time_bookmarks").single(),
                     )
 
                     val fts = "SELECT target_id FROM library_search_fts WHERE library_search_fts MATCH 'orbit' ORDER BY target_id"
