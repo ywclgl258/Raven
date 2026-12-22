@@ -119,11 +119,12 @@ adb devices                            # 看平板是否在线
 
 **P3 剩余待办：**
 
-1. 设备侧复跑（平板当前离线，`adb devices` 为空）：
-   - `RustTransportAndroidTest#controlledServerCapturesUnmigratedKindsAndErrors`
-   - `CopyVersionComparisonAndroidTest#controlledServerMatchesBothVersions`（`-e ravenCopyCompare controlled`）
-   - `RustTransportAndroidTest#publicPageOpensANativeConnection`
-   - 拷贝双站真机实时对照：首页、二次打开、搜索、详情、目录、漫画图页、小说正文、封面
+1. ~~设备侧复跑~~ **已完成 2026-12-22（平板 192.168.0.104:43593 在线）**：
+   - `RustTransportAndroidTest#controlledServerCapturesUnmigratedKindsAndErrors` → `OK (1 test)`
+   - `CopyVersionComparisonAndroidTest#controlledServerMatchesBothVersions`（`-e ravenCopyCompare controlled`）→ `OK (1 test)`
+   - `RustTransportAndroidTest#publicPageOpensANativeConnection`（`-e ravenPublicTransport true`）→ `OK (1 test)`
+   - 拷贝双站真机实时：`LiveSiteTimingAndroidTest` 两站 H1/H2/D1/D2 全部 `ok`（一次两层取消的读，802/809 各 1 miss，`check-site-coverage -StrictTransport` 口径自洽）；`comparePublicHome` fixture 两站 `equal|2`、live 两站 `populated` 且 current 全部 `matched`；`LiveJourneyAndroidTest` mangacopy 搜索→详情→章节→阅读 ok，copynovel 停在 detail catalog（分卷懒加载，未进小说正文）
+   - 原始输出、APK 与 .so 摘要、覆盖缺口见 [acceptance/P3/20261222/device-evidence.md](acceptance/P3/20261222/device-evidence.md)
 2. 媒体、封面与下载链路的零整包消费（把流直接喂给播放器或落盘）——见本轮文档的「边界与未做」。
 3. ~~计划要求的「逐类核对」表~~ **已完成 2026-12-22**：见
    [acceptance/P3/20261222/transport-ownership-checklist.md](acceptance/P3/20261222/transport-ownership-checklist.md)。
@@ -200,7 +201,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 
 | # | 事项 | 阻塞 | 验收标准 |
 |---|---|---|---|
-| 1 | P3 设备侧复跑四项用例 | 平板离线，`adb connect 192.168.0.104:43593` 超时 | 逐项 `OK (1 test)`，原始输出另存到 `docs/superpowers/acceptance/P3/20261221/` |
+| 1 | ~~P3 设备侧复跑四项用例~~ **已完成 2026-12-22** | — | 逐项 `OK (1 test)`；原始输出与摘要见 [acceptance/P3/20261222/device-evidence.md](acceptance/P3/20261222/device-evidence.md)。未覆盖：copynovel 小说正文、封面直连、目录逐页断言 |
 | 2 | 媒体/封面/下载零整包消费 | 依赖 1 的设备证据与播放链路 | 流直接进播放器与落盘，进程被中断后不产生半份文件 |
 | 3 | ~~P3 逐类传输归属核对表~~ **已完成 2026-12-22** | — | [acceptance/P3/20261222/transport-ownership-checklist.md](acceptance/P3/20261222/transport-ownership-checklist.md)：16 类逐项判定，附隐藏连接清点 |
 | 4 | P5 站点逐能力收口（先拷贝双站）— **进行中，2026-12-22 首刀** | 剩余能力与真机复跑受 1 限制 | 已落：拷贝双站 `raw_response_to_complete_result` 桌面契约（直调 comic 10 + novel 7，插件级 armed comic 3 + novel 3，共 23 项，全部 `setLegacyForbidden`）；376/381/302 已改 Rust 直读原始 JSON（Rust 单测 367→368）。见 [acceptance/P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)。377 也已改 Rust 直读 rows JSON（368 项 Rust 单测不变）。仍待：300/334 的 packet 预切、其余能力与 relamanhua 其余链路、逐站填能力 CSV、真机 |

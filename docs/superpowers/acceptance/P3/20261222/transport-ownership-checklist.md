@@ -185,13 +185,19 @@ public_read = site && !scoped && !active && !challenge && !has_body
 - 局域网同步（`lansync/`）的裸 Socket 栈 —— P8。
 - 拷站直连的网络绑定与路由判定 —— P3 剩余（直连路径目前不进入原生读，`CopyDirectNetwork.kt:200` 摘除 `PublicHttpTransport`）。
 
-## 6. 未测项（依赖设备）
+## 6. 设备侧证据（2026-12-22 设备在线后已复跑）
 
-平板 `192.168.0.104:43593` 当前离线（`adb devices` 为空），下列设备侧证据缺失，判定维持桌面证据：
+写本表时平板离线；当日设备恢复后按下表复跑，原始输出与包摘要见
+[device-evidence.md](device-evidence.md)：
 
 | 用例 | 位置 | 状态 |
 |---|---|---|
-| `RustTransportAndroidTest#controlledServerCapturesUnmigratedKindsAndErrors` | `app/src/androidTest/kotlin/com/raven/app/RustTransportAndroidTest.kt` | 未测（设备离线） |
-| `CopyVersionComparisonAndroidTest#controlledServerMatchesBothVersions` | `app/src/androidTest/kotlin/com/raven/app/CopyVersionComparisonAndroidTest.kt` | 未测（设备离线） |
-| `RustTransportAndroidTest#publicPageOpensANativeConnection` | 同上 | 未测（设备离线） |
-| 拷贝双站真机实时对照（首页、二次打开、搜索、详情、目录、漫画图页、小说正文、封面） | 同上 | 未测（设备离线） |
+| `RustTransportAndroidTest#controlledServerCapturesUnmigratedKindsAndErrors` | `app/src/androidTest/kotlin/com/raven/app/RustTransportAndroidTest.kt` | ✅ `OK (1 test)` |
+| `CopyVersionComparisonAndroidTest#controlledServerMatchesBothVersions`（`-e ravenCopyCompare controlled`） | `app/src/androidTest/kotlin/com/raven/app/CopyVersionComparisonAndroidTest.kt` | ✅ `OK (1 test)` |
+| `RustTransportAndroidTest#publicPageOpensANativeConnection`（`-e ravenPublicTransport true`） | 同上 | ✅ `OK (1 test)` |
+| `LiveSiteTimingAndroidTest` 拷贝双站（首页 H1/H2、详情 D1/D2） | `app/src/androidTest/kotlin/com/raven/app/LiveSiteTimingAndroidTest.kt` | ✅ 8 阶段 `ok`；一次两层取消的读（`ravenRead=...cancelled`，802/809 各 1 miss，规则自洽） |
+| `CopyVersionComparisonAndroidTest#comparePublicHome`（fixture / live，1.1.15 与当前实现） | 同上 | ✅ fixture 两站 `equal|2`；live 两站 `populated` 且 current `matched` |
+| `LiveJourneyAndroidTest#searchToContent` 拷贝双站 | `app/src/androidTest/kotlin/com/raven/app/LiveJourneyAndroidTest.kt` | 🔶 mangacopy 搜索→详情→章节→阅读 `ok`；copynovel 停在 `detail|catalog`（分卷懒加载），未进入小说正文 |
+
+仍未由设备运行覆盖：copynovel 小说正文（见上）、封面直连（需用户开启直连开关并配置系统代理，本次不改用户设置）、
+目录/漫画图页的独立逐页断言。这些保留为未测，判定维持桌面证据。

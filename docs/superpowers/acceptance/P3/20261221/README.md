@@ -32,12 +32,13 @@ IMAGE、MEDIA、Range、POST/写入、签名源、账号 epoch、隔离会话、
 
 ## 待补（依赖设备）
 
-平板在本轮离线（`adb devices` 为空），以下尚未复跑：
+平板在写这份记录时离线（`adb devices` 为空），以下四项**已于 2026-12-22 设备在线后复跑通过**，
+结果与原始输出见 [../20261222/device-evidence.md](../20261222/device-evidence.md)：
 
-1. `RustTransportAndroidTest#controlledServerCapturesUnmigratedKindsAndErrors`：回环受控服务端的未迁种类与故障表现。
-2. `CopyVersionComparisonAndroidTest#controlledServerMatchesBothVersions`（`-e ravenCopyCompare controlled`）：1.1.15 固定基础包与当前实现在同一受控服务端上的对照（本轮已改为两版分别注入故障并各自断言计数）。
-3. `RustTransportAndroidTest#publicPageOpensANativeConnection`：真实站点上的原生读，确认逐跳原生跳转未影响真实页面。
-4. 拷贝双站真机实时对照（计划第 124 行）：首页、二次打开、搜索、详情、目录、漫画图页、小说正文与封面。
+1. ~~`RustTransportAndroidTest#controlledServerCapturesUnmigratedKindsAndErrors`~~ ✅ `OK (1 test)`。
+2. ~~`CopyVersionComparisonAndroidTest#controlledServerMatchesBothVersions`（`-e ravenCopyCompare controlled`）~~ ✅ `OK (1 test)`。
+3. ~~`RustTransportAndroidTest#publicPageOpensANativeConnection`~~ ✅ `OK (1 test)`。
+4. ~~拷贝双站真机实时对照~~ ✅ `LiveSiteTimingAndroidTest`（两站 H1/H2/D1/D2 全部 ok）、`comparePublicHome`（fixture 两站 equal、live 两站 populated/matched）、`LiveJourneyAndroidTest`（mangacopy 搜索→详情→章节→阅读 ok；copynovel 停在 detail catalog，未进入小说正文）。
 
 复跑前先重建带原生库的调试包：
 
@@ -50,4 +51,5 @@ adb -s <设备> install -r -t app/build/outputs/apk/androidTest/debug/app-debug-
 ## 未做与原因
 
 - 增量交付已完成（见 [incremental-delivery.md](incremental-delivery.md)）：原生读放到后台线程并通过流句柄按需拉取，不做跨线程 JNI attach。仍待推进的是媒体、封面与下载链路的零整包消费——它们要把流直接喂给播放器或落盘，属于下一段。
+- 2026-12-22 设备复跑：P3 四项已跑，见 [../20261222/device-evidence.md](../20261222/device-evidence.md)；未覆盖项（copynovel 小说正文、封面直连、目录逐页断言）在该文件第 2 节列出。
 - 账号写入与请求体迁移归 P6/P7；图片与封面迁移需要先解决图片解包钩子与跨域凭据守卫在原生跳上的等价性，缺少设备验证前不扩大原生覆盖范围。
