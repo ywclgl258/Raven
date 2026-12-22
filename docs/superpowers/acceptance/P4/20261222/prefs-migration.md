@@ -50,6 +50,8 @@ CREATE TABLE preference_values (
 
 ## 3. JNI 面（三个操作号，全部走既有 `RustParsers.request` 帧协议）
 
+> 2026-12-23 已实现：`live.rs` ops 560/561/562 + `NativeSqliteConnection` 的 `readPreferences/writePreference/importPreferences` 与 `NativePreferenceValue/NativePreferenceImport`；JVM 测试 `NativeSqliteConnectionTest#preference_import_is_atomic_and_round_trips`（`:core:database:nativeRegression` ran=197 failed=0）。
+
 | op | 输入 | 输出 |
 |---|---|---|
 | 560 `prefs.read` | `(scope, key)` 或 `(scope=null)` 全量 | 帧数组 `key,type,value,updated_at`；空结果返回 `flag=0` 文本 |
@@ -78,4 +80,5 @@ CREATE TABLE preference_values (
 ## 7. 本轮完成 / 未动
 
 - 已做：71 键清单证据（`prefs-71-keys.tsv`）+ DataStore 全集枚举（`favorites_group_mode`、`discovery_scope`、`discovery_interest` 三键纳入迁移面）、表结构、op 面、导入语义、验收口径设计（本文档）、三键非默认值往返真机测试（`OK (5 tests)`）。
-- 未动（后续提交）：v21 schema 追加、`preference_values` 建表与触发器安装（走 op 507 迁移计划）、Rust `prefs.rs` 与 op 560..562、Kotlin `PreferenceStore` 接线、DataStore 摘要计算、JVM/设备测试。
+- 已做（后续提交）：Rust op 560..562（`live.rs`）与连接层偏好读写；Kotlin `NativeSqliteConnection.readPreferences/writePreference/importPreferences`；JVM 测试覆盖六类型读回、按 key 过滤、import 原子回滚（CHECK 失败整批撤销）、scope 隔离与 upsert。
+- 未动：v21 schema 追加（或偏好独立 DB 的定案——当前 `NativeSqliteConnection` 打开的库由调用方决定，测试用内存库建表 DDL）、生产 `PreferenceStore` 接线、DataStore SHA-256 摘要与 `prefs_import_state` 写入、旧 `SettingsDataStore` 只读回退开关、真机迁移演练。

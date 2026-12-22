@@ -84,6 +84,63 @@ class NativeSqliteConnectionTest {
     }
 
     @Test
+    fun preference_import_is_atomic_and_round_trips() {
+        assumeTrue(RustParsers.load())
+        NativeSqliteConnection.openInMemory().use { connection ->
+            connection.execute(
+                "CREATE TABLE preference_values (scope TEXT NOT NULL, key TEXT NOT NULL, type TEXT NOT NULL, " +
+                    "value TEXT NOT NULL, updated_at INTEGER NOT NULL CHECK (updated_at >= 0), PRIMARY KEY (scope, key))",
+            )
+            connection.writePreference("global", "theme_mode", "string", "DARK", updatedAt = 1)
+            connection.writePreference("global", "auto_fullscreen", "boolean", "true", updatedAt = 2)
+            assertEquals(
+                listOf(
+                    NativePreferenceValue("auto_fullscreen", "boolean", "true", 2),
+                    NativePreferenceValue("theme_mode", "string", "DARK", 1),
+                ),
+                connection.readPreferences("global"),
+            )
+            assertEquals(
+                listOf(NativePreferenceValue("theme_mode", "string", "DARK", 1)),
+                connection.readPreferences("global", "theme_mode"),
+            )
+
+            // A failing row (CHECK updated_at >= 0) rolls the whole import back.
+            val error = assertThrows(IllegalStateException::class.java) {
+                connection.importPreferences(
+                    listOf(
+                        NativePreferenceImport("site-a", "site_language_nhentai", "string", "zh", 3),
+                        NativePreferenceImport("site-a", "site_explore_filter_nhentai", "string", "x", -1),
+                    ),
+                )
+            }
+            assertTrue(error.message.orEmpty().contains("CHECK"))
+            assertTrue(connection.readPreferences("site-a").isEmpty())
+
+            // Valid import upserts; stringSet value keeps JSON array text and scope isolation.
+            assertEquals(
+                2,
+                connection.importPreferences(
+                    listOf(
+                        NativePreferenceImport("site-a", "site_language_nhentai", "string", "zh", 3),
+                        NativePreferenceImport("site-a", "pinned_site_ids", "stringset", "[\"iwara\",\"nhentai\"]", 4),
+                    ),
+                ),
+            )
+            assertEquals(
+                listOf(
+                    NativePreferenceValue("pinned_site_ids", "stringset", "[\"iwara\",\"nhentai\"]", 4),
+                    NativePreferenceValue("site_language_nhentai", "string", "zh", 3),
+                ),
+                connection.readPreferences("site-a"),
+            )
+            connection.writePreference("site-a", "site_language_nhentai", "string", "en", updatedAt = 5)
+            assertEquals("en", connection.readPreferences("site-a", "site_language_nhentai").single().value)
+            assertTrue(connection.readPreferences("site-b").isEmpty())
+        }
+    }
+
+    @Test
     fun closed_connection_is_rejected() {
         assumeTrue(RustParsers.load())
         val connection = NativeSqliteConnection.openInMemory()

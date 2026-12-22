@@ -1,6 +1,7 @@
 //! P4 step 3: JNI-visible SQLite connection handles (feature `sqlite`).
 //!
-//! Reached through the existing `parseV1` operation dispatch, operations `550..=557`. Every
+//! Reached through the existing `parseV1` operation dispatch, operations `550..=562` (550..=557
+//! connection handles, 560..=562 preference store). Every
 //! response starts with a status flag and then either the payload or an error message, so an
 //! expected SQLite failure never looks like "no frame" to the host.
 
@@ -67,6 +68,31 @@ enum Request {
     },
     Integrity(i32),
     Checkpoint(i32),
+    PrefsRead {
+        handle: i32,
+        scope: String,
+        key: Option<String>,
+    },
+    PrefsWrite {
+        handle: i32,
+        scope: String,
+        key: String,
+        kind: String,
+        value: String,
+        updated_at: i64,
+    },
+    PrefsImport {
+        handle: i32,
+        entries: Vec<PrefRow>,
+    },
+}
+
+struct PrefRow {
+    scope: String,
+    key: String,
+    kind: String,
+    value: String,
+    updated_at: i64,
 }
 
 fn parse(kind: i32, r: &mut Reader<'_>) -> Option<Request> {
@@ -89,6 +115,43 @@ fn parse(kind: i32, r: &mut Reader<'_>) -> Option<Request> {
         }
         556 => Some(Request::Integrity(r.int()?)),
         557 => Some(Request::Checkpoint(r.int()?)),
+        560 => {
+            let handle = r.int()?;
+            let scope = r.text()?.to_owned();
+            let has_key = r.int()?;
+            if !(0..=1).contains(&has_key) {
+                return None;
+            }
+            let key = if has_key == 1 {
+                Some(r.text()?.to_owned())
+            } else {
+                None
+            };
+            Some(Request::PrefsRead { handle, scope, key })
+        }
+        561 => Some(Request::PrefsWrite {
+            handle: r.int()?,
+            scope: r.text()?.to_owned(),
+            key: r.text()?.to_owned(),
+            kind: r.text()?.to_owned(),
+            value: r.text()?.to_owned(),
+            updated_at: r.long()?,
+        }),
+        562 => {
+            let handle = r.int()?;
+            let count = r.count()?;
+            let mut entries = Vec::with_capacity(count);
+            for _ in 0..count {
+                entries.push(PrefRow {
+                    scope: r.text()?.to_owned(),
+                    key: r.text()?.to_owned(),
+                    kind: r.text()?.to_owned(),
+                    value: r.text()?.to_owned(),
+                    updated_at: r.long()?,
+                });
+            }
+            Some(Request::PrefsImport { handle, entries })
+        }
         _ => None,
     }
 }
@@ -103,6 +166,16 @@ fn dispatch(request: Request) -> Vec<u8> {
         Request::Snapshot { handle, path } => snapshot(handle, &path),
         Request::Integrity(handle) => integrity(handle),
         Request::Checkpoint(handle) => checkpoint(handle),
+        Request::PrefsRead { handle, scope, key } => prefs_read(handle, &scope, key.as_deref()),
+        Request::PrefsWrite {
+            handle,
+            scope,
+            key,
+            kind,
+            value,
+            updated_at,
+        } => prefs_write(handle, &scope, &key, &kind, &value, updated_at),
+        Request::PrefsImport { handle, entries } => prefs_import(handle, &entries),
     }
 }
 
@@ -296,6 +369,128 @@ fn checkpoint(handle: i32) -> Vec<u8> {
             put_int(&mut out, busy as i32);
             put_int(&mut out, log as i32);
             put_int(&mut out, checkpointed as i32);
+        }
+        Err(error) => fail(&mut out, &error.to_string()),
+    }
+    out
+}
+
+const PREFERENCE_UPSERT: &str = "INSERT INTO preference_values (scope, key, type, value, updated_at) \
+VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(scope, key) DO UPDATE SET \
+type = excluded.type, value = excluded.value, updated_at = excluded.updated_at";
+
+fn as_text(value: &SqlValue) -> &str {
+    match value {
+        SqlValue::Text(text) => text,
+        _ => "",
+    }
+}
+
+fn as_integer(value: &SqlValue) -> i64 {
+    match value {
+        SqlValue::Integer(number) => *number,
+        _ => 0,
+    }
+}
+
+fn valid_pref_type(kind: &str) -> bool {
+    matches!(kind, "string" | "boolean" | "int" | "float" | "long" | "stringset")
+}
+
+fn prefs_read(handle: i32, scope: &str, key: Option<&str>) -> Vec<u8> {
+    let mut out = Vec::new();
+    let Some(connection) = connection(handle) else {
+        fail(&mut out, "unknown connection");
+        return out;
+    };
+    let guard = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let rows = match key {
+        Some(key) => guard.query(
+            "SELECT key, type, value, updated_at FROM preference_values WHERE scope = ?1 AND key = ?2 ORDER BY key",
+            &[SqlValue::Text(scope.to_owned()), SqlValue::Text(key.to_owned())],
+        ),
+        None => guard.query(
+            "SELECT key, type, value, updated_at FROM preference_values WHERE scope = ?1 ORDER BY key",
+            &[SqlValue::Text(scope.to_owned())],
+        ),
+    };
+    match rows {
+        Ok(rows) => {
+            put_int(&mut out, 1);
+            put_int(&mut out, rows.len() as i32);
+            for row in rows {
+                put_text(&mut out, as_text(&row[0]));
+                put_text(&mut out, as_text(&row[1]));
+                put_text(&mut out, as_text(&row[2]));
+                put_long(&mut out, as_integer(&row[3]));
+            }
+        }
+        Err(error) => fail(&mut out, &error.to_string()),
+    }
+    out
+}
+
+fn prefs_write(handle: i32, scope: &str, key: &str, kind: &str, value: &str, updated_at: i64) -> Vec<u8> {
+    let mut out = Vec::new();
+    if scope.is_empty() || key.is_empty() || !valid_pref_type(kind) {
+        fail(&mut out, "invalid preference scope/key/type");
+        return out;
+    }
+    let Some(connection) = connection(handle) else {
+        fail(&mut out, "unknown connection");
+        return out;
+    };
+    let guard = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    match guard.execute(
+        PREFERENCE_UPSERT,
+        &[
+            SqlValue::Text(scope.to_owned()),
+            SqlValue::Text(key.to_owned()),
+            SqlValue::Text(kind.to_owned()),
+            SqlValue::Text(value.to_owned()),
+            SqlValue::Integer(updated_at),
+        ],
+    ) {
+        Ok(_) => put_int(&mut out, 1),
+        Err(error) => fail(&mut out, &error.to_string()),
+    }
+    out
+}
+
+fn prefs_import(handle: i32, entries: &[PrefRow]) -> Vec<u8> {
+    let mut out = Vec::new();
+    if let Some(bad) = entries
+        .iter()
+        .find(|entry| entry.scope.is_empty() || entry.key.is_empty() || !valid_pref_type(&entry.kind))
+    {
+        fail(&mut out, &format!("invalid preference entry {}", bad.key));
+        return out;
+    }
+    let Some(connection) = connection(handle) else {
+        fail(&mut out, "unknown connection");
+        return out;
+    };
+    let mut guard = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let result: Result<(), rusqlite::Error> = (|| {
+        let transaction = guard.transaction()?;
+        for entry in entries {
+            transaction.execute(
+                PREFERENCE_UPSERT,
+                &[
+                    SqlValue::Text(entry.scope.clone()),
+                    SqlValue::Text(entry.key.clone()),
+                    SqlValue::Text(entry.kind.clone()),
+                    SqlValue::Text(entry.value.clone()),
+                    SqlValue::Integer(entry.updated_at),
+                ],
+            )?;
+        }
+        transaction.commit()
+    })();
+    match result {
+        Ok(()) => {
+            put_int(&mut out, 1);
+            put_int(&mut out, entries.len() as i32);
         }
         Err(error) => fail(&mut out, &error.to_string()),
     }

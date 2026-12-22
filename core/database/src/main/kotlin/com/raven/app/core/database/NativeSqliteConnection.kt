@@ -32,6 +32,49 @@ class NativeSqliteConnection private constructor(private val handle: Int) : Clos
     fun walCheckpointTruncate(): Triple<Int, Int, Int> =
         outcome(557, {}) { Triple(int(), int(), int()) }
 
+    /** Reads `preference_values` rows for [scope] (optionally one [key]); op 560. */
+    fun readPreferences(scope: String, key: String? = null): List<NativePreferenceValue> =
+        outcome(
+            560,
+            {
+                text(scope)
+                int(if (key == null) 0 else 1)
+                if (key != null) text(key)
+            },
+        ) {
+            List(count(Int.SIZE_BYTES)) { NativePreferenceValue(text(), text(), text(), long()) }
+        }
+
+    /** Upserts one `preference_values` row; op 561. */
+    fun writePreference(
+        scope: String,
+        key: String,
+        type: String,
+        value: String,
+        updatedAt: Long,
+    ) {
+        outcome(561, {
+            text(scope)
+            text(key)
+            text(type)
+            text(value)
+            long(updatedAt)
+        }) {}
+    }
+
+    /** Atomically upserts all [entries] in one transaction; returns the row count; op 562. */
+    fun importPreferences(entries: List<NativePreferenceImport>): Int =
+        outcome(562, {
+            int(entries.size)
+            entries.forEach { entry ->
+                text(entry.scope)
+                text(entry.key)
+                text(entry.type)
+                text(entry.value)
+                long(entry.updatedAt)
+            }
+        }) { int() }
+
     override fun close() {
         outcome(553, {}) { flag() }
     }
@@ -63,6 +106,23 @@ class NativeSqliteConnection private constructor(private val handle: Int) : Clos
         }
     }
 }
+
+/** One persisted `preference_values` row (P4 step 5). */
+data class NativePreferenceValue(
+    val key: String,
+    val type: String,
+    val value: String,
+    val updatedAt: Long,
+)
+
+/** One row for [NativeSqliteConnection.importPreferences]. */
+data class NativePreferenceImport(
+    val scope: String,
+    val key: String,
+    val type: String,
+    val value: String,
+    val updatedAt: Long,
+)
 
 private const val TAG_NULL = 0
 private const val TAG_INTEGER = 1
