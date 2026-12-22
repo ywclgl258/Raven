@@ -1,30 +1,36 @@
 //! P4 step 3: Rust-owned SQLite connection layer (feature `sqlite`).
 //!
 //! Owns connection lifecycle, pragmas, parameter binding, prepared statements, cursor → row
-//! mapping, and transactions that roll back on drop. Still open for step 3: statement cache
-//! limits, cancellation, post-commit notification, the JNI surface and the cutover. Nothing
-//! outside tests uses this yet, so the release cdylib stays SQLite-free until the feature is
-//! enabled.
+//! mapping, and transactions that roll back on drop. Dirty-table notification uses a TEMP
+//! table fed by TEMP triggers so SAVEPOINT rollbacks and failed COMMITs can never publish a
+//! table that was not committed. Still open for step 3: statement cache limits, the JNI
+//! surface and the cutover. Nothing outside tests uses this yet, so the release cdylib stays
+//! SQLite-free until the feature is enabled.
 
-use rusqlite::hooks::Action;
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{
     params_from_iter, Connection as RawConnection, Error as SqliteError, InterruptHandle,
-    OpenFlags, Transaction, TransactionBehavior,
+    OpenFlags,
 };
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::Duration;
 
 pub(crate) type Row = Vec<SqlValue>;
 
+/// TEMP (connection-scoped) table listing main-schema tables touched by the open
+/// transaction. TEMP changes share the transaction and savepoint stack of the main
+/// database, so `ROLLBACK` and `ROLLBACK TO` undo the entries together with the data.
+const DIRTY_TABLES: &str = "raven_dirty_tables";
+
 pub(crate) struct Connection {
     inner: RawConnection,
-    committed: Arc<Mutex<Vec<String>>>,
+    committed: Mutex<Vec<String>>,
 }
 
 pub(crate) struct Tx<'a> {
-    inner: Transaction<'a>,
+    conn: &'a mut Connection,
+    open: bool,
 }
 
 fn execute_on(inner: &RawConnection, sql: &str, params: &[SqlValue]) -> Result<usize, SqliteError> {
@@ -50,10 +56,71 @@ fn query_on(
     Ok(out)
 }
 
-fn configure(
-    inner: &mut RawConnection,
-    wal: bool,
-) -> Result<Arc<Mutex<Vec<String>>>, SqliteError> {
+fn quote_identifier(name: &str) -> String {
+    name.replace('"', "\"\"")
+}
+
+fn escape_literal(value: &str) -> String {
+    value.replace('\'', "''")
+}
+
+/// Installs TEMP triggers (insert/update/delete) on every real rowid table in `main`
+/// (virtual tables and FTS shadow tables are skipped). Running this again only adds triggers
+/// for tables created since the previous call.
+fn install_dirty_tracking(conn: &RawConnection) -> Result<(), SqliteError> {
+    conn.execute_batch(&format!(
+        "CREATE TEMP TABLE IF NOT EXISTS {DIRTY_TABLES} (name TEXT PRIMARY KEY) WITHOUT ROWID;"
+    ))?;
+    let mut existing = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT name FROM sqlite_temp_master WHERE type = 'trigger' AND name LIKE 'raven_dirty_%'",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            existing.push(row.get::<_, String>(0)?);
+        }
+    }
+    let mut tables = Vec::new();
+    {
+        let mut stmt = conn.prepare("PRAGMA main.table_list")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let schema: String = row.get(0)?;
+            let name: String = row.get(1)?;
+            let kind: String = row.get(2)?;
+            if schema == "main" && kind == "table" && !name.starts_with("sqlite_") {
+                tables.push(name);
+            }
+        }
+    }
+    for table in tables {
+        for (suffix, event) in [("insert", "INSERT"), ("update", "UPDATE"), ("delete", "DELETE")] {
+            let trigger = format!("raven_dirty_{table}_{suffix}");
+            if existing.iter().any(|name| name == &trigger) {
+                continue;
+            }
+            let sql = format!(
+                "CREATE TEMP TRIGGER \"{}\" AFTER {event} ON main.\"{}\" BEGIN \
+                 INSERT OR IGNORE INTO {DIRTY_TABLES} (name) VALUES ('{}'); END",
+                quote_identifier(&trigger),
+                quote_identifier(&table),
+                escape_literal(&table),
+            );
+            conn.execute_batch(&sql)?;
+        }
+    }
+    Ok(())
+}
+
+fn schema_may_change(sql: &str) -> bool {
+    let head = sql.trim_start();
+    ["CREATE", "DROP", "ALTER"].iter().any(|keyword| {
+        head.len() >= keyword.len() && head[..keyword.len()].eq_ignore_ascii_case(keyword)
+    })
+}
+
+fn configure(inner: &RawConnection, wal: bool) -> Result<(), SqliteError> {
     inner.busy_timeout(Duration::from_secs(5))?;
     // Same explicit contract as Room: foreign keys are enabled per connection, not left to
     // whatever the compile-time default happens to be.
@@ -61,61 +128,41 @@ fn configure(
     if wal {
         inner.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
     }
-    // Post-commit notification: collect touched tables per transaction, publish them only
-    // when SQLite commits and drop them when it rolls back.
-    let pending: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-    let committed: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-    {
-        let pending = Arc::clone(&pending);
-        inner.update_hook(Some(move |_action: Action, _db: &str, table: &str, _rowid: i64| {
-            let mut pending = pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            if !pending.iter().any(|name| name == table) {
-                pending.push(table.to_owned());
-            }
-        }))?;
-    }
-    {
-        let pending = Arc::clone(&pending);
-        let committed = Arc::clone(&committed);
-        inner.commit_hook(Some(move || {
-            let mut pending = pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let mut committed = committed.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            for table in pending.drain(..) {
-                if !committed.contains(&table) {
-                    committed.push(table);
-                }
-            }
-            false
-        }))?;
-    }
-    {
-        let pending = Arc::clone(&pending);
-        inner.rollback_hook(Some(move || {
-            pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
-        }))?;
-    }
-    Ok(committed)
+    install_dirty_tracking(inner)
 }
 
 impl Connection {
     pub(crate) fn open_in_memory() -> Result<Self, SqliteError> {
-        let mut inner = RawConnection::open_in_memory()?;
-        let committed = configure(&mut inner, false)?;
-        Ok(Self { inner, committed })
+        let inner = RawConnection::open_in_memory()?;
+        configure(&inner, false)?;
+        Ok(Self {
+            inner,
+            committed: Mutex::new(Vec::new()),
+        })
     }
 
     pub(crate) fn open(path: &Path) -> Result<Self, SqliteError> {
-        let mut inner = RawConnection::open_with_flags(path, OpenFlags::default())?;
-        let committed = configure(&mut inner, true)?;
-        Ok(Self { inner, committed })
+        let inner = RawConnection::open_with_flags(path, OpenFlags::default())?;
+        configure(&inner, true)?;
+        Ok(Self {
+            inner,
+            committed: Mutex::new(Vec::new()),
+        })
     }
 
     pub(crate) fn execute(&self, sql: &str, params: &[SqlValue]) -> Result<usize, SqliteError> {
-        execute_on(&self.inner, sql, params)
+        let changed = execute_on(&self.inner, sql, params)?;
+        if schema_may_change(sql) {
+            install_dirty_tracking(&self.inner)?;
+        }
+        self.publish_committed()?;
+        Ok(changed)
     }
 
     pub(crate) fn execute_batch(&self, sql: &str) -> Result<(), SqliteError> {
-        self.inner.execute_batch(sql)
+        self.inner.execute_batch(sql)?;
+        install_dirty_tracking(&self.inner)?;
+        self.publish_committed()
     }
 
     pub(crate) fn query(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Row>, SqliteError> {
@@ -126,9 +173,12 @@ impl Connection {
         self.inner.busy_timeout(timeout)
     }
 
-    /// Tables touched by committed transactions since the last call (deduplicated).
+    /// Tables touched by already-committed transactions since the last call (deduplicated).
     pub(crate) fn take_committed_changes(&self) -> Vec<String> {
-        let mut committed = self.committed.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut committed = self
+            .committed
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         std::mem::take(&mut *committed)
     }
 
@@ -139,23 +189,63 @@ impl Connection {
 
     /// `BEGIN IMMEDIATE`: a transaction that rolls back when dropped without `commit`.
     pub(crate) fn transaction(&mut self) -> Result<Tx<'_>, SqliteError> {
-        Ok(Tx {
-            inner: self.inner.transaction_with_behavior(TransactionBehavior::Immediate)?,
-        })
+        self.inner.execute_batch("BEGIN IMMEDIATE;")?;
+        Ok(Tx { conn: self, open: true })
+    }
+
+    /// Publishes TEMP dirty tables only after the connection is back in autocommit mode,
+    /// i.e. after COMMIT actually succeeded.
+    fn publish_committed(&self) -> Result<(), SqliteError> {
+        if !self.inner.is_autocommit() {
+            return Ok(());
+        }
+        let mut names = Vec::new();
+        {
+            let mut stmt = self.inner.prepare(&format!("SELECT name FROM {DIRTY_TABLES};"))?;
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                names.push(row.get::<_, String>(0)?);
+            }
+        }
+        if names.is_empty() {
+            return Ok(());
+        }
+        self.inner
+            .execute_batch(&format!("DELETE FROM {DIRTY_TABLES};"))?;
+        let mut committed = self
+            .committed
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for name in names {
+            if !committed.contains(&name) {
+                committed.push(name);
+            }
+        }
+        Ok(())
     }
 }
 
 impl Tx<'_> {
     pub(crate) fn execute(&self, sql: &str, params: &[SqlValue]) -> Result<usize, SqliteError> {
-        execute_on(&self.inner, sql, params)
+        execute_on(&self.conn.inner, sql, params)
     }
 
     pub(crate) fn query(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Row>, SqliteError> {
-        query_on(&self.inner, sql, params)
+        query_on(&self.conn.inner, sql, params)
     }
 
-    pub(crate) fn commit(self) -> Result<(), SqliteError> {
-        self.inner.commit()
+    pub(crate) fn commit(mut self) -> Result<(), SqliteError> {
+        self.conn.inner.execute_batch("COMMIT;")?;
+        self.open = false;
+        self.conn.publish_committed()
+    }
+}
+
+impl Drop for Tx<'_> {
+    fn drop(&mut self) {
+        if self.open {
+            let _ = self.conn.inner.execute_batch("ROLLBACK;");
+        }
     }
 }
 
@@ -381,6 +471,27 @@ mod tests {
 
         conn.execute("INSERT INTO b (v) VALUES (?1)", &[text("autocommit")]).unwrap();
         assert_eq!(conn.take_committed_changes(), vec!["b".to_string()]);
+    }
+
+    #[test]
+    fn savepoint_rollback_table_is_not_published_by_the_outer_commit() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE a (v TEXT NOT NULL); CREATE TABLE b (v TEXT NOT NULL);")
+            .unwrap();
+        conn.execute_batch(
+            "BEGIN;
+             INSERT INTO a (v) VALUES ('kept');
+             SAVEPOINT nested;
+             INSERT INTO b (v) VALUES ('rolled-back');
+             ROLLBACK TO nested;
+             RELEASE nested;
+             COMMIT;",
+        )
+        .unwrap();
+        assert_eq!(conn.take_committed_changes(), vec!["a".to_string()]);
+        assert_eq!(conn.query("SELECT v FROM a", &[]).unwrap(), vec![vec![text("kept")]]);
+        assert!(conn.query("SELECT v FROM b", &[]).unwrap().is_empty());
+        assert!(conn.take_committed_changes().is_empty());
     }
 
     #[test]
