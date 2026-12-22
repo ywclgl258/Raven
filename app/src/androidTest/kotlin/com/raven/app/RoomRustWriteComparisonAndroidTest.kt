@@ -13,18 +13,22 @@ import com.raven.app.core.database.repository.BrowsePositionRepository
 import com.raven.app.core.database.repository.FavoriteFolderRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
+import com.raven.app.core.database.repository.LikeRepository
 import com.raven.app.core.database.repository.NovelPreferencesRepository
 import com.raven.app.core.database.repository.SearchHistoryRepository
+import com.raven.app.core.database.repository.SeriesSkipRuleRepository
 import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.model.ImageFavorite
 import com.raven.app.core.database.model.NovelReadingDirection
 import com.raven.app.core.database.model.NovelTypographySettings
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
+import com.raven.app.core.model.LikedMedia
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SeriesSkipRule
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TimeBookmark
 import com.raven.app.core.model.WatchProgress
@@ -402,6 +406,31 @@ class RoomRustWriteComparisonAndroidTest {
                             endPositionMs = 600,
                         ),
                     )
+                    LikeRepository(room.mediaLikeDao(), tx, clock = { 17L }).like(
+                        LikedMedia(
+                            siteId = SiteId.R34V,
+                            mediaId = "work-like",
+                            kind = MediaKind.VIDEO,
+                            title = "Liked Work",
+                            url = "https://example.invalid/like",
+                            coverUrl = "",
+                            authorName = "Author",
+                            tags = emptyList(),
+                            likedAt = 17L,
+                        ),
+                    )
+                    SeriesSkipRuleRepository(room.seriesSkipRuleDao(), clock = { 15L }, transactionRunner = tx)
+                        .saveRule(
+                            SeriesSkipRule(
+                                siteId = SiteId.R34V,
+                                seriesKey = "series-k",
+                                introStartMs = 100,
+                                introEndMs = 200,
+                                outroStartMs = 300,
+                                autoSkip = false,
+                                updatedAt = 15,
+                            ),
+                        )
                 } finally {
                     room.close()
                 }
@@ -498,6 +527,20 @@ class RoomRustWriteComparisonAndroidTest {
                         listOf("tb-1", "r34v", "new-w", "", "New Watch", "", 250L, 1_000L, "cut", "grp", 13L, 600L),
                     ),
                 )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO media_likes (site_id, media_id, kind, title, url, cover_url, author_name, tags_json, liked_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                        listOf("r34v", "work-like", "VIDEO", "Liked Work", "https://example.invalid/like", "", "Author", "[]", 17L),
+                    ),
+                )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO series_skip_rules (site_id, series_key, intro_start_ms, intro_end_ms, outro_start_ms, auto_skip, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                        listOf("r34v", "series-k", 100L, 200L, 300L, 0L, 15L),
+                    ),
+                )
                 assertTrue(
                     rust.takeCommittedChanges().containsAll(
                         listOf(
@@ -505,6 +548,7 @@ class RoomRustWriteComparisonAndroidTest {
                             "favorite_folders", "favorite_folder_items", "image_favorites",
                             "browse_positions", "novel_preferences",
                             "search_history", "page_bookmarks", "time_bookmarks",
+                            "media_likes", "series_skip_rules",
                         ),
                     ),
                 )
@@ -563,6 +607,19 @@ class RoomRustWriteComparisonAndroidTest {
                             "int:250", "int:1000", "str:cut", "str:grp", "int:13", "int:600",
                         ),
                         roomState.getValue("time_bookmarks").single(),
+                    )
+                    assertEquals(
+                        listOf(
+                            "str:r34v", "str:work-like", "str:VIDEO", "str:Liked Work",
+                            "str:https://example.invalid/like", "str:", "str:Author", "str:[]", "int:17",
+                        ),
+                        roomState.getValue("media_likes").single(),
+                    )
+                    assertEquals(
+                        listOf(
+                            "str:r34v", "str:series-k", "int:100", "int:200", "int:300", "int:0", "int:15",
+                        ),
+                        roomState.getValue("series_skip_rules").single(),
                     )
 
                     val fts = "SELECT target_id FROM library_search_fts WHERE library_search_fts MATCH 'orbit' ORDER BY target_id"
