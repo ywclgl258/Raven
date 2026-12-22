@@ -6,8 +6,8 @@
 
 | 文件 | 变更 |
 |---|---|
-| `core/network/src/test/kotlin/com/raven/app/core/network/ControlledExchange.kt` | 新增：共享 CA/叶证书、回环 DNS、探针客户端（可阻断或记录旧客户端命中）、可发 TCP RST 的 TLS 服务端 |
-| `core/network/src/test/kotlin/com/raven/app/core/network/NativeSiteExchangeTest.kt` | 新增 7 个受控服务端用例 |
+| `core/network/src/test/kotlin/com/raven/app/core/network/ControlledExchange.kt` | 新增：共享 CA/叶证书、回环 DNS、探针客户端、计数型 keep-alive TLS 服务端与可发 TCP RST 的 TLS 服务端 |
+| `core/network/src/test/kotlin/com/raven/app/core/network/NativeSiteExchangeTest.kt` | 新增 13 个受控服务端用例（跳转、跨主机跳转、跳转安全、延迟、半截、重置、Range、未迁种类、连接复用、并发读取） |
 | `app/src/androidTest/kotlin/com/raven/app/AbortiveServer.kt` | 新增：回环明文故障服务端（重置 / 挂起 / 截断），每连接一线程 |
 | `app/src/androidTest/kotlin/com/raven/app/RustTransportAndroidTest.kt` | 新增 1 个受控服务端用例 |
 | `app/src/androidTest/kotlin/com/raven/app/CopyVersionComparisonAndroidTest.kt` | 新增 1 个版本对照用例 |
@@ -23,7 +23,7 @@ Rust 的信任根在进程内只初始化一次，因此桌面回归里所有受
 | 延迟首字节 | 头部延迟 1.5s，读超时 200ms | 抛出 `SocketTimeoutException`（原生归因 op 813 Timeout）；服务端只收到 1 次请求，无重放 |
 | 半截正文 | 声明 2048 字节、只发 1024 后断开 | 抛出 `IOException`（op 815 Network）；服务端 1 次请求，无重放 |
 | 重置连接 | TLS 握手后 SO_LINGER=0 关闭 | 抛出 `IOException`（op 815）；只建立 1 次连接，无重放 |
-| 不同 Range 响应 | `bytes=0-3` → 206 + Content-Range；无 Range → 200 全量；`bytes=100-` → 416 | 三次均由旧客户端发出；带 Range 的请求不会进入原生读（op 811 不增长），无 Range 的对照请求才由原生读处理 |
+| 不同 Range 响应 | `bytes=0-3` → 206 + Content-Range；无 Range → 200 全量；`bytes=100-` → 416 | 带 Range 的两次（206 与 416）由旧客户端发出，不进入原生读；无 Range 的对照请求在原生引擎下由原生读处理（该用例的 op 811 计数为 1） |
 | 跨主机跳转 | 302 → `https://next.exchange.example:<port>/next` → 200 | 第二跳重新解析代理与 DNS，换主机后仍走原生读；旧客户端 0 次命中 |
 | 连接池代次 | 网络变更触发 `evictIdle` | 原生连接池按代次隔离，旧代次客户端被丢弃，下一次读取重建 TLS 会话 |
 | 拷贝直连跳转隔离 | 终止拦截器返回 302 | 跳到许可表之外时请求以「拷贝直连不允许跳转至其他站点」失败，且外部主机从未被请求（`CopyDirectRouteGuardTest`） |
