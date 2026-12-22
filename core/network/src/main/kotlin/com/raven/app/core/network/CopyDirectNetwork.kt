@@ -22,6 +22,28 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
 
+/**
+ * Priority of a candidate network for the copy direct route. Only a validated, non-VPN network
+ * with internet access may carry the direct route, and the order is ethernet, Wi-Fi, then mobile.
+ * A lower value wins; null rejects the network.
+ */
+internal fun directNetworkPriority(
+    vpn: Boolean,
+    internet: Boolean,
+    validated: Boolean,
+    ethernet: Boolean,
+    wifi: Boolean,
+    cellular: Boolean,
+): Int? {
+    if (vpn || !internet || !validated) return null
+    return when {
+        ethernet -> 0
+        wifi -> 1
+        cellular -> 2
+        else -> null
+    }
+}
+
 /** A shared CDN name alone never grants permission to leave the system route. */
 internal fun useCopyDirect(enabled: Boolean, id: SiteId?, url: HttpUrl): Boolean =
     enabled && CopyAppProtocol.supportsDirectRouting(id) &&
@@ -92,15 +114,14 @@ internal class CopyDirectNetwork(context: Context?, private val onRouteChanged: 
     @Synchronized
     private fun update(observer: ConnectivityManager.NetworkCallback, network: Network, caps: NetworkCapabilities?) {
         if (observer !== callback) return
-        val priority = when {
-            caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) ||
-                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
-                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) -> null
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 0
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 1
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 2
-            else -> null
-        }
+        val priority = directNetworkPriority(
+            vpn = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) != true,
+            internet = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true,
+            validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
+            ethernet = caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true,
+            wifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true,
+            cellular = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true,
+        )
         if (priority == null) candidates.remove(network) else candidates[network] = priority
         val next = candidates.minByOrNull { it.value }?.key
         if (next == selected) return

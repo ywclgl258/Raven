@@ -15,6 +15,7 @@ import okhttp3.Request
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -53,6 +54,47 @@ class CopyDirectNetworkTest {
         assertSame(original, routing.route(original, SiteId.EHENTAI, api))
         routing.setEnabled(false)
         assertSame(original, routing.route(original, SiteId.COPYNOVEL, api))
+    }
+
+    @Test
+    fun onlyAValidatedNonVpnNetworkMayCarryTheDirectRoute() {
+        assertNull(
+            "a VPN network must never carry the direct route",
+            directNetworkPriority(vpn = true, internet = true, validated = true, ethernet = true, wifi = true, cellular = true),
+        )
+        assertNull(
+            "an unvalidated network must never carry the direct route",
+            directNetworkPriority(vpn = false, internet = true, validated = false, ethernet = true, wifi = false, cellular = false),
+        )
+        assertNull(
+            "a network without internet must never carry the direct route",
+            directNetworkPriority(vpn = false, internet = false, validated = true, ethernet = false, wifi = true, cellular = false),
+        )
+        assertNull(
+            "an unknown transport must never carry the direct route",
+            directNetworkPriority(vpn = false, internet = true, validated = true, ethernet = false, wifi = false, cellular = false),
+        )
+        val ethernet = directNetworkPriority(vpn = false, internet = true, validated = true, ethernet = true, wifi = false, cellular = false)
+        val wifi = directNetworkPriority(vpn = false, internet = true, validated = true, ethernet = false, wifi = true, cellular = false)
+        val cellular = directNetworkPriority(vpn = false, internet = true, validated = true, ethernet = false, wifi = false, cellular = true)
+        assertEquals(0, ethernet)
+        assertEquals(1, wifi)
+        assertEquals(2, cellular)
+        assertTrue("ethernet must win over Wi-Fi", ethernet!! < wifi!!)
+        assertTrue("Wi-Fi must win over mobile", wifi!! < cellular!!)
+    }
+
+    @Test
+    fun aSwitchedDirectNetworkStopsItsOwnRequestsWithoutTouchingTheNetwork() {
+        val bound = NetworkBoundClients(
+            SocketFactory.getDefault(),
+            Dns { listOf(InetAddress.getLoopbackAddress()) },
+        )
+        val client = bound.clientFor(OkHttpClient.Builder().build())
+        bound.close()
+        val request = Request.Builder().url("https://api.copy4000.com/api").build()
+        val error = assertThrows(IOException::class.java) { client.newCall(request).execute().close() }
+        assertTrue("the stale route must fail with a recognisable error: " + error.message, error.message.orEmpty().contains("拷贝直连"))
     }
 
     @Test
