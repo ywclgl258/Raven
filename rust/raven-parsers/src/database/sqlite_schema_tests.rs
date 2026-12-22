@@ -3,12 +3,14 @@
 //! the FTS4 index in sync. No application database is touched.
 
 use super::run;
+use crate::put_int;
 use crate::wire::Reader;
 use rusqlite::Connection;
 use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-fn schema_v20() -> Value {
+fn load_schema(version: u32) -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")
@@ -16,14 +18,14 @@ fn schema_v20() -> Value {
         .join("database")
         .join("schemas")
         .join("com.raven.app.core.database.RavenDatabase")
-        .join("20.json");
+        .join(format!("{version}.json"));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     serde_json::from_str(&text).unwrap()
 }
 
-fn create_v20() -> Connection {
+fn create_schema(version: u32) -> Connection {
     let conn = Connection::open_in_memory().unwrap();
-    let doc = schema_v20();
+    let doc = load_schema(version);
     let db = &doc["database"];
     for query in db["setupQueries"].as_array().unwrap() {
         conn.execute_batch(query.as_str().unwrap()).unwrap();
@@ -31,18 +33,29 @@ fn create_v20() -> Connection {
     for entity in db["entities"].as_array().unwrap() {
         let table = entity["tableName"].as_str().unwrap();
         let create = entity["createSql"].as_str().unwrap().replace("${TABLE_NAME}", table);
-        conn.execute_batch(&create).unwrap_or_else(|e| panic!("create {table}: {e}"));
+        conn.execute_batch(&create).unwrap_or_else(|e| panic!("v{version} create {table}: {e}"));
+        for index in entity.get("indices").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) {
+            let sql = index["createSql"].as_str().unwrap().replace("${TABLE_NAME}", table);
+            conn.execute_batch(&sql).unwrap_or_else(|e| panic!("v{version} index on {table}: {e}"));
+        }
     }
     conn
 }
 
-fn maintenance_batch(command: i32) -> Vec<String> {
-    let payload = run(50, &command.to_be_bytes()).unwrap();
-    let mut r = Reader(&payload);
+fn create_v20() -> Connection {
+    create_schema(20)
+}
+
+fn read_batch(payload: &[u8]) -> Vec<String> {
+    let mut r = Reader(payload);
     let count = usize::try_from(r.int().unwrap()).unwrap();
     let statements = (0..count).map(|_| r.text().unwrap().to_owned()).collect();
-    assert!(r.finish().is_some(), "maintenance batch must consume its payload");
+    assert!(r.finish().is_some(), "batch must consume its payload");
     statements
+}
+
+fn maintenance_batch(command: i32) -> Vec<String> {
+    read_batch(&run(50, &command.to_be_bytes()).unwrap())
 }
 
 #[test]
@@ -85,4 +98,82 @@ fn install_batch_triggers_keep_the_fts_index_in_sync() {
 
     conn.execute("DELETE FROM favorites WHERE target_id = 't-alpha'", []).unwrap();
     assert_eq!(hit("火影忍者").0, 0);
+}
+
+type Column = (String, String, i64, Option<String>);
+type Snapshot = (BTreeSet<String>, BTreeMap<String, Vec<Column>>, BTreeSet<String>);
+
+fn snapshot(conn: &Connection) -> Snapshot {
+    let mut tables = BTreeSet::new();
+    {
+        let mut stmt = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+            .unwrap();
+        tables.extend(stmt.query_map([], |r| r.get::<_, String>(0)).unwrap().map(Result::unwrap));
+    }
+    let mut columns = BTreeMap::new();
+    for table in &tables {
+        let mut stmt = conn.prepare(&format!("PRAGMA table_info(`{table}`)")).unwrap();
+        let mut rows: Vec<Column> = stmt
+            .query_map([], |r| Ok((r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        // ALTER TABLE appends added columns at the end (media_tag_cache.authors_json), while a
+        // fresh CREATE lists them mid-table; Room compares columns as a set, so sort by name.
+        rows.sort_by(|a, b| a.0.cmp(&b.0));
+        columns.insert(table.clone(), rows);
+    }
+    let mut indexes = BTreeSet::new();
+    {
+        let mut stmt = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'")
+            .unwrap();
+        indexes.extend(stmt.query_map([], |r| r.get::<_, String>(0)).unwrap().map(Result::unwrap));
+    }
+    (tables, columns, indexes)
+}
+
+#[test]
+fn step_migrations_from_v1_to_v20_match_the_fresh_v20_schema() {
+    let migrated = create_schema(1);
+    for from in 1..20i32 {
+        let to = from + 1;
+        let mut request = Vec::new();
+        put_int(&mut request, from);
+        put_int(&mut request, to);
+        let statements = read_batch(&run(507, &request).unwrap());
+        for sql in statements {
+            migrated
+                .execute_batch(&sql)
+                .unwrap_or_else(|e| panic!("v{from}->{to}: {e}\n{sql}"));
+        }
+    }
+    let fresh = create_v20();
+    let (tables_m, columns_m, indexes_m) = snapshot(&migrated);
+    let (tables_f, columns_f, indexes_f) = snapshot(&fresh);
+    assert_eq!(tables_m, tables_f, "tables");
+    assert_eq!(indexes_m, indexes_f, "indexes");
+    for table in &tables_f {
+        assert_eq!(columns_m.get(table), columns_f.get(table), "columns of {table}");
+    }
+    let triggers: i64 = migrated
+        .query_row("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(triggers, 42);
+    migrated
+        .execute(
+            "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra)
+             VALUES ('mangacopy', 'SERIAL_COMIC', 't-migrated', '海贼王', 'https://example.invalid/c', '', 1, '{}')",
+            [],
+        )
+        .unwrap();
+    let hits: i64 = migrated
+        .query_row(
+            "SELECT COUNT(*) FROM library_search_fts WHERE library_search_fts MATCH '海贼王'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(hits, 1);
 }
