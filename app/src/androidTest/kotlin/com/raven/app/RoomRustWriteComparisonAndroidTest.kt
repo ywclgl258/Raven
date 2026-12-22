@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.raven.app.core.database.NativeSqliteConnection
+import com.raven.app.core.database.entity.PlaybackPreferencesEntity
 import com.raven.app.core.database.RavenDatabase
 import com.raven.app.core.database.RoomTransactionRunner
 import com.raven.app.core.database.RustCommitNotifier
@@ -540,6 +541,19 @@ class RoomRustWriteComparisonAndroidTest {
                             isSiteDownload = false,
                         ),
                     )
+                    room.playbackPreferencesDao().upsert(
+                        PlaybackPreferencesEntity(
+                            siteId = "nhentai",
+                            defaultSpeed = 1.5f,
+                            longPressSpeed = 3.0f,
+                            seekStepSeconds = 15,
+                            gestureSensitivitySeconds = 20,
+                            preferredQuality = "1080p",
+                            autoFullscreen = true,
+                            autoDownload = false,
+                            subtitleOffsetMs = 250,
+                        ),
+                    )
                 } finally {
                     room.close()
                 }
@@ -710,6 +724,13 @@ class RoomRustWriteComparisonAndroidTest {
                         ),
                     ),
                 )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO playback_preferences (site_id, default_speed, long_press_speed, seek_step_seconds, gesture_sensitivity_seconds, preferred_quality, auto_fullscreen, auto_download, subtitle_offset_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                        listOf("nhentai", 1.5, 3.0, 15L, 20L, "1080p", 1L, 0L, 250L),
+                    ),
+                )
                 assertTrue(
                     rust.takeCommittedChanges().containsAll(
                         listOf(
@@ -720,7 +741,7 @@ class RoomRustWriteComparisonAndroidTest {
                             "media_likes", "series_skip_rules",
                             "shelves", "shelf_items", "feed_events",
                             "media_author_overrides", "media_tag_overrides", "reading_sessions",
-                            "novel_annotations", "download_items",
+                            "novel_annotations", "download_items", "playback_preferences",
                         ),
                     ),
                 )
@@ -840,6 +861,13 @@ class RoomRustWriteComparisonAndroidTest {
                     assertEquals("int:51", downloadRow[22])
                     assertEquals("int:1", downloadRow[24])
                     assertEquals("str:[]", downloadRow[26])
+                    assertEquals(
+                        listOf(
+                            "str:nhentai", "real:1.5", "real:3.0", "int:15", "int:20",
+                            "str:1080p", "int:1", "int:0", "int:250",
+                        ),
+                        roomState.getValue("playback_preferences").single(),
+                    )
 
                     val fts = "SELECT target_id FROM library_search_fts WHERE library_search_fts MATCH 'orbit' ORDER BY target_id"
                     val roomHits = roomCopy.query(fts)
