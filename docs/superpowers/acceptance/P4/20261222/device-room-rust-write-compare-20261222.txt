@@ -1,7 +1,7 @@
 INSTRUMENTATION_STATUS: class=com.raven.app.RoomRustWriteComparisonAndroidTest
 INSTRUMENTATION_STATUS: current=1
 INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
-INSTRUMENTATION_STATUS: numtests=2
+INSTRUMENTATION_STATUS: numtests=3
 INSTRUMENTATION_STATUS: stream=
 com.raven.app.RoomRustWriteComparisonAndroidTest:
 INSTRUMENTATION_STATUS: test=room_and_rust_connection_see_the_same_favorite_rows
@@ -9,29 +9,43 @@ INSTRUMENTATION_STATUS_CODE: 1
 INSTRUMENTATION_STATUS: class=com.raven.app.RoomRustWriteComparisonAndroidTest
 INSTRUMENTATION_STATUS: current=1
 INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
-INSTRUMENTATION_STATUS: numtests=2
+INSTRUMENTATION_STATUS: numtests=3
 INSTRUMENTATION_STATUS: stream=.
 INSTRUMENTATION_STATUS: test=room_and_rust_connection_see_the_same_favorite_rows
 INSTRUMENTATION_STATUS_CODE: 0
 INSTRUMENTATION_STATUS: class=com.raven.app.RoomRustWriteComparisonAndroidTest
 INSTRUMENTATION_STATUS: current=2
 INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
-INSTRUMENTATION_STATUS: numtests=2
+INSTRUMENTATION_STATUS: numtests=3
 INSTRUMENTATION_STATUS: stream=
-INSTRUMENTATION_STATUS: test=room_and_rust_connection_see_the_same_watch_progress_rows
+INSTRUMENTATION_STATUS: test=isolated_copies_converge_for_room_writes_and_rust_writes
 INSTRUMENTATION_STATUS_CODE: 1
 INSTRUMENTATION_STATUS: class=com.raven.app.RoomRustWriteComparisonAndroidTest
 INSTRUMENTATION_STATUS: current=2
 INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
-INSTRUMENTATION_STATUS: numtests=2
+INSTRUMENTATION_STATUS: numtests=3
+INSTRUMENTATION_STATUS: stream=.
+INSTRUMENTATION_STATUS: test=isolated_copies_converge_for_room_writes_and_rust_writes
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.raven.app.RoomRustWriteComparisonAndroidTest
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=3
+INSTRUMENTATION_STATUS: stream=
+INSTRUMENTATION_STATUS: test=room_and_rust_connection_see_the_same_watch_progress_rows
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.raven.app.RoomRustWriteComparisonAndroidTest
+INSTRUMENTATION_STATUS: current=3
+INSTRUMENTATION_STATUS: id=AndroidJUnitRunner
+INSTRUMENTATION_STATUS: numtests=3
 INSTRUMENTATION_STATUS: stream=.
 INSTRUMENTATION_STATUS: test=room_and_rust_connection_see_the_same_watch_progress_rows
 INSTRUMENTATION_STATUS_CODE: 0
 INSTRUMENTATION_RESULT: stream=
 
-Time: 0.123
+Time: 0.231
 
-OK (2 tests)
+OK (3 tests)
 
 
 INSTRUMENTATION_CODE: -1

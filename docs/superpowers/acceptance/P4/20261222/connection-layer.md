@@ -58,14 +58,20 @@
 - 真机 `RoomRustWriteComparisonAndroidTest` 两项（`192.168.0.104:43593`，API 37）→ `OK (2 tests)`，原始输出 `device-room-rust-write-compare-20261222.txt`：
   - `room_and_rust_connection_see_the_same_favorite_rows`：Room 文件库经 `FavoriteRepository.add` 写 1 条 → Room `openHelper` 原生查询的 8 列字符串行 == `NativeSqliteConnection.open(file).query(...)` 逐列一致；Rust `INSERT` 第 2 条 → `takeCommittedChanges()==["favorites"]`；重开 Room `observeBySiteAndKind` 读回 `b`,`a`（`added_at` 倒序），`From Rust` 标题与空 `extra` 正确。
   - `room_and_rust_connection_see_the_same_watch_progress_rows`：`HistoryRepository.saveWatchProgress` 写 1 条（10 列含 `quality=null`）→ Room 原生查询 == Rust 查询逐列一致；Rust `INSERT` 第 2 条（`quality=1080p`、`completed=1`）→ `takeCommittedChanges()==["watch_progress"]`；重开 Room `getWatchProgress` 读回标题/进度/完成/清晰度正确。
-- 说明：同文件上的 Room 写→Rust 读、Rust 写→Room 读对照已覆盖 `favorites`、`watch_progress` 两张表；未切单一写入方，未做双方并发持锁窗口。
+- `isolated_copies_converge_for_room_writes_and_rust_writes`（计划第 134 行主口径）：Room 建 seed 库（favorites 1 条 + watch_progress 1 条，并用 `runWithoutFtsTriggers {}` 让 `Room.databaseBuilder` 路径安装 FTS 触发器/重建索引），关闭后 `NativeSqliteConnection.walCheckpointTruncate()` 得 `(0,0,0)` 再复制为 A/B 两个隔离副本。
+  - A 走 Room：`FavoriteRepository.add(new)`、`FavoriteRepository.add(seed.copy(title=Seed Orbit Renamed))`、`HistoryRepository.saveWatchProgress(new)`。
+  - B 走 Rust 连接：等价 `INSERT` / `UPDATE` / `INSERT` 三条 SQL，`takeCommittedChanges()` 含 `favorites`、`watch_progress`。
+  - 比较：`PRAGMA main.table_list` 中全部 `type='table'`（排除 `sqlite_%`）按 `ORDER BY rowid` 全行逐列，**保留类型**（`int:`/`str:`/`null`/`real:`/`blob:` 前缀规范化）；A、B 完全相等；显式断言新 favorite 行 `added_at=2`（int）、`extra="{}"`，新 watch 行 `position_ms=500`/`duration_ms=1000`/`completed=0`（int）/`quality=NULL`。
+  - FTS：`SELECT target_id FROM library_search_fts WHERE MATCH 'orbit'` A、B 结果相等且包含 `seed-fav`、`new-fav`。
+  - 真机结果 `OK (3 tests)`（本用例 + 上两条互通用例）。
+- 说明：同源双隔离副本对照已按计划第 134 行方式落地（不再逐表追加以同文件顺序读写为主的用例）；同文件互通保留为冒烟证据。仍未切单一写入方，未做双方并发持锁窗口。
 
 ## 4. 仍未做（步骤 3 剩余）
 
 1. 语句缓存/限量已做（`prepare_cached`，默认上限 32，容量可调）；取消语义已测：中断 SELECT 只中止语句、显式事务保持打开（drop 后回滚），中断 INSERT/UPDATE/DELETE 时 SQLite 自动回滚整个显式事务（`sqlite3.h` 文档，用例以 `Tx::is_autocommit()` 验证）；仍缺查询/超时/取消沿调用链（协程/宿主）传递。
 2. 提交后变更列表已测（TEMP 脏表 + TEMP 触发器，提交成功后发布），但尚未与 Room `InvalidationTracker` / 订阅刷新对接；同一 `execute_batch` 里「新建表后立即插入」的行不计入通知（触发器在该批结束后安装），逐行触发器写入开销待测。
 3. JNI 暴露已做（op 550..557 + `NativeSqliteConnection`，静待 `hot buildRustHost` 的 host 库带 `--features sqlite`）；`connection.rs` 仍无生产调用方，待切单一写入方后接入。
-4. 与 Room 写路径的逐语句对照仅完成首轮设备对照（§3.1，favorites 与 watch_progress 各一轮 Room 写→Rust 读 + Rust 写→Room 读）；仍缺逐 DAO/逐语句的成对对照与 `PRAGMA`/FTS 写入对照（FTS 与设备 SQLite 对照已在 §5 与 sqlite-driver-check §6）。
+4. 与 Room 写路径的设备对照：`favorites`/`watch_progress` 的同文件互通 + 同源 A/B 双隔离副本全表全行（含类型）与 FTS MATCH 一致已通过（§3.1）；仍缺逐 DAO 方法覆盖（其余表批量走 A/B 方式）与并发持锁窗口。
 5. 离线场景：空库、大库（20k 行导入 + 删除 + VACUUM + WAL checkpoint）、重复写、磁盘满、异常回滚与单写者锁争用已由 §3 测试覆盖；设备 SQLite 对照已做（平台 3.50.6 vs bundled 3.55.0，见 [sqlite-driver-check.md](sqlite-driver-check.md) §6）；仍缺「隐身模式」在连接层的明确语义。
 6. 切换单一写入方（cutover）与 `no_room_writer_after_cutover` 正向验收；步骤 4–6 全部未动。
 

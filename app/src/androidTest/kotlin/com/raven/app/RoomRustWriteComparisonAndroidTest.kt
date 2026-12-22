@@ -18,6 +18,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import java.io.File
 import org.junit.runner.RunWith
 
 /**
@@ -203,6 +204,179 @@ class RoomRustWriteComparisonAndroidTest {
             }
         } finally {
             context.deleteDatabase(name)
+        }
+    }
+
+    private fun renderSqlValue(value: Any?): String = when (value) {
+        null -> "null"
+        is Long -> "int:$value"
+        is String -> "str:$value"
+        is Double -> "real:$value"
+        is ByteArray -> "blob:" + value.joinToString(",")
+        else -> "${value::class.simpleName}:$value"
+    }
+
+    private fun logicalState(connection: NativeSqliteConnection): Map<String, List<List<String>>> {
+        val tables = connection.query("PRAGMA main.table_list")
+            .filter { row -> row[0] == "main" && row[2] == "table" && !(row[1] as String).startsWith("sqlite_") }
+            .map { row -> row[1] as String }
+            .sorted()
+        return tables.associateWith { table ->
+            connection.query("SELECT * FROM \"$table\" ORDER BY rowid")
+                .map { row -> row.map(::renderSqlValue) }
+        }
+    }
+
+    @Test
+    fun isolated_copies_converge_for_room_writes_and_rust_writes() {
+        assumeTrue(
+            "requires -Praven.rustPlugins=true -Praven.rustSqlite=true",
+            BuildConfig.RUST_PLUGINS && BuildConfig.RUST_SQLITE,
+        )
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val stamp = System.nanoTime()
+        val seedName = "p4-ab-seed-$stamp.db"
+        val roomName = "p4-ab-room-$stamp.db"
+        val rustName = "p4-ab-rust-$stamp.db"
+        val seedFile = context.getDatabasePath(seedName)
+        val roomFile = context.getDatabasePath(roomName)
+        val rustFile = context.getDatabasePath(rustName)
+        listOf(seedName, roomName, rustName).forEach { context.deleteDatabase(it) }
+        val seedFavorite = FavoriteItem(
+            siteId = SiteId.NHENTAI,
+            targetId = "seed-fav",
+            kind = FavoriteKind.COMIC,
+            title = "Seed Orbit",
+            url = "https://example.invalid/seed",
+            coverUrl = "",
+            addedAt = 1,
+        )
+        val seedWatch = WatchProgress(
+            siteId = SiteId.R34V,
+            mediaId = "seed-w",
+            url = "https://example.invalid/w",
+            title = "Seed Watch",
+            positionMs = 100,
+            durationMs = 1_000,
+            updatedAt = 1,
+        )
+        val newFavorite = FavoriteItem(
+            siteId = SiteId.NHENTAI,
+            targetId = "new-fav",
+            kind = FavoriteKind.COMIC,
+            title = "New Orbit",
+            url = "https://example.invalid/new",
+            coverUrl = "",
+            addedAt = 2,
+        )
+        val newWatch = WatchProgress(
+            siteId = SiteId.R34V,
+            mediaId = "new-w",
+            url = "",
+            title = "New Watch",
+            positionMs = 500,
+            durationMs = 1_000,
+            updatedAt = 2,
+        )
+        try {
+            // Closed and checkpointed Room seed database.
+            runBlocking {
+                val room = Room.databaseBuilder(context, RavenDatabase::class.java, seedName).build()
+                try {
+                    val tx = RoomTransactionRunner(room)
+                    FavoriteRepository(room.favoriteDao(), tx).add(seedFavorite)
+                    HistoryRepository(room.watchProgressDao(), room.readingProgressDao(), tx).saveWatchProgress(seedWatch)
+                    // Room.databaseBuilder in this module skips RavenDatabase's seed callback; the
+                    // bulk transaction path installs FTS triggers and rebuilds the index from the seed.
+                    tx.runWithoutFtsTriggers { }
+                } finally {
+                    room.close()
+                }
+            }
+            NativeSqliteConnection.open(seedFile.absolutePath).use { seed ->
+                assertEquals(Triple(0, 0, 0), seed.walCheckpointTruncate())
+            }
+            assertTrue(!File(seedFile.absolutePath + "-wal").exists() || File(seedFile.absolutePath + "-wal").length() == 0L)
+            seedFile.copyTo(roomFile, overwrite = true)
+            seedFile.copyTo(rustFile, overwrite = true)
+
+            // Copy A: same writes through Room / repositories.
+            runBlocking {
+                val room = Room.databaseBuilder(context, RavenDatabase::class.java, roomName).build()
+                try {
+                    val tx = RoomTransactionRunner(room)
+                    val favorites = FavoriteRepository(room.favoriteDao(), tx)
+                    favorites.add(newFavorite)
+                    favorites.add(seedFavorite.copy(title = "Seed Orbit Renamed"))
+                    HistoryRepository(room.watchProgressDao(), room.readingProgressDao(), tx).saveWatchProgress(newWatch)
+                } finally {
+                    room.close()
+                }
+            }
+
+            // Copy B: same writes as SQL through the Rust-owned connection.
+            NativeSqliteConnection.open(rustFile.absolutePath).use { rust ->
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                        listOf("nhentai", "COMIC", "new-fav", "New Orbit", "https://example.invalid/new", "", 2L, "{}"),
+                    ),
+                )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "UPDATE favorites SET title = ?1 WHERE site_id = ?2 AND kind = ?3 AND target_id = ?4",
+                        listOf("Seed Orbit Renamed", "nhentai", "COMIC", "seed-fav"),
+                    ),
+                )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO watch_progress (site_id, media_id, url, title, cover_url, position_ms, duration_ms, updated_at, completed, quality) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                        listOf("r34v", "new-w", "", "New Watch", "", 500L, 1_000L, 2L, 0L, null),
+                    ),
+                )
+                assertTrue(rust.takeCommittedChanges().containsAll(listOf("favorites", "watch_progress")))
+            }
+
+            NativeSqliteConnection.open(roomFile.absolutePath).use { roomCopy ->
+                NativeSqliteConnection.open(rustFile.absolutePath).use { rustCopy ->
+                    val roomState = logicalState(roomCopy)
+                    val rustState = logicalState(rustCopy)
+                    assertEquals(roomState.keys, rustState.keys)
+                    assertEquals(roomState, rustState)
+                    val favorites = roomState.getValue("favorites")
+                    assertEquals(2, favorites.size)
+                    val newRow = favorites.single { it[2] == "str:new-fav" }
+                    assertEquals(
+                        listOf(
+                            "str:nhentai",
+                            "str:COMIC",
+                            "str:new-fav",
+                            "str:New Orbit",
+                            "str:https://example.invalid/new",
+                            "str:",
+                            "int:2",
+                            "str:{}",
+                        ),
+                        newRow,
+                    )
+                    val watchRow = roomState.getValue("watch_progress").single { it[1] == "str:new-w" }
+                    assertEquals("int:500", watchRow[5])
+                    assertEquals("int:1000", watchRow[6])
+                    assertEquals("int:0", watchRow[8])
+                    assertEquals("null", watchRow[9])
+
+                    val fts = "SELECT target_id FROM library_search_fts WHERE library_search_fts MATCH 'orbit' ORDER BY target_id"
+                    val roomHits = roomCopy.query(fts)
+                    assertEquals(roomHits, rustCopy.query(fts))
+                    assertTrue(roomHits.any { it.firstOrNull() == "new-fav" })
+                    assertTrue(roomHits.any { it.firstOrNull() == "seed-fav" })
+                }
+            }
+        } finally {
+            listOf(seedName, roomName, rustName).forEach { context.deleteDatabase(it) }
         }
     }
 }
