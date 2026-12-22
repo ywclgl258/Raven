@@ -137,6 +137,28 @@ fn snapshot(conn: &Connection) -> Snapshot {
 #[test]
 fn step_migrations_from_v1_to_v20_match_the_fresh_v20_schema() {
     let migrated = create_schema(1);
+    // Seed a legacy row BEFORE migrating: the FTS backfill in versions 8..11 must index it,
+    // and every later trigger must keep it in sync.
+    migrated
+        .execute(
+            "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra)
+             VALUES ('mangacopy', 'SERIAL_COMIC', 't-legacy', '进击的巨人', 'https://example.invalid/c', '', 42, '{}')",
+            [],
+        )
+        .unwrap();
+    let legacy_row = |conn: &Connection| -> (String, String, i64) {
+        let (count, site, title, added): (i64, String, String, i64) = conn
+            .query_row(
+                "SELECT COUNT(*), COALESCE(MAX(site_id), ''), COALESCE(MAX(title), ''), COALESCE(MAX(added_at), 0)
+                 FROM favorites WHERE target_id = 't-legacy'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(count, 1, "legacy row must exist exactly once");
+        (site, title, added)
+    };
+    assert_eq!(legacy_row(&migrated), ("mangacopy".to_string(), "进击的巨人".to_string(), 42));
     for from in 1..20i32 {
         let to = from + 1;
         let mut request = Vec::new();
@@ -161,6 +183,28 @@ fn step_migrations_from_v1_to_v20_match_the_fresh_v20_schema() {
         .query_row("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger'", [], |r| r.get(0))
         .unwrap();
     assert_eq!(triggers, 42);
+    // The pre-migration row must have survived every upgrade with its fields intact.
+    assert_eq!(legacy_row(&migrated), ("mangacopy".to_string(), "进击的巨人".to_string(), 42));
+
+    // The 8..11 FTS backfill must have indexed the legacy row exactly once.
+    let legacy_hits: i64 = migrated
+        .query_row(
+            "SELECT COUNT(*) FROM library_search_fts WHERE library_search_fts MATCH '进击的巨人'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(legacy_hits, 1);
+    let legacy_source: String = migrated
+        .query_row(
+            "SELECT source FROM library_search_fts WHERE library_search_fts MATCH '进击的巨人'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(legacy_source, "favorites");
+
+    // New writes keep syncing through the triggers on top of the migrated index.
     migrated
         .execute(
             "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra)
@@ -176,4 +220,30 @@ fn step_migrations_from_v1_to_v20_match_the_fresh_v20_schema() {
         )
         .unwrap();
     assert_eq!(hits, 1);
+    migrated.execute("UPDATE favorites SET title = '火影忍者' WHERE target_id = 't-legacy'", []).unwrap();
+    let old_hits: i64 = migrated
+        .query_row(
+            "SELECT COUNT(*) FROM library_search_fts WHERE library_search_fts MATCH '进击的巨人'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(old_hits, 0);
+    let new_hits: i64 = migrated
+        .query_row(
+            "SELECT COUNT(*) FROM library_search_fts WHERE library_search_fts MATCH '火影忍者'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(new_hits, 1);
+    migrated.execute("DELETE FROM favorites WHERE target_id = 't-legacy'", []).unwrap();
+    let gone_hits: i64 = migrated
+        .query_row(
+            "SELECT COUNT(*) FROM library_search_fts WHERE library_search_fts MATCH '火影忍者'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(gone_hits, 0);
 }

@@ -48,7 +48,7 @@
 | 长整数 | `watch_progress.position_ms = i64::MAX`、`duration_ms = i64::MIN` 往返精确 | `long_integers_and_binary_collation_round_trip` |
 | 排序/空值 | 默认 BINARY 排序：`'' < 'A' < 'a' < 'b' < '中' < '😀'`（UTF-8 字节/码点序）；NULL 与空串由 schema `NOT NULL`/可空前缀区分，测试用空串覆盖 | 同上 |
 | 内置片单 | 导出 JSON 不含种子数据（内置片单在 Kotlin 迁移/初始化代码里），本轮未在 Rust 核对 | —— |
-| 历史升级 | ① `1.json`…`20.json` 共 20 份解析并声明 `database.version == 文件名`。② 一次性库从 `1.json` 建 v1，按 op 507 `schema::plan(n, n+1)` 逐级执行 1→20（8→11 附带触发器/FTS 维护批），结果与新鲜 v20 建库逐项比对一致：表集合、索引集合、每表列名/类型/NOT NULL/默认值（列按名比较；`media_tag_cache.authors_json` 是 `ALTER TABLE ADD COLUMN` 追加在末尾的列序差异，Room 按集合比较）。迁移后 42 个触发器在位，`favorites` 写入后 `MATCH` 命中 1。③ 真机上的 `MigrationTestHelper` 仍由现有 androidTest 负责 | `exported_history_schemas_declare_their_versions`、`database::sqlite_schema_tests::step_migrations_from_v1_to_v20_match_the_fresh_v20_schema` |
+| 历史升级 | ① `1.json`…`20.json` 共 20 份解析并声明 `database.version == 文件名`。② 一次性库从 `1.json` 建 v1，**迁移前**插入一条旧数据 `favorites(mangacopy, SERIAL_COMIC, t-legacy, 进击的巨人, added_at=42)`；按 op 507 `schema::plan(n, n+1)` 逐级执行 **1→20（19 次升级；op 507 的 0→20 只是新库种子单句，不参与本路径）**，8→11 附带触发器/FTS 维护批。结果与新鲜 v20 建库逐项比对一致：表集合、索引集合、每表列名/类型/NOT NULL/默认值（列按名比较；`media_tag_cache.authors_json` 是 `ALTER TABLE ADD COLUMN` 追加在末尾的列序差异，Room 按集合比较）。③ 迁移后旧行仍在且字段未变（site/kind/title=进击的巨人/added_at=42 恰好 1 行）；8..11 的 FTS 回填把旧行建进索引（`MATCH '进击的巨人'` 恰好 1 条、`source=favorites`）；42 个触发器在位；再 INSERT 新行 `海贼王` 命中 1，UPDATE 旧行标题为 `火影忍者` 后旧词 0/新词 1，DELETE 后 0。④ 真机上的 `MigrationTestHelper` 仍由现有 androidTest 负责 | `exported_history_schemas_declare_their_versions`、`database::sqlite_schema_tests::step_migrations_from_v1_to_v20_match_the_fresh_v20_schema` |
 | 驱动自报 | `SELECT sqlite_version()` 非空；`PRAGMA compile_options` 含 `ENABLE_FTS3`/`ENABLE_FTS3_PARENTHESIS` | `bundled_driver_reports_its_sqlite_version_and_fts_support` |
 
 ## 3. 没做 / 下一步
@@ -56,7 +56,7 @@
 1. **没有**把 `rusqlite` 从 `[dev-dependencies]` 提升为 release 依赖——继续步骤 3 时再以特性开关（如
    `sqlite` feature）接入，并量测各 ABI 体积与启动开销。
 2. **没有**在设备上运行 Rust SQLite（bundled 3.55.0 vs Android 系统 SQLite 的差异只在 host 观察）。
-3. **历史升级**：Rust 侧已能在一次性库把 v1 逐级迁移到 v20 并与新鲜建库一致（见上），但迁移里的**内置片单/种子数据**与设备上 `MigrationTestHelper` 的 Room 校验未由 Rust 覆盖。
+3. **历史升级**：Rust 侧已能在一次性库把 v1 逐级迁移到 v20，验证旧记录保留与 FTS 回填/触发器同步（见上）；但迁移里的**内置片单/种子数据**与设备上 `MigrationTestHelper` 的 Room 校验未由 Rust 覆盖。
 4. **没有**核对「内置片单」种子数据与 `Migrations` 里写入的默认行。
 5. 步骤 3（连接/绑定/游标/事务/通知 + 双隔离副本对比）未开始；本文件只记录驱动与 schema 面。
 
