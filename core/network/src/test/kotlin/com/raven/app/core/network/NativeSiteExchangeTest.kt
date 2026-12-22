@@ -11,6 +11,7 @@ import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
 import java.io.IOException
+import java.io.InputStream
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
 import java.net.InetAddress
@@ -27,7 +28,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import okhttp3.Call
 import okhttp3.Request
+import okhttp3.Response
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -593,6 +596,138 @@ class NativeSiteExchangeTest {
                     assertEquals(listOf(ControlledTls.HOST + ":" + server.port), second.connects())
                 }
             }
+        }
+    }
+
+    private fun openLive(request: SiteHttpRequest, probe: ExchangeProbe): Pair<Call, Response> {
+        var call: Call? = null
+        var response: Response? = null
+        NativeSiteExchange(request, request.url, sessions, false) { built, _, timeoutMs, _ ->
+            val created = probe.client.newCall(built)
+            if (timeoutMs > 0L) created.timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS)
+            call = created
+            response = created.execute()
+        }.enqueue()
+        return checkNotNull(call) to checkNotNull(response)
+    }
+
+    private fun InputStream.readExactly(count: Int): ByteArray {
+        val bytes = ByteArray(count)
+        var offset = 0
+        while (offset < count) {
+            val read = read(bytes, offset, count - offset)
+            if (read < 0) error("stream ended early at " + offset)
+            offset += read
+        }
+        return bytes
+    }
+
+    @Test
+    fun aStreamedBodyDeliversItsFirstChunkBeforeTheServerFinishes() {
+        PacedTlsServer().use { server ->
+            val probe = exchangeProbe(sessions, followRedirects = false, readTimeoutMs = 4_000L)
+            val started = System.nanoTime()
+            val (_, response) = openLive(publicRead(server.port, "/paced"), probe)
+            response.use { res ->
+                assertEquals(200, res.code)
+                val input = res.body!!.byteStream()
+                assertEquals("first-part", input.readExactly(10).decodeToString())
+                assertFalse(
+                    "the server already wrote the rest: the body was buffered as a whole",
+                    server.secondWritten(),
+                )
+                server.release()
+                assertEquals("second-part", input.readBytes().decodeToString())
+            }
+            assertTrue("the server timed out waiting for the consumer", server.releasedWhileWaiting())
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+            assertTrue("the stream waited for the server deadline, took " + elapsedMs + "ms", elapsedMs < 1_500L)
+            server.awaitFinished(2_000L)
+            assertOldClientHops(probe, nativeHops = emptyList(), fallbackHops = listOf("GET /paced"))
+        }
+    }
+
+    @Test
+    fun aStalledStreamBodyStopsPromptlyWhenTheCallIsCancelled() {
+        PacedTlsServer().use { server ->
+            val probe = exchangeProbe(sessions, followRedirects = false)
+            val (call, response) = openLive(publicRead(server.port, "/paced"), probe)
+            response.use { res ->
+                val input = res.body!!.byteStream()
+                assertEquals("first-part", input.readExactly(10).decodeToString())
+                var failure: Throwable? = null
+                val reader = Thread(Runnable {
+                    try {
+                        input.readBytes()
+                    } catch (error: Throwable) {
+                        failure = error
+                    }
+                }, "paced-reader").apply {
+                    isDaemon = true
+                    start()
+                }
+                call.cancel()
+                reader.join(2_000L)
+                assertFalse("the stalled body read must stop after cancel", reader.isAlive)
+                val error = failure
+                assertTrue("expected a read failure after cancel, got " + error, error is IOException)
+                if (RustParsers.available) {
+                    assertTrue(
+                        "native cancel must report an interrupted read, got " + error,
+                        error is InterruptedIOException,
+                    )
+                }
+            }
+            server.release()
+            server.awaitFinished(2_000L)
+        }
+    }
+
+    @Test
+    fun aCallTimeoutCancelsAStalledStreamBody() {
+        PacedTlsServer().use { server ->
+            val probe = exchangeProbe(sessions, followRedirects = false, readTimeoutMs = 4_000L)
+            val started = System.nanoTime()
+            val (_, response) = openLive(publicRead(server.port, "/paced", timeoutMs = 800L), probe)
+            response.use { res ->
+                val input = res.body!!.byteStream()
+                assertEquals("first-part", input.readExactly(10).decodeToString())
+                assertThrows(IOException::class.java) { input.readBytes() }
+            }
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+            assertTrue(
+                "the stalled body must fail at the call timeout, took " + elapsedMs + "ms",
+                elapsedMs < 1_800L,
+            )
+            server.release()
+            server.awaitFinished(2_000L)
+        }
+    }
+
+    @Test
+    fun aTruncatedBodyKeepsTheCookieFromItsHeaders() {
+        ControlledTls.server().use { server ->
+            server.start()
+            server.enqueue(
+                MockResponse()
+                    .setHeader("Set-Cookie", "s=1; Path=/")
+                    .setBody(Buffer().write(ByteArray(2 * 1024)))
+                    .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),
+            )
+            val jar = RecordingCookieJar()
+            val probe = exchangeProbe(sessions, followRedirects = false, cookieJar = jar)
+            assertThrows(IOException::class.java) {
+                runExchange(publicRead(server.port, "/truncated-cookie"), sessions, probe)
+            }
+            assertTrue(
+                "a Set-Cookie header received with the response must be stored",
+                jar.saved.any { it.name == "s" && it.value == "1" },
+            )
+            assertOldClientHops(
+                probe,
+                nativeHops = emptyList(),
+                fallbackHops = listOf("GET /truncated-cookie"),
+            )
         }
     }
 

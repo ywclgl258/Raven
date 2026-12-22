@@ -72,6 +72,24 @@ Rust 的信任根在进程内只初始化一次，因此桌面回归里所有受
 
 原生归因变化：`followedRedirectKeepsEveryHopOnTheNativePath` 与 `redirectedHopReevaluatesTheRouteForTheNewHost` 的 op 811 计数均为 2（两跳都由原生读发出），桌面回归 `ran=151 failed=0`。
 
+## 本轮实现（P3 增量段：后台原生读与增量流式交付）
+
+| 改动 | 文件 | 说明 |
+|---|---|---|
+| 流句柄与事件编码 | `rust/raven-parsers/src/network/https.rs` | `openV1`/`nextV1`/`closeV1` 取代一次性 `readV1`；响应头、≤64KB 正文块、完成与失败按事件下发，队列深度 4 形成背压 |
+| 后台读取与取消 | 同上 | 读取在 Rust 运行时线程进行；`closeV1` 中止后台任务；请求包带上跨跳共享的剩余调用超时，原生在响应头与每个正文块前判定预算 |
+| 流式响应体 | `core/network/.../PublicHttpTransport.kt` | `NativePublicBody` 按需拉取正文块，`contentLength` 返回 -1，长度上限仍由原生执行、Kotlin 侧兜底 |
+| 夹具 | `core/network/src/test/.../ControlledExchange.kt` | `PacedTlsServer`（半截正文 + 放行信号）、`RecordingCookieJar`（记录响应头 Cookie） |
+
+| 场景 | 服务端行为 | 期望与实际 |
+|---|---|---|
+| 增量交付 | 先发 `first-part`，等消费方取走再发 `second-part` | 消费方在放行前拿到第一块，整轮 <1.5s；旧实现下同一用例失败（见 `incremental-delivery-before.txt`） |
+| 停滞正文取消 | 发完首块后挂起 | `call.cancel()` 后读取线程 2s 内退出并抛 `InterruptedIOException`（op 812） |
+| 调用超时 | 同上，请求 `timeoutMs=800ms` | 到期即失败，不等服务端挂起（op 812） |
+| 截断正文与 Cookie | 声明 2048 只发 1024 后断开，带 `Set-Cookie` | 正文失败（op 815），响应头 Cookie 仍入库 |
+
+原生归因变化：`ran=177 skipped=0 ignored=0 failed=0`；op 811 成功 41 次、失败 9 次，op 812/813/814/815 分别失败 2/1/2/4 次，与迁移前的分类一致。
+
 ## 复现命令
 
 ```powershell

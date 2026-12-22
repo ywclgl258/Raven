@@ -3,8 +3,8 @@
 //! here: each next hop must go through the host's origin and cookie guards.
 use crate::{put_text, wire::Reader};
 use jni::{
-    objects::{JByteArray, JClass, JObject, JValue},
-    sys::jbyteArray,
+    objects::{JByteArray, JClass, JObject},
+    sys::{jbyteArray, jint, jlong},
     JNIEnv,
 };
 use reqwest::{
@@ -12,18 +12,26 @@ use reqwest::{
     Certificate, Client, Method, Url, Version,
 };
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     net::{IpAddr, SocketAddr},
     panic::{catch_unwind, AssertUnwindSafe},
     ptr::null_mut,
     sync::atomic::{AtomicU64, Ordering},
-    sync::{Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
-use tokio::runtime::{Builder, Runtime};
+use tokio::{
+    runtime::{Builder, Runtime},
+    sync::mpsc,
+    task::JoinHandle,
+};
 
 const MAX_PACKET: usize = 256 * 1024;
 const MAX_ROOTS: usize = 4 << 20;
+/// One delivered body block; the queue bounds how far the native read runs ahead.
+const DELIVERY_BLOCK: usize = 64 * 1024;
+const STREAM_QUEUE: usize = 4;
+const STREAM_WAIT_LIMIT_MS: u64 = 5_000;
 static RUNTIME: OnceLock<Result<Runtime, std::io::Error>> = OnceLock::new();
 static ROOTS: OnceLock<Vec<Certificate>> = OnceLock::new();
 static POOL: Mutex<VecDeque<(Route, Client)>> = Mutex::new(VecDeque::new());
@@ -63,6 +71,7 @@ struct Read {
     limit: usize,
     follow: bool,
     retry: bool,
+    total_ms: u64,
 }
 
 fn public_header(name: &str) -> bool {
@@ -145,6 +154,7 @@ fn parse(mut input: Reader<'_>) -> Option<Read> {
             .try_append(name, HeaderValue::from_str(input.text()?).ok()?)
             .ok()?;
     }
+    let total_ms = u64::try_from(input.int()?).ok()?;
     input.finish()?;
     // A route resolved before the last network change is stale: the host must resolve again.
     let newest = current_generation();
@@ -169,10 +179,11 @@ fn parse(mut input: Reader<'_>) -> Option<Read> {
         limit,
         follow,
         retry,
+        total_ms,
     })
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Failure {
     Timeout,
     Cancelled,
@@ -274,13 +285,6 @@ fn client_for(route: &Route, roots: &[Certificate]) -> Result<Client, Failure> {
     Ok(client)
 }
 
-struct Response {
-    code: u16,
-    h2: bool,
-    headers: Vec<u8>,
-    body: Vec<u8>,
-}
-
 async fn send(client: &Client, read: &Read) -> Result<reqwest::Response, Failure> {
     let stall = Duration::from_millis(read.read_ms);
     let request = client
@@ -321,11 +325,61 @@ where
     }
 }
 
-async fn exchange(client: Client, read: Read) -> Result<Response, Failure> {
+/// One response head together with the still-unread body stream.
+struct Opened {
+    code: u16,
+    h2: bool,
+    headers: Vec<u8>,
+    body: Option<Body>,
+}
+
+/// A decoded response body read chunk by chunk behind a per-chunk stall timeout.
+struct Body {
+    response: reqwest::Response,
+    stall: Duration,
+    limit: usize,
+    read: usize,
+}
+
+impl Body {
+    async fn next_chunk(
+        &mut self,
+        deadline: Option<std::time::Instant>,
+    ) -> Result<Option<Vec<u8>>, Failure> {
+        let mut stall = self.stall;
+        if let Some(deadline) = deadline {
+            let now = std::time::Instant::now();
+            if now >= deadline {
+                return Err(Failure::Cancelled);
+            }
+            stall = stall.min(deadline - now);
+        }
+        let chunk = tokio::time::timeout(stall, self.response.chunk())
+            .await
+            .map_err(|_| match deadline {
+                Some(deadline) if std::time::Instant::now() >= deadline => Failure::Cancelled,
+                _ => Failure::Timeout,
+            })?
+            .map_err(network_error)?;
+        match chunk {
+            Some(bytes) => {
+                if bytes.len() > self.limit - self.read {
+                    return Err(Failure::Limit);
+                }
+                self.read += bytes.len();
+                Ok(Some(bytes.to_vec()))
+            }
+            None => Ok(None),
+        }
+    }
+}
+
+/// Sends the request and parses the response head. A redirect or a HEAD response carries no body.
+async fn open_response(client: Client, read: Read) -> Result<Opened, Failure> {
     let head = read.method == Method::HEAD;
-    let stall = Duration::from_millis(read.read_ms);
-    let mut response = retry_loop(&read, |_| send(&client, &read)).await?;
+    let response = retry_loop(&read, |_| send(&client, &read)).await?;
     let code = response.status().as_u16();
+    let h2 = response.version() == Version::HTTP_2;
     let mut headers = Vec::new();
     for (key, value) in response.headers() {
         put_text(&mut headers, key.as_str());
@@ -335,54 +389,59 @@ async fn exchange(client: Client, read: Read) -> Result<Response, Failure> {
             return Err(Failure::Limit);
         }
     }
-    let mut body = Vec::new();
     let redirect = read.follow
         && matches!(code, 300..=303 | 307 | 308)
         && response.headers().contains_key("location");
-    if !head && !redirect && !matches!(code, 100..=199 | 204 | 205 | 304) {
+    let body = if head || redirect || matches!(code, 100..=199 | 204 | 205 | 304) {
+        None
+    } else {
         if response
             .content_length()
             .is_some_and(|size| size > read.limit as u64)
         {
             return Err(Failure::Limit);
         }
-        while let Some(chunk) = tokio::time::timeout(stall, response.chunk())
-            .await
-            .map_err(|_| Failure::Timeout)?
-            .map_err(network_error)?
-        {
-            if chunk.len() > read.limit - body.len() {
-                return Err(Failure::Limit);
-            }
-            body.extend_from_slice(&chunk);
-        }
-    }
-    Ok(Response {
+        Some(Body {
+            response,
+            stall: Duration::from_millis(read.read_ms),
+            limit: read.limit,
+            read: 0,
+        })
+    };
+    Ok(Opened {
         code,
-        h2: response.version() == Version::HTTP_2,
+        h2,
         headers,
         body,
     })
 }
 
-async fn cancellable<T>(
-    operation: impl std::future::Future<Output = Result<T, Failure>>,
-    mut cancelled: impl FnMut() -> bool,
-) -> Result<T, Failure> {
-    let mut operation = std::pin::pin!(operation);
-    loop {
-        if cancelled() {
-            return Err(Failure::Cancelled);
-        }
-        if let Ok(result) = tokio::time::timeout(Duration::from_millis(40), &mut operation).await {
-            return result;
-        }
-    }
+#[cfg(test)]
+struct Response {
+    code: u16,
+    headers: Vec<u8>,
+    body: Vec<u8>,
 }
 
-fn perform(env: &mut JNIEnv<'_>, bridge: &JObject<'_>, read: Read) -> Result<Response, Failure> {
-    let roots = load_roots(env, bridge).ok_or(Failure::Setup)?;
-    let runtime = RUNTIME
+/// Test-only collector over the same head/body path the streaming producer uses.
+#[cfg(test)]
+async fn exchange(client: Client, read: Read) -> Result<Response, Failure> {
+    let opened = open_response(client, read).await?;
+    let mut body = Vec::new();
+    if let Some(mut stream) = opened.body {
+        while let Some(chunk) = stream.next_chunk(None).await? {
+            body.extend_from_slice(&chunk);
+        }
+    }
+    Ok(Response {
+        code: opened.code,
+        headers: opened.headers,
+        body,
+    })
+}
+
+fn runtime() -> Result<&'static Runtime, Failure> {
+    RUNTIME
         .get_or_init(|| {
             Builder::new_multi_thread()
                 .worker_threads(2)
@@ -391,19 +450,246 @@ fn perform(env: &mut JNIEnv<'_>, bridge: &JObject<'_>, read: Read) -> Result<Res
                 .build()
         })
         .as_ref()
-        .map_err(|_| Failure::Setup)?;
-    // block_on polls the parent on this dispatcher thread. JNIEnv never crosses threads.
-    runtime.block_on(async {
-        let client = client_for(&read.route, roots)?;
-        cancellable(exchange(client, read), || {
-            !matches!(
-                env.call_method(bridge, "cancelled", "()Z", &[])
-                    .and_then(|v| v.z()),
-                Ok(false)
-            )
-        })
-        .await
+        .map_err(|_| Failure::Setup)
+}
+
+/// An event pulled from one native read stream. The tags match the Kotlin decoder.
+#[derive(Debug)]
+enum Event {
+    Pending,
+    Head {
+        code: u16,
+        h2: bool,
+        headers: Vec<u8>,
+    },
+    Chunk(Vec<u8>),
+    Done,
+    Failed(Failure),
+}
+
+impl Event {
+    fn terminal(&self) -> bool {
+        matches!(self, Event::Done | Event::Failed(_))
+    }
+}
+
+struct Stream {
+    events: Mutex<Option<mpsc::Receiver<Event>>>,
+    task: JoinHandle<()>,
+}
+
+static STREAMS: OnceLock<Mutex<HashMap<u64, Arc<Stream>>>> = OnceLock::new();
+static NEXT_STREAM_ID: AtomicU64 = AtomicU64::new(1);
+
+fn streams() -> &'static Mutex<HashMap<u64, Arc<Stream>>> {
+    STREAMS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Records the read outcome once. A stream aborted by its host is a cancelled read.
+struct Finish {
+    recorded: bool,
+}
+
+impl Finish {
+    fn new() -> Self {
+        Self { recorded: false }
+    }
+
+    fn record(mut self, result: Result<(), Failure>) {
+        self.recorded = true;
+        record_stream(result);
+    }
+}
+
+impl Drop for Finish {
+    fn drop(&mut self) {
+        if !self.recorded {
+            record_stream(Err(Failure::Cancelled));
+        }
+    }
+}
+
+fn record_stream(result: Result<(), Failure>) {
+    #[cfg(feature = "device-metrics")]
+    {
+        crate::device_metrics::record(811, result.is_ok());
+        if let Err(error) = result {
+            let category = match error {
+                Failure::Cancelled => 812,
+                Failure::Timeout => 813,
+                Failure::Limit => 814,
+                Failure::Network | Failure::Connect | Failure::Tls => 815,
+                Failure::Setup => 816,
+            };
+            crate::device_metrics::record(category, false);
+        }
+    }
+    #[cfg(not(feature = "device-metrics"))]
+    let _ = result;
+}
+
+fn blocks(chunk: &[u8]) -> impl Iterator<Item = &[u8]> {
+    chunk.chunks(DELIVERY_BLOCK)
+}
+
+async fn produce(client: Client, read: Read, tx: &mpsc::Sender<Event>) -> Result<(), Failure> {
+    // The host's call timeout covers the whole read, including the time spent consuming the body.
+    let total_ms = read.total_ms;
+    let read_ms = read.read_ms;
+    let deadline =
+        (total_ms > 0).then(|| std::time::Instant::now() + Duration::from_millis(total_ms));
+    // When the per-chunk read timeout is already the tighter bound, let it report Timeout.
+    let opened = if total_ms > 0 && total_ms < read_ms {
+        let remaining = deadline
+            .and_then(|deadline| deadline.checked_duration_since(std::time::Instant::now()))
+            .ok_or(Failure::Cancelled)?;
+        tokio::time::timeout(remaining, open_response(client, read))
+            .await
+            .map_err(|_| Failure::Cancelled)??
+    } else {
+        open_response(client, read).await?
+    };
+    if deadline.is_some_and(|deadline| std::time::Instant::now() >= deadline) {
+        return Err(Failure::Cancelled);
+    }
+    tx.send(Event::Head {
+        code: opened.code,
+        h2: opened.h2,
+        headers: opened.headers,
     })
+    .await
+    .map_err(|_| Failure::Cancelled)?;
+    if let Some(mut body) = opened.body {
+        while let Some(chunk) = body.next_chunk(deadline).await? {
+            for block in blocks(&chunk) {
+                if deadline.is_some_and(|deadline| std::time::Instant::now() >= deadline) {
+                    return Err(Failure::Cancelled);
+                }
+                tx.send(Event::Chunk(block.to_vec()))
+                    .await
+                    .map_err(|_| Failure::Cancelled)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn spawn_stream(
+    runtime: &Runtime,
+    read: Read,
+    roots: &'static [Certificate],
+    client: Option<Client>,
+) -> u64 {
+    let (tx, rx) = mpsc::channel::<Event>(STREAM_QUEUE);
+    let finish = Finish::new();
+    let task = runtime.spawn(async move {
+        let result = match client {
+            Some(client) => produce(client, read, &tx).await,
+            None => match client_for(&read.route, roots) {
+                Ok(client) => produce(client, read, &tx).await,
+                Err(failure) => Err(failure),
+            },
+        };
+        let terminal = match result {
+            Ok(()) => Event::Done,
+            Err(failure) => Event::Failed(failure),
+        };
+        let _ = tx.send(terminal).await;
+        finish.record(result);
+    });
+    let id = NEXT_STREAM_ID.fetch_add(1, Ordering::SeqCst);
+    streams()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(
+            id,
+            Arc::new(Stream {
+                events: Mutex::new(Some(rx)),
+                task,
+            }),
+        );
+    id
+}
+
+fn pull(stream: &Stream, wait_ms: u64) -> Event {
+    let Ok(runtime) = runtime() else {
+        return Event::Failed(Failure::Setup);
+    };
+    let mut guard = stream
+        .events
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(receiver) = guard.as_mut() else {
+        return Event::Failed(Failure::Cancelled);
+    };
+    match runtime.block_on(async {
+        tokio::time::timeout(Duration::from_millis(wait_ms), receiver.recv()).await
+    }) {
+        Err(_) => Event::Pending,
+        Ok(Some(event)) => event,
+        Ok(None) => {
+            *guard = None;
+            Event::Failed(Failure::Cancelled)
+        }
+    }
+}
+
+fn next_event(id: u64, wait_ms: u64) -> Option<Event> {
+    let stream = streams()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&id)
+        .cloned()?;
+    let event = pull(&stream, wait_ms);
+    if event.terminal() {
+        streams()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&id);
+    }
+    Some(event)
+}
+
+fn close_stream(id: u64) {
+    let removed = streams()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .remove(&id);
+    if let Some(stream) = removed {
+        stream.task.abort();
+    }
+}
+
+fn encode_event(event: &Event) -> Vec<u8> {
+    match event {
+        Event::Pending => vec![0],
+        Event::Head { code, h2, headers } => {
+            let mut out = Vec::with_capacity(6 + headers.len());
+            out.push(1);
+            out.extend_from_slice(&i32::from(*code).to_be_bytes());
+            out.push(u8::from(*h2));
+            out.extend_from_slice(headers);
+            out
+        }
+        Event::Chunk(bytes) => {
+            let mut out = Vec::with_capacity(1 + bytes.len());
+            out.push(2);
+            out.extend_from_slice(bytes);
+            out
+        }
+        Event::Done => vec![3],
+        Event::Failed(failure) => {
+            let code = match failure {
+                Failure::Timeout => 0,
+                Failure::Cancelled => 1,
+                Failure::Limit => 2,
+                Failure::Network | Failure::Connect => 3,
+                Failure::Tls => 4,
+                Failure::Setup => 5,
+            };
+            vec![4, code]
+        }
+    }
 }
 
 #[no_mangle]
@@ -417,68 +703,7 @@ pub extern "system" fn Java_com_raven_app_core_network_NativePublicHttp_evictV1(
     evict_older_generations();
 }
 
-#[no_mangle]
-pub extern "system" fn Java_com_raven_app_core_network_NativePublicHttp_readV1(
-    mut env: JNIEnv<'_>,
-    bridge: JObject<'_>,
-    packet: JByteArray<'_>,
-) -> jbyteArray {
-    // A null without an exception means ineligible BEFORE dispatch. Every failure
-    // after dispatch throws so a failed read cannot be silently issued twice.
-    let result = catch_unwind(AssertUnwindSafe(|| -> Result<_, Failure> {
-        if bridge.is_null() || packet.is_null() || env.exception_check().unwrap_or(true) {
-            return Err(Failure::Setup);
-        }
-        let length = env.get_array_length(&packet).map_err(|_| Failure::Setup)?;
-        if !(1..=MAX_PACKET as i32).contains(&length) {
-            return Ok(null_mut());
-        }
-        let bytes = env
-            .convert_byte_array(&packet)
-            .map_err(|_| Failure::Setup)?;
-        let Some(read) = parse(Reader(&bytes)) else {
-            return Ok(null_mut());
-        };
-        let response = perform(&mut env, &bridge, read);
-        #[cfg(feature = "device-metrics")]
-        {
-            crate::device_metrics::record(811, response.is_ok());
-            if let Err(error) = &response {
-                let category = match error {
-                    Failure::Cancelled => 812,
-                    Failure::Timeout => 813,
-                    Failure::Limit => 814,
-                    Failure::Network | Failure::Connect | Failure::Tls => 815,
-                    Failure::Setup => 816,
-                };
-                crate::device_metrics::record(category, false);
-            }
-        }
-        let response = response?;
-        let headers = env
-            .byte_array_from_slice(&response.headers)
-            .map_err(|_| Failure::Setup)?;
-        env.call_method(
-            &bridge,
-            "received",
-            "(IZ[B)V",
-            &[
-                JValue::Int(response.code.into()),
-                JValue::Bool(response.h2.into()),
-                JValue::Object(&headers),
-            ],
-        )
-        .map_err(|_| Failure::Setup)?;
-        Ok(env
-            .byte_array_from_slice(&response.body)
-            .map_err(|_| Failure::Setup)?
-            .into_raw())
-    }));
-    let error = match result {
-        Ok(Ok(bytes)) => return bytes,
-        Ok(Err(error)) => error,
-        Err(_) => Failure::Setup,
-    };
+fn throw_failure(env: &mut JNIEnv<'_>, error: Failure) {
     if matches!(env.exception_check(), Ok(false)) {
         let (class, message) = match error {
             Failure::Timeout => ("java/net/SocketTimeoutException", "HTTPS read timeout"),
@@ -495,7 +720,85 @@ pub extern "system" fn Java_com_raven_app_core_network_NativePublicHttp_readV1(
         };
         let _ = env.throw_new(class, message);
     }
-    null_mut()
+}
+
+/// Opens one native read stream and returns its handle. Zero means ineligible before dispatch.
+#[no_mangle]
+pub extern "system" fn Java_com_raven_app_core_network_NativePublicHttp_openV1(
+    mut env: JNIEnv<'_>,
+    bridge: JObject<'_>,
+    packet: JByteArray<'_>,
+) -> jlong {
+    let result = catch_unwind(AssertUnwindSafe(|| -> Result<Option<u64>, Failure> {
+        if bridge.is_null() || packet.is_null() || env.exception_check().unwrap_or(true) {
+            return Err(Failure::Setup);
+        }
+        let length = env.get_array_length(&packet).map_err(|_| Failure::Setup)?;
+        if !(1..=MAX_PACKET as i32).contains(&length) {
+            return Ok(None);
+        }
+        let bytes = env
+            .convert_byte_array(&packet)
+            .map_err(|_| Failure::Setup)?;
+        let Some(read) = parse(Reader(&bytes)) else {
+            return Ok(None);
+        };
+        let roots = load_roots(&mut env, &bridge).ok_or(Failure::Setup)?;
+        let runtime = runtime()?;
+        Ok(Some(spawn_stream(runtime, read, roots, None)))
+    }));
+    match result {
+        Ok(Ok(Some(id))) => id as jlong,
+        Ok(Ok(None)) => 0,
+        Ok(Err(error)) => {
+            throw_failure(&mut env, error);
+            0
+        }
+        Err(_) => {
+            throw_failure(&mut env, Failure::Setup);
+            0
+        }
+    }
+}
+
+/// Pulls the next stream event. A null without an exception means the handle is closed.
+#[no_mangle]
+pub extern "system" fn Java_com_raven_app_core_network_NativePublicHttp_nextV1(
+    env: JNIEnv<'_>,
+    _bridge: JObject<'_>,
+    handle: jlong,
+    wait_ms: jint,
+) -> jbyteArray {
+    let encoded = catch_unwind(AssertUnwindSafe(|| -> Option<Vec<u8>> {
+        if handle <= 0 {
+            return None;
+        }
+        let wait = u64::try_from(wait_ms)
+            .unwrap_or(0)
+            .min(STREAM_WAIT_LIMIT_MS);
+        let event = next_event(handle as u64, wait)?;
+        Some(encode_event(&event))
+    }))
+    .ok()
+    .flatten();
+    let Some(encoded) = encoded else {
+        return null_mut();
+    };
+    env.byte_array_from_slice(&encoded)
+        .map(|array| array.into_raw())
+        .unwrap_or(null_mut())
+}
+
+/// Releases a stream handle and aborts its background read.
+#[no_mangle]
+pub extern "system" fn Java_com_raven_app_core_network_NativePublicHttp_closeV1(
+    _env: JNIEnv<'_>,
+    _bridge: JObject<'_>,
+    handle: jlong,
+) {
+    if handle > 0 {
+        close_stream(handle as u64);
+    }
 }
 
 #[cfg(test)]
@@ -518,6 +821,7 @@ mod tests {
         put_int(&mut buf, 1);
         put_text(&mut buf, header);
         put_text(&mut buf, "public");
+        put_int(&mut buf, 0);
         buf
     }
 
@@ -535,6 +839,7 @@ mod tests {
         put_int(&mut buf, 1);
         put_text(&mut buf, header);
         put_text(&mut buf, "public");
+        put_int(&mut buf, 0);
         buf
     }
 
@@ -659,6 +964,7 @@ mod tests {
         put_text(&mut data, &endpoint.to_string());
         put_int(&mut data, 0);
         put_int(&mut data, 0);
+        put_int(&mut data, 0);
         let read = parse(Reader(&data)).unwrap();
         let runtime = Builder::new_current_thread().enable_all().build().unwrap();
         runtime.block_on(async {
@@ -671,23 +977,278 @@ mod tests {
         remote.join().unwrap();
     }
 
+    fn stream_read(server: std::net::SocketAddr, limit: usize, follow: bool) -> Read {
+        Read {
+            method: Method::GET,
+            url: Url::parse(&format!("http://{server}/")).unwrap(),
+            headers: HeaderMap::new(),
+            route: Route {
+                host: "example.org".to_owned(),
+                proxy: None,
+                addresses: vec![server],
+                connect_ms: 1000,
+                generation: current_generation(),
+            },
+            read_ms: 1500,
+            limit,
+            follow,
+            retry: false,
+            total_ms: 0,
+        }
+    }
+
+    fn plain_client() -> Client {
+        Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap()
+    }
+
+    fn read_head(socket: &mut std::net::TcpStream) {
+        let mut head = Vec::new();
+        let mut byte = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            match socket.read(&mut byte) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => head.push(byte[0]),
+            }
+        }
+    }
+
     #[test]
-    fn cancels_pending_reads_without_restarting_the_operation() {
-        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
-        let mut calls = 0;
-        let mut polls = 0;
-        let result: Result<(), Failure> = runtime.block_on(cancellable(
-            async {
-                calls += 1;
-                std::future::pending().await
-            },
-            || {
-                polls += 1;
-                polls > 1
-            },
+    fn a_stream_delivers_the_first_block_before_the_server_finishes() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let worker = std::thread::spawn(move || {
+            let (mut socket, _) = server.accept().unwrap();
+            read_head(&mut socket);
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\nfirst-")
+                .unwrap();
+            socket.flush().unwrap();
+            release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            socket.write_all(b"second").unwrap();
+            socket.flush().unwrap();
+        });
+        let read = stream_read(address, 1024, false);
+        let id = spawn_stream(runtime().unwrap(), read, &[], Some(plain_client()));
+        let head = next_event(id, 2_000).unwrap();
+        assert!(matches!(head, Event::Head { code: 200, .. }));
+        let first = next_event(id, 2_000).unwrap();
+        assert!(matches!(&first, Event::Chunk(bytes) if bytes == b"first-"));
+        release_tx.send(()).unwrap();
+        let mut body = Vec::new();
+        loop {
+            match next_event(id, 2_000).unwrap() {
+                Event::Chunk(bytes) => body.extend_from_slice(&bytes),
+                Event::Done => break,
+                other => panic!("unexpected event: {other:?}"),
+            }
+        }
+        assert_eq!(b"second", &body[..]);
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn large_reads_are_delivered_in_bounded_blocks() {
+        let chunk = vec![9u8; DELIVERY_BLOCK * 2 + 5];
+        let sizes = blocks(&chunk).map(<[u8]>::len).collect::<Vec<_>>();
+        assert_eq!(vec![DELIVERY_BLOCK, DELIVERY_BLOCK, 5], sizes);
+    }
+
+    #[test]
+    fn a_stream_stops_at_its_limit_before_the_head_or_mid_body() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap();
+        let worker = std::thread::spawn(move || {
+            let (mut socket, _) = server.accept().unwrap();
+            read_head(&mut socket);
+            let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n");
+            let _ = socket.write_all(&[1u8; 32]);
+        });
+        let read = stream_read(address, 8, false);
+        let id = spawn_stream(runtime().unwrap(), read, &[], Some(plain_client()));
+        assert!(matches!(
+            next_event(id, 2_000).unwrap(),
+            Event::Failed(Failure::Limit)
         ));
-        assert_eq!(result, Err(Failure::Cancelled));
-        assert_eq!(calls, 1);
+        worker.join().unwrap();
+
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap();
+        let worker = std::thread::spawn(move || {
+            let (mut socket, _) = server.accept().unwrap();
+            read_head(&mut socket);
+            let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n");
+            let chunk = vec![3u8; 24 * 1024];
+            let size = format!("{:x}\r\n", chunk.len());
+            for _ in 0..16 {
+                if socket.write_all(size.as_bytes()).is_err()
+                    || socket.write_all(&chunk).is_err()
+                    || socket.write_all(b"\r\n").is_err()
+                {
+                    break;
+                }
+            }
+            let _ = socket.write_all(b"0\r\n\r\n");
+        });
+        let read = stream_read(address, 64 * 1024, false);
+        let id = spawn_stream(runtime().unwrap(), read, &[], Some(plain_client()));
+        assert!(matches!(
+            next_event(id, 2_000).unwrap(),
+            Event::Head { code: 200, .. }
+        ));
+        let mut total = 0usize;
+        loop {
+            match next_event(id, 2_000).unwrap() {
+                Event::Chunk(bytes) => {
+                    assert!(bytes.len() <= DELIVERY_BLOCK);
+                    total += bytes.len();
+                }
+                Event::Failed(Failure::Limit) => break,
+                other => panic!("unexpected event: {other:?}"),
+            }
+        }
+        assert!(total <= 64 * 1024);
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn closing_a_stream_aborts_a_stalled_read() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let worker = std::thread::spawn(move || {
+            let (mut socket, _) = server.accept().unwrap();
+            read_head(&mut socket);
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nfirst")
+                .unwrap();
+            socket.flush().unwrap();
+            let _ = release_rx.recv_timeout(Duration::from_secs(5));
+            let _ = socket.write_all(b"-rest");
+        });
+        let read = stream_read(address, 1024, false);
+        let id = spawn_stream(runtime().unwrap(), read, &[], Some(plain_client()));
+        assert!(matches!(
+            next_event(id, 2_000).unwrap(),
+            Event::Head { code: 200, .. }
+        ));
+        assert!(matches!(
+            next_event(id, 2_000).unwrap(),
+            Event::Chunk(bytes) if bytes == b"first"
+        ));
+        let started = std::time::Instant::now();
+        close_stream(id);
+        assert!(next_event(id, 100).is_none());
+        assert!(started.elapsed() < Duration::from_secs(1));
+        close_stream(id);
+        release_tx.send(()).unwrap();
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn a_stream_stops_at_its_total_time_budget() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let worker = std::thread::spawn(move || {
+            let (mut socket, _) = server.accept().unwrap();
+            read_head(&mut socket);
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nfirst")
+                .unwrap();
+            socket.flush().unwrap();
+            let _ = release_rx.recv_timeout(Duration::from_secs(5));
+        });
+        let mut read = stream_read(address, 1024, false);
+        read.read_ms = 5_000;
+        read.total_ms = 500;
+        let started = std::time::Instant::now();
+        let id = spawn_stream(runtime().unwrap(), read, &[], Some(plain_client()));
+        assert!(matches!(
+            next_event(id, 2_000).unwrap(),
+            Event::Head { code: 200, .. }
+        ));
+        loop {
+            match next_event(id, 2_000).unwrap() {
+                Event::Chunk(bytes) => assert_eq!(b"first", &bytes[..]),
+                Event::Failed(Failure::Cancelled) => break,
+                other => panic!("unexpected event: {other:?}"),
+            }
+        }
+        assert!(started.elapsed() < Duration::from_secs(3));
+        release_tx.send(()).unwrap();
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn a_redirect_head_is_delivered_without_a_body_stream() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap();
+        let worker = std::thread::spawn(move || {
+            let (mut socket, _) = server.accept().unwrap();
+            read_head(&mut socket);
+            socket
+                .write_all(b"HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 5\r\n\r\n")
+                .unwrap();
+        });
+        let read = stream_read(address, 1024, true);
+        let id = spawn_stream(runtime().unwrap(), read, &[], Some(plain_client()));
+        assert!(matches!(
+            next_event(id, 2_000).unwrap(),
+            Event::Head { code: 302, .. }
+        ));
+        assert!(matches!(next_event(id, 2_000).unwrap(), Event::Done));
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn a_truncated_stream_reports_a_network_failure_after_delivered_blocks() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap();
+        let worker = std::thread::spawn(move || {
+            let (mut socket, _) = server.accept().unwrap();
+            read_head(&mut socket);
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nfour")
+                .unwrap();
+        });
+        let read = stream_read(address, 1024, false);
+        let id = spawn_stream(runtime().unwrap(), read, &[], Some(plain_client()));
+        assert!(matches!(
+            next_event(id, 2_000).unwrap(),
+            Event::Head { code: 200, .. }
+        ));
+        let mut body = Vec::new();
+        loop {
+            match next_event(id, 2_000).unwrap() {
+                Event::Chunk(bytes) => body.extend_from_slice(&bytes),
+                Event::Failed(Failure::Network) => break,
+                other => panic!("unexpected event: {other:?}"),
+            }
+        }
+        assert_eq!(b"four", &body[..]);
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn stream_events_encode_their_kind_and_failure_category() {
+        assert_eq!(vec![0u8], encode_event(&Event::Pending));
+        assert_eq!(vec![3u8], encode_event(&Event::Done));
+        assert_eq!(
+            vec![1u8, 0, 0, 0, 204, 1, 7],
+            encode_event(&Event::Head {
+                code: 204,
+                h2: true,
+                headers: vec![7],
+            })
+        );
+        assert_eq!(vec![2u8, 9, 8], encode_event(&Event::Chunk(vec![9, 8])));
+        assert_eq!(vec![4u8, 2], encode_event(&Event::Failed(Failure::Limit)));
+        assert_eq!(vec![4u8, 4], encode_event(&Event::Failed(Failure::Tls)));
     }
 
     #[test]

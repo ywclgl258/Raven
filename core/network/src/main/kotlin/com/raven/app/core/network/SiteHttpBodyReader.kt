@@ -1,7 +1,6 @@
 package com.raven.app.core.network
 
 import com.raven.app.core.common.ResponseStreams
-import com.raven.app.core.common.ResponseLimitExceeded
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
 import okhttp3.ResponseBody
@@ -24,12 +23,11 @@ private fun readBodyBounded(
     maxBytes: Long,
     isCancelled: () -> Boolean,
 ): ByteArray {
-    val length = body.contentLength()
-    if (body is PublicResponseBody) {
+    if (body is NativePublicBody) {
         if (isCancelled()) throw CancellationException("Request cancelled after HTTPS read")
-        if (length > maxBytes) throw ResponseLimitExceeded("HTTPS response exceeds configured limit")
-        return body.payload
+        return body.readBounded(maxBytes, isCancelled)
     }
+    val length = body.contentLength()
     return body.byteStream().use { stream ->
         ResponseStreams.readHttpBody(stream, length, maxBytes) {
             if (isCancelled()) throw CancellationException("Request cancelled during body read")

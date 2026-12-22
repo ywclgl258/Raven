@@ -1,0 +1,15 @@
+# 增量交付切片：旧原生实现下的失败依据（2026-12-21）
+
+迁移前运行：
+
+    .\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
+
+三个新增用例在旧实现下全部失败，证明旧的 readV1 一次性把正文读进内存、调用线程阻塞到正文结束，
+消费方在拿到响应对象之前无法取到第一块数据。完整日志见构建产物 build/stream-notes/old-native-regression.txt。
+
+> Task :core:network:nativeRegression
+Test failed aStalledStreamBodyStopsPromptlyWhenTheCallIsCancelled(com.raven.app.core.network.NativeSiteExchangeTest) SocketTimeoutException
+Test failed aStreamedBodyDeliversItsFirstChunkBeforeTheServerFinishes(com.raven.app.core.network.NativeSiteExchangeTest) AssertionError
+Test failed aTruncatedBodyKeepsTheCookieFromItsHeaders(com.raven.app.core.network.NativeSiteExchangeTest) AssertionError
+Exception in thread "main" java.lang.AssertionError: ran=176 skipped=0 ignored=0 failed=3
+> Task :core:network:nativeRegression FAILED

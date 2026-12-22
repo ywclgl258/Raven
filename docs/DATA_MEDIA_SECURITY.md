@@ -231,7 +231,7 @@ Rust 原生 HTTPS 只承接「匿名、无凭据、无 Range、不可缓存」�
 
 | 业务流 | 客户端 | 执行引擎 | 状态 |
 | :--- | :--- | :--- | :--- |
-| 站点页面读（kind=PAGE） | `pageClient` | Rust `readV1`（匿名、无凭据、无 Range、不可缓存时） | 已迁 |
+| 站点页面读（kind=PAGE） | `pageClient` | Rust 流式读（`openV1`/`nextV1`/`closeV1`，匿名、无凭据、无 Range、不可缓存时） | 已迁 |
 | 站点接口读（kind=API） | `apiClient` | 同上 | 已迁 |
 | 跳转后的后续跳 | 同上 | Rust 逐跳重新判定系统代理与 DNS | 已迁 |
 | 站点镜像连通探测 | `probeClient` | OkHttp（探测请求不带站点标记，不进入原生读） | 未迁 |
@@ -251,6 +251,9 @@ Rust 原生 HTTPS 只承接「匿名、无凭据、无 Range、不可缓存」�
 - 原生连接池按网络代次隔离：网络或代理变更时 `NetworkMonitor.invalidateRoute()` 调用 `NativePublicHttp.evictIdle()`，Rust 侧推进代次并丢弃旧代次客户端，下一次读取重建 TLS 会话与 DNS 结果。
 - 原生读自行完成 TLS、代理 CONNECT、gzip 解压、读超时与长度上限；宿主不再二次解压。
 - 原生读的重试与 OkHttp 对齐：只有连接阶段失败（尚未收到响应头）且请求允许重试、并且走直连路由时才重试一次；已经开始传输正文的读取、代理隧道失败都不重放。
+- 原生读改为后台任务增量交付：`openV1` 在当前调用线程完成请求校验与信任根加载后，把整次读取交给 Rust 运行时线程；响应头与正文块经有界队列（4 个事件）由 `nextV1(handle, waitMs)` 按需拉取，单个正文块不超过 64KB。读取结束、失败、调用方关闭或请求取消时，`closeV1` 移除句柄并中止后台任务；宿主每 50ms 轮询一次取消标记，覆盖 OkHttp 调用取消与上层协程取消。
+- 请求级超时跨跳共享：请求包携带本跳剩余的调用超时，原生在响应头与每个正文块投递前判定该预算，因此停滞的正文不会越过请求超时；读超时仍然单独生效并保留「超时」分类。流式正文不把整包字节一次性放在原生内存里，`ResponseBody.contentLength()` 返回 `-1`，长度上限仍由 Rust 在读取过程中执行，Kotlin 侧再按同一上限兜底。
+- 响应头到达即保存站点 Cookie（与 OkHttp 的 `BridgeInterceptor` 一致）；即使正文随后截断失败，响应头里的 `Set-Cookie` 也已经落库。页面读取的消费方仍通过 `NativePublicBody.readBounded` 在 Kotlin 侧收集为 `ByteArray`（保持 `SiteHttpResponse` 契约，并避免再经 JNI 走一遍 Rust 整包读取），真正边读边消费的媒体与下载链路留给后续阶段。
 
 ### 2.2 DNS、代理与网络路由感知
 

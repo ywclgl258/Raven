@@ -1,21 +1,29 @@
 package com.raven.app.core.network
 
 import java.io.IOException
+import okhttp3.MediaType
+import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.BufferedSource
 import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class SiteHttpBodyReaderTest {
 
     @Test
-    fun nativeBytesAreReusedOnlyWithinTheRequestedLimit() {
-        val payload = "hello".encodeToByteArray()
-        val body = PublicResponseBody(payload, null)
-        assertSame(payload, readBoundedBytes(body, 5))
-        assertThrows(IOException::class.java) { readBoundedBytes(body, 4) }
-        assertArrayEquals(payload, body.bytes())
+    fun unknownLengthBodiesAreReadWithinTheLimit() {
+        val payload = "hello-world".encodeToByteArray()
+        val body = object : ResponseBody() {
+            override fun contentType(): MediaType? = null
+            override fun contentLength(): Long = -1L
+            override fun source(): BufferedSource = Buffer().write(payload)
+        }
+        assertArrayEquals(payload, readBoundedBytes(body, payload.size.toLong()))
+        assertThrows(IOException::class.java) {
+            readBoundedBytes("hello-world".toResponseBody(), payload.size.toLong() - 1)
+        }
     }
 
     @Test

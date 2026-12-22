@@ -7,6 +7,8 @@
 | 文件 | 内容 |
 | :--- | :--- |
 | [controlled-server-scenarios.md](controlled-server-scenarios.md) | 受控服务端场景矩阵：跳转、跨主机跳转、跳转安全、延迟首字节、半截正文、重置连接、Range、缓存协商、流式上限、解压上限、代理路由与代理变更、证书校验、连接复用与代次、并发读取、未迁种类捕获 |
+| [incremental-delivery.md](incremental-delivery.md) | 增量流式交付：后台原生读 + 宿主按需拉取的线格式、取消与调用超时预算、迁移前后判定 |
+| [incremental-delivery-before.txt](incremental-delivery-before.txt) | 迁移前旧实现的失败依据（`ran=176 failed=3`） |
 | [read-interruption-classification.md](read-interruption-classification.md) | 读取中断的分类规则与确定性故障注入；保留 P0 两次历史中断为「证据不足」 |
 | [native-regression-network.txt](native-regression-network.txt) | 桌面原生回归的完整输出与逐用例归因（op 811/813/814/815 等） |
 | [device-transport-controlled-run1.txt](device-transport-controlled-run1.txt) / [run2](device-transport-controlled-run2.txt) | 平板：传输受控场景（设备在线时采集） |
@@ -21,6 +23,7 @@
 - 解压、读超时、长度上限：解压后的正文同样受上限约束；超限时立刻停止，正文不会整份进入内存。
 - 重试：仅连接级失败且允许重试时重试一次；已开始正文的读取与代理隧道失败都不重放。
 - 缓存协商：条件请求由原生承接并原样返回验证头；可缓存的读仍归 OkHttp 缓存，原生不介入。
+- 增量流式交付：原生读在后台线程分块下发，宿主按需拉取；响应头到达即可交出第一块正文，取消、调用超时与长度上限都在读取过程中判定。
 
 ## 仍未迁到原生（保持旧客户端，按计划归 P5/P6/P7）
 
@@ -45,5 +48,5 @@ adb -s <设备> install -r -t app/build/outputs/apk/androidTest/debug/app-debug-
 
 ## 未做与原因
 
-- 「消费方边读边拿」的增量交付需要把原生读放到后台线程并处理跨线程 JNI attach，属于跨边界的架构改动；本轮只把网络层的流式与有界性质钉死（超限即停、正文不整份缓冲）。
+- 增量交付已完成（见 [incremental-delivery.md](incremental-delivery.md)）：原生读放到后台线程并通过流句柄按需拉取，不做跨线程 JNI attach。仍待推进的是媒体、封面与下载链路的零整包消费——它们要把流直接喂给播放器或落盘，属于下一段。
 - 账号写入与请求体迁移归 P6/P7；图片与封面迁移需要先解决图片解包钩子与跨域凭据守卫在原生跳上的等价性，缺少设备验证前不扩大原生覆盖范围。

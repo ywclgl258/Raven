@@ -1,5 +1,6 @@
 package com.raven.app.core.network
 
+import com.raven.app.core.common.ResponseLimitExceeded
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpRequest
@@ -8,11 +9,15 @@ import com.raven.app.core.sitespi.SiteSessionStore
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.net.InetSocketAddress
 import java.net.ProtocolException
 import java.net.Proxy
+import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.security.cert.CertificateEncodingException
+import javax.net.ssl.SSLException
+import kotlinx.coroutines.CancellationException
 import okhttp3.Call
 import okhttp3.Cookie
 import okhttp3.Headers
@@ -26,6 +31,9 @@ import okhttp3.Response
 import okhttp3.ResponseBody
 import okio.Buffer
 import okio.BufferedSource
+import okio.Source
+import okio.Timeout
+import okio.buffer
 
 /** Only the native request planner may opt a site read into this transport. */
 internal class NativePublicRead(val limit: Int)
@@ -58,6 +66,9 @@ internal class PublicHttpTransport(
         ) return chain.proceed(request)
 
         val call = chain.call()
+        // The request timeout covers the whole call, including every redirect hop and the body.
+        val timeoutMs = policy.timeoutMs?.takeIf { it > 0L }?.coerceAtMost(Int.MAX_VALUE.toLong())
+        val deadlineNanos = timeoutMs?.let { System.nanoTime() + it * 1_000_000L }
         var current = request
         var redirects = 0
         while (true) {
@@ -66,9 +77,14 @@ internal class PublicHttpTransport(
             if (vault.hasSession(site) || vault.getChallengeSession(site) != null) {
                 return chain.proceed(current)
             }
+            // Round up so an untouched budget keeps the exact timeout the caller configured.
+            val remainingMs = deadlineNanos?.let { (it - System.nanoTime() + 999_999L) / 1_000_000L }
+            if (remainingMs != null && remainingMs <= 0L) {
+                throw InterruptedIOException("HTTPS request cancelled")
+            }
             // Every hop re-reads the system proxy and DNS: a redirect can change the route.
-            val packet = packet(chain, current, policy, native) ?: return chain.proceed(current)
-            val response = NativePublicHttp(base, call).read(packet, current) ?: return chain.proceed(current)
+            val packet = packet(chain, current, policy, native, remainingMs ?: 0L) ?: return chain.proceed(current)
+            val response = NativePublicHttp(base, call).open(packet, current) ?: return chain.proceed(current)
             val cookies = Cookie.parseAll(current.url, response.headers)
             if (cookies.isNotEmpty()) chain.cookieJar.saveFromResponse(current.url, cookies)
             if (!policy.followRedirects || !response.isRedirect) return response
@@ -96,6 +112,7 @@ internal class PublicHttpTransport(
         request: Request,
         policy: SiteHttpRequest,
         native: NativePublicRead,
+        totalMs: Long,
     ): ByteArray? {
         // The generation is fixed before the addresses are resolved: a route change during the
         // lookup makes the snapshot stale and Rust rejects it instead of relabelling it.
@@ -128,6 +145,7 @@ internal class PublicHttpTransport(
             addresses.forEach { text(requireNotNull(it.hostAddress)) }
             int(request.headers.size)
             request.headers.forEach { (name, value) -> text(name); text(value) }
+            int(totalMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt())
         }
     }
 
@@ -142,31 +160,198 @@ internal fun Request.isPublicRead(): Boolean =
         url.username.isEmpty() && url.password.isEmpty() && header("Range") == null &&
         headers.none { (name, _) -> CrossHostCredentialGuardInterceptor.isCredentialHeader(name) }
 
-/** Rust already bounded and decoded these bytes. Avoid a second full Okio/JNI read. */
-internal class PublicResponseBody(val payload: ByteArray, private val type: MediaType?) : ResponseBody() {
-    private val buffered = lazy { Buffer().write(payload) }
+private const val EVENT_PENDING: Int = 0
+private const val EVENT_HEAD: Int = 1
+private const val EVENT_CHUNK: Int = 2
+private const val EVENT_DONE: Int = 3
+private const val EVENT_FAILED: Int = 4
+private const val STREAM_POLL_MS: Int = 50
+private const val FAILURE_TIMEOUT: Int = 0
+private const val FAILURE_CANCELLED: Int = 1
+private const val FAILURE_LIMIT: Int = 2
+private const val FAILURE_TRANSPORT: Int = 3
+private const val FAILURE_TLS: Int = 4
+private const val FAILURE_SETUP: Int = 5
+
+/** Maps one encoded native failure to the exception the native read has always thrown. */
+internal fun nativeFailure(code: Int): IOException = when (code) {
+    FAILURE_TIMEOUT -> SocketTimeoutException("HTTPS read timeout")
+    FAILURE_CANCELLED -> InterruptedIOException("HTTPS request cancelled")
+    FAILURE_LIMIT -> ResponseLimitExceeded("HTTPS response exceeds configured limit")
+    FAILURE_TLS -> SSLException("HTTPS TLS handshake failed")
+    FAILURE_TRANSPORT -> IOException("HTTPS transport failed")
+    else -> IOException("Cannot initialize HTTPS transport")
+}
+
+/**
+ * A streamed response body. Blocks are pulled from the Rust background read on demand, so the
+ * first bytes reach the consumer before the whole body has been read.
+ */
+internal class NativePublicBody(
+    private val exchange: NativePublicHttp,
+    private val handle: Long,
+    private val type: MediaType?,
+) : ResponseBody() {
+    private val stream = NativeStreamSource()
+    private val buffered = stream.buffer()
+
     override fun contentType(): MediaType? = type
-    override fun contentLength(): Long = payload.size.toLong()
-    override fun source(): BufferedSource = buffered.value
+
+    /** The decoded length is unknown; Rust enforces the configured limit while reading. */
+    override fun contentLength(): Long = -1L
+
+    override fun source(): BufferedSource = buffered
+
     override fun close() {
-        if (buffered.isInitialized()) buffered.value.close()
+        buffered.close()
+    }
+
+    /** Reads the body without routing streamed chunks back through the generic byte-array reader. */
+    fun readBounded(maxBytes: Long, isCancelled: () -> Boolean): ByteArray {
+        val out = ByteArrayOutputStream(if (maxBytes in 1L..64L * 1024L) maxBytes.toInt() else 8 * 1024)
+        val input = buffered.inputStream()
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            if (isCancelled()) throw CancellationException("Request cancelled during body read")
+            val count = input.read(buffer)
+            if (count < 0) return out.toByteArray()
+            if (count == 0) continue
+            if (count > maxBytes - out.size()) {
+                throw ResponseLimitExceeded("HTTPS response exceeds configured limit")
+            }
+            out.write(buffer, 0, count)
+        }
+    }
+
+    private inner class NativeStreamSource : Source {
+        private var pending: ByteArray? = null
+        private var offset = 0
+        private var closed = false
+        private var finished = false
+
+        override fun timeout(): Timeout = Timeout.NONE
+
+        override fun read(sink: Buffer, byteCount: Long): Long {
+            if (closed) throw IllegalStateException("closed")
+            require(byteCount >= 0L) { "byteCount < 0: " + byteCount }
+            if (byteCount == 0L) return 0L
+            while (true) {
+                val chunk = pending
+                if (chunk != null) {
+                    if (offset < chunk.size) {
+                        val take = minOf(byteCount, (chunk.size - offset).toLong()).toInt()
+                        sink.write(chunk, offset, take)
+                        offset += take
+                        if (offset == chunk.size) {
+                            pending = null
+                            offset = 0
+                        }
+                        return take.toLong()
+                    }
+                    pending = null
+                    offset = 0
+                }
+                if (finished) return -1L
+                val event = exchange.next(handle) ?: throw IOException("HTTPS stream closed")
+                when (event.firstOrNull()?.toInt() ?: -1) {
+                    EVENT_PENDING -> if (exchange.cancelled()) {
+                        finished = true
+                        exchange.close(handle)
+                        throw InterruptedIOException("HTTPS request cancelled")
+                    }
+                    EVENT_CHUNK -> {
+                        pending = event
+                        offset = 1
+                    }
+                    EVENT_DONE -> {
+                        finished = true
+                        return -1L
+                    }
+                    EVENT_FAILED -> {
+                        finished = true
+                        throw nativeFailure(event.getOrNull(1)?.toInt() ?: FAILURE_SETUP)
+                    }
+                    else -> throw IOException("Invalid HTTPS stream event")
+                }
+            }
+        }
+
+        override fun close() {
+            if (closed) return
+            closed = true
+            if (!finished) {
+                finished = true
+                exchange.close(handle)
+            }
+        }
     }
 }
 
-/** No JVM references survive readV1. A null can only be returned before opening a socket. */
+/** No JVM references survive a stream. Zero from openV1 means ineligible before dispatch. */
 internal class NativePublicHttp(private val client: OkHttpClient, private val call: Call) {
-    private external fun readV1(packet: ByteArray): ByteArray?
-    private val result = Response.Builder()
+    private external fun openV1(packet: ByteArray): Long
+    private external fun nextV1(handle: Long, waitMs: Int): ByteArray?
+    private external fun closeV1(handle: Long)
 
-    fun read(packet: ByteArray, request: Request): Response? {
-        val bytes = readV1(packet) ?: return null
-        val type = contentType?.toMediaTypeOrNull()
-        return result.request(request).message("").body(PublicResponseBody(bytes, type)).build()
+    fun open(packet: ByteArray, request: Request): Response? {
+        val handle = openV1(packet)
+        if (handle <= 0L) return null
+        var head: Response? = null
+        try {
+            while (head == null) {
+                val event = nextV1(handle, STREAM_POLL_MS) ?: throw IOException("HTTPS stream closed")
+                when (event.firstOrNull()?.toInt() ?: -1) {
+                    EVENT_PENDING -> if (call.isCanceled()) {
+                        throw InterruptedIOException("HTTPS request cancelled")
+                    }
+                    EVENT_HEAD -> head = build(handle, request, event)
+                    EVENT_DONE -> throw IOException("HTTPS read finished without a response")
+                    EVENT_FAILED -> throw nativeFailure(event.getOrNull(1)?.toInt() ?: FAILURE_SETUP)
+                    else -> throw IOException("Invalid HTTPS stream event")
+                }
+            }
+            return head
+        } catch (error: Throwable) {
+            if (head == null) closeV1(handle)
+            throw error
+        }
     }
 
-    private var contentType: String? = null
+    fun next(handle: Long): ByteArray? = nextV1(handle, STREAM_POLL_MS)
 
-    private fun cancelled() = call.isCanceled()
+    fun close(handle: Long) = closeV1(handle)
+
+    fun cancelled(): Boolean = call.isCanceled()
+
+    private fun build(handle: Long, request: Request, event: ByteArray): Response {
+        if (event.size < 6) throw IOException("Truncated response head")
+        val code = ByteBuffer.wrap(event, 1, 4).int
+        val headers = headers(event, 6)
+        val type = headers["Content-Type"]?.toMediaTypeOrNull()
+        return Response.Builder()
+            .request(request)
+            .protocol(if (event[5].toInt() != 0) Protocol.HTTP_2 else Protocol.HTTP_1_1)
+            .code(code)
+            .message("")
+            .headers(headers)
+            .body(NativePublicBody(this, handle, type))
+            .build()
+    }
+
+    private fun headers(packet: ByteArray, start: Int): Headers {
+        val buffer = ByteBuffer.wrap(packet, start, packet.size - start)
+        fun field(): String {
+            if (buffer.remaining() < Int.SIZE_BYTES) throw IOException("Truncated response headers")
+            val length = buffer.int
+            if (length !in 0..buffer.remaining()) throw IOException("Invalid response header length")
+            val text = String(packet, buffer.position(), length, Charsets.UTF_8)
+            buffer.position(buffer.position() + length)
+            return text
+        }
+        val headers = Headers.Builder()
+        while (buffer.hasRemaining()) headers.addUnsafeNonAscii(field(), field())
+        return headers.build()
+    }
 
     private fun trustAnchors(): ByteArray {
         val roots = client.x509TrustManager?.acceptedIssuers ?: throw IOException("Missing platform trust anchors")
@@ -183,23 +368,6 @@ internal class NativePublicHttp(private val client: OkHttpClient, private val ca
             throw IOException("Cannot load platform trust anchors", error)
         }
         return bytes.toByteArray()
-    }
-
-    private fun received(code: Int, h2: Boolean, packet: ByteArray) {
-        val buffer = ByteBuffer.wrap(packet)
-        fun field(): String {
-            if (buffer.remaining() < Int.SIZE_BYTES) throw IOException("Truncated response headers")
-            val length = buffer.int
-            if (length !in 0..buffer.remaining()) throw IOException("Invalid response header length")
-            val text = String(packet, buffer.position(), length, Charsets.UTF_8)
-            buffer.position(buffer.position() + length)
-            return text
-        }
-        val headers = Headers.Builder()
-        while (buffer.hasRemaining()) headers.addUnsafeNonAscii(field(), field())
-        val built = headers.build()
-        contentType = built["Content-Type"]
-        result.code(code).headers(built).protocol(if (h2) Protocol.HTTP_2 else Protocol.HTTP_1_1)
     }
 
     companion object {

@@ -23,8 +23,11 @@ import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
+import okhttp3.Cookie
+import okhttp3.CookieJar
 import okhttp3.Dns
 import okhttp3.Headers
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.tls.HandshakeCertificates
@@ -121,6 +124,7 @@ internal fun exchangeProbe(
     blockOldClient: Boolean = RustParsers.available,
     proxyProvider: () -> Proxy? = { null },
     dnsLookups: MutableList<String>? = null,
+    cookieJar: CookieJar = CookieJar.NO_COOKIES,
 ): ExchangeProbe {
     val dns = Ipv4FirstDns(
         Dns { host ->
@@ -142,6 +146,7 @@ internal fun exchangeProbe(
     }
     val base = OkHttpClient.Builder()
         .dns(dns)
+        .cookieJar(cookieJar)
         .proxySelector(selector)
         .sslSocketFactory(ControlledTls.client.sslSocketFactory(), ControlledTls.client.trustManager)
         .followRedirects(followRedirects)
@@ -431,6 +436,87 @@ internal class StreamingTlsServer(
         socket.close()
         worker.join(1_000L)
     }
+}
+
+/** TLS server that sends one response body in two parts and waits for the consumer to pull the first. */
+internal class PacedTlsServer : Closeable {
+    private val socket: SSLServerSocket = ControlledTls.serverSocket()
+    private val release = java.util.concurrent.CountDownLatch(1)
+    private val finished = java.util.concurrent.CountDownLatch(1)
+    private val secondWritten = AtomicBoolean(false)
+    private val releasedWhileWaiting = AtomicBoolean(false)
+    val serverErrors: MutableList<String> = CopyOnWriteArrayList()
+
+    val port: Int get() = socket.localPort
+
+    private val worker = Thread(Runnable { serve() }, "controlled-paced-tls").apply {
+        isDaemon = true
+        start()
+    }
+
+    private fun serve() {
+        val peer = try {
+            socket.accept() as SSLSocket
+        } catch (error: IOException) {
+            if (!socket.isClosed) serverErrors += error.javaClass.simpleName
+            null
+        } ?: return
+        try {
+            peer.soTimeout = 5_000
+            val input = peer.getInputStream()
+            val output = peer.getOutputStream()
+            val buffer = ByteArray(4096)
+            var head = ""
+            while (!head.contains("\r\n\r\n")) {
+                val read = input.read(buffer)
+                if (read < 0) return
+                head += String(buffer, 0, read, Charsets.UTF_8)
+            }
+            output.write(
+                ("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 21\r\n\r\n" +
+                    "first-part").toByteArray(),
+            )
+            output.flush()
+            releasedWhileWaiting.set(release.await(2_000L, TimeUnit.MILLISECONDS))
+            secondWritten.set(true)
+            output.write("second-part".toByteArray())
+            output.flush()
+        } catch (error: IOException) {
+            serverErrors += error.javaClass.simpleName
+        } finally {
+            try {
+                peer.close()
+            } catch (error: IOException) {
+                serverErrors += error.javaClass.simpleName
+            }
+            finished.countDown()
+        }
+    }
+
+    fun release() = release.countDown()
+
+    fun secondWritten(): Boolean = secondWritten.get()
+
+    fun releasedWhileWaiting(): Boolean = releasedWhileWaiting.get()
+
+    fun awaitFinished(timeoutMs: Long): Boolean = finished.await(timeoutMs, TimeUnit.MILLISECONDS)
+
+    override fun close() {
+        socket.close()
+        release.countDown()
+        worker.join(1_000L)
+    }
+}
+
+/** Records cookies saved by the transport without serving any on later requests. */
+internal class RecordingCookieJar : CookieJar {
+    val saved: MutableList<Cookie> = CopyOnWriteArrayList()
+
+    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        saved += cookies
+    }
+
+    override fun loadForRequest(url: HttpUrl): List<Cookie> = emptyList()
 }
 
 /** A loopback HTTP proxy that records CONNECT targets and relays the tunnel to the origin. */
