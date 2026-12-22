@@ -19,7 +19,7 @@
 | P2 | 插件独立更新与原生代码分发 | ✅ 已完成 |
 | P3 | Rust 实际联网 | 🔶 进行中，约完成三分之二 |
 | P4 | Rust 独占业务数据库与偏好设置 | ❌ 未开始 |
-| P5 | 五组站点插件逐能力收口 | ❌ 未开始 |
+| P5 | 五组站点插件逐能力收口 | 🔶 进行中（拷贝双站 `raw_response_to_complete_result` 桌面契约 17 项已落，其余未开始） |
 | P6 | 下载、文件与后台任务 | ❌ 未开始 |
 | P7 | 播放、阅读、投屏与媒体服务 | ❌ 未开始 |
 | P8 | 全仓剩余业务清零 | ❌ 未开始 |
@@ -67,7 +67,7 @@ IMAGE、MEDIA、Range、POST/写入、签名源、账号 epoch、隔离会话、
 | 1 | P3 设备侧复跑四项用例 | 平板离线 | 逐项 `OK (1 test)`，原始输出存入 `docs/superpowers/acceptance/P3/20261221/` |
 | 2 | 媒体/封面/下载零整包消费 | 依赖 1 | 流直接进播放器与落盘，中断后不产生半份文件 |
 | 3 | ~~P3 逐类传输归属核对表~~ **已完成 2026-12-22** | — | 16 类逐项判定，见 `docs/superpowers/acceptance/P3/20261222/transport-ownership-checklist.md` |
-| 4 | P5 站点逐能力收口（先拷贝双站） | 依赖 1–3 | 每站每能力有输入→输出断言，Kotlin 不再预切与补字段 |
+| 4 | P5 站点逐能力收口（先拷贝双站）— **进行中，2026-12-22 首刀** | 剩余能力与真机复跑依赖 1 | 已落：拷贝双站 `raw_response_to_complete_result` 桌面契约（comic 10 + novel 7，armed `setLegacyForbidden`），见 `docs/superpowers/acceptance/P5/20261222/copy-raw-response.md`；仍待其余能力、包编码改 Rust 直读、能力 CSV、真机 |
 | 5 | P4 数据库与偏好独占 | 风险最高 | 停用 Room 回调后查询/写入/订阅/重启一致，旧数据无损 |
 | 6 | P6/P7 下载与播放状态机 | 依赖 4、5 | 续传不拼出损坏文件；后台重启不重复起两份任务 |
 | 7 | P8 全仓清零 | 依赖 4–6 | 能力表中未归类项为零 |
@@ -89,7 +89,8 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
 ### 3.3 平板离线时先做什么
 
 第 3 项（逐类归属核对表）与第 10 项（`bridges.csv`）已在 2026-12-22 完成，见上表。
-平板仍离线时，下一步从第 4 项（P5 站点逐能力收口，先做拷贝双站）或第 2 项（媒体零整包消费）入手。
+第 4 项的拷贝双站首刀（`raw_response_to_complete_result` 桌面契约）已在 2026-12-22 落盘，见上表与 `docs/superpowers/acceptance/P5/20261222/copy-raw-response.md`。
+平板仍离线时，下一步从第 4 项剩余（拷贝双站其余能力、把 packet 预切改为 Rust 直读原始 JSON、逐站填能力 CSV）或第 2 项（媒体零整包消费）入手。
 
 ---
 
