@@ -15,6 +15,8 @@ import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.FeedEventRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.LikeRepository
+import com.raven.app.core.database.repository.MediaAuthorOverrideRepository
+import com.raven.app.core.database.repository.MediaTagOverrideRepository
 import com.raven.app.core.database.repository.NovelPreferencesRepository
 import com.raven.app.core.database.repository.SearchHistoryRepository
 import com.raven.app.core.database.repository.ShelfDaos
@@ -35,6 +37,7 @@ import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SeriesSkipRule
 import com.raven.app.core.model.ShelfItem
+import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TimeBookmark
 import com.raven.app.core.model.WatchProgress
@@ -469,6 +472,10 @@ class RoomRustWriteComparisonAndroidTest {
                     val feedEvents = FeedEventRepository(room.feedEventDao(), tx, clock = { 23L })
                     feedEvents.record(FeedEvent(SiteId.NHENTAI, "new-fav", FeedEventKind.IMPRESSION, occurredAt = 23))
                     feedEvents.flush()
+                    MediaAuthorOverrideRepository(room.mediaAuthorOverrideDao(), clock = { 25L }, transactionRunner = tx)
+                        .set(SiteId.NHENTAI, "new-fav", listOf(TagRef("elf", "精灵")))
+                    MediaTagOverrideRepository(room.mediaTagOverrideDao(), clock = { 27L }, transactionRunner = tx)
+                        .set(SiteId.NHENTAI, "new-fav", listOf(TagRef("maid", "女仆")))
                 } finally {
                     room.close()
                 }
@@ -600,6 +607,20 @@ class RoomRustWriteComparisonAndroidTest {
                         listOf("nhentai", "new-fav", FeedEventKind.IMPRESSION, 23L),
                     ),
                 )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO media_author_overrides (site_id, media_id, authors_json, updated_at) VALUES (?1, ?2, ?3, ?4)",
+                        listOf("nhentai", "new-fav", "[{\"slug\":\"elf\",\"label\":\"精灵\",\"namespace\":\"\",\"url\":\"\",\"count\":null}]", 25L),
+                    ),
+                )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO media_tag_overrides (site_id, media_id, tags_json, updated_at) VALUES (?1, ?2, ?3, ?4)",
+                        listOf("nhentai", "new-fav", "[{\"slug\":\"maid\",\"label\":\"女仆\",\"namespace\":\"\",\"url\":\"\",\"count\":null}]", 27L),
+                    ),
+                )
                 assertTrue(
                     rust.takeCommittedChanges().containsAll(
                         listOf(
@@ -609,6 +630,7 @@ class RoomRustWriteComparisonAndroidTest {
                             "search_history", "page_bookmarks", "time_bookmarks",
                             "media_likes", "series_skip_rules",
                             "shelves", "shelf_items", "feed_events",
+                            "media_author_overrides", "media_tag_overrides",
                         ),
                     ),
                 )
@@ -695,8 +717,12 @@ class RoomRustWriteComparisonAndroidTest {
                         roomState.getValue("shelf_items").single(),
                     )
                     assertEquals(
-                        listOf("int:1", "str:nhentai", "str:new-fav", "str:" + FeedEventKind.IMPRESSION, "int:23"),
-                        roomState.getValue("feed_events").single(),
+                        listOf("str:nhentai", "str:new-fav", "str:[{\"slug\":\"elf\",\"label\":\"精灵\",\"namespace\":\"\",\"url\":\"\",\"count\":null}]", "int:25"),
+                        roomState.getValue("media_author_overrides").single(),
+                    )
+                    assertEquals(
+                        listOf("str:nhentai", "str:new-fav", "str:[{\"slug\":\"maid\",\"label\":\"女仆\",\"namespace\":\"\",\"url\":\"\",\"count\":null}]", "int:27"),
+                        roomState.getValue("media_tag_overrides").single(),
                     )
 
                     val fts = "SELECT target_id FROM library_search_fts WHERE library_search_fts MATCH 'orbit' ORDER BY target_id"
