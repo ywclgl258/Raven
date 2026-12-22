@@ -23,6 +23,8 @@ import com.raven.app.core.database.repository.NovelAnnotationRepository
 import com.raven.app.core.database.repository.NovelPreferencesRepository
 import com.raven.app.core.database.repository.ReadingSessionRepository
 import com.raven.app.core.database.repository.SearchHistoryRepository
+import com.raven.app.core.database.repository.SubscriptionRepository
+import com.raven.app.core.database.repository.followSeries
 import com.raven.app.core.database.repository.ShelfDaos
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SeriesSkipRuleRepository
@@ -38,6 +40,7 @@ import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.FeedEvent
 import com.raven.app.core.model.FeedEventKind
 import com.raven.app.core.model.LikedMedia
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.NovelAnnotation
 import com.raven.app.core.model.PageBookmark
@@ -45,8 +48,10 @@ import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.StorageLocation
 import com.raven.app.core.model.SeriesSkipRule
+import com.raven.app.core.model.SeriesFollow
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.model.TagSubscription
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TimeBookmark
 import com.raven.app.core.model.WatchProgress
@@ -554,6 +559,42 @@ class RoomRustWriteComparisonAndroidTest {
                             subtitleOffsetMs = 250,
                         ),
                     )
+                    val subscriptions = SubscriptionRepository(
+                        room.tagSubscriptionDao(),
+                        room.savedSearchDao(),
+                        room.updateInboxDao(),
+                        tx,
+                        clock = { 63L },
+                        seriesFollowDao = room.seriesFollowDao(),
+                        inboxDismissedDao = room.inboxDismissedDao(),
+                    )
+                    subscriptions.subscribe(
+                        TagSubscription(
+                            siteId = SiteId.NHENTAI,
+                            slug = " elf ",
+                            label = "精灵",
+                            url = "https://example.invalid/tag",
+                            scope = SearchScope.TAG,
+                            createdAt = 61L,
+                        ),
+                    )
+                    subscriptions.followSeries(
+                        SeriesFollow(
+                            siteId = SiteId.NHENTAI,
+                            seriesId = "series-1",
+                            title = "Series Title",
+                            url = "https://example.invalid/series",
+                        ),
+                        listOf(
+                            MediaItem(
+                                siteId = SiteId.NHENTAI,
+                                id = "ch-1",
+                                url = "https://example.invalid/ch-1",
+                                kind = MediaKind.COMIC,
+                                title = "Chapter 1",
+                            ),
+                        ),
+                    )
                 } finally {
                     room.close()
                 }
@@ -731,6 +772,20 @@ class RoomRustWriteComparisonAndroidTest {
                         listOf("nhentai", 1.5, 3.0, 15L, 20L, "1080p", 1L, 0L, 250L),
                     ),
                 )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO tag_subscriptions (site_id, slug, label, url, scope, sort_order, created_at, last_checked_at, avg_update_interval_ms, next_check_after_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                        listOf("nhentai", "elf", "精灵", "https://example.invalid/tag", "TAG", 0L, 61L, null, null, null),
+                    ),
+                )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO series_follows (site_id, series_id, title, url, cover_url, created_at, last_checked_at, seen_chapter_ids, auto_download, avg_update_interval_ms, next_check_after_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                        listOf("nhentai", "series-1", "Series Title", "https://example.invalid/series", "", 63L, 63L, "[\"ch-1\"]", 0L, null, null),
+                    ),
+                )
                 assertTrue(
                     rust.takeCommittedChanges().containsAll(
                         listOf(
@@ -742,6 +797,7 @@ class RoomRustWriteComparisonAndroidTest {
                             "shelves", "shelf_items", "feed_events",
                             "media_author_overrides", "media_tag_overrides", "reading_sessions",
                             "novel_annotations", "download_items", "playback_preferences",
+                            "tag_subscriptions", "series_follows",
                         ),
                     ),
                 )
@@ -867,6 +923,20 @@ class RoomRustWriteComparisonAndroidTest {
                             "str:1080p", "int:1", "int:0", "int:250",
                         ),
                         roomState.getValue("playback_preferences").single(),
+                    )
+                    assertEquals(
+                        listOf(
+                            "str:nhentai", "str:elf", "str:精灵", "str:https://example.invalid/tag",
+                            "str:TAG", "int:0", "int:61", "null", "null", "null",
+                        ),
+                        roomState.getValue("tag_subscriptions").single(),
+                    )
+                    assertEquals(
+                        listOf(
+                            "str:nhentai", "str:series-1", "str:Series Title", "str:https://example.invalid/series",
+                            "str:", "int:63", "int:63", "str:[\"ch-1\"]", "int:0", "null", "null",
+                        ),
+                        roomState.getValue("series_follows").single(),
                     )
 
                     val fts = "SELECT target_id FROM library_search_fts WHERE library_search_fts MATCH 'orbit' ORDER BY target_id"
