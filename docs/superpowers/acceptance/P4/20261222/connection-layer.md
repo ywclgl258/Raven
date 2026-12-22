@@ -11,20 +11,20 @@
 | 模块 | `rust/raven-parsers/src/database/connection.rs`（`database.rs` 中 `#[cfg(feature = "sqlite")] pub(crate) mod connection;`） |
 | 开关 | `Cargo.toml`：`rusqlite = { version = "=0.44.0", features = ["bundled"], optional = true }`；`sqlite = ["dep:rusqlite"]` |
 | 默认构建 | 不启用 `sqlite`：release `libraven_parsers.so` 仍不含 SQLite；`cargo test --locked` 368 单测（sqlite 用例按 cfg 跳过） |
-| 启用后 | `cargo test --locked --features sqlite` / `--all-features`：**381 单测 + 6 集成**；Android `arm64-v8a` `cargo ndk -- test --features sqlite --no-run` 编译通过 |
+| 启用后 | `cargo test --locked --features sqlite` / `--all-features`：**382 单测 + 6 集成**；Android `arm64-v8a` `cargo ndk -- test --features sqlite --no-run` 编译通过 |
 | 现状 | 只有本模块与测试引用；`#[allow(dead_code)]` 标注「等下一步 JNI 接入」；无任何生产调用 |
 
 ## 2. 已实现的连接语义
 
 - `Connection::open_in_memory()` / `Connection::open(path)`：生命周期归 `Connection`（Drop 关闭）。
 - 配置：`busy_timeout = 5s`；`PRAGMA foreign_keys = ON`（显式，不依赖编译默认）；文件库 `journal_mode=WAL, synchronous=NORMAL`。
-- `execute(sql, &[SqlValue]) -> usize`：参数绑定用 `rusqlite::types::Value`（Null/Integer/Text/Real/Blob），返回变更行数。
-- `query(sql, &[SqlValue]) -> Vec<Vec<SqlValue>>`：每次 `prepare` → 游标迭代 → 按列序取每列值；空结果返回空 Vec。
+- `execute(sql, &[SqlValue]) -> usize`：参数绑定用 `rusqlite::types::Value`（Null/Integer/Text/Real/Blob），返回变更行数；预编译语句走连接内缓存（上限 32，可用 `statement_cache_capacity(n)` 调整）。
+- `query(sql, &[SqlValue]) -> Vec<Vec<SqlValue>>`：缓存 `prepare_cached` → 游标迭代 → 按列序取每列值；空结果返回空 Vec。
 - `transaction() -> Tx`：`BEGIN IMMEDIATE`；`Tx::{execute, query, commit}`；未 `commit` 即 Drop 自动回滚；返回错误时事务对象释放也会回滚。
 - `take_committed_changes() -> Vec<String>`：连接建立时在 TEMP 库建 `raven_dirty_tables` 表，并为 `main` 下每个真实行表建 TEMP 触发器（insert/update/delete → 记录表名去重；虚拟表与 FTS 影子表除外）。TEMP 表的写入随事务/SAVEPOINT 一起回滚，所以只在 `COMMIT` **成功后**（`Tx::commit` 返回 Ok 或自动提交语句成功返回后）读取并发布，失败/回滚/`ROLLBACK TO` 撤销的表不会发布；调用后取走并清空。
 - `interrupt_handle() -> InterruptHandle`：跨线程调用 `interrupt()` 中止本连接上正在执行的语句（返回 `SQLITE_INTERRUPT`）。
 
-## 3. 测试（`connection::tests`，11 项）
+## 3. 测试（`connection::tests`，12 项）
 
 | 测试 | 断言 |
 |---|---|
@@ -34,6 +34,7 @@
 | `second_writer_hits_busy_until_the_immediate_transaction_commits` | A 持有 `BEGIN IMMEDIATE` 时，B（`busy_timeout=0`）写入返回 `SQLITE_BUSY`；A 提交后 B 写入成功且行序正确 |
 | `committed_table_changes_are_published_only_after_commit` | 回滚事务不发布；提交事务（a 写两次、b 写一次）→ `["a","b"]`（去重）；取走后清空；自动提交的 INSERT 也发布 `b` |
 | `savepoint_rollback_table_is_not_published_by_the_outer_commit` | `BEGIN; INSERT a; SAVEPOINT s; INSERT b; ROLLBACK TO s; RELEASE s; COMMIT` → 只发布 `a`，`b` 无行且不出现于变更列表 |
+| `cached_statements_reuse_by_sql_and_respect_capacity_bound` | 容量降到 2 后循环执行 3 条不同 SQL（insert/select/count）20 轮，结果始终正确（缓存淘汰可用） |
 | `interrupt_handle_cancels_a_running_query` | 工作线程执行递归 CTE 查询，主线程 30ms 后 `interrupt()` → `SQLITE_INTERRUPT` |
 | `empty_database_has_no_schema_and_enforces_foreign_keys` | 空库 `sqlite_master` 无表、`PRAGMA foreign_keys=1`、`quick_check=ok` |
 | `duplicate_writes_report_constraint_errors_without_partial_state` | 主键重复 → `SQLITE_CONSTRAINT`；`INSERT OR IGNORE` 0 行；原行未被改写 |
@@ -42,7 +43,7 @@
 
 ## 4. 仍未做（步骤 3 剩余）
 
-1. 语句缓存/限量与预编译复用（当前每次 `prepare`）；取消句柄已测，但查询/超时/取消沿调用链传播与事务中取消的语义未接。
+1. 语句缓存/限量已做（`prepare_cached`，默认上限 32，容量可调）；取消句柄已测，但查询/超时/取消沿调用链传播与事务中取消的语义未接。
 2. 提交后变更列表已测（TEMP 脏表 + TEMP 触发器，提交成功后发布），但尚未与 Room `InvalidationTracker` / 订阅刷新对接；同一 `execute_batch` 里「新建表后立即插入」的行不计入通知（触发器在该批结束后安装），逐行触发器写入开销待测。
 3. JNI 暴露与 `make`/`database.rs` 操作号接线；`database/connection.rs` 目前无生产调用方（`dead_code` 允许）。
 4. 与 Room 写路径的逐语句对照：同输入下 Rust 行映射 vs Room DAO 结果；`PRAGMA`/FTS 与设备 SQLite 的一致性。

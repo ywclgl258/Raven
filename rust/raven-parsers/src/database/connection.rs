@@ -23,6 +23,9 @@ pub(crate) type Row = Vec<SqlValue>;
 /// database, so `ROLLBACK` and `ROLLBACK TO` undo the entries together with the data.
 const DIRTY_TABLES: &str = "raven_dirty_tables";
 
+/// Upper bound for rusqlite's per-connection prepared-statement cache.
+const STATEMENT_CACHE_CAPACITY: usize = 32;
+
 pub(crate) struct Connection {
     inner: RawConnection,
     committed: Mutex<Vec<String>>,
@@ -34,7 +37,9 @@ pub(crate) struct Tx<'a> {
 }
 
 fn execute_on(inner: &RawConnection, sql: &str, params: &[SqlValue]) -> Result<usize, SqliteError> {
-    inner.execute(sql, params_from_iter(params.iter()))
+    inner
+        .prepare_cached(sql)?
+        .execute(params_from_iter(params.iter()))
 }
 
 fn query_on(
@@ -42,7 +47,7 @@ fn query_on(
     sql: &str,
     params: &[SqlValue],
 ) -> Result<Vec<Row>, SqliteError> {
-    let mut statement = inner.prepare(sql)?;
+    let mut statement = inner.prepare_cached(sql)?;
     let columns = statement.column_count();
     let mut rows = statement.query(params_from_iter(params.iter()))?;
     let mut out = Vec::new();
@@ -122,6 +127,7 @@ fn schema_may_change(sql: &str) -> bool {
 
 fn configure(inner: &RawConnection, wal: bool) -> Result<(), SqliteError> {
     inner.busy_timeout(Duration::from_secs(5))?;
+    inner.set_prepared_statement_cache_capacity(STATEMENT_CACHE_CAPACITY);
     // Same explicit contract as Room: foreign keys are enabled per connection, not left to
     // whatever the compile-time default happens to be.
     inner.execute_batch("PRAGMA foreign_keys = ON;")?;
@@ -171,6 +177,11 @@ impl Connection {
 
     pub(crate) fn busy_timeout(&self, timeout: Duration) -> Result<(), SqliteError> {
         self.inner.busy_timeout(timeout)
+    }
+
+    /// Shrinks or grows the bound of cached statements for this connection.
+    pub(crate) fn statement_cache_capacity(&self, capacity: usize) {
+        self.inner.set_prepared_statement_cache_capacity(capacity);
     }
 
     /// Tables touched by already-committed transactions since the last call (deduplicated).
@@ -492,6 +503,29 @@ mod tests {
         assert_eq!(conn.query("SELECT v FROM a", &[]).unwrap(), vec![vec![text("kept")]]);
         assert!(conn.query("SELECT v FROM b", &[]).unwrap().is_empty());
         assert!(conn.take_committed_changes().is_empty());
+    }
+
+    #[test]
+    fn cached_statements_reuse_by_sql_and_respect_capacity_bound() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE kv (k TEXT PRIMARY KEY, v INTEGER NOT NULL);").unwrap();
+        conn.statement_cache_capacity(2);
+        for index in 0..20i64 {
+            let key = format!("k{index}");
+            conn.execute(
+                "INSERT INTO kv (k, v) VALUES (?1, ?2)",
+                &[text(&key), int(index)],
+            )
+            .unwrap();
+            assert_eq!(
+                conn.query("SELECT v FROM kv WHERE k = ?1", &[text(&key)]).unwrap(),
+                vec![vec![int(index)]]
+            );
+            assert_eq!(
+                conn.query("SELECT count(*) FROM kv", &[]).unwrap(),
+                vec![vec![int(index + 1)]]
+            );
+        }
     }
 
     #[test]
