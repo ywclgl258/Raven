@@ -16,8 +16,12 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.WatchProgress
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -459,18 +463,26 @@ class RoomRustWriteComparisonAndroidTest {
                 room.invalidationTracker.addObserver(observer)
                 try {
                     invalidated.clear()
-                    NativeSqliteConnection.open(file.absolutePath).use { rust ->
-                        assertEquals(
-                            1,
-                            rust.execute(
-                                "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                                listOf("nhentai", "COMIC", "rust-fav", "From Rust", "https://example.invalid/rust", "", 2L, "{}"),
-                            ),
-                        )
-                        val changes = rust.takeCommittedChanges()
-                        assertEquals(listOf("favorites"), changes)
-                        RustCommitNotifier(room).notifyCommitted(changes)
+                    val flowed = runBlocking {
+                        val pending = async(Dispatchers.Default) {
+                            withTimeout(15_000) { repository.observeAll().first { it.size == 2 } }
+                        }
+                        delay(300)
+                        NativeSqliteConnection.open(file.absolutePath).use { rust ->
+                            assertEquals(
+                                1,
+                                rust.execute(
+                                    "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                                    listOf("nhentai", "COMIC", "rust-fav", "From Rust", "https://example.invalid/rust", "", 2L, "{}"),
+                                ),
+                            )
+                            val changes = rust.takeCommittedChanges()
+                            assertEquals(listOf("favorites"), changes)
+                            RustCommitNotifier(room).notifyCommitted(changes)
+                        }
+                        pending.await()
                     }
+                    assertEquals(listOf("rust-fav", "seed-fav"), flowed.map { it.targetId }.sorted())
                     assertTrue(
                         "expected an invalidation carrying favorites, got $invalidated",
                         invalidated.any { it.contains("favorites") },
