@@ -13,7 +13,10 @@ import com.raven.app.core.sitespi.SiteRequestKind
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ProtocolException
+import java.net.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.net.UnknownHostException
@@ -527,6 +530,32 @@ class NativeSiteExchangeTest {
             assertTrue("the host must see a TLS failure: " + error.message, SiteHttpErrorMapper.isTlsFailure(error))
             // The handshake fails before any network hop, on both engines.
             assertOldClientHops(probe, nativeHops = emptyList(), fallbackHops = emptyList())
+        }
+    }
+
+    @Test
+    fun aProxyRouteKeepsDestinationResolutionOnTheProxy() {
+        ConnectProxy { "127.0.0.1" }.use { proxy ->
+            ControlledTls.server().use { server ->
+                server.start()
+                server.enqueue(MockResponse().setResponseCode(200).setBody("through-proxy"))
+                val lookups = CopyOnWriteArrayList<String>()
+                val probe = exchangeProbe(
+                    sessions,
+                    followRedirects = false,
+                    proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress(InetAddress.getLoopbackAddress(), proxy.port)),
+                    dnsLookups = lookups,
+                )
+                val snapshot = runExchange(publicRead(server.port, "/page"), sessions, probe)
+                assertEquals(200, snapshot.code)
+                assertEquals("through-proxy", snapshot.body)
+                assertEquals(
+                    listOf(ControlledTls.HOST + ":" + server.port),
+                    proxy.connects(),
+                )
+                assertEquals("the proxy owns the destination name", emptyList<String>(), lookups)
+                assertOldClientHops(probe, nativeHops = emptyList(), fallbackHops = listOf("GET /page"))
+            }
         }
     }
 

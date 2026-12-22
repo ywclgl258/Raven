@@ -5,7 +5,15 @@ import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.SiteHttpRequest
 import java.io.Closeable
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.InetAddress
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketAddress
+import java.net.URI
 import java.security.KeyStore
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
@@ -111,9 +119,26 @@ internal fun exchangeProbe(
     callTimeoutMs: Long = 0L,
     hasCache: Boolean = false,
     blockOldClient: Boolean = RustParsers.available,
+    proxy: Proxy? = null,
+    dnsLookups: MutableList<String>? = null,
 ): ExchangeProbe {
-    val dns = Ipv4FirstDns(Dns { listOf(ControlledTls.loopback) })
-    val selector = SystemProxySelector { null }
+    val dns = Ipv4FirstDns(
+        Dns { host ->
+            dnsLookups?.add(host)
+            listOf(ControlledTls.loopback)
+        },
+    )
+    val selector = SystemProxySelector {
+        if (proxy == null) {
+            null
+        } else {
+            object : ProxySelector() {
+                override fun select(uri: URI): List<Proxy> = listOf(proxy)
+
+                override fun connectFailed(uri: URI, socketAddress: SocketAddress, exception: IOException) = Unit
+            }
+        }
+    }
     val base = OkHttpClient.Builder()
         .dns(dns)
         .proxySelector(selector)
@@ -400,6 +425,105 @@ internal class StreamingTlsServer(
     fun writtenBytes(): Int = written.get()
 
     fun peerAborted(): Boolean = aborted.get()
+
+    override fun close() {
+        socket.close()
+        worker.join(1_000L)
+    }
+}
+
+/** A loopback HTTP proxy that records CONNECT targets and relays the tunnel to the origin. */
+internal class ConnectProxy(private val resolve: (String) -> String) : Closeable {
+    private val socket = ServerSocket(0, 50, ControlledTls.loopback)
+    private val targets = CopyOnWriteArrayList<String>()
+    val serverErrors: MutableList<String> = CopyOnWriteArrayList()
+
+    val port: Int get() = socket.localPort
+
+    private val worker = Thread(Runnable { serve() }, "controlled-connect-proxy").apply {
+        isDaemon = true
+        start()
+    }
+
+    private fun serve() {
+        while (!socket.isClosed) {
+            val client = try {
+                socket.accept()
+            } catch (error: IOException) {
+                serverErrors += error.javaClass.simpleName
+                null
+            } ?: continue
+            Thread(Runnable { handle(client) }, "controlled-connect-proxy-conn").apply {
+                isDaemon = true
+                start()
+            }
+        }
+    }
+
+    private fun handle(client: Socket) {
+        var origin: Socket? = null
+        try {
+            val input = client.getInputStream()
+            val output = client.getOutputStream()
+            val buffer = ByteArray(1024)
+            var head = ""
+            while (!head.contains("\r\n\r\n")) {
+                val read = input.read(buffer)
+                if (read < 0) return
+                head += String(buffer, 0, read, Charsets.UTF_8)
+            }
+            val requestLine = head.substringBefore("\r\n")
+            val parts = requestLine.split(" ")
+            if (parts.size < 2 || parts[0] != "CONNECT") {
+                output.write("HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n\r\n".toByteArray())
+                output.flush()
+                return
+            }
+            val target = parts[1]
+            targets += target
+            val separator = target.lastIndexOf(':')
+            val host = target.substring(0, separator)
+            val port = target.substring(separator + 1).toInt()
+            origin = Socket(resolve(host), port)
+            output.write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray())
+            output.flush()
+            val up = Thread(Runnable { relay(input, origin.getOutputStream()) }, "controlled-proxy-up").apply {
+                isDaemon = true
+                start()
+            }
+            relay(origin.getInputStream(), output)
+            up.join(1_000L)
+        } catch (error: IOException) {
+            serverErrors += error.javaClass.simpleName
+        } finally {
+            try {
+                client.close()
+            } catch (error: IOException) {
+                serverErrors += error.javaClass.simpleName
+            }
+            try {
+                origin?.close()
+            } catch (error: IOException) {
+                serverErrors += error.javaClass.simpleName
+            }
+        }
+    }
+
+    private fun relay(from: InputStream, to: OutputStream) {
+        val buffer = ByteArray(8192)
+        try {
+            while (true) {
+                val read = from.read(buffer)
+                if (read < 0) break
+                to.write(buffer, 0, read)
+                to.flush()
+            }
+        } catch (error: IOException) {
+            serverErrors += error.javaClass.simpleName
+        }
+    }
+
+    fun connects(): List<String> = targets.toList()
 
     override fun close() {
         socket.close()
