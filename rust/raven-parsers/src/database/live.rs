@@ -41,19 +41,69 @@ fn fail(out: &mut Vec<u8>, message: &str) {
 
 pub(super) fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
     let mut r = Reader(data);
-    let response = match kind {
-        550 => open(&mut r),
-        551 => execute(&mut r),
-        552 => query(&mut r),
-        553 => close(&mut r),
-        554 => take_changes(&mut r),
-        555 => snapshot(&mut r),
-        556 => integrity(&mut r),
-        557 => checkpoint(&mut r),
-        _ => return None,
-    };
+    let request = parse(kind, &mut r)?;
+    // Reject trailing bytes before anything is opened, executed or drained.
     r.finish()?;
-    Some(response)
+    Some(dispatch(request))
+}
+
+enum Request {
+    Open(String),
+    Execute {
+        handle: i32,
+        sql: String,
+        params: Vec<SqlValue>,
+    },
+    Query {
+        handle: i32,
+        sql: String,
+        params: Vec<SqlValue>,
+    },
+    Close(i32),
+    TakeChanges(i32),
+    Snapshot {
+        handle: i32,
+        path: String,
+    },
+    Integrity(i32),
+    Checkpoint(i32),
+}
+
+fn parse(kind: i32, r: &mut Reader<'_>) -> Option<Request> {
+    match kind {
+        550 => Some(Request::Open(r.text()?.to_owned())),
+        551 | 552 => {
+            let (handle, sql, params) = read_request(r)?;
+            if kind == 551 {
+                Some(Request::Execute { handle, sql, params })
+            } else {
+                Some(Request::Query { handle, sql, params })
+            }
+        }
+        553 => Some(Request::Close(r.int()?)),
+        554 => Some(Request::TakeChanges(r.int()?)),
+        555 => {
+            let handle = r.int()?;
+            let path = r.text()?.to_owned();
+            Some(Request::Snapshot { handle, path })
+        }
+        556 => Some(Request::Integrity(r.int()?)),
+        557 => Some(Request::Checkpoint(r.int()?)),
+        _ => None,
+    }
+}
+
+fn dispatch(request: Request) -> Vec<u8> {
+    match request {
+        Request::Open(path) => open(&path),
+        Request::Execute { handle, sql, params } => execute(handle, &sql, &params),
+        Request::Query { handle, sql, params } => query(handle, &sql, &params),
+        Request::Close(handle) => close(handle),
+        Request::TakeChanges(handle) => take_changes(handle),
+        Request::Snapshot { handle, path } => snapshot(handle, &path),
+        Request::Integrity(handle) => integrity(handle),
+        Request::Checkpoint(handle) => checkpoint(handle),
+    }
 }
 
 fn read_value(r: &mut Reader<'_>) -> Option<SqlValue> {
@@ -103,12 +153,8 @@ fn read_request(r: &mut Reader<'_>) -> Option<(i32, String, Vec<SqlValue>)> {
     Some((handle, sql, params))
 }
 
-fn open(r: &mut Reader<'_>) -> Vec<u8> {
+fn open(path: &str) -> Vec<u8> {
     let mut out = Vec::new();
-    let Some(path) = r.text() else {
-        fail(&mut out, "missing path");
-        return out;
-    };
     let result = if path.is_empty() {
         Connection::open_in_memory()
     } else {
@@ -128,18 +174,14 @@ fn open(r: &mut Reader<'_>) -> Vec<u8> {
     out
 }
 
-fn execute(r: &mut Reader<'_>) -> Vec<u8> {
+fn execute(handle: i32, sql: &str, params: &[SqlValue]) -> Vec<u8> {
     let mut out = Vec::new();
-    let Some((handle, sql, params)) = read_request(r) else {
-        fail(&mut out, "malformed request");
-        return out;
-    };
     let state = live().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let Some(connection) = state.connections.get(&handle) else {
         fail(&mut out, "unknown connection");
         return out;
     };
-    match connection.execute(&sql, &params) {
+    match connection.execute(sql, params) {
         Ok(changes) => {
             put_int(&mut out, 1);
             put_int(&mut out, changes as i32);
@@ -149,18 +191,14 @@ fn execute(r: &mut Reader<'_>) -> Vec<u8> {
     out
 }
 
-fn query(r: &mut Reader<'_>) -> Vec<u8> {
+fn query(handle: i32, sql: &str, params: &[SqlValue]) -> Vec<u8> {
     let mut out = Vec::new();
-    let Some((handle, sql, params)) = read_request(r) else {
-        fail(&mut out, "malformed request");
-        return out;
-    };
     let state = live().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let Some(connection) = state.connections.get(&handle) else {
         fail(&mut out, "unknown connection");
         return out;
     };
-    match connection.query(&sql, &params) {
+    match connection.query(sql, params) {
         Ok(rows) => {
             put_int(&mut out, 1);
             put_int(&mut out, rows.len() as i32);
@@ -176,12 +214,8 @@ fn query(r: &mut Reader<'_>) -> Vec<u8> {
     out
 }
 
-fn close(r: &mut Reader<'_>) -> Vec<u8> {
+fn close(handle: i32) -> Vec<u8> {
     let mut out = Vec::new();
-    let Some(handle) = r.int() else {
-        fail(&mut out, "missing handle");
-        return out;
-    };
     let removed = live()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -193,12 +227,8 @@ fn close(r: &mut Reader<'_>) -> Vec<u8> {
     out
 }
 
-fn take_changes(r: &mut Reader<'_>) -> Vec<u8> {
+fn take_changes(handle: i32) -> Vec<u8> {
     let mut out = Vec::new();
-    let Some(handle) = r.int() else {
-        fail(&mut out, "missing handle");
-        return out;
-    };
     let state = live().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let Some(connection) = state.connections.get(&handle) else {
         fail(&mut out, "unknown connection");
@@ -213,12 +243,8 @@ fn take_changes(r: &mut Reader<'_>) -> Vec<u8> {
     out
 }
 
-fn snapshot(r: &mut Reader<'_>) -> Vec<u8> {
+fn snapshot(handle: i32, path: &str) -> Vec<u8> {
     let mut out = Vec::new();
-    let (Some(handle), Some(path)) = (r.int(), r.text()) else {
-        fail(&mut out, "malformed request");
-        return out;
-    };
     let state = live().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let Some(connection) = state.connections.get(&handle) else {
         fail(&mut out, "unknown connection");
@@ -231,12 +257,8 @@ fn snapshot(r: &mut Reader<'_>) -> Vec<u8> {
     out
 }
 
-fn integrity(r: &mut Reader<'_>) -> Vec<u8> {
+fn integrity(handle: i32) -> Vec<u8> {
     let mut out = Vec::new();
-    let Some(handle) = r.int() else {
-        fail(&mut out, "missing handle");
-        return out;
-    };
     let state = live().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let Some(connection) = state.connections.get(&handle) else {
         fail(&mut out, "unknown connection");
@@ -252,12 +274,8 @@ fn integrity(r: &mut Reader<'_>) -> Vec<u8> {
     out
 }
 
-fn checkpoint(r: &mut Reader<'_>) -> Vec<u8> {
+fn checkpoint(handle: i32) -> Vec<u8> {
     let mut out = Vec::new();
-    let Some(handle) = r.int() else {
-        fail(&mut out, "missing handle");
-        return out;
-    };
     let state = live().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let Some(connection) = state.connections.get(&handle) else {
         fail(&mut out, "unknown connection");
@@ -363,6 +381,74 @@ mod tests {
         let mut r = Reader(&after);
         assert_eq!(r.int(), Some(0));
         assert_eq!(r.text(), Some("unknown connection"));
+    }
+
+    #[test]
+    fn malformed_requests_with_trailing_bytes_have_no_side_effects() {
+        let before = live()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .connections
+            .len();
+        let mut malformed_open = text("");
+        malformed_open.push(0);
+        assert!(run(550, &malformed_open).is_none());
+        assert_eq!(
+            live()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .connections
+                .len(),
+            before,
+            "malformed open must not leak a handle"
+        );
+
+        let opened = call(550, &text(""));
+        let mut r = Reader(&opened);
+        assert_eq!(r.int(), Some(1));
+        let handle = r.int().unwrap();
+        let mut create = int(handle);
+        create.extend(text("CREATE TABLE kv (k TEXT PRIMARY KEY)"));
+        create.extend(int(0));
+        assert_eq!(Reader(&call(551, &create)).int(), Some(1));
+
+        let mut insert = int(handle);
+        insert.extend(text("INSERT INTO kv (k) VALUES (?1)"));
+        insert.extend(int(1));
+        insert.extend(int(TAG_TEXT));
+        insert.extend(text("x"));
+        let mut malformed_insert = insert.clone();
+        malformed_insert.push(0);
+        let _ = call(554, &int(handle));
+        assert!(run(551, &malformed_insert).is_none());
+        let mut count = int(handle);
+        count.extend(text("SELECT COUNT(*) FROM kv"));
+        count.extend(int(0));
+        let rows = call(552, &count);
+        let mut r = Reader(&rows);
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.int(), Some(TAG_INTEGER));
+        assert_eq!(r.long(), Some(0), "malformed insert must not commit a row");
+
+        let _ = call(551, &insert);
+        let mut malformed_changes = int(handle);
+        malformed_changes.push(0);
+        assert!(run(554, &malformed_changes).is_none());
+        let changes = call(554, &int(handle));
+        let mut r = Reader(&changes);
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.int(), Some(1), "malformed take_changes must not drain the list");
+        assert_eq!(r.text(), Some("kv"));
+
+        let mut malformed_close = int(handle);
+        malformed_close.push(0);
+        assert!(run(553, &malformed_close).is_none());
+        let alive = call(552, &count);
+        let mut r = Reader(&alive);
+        assert_eq!(r.int(), Some(1), "malformed close must keep the connection");
+        let _ = call(553, &int(handle));
     }
 
     #[test]

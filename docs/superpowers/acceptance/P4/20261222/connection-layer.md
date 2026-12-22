@@ -11,7 +11,7 @@
 | 模块 | `rust/raven-parsers/src/database/connection.rs`（`database.rs` 中 `#[cfg(feature = "sqlite")] pub(crate) mod connection;`） |
 | 开关 | `Cargo.toml`：`rusqlite = { version = "=0.44.0", features = ["bundled"], optional = true }`；`sqlite = ["dep:rusqlite"]` |
 | 默认构建 | 不启用 `sqlite`：release `libraven_parsers.so` 仍不含 SQLite；`cargo test --locked` 368 单测（sqlite 用例按 cfg 跳过） |
-| 启用后 | `cargo test --locked --features sqlite` / `--all-features`：**386 单测 + 6 集成**；Android `arm64-v8a` `cargo ndk -- test --features sqlite --no-run` 编译通过 |
+| 启用后 | `cargo test --locked --features sqlite` / `--all-features`：**387 单测 + 6 集成**；Android `arm64-v8a` `cargo ndk -- test --features sqlite --no-run` 编译通过 |
 | 现状 | 只有本模块与测试引用；`#[allow(dead_code)]` 标注「等下一步 JNI 接入」；无任何生产调用 |
 
 ## 2. 已实现的连接语义
@@ -42,6 +42,7 @@
 | `snapshot_copy_is_consistent_and_passes_integrity_and_foreign_key_checks` | 带父子外键的文件库事务提交后 `snapshot_to` 导出副本：源与副本均 `integrity_check=ok`、`foreign_key_check` 空、`wal_checkpoint(TRUNCATE)=(0,0,0)`；`logical_state` 全表全行（含 `child.parent_id`）源与副本逐项一致 |
 | `live.rs: open_execute_query_changes_and_close_round_trip_over_the_wire` | ops 550→551→554→552→553 线协议往返；关闭后再查返回 `unknown connection` 状态帧 |
 | `live.rs: sqlite_failures_are_reported_as_flagged_messages` | 第二次主键重复 INSERT 返回 `flag=0` + `UNIQUE` 消息 |
+| `live.rs: malformed_requests_with_trailing_bytes_have_no_side_effects` | 带尾字节的 550/551/553/554 在**执行前**被拒绝：不泄漏句柄、不提交 INSERT、不排空变更列表、不关闭连接 |
 | `NativeSqliteConnectionTest`（JVM，`feature=sqlite` 的 host 库 4 项） | 内存库参数往返（Text/Long/Double/Blob/Null）与变更通知；`BEGIN IMMEDIATE`/`ROLLBACK` 不发布、重复键抛 `IllegalStateException`(UNIQUE)；`snapshotTo` 副本一致性（integrity ok、checkpoint `(0,0,0)`、数据一致）；关闭后查询报 `unknown connection` |
 | `interrupt_handle_cancels_a_running_query` | 工作线程执行递归 CTE 查询，主线程 30ms 后 `interrupt()` → `SQLITE_INTERRUPT` |
 | `empty_database_has_no_schema_and_enforces_foreign_keys` | 空库 `sqlite_master` 无表、`PRAGMA foreign_keys=1`、`quick_check=ok` |
