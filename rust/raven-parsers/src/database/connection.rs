@@ -230,10 +230,8 @@ impl Connection {
                     });
                     drop(statement);
                     self.maintain_tracking_after(ran.is_ok())?;
-                    if let Err(error) = ran {
-                        self.publish_committed()?;
-                        return Err(error);
-                    }
+                    self.publish_committed()?;
+                    ran?;
                 }
                 Ok(None) => break,
                 Err(error) => {
@@ -1008,5 +1006,24 @@ mod tests {
             conn.query("SELECT COUNT(*) FROM x", &[]).unwrap(),
             vec![vec![int(3)]]
         );
+    }
+
+    #[test]
+    fn batch_publishes_committed_insert_before_an_open_transaction_starts() {
+        let conn = Connection::open_in_memory().unwrap();
+        // The batch ends inside an explicit transaction, but the INSERT before BEGIN ran in
+        // autocommit mode and must already be published before any later ROLLBACK.
+        conn.execute_batch(
+            "CREATE TABLE x (v INTEGER NOT NULL);
+             INSERT INTO x (v) VALUES (1);
+             BEGIN;
+             INSERT INTO x (v) VALUES (2);",
+        )
+        .unwrap();
+        assert_eq!(conn.take_committed_changes(), vec!["x".to_string()]);
+
+        conn.execute("ROLLBACK", &[]).unwrap();
+        assert!(conn.take_committed_changes().is_empty());
+        assert_eq!(conn.query("SELECT v FROM x", &[]).unwrap(), vec![vec![int(1)]]);
     }
 }
