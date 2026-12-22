@@ -59,7 +59,7 @@
 | 跳转 cookie 查询失败 | Cookie 罐在跳转目标查询时抛异常 | 异常原样上抛，跳转不再发出（服务端请求数为 1） |
 | 既有 173 条原生用例 | — | 全部保持原判定：延迟首字节仍归 op 813 超时，超限仍归 op 814，证书与网络失败仍归 op 815 |
 
-原生归因（`core/network/build/native-tests/result.txt`）：`ran=181 skipped=0 ignored=0 failed=0`；op 811 成功 41 次、失败 11 次；op 812 失败 4 次、op 813 失败 1 次、op 814 失败 2 次、op 815 失败 4 次。
+原生归因（`core/network/build/native-tests/result.txt`）：`ran=181 skipped=0 ignored=0 failed=0`；op 811 成功 42 次、失败 11 次；op 812 失败 4 次、op 813 失败 1 次、op 814 失败 2 次、op 815 失败 4 次。
 
 Rust 侧单测：`cargo test --locked` 与 `cargo test --locked --all-features` 各 367 项通过；其中 5 项只针对流式内部行为：
 
