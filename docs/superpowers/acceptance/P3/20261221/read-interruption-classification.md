@@ -33,13 +33,16 @@
 | 故障 | 注入方式 | 期望分类 | 证据 |
 |---|---|---|---|
 | 延迟首字节 | 受控服务端延迟 1.5s，读超时 200ms | 超时（原生 op 813） | `NativeSiteExchangeTest.delayedFirstByteTimesOutWithoutReplay` |
-| 半截正文 | 声明 2048 字节、只发 1024 后断开 | 长度不符 / 传输中断（原生 op 814 与 815） | `NativeSiteExchangeTest.truncatedBodyFailsWithoutReplay` |
+| 半截正文 | 声明 2048 字节、只发 1024 后断开 | 传输中断（原生 op 815） | `NativeSiteExchangeTest.truncatedBodyFailsWithoutReplay` |
+| 超出读取上限 | 响应正文超过读取上限 | 长度不匹配（原生 op 814） | 同上（上限判定与截断判定分开统计） |
 | 连接重置 | TLS 握手后 `SO_LINGER=0` 关闭 | 传输中断（原生 op 815） | `NativeSiteExchangeTest.resetConnectionFailsWithoutReplay` |
 | 长度超限 | 响应超过读取上限 | 长度不匹配（原生 op 814） | 同上（半截正文用例同时覆盖上限判定） |
 | 调用方取消 | 读取中取消协程 | 两层取消才算取消 | `SiteResponseCancellationTest.cancellingAnInProgressReadReleasesTheCallWithoutReplayingIt` |
 | 设备侧同类故障 | 回环明文受控服务端：延迟、半截、TCP 重置、Range 三种响应 | 旧客户端按类型失败，原生读计数不变 | `RustTransportAndroidTest#controlledServerCapturesUnmigratedKindsAndErrors`、`CopyVersionComparisonAndroidTest#controlledServerMatchesBothVersions` |
 
-## 4. 尚未验证
+## 3.1 与历史记录的区别
+
+操作 809 记录的是 Rust 正文读取器里的底层流异常；P0 基线里保留的两次失败是设备端整轮运行被中断（前台超时与 Process crashed）。两者不是同一件事，都保持“证据不足”的结论，不互相替代。## 4. 尚未验证
 
 - 平板在写这份记录时离线（`adb devices` 为空），因此设备侧受控服务端用例需要在设备恢复后复跑一次；桌面 `nativeRegression` 已覆盖原生侧全部注入场景（`ran=151 failed=0`）。
 - 原生侧尚未覆盖「调用方取消 + 底层已取消」这一组合的设备端证据：当前桌面用例只验证了两层取消的判定规则本身。

@@ -238,11 +238,21 @@ object SiteBodyDiagnostics {
         request: SiteHttpRequest, status: Int, cancelled: Boolean, callCancelled: Boolean, error: IOException,
     ) {
         if (!RustParsers.available || !instrumented) return
-        val reason = readFailureReason(error)
-        val site = request.siteId?.takeIf { it in SiteId.ALL_LIVE }?.value ?: "other"
-        val key = "$site|${request.kind}|${request.method}|${status / 100}|$cancelled|$callCancelled|$reason"
+        val key = readFailureKey(request, status, cancelled, callCancelled, error)
         interrupted.getOrPut(key) { AtomicInteger() }.incrementAndGet()
     }
+}
+
+/**
+ * The read report key. A cancelled read needs evidence on both layers; otherwise the transport
+ * failure category decides the bucket.
+ */
+internal fun readFailureKey(
+    request: SiteHttpRequest, status: Int, cancelled: Boolean, callCancelled: Boolean, error: IOException,
+): String {
+    val reason = if (isCancelledRead(cancelled, callCancelled)) "cancelled" else readFailureReason(error)
+    val site = request.siteId?.takeIf { it in SiteId.ALL_LIVE }?.value ?: "other"
+    return "$site|${request.kind}|${request.method}|${status / 100}|$cancelled|$callCancelled|$reason"
 }
 
 /**

@@ -1,6 +1,9 @@
 package com.raven.app.core.network
 
 import com.raven.app.core.common.ResponseLimitExceeded
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteRequestKind
 import java.io.EOFException
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -36,5 +39,40 @@ class ReadFailureClassificationTest {
         assertFalse(isCancelledRead(cancelled = true, callCancelled = false))
         assertFalse(isCancelledRead(cancelled = false, callCancelled = true))
         assertFalse(isCancelledRead(cancelled = false, callCancelled = false))
+    }
+
+    @Test
+    fun theReportKeySeparatesCancellationFromTheOtherCategories() {
+        val request = SiteHttpRequest(
+            url = "https://example.test/page",
+            siteId = SiteId.IWARA,
+            kind = SiteRequestKind.PAGE,
+        )
+        assertEquals(
+            "iwara|PAGE|GET|2|true|true|cancelled",
+            readFailureKey(request, 200, cancelled = true, callCancelled = true, error = InterruptedIOException()),
+        )
+        assertEquals(
+            "iwara|PAGE|GET|2|false|false|timeout",
+            readFailureKey(request, 200, cancelled = false, callCancelled = false, error = SocketTimeoutException()),
+        )
+        assertEquals(
+            "iwara|PAGE|GET|2|true|false|interrupted",
+            readFailureKey(request, 200, cancelled = true, callCancelled = false, error = InterruptedIOException()),
+        )
+        assertEquals(
+            "iwara|PAGE|GET|4|false|false|limit",
+            readFailureKey(request, 416, cancelled = false, callCancelled = false, error = ResponseLimitExceeded("too long")),
+        )
+        assertEquals(
+            "other|PAGE|GET|5|false|false|io",
+            readFailureKey(
+                request.copy(siteId = SiteId.of("unknown-site")),
+                503,
+                cancelled = false,
+                callCancelled = false,
+                error = IOException("other"),
+            ),
+        )
     }
 }

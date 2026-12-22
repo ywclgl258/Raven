@@ -12,6 +12,8 @@ import com.raven.app.core.sitespi.SiteRequestKind
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
+import java.net.ProtocolException
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.net.UnknownHostException
 import java.security.cert.CertificateException
@@ -30,6 +32,7 @@ import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -308,6 +311,99 @@ class NativeSiteExchangeTest {
             }
             assertEquals(listOf("first", "second"), results.map { it.body })
             assertEquals(2, server.requestCount())
+        }
+    }
+
+    @Test
+    fun aCrossHostHopCarriesNoCredentialHeaders() {
+        ControlledTls.server().use { server ->
+            server.start()
+            val seen = CopyOnWriteArrayList<RecordedRequest>()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    seen += request
+                    return when (request.path) {
+                        "/start" -> MockResponse().setResponseCode(302)
+                            .setHeader("Location", "https://" + ControlledTls.NEXT_HOST + ":" + server.port + "/next")
+                        "/next" -> MockResponse().setResponseCode(200).setBody("next-host")
+                        else -> MockResponse().setResponseCode(404)
+                    }
+                }
+            }
+            val probe = exchangeProbe(sessions, followRedirects = true, blockOldClient = false)
+            val snapshot = runExchange(
+                publicRead(server.port, "/start", followRedirects = true), sessions, probe,
+            )
+            assertEquals(200, snapshot.code)
+            assertEquals("next-host", snapshot.body)
+            assertEquals(2, seen.size)
+            for (request in seen) {
+                assertNull(request.getHeader("Cookie"))
+                assertNull(request.getHeader("Authorization"))
+                assertNull(request.getHeader("Proxy-Authorization"))
+                assertNull(request.getHeader("X-Api-Key"))
+            }
+        }
+    }
+
+    @Test
+    fun aRedirectToPlainHttpIsNotFollowed() {
+        ControlledTls.server().use { server ->
+            server.start()
+            server.enqueue(
+                MockResponse().setResponseCode(302)
+                    .setHeader("Location", "http://" + ControlledTls.HOST + ":" + server.port + "/plain"),
+            )
+            // The client must not follow the downgrade itself either, so both engines return the 302.
+            val probe = exchangeProbe(sessions, followRedirects = false, blockOldClient = false)
+            val snapshot = runExchange(
+                publicRead(server.port, "/start", followRedirects = true), sessions, probe,
+            )
+            assertEquals(302, snapshot.code)
+            assertEquals(1, server.requestCount)
+            assertOldClientHops(probe, nativeHops = emptyList(), fallbackHops = listOf("GET /start"))
+        }
+    }
+
+    @Test
+    fun aRedirectLoopStopsAtTheHopLimit() {
+        ControlledTls.server().use { server ->
+            server.start()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    MockResponse().setResponseCode(302).setHeader("Location", "/loop")
+            }
+            val probe = exchangeProbe(sessions, followRedirects = true, blockOldClient = false)
+            val error = assertThrows(ProtocolException::class.java) {
+                runExchange(publicRead(server.port, "/loop", followRedirects = true), sessions, probe)
+            }
+            assertTrue(error.message.orEmpty().contains("Too many follow-up requests"))
+            assertEquals(21, server.requestCount)
+        }
+    }
+
+    @Test
+    fun aSessionThatAppearsMidCallReturnsThatHopToTheGuardedClient() {
+        ControlledTls.server().use { server ->
+            server.start()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                    "/start" -> {
+                        sessions.saveCookies(SiteId.IWARA, mapOf("s" to "mid-call"))
+                        MockResponse().setResponseCode(302).setHeader("Location", "/next")
+                    }
+                    "/next" -> MockResponse().setResponseCode(200).setBody("next-page")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+            val probe = exchangeProbe(sessions, followRedirects = true, blockOldClient = false)
+            val snapshot = runExchange(
+                publicRead(server.port, "/start", followRedirects = true), sessions, probe,
+            )
+            assertEquals(200, snapshot.code)
+            assertEquals("next-page", snapshot.body)
+            assertEquals(2, server.requestCount)
+            assertOldClientHops(probe, nativeHops = listOf("GET /next"), fallbackHops = listOf("GET /start", "GET /next"))
         }
     }
 

@@ -61,6 +61,11 @@ internal class PublicHttpTransport(
         var current = request
         var redirects = 0
         while (true) {
+            // A session or challenge that appeared mid-call changes the credential scope, so
+            // that hop returns to the guarded client instead of staying on the anonymous read.
+            if (vault.hasSession(site) || vault.getChallengeSession(site) != null) {
+                return chain.proceed(current)
+            }
             // Every hop re-reads the system proxy and DNS: a redirect can change the route.
             val packet = packet(chain, current, policy, native) ?: return chain.proceed(current)
             val response = NativePublicHttp(base, call).read(packet, current) ?: return chain.proceed(current)
@@ -92,6 +97,9 @@ internal class PublicHttpTransport(
         policy: SiteHttpRequest,
         native: NativePublicRead,
     ): ByteArray? {
+        // The generation is fixed before the addresses are resolved: a route change during the
+        // lookup makes the snapshot stale and Rust rejects it instead of relabelling it.
+        val generation = NativePublicHttp.currentGeneration()
         // PAC and system proxy errors propagate. A selected proxy never falls back to direct.
         val route = base.proxySelector.select(request.url.toUri()).singleOrNull() ?: return null
         val endpoint = when (route.type()) {
@@ -114,6 +122,7 @@ internal class PublicHttpTransport(
             int(native.limit)
             flag(policy.followRedirects)
             flag(policy.allowRetry)
+            long(generation)
             text(endpoint)
             int(addresses.size)
             addresses.forEach { text(requireNotNull(it.hostAddress)) }
@@ -194,9 +203,15 @@ internal class NativePublicHttp(private val client: OkHttpClient, private val ca
     }
 
     companion object {
+        /** The network generation of the newest resolved route. A stale one is rejected by Rust. */
+        private val generation = java.util.concurrent.atomic.AtomicLong(1L)
+
         fun evictIdle() {
+            generation.incrementAndGet()
             if (RustParsers.available) evictV1()
         }
+
+        internal fun currentGeneration(): Long = generation.get()
 
         @JvmStatic private external fun evictV1()
     }

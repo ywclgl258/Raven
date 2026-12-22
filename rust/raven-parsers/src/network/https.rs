@@ -16,6 +16,7 @@ use std::{
     net::{IpAddr, SocketAddr},
     panic::{catch_unwind, AssertUnwindSafe},
     ptr::null_mut,
+    sync::atomic::{AtomicU64, Ordering},
     sync::{Mutex, OnceLock},
     time::Duration,
 };
@@ -26,22 +27,19 @@ const MAX_ROOTS: usize = 4 << 20;
 static RUNTIME: OnceLock<Result<Runtime, std::io::Error>> = OnceLock::new();
 static ROOTS: OnceLock<Vec<Certificate>> = OnceLock::new();
 static POOL: Mutex<VecDeque<(Route, Client)>> = Mutex::new(VecDeque::new());
-static GENERATION: OnceLock<Mutex<u64>> = OnceLock::new();
+/// The network generation of the newest route the host resolved for us.
+static CURRENT_GENERATION: AtomicU64 = AtomicU64::new(1);
 
-fn generation() -> u64 {
-    let cell = GENERATION.get_or_init(|| Mutex::new(1));
-    *cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+fn current_generation() -> u64 {
+    CURRENT_GENERATION.load(Ordering::SeqCst)
 }
 
 fn next_generation() -> u64 {
-    let cell = GENERATION.get_or_init(|| Mutex::new(1));
-    let mut current = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    *current = current.wrapping_add(1);
-    *current
+    CURRENT_GENERATION.fetch_add(1, Ordering::SeqCst) + 1
 }
 
 fn evict_older_generations() {
-    let current = generation();
+    let current = current_generation();
     if let Ok(mut pool) = POOL.lock() {
         pool.retain(|(route, _)| route.generation == current);
     }
@@ -113,6 +111,7 @@ fn parse(mut input: Reader<'_>) -> Option<Read> {
     let limit = usize::try_from(input.int()?).ok()?;
     let follow = super::flag(&mut input)?;
     let retry = super::flag(&mut input)?;
+    let generation = u64::try_from(input.long()?).ok()?;
     if connect_ms == 0 || read_ms == 0 || !(1..=32 << 20).contains(&limit) {
         return None;
     }
@@ -145,6 +144,14 @@ fn parse(mut input: Reader<'_>) -> Option<Read> {
             .ok()?;
     }
     input.finish()?;
+    // A route resolved before the last network change is stale: the host must resolve again.
+    let newest = current_generation();
+    if generation < newest {
+        return None;
+    }
+    if generation > newest {
+        CURRENT_GENERATION.store(generation, Ordering::SeqCst);
+    }
     Some(Read {
         method,
         url,
@@ -154,7 +161,7 @@ fn parse(mut input: Reader<'_>) -> Option<Read> {
             proxy,
             addresses,
             connect_ms,
-            generation: 0,
+            generation,
         },
         read_ms,
         limit,
@@ -177,11 +184,24 @@ enum Failure {
 fn network_error(error: reqwest::Error) -> Failure {
     if error.is_timeout() {
         Failure::Timeout
-    } else if error.is_connect() {
+    } else if error.is_connect() && !mentions_tls(&error) {
         Failure::Connect
     } else {
         Failure::Network
     }
+}
+
+/// A certificate or handshake failure is permanent for this route and must not be retried.
+fn mentions_tls(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut current = Some(error);
+    while let Some(failure) = current {
+        let text = failure.to_string().to_lowercase();
+        if text.contains("certificate") || text.contains("handshake") || text.contains("tls") {
+            return true;
+        }
+        current = failure.source();
+    }
+    false
 }
 
 fn load_roots(env: &mut JNIEnv<'_>, bridge: &JObject<'_>) -> Option<&'static [Certificate]> {
@@ -216,10 +236,7 @@ fn load_roots(env: &mut JNIEnv<'_>, bridge: &JObject<'_>) -> Option<&'static [Ce
 }
 
 fn client_for(route: &Route, roots: &[Certificate]) -> Result<Client, Failure> {
-    let route = Route {
-        generation: generation(),
-        ..route.clone()
-    };
+    let route = route.clone();
     let mut pool = POOL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(i) = pool.iter().position(|(key, _)| key == &route) {
         let item = pool.remove(i).ok_or(Failure::Setup)?;
@@ -277,22 +294,31 @@ fn should_retry(read: &Read, attempt: usize, failure: &Failure) -> bool {
     attempt == 0 && read.retry && read.route.proxy.is_none() && matches!(failure, Failure::Connect)
 }
 
-async fn exchange(client: Client, read: Read) -> Result<Response, Failure> {
-    let head = read.method == Method::HEAD;
-    let stall = Duration::from_millis(read.read_ms);
+/// Runs one attempt and retries only when the policy allows it.
+async fn retry_loop<T, F, Fut>(read: &Read, mut attempt_once: F) -> Result<T, Failure>
+where
+    F: FnMut(usize) -> Fut,
+    Fut: std::future::Future<Output = Result<T, Failure>>,
+{
     let mut attempt = 0;
-    let mut response = loop {
-        match send(&client, &read).await {
-            Ok(response) => break response,
+    loop {
+        match attempt_once(attempt).await {
+            Ok(value) => return Ok(value),
             // A connection that never produced a response may be retried once. A read that
             // already delivered bytes is never replayed.
-            Err(failure) if should_retry(&read, attempt, &failure) => {
+            Err(failure) if should_retry(read, attempt, &failure) => {
                 attempt += 1;
                 continue;
             }
-            Err(error) => return Err(error),
+            Err(failure) => return Err(failure),
         }
-    };
+    }
+}
+
+async fn exchange(client: Client, read: Read) -> Result<Response, Failure> {
+    let head = read.method == Method::HEAD;
+    let stall = Duration::from_millis(read.read_ms);
+    let mut response = retry_loop(&read, |_| send(&client, &read)).await?;
     let code = response.status().as_u16();
     let mut headers = Vec::new();
     for (key, value) in response.headers() {
@@ -475,9 +501,29 @@ mod tests {
         let mut buf = Vec::new();
         put_text(&mut buf, url);
         put_text(&mut buf, method);
-        for n in [1000, 1500, 8, 1, 1, 0, 1] {
+        for n in [1000, 1500, 8, 1, 1] {
             put_int(&mut buf, n);
         }
+        buf.extend_from_slice(&current_generation().to_be_bytes());
+        put_int(&mut buf, 0);
+        put_int(&mut buf, 1);
+        put_text(&mut buf, "127.0.0.1");
+        put_int(&mut buf, 1);
+        put_text(&mut buf, header);
+        put_text(&mut buf, "public");
+        buf
+    }
+
+    fn request_with_generation(url: &str, method: &str, header: &str, generation: u64) -> Vec<u8> {
+        let mut buf = Vec::new();
+        put_text(&mut buf, url);
+        put_text(&mut buf, method);
+        for n in [1000, 1500, 8, 1, 1] {
+            put_int(&mut buf, n);
+        }
+        buf.extend_from_slice(&generation.to_be_bytes());
+        put_int(&mut buf, 0);
+        put_int(&mut buf, 1);
         put_text(&mut buf, "127.0.0.1");
         put_int(&mut buf, 1);
         put_text(&mut buf, header);
@@ -598,6 +644,7 @@ mod tests {
         for n in [1000, 1500, 8, 1, 1] {
             put_int(&mut data, n);
         }
+        data.extend_from_slice(&current_generation().to_be_bytes());
         put_text(&mut data, &endpoint.to_string());
         put_int(&mut data, 0);
         put_int(&mut data, 0);
@@ -630,6 +677,111 @@ mod tests {
         ));
         assert_eq!(result, Err(Failure::Cancelled));
         assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn a_route_from_an_older_generation_is_rejected() {
+        let current = current_generation();
+        let stale = request_with_generation(
+            "https://example.org/",
+            "GET",
+            "Accept",
+            current.saturating_sub(1),
+        );
+        assert!(parse(Reader(&stale)).is_none());
+        let fresh = request_with_generation("https://example.org/", "GET", "Accept", current);
+        assert!(parse(Reader(&fresh)).is_some());
+    }
+
+    #[test]
+    fn the_retry_loop_attempts_once_more_for_a_connection_failure_only() {
+        let mut read = parse(Reader(&request("https://example.org/", "GET", "Accept"))).unwrap();
+        read.retry = true;
+        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+
+        let mut attempts = 0usize;
+        let recovered: u32 = runtime
+            .block_on(async {
+                retry_loop(&read, |attempt| {
+                    attempts += 1;
+                    async move {
+                        if attempt == 0 {
+                            Err(Failure::Connect)
+                        } else {
+                            Ok(7u32)
+                        }
+                    }
+                })
+                .await
+            })
+            .unwrap();
+        assert_eq!(7, recovered);
+        assert_eq!(2, attempts);
+
+        let mut attempts = 0usize;
+        let failure = runtime
+            .block_on(async {
+                retry_loop::<u32, _, _>(&read, |_attempt| {
+                    attempts += 1;
+                    async { Err(Failure::Connect) }
+                })
+                .await
+            })
+            .unwrap_err();
+        assert_eq!(Failure::Connect, failure);
+        assert_eq!(2, attempts, "only one retry is allowed");
+
+        let mut attempts = 0usize;
+        let failure = runtime
+            .block_on(async {
+                retry_loop::<u32, _, _>(&read, |_attempt| {
+                    attempts += 1;
+                    async { Err(Failure::Network) }
+                })
+                .await
+            })
+            .unwrap_err();
+        assert_eq!(Failure::Network, failure);
+        assert_eq!(1, attempts, "a started read is never replayed");
+
+        let mut forbidden =
+            parse(Reader(&request("https://example.org/", "GET", "Accept"))).unwrap();
+        forbidden.retry = false;
+        let mut attempts = 0usize;
+        let failure = runtime
+            .block_on(async {
+                retry_loop::<u32, _, _>(&forbidden, |_attempt| {
+                    attempts += 1;
+                    async { Err(Failure::Connect) }
+                })
+                .await
+            })
+            .unwrap_err();
+        assert_eq!(Failure::Connect, failure);
+        assert_eq!(1, attempts, "a request without retry stays single shot");
+    }
+
+    #[test]
+    fn a_certificate_failure_is_never_a_retryable_connection() {
+        #[derive(Debug)]
+        struct TlsFailure;
+        impl std::fmt::Display for TlsFailure {
+            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("invalid peer certificate: UnknownIssuer")
+            }
+        }
+        impl std::error::Error for TlsFailure {}
+        assert!(mentions_tls(&TlsFailure));
+
+        #[derive(Debug)]
+        struct Refused;
+        impl std::fmt::Display for Refused {
+            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("connection refused")
+            }
+        }
+        impl std::error::Error for Refused {}
+        assert!(!mentions_tls(&Refused));
     }
 
     #[test]
@@ -669,7 +821,7 @@ mod tests {
             proxy: None,
             addresses: vec!["127.0.0.1:443".parse().unwrap()],
             connect_ms: 1000,
-            generation: 0,
+            generation: current_generation(),
         };
         let key = route("generation-a.example");
         let pooled = |host: &str| {
@@ -697,11 +849,11 @@ mod tests {
         next_generation();
         evict_older_generations();
         assert_eq!(pooled(&key.host), 0);
-        let _rebuilt = client_for(&key, &[]).unwrap();
+        let _rebuilt = client_for(&route("generation-a.example"), &[]).unwrap();
         let after = generations(&key.host);
         assert_eq!(after.len(), 1);
         assert_ne!(before, after);
-        let _again = client_for(&key, &[]).unwrap();
+        let _again = client_for(&route("generation-a.example"), &[]).unwrap();
         assert_eq!(pooled(&key.host), 1);
     }
 }
