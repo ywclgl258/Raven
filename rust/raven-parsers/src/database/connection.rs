@@ -507,23 +507,38 @@ mod tests {
 
     #[test]
     fn cached_statements_reuse_by_sql_and_respect_capacity_bound() {
+        use rusqlite::StatementStatus;
+
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("CREATE TABLE kv (k TEXT PRIMARY KEY, v INTEGER NOT NULL);").unwrap();
         conn.statement_cache_capacity(2);
-        for index in 0..20i64 {
-            let key = format!("k{index}");
-            conn.execute(
-                "INSERT INTO kv (k, v) VALUES (?1, ?2)",
-                &[text(&key), int(index)],
-            )
-            .unwrap();
+
+        let insert = "INSERT INTO kv (k, v) VALUES (?1, ?2)";
+        conn.execute(insert, &[text("a"), int(1)]).unwrap();
+        {
+            let once = conn.inner.prepare_cached(insert).unwrap();
+            // rusqlite increments SQLITE_STMTSTATUS_RUN once per step/reset cycle, i.e. twice
+            // per execute() through the cache wrapper.
+            assert_eq!(once.get_status(StatementStatus::Run), 2);
+        }
+        conn.execute(insert, &[text("b"), int(2)]).unwrap();
+        {
+            let cached = conn.inner.prepare_cached(insert).unwrap();
             assert_eq!(
-                conn.query("SELECT v FROM kv WHERE k = ?1", &[text(&key)]).unwrap(),
-                vec![vec![int(index)]]
+                cached.get_status(StatementStatus::Run),
+                4,
+                "the second execute must reuse the same cached statement"
             );
+        }
+
+        conn.query("SELECT count(*) FROM kv", &[]).unwrap();
+        conn.query("SELECT k FROM kv WHERE k = ?1", &[text("a")]).unwrap();
+        {
+            let evicted = conn.inner.prepare_cached(insert).unwrap();
             assert_eq!(
-                conn.query("SELECT count(*) FROM kv", &[]).unwrap(),
-                vec![vec![int(index + 1)]]
+                evicted.get_status(StatementStatus::Run),
+                0,
+                "capacity 2 must evict the least-recent entry"
             );
         }
     }

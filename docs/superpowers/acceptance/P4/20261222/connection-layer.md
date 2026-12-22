@@ -34,7 +34,7 @@
 | `second_writer_hits_busy_until_the_immediate_transaction_commits` | A 持有 `BEGIN IMMEDIATE` 时，B（`busy_timeout=0`）写入返回 `SQLITE_BUSY`；A 提交后 B 写入成功且行序正确 |
 | `committed_table_changes_are_published_only_after_commit` | 回滚事务不发布；提交事务（a 写两次、b 写一次）→ `["a","b"]`（去重）；取走后清空；自动提交的 INSERT 也发布 `b` |
 | `savepoint_rollback_table_is_not_published_by_the_outer_commit` | `BEGIN; INSERT a; SAVEPOINT s; INSERT b; ROLLBACK TO s; RELEASE s; COMMIT` → 只发布 `a`，`b` 无行且不出现于变更列表 |
-| `cached_statements_reuse_by_sql_and_respect_capacity_bound` | 容量降到 2 后循环执行 3 条不同 SQL（insert/select/count）20 轮，结果始终正确（缓存淘汰可用） |
+| `cached_statements_reuse_by_sql_and_respect_capacity_bound` | 容量降到 2：同一 INSERT 第一次执行后 `SQLITE_STMTSTATUS_RUN=2`，第二次后 `=4`（同一缓存语句复用，非重新 prepare）；随后执行 B、C 两条 SQL 后再次取该 INSERT 的 `RUN=0`（LRU 淘汰后为新建语句） |
 | `interrupt_handle_cancels_a_running_query` | 工作线程执行递归 CTE 查询，主线程 30ms 后 `interrupt()` → `SQLITE_INTERRUPT` |
 | `empty_database_has_no_schema_and_enforces_foreign_keys` | 空库 `sqlite_master` 无表、`PRAGMA foreign_keys=1`、`quick_check=ok` |
 | `duplicate_writes_report_constraint_errors_without_partial_state` | 主键重复 → `SQLITE_CONSTRAINT`；`INSERT OR IGNORE` 0 行；原行未被改写 |
