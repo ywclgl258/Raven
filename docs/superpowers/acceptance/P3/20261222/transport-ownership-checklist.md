@@ -16,10 +16,10 @@
 
 | # | 条件 | 代码位置 |
 |---|---|---|
-| 1 | 请求被 Rust 规划器标记为 `public_read` | `rust/raven-parsers/src/network.rs:90-96`、`core/network/.../SiteHttpExchange.kt:37-38` |
+| 1 | 请求被 Rust 规划器标记为 `public_read` | `rust/raven-parsers/src/network.rs:90-96`、`core/network/.../SiteHttpExchange.kt:82-88` |
 | 2 | `kind ∈ {PAGE, API, PROBE}` | `PublicHttpTransport.kt:175`、`rust/raven-parsers/src/network.rs:95` |
 | 3 | 有站点身份、无会话、无挑战会话、Cookie 为空 | `PublicHttpTransport.kt:52-66`、`SiteHttpExchange.kt:45-47` |
-| 4 | 非签名源、非 `authEpoch`、非隔离会话 | `PublicHttpTransport.kt:55`、`SiteHttpExchange.kt:37-42` |
+| 4 | 非签名源、非 `authEpoch`、非隔离会话 | `PublicHttpTransport.kt:55`、`SiteHttpExchange.kt:83-85` |
 | 5 | `GET`/`HEAD`、HTTPS、无凭据头、无 `Range`、无正文 | `PublicHttpTransport.kt:181-185` |
 | 6 | 不可缓存（`allowCache` 为假，或非 `PROBE` 的可缓存读） | `PublicHttpTransport.kt:60-63` |
 | 7 | 共享客户端使用 `SystemProxySelector` + `Ipv4FirstDns` | `PublicHttpTransport.kt:57` |
@@ -41,7 +41,7 @@ public_read = site && !scoped && !active && !challenge && !has_body
 | 匿名接口读（`API`） | **原生** | Rust `raven-https` | 同上 |
 | 站点连通性探测（`PROBE`，带站点身份且匿名） | **原生** | Rust `raven-https` | `NetworkDiagnostics.kt:111` 走 `SiteHttpClient` → `SiteHttpExchange`；`rust/raven-parsers/src/network.rs:95` 含 `PROBE` |
 | 预热探测（`SiteConnectionWarmer` 的 favicon HEAD） | **OkHttp** | `probeClient` | `SiteConnectionWarmer.kt:129-133` 直接构造 `Request`，不带 `SiteRequestTag`，不进 `SiteHttpExchange`，因此不经过原生规划 |
-| 图片读（`IMAGE`） | **OkHttp** | `imageClient` | `RavenOkHttpClientVariants.kt:80-97`（`imageClient` 未挂 `publicHttp` 拦截器）；`TransportOwnershipTest.kt:52-58` 断言 `IMAGE` 保持 OkHttp |
+| 图片读（`IMAGE`） | **OkHttp** | `imageClient` | `RavenOkHttpClientVariants.kt:81-97`（`imageClient` 未挂 `publicHttp` 拦截器）；`TransportOwnershipTest.kt:52-58` 断言 `IMAGE` 保持 OkHttp |
 | 媒体读（`MEDIA`） | **OkHttp** | `mediaClient` | 同上；`RavenOkHttpClientVariants.kt:99-115` |
 
 ## 2. 计划要求逐类核对的 16 项
@@ -51,11 +51,11 @@ public_read = site && !scoped && !active && !challenge && !has_body
 | 1 | 匿名读 | **原生** | `PAGE`/`API`/`PROBE` 在条件满足时由 Rust 建连、读流、解压、限长；`PublicHttpTransport.kt:49-125` |
 | 2 | 认证读写 | **OkHttp** | 有会话、挑战会话、`authEpoch` 或隔离会话时一律 `chain.proceed`；`PublicHttpTransport.kt:52-57`、`SiteHttpExchange.kt:45-47`；`TransportOwnershipTest.kt:60-73` 断言带 `authEpoch` 的所有 kind 都拿不到原生预算 |
 | 3 | Cookie 更新 | **原生**（响应头）/ **OkHttp**（Cookie 注入与写库） | 原生读在响应头到达时解析 `Set-Cookie` 并交回 `chain.cookieJar.saveFromResponse`；`PublicHttpTransport.kt:88-95`。Cookie 注入仍由 `SiteCookieJar` 在 JVM 侧完成，故带 Cookie 的请求不进入原生读（条件 3） |
-| 4 | 签名源 | **OkHttp** | `SignedOriginNetwork.kt:77-89` 按 `catalog.signedOrigins` 把请求改道到隔离客户端；`SiteHttpExchange.kt:37` 的 `publicRead()` 明确 `check(!signed)`，签名请求拿不到原生标签 |
+| 4 | 签名源 | **OkHttp** | `SignedOriginNetwork.kt:77-89` 按 `catalog.signedOrigins` 把请求改道到隔离客户端；`SiteHttpExchange.kt:82-84` 的 `publicRead()` 明确 `check(!signed)`，签名请求拿不到原生标签 |
 | 5 | 缓存协商 | **原生**（条件请求）/ **OkHttp**（可缓存读） | Rust 接受 `If-None-Match`、`If-Modified-Since` 并原样返回验证头；`rust/raven-parsers/src/network/https.rs:904`。可缓存读仍归 OkHttp 磁盘缓存；`PublicHttpTransport.kt:60-63` 在 `cacheable` 为真时直接 `chain.proceed` |
 | 6 | Range | **OkHttp** | `Request.isPublicRead()` 要求无 `Range` 头；`PublicHttpTransport.kt:183`。Rust 侧同样拒绝 `Range`；`rust/raven-parsers/src/network/https.rs:904` 的拒绝清单含 `Range` |
 | 7 | 图片与封面 | **OkHttp** | `GalleryImageFetcher.kt:201`（`imageClient`）、`RavenMediaBitmapLoader.kt:122`（`imageClient`）、`MediaArtworkRequest.kt:103`（`IMAGE` kind） |
-| 8 | Coil | **OkHttp** | 单例 `ImageLoader` 用 `imageClient`；`RavenImageLoaderFactory.kt:180-210`、`CoreNetworkModule.kt:123,156` |
+| 8 | Coil | **OkHttp** | 单例 `ImageLoader` 用 `imageClient`；`RavenImageLoaderFactory.kt:194-210`、`CoreNetworkModule.kt:123,156` |
 | 9 | Media3 | **OkHttp** | `MediaTransportDataSourceFactory.kt:189` 用 `mediaClient`；`:98-110` 派生 `lanCastClient` 复用同一 `ConnectionPool`；`:214` 为 `OkHttpDataSource` |
 | 10 | 下载 | **OkHttp** | 视频下载经 `MediaTransportDataSourceFactory`（`VideoDownloadEngine.kt:38` 注入 `transportFactory`）走 `mediaClient`；封面与图库下载走 `imageClient` |
 | 11 | WebDAV | **OkHttp** | `WebDavSyncHttp.kt:117` 用 `syncClient`（`externalApiClient` 派生）；`SettingsServicesModule.kt:113`。只带用户自己的 Basic 凭据，不带站点 Cookie |
@@ -115,7 +115,7 @@ public_read = site && !scoped && !active && !challenge && !has_body
 |---|---|---|---|
 | `core/network/.../SiteConnectionWarmer.kt:50,96,112,121` | 站点切换面板打开、应用启动、切换站点 | 候选站 DNS + `HEAD https://<host>/favicon.ico` | **OkHttp**（`probeClient`，不进原生读） |
 | `app/.../RavenApplication.kt:119`、`HomeViewModel.kt:194`、`ExploreViewModel.kt:216`、`SiteSwitcherSheet.kt:45` | 启动/切站/开面板 | 站点预热 | **OkHttp**（`probeClient`） |
-| `core/media/.../reader/ReaderBuffer.kt:115-131` | 翻页后（`PREFETCH_AHEAD=3`） | 后续页图片 | **OkHttp**（`imageClient`） |
+| `core/media/.../reader/ReaderBuffer.kt:114-131` | 翻页后（`PREFETCH_AHEAD=3`） | 后续页图片 | **OkHttp**（`imageClient`） |
 | `feature/reader/.../ReaderChapterPrefetcher.kt:208,260` | 条漫接近章末、翻页 | 下一话详情 + 前 3 页链接 | 站点 HTTP → `SiteHttpClient`（匿名时进原生读）+ `imageClient` |
 | `feature/reader/.../novel/NovelPrefetch.kt:32` | 当前章读完 | 下一章正文 | 站点 HTTP → `SiteHttpClient`（匿名时进原生读） |
 | `app/.../RavenApplication.kt:128,167,180,196` | 首帧后 / 前台恢复（12h 或 7 天节流） | 站点包索引、更新检查、镜像清单、词库 | **OkHttp**（`externalApiClient` / `SignedChannel`） |
@@ -167,7 +167,7 @@ public_read = site && !scoped && !active && !challenge && !has_body
 
 ### 4.3 WebView 栈承载站点业务请求
 
-`ChallengeFetchScript.kt:33` 向页面注入同源 `fetch(url, {credentials:"include"})`，
+`ChallengeFetchScript.kt:57` 向页面注入同源 `fetch(url, {credentials:"include"})`，
 `WebViewChallengeHtmlTransport.kt:371` 注入 `__ravenFetch` JS 桥承接它 —— **站点业务 GET/POST 实际走 WebView 栈**，
 不经 `:core:network` 的 8 个客户端。计划 P3 明确「禁止用 WebView 偷做常规业务请求」，这条路径属 P5/P7 待迁项，
 不是本轮可判定为「原生」或「OkHttp」的常规读。
@@ -177,7 +177,7 @@ public_read = site && !scoped && !active && !challenge && !has_body
 本表只判定「现在谁执行传输」，不判定「谁决定业务」。仍属待迁的关键决策点：
 
 - `ChallengeFallbackHttpClient`（`core/network/.../ChallengeFallbackHttpClient.kt:32-80`）在 JVM 侧决定是否改走浏览器通道 —— P5/P7。
-- WebView 同源 fetch 桥（`ChallengeFetchScript.kt:33`）承载站点业务读写 —— P5/P7。
+- WebView 同源 fetch 桥（`ChallengeFetchScript.kt:57`）承载站点业务读写 —— P5/P7。
 - `MediaRedirectCache`（`core/network/.../MediaRedirectCache.kt`）在 JVM 侧决定 CDN 改写与失效 —— P7。
 - `HostPacer`（`core/network/.../HostPacer.kt`）在 JVM 侧决定节流与冷却 —— P5。
 - `SiteCookieJar`/`SiteCookieStore` 的 Cookie 作用域与 epoch 判定 —— P4。
