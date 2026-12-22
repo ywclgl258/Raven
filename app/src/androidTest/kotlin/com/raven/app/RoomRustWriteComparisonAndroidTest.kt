@@ -34,6 +34,15 @@ import com.raven.app.core.database.repository.SearchHistoryRepository
 import com.raven.app.core.database.repository.saveSavedSearch
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.database.repository.followSeries
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.preferencesOf
+import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.serialization.json.Json
+import com.raven.app.core.database.datastore.DiscoveryInterest
+import com.raven.app.core.database.datastore.DiscoveryScope
+import com.raven.app.core.database.datastore.DiscoverySettings
+import com.raven.app.core.database.datastore.DownloadSettingsStore
+import com.raven.app.core.database.datastore.SettingsKeys
 import com.raven.app.core.database.repository.ShelfDaos
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SeriesSkipRuleRepository
@@ -76,6 +85,10 @@ import com.raven.app.core.model.UpdateInboxItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TimeBookmark
 import com.raven.app.core.model.WatchProgress
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.runBlocking
@@ -1232,6 +1245,58 @@ class RoomRustWriteComparisonAndroidTest {
             }
         } finally {
             listOf(seedName, roomName, rustName).forEach { context.deleteDatabase(it) }
+        }
+    }
+
+    @Test
+    fun non_portable_datastore_keys_roundtrip_with_non_default_values() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File(context.filesDir, "p4-prefs-extra-${System.nanoTime()}.preferences_pb")
+        file.delete()
+        try {
+            runBlocking {
+                val writerScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+                val store = PreferenceDataStoreFactory.create(scope = writerScope) { file }
+                try {
+                    // favorites_group_mode is written by DownloadSettingsStore via Keys.FAVORITES_GROUP_MODE.
+                    store.updateData { it.toMutablePreferences().apply { set(SettingsKeys.FAVORITES_GROUP_MODE, "SITE") } }
+                    // discovery_scope/interest are kotlinx-serializable values written by DiscoverySettings.
+                    val scope = DiscoveryScope(SiteId.NHENTAI, MediaKind.COMIC)
+                    val interest = DiscoveryInterest(
+                        scope = scope,
+                        sectionId = "section-7",
+                        tag = TagRef("elf", "精灵"),
+                        enabled = false,
+                    )
+                    val discoveryJson = Json { encodeDefaults = true; ignoreUnknownKeys = true; coerceInputValues = true }
+                    store.updateData {
+                        it.toMutablePreferences().apply {
+                            set(stringPreferencesKey("discovery_scope"), discoveryJson.encodeToString(DiscoveryScope.serializer(), scope))
+                            set(stringPreferencesKey("discovery_interest"), discoveryJson.encodeToString(DiscoveryInterest.serializer(), interest))
+                        }
+                    }
+                } finally {
+                    writerScope.cancel()
+                }
+            }
+            runBlocking {
+                val readerScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+                val reopened = PreferenceDataStoreFactory.create(scope = readerScope) { file }
+                try {
+                    val prefs = reopened.data.first()
+                    assertEquals("SITE", prefs[SettingsKeys.FAVORITES_GROUP_MODE])
+                    val scopeJson = prefs[stringPreferencesKey("discovery_scope")]
+                    val interestJson = prefs[stringPreferencesKey("discovery_interest")]
+                    assertTrue(scopeJson!!.contains("\"siteId\":\"nhentai\"") && scopeJson.contains("\"kind\":\"COMIC\""))
+                    assertTrue(interestJson!!.contains("\"sectionId\":\"section-7\""))
+                    assertTrue(interestJson.contains("\"enabled\":false"))
+                    assertTrue(interestJson.contains("\"slug\":\"elf\""))
+                } finally {
+                    readerScope.cancel()
+                }
+            }
+        } finally {
+            file.delete()
         }
     }
 

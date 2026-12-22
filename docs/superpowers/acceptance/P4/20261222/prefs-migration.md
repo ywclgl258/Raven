@@ -13,6 +13,22 @@
 - `applied_backup_restore_id`（internal `APPLIED_RESTORE_ID`）：恢复完成标记，属恢复流程自身状态；
 - `KEY_LEGACY_PORTABLE_SETTINGS`（`legacy_portable_settings`）：旧格式兼容载荷，迁移本身要读它，不迁移它。
 
+## 1.1 71 键清单 ≠ DataStore 全集（TSV 不是迁移白名单）
+
+用同一 DataStore 快照枚举出的额外键（`datastore/` 目录 grep `*PreferencesKey("…")`，排除 `SettingsKeys.kt`）：
+
+| key | 类型 | 读写方 | 序列化 |
+|---|---|---|---|
+| `favorites_group_mode` | string | `DownloadSettingsStore.kt:31`（写）/ `SettingsSnapshot.kt:67`（读，默认 "NONE"） | 明文 |
+| `discovery_scope` | string | `DiscoverySettings.kt:87` | kotlinx `Json { encodeDefaults=true }` 编码 `DiscoveryScope(siteId, kind)` |
+| `discovery_interest` | string | `DiscoverySettings.kt:88` | kotlinx JSON 编码 `DiscoveryInterest(scope, sectionId, tag, enabled)` |
+
+三键必须纳入迁移面（否则丢收藏分组与发现偏好）；`discovery_*` 的 value 迁移按「字符串原样搬运」（value 列存 DataStore 文本），读取方仍是现有 `DiscoverySettings` 的 kotlinx 解码。
+
+### 往返测试（已加，真机通过）
+
+`RoomRustWriteComparisonAndroidTest#non_portable_datastore_keys_roundtrip_with_non_default_values`（真机 `OK (5 tests)`，2026-12-23）：`favorites_group_mode="SITE"`（非默认）、`discovery_scope={siteId=nhentai, kind=COMIC}`、`discovery_interest={sectionId="section-7", tag={slug:"elf", label:"精灵"}, enabled=false}` 写入独立 DataStore 文件，重开文件后逐字段断言非默认值保留（含 `encodeDefaults=true` 语义）。
+
 ## 2. 存储格式（Rust 侧一张表，不引入第二格式）
 
 新表 `preference_values`（追加到 schema v20 之后作为 v21，纯新增、不改既有列，满足「破坏性重建禁止」）：
@@ -61,5 +77,5 @@ CREATE TABLE preference_values (
 
 ## 7. 本轮完成 / 未动
 
-- 已做：71 键清单证据（`prefs-71-keys.tsv`，含类型与常量名）、表结构、op 面、导入语义、验收口径设计（本文档）。
+- 已做：71 键清单证据（`prefs-71-keys.tsv`）+ DataStore 全集枚举（`favorites_group_mode`、`discovery_scope`、`discovery_interest` 三键纳入迁移面）、表结构、op 面、导入语义、验收口径设计（本文档）、三键非默认值往返真机测试（`OK (5 tests)`）。
 - 未动（后续提交）：v21 schema 追加、`preference_values` 建表与触发器安装（走 op 507 迁移计划）、Rust `prefs.rs` 与 op 560..562、Kotlin `PreferenceStore` 接线、DataStore 摘要计算、JVM/设备测试。
