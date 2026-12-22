@@ -86,20 +86,7 @@ fn install_dirty_tracking(conn: &RawConnection) -> Result<(), SqliteError> {
             existing.push(row.get::<_, String>(0)?);
         }
     }
-    let mut tables = Vec::new();
-    {
-        let mut stmt = conn.prepare("PRAGMA main.table_list")?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let schema: String = row.get(0)?;
-            let name: String = row.get(1)?;
-            let kind: String = row.get(2)?;
-            if schema == "main" && kind == "table" && !name.starts_with("sqlite_") {
-                tables.push(name);
-            }
-        }
-    }
-    for table in tables {
+    for table in main_table_names(conn)? {
         for (suffix, event) in [("insert", "INSERT"), ("update", "UPDATE"), ("delete", "DELETE")] {
             let trigger = format!("raven_dirty_{table}_{suffix}");
             if existing.iter().any(|name| name == &trigger) {
@@ -114,6 +101,59 @@ fn install_dirty_tracking(conn: &RawConnection) -> Result<(), SqliteError> {
             );
             conn.execute_batch(&sql)?;
         }
+    }
+    Ok(())
+}
+
+fn main_table_names(conn: &RawConnection) -> Result<Vec<String>, SqliteError> {
+    let mut names = Vec::new();
+    let mut stmt = conn.prepare("PRAGMA main.table_list")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let schema: String = row.get(0)?;
+        let name: String = row.get(1)?;
+        let kind: String = row.get(2)?;
+        if schema == "main" && kind == "table" && !name.starts_with("sqlite_") {
+            names.push(name);
+        }
+    }
+    Ok(names)
+}
+
+/// Main-schema tables that already carry the dirty insert trigger on this connection.
+fn tracked_tables(conn: &RawConnection) -> Result<Vec<String>, SqliteError> {
+    let mut triggers = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT name FROM sqlite_temp_master WHERE type = 'trigger' AND name LIKE 'raven_dirty_%_insert'",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            triggers.push(row.get::<_, String>(0)?);
+        }
+    }
+    Ok(main_table_names(conn)?
+        .into_iter()
+        .filter(|table| triggers.iter().any(|name| name == &format!("raven_dirty_{table}_insert")))
+        .collect())
+}
+
+fn table_has_rows(conn: &RawConnection, table: &str) -> Result<bool, SqliteError> {
+    let sql = format!(
+        "SELECT EXISTS(SELECT 1 FROM main.\"{}\" LIMIT 1)",
+        quote_identifier(table)
+    );
+    conn.query_row(&sql, [], |row| row.get::<_, i64>(0)).map(|exists| exists != 0)
+}
+
+fn mark_dirty(conn: &RawConnection, tables: &[String]) -> Result<(), SqliteError> {
+    if tables.is_empty() {
+        return Ok(());
+    }
+    let mut stmt =
+        conn.prepare(&format!("INSERT OR IGNORE INTO {DIRTY_TABLES} (name) VALUES (?1)"))?;
+    for table in tables {
+        stmt.execute([table])?;
     }
     Ok(())
 }
@@ -166,9 +206,22 @@ impl Connection {
     }
 
     pub(crate) fn execute_batch(&self, sql: &str) -> Result<(), SqliteError> {
-        self.inner.execute_batch(sql)?;
+        // Tables created (or dropped and recreated) inside a batch can receive rows before
+        // their TEMP triggers exist. After the batch, any table that still has no triggers
+        // but holds rows is marked dirty conservatively. Even a failed batch may have
+        // committed earlier statements, so tracking stays consistent before returning.
+        let outcome = self.inner.execute_batch(sql);
+        let tracked = tracked_tables(&self.inner)?;
         install_dirty_tracking(&self.inner)?;
-        self.publish_committed()
+        let mut missed = Vec::new();
+        for table in main_table_names(&self.inner)? {
+            if !tracked.contains(&table) && table_has_rows(&self.inner, &table)? {
+                missed.push(table);
+            }
+        }
+        mark_dirty(&self.inner, &missed)?;
+        self.publish_committed()?;
+        outcome
     }
 
     pub(crate) fn query(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Row>, SqliteError> {
@@ -850,5 +903,41 @@ mod tests {
             conn.query("SELECT COUNT(*) FROM blobstore", &[]).unwrap(),
             vec![vec![int(2)]]
         );
+    }
+
+    #[test]
+    fn ddl_changes_in_a_batch_report_tables_that_received_rows() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE seed (v TEXT NOT NULL);").unwrap();
+        assert!(conn.take_committed_changes().is_empty());
+
+        conn.execute_batch(
+            "CREATE TABLE fresh (v TEXT NOT NULL);
+             INSERT INTO fresh (v) VALUES ('a');
+             INSERT INTO seed (v) VALUES ('s');",
+        )
+        .unwrap();
+        let mut changed = conn.take_committed_changes();
+        changed.sort();
+        assert_eq!(changed, vec!["fresh".to_string(), "seed".to_string()]);
+
+        // Dropping a table discards its TEMP triggers; a recreated table in the same batch
+        // is reported again once it holds rows.
+        conn.execute_batch(
+            "DROP TABLE fresh;
+             CREATE TABLE fresh (v TEXT NOT NULL);
+             INSERT INTO fresh (v) VALUES ('b');",
+        )
+        .unwrap();
+        assert_eq!(conn.take_committed_changes(), vec!["fresh".to_string()]);
+        assert_eq!(
+            conn.query("SELECT v FROM fresh", &[]).unwrap(),
+            vec![vec![text("b")]]
+        );
+
+        // A batch that only creates empty tables publishes nothing.
+        conn.execute_batch("CREATE TABLE empty_one (v TEXT); CREATE TABLE empty_two (v TEXT);")
+            .unwrap();
+        assert!(conn.take_committed_changes().is_empty());
     }
 }
