@@ -544,6 +544,34 @@ mod tests {
     }
 
     #[test]
+    fn large_import_with_delete_vacuum_and_wal_checkpoint_stays_consistent() {
+        let path = temp_path("vacuum");
+        let mut conn = Connection::open(&path).unwrap();
+        conn.execute_batch("CREATE TABLE bulk (id INTEGER PRIMARY KEY, body TEXT NOT NULL);").unwrap();
+        {
+            let tx = conn.transaction().unwrap();
+            for id in 0..20_000i64 {
+                tx.execute("INSERT INTO bulk (id, body) VALUES (?1, ?2)", &[int(id), text("payload")])
+                    .unwrap();
+            }
+            tx.commit().unwrap();
+        }
+        assert_eq!(conn.take_committed_changes(), vec!["bulk".to_string()]);
+        conn.execute("DELETE FROM bulk WHERE id >= ?1", &[int(10_000)]).unwrap();
+        conn.execute_batch("VACUUM;").unwrap();
+        conn.query("PRAGMA wal_checkpoint(TRUNCATE)", &[]).unwrap();
+        assert_eq!(
+            conn.query("SELECT COUNT(*), MAX(id) FROM bulk", &[]).unwrap(),
+            vec![vec![int(10_000), int(9_999)]]
+        );
+        assert_eq!(conn.query("PRAGMA integrity_check", &[]).unwrap(), vec![vec![text("ok")]]);
+        // TEMP triggers must stay effective after VACUUM rebuilt the main database.
+        conn.execute("INSERT INTO bulk (id, body) VALUES (?1, ?2)", &[int(10_000), text("after")])
+            .unwrap();
+        assert_eq!(conn.take_committed_changes(), vec!["bulk".to_string()]);
+    }
+
+    #[test]
     fn interrupt_handle_cancels_a_running_query() {
         let conn = Connection::open_in_memory().unwrap();
         let handle = conn.interrupt_handle();
