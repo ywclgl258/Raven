@@ -43,19 +43,23 @@ class NativeLibraryDatabaseTest {
         override fun close() = statement.close()
     }
 
+    private fun createSchema(db: Connection) {
+        val stream = checkNotNull(javaClass.getResourceAsStream("/com.raven.app.core.database.RavenDatabase/20.json"))
+        val schema = Json.parseToJsonElement(stream.bufferedReader().use { it.readText() }).jsonObject
+        db.createStatement().use { statement ->
+            statement.execute("PRAGMA foreign_keys = ON")
+            schema.getValue("database").jsonObject.getValue("entities").jsonArray.forEach { item ->
+                val entity = item.jsonObject
+                val table = entity.getValue("tableName").jsonPrimitive.content
+                statement.execute(entity.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+            }
+        }
+    }
+
     private fun database(test: Connection.() -> Unit) {
         assumeTrue(RustParsers.available)
         DriverManager.getConnection("jdbc:sqlite::memory:").use { db ->
-            val stream = checkNotNull(javaClass.getResourceAsStream("/com.raven.app.core.database.RavenDatabase/20.json"))
-            val schema = Json.parseToJsonElement(stream.bufferedReader().use { it.readText() }).jsonObject
-            db.createStatement().use { statement ->
-                statement.execute("PRAGMA foreign_keys = ON")
-                schema.getValue("database").jsonObject.getValue("entities").jsonArray.forEach { item ->
-                    val entity = item.jsonObject
-                    val table = entity.getValue("tableName").jsonPrimitive.content
-                    statement.execute(entity.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table))
-                }
-            }
+            createSchema(db)
             db.autoCommit = false
             db.test()
         }
@@ -655,5 +659,62 @@ class NativeLibraryDatabaseTest {
         assertFalse(values(Select.EventKeys, "site_id||':'||media_id", "event").isEmpty())
         rollback()
         assertTrue(values(Select.EventKeys, "site_id||':'||media_id", "event").isEmpty())
+    }
+
+    @Test
+    fun rollback_emits_no_rows() = database {
+        write(Change.SaveFavorite, "s", "COMIC", "saved", "Title", "https://example/saved", "", 1L, "{}")
+        assertEquals(listOf("saved"), values(Select.Favorites, "target_id"))
+        rollback()
+        assertTrue(values(Select.Favorites, "target_id").isEmpty())
+    }
+
+    @Test
+    fun power_loss_keeps_one_complete_state() {
+        assumeTrue(RustParsers.available)
+        val dir = java.nio.file.Files.createTempDirectory("raven-power-loss").toFile()
+        val db = java.io.File(dir, "raven.db")
+        val snapshot = java.io.File(dir, "snapshot")
+        fun snapshotFiles() {
+            snapshot.deleteRecursively()
+            snapshot.mkdirs()
+            listOf("", "-wal").forEach { suffix ->
+                val source = java.io.File(dir, "raven.db$suffix")
+                if (source.exists()) source.copyTo(java.io.File(snapshot, "raven.db$suffix"), overwrite = true)
+            }
+        }
+        fun favorites(file: java.io.File): List<String> =
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { connection ->
+                connection.prepareStatement("SELECT target_id FROM favorites ORDER BY target_id").use { statement ->
+                    statement.executeQuery().use { rows ->
+                        buildList { while (rows.next()) add(rows.getString(1)) }
+                    }
+                }
+            }
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${db.absolutePath}").use { seed ->
+                seed.createStatement().use { it.execute("PRAGMA journal_mode=WAL") }
+                createSchema(seed)
+                seed.autoCommit = false
+                seed.write(Change.SaveFavorite, "s", "COMIC", "old-a", "", "", "", 1, "{}")
+                seed.write(Change.SaveFavorite, "s", "COMIC", "old-b", "", "", "", 1, "{}")
+                seed.commit()
+            }
+            DriverManager.getConnection("jdbc:sqlite:${db.absolutePath}").use { live ->
+                live.createStatement().use { it.execute("PRAGMA journal_mode=WAL") }
+                live.autoCommit = false
+                live.write(Change.SaveFavorite, "s", "COMIC", "mid-a", "", "", "", 1, "{}")
+                live.write(Change.SaveFavorite, "s", "COMIC", "mid-b", "", "", "", 1, "{}")
+                // Power loss before commit: the on-disk family reopens as the complete old state.
+                snapshotFiles()
+                assertEquals(listOf("old-a", "old-b"), favorites(java.io.File(snapshot, "raven.db")))
+                // Committed batch: the same copy shows the complete new state.
+                live.commit()
+                snapshotFiles()
+                assertEquals(listOf("mid-a", "mid-b", "old-a", "old-b"), favorites(java.io.File(snapshot, "raven.db")))
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }
