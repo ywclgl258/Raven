@@ -17,6 +17,7 @@ import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.LikeRepository
 import com.raven.app.core.database.repository.MediaAuthorOverrideRepository
 import com.raven.app.core.database.repository.MediaTagOverrideRepository
+import com.raven.app.core.database.repository.NovelAnnotationRepository
 import com.raven.app.core.database.repository.NovelPreferencesRepository
 import com.raven.app.core.database.repository.ReadingSessionRepository
 import com.raven.app.core.database.repository.SearchHistoryRepository
@@ -33,6 +34,7 @@ import com.raven.app.core.model.FeedEvent
 import com.raven.app.core.model.FeedEventKind
 import com.raven.app.core.model.LikedMedia
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.NovelAnnotation
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SearchScope
@@ -486,6 +488,23 @@ class RoomRustWriteComparisonAndroidTest {
                         durationMs = 5_000L,
                         pagesRead = 3,
                     )
+                    NovelAnnotationRepository(room.novelAnnotationDao(), tx).upsert(
+                        NovelAnnotation(
+                            siteId = SiteId.NHENTAI,
+                            mediaId = "new-r",
+                            chapterId = "ch-1",
+                            chapterTitle = "Chapter 1",
+                            chapterIndex = 2,
+                            blockIndex = 5,
+                            startOffset = 10,
+                            endOffset = 20,
+                            textExcerpt = "ex",
+                            note = "note",
+                            color = "#ff0000",
+                            createdAt = 41L,
+                            updatedAt = 42L,
+                        ),
+                    )
                 } finally {
                     room.close()
                 }
@@ -638,6 +657,13 @@ class RoomRustWriteComparisonAndroidTest {
                         listOf("nhentai", "new-r", "New Read", "NOVEL", 31L, 5_000L, 3L),
                     ),
                 )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO novel_annotations (site_id, media_id, chapter_id, chapter_title, chapter_index, block_index, start_offset, end_offset, text_excerpt, note, color, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                        listOf("nhentai", "new-r", "ch-1", "Chapter 1", 2L, 5L, 10L, 20L, "ex", "note", "#ff0000", 41L, 42L),
+                    ),
+                )
                 assertTrue(
                     rust.takeCommittedChanges().containsAll(
                         listOf(
@@ -648,6 +674,7 @@ class RoomRustWriteComparisonAndroidTest {
                             "media_likes", "series_skip_rules",
                             "shelves", "shelf_items", "feed_events",
                             "media_author_overrides", "media_tag_overrides", "reading_sessions",
+                            "novel_annotations",
                         ),
                     ),
                 )
@@ -747,6 +774,13 @@ class RoomRustWriteComparisonAndroidTest {
                             "int:31", "int:5000", "int:3",
                         ),
                         roomState.getValue("reading_sessions").single(),
+                    )
+                    assertEquals(
+                        listOf(
+                            "int:1", "str:nhentai", "str:new-r", "str:ch-1", "str:Chapter 1", "int:2", "int:5",
+                            "int:10", "int:20", "str:ex", "str:note", "str:#ff0000", "int:41", "int:42",
+                        ),
+                        roomState.getValue("novel_annotations").single(),
                     )
 
                     val fts = "SELECT target_id FROM library_search_fts WHERE library_search_fts MATCH 'orbit' ORDER BY target_id"
