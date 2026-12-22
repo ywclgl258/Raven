@@ -1,0 +1,9 @@
+--------- beginning of main
+12-22 19:42:35.249 23113 23175 I RavenUpdate: base package loaded
+12-22 19:42:35.436 23113 23175 I RavenUpdate: base state verified
+12-22 19:42:35.875 23113 23175 I RavenUpdate: refresh finished
+12-22 19:42:35.878 23113 23175 I RavenUpdate: link resolver matched base/update: [mangacopy, copynovel]
+12-22 19:42:35.878 23113 23175 I RavenUpdate: switch verified
+12-22 19:42:36.013 23113 23175 I RavenUpdate: tamper verified
+12-22 19:42:36.249 23113 23175 I RavenUpdate: host gate verified
+12-22 19:42:36.272 23113 23175 I RavenUpdate: restart verified
