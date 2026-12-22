@@ -64,7 +64,7 @@ IMAGE、MEDIA、Range、POST/写入、签名源、账号 epoch、隔离会话、
 
 | # | 事项 | 阻塞 | 验收标准 |
 |---|---|---|---|
-| 1 | ~~P3 设备侧复跑四项用例~~ **已完成 2026-12-22** | — | 逐项 `OK (1 test)`；原始输出、APK/.so 摘要与覆盖缺口见 `docs/superpowers/acceptance/P3/20261222/device-evidence.md`（未覆盖：copynovel 小说正文、封面直连、目录逐页断言） |
+| 1 | ~~P3 设备侧复跑四项用例~~ **已完成 2026-12-22** | — | 逐项 `OK (1 test)`；原始输出、APK/.so 摘要与覆盖缺口见 `docs/superpowers/acceptance/P3/20261222/device-evidence.md`（含 copynovel 小说正文 `novel|ok`；未覆盖：封面直连、目录逐页断言） |
 | 2 | 媒体/封面/下载零整包消费 | 依赖 1 的设备证据（已就绪）与播放链路 | 流直接进播放器与落盘，中断后不产生半份文件 |
 | 3 | ~~P3 逐类传输归属核对表~~ **已完成 2026-12-22** | — | 16 类逐项判定，见 `docs/superpowers/acceptance/P3/20261222/transport-ownership-checklist.md` |
 | 4 | P5 站点逐能力收口（先拷贝双站）— **进行中** | — | 已落：拷贝双站 `raw_response_to_complete_result` 桌面契约 23 项（直调 comic 10 + novel 7；插件级 armed comic 3 + novel 3）；376/377/381/302/300/334 已改 Rust 直读原始 JSON（packet 预切清零，Rust 单测 367→368）。见 `docs/superpowers/acceptance/P5/20261222/copy-raw-response.md`；仍待其余能力、能力 CSV、P5 逐能力真机基线 |

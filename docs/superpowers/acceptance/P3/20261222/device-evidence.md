@@ -35,6 +35,7 @@ adb -s 192.168.0.104:43593 install -r -t app/build/outputs/apk/androidTest/debug
 | `CopyVersionComparisonAndroidTest#comparePublicHome` | `-e ravenCopyCompare fixture -e ravenMetrics true -e ravenStrictNative true` | `fixture|mangacopy|equal|2`、`fixture|copynovel|equal|2`，`OK (1 test)` | [device-copy-fixture-compare-20261222.txt](device-copy-fixture-compare-20261222.txt) |
 | `CopyVersionComparisonAndroidTest#comparePublicHome` | `-e ravenCopyCompare live -e ravenMetrics true` | 两站 `home|populated`，current 各请求 `matched`，`OK (1 test)` | [device-copy-live-compare-20261222.txt](device-copy-live-compare-20261222.txt) |
 | `LiveJourneyAndroidTest#searchToContent` | `-e ravenSites mangacopy+copynovel -e ravenMetrics true -e explore true` | `OK (1 test)`；mangacopy：search cards-9 → detail reader → chapters tiles1-current1 → toolbar ok → reader ok → return ok → anchor dy0；copynovel：search cards-9 → detail **catalog**（分卷懒加载，用例未继续进入小说正文） | [device-live-journey-copy-20261222.txt](device-live-journey-copy-20261222.txt) |
+| `LiveJourneyAndroidTest#searchToContent`（copynovel 正文） | 同上，`-e ravenSites copynovel -e card 2` | `OK (1 test)`；`detail|novel → content|text → novel|ok → return|ok` | [device-live-journey-copynovel-novel-20261222.txt](device-live-journey-copynovel-novel-20261222.txt) |
 
 ### 关于 `802`/`809` 的 1 次未返回
 
@@ -49,7 +50,9 @@ adb -s 192.168.0.104:43593 install -r -t app/build/outputs/apk/androidTest/debug
 
 ## 2. 仍未由本次设备运行覆盖
 
-- `copynovel` 的小说正文阅读页：`LiveJourneyAndroidTest` 在小说详情页因 `novel_catalog_action`（分卷懒加载）停止，未进入正文。
+- ~~copynovel 的小说正文阅读页~~：第二轮用 `-e card 2` 命中带章节的作品，`LiveJourneyAndroidTest` 走到
+  `detail|novel → content|text → novel|ok → return|ok → anchor|dy0`
+  （[device-live-journey-copynovel-novel-20261222.txt](device-live-journey-copynovel-novel-20261222.txt)）。
 - 封面直连（`CopyVersionComparisonAndroidTest#splitRoutingAndCovers`）需要用户开启拷贝直连并配置系统 HTTP 代理；
   本次未改动用户的系统/应用设置，故未跑（与计划「未经允许不更改用户的系统设置」一致）。
 - 目录、漫画图页的独立 UI 断言：mangacopy 的 LiveJourney 走到了章节目录与 reader `ok`，但没有单独逐页断言。
