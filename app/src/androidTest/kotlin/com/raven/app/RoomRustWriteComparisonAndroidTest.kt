@@ -18,6 +18,7 @@ import com.raven.app.core.database.repository.LikeRepository
 import com.raven.app.core.database.repository.MediaAuthorOverrideRepository
 import com.raven.app.core.database.repository.MediaTagOverrideRepository
 import com.raven.app.core.database.repository.NovelPreferencesRepository
+import com.raven.app.core.database.repository.ReadingSessionRepository
 import com.raven.app.core.database.repository.SearchHistoryRepository
 import com.raven.app.core.database.repository.ShelfDaos
 import com.raven.app.core.database.repository.ShelfRepository
@@ -476,6 +477,15 @@ class RoomRustWriteComparisonAndroidTest {
                         .set(SiteId.NHENTAI, "new-fav", listOf(TagRef("elf", "精灵")))
                     MediaTagOverrideRepository(room.mediaTagOverrideDao(), clock = { 27L }, transactionRunner = tx)
                         .set(SiteId.NHENTAI, "new-fav", listOf(TagRef("maid", "女仆")))
+                    ReadingSessionRepository(room.readingSessionDao(), tx).record(
+                        siteId = SiteId.NHENTAI,
+                        mediaId = "new-r",
+                        mediaTitle = "New Read",
+                        mediaKind = MediaKind.NOVEL.name,
+                        startedAt = 31L,
+                        durationMs = 5_000L,
+                        pagesRead = 3,
+                    )
                 } finally {
                     room.close()
                 }
@@ -621,6 +631,13 @@ class RoomRustWriteComparisonAndroidTest {
                         listOf("nhentai", "new-fav", "[{\"slug\":\"maid\",\"label\":\"女仆\",\"namespace\":\"\",\"url\":\"\",\"count\":null}]", 27L),
                     ),
                 )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO reading_sessions (site_id, media_id, media_title, media_kind, started_at, duration_ms, pages_read) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                        listOf("nhentai", "new-r", "New Read", "NOVEL", 31L, 5_000L, 3L),
+                    ),
+                )
                 assertTrue(
                     rust.takeCommittedChanges().containsAll(
                         listOf(
@@ -630,7 +647,7 @@ class RoomRustWriteComparisonAndroidTest {
                             "search_history", "page_bookmarks", "time_bookmarks",
                             "media_likes", "series_skip_rules",
                             "shelves", "shelf_items", "feed_events",
-                            "media_author_overrides", "media_tag_overrides",
+                            "media_author_overrides", "media_tag_overrides", "reading_sessions",
                         ),
                     ),
                 )
@@ -723,6 +740,13 @@ class RoomRustWriteComparisonAndroidTest {
                     assertEquals(
                         listOf("str:nhentai", "str:new-fav", "str:[{\"slug\":\"maid\",\"label\":\"女仆\",\"namespace\":\"\",\"url\":\"\",\"count\":null}]", "int:27"),
                         roomState.getValue("media_tag_overrides").single(),
+                    )
+                    assertEquals(
+                        listOf(
+                            "int:1", "str:nhentai", "str:new-r", "str:New Read", "str:NOVEL",
+                            "int:31", "int:5000", "int:3",
+                        ),
+                        roomState.getValue("reading_sessions").single(),
                     )
 
                     val fts = "SELECT target_id FROM library_search_fts WHERE library_search_fts MATCH 'orbit' ORDER BY target_id"
