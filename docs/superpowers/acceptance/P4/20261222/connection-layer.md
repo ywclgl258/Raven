@@ -59,10 +59,10 @@
   - `room_and_rust_connection_see_the_same_favorite_rows`：Room 文件库经 `FavoriteRepository.add` 写 1 条 → Room `openHelper` 原生查询的 8 列字符串行 == `NativeSqliteConnection.open(file).query(...)` 逐列一致；Rust `INSERT` 第 2 条 → `takeCommittedChanges()==["favorites"]`；重开 Room `observeBySiteAndKind` 读回 `b`,`a`（`added_at` 倒序），`From Rust` 标题与空 `extra` 正确。
   - `room_and_rust_connection_see_the_same_watch_progress_rows`：`HistoryRepository.saveWatchProgress` 写 1 条（10 列含 `quality=null`）→ Room 原生查询 == Rust 查询逐列一致；Rust `INSERT` 第 2 条（`quality=1080p`、`completed=1`）→ `takeCommittedChanges()==["watch_progress"]`；重开 Room `getWatchProgress` 读回标题/进度/完成/清晰度正确。
 - `isolated_copies_converge_for_room_writes_and_rust_writes`（计划第 134 行主口径）：Room 建 seed 库（favorites 1 条 + watch_progress 1 条，并用 `runWithoutFtsTriggers {}` 让 `Room.databaseBuilder` 路径安装 FTS 触发器/重建索引），关闭后 `NativeSqliteConnection.walCheckpointTruncate()` 得 `(0,0,0)` 再复制为 A/B 两个隔离副本。
-  - A 走 Room：`FavoriteRepository.add(new)`、`FavoriteRepository.add(seed.copy(title=Seed Orbit Renamed))`、`HistoryRepository.saveWatchProgress(new)`。
-  - B 走 Rust 连接：等价 `INSERT` / `UPDATE` / `INSERT` 三条 SQL，`takeCommittedChanges()` 含 `favorites`、`watch_progress`。
-  - 比较：`PRAGMA main.table_list` 中全部 `type='table'`（排除 `sqlite_%`）按 `ORDER BY rowid` 全行逐列，**保留类型**（`int:`/`str:`/`null`/`real:`/`blob:` 前缀规范化）；A、B 完全相等；显式断言新 favorite 行 `added_at=2`（int）、`extra="{}"`，新 watch 行 `position_ms=500`/`duration_ms=1000`/`completed=0`（int）/`quality=NULL`。
-  - FTS：`SELECT target_id FROM library_search_fts WHERE MATCH 'orbit'` A、B 结果相等且包含 `seed-fav`、`new-fav`。
+  - A 走 Room：`FavoriteRepository.add(new)`、`FavoriteRepository.add(seed.copy(title=Seed Orbit Renamed))`、`HistoryRepository.saveWatchProgress(new)`、`HistoryRepository.saveReadingProgress(new)`。
+  - B 走 Rust 连接：等价 4 条 SQL（INSERT favorite / UPDATE title / INSERT watch_progress / INSERT reading_progress），`takeCommittedChanges()` 含 `favorites`、`watch_progress`、`reading_progress`。
+  - 比较：`PRAGMA main.table_list` 中全部 `type='table'`（排除 `sqlite_%`）按 `ORDER BY rowid` 全行逐列，**保留类型**（`int:`/`str:`/`null`/`real:`/`blob:` 前缀规范化）；A、B 完全相等；显式断言新 favorite 行 `added_at=2`（int）、`extra="{}"`，新 watch 行 `position_ms=500`/`duration_ms=1000`/`completed=0`（int）/`quality=NULL`，新 reading 14 列（`kind=NOVEL`、`current_page=3`、`scroll_offset_px=120`、`series_id=series-a`、`series_title=Series A`、`series_url=NULL`）。
+  - FTS：`MATCH 'orbit'` A、B 结果相等且包含 `seed-fav`、`new-fav`；`MATCH 'read'` 结果相等且包含 `new-r`（reading_progress 源）。
   - 真机结果 `OK (3 tests)`（本用例 + 上两条互通用例）。
 - 说明：同源双隔离副本对照已按计划第 134 行方式落地（不再逐表追加以同文件顺序读写为主的用例）；同文件互通保留为冒烟证据。仍未切单一写入方，未做双方并发持锁窗口。
 

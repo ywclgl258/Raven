@@ -43,7 +43,7 @@ INSTRUMENTATION_STATUS: test=room_and_rust_connection_see_the_same_watch_progres
 INSTRUMENTATION_STATUS_CODE: 0
 INSTRUMENTATION_RESULT: stream=
 
-Time: 0.231
+Time: 0.265
 
 OK (3 tests)
 

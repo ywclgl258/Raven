@@ -10,6 +10,8 @@ import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.WatchProgress
 import kotlinx.coroutines.flow.first
@@ -278,6 +280,19 @@ class RoomRustWriteComparisonAndroidTest {
             durationMs = 1_000,
             updatedAt = 2,
         )
+        val newReading = ReadingProgress(
+            siteId = SiteId.NHENTAI,
+            mediaId = "new-r",
+            url = "https://example.invalid/r",
+            title = "New Read",
+            kind = MediaKind.NOVEL,
+            currentPage = 3,
+            totalPages = 10,
+            scrollOffsetPx = 120,
+            updatedAt = 3,
+            seriesId = "series-a",
+            seriesTitle = "Series A",
+        )
         try {
             // Closed and checkpointed Room seed database.
             runBlocking {
@@ -308,7 +323,9 @@ class RoomRustWriteComparisonAndroidTest {
                     val favorites = FavoriteRepository(room.favoriteDao(), tx)
                     favorites.add(newFavorite)
                     favorites.add(seedFavorite.copy(title = "Seed Orbit Renamed"))
-                    HistoryRepository(room.watchProgressDao(), room.readingProgressDao(), tx).saveWatchProgress(newWatch)
+                    val history = HistoryRepository(room.watchProgressDao(), room.readingProgressDao(), tx)
+                    history.saveWatchProgress(newWatch)
+                    history.saveReadingProgress(newReading)
                 } finally {
                     room.close()
                 }
@@ -337,7 +354,19 @@ class RoomRustWriteComparisonAndroidTest {
                         listOf("r34v", "new-w", "", "New Watch", "", 500L, 1_000L, 2L, 0L, null),
                     ),
                 )
-                assertTrue(rust.takeCommittedChanges().containsAll(listOf("favorites", "watch_progress")))
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO reading_progress (site_id, media_id, url, title, cover_url, kind, current_page, total_pages, scroll_offset_px, updated_at, completed, series_id, series_title, series_url) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                        listOf(
+                            "nhentai", "new-r", "https://example.invalid/r", "New Read", "", "NOVEL",
+                            3L, 10L, 120L, 3L, 0L, "series-a", "Series A", null,
+                        ),
+                    ),
+                )
+                assertTrue(
+                    rust.takeCommittedChanges().containsAll(listOf("favorites", "watch_progress", "reading_progress")),
+                )
             }
 
             NativeSqliteConnection.open(roomFile.absolutePath).use { roomCopy ->
@@ -367,12 +396,25 @@ class RoomRustWriteComparisonAndroidTest {
                     assertEquals("int:1000", watchRow[6])
                     assertEquals("int:0", watchRow[8])
                     assertEquals("null", watchRow[9])
+                    val readingRow = roomState.getValue("reading_progress").single { it[1] == "str:new-r" }
+                    assertEquals(
+                        listOf(
+                            "str:nhentai", "str:new-r", "str:https://example.invalid/r", "str:New Read", "str:",
+                            "str:NOVEL", "int:3", "int:10", "int:120", "int:3", "int:0",
+                            "str:series-a", "str:Series A", "null",
+                        ),
+                        readingRow,
+                    )
 
                     val fts = "SELECT target_id FROM library_search_fts WHERE library_search_fts MATCH 'orbit' ORDER BY target_id"
                     val roomHits = roomCopy.query(fts)
                     assertEquals(roomHits, rustCopy.query(fts))
                     assertTrue(roomHits.any { it.firstOrNull() == "new-fav" })
                     assertTrue(roomHits.any { it.firstOrNull() == "seed-fav" })
+                    val readFts = "SELECT media_id FROM library_search_fts WHERE library_search_fts MATCH 'read' ORDER BY media_id"
+                    val readHits = roomCopy.query(readFts)
+                    assertEquals(readHits, rustCopy.query(readFts))
+                    assertTrue(readHits.any { it.firstOrNull() == "new-r" })
                 }
             }
         } finally {
