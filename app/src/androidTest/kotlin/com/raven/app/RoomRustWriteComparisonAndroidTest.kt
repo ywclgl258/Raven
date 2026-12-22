@@ -1,11 +1,13 @@
 package com.raven.app
 
+import androidx.room.InvalidationTracker
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.raven.app.core.database.NativeSqliteConnection
 import com.raven.app.core.database.RavenDatabase
 import com.raven.app.core.database.RoomTransactionRunner
+import com.raven.app.core.database.RustCommitNotifier
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.model.FavoriteItem
@@ -419,6 +421,68 @@ class RoomRustWriteComparisonAndroidTest {
             }
         } finally {
             listOf(seedName, roomName, rustName).forEach { context.deleteDatabase(it) }
+        }
+    }
+
+    @Test
+    fun rust_commit_notifies_room_observers() {
+        assumeTrue(
+            "requires -Praven.rustPlugins=true -Praven.rustSqlite=true",
+            BuildConfig.RUST_PLUGINS && BuildConfig.RUST_SQLITE,
+        )
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "p4-notify-${System.nanoTime()}.db"
+        val file = context.getDatabasePath(name)
+        context.deleteDatabase(name)
+        try {
+            val room = Room.databaseBuilder(context, RavenDatabase::class.java, name).build()
+            try {
+                val repository = FavoriteRepository(room.favoriteDao(), RoomTransactionRunner(room))
+                runBlocking {
+                    repository.add(
+                        FavoriteItem(
+                            siteId = SiteId.NHENTAI,
+                            targetId = "seed-fav",
+                            kind = FavoriteKind.COMIC,
+                            title = "Seed Orbit",
+                            url = "https://example.invalid/seed",
+                            addedAt = 1,
+                        ),
+                    )
+                }
+                val invalidated = java.util.concurrent.CopyOnWriteArrayList<Set<String>>()
+                val observer = object : InvalidationTracker.Observer("favorites") {
+                    override fun onInvalidated(tables: Set<String>) {
+                        invalidated.add(tables.toSet())
+                    }
+                }
+                room.invalidationTracker.addObserver(observer)
+                try {
+                    invalidated.clear()
+                    NativeSqliteConnection.open(file.absolutePath).use { rust ->
+                        assertEquals(
+                            1,
+                            rust.execute(
+                                "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                                listOf("nhentai", "COMIC", "rust-fav", "From Rust", "https://example.invalid/rust", "", 2L, "{}"),
+                            ),
+                        )
+                        val changes = rust.takeCommittedChanges()
+                        assertEquals(listOf("favorites"), changes)
+                        RustCommitNotifier(room).notifyCommitted(changes)
+                    }
+                    assertTrue(
+                        "expected an invalidation carrying favorites, got $invalidated",
+                        invalidated.any { it.contains("favorites") },
+                    )
+                } finally {
+                    room.invalidationTracker.removeObserver(observer)
+                }
+            } finally {
+                room.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
         }
     }
 }

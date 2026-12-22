@@ -64,12 +64,13 @@
   - 比较：`PRAGMA main.table_list` 中全部 `type='table'`（排除 `sqlite_%`）按 `ORDER BY rowid` 全行逐列，**保留类型**（`int:`/`str:`/`null`/`real:`/`blob:` 前缀规范化）；A、B 完全相等；显式断言新 favorite 行 `added_at=2`（int）、`extra="{}"`，新 watch 行 `position_ms=500`/`duration_ms=1000`/`completed=0`（int）/`quality=NULL`，新 reading 14 列（`kind=NOVEL`、`current_page=3`、`scroll_offset_px=120`、`series_id=series-a`、`series_title=Series A`、`series_url=NULL`）。
   - FTS：`MATCH 'orbit'` A、B 结果相等且包含 `seed-fav`、`new-fav`；`MATCH 'read'` 结果相等且包含 `new-r`（reading_progress 源）。
   - 真机结果 `OK (3 tests)`（本用例 + 上两条互通用例）。
+- `rust_commit_notifies_room_observers`：Room 打开期间注册 `InvalidationTracker.Observer("favorites")`；Rust 连接写 1 条 favorite → `takeCommittedChanges()==["favorites"]` → `RustCommitNotifier(room).notifyCommitted(changes)`（反射调用 Room 2.8.5 内部 `InvalidationTracker.notifyObserversByTableNames$room_runtime`）→ Observer 收到含 `favorites` 的 `onInvalidated`。
 - 说明：同源双隔离副本对照已按计划第 134 行方式落地（不再逐表追加以同文件顺序读写为主的用例）；同文件互通保留为冒烟证据。仍未切单一写入方，未做双方并发持锁窗口。
 
 ## 4. 仍未做（步骤 3 剩余）
 
 1. 语句缓存/限量已做（`prepare_cached`，默认上限 32，容量可调）；取消语义已测：中断 SELECT 只中止语句、显式事务保持打开（drop 后回滚），中断 INSERT/UPDATE/DELETE 时 SQLite 自动回滚整个显式事务（`sqlite3.h` 文档，用例以 `Tx::is_autocommit()` 验证）；仍缺查询/超时/取消沿调用链（协程/宿主）传递。
-2. 提交后变更列表已测（TEMP 脏表 + TEMP 触发器，提交成功后发布），但尚未与 Room `InvalidationTracker` / 订阅刷新对接；同一 `execute_batch` 里「新建表后立即插入」的行不计入通知（触发器在该批结束后安装），逐行触发器写入开销待测。
+2. 提交后变更列表已测（TEMP 脏表 + TEMP 触发器，提交成功后发布）；与 Room `InvalidationTracker` 对接首版本 `RustCommitNotifier`（反射调用内部 `notifyObserversByTableNames$room_runtime`，依赖 Room 2.8.5 内部方法名）已由真机 Observer 用例验证（§3.1）。仍缺：Room 2.8.5 的 `createFlow`（DAO `Flow` 查询）走 TriggerBasedInvalidationTracker 版本计数，`notifyObserversByTableNames` 不驱动它（设备上 10s 超时验证），需另找公开/受控钩子；同一 `execute_batch` 里「新建表后立即插入」的行不计入通知（触发器在该批结束后安装），逐行触发器写入开销待测。
 3. JNI 暴露已做（op 550..557 + `NativeSqliteConnection`，静待 `hot buildRustHost` 的 host 库带 `--features sqlite`）；`connection.rs` 仍无生产调用方，待切单一写入方后接入。
 4. 与 Room 写路径的设备对照：`favorites`/`watch_progress` 的同文件互通 + 同源 A/B 双隔离副本全表全行（含类型）与 FTS MATCH 一致已通过（§3.1）；仍缺逐 DAO 方法覆盖（其余表批量走 A/B 方式）与并发持锁窗口。
 5. 离线场景：空库、大库（20k 行导入 + 删除 + VACUUM + WAL checkpoint）、重复写、磁盘满、异常回滚与单写者锁争用已由 §3 测试覆盖；设备 SQLite 对照已做（平台 3.50.6 vs bundled 3.55.0，见 [sqlite-driver-check.md](sqlite-driver-check.md) §6）；仍缺「隐身模式」在连接层的明确语义。
