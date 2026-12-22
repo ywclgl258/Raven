@@ -492,7 +492,7 @@ class RoomRustWriteComparisonAndroidTest {
                         NovelAnnotation(
                             siteId = SiteId.NHENTAI,
                             mediaId = "new-r",
-                            chapterId = "ch-1",
+                            chapterId = " ch-1 ",
                             chapterTitle = "Chapter 1",
                             chapterIndex = 2,
                             blockIndex = 5,
@@ -660,8 +660,8 @@ class RoomRustWriteComparisonAndroidTest {
                 assertEquals(
                     1,
                     rust.execute(
-                        "INSERT INTO novel_annotations (site_id, media_id, chapter_id, chapter_title, chapter_index, block_index, start_offset, end_offset, text_excerpt, note, color, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-                        listOf("nhentai", "new-r", "ch-1", "Chapter 1", 2L, 5L, 10L, 20L, "ex", "note", "#ff0000", 41L, 42L),
+                        "INSERT OR REPLACE INTO novel_annotations (id, site_id, media_id, chapter_id, chapter_title, chapter_index, block_index, start_offset, end_offset, text_excerpt, note, color, created_at, updated_at) VALUES (NULLIF(?1, 0), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                        listOf(0L, "nhentai", "new-r", "ch-1", "Chapter 1", 2L, 5L, 10L, 20L, "ex", "note", "#ff0000", 41L, 42L),
                     ),
                 )
                 assertTrue(
