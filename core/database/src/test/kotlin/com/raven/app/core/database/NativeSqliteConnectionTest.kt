@@ -141,6 +141,44 @@ class NativeSqliteConnectionTest {
     }
 
     @Test
+    fun preference_import_rejects_duplicates_and_ignored_rows() {
+        assumeTrue(RustParsers.load())
+        NativeSqliteConnection.openInMemory().use { connection ->
+            connection.execute(
+                "CREATE TABLE preference_values (scope TEXT NOT NULL, key TEXT NOT NULL, type TEXT NOT NULL, " +
+                    "value TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (scope, key))",
+            )
+            connection.execute(
+                "CREATE TRIGGER preference_skip BEFORE INSERT ON preference_values WHEN NEW.key = 'skip-me' " +
+                    "BEGIN SELECT RAISE(IGNORE); END",
+            )
+            val duplicate = assertThrows(IllegalStateException::class.java) {
+                connection.importPreferences(
+                    listOf(
+                        NativePreferenceImport("global", "dup", "string", "a", 1),
+                        NativePreferenceImport("global", "dup", "string", "b", 2),
+                    ),
+                )
+            }
+            assertTrue(duplicate.message.orEmpty().contains("duplicate"))
+            assertTrue(connection.readPreferences("global").isEmpty())
+
+            // A trigger that ignores the second row must fail the whole import, not silently
+            // drop the row and misreport the count (which gates the import-complete marker).
+            val skipped = assertThrows(IllegalStateException::class.java) {
+                connection.importPreferences(
+                    listOf(
+                        NativePreferenceImport("global", "kept-on-failure", "string", "v", 3),
+                        NativePreferenceImport("global", "skip-me", "string", "v", 4),
+                    ),
+                )
+            }
+            assertTrue(skipped.message.orEmpty().contains("not written"))
+            assertTrue(connection.readPreferences("global").isEmpty())
+        }
+    }
+
+    @Test
     fun closed_connection_is_rejected() {
         assumeTrue(RustParsers.load())
         val connection = NativeSqliteConnection.openInMemory()

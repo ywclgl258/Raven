@@ -466,33 +466,52 @@ fn prefs_import(handle: i32, entries: &[PrefRow]) -> Vec<u8> {
         fail(&mut out, &format!("invalid preference entry {}", bad.key));
         return out;
     }
+    let mut seen = std::collections::HashSet::with_capacity(entries.len());
+    if let Some(entry) = entries
+        .iter()
+        .find(|entry| !seen.insert((entry.scope.as_str(), entry.key.as_str())))
+    {
+        fail(
+            &mut out,
+            &format!("duplicate preference key {}:{}", entry.scope, entry.key),
+        );
+        return out;
+    }
     let Some(connection) = connection(handle) else {
         fail(&mut out, "unknown connection");
         return out;
     };
     let mut guard = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let result: Result<(), rusqlite::Error> = (|| {
-        let transaction = guard.transaction()?;
+    let result: Result<(), String> = (|| {
+        let transaction = guard.transaction().map_err(|error| error.to_string())?;
         for entry in entries {
-            transaction.execute(
-                PREFERENCE_UPSERT,
-                &[
-                    SqlValue::Text(entry.scope.clone()),
-                    SqlValue::Text(entry.key.clone()),
-                    SqlValue::Text(entry.kind.clone()),
-                    SqlValue::Text(entry.value.clone()),
-                    SqlValue::Integer(entry.updated_at),
-                ],
-            )?;
+            let affected = transaction
+                .execute(
+                    PREFERENCE_UPSERT,
+                    &[
+                        SqlValue::Text(entry.scope.clone()),
+                        SqlValue::Text(entry.key.clone()),
+                        SqlValue::Text(entry.kind.clone()),
+                        SqlValue::Text(entry.value.clone()),
+                        SqlValue::Integer(entry.updated_at),
+                    ],
+                )
+                .map_err(|error| error.to_string())?;
+            if affected != 1 {
+                return Err(format!(
+                    "preference row not written {}:{} (affected {affected})",
+                    entry.scope, entry.key
+                ));
+            }
         }
-        transaction.commit()
+        transaction.commit().map_err(|error| error.to_string())
     })();
     match result {
         Ok(()) => {
             put_int(&mut out, 1);
             put_int(&mut out, entries.len() as i32);
         }
-        Err(error) => fail(&mut out, &error.to_string()),
+        Err(error) => fail(&mut out, &error),
     }
     out
 }

@@ -50,7 +50,7 @@ CREATE TABLE preference_values (
 
 ## 3. JNI 面（三个操作号，全部走既有 `RustParsers.request` 帧协议）
 
-> 2026-12-23 已实现：`live.rs` ops 560/561/562 + `NativeSqliteConnection` 的 `readPreferences/writePreference/importPreferences` 与 `NativePreferenceValue/NativePreferenceImport`；JVM 测试 `NativeSqliteConnectionTest#preference_import_is_atomic_and_round_trips`（`:core:database:nativeRegression` ran=197 failed=0）。
+> 2026-12-23 已实现：`live.rs` ops 560/561/562 + `NativeSqliteConnection` 的 `readPreferences/writePreference/importPreferences` 与 `NativePreferenceValue/NativePreferenceImport`；op 562 在事务前拒绝重复 `(scope,key)`，事务内逐行校验 `affected==1`（`RAISE(IGNORE)`/静默漏写即整批回滚并报错，不虚报成功、不误写完成标记）。JVM 测试 `NativeSqliteConnectionTest#preference_import_is_atomic_and_round_trips` 与 `#preference_import_rejects_duplicates_and_ignored_rows`（`:core:database:nativeRegression` ran=198 failed=0）。
 
 | op | 输入 | 输出 |
 |---|---|---|
