@@ -66,6 +66,8 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.StorageLocation
 import com.raven.app.core.model.SeriesSkipRule
 import com.raven.app.core.model.SeriesFollow
+import com.raven.app.core.model.SmartShelf
+import com.raven.app.core.model.SmartShelfRule
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.TagSubscription
@@ -716,6 +718,14 @@ class RoomRustWriteComparisonAndroidTest {
                             createdAt = 85L,
                         ),
                     )
+                    shelves.saveSmartShelf(
+                        SmartShelf(
+                            id = "smart-1",
+                            name = "AB",
+                            rule = SmartShelfRule.UNFINISHED,
+                            createdAt = 89L,
+                        ),
+                    )
                 } finally {
                     room.close()
                 }
@@ -980,6 +990,13 @@ class RoomRustWriteComparisonAndroidTest {
                         ),
                     ),
                 )
+                assertEquals(
+                    1,
+                    rust.execute(
+                        "INSERT INTO smart_shelves (id, name, rule, media_kind_filter, site_id_filter, is_pinned, created_at, filter_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                        listOf("smart-1", "AB", "UNFINISHED", null, null, 0L, 89L, ""),
+                    ),
+                )
                 assertTrue(
                     rust.takeCommittedChanges().containsAll(
                         listOf(
@@ -994,7 +1011,7 @@ class RoomRustWriteComparisonAndroidTest {
                             "tag_subscriptions", "series_follows",
                             "inbox_dismissed", "blocked_terms", "backup_restore_journal", "tag_translations",
                             "local_media_metadata", "reader_preferences", "media_tag_cache",
-                            "update_inbox", "saved_searches",
+                            "update_inbox", "saved_searches", "smart_shelves",
                         ),
                     ),
                 )
@@ -1194,6 +1211,12 @@ class RoomRustWriteComparisonAndroidTest {
                             "null", "str:NEWEST", "str:ALL", "str:$savedFiltersJson", "int:85", "null", "str:[]",
                         ),
                         roomState.getValue("saved_searches").single(),
+                    )
+                    assertEquals(
+                        listOf(
+                            "str:smart-1", "str:AB", "str:UNFINISHED", "null", "null", "int:0", "int:89", "str:",
+                        ),
+                        roomState.getValue("smart_shelves").single(),
                     )
 
                     val fts = "SELECT target_id FROM library_search_fts WHERE library_search_fts MATCH 'orbit' ORDER BY target_id"
