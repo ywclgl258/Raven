@@ -684,6 +684,48 @@ class NativeSiteExchangeTest {
     }
 
     @Test
+    fun aCancelledContinuousStreamStopsPromptly() {
+        StreamingTlsServer(chunk = ByteArray(64 * 1024), chunks = 64).use { server ->
+            val probe = exchangeProbe(sessions, followRedirects = false, readTimeoutMs = 4_000L)
+            val request = SiteHttpRequest(
+                url = ControlledTls.url(server.port, "/stream"),
+                siteId = SiteId.IWARA,
+                kind = SiteRequestKind.PAGE,
+                followRedirects = false,
+                allowCookies = false,
+                allowCache = false,
+                allowRetry = false,
+                maxResponseBytes = 4L * 1024L * 1024L,
+            )
+            val (call, response) = openLive(request, probe)
+            response.use { res ->
+                val input = res.body!!.byteStream()
+                val buffer = ByteArray(4096)
+                assertTrue("the first block must arrive", input.read(buffer) > 0)
+                call.cancel()
+                val started = System.nanoTime()
+                var failure: Throwable? = null
+                try {
+                    while (input.read(buffer) >= 0) {
+                        // The blocks keep arriving; the cancel must still stop the read.
+                    }
+                } catch (error: Throwable) {
+                    failure = error
+                }
+                val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+                assertTrue("the read must fail after cancel, got " + failure, failure is IOException)
+                assertTrue("cancel must stop the read, took " + elapsedMs + "ms", elapsedMs < 2_000L)
+                if (RustParsers.available) {
+                    assertTrue(
+                        "native cancel must report an interrupted read, got " + failure,
+                        failure is InterruptedIOException,
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
     fun aCallTimeoutCancelsAStalledStreamBody() {
         PacedTlsServer().use { server ->
             val probe = exchangeProbe(sessions, followRedirects = false, readTimeoutMs = 4_000L)

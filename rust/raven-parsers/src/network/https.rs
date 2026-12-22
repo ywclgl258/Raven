@@ -454,7 +454,7 @@ fn runtime() -> Result<&'static Runtime, Failure> {
 }
 
 /// An event pulled from one native read stream. The tags match the Kotlin decoder.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Event {
     Pending,
     Head {
@@ -475,6 +475,8 @@ impl Event {
 
 struct Stream {
     events: Mutex<Option<mpsc::Receiver<Event>>>,
+    /// The terminal outcome travels outside the queue, so a paused consumer cannot hide it.
+    terminal: Arc<Mutex<Option<Event>>>,
     task: JoinHandle<()>,
 }
 
@@ -532,6 +534,26 @@ fn blocks(chunk: &[u8]) -> impl Iterator<Item = &[u8]> {
     chunk.chunks(DELIVERY_BLOCK)
 }
 
+/// Sends one event, honouring the read budget even when the queue is full.
+async fn send_event(
+    tx: &mpsc::Sender<Event>,
+    event: Event,
+    deadline: Option<std::time::Instant>,
+) -> Result<(), Failure> {
+    match deadline {
+        Some(deadline) => {
+            let remaining = deadline
+                .checked_duration_since(std::time::Instant::now())
+                .ok_or(Failure::Cancelled)?;
+            tokio::time::timeout(remaining, tx.send(event))
+                .await
+                .map_err(|_| Failure::Cancelled)?
+                .map_err(|_| Failure::Cancelled)
+        }
+        None => tx.send(event).await.map_err(|_| Failure::Cancelled),
+    }
+}
+
 async fn produce(client: Client, read: Read, tx: &mpsc::Sender<Event>) -> Result<(), Failure> {
     // The host's call timeout covers the whole read, including the time spent consuming the body.
     let total_ms = read.total_ms;
@@ -552,22 +574,20 @@ async fn produce(client: Client, read: Read, tx: &mpsc::Sender<Event>) -> Result
     if deadline.is_some_and(|deadline| std::time::Instant::now() >= deadline) {
         return Err(Failure::Cancelled);
     }
-    tx.send(Event::Head {
-        code: opened.code,
-        h2: opened.h2,
-        headers: opened.headers,
-    })
-    .await
-    .map_err(|_| Failure::Cancelled)?;
+    send_event(
+        tx,
+        Event::Head {
+            code: opened.code,
+            h2: opened.h2,
+            headers: opened.headers,
+        },
+        deadline,
+    )
+    .await?;
     if let Some(mut body) = opened.body {
         while let Some(chunk) = body.next_chunk(deadline).await? {
             for block in blocks(&chunk) {
-                if deadline.is_some_and(|deadline| std::time::Instant::now() >= deadline) {
-                    return Err(Failure::Cancelled);
-                }
-                tx.send(Event::Chunk(block.to_vec()))
-                    .await
-                    .map_err(|_| Failure::Cancelled)?;
+                send_event(tx, Event::Chunk(block.to_vec()), deadline).await?;
             }
         }
     }
@@ -581,6 +601,8 @@ fn spawn_stream(
     client: Option<Client>,
 ) -> u64 {
     let (tx, rx) = mpsc::channel::<Event>(STREAM_QUEUE);
+    let terminal = Arc::new(Mutex::new(None));
+    let slot = terminal.clone();
     let finish = Finish::new();
     let task = runtime.spawn(async move {
         let result = match client {
@@ -590,11 +612,11 @@ fn spawn_stream(
                 Err(failure) => Err(failure),
             },
         };
-        let terminal = match result {
+        let outcome = match result {
             Ok(()) => Event::Done,
             Err(failure) => Event::Failed(failure),
         };
-        let _ = tx.send(terminal).await;
+        *slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(outcome);
         finish.record(result);
     });
     let id = NEXT_STREAM_ID.fetch_add(1, Ordering::SeqCst);
@@ -605,6 +627,7 @@ fn spawn_stream(
             id,
             Arc::new(Stream {
                 events: Mutex::new(Some(rx)),
+                terminal,
                 task,
             }),
         );
@@ -629,9 +652,25 @@ fn pull(stream: &Stream, wait_ms: u64) -> Event {
         Ok(Some(event)) => event,
         Ok(None) => {
             *guard = None;
-            Event::Failed(Failure::Cancelled)
+            // The producer stores its outcome outside the queue, so a full queue cannot hide it.
+            stream
+                .terminal
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone()
+                .unwrap_or(Event::Failed(Failure::Cancelled))
         }
     }
+}
+
+/// Test-only access to one live stream, so a test can observe the background task itself.
+#[cfg(test)]
+fn stream_handle(id: u64) -> Option<Arc<Stream>> {
+    streams()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&id)
+        .cloned()
 }
 
 fn next_event(id: u64, wait_ms: u64) -> Option<Event> {
@@ -1181,6 +1220,93 @@ mod tests {
         }
         assert!(started.elapsed() < Duration::from_secs(3));
         release_tx.send(()).unwrap();
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn closing_a_stream_terminates_its_background_task() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let worker = std::thread::spawn(move || {
+            let (mut socket, _) = server.accept().unwrap();
+            read_head(&mut socket);
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nfirst")
+                .unwrap();
+            socket.flush().unwrap();
+            let _ = release_rx.recv_timeout(Duration::from_secs(5));
+        });
+        let read = stream_read(address, 1024, false);
+        let id = spawn_stream(runtime().unwrap(), read, &[], Some(plain_client()));
+        assert!(matches!(
+            next_event(id, 2_000).unwrap(),
+            Event::Head { code: 200, .. }
+        ));
+        let handle = stream_handle(id).unwrap();
+        close_stream(id);
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while !handle.task.is_finished() && std::time::Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        assert!(
+            handle.task.is_finished(),
+            "the background read must stop when the host closes the stream"
+        );
+        release_tx.send(()).unwrap();
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn a_paused_consumer_does_not_block_the_native_read_past_its_budget() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap();
+        let worker = std::thread::spawn(move || {
+            let (mut socket, _) = server.accept().unwrap();
+            read_head(&mut socket);
+            let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n");
+            let chunk = vec![5u8; 64 * 1024];
+            let size = format!("{:x}\r\n", chunk.len());
+            for _ in 0..64 {
+                if socket.write_all(size.as_bytes()).is_err()
+                    || socket.write_all(&chunk).is_err()
+                    || socket.write_all(b"\r\n").is_err()
+                {
+                    break;
+                }
+            }
+            let _ = socket.write_all(b"0\r\n\r\n");
+        });
+        let mut read = stream_read(address, 4 << 20, false);
+        read.read_ms = 5_000;
+        read.total_ms = 500;
+        let id = spawn_stream(runtime().unwrap(), read, &[], Some(plain_client()));
+        assert!(matches!(
+            next_event(id, 2_000).unwrap(),
+            Event::Head { code: 200, .. }
+        ));
+        let handle = stream_handle(id).unwrap();
+        // The consumer stops here: the queue fills up and the producer waits for room.
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while !handle.task.is_finished() && std::time::Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        assert!(
+            handle.task.is_finished(),
+            "a paused consumer must not keep the native read past its budget"
+        );
+        let mut failure = None;
+        while let Some(event) = next_event(id, 1_000) {
+            match event {
+                Event::Chunk(_) => continue,
+                Event::Failed(error) => {
+                    failure = Some(error);
+                    break;
+                }
+                other => panic!("unexpected event: {other:?}"),
+            }
+        }
+        assert_eq!(failure, Some(Failure::Cancelled));
         worker.join().unwrap();
     }
 

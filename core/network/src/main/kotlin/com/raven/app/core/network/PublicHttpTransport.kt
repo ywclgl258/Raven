@@ -77,13 +77,12 @@ internal class PublicHttpTransport(
             if (vault.hasSession(site) || vault.getChallengeSession(site) != null) {
                 return chain.proceed(current)
             }
-            // Round up so an untouched budget keeps the exact timeout the caller configured.
-            val remainingMs = deadlineNanos?.let { (it - System.nanoTime() + 999_999L) / 1_000_000L }
-            if (remainingMs != null && remainingMs <= 0L) {
+            if (deadlineNanos != null && deadlineNanos - System.nanoTime() <= 0L) {
                 throw InterruptedIOException("HTTPS request cancelled")
             }
             // Every hop re-reads the system proxy and DNS: a redirect can change the route.
-            val packet = packet(chain, current, policy, native, remainingMs ?: 0L) ?: return chain.proceed(current)
+            val packet = packet(chain, current, policy, native, deadlineNanos)
+                ?: return chain.proceed(current)
             val response = NativePublicHttp(base, call).open(packet, current) ?: return chain.proceed(current)
             val cookies = Cookie.parseAll(current.url, response.headers)
             if (cookies.isNotEmpty()) chain.cookieJar.saveFromResponse(current.url, cookies)
@@ -112,7 +111,7 @@ internal class PublicHttpTransport(
         request: Request,
         policy: SiteHttpRequest,
         native: NativePublicRead,
-        totalMs: Long,
+        deadlineNanos: Long?,
     ): ByteArray? {
         // The generation is fixed before the addresses are resolved: a route change during the
         // lookup makes the snapshot stale and Rust rejects it instead of relabelling it.
@@ -131,6 +130,11 @@ internal class PublicHttpTransport(
             else -> return null
         }
         val addresses = if (endpoint.isEmpty()) base.dns.lookup(request.url.host) else emptyList()
+        // The budget covers the name resolution above, so it is measured after the lookup.
+        val totalMs = deadlineNanos?.let { (it - System.nanoTime() + 999_999L) / 1_000_000L } ?: 0L
+        if (deadlineNanos != null && totalMs <= 0L) {
+            throw InterruptedIOException("HTTPS request cancelled")
+        }
         return RustParsers.encodePacket {
             text(request.url.toString())
             text(request.method)
@@ -235,6 +239,12 @@ internal class NativePublicBody(
             if (closed) throw IllegalStateException("closed")
             require(byteCount >= 0L) { "byteCount < 0: " + byteCount }
             if (byteCount == 0L) return 0L
+            // A cancelled call must stop the read even while blocks keep arriving.
+            if (exchange.cancelled()) {
+                finished = true
+                exchange.close(handle)
+                throw InterruptedIOException("HTTPS request cancelled")
+            }
             while (true) {
                 val chunk = pending
                 if (chunk != null) {

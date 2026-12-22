@@ -85,6 +85,7 @@ Rust 的信任根在进程内只初始化一次，因此桌面回归里所有受
 |---|---|---|
 | 增量交付 | 先发 `first-part`，等消费方取走再发 `second-part` | 消费方在放行前拿到第一块，整轮 <1.5s；旧实现下同一用例失败（见 `incremental-delivery-before.txt`） |
 | 停滞正文取消 | 发完首块后挂起 | `call.cancel()` 后读取线程 2s 内退出并抛 `InterruptedIOException`（op 812） |
+| 连续正文取消 | 分块持续下发 4MB 正文 | 取消后读取立即失败（<2s），不会被持续到达的正文块饿死 |
 | 调用超时 | 同上，请求 `timeoutMs=800ms` | 到期即失败，不等服务端挂起（op 812） |
 | 截断正文与 Cookie | 声明 2048 只发 1024 后断开，带 `Set-Cookie` | 正文失败（op 815），响应头 Cookie 仍入库 |
 
