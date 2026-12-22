@@ -453,4 +453,71 @@ class RavenDatabaseMigrationTest {
         }
     }
 
+    private fun copyDatabaseFamily(context: android.content.Context, from: String, to: String) {
+        context.deleteDatabase(to)
+        val source = context.getDatabasePath(from)
+        val target = context.getDatabasePath(to)
+        target.parentFile?.mkdirs()
+        listOf("", "-wal", "-shm").forEach { suffix ->
+            val file = java.io.File(source.absolutePath + suffix)
+            if (file.exists()) file.copyTo(java.io.File(target.absolutePath + suffix), overwrite = true)
+        }
+    }
+
+    @Test
+    fun power_loss_keeps_one_complete_state() = runBlocking {
+        val context = instrumentation.targetContext
+        val name = "power-loss-state.db"
+        val snapshot = "power-loss-snapshot.db"
+        context.deleteDatabase(name)
+        context.deleteDatabase(snapshot)
+        fun favorites(room: RavenDatabase): List<String> =
+            room.openHelper.readableDatabase.query("SELECT target_id FROM favorites ORDER BY target_id").use { cursor ->
+                buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+            }
+        fun insert(db: androidx.sqlite.db.SupportSQLiteDatabase, id: String) {
+            db.execSQL(
+                "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra) " +
+                    "VALUES ('s', 'COMIC', '$id', '', '', '', 1, '{}')",
+            )
+        }
+        try {
+            val room = Room.databaseBuilder(context, RavenDatabase::class.java, name).build()
+            try {
+                val db = room.openHelper.writableDatabase
+                insert(db, "old-a")
+                insert(db, "old-b")
+                assertEquals(listOf("old-a", "old-b"), favorites(room))
+                db.beginTransaction()
+                try {
+                    insert(db, "mid-a")
+                    insert(db, "mid-b")
+                    // Simulated power loss before commit: the snapshot reopens as the complete old state.
+                    copyDatabaseFamily(context, name, snapshot)
+                    val recovered = Room.databaseBuilder(context, RavenDatabase::class.java, snapshot).build()
+                    try {
+                        assertEquals(listOf("old-a", "old-b"), favorites(recovered))
+                    } finally {
+                        recovered.close()
+                    }
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+                // Committed batch: the snapshot now reopens as the complete new state.
+                copyDatabaseFamily(context, name, snapshot)
+                val recovered = Room.databaseBuilder(context, RavenDatabase::class.java, snapshot).build()
+                try {
+                    assertEquals(listOf("mid-a", "mid-b", "old-a", "old-b"), favorites(recovered))
+                } finally {
+                    recovered.close()
+                }
+            } finally {
+                room.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+            context.deleteDatabase(snapshot)
+        }
+    }
 }
