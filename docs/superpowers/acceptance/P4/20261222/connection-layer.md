@@ -11,7 +11,7 @@
 | 模块 | `rust/raven-parsers/src/database/connection.rs`（`database.rs` 中 `#[cfg(feature = "sqlite")] pub(crate) mod connection;`） |
 | 开关 | `Cargo.toml`：`rusqlite = { version = "=0.44.0", features = ["bundled", "hooks"], optional = true }`；`sqlite = ["dep:rusqlite"]` |
 | 默认构建 | 不启用 `sqlite`：release `libraven_parsers.so` 仍不含 SQLite；`cargo test --locked` 368 单测（sqlite 用例按 cfg 跳过） |
-| 启用后 | `cargo test --locked --features sqlite` / `--all-features`：**376 单测 + 6 集成**；Android `arm64-v8a` `cargo ndk -- test --features sqlite --no-run` 编译通过 |
+| 启用后 | `cargo test --locked --features sqlite` / `--all-features`：**380 单测 + 6 集成**；Android `arm64-v8a` `cargo ndk -- test --features sqlite --no-run` 编译通过 |
 | 现状 | 只有本模块与测试引用；`#[allow(dead_code)]` 标注「等下一步 JNI 接入」；无任何生产调用 |
 
 ## 2. 已实现的连接语义
@@ -24,7 +24,7 @@
 - `take_committed_changes() -> Vec<String>`：通过 SQLite `update_hook` 记录事务内触达的表（去重），`commit_hook` 时发布、`rollback_hook` 时丢弃；调用后取走并清空。自动提交语句同样会记录。
 - `interrupt_handle() -> InterruptHandle`：跨线程调用 `interrupt()` 中止本连接上正在执行的语句（返回 `SQLITE_INTERRUPT`）。
 
-## 3. 测试（`connection::tests`，6 项）
+## 3. 测试（`connection::tests`，10 项）
 
 | 测试 | 断言 |
 |---|---|
@@ -34,6 +34,10 @@
 | `second_writer_hits_busy_until_the_immediate_transaction_commits` | A 持有 `BEGIN IMMEDIATE` 时，B（`busy_timeout=0`）写入返回 `SQLITE_BUSY`；A 提交后 B 写入成功且行序正确 |
 | `committed_table_changes_are_published_only_after_commit` | 回滚事务不发布；提交事务（a 写两次、b 写一次）→ `["a","b"]`（去重）；取走后清空；自动提交的 INSERT 也发布 `b` |
 | `interrupt_handle_cancels_a_running_query` | 工作线程执行递归 CTE 查询，主线程 30ms 后 `interrupt()` → `SQLITE_INTERRUPT` |
+| `empty_database_has_no_schema_and_enforces_foreign_keys` | 空库 `sqlite_master` 无表、`PRAGMA foreign_keys=1`、`quick_check=ok` |
+| `duplicate_writes_report_constraint_errors_without_partial_state` | 主键重复 → `SQLITE_CONSTRAINT`；`INSERT OR IGNORE` 0 行；原行未被改写 |
+| `large_batch_stays_consistent_across_commit_and_rollback` | 5000 行事务提交后计数/边界正确；下一事务先成功写 10000、再重复键报错，未提交释放 → 10000 行也回滚（5000 行不变） |
+| `disk_full_failure_keeps_committed_state_and_reports_no_change` | `PRAGMA max_page_count = page_count+1` 后 1MB 写入 → `SQLITE_FULL`；**不发布** `committed_changes`；已提交行保留；放开上限后可写 |
 
 ## 4. 仍未做（步骤 3 剩余）
 
@@ -41,7 +45,7 @@
 2. 提交后变更列表已测（update/commit/rollback hooks），但尚未与 Room `InvalidationTracker` / 订阅刷新对接。
 3. JNI 暴露与 `make`/`database.rs` 操作号接线；`database/connection.rs` 目前无生产调用方（`dead_code` 允许）。
 4. 与 Room 写路径的逐语句对照：同输入下 Rust 行映射 vs Room DAO 结果；`PRAGMA`/FTS 与设备 SQLite 的一致性。
-5. 离线场景补测：空库、大库、重复写、磁盘满、隐身模式、异常回滚（本轮只有单写者 busy 冲突）。
+5. 离线场景：空库、大库、重复写、磁盘满、异常回滚与单写者锁争用已由 §3 测试覆盖；仍缺「隐身模式」的明确语义与设备 SQLite 对照、VACUUM/进口大库压力。
 6. 切换单一写入方（cutover）与 `no_room_writer_after_cutover` 正向验收；步骤 4–6 全部未动。
 
 ## 5. 复跑

@@ -399,4 +399,108 @@ mod tests {
         let error = worker.join().unwrap().unwrap_err();
         assert_eq!(error.sqlite_error_code(), Some(ErrorCode::OperationInterrupted));
     }
+
+    #[test]
+    fn empty_database_has_no_schema_and_enforces_foreign_keys() {
+        let conn = Connection::open_in_memory().unwrap();
+        assert!(conn.query("SELECT name FROM sqlite_master WHERE type = 'table'", &[]).unwrap().is_empty());
+        assert_eq!(conn.query("PRAGMA foreign_keys", &[]).unwrap(), vec![vec![int(1)]]);
+        assert_eq!(conn.query("PRAGMA quick_check", &[]).unwrap(), vec![vec![text("ok")]]);
+    }
+
+    #[test]
+    fn duplicate_writes_report_constraint_errors_without_partial_state() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE kv (k TEXT PRIMARY KEY, v INTEGER NOT NULL);").unwrap();
+        conn.execute("INSERT INTO kv (k, v) VALUES (?1, ?2)", &[text("a"), int(1)]).unwrap();
+        let duplicate = conn
+            .execute("INSERT INTO kv (k, v) VALUES (?1, ?2)", &[text("a"), int(2)])
+            .unwrap_err();
+        assert_eq!(duplicate.sqlite_error_code(), Some(ErrorCode::ConstraintViolation));
+        let ignored = conn
+            .execute("INSERT OR IGNORE INTO kv (k, v) VALUES (?1, ?2)", &[text("a"), int(3)])
+            .unwrap();
+        assert_eq!(ignored, 0);
+        assert_eq!(
+            conn.query("SELECT k, v FROM kv ORDER BY k", &[]).unwrap(),
+            vec![vec![text("a"), int(1)]]
+        );
+        assert_eq!(conn.take_committed_changes(), vec!["kv".to_string()]);
+    }
+
+    #[test]
+    fn large_batch_stays_consistent_across_commit_and_rollback() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE bulk (id INTEGER PRIMARY KEY, body TEXT NOT NULL);").unwrap();
+        {
+            let tx = conn.transaction().unwrap();
+            for id in 0..5_000i64 {
+                tx.execute("INSERT INTO bulk (id, body) VALUES (?1, ?2)", &[int(id), text("row")])
+                    .unwrap();
+            }
+            tx.commit().unwrap();
+        }
+        assert_eq!(
+            conn.query("SELECT COUNT(*), MIN(id), MAX(id) FROM bulk", &[]).unwrap(),
+            vec![vec![int(5_000), int(0), int(4_999)]]
+        );
+        {
+            let tx = conn.transaction().unwrap();
+            tx.execute("INSERT INTO bulk (id, body) VALUES (?1, ?2)", &[int(10_000), text("new")])
+                .unwrap();
+            let error = tx
+                .execute("INSERT INTO bulk (id, body) VALUES (?1, ?2)", &[int(1), text("dup")])
+                .unwrap_err();
+            assert_eq!(error.sqlite_error_code(), Some(ErrorCode::ConstraintViolation));
+            // Dropped without commit: the accepted 10_000 row must vanish as well.
+        }
+        assert_eq!(
+            conn.query("SELECT COUNT(*), MAX(id) FROM bulk", &[]).unwrap(),
+            vec![vec![int(5_000), int(4_999)]]
+        );
+    }
+
+    #[test]
+    fn disk_full_failure_keeps_committed_state_and_reports_no_change() {
+        let path = temp_path("disk-full");
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch("CREATE TABLE blobstore (id INTEGER PRIMARY KEY, payload BLOB NOT NULL);")
+            .unwrap();
+        conn.execute(
+            "INSERT INTO blobstore (id, payload) VALUES (?1, ?2)",
+            &[int(1), SqlValue::Blob(vec![1; 512])],
+        )
+        .unwrap();
+        assert_eq!(conn.take_committed_changes(), vec!["blobstore".to_string()]);
+        let pages = match conn.query("PRAGMA page_count", &[]).unwrap()[0][0] {
+            SqlValue::Integer(value) => value,
+            _ => unreachable!("page_count is an integer"),
+        };
+        conn.execute_batch(&format!("PRAGMA max_page_count = {};", pages + 1)).unwrap();
+        let error = conn
+            .execute(
+                "INSERT INTO blobstore (id, payload) VALUES (?1, ?2)",
+                &[int(2), SqlValue::Blob(vec![2; 1_000_000])],
+            )
+            .unwrap_err();
+        assert_eq!(error.sqlite_error_code(), Some(ErrorCode::DiskFull));
+        assert!(
+            conn.take_committed_changes().is_empty(),
+            "a failed write must not publish table changes"
+        );
+        assert_eq!(
+            conn.query("SELECT COUNT(*) FROM blobstore", &[]).unwrap(),
+            vec![vec![int(1)]]
+        );
+        conn.execute_batch("PRAGMA max_page_count = 100000000;").unwrap();
+        conn.execute(
+            "INSERT INTO blobstore (id, payload) VALUES (?1, ?2)",
+            &[int(2), SqlValue::Blob(vec![2; 2048])],
+        )
+        .unwrap();
+        assert_eq!(
+            conn.query("SELECT COUNT(*) FROM blobstore", &[]).unwrap(),
+            vec![vec![int(2)]]
+        );
+    }
 }
