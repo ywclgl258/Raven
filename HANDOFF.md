@@ -1,7 +1,7 @@
 # Raven Rust 迁移 · 交接说明
 
 > 这份文档是**自包含**的：读完它，你不需要再问任何人，就能知道现在做到哪、剩下的从哪下手、哪些坑不能踩。
-> 文档写于 2026-12-22，仓库位置 `D:\Raven`，分支 `main`。
+> 文档写于 2026-12-23（P4/P5 进展更新），仓库位置 `D:\Raven`，分支 `main`。
 > 更细的逐批次证据在 `docs/superpowers/acceptance/`，详细索引在 `docs/superpowers/HANDOFF.md`。
 
 ---
@@ -18,8 +18,8 @@
 | P1 | JNI 契约、取消、可观测性 | ✅ 已完成（契约层） |
 | P2 | 插件独立更新与原生代码分发 | ✅ 已完成 |
 | P3 | Rust 实际联网 | 🔶 进行中，约完成三分之二 |
-| P4 | Rust 独占业务数据库与偏好设置 | 🔶 步骤 1 测试、步骤 2 驱动/schema 核对、步骤 3 连接层首刀已有证据；主体未开始 |
-| P5 | 五组站点插件逐能力收口 | 🔶 进行中（拷贝双站 `raw_response_to_complete_result` 桌面契约 23 项已落：直调 17 + 插件级 armed 6，其余未开始） |
+| P4 | Rust 独占业务数据库与偏好设置 | 🔶 进行中：驱动/schema 核对、连接层与 JNI 操作 550–565、34/34 普通表同源 A/B 真机对照、偏好迁移与 `SqlitePreferenceDataStore`/`SwitchablePreferencesDataStore`、`RustConnectionTransactionRunner` 已落；app 级 cutover、步骤 4/6 未开始 |
+| P5 | 五组站点插件逐能力收口 | 🔶 进行中：拷贝双站契约测试与 packet 预切清零已完成，能力表 base 侧 66/66 行已填；`update` 来源 58 行待真机签名更新包重放 |
 | P6 | 下载、文件与后台任务 | ❌ 未开始 |
 | P7 | 播放、阅读、投屏与媒体服务 | ❌ 未开始 |
 | P8 | 全仓剩余业务清零 | ❌ 未开始 |
@@ -67,8 +67,8 @@ IMAGE、MEDIA、Range、POST/写入、签名源、账号 epoch、隔离会话、
 | 1 | ~~P3 设备侧复跑四项用例~~ **已完成 2026-12-22** | — | 逐项 `OK (1 test)`；原始输出、APK/.so 摘要与覆盖缺口见 `docs/superpowers/acceptance/P3/20261222/device-evidence.md`（含 copynovel 小说正文 `novel|ok`；未覆盖：封面直连、目录逐页断言） |
 | 2 | 媒体/封面/下载零整包消费 | 依赖 1 的设备证据（已就绪）与播放链路 | 流直接进播放器与落盘，中断后不产生半份文件 |
 | 3 | ~~P3 逐类传输归属核对表~~ **已完成 2026-12-22** | — | 16 类逐项判定，见 `docs/superpowers/acceptance/P3/20261222/transport-ownership-checklist.md` |
-| 4 | P5 站点逐能力收口（先拷贝双站）— **进行中** | — | 已落：拷贝双站 `raw_response_to_complete_result` 桌面契约 23 项（直调 comic 10 + novel 7；插件级 armed comic 3 + novel 3）；376/377/381/302/300/334 已改 Rust 直读原始 JSON（packet 预切清零，Rust 单测 367→368）。见 `docs/superpowers/acceptance/P5/20261222/copy-raw-response.md`；能力 CSV 已部分回填（拷贝双站 52/124 行的预期/证据）；仍待其余能力、能力 CSV 余行、P5 逐能力真机基线 |
-| 5 | P4 数据库与偏好独占 | 风险最高 | 停用 Room 回调后查询/写入/订阅/重启一致，旧数据无损；盘点见 `docs/superpowers/acceptance/P4/20261222/status.md`，驱动/schema 核对见 `docs/superpowers/acceptance/P4/20261222/sqlite-driver-check.md`，连接层首刀见 `docs/superpowers/acceptance/P4/20261222/connection-layer.md` |
+| 4 | P5 站点逐能力收口（先拷贝双站）— **进行中** | — | 已落：拷贝双站 `raw_response_to_complete_result` 桌面契约 23 项（直调 comic 10 + novel 7；插件级 armed comic 3 + novel 3）；376/377/381/302/300/334 已改 Rust 直读原始 JSON（packet 预切清零，Rust 单测 367→368）。见 `docs/superpowers/acceptance/P5/20261222/copy-raw-response.md`；能力 CSV 已填拷贝双站 66/124 行（base 侧 66/66 已填，`update` 来源 58 行待真机签名更新包重放）；仍待其余站点与 relamanhua 其余链路 |
+| 5 | P4 数据库与偏好独占 | 风险最高 | 停用 Room 回调后查询/写入/订阅/重启一致，旧数据无损；盘点见 `docs/superpowers/acceptance/P4/20261222/status.md`，驱动/schema 核对见 `sqlite-driver-check.md`，连接层与 JNI 操作 550–565 见 `connection-layer.md`，偏好迁移见 `prefs-migration.md`；已做 34/34 普通表同源 A/B、`no_room_writer_after_cutover` 正向验收（`RustConnectionTransactionRunner`）与 op 565 业务库接管（保留 `room_master_table`）；仍待 app 级 cutover 接线（Koin 换 runner、关 Room、40 处 `nativeRoom?.` 调用点）与步骤 4/6 |
 | 6 | P6/P7 下载与播放状态机 | 依赖 4、5 | 续传不拼出损坏文件；后台重启不重复起两份任务 |
 | 7 | P8 全仓清零 | 依赖 4–6 | 能力表中未归类项为零 |
 | 8 | P9 构建切换与旧路径退出 | 依赖 7 | 不传实验参数即走 Rust；缺库/错 ABI/坏协议版本明确报错 |
@@ -91,7 +91,7 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
 第 3 项（逐类归属核对表）与第 10 项（`bridges.csv`）已在 2026-12-22 完成，见上表。
 第 4 项的拷贝双站首刀（`raw_response_to_complete_result` 桌面契约）已在 2026-12-22 落盘，见上表与 `docs/superpowers/acceptance/P5/20261222/copy-raw-response.md`。
 平板已于 2026-12-22 恢复在线，第 1 项四项设备用例已复跑通过（见 `docs/superpowers/acceptance/P3/20261222/device-evidence.md`）。
-下一步从第 4 项剩余（拷贝双站其余能力、能力 CSV 余行、P5 逐能力真机基线）或第 2 项（媒体零整包消费）入手。
+下一步从第 5 项（P4 app 级 cutover 与步骤 4/6）或第 4 项剩余（`update` 来源 58 行需真机、其余站点）或第 2 项（媒体零整包消费）入手。
 
 ---
 
@@ -112,7 +112,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 adb devices
 ```
 
-当前基线数字（用来对照你跑出来的结果）：Rust 两种特性配置各 **367** 项测试通过；JVM `@Test` **3502** 处（648 个文件）、`androidTest` `@Test` **184** 处（68 个文件）；21 个模块、35 张 Room 表、39 个活跃站点、22 个领域仓储、版本 1.1.15 / versionCode 56。
+当前基线数字（用来对照你跑出来的结果）：Rust `--all-features` **395** 项单测 + 6 项集成通过；JVM `@Test` **3,559** 处（657 个文件）、`androidTest` `@Test` **193** 处（70 个文件）；21 个模块、35 张 Room 表、39 个活跃站点、22 个领域仓储、版本 1.1.15 / versionCode 56。
 
 原生回归（需要先构建宿主原生库）：
 

@@ -8,7 +8,7 @@
 
 ## 0. 一句话状态
 
-**方案没有做完。** 十个批次里 P0、P1、P2 已完成，P3 完成了「原生读」这一块但仍在推进，P5 已开首刀（拷贝双站桌面契约测试，其余能力未开始），P4/P6–P9 未开始，P10 未开始。
+**方案没有做完。** 十个批次里 P0、P1、P2 已完成，P3 完成了「原生读」这一块但仍在推进，P4 与 P5 均在推进（P4：连接层/JNI 550–565、34/34 表 A/B、偏好迁移与 `RustConnectionTransactionRunner`；P5：拷贝双站契约、packet 预切清零、能力表 base 侧 66/66），P6–P9 未开始，P10 未开始。
 全局结论仍是「未验收」，不允许对外宣称「业务全部 Rust」或「Kotlin 仅 UI」。
 
 | 批次 | 状态 | 一句话说明 |
@@ -17,8 +17,8 @@
 | P1 JNI 契约、取消与可观测性 | 已完成（契约层） | V2 帧、取消、遥测、禁止旧业务模式、幂等写 |
 | P2 插件独立更新 | 已完成 | 主机能力门槛 + 引擎声明强制执行 + 真机实测 |
 | P3 Rust 实际联网 | 进行中（约完成三分之二） | 匿名公开读已由原生承担；媒体/写入/凭据类仍走 OkHttp |
-| P4 Rust 独占数据库与偏好 | 未开始（已盘点） | Room 仍掌握连接、绑定、执行与映射；现状见 [acceptance/P4/20261222/status.md](acceptance/P4/20261222/status.md) |
-| P5 五组站点逐能力收口 | 进行中 | 拷贝双站已有桌面 `raw_response_to_complete_result` 契约测试（23 项：直调 17 + 插件级 armed 6）；其余站点与能力仍由 Kotlin 预切与补字段 |
+| P4 Rust 独占数据库与偏好 | 进行中 | 连接层/JNI 550–565、34/34 普通表同源 A/B、偏好迁移（`SettingsPreferenceImport`/`SqlitePreferenceDataStore`/`SwitchablePreferencesDataStore`）、`RustConnectionTransactionRunner` 与 op 565 接管已落；app 级 cutover 与步骤 4/6 未开始；见 [acceptance/P4/20261222/connection-layer.md](acceptance/P4/20261222/connection-layer.md)、[prefs-migration.md](acceptance/P4/20261222/prefs-migration.md) |
+| P5 五组站点逐能力收口 | 进行中 | 拷贝双站桌面契约测试（23 项）与 packet 预切清零已完成，能力表 base 侧 66/66 行已填；`update` 来源 58 行待真机签名更新包重放；其余站点未开始 |
 | P6 下载、文件与后台任务 | 未开始 | 队列、恢复、校验、清理仍在 Kotlin |
 | P7 播放、阅读、投屏与媒体服务 | 未开始 | 会话、进度、源切换仍由宿主决定 |
 | P8 全仓剩余业务清零 | 未开始 | 浏览/片库/备份/更新/后台等仍在 Kotlin |
@@ -31,7 +31,7 @@
 >
 > 我们在把 Raven 的业务从 Kotlin 迁到 Rust，方案和验收标准都在 `docs/superpowers/` 里。
 > **进度看 `docs/superpowers/HANDOFF.md`，证据看 `docs/superpowers/acceptance/`。**
-> 现在做到 P3（网络原生化），P5 只有拷贝双站的桌面契约测试，其余 P4–P9 没开始，P10 独立验收没开始，所以**不要把现在的状态当成「迁完了」**。
+> 现在做到 P3（网络原生化）与 P4/P5 的部分内容（连接层、偏好迁移、拷贝双站能力表 base 侧），P6–P9 与 P10 独立验收没开始，所以**不要把现在的状态当成「迁完了」**。
 
 | 他要做什么 | 让他先看哪里 | 从哪开始动手 |
 |---|---|---|
@@ -134,14 +134,14 @@ adb devices                            # 看平板是否在线
    - 第三方 TTS 用的是站点 `apiClient` 而非 `externalApiClient`，迁移时须改判；
    - `ChallengeFetchScript` 注入的同源 `fetch` 让**站点业务 GET/POST 走 WebView 栈**，属 P5/P7 待迁。
 
-### P4–P9　未开始（P5 已开首刀）
+### P4–P9（P4、P5 进行中）
 
 首刀记录见 [P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)：拷贝双站 `raw_response_to_complete_result` 桌面契约（直调 comic 10 + novel 7，插件级 armed comic 3 + novel 3，共 23 项）。
 
 | 批次 | 现状（交接时实测） |
 |---|---|
-| P4 数据库与偏好 | Rust 已有 `database.rs` 与部分操作号，但 Room 仍掌握连接、绑定、执行、映射与通知；71 个固定偏好键与 2 类动态站点键仍由 DataStore 持有 |
-| P5 站点收口 | **进行中（首刀 2026-12-22）**：拷贝双站 `raw_response_to_complete_result` 契约测试已落（直调 comic 10 + novel 7，插件级 armed comic 3 + novel 3，共 23 项，见 [acceptance/P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)）；39 个活跃站点仍有 40 个生产文件直接调用 `RustParsers.*`，Kotlin 仍会预切 packet/补字段，能力表已回填拷贝双站 52/124 行的预期/证据（其余 72 行待采集），`rust-rules` 解释器仍缺 |
+| P4 数据库与偏好 | **进行中**：连接层（`database/connection.rs`）与 JNI 操作 550–565、34/34 普通表同源 A/B 真机对照、`no_room_writer_after_cutover` 正向验收、偏好迁移与 `SwitchablePreferencesDataStore` 已落；app 级 cutover（Koin 换 runner、关 Room、40 处 `nativeRoom?.` 调用点）与步骤 4/6 未开始；见 [acceptance/P4/20261222/connection-layer.md](acceptance/P4/20261222/connection-layer.md)、[prefs-migration.md](acceptance/P4/20261222/prefs-migration.md) |
+| P5 站点收口 | **进行中（2026-12-23）**：拷贝双站能力表已填 66/124（base 侧 66/66 已填，`update` 来源 58 行待真机）；拷贝双站 `raw_response_to_complete_result` 契约测试已落（直调 comic 10 + novel 7，插件级 armed comic 3 + novel 3，共 23 项，见 [acceptance/P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)）；39 个活跃站点仍有 40 个生产文件直接调用 `RustParsers.*`，Kotlin 仍会预切 packet/补字段，能力表已回填拷贝双站 66/124 行的预期/证据（余 58 行均为 `update` 来源），`rust-rules` 解释器仍缺 |
 | P6 下载与后台任务 | `core/media` 下 20+ 生产文件已调用 Rust 规划类函数，但队列状态机、恢复、校验与清理仍由 Kotlin 决定 |
 | P7 播放与阅读 | 播放队列、进度、源切换、投屏规则仍在宿主 |
 | P8 全仓清零 | 浏览与片库、备份与账号、更新与后台等仍在 Kotlin |
