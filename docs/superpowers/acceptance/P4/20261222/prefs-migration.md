@@ -108,6 +108,7 @@ CREATE TABLE preference_values (
 - 根因（SQLite 3.49 复现 + 3.55 bundled）：触发器体内的 `INSERT OR IGNORE` 在外层语句是 UPSERT 时不会抑制冲突（AFTER UPDATE 触发器连续两次插同一 `name`），而 INSERT 触发器连续触发不会报错。普通 `UPDATE` 也不会报。
 - 修复：`install_dirty_tracking` 的触发器改为 `INSERT INTO raven_dirty_tables (name) SELECT '<table>' WHERE NOT EXISTS (SELECT 1 FROM raven_dirty_tables WHERE name = '<table>')`，无冲突可解。
 - 回归：Rust `connection::tests::dirty_tracking_survives_repeated_upsert_updates_in_one_transaction`（先 `INSERT OR IGNORE` 版会失败）；Kotlin 上即 `SettingsPreferenceImportTest#import_maps_types_and_scopes_is_idempotent_and_writes_the_marker_last` 的第二次导入。
+- **op 561（`prefs_write`）同样要求 `affected == 1`**：原先 `Ok(_)` 一律回报成功，若 BEFORE INSERT 触发器 `RAISE(IGNORE)`（`affected=0`）会虚报完成标记已写。现 `Ok(1)` 才成功，其余返回 `preference row not written <scope>:<key> (affected N)`；回归 `SettingsPreferenceImportTest#ignored_marker_write_is_reported_and_leaves_no_import_marker`（建 `BEFORE INSERT ... WHEN NEW.key='prefs_import_state' ... RAISE(IGNORE)`，断言抛错且 state 读回为空）。
 
 ### 8.4 测试与验证（最后一次编辑后）
 
@@ -115,8 +116,8 @@ CREATE TABLE preference_values (
 |---|---|
 | `cargo test --locked --all-features` | 394 单测（新增回归）+ 6 集成通过 |
 | `cargo clippy --all-targets --all-features --locked -- -D warnings` | 干净 |
-| `./gradlew.bat -I tools/plugin-bench/native-tests.init.gradle :core:database:nativeRegression --no-daemon` | `ran=200 skipped=0 ignored=0 failed=0`（198 + 新 2 项） |
-| `scripts/check-redlines.ps1` / `scripts/audit-stats.ps1 -Verify` | 通过（JVM `@Test` 3,536 / 654 文件，README/ONBOARDING 已同步） |
+| `./gradlew.bat -I tools/plugin-bench/native-tests.init.gradle :core:database:nativeRegression --no-daemon` | `ran=201 skipped=0 ignored=0 failed=0`（198 + 新 3 项） |
+| `scripts/check-redlines.ps1` / `scripts/audit-stats.ps1 -Verify` | 通过（JVM `@Test` 3,537 / 654 文件，README/ONBOARDING 已同步） |
 
 ### 8.5 仍未做（步骤 5 剩余）
 

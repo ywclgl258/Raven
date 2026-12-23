@@ -459,7 +459,13 @@ fn prefs_write(handle: i32, scope: &str, key: &str, kind: &str, value: &str, upd
             SqlValue::Integer(updated_at),
         ],
     ) {
-        Ok(_) => put_int(&mut out, 1),
+        Ok(1) => put_int(&mut out, 1),
+        // A BEFORE trigger with RAISE(IGNORE) (or any other silent skip) reports `affected = 0`;
+        // reporting success here would let callers believe the completion marker was persisted.
+        Ok(affected) => fail(
+            &mut out,
+            &format!("preference row not written {scope}:{key} (affected {affected})"),
+        ),
         Err(error) => fail(&mut out, &error.to_string()),
     }
     out

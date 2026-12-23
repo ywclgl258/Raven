@@ -124,4 +124,35 @@ class SettingsPreferenceImportTest {
             file.delete()
         }
     }
+
+    @Test
+    fun ignored_marker_write_is_reported_and_leaves_no_import_marker() {
+        assumeTrue(RustParsers.load())
+        val file = Files.createTempFile("raven_settings", ".pb").toFile()
+        try {
+            file.writeBytes("snapshot".toByteArray())
+            NativeSqliteConnection.openInMemory().use { connection ->
+                // First preference access provisions `preference_values`; then a BEFORE trigger
+                // silently ignores the completion-marker write (affected = 0).
+                connection.writePreference("global", "seed", "string", "x", updatedAt = 1)
+                connection.execute(
+                    "CREATE TRIGGER preference_skip_marker BEFORE INSERT ON preference_values " +
+                        "WHEN NEW.key = 'prefs_import_state' BEGIN SELECT RAISE(IGNORE); END",
+                )
+                val error = assertThrows(IllegalStateException::class.java) {
+                    SettingsPreferenceImport(clock = { 5L }).importIfNeeded(
+                        connection,
+                        preferencesOf(stringPreferencesKey("theme_mode") to "DARK"),
+                        file,
+                    )
+                }
+                assertTrue(error.message.orEmpty().contains("not written"))
+                assertTrue(
+                    connection.readPreferences("global", SettingsPreferenceImport.IMPORT_STATE_KEY).isEmpty(),
+                )
+            }
+        } finally {
+            file.delete()
+        }
+    }
 }
