@@ -80,7 +80,18 @@
 - `CoreDatabaseModule` 的 `DatabaseTransactionRunner` 绑定改为运行时探测：`RustParsers.load()` 且 `NativeSqliteConnection.openInMemory()` 成功时，在 `androidContext().getDatabasePath(RavenDatabase.DATABASE_NAME)` 上 `openForCutover`（op 565），注入 `RustCommitNotifier(database)::notifyCommitted` 并返回 `RustConnectionTransactionRunner`；否则回落 `RoomTransactionRunner`。Room 保持打开以供读路径/失效跟踪，Rust 连接为唯一写入方。
 - 测试修正：`CutoverDatabaseTest` 原用 `assumeTrue(RustParsers.available)` 而不调用 `RustParsers.load()`，在无 `java.library.path` 的 JVM 运行里被静默跳过（skipped=4）。改为 `assumeTrue(RustParsers.load())` 后真实执行。新增 `rust_connection_runner_notifies_committed_tables_once_per_transaction`：提交恰好通知一次、回滚不通知、嵌套事务只通知一次。
 - 证据（2026-12-23）：`./gradlew -I tools/plugin-bench/native-tests.init.gradle "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:database:nativeRegression --no-daemon` → `ran=214 skipped=0 ignored=0 failed=0`（含 CutoverDatabaseTest 5 项、NativeSqliteConnectionTest 6 项）；`./gradlew detekt`、`scripts/check-redlines.ps1`、`scripts/audit-stats.ps1 -Verify` 通过。README/ONBOARDING 的 JVM @Test 计数同步 3,560→3,561。
-- 仍需：真机复跑（平板离线，`adb devices` 空）；Room 与 Rust 连接并存的启动顺序/首次建库尚未设备验证；逐步关闭 Room 写入口与回调、读路径、维护窗口（步骤 4）、回退演练（步骤 6）。步骤 4 的 `checkpoint/verify` 基础件已有（op 555/556/557、`PRAGMA foreign_key_check` 可经 552 执行）。
+- 仍需：真机复跑（平板离线，`adb devices` 空）；Room 与 Rust 连接并存的启动顺序/首次建库尚未设备验证；逐步关闭 Room 写入口与回调、读路径迁移、回退演练（步骤 6）。维护窗口（步骤 4）见 §3.3。
+
+## 3.3 步骤 4 维护窗口 cutover（2026-12-23）
+
+- `DatabaseCutover`（`core/database/.../DatabaseCutover.kt`）：按意图日志阶段 `PREPARED → SEALED → VERIFIED → SWITCHING → SWITCHED` 执行封闭副本切换。
+  - 校验 `verify()`：`PRAGMA integrity_check = ok`、`PRAGMA foreign_key_check` 为空、FTS4 `library_search_fts(library_search_fts) VALUES('integrity-check')`、`room_master_table` 身份行存在、关键表（favorites/watch_progress/reading_progress/shelves/shelf_items）行数合计；活库与快照校验值必须相等。
+  - 封口：`walCheckpointTruncate()` 返回 `busy==0` 才允许继续（有在途写/其他句柄即报错）；`snapshotTo` 导出 `VACUUM INTO` 一致性快照；`Files.move(ATOMIC_MOVE, REPLACE_EXISTING)` 原子替换活库并清理旧 `-wal`/`-shm`。
+  - 恢复：journal 到 `VERIFIED/SWITCHING` 且快照仍在 → 校验快照后补完原子切换；快照已不在 → 只校验活库并写 `SWITCHED`，**不会用旧快照覆盖切换后的新写入**；`SWITCHED` 再次执行是幂等空操作。
+  - journal 写入用临时文件 + `ATOMIC_MOVE`。
+- `RustConnectionTransactionRunner.maintenanceWindow { }`：复用事务互斥锁——等待在途事务结束，并在窗口内阻止新事务进入（窗口内不得从本 runner 事务内调用）。
+- JVM 证据（`CutoverDatabaseTest` 新增 3 项）：`maintenance_window_waits_for_in_flight_and_blocks_new_transactions`、`cutover_maintenance_seals_verifies_switches_and_is_repeatable`、`cutover_recovery_finishes_verified_snapshot_and_never_overwrites_new_writes`。`./gradlew -I tools/plugin-bench/native-tests.init.gradle "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:database:nativeRegression --no-daemon` → `ran=217 skipped=0 ignored=0 failed=0`。
+- 仍未做：`DatabaseCutover` 尚未在应用启动入口（`RavenApplication`/`CoreDatabaseModule`）接线调用；Room 连接关闭与读路径迁移未做；步骤 6 回退演练未做；真机未复跑（平板离线）。
 
 ## 4. 仍未做（步骤 3 剩余）
 

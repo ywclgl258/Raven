@@ -14,6 +14,7 @@ import java.sql.DriverManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -361,6 +362,189 @@ class CutoverDatabaseTest {
                 }
                 assertEquals("nested transaction notifies once", 2, notified.size)
                 assertEquals(listOf("favorites"), notified[1])
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun maintenance_window_waits_for_in_flight_and_blocks_new_transactions() = runBlocking(Dispatchers.Default) {
+        assumeTrue(RustParsers.load())
+        val dir = Files.createTempDirectory("raven_cutover_window").toFile()
+        val file = File(dir, "raven.db")
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { jvm ->
+                createSchema(jvm)
+                jvm.createStatement().use { statement ->
+                    checkNotNull(LibrarySearchIndex.nativeStatements(LibrarySearchIndex.Batch.INSTALL))
+                        .forEach(statement::execute)
+                }
+            }
+            NativeSqliteConnection.openForCutover(file.absolutePath).use { connection ->
+                val runner = RustConnectionTransactionRunner(connection)
+                val started = CompletableDeferred<Unit>()
+                val releaseTransaction = CompletableDeferred<Unit>()
+                val inFlight = launch {
+                    runner {
+                        runner.write(
+                            Change.SaveFavorite, "r34v", "COMIC", "inflight", "In flight", "", "", 2L, "{}",
+                        )
+                        started.complete(Unit)
+                        releaseTransaction.await()
+                    }
+                }
+                started.await()
+                val windowEntered = CompletableDeferred<Unit>()
+                val releaseWindow = CompletableDeferred<Unit>()
+                val maintenance = launch {
+                    runner.maintenanceWindow {
+                        windowEntered.complete(Unit)
+                        releaseWindow.await()
+                    }
+                }
+                yield()
+                assertFalse("maintenance must wait for the in-flight transaction", windowEntered.isCompleted)
+                releaseTransaction.complete(Unit)
+                inFlight.join()
+                windowEntered.await()
+                val next = launch {
+                    runner {
+                        runner.write(
+                            Change.SaveFavorite, "r34v", "COMIC", "after", "After", "", "", 3L, "{}",
+                        )
+                    }
+                }
+                yield()
+                assertFalse("new transaction must wait for the maintenance window", next.isCompleted)
+                releaseWindow.complete(Unit)
+                maintenance.join()
+                next.join()
+                assertEquals(
+                    listOf(listOf("after"), listOf("inflight")),
+                    connection.query("SELECT target_id FROM favorites ORDER BY target_id"),
+                )
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun cutover_maintenance_seals_verifies_switches_and_is_repeatable() {
+        assumeTrue(RustParsers.load())
+        val dir = Files.createTempDirectory("raven_cutover_step4").toFile()
+        val file = File(dir, "raven.db")
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { jvm ->
+                createSchema(jvm)
+                jvm.createStatement().use { statement ->
+                    checkNotNull(LibrarySearchIndex.nativeStatements(LibrarySearchIndex.Batch.INSTALL))
+                        .forEach(statement::execute)
+                    statement.execute(
+                        "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra) " +
+                            "VALUES ('nhentai', 'COMIC', 'seed', 'Seed Title', '', '', 1, '{}')",
+                    )
+                }
+            }
+            val cutover = DatabaseCutover(file)
+            val first = cutover.run()
+            assertEquals(DatabaseCutover.Phase.SWITCHED, first.phase)
+            assertFalse(first.resumed)
+            assertEquals(1L, first.keyRecords)
+            assertEquals("SWITCHED", cutover.journalFile.readText().trim())
+            assertFalse(File("${file.absolutePath}.cutover-snapshot").exists())
+
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { jvm ->
+                jvm.createStatement().use { statement ->
+                    statement.executeQuery(
+                        "SELECT COUNT(*) FROM library_search_fts WHERE library_search_fts MATCH 'search_text:seed*'",
+                    ).use { rows ->
+                        assertTrue(rows.next())
+                        assertEquals(1, rows.getInt(1))
+                    }
+                }
+            }
+
+            // A write after the switch survives repeating the procedure: the old snapshot is
+            // already consumed and must never replace the live file again.
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { jvm ->
+                jvm.createStatement().use {
+                    it.execute(
+                        "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra) " +
+                            "VALUES ('nhentai', 'COMIC', 'post', 'Post', '', '', 2, '{}')",
+                    )
+                }
+            }
+            val again = DatabaseCutover(file).run()
+            assertEquals(DatabaseCutover.Phase.SWITCHED, again.phase)
+            assertTrue(again.resumed)
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { jvm ->
+                jvm.createStatement().use { statement ->
+                    statement.executeQuery("SELECT target_id FROM favorites ORDER BY target_id").use { rows ->
+                        val ids = buildList { while (rows.next()) add(rows.getString(1)) }
+                        assertEquals(listOf("post", "seed"), ids)
+                    }
+                }
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun cutover_recovery_finishes_verified_snapshot_and_never_overwrites_new_writes() {
+        assumeTrue(RustParsers.load())
+        val dir = Files.createTempDirectory("raven_cutover_recover").toFile()
+        val file = File(dir, "raven.db")
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { jvm ->
+                createSchema(jvm)
+                jvm.createStatement().use { statement ->
+                    checkNotNull(LibrarySearchIndex.nativeStatements(LibrarySearchIndex.Batch.INSTALL))
+                        .forEach(statement::execute)
+                    statement.execute(
+                        "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra) " +
+                            "VALUES ('nhentai', 'COMIC', 'seed', 'Seed Title', '', '', 1, '{}')",
+                    )
+                }
+            }
+            // Simulate a crash right after VERIFIED: snapshot exists, live is still the original.
+            val snapshot = File(dir, "raven.db.cutover-snapshot")
+            NativeSqliteConnection.openForCutover(file.absolutePath).use { connection ->
+                check(connection.walCheckpointTruncate().first == 0)
+                connection.snapshotTo(snapshot.absolutePath)
+            }
+            val journal = File(dir, "raven.db.cutover-journal")
+            journal.writeText("VERIFIED")
+            val recovered = DatabaseCutover(file).run()
+            assertEquals(DatabaseCutover.Phase.SWITCHED, recovered.phase)
+            assertTrue(recovered.resumed)
+            assertEquals(1L, recovered.keyRecords)
+            assertFalse(snapshot.exists())
+            assertEquals("SWITCHED", journal.readText().trim())
+
+            // Simulate a stale journal after the atomic rename: no snapshot exists, and a write
+            // made after the switch must not be overwritten by recovery.
+            journal.writeText("VERIFIED")
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { jvm ->
+                jvm.createStatement().use {
+                    it.execute(
+                        "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra) " +
+                            "VALUES ('nhentai', 'COMIC', 'after-switch', 'After', '', '', 2, '{}')",
+                    )
+                }
+            }
+            val stale = DatabaseCutover(file).run()
+            assertEquals(DatabaseCutover.Phase.SWITCHED, stale.phase)
+            assertTrue(stale.resumed)
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { jvm ->
+                jvm.createStatement().use { statement ->
+                    statement.executeQuery("SELECT target_id FROM favorites ORDER BY target_id").use { rows ->
+                        val ids = buildList { while (rows.next()) add(rows.getString(1)) }
+                        assertEquals(listOf("after-switch", "seed"), ids)
+                    }
+                }
             }
         } finally {
             dir.deleteRecursively()

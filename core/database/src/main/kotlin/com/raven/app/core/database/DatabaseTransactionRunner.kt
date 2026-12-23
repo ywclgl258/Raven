@@ -109,6 +109,13 @@ class RustConnectionTransactionRunner(
         }
     }
 
+    /**
+     * P4 step 4 maintenance window: waits for the in-flight transaction (if any) and blocks
+     * new transactions until [block] completes. Must not be called from inside a transaction
+     * started by this runner — that would deadlock on the mutex.
+     */
+    suspend fun <R> maintenanceWindow(block: suspend () -> R): R = mutex.withLock { block() }
+
     private companion object {
         private val IN_TRANSACTION = object : CoroutineContext.Key<TransactionElement> {}
     }
