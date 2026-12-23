@@ -325,7 +325,7 @@ class CutoverDatabaseTest {
             }
             NativeSqliteConnection.openForCutover(file.absolutePath).use { connection ->
                 val notified = mutableListOf<List<String>>()
-                val runner = RustConnectionTransactionRunner(connection) { tables -> notified += tables }
+                val runner = RustConnectionTransactionRunner(connection, notifier = { tables -> notified += tables })
                 runBlocking {
                     runner {
                         runner.write(

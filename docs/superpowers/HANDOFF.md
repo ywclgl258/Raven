@@ -147,6 +147,8 @@ adb devices                            # 看平板是否在线
 | P8 全仓清零 | 浏览与片库、备份与账号、更新与后台等仍在 Kotlin |
 | P9 构建切换 | 默认构建（`raven.rustPlugins=false`）仍走 Kotlin 业务路径；旧路径未退出；非 arm64 ABI 未解决 |
 
+2026-12-23 后续（读路径第一步）：`RustConnectionTransactionRunner` 新增 `readDatabase: RavenDatabase?`，`CoreDatabaseModule` 注入 `readDatabase = database`；`NativeQueries.read()` 对 `RustConnectionTransactionRunner` 改用 `readDatabase.nativeQueries().native(SimpleSQLiteQuery(sql, args))`（Rust 生成的 SELECT 经 Room 连接执行），不再回落 DAO。平板复跑 `RoomRustWriteComparisonAndroidTest` `OK (5 tests)`（`tablet-cutover-drill-readpath.txt`），`core:database:nativeRegression` `ran=218 skipped=0 failed=0`；见 [acceptance/P4/20261223/tablet-evidence.md](acceptance/P4/20261223/tablet-evidence.md)。仍需关闭 Room 写入口/回调与 Room 连接、把读本身迁到 Rust 连接。
+
 ### P10　独立验收与交付（未开始）
 
 四项结论目前全部是「未验收」：业务全部 Rust、Kotlin 仅 UI、功能与用户数据、性能收益。

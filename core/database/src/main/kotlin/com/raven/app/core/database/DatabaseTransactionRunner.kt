@@ -83,6 +83,12 @@ class RoomTransactionRunner(
 class RustConnectionTransactionRunner(
     internal val connection: NativeSqliteConnection,
     private val notifier: ((List<String>) -> Unit)? = null,
+    /**
+     * Room stays open as the read path after the cutover: [NativeQueries] SELECTs still run on
+     * Room's read-only connection while every write goes through [connection]. Null keeps the
+     * legacy behavior where `read()` falls back to DAOs (also Room reads).
+     */
+    internal val readDatabase: RavenDatabase? = null,
 ) : DatabaseTransactionRunner {
     private val mutex = Mutex()
 

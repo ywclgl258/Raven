@@ -91,7 +91,8 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
 第 3 项（逐类归属核对表）与第 10 项（`bridges.csv`）已在 2026-12-22 完成，见上表。
 第 4 项的拷贝双站首刀（`raw_response_to_complete_result` 桌面契约）已在 2026-12-22 落盘，见上表与 `docs/superpowers/acceptance/P5/20261222/copy-raw-response.md`。
 平板已于 2026-12-22 恢复在线，第 1 项四项设备用例已复跑通过（见 `docs/superpowers/acceptance/P3/20261222/device-evidence.md`）。
-下一步从第 5 项剩余（P4：关闭 Room 写入口与回调、读路径 `@RawQuery` 在 Rust 连接上的迁移）或第 4 项剩余（`update` 来源 58 行需真机签名更新包重放、其余站点）或第 2 项（媒体零整包消费）入手。
+2026-12-23 后续：读路径第一步已落——`RustConnectionTransactionRunner` 新增 `readDatabase`，cutover 下 `NativeQueries.read()` 改用 `readDatabase.nativeQueries()`（Room 连接执行 Rust 生成的 SELECT），不再回落 DAO；平板复跑通过（见 `docs/superpowers/acceptance/P4/20261223/tablet-evidence.md`）。
+下一步从第 5 项剩余（P4：关闭 Room 写入口与回调、读路径从 Room `readDatabase` 进一步迁到 Rust 连接本身）或第 4 项剩余（`update` 来源 58 行需真机签名更新包重放、其余站点）或第 2 项（媒体零整包消费）入手。
 
 ---
 

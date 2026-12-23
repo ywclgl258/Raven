@@ -50,6 +50,11 @@
   重启（新 Room 实例）读回切换后写入的收藏与进度。
 - 平板结果：该用例 `OK (1 test)`；整类 `RoomRustWriteComparisonAndroidTest` 由 4 项变 `OK (5 tests)`；
   `PlatformSqliteProbeAndroidTest`、`RustDeviceContractTest`、`RustTransportAndroidTest` 复跑仍 `OK`。
+- 读路径第一步（2026-12-23 后续）：`RustConnectionTransactionRunner` 新增 `readDatabase`，`CoreDatabaseModule` 注入
+  `readDatabase = database`；`NativeQueries.read()` 对 Rust runner 走 `readDatabase.nativeQueries().native(...)`（Rust 生成的
+  SELECT 经 Room 连接执行并映射/观察），不再回落 DAO。改后平板复跑 `RoomRustWriteComparisonAndroidTest#cutover_drill_...`
+  `OK (1 test)`，`PlatformSqliteProbeAndroidTest` `OK (1 test)`、`RustDeviceContractTest` `OK (5 tests)`、
+  `RustTransportAndroidTest` `OK (3 tests)`；`core:database:nativeRegression` `ran=218 skipped=0 failed=0`。
 
 | 原始输出 | 说明 |
 |---|---|
@@ -57,11 +62,12 @@
 | `tablet-PlatformSqliteProbeAndroidTest-after.txt` | 改动后复跑 `OK (1 test)` |
 | `tablet-RustDeviceContractTest-after.txt` | 改动后复跑 `OK (5 tests)` |
 | `tablet-RustTransportAndroidTest-after.txt` | 改动后复跑 `OK (3 tests)` |
+| `tablet-cutover-drill-readpath.txt` | 读路径改为 `readDatabase` 后复跑 drill `OK (1 test)` |
 
 ## 未覆盖
 
 - `CopyVersionComparisonAndroidTest#splitRoutingAndCovers`：需要系统 HTTP 代理开启 `ravenVerifyCopyDirect` 开关及用户手动配置，未改动用户设置，故未跑。
-- Room 写入口/回调关闭与 Room 连接关闭、读路径 `@RawQuery` 在 Rust 连接上的迁移仍未做（当前 `read()` 对非 Room runner 回落 DAO，Room 仍须保持打开）。
+- Room 写入口/回调关闭与 Room 连接关闭仍未做（读路径现已经 `readDatabase` 走 Room `NativeQueries` 原生 SELECT；尚未把读本身迁到 Rust 连接，Room 仍须保持打开）。
 - `LiveJourneyAndroidTest` 搜索→详情→阅读链路在 411x866 手机视口下搜索 `unresolved`（平板 1880x3008 视口曾通过 `cards-9`，此次 668x1070 视口搜索仅状态核对未断言）。
 - P5 更新源 58 行 `update` 真机签名更新包重放仍在进行中。
 

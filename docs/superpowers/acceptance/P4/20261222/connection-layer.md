@@ -81,7 +81,7 @@
 - 测试修正：`CutoverDatabaseTest` 原用 `assumeTrue(RustParsers.available)` 而不调用 `RustParsers.load()`，在无 `java.library.path` 的 JVM 运行里被静默跳过（skipped=4）。改为 `assumeTrue(RustParsers.load())` 后真实执行。新增 `rust_connection_runner_notifies_committed_tables_once_per_transaction`：提交恰好通知一次、回滚不通知、嵌套事务只通知一次。
 - 证据（2026-12-23）：`./gradlew -I tools/plugin-bench/native-tests.init.gradle "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:database:nativeRegression --no-daemon` → `ran=214 skipped=0 ignored=0 failed=0`（含 CutoverDatabaseTest 5 项、NativeSqliteConnectionTest 6 项）；`./gradlew detekt`、`scripts/check-redlines.ps1`、`scripts/audit-stats.ps1 -Verify` 通过。README/ONBOARDING 的 JVM @Test 计数同步 3,560→3,561。
 - 2026-12-23 设备证据：模拟器 `RavenAudit34`（API 34，x86_64 镜像 + `libndk_translation` 跑 arm64-v8a）与平板真机（API 37，`tablet-evidence.md`）均通过；应用日志出现 `CoreDatabaseModule: Cutover: routing database writes through Rust connection`。
-- 2026-12-23 后续：`DatabaseCutover` 启动接线与设备级 cutover drill 已落（见 §3.3）；仍需逐步关闭 Room 写入口与回调、读路径迁移。
+- 2026-12-23 后续：`DatabaseCutover` 启动接线与设备级 cutover drill 已落（见 §3.3）。**读路径迁移（第一步）**：`RustConnectionTransactionRunner` 新增 `readDatabase: RavenDatabase?`（`DatabaseTransactionRunner.kt`），`CoreDatabaseModule` 注入 `readDatabase = database`；`NativeQueries.read()` 对 `RustConnectionTransactionRunner` 改用 `readDatabase.nativeQueries().native(SimpleSQLiteQuery(sql, args))`（Rust 生成的 SELECT 经 Room 只读连接执行），不再回落到 DAO。设备级 drill 复跑通过（平板 `RoomRustWriteComparisonAndroidTest` `OK (5 tests)`）。仍需逐步关闭 Room 写入口与回调。
 
 ## 3.3 步骤 4 维护窗口 cutover（2026-12-23）
 
@@ -94,7 +94,7 @@
 - JVM 证据（`CutoverDatabaseTest` 新增 3 项）：`maintenance_window_waits_for_in_flight_and_blocks_new_transactions`、`cutover_maintenance_seals_verifies_switches_and_is_repeatable`、`cutover_recovery_finishes_verified_snapshot_and_never_overwrites_new_writes`。`./gradlew -I tools/plugin-bench/native-tests.init.gradle "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:database:nativeRegression --no-daemon` → `ran=217 skipped=0 ignored=0 failed=0`。
 - 步骤 6 回退演练（2026-12-23，JVM 主机层部分）：新增 `rollback_drill_keeps_favorites_and_progress_written_after_cutover`——cutover 后经 `RustConnectionTransactionRunner` + 真实 `FavoriteRepository` 写收藏（JVM/Room DAO 写入口计数 0）、写 watch_progress 与 reading_progress；回退到旧版 JDBC/Room 侧读回全部切换后数据（含 FTS `MATCH 'search_text:after*'`）、`PRAGMA integrity_check=ok`，旧栈继续写 `rollback-fav`；再以 Rust 连接重启读回旧栈写入，三表合计 4 行。**设备级「停用 Room 回调后查询/写入/订阅刷新」仍待真机。**
 - 2026-12-23 后续：`CoreDatabaseModule` 启动接线已落——`DatabaseTransactionRunner` 单例创建时若数据库文件存在，先在进程尚无 Koin/DB 写者的冷启动窗口里执行 `DatabaseCutover(databaseFile).run()`（日志 `Cutover maintenance: SWITCHED resumed=false`，journal 落盘；下次启动 `resumed=true` 幂等空操作），再 `openForCutover` 打开唯一写入连接。设备级 drill：`RoomRustWriteComparisonAndroidTest#cutover_drill_rust_writer_refreshes_room_subscriptions_and_restart_consistent`（替换原 `@Ignore` 的 `rust_commit_notifies_room_observers`）——Room 先建 v20 schema+种子后关闭；`DatabaseCutover` 切到 `SWITCHED`；`openForCutover` + `RustConnectionTransactionRunner(RustCommitNotifier(room)::notifyCommitted)` 写收藏/进度；Room 流订阅刷新、Observer 收到 `favorites`、`HistoryRepository.getWatchProgress` 读回、重启后新 Room 实例读回两者。平板复跑 `OK (1 test)`，整类 `RoomRustWriteComparisonAndroidTest` `OK (5 tests)`（[tablet-cutover-drill.txt](../20261223/tablet-cutover-drill.txt)）。
-- 仍未做：Room 连接关闭与读路径迁移未做（`read()` 对非 Room runner 仍回落 DAO，Room 仍须保持打开）；Room 写入口/回调关闭未做。
+- 仍未做：Room 连接关闭未做（读路径仍经 Room 的 `readDatabase` 连接执行 Rust 生成的 SELECT，Room 仍须保持打开；尚未迁到 Rust 连接本身）；Room 写入口/回调关闭未做。
 
 ## 4. 仍未做（步骤 3 剩余）
 

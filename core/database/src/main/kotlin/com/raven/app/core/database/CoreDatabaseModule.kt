@@ -53,7 +53,7 @@ val coreDatabaseModule: Module = module {
             RavenLog.i("CoreDatabaseModule", "Cutover: routing database writes through Rust connection")
             val connection = NativeSqliteConnection.openForCutover(databaseFile.absolutePath)
             val notifier = RustCommitNotifier(database)
-            RustConnectionTransactionRunner(connection, notifier::notifyCommitted)
+            RustConnectionTransactionRunner(connection, notifier::notifyCommitted, readDatabase = database)
         } else {
             RoomTransactionRunner(database)
         }
