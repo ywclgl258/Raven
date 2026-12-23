@@ -96,7 +96,7 @@ Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过�
    - 2026-12-23 再补 2 行 base「评论 / 未授权」：新增 JVM 夹具 `MangacopyChapterCatalogTest#commentWritesWithoutLoginAreRejectedBeforeAnyRequest`
      与 `CopynovelSitePluginTest#comment writes without a session token fail as unauthorized before any request`
      （`workFeatures().interactions.submit(POST)` 无会话 token → `SiteException.AuthRequired` 且 0 请求）。
-   其余 69 行仍「待采集/未测/待提供」（`update` 余 58 行、base 场景缺口 11 行）。口径（Codex 咨询结论）：
+   其余 69 行仍「待采集/未测/待提供」（`update` 余 58 行、base 场景缺口 10 行）。口径（Codex 咨询结论）：
    base=当前内建基础包 DEX，update=签名校验后实际启用的更新包；基线行为=迁移前同输入观测。
 3. **未覆盖能力**：账号写入（`request`/`login` 流程）、评论（`CopyCommentBook` 的 362/393 以外）、链接解析、限流、
    旧缓存、封面与图片处理、媒体钩子；`relamanhua` 只覆盖了首页/列表/章节页直调；插件级流程未覆盖 `relamanhua` 与

@@ -202,4 +202,19 @@ class MangacopyNativePluginFlowTest {
             }
         }
     }
+
+    @Test
+    fun galleryDetailSurfacesATypedErrorWhenTheComicResponseIsMalformed() = runTest {
+        val http = FakeHttpClientAdapter()
+        stubMangacopyApi(http)
+        http.onMatch({ req -> req.url.contains("/api/v3/comic2/demo-work") }) { req ->
+            SiteHttpResponse(code = 200, finalUrl = req.url, body = "not-json".toByteArray())
+        }
+        val plugin = MangacopySitePlugin(http, InMemorySiteSessionStore())
+        val error = runCatching {
+            plugin.gallerySource.loadGalleryDetail("https://www.mangacopy.com/comic/demo-work")
+        }.exceptionOrNull()
+        assertTrue("expected typed Network error, got $error", error is SiteException.Network)
+        assertTrue(http.recordedRequests.any { it.url.contains("/api/v3/comic2/demo-work") })
+    }
 }
