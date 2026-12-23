@@ -155,6 +155,8 @@ adb devices                            # 看平板是否在线
 
 2026-12-23 P5 三后续（wnacg base 能力表补齐）：新增 `sites/comic/src/test/kotlin/com/raven/app/sites/comic/WnacgCapabilityFixturesTest.kt` 7 个 JVM 夹具（404/401/403/429/空正文/302 映射、feed 次页空结果与 hasMore、搜索 404 空结果与 429、插件层无响应缓存与 reader forceReload allowCache=false、链接解析拒绝异站/非法 id、详情 PHOTO/COMIC 分类与损坏 reader ParseError、语言筛选 cate-1/cate-12 路由），回填 CSV wnacg base 20/20（CSV 740–777 中 base 行）；`WnacgCapabilityFixturesTest` 7 项全通过。累计能力表已填 141/1730（拷贝双站 base 62/62 + update 4/62、relamanhua base 28/28、jmcomic base 27/27、wnacg base 20/20）；已覆盖 5 站剩余 update 133 行待真机签名更新包重放，其余 36 个 CSV 站点未开始。
 
+2026-12-23 P5 四后续（hitomi base 能力表补齐）：新增 `sites/comic/src/test/kotlin/com/raven/app/sites/comic/HitomiCapabilityFixturesTest.kt` 5 个 JVM 夹具（404/403/500/超长 payload/损坏 gallery 脚本映射、routing/detail/search 缓存 TTL 与 forceReload、失败不缓存并可重试、非法索引版本/损坏词数据/B-Tree 环 ParseError、feed 页码与 gallery/reader 地址校验及链接拒绝），回填 CSV hitomi base 17/17（CSV 706–737 中 base 行）；`HitomiCapabilityFixturesTest` 5 项全通过。累计能力表已填 158/1730（拷贝双站 base 62/62 + update 4/62、relamanhua base 28/28、jmcomic base 27/27、wnacg base 20/20、hitomi base 17/17）；已覆盖 6 站剩余 update 150 行待真机签名更新包重放，其余 35 个 CSV 站点未开始。
+
 ### P10　独立验收与交付（未开始）
 
 四项结论目前全部是「未验收」：业务全部 Rust、Kotlin 仅 UI、功能与用户数据、性能收益。
@@ -204,7 +206,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 .\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
 ```
 
-当前基线数字：Rust `cargo test --locked` **368** 单测；`--all-features` **393** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3585** 处（659 个文件）、`androidTest` `@Test` **194** 处（71 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
+当前基线数字：Rust `cargo test --locked` **368** 单测；`--all-features` **393** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3590** 处（660 个文件）、`androidTest` `@Test` **194** 处（71 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
 
 ## 5. 未完成清单（建议接手顺序）
 
