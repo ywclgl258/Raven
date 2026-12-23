@@ -5,6 +5,8 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.common.RustParsers
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.dao.DownloadItemDao
 import com.raven.app.core.database.dao.LocalLibraryCleanupDao
 import com.raven.app.core.database.dao.LocalMediaMetadataDao
@@ -28,7 +30,25 @@ val coreDatabaseModule: Module = module {
     includes(databaseRepositoriesModule)
 
     single<RavenDatabase> { RavenDatabase.build(androidContext()) }
-    single<DatabaseTransactionRunner> { RoomTransactionRunner(get()) }
+
+    // P4 app-level cutover: when the native library was built with the `sqlite` feature,
+    // route all repository writes through the Rust-owned SQLite connection. Room stays open
+    // for reads and invalidation tracking; the Rust writer notifies Room observers via
+    // [RustCommitNotifier] so DAO @RawQuery flows stay consistent.
+    single<DatabaseTransactionRunner> {
+        val database = get<RavenDatabase>()
+        val nativeSqlite = RustParsers.load() &&
+            runCatching { NativeSqliteConnection.openInMemory().use { true } }.getOrDefault(false)
+        if (nativeSqlite) {
+            RavenLog.i("CoreDatabaseModule", "Cutover: routing database writes through Rust connection")
+            val dbPath = androidContext().getDatabasePath(RavenDatabase.DATABASE_NAME).absolutePath
+            val connection = NativeSqliteConnection.openForCutover(dbPath)
+            val notifier = RustCommitNotifier(database)
+            RustConnectionTransactionRunner(connection, notifier::notifyCommitted)
+        } else {
+            RoomTransactionRunner(database)
+        }
+    }
 
     single { get<RavenDatabase>().watchProgressDao() }
     single<ReadingProgressDao> { MaintenanceReading(get(), get<RavenDatabase>().readingProgressDao()) }

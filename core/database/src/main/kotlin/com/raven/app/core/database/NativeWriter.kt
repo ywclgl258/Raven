@@ -217,8 +217,13 @@ internal class NativeWriter(private val bindAndExecute: (String, Int, Int) -> In
 internal suspend fun DatabaseTransactionRunner?.write(change: Change, vararg args: Any?): Int? =
     writeBatch(change, listOf(args))
 
-internal val DatabaseTransactionRunner?.nativeRoom: RoomTransactionRunner?
-    get() = (this as? RoomTransactionRunner)?.takeIf { RustParsers.available }
+/**
+ * Returns the runner itself when the native SQLite layer is available, enabling
+ * runner-agnostic write/read dispatch. Previously gated to [RoomTransactionRunner];
+ * now supports [RustConnectionTransactionRunner] for P4 cutover.
+ */
+internal val DatabaseTransactionRunner?.nativeRoom: DatabaseTransactionRunner?
+    get() = this?.takeIf { RustParsers.available }
 
 /** Rust chooses the parameter span. Bind directly to Room's prepared statement without flattening rows. */
 internal fun List<Array<out Any?>>.bindStatement(statement: SupportSQLiteProgram, row: Int, count: Int) {

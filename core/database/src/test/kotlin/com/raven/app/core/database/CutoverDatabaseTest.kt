@@ -47,7 +47,7 @@ import org.junit.Test
 class CutoverDatabaseTest {
     @Test
     fun no_room_writer_after_cutover() {
-        assumeTrue(RustParsers.available)
+        assumeTrue(RustParsers.load())
         val dir = Files.createTempDirectory("raven_cutover_acceptance").toFile()
         val file = File(dir, "raven.db")
         try {
@@ -109,7 +109,7 @@ class CutoverDatabaseTest {
     fun independent_coroutine_on_the_same_thread_is_not_a_nested_transaction() =
         runBlocking(Dispatchers.Default) {
             supervisorScope {
-                assumeTrue(RustParsers.available)
+                assumeTrue(RustParsers.load())
                 val dir = Files.createTempDirectory("raven_cutover_isolated").toFile()
                 val file = File(dir, "raven.db")
                 try {
@@ -184,7 +184,7 @@ class CutoverDatabaseTest {
 
     @Test
     fun rust_connection_runner_nests_rolls_back_and_returns_inserted_ids() {
-        assumeTrue(RustParsers.available)
+        assumeTrue(RustParsers.load())
         val dir = Files.createTempDirectory("raven_cutover_runner").toFile()
         val file = File(dir, "raven.db")
         try {
@@ -248,7 +248,7 @@ class CutoverDatabaseTest {
 
     @Test
     fun rust_connection_writes_survive_jvm_reopen_smoke() {
-        assumeTrue(RustParsers.available)
+        assumeTrue(RustParsers.load())
         val dir = Files.createTempDirectory("raven_cutover").toFile()
         val file = File(dir, "raven.db")
         try {
@@ -303,6 +303,64 @@ class CutoverDatabaseTest {
                     ),
                 )
                 assertEquals("ok", restarted.scalar("PRAGMA integrity_check"))
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun rust_connection_runner_notifies_committed_tables_once_per_transaction() {
+        assumeTrue(RustParsers.load())
+        val dir = Files.createTempDirectory("raven_cutover_notify").toFile()
+        val file = File(dir, "raven.db")
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { jvm ->
+                createSchema(jvm)
+                jvm.createStatement().use { statement ->
+                    checkNotNull(LibrarySearchIndex.nativeStatements(LibrarySearchIndex.Batch.INSTALL))
+                        .forEach(statement::execute)
+                }
+            }
+            NativeSqliteConnection.openForCutover(file.absolutePath).use { connection ->
+                val notified = mutableListOf<List<String>>()
+                val runner = RustConnectionTransactionRunner(connection) { tables -> notified += tables }
+                runBlocking {
+                    runner {
+                        runner.write(
+                            Change.SaveFavorite, "r34v", "COMIC", "notify-a", "A", "", "", 2L, "{}",
+                        )
+                    }
+                }
+                assertEquals(listOf(listOf("favorites")), notified)
+
+                val rolledBack = runBlocking {
+                    runCatching {
+                        runner {
+                            runner.write(
+                                Change.SaveFavorite, "r34v", "COMIC", "notify-b", "B", "", "", 3L, "{}",
+                            )
+                            error("abort before commit")
+                        }
+                    }
+                }
+                assertTrue(rolledBack.isFailure)
+                assertEquals("rollback must not notify", 1, notified.size)
+
+                runBlocking {
+                    runner {
+                        runner.write(
+                            Change.SaveFavorite, "r34v", "COMIC", "notify-c", "C", "", "", 4L, "{}",
+                        )
+                        runner {
+                            runner.write(
+                                Change.SaveFavorite, "r34v", "COMIC", "notify-d", "D", "", "", 5L, "{}",
+                            )
+                        }
+                    }
+                }
+                assertEquals("nested transaction notifies once", 2, notified.size)
+                assertEquals(listOf("favorites"), notified[1])
             }
         } finally {
             dir.deleteRecursively()

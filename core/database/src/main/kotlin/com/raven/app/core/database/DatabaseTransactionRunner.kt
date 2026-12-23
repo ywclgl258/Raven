@@ -82,6 +82,7 @@ class RoomTransactionRunner(
  */
 class RustConnectionTransactionRunner(
     internal val connection: NativeSqliteConnection,
+    private val notifier: ((List<String>) -> Unit)? = null,
 ) : DatabaseTransactionRunner {
     private val mutex = Mutex()
 
@@ -99,6 +100,7 @@ class RustConnectionTransactionRunner(
             try {
                 val result = withContext(coroutineContext + TransactionElement(IN_TRANSACTION, this)) { block() }
                 connection.execute("COMMIT")
+                if (notifier != null) notifier(connection.takeCommittedChanges())
                 result
             } catch (failure: Throwable) {
                 connection.execute("ROLLBACK")
