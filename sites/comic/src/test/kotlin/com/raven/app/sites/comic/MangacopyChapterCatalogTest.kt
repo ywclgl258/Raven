@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.CommentAction
@@ -68,6 +69,19 @@ class MangacopyChapterCatalogTest {
         assertEquals(null, page.nextOffset)
         val failed = suspendRunCatching { source.loadComments(chapter, 0) }
         assertTrue(failed.exceptionOrNull() is SiteException.ParseError)
+    }
+
+    @Test
+    fun searchSurfacesATypedErrorForAMalformedResponse() = runTest {
+        val http = FakeHttpClientAdapter { req ->
+            SiteHttpResponse(code = 200, finalUrl = req.url, body = "not-json".toByteArray())
+        }
+        val plugin = MangacopySitePlugin(http)
+        val error = suspendRunCatching {
+            plugin.searchSource.search(FeedRequest(siteId = SiteId.MANGACOPY, query = "orbit"))
+        }.exceptionOrNull()
+        assertTrue("expected typed Network error, got $error", error is SiteException.Network)
+        assertTrue(http.recordedRequests.isNotEmpty())
     }
 
     @Test

@@ -860,7 +860,7 @@
 "mangacopy","SERIAL_COMIC","连载目录与章节","update","错误","待采集","待采集","未测","未测","未测","待提供",""
 "mangacopy","SERIAL_COMIC","连载目录与章节","update","旧缓存","待采集","待采集","未测","未测","未测","待提供",""
 "mangacopy","SERIAL_COMIC","搜索","base","正常","待采集","作者名解析为 slug 后按 author 过滤","未测","未测","未测","sites/comic/src/test/kotlin/com/raven/app/sites/comic/MangacopyNativePluginFlowTest.kt; NewSerialComicSitesPluginTest.kt(作者精确命中用例)","桌面 armed 契约：q_type=author → author=tester 返回 newest-comic（op=382/398）；真机 LiveJourney search cards-9 为补充证据"
-"mangacopy","SERIAL_COMIC","搜索","base","错误","待采集","待采集","未测","未测","未测","待提供",""
+"mangacopy","SERIAL_COMIC","搜索","base","错误","待采集","响应不是 JSON 对象时抛类型化错误（SiteException.Network），不返回空列表；已请求上游","未测","未测","未测","sites/comic/src/test/kotlin/com/raven/app/sites/comic/MangacopyChapterCatalogTest.kt#searchSurfacesATypedErrorForAMalformedResponse","2026-12-23 JVM 夹具跑通；base 真机未采集"
 "mangacopy","SERIAL_COMIC","搜索","base","旧缓存","待采集","作者 slug 解析跨页缓存：第二页不再重复 /search/comic 请求","未测","未测","未测","sites/comic/src/test/kotlin/com/raven/app/sites/comic/NewSerialComicSitesPluginTest.kt:245-280","离线 JVM 契约；DEX/真机未采集"
 "mangacopy","SERIAL_COMIC","搜索","update","正常","待采集","待采集","未测","未测","未测","待提供",""
 "mangacopy","SERIAL_COMIC","搜索","update","错误","待采集","待采集","未测","未测","未测","待提供",""
