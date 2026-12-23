@@ -18,7 +18,7 @@
 | P1 | JNI 契约、取消、可观测性 | ✅ 已完成（契约层） |
 | P2 | 插件独立更新与原生代码分发 | ✅ 已完成 |
 | P3 | Rust 实际联网 | 🔶 进行中，约完成三分之二 |
-| P4 | Rust 独占业务数据库与偏好设置 | 🔶 进行中：驱动/schema 核对、连接层与 JNI 操作 550–565、34/34 普通表同源 A/B 真机对照、偏好迁移与 `SqlitePreferenceDataStore`/`SwitchablePreferencesDataStore`、`RustConnectionTransactionRunner` 与 app 级 cutover 接线（`nativeRoom` 泛化、commit→`RustCommitNotifier`、`CoreDatabaseModule` 探测绑定）、步骤 4 维护窗口程序（`DatabaseCutover` + `maintenanceWindow`，JVM 3 项新测）已落；步骤 6 回退演练、启动接线与真机复跑未开始 |
+| P4 | Rust 独占业务数据库与偏好设置 | 🔶 进行中：驱动/schema 核对、连接层与 JNI 操作 550–565、34/34 普通表同源 A/B 真机对照、偏好迁移与 `SqlitePreferenceDataStore`/`SwitchablePreferencesDataStore`、`RustConnectionTransactionRunner` 与 app 级 cutover 接线（`nativeRoom` 泛化、commit→`RustCommitNotifier`、`CoreDatabaseModule` 探测绑定）、步骤 4 维护窗口程序（`DatabaseCutover` + `maintenanceWindow`，JVM 3 项新测）与步骤 6 回退演练（JVM 收藏/进度+旧栈继续写，1 项新测）已落；启动接线、设备级回退演练与真机复跑未开始 |
 | P5 | 五组站点插件逐能力收口 | 🔶 进行中：拷贝双站契约测试与 packet 预切清零已完成，能力表 base 62/62 + `update` 4/62（链接解析）已填，余 `update` 58 行待真机签名更新包重放 |
 | P6 | 下载、文件与后台任务 | ❌ 未开始 |
 | P7 | 播放、阅读、投屏与媒体服务 | ❌ 未开始 |
@@ -68,7 +68,7 @@ IMAGE、MEDIA、Range、POST/写入、签名源、账号 epoch、隔离会话、
 | 2 | 媒体/封面/下载零整包消费 | 依赖 1 的设备证据（已就绪）与播放链路 | 流直接进播放器与落盘，中断后不产生半份文件 |
 | 3 | ~~P3 逐类传输归属核对表~~ **已完成 2026-12-22** | — | 16 类逐项判定，见 `docs/superpowers/acceptance/P3/20261222/transport-ownership-checklist.md` |
 | 4 | P5 站点逐能力收口（先拷贝双站）— **进行中** | — | 已落：拷贝双站 `raw_response_to_complete_result` 桌面契约 23 项（直调 comic 10 + novel 7；插件级 armed comic 3 + novel 3）；376/377/381/302/300/334 已改 Rust 直读原始 JSON（packet 预切清零，Rust 单测 367→368）。见 `docs/superpowers/acceptance/P5/20261222/copy-raw-response.md`；能力 CSV 已填拷贝双站 66/124 行（base 62/62 + update 4/62 链接解析；余 58 行 `update` 待真机签名更新包重放）；仍待其余站点与 relamanhua 其余链路 |
-| 5 | P4 数据库与偏好独占 | 风险最高 | 停用 Room 回调后查询/写入/订阅/重启一致，旧数据无损；盘点见 `docs/superpowers/acceptance/P4/20261222/status.md`，驱动/schema 核对见 `sqlite-driver-check.md`，连接层与 JNI 操作 550–565 见 `connection-layer.md`，偏好迁移见 `prefs-migration.md`；已做 34/34 普通表同源 A/B、`no_room_writer_after_cutover` 正向验收（`RustConnectionTransactionRunner`）、op 565 业务库接管（保留 `room_master_table`）、app 级 cutover 接线（`nativeRoom` 泛化、commit→`RustCommitNotifier`、`CoreDatabaseModule` 探测绑定）与步骤 4 维护窗口程序（`DatabaseCutover` + `maintenanceWindow`；2026-12-23，`:core:database:nativeRegression` 217 项通过）；仍待 `DatabaseCutover` 接入启动入口、真机复跑、关 Room 写入口与读路径迁移、步骤 6 回退演练 |
+| 5 | P4 数据库与偏好独占 | 风险最高 | 停用 Room 回调后查询/写入/订阅/重启一致，旧数据无损；盘点见 `docs/superpowers/acceptance/P4/20261222/status.md`，驱动/schema 核对见 `sqlite-driver-check.md`，连接层与 JNI 操作 550–565 见 `connection-layer.md`，偏好迁移见 `prefs-migration.md`；已做 34/34 普通表同源 A/B、`no_room_writer_after_cutover` 正向验收（`RustConnectionTransactionRunner`）、op 565 业务库接管（保留 `room_master_table`）、app 级 cutover 接线（`nativeRoom` 泛化、commit→`RustCommitNotifier`、`CoreDatabaseModule` 探测绑定）、步骤 4 维护窗口程序（`DatabaseCutover` + `maintenanceWindow`）与步骤 6 回退演练（JVM：cutover 后收藏/进度经旧 JDBC/Room 栈读回并继续写、Rust 重启再读回；2026-12-23，`:core:database:nativeRegression` 218 项通过）；仍待 `DatabaseCutover` 接入启动入口、设备级回退演练、真机复跑、关 Room 写入口与读路径迁移 |
 | 6 | P6/P7 下载与播放状态机 | 依赖 4、5 | 续传不拼出损坏文件；后台重启不重复起两份任务 |
 | 7 | P8 全仓清零 | 依赖 4–6 | 能力表中未归类项为零 |
 | 8 | P9 构建切换与旧路径退出 | 依赖 7 | 不传实验参数即走 Rust；缺库/错 ABI/坏协议版本明确报错 |
@@ -91,7 +91,7 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
 第 3 项（逐类归属核对表）与第 10 项（`bridges.csv`）已在 2026-12-22 完成，见上表。
 第 4 项的拷贝双站首刀（`raw_response_to_complete_result` 桌面契约）已在 2026-12-22 落盘，见上表与 `docs/superpowers/acceptance/P5/20261222/copy-raw-response.md`。
 平板已于 2026-12-22 恢复在线，第 1 项四项设备用例已复跑通过（见 `docs/superpowers/acceptance/P3/20261222/device-evidence.md`）。
-下一步从第 5 项（P4 步骤 6 回退演练、`DatabaseCutover` 启动接线与真机复跑）或第 4 项剩余（`update` 来源 58 行需真机、其余站点）或第 2 项（媒体零整包消费）入手。
+下一步从第 5 项（P4 设备级回退演练、`DatabaseCutover` 启动接线与真机复跑）或第 4 项剩余（`update` 来源 58 行需真机、其余站点）或第 2 项（媒体零整包消费）入手。
 
 ---
 
