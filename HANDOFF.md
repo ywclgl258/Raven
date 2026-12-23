@@ -19,7 +19,7 @@
 | P2 | 插件独立更新与原生代码分发 | ✅ 已完成 |
 | P3 | Rust 实际联网 | 🔶 进行中，约完成三分之二 |
 | P4 | Rust 独占业务数据库与偏好设置 | 🔶 进行中：驱动/schema 核对、连接层与 JNI 操作 550–565、34/34 普通表同源 A/B 真机对照、偏好迁移与 `SqlitePreferenceDataStore`/`SwitchablePreferencesDataStore`、`RustConnectionTransactionRunner` 已落；app 级 cutover、步骤 4/6 未开始 |
-| P5 | 五组站点插件逐能力收口 | 🔶 进行中：拷贝双站契约测试与 packet 预切清零已完成，能力表 base 侧 66/66 行已填；`update` 来源 58 行待真机签名更新包重放 |
+| P5 | 五组站点插件逐能力收口 | 🔶 进行中：拷贝双站契约测试与 packet 预切清零已完成，能力表 base 62/62 + `update` 4/62（链接解析）已填，余 `update` 58 行待真机签名更新包重放 |
 | P6 | 下载、文件与后台任务 | ❌ 未开始 |
 | P7 | 播放、阅读、投屏与媒体服务 | ❌ 未开始 |
 | P8 | 全仓剩余业务清零 | ❌ 未开始 |
@@ -67,7 +67,7 @@ IMAGE、MEDIA、Range、POST/写入、签名源、账号 epoch、隔离会话、
 | 1 | ~~P3 设备侧复跑四项用例~~ **已完成 2026-12-22** | — | 逐项 `OK (1 test)`；原始输出、APK/.so 摘要与覆盖缺口见 `docs/superpowers/acceptance/P3/20261222/device-evidence.md`（含 copynovel 小说正文 `novel|ok`；未覆盖：封面直连、目录逐页断言） |
 | 2 | 媒体/封面/下载零整包消费 | 依赖 1 的设备证据（已就绪）与播放链路 | 流直接进播放器与落盘，中断后不产生半份文件 |
 | 3 | ~~P3 逐类传输归属核对表~~ **已完成 2026-12-22** | — | 16 类逐项判定，见 `docs/superpowers/acceptance/P3/20261222/transport-ownership-checklist.md` |
-| 4 | P5 站点逐能力收口（先拷贝双站）— **进行中** | — | 已落：拷贝双站 `raw_response_to_complete_result` 桌面契约 23 项（直调 comic 10 + novel 7；插件级 armed comic 3 + novel 3）；376/377/381/302/300/334 已改 Rust 直读原始 JSON（packet 预切清零，Rust 单测 367→368）。见 `docs/superpowers/acceptance/P5/20261222/copy-raw-response.md`；能力 CSV 已填拷贝双站 66/124 行（base 侧 66/66 已填，`update` 来源 58 行待真机签名更新包重放）；仍待其余站点与 relamanhua 其余链路 |
+| 4 | P5 站点逐能力收口（先拷贝双站）— **进行中** | — | 已落：拷贝双站 `raw_response_to_complete_result` 桌面契约 23 项（直调 comic 10 + novel 7；插件级 armed comic 3 + novel 3）；376/377/381/302/300/334 已改 Rust 直读原始 JSON（packet 预切清零，Rust 单测 367→368）。见 `docs/superpowers/acceptance/P5/20261222/copy-raw-response.md`；能力 CSV 已填拷贝双站 66/124 行（base 62/62 + update 4/62 链接解析；余 58 行 `update` 待真机签名更新包重放）；仍待其余站点与 relamanhua 其余链路 |
 | 5 | P4 数据库与偏好独占 | 风险最高 | 停用 Room 回调后查询/写入/订阅/重启一致，旧数据无损；盘点见 `docs/superpowers/acceptance/P4/20261222/status.md`，驱动/schema 核对见 `sqlite-driver-check.md`，连接层与 JNI 操作 550–565 见 `connection-layer.md`，偏好迁移见 `prefs-migration.md`；已做 34/34 普通表同源 A/B、`no_room_writer_after_cutover` 正向验收（`RustConnectionTransactionRunner`）与 op 565 业务库接管（保留 `room_master_table`）；仍待 app 级 cutover 接线（Koin 换 runner、关 Room、40 处 `nativeRoom?.` 调用点）与步骤 4/6 |
 | 6 | P6/P7 下载与播放状态机 | 依赖 4、5 | 续传不拼出损坏文件；后台重启不重复起两份任务 |
 | 7 | P8 全仓清零 | 依赖 4–6 | 能力表中未归类项为零 |

@@ -76,7 +76,7 @@ Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过�
    `readEntry(volume)` 回填 `GroupedEntry` 时查 `volume.contents[index]`（模型来自 322/379 的 frame 解码）。
    其他站点（`baozi`/`guazi`/`eh`/`jm`/`wnacg` 等）仍有 packet 形式，属 P5 后续批次。
 2. **能力表部分回填（2026-12-22）**：`docs/superpowers/plans/2026-12-21-raven-rust-capabilities.csv` 的
-   mangacopy/copynovel 共 124 行中已填 66 行的「预期」（其中 4 行另有真机固定 DEX 证据）：
+   mangacopy/copynovel 共 124 行中已填 66 行的「预期」（base 62/62 + `update` 4/62；其中 4 行另有真机固定 DEX 证据）：
    - 首页与频道 base 正常/错误 × 两站（4 行）：1.1.15 固定 DEX 对照真机证据（`comparePublicHome` fixture 断言条目一致；
      live 仅 `populated`+稳定请求头 `matched`；`controlledServerMatchesBothVersions` 覆盖重定向/延迟/截断/连接重置）；
    - 连载目录与章节 / 搜索 / 图集与看图（mangacopy）与 目录 / 小说正文与章节（copynovel）base 正常（5 行）：

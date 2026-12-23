@@ -8,7 +8,7 @@
 
 ## 0. 一句话状态
 
-**方案没有做完。** 十个批次里 P0、P1、P2 已完成，P3 完成了「原生读」这一块但仍在推进，P4 与 P5 均在推进（P4：连接层/JNI 550–565、34/34 表 A/B、偏好迁移与 `RustConnectionTransactionRunner`；P5：拷贝双站契约、packet 预切清零、能力表 base 侧 66/66），P6–P9 未开始，P10 未开始。
+**方案没有做完。** 十个批次里 P0、P1、P2 已完成，P3 完成了「原生读」这一块但仍在推进，P4 与 P5 均在推进（P4：连接层/JNI 550–565、34/34 表 A/B、偏好迁移与 `RustConnectionTransactionRunner`；P5：拷贝双站契约、packet 预切清零、能力表 base 62/62 + update 4/62），P6–P9 未开始，P10 未开始。
 全局结论仍是「未验收」，不允许对外宣称「业务全部 Rust」或「Kotlin 仅 UI」。
 
 | 批次 | 状态 | 一句话说明 |
@@ -18,7 +18,7 @@
 | P2 插件独立更新 | 已完成 | 主机能力门槛 + 引擎声明强制执行 + 真机实测 |
 | P3 Rust 实际联网 | 进行中（约完成三分之二） | 匿名公开读已由原生承担；媒体/写入/凭据类仍走 OkHttp |
 | P4 Rust 独占数据库与偏好 | 进行中 | 连接层/JNI 550–565、34/34 普通表同源 A/B、偏好迁移（`SettingsPreferenceImport`/`SqlitePreferenceDataStore`/`SwitchablePreferencesDataStore`）、`RustConnectionTransactionRunner` 与 op 565 接管已落；app 级 cutover 与步骤 4/6 未开始；见 [acceptance/P4/20261222/connection-layer.md](acceptance/P4/20261222/connection-layer.md)、[prefs-migration.md](acceptance/P4/20261222/prefs-migration.md) |
-| P5 五组站点逐能力收口 | 进行中 | 拷贝双站桌面契约测试（23 项）与 packet 预切清零已完成，能力表 base 侧 66/66 行已填；`update` 来源 58 行待真机签名更新包重放；其余站点未开始 |
+| P5 五组站点逐能力收口 | 进行中 | 拷贝双站桌面契约测试（23 项）与 packet 预切清零已完成，能力表 base 62/62 + `update` 4/62（链接解析）已填，余 `update` 58 行待真机签名更新包重放；其余站点未开始 |
 | P6 下载、文件与后台任务 | 未开始 | 队列、恢复、校验、清理仍在 Kotlin |
 | P7 播放、阅读、投屏与媒体服务 | 未开始 | 会话、进度、源切换仍由宿主决定 |
 | P8 全仓剩余业务清零 | 未开始 | 浏览/片库/备份/更新/后台等仍在 Kotlin |
@@ -141,7 +141,7 @@ adb devices                            # 看平板是否在线
 | 批次 | 现状（交接时实测） |
 |---|---|
 | P4 数据库与偏好 | **进行中**：连接层（`database/connection.rs`）与 JNI 操作 550–565、34/34 普通表同源 A/B 真机对照、`no_room_writer_after_cutover` 正向验收、偏好迁移与 `SwitchablePreferencesDataStore` 已落；app 级 cutover（Koin 换 runner、关 Room、40 处 `nativeRoom?.` 调用点）与步骤 4/6 未开始；见 [acceptance/P4/20261222/connection-layer.md](acceptance/P4/20261222/connection-layer.md)、[prefs-migration.md](acceptance/P4/20261222/prefs-migration.md) |
-| P5 站点收口 | **进行中（2026-12-23）**：拷贝双站能力表已填 66/124（base 侧 66/66 已填，`update` 来源 58 行待真机）；拷贝双站 `raw_response_to_complete_result` 契约测试已落（直调 comic 10 + novel 7，插件级 armed comic 3 + novel 3，共 23 项，见 [acceptance/P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)）；39 个活跃站点仍有 40 个生产文件直接调用 `RustParsers.*`，Kotlin 仍会预切 packet/补字段，能力表已回填拷贝双站 66/124 行的预期/证据（余 58 行均为 `update` 来源），`rust-rules` 解释器仍缺 |
+| P5 站点收口 | **进行中（2026-12-23）**：拷贝双站能力表已填 66/124（base 62/62 + update 4/62，余 58 行 `update` 待真机）；拷贝双站 `raw_response_to_complete_result` 契约测试已落（直调 comic 10 + novel 7，插件级 armed comic 3 + novel 3，共 23 项，见 [acceptance/P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)）；39 个活跃站点仍有 40 个生产文件直接调用 `RustParsers.*`，Kotlin 仍会预切 packet/补字段，能力表已回填拷贝双站 66/124 行的预期/证据（余 58 行均为 `update` 来源），`rust-rules` 解释器仍缺 |
 | P6 下载与后台任务 | `core/media` 下 20+ 生产文件已调用 Rust 规划类函数，但队列状态机、恢复、校验与清理仍由 Kotlin 决定 |
 | P7 播放与阅读 | 播放队列、进度、源切换、投屏规则仍在宿主 |
 | P8 全仓清零 | 浏览与片库、备份与账号、更新与后台等仍在 Kotlin |
@@ -205,7 +205,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 | 1 | ~~P3 设备侧复跑四项用例~~ **已完成 2026-12-22** | — | 逐项 `OK (1 test)`；原始输出与摘要见 [acceptance/P3/20261222/device-evidence.md](acceptance/P3/20261222/device-evidence.md)。含 copynovel 小说正文（`novel|ok`）。未覆盖：封面直连、目录逐页断言 |
 | 2 | 媒体/封面/下载零整包消费 | 依赖 1 的设备证据与播放链路 | 流直接进播放器与落盘，进程被中断后不产生半份文件 |
 | 3 | ~~P3 逐类传输归属核对表~~ **已完成 2026-12-22** | — | [acceptance/P3/20261222/transport-ownership-checklist.md](acceptance/P3/20261222/transport-ownership-checklist.md)：16 类逐项判定，附隐藏连接清点 |
-| 4 | P5 站点逐能力收口（先拷贝双站）— **进行中，2026-12-22 首刀** | — | 已落：拷贝双站 `raw_response_to_complete_result` 桌面契约（直调 comic 10 + novel 7，插件级 armed comic 3 + novel 3，共 23 项，全部 `setLegacyForbidden`）；376/377/381/302/300/334 已改 Rust 直读原始 JSON（拷贝双站 packet 预切清零，Rust 单测 367→368）。见 [acceptance/P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)。能力 CSV 已部分回填（拷贝双站 52/124 行的预期/证据，口径见 [P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md) §4.2）；仍待：其余能力与 relamanhua 其余链路、能力 CSV 余行、P5 逐能力真机基线；其他站点 packet 预切属后续批次 |
+| 4 | P5 站点逐能力收口（先拷贝双站）— **进行中，2026-12-22 首刀** | — | 已落：拷贝双站 `raw_response_to_complete_result` 桌面契约（直调 comic 10 + novel 7，插件级 armed comic 3 + novel 3，共 23 项，全部 `setLegacyForbidden`）；376/377/381/302/300/334 已改 Rust 直读原始 JSON（拷贝双站 packet 预切清零，Rust 单测 367→368）。见 [acceptance/P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)。能力 CSV 已回填拷贝双站 66/124 行（base 62/62 + update 4/62；余 58 行 `update`）的预期/证据，口径见 [P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md) §4.2）；仍待：其余能力与 relamanhua 其余链路、能力 CSV 余行、P5 逐能力真机基线；其他站点 packet 预切属后续批次 |
 | 5 | P4 数据库与偏好独占 | 风险最高，需先做回退演练 | 停用 Room 回调后查询/写入/订阅/重启一致，旧数据无损。开工盘点见 [acceptance/P4/20261222/status.md](acceptance/P4/20261222/status.md) |
 | 6 | P6/P7 下载与播放状态机 | 依赖 4、5 | 续传不拼出损坏文件；后台重启不重复起两份任务 |
 | 7 | P8 全仓清零 | 依赖 4–6 | `boundary.csv` 中未归类项为零 |
