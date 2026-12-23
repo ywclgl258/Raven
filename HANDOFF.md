@@ -109,6 +109,8 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
 
 2026-12-23 P5 八后续：manwa2 base 24/24 已补齐——新增 `Manwa2CapabilityFixturesTest` 4 个 JVM 夹具（错误映射/缓存 TTL/链接解析与媒体 hook/主机路由），CSV 累计已填 250/1730；已覆盖 10 站剩余 update 242 行待真机签名更新包重放。
 
+2026-12-23 P5 九后续：everia base 17/17 已补齐——新增 `EveriaCapabilityFixturesTest` 3 个 JVM 夹具（错误映射/contentPageCache/scope 与路由拒绝），CSV 累计已填 267/1730；已覆盖 11 站剩余 update 259 行待真机签名更新包重放。
+
 ---
 
 ## 4. 第一个小时怎么过
