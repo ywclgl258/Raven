@@ -216,6 +216,10 @@ class SiteCatalogUpdateAndroidTest {
                         "https://www.mangacopy.com/book/overlord",
                         "https://unrelated-domain.invalid/book/overlord",
                     )
+                    SiteId.HANIME1 -> listOf(
+                        "https://hanime1.me/watch?v=12345",
+                        "https://unrelated-domain.invalid/watch?v=12345",
+                    )
                     else -> emptyList()
                 }
                 return urls.map { url ->
@@ -228,11 +232,14 @@ class SiteCatalogUpdateAndroidTest {
             // The base package alone: every site still runs the implementation it shipped with.
             assertEquals("base", registry.catalog.value.sources[SiteId.MANGACOPY]?.origin)
             assertEquals("base", registry.catalog.value.sources[SiteId.COPYNOVEL]?.origin)
-            val baseResolvers = listOf(SiteId.MANGACOPY, SiteId.COPYNOVEL).associateWith { resolverProbe(it) }
+            assertEquals("base", registry.catalog.value.sources[SiteId.HANIME1]?.origin)
+            val baseResolvers = listOf(SiteId.MANGACOPY, SiteId.COPYNOVEL, SiteId.HANIME1).associateWith { resolverProbe(it) }
             assertTrue("mangacopy base probe: ${baseResolvers[SiteId.MANGACOPY]}", baseResolvers.getValue(SiteId.MANGACOPY)[0].contains("resolved=Gallery:"))
             assertTrue("mangacopy foreign probe: ${baseResolvers[SiteId.MANGACOPY]}", baseResolvers.getValue(SiteId.MANGACOPY)[1].endsWith("resolved=null"))
             assertTrue("copynovel base probe: ${baseResolvers[SiteId.COPYNOVEL]}", baseResolvers.getValue(SiteId.COPYNOVEL)[0].contains("resolved=Novel:"))
             assertTrue("copynovel foreign probe: ${baseResolvers[SiteId.COPYNOVEL]}", baseResolvers.getValue(SiteId.COPYNOVEL)[1].endsWith("resolved=null"))
+            assertTrue("hanime1 base probe: ${baseResolvers[SiteId.HANIME1]}", baseResolvers.getValue(SiteId.HANIME1)[0].contains("resolved=Video:"))
+            assertTrue("hanime1 foreign probe: ${baseResolvers[SiteId.HANIME1]}", baseResolvers.getValue(SiteId.HANIME1)[1].endsWith("resolved=null"))
             android.util.Log.i("RavenUpdate", "base state verified")
 
             // The signed channel switches the three sites to the served packages without a reinstall.
@@ -245,7 +252,7 @@ class SiteCatalogUpdateAndroidTest {
             assertEquals("kotlin-dex", switched.engine)
             assertEquals(DeviceChannel.sha256(packages.getValue("mangacopy.dex")), switched.digest)
             assertEquals("update", registry.catalog.value.sources[SiteId.COPYNOVEL]?.origin)
-            assertEquals("update", registry.catalog.value.sources[SiteId("hanime1")]?.origin)
+            assertEquals("update", registry.catalog.value.sources[SiteId.HANIME1]?.origin)
             assertEquals(99L, registry.version(SiteId.MANGACOPY))
 
             // The updated site runs inside the isolated worker, not in the host process.
@@ -256,8 +263,11 @@ class SiteCatalogUpdateAndroidTest {
                 updated!!.javaClass.name.contains("PublicSitePlugin"),
             )
 
-            val updateResolvers = listOf(SiteId.MANGACOPY, SiteId.COPYNOVEL).associateWith { resolverProbe(it) }
+            val updateResolvers = listOf(SiteId.MANGACOPY, SiteId.COPYNOVEL, SiteId.HANIME1).associateWith { resolverProbe(it) }
             assertEquals(baseResolvers, updateResolvers)
+            for ((siteId, probes) in updateResolvers) {
+                android.util.Log.i("RavenUpdate", "resolverProbe ${siteId.value}: $probes")
+            }
             android.util.Log.i("RavenUpdate", "link resolver matched base/update: ${updateResolvers.keys}")
             android.util.Log.i("RavenUpdate", "switch verified")
             // A tampered package changes nothing: the switch is atomic. The channel announces the

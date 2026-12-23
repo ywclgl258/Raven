@@ -1,0 +1,12 @@
+--------- beginning of main
+12-24 00:55:23.267  7655  7672 I RavenUpdate: base package loaded
+12-24 00:55:23.437  7655  7672 I RavenUpdate: base state verified
+12-24 00:55:23.833  7655  7672 I RavenUpdate: refresh finished
+12-24 00:55:23.837  7655  7672 I RavenUpdate: resolverProbe mangacopy: [https://www.mangacopy.com/comic/haizeiwang?from=share|canHandle=true|canonical=https://www.mangacopy.com/comic/haizeiwang|resolved=Gallery:Gallery(siteId=mangacopy, id=haizeiwang, canonicalUrl=https://www.mangacopy.com/comic/haizeiwang, pageIndex=null), https://unrelated-domain.invalid/comic/x|canHandle=false|canonical=null|resolved=null]
+12-24 00:55:23.837  7655  7672 I RavenUpdate: resolverProbe copynovel: [https://www.mangacopy.com/book/overlord|canHandle=true|canonical=https://www.mangacopy.com/book/overlord|resolved=Novel:Novel(siteId=copynovel, id=overlord, canonicalUrl=https://www.mangacopy.com/book/overlord, chapterId=null, chapterUrl=null), https://unrelated-domain.invalid/book/overlord|canHandle=false|canonical=null|resolved=null]
+12-24 00:55:23.837  7655  7672 I RavenUpdate: resolverProbe hanime1: [https://hanime1.me/watch?v=12345|canHandle=true|canonical=https://hanime1.me/watch?v=12345|resolved=Video:Video(siteId=hanime1, id=12345, canonicalUrl=https://hanime1.me/watch?v=12345), https://unrelated-domain.invalid/watch?v=12345|canHandle=false|canonical=null|resolved=null]
+12-24 00:55:23.837  7655  7672 I RavenUpdate: link resolver matched base/update: [mangacopy, copynovel, hanime1]
+12-24 00:55:23.837  7655  7672 I RavenUpdate: switch verified
+12-24 00:55:23.973  7655  7672 I RavenUpdate: tamper verified
+12-24 00:55:24.257  7655  7672 I RavenUpdate: host gate verified
+12-24 00:55:24.287  7655  7672 I RavenUpdate: restart verified

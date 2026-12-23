@@ -120,7 +120,11 @@ pub(super) fn volume_groups(
 ) -> Option<()> {
     let id = catalog::primitive(&volume["id"]);
     let cleaned = crate::sites::clean_text(&catalog::primitive(&volume["name"]));
-    let name = if cleaned.is_empty() { format!("第 {id} 卷") } else { cleaned };
+    let name = if cleaned.is_empty() {
+        format!("第 {id} 卷")
+    } else {
+        cleaned
+    };
     let entries: Vec<(i32, String, String)> = volume["contents"]
         .as_array()
         .map(|contents| {
@@ -128,7 +132,9 @@ pub(super) fn volume_groups(
                 .iter()
                 .map(|entry| {
                     (
-                        catalog::primitive(&entry["content_type"]).parse::<i32>().unwrap_or(0),
+                        catalog::primitive(&entry["content_type"])
+                            .parse::<i32>()
+                            .unwrap_or(0),
                         crate::sites::clean_text(&catalog::primitive(&entry["name"])),
                         catalog::primitive(&entry["content"]),
                     )

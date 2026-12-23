@@ -218,12 +218,25 @@ internal class Manwa2Parser(
     }
 
     fun parseChapters(data: JsonElement): List<ChapterEntry> {
+        RustParsers.request(303, {
+            text(data.toString())
+        }) {
+            buildList {
+                while (hasRemaining()) {
+                    val id = text()
+                    val title = text()
+                    val sortId = Double.fromBits(long())
+                    val date = text().ifEmpty { null }
+                    add(ChapterEntry(id = id, title = title, sortId = sortId, dateLabel = date))
+                }
+            }
+        }?.let { return it }
         val arr = when (data) {
             is JsonArray -> data
             is JsonObject -> data.safeArray("list") ?: data.safeArray("chapters") ?: JsonArray(emptyList())
             else -> JsonArray(emptyList())
         }
-        val parsed = arr.mapNotNull { el ->
+        return arr.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
             val id = obj.safeInt("id")?.toString() ?: obj.safeString("id").takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
@@ -234,16 +247,7 @@ internal class Manwa2Parser(
                 .ifBlank { obj.safeString("updatedAt") }
                 .ifBlank { null }
             ChapterEntry(id = id, title = HtmlUrlCleaner.cleanText(title), sortId = sortId, dateLabel = date)
-        }
-        return RustParsers.request(303, {
-            int(parsed.size)
-            parsed.forEach {
-                text(it.id)
-                long(it.sortId.toBits())
-            }
-        }) {
-            indices(parsed.size).map(parsed::get)
-        } ?: parsed.sortedBy { it.sortId }.distinctBy { it.id }
+        }.sortedBy { it.sortId }.distinctBy { it.id }
     }
 
     fun parseComicMeta(obj: JsonObject, comicId: String): ComicMeta {
