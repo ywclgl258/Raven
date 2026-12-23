@@ -4,6 +4,7 @@ import androidx.sqlite.db.SimpleSQLiteQuery
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.Change
 import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.RustConnectionTransactionRunner
 import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.ReadingSessionAggregateRow
 import com.raven.app.core.database.dao.ReadingSessionDailyRow
@@ -58,9 +59,16 @@ class ReadingSessionRepository(
     /** Total reading time, optionally restricted to one `ReadingSessionKind` (`null` = all kinds). */
     fun totalDurationMs(kind: String? = null): Flow<Long> {
         val sql = statsSql(86, kind)
+        val args = if (kind == null) emptyList() else listOf<Any?>(kind)
+        val runner = transactionRunner
+        if (runner is RustConnectionTransactionRunner && sql != null) {
+            return runner.observeTables(setOf("reading_sessions")) {
+                val rows = runner.readLocked { it.query(sql, args) }
+                (rows.firstOrNull()?.firstOrNull() as? Number)?.toLong() ?: 0L
+            }
+        }
         if (dao !is RoomReadingSessionDao || sql == null) return dao.observeTotalDurationMs(kind)
-        val args = if (kind == null) emptyArray<Any>() else arrayOf<Any>(kind)
-        return dao.observeTotal(SimpleSQLiteQuery(sql, args))
+        return dao.observeTotal(SimpleSQLiteQuery(sql, args.toTypedArray()))
     }
 
     /** Top works by accumulated time; titles come from the latest non-blank session snapshot. */
@@ -78,20 +86,49 @@ class ReadingSessionRepository(
 
     private fun topBookRows(kind: String?, limit: Int, since: Long): Flow<List<ReadingSessionAggregateRow>> {
         val sql = statsSql(87, kind)
-        if (dao !is RoomReadingSessionDao || sql == null) return dao.observeTopBooks(kind, limit, since)
         // The title and aggregate have identical kind and time-window filters.
-        val args = if (kind == null) arrayOf<Any>(since, since, limit) else arrayOf<Any>(kind, since, kind, since, limit)
-        return dao.observeTop(SimpleSQLiteQuery(sql, args))
+        val args = if (kind == null) listOf<Any?>(since, since, limit.toLong()) else listOf<Any?>(kind, since, kind, since, limit.toLong())
+        val runner = transactionRunner
+        if (runner is RustConnectionTransactionRunner && sql != null) {
+            return runner.observeTables(setOf("reading_sessions")) {
+                runner.readLocked { it.query(sql, args) }.map { row ->
+                    ReadingSessionAggregateRow(
+                        siteId = row[0] as String,
+                        mediaId = row[1] as String,
+                        totalDurationMs = (row[2] as Number).toLong(),
+                        mediaTitle = row[3] as String,
+                    )
+                }
+            }
+        }
+        if (dao !is RoomReadingSessionDao || sql == null) return dao.observeTopBooks(kind, limit, since)
+        val roomArgs = if (kind == null) arrayOf<Any>(since, since, limit) else arrayOf<Any>(kind, since, kind, since, limit)
+        return dao.observeTop(SimpleSQLiteQuery(sql, roomArgs))
     }
 
     private fun statsSql(operation: Int, kind: String?): String? {
-        if (dao !is RoomReadingSessionDao) return null
+        if (transactionRunner !is RustConnectionTransactionRunner && dao !is RoomReadingSessionDao) return null
         return RustParsers.request(operation, { int(if (kind == null) 0 else 1) }) { text() }
     }
 
     /** Per-work daily reading rows (comic/novel only); callers apply visibility before charting. */
     fun dailyReading(since: Long = 0L, dayMillis: Long = 86_400_000L): Flow<List<ReadingSessionDailyRow>> {
         val sql = statsSql(88, null)
+        val runner = transactionRunner
+        if (runner is RustConnectionTransactionRunner && sql != null) {
+            return runner.observeTables(setOf("reading_sessions")) {
+                runner.readLocked { it.query(sql, listOf(dayMillis, dayMillis, since)) }.map { row ->
+                    ReadingSessionDailyRow(
+                        siteId = row[0] as String,
+                        mediaId = row[1] as String,
+                        mediaKind = row[2] as String,
+                        dayStartMs = (row[3] as Number).toLong(),
+                        durationMs = (row[4] as Number).toLong(),
+                        pagesRead = (row[5] as Number).toInt(),
+                    )
+                }
+            }
+        }
         if (dao !is RoomReadingSessionDao || sql == null) return dao.observeDailyReading(since, dayMillis)
         return dao.observeDaily(SimpleSQLiteQuery(sql, arrayOf<Any>(dayMillis, dayMillis, since)))
     }

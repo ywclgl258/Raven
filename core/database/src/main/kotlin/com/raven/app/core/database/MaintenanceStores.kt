@@ -1,12 +1,33 @@
 package com.raven.app.core.database
 
 import com.raven.app.core.database.dao.DownloadItemDao
+import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.dao.ReadingProgressDao
 import com.raven.app.core.database.dao.UpdateInboxDao
 import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.database.entity.ReadingProgressEntity
 
 /** Offline cleanup and scheduled maintenance consume injected DAOs directly. */
+internal class MaintenanceLibraryQueries(
+    private val tx: DatabaseTransactionRunner,
+    private val dao: LibraryQueryDao,
+) : LibraryQueryDao by dao {
+    override suspend fun hasNewerDownloadsInSeries(
+        siteId: String,
+        seriesId: String,
+        downloadId: String,
+        updatedAt: Long,
+        createdAt: Long,
+        keepCount: Int,
+    ): Boolean = tx.read(
+        Select.NewerDownloadsInSeries,
+        siteId, updatedAt, updatedAt, createdAt, createdAt, downloadId, seriesId, keepCount,
+        native = { exists(it) },
+    ) {
+        dao.hasNewerDownloadsInSeries(siteId, seriesId, downloadId, updatedAt, createdAt, keepCount)
+    }
+}
+
 internal class MaintenanceDownloads(
     private val tx: DatabaseTransactionRunner,
     private val dao: DownloadItemDao,

@@ -9,17 +9,17 @@ mod backup;
 // Consumed by the P4 connection/JNI layer in the next step; unit tests cover it today.
 #[allow(dead_code)]
 pub(crate) mod connection;
+#[cfg(feature = "sqlite")]
+mod live;
 mod mutations;
 mod open_counts;
 mod queries;
 mod schema;
 mod search_pages;
 mod shelves;
-mod subscriptions;
-#[cfg(feature = "sqlite")]
-mod live;
 #[cfg(all(test, feature = "sqlite"))]
 mod sqlite_schema_tests;
+mod subscriptions;
 mod transaction;
 
 const TABLE: &str = "library_search_fts";

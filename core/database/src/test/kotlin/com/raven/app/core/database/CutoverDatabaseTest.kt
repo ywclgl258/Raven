@@ -66,9 +66,13 @@ class CutoverDatabaseTest {
             assertThrows(IllegalStateException::class.java) { NativeSqliteConnection.open(file.absolutePath) }
             val dao = CountingRejectingFavoriteDao()
             NativeSqliteConnection.openForCutover(file.absolutePath).use { connection ->
+                val committed = mutableListOf<String>()
                 val repository = FavoriteRepository(
                     favoriteDao = dao,
-                    transactionRunner = RustConnectionTransactionRunner(connection),
+                    transactionRunner = RustConnectionTransactionRunner(
+                        connection,
+                        notifier = { committed.addAll(it) },
+                    ),
                     clock = { 5L },
                 )
                 runBlocking {
@@ -81,7 +85,7 @@ class CutoverDatabaseTest {
                     )
                 }
                 assertEquals("JVM/Room write entry point ran after cutover", 0, dao.writeAttempts)
-                assertTrue(connection.takeCommittedChanges().contains("favorites"))
+                assertTrue(committed.contains("favorites"))
             }
             // Restart: the JVM side reads back what the repository wrote through the Rust connection.
             DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { restarted ->
@@ -334,6 +338,71 @@ class CutoverDatabaseTest {
                     ),
                 )
                 assertEquals("ok", restarted.scalar("PRAGMA integrity_check"))
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun cutover_reads_and_reactive_flows_work_without_room_database() {
+        assumeTrue(RustParsers.load())
+        val dir = Files.createTempDirectory("raven_cutover_rust_reads").toFile()
+        val file = File(dir, "raven.db")
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { jvm ->
+                createSchema(jvm)
+                jvm.createStatement().use { statement ->
+                    checkNotNull(LibrarySearchIndex.nativeStatements(LibrarySearchIndex.Batch.INSTALL))
+                        .forEach(statement::execute)
+                }
+            }
+            NativeSqliteConnection.openForCutover(file.absolutePath).use { connection ->
+                val runner = RustConnectionTransactionRunner(connection, readDatabase = null)
+                runBlocking {
+                    // Observe favorites with NO Room database open at all.
+                    val initial = runner.read(Select.Favorites, native = { favorites(it) }) {
+                        error("Room fallback must not be called in cutover mode")
+                    }
+                    val emitted = java.util.concurrent.LinkedBlockingQueue<List<String>>()
+                    val collector = launch(kotlinx.coroutines.Dispatchers.IO) {
+                        initial.collect { rows -> emitted.put(rows.map { it.targetId }) }
+                    }
+                    try {
+                        assertEquals(emptyList<String>(), emitted.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+
+                        runner {
+                            runner.write(
+                                Change.SaveFavorite, "nhentai", "COMIC", "rust-read-1", "Rust Read", "https://example.invalid/1", "", 10L, "{}",
+                            )
+                            runner.write(
+                                Change.SaveFavorite, "nhentai", "COMIC", "rust-read-2", "Rust Read Two", "https://example.invalid/2", "", 20L, "{}",
+                            )
+                        }
+                        var latest = emptyList<String>()
+                        val deadline = System.currentTimeMillis() + 5_000L
+                        while (System.currentTimeMillis() < deadline && latest != listOf("rust-read-2", "rust-read-1")) {
+                            latest = emitted.poll(500, java.util.concurrent.TimeUnit.MILLISECONDS) ?: latest
+                        }
+                        assertEquals(listOf("rust-read-2", "rust-read-1"), latest)
+
+                        // One-shot reads and watch progress round-trip without Room.
+                        runner {
+                            runner.write(
+                                Change.SaveWatch, "r34v", "vid-1", "https://example.invalid/v1", "Video 1", "", 1_500L, 60_000L, 30L, false, "1080p", 500,
+                            )
+                        }
+                        val watch = runner.read(Select.Watch, "r34v", "vid-1", native = { watch(it) }) {
+                            error("Room fallback must not be called")
+                        }
+                        assertEquals("Video 1", watch?.title)
+                        assertEquals(1_500L, watch?.positionMs)
+                        assertEquals("1080p", watch?.quality)
+                        assertEquals(false, watch?.completed)
+                    } finally {
+                        collector.cancel()
+                    }
+                }
             }
         } finally {
             dir.deleteRecursively()

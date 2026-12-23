@@ -1443,4 +1443,87 @@ class RoomRustWriteComparisonAndroidTest {
             File(file.parentFile, "$name.cutover-journal").delete()
         }
     }
+
+    @Test
+    fun cutover_reads_and_reactive_flows_work_after_room_is_closed() {
+        assumeTrue(
+            "requires -Praven.rustPlugins=true -Praven.rustSqlite=true",
+            BuildConfig.RUST_PLUGINS && BuildConfig.RUST_SQLITE,
+        )
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "p4-room-closed-reads-${System.nanoTime()}.db"
+        val file = context.getDatabasePath(name)
+        context.deleteDatabase(name)
+        try {
+            val bootstrap = Room.databaseBuilder(context, RavenDatabase::class.java, name).build()
+            val favoriteDao = bootstrap.favoriteDao()
+            val watchDao = bootstrap.watchProgressDao()
+            val readingDao = bootstrap.readingProgressDao()
+            runBlocking {
+                FavoriteRepository(favoriteDao, RoomTransactionRunner(bootstrap)).add(
+                    FavoriteItem(
+                        siteId = SiteId.NHENTAI,
+                        targetId = "seed-closed",
+                        kind = FavoriteKind.COMIC,
+                        title = "Before Close",
+                        url = "https://example.invalid/seed",
+                        addedAt = 1,
+                    ),
+                )
+            }
+            // Close Room completely before Rust takes over both reads and writes.
+            bootstrap.close()
+            assertEquals(DatabaseCutover.Phase.SWITCHED, DatabaseCutover(file).run().phase)
+
+            NativeSqliteConnection.openForCutover(file.absolutePath).use { rust ->
+                val runner = RustConnectionTransactionRunner(rust, readDatabase = null)
+                val favorites = FavoriteRepository(favoriteDao, runner, clock = { 10L })
+                val history = HistoryRepository(watchDao, readingDao, runner)
+                runBlocking {
+                    val flow = favorites.observeAll().produceIn(this)
+                    try {
+                        val initial = withTimeout(15_000) { flow.receive() }
+                        assertEquals(listOf("seed-closed"), initial.map { it.targetId })
+
+                        favorites.add(
+                            FavoriteItem(
+                                siteId = SiteId.NHENTAI,
+                                targetId = "after-close",
+                                kind = FavoriteKind.COMIC,
+                                title = "After Close",
+                                url = "https://example.invalid/after",
+                                addedAt = 2,
+                            ),
+                        )
+                        val updated = withTimeout(15_000) { flow.receive() }
+                        assertEquals(
+                            listOf("after-close", "seed-closed"),
+                            updated.map { it.targetId }.sorted(),
+                        )
+
+                        history.saveWatchProgress(
+                            WatchProgress(
+                                siteId = SiteId.R34V,
+                                mediaId = "closed-w1",
+                                url = "https://example.invalid/w1",
+                                title = "Watch Closed",
+                                positionMs = 900,
+                                durationMs = 5_000,
+                                updatedAt = 3,
+                            ),
+                        )
+                        assertEquals(
+                            "Watch Closed",
+                            history.getWatchProgress(SiteId.R34V, "closed-w1")?.title,
+                        )
+                    } finally {
+                        flow.cancel()
+                    }
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+            File(file.parentFile, "$name.cutover-journal").delete()
+        }
+    }
 }

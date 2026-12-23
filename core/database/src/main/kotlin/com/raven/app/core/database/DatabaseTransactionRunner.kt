@@ -1,8 +1,11 @@
 package com.raven.app.core.database
 
 import androidx.room.withTransaction
+import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.RustParsers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -84,13 +87,16 @@ class RustConnectionTransactionRunner(
     internal val connection: NativeSqliteConnection,
     private val notifier: ((List<String>) -> Unit)? = null,
     /**
-     * Room stays open as the read path after the cutover: [NativeQueries] SELECTs still run on
-     * Room's read-only connection while every write goes through [connection]. Null keeps the
-     * legacy behavior where `read()` falls back to DAOs (also Room reads).
+     * Optional Room database kept open only in transitional/comparison tests. Production cutover
+     * closes Room and passes `null`; all reads and reactive flows run through [rustQueries] on
+     * [connection] and [invalidationBus].
      */
     internal val readDatabase: RavenDatabase? = null,
+    private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
 ) : DatabaseTransactionRunner {
     private val mutex = Mutex()
+    private val invalidationBus = RustTableInvalidationBus()
+    internal val rustQueries: NativeQueries = RustNativeQueries(this)
 
     private class TransactionElement(
         override val key: CoroutineContext.Key<*>,
@@ -106,7 +112,9 @@ class RustConnectionTransactionRunner(
             try {
                 val result = withContext(coroutineContext + TransactionElement(IN_TRANSACTION, this)) { block() }
                 connection.execute("COMMIT")
-                if (notifier != null) notifier(connection.takeCommittedChanges())
+                val dirty = connection.takeCommittedChanges()
+                invalidationBus.notifyCommitted(dirty)
+                notifier?.invoke(dirty)
                 result
             } catch (failure: Throwable) {
                 connection.execute("ROLLBACK")
@@ -114,6 +122,20 @@ class RustConnectionTransactionRunner(
             }
         }
     }
+
+    /**
+     * Runs a read against [connection]: re-entrant inside an active transaction of this runner
+     * (sees uncommitted writes), otherwise serialized under [mutex] for linearizability.
+     */
+    internal suspend fun <R> readLocked(block: (NativeSqliteConnection) -> R): R {
+        val inTransaction = currentCoroutineContext()[IN_TRANSACTION]
+        if (inTransaction?.owner === this) return block(connection)
+        return mutex.withLock { block(connection) }
+    }
+
+    /** Observes committed mutations on [tables] and re-runs [query] outside [mutex]. */
+    internal fun <T> observeTables(tables: Set<String>, query: suspend () -> T): Flow<T> =
+        invalidationBus.observe(tables, dispatchers, query)
 
     /**
      * P4 step 4 maintenance window: waits for the in-flight transaction (if any) and blocks

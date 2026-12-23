@@ -32,11 +32,23 @@ fn create_v20() -> Connection {
     }
     for entity in db["entities"].as_array().unwrap() {
         let table = entity["tableName"].as_str().unwrap();
-        let create = entity["createSql"].as_str().unwrap().replace("${TABLE_NAME}", table);
-        conn.execute_batch(&create).unwrap_or_else(|e| panic!("create {table}: {e}"));
-        for index in entity.get("indices").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) {
-            let sql = index["createSql"].as_str().unwrap().replace("${TABLE_NAME}", table);
-            conn.execute_batch(&sql).unwrap_or_else(|e| panic!("index on {table}: {e}"));
+        let create = entity["createSql"]
+            .as_str()
+            .unwrap()
+            .replace("${TABLE_NAME}", table);
+        conn.execute_batch(&create)
+            .unwrap_or_else(|e| panic!("create {table}: {e}"));
+        for index in entity
+            .get("indices")
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice)
+        {
+            let sql = index["createSql"]
+                .as_str()
+                .unwrap()
+                .replace("${TABLE_NAME}", table);
+            conn.execute_batch(&sql)
+                .unwrap_or_else(|e| panic!("index on {table}: {e}"));
         }
     }
     conn
@@ -54,7 +66,9 @@ fn v20_schema_creates_all_thirty_five_entities_with_columns_defaults_and_indices
         let table = entity["tableName"].as_str().unwrap();
         let fields = entity["fields"].as_array().unwrap();
         let virtual_table = entity["createSql"].as_str().unwrap().contains("USING FTS4");
-        let mut stmt = conn.prepare(&format!("PRAGMA table_info(`{table}`)")).unwrap();
+        let mut stmt = conn
+            .prepare(&format!("PRAGMA table_info(`{table}`)"))
+            .unwrap();
         let columns: Vec<(String, i64, Option<String>)> = stmt
             .query_map([], |row| {
                 Ok((
@@ -66,13 +80,20 @@ fn v20_schema_creates_all_thirty_five_entities_with_columns_defaults_and_indices
             .unwrap()
             .map(Result::unwrap)
             .collect();
-        let expected: Vec<&str> = fields.iter().map(|f| f["columnName"].as_str().unwrap()).collect();
+        let expected: Vec<&str> = fields
+            .iter()
+            .map(|f| f["columnName"].as_str().unwrap())
+            .collect();
         let actual: Vec<&str> = columns.iter().map(|(name, _, _)| name.as_str()).collect();
         assert_eq!(actual, expected, "columns of {table}");
         if !virtual_table {
             for (field, (column, not_null, default)) in fields.iter().zip(&columns) {
                 let declared_not_null = field["notNull"].as_bool().unwrap_or(false);
-                assert_eq!(*not_null != 0, declared_not_null, "{table}.{column} NOT NULL");
+                assert_eq!(
+                    *not_null != 0,
+                    declared_not_null,
+                    "{table}.{column} NOT NULL"
+                );
                 if let Some(value) = field.get("defaultValue").and_then(Value::as_str) {
                     default_count += 1;
                     assert_eq!(default.as_deref(), Some(value), "{table}.{column} default");
@@ -81,7 +102,11 @@ fn v20_schema_creates_all_thirty_five_entities_with_columns_defaults_and_indices
                 }
             }
         }
-        for index in entity.get("indices").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) {
+        for index in entity
+            .get("indices")
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice)
+        {
             let name = index["name"].as_str().unwrap();
             index_count += 1;
             let found: i64 = conn
@@ -138,7 +163,9 @@ fn foreign_keys_are_enforced_when_enabled() {
     let conn = create_v20();
     conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
     let targets = |table: &str| -> Vec<String> {
-        let mut stmt = conn.prepare(&format!("PRAGMA foreign_key_list(`{table}`)")).unwrap();
+        let mut stmt = conn
+            .prepare(&format!("PRAGMA foreign_key_list(`{table}`)"))
+            .unwrap();
         stmt.query_map([], |r| r.get::<_, String>(2))
             .unwrap()
             .map(Result::unwrap)
@@ -146,14 +173,29 @@ fn foreign_keys_are_enforced_when_enabled() {
     };
     assert_eq!(targets("shelf_items"), vec!["shelves".to_string()]);
     let folder_targets = targets("favorite_folder_items");
-    assert_eq!(folder_targets.iter().filter(|t| t.as_str() == "favorites").count(), 3);
-    assert_eq!(folder_targets.iter().filter(|t| t.as_str() == "favorite_folders").count(), 1);
+    assert_eq!(
+        folder_targets
+            .iter()
+            .filter(|t| t.as_str() == "favorites")
+            .count(),
+        3
+    );
+    assert_eq!(
+        folder_targets
+            .iter()
+            .filter(|t| t.as_str() == "favorite_folders")
+            .count(),
+        1
+    );
     let rejected = conn.execute(
         "INSERT INTO shelf_items (shelf_id, site_id, media_id, url, kind, title, cover_url, position, added_at, completed)
          VALUES ('missing-shelf', 'mangacopy', 'm', 'https://example.invalid/c', 'COMIC', 't', '', 0, 1, 0)",
         [],
     );
-    assert!(rejected.is_err(), "missing shelf must be rejected by the foreign key");
+    assert!(
+        rejected.is_err(),
+        "missing shelf must be rejected by the foreign key"
+    );
 }
 
 #[test]
@@ -166,9 +208,11 @@ fn long_integers_and_binary_collation_round_trip() {
     )
     .unwrap();
     let (position, duration): (i64, i64) = conn
-        .query_row("SELECT position_ms, duration_ms FROM watch_progress", [], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
+        .query_row(
+            "SELECT position_ms, duration_ms FROM watch_progress",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
         .unwrap();
     assert_eq!((position, duration), (i64::MAX, i64::MIN));
     // Default BINARY collation orders by UTF-8 bytes, equal to code point order.
@@ -178,12 +222,24 @@ fn long_integers_and_binary_collation_round_trip() {
     )
     .unwrap();
     let ordered: Vec<String> = {
-        let mut stmt = conn.prepare("SELECT value FROM ordering_probe ORDER BY value").unwrap();
-        stmt.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        let mut stmt = conn
+            .prepare("SELECT value FROM ordering_probe ORDER BY value")
+            .unwrap();
+        stmt.query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
     };
     assert_eq!(
         ordered,
-        vec!["".to_string(), "A".to_string(), "a".to_string(), "b".to_string(), "中".to_string(), "😀".to_string()]
+        vec![
+            "".to_string(),
+            "A".to_string(),
+            "a".to_string(),
+            "b".to_string(),
+            "中".to_string(),
+            "😀".to_string()
+        ]
     );
 }
 
@@ -202,14 +258,24 @@ fn exported_history_schemas_declare_their_versions() {
 #[test]
 fn bundled_driver_reports_its_sqlite_version_and_fts_support() {
     let conn = Connection::open_in_memory().unwrap();
-    let version: String = conn.query_row("SELECT sqlite_version()", [], |r| r.get(0)).unwrap();
+    let version: String = conn
+        .query_row("SELECT sqlite_version()", [], |r| r.get(0))
+        .unwrap();
     assert!(!version.is_empty());
     let mut stmt = conn.prepare("PRAGMA compile_options").unwrap();
-    let options: Vec<String> = stmt.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    let options: Vec<String> = stmt
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
     assert!(
         options.iter().any(|o| o == "ENABLE_FTS3"),
         "bundled SQLite lacks ENABLE_FTS3 (needed for FTS4): {options:?}"
     );
     assert!(options.iter().any(|o| o == "ENABLE_FTS3_PARENTHESIS"));
-    eprintln!("sqlite={version} rusqlite={} options={}", rusqlite::version(), options.join(" "));
+    eprintln!(
+        "sqlite={version} rusqlite={} options={}",
+        rusqlite::version(),
+        options.join(" ")
+    );
 }

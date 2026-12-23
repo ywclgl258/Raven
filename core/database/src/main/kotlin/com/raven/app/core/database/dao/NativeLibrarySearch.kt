@@ -17,6 +17,20 @@ internal suspend fun RoomLibraryFtsDao.nativeSearch(
     limit: Int,
     hiddenSites: List<String>,
     revealPrivate: Boolean,
+): List<LibrarySearchRow>? = nativeLibrarySearch(
+    query = query,
+    limit = limit,
+    hiddenSites = hiddenSites,
+    revealPrivate = revealPrivate,
+    searchCandidates = ::searchCandidates,
+)
+
+internal suspend fun nativeLibrarySearch(
+    query: String,
+    limit: Int,
+    hiddenSites: List<String>,
+    revealPrivate: Boolean,
+    searchCandidates: suspend (SimpleSQLiteQuery) -> List<LibrarySearchCandidate>,
 ): List<LibrarySearchRow>? {
     val fragment = query.trim().take(256)
     val hidden = if (revealPrivate) emptyList() else hiddenSites

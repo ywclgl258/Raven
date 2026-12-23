@@ -9,8 +9,7 @@
 
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{
-    params_from_iter, Connection as RawConnection, Error as SqliteError, InterruptHandle,
-    OpenFlags,
+    params_from_iter, Connection as RawConnection, Error as SqliteError, InterruptHandle, OpenFlags,
 };
 use std::path::Path;
 use std::sync::Mutex;
@@ -98,7 +97,11 @@ fn install_dirty_tracking(conn: &RawConnection) -> Result<(), SqliteError> {
         }
     }
     for table in main_table_names(conn)? {
-        for (suffix, event) in [("insert", "INSERT"), ("update", "UPDATE"), ("delete", "DELETE")] {
+        for (suffix, event) in [
+            ("insert", "INSERT"),
+            ("update", "UPDATE"),
+            ("delete", "DELETE"),
+        ] {
             let trigger = format!("raven_dirty_{table}_{suffix}");
             if existing.iter().any(|name| name == &trigger) {
                 continue;
@@ -151,7 +154,11 @@ fn tracked_tables(conn: &RawConnection) -> Result<Vec<String>, SqliteError> {
     }
     Ok(main_table_names(conn)?
         .into_iter()
-        .filter(|table| triggers.iter().any(|name| name == &format!("raven_dirty_{table}_insert")))
+        .filter(|table| {
+            triggers
+                .iter()
+                .any(|name| name == &format!("raven_dirty_{table}_insert"))
+        })
         .collect())
 }
 
@@ -160,21 +167,22 @@ fn table_has_rows(conn: &RawConnection, table: &str) -> Result<bool, SqliteError
         "SELECT EXISTS(SELECT 1 FROM main.\"{}\" LIMIT 1)",
         quote_identifier(table)
     );
-    conn.query_row(&sql, [], |row| row.get::<_, i64>(0)).map(|exists| exists != 0)
+    conn.query_row(&sql, [], |row| row.get::<_, i64>(0))
+        .map(|exists| exists != 0)
 }
 
 fn mark_dirty(conn: &RawConnection, tables: &[String]) -> Result<(), SqliteError> {
     if tables.is_empty() {
         return Ok(());
     }
-    let mut stmt =
-        conn.prepare(&format!("INSERT OR IGNORE INTO {DIRTY_TABLES} (name) VALUES (?1)"))?;
+    let mut stmt = conn.prepare(&format!(
+        "INSERT OR IGNORE INTO {DIRTY_TABLES} (name) VALUES (?1)"
+    ))?;
     for table in tables {
         stmt.execute([table])?;
     }
     Ok(())
 }
-
 
 fn schema_may_change(sql: &str) -> bool {
     let head = sql.trim_start();
@@ -362,7 +370,10 @@ impl Connection {
     /// `BEGIN IMMEDIATE`: a transaction that rolls back when dropped without `commit`.
     pub(crate) fn transaction(&mut self) -> Result<Tx<'_>, SqliteError> {
         self.inner.execute_batch("BEGIN IMMEDIATE;")?;
-        Ok(Tx { conn: self, open: true })
+        Ok(Tx {
+            conn: self,
+            open: true,
+        })
     }
 
     /// Publishes TEMP dirty tables only after the connection is back in autocommit mode,
@@ -373,7 +384,9 @@ impl Connection {
         }
         let mut names = Vec::new();
         {
-            let mut stmt = self.inner.prepare(&format!("SELECT name FROM {DIRTY_TABLES};"))?;
+            let mut stmt = self
+                .inner
+                .prepare(&format!("SELECT name FROM {DIRTY_TABLES};"))?;
             let mut rows = stmt.query([])?;
             while let Some(row) = rows.next()? {
                 names.push(row.get::<_, String>(0)?);
@@ -478,11 +491,23 @@ mod tests {
         }
         for entity in db["entities"].as_array().unwrap() {
             let table = entity["tableName"].as_str().unwrap();
-            let create = entity["createSql"].as_str().unwrap().replace("${TABLE_NAME}", table);
-            conn.execute_batch(&create).unwrap_or_else(|e| panic!("create {table}: {e}"));
-            for index in entity.get("indices").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) {
-                let sql = index["createSql"].as_str().unwrap().replace("${TABLE_NAME}", table);
-                conn.execute_batch(&sql).unwrap_or_else(|e| panic!("index on {table}: {e}"));
+            let create = entity["createSql"]
+                .as_str()
+                .unwrap()
+                .replace("${TABLE_NAME}", table);
+            conn.execute_batch(&create)
+                .unwrap_or_else(|e| panic!("create {table}: {e}"));
+            for index in entity
+                .get("indices")
+                .and_then(Value::as_array)
+                .map_or(&[][..], Vec::as_slice)
+            {
+                let sql = index["createSql"]
+                    .as_str()
+                    .unwrap()
+                    .replace("${TABLE_NAME}", table);
+                conn.execute_batch(&sql)
+                    .unwrap_or_else(|e| panic!("index on {table}: {e}"));
             }
         }
     }
@@ -497,7 +522,9 @@ mod tests {
         tables
             .into_iter()
             .filter_map(|row| match &row[0] {
-                SqlValue::Text(name) if !name.starts_with("library_search_fts_") => Some(name.clone()),
+                SqlValue::Text(name) if !name.starts_with("library_search_fts_") => {
+                    Some(name.clone())
+                }
                 _ => None,
             })
             .map(|name| {
@@ -538,8 +565,11 @@ mod tests {
         .unwrap();
         let insert = "INSERT INTO items (id, label, score, note) VALUES (?1, ?2, ?3, ?4)";
         assert_eq!(
-            conn.execute(insert, &[int(1), text("海贼王"), int(i64::MAX), SqlValue::Null])
-                .unwrap(),
+            conn.execute(
+                insert,
+                &[int(1), text("海贼王"), int(i64::MAX), SqlValue::Null]
+            )
+            .unwrap(),
             1
         );
         assert_eq!(
@@ -548,7 +578,10 @@ mod tests {
             1
         );
         let rows = conn
-            .query("SELECT note, score, label FROM items WHERE id >= ?1 ORDER BY id", &[int(1)])
+            .query(
+                "SELECT note, score, label FROM items WHERE id >= ?1 ORDER BY id",
+                &[int(1)],
+            )
             .unwrap();
         assert_eq!(
             rows,
@@ -557,27 +590,38 @@ mod tests {
                 vec![text(""), int(i64::MIN), text("Berserk")],
             ]
         );
-        let none: Vec<Row> = conn.query("SELECT id FROM items WHERE id = ?1", &[int(99)]).unwrap();
+        let none: Vec<Row> = conn
+            .query("SELECT id FROM items WHERE id = ?1", &[int(99)])
+            .unwrap();
         assert!(none.is_empty());
     }
 
     #[test]
     fn transaction_rolls_back_on_drop_and_commits_on_commit() {
         let mut conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE t (v TEXT NOT NULL);").unwrap();
+        conn.execute_batch("CREATE TABLE t (v TEXT NOT NULL);")
+            .unwrap();
         {
             let tx = conn.transaction().unwrap();
-            tx.execute("INSERT INTO t (v) VALUES (?1)", &[text("rolled-back")]).unwrap();
+            tx.execute("INSERT INTO t (v) VALUES (?1)", &[text("rolled-back")])
+                .unwrap();
             // dropped without commit → rollback
         }
         assert!(conn.query("SELECT v FROM t", &[]).unwrap().is_empty());
         {
             let tx = conn.transaction().unwrap();
-            tx.execute("INSERT INTO t (v) VALUES (?1)", &[text("kept")]).unwrap();
-            assert_eq!(tx.query("SELECT v FROM t", &[]).unwrap(), vec![vec![text("kept")]]);
+            tx.execute("INSERT INTO t (v) VALUES (?1)", &[text("kept")])
+                .unwrap();
+            assert_eq!(
+                tx.query("SELECT v FROM t", &[]).unwrap(),
+                vec![vec![text("kept")]]
+            );
             tx.commit().unwrap();
         }
-        assert_eq!(conn.query("SELECT v FROM t", &[]).unwrap(), vec![vec![text("kept")]]);
+        assert_eq!(
+            conn.query("SELECT v FROM t", &[]).unwrap(),
+            vec![vec![text("kept")]]
+        );
     }
 
     #[test]
@@ -604,19 +648,24 @@ mod tests {
         let path = temp_path("busy");
         {
             let setup = Connection::open(&path).unwrap();
-            setup.execute_batch("CREATE TABLE t (v TEXT NOT NULL);").unwrap();
+            setup
+                .execute_batch("CREATE TABLE t (v TEXT NOT NULL);")
+                .unwrap();
         }
         let mut first = Connection::open(&path).unwrap();
         let second = Connection::open(&path).unwrap();
         second.busy_timeout(Duration::from_millis(0)).unwrap();
         let tx = first.transaction().unwrap();
-        tx.execute("INSERT INTO t (v) VALUES (?1)", &[text("first")]).unwrap();
+        tx.execute("INSERT INTO t (v) VALUES (?1)", &[text("first")])
+            .unwrap();
         let blocked = second
             .execute("INSERT INTO t (v) VALUES (?1)", &[text("second")])
             .unwrap_err();
         assert_eq!(blocked.sqlite_error_code(), Some(ErrorCode::DatabaseBusy));
         tx.commit().unwrap();
-        second.execute("INSERT INTO t (v) VALUES (?1)", &[text("second")]).unwrap();
+        second
+            .execute("INSERT INTO t (v) VALUES (?1)", &[text("second")])
+            .unwrap();
         assert_eq!(
             second.query("SELECT v FROM t ORDER BY rowid", &[]).unwrap(),
             vec![vec![text("first")], vec![text("second")]]
@@ -631,15 +680,19 @@ mod tests {
         assert!(conn.take_committed_changes().is_empty());
         {
             let tx = conn.transaction().unwrap();
-            tx.execute("INSERT INTO a (v) VALUES (?1)", &[text("rolled-back")]).unwrap();
+            tx.execute("INSERT INTO a (v) VALUES (?1)", &[text("rolled-back")])
+                .unwrap();
         }
         assert!(conn.take_committed_changes().is_empty());
 
         {
             let tx = conn.transaction().unwrap();
-            tx.execute("INSERT INTO a (v) VALUES (?1)", &[text("one")]).unwrap();
-            tx.execute("INSERT INTO a (v) VALUES (?1)", &[text("two")]).unwrap();
-            tx.execute("INSERT INTO b (v) VALUES (?1)", &[text("three")]).unwrap();
+            tx.execute("INSERT INTO a (v) VALUES (?1)", &[text("one")])
+                .unwrap();
+            tx.execute("INSERT INTO a (v) VALUES (?1)", &[text("two")])
+                .unwrap();
+            tx.execute("INSERT INTO b (v) VALUES (?1)", &[text("three")])
+                .unwrap();
             tx.commit().unwrap();
         }
         let mut changed = conn.take_committed_changes();
@@ -647,7 +700,8 @@ mod tests {
         assert_eq!(changed, vec!["a".to_string(), "b".to_string()]);
         assert!(conn.take_committed_changes().is_empty());
 
-        conn.execute("INSERT INTO b (v) VALUES (?1)", &[text("autocommit")]).unwrap();
+        conn.execute("INSERT INTO b (v) VALUES (?1)", &[text("autocommit")])
+            .unwrap();
         assert_eq!(conn.take_committed_changes(), vec!["b".to_string()]);
     }
 
@@ -667,7 +721,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(conn.take_committed_changes(), vec!["a".to_string()]);
-        assert_eq!(conn.query("SELECT v FROM a", &[]).unwrap(), vec![vec![text("kept")]]);
+        assert_eq!(
+            conn.query("SELECT v FROM a", &[]).unwrap(),
+            vec![vec![text("kept")]]
+        );
         assert!(conn.query("SELECT v FROM b", &[]).unwrap().is_empty());
         assert!(conn.take_committed_changes().is_empty());
     }
@@ -677,7 +734,8 @@ mod tests {
         use rusqlite::StatementStatus;
 
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE kv (k TEXT PRIMARY KEY, v INTEGER NOT NULL);").unwrap();
+        conn.execute_batch("CREATE TABLE kv (k TEXT PRIMARY KEY, v INTEGER NOT NULL);")
+            .unwrap();
         conn.statement_cache_capacity(2);
 
         let insert = "INSERT INTO kv (k, v) VALUES (?1, ?2)";
@@ -699,7 +757,8 @@ mod tests {
         }
 
         conn.query("SELECT count(*) FROM kv", &[]).unwrap();
-        conn.query("SELECT k FROM kv WHERE k = ?1", &[text("a")]).unwrap();
+        conn.query("SELECT k FROM kv WHERE k = ?1", &[text("a")])
+            .unwrap();
         {
             let evicted = conn.inner.prepare_cached(insert).unwrap();
             assert_eq!(
@@ -714,12 +773,16 @@ mod tests {
     fn large_import_with_delete_vacuum_and_wal_checkpoint_stays_consistent() {
         let path = temp_path("vacuum");
         let mut conn = Connection::open(&path).unwrap();
-        conn.execute_batch("CREATE TABLE bulk (id INTEGER PRIMARY KEY, body TEXT NOT NULL);").unwrap();
+        conn.execute_batch("CREATE TABLE bulk (id INTEGER PRIMARY KEY, body TEXT NOT NULL);")
+            .unwrap();
         {
             let tx = conn.transaction().unwrap();
             for id in 0..20_000i64 {
-                tx.execute("INSERT INTO bulk (id, body) VALUES (?1, ?2)", &[int(id), text("payload")])
-                    .unwrap();
+                tx.execute(
+                    "INSERT INTO bulk (id, body) VALUES (?1, ?2)",
+                    &[int(id), text("payload")],
+                )
+                .unwrap();
             }
             tx.commit().unwrap();
         }
@@ -728,23 +791,34 @@ mod tests {
             vec![vec![int(20_000)]]
         );
         assert_eq!(conn.take_committed_changes(), vec!["bulk".to_string()]);
-        conn.execute("DELETE FROM bulk WHERE id >= ?1", &[int(10_000)]).unwrap();
+        conn.execute("DELETE FROM bulk WHERE id >= ?1", &[int(10_000)])
+            .unwrap();
         assert_eq!(conn.take_committed_changes(), vec!["bulk".to_string()]);
         conn.execute_batch("VACUUM;").unwrap();
-        assert!(conn.take_committed_changes().is_empty(), "VACUUM itself must publish nothing");
+        assert!(
+            conn.take_committed_changes().is_empty(),
+            "VACUUM itself must publish nothing"
+        );
         assert_eq!(
             conn.query("PRAGMA wal_checkpoint(TRUNCATE)", &[]).unwrap(),
             vec![vec![int(0), int(0), int(0)]],
             "checkpoint must not be busy or retain WAL frames"
         );
         assert_eq!(
-            conn.query("SELECT COUNT(*), MAX(id) FROM bulk", &[]).unwrap(),
+            conn.query("SELECT COUNT(*), MAX(id) FROM bulk", &[])
+                .unwrap(),
             vec![vec![int(10_000), int(9_999)]]
         );
-        assert_eq!(conn.query("PRAGMA integrity_check", &[]).unwrap(), vec![vec![text("ok")]]);
+        assert_eq!(
+            conn.query("PRAGMA integrity_check", &[]).unwrap(),
+            vec![vec![text("ok")]]
+        );
         // TEMP triggers must stay effective after VACUUM rebuilt the main database.
-        conn.execute("INSERT INTO bulk (id, body) VALUES (?1, ?2)", &[int(10_000), text("after")])
-            .unwrap();
+        conn.execute(
+            "INSERT INTO bulk (id, body) VALUES (?1, ?2)",
+            &[int(10_000), text("after")],
+        )
+        .unwrap();
         assert_eq!(conn.take_committed_changes(), vec!["bulk".to_string()]);
         assert_eq!(
             conn.query("SELECT COUNT(*) FROM bulk", &[]).unwrap(),
@@ -766,10 +840,16 @@ mod tests {
             .unwrap();
         {
             let tx = source.transaction().unwrap();
-            tx.execute("INSERT INTO parent (id, name) VALUES (?1, ?2)", &[int(1), text("海贼王")])
-                .unwrap();
-            tx.execute("INSERT INTO child (id, parent_id) VALUES (?1, ?2)", &[int(10), int(1)])
-                .unwrap();
+            tx.execute(
+                "INSERT INTO parent (id, name) VALUES (?1, ?2)",
+                &[int(1), text("海贼王")],
+            )
+            .unwrap();
+            tx.execute(
+                "INSERT INTO child (id, parent_id) VALUES (?1, ?2)",
+                &[int(10), int(1)],
+            )
+            .unwrap();
             tx.commit().unwrap();
         }
         source.snapshot_to(&snapshot_path).unwrap();
@@ -787,11 +867,13 @@ mod tests {
     #[test]
     fn interrupt_inside_a_transaction_keeps_a_read_transaction_open() {
         let mut conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE t (v TEXT NOT NULL);").unwrap();
+        conn.execute_batch("CREATE TABLE t (v TEXT NOT NULL);")
+            .unwrap();
         let interrupt = conn.interrupt_handle();
         let (error, pending) = std::thread::scope(|scope| {
             let tx = conn.transaction().unwrap();
-            tx.execute("INSERT INTO t (v) VALUES (?1)", &[text("pending")]).unwrap();
+            tx.execute("INSERT INTO t (v) VALUES (?1)", &[text("pending")])
+                .unwrap();
             let worker = scope.spawn(move || {
                 let error = tx
                     .query(
@@ -808,8 +890,15 @@ mod tests {
             interrupt.interrupt();
             worker.join().unwrap()
         });
-        assert_eq!(error.sqlite_error_code(), Some(ErrorCode::OperationInterrupted));
-        assert_eq!(pending, int(1), "an interrupted SELECT must not roll back the transaction");
+        assert_eq!(
+            error.sqlite_error_code(),
+            Some(ErrorCode::OperationInterrupted)
+        );
+        assert_eq!(
+            pending,
+            int(1),
+            "an interrupted SELECT must not roll back the transaction"
+        );
         assert!(conn.is_autocommit());
         assert!(conn.query("SELECT v FROM t", &[]).unwrap().is_empty());
         assert!(conn.take_committed_changes().is_empty());
@@ -818,11 +907,13 @@ mod tests {
     #[test]
     fn interrupt_of_a_write_inside_a_transaction_rolls_the_transaction_back() {
         let mut conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE t (v TEXT NOT NULL);").unwrap();
+        conn.execute_batch("CREATE TABLE t (v TEXT NOT NULL);")
+            .unwrap();
         let interrupt = conn.interrupt_handle();
         let (error, autocommit) = std::thread::scope(|scope| {
             let tx = conn.transaction().unwrap();
-            tx.execute("INSERT INTO t (v) VALUES (?1)", &[text("pending")]).unwrap();
+            tx.execute("INSERT INTO t (v) VALUES (?1)", &[text("pending")])
+                .unwrap();
             let worker = scope.spawn(move || {
                 let error = tx
                     .execute(
@@ -837,12 +928,18 @@ mod tests {
             interrupt.interrupt();
             worker.join().unwrap()
         });
-        assert_eq!(error.sqlite_error_code(), Some(ErrorCode::OperationInterrupted));
+        assert_eq!(
+            error.sqlite_error_code(),
+            Some(ErrorCode::OperationInterrupted)
+        );
         assert!(
             autocommit,
             "SQLite rolls an explicit transaction back when an interrupted INSERT/UPDATE/DELETE runs inside it"
         );
-        assert_eq!(conn.query("SELECT COUNT(*) FROM t", &[]).unwrap(), vec![vec![int(0)]]);
+        assert_eq!(
+            conn.query("SELECT COUNT(*) FROM t", &[]).unwrap(),
+            vec![vec![int(0)]]
+        );
         assert!(conn.take_committed_changes().is_empty());
     }
 
@@ -860,25 +957,47 @@ mod tests {
         std::thread::sleep(Duration::from_millis(30));
         handle.interrupt();
         let error = worker.join().unwrap().unwrap_err();
-        assert_eq!(error.sqlite_error_code(), Some(ErrorCode::OperationInterrupted));
+        assert_eq!(
+            error.sqlite_error_code(),
+            Some(ErrorCode::OperationInterrupted)
+        );
     }
 
     #[test]
     fn empty_database_has_no_schema_and_enforces_foreign_keys() {
         let conn = Connection::open_in_memory().unwrap();
-        assert!(conn.query("SELECT name FROM sqlite_master WHERE type = 'table'", &[]).unwrap().is_empty());
-        assert_eq!(conn.query("PRAGMA foreign_keys", &[]).unwrap(), vec![vec![int(1)]]);
-        assert_eq!(conn.query("PRAGMA quick_check", &[]).unwrap(), vec![vec![text("ok")]]);
+        assert!(conn
+            .query("SELECT name FROM sqlite_master WHERE type = 'table'", &[])
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            conn.query("PRAGMA foreign_keys", &[]).unwrap(),
+            vec![vec![int(1)]]
+        );
+        assert_eq!(
+            conn.query("PRAGMA quick_check", &[]).unwrap(),
+            vec![vec![text("ok")]]
+        );
     }
 
     #[test]
     fn dirty_tracking_survives_repeated_upsert_updates_in_one_transaction() {
         let mut conn = Connection::open_in_memory().unwrap();
-        conn.execute("CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT)", &[]).unwrap();
-        conn.execute("INSERT INTO kv (k, v) VALUES (?1, ?2)", &[text("a"), text("1")]).unwrap();
-        conn.execute("INSERT INTO kv (k, v) VALUES (?1, ?2)", &[text("b"), text("1")]).unwrap();
+        conn.execute("CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT)", &[])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO kv (k, v) VALUES (?1, ?2)",
+            &[text("a"), text("1")],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO kv (k, v) VALUES (?1, ?2)",
+            &[text("b"), text("1")],
+        )
+        .unwrap();
         conn.take_committed_changes();
-        let upsert = "INSERT INTO kv (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = excluded.v";
+        let upsert =
+            "INSERT INTO kv (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = excluded.v";
         let tx = conn.transaction().unwrap();
         tx.execute(upsert, &[text("a"), text("9")]).unwrap();
         tx.execute(upsert, &[text("b"), text("9")]).unwrap();
@@ -893,14 +1012,28 @@ mod tests {
     #[test]
     fn duplicate_writes_report_constraint_errors_without_partial_state() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE kv (k TEXT PRIMARY KEY, v INTEGER NOT NULL);").unwrap();
-        conn.execute("INSERT INTO kv (k, v) VALUES (?1, ?2)", &[text("a"), int(1)]).unwrap();
+        conn.execute_batch("CREATE TABLE kv (k TEXT PRIMARY KEY, v INTEGER NOT NULL);")
+            .unwrap();
+        conn.execute(
+            "INSERT INTO kv (k, v) VALUES (?1, ?2)",
+            &[text("a"), int(1)],
+        )
+        .unwrap();
         let duplicate = conn
-            .execute("INSERT INTO kv (k, v) VALUES (?1, ?2)", &[text("a"), int(2)])
+            .execute(
+                "INSERT INTO kv (k, v) VALUES (?1, ?2)",
+                &[text("a"), int(2)],
+            )
             .unwrap_err();
-        assert_eq!(duplicate.sqlite_error_code(), Some(ErrorCode::ConstraintViolation));
+        assert_eq!(
+            duplicate.sqlite_error_code(),
+            Some(ErrorCode::ConstraintViolation)
+        );
         let ignored = conn
-            .execute("INSERT OR IGNORE INTO kv (k, v) VALUES (?1, ?2)", &[text("a"), int(3)])
+            .execute(
+                "INSERT OR IGNORE INTO kv (k, v) VALUES (?1, ?2)",
+                &[text("a"), int(3)],
+            )
             .unwrap();
         assert_eq!(ignored, 0);
         assert_eq!(
@@ -913,31 +1046,46 @@ mod tests {
     #[test]
     fn large_batch_stays_consistent_across_commit_and_rollback() {
         let mut conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE bulk (id INTEGER PRIMARY KEY, body TEXT NOT NULL);").unwrap();
+        conn.execute_batch("CREATE TABLE bulk (id INTEGER PRIMARY KEY, body TEXT NOT NULL);")
+            .unwrap();
         {
             let tx = conn.transaction().unwrap();
             for id in 0..5_000i64 {
-                tx.execute("INSERT INTO bulk (id, body) VALUES (?1, ?2)", &[int(id), text("row")])
-                    .unwrap();
+                tx.execute(
+                    "INSERT INTO bulk (id, body) VALUES (?1, ?2)",
+                    &[int(id), text("row")],
+                )
+                .unwrap();
             }
             tx.commit().unwrap();
         }
         assert_eq!(
-            conn.query("SELECT COUNT(*), MIN(id), MAX(id) FROM bulk", &[]).unwrap(),
+            conn.query("SELECT COUNT(*), MIN(id), MAX(id) FROM bulk", &[])
+                .unwrap(),
             vec![vec![int(5_000), int(0), int(4_999)]]
         );
         {
             let tx = conn.transaction().unwrap();
-            tx.execute("INSERT INTO bulk (id, body) VALUES (?1, ?2)", &[int(10_000), text("new")])
-                .unwrap();
+            tx.execute(
+                "INSERT INTO bulk (id, body) VALUES (?1, ?2)",
+                &[int(10_000), text("new")],
+            )
+            .unwrap();
             let error = tx
-                .execute("INSERT INTO bulk (id, body) VALUES (?1, ?2)", &[int(1), text("dup")])
+                .execute(
+                    "INSERT INTO bulk (id, body) VALUES (?1, ?2)",
+                    &[int(1), text("dup")],
+                )
                 .unwrap_err();
-            assert_eq!(error.sqlite_error_code(), Some(ErrorCode::ConstraintViolation));
+            assert_eq!(
+                error.sqlite_error_code(),
+                Some(ErrorCode::ConstraintViolation)
+            );
             // Dropped without commit: the accepted 10_000 row must vanish as well.
         }
         assert_eq!(
-            conn.query("SELECT COUNT(*), MAX(id) FROM bulk", &[]).unwrap(),
+            conn.query("SELECT COUNT(*), MAX(id) FROM bulk", &[])
+                .unwrap(),
             vec![vec![int(5_000), int(4_999)]]
         );
     }
@@ -946,8 +1094,10 @@ mod tests {
     fn disk_full_failure_keeps_committed_state_and_reports_no_change() {
         let path = temp_path("disk-full");
         let conn = Connection::open(&path).unwrap();
-        conn.execute_batch("CREATE TABLE blobstore (id INTEGER PRIMARY KEY, payload BLOB NOT NULL);")
-            .unwrap();
+        conn.execute_batch(
+            "CREATE TABLE blobstore (id INTEGER PRIMARY KEY, payload BLOB NOT NULL);",
+        )
+        .unwrap();
         conn.execute(
             "INSERT INTO blobstore (id, payload) VALUES (?1, ?2)",
             &[int(1), SqlValue::Blob(vec![1; 512])],
@@ -958,7 +1108,8 @@ mod tests {
             SqlValue::Integer(value) => value,
             _ => unreachable!("page_count is an integer"),
         };
-        conn.execute_batch(&format!("PRAGMA max_page_count = {};", pages + 1)).unwrap();
+        conn.execute_batch(&format!("PRAGMA max_page_count = {};", pages + 1))
+            .unwrap();
         let error = conn
             .execute(
                 "INSERT INTO blobstore (id, payload) VALUES (?1, ?2)",
@@ -974,7 +1125,8 @@ mod tests {
             conn.query("SELECT COUNT(*) FROM blobstore", &[]).unwrap(),
             vec![vec![int(1)]]
         );
-        conn.execute_batch("PRAGMA max_page_count = 100000000;").unwrap();
+        conn.execute_batch("PRAGMA max_page_count = 100000000;")
+            .unwrap();
         conn.execute(
             "INSERT INTO blobstore (id, payload) VALUES (?1, ?2)",
             &[int(2), SqlValue::Blob(vec![2; 2048])],
@@ -989,7 +1141,8 @@ mod tests {
     #[test]
     fn ddl_changes_in_a_batch_report_tables_that_received_rows() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE seed (v TEXT NOT NULL);").unwrap();
+        conn.execute_batch("CREATE TABLE seed (v TEXT NOT NULL);")
+            .unwrap();
         assert!(conn.take_committed_changes().is_empty());
 
         conn.execute_batch(
@@ -1025,20 +1178,22 @@ mod tests {
     #[test]
     fn batch_publishes_committed_inserts_before_a_later_begin_and_rollback() {
         let conn = Connection::open_in_memory().unwrap();
-        assert!(
-            conn.execute_batch(
+        assert!(conn
+            .execute_batch(
                 "CREATE TABLE x (v INTEGER NOT NULL);
                  INSERT INTO x (v) VALUES (1);
                  BEGIN;
                  INSERT INTO x (v) VALUES (2);
                  ROLLBACK;"
             )
-            .is_ok()
-        );
+            .is_ok());
         // The first INSERT committed in autocommit mode and must be published even though the
         // batch later opened a transaction and rolled it back.
         assert_eq!(conn.take_committed_changes(), vec!["x".to_string()]);
-        assert_eq!(conn.query("SELECT v FROM x", &[]).unwrap(), vec![vec![int(1)]]);
+        assert_eq!(
+            conn.query("SELECT v FROM x", &[]).unwrap(),
+            vec![vec![int(1)]]
+        );
 
         // A batch whose whole content is inside one transaction publishes once at commit.
         conn.execute_batch(
@@ -1068,6 +1223,9 @@ mod tests {
 
         conn.execute("ROLLBACK", &[]).unwrap();
         assert!(conn.take_committed_changes().is_empty());
-        assert_eq!(conn.query("SELECT v FROM x", &[]).unwrap(), vec![vec![int(1)]]);
+        assert_eq!(
+            conn.query("SELECT v FROM x", &[]).unwrap(),
+            vec![vec![int(1)]]
+        );
     }
 }

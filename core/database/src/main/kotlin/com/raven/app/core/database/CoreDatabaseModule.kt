@@ -8,6 +8,7 @@ import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.dao.DownloadItemDao
+import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.dao.LocalLibraryCleanupDao
 import com.raven.app.core.database.dao.LocalMediaMetadataDao
 import com.raven.app.core.database.dao.ReadingProgressDao
@@ -39,10 +40,9 @@ val coreDatabaseModule: Module = module {
         )
     }
 
-    // P4 app-level cutover: when the native library was built with the `sqlite` feature,
-    // route all repository writes through the Rust-owned SQLite connection. Room stays open
-    // for reads and invalidation tracking; the Rust writer notifies Room observers via
-    // [RustCommitNotifier] so DAO @RawQuery flows stay consistent.
+    // P4 cutover: when the native library was built with the `sqlite` feature,
+    // Room runs schema bootstrap/migrations only, then closes. All reads, writes,
+    // and reactive Flow notifications run exclusively on the Rust-owned SQLite connection.
     single<DatabaseTransactionRunner> {
         val database = get<RavenDatabase>()
         if (nativeSqliteAvailable()) {
@@ -56,14 +56,15 @@ val coreDatabaseModule: Module = module {
                     "Cutover maintenance: ${outcome.phase} resumed=${outcome.resumed}",
                 )
             }
-            // Room owns schema bootstrap (fresh DDL or pending migrations); open it before
-            // the Rust connection writes to the file so the two never migrate concurrently.
+            // Room owns schema bootstrap (fresh DDL or pending migrations); close it immediately
+            // afterward so Rust receives exclusive read/write ownership of the database file.
             database.openHelper.writableDatabase
-            RavenLog.i("CoreDatabaseModule", "Cutover: routing database writes through Rust connection")
+            database.close()
+            RavenLog.i("CoreDatabaseModule", "Cutover: closed Room connection; Rust owns reads and writes exclusively")
             val connection = NativeSqliteConnection.openForCutover(databaseFile.absolutePath)
             seedCutoverDatabase(connection)
-            val notifier = RustCommitNotifier(database)
-            RustConnectionTransactionRunner(connection, notifier::notifyCommitted, readDatabase = database)
+            val dispatchers = getOrNull<AppDispatchers>() ?: DefaultAppDispatchers()
+            RustConnectionTransactionRunner(connection, readDatabase = null, dispatchers = dispatchers)
         } else {
             RoomTransactionRunner(database)
         }
@@ -97,7 +98,7 @@ val coreDatabaseModule: Module = module {
     single { get<RavenDatabase>().backupRestoreJournalDao() }
     single { get<RavenDatabase>().seriesFollowDao() }
     single { get<RavenDatabase>().libraryFtsDao() }
-    single { get<RavenDatabase>().libraryQueryDao() }
+    single<LibraryQueryDao> { MaintenanceLibraryQueries(get(), get<RavenDatabase>().libraryQueryDao()) }
     single<LocalMediaMetadataDao> { LocalMetadataStore(get(), get<RavenDatabase>().localMediaMetadataDao()) }
     single { get<RavenDatabase>().seriesSkipRuleDao() }
     single { get<RavenDatabase>().favoriteFolderDao() }

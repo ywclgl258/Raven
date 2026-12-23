@@ -32,11 +32,23 @@ fn create_schema(version: u32) -> Connection {
     }
     for entity in db["entities"].as_array().unwrap() {
         let table = entity["tableName"].as_str().unwrap();
-        let create = entity["createSql"].as_str().unwrap().replace("${TABLE_NAME}", table);
-        conn.execute_batch(&create).unwrap_or_else(|e| panic!("v{version} create {table}: {e}"));
-        for index in entity.get("indices").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) {
-            let sql = index["createSql"].as_str().unwrap().replace("${TABLE_NAME}", table);
-            conn.execute_batch(&sql).unwrap_or_else(|e| panic!("v{version} index on {table}: {e}"));
+        let create = entity["createSql"]
+            .as_str()
+            .unwrap()
+            .replace("${TABLE_NAME}", table);
+        conn.execute_batch(&create)
+            .unwrap_or_else(|e| panic!("v{version} create {table}: {e}"));
+        for index in entity
+            .get("indices")
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice)
+        {
+            let sql = index["createSql"]
+                .as_str()
+                .unwrap()
+                .replace("${TABLE_NAME}", table);
+            conn.execute_batch(&sql)
+                .unwrap_or_else(|e| panic!("v{version} index on {table}: {e}"));
         }
     }
     conn
@@ -64,7 +76,8 @@ fn install_batch_triggers_keep_the_fts_index_in_sync() {
     let statements = maintenance_batch(12);
     assert_eq!(statements.len(), 42);
     for statement in &statements {
-        conn.execute_batch(statement).unwrap_or_else(|e| panic!("install: {e}\n{statement}"));
+        conn.execute_batch(statement)
+            .unwrap_or_else(|e| panic!("install: {e}\n{statement}"));
     }
     let triggers: i64 = conn
         .query_row(
@@ -91,29 +104,45 @@ fn install_batch_triggers_keep_the_fts_index_in_sync() {
     };
     assert_eq!(hit("海贼王"), (1, "favorites".to_string()));
 
-    conn.execute("UPDATE favorites SET title = '火影忍者' WHERE target_id = 't-alpha'", [])
-        .unwrap();
+    conn.execute(
+        "UPDATE favorites SET title = '火影忍者' WHERE target_id = 't-alpha'",
+        [],
+    )
+    .unwrap();
     assert_eq!(hit("海贼王").0, 0);
     assert_eq!(hit("火影忍者"), (1, "favorites".to_string()));
 
-    conn.execute("DELETE FROM favorites WHERE target_id = 't-alpha'", []).unwrap();
+    conn.execute("DELETE FROM favorites WHERE target_id = 't-alpha'", [])
+        .unwrap();
     assert_eq!(hit("火影忍者").0, 0);
 }
 
 type Column = (String, String, i64, Option<String>);
-type Snapshot = (BTreeSet<String>, BTreeMap<String, Vec<Column>>, BTreeSet<String>);
+type Snapshot = (
+    BTreeSet<String>,
+    BTreeMap<String, Vec<Column>>,
+    BTreeSet<String>,
+);
 
 fn snapshot(conn: &Connection) -> Snapshot {
     let mut tables = BTreeSet::new();
     {
         let mut stmt = conn
-            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+            )
             .unwrap();
-        tables.extend(stmt.query_map([], |r| r.get::<_, String>(0)).unwrap().map(Result::unwrap));
+        tables.extend(
+            stmt.query_map([], |r| r.get::<_, String>(0))
+                .unwrap()
+                .map(Result::unwrap),
+        );
     }
     let mut columns = BTreeMap::new();
     for table in &tables {
-        let mut stmt = conn.prepare(&format!("PRAGMA table_info(`{table}`)")).unwrap();
+        let mut stmt = conn
+            .prepare(&format!("PRAGMA table_info(`{table}`)"))
+            .unwrap();
         let mut rows: Vec<Column> = stmt
             .query_map([], |r| Ok((r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
             .unwrap()
@@ -127,9 +156,15 @@ fn snapshot(conn: &Connection) -> Snapshot {
     let mut indexes = BTreeSet::new();
     {
         let mut stmt = conn
-            .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'")
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'",
+            )
             .unwrap();
-        indexes.extend(stmt.query_map([], |r| r.get::<_, String>(0)).unwrap().map(Result::unwrap));
+        indexes.extend(
+            stmt.query_map([], |r| r.get::<_, String>(0))
+                .unwrap()
+                .map(Result::unwrap),
+        );
     }
     (tables, columns, indexes)
 }
@@ -158,7 +193,10 @@ fn step_migrations_from_v1_to_v20_match_the_fresh_v20_schema() {
         assert_eq!(count, 1, "legacy row must exist exactly once");
         (site, title, added)
     };
-    assert_eq!(legacy_row(&migrated), ("mangacopy".to_string(), "进击的巨人".to_string(), 42));
+    assert_eq!(
+        legacy_row(&migrated),
+        ("mangacopy".to_string(), "进击的巨人".to_string(), 42)
+    );
     for from in 1..20i32 {
         let to = from + 1;
         let mut request = Vec::new();
@@ -177,14 +215,25 @@ fn step_migrations_from_v1_to_v20_match_the_fresh_v20_schema() {
     assert_eq!(tables_m, tables_f, "tables");
     assert_eq!(indexes_m, indexes_f, "indexes");
     for table in &tables_f {
-        assert_eq!(columns_m.get(table), columns_f.get(table), "columns of {table}");
+        assert_eq!(
+            columns_m.get(table),
+            columns_f.get(table),
+            "columns of {table}"
+        );
     }
     let triggers: i64 = migrated
-        .query_row("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger'", [], |r| r.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger'",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(triggers, 42);
     // The pre-migration row must have survived every upgrade with its fields intact.
-    assert_eq!(legacy_row(&migrated), ("mangacopy".to_string(), "进击的巨人".to_string(), 42));
+    assert_eq!(
+        legacy_row(&migrated),
+        ("mangacopy".to_string(), "进击的巨人".to_string(), 42)
+    );
 
     // The 8..11 FTS backfill must have indexed the legacy row exactly once.
     let legacy_hits: i64 = migrated
@@ -220,7 +269,12 @@ fn step_migrations_from_v1_to_v20_match_the_fresh_v20_schema() {
         )
         .unwrap();
     assert_eq!(hits, 1);
-    migrated.execute("UPDATE favorites SET title = '火影忍者' WHERE target_id = 't-legacy'", []).unwrap();
+    migrated
+        .execute(
+            "UPDATE favorites SET title = '火影忍者' WHERE target_id = 't-legacy'",
+            [],
+        )
+        .unwrap();
     let old_hits: i64 = migrated
         .query_row(
             "SELECT COUNT(*) FROM library_search_fts WHERE library_search_fts MATCH '进击的巨人'",
@@ -237,7 +291,9 @@ fn step_migrations_from_v1_to_v20_match_the_fresh_v20_schema() {
         )
         .unwrap();
     assert_eq!(new_hits, 1);
-    migrated.execute("DELETE FROM favorites WHERE target_id = 't-legacy'", []).unwrap();
+    migrated
+        .execute("DELETE FROM favorites WHERE target_id = 't-legacy'", [])
+        .unwrap();
     let gone_hits: i64 = migrated
         .query_row(
             "SELECT COUNT(*) FROM library_search_fts WHERE library_search_fts MATCH '火影忍者'",

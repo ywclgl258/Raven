@@ -206,13 +206,17 @@ internal inline fun <T> DatabaseTransactionRunner?.read(
     native: NativeQueries.(SupportSQLiteQuery) -> T,
     fallback: () -> T,
 ): T {
-    val db = when (this) {
-        is RoomTransactionRunner -> this.database
-        is RustConnectionTransactionRunner -> this.readDatabase
-        else -> return fallback()
-    } ?: return fallback()
-    val sql = select.sql(args.size) ?: return fallback()
-    return db.nativeQueries().native(SimpleSQLiteQuery(sql, args))
+    return when (this) {
+        is RustConnectionTransactionRunner -> {
+            val sql = select.sql(args.size) ?: return fallback()
+            this.rustQueries.native(RustSqlQuery(sql, args))
+        }
+        is RoomTransactionRunner -> {
+            val sql = select.sql(args.size) ?: return fallback()
+            this.database.nativeQueries().native(SimpleSQLiteQuery(sql, args))
+        }
+        else -> fallback()
+    }
 }
 
 internal data class ProgressIdentity(

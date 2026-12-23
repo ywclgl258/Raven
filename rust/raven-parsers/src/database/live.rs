@@ -25,8 +25,12 @@ struct Live {
     connections: HashMap<i32, Arc<Mutex<Connection>>>,
 }
 
-static LIVE: LazyLock<Mutex<Live>> =
-    LazyLock::new(|| Mutex::new(Live { next: 1, connections: HashMap::new() }));
+static LIVE: LazyLock<Mutex<Live>> = LazyLock::new(|| {
+    Mutex::new(Live {
+        next: 1,
+        connections: HashMap::new(),
+    })
+});
 
 fn live() -> &'static Mutex<Live> {
     &LIVE
@@ -116,9 +120,17 @@ fn parse(kind: i32, r: &mut Reader<'_>) -> Option<Request> {
         551 | 552 => {
             let (handle, sql, params) = read_request(r)?;
             if kind == 551 {
-                Some(Request::Execute { handle, sql, params })
+                Some(Request::Execute {
+                    handle,
+                    sql,
+                    params,
+                })
             } else {
-                Some(Request::Query { handle, sql, params })
+                Some(Request::Query {
+                    handle,
+                    sql,
+                    params,
+                })
             }
         }
         553 => Some(Request::Close(r.int()?)),
@@ -190,7 +202,11 @@ fn parse(kind: i32, r: &mut Reader<'_>) -> Option<Request> {
             for _ in 0..delete_count {
                 deletes.push((r.text()?.to_owned(), r.text()?.to_owned()));
             }
-            Some(Request::PrefsApply { handle, upserts, deletes })
+            Some(Request::PrefsApply {
+                handle,
+                upserts,
+                deletes,
+            })
         }
         _ => None,
     }
@@ -200,8 +216,16 @@ fn dispatch(request: Request) -> Vec<u8> {
     match request {
         Request::Open(path) => open(&path, false),
         Request::OpenCutover(path) => open(&path, true),
-        Request::Execute { handle, sql, params } => execute(handle, &sql, &params),
-        Request::Query { handle, sql, params } => query(handle, &sql, &params),
+        Request::Execute {
+            handle,
+            sql,
+            params,
+        } => execute(handle, &sql, &params),
+        Request::Query {
+            handle,
+            sql,
+            params,
+        } => query(handle, &sql, &params),
         Request::Close(handle) => close(handle),
         Request::TakeChanges(handle) => take_changes(handle),
         Request::Snapshot { handle, path } => snapshot(handle, &path),
@@ -218,7 +242,11 @@ fn dispatch(request: Request) -> Vec<u8> {
         } => prefs_write(handle, &scope, &key, &kind, &value, updated_at),
         Request::PrefsImport { handle, entries } => prefs_import(handle, &entries),
         Request::PrefsDelete { handle, scope, key } => prefs_delete(handle, &scope, &key),
-        Request::PrefsApply { handle, upserts, deletes } => prefs_apply(handle, &upserts, &deletes),
+        Request::PrefsApply {
+            handle,
+            upserts,
+            deletes,
+        } => prefs_apply(handle, &upserts, &deletes),
     }
 }
 
@@ -265,7 +293,9 @@ fn read_request(r: &mut Reader<'_>) -> Option<(i32, String, Vec<SqlValue>)> {
     let handle = r.int()?;
     let sql = r.text()?.to_owned();
     let count = r.count()?;
-    let params = (0..count).map(|_| read_value(r)).collect::<Option<Vec<_>>>()?;
+    let params = (0..count)
+        .map(|_| read_value(r))
+        .collect::<Option<Vec<_>>>()?;
     Some((handle, sql, params))
 }
 
@@ -303,7 +333,10 @@ fn open(path: &str, takeover: bool) -> Vec<u8> {
     let mut out = Vec::new();
     let path = Path::new(path);
     if !takeover && !path.as_os_str().is_empty() && contains_room_master_table(path) {
-        fail(&mut out, "refusing to open a Room-owned database through the Rust connection layer");
+        fail(
+            &mut out,
+            "refusing to open a Room-owned database through the Rust connection layer",
+        );
         return out;
     }
     let result = if path.as_os_str().is_empty() {
@@ -313,10 +346,14 @@ fn open(path: &str, takeover: bool) -> Vec<u8> {
     };
     match result {
         Ok(connection) => {
-            let mut state = live().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut state = live()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             let handle = state.next;
             state.next = state.next.wrapping_add(1);
-            state.connections.insert(handle, Arc::new(Mutex::new(connection)));
+            state
+                .connections
+                .insert(handle, Arc::new(Mutex::new(connection)));
             put_int(&mut out, 1);
             put_int(&mut out, handle);
         }
@@ -340,7 +377,9 @@ fn execute(handle: i32, sql: &str, params: &[SqlValue]) -> Vec<u8> {
         fail(&mut out, "unknown connection");
         return out;
     };
-    let connection = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let connection = connection
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     match connection.execute(sql, params) {
         Ok(changes) => {
             put_int(&mut out, 1);
@@ -357,7 +396,9 @@ fn query(handle: i32, sql: &str, params: &[SqlValue]) -> Vec<u8> {
         fail(&mut out, "unknown connection");
         return out;
     };
-    let connection = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let connection = connection
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     match connection.query(sql, params) {
         Ok(rows) => {
             put_int(&mut out, 1);
@@ -393,7 +434,9 @@ fn take_changes(handle: i32) -> Vec<u8> {
         fail(&mut out, "unknown connection");
         return out;
     };
-    let connection = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let connection = connection
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let changes = connection.take_committed_changes();
     put_int(&mut out, 1);
     put_int(&mut out, changes.len() as i32);
@@ -409,7 +452,9 @@ fn snapshot(handle: i32, path: &str) -> Vec<u8> {
         fail(&mut out, "unknown connection");
         return out;
     };
-    let connection = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let connection = connection
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     match connection.snapshot_to(Path::new(path)) {
         Ok(()) => put_int(&mut out, 1),
         Err(error) => fail(&mut out, &error.to_string()),
@@ -423,7 +468,9 @@ fn integrity(handle: i32) -> Vec<u8> {
         fail(&mut out, "unknown connection");
         return out;
     };
-    let connection = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let connection = connection
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     match connection.integrity_check() {
         Ok(result) => {
             put_int(&mut out, 1);
@@ -440,7 +487,9 @@ fn checkpoint(handle: i32) -> Vec<u8> {
         fail(&mut out, "unknown connection");
         return out;
     };
-    let connection = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let connection = connection
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     match connection.wal_checkpoint_truncate() {
         Ok((busy, log, checkpointed)) => {
             put_int(&mut out, 1);
@@ -453,7 +502,8 @@ fn checkpoint(handle: i32) -> Vec<u8> {
     out
 }
 
-const PREFERENCE_UPSERT: &str = "INSERT INTO preference_values (scope, key, type, value, updated_at) \
+const PREFERENCE_UPSERT: &str =
+    "INSERT INTO preference_values (scope, key, type, value, updated_at) \
 VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(scope, key) DO UPDATE SET \
 type = excluded.type, value = excluded.value, updated_at = excluded.updated_at";
 
@@ -472,7 +522,10 @@ fn as_integer(value: &SqlValue) -> i64 {
 }
 
 fn valid_pref_type(kind: &str) -> bool {
-    matches!(kind, "string" | "boolean" | "int" | "float" | "long" | "stringset")
+    matches!(
+        kind,
+        "string" | "boolean" | "int" | "float" | "long" | "stringset"
+    )
 }
 
 fn prefs_read(handle: i32, scope: &str, key: Option<&str>) -> Vec<u8> {
@@ -481,7 +534,9 @@ fn prefs_read(handle: i32, scope: &str, key: Option<&str>) -> Vec<u8> {
         fail(&mut out, "unknown connection");
         return out;
     };
-    let guard = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let guard = connection
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Err(error) = guard.ensure_preference_values() {
         fail(&mut out, &error.to_string());
         return out;
@@ -518,7 +573,14 @@ fn prefs_read(handle: i32, scope: &str, key: Option<&str>) -> Vec<u8> {
     out
 }
 
-fn prefs_write(handle: i32, scope: &str, key: &str, kind: &str, value: &str, updated_at: i64) -> Vec<u8> {
+fn prefs_write(
+    handle: i32,
+    scope: &str,
+    key: &str,
+    kind: &str,
+    value: &str,
+    updated_at: i64,
+) -> Vec<u8> {
     let mut out = Vec::new();
     if scope.is_empty() || key.is_empty() || !valid_pref_type(kind) {
         fail(&mut out, "invalid preference scope/key/type");
@@ -528,7 +590,9 @@ fn prefs_write(handle: i32, scope: &str, key: &str, kind: &str, value: &str, upd
         fail(&mut out, "unknown connection");
         return out;
     };
-    let guard = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let guard = connection
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Err(error) = guard.ensure_preference_values() {
         fail(&mut out, &error.to_string());
         return out;
@@ -557,10 +621,9 @@ fn prefs_write(handle: i32, scope: &str, key: &str, kind: &str, value: &str, upd
 
 fn prefs_import(handle: i32, entries: &[PrefRow]) -> Vec<u8> {
     let mut out = Vec::new();
-    if let Some(bad) = entries
-        .iter()
-        .find(|entry| entry.scope.is_empty() || entry.key.is_empty() || !valid_pref_type(&entry.kind))
-    {
+    if let Some(bad) = entries.iter().find(|entry| {
+        entry.scope.is_empty() || entry.key.is_empty() || !valid_pref_type(&entry.kind)
+    }) {
         fail(&mut out, &format!("invalid preference entry {}", bad.key));
         return out;
     }
@@ -579,7 +642,9 @@ fn prefs_import(handle: i32, entries: &[PrefRow]) -> Vec<u8> {
         fail(&mut out, "unknown connection");
         return out;
     };
-    let mut guard = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut guard = connection
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Err(error) = guard.ensure_preference_values() {
         fail(&mut out, &error.to_string());
         return out;
@@ -630,14 +695,19 @@ fn prefs_delete(handle: i32, scope: &str, key: &str) -> Vec<u8> {
         fail(&mut out, "unknown connection");
         return out;
     };
-    let guard = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let guard = connection
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Err(error) = guard.ensure_preference_values() {
         fail(&mut out, &error.to_string());
         return out;
     }
     match guard.execute(
         "DELETE FROM preference_values WHERE scope = ?1 AND key = ?2",
-        &[SqlValue::Text(scope.to_owned()), SqlValue::Text(key.to_owned())],
+        &[
+            SqlValue::Text(scope.to_owned()),
+            SqlValue::Text(key.to_owned()),
+        ],
     ) {
         Ok(affected) => {
             put_int(&mut out, 1);
@@ -653,21 +723,29 @@ fn prefs_delete(handle: i32, scope: &str, key: &str) -> Vec<u8> {
 /// nor the caller's snapshot partially updated. Every delete must remove exactly one row.
 fn prefs_apply(handle: i32, upserts: &[PrefRow], deletes: &[(String, String)]) -> Vec<u8> {
     let mut out = Vec::new();
-    if let Some(bad) = upserts
-        .iter()
-        .find(|entry| entry.scope.is_empty() || entry.key.is_empty() || !valid_pref_type(&entry.kind))
-    {
+    if let Some(bad) = upserts.iter().find(|entry| {
+        entry.scope.is_empty() || entry.key.is_empty() || !valid_pref_type(&entry.kind)
+    }) {
         fail(&mut out, &format!("invalid preference entry {}", bad.key));
         return out;
     }
-    if let Some((scope, key)) = deletes.iter().find(|(scope, key)| scope.is_empty() || key.is_empty()) {
-        fail(&mut out, &format!("invalid preference delete {scope}:{key}"));
+    if let Some((scope, key)) = deletes
+        .iter()
+        .find(|(scope, key)| scope.is_empty() || key.is_empty())
+    {
+        fail(
+            &mut out,
+            &format!("invalid preference delete {scope}:{key}"),
+        );
         return out;
     }
     let mut seen = std::collections::HashSet::with_capacity(upserts.len() + deletes.len());
     for entry in upserts {
         if !seen.insert((entry.scope.as_str(), entry.key.as_str())) {
-            fail(&mut out, &format!("duplicate preference key {}:{}", entry.scope, entry.key));
+            fail(
+                &mut out,
+                &format!("duplicate preference key {}:{}", entry.scope, entry.key),
+            );
             return out;
         }
     }
@@ -681,7 +759,9 @@ fn prefs_apply(handle: i32, upserts: &[PrefRow], deletes: &[(String, String)]) -
         fail(&mut out, "unknown connection");
         return out;
     };
-    let mut guard = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut guard = connection
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Err(error) = guard.ensure_preference_values() {
         fail(&mut out, &error.to_string());
         return out;
@@ -766,8 +846,15 @@ mod tests {
         let file = std::fs::File::create(&path).unwrap();
         drop(file);
         let connection = Connection::open(&path).unwrap();
-        connection.execute("CREATE TABLE room_master_table (identity_hash TEXT)", &[]).unwrap();
-        connection.execute("INSERT INTO room_master_table VALUES (?1)", &[SqlValue::Text("hash".into())]).unwrap();
+        connection
+            .execute("CREATE TABLE room_master_table (identity_hash TEXT)", &[])
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO room_master_table VALUES (?1)",
+                &[SqlValue::Text("hash".into())],
+            )
+            .unwrap();
         drop(connection);
 
         let refused = call(550, &text(path.to_str().unwrap()));
@@ -786,11 +873,15 @@ mod tests {
         assert_eq!(call(553, &int(handle)).len(), 8);
         let reopened = Connection::open(&path).unwrap();
         assert_eq!(
-            reopened.query("SELECT identity_hash FROM room_master_table", &[]).unwrap(),
+            reopened
+                .query("SELECT identity_hash FROM room_master_table", &[])
+                .unwrap(),
             vec![vec![SqlValue::Text("hash".into())]],
         );
         assert_eq!(
-            reopened.query("SELECT count(*) FROM sqlite_master WHERE name = 'kv'", &[]).unwrap(),
+            reopened
+                .query("SELECT count(*) FROM sqlite_master WHERE name = 'kv'", &[])
+                .unwrap(),
             vec![vec![SqlValue::Integer(1)]],
         );
         drop(reopened);
@@ -798,7 +889,9 @@ mod tests {
         // Without the marker, a fresh path opens fine (and stays writable).
         let clean = dir.join("clean.db");
         let connection = Connection::open(&clean).unwrap();
-        connection.execute("CREATE TABLE kv (k TEXT PRIMARY KEY)", &[]).unwrap();
+        connection
+            .execute("CREATE TABLE kv (k TEXT PRIMARY KEY)", &[])
+            .unwrap();
         drop(connection);
         let accepted = call(550, &text(clean.to_str().unwrap()));
         let mut reader = Reader(&accepted);
@@ -936,7 +1029,11 @@ mod tests {
         let changes = call(554, &int(handle));
         let mut r = Reader(&changes);
         assert_eq!(r.int(), Some(1));
-        assert_eq!(r.int(), Some(1), "malformed take_changes must not drain the list");
+        assert_eq!(
+            r.int(),
+            Some(1),
+            "malformed take_changes must not drain the list"
+        );
         assert_eq!(r.text(), Some("kv"));
 
         let mut malformed_close = int(handle);
@@ -967,7 +1064,10 @@ mod tests {
             let response = call(551, &insert);
             let mut r = Reader(&response);
             if r.int() == Some(0) {
-                assert!(r.text().unwrap().contains("UNIQUE"), "expected unique constraint message");
+                assert!(
+                    r.text().unwrap().contains("UNIQUE"),
+                    "expected unique constraint message"
+                );
                 return;
             }
         }
