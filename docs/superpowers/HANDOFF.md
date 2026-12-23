@@ -8,7 +8,7 @@
 
 ## 0. 一句话状态
 
-**方案没有做完。** 十个批次里 P0、P1、P2 已完成，P3 完成了「原生读」这一块但仍在推进，P4 与 P5 均在推进（P4：连接层/JNI 550–565、34/34 表 A/B、偏好迁移与 `RustConnectionTransactionRunner`；P5：拷贝双站契约、packet 预切清零、能力表 base 62/62 + update 4/62），P6–P9 未开始，P10 未开始。
+**方案没有做完。** 十个批次里 P0、P1、P2 已完成，P3（匿名公开读 + 匿名非签名 `IMAGE`/`MEDIA` 含 `Range` 与 `limit=0` 流式传输）、P4（运行时读与 Flow 全量迁至 Rust `NativeSqliteConnection` 并在 bootstrap 后关闭 Room 连接）、P5（41 站 `base` 885/885 + `update` 6/845 + 批量 armed 契约 + op 303 原 JSON）均在推进中，P6–P9 未开始，P10 未开始。
 全局结论仍是「未验收」，不允许对外宣称「业务全部 Rust」或「Kotlin 仅 UI」。
 
 | 批次 | 状态 | 一句话说明 |
@@ -16,9 +16,9 @@
 | P0 锁定比较对象与分母 | 已完成 | 基线快照、能力表、边界扫描器就位 |
 | P1 JNI 契约、取消与可观测性 | 已完成（契约层） | V2 帧、取消、遥测、禁止旧业务模式、幂等写 |
 | P2 插件独立更新 | 已完成 | 主机能力门槛 + 引擎声明强制执行 + 真机实测 |
-| P3 Rust 实际联网 | 进行中（约完成三分之二） | 匿名公开读已由原生承担；媒体/写入/凭据类仍走 OkHttp |
-| P4 Rust 独占数据库与偏好 | 进行中 | 连接层/JNI 550–565、34/34 普通表同源 A/B、偏好迁移（`SettingsPreferenceImport`/`SqlitePreferenceDataStore`/`SwitchablePreferencesDataStore`）、`RustConnectionTransactionRunner` 与 op 565 接管已落；**app 级 cutover 接线（2026-12-23：`nativeRoom` 泛化、runner commit→`RustCommitNotifier`、`CoreDatabaseModule` 运行时探测绑定）、步骤 4 维护窗口程序（`DatabaseCutover` + `maintenanceWindow`，JVM 3 项新测）与步骤 6 回退演练（JVM 收藏/进度+旧栈继续写，1 项新测）已落；模拟器 `RavenAudit34` 与平板 API 37 均复跑通过（`RoomRustWriteComparisonAndroidTest` `OK (5 tests)`、`PlatformSqliteProbeAndroidTest` 1、`RustDeviceContractTest` 5、`RustTransportAndroidTest` 3、`CopyVersionComparisonAndroidTest` controlled/fixture/live、`SiteCatalogUpdateAndroidTest` 1、`LiveSiteTimingAndroidTest` 拷贝双站与 relamanhua、`LiveJourneyAndroidTest` 1），应用日志确认 cutover 生效，见 [acceptance/P4/20261223/emulator-evidence.md](acceptance/P4/20261223/emulator-evidence.md) 与 [acceptance/P4/20261223/tablet-evidence.md](acceptance/P4/20261223/tablet-evidence.md)**；**2026-12-23 后续**：`DatabaseCutover` 启动接线（`CoreDatabaseModule`）、设备级 cutover drill（`OK (1 test)`，`tablet-cutover-drill.txt`）已落；仍待关 Room 写入口/回调与读路径迁移；见 [acceptance/P4/20261222/connection-layer.md](acceptance/P4/20261222/connection-layer.md) §3.2–3.3、[prefs-migration.md](acceptance/P4/20261222/prefs-migration.md) |
-| P5 五组站点逐能力收口 | 进行中 | 拷贝双站桌面契约测试（23 项）与 packet 预切清零已完成，能力表 base 62/62 + `update` 4/62（链接解析）已填，余 `update` 58 行待真机签名更新包重放；其余站点未开始 |
+| P3 Rust 实际联网 | 进行中 | 匿名公开读与匿名非签名 `IMAGE`/`MEDIA`（含 `Range` 与 `limit=0` 流式消费）已由原生承担；凭据/写入/签名源/`ISOLATED` 仍走 OkHttp（见 [acceptance/P3/20261224/media-streaming.md](acceptance/P3/20261224/media-streaming.md)） |
+| P4 Rust 独占数据库与偏好 | 进行中 | 连接层/JNI 550–565、34/34 A/B、偏好迁移、`DatabaseCutover` 启动接线、`seedCutoverDatabase` 已落；**2026-12-24 全部运行时读与 Flow 迁至 `NativeSqliteConnection` 并在 bootstrap 后关闭 Room 连接**（`:core:database:nativeRegression` `ran=220 failed=0`，平板 `RoomRustWriteComparisonAndroidTest` `OK (6 tests)`、`CutoverBootstrapAndroidTest` `OK (1 test)`，见 [acceptance/P4/20261224/rust-reads-room-closed.md](acceptance/P4/20261224/rust-reads-room-closed.md)）；仅启动期 schema bootstrap/迁移仍由 Room 完成 |
+| P5 五组站点逐能力收口 | 进行中 | 全部 41 站 `base` 885/885 完成；**2026-12-24 新增 6 文件 13 项 armed 契约、op 303 原 JSON、平板 `SiteCatalogUpdateAndroidTest` 补 `hanime1` 并回放通过**；CSV 累计已填 **891/1730**（`base` 885/885 + `update` 6/845），余 839 行 `update` 与 `rust-rules` 解释器待续（见 [acceptance/P5/20261224/p5-armed-and-update.md](acceptance/P5/20261224/p5-armed-and-update.md)） |
 | P6 下载、文件与后台任务 | 未开始 | 队列、恢复、校验、清理仍在 Kotlin |
 | P7 播放、阅读、投屏与媒体服务 | 未开始 | 会话、进度、源切换仍由宿主决定 |
 | P8 全仓剩余业务清零 | 未开始 | 浏览/片库/备份/更新/后台等仍在 Kotlin |
@@ -62,8 +62,8 @@ adb devices                            # 看平板是否在线
 | 项目 | 值 |
 |---|---|
 | 分支 | `main` |
-| HEAD | `eb02b220`（校正增量交付的原生归因计数） |
-| 领先 `origin/main` | **50+ 个提交，全部未推送**（现场数量以 `git log --oneline origin/main..HEAD` 为准） |
+| HEAD | 以 `git rev-parse --short HEAD` 现场为准（含 2026-12-24 P3/P4/P5 与文档同步提交） |
+| 领先 `origin/main` | **190+ 个提交，全部未推送**（现场数量以 `git log --oneline origin/main..HEAD` 为准） |
 | 版本 | 1.1.15 / versionCode 56（`release.properties` 唯一源） |
 | 正式签名 | 未触碰，证书指纹仍为 `1F9407…52F3A` |
 
@@ -183,6 +183,11 @@ adb devices                            # 看平板是否在线
 
 2026-12-24 P5 十七后续（nhentai armed `raw_response_to_complete_result`）：新增 `sites/comic/src/test/kotlin/com/raven/app/sites/comic/NhentaiRawResponseToCompleteResultTest.kt` 6 个 armed 夹具（`setLegacyForbidden(true)`）：feed 列表（对象 envelope + 纯数组）完整 `FeedPage`、详情完整页/标签/时间、评论页（跨画廊/重复 id/空白过滤、`nextOffset`/`targets`）、`resolveApiUrl` 路线规划（分页/热门/搜索 scope+sort+过滤/日文流 `-language:chinese`）、畸形正文在 armed 下拒绝回落 Kotlin（`IllegalStateException`）。验证：`sites:comic:nativeRegression` `ran=310 skipped=0 ignored=0 failed=0`（含 6 项新测：op 366/367/389/394 执行，负例为预期 miss）；`check-site-coverage.ps1 -Fixtures -Strict` 仍 `covered=19/19 previous=35`；普通 JVM `:sites:comic:test` 中 6 项因无原生库 `skipped=6`。P5 其余未变：841 行 update、`rust-rules` 解释器、packet 预切未完成。
 
+2026-12-24 后续（P3 媒体流式 / P4 关闭 Room / P5 armed 扩展 + op 303 + 平板 update 回放）：
+- P3：`IMAGE`/`MEDIA`（含 `Range` 与 `limit=0`）接入 Rust `openV1`/`nextV1`/`closeV1` 流式交付（`NoImageRedirects`、`MediaRedirectCache.recordRedirect`、非压缩 `Content-Length` 透传）；平板 `AudioFileDownloadSourceStreamingAndroidTest` `OK (1 test)`、`RustTransportAndroidTest` `OK (3 tests)`、`publicPageOpensANativeConnection` `OK (1 test)`；见 [acceptance/P3/20261224/media-streaming.md](acceptance/P3/20261224/media-streaming.md)。
+- P4：新增 `RustTableInvalidationBus`、`RustRowMappers`（35 表 + 全投影）、`RustNativeQueries`，`LibrarySearchRepository`（FTS4）与 `ReadingSessionRepository`（op 86/87/88）全部走 `RustConnectionTransactionRunner`；`CoreDatabaseModule` 在 bootstrap 后立即 `database.close()`（日志 `Cutover: closed Room connection; Rust owns reads and writes exclusively`）。`:core:database:nativeRegression` `ran=220 failed=0`，平板 `RoomRustWriteComparisonAndroidTest` `OK (6 tests)`、`CutoverBootstrapAndroidTest` `OK (1 test)`、`RustDeviceContractTest` 独立运行 `OK (5 tests)`（串行连跑曾出现两次无报错卡顿，详见 [acceptance/P4/20261224/rust-reads-room-closed.md](acceptance/P4/20261224/rust-reads-room-closed.md)）。
+- P5：新增 6 个 armed `raw_response_to_complete_result` 测试文件（`Relamanhua`/`Wnacg`/`Jmcomic`/`Manwa2`/`Hitomi`/`Linovelib`，共 13 项）；op 303（`Manwa2Parser.parseChapters`）改为 Rust 直读原始 JSON（`:sites:comic:nativeRegression` `ran=321 failed=0`、`:sites:novel:nativeRegression` `ran=88 failed=0`）；平板 `SiteCatalogUpdateAndroidTest` 补 `hanime1` 并回放通过（`OK (1 test)`，`1.23s`），CSV 累计 **891/1730**（`base` 885/885 + `update` 6/845）；见 [acceptance/P5/20261224/p5-armed-and-update.md](acceptance/P5/20261224/p5-armed-and-update.md)。
+
 ### P10　独立验收与交付（未开始）
 
 四项结论目前全部是「未验收」：业务全部 Rust、Kotlin 仅 UI、功能与用户数据、性能收益。
@@ -232,7 +237,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 .\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
 ```
 
-当前基线数字：Rust `cargo test --locked` **368** 单测；`--all-features` **393** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3621** 处（669 个文件）、`androidTest` `@Test` **194** 处（71 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
+当前基线数字：Rust `cargo test --locked` **369** 单测；`--all-features` **396** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3639** 处（676 个文件）、`androidTest` `@Test` **196** 处（72 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
 
 ## 5. 未完成清单（建议接手顺序）
 
