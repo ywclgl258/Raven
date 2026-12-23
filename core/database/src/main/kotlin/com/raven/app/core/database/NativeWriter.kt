@@ -252,6 +252,38 @@ internal fun List<Array<out Any?>>.bindStatement(statement: SupportSQLiteProgram
     }
 }
 
+/** Flattens the bounded span into positional values for [NativeSqliteConnection.execute]. */
+internal fun List<Array<out Any?>>.bindValues(row: Int, count: Int): List<Any?> {
+    require(row in indices && count >= 0)
+    val width = this[row].size
+    val batchSize = if (count <= width) 1 else {
+        require(width > 0 && count <= 900 && count % width == 0 && count / width <= size - row)
+        count / width
+    }
+    val columns = minOf(width, count)
+    val values = ArrayList<Any?>(batchSize * columns)
+    for (index in row until row + batchSize) {
+        val rowValues = this[index]
+        require(rowValues.size == width)
+        for (column in 0 until columns) {
+            values += when (val value = rowValues[column]) {
+                null -> null
+                is String -> value
+                is Long -> value
+                is Int -> value.toLong()
+                is Boolean -> if (value) 1L else 0L
+                is Double -> value
+                is Float -> value.toDouble()
+                is ByteArray -> value
+                is Short -> value.toLong()
+                is Byte -> value.toLong()
+                else -> throw IllegalArgumentException("Unsupported SQLite binding type at slot ${values.size + 1}")
+            }
+        }
+    }
+    return values
+}
+
 internal suspend fun DatabaseTransactionRunner?.insert(change: Change, args: Array<Any?>): Long? {
     require(change == Change.SaveAnnotation || change == Change.SaveSession)
     var id: Long? = null
@@ -264,7 +296,7 @@ internal suspend fun DatabaseTransactionRunner?.writeBatch(
     rows: List<Array<out Any?>>,
     inserted: ((Long) -> Unit)? = null,
 ): Int? {
-    if (this !is RoomTransactionRunner || !RustParsers.available) return null
+    if (!RustParsers.available) return null
     if (rows.isEmpty()) return 0
     val width = rows.first().size
     require(rows.all { it.size == width })
@@ -274,24 +306,60 @@ internal suspend fun DatabaseTransactionRunner?.writeBatch(
         require(width == 3 && rows.all { it[2] == rows.first()[2] })
         if (change == Change.DownloadGroups) require(rows.all { it[1] == rows.first()[1] })
     }
-    return onWriter(bulk = false) { context ->
-        val db = database.openHelper.writableDatabase
-        val statements = mutableMapOf<String, SupportSQLiteStatement>()
-        try {
-            val writer = NativeWriter { sql, row, count ->
-                context.ensureActive()
-                val statement = statements.getOrPut(sql) { db.compileStatement(sql) }
-                rows.bindStatement(statement, row, count)
-                if (inserted == null) statement.executeUpdateDelete() else {
-                    val id = statement.executeInsert()
-                    check(id > 0) { "Insert did not return a valid row ID" }
-                    inserted(id)
-                    1
-                }
+    return when (this) {
+        is RoomTransactionRunner -> writeBatchThroughRoom(change, rows, width, inserted)
+        is RustConnectionTransactionRunner -> writeBatchThroughConnection(change, rows, width, inserted)
+        else -> null
+    }
+}
+
+private suspend fun RoomTransactionRunner.writeBatchThroughRoom(
+    change: Change,
+    rows: List<Array<out Any?>>,
+    width: Int,
+    inserted: ((Long) -> Unit)?,
+): Int? = onWriter(bulk = false) { context ->
+    val db = database.openHelper.writableDatabase
+    val statements = mutableMapOf<String, SupportSQLiteStatement>()
+    try {
+        val writer = NativeWriter { sql, row, count ->
+            context.ensureActive()
+            val statement = statements.getOrPut(sql) { db.compileStatement(sql) }
+            rows.bindStatement(statement, row, count)
+            if (inserted == null) statement.executeUpdateDelete() else {
+                val id = statement.executeInsert()
+                check(id > 0) { "Insert did not return a valid row ID" }
+                inserted(id)
+                1
             }
-            writer.run(change, width, rows.size).also { context.ensureActive() }
-        } finally {
-            statements.values.forEach { it.close() }
         }
-    }?.getOrThrow()
+        writer.run(change, width, rows.size).also { context.ensureActive() }
+    } finally {
+        statements.values.forEach { it.close() }
+    }
+}?.getOrThrow()
+
+/**
+ * P4 step 3 cutover: runs the Rust-selected mutation SQL on the Rust-owned SQLite connection
+ * ([NativeSqliteConnection.execute]) instead of Room's prepared statement, so a repository
+ * write performs zero JVM/Room write attempts.
+ */
+private suspend fun RustConnectionTransactionRunner.writeBatchThroughConnection(
+    change: Change,
+    rows: List<Array<out Any?>>,
+    width: Int,
+    inserted: ((Long) -> Unit)?,
+): Int? = invoke {
+    val writer = NativeWriter { sql, row, count ->
+        val affected = connection.execute(sql, rows.bindValues(row, count))
+        if (inserted == null) {
+            affected
+        } else {
+            val id = connection.query("SELECT last_insert_rowid()").single().single() as Long
+            check(id > 0) { "Insert did not return a valid row ID" }
+            inserted(id)
+            1
+        }
+    }
+    writer.run(change, width, rows.size)
 }

@@ -2,6 +2,7 @@ package com.raven.app.core.database
 
 import androidx.room.withTransaction
 import com.raven.app.core.common.RustParsers
+import java.util.concurrent.locks.ReentrantLock
 import kotlinx.coroutines.runBlocking
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
@@ -59,4 +60,49 @@ class RoomTransactionRunner(
                 NativeRoomTransaction(database, context, block).run(bulk)
             }, continuation)
         }
+}
+
+/**
+ * P4 step 3 cutover: a [DatabaseTransactionRunner] whose native mutations run on the Rust-owned
+ * SQLite connection ([NativeSqliteConnection], ops 550/551/552) instead of Room — repository
+ * writes through it perform zero JVM/Room write attempts. The caller must close Room's
+ * connection first: P4 forbids Room and a second SQLite stack writing the same database file.
+ *
+ * Transactions are serialized by a reentrant lock and pumped with `runBlocking` so suspended
+ * repository continuations keep the SQLite handle's thread, mirroring [RoomTransactionRunner].
+ */
+class RustConnectionTransactionRunner(
+    internal val connection: NativeSqliteConnection,
+) : DatabaseTransactionRunner {
+    private val lock = ReentrantLock()
+    private var depth = 0
+
+    override suspend fun <R> invoke(block: suspend () -> R): R = runBlocking {
+        lock.lock()
+        try {
+            if (depth > 0) {
+                depth++
+                try {
+                    block()
+                } finally {
+                    depth--
+                }
+            } else {
+                connection.execute("BEGIN IMMEDIATE")
+                depth = 1
+                try {
+                    val result = block()
+                    connection.execute("COMMIT")
+                    result
+                } catch (failure: Throwable) {
+                    connection.execute("ROLLBACK")
+                    throw failure
+                } finally {
+                    depth = 0
+                }
+            }
+        } finally {
+            lock.unlock()
+        }
+    }
 }

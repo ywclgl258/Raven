@@ -1,10 +1,19 @@
 package com.raven.app.core.database
 
 import com.raven.app.core.common.RustParsers
+import com.raven.app.core.database.dao.FavoriteDao
+import com.raven.app.core.database.entity.FavoriteEntity
+import com.raven.app.core.database.repository.FavoriteRepository
+import com.raven.app.core.model.FavoriteItem
+import com.raven.app.core.model.FavoriteKind
+import com.raven.app.core.model.SiteId
 import java.io.File
 import java.nio.file.Files
 import java.sql.Connection
 import java.sql.DriverManager
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -15,14 +24,71 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * P4 step 3 positive acceptance (`no_room_writer_after_cutover`): once the JVM/Room writer is
- * closed, the Rust connection layer is the sole writer on the database file — writes go through
- * [NativeSqliteConnection] with no JVM statement callbacks, and the row plus its FTS entry are
- * readable when the JVM side reopens the file.
+ * P4 step 3 database-file evidence.
+ *
+ * - [no_room_writer_after_cutover] is the positive acceptance: a real repository
+ *   ([FavoriteRepository]) performs its business actions through
+ *   [RustConnectionTransactionRunner] on the Rust-owned [NativeSqliteConnection], with the
+ *   JVM/Room DAO write entry points counted and rejecting — the count must stay 0 — and the
+ *   data is readable after a JVM-side reopen.
+ * - [rust_connection_writes_survive_jvm_reopen_smoke] is only a cross-driver persistence
+ *   smoke (raw op 551, bypasses repositories): it does not prove the cutover acceptance.
  */
 class CutoverDatabaseTest {
     @Test
     fun no_room_writer_after_cutover() {
+        assumeTrue(RustParsers.available)
+        val dir = Files.createTempDirectory("raven_cutover_acceptance").toFile()
+        val file = File(dir, "raven.db")
+        try {
+            // Pre-cutover: JVM/Room-side schema + FTS triggers, then the JVM writer is closed.
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { jvm ->
+                createSchema(jvm)
+                jvm.createStatement().use { statement ->
+                    checkNotNull(LibrarySearchIndex.nativeStatements(LibrarySearchIndex.Batch.INSTALL))
+                        .forEach(statement::execute)
+                }
+            }
+            val dao = CountingRejectingFavoriteDao()
+            NativeSqliteConnection.open(file.absolutePath).use { connection ->
+                val repository = FavoriteRepository(
+                    favoriteDao = dao,
+                    transactionRunner = RustConnectionTransactionRunner(connection),
+                    clock = { 5L },
+                )
+                runBlocking {
+                    repository.add(
+                        FavoriteItem(SiteId.R34V, "cutover-fav", FavoriteKind.COMIC, "Cutover Title", "", addedAt = 2),
+                    )
+                    repository.remove(SiteId.R34V, FavoriteKind.COMIC, "cutover-fav")
+                    repository.add(
+                        FavoriteItem(SiteId.R34V, "cutover-fav", FavoriteKind.COMIC, "Cutover Title", "", addedAt = 2),
+                    )
+                }
+                assertEquals("JVM/Room write entry point ran after cutover", 0, dao.writeAttempts)
+                assertTrue(connection.takeCommittedChanges().contains("favorites"))
+            }
+            // Restart: the JVM side reads back what the repository wrote through the Rust connection.
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { restarted ->
+                assertEquals(
+                    listOf(listOf("cutover-fav")),
+                    restarted.rows("SELECT target_id FROM favorites WHERE site_id = 'r34v'"),
+                )
+                assertEquals(
+                    "1",
+                    restarted.scalar(
+                        "SELECT COUNT(*) FROM library_search_fts WHERE library_search_fts MATCH 'search_text:cutover*'",
+                    ),
+                )
+                assertEquals("ok", restarted.scalar("PRAGMA integrity_check"))
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun rust_connection_writes_survive_jvm_reopen_smoke() {
         assumeTrue(RustParsers.available)
         val dir = Files.createTempDirectory("raven_cutover").toFile()
         val file = File(dir, "raven.db")
@@ -81,6 +147,44 @@ class CutoverDatabaseTest {
             }
         } finally {
             dir.deleteRecursively()
+        }
+    }
+
+    /** Counts any JVM/Room write attempt and fails loudly: after cutover there must be none. */
+    private class CountingRejectingFavoriteDao : FavoriteDao {
+        var writeAttempts = 0
+
+        override fun observeAll(): Flow<List<FavoriteEntity>> = flowOf(emptyList())
+
+        override fun observeBySite(siteId: String): Flow<List<FavoriteEntity>> = flowOf(emptyList())
+
+        override fun observeByKind(kind: FavoriteKind): Flow<List<FavoriteEntity>> = flowOf(emptyList())
+
+        override fun observeBySiteAndKind(siteId: String, kind: FavoriteKind): Flow<List<FavoriteEntity>> =
+            flowOf(emptyList())
+
+        override fun observeMediaFavorites(): Flow<List<FavoriteEntity>> = flowOf(emptyList())
+
+        override fun observeExists(siteId: String, kind: FavoriteKind, targetId: String): Flow<Boolean> =
+            flowOf(false)
+
+        override suspend fun exists(siteId: String, kind: FavoriteKind, targetId: String): Boolean = false
+
+        override suspend fun getAll(): List<FavoriteEntity> = emptyList()
+
+        override suspend fun upsert(entity: FavoriteEntity) = reject("upsert")
+
+        override suspend fun upsertAll(entities: List<FavoriteEntity>) = reject("upsertAll")
+
+        override suspend fun delete(siteId: String, kind: FavoriteKind, targetId: String) = reject("delete")
+
+        override suspend fun deleteBySite(siteId: String) = reject("deleteBySite")
+
+        override suspend fun deleteAll() = reject("deleteAll")
+
+        private fun reject(operation: String): Nothing {
+            writeAttempts++
+            error("JVM/Room write entry point ran after cutover: $operation")
         }
     }
 
