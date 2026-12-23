@@ -76,12 +76,12 @@ Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过�
    `readEntry(volume)` 回填 `GroupedEntry` 时查 `volume.contents[index]`（模型来自 322/379 的 frame 解码）。
    其他站点（`baozi`/`guazi`/`eh`/`jm`/`wnacg` 等）仍有 packet 形式，属 P5 后续批次。
 2. **能力表部分回填（2026-12-22）**：`docs/superpowers/plans/2026-12-21-raven-rust-capabilities.csv` 的
-   mangacopy/copynovel 共 124 行中已填 55 行的「预期」（其中 4 行另有真机固定 DEX 证据）：
+   mangacopy/copynovel 共 124 行中已填 57 行的「预期」（其中 4 行另有真机固定 DEX 证据）：
    - 首页与频道 base 正常/错误 × 两站（4 行）：1.1.15 固定 DEX 对照真机证据（`comparePublicHome` fixture 断言条目一致；
      live 仅 `populated`+稳定请求头 `matched`；`controlledServerMatchesBothVersions` 覆盖重定向/延迟/截断/连接重置）；
    - 连载目录与章节 / 搜索 / 图集与看图（mangacopy）与 目录 / 小说正文与章节（copynovel）base 正常（5 行）：
      填预期与桌面 armed 契约证据，实际/执行引擎/是否回退保持未测（桌面实例不等于 base DEX 设备实测）；
-   - 另 39 行（主机路由、限流、错误、评论、账号写入、链接解析、登录与验证、搜索、旧缓存、章节/正文错误）
+   - 另 43 行（主机路由、限流、错误、评论、账号写入、链接解析、登录与验证、搜索、旧缓存、章节/正文错误）
      按现有 JVM/SPI 契约测试（`CopyAppApiStrategyTest`、`NewSerialComicSitesPluginTest`、`MangacopyChapterCatalogTest`、
      `CopyShelfWriter`/`AccountWriterTest`、`CopynovelModelsTest`、`CopynovelSitePluginTest` 等）填「预期/证据/备注」，
      实际/执行引擎/是否回退保持未测。
@@ -92,11 +92,16 @@ Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过�
      linkResolver，故未证明 worker 内独立 resolver 执行。该用例未启用 `setLegacyForbidden`/`legacyCounts`，
      回退次数保持「未测」（计划第 300 行口径：回退次数填实际计数，未采集写未测）。
    - 2026-12-23 再补 1 行 base「搜索 / 错误」：`MangacopyChapterCatalogTest#searchSurfacesATypedErrorForAMalformedResponse`
-     （上游 200 非 JSON → `SiteException.Network`，不返回空列表）。
+     （仅 `/api/v3/search/comic` 返回 200 非 JSON → `SiteException.Network`，不返回空列表；断言请求命中该路径且带 `q=orbit`）。
    - 2026-12-23 再补 2 行 base「评论 / 未授权」：新增 JVM 夹具 `MangacopyChapterCatalogTest#commentWritesWithoutLoginAreRejectedBeforeAnyRequest`
      与 `CopynovelSitePluginTest#comment writes without a session token fail as unauthorized before any request`
      （`workFeatures().interactions.submit(POST)` 无会话 token → `SiteException.AuthRequired` 且 0 请求）。
-   其余 69 行仍「待采集/未测/待提供」（`update` 余 58 行、base 场景缺口 9 行）。口径（Codex 咨询结论）：
+   - 2026-12-23 再补 1 行 base「图集与看图 / 错误」（CSV 875）：`MangacopyNativePluginFlowTest#galleryDetailSurfacesATypedErrorWhenTheComicResponseIsMalformed`
+     （仅 `/api/v3/comic2/demo-work` 返回 200 非 JSON → `SiteException.Network`，不返回空图集）。
+   - 2026-12-23 再补 1 行 base「目录 / 错误」（CSV 1659）：`CopynovelSitePluginTest#directorySurfacesATypedErrorWhenTheThemeResponseIsMalformed`
+     （仅 `theme/book/count` 返回 200 非 JSON → `SiteException.Network`，不返回空目录）。
+   其余 67 行仍「待采集/未测/待提供」（`update` 余 58 行、base 场景缺口 9 行：旧缓存 5 行 = 852/858/876/1654/1660，
+   限流|正常 2 行 = 884/1680，错误|正常 2 行 = 892/1688）。口径（Codex 咨询结论）：
    base=当前内建基础包 DEX，update=签名校验后实际启用的更新包；基线行为=迁移前同输入观测。
 3. **未覆盖能力**：账号写入（`request`/`login` 流程）、评论（`CopyCommentBook` 的 362/393 以外）、链接解析、限流、
    旧缓存、封面与图片处理、媒体钩子；`relamanhua` 只覆盖了首页/列表/章节页直调；插件级流程未覆盖 `relamanhua` 与
