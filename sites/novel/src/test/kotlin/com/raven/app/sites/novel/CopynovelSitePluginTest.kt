@@ -9,6 +9,8 @@ import com.raven.app.core.model.NovelContentBlock
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.CommentAction
+import com.raven.app.core.sitespi.CommentCommand
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.RequestSessionScope
@@ -166,6 +168,24 @@ class CopynovelSitePluginTest {
             "expected RateLimited(7), got $error",
             error is SiteException.RateLimited && error.retryAfterSeconds == 7L,
         )
+    }
+
+    @Test
+    fun `comment writes without a session token fail as unauthorized before any request`() = runTest {
+        val http = RecordingHttp { req -> error("no request expected: ${req.url}") }
+        val interactions = requireNotNull(CopynovelSitePlugin(http).workFeatures().interactions)
+        val error = runCatching {
+            interactions.submit(
+                CommentCommand(
+                    url = "https://www.mangacopy.com/comic/overlord",
+                    chapter = false,
+                    action = CommentAction.POST,
+                    text = "未登录评论",
+                ),
+            )
+        }.exceptionOrNull()
+        assertTrue("expected AuthRequired, got $error", error is SiteException.AuthRequired)
+        assertTrue(http.requests.isEmpty())
     }
 
     @Test

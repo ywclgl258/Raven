@@ -2,6 +2,8 @@ package com.raven.app.sites.comic
 
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.CommentAction
+import com.raven.app.core.sitespi.CommentCommand
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.suspendRunCatching
@@ -66,6 +68,24 @@ class MangacopyChapterCatalogTest {
         assertEquals(null, page.nextOffset)
         val failed = suspendRunCatching { source.loadComments(chapter, 0) }
         assertTrue(failed.exceptionOrNull() is SiteException.ParseError)
+    }
+
+    @Test
+    fun commentWritesWithoutLoginAreRejectedBeforeAnyRequest() = runTest {
+        val http = FakeHttpClientAdapter()
+        val interactions = requireNotNull(MangacopySitePlugin(http).workFeatures().interactions)
+        val failure = suspendRunCatching {
+            interactions.submit(
+                CommentCommand(
+                    url = "https://www.mangacopy.com/comic/stable-work",
+                    chapter = false,
+                    action = CommentAction.POST,
+                    text = "未登录评论",
+                ),
+            )
+        }.exceptionOrNull()
+        assertTrue(failure is SiteException.AuthRequired)
+        assertTrue(http.recordedRequests.isEmpty())
     }
 
     @Test
