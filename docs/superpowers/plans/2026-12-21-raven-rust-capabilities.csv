@@ -873,7 +873,7 @@
 "mangacopy","SERIAL_COMIC","评论","update","未授权","待采集","待采集","未测","未测","未测","待提供",""
 "mangacopy","SERIAL_COMIC","图集与看图","base","正常","待采集","words=[2,0,1] 时按正确页序返回","未测","未测","未测","sites/comic/src/test/kotlin/com/raven/app/sites/comic/MangacopyRawResponseToCompleteResultTest.kt","桌面 armed 契约：op=302 返回 p0/p1/p2；真机逐页未核对"
 "mangacopy","SERIAL_COMIC","图集与看图","base","错误","待采集","详情响应不是 JSON 对象 → 抛 SiteException.Network（「接口未返回 JSON 对象」），不返回空图集","未测","未测","未测","MangacopyNativePluginFlowTest.kt#galleryDetailSurfacesATypedErrorWhenTheComicResponseIsMalformed","2026-12-23 JVM 夹具跑通（只对 /api/v3/comic2/demo-work 返回坏响应，并断言该请求命中）；base 真机未采"
-"mangacopy","SERIAL_COMIC","图集与看图","base","旧缓存","待采集","待采集","未测","未测","未测","待提供",""
+"mangacopy","SERIAL_COMIC","图集与看图","base","旧缓存","待采集","章节目录图页列表按 comicId:uuid 进内存 LRU+TTL（30 分钟）缓存：TTL 内重复读取不再请求 /chapter2/；forceReload=true 绕过缓存重取；超过 TTL 后失效重取","未测","未测","未测","sites/comic/src/test/kotlin/com/raven/app/sites/comic/MangacopyNativePluginFlowTest.kt#chapterImageListIsCachedWithinTheTtlAndBypassedByForceReloadOrExpiry","2026-12-23 JVM 夹具跑通（假时钟 TTL=30 分钟、forceReload、过期重取三断言）；base 真机未采"
 "mangacopy","SERIAL_COMIC","图集与看图","update","正常","待采集","待采集","未测","未测","未测","待提供",""
 "mangacopy","SERIAL_COMIC","图集与看图","update","错误","待采集","待采集","未测","未测","未测","待提供",""
 "mangacopy","SERIAL_COMIC","图集与看图","update","旧缓存","待采集","待采集","未测","未测","未测","待提供",""

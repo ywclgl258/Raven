@@ -217,4 +217,33 @@ class MangacopyNativePluginFlowTest {
         assertTrue("expected typed Network error, got $error", error is SiteException.Network)
         assertTrue(http.recordedRequests.any { it.url.contains("/api/v3/comic2/demo-work") })
     }
+
+    @Test
+    fun chapterImageListIsCachedWithinTheTtlAndBypassedByForceReloadOrExpiry() = runTest {
+        var now = 1_000L
+        val http = FakeHttpClientAdapter()
+        stubMangacopyApi(http)
+        val plugin = MangacopySitePlugin(http, InMemorySiteSessionStore()) { now }
+        val pageUrl = "https://www.mangacopy.com/comic/demo-work/chapter/ch-1#1"
+        fun chapterRequests() = http.recordedRequests.count { it.url.contains("/api/v3/comic/demo-work/chapter2/ch-1") }
+
+        val first = plugin.gallerySource.resolvePageImage(pageUrl, preferOriginal = false, forceReload = false)
+        assertTrue(first.imageUrl.isNotBlank())
+        val afterFirst = chapterRequests()
+        assertEquals(1, afterFirst)
+
+        // A second read inside the TTL is served from the chapter image cache.
+        val cached = plugin.gallerySource.resolvePageImage(pageUrl, preferOriginal = false, forceReload = false)
+        assertEquals(first.imageUrl, cached.imageUrl)
+        assertEquals(afterFirst, chapterRequests())
+
+        // forceReload bypasses the cache.
+        plugin.gallerySource.resolvePageImage(pageUrl, preferOriginal = false, forceReload = true)
+        assertEquals(afterFirst + 1, chapterRequests())
+
+        // After the 30-minute TTL the entry expires and the next read fetches again.
+        now += 30 * 60 * 1_000L + 1
+        plugin.gallerySource.resolvePageImage(pageUrl, preferOriginal = false, forceReload = false)
+        assertEquals(afterFirst + 2, chapterRequests())
+    }
 }
