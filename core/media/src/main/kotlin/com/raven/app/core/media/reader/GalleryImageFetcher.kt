@@ -6,6 +6,7 @@ import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.HostPacer
+import com.raven.app.core.network.NativePublicRead
 import com.raven.app.core.network.NoImageRedirects
 import com.raven.app.core.network.SiteErrorReporter
 import com.raven.app.core.network.SiteHttpErrorMapper
@@ -187,7 +188,11 @@ internal class GalleryImageFetcher(
                     ),
                 ),
             )
-        if (originalLocation) reqBuilder.tag(NoImageRedirects::class.java, NoImageRedirects)
+        if (originalLocation) {
+            reqBuilder.tag(NoImageRedirects::class.java, NoImageRedirects)
+        } else if (siteId.isLive) {
+            reqBuilder.tag(NativePublicRead::class.java, NativePublicRead(MAX_GALLERY_IMAGE_BYTES.toInt()))
+        }
         imageRefererForTarget(referer, parsedTarget)?.let { reqBuilder.header("Referer", it) }
 
         val plugin = siteRegistryProvider().get(siteId)

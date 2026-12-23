@@ -159,6 +159,11 @@ class MediaRedirectCache(
     internal fun interceptNetwork(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val response = chain.proceed(request)
+        recordRedirect(request, response)
+        return response
+    }
+
+    internal fun recordRedirect(request: okhttp3.Request, response: Response) {
         val originTag = request.tag(RedirectOriginTag::class.java)
         val originKey = originTag?.originUrl
         if (originKey != null && response.isSuccessful) {
@@ -171,7 +176,6 @@ class MediaRedirectCache(
                 }
             }
         }
-        return response
     }
 
     private fun resolveAccount(url: HttpUrl): SiteId? =

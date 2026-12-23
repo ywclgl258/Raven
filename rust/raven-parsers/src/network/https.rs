@@ -97,6 +97,7 @@ fn public_header(name: &str) -> bool {
             | "x-requested-with"
             | "dnt"
             | "priority"
+            | "range"
             | "sec-gpc"
     )
 }
@@ -123,7 +124,7 @@ fn parse(mut input: Reader<'_>) -> Option<Read> {
     let follow = super::flag(&mut input)?;
     let retry = super::flag(&mut input)?;
     let generation = u64::try_from(input.long()?).ok()?;
-    if connect_ms == 0 || read_ms == 0 || !(1..=32 << 20).contains(&limit) {
+    if connect_ms == 0 || read_ms == 0 || limit > (32 << 20) {
         return None;
     }
     let proxy = match input.text()? {
@@ -363,7 +364,7 @@ impl Body {
             .map_err(network_error)?;
         match chunk {
             Some(bytes) => {
-                if bytes.len() > self.limit - self.read {
+                if self.limit > 0 && bytes.len() > self.limit - self.read {
                     return Err(Failure::Limit);
                 }
                 self.read += bytes.len();
@@ -395,9 +396,10 @@ async fn open_response(client: Client, read: Read) -> Result<Opened, Failure> {
     let body = if head || redirect || matches!(code, 100..=199 | 204 | 205 | 304) {
         None
     } else {
-        if response
-            .content_length()
-            .is_some_and(|size| size > read.limit as u64)
+        if read.limit > 0
+            && response
+                .content_length()
+                .is_some_and(|size| size > read.limit as u64)
         {
             return Err(Failure::Limit);
         }
@@ -895,11 +897,12 @@ mod tests {
             "Authorization",
             "X-Key",
             "Proxy-Authorization",
-            "Range",
             "Host",
         ] {
             assert!(parse(Reader(&request(url, "GET", header))).is_none());
         }
+        // Range is permitted for anonymous IMAGE/MEDIA streaming (host guards block it on PAGE/API/PROBE).
+        assert!(parse(Reader(&request(url, "GET", "Range"))).is_some());
         // A conditional read stays anonymous and may be answered by the native transport.
         for header in ["If-None-Match", "If-Modified-Since"] {
             assert!(parse(Reader(&request(url, "GET", header))).is_some());
@@ -1095,6 +1098,62 @@ mod tests {
         let chunk = vec![9u8; DELIVERY_BLOCK * 2 + 5];
         let sizes = blocks(&chunk).map(<[u8]>::len).collect::<Vec<_>>();
         assert_eq!(vec![DELIVERY_BLOCK, DELIVERY_BLOCK, 5], sizes);
+    }
+
+    #[test]
+    fn range_header_is_accepted_and_limit_zero_streams_unbounded() {
+        let mut packet = Vec::new();
+        put_text(&mut packet, "https://example.org/video.mp4");
+        put_text(&mut packet, "GET");
+        crate::put_int(&mut packet, 1000);
+        crate::put_int(&mut packet, 1500);
+        crate::put_int(&mut packet, 0); // unbounded streaming
+        crate::put_int(&mut packet, 1);
+        crate::put_int(&mut packet, 0);
+        packet.extend(current_generation().to_be_bytes());
+        put_text(&mut packet, "");
+        crate::put_int(&mut packet, 1);
+        put_text(&mut packet, "127.0.0.1");
+        crate::put_int(&mut packet, 1);
+        put_text(&mut packet, "Range");
+        put_text(&mut packet, "bytes=0-11");
+        crate::put_int(&mut packet, 0);
+        let parsed = parse(Reader(&packet)).expect("range + limit=0 must parse");
+        assert_eq!(parsed.limit, 0);
+        assert_eq!(
+            parsed
+                .headers
+                .get("range")
+                .and_then(|value| value.to_str().ok()),
+            Some("bytes=0-11")
+        );
+
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap();
+        let worker = std::thread::spawn(move || {
+            let (mut socket, _) = server.accept().unwrap();
+            read_head(&mut socket);
+            let _ = socket.write_all(
+                b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-11/24\r\nContent-Length: 12\r\n\r\npartial-data",
+            );
+            let _ = socket.flush();
+        });
+        let read = stream_read(address, 0, false);
+        let id = spawn_stream(runtime().unwrap(), read, &[], Some(plain_client()));
+        assert!(matches!(
+            next_event(id, 2_000).unwrap(),
+            Event::Head { code: 206, .. }
+        ));
+        let mut body = Vec::new();
+        loop {
+            match next_event(id, 2_000).unwrap() {
+                Event::Chunk(bytes) => body.extend_from_slice(&bytes),
+                Event::Done => break,
+                other => panic!("unexpected event: {other:?}"),
+            }
+        }
+        assert_eq!(b"partial-data", &body[..]);
+        worker.join().unwrap();
     }
 
     #[test]

@@ -29,6 +29,7 @@ struct Plan<'a> {
     limit: i64,
     timeout: i64,
     public_read: bool,
+    allow_range: bool,
 }
 
 fn policy(mut r: Reader<'_>) -> Option<Plan<'_>> {
@@ -92,7 +93,8 @@ fn policy(mut r: Reader<'_>) -> Option<Plan<'_>> {
             && !active
             && !challenge
             && !has_body
-            && matches!(kind, "PAGE" | "API" | "PROBE"),
+            && matches!(kind, "PAGE" | "API" | "PROBE" | "IMAGE" | "MEDIA"),
+        allow_range: matches!(kind, "IMAGE" | "MEDIA"),
     })
 }
 

@@ -35,13 +35,14 @@ import okio.Source
 import okio.Timeout
 import okio.buffer
 
-/** Only the native request planner may opt a site read into this transport. */
-internal class NativePublicRead(val limit: Int)
+/** Only the native request planner or media/image adapters may opt a site read into this transport. */
+class NativePublicRead(val limit: Int)
 
 /** Runs after the site's headers and epoch scope, before the OkHttp connection interceptors. */
 internal class PublicHttpTransport(
     private val base: OkHttpClient,
     private val hasCache: Boolean,
+    private val mediaRedirectCache: MediaRedirectCache? = null,
     private val sessions: () -> SiteSessionStore,
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -50,15 +51,19 @@ internal class PublicHttpTransport(
         val policy = tag?.siteRequest
         val site = tag?.siteId
         val native = request.tag(NativePublicRead::class.java) ?: return chain.proceed(request)
+        val allowRange = policy?.kind == SiteRequestKind.IMAGE || policy?.kind == SiteRequestKind.MEDIA
         if (policy == null || site == null ||
-            !site.isLive || !RustParsers.available || !request.isPublicRead() ||
+            !site.isLive || !RustParsers.available || !request.isPublicRead(allowRange = allowRange) ||
             policy.authEpoch != null || policy.sessionScope != RequestSessionScope.SITE ||
-            policy.kind !in publicKinds || !policy.rangeHeader.isNullOrBlank() ||
+            policy.kind !in publicKinds || (!allowRange && !policy.rangeHeader.isNullOrBlank()) ||
             base.proxy != null || base.proxySelector !is SystemProxySelector || base.dns !is Ipv4FirstDns
         ) return chain.proceed(request)
+        val noImageRedirects = request.tag(NoImageRedirects::class.java) != null
+        val followRedirects = policy.followRedirects && !noImageRedirects
 
         val cacheable = hasCache && policy.kind != SiteRequestKind.PROBE &&
-            policy.allowCache && policy.allowRetry && policy.followRedirects && !request.cacheControl.noStore
+            policy.kind != SiteRequestKind.IMAGE && policy.kind != SiteRequestKind.MEDIA &&
+            policy.allowCache && policy.allowRetry && followRedirects && !request.cacheControl.noStore
         if (cacheable || request.cacheControl.onlyIfCached) return chain.proceed(request)
         val vault = sessions()
         if (vault.hasSession(site) || vault.getChallengeSession(site) != null ||
@@ -81,7 +86,7 @@ internal class PublicHttpTransport(
                 throw InterruptedIOException("HTTPS request cancelled")
             }
             // Every hop re-reads the system proxy and DNS: a redirect can change the route.
-            val packet = packet(chain, current, policy, native, deadlineNanos)
+            val packet = packet(chain, current, policy, native, followRedirects, deadlineNanos)
                 ?: return chain.proceed(current)
             val response = NativePublicHttp(base, call).open(packet, current) ?: return chain.proceed(current)
             try {
@@ -93,7 +98,14 @@ internal class PublicHttpTransport(
                 response.close()
                 throw error
             }
-            if (!policy.followRedirects || !response.isRedirect) return response
+            if (noImageRedirects && response.isRedirect) {
+                response.close()
+                throw ProtocolException("原图地址发生了额外跳转")
+            }
+            if (!followRedirects || !response.isRedirect) {
+                mediaRedirectCache?.recordRedirect(current, response)
+                return response
+            }
             val next = response.header("Location")?.let(current.url::resolve) ?: return response
             if (!next.isHttps || next.username.isNotEmpty() || next.password.isNotEmpty()) return response
             redirects++
@@ -104,7 +116,7 @@ internal class PublicHttpTransport(
             val followUp = current.newBuilder().url(next).build()
             // A cookie set by this hop or a host guard change returns the request to OkHttp.
             val guarded = try {
-                !followUp.isPublicRead() || chain.cookieJar.loadForRequest(next).isNotEmpty()
+                !followUp.isPublicRead(allowRange = allowRange) || chain.cookieJar.loadForRequest(next).isNotEmpty()
             } catch (error: Throwable) {
                 // The native stream must not outlive an exceptional exit.
                 response.close()
@@ -125,6 +137,7 @@ internal class PublicHttpTransport(
         request: Request,
         policy: SiteHttpRequest,
         native: NativePublicRead,
+        followRedirects: Boolean,
         deadlineNanos: Long?,
     ): ByteArray? {
         // The generation is fixed before the addresses are resolved: a route change during the
@@ -159,7 +172,7 @@ internal class PublicHttpTransport(
             int(chain.connectTimeoutMillis())
             int(chain.readTimeoutMillis())
             int(native.limit)
-            flag(policy.followRedirects)
+            flag(followRedirects)
             flag(policy.allowRetry)
             long(generation)
             text(endpoint)
@@ -172,14 +185,21 @@ internal class PublicHttpTransport(
     }
 
     private companion object {
-        val publicKinds = setOf(SiteRequestKind.PAGE, SiteRequestKind.API, SiteRequestKind.PROBE)
+        val publicKinds = setOf(
+            SiteRequestKind.PAGE,
+            SiteRequestKind.API,
+            SiteRequestKind.PROBE,
+            SiteRequestKind.IMAGE,
+            SiteRequestKind.MEDIA,
+        )
         const val MAX_REDIRECTS: Int = 20
     }
 }
 
-internal fun Request.isPublicRead(): Boolean =
+internal fun Request.isPublicRead(allowRange: Boolean = false): Boolean =
     (method == "GET" || method == "HEAD") && body == null && url.isHttps &&
-        url.username.isEmpty() && url.password.isEmpty() && header("Range") == null &&
+        url.username.isEmpty() && url.password.isEmpty() &&
+        (allowRange || header("Range") == null) &&
         headers.none { (name, _) -> CrossHostCredentialGuardInterceptor.isCredentialHeader(name) }
 
 private const val EVENT_PENDING: Int = 0
@@ -213,14 +233,18 @@ internal class NativePublicBody(
     private val exchange: NativePublicHttp,
     private val handle: Long,
     private val type: MediaType?,
+    private val length: Long = -1L,
 ) : ResponseBody() {
     private val stream = NativeStreamSource()
     private val buffered = stream.buffer()
 
     override fun contentType(): MediaType? = type
 
-    /** The decoded length is unknown; Rust enforces the configured limit while reading. */
-    override fun contentLength(): Long = -1L
+    /**
+     * Exposes exact byte length only when the response is uncompressed/identity (such as 200/206
+     * media streams); compressed or unknown responses keep `-1L` so readers enforce limits.
+     */
+    override fun contentLength(): Long = length
 
     override fun source(): BufferedSource = buffered
 
@@ -363,13 +387,19 @@ internal class NativePublicHttp(private val client: OkHttpClient, private val ca
         val code = ByteBuffer.wrap(event, 1, 4).int
         val headers = headers(event, 6)
         val type = headers["Content-Type"]?.toMediaTypeOrNull()
+        val encoding = headers["Content-Encoding"]?.trim()
+        val length = if (encoding.isNullOrEmpty() || encoding.equals("identity", ignoreCase = true)) {
+            headers["Content-Length"]?.trim()?.toLongOrNull()?.takeIf { it >= 0L } ?: -1L
+        } else {
+            -1L
+        }
         return Response.Builder()
             .request(request)
             .protocol(if (event[5].toInt() != 0) Protocol.HTTP_2 else Protocol.HTTP_1_1)
             .code(code)
             .message("")
             .headers(headers)
-            .body(NativePublicBody(this, handle, type))
+            .body(NativePublicBody(this, handle, type, length))
             .build()
     }
 

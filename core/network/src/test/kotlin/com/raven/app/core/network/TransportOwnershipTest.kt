@@ -14,9 +14,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Which engine owns a request today. PAGE, API and PROBE reads are handed to the native
- * transport when they are anonymous, uncached and un-ranged; IMAGE and MEDIA are still
- * OkHttp-owned and stay listed here until P5/P6/P7 migrate them.
+ * Which engine owns a request today. Anonymous, uncached PAGE, API, PROBE, IMAGE and MEDIA reads
+ * are handed to the native transport; Range is permitted on IMAGE/MEDIA only. Any credential,
+ * write, signed origin or isolated scope keeps every kind on OkHttp.
  */
 class TransportOwnershipTest {
     private val sessions = InMemorySiteSessionStore()
@@ -32,7 +32,13 @@ class TransportOwnershipTest {
     @Test
     fun transport_owner_by_request_kind() {
         // Request kinds the native transport owns today.
-        val nativeOwned = setOf(SiteRequestKind.PAGE, SiteRequestKind.API, SiteRequestKind.PROBE)
+        val nativeOwned = setOf(
+            SiteRequestKind.PAGE,
+            SiteRequestKind.API,
+            SiteRequestKind.PROBE,
+            SiteRequestKind.IMAGE,
+            SiteRequestKind.MEDIA,
+        )
         val okHttpOwned = SiteRequestKind.entries - nativeOwned
 
         for (kind in SiteRequestKind.entries) {
@@ -55,12 +61,20 @@ class TransportOwnershipTest {
             ))
         }
 
-        // Any credential, Range, write, signed source or isolated scope keeps every kind on OkHttp.
+        // Any credential, write, signed source or isolated scope keeps every kind on OkHttp.
+        // Range stays OkHttp-owned on PAGE/API/PROBE and enters native streaming on IMAGE/MEDIA.
         for (kind in SiteRequestKind.entries) {
-            val base = SiteHttpRequest("https://example.test/page", SiteId.IWARA, kind = kind, allowCache = false)
+            val base = SiteHttpRequest(
+                "https://example.test/page",
+                SiteId.IWARA,
+                kind = kind,
+                allowCache = false,
+                maxResponseBytes = 1024,
+            )
             assertEquals("signed kind=$kind", null, nativeBudget(base, signed = true))
             assertEquals("authEpoch kind=$kind", null, nativeBudget(base.copy(authEpoch = 0)))
-            assertEquals("range kind=$kind", null, nativeBudget(base.copy(rangeHeader = "bytes=0-1")))
+            val rangeExpected = if (RustParsers.available && (kind == SiteRequestKind.IMAGE || kind == SiteRequestKind.MEDIA)) 1024 else null
+            assertEquals("range kind=$kind", rangeExpected, nativeBudget(base.copy(rangeHeader = "bytes=0-1")))
             assertEquals("POST kind=$kind", null, nativeBudget(base.copy(method = SiteHttpMethod.POST)))
             assertEquals(
                 "isolated kind=$kind",

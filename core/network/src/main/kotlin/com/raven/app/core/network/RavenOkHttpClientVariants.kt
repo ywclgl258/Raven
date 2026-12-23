@@ -39,7 +39,8 @@ internal class RavenOkHttpClientVariants(
         .build()
 
     private val credentialGuard = CrossHostCredentialGuardInterceptor(siteRegistryProvider, sessionStoreProvider)
-    private val publicHttp = PublicHttpTransport(sharedBase, httpCache != null, sessionStoreProvider)
+    private val publicHttp = PublicHttpTransport(sharedBase, httpCache != null, sessions = sessionStoreProvider)
+    private val mediaPublicHttp = PublicHttpTransport(sharedBase, httpCache != null, mediaRedirectCache, sessionStoreProvider)
 
     /**
      * Outermost application interceptor on every cookie-bearing client: captures the account
@@ -87,6 +88,7 @@ internal class RavenOkHttpClientVariants(
         .cache(null)
         .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.IMAGE, siteRegistryProvider))
         .addInterceptor(SiteImageTransportUnwrapInterceptor(siteRegistryProvider))
+        .addInterceptor(publicHttp)
         .addNetworkInterceptor(SiteImageRedirectGuard)
         .addNetworkInterceptor(credentialGuard)
         .build()
@@ -107,6 +109,7 @@ internal class RavenOkHttpClientVariants(
         .addInterceptor(cookieEpochGuard)
         .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.MEDIA, siteRegistryProvider))
         .addInterceptor(mediaRedirectCache.interceptor)
+        .addInterceptor(mediaPublicHttp)
         .addNetworkInterceptor(mediaRedirectCache.networkInterceptor)
         .addNetworkInterceptor(credentialGuard)
         .build()

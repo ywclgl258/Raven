@@ -80,10 +80,11 @@ internal class NativeSiteExchange(
     }
 
     private fun publicRead(limit: Long) {
-        check(!signed && !active && !challenge && !hasRange && request.authEpoch == null)
+        val allowRange = request.kind == SiteRequestKind.IMAGE || request.kind == SiteRequestKind.MEDIA
+        check(!signed && !active && !challenge && (allowRange || !hasRange) && request.authEpoch == null)
         check(request.sessionScope == RequestSessionScope.SITE)
         check(request.method == SiteHttpMethod.GET || request.method == SiteHttpMethod.HEAD)
-        check(limit in 1..(32L shl 20))
+        check(limit in 0..(32L shl 20))
         builder.tag(NativePublicRead::class.java, NativePublicRead(limit.toInt()))
     }
 

@@ -11,6 +11,7 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
+import com.raven.app.core.network.NativePublicRead
 import com.raven.app.core.network.SiteRequestTag
 import com.raven.app.core.sitespi.MediaTransportHook
 import com.raven.app.core.sitespi.RequestSessionScope
@@ -77,6 +78,7 @@ class MediaTransportDataSourceFactory(
             siteId = siteId,
             extraHeaders = extraHeaders,
             pluginResolver = ::resolvePlugin,
+            signedOriginCheck = ::usesSignedOrigins,
         )
     }
 
@@ -91,6 +93,7 @@ class MediaTransportDataSourceFactory(
             siteId = siteId,
             extraHeaders = extraHeaders,
             pluginResolver = ::resolvePlugin,
+            signedOriginCheck = ::usesSignedOrigins,
             onCastCall = onCall,
         )
     }
@@ -154,6 +157,7 @@ class MediaTransportDataSourceFactory(
         private val siteId: SiteId?,
         private val extraHeaders: Map<String, String>,
         private val pluginResolver: (SiteId?, String, String?) -> SitePlugin?,
+        private val signedOriginCheck: (SiteId?) -> Boolean,
         private val onCastCall: ((Call) -> Unit)? = null,
     ) : DataSource {
         private var delegate: DataSource? = null
@@ -172,20 +176,12 @@ class MediaTransportDataSourceFactory(
             val descriptor = plugin?.descriptor
 
             val callFactory = Call.Factory { request ->
-                val tagged = request.newBuilder()
-                    .tag(
-                        SiteRequestTag::class.java,
-                        SiteRequestTag(
-                            siteId = resolvedSiteId,
-                            siteRequest = SiteHttpRequest(
-                                url = request.url.toString(),
-                                siteId = resolvedSiteId,
-                                kind = SiteRequestKind.MEDIA,
-                                sessionScope = if (onCastCall == null) RequestSessionScope.SITE else RequestSessionScope.ISOLATED,
-                            ),
-                        ),
-                    )
-                    .build()
+                val tagged = tagMediaRequest(
+                    request = request,
+                    resolvedSiteId = resolvedSiteId,
+                    isCast = onCastCall != null,
+                    signedOriginCheck = signedOriginCheck,
+                )
                 mediaClient.newCall(tagged).also { onCastCall?.invoke(it) }
             }
 
@@ -250,5 +246,34 @@ class MediaTransportDataSourceFactory(
     companion object {
         internal fun isCredentialHeader(name: String): Boolean =
             name.equals("Authorization", ignoreCase = true) || name.equals("Cookie", ignoreCase = true)
+
+        internal fun tagMediaRequest(
+            request: okhttp3.Request,
+            resolvedSiteId: SiteId?,
+            isCast: Boolean,
+            signedOriginCheck: (SiteId?) -> Boolean,
+        ): okhttp3.Request = request.newBuilder()
+            .tag(
+                SiteRequestTag::class.java,
+                SiteRequestTag(
+                    siteId = resolvedSiteId,
+                    siteRequest = SiteHttpRequest(
+                        url = request.url.toString(),
+                        siteId = resolvedSiteId,
+                        kind = SiteRequestKind.MEDIA,
+                        sessionScope = if (isCast) RequestSessionScope.ISOLATED else RequestSessionScope.SITE,
+                    ),
+                ),
+            )
+            .apply {
+                if (!isCast &&
+                    resolvedSiteId != null &&
+                    resolvedSiteId.isLive &&
+                    !signedOriginCheck(resolvedSiteId)
+                ) {
+                    tag(NativePublicRead::class.java, NativePublicRead(0))
+                }
+            }
+            .build()
     }
 }

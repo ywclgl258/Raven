@@ -69,8 +69,9 @@ class NativeSiteExchangeTest {
         assertEquals(null, selected(sample, signed = true))
         assertEquals(null, selected(sample.copy(authEpoch = 0)))
         assertEquals(null, selected(sample.copy(method = SiteHttpMethod.POST)))
-        assertEquals(null, selected(sample.copy(kind = SiteRequestKind.MEDIA)))
+        assertEquals(if (RustParsers.available) 321 else null, selected(sample.copy(kind = SiteRequestKind.MEDIA)))
         assertEquals(null, selected(sample.copy(rangeHeader = "bytes=0-1")))
+        assertEquals(if (RustParsers.available) 321 else null, selected(sample.copy(kind = SiteRequestKind.MEDIA, rangeHeader = "bytes=0-1")))
         assertEquals(null, selected(sample.copy(sessionScope = RequestSessionScope.ISOLATED)))
         sessions.saveCookies(SiteId.IWARA, mapOf("s" to "fixture"))
         assertEquals(null, selected(sample))
@@ -989,18 +990,29 @@ class NativeSiteExchangeTest {
                 allowCache = false,
                 allowRetry = false,
             )
-            fun caught(label: String, request: SiteHttpRequest, signed: Boolean = false, tagged: Boolean? = false) {
+            fun caught(
+                label: String,
+                request: SiteHttpRequest,
+                signed: Boolean = false,
+                tagged: Boolean? = false,
+                nativeWhenAvailable: Boolean = false,
+            ) {
                 val before = probe.oldClientHops.size
                 val snapshot = runExchange(request, sessions, probe, signed = signed)
                 assertEquals(label, 200, snapshot.code)
                 assertEquals(label, "legacy", snapshot.body)
-                assertEquals(label + " must reach OkHttp's network", before + 1, probe.oldClientHops.size)
+                val expectOkHttp = !nativeWhenAvailable || !RustParsers.available
+                assertEquals(
+                    label + if (expectOkHttp) " must reach OkHttp's network" else " must use native transport",
+                    if (expectOkHttp) before + 1 else before,
+                    probe.oldClientHops.size,
+                )
                 if (tagged != null && RustParsers.available) {
-                    assertEquals(label + " must not enter the native read", tagged, snapshot.nativeTagged)
+                    assertEquals(label + " must match native tag expectation", tagged, snapshot.nativeTagged)
                 }
             }
-            caught("image", base(SiteRequestKind.IMAGE))
-            caught("media", base(SiteRequestKind.MEDIA))
+            caught("image", base(SiteRequestKind.IMAGE), tagged = true, nativeWhenAvailable = true)
+            caught("media", base(SiteRequestKind.MEDIA), tagged = true, nativeWhenAvailable = true)
             caught("range", base().copy(rangeHeader = "bytes=0-1"))
             caught(
                 "post",
@@ -1023,6 +1035,73 @@ class NativeSiteExchangeTest {
             sessions.saveCookies(SiteId.IWARA, mapOf("s" to "fixture"))
             caught("stored-session", base(), tagged = null)
             assertEquals(10, server.requestCount)
+        }
+    }
+
+    @Test
+    fun anonymousImageAndMediaRangeStreamThroughNativeTransport() {
+        assumeTrue(RustParsers.available)
+        PacedTlsServer().use { server ->
+            val probe = exchangeProbe(sessions, followRedirects = false, blockOldClient = true)
+            val mediaRequest = SiteHttpRequest(
+                url = ControlledTls.url(server.port, "/paced"),
+                siteId = SiteId.IWARA,
+                kind = SiteRequestKind.MEDIA,
+                rangeHeader = "bytes=0-15",
+                followRedirects = false,
+                allowCookies = false,
+                allowCache = false,
+                allowRetry = false,
+                maxResponseBytes = 4096L,
+            )
+            val (call, response) = openLive(mediaRequest, probe)
+            response.use { res ->
+                assertEquals(200, res.code)
+                val first = res.body.byteStream().readExactly(10).decodeToString()
+                assertEquals("first-part", first)
+                assertFalse("server must still be waiting before second part", server.secondWritten())
+                server.release()
+                val second = res.body.byteStream().readBytes().decodeToString()
+                assertEquals("second-part", second)
+            }
+            assertTrue("server must have been released while waiting", server.releasedWhileWaiting())
+            assertTrue("server must finish cleanly", server.awaitFinished(2_000L))
+            assertFalse(call.isCanceled())
+            assertTrue("old OkHttp client must not be used", probe.oldClientHops.isEmpty())
+        }
+
+        // Direct OkHttp path mirroring MediaTransportDataSourceFactory: limit=0 unbounded + 206 Range + contentLength().
+        ControlledTls.server().use { server ->
+            server.start()
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Range", "bytes 0-11/24")
+                    .setBody("partial-data"),
+            )
+            val probe = exchangeProbe(sessions, followRedirects = false, blockOldClient = true)
+            val siteReq = SiteHttpRequest(
+                url = ControlledTls.url(server.port, "/stream.mp4"),
+                siteId = SiteId.IWARA,
+                kind = SiteRequestKind.MEDIA,
+                followRedirects = false,
+                allowCookies = false,
+                allowCache = false,
+                allowRetry = false,
+            )
+            val request = Request.Builder()
+                .url(siteReq.url)
+                .header("Range", "bytes=0-11")
+                .tag(SiteRequestTag::class.java, SiteRequestTag(SiteId.IWARA, siteReq))
+                .tag(NativePublicRead::class.java, NativePublicRead(0))
+                .build()
+            probe.client.newCall(request).execute().use { res ->
+                assertEquals(206, res.code)
+                assertEquals("bytes 0-11/24", res.header("Content-Range"))
+                assertEquals(12L, res.body.contentLength())
+                assertEquals("partial-data", res.body.string())
+            }
+            assertTrue("unbounded media range must bypass OkHttp", probe.oldClientHops.isEmpty())
         }
     }
 }

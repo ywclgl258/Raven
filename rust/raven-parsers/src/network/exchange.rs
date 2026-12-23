@@ -34,7 +34,7 @@ fn dispatch(
             env.call_method(target, name, "()V", &[]).ok()?;
         }
     }
-    if plan.public_read && !signed && !range {
+    if plan.public_read && !signed && (!range || plan.allow_range) {
         env.call_method(target, "publicRead", "(J)V", &[JValue::Long(plan.limit)])
             .ok()?;
     }
@@ -141,6 +141,7 @@ mod tests {
                     limit: 1234,
                     timeout: 456,
                     public_read: false,
+                    allow_range: false,
                 }
             );
             for i in 0..data.len() {
