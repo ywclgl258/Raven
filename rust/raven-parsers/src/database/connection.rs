@@ -26,6 +26,17 @@ const DIRTY_TABLES: &str = "raven_dirty_tables";
 /// Upper bound for rusqlite's per-connection prepared-statement cache.
 const STATEMENT_CACHE_CAPACITY: usize = 32;
 
+/// P4 step 5: Rust-owned preference store. Additive table provisioned on first preference
+/// access instead of a Room schema bump.
+const PREFERENCE_VALUES_DDL: &str = "CREATE TABLE IF NOT EXISTS preference_values (
+    scope TEXT NOT NULL,
+    key TEXT NOT NULL,
+    type TEXT NOT NULL,
+    value TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (scope, key)
+)";
+
 pub(crate) struct Connection {
     inner: RawConnection,
     committed: Mutex<Vec<String>>,
@@ -92,12 +103,18 @@ fn install_dirty_tracking(conn: &RawConnection) -> Result<(), SqliteError> {
             if existing.iter().any(|name| name == &trigger) {
                 continue;
             }
+            let literal = escape_literal(&table);
+            // `INSERT OR IGNORE` inside a trigger does not suppress a conflict when the outer
+            // statement is an UPSERT (`ON CONFLICT DO UPDATE`): SQLite inherits the outer
+            // statement's conflict resolution for trigger bodies, so a second upsert-update on
+            // the same table would fail with `UNIQUE constraint failed: raven_dirty_tables.name`.
+            // The guarded INSERT has no constraint conflict to resolve at all.
             let sql = format!(
                 "CREATE TEMP TRIGGER \"{}\" AFTER {event} ON main.\"{}\" BEGIN \
-                 INSERT OR IGNORE INTO {DIRTY_TABLES} (name) VALUES ('{}'); END",
+                 INSERT INTO {DIRTY_TABLES} (name) SELECT '{literal}' \
+                 WHERE NOT EXISTS (SELECT 1 FROM {DIRTY_TABLES} WHERE name = '{literal}'); END",
                 quote_identifier(&trigger),
                 quote_identifier(&table),
-                escape_literal(&table),
             );
             conn.execute_batch(&sql)?;
         }
@@ -241,6 +258,14 @@ impl Connection {
             }
         }
         self.publish_committed()
+    }
+
+    /// P4 step 5: ensures the Rust-owned `preference_values` table exists. Idempotent and
+    /// additive (never touches existing tables). TEMP dirty triggers are installed in the
+    /// same call, so a committed preference write publishes `["preference_values"]`.
+    pub(crate) fn ensure_preference_values(&self) -> Result<(), SqliteError> {
+        self.inner.execute_batch(PREFERENCE_VALUES_DDL)?;
+        install_dirty_tracking(&self.inner)
     }
 
     /// Conservatively marks tables that have rows but no TEMP dirty trigger. Called after a
@@ -844,6 +869,25 @@ mod tests {
         assert!(conn.query("SELECT name FROM sqlite_master WHERE type = 'table'", &[]).unwrap().is_empty());
         assert_eq!(conn.query("PRAGMA foreign_keys", &[]).unwrap(), vec![vec![int(1)]]);
         assert_eq!(conn.query("PRAGMA quick_check", &[]).unwrap(), vec![vec![text("ok")]]);
+    }
+
+    #[test]
+    fn dirty_tracking_survives_repeated_upsert_updates_in_one_transaction() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute("CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT)", &[]).unwrap();
+        conn.execute("INSERT INTO kv (k, v) VALUES (?1, ?2)", &[text("a"), text("1")]).unwrap();
+        conn.execute("INSERT INTO kv (k, v) VALUES (?1, ?2)", &[text("b"), text("1")]).unwrap();
+        conn.take_committed_changes();
+        let upsert = "INSERT INTO kv (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = excluded.v";
+        let tx = conn.transaction().unwrap();
+        tx.execute(upsert, &[text("a"), text("9")]).unwrap();
+        tx.execute(upsert, &[text("b"), text("9")]).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(conn.take_committed_changes(), vec!["kv".to_string()]);
+        assert_eq!(
+            conn.query("SELECT v FROM kv ORDER BY k", &[]).unwrap(),
+            vec![vec![text("9")], vec![text("9")]]
+        );
     }
 
     #[test]

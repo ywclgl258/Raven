@@ -81,4 +81,45 @@ CREATE TABLE preference_values (
 
 - 已做：71 键清单证据（`prefs-71-keys.tsv`）+ DataStore 全集枚举（`favorites_group_mode`、`discovery_scope`、`discovery_interest` 三键纳入迁移面）、表结构、op 面、导入语义、验收口径设计（本文档）、三键非默认值往返真机测试（`OK (5 tests)`）。
 - 已做（后续提交）：Rust op 560..562（`live.rs`）与连接层偏好读写；Kotlin `NativeSqliteConnection.readPreferences/writePreference/importPreferences`；JVM 测试覆盖六类型读回、按 key 过滤、import 原子回滚（CHECK 失败整批撤销）、scope 隔离与 upsert。
-- 未动：v21 schema 追加（或偏好独立 DB 的定案——当前 `NativeSqliteConnection` 打开的库由调用方决定，测试用内存库建表 DDL）、生产 `PreferenceStore` 接线、DataStore SHA-256 摘要与 `prefs_import_state` 写入、旧 `SettingsDataStore` 只读回退开关、真机迁移演练。
+- 未动：生产 `PreferenceStore` 调用点接线、旧 `SettingsDataStore` 只读回退开关、真机迁移演练。
+
+## 8. 2026-12-23 增量：建表定案与 SHA-256 幂等导入
+
+### 8.1 `preference_values` 建表（不 bump Room schema）
+
+定案：**不加 Room schema v21**（会连带 schema 导出 JSON、备份版本校验、`NativeSchemaMigration` step 表与多份测试基线）。改为由 Rust 连接层在**首次偏好访问**时幂等建表：
+
+- `connection.rs`：`PREFERENCE_VALUES_DDL`（`CREATE TABLE IF NOT EXISTS preference_values (scope, key, type, value, updated_at, PRIMARY KEY(scope, key))`）与 `Connection::ensure_preference_values()`（执行 DDL 后调 `install_dirty_tracking`，使新表获得 TEMP 脏表触发器）；
+- `live.rs`：op 560 `prefs.read` / 561 `prefs.write` / 562 `prefs.import` 在拿到连接锁后先调 `ensure_preference_values()` 再执行；
+- 纯新增、不改既有列（遵守「禁止破坏性重建」）；Room 校验只比对实体表，额外表被忽略；`empty_database_has_no_schema` 仍成立（`open` 本身不建表，只在偏好访问时建）。
+
+### 8.2 `SettingsPreferenceImport`（`core/database/.../datastore/SettingsPreferenceImport.kt`）
+
+- 输入：`DataStore<Preferences>`（或 `Preferences` 快照）+ `raven_settings.preferences_pb` 文件；摘要 = 文件字节 SHA-256（文件不存在时为空字节摘要）。
+- 幂等：先读 `preference_values(scope='global', key='prefs_import_state')`；值等于摘要 → 返回 `UpToDate`，不写任何行（含 state）。
+- 映射：Boolean/Int/Long/Float/String/Set<String> → `boolean/int/long/float/string/stringset`（stringset 用 `SettingsSerialization.encodeStringSet`，排序 JSON 数组）；动态键前缀 `site_language_` / `site_explore_filter_` → `scope=<site>`，键名为全名；其余 `scope='global'`。
+- 不迁：`applied_backup_restore_id`、`legacy_portable_settings`（留在 DataStore）。`Double` 值（当前无此键）**显式报错**而非静默丢弃。
+- 顺序：`importPreferences`（op 562 原子）→ 校验 ≥5 个抽样键（≤5 全量）读回 type/value 与写入一致 → 才写 `prefs_import_state` 完成标记；校验失败不写标记。
+- 同步重导是 upsert 快照，不做 delete-and-replace（旧快照中有、新快照中没有的行保持原样）。
+
+### 8.3 过程中发现并修复的真实缺陷：UPSERT 更新路径下脏表触发器报 UNIQUE
+
+- 现象：`SettingsPreferenceImportTest` 第二次导入（`theme_mode` 由 `DARK`→`LIGHT`，走 `ON CONFLICT(scope,key) DO UPDATE`）失败：`UNIQUE constraint failed: raven_dirty_tables.name`。
+- 根因（SQLite 3.49 复现 + 3.55 bundled）：触发器体内的 `INSERT OR IGNORE` 在外层语句是 UPSERT 时不会抑制冲突（AFTER UPDATE 触发器连续两次插同一 `name`），而 INSERT 触发器连续触发不会报错。普通 `UPDATE` 也不会报。
+- 修复：`install_dirty_tracking` 的触发器改为 `INSERT INTO raven_dirty_tables (name) SELECT '<table>' WHERE NOT EXISTS (SELECT 1 FROM raven_dirty_tables WHERE name = '<table>')`，无冲突可解。
+- 回归：Rust `connection::tests::dirty_tracking_survives_repeated_upsert_updates_in_one_transaction`（先 `INSERT OR IGNORE` 版会失败）；Kotlin 上即 `SettingsPreferenceImportTest#import_maps_types_and_scopes_is_idempotent_and_writes_the_marker_last` 的第二次导入。
+
+### 8.4 测试与验证（最后一次编辑后）
+
+| 检查 | 结果 |
+|---|---|
+| `cargo test --locked --all-features` | 394 单测（新增回归）+ 6 集成通过 |
+| `cargo clippy --all-targets --all-features --locked -- -D warnings` | 干净 |
+| `./gradlew.bat -I tools/plugin-bench/native-tests.init.gradle :core:database:nativeRegression --no-daemon` | `ran=200 skipped=0 ignored=0 failed=0`（198 + 新 2 项） |
+| `scripts/check-redlines.ps1` / `scripts/audit-stats.ps1 -Verify` | 通过（JVM `@Test` 3,536 / 654 文件，README/ONBOARDING 已同步） |
+
+### 8.5 仍未做（步骤 5 剩余）
+
+- 生产调用点：在 app 启动/升级路径调用 `SettingsPreferenceImport.importIfNeeded(...)`（当前类与连接层已就绪，尚无生产调用方）。
+- 读取方切换：`SettingsDataStore` 读路径切到 `preference_values`（保留旧 DataStore 只读回退开关）。
+- 真机迁移演练（重复导入、升级路径、重启后读回）。

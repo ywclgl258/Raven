@@ -404,6 +404,10 @@ fn prefs_read(handle: i32, scope: &str, key: Option<&str>) -> Vec<u8> {
         return out;
     };
     let guard = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Err(error) = guard.ensure_preference_values() {
+        fail(&mut out, &error.to_string());
+        return out;
+    }
     let rows = match key {
         Some(key) => guard.query(
             "SELECT key, type, value, updated_at FROM preference_values WHERE scope = ?1 AND key = ?2 ORDER BY key",
@@ -441,6 +445,10 @@ fn prefs_write(handle: i32, scope: &str, key: &str, kind: &str, value: &str, upd
         return out;
     };
     let guard = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Err(error) = guard.ensure_preference_values() {
+        fail(&mut out, &error.to_string());
+        return out;
+    }
     match guard.execute(
         PREFERENCE_UPSERT,
         &[
@@ -482,6 +490,10 @@ fn prefs_import(handle: i32, entries: &[PrefRow]) -> Vec<u8> {
         return out;
     };
     let mut guard = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Err(error) = guard.ensure_preference_values() {
+        fail(&mut out, &error.to_string());
+        return out;
+    }
     let result: Result<(), String> = (|| {
         let transaction = guard.transaction().map_err(|error| error.to_string())?;
         for entry in entries {
