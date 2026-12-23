@@ -73,7 +73,8 @@ class MangacopyChapterCatalogTest {
 
     @Test
     fun searchSurfacesATypedErrorForAMalformedResponse() = runTest {
-        val http = FakeHttpClientAdapter { req ->
+        val http = FakeHttpClientAdapter()
+        http.onMatch({ req -> req.url.contains("/api/v3/search/comic") }) { req ->
             SiteHttpResponse(code = 200, finalUrl = req.url, body = "not-json".toByteArray())
         }
         val plugin = MangacopySitePlugin(http)
@@ -81,7 +82,9 @@ class MangacopyChapterCatalogTest {
             plugin.searchSource.search(FeedRequest(siteId = SiteId.MANGACOPY, query = "orbit"))
         }.exceptionOrNull()
         assertTrue("expected typed Network error, got $error", error is SiteException.Network)
-        assertTrue(http.recordedRequests.isNotEmpty())
+        val searchRequests = http.recordedRequests.filter { it.url.contains("/api/v3/search/comic") }
+        assertTrue("expected a search request, got ${http.recordedRequests.map { it.url }}", searchRequests.isNotEmpty())
+        assertTrue(searchRequests.any { it.url.contains("q=orbit") })
     }
 
     @Test
