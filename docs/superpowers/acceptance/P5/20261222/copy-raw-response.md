@@ -179,11 +179,17 @@ Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过�
    （`#pixibb maps 404 401 403 429 500 and challenge to typed errors`、
    `#pixibb video and directory reject invalid targets and video fetches bypass cache`），
    并引用既有 `PagedAlbumSiteTest`、`GalleryDiscoveryTest`、`PixiBBDirectoryFallbackTest`、`NativeGalleryPagesTest`；实际/执行引擎/是否回退保持未测（base 真机未采集）。
-   其余 32 个 CSV 站点的逐能力表与 packet 预切尚未开始；`rust-rules` 解释器仍缺。
+   2026-12-23 manwa2 base 24/24 补齐（CSV 952–999 的 base 行）：新增 `sites/comic/src/test/kotlin/com/raven/app/sites/comic/Manwa2CapabilityFixturesTest.kt` 4 个 JVM 夹具
+   （`#manwa2 maps http statuses api codes and missing chapters to typed errors`、
+   `#manwa2 detail chapter and image caches honor ttl and force reload`、
+   `#manwa2 link resolver and media hook normalize and reject invalid targets`、
+   `#manwa2 host routing ignores foreign redirects and sends no auth headers`），
+   并引用既有 `Manwa2ChapterPaginationTest`、`NewSerialComicSitesPluginTest`、`ComicSitesUpgradeTest`、`WaveBBatch3BFixesTest`、`SortAndPaginationSemanticsTest`、`CatalogInteropTest`；实际/执行引擎/是否回退保持未测（base 真机未采集）。
+   其余 31 个 CSV 站点的逐能力表与 packet 预切尚未开始；`rust-rules` 解释器仍缺。
 **已覆盖**：插件级 armed 流程（`MangacopyNativePluginFlowTest`、`CopynovelNativePluginFlowTest`）——
 首页/列表分页游标/作者搜索/详情/章节图序/书籍详情/分卷分组，请求方法、路径与查询参数已断言。
-拷贝双站 base 62/62（+ `update` 4/62）、`relamanhua` base 28/28、`jmcomic` base 27/27、`wnacg` base 20/20、`hitomi` base 17/17、`nhentai` base 22/22、`xxcosplay` base 23/23 与 `pixibb` base 23/23 均按 JVM 夹具引用补齐；
-已覆盖九站剩余 `update` 共 218 行仍待真机签名更新包通道采集。
+拷贝双站 base 62/62（+ `update` 4/62）、`relamanhua` base 28/28、`jmcomic` base 27/27、`wnacg` base 20/20、`hitomi` base 17/17、`nhentai` base 22/22、`xxcosplay` base 23/23、`pixibb` base 23/23 与 `manwa2` base 24/24 均按 JVM 夹具引用补齐；
+已覆盖十站剩余 `update` 共 242 行仍待真机签名更新包通道采集。
 
 4. **真机**：平板 2026-12-22 恢复在线；P3 设备用例与 `LiveSiteTimingAndroidTest` 拷贝双站已跑（见
    [P3/20261222/device-evidence.md](../../P3/20261222/device-evidence.md)）。copynovel 小说正文已由第二轮

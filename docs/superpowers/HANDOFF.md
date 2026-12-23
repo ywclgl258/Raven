@@ -163,6 +163,8 @@ adb devices                            # 看平板是否在线
 
 2026-12-23 P5 七后续（pixibb base 能力表补齐）：新增 `sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/PixiBBCapabilityFixturesTest.kt` 2 个 JVM 夹具（404/401/403/429/500/challenge 映射、视频与目录非法目标及视频 allowCache=false），回填 CSV pixibb base 23/23（CSV 1498–1541 中 base 行）；`PixiBBCapabilityFixturesTest` 2 项全通过。累计能力表已填 226/1730；已覆盖 9 站剩余 update 218 行待真机签名更新包重放，其余 32 个 CSV 站点未开始。
 
+2026-12-23 P5 八后续（manwa2 base 能力表补齐）：新增 `sites/comic/src/test/kotlin/com/raven/app/sites/comic/Manwa2CapabilityFixturesTest.kt` 4 个 JVM 夹具（HTTP/API code 错误映射与缺章、detail/chapter/image 缓存 TTL 与 force reload、链接解析与媒体 hook 归一化/拒绝、主机路由拒绝异站重定向且无凭据头），回填 CSV manwa2 base 24/24（CSV 952–999 中 base 行）；`Manwa2CapabilityFixturesTest` 4 项全通过。累计能力表已填 250/1730；已覆盖 10 站剩余 update 242 行待真机签名更新包重放，其余 31 个 CSV 站点未开始。
+
 ### P10　独立验收与交付（未开始）
 
 四项结论目前全部是「未验收」：业务全部 Rust、Kotlin 仅 UI、功能与用户数据、性能收益。
@@ -212,7 +214,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 .\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
 ```
 
-当前基线数字：Rust `cargo test --locked` **368** 单测；`--all-features` **393** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3600** 处（663 个文件）、`androidTest` `@Test` **194** 处（71 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
+当前基线数字：Rust `cargo test --locked` **368** 单测；`--all-features` **393** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3604** 处（664 个文件）、`androidTest` `@Test` **194** 处（71 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
 
 ## 5. 未完成清单（建议接手顺序）
 

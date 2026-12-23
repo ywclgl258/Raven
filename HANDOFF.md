@@ -107,6 +107,8 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
 
 2026-12-23 P5 七后续：pixibb base 23/23 已补齐——新增 `PixiBBCapabilityFixturesTest` 2 个 JVM 夹具（错误映射/视频与目录校验），CSV 累计已填 226/1730；已覆盖 9 站剩余 update 218 行待真机签名更新包重放。
 
+2026-12-23 P5 八后续：manwa2 base 24/24 已补齐——新增 `Manwa2CapabilityFixturesTest` 4 个 JVM 夹具（错误映射/缓存 TTL/链接解析与媒体 hook/主机路由），CSV 累计已填 250/1730；已覆盖 10 站剩余 update 242 行待真机签名更新包重放。
+
 ---
 
 ## 4. 第一个小时怎么过
