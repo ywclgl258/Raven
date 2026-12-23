@@ -122,11 +122,28 @@ Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过�
      `#relamanhua maps business code 210 to challenge Forbidden and HTTP 429 to RateLimited`（新增夹具），
      以及共享 `ComicCommon.kt:30-60`/`CopyApiTransport.kt:67-68`/`CopyAppProtocol.kt:268-307` 与 `RelamanhuaLinkResolver.kt:28-30`。口径（Codex 咨询结论）：
    base=当前内建基础包 DEX，update=签名校验后实际启用的更新包；基线行为=迁移前同输入观测。
-3. **未覆盖能力**：账号写入（`request`/`login` 流程）、评论（`CopyCommentBook` 的 362/393 以外）、链接解析、限流、
-   旧缓存、封面与图片处理、媒体钩子；`relamanhua` 只覆盖了首页/列表/章节页直调；插件级流程未覆盖 `relamanhua` 与
-   `copynovel` 阅读正文（章节 TXT 解码与 301 段落过滤）。
-**已覆盖（本轮补）**：插件级 armed 流程（`MangacopyNativePluginFlowTest`、`CopynovelNativePluginFlowTest`）——
+   - 2026-12-23 补齐 relamanhua 剩余 base 13 行（CSV 897/906/907/908/913/919/920/925/926/931/932/944/945）：
+     `ComicSiteRequestCompatibilityTest#eachAccountDecoratesOnlyItsOwnPinnedHostsAndRejectsItsOldEpoch`、
+     `app/src/test/kotlin/com/raven/app/AccountWriteContractTest.kt#threeShelvesUseNativeWorkIdsAndTheirOwnPinnedHosts`、
+     `app/src/test/kotlin/com/raven/app/AccountWriteContractTest.kt#missingAccountFlagsAndMismatchedTargetsNeverOfferAChange`（扩展覆盖 relamanhua）、
+     `AccountListsContractTest#memberListsNeverFallBackToGuestOrAnotherSite`、
+     `AccountListsContractTest#delayedLoginAndLogoutCannotReplaceASharedAccount`、
+     `CopyHotRestrictedPreviewTest`、`SerialDiscoveryTest#relaLockedPreviewIsNeitherACompleteChapterNorALoginPromise`，
+     以及新增 JVM 夹具（均在 `sites/comic` 的 `NewSerialComicSitesPluginTest`）：
+     `#relamanhua login rejects blank credentials and a response without a token`、
+     `#relamanhua home refetches uncached when a cached reply is not a json object`、
+     `#relamanhua search surfaces a typed error for a malformed response`、
+     `#relamanhua caches the chapter list for five minutes and refetches after expiry`、
+     `#relamanhua caches chapter images for thirty minutes and bypasses force reload`、
+     `#relamanhua caches the resolved author slug across pages`。
+     relamanhua base 28/28 已填（`update` 28 行仍待真机签名更新包重放）；实际/执行引擎/是否回退保持未测（base 真机未采集）。
+3. **未覆盖能力**：`CopyCommentBook` 的 362/393 以外评论区写入、封面与图片处理、媒体钩子未测；
+   `relamanhua` 与 `copynovel` 阅读正文（章节 TXT 解码与 301 段落过滤）未由插件级流程覆盖；
+   其余 36 个活跃站点的逐能力表与 packet 预切尚未开始；`rust-rules` 解释器仍缺。
+**已覆盖**：插件级 armed 流程（`MangacopyNativePluginFlowTest`、`CopynovelNativePluginFlowTest`）——
 首页/列表分页游标/作者搜索/详情/章节图序/书籍详情/分卷分组，请求方法、路径与查询参数已断言。
+拷贝双站 base 62/62（+ `update` 4/62）与 `relamanhua` base 28/28 均按 JVM 夹具引用补齐；
+三站剩余 `update` 共 86 行仍待真机签名更新包通道采集。
 
 4. **真机**：平板 2026-12-22 恢复在线；P3 设备用例与 `LiveSiteTimingAndroidTest` 拷贝双站已跑（见
    [P3/20261222/device-evidence.md](../../P3/20261222/device-evidence.md)）。copynovel 小说正文已由第二轮

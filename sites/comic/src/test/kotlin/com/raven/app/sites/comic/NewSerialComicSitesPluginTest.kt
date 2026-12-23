@@ -1099,4 +1099,156 @@ class NewSerialComicSitesPluginTest {
         plugin.feedSource.loadFeed(request)
         assertEquals(2, chapterRequests())
     }
+
+    @Test
+    fun `relamanhua login rejects blank credentials and a response without a token`() = runTest {
+        val http = FakeHttpClientAdapter()
+        val store = InMemorySiteSessionStore()
+        val plugin = RelamanhuaSitePlugin(http, store)
+
+        val blank = runCatching { plugin.authProvider.loginWithCredentials("  ", "pass") }.exceptionOrNull()
+        assertTrue("blank credentials must be refused before any request, got $blank", blank is SiteException.AuthRequired)
+        assertTrue(http.recordedRequests.isEmpty())
+
+        http.onMatch({ req -> req.url.contains("/api/v3/login") && req.method == SiteHttpMethod.POST }) { req ->
+            jsonResp(req, """{"code":200,"results":{"username":"rela_user"}}""")
+        }
+        val missingToken = runCatching { plugin.authProvider.loginWithCredentials("rela_user", "pass") }.exceptionOrNull()
+        assertTrue("a login without a token must be AuthRequired, got $missingToken", missingToken is SiteException.AuthRequired)
+        assertFalse(store.hasSession(SiteId.RELAMANHUA))
+    }
+
+    @Test
+    fun `relamanhua home refetches uncached when a cached reply is not a json object`() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onMatch({ req -> req.url.contains("/api/v3/comics") }) { req ->
+            jsonResp(
+                req,
+                """{"code":200,"results":{"total":1,"offset":0,"list":[{"name":"Latest","path_word":"latest-one","cover":""}]}}""",
+            )
+        }
+        http.onMatch({ req -> req.url.contains("/api/v3/h5/discoverIndex/freeComic") && req.allowCache }) { req ->
+            SiteHttpResponse(code = 200, finalUrl = req.url, body = "cached-error".toByteArray(), fromCache = true)
+        }
+        http.onMatch({ req -> req.url.contains("/api/v3/h5/discoverIndex/freeComic") && !req.allowCache }) { req ->
+            jsonResp(
+                req,
+                """{"code":200,"results":{"banners":[{"comic":{"name":"FreshBanner","path_word":"fresh-banner","cover":""}}],"recs":{"list":[]}}}""",
+            )
+        }
+        val plugin = RelamanhuaSitePlugin(http)
+        val home = plugin.feedSource.loadHome()
+        assertEquals("fresh-banner", home.heroItems.first().id)
+        val discoverRequests = http.recordedRequests.filter { it.url.contains("/api/v3/h5/discoverIndex/freeComic") }
+        assertEquals(listOf(true, false), discoverRequests.map { it.allowCache })
+        assertEquals(1, discoverRequests.distinctBy { it.url }.size)
+    }
+
+    @Test
+    fun `relamanhua search surfaces a typed error for a malformed response`() = runTest {
+        val http = FakeHttpClientAdapter { req ->
+            SiteHttpResponse(code = 200, finalUrl = req.url, body = "not-json".toByteArray())
+        }
+        val error = runCatching {
+            RelamanhuaSitePlugin(http).searchSource.search(FeedRequest(siteId = SiteId.RELAMANHUA, query = "orbit"))
+        }.exceptionOrNull()
+        assertTrue("expected typed Network error, got $error", error is SiteException.Network)
+        val searchRequests = http.recordedRequests.filter { it.url.contains("/api/v3/search/comic") }
+        assertTrue("expected a search request, got ${http.recordedRequests.map { it.url }}", searchRequests.isNotEmpty())
+        assertTrue(searchRequests.any { it.url.contains("q=orbit") })
+    }
+
+    @Test
+    fun `relamanhua caches the chapter list for five minutes and refetches after expiry`() = runTest {
+        var now = 1_000L
+        val http = FakeHttpClientAdapter()
+        http.onMatch({ req -> req.url.contains("/api/v3/comic2/cache-work") }) { req ->
+            jsonResp(
+                req,
+                """{"code":200,"results":{"comic":{"name":"Cache","path_word":"cache-work","cover":""},"groups":{"default":{"path_word":"default"}}}}""",
+            )
+        }
+        http.onMatch({ req -> req.url.contains("/api/v3/comic/cache-work/group/default/chapters") }) { req ->
+            jsonResp(req, """{"code":200,"results":{"total":1,"offset":0,"list":[{"uuid":"c1","name":"第 1 话"}]}}""")
+        }
+        val plugin = RelamanhuaSitePlugin(http) { now }
+        fun chapterRequests() =
+            http.recordedRequests.count { it.url.contains("/api/v3/comic/cache-work/group/default/chapters") }
+        val request = FeedRequest(siteId = SiteId.RELAMANHUA, section = "chapters", category = "cache-work")
+
+        val first = plugin.feedSource.loadFeed(request)
+        assertEquals("cache-work:c1", first.items.single().id)
+        assertEquals(1, chapterRequests())
+
+        val cached = plugin.feedSource.loadFeed(request)
+        assertEquals("cache-work:c1", cached.items.single().id)
+        assertEquals(1, chapterRequests())
+
+        now += 5 * 60 * 1_000L + 1
+        plugin.feedSource.loadFeed(request)
+        assertEquals(2, chapterRequests())
+    }
+
+    @Test
+    fun `relamanhua caches chapter images for thirty minutes and bypasses force reload`() = runTest {
+        var now = 1_000L
+        val http = FakeHttpClientAdapter()
+        http.onMatch({ req -> req.url.contains("/api/v3/comic/work/chapter/ch-1") }) { req ->
+            jsonResp(
+                req,
+                """{"code":200,"results":{"chapter":{"uuid":"ch-1","contents":[{"url":"https://relaimg.example.com/0.webp"}]}}}""",
+            )
+        }
+        val plugin = RelamanhuaSitePlugin(http) { now }
+        fun chapterRequests() = http.recordedRequests.count { it.url.contains("/api/v3/comic/work/chapter/ch-1") }
+        val pageUrl = "https://www.hotmangasd.com/comic/work/chapter/ch-1#1"
+
+        val first = plugin.gallerySource.resolvePageImage(pageUrl, preferOriginal = false, forceReload = false)
+        assertEquals("https://relaimg.example.com/0.webp", first.imageUrl)
+        assertEquals(1, chapterRequests())
+
+        plugin.gallerySource.resolvePageImage(pageUrl, preferOriginal = false, forceReload = false)
+        assertEquals(1, chapterRequests())
+
+        plugin.gallerySource.resolvePageImage(pageUrl, preferOriginal = false, forceReload = true)
+        assertEquals(2, chapterRequests())
+
+        now += 30 * 60 * 1_000L + 1
+        plugin.gallerySource.resolvePageImage(pageUrl, preferOriginal = false, forceReload = false)
+        assertEquals(3, chapterRequests())
+    }
+
+    @Test
+    fun `relamanhua caches the resolved author slug across pages`() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onMatch({ req -> req.url.contains("/api/v3/search/comic") }) { req ->
+            jsonResp(
+                req,
+                """{"code":200,"results":{"total":1,"list":[
+                  {"name":"合樂之音","path_word":"heyuezhiying","author":[{"name":"伊緒直道","path_word":"yixuzhidao"}]}
+                ]}}""",
+            )
+        }
+        http.onMatch({ req -> req.url.contains("/api/v3/comics") }) { req ->
+            val offset = Regex("""offset=(\d+)""").find(req.url)?.groupValues?.get(1)?.toInt() ?: 0
+            jsonResp(
+                req,
+                """{"code":200,"results":{"total":31,"offset":$offset,"list":[{"name":"合樂之音","path_word":"heyuezhiying"}]}}""",
+            )
+        }
+        val plugin = RelamanhuaSitePlugin(http)
+        plugin.searchSource.search(
+            FeedRequest(siteId = SiteId.RELAMANHUA, query = "伊緒直道", scope = SearchScope.AUTHOR),
+        )
+        val before = http.recordedRequests.count { it.url.contains("/api/v3/search/comic") }
+        assertEquals(1, before)
+        plugin.searchSource.search(
+            FeedRequest(siteId = SiteId.RELAMANHUA, query = "伊緒直道", scope = SearchScope.AUTHOR, page = 2),
+        )
+        assertEquals(
+            "author slug lookup must be cached across pages",
+            before,
+            http.recordedRequests.count { it.url.contains("/api/v3/search/comic") },
+        )
+    }
 }

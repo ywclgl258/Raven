@@ -93,22 +93,27 @@ class AccountWriteContractTest {
     }
 
     @Test fun missingAccountFlagsAndMismatchedTargetsNeverOfferAChange() = runTest {
-        val plugin = MangacopySitePlugin(http, store)
-        val item = MediaItem(plugin.id, "series", "https://www.mangacopy.com/comic/series", MediaKind.SERIAL_COMIC, "Series")
-        store.saveBearerToken(plugin.id, "fixture", "reader")
-        CopyAppProtocol.stableDeviceIdentity(store, plugin.id)
-        val writer = requireNotNull(plugin.accountWriter)
-        for ((slug, query) in listOf(
-            "series" to """{"is_login":true}""",
-            "series" to """{"is_login":false,"collect":null}""",
-            "series" to """{"is_login":true,"collect":{}}""",
-            "other" to """{"is_login":true,"collect":null}""",
-        )) {
-            read = { url ->
-                val data = if ("/query?" in url) query else """{"comic":{"path_word":"$slug","uuid":"native"}}"""
-                """{"code":200,"results":$data}"""
+        val cases = listOf(
+            MangacopySitePlugin(http, store) to "https://www.mangacopy.com/comic/series",
+            RelamanhuaSitePlugin(http, store) to "https://m.relamanhua.org/v2h5/details/comic/series",
+        )
+        for ((plugin, url) in cases) {
+            val item = MediaItem(plugin.id, "series", url, MediaKind.SERIAL_COMIC, "Series")
+            store.saveBearerToken(plugin.id, "fixture", "reader")
+            CopyAppProtocol.stableDeviceIdentity(store, plugin.id)
+            val writer = requireNotNull(plugin.accountWriter)
+            for ((slug, query) in listOf(
+                "series" to """{"is_login":true}""",
+                "series" to """{"is_login":false,"collect":null}""",
+                "series" to """{"is_login":true,"collect":{}}""",
+                "other" to """{"is_login":true,"collect":null}""",
+            )) {
+                read = { requestUrl ->
+                    val data = if ("/query?" in requestUrl) query else """{"comic":{"path_word":"$slug","uuid":"native"}}"""
+                    """{"code":200,"results":$data}"""
+                }
+                assertTrue(runCatching { writer.open(item) { true } }.exceptionOrNull() is SiteException.ParseError)
             }
-            assertTrue(runCatching { writer.open(item) { true } }.exceptionOrNull() is SiteException.ParseError)
         }
         assertTrue(requests.all { it.method == SiteHttpMethod.GET })
     }
