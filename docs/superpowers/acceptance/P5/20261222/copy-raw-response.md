@@ -163,11 +163,17 @@ Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过�
    `#hitomi rejects invalid index versions corrupt word data and btree cycles`、
    `#hitomi validates feed page bounds and rejects malformed gallery urls and links`），
    并引用既有 `HitomiSitePluginTest`、`ComicDiscoveryTest`、`ComicSitesUpgradeTest`、`WaveABatch3AFixesTest`、`PublicComicParserParityTest`；实际/执行引擎/是否回退保持未测（base 真机未采集）。
-   其余 35 个 CSV 站点的逐能力表与 packet 预切尚未开始；`rust-rules` 解释器仍缺。
+   2026-12-23 nhentai base 22/22 补齐（CSV 662–705 的 base 行）：新增 `sites/comic/src/test/kotlin/com/raven/app/sites/comic/NhentaiCapabilityFixturesTest.kt` 4 个 JVM 夹具
+   （`#nhentai maps 404 500 malformed json and unauthorized comments to typed errors`、
+   `#nhentai detail and search response caches honor ttl and failed responses are not cached`、
+   `#nhentai cdn reload rotates at most three times and skips terminal errors`、
+   `#nhentai page bounds and link resolver reject malformed and foreign targets`），
+   并引用既有 `NhentaiSitePluginTest`、`SiteDiscussionTest`、`ComicSitesUpgradeTest`、`WaveABatch3AFixesTest`、`CatalogInteropTest`；实际/执行引擎/是否回退保持未测（base 真机未采集）。
+   其余 34 个 CSV 站点的逐能力表与 packet 预切尚未开始；`rust-rules` 解释器仍缺。
 **已覆盖**：插件级 armed 流程（`MangacopyNativePluginFlowTest`、`CopynovelNativePluginFlowTest`）——
 首页/列表分页游标/作者搜索/详情/章节图序/书籍详情/分卷分组，请求方法、路径与查询参数已断言。
-拷贝双站 base 62/62（+ `update` 4/62）、`relamanhua` base 28/28、`jmcomic` base 27/27、`wnacg` base 20/20 与 `hitomi` base 17/17 均按 JVM 夹具引用补齐；
-已覆盖六站剩余 `update` 共 150 行仍待真机签名更新包通道采集。
+拷贝双站 base 62/62（+ `update` 4/62）、`relamanhua` base 28/28、`jmcomic` base 27/27、`wnacg` base 20/20、`hitomi` base 17/17 与 `nhentai` base 22/22 均按 JVM 夹具引用补齐；
+已覆盖七站剩余 `update` 共 172 行仍待真机签名更新包通道采集。
 
 4. **真机**：平板 2026-12-22 恢复在线；P3 设备用例与 `LiveSiteTimingAndroidTest` 拷贝双站已跑（见
    [P3/20261222/device-evidence.md](../../P3/20261222/device-evidence.md)）。copynovel 小说正文已由第二轮

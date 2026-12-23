@@ -101,6 +101,8 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
 
 2026-12-23 P5 四后续：hitomi base 17/17 已补齐——新增 `HitomiCapabilityFixturesTest` 5 个 JVM 夹具（错误映射/缓存 TTL 与 forceReload/失败不缓存重试/索引损坏与 B-Tree 环/页码与地址校验及链接拒绝），CSV 累计已填 158/1730（拷贝双站 base 62/62 + update 4/62、relamanhua base 28/28、jmcomic base 27/27、wnacg base 20/20、hitomi base 17/17）；已覆盖 6 站剩余 update 150 行待真机签名更新包重放。
 
+2026-12-23 P5 五后续：nhentai base 22/22 已补齐——新增 `NhentaiCapabilityFixturesTest` 4 个 JVM 夹具（错误映射/响应缓存 TTL 与失败不缓存/CDN 轮转上限/页码与链接拒绝），CSV 累计已填 180/1730（拷贝双站 base 62/62 + update 4/62、relamanhua base 28/28、jmcomic base 27/27、wnacg base 20/20、hitomi base 17/17、nhentai base 22/22）；已覆盖 7 站剩余 update 172 行待真机签名更新包重放。
+
 ---
 
 ## 4. 第一个小时怎么过
