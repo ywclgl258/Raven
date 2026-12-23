@@ -123,6 +123,8 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
 
 2026-12-23 P5 十五后续：buondua 17/17、cosblay 17/17、coswives 17/17、coserslove 20/20、cosplaytele 22/22、galleryepic 20/20、cospie 20/20、huazidm 17/17、mxfuns 17/17、hanime1 23/23、r34v 32/32 已按既有 JVM 测试与源码引用补齐（未新增测试）；CSV 累计已填 708/1730；已覆盖 34 站剩余 update 660 行待真机签名更新包重放，其余 7 个 CSV 站点（181 行 base）未开始。
 
+2026-12-23 P5 十六后续：最后 7 站 base 已补齐——asmr100 29/29、baozimh 22/22、ehentai 29/29、exhentai 29/29、guazimanhua 20/20、hipmh 20/20、iwara 32/32；全部 41 站 base 885/885 完成，CSV 合计已填 889/1730，剩余 841 行全部为 update 来源待真机签名更新包重放。
+
 ---
 
 ## 4. 第一个小时怎么过
