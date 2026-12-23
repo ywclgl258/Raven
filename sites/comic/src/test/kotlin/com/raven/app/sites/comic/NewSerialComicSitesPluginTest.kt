@@ -600,6 +600,12 @@ class NewSerialComicSitesPluginTest {
 
         val chDetail = plugin.gallerySource.loadGalleryDetail("https://www.hotmangasd.com/comic/hot-work/chapter/rela-ch-1")
         assertEquals(listOf("https://relaimg.example.com/0.webp"), chDetail.pages.map { it.imageUrl })
+        // The chapter entry must come from the directory API, not the URL fallback entry.
+        assertEquals("rela-ch-1", chDetail.item.extra["chapterUuid"])
+        assertEquals("第1话", chDetail.item.extra["chapterName"])
+        assertTrue(
+            http.recordedRequests.any { it.url.contains("/api/v3/comic/hot-work/group/default/chapters") },
+        )
 
         (plugin.hostRouter as MirrorLeaseRouter).replaceRemoteHosts(listOf("public-mirror.example"))
         plugin.feedSource.loadFeed(FeedRequest(siteId = SiteId.RELAMANHUA, section = "latest"))

@@ -897,7 +897,7 @@
 "relamanhua","SERIAL_COMIC","主机路由","base","错误","待采集","待采集","未测","未测","未测","待提供",""
 "relamanhua","SERIAL_COMIC","主机路由","update","正常","待采集","待采集","未测","未测","未测","待提供",""
 "relamanhua","SERIAL_COMIC","主机路由","update","错误","待采集","待采集","未测","未测","未测","待提供",""
-"relamanhua","SERIAL_COMIC","连载目录与章节","base","正常","待采集","详情页按 groups/default 拉取章节列表，章节页按 uuid 取图页 URL","未测","未测","未测","NewSerialComicSitesPluginTest.kt#relamanhua loads home, list, author search, detail chapters, chapter images, login, and links","2026-12-23 JVM 夹具引用；base 真机未采集"
+"relamanhua","SERIAL_COMIC","连载目录与章节","base","正常","待采集","详情页按 groups/default 拉取章节列表（断言请求命中 group/default/chapters 且章节名取自列表「第1话」，非 URL 兜底条目），章节页按 uuid 取图页 URL","未测","未测","未测","NewSerialComicSitesPluginTest.kt#relamanhua loads home, list, author search, detail chapters, chapter images, login, and links","2026-12-23 JVM 夹具引用；base 真机未采集"
 "relamanhua","SERIAL_COMIC","连载目录与章节","base","错误","待采集","章节列表分页中途失败（第 2 页 500）抛错，不把已收集的前缀当作完整列表","未测","未测","未测","NewSerialComicSitesPluginTest.kt#mangacopy and relamanhua never cache or report a truncated chapter list","2026-12-23 JVM 夹具引用；base 真机未采集"
 "relamanhua","SERIAL_COMIC","连载目录与章节","base","旧缓存","待采集","截断章节列表不缓存：恢复后重新拉取返回完整 200 条（末章 c199）","未测","未测","未测","NewSerialComicSitesPluginTest.kt#mangacopy and relamanhua never cache or report a truncated chapter list","2026-12-23 JVM 夹具引用；base 真机未采集"
 "relamanhua","SERIAL_COMIC","连载目录与章节","update","正常","待采集","待采集","未测","未测","未测","待提供",""
