@@ -205,11 +205,12 @@ Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过�
    `#fourkup link resolver accepts site routes and rejects foreign or reserved paths`），
    并引用既有 `GallerySitesPluginsTest`、`GallerySitesUpgradesTest`、`GalleryContinuityTest`、`GalleryBatch4FixesTest`；实际/执行引擎/是否回退保持未测（base 真机未采集）。
    2026-12-23 批量补齐：linovelib base 14/14、missav base 22/22、rouvideo base 22/22、pornhub base 20/20、hohoj base 20/20、javmenu base 20/20、leakgallery base 17/17、javguru base 17/17、xasiat base 17/17 按既有 JVM 测试与源码引用回填（未新增测试文件）。
-   其余 18 个 CSV 站点的逐能力表（共 399 行 base）与 packet 预切尚未开始；`rust-rules` 解释器仍缺。
+   2026-12-23 第二批批量补齐：buondua base 17/17、cosblay base 17/17、coswives base 17/17、coserslove base 20/20、cosplaytele base 22/22、galleryepic base 20/20、cospie base 20/20、huazidm base 17/17、mxfuns base 17/17、hanime1 base 23/23、r34v base 32/32 按既有 JVM 测试与源码引用回填（未新增测试文件）。
+   其余 7 个 CSV 站点（asmr100/baozimh/ehentai/exhentai/guazimanhua/hipmh/iwara，共 181 行 base）与 packet 预切尚未开始；`rust-rules` 解释器仍缺。
 **已覆盖**：插件级 armed 流程（`MangacopyNativePluginFlowTest`、`CopynovelNativePluginFlowTest`）——
 首页/列表分页游标/作者搜索/详情/章节图序/书籍详情/分卷分组，请求方法、路径与查询参数已断言。
-拷贝双站 base 62/62（+ `update` 4/62）、`relamanhua` base 28/28、`jmcomic` base 27/27、`wnacg` base 20/20、`hitomi` base 17/17、`nhentai` base 22/22、`xxcosplay` base 23/23、`pixibb` base 23/23、`manwa2` base 24/24、`everia` base 17/17、`4khd` base 17/17、`foamgirl` base 17/17、`4kup` base 20/20、`linovelib` base 14/14、`missav` base 22/22、`rouvideo` base 22/22、`pornhub` base 20/20、`hohoj` base 20/20、`javmenu` base 20/20、`leakgallery` base 17/17、`javguru` base 17/17 与 `xasiat` base 17/17 均按 JVM 证据补齐；
-已覆盖二十三站剩余 `update` 共 482 行仍待真机签名更新包通道采集。
+拷贝双站 base 62/62（+ `update` 4/62）、`relamanhua` base 28/28、`jmcomic` base 27/27、`wnacg` base 20/20、`hitomi` base 17/17、`nhentai` base 22/22、`xxcosplay` base 23/23、`pixibb` base 23/23、`manwa2` base 24/24、`everia` base 17/17、`4khd` base 17/17、`foamgirl` base 17/17、`4kup` base 20/20、`linovelib` base 14/14、`missav` base 22/22、`rouvideo` base 22/22、`pornhub` base 20/20、`hohoj` base 20/20、`javmenu` base 20/20、`leakgallery` base 17/17、`javguru` base 17/17、`xasiat` base 17/17、`buondua` base 17/17、`cosblay` base 17/17、`coswives` base 17/17、`coserslove` base 20/20、`cosplaytele` base 22/22、`galleryepic` base 20/20、`cospie` base 20/20、`huazidm` base 17/17、`mxfuns` base 17/17、`hanime1` base 23/23 与 `r34v` base 32/32 均按 JVM 证据补齐；
+已覆盖三十四站剩余 `update` 共 660 行仍待真机签名更新包通道采集。
 
 4. **真机**：平板 2026-12-22 恢复在线；P3 设备用例与 `LiveSiteTimingAndroidTest` 拷贝双站已跑（见
    [P3/20261222/device-evidence.md](../../P3/20261222/device-evidence.md)）。copynovel 小说正文已由第二轮

@@ -177,6 +177,8 @@ adb devices                            # 看平板是否在线
 
 2026-12-23 P5 十四后续（批量补齐 base 能力表）：按既有 JVM 测试与源码引用回填 hohoj base 20/20、javmenu base 20/20、leakgallery base 17/17、javguru base 17/17、xasiat base 17/17（未新增测试文件）；累计能力表已填 490/1730；已覆盖 23 站剩余 update 482 行待真机签名更新包重放，其余 18 个 CSV 站点（共 399 行 base）未开始。
 
+2026-12-23 P5 十五后续（批量补齐 base 能力表）：按既有 JVM 测试与源码引用回填 buondua 17/17、cosblay 17/17、coswives 17/17、coserslove 20/20、cosplaytele 22/22、galleryepic 20/20、cospie 20/20、huazidm 17/17、mxfuns 17/17、hanime1 23/23、r34v 32/32（未新增测试文件）；累计能力表已填 708/1730；已覆盖 34 站剩余 update 660 行待真机签名更新包重放，其余 7 个 CSV 站点（asmr100/baozimh/ehentai/exhentai/guazimanhua/hipmh/iwara，共 181 行 base）未开始。
+
 ### P10　独立验收与交付（未开始）
 
 四项结论目前全部是「未验收」：业务全部 Rust、Kotlin 仅 UI、功能与用户数据、性能收益。
