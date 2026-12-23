@@ -475,4 +475,34 @@ class CopynovelSitePluginTest {
         assertTrue("expected typed Network error, got $error", error is SiteException.Network)
         assertTrue(http.requests.any { it.url.contains("theme/book/count") })
     }
+
+    @Test
+    fun `theme directory is cached within the ttl and refetched after expiry`() = runTest {
+        var now = 1_000L
+        val http = RecordingHttp { req ->
+            when (URI(req.url).path) {
+                "/api/v3/theme/book/count" -> jsonResp(
+                    req.url,
+                    """{"list":[{"name":"奇幻","path_word":"qihuan","count":42}],"total":1,"limit":500,"offset":0}""",
+                )
+                else -> jsonResp(req.url, """{"api":[],"version":"3.1.1"}""")
+            }
+        }
+        val plugin = CopynovelSitePlugin(http, clockMs = { now })
+        fun themeRequests() = http.requests.count { URI(it.url).path == "/api/v3/theme/book/count" }
+
+        val first = plugin.directorySource.loadDirectory("themes", page = 1)
+        assertEquals("qihuan", first.single().id)
+        assertEquals(1, themeRequests())
+
+        // Inside the TTL the cached theme list is served without another theme request.
+        val cached = plugin.directorySource.loadDirectory("themes", page = 1)
+        assertEquals("qihuan", cached.single().id)
+        assertEquals(1, themeRequests())
+
+        // After the 30-minute TTL the cache entry expires and the theme list is refetched.
+        now += 30 * 60 * 1_000L + 1
+        plugin.directorySource.loadDirectory("themes", page = 1)
+        assertEquals(2, themeRequests())
+    }
 }
