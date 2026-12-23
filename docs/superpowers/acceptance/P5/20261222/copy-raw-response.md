@@ -190,11 +190,16 @@ Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过�
    `#everia content page cache hits without refetch and force reload bypasses it`、
    `#everia rejects unsupported scope and invalid routes and keeps 404 search empty`），
    并引用既有 `GallerySitesPluginsTest`、`GallerySitesUpgradesTest`、`GalleryBatch4FixesTest`、`PhotoPageAddressTest`；实际/执行引擎/是否回退保持未测（base 真机未采集）。
-   其余 30 个 CSV 站点的逐能力表与 packet 预切尚未开始；`rust-rules` 解释器仍缺。
+   2026-12-23 4khd base 17/17 补齐（CSV 1124–1157 的 base 行）：新增 `sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/FourKhdCapabilityFixturesTest.kt` 3 个 JVM 夹具
+   （`#fourkhd maps http errors challenge and redirects to typed errors`、
+   `#fourkhd caches content pages honors force reload and forwards cache flags`、
+   `#fourkhd link resolver normalizes and rejects unsupported paths`），
+   并引用既有 `FourKhdLargeAlbumTest`、`GallerySitesPluginsTest`、`PhotoPageAddressTest`；实际/执行引擎/是否回退保持未测（base 真机未采集）。
+   其余 29 个 CSV 站点的逐能力表与 packet 预切尚未开始；`rust-rules` 解释器仍缺。
 **已覆盖**：插件级 armed 流程（`MangacopyNativePluginFlowTest`、`CopynovelNativePluginFlowTest`）——
 首页/列表分页游标/作者搜索/详情/章节图序/书籍详情/分卷分组，请求方法、路径与查询参数已断言。
-拷贝双站 base 62/62（+ `update` 4/62）、`relamanhua` base 28/28、`jmcomic` base 27/27、`wnacg` base 20/20、`hitomi` base 17/17、`nhentai` base 22/22、`xxcosplay` base 23/23、`pixibb` base 23/23、`manwa2` base 24/24 与 `everia` base 17/17 均按 JVM 夹具引用补齐；
-已覆盖十一站剩余 `update` 共 259 行仍待真机签名更新包通道采集。
+拷贝双站 base 62/62（+ `update` 4/62）、`relamanhua` base 28/28、`jmcomic` base 27/27、`wnacg` base 20/20、`hitomi` base 17/17、`nhentai` base 22/22、`xxcosplay` base 23/23、`pixibb` base 23/23、`manwa2` base 24/24、`everia` base 17/17 与 `4khd` base 17/17 均按 JVM 夹具引用补齐；
+已覆盖十二站剩余 `update` 共 276 行仍待真机签名更新包通道采集。
 
 4. **真机**：平板 2026-12-22 恢复在线；P3 设备用例与 `LiveSiteTimingAndroidTest` 拷贝双站已跑（见
    [P3/20261222/device-evidence.md](../../P3/20261222/device-evidence.md)）。copynovel 小说正文已由第二轮
