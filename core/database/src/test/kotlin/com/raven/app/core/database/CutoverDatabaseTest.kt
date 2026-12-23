@@ -88,6 +88,70 @@ class CutoverDatabaseTest {
     }
 
     @Test
+    fun rust_connection_runner_nests_rolls_back_and_returns_inserted_ids() {
+        assumeTrue(RustParsers.available)
+        val dir = Files.createTempDirectory("raven_cutover_runner").toFile()
+        val file = File(dir, "raven.db")
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { jvm ->
+                createSchema(jvm)
+                jvm.createStatement().use { statement ->
+                    checkNotNull(LibrarySearchIndex.nativeStatements(LibrarySearchIndex.Batch.INSTALL))
+                        .forEach(statement::execute)
+                }
+            }
+            NativeSqliteConnection.open(file.absolutePath).use { connection ->
+                val runner = RustConnectionTransactionRunner(connection)
+                val affected = runBlocking {
+                    runner {
+                        runner {
+                            runner.write(
+                                Change.SaveFavorite, "r34v", "COMIC", "nested", "Nested Title", "", "", 2L, "{}",
+                            )
+                        }
+                    }
+                }
+                assertEquals(1, affected)
+
+                val sessionId = runBlocking {
+                    runner.insert(
+                        Change.SaveSession,
+                        arrayOf("r34v", "m1", "Session Title", "COMIC", 5L, 100L, 2L),
+                    )
+                }
+                assertEquals(1L, sessionId)
+
+                val rollback = runBlocking {
+                    runCatching {
+                        runner {
+                            runner.write(
+                                Change.SaveFavorite, "r34v", "COMIC", "rolled-back", "Rolled Back", "", "", 3L, "{}",
+                            )
+                            error("abort before commit")
+                        }
+                    }
+                }
+                assertTrue(rollback.isFailure)
+
+                assertEquals(
+                    listOf(listOf("nested")),
+                    connection.query("SELECT target_id FROM favorites WHERE site_id = 'r34v'").map { row ->
+                        row.map { it as String? }
+                    },
+                )
+                assertEquals(
+                    listOf(listOf(1L, "m1")),
+                    connection.query("SELECT id, media_id FROM reading_sessions ORDER BY id").map { row ->
+                        row.map { if (it is Number) it.toLong() else it }
+                    },
+                )
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun rust_connection_writes_survive_jvm_reopen_smoke() {
         assumeTrue(RustParsers.available)
         val dir = Files.createTempDirectory("raven_cutover").toFile()
