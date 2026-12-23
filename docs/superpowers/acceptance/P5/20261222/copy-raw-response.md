@@ -139,11 +139,19 @@ Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过�
      relamanhua base 28/28 已填（`update` 28 行仍待真机签名更新包重放）；实际/执行引擎/是否回退保持未测（base 真机未采集）。
 3. **未覆盖能力**：`CopyCommentBook` 的 362/393 以外评论区写入、封面与图片处理、媒体钩子未测；
    `relamanhua` 与 `copynovel` 阅读正文（章节 TXT 解码与 301 段落过滤）未由插件级流程覆盖；
-   其余 36 个活跃站点的逐能力表与 packet 预切尚未开始；`rust-rules` 解释器仍缺。
+   2026-12-23 jmcomic base 27/27 补齐（CSV 780–831 的 base 行）：新增 `sites/comic/src/test/kotlin/com/raven/app/sites/comic/JmcomicCapabilityFixturesTest.kt` 6 个 JVM 夹具
+   （`#jmcomic maps rate limit not found forbidden and empty bodies to typed errors`、
+   `#jmcomic feed and search never serve stale cached responses and home degrades when popular fails`、
+   `#jmcomic album chapter list is fresh while photo chapter cache follows route key and force reload`、
+   `#jmcomic rejects malformed chapter image metadata and reports a missing album chapter`、
+   `#jmcomic comments load read-only from album pages and reject non-album or login-gated contexts`、
+   `#jmcomic link resolver rejects foreign hosts and malformed resource links`），
+   并引用既有 `WnacgAndJmcomicPluginTest`、`ComicSitesUpgradeTest`、`WaveABatch3AFixesTest`、`ComicAccessRegressionTest`、`JmcomicReadingLinkTest`、`JmcomicStripMathTest`；实际/执行引擎/是否回退保持未测（base 真机未采集）。
+   其余 35 个活跃站点的逐能力表与 packet 预切尚未开始；`rust-rules` 解释器仍缺。
 **已覆盖**：插件级 armed 流程（`MangacopyNativePluginFlowTest`、`CopynovelNativePluginFlowTest`）——
 首页/列表分页游标/作者搜索/详情/章节图序/书籍详情/分卷分组，请求方法、路径与查询参数已断言。
-拷贝双站 base 62/62（+ `update` 4/62）与 `relamanhua` base 28/28 均按 JVM 夹具引用补齐；
-三站剩余 `update` 共 86 行仍待真机签名更新包通道采集。
+拷贝双站 base 62/62（+ `update` 4/62）、`relamanhua` base 28/28 与 `jmcomic` base 27/27 均按 JVM 夹具引用补齐；
+四站剩余 `update` 共 113 行仍待真机签名更新包通道采集。
 
 4. **真机**：平板 2026-12-22 恢复在线；P3 设备用例与 `LiveSiteTimingAndroidTest` 拷贝双站已跑（见
    [P3/20261222/device-evidence.md](../../P3/20261222/device-evidence.md)）。copynovel 小说正文已由第二轮

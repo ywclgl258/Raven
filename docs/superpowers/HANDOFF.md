@@ -151,6 +151,8 @@ adb devices                            # 看平板是否在线
 
 2026-12-23 再后续（关闭 Room 种子回调与 DAO 写回落）：cutover 构建（`nativeSqliteAvailable()`）的 `RavenDatabase.build` 不再注册 `watchLaterSeedCallback`，改由 `CoreDatabaseModule` 先 `database.openHelper.writableDatabase` 完成 Room schema bootstrap，再 `openForCutover` + `seedCutoverDatabase` 在 Rust 连接上幂等安装 42 条 FTS 触发器与默认「稍后看」；`NativeWriter.writeBatch`/`writeBatchThroughConnection` 对 cutover runner 原生 writer 缺失时 fail-closed（抛错拒绝回落 Room DAO 写）。验证：JVM `core:database:nativeRegression` 新增 `cutover_seed_installs_fts_triggers_and_default_shelf_idempotently` `source=ok`；平板 `CutoverBootstrapAndroidTest` `OK (1 test)`；重装 cutover Debug/Test APK 后 `RoomRustWriteComparisonAndroidTest` `OK (5 tests)`，冷启动日志 `Cutover maintenance: SWITCHED resumed=true` + `Cutover: routing database writes through Rust connection`。剩余：读路径迁到 Rust 连接本身、关闭 Room 连接；schema 升级迁移写路径仍经 Room。
 
+2026-12-23 P5 再后续（jmcomic base 能力表补齐）：新增 `sites/comic/src/test/kotlin/com/raven/app/sites/comic/JmcomicCapabilityFixturesTest.kt` 6 个 JVM 夹具（429/404/401/空正文错误映射、feed/search 无旧缓存与 popular 降级、专辑章节不缓存与章节页 routeKey|host|chapterId LRU 缓存/forceReload/失败不缓存、章节图片元数据非法与 missingChapter、只读评论与登录门禁、链接解析拒绝异站/非法 id），回填 CSV jmcomic base 27/27（CSV 780–831 中 base 行）；`JmcomicCapabilityFixturesTest` 6 项全通过。累计能力表已填 135/1730（拷贝双站 base 62/62 + update 4/62、relamanhua base 28/28、jmcomic base 27/27），剩余 update 113 行待真机签名更新包重放；其余 35 个活跃站点未开始。
+
 ### P10　独立验收与交付（未开始）
 
 四项结论目前全部是「未验收」：业务全部 Rust、Kotlin 仅 UI、功能与用户数据、性能收益。
@@ -200,7 +202,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 .\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
 ```
 
-当前基线数字：Rust `cargo test --locked` **368** 单测；`--all-features` **393** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3571** 处（657 个文件）、`androidTest` `@Test` **193** 处（70 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
+当前基线数字：Rust `cargo test --locked` **368** 单测；`--all-features` **393** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3578** 处（658 个文件）、`androidTest` `@Test` **194** 处（71 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
 
 ## 5. 未完成清单（建议接手顺序）
 
