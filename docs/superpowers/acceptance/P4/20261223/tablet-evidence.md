@@ -64,10 +64,20 @@
 | `tablet-RustTransportAndroidTest-after.txt` | 改动后复跑 `OK (3 tests)` |
 | `tablet-cutover-drill-readpath.txt` | 读路径改为 `readDatabase` 后复跑 drill `OK (1 test)` |
 
+## 2026-12-23 后续：关闭 Room 写入口与种子回调（cutover 构建）
+
+- **Room 种子回调关闭**：`RavenDatabase.build(..., seedWithRoomCallback)` 在 cutover 构建（`nativeSqliteAvailable() == true`）不再注册 `watchLaterSeedCallback`（Room `onCreate` 回调写入口）；改由 `seedCutoverDatabase(connection)` 在 Rust 连接上执行 `Batch.INSTALL` 42 条 `CREATE TRIGGER IF NOT EXISTS` + 默认「稍后看」`INSERT OR IGNORE`（与回调同语句、同顺序，幂等，可续做中断的 bootstrap）。`CoreDatabaseModule` 在打开 Rust 连接前先用 `database.openHelper.writableDatabase` 让 Room 完成 schema bootstrap（新装建表 / 升级迁移），再 `openForCutover` + `seedCutoverDatabase`，避免两连接并发迁移。
+- **Room 写回退 fail-closed**：`NativeWriter.writeBatch` 不再对 `RustConnectionTransactionRunner` 因 `RustParsers` 不可用提前返回 `null`；`writeBatchThroughConnection` 改为非空返回，writer 缺失直接抛错拒绝回落 Room DAO 写（`Rust writer unavailable after cutover; refusing Room fallback`）。
+- **验证**：
+  - JVM host 套件 `:core:database:nativeRegression`：`CutoverDatabaseTest#cutover_seed_installs_fts_triggers_and_default_shelf_idempotently` `source=ok`（`count=2`，其余 CutoverDatabaseTest 用例保持 `source=ok`）。
+  - 平板设备测试 `CutoverBootstrapAndroidTest#freshSchema_rustBootstrap_installsShelfAndFtsTriggersIdempotently` `OK (1 test)`（新库 Room 建 schema、无回调写入 → Rust bootstrap 重复两次 → `watch-later` 1 行、`library_search_sync_*` 触发器 42 条、`integrity_check=ok`）。
+  - 平板重装 cutover Debug/Test APK 后 `RoomRustWriteComparisonAndroidTest` `OK (5 tests)`；冷启动应用日志：`CoreDatabaseModule: Cutover maintenance: SWITCHED resumed=true`、`CoreDatabaseModule: Cutover: routing database writes through Rust connection`、`RavenApplication: Preference import: UpToDate; using Rust preference store`。
+- **仍未做**：Room 连接仍为读路径打开（`NativeQueries` `@RawQuery` SELECT 经 `readDatabase` 的 Room 连接执行）；schema 升级迁移仍由 Room 连接执行；读本身尚未迁到 Rust 连接。
+
 ## 未覆盖
 
 - `CopyVersionComparisonAndroidTest#splitRoutingAndCovers`：需要系统 HTTP 代理开启 `ravenVerifyCopyDirect` 开关及用户手动配置，未改动用户设置，故未跑。
-- Room 写入口/回调关闭与 Room 连接关闭仍未做（读路径现已经 `readDatabase` 走 Room `NativeQueries` 原生 SELECT；尚未把读本身迁到 Rust 连接，Room 仍须保持打开）。
+- Room 种子回调与 DAO 写回落已关闭（上述）；Room 连接关闭与读本身迁到 Rust 连接仍未做（读路径现经 `readDatabase` 走 Room `NativeQueries` 原生 SELECT，Room 仍须保持打开）。
 - `LiveJourneyAndroidTest` 搜索→详情→阅读链路在 411x866 手机视口下搜索 `unresolved`（平板 1880x3008 视口曾通过 `cards-9`，此次 668x1070 视口搜索仅状态核对未断言）。
 - P5 更新源 58 行 `update` 真机签名更新包重放仍在进行中。
 

@@ -29,7 +29,15 @@ import org.koin.dsl.module
 val coreDatabaseModule: Module = module {
     includes(databaseRepositoriesModule)
 
-    single<RavenDatabase> { RavenDatabase.build(androidContext()) }
+    single<RavenDatabase> {
+        // Cutover builds seed the default shelf and FTS triggers on the Rust connection
+        // (seedCutoverDatabase) instead of through the Room callback write entry.
+        RavenDatabase.build(
+            androidContext(),
+            RavenDatabase.DATABASE_NAME,
+            seedWithRoomCallback = !nativeSqliteAvailable(),
+        )
+    }
 
     // P4 app-level cutover: when the native library was built with the `sqlite` feature,
     // route all repository writes through the Rust-owned SQLite connection. Room stays open
@@ -37,9 +45,7 @@ val coreDatabaseModule: Module = module {
     // [RustCommitNotifier] so DAO @RawQuery flows stay consistent.
     single<DatabaseTransactionRunner> {
         val database = get<RavenDatabase>()
-        val nativeSqlite = RustParsers.load() &&
-            runCatching { NativeSqliteConnection.openInMemory().use { true } }.getOrDefault(false)
-        if (nativeSqlite) {
+        if (nativeSqliteAvailable()) {
             val databaseFile = androidContext().getDatabasePath(RavenDatabase.DATABASE_NAME)
             if (databaseFile.exists()) {
                 // P4 step 4 maintenance window: the process is still before Koin/DB writers start,
@@ -50,8 +56,12 @@ val coreDatabaseModule: Module = module {
                     "Cutover maintenance: ${outcome.phase} resumed=${outcome.resumed}",
                 )
             }
+            // Room owns schema bootstrap (fresh DDL or pending migrations); open it before
+            // the Rust connection writes to the file so the two never migrate concurrently.
+            database.openHelper.writableDatabase
             RavenLog.i("CoreDatabaseModule", "Cutover: routing database writes through Rust connection")
             val connection = NativeSqliteConnection.openForCutover(databaseFile.absolutePath)
+            seedCutoverDatabase(connection)
             val notifier = RustCommitNotifier(database)
             RustConnectionTransactionRunner(connection, notifier::notifyCommitted, readDatabase = database)
         } else {
@@ -123,3 +133,8 @@ val coreDatabaseModule: Module = module {
         )
     }
 }
+
+/** Detects the `sqlite` Rust feature without assuming the host JNI library exists. */
+private fun nativeSqliteAvailable(): Boolean =
+    RustParsers.load() &&
+        runCatching { NativeSqliteConnection.openInMemory().use { true } }.getOrDefault(false)

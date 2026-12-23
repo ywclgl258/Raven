@@ -149,6 +149,8 @@ adb devices                            # 看平板是否在线
 
 2026-12-23 后续（读路径第一步）：`RustConnectionTransactionRunner` 新增 `readDatabase: RavenDatabase?`，`CoreDatabaseModule` 注入 `readDatabase = database`；`NativeQueries.read()` 对 `RustConnectionTransactionRunner` 改用 `readDatabase.nativeQueries().native(SimpleSQLiteQuery(sql, args))`（Rust 生成的 SELECT 经 Room 连接执行），不再回落 DAO。平板复跑 `RoomRustWriteComparisonAndroidTest` `OK (5 tests)`（`tablet-cutover-drill-readpath.txt`），`core:database:nativeRegression` `ran=218 skipped=0 failed=0`；见 [acceptance/P4/20261223/tablet-evidence.md](acceptance/P4/20261223/tablet-evidence.md)。仍需关闭 Room 写入口/回调与 Room 连接、把读本身迁到 Rust 连接。
 
+2026-12-23 再后续（关闭 Room 种子回调与 DAO 写回落）：cutover 构建（`nativeSqliteAvailable()`）的 `RavenDatabase.build` 不再注册 `watchLaterSeedCallback`，改由 `CoreDatabaseModule` 先 `database.openHelper.writableDatabase` 完成 Room schema bootstrap，再 `openForCutover` + `seedCutoverDatabase` 在 Rust 连接上幂等安装 42 条 FTS 触发器与默认「稍后看」；`NativeWriter.writeBatch`/`writeBatchThroughConnection` 对 cutover runner 原生 writer 缺失时 fail-closed（抛错拒绝回落 Room DAO 写）。验证：JVM `core:database:nativeRegression` 新增 `cutover_seed_installs_fts_triggers_and_default_shelf_idempotently` `source=ok`；平板 `CutoverBootstrapAndroidTest` `OK (1 test)`；重装 cutover Debug/Test APK 后 `RoomRustWriteComparisonAndroidTest` `OK (5 tests)`，冷启动日志 `Cutover maintenance: SWITCHED resumed=true` + `Cutover: routing database writes through Rust connection`。剩余：读路径迁到 Rust 连接本身、关闭 Room 连接；schema 升级迁移写路径仍经 Room。
+
 ### P10　独立验收与交付（未开始）
 
 四项结论目前全部是「未验收」：业务全部 Rust、Kotlin 仅 UI、功能与用户数据、性能收益。

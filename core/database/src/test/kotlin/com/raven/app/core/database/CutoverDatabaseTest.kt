@@ -6,6 +6,7 @@ import com.raven.app.core.database.entity.FavoriteEntity
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
+import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteId
 import java.io.File
 import java.nio.file.Files
@@ -100,6 +101,35 @@ class CutoverDatabaseTest {
                     "74047ca8c105f67faf8f8bac9b4f65da",
                     restarted.scalar("SELECT identity_hash FROM room_master_table WHERE id = 42"),
                 )
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun cutover_seed_installs_fts_triggers_and_default_shelf_idempotently() {
+        assumeTrue(RustParsers.load())
+        val dir = Files.createTempDirectory("raven_cutover_seed").toFile()
+        val file = File(dir, "raven.db")
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { jvm -> createSchema(jvm) }
+            NativeSqliteConnection.openForCutover(file.absolutePath).use { connection ->
+                seedCutoverDatabase(connection)
+                seedCutoverDatabase(connection)
+            }
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { restarted ->
+                assertEquals(
+                    listOf(listOf(Shelf.WATCH_LATER_ID)),
+                    restarted.rows("SELECT id FROM shelves"),
+                )
+                assertEquals(
+                    "42",
+                    restarted.scalar(
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'library_search_sync_%'",
+                    ),
+                )
+                assertEquals("ok", restarted.scalar("PRAGMA integrity_check"))
             }
         } finally {
             dir.deleteRecursively()

@@ -301,7 +301,9 @@ internal suspend fun DatabaseTransactionRunner?.writeBatch(
     rows: List<Array<out Any?>>,
     inserted: ((Long) -> Unit)? = null,
 ): Int? {
-    if (!RustParsers.available) return null
+    // The cutover runner must never hand a write back to the caller for a Room DAO fallback;
+    // it fails inside writeBatchThroughConnection instead of returning null.
+    if (this !is RustConnectionTransactionRunner && !RustParsers.available) return null
     if (rows.isEmpty()) return 0
     val width = rows.first().size
     require(rows.all { it.size == width })
@@ -354,7 +356,7 @@ private suspend fun RustConnectionTransactionRunner.writeBatchThroughConnection(
     rows: List<Array<out Any?>>,
     width: Int,
     inserted: ((Long) -> Unit)?,
-): Int? = invoke {
+): Int = invoke {
     val writer = NativeWriter { sql, row, count ->
         val affected = connection.execute(sql, rows.bindValues(row, count))
         if (inserted == null) {
@@ -366,5 +368,7 @@ private suspend fun RustConnectionTransactionRunner.writeBatchThroughConnection(
             1
         }
     }
-    writer.run(change, width, rows.size)
+    checkNotNull(writer.run(change, width, rows.size)) {
+        "Rust writer unavailable after cutover; refusing Room fallback for ${change.name}"
+    }
 }

@@ -184,16 +184,21 @@ abstract class RavenDatabase : RoomDatabase() {
             MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20,
         ).map(::NativeSchemaMigration).toTypedArray<Migration>()
 
-        fun build(context: Context): RavenDatabase = build(context, DATABASE_NAME)
+        fun build(context: Context): RavenDatabase =
+            build(context, DATABASE_NAME, seedWithRoomCallback = true)
 
-        internal fun build(context: Context, databaseName: String): RavenDatabase =
+        internal fun build(
+            context: Context,
+            databaseName: String,
+            seedWithRoomCallback: Boolean = true,
+        ): RavenDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 RavenDatabase::class.java,
                 databaseName,
             )
                 .addMigrations(*ALL_MIGRATIONS)
-                .addCallback(watchLaterSeedCallback)
+                .apply { if (seedWithRoomCallback) addCallback(watchLaterSeedCallback) }
                 .build()
     }
 }
