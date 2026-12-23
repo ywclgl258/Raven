@@ -17,7 +17,7 @@
 | P1 JNI 契约、取消与可观测性 | 已完成（契约层） | V2 帧、取消、遥测、禁止旧业务模式、幂等写 |
 | P2 插件独立更新 | 已完成 | 主机能力门槛 + 引擎声明强制执行 + 真机实测 |
 | P3 Rust 实际联网 | 进行中（约完成三分之二） | 匿名公开读已由原生承担；媒体/写入/凭据类仍走 OkHttp |
-| P4 Rust 独占数据库与偏好 | 进行中 | 连接层/JNI 550–565、34/34 普通表同源 A/B、偏好迁移（`SettingsPreferenceImport`/`SqlitePreferenceDataStore`/`SwitchablePreferencesDataStore`）、`RustConnectionTransactionRunner` 与 op 565 接管已落；**app 级 cutover 接线（2026-12-23：`nativeRoom` 泛化、runner commit→`RustCommitNotifier`、`CoreDatabaseModule` 运行时探测绑定）、步骤 4 维护窗口程序（`DatabaseCutover` + `maintenanceWindow`，JVM 3 项新测）与步骤 6 回退演练（JVM 收藏/进度+旧栈继续写，1 项新测）已落**，应用启动接线、设备级回退演练与真机复跑未开始；见 [acceptance/P4/20261222/connection-layer.md](acceptance/P4/20261222/connection-layer.md) §3.2–3.3、[prefs-migration.md](acceptance/P4/20261222/prefs-migration.md) |
+| P4 Rust 独占数据库与偏好 | 进行中 | 连接层/JNI 550–565、34/34 普通表同源 A/B、偏好迁移（`SettingsPreferenceImport`/`SqlitePreferenceDataStore`/`SwitchablePreferencesDataStore`）、`RustConnectionTransactionRunner` 与 op 565 接管已落；**app 级 cutover 接线（2026-12-23：`nativeRoom` 泛化、runner commit→`RustCommitNotifier`、`CoreDatabaseModule` 运行时探测绑定）、步骤 4 维护窗口程序（`DatabaseCutover` + `maintenanceWindow`，JVM 3 项新测）与步骤 6 回退演练（JVM 收藏/进度+旧栈继续写，1 项新测）已落；2026-12-23 本地模拟器 `RavenAudit34`（API 34，arm64-v8a 翻译）复跑通过：`RoomRustWriteComparisonAndroidTest` 4、`PlatformSqliteProbeAndroidTest` 1、`RustDeviceContractTest` 5、`RustTransportAndroidTest` 3、`CopyVersionComparisonAndroidTest` controlled/fixture/live、`SiteCatalogUpdateAndroidTest` 1、`LiveSiteTimingAndroidTest` 拷贝双站与 relamanhua、`LiveJourneyAndroidTest` 1（两站搜索 `unresolved` 未断言），应用日志确认 `Cutover: routing database writes through Rust connection`，见 [acceptance/P4/20261223/emulator-evidence.md](acceptance/P4/20261223/emulator-evidence.md)**；平板 API 37 仍离线，`DatabaseCutover` 启动入口接线与设备级回退演练未做；见 [acceptance/P4/20261222/connection-layer.md](acceptance/P4/20261222/connection-layer.md) §3.2–3.3、[prefs-migration.md](acceptance/P4/20261222/prefs-migration.md) |
 | P5 五组站点逐能力收口 | 进行中 | 拷贝双站桌面契约测试（23 项）与 packet 预切清零已完成，能力表 base 62/62 + `update` 4/62（链接解析）已填，余 `update` 58 行待真机签名更新包重放；其余站点未开始 |
 | P6 下载、文件与后台任务 | 未开始 | 队列、恢复、校验、清理仍在 Kotlin |
 | P7 播放、阅读、投屏与媒体服务 | 未开始 | 会话、进度、源切换仍由宿主决定 |
@@ -44,7 +44,7 @@
 
 1. `main` 领先 `origin/main` **50+ 个未推送提交**，全是我们这几批的成果，**不要 reset、不要重新 clone 覆盖**（现场数量以 `git log --oneline origin/main..HEAD | Measure-Object -Line` 为准）。
 2. 默认只做**本地 commit**：不 push、不打 tag、不建 GitHub Release、不发安装包（AGENTS.md 红线）。
-3. 真机只在 `com.raven.app.debug` 上调试；平板 `192.168.0.104:43593` 当前离线，设备相关结论一律标「未测」，不要按推测填。
+3. 真机只在 `com.raven.app.debug` 上调试；平板 `192.168.0.104:43593` 当前离线，设备相关结论一律标「未测」，不要按推测填。可先用本地模拟器 `RavenAudit34`（`emulator -avd RavenAudit34`，API 34 x86_64 镜像 + `libndk_translation` 跑 arm64-v8a；装包 `adb install -r -t --abi arm64-v8a`，回环用例前 `adb shell settings put global http_proxy :0`）；结论按「模拟器」/「平板」分开标，见 [acceptance/P4/20261223/emulator-evidence.md](acceptance/P4/20261223/emulator-evidence.md)。
 
 **第一个小时的固定动作（照做即可）：**
 
@@ -230,4 +230,4 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 2. `git log --oneline origin/main..HEAD` 看清未推送的提交，不要 reset。
 3. 跑第 4 节的四道门禁，确认基线是绿的。
 4. `adb devices` 看平板是否在线；在线则先补第 5 节第 1 项的四条设备用例。
-5. 平板仍离线时，从第 5 节第 3 或第 10 项（都不依赖设备）入手。
+5. 平板仍离线时，启动本地模拟器 `RavenAudit34` 跑设备用例（步骤与证据见 [acceptance/P4/20261223/emulator-evidence.md](acceptance/P4/20261223/emulator-evidence.md)）；收尾等平板在线再复跑一遍。

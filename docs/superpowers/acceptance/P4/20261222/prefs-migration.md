@@ -153,5 +153,5 @@ CREATE TABLE preference_values (
 
 ### 8.8 仍未做（步骤 5 剩余）
 
-- 真机迁移演练（重复导入、升级路径、重启后读回）——平板离线。
+- 真机迁移演练（重复导入、升级路径、重启后读回）——平板离线。2026-12-23 本地模拟器 `RavenAudit34` 启动过滤日志为 `RavenApplication: Preference import: UpToDate; using Rust preference store`，`RoomRustWriteComparisonAndroidTest#non_portable_datastore_keys_roundtrip_with_non_default_values` 通过（见 [P4/20261223/emulator-evidence.md](../20261223/emulator-evidence.md)）；重复导入/升级路径演练仍待平板。
 - 回退开关的显式用户开关/降级路径（当前为「Rust 不可用或失败 → 旧 DataStore 回退」）。

@@ -1,0 +1,10 @@
+
+com.raven.app.PlatformSqliteProbeAndroidTest:INSTRUMENTATION_STATUS: ravenSqlite=version=3.39.2;foreign_keys=0;journal=truncate;fts=overlord:1,berserk:0;ordering=true;options=0;compileOptions=
+INSTRUMENTATION_STATUS_CODE: 2
+.
+
+Time: 0.071
+
+OK (1 test)
+
+

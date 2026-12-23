@@ -18,7 +18,7 @@
 | P1 | JNI 契约、取消、可观测性 | ✅ 已完成（契约层） |
 | P2 | 插件独立更新与原生代码分发 | ✅ 已完成 |
 | P3 | Rust 实际联网 | 🔶 进行中，约完成三分之二 |
-| P4 | Rust 独占业务数据库与偏好设置 | 🔶 进行中：驱动/schema 核对、连接层与 JNI 操作 550–565、34/34 普通表同源 A/B 真机对照、偏好迁移与 `SqlitePreferenceDataStore`/`SwitchablePreferencesDataStore`、`RustConnectionTransactionRunner` 与 app 级 cutover 接线（`nativeRoom` 泛化、commit→`RustCommitNotifier`、`CoreDatabaseModule` 探测绑定）、步骤 4 维护窗口程序（`DatabaseCutover` + `maintenanceWindow`，JVM 3 项新测）与步骤 6 回退演练（JVM 收藏/进度+旧栈继续写，1 项新测）已落；启动接线、设备级回退演练与真机复跑未开始 |
+| P4 | Rust 独占业务数据库与偏好设置 | 🔶 进行中：驱动/schema 核对、连接层与 JNI 操作 550–565、34/34 普通表同源 A/B 真机对照、偏好迁移与 `SqlitePreferenceDataStore`/`SwitchablePreferencesDataStore`、`RustConnectionTransactionRunner` 与 app 级 cutover 接线（`nativeRoom` 泛化、commit→`RustCommitNotifier`、`CoreDatabaseModule` 探测绑定）、步骤 4 维护窗口程序（`DatabaseCutover` + `maintenanceWindow`，JVM 3 项新测）与步骤 6 回退演练（JVM 收藏/进度+旧栈继续写，1 项新测）已落；2026-12-23 本地模拟器 `RavenAudit34`（API 34，arm64-v8a 翻译）复跑通过（`RoomRustWriteComparisonAndroidTest` 4 + `PlatformSqliteProbeAndroidTest` 1 + `RustDeviceContractTest` 5 + `RustTransportAndroidTest` 3 + `CopyVersionComparisonAndroidTest` 3 模式 + `SiteCatalogUpdateAndroidTest` 1 + `LiveSiteTimingAndroidTest` 拷贝双站与 relamanhua + `LiveJourneyAndroidTest` 1〔搜索 unresolved〕，应用日志确认 cutover 生效，见 `docs/superpowers/acceptance/P4/20261223/emulator-evidence.md`）；`DatabaseCutover` 启动入口接线、设备级回退演练与平板 API 37 真机复跑未做 |
 | P5 | 五组站点插件逐能力收口 | 🔶 进行中：拷贝双站契约测试与 packet 预切清零已完成，能力表 base 62/62 + `update` 4/62（链接解析）已填，余 `update` 58 行待真机签名更新包重放 |
 | P6 | 下载、文件与后台任务 | ❌ 未开始 |
 | P7 | 播放、阅读、投屏与媒体服务 | ❌ 未开始 |
@@ -91,7 +91,7 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
 第 3 项（逐类归属核对表）与第 10 项（`bridges.csv`）已在 2026-12-22 完成，见上表。
 第 4 项的拷贝双站首刀（`raw_response_to_complete_result` 桌面契约）已在 2026-12-22 落盘，见上表与 `docs/superpowers/acceptance/P5/20261222/copy-raw-response.md`。
 平板已于 2026-12-22 恢复在线，第 1 项四项设备用例已复跑通过（见 `docs/superpowers/acceptance/P3/20261222/device-evidence.md`）。
-下一步从第 5 项（P4 设备级回退演练、`DatabaseCutover` 启动接线与真机复跑）或第 4 项剩余（`update` 来源 58 行需真机、其余站点）或第 2 项（媒体零整包消费）入手。
+下一步从第 5 项（P4 设备级回退演练、`DatabaseCutover` 启动接线；平板在线后复跑模拟器已过的设备用例）或第 4 项剩余（`update` 来源 58 行需真机签名更新包重放、其余站点）或第 2 项（媒体零整包消费）入手。
 
 ---
 
@@ -130,7 +130,7 @@ adb devices
 | 领先 `origin/main` | 50+ 个提交，**全部未推送**（本文件写下时为 55 个，以 `git log --oneline origin/main..HEAD | Measure-Object -Line` 现场核对） |
 | 版本 | 1.1.15 / versionCode 56（`release.properties` 是唯一源） |
 | 正式签名 | 未触碰；证书指纹仍为 `1F9407…52F3A` |
-| 目标设备 | 平板 `192.168.0.104:43593`，arm64-v8a / API 37，**当前离线** |
+| 目标设备 | 平板 `192.168.0.104:43593`，arm64-v8a / API 37，**当前离线**；本地模拟器 `RavenAudit34`（API 34，x86_64 镜像 + `libndk_translation` 跑 arm64-v8a）可先跑设备用例（装包 `adb install --abi arm64-v8a`，回环用例前清 `http_proxy`），见 `docs/superpowers/acceptance/P4/20261223/emulator-evidence.md` |
 
 **纪律（来自 `AGENTS.md`，必须遵守）：**
 

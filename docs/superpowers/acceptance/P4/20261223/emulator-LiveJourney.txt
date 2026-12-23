@@ -1,0 +1,20 @@
+
+com.raven.app.LiveJourneyAndroidTest:INSTRUMENTATION_STATUS: journey=mangacopy|start|34|online
+INSTRUMENTATION_STATUS_CODE: 2
+INSTRUMENTATION_STATUS: journey=mangacopy|viewport|1930|411x866
+INSTRUMENTATION_STATUS_CODE: 2
+INSTRUMENTATION_STATUS: journey=mangacopy|search|44167|unresolved
+INSTRUMENTATION_STATUS_CODE: 2
+INSTRUMENTATION_STATUS: journey=copynovel|start|2|online
+INSTRUMENTATION_STATUS_CODE: 2
+INSTRUMENTATION_STATUS: journey=copynovel|viewport|651|411x866
+INSTRUMENTATION_STATUS_CODE: 2
+INSTRUMENTATION_STATUS: journey=copynovel|search|43283|unresolved
+INSTRUMENTATION_STATUS_CODE: 2
+.
+
+Time: 89.188
+
+OK (1 test)
+
+

@@ -1,0 +1,8 @@
+
+com.raven.app.SiteCatalogUpdateAndroidTest:.
+
+Time: 1.572
+
+OK (1 test)
+
+
