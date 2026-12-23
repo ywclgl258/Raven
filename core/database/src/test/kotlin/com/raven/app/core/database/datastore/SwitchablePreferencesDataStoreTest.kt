@@ -7,9 +7,14 @@ import com.raven.app.core.database.InMemoryPreferencesDataStore
 import com.raven.app.core.database.NativeSqliteConnection
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
@@ -50,6 +55,55 @@ class SwitchablePreferencesDataStoreTest {
                 assertEquals("LIGHT", connection.readPreferences("global", "theme_mode").single().value)
                 // The fallback DataStore is no longer written after the switch.
                 assertEquals("DARK", fallback.data.first()[stringPreferencesKey("theme_mode")])
+            } finally {
+                file.delete()
+            }
+        }
+    }
+
+    @Test
+    fun gated_router_blocks_reads_and_writes_until_selection_then_uses_the_sqlite_store() = runBlocking {
+        assumeTrue(RustParsers.load())
+        NativeSqliteConnection.openInMemory().use { connection ->
+            val legacy = InMemoryPreferencesDataStore(
+                preferencesOf(stringPreferencesKey("theme_mode") to "DARK"),
+            )
+            val router = SwitchablePreferencesDataStore(legacy, startGated = true)
+
+            val read = async(Dispatchers.Default) { router.data.first()[stringPreferencesKey("theme_mode")] }
+            val write = async(Dispatchers.Default) {
+                router.updateData { prefs ->
+                    val next = prefs.toMutablePreferences()
+                    next[stringPreferencesKey("theme_mode")] = "LIGHT"
+                    next.toPreferences()
+                }
+            }
+            delay(100)
+            assertFalse(read.isCompleted)
+            assertFalse(write.isCompleted)
+            // Nothing reached the legacy store while the gate is closed.
+            assertEquals("DARK", legacy.data.first()[stringPreferencesKey("theme_mode")])
+
+            val file = Files.createTempFile("raven_settings", ".pb").toFile()
+            try {
+                file.writeBytes("snapshot".toByteArray())
+                assertEquals(
+                    PreferenceImportOutcome.Imported(1),
+                    activateSqlitePreferenceStore(
+                        router = router,
+                        databaseFile = File("unused.db"),
+                        preferencesFile = file,
+                        clock = { 7L },
+                        openConnection = { connection },
+                    ),
+                )
+                // The pending write now applies to the SQLite store; nothing is lost.
+                write.await()
+                val first = read.await()
+                assertTrue(first == "DARK" || first == "LIGHT")
+                assertEquals("LIGHT", connection.readPreferences("global", "theme_mode").single().value)
+                assertEquals("LIGHT", router.data.first()[stringPreferencesKey("theme_mode")])
+                assertEquals("DARK", legacy.data.first()[stringPreferencesKey("theme_mode")])
             } finally {
                 file.delete()
             }

@@ -16,8 +16,9 @@ import kotlinx.coroutines.flow.first
  * switched to the SQLite-backed store so later reads and writes go through Rust; the
  * connection stays open for the process lifetime.
  *
- * On any failure the connection is closed and the exception propagates, so the caller keeps the
- * DataStore fallback (the router was not switched).
+ * The import reads the private legacy store (never the router, whose gate is still closed). On
+ * any failure the connection is closed, the router is released back to the legacy store, and
+ * the exception propagates so the caller can log it.
  */
 suspend fun activateSqlitePreferenceStore(
     router: SwitchablePreferencesDataStore,
@@ -28,13 +29,20 @@ suspend fun activateSqlitePreferenceStore(
         NativeSqliteConnection.open(it.absolutePath)
     },
 ): PreferenceImportOutcome {
-    val connection = openConnection(databaseFile)
+    val connection = try {
+        openConnection(databaseFile)
+    } catch (failure: Throwable) {
+        router.activateFallback()
+        throw failure
+    }
     return try {
-        val outcome = SettingsPreferenceImport(clock = clock).importIfNeeded(connection, router, preferencesFile)
+        val outcome = SettingsPreferenceImport(clock = clock)
+            .importIfNeeded(connection, router.legacyStore, preferencesFile)
         router.activate(SqlitePreferenceDataStore(connection, clock))
         outcome
     } catch (failure: Throwable) {
         connection.close()
+        router.activateFallback()
         throw failure
     }
 }

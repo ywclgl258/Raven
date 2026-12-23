@@ -110,6 +110,23 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
 
         val dispatchers = koin.get<AppDispatchers>()
 
+        // Runs first on IO: the gated preference router blocks settings reads/writes until this
+        // selects the backend, so nothing can observe the legacy store before the switch.
+        applicationScope.launch(dispatchers.io) {
+            if (BuildConfig.RUST_SQLITE) {
+                suspendRunCatching {
+                    // Dedicated Rust-owned preference database. Never the live Room file:
+                    // P4 forbids Room and a second SQLite stack writing the same database.
+                    val outcome = activateSqlitePreferenceStore(
+                        router = koin.get<SwitchablePreferencesDataStore>(),
+                        databaseFile = getDatabasePath(preferencesDatabaseName),
+                        preferencesFile = SettingsDataStore.preferencesFile(this@RavenApplication),
+                    )
+                    RavenLog.i(TAG, "Preference import: $outcome; using Rust preference store")
+                }.onFailure { RavenLog.w(TAG, "Preference import skipped", it) }
+            }
+        }
+
         applicationScope.launch(dispatchers.io) {
             // DB-backed and media singletons are resolved on IO so constructing Room, the site
             // registry, DownloadCoordinator, and TagDictionary never delays the first frame.
@@ -117,20 +134,6 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
             val siteRegistry = koin.get<SiteRegistry>()
             val catalog = koin.get<SiteCatalogSyncer>()
             val sites = koin.get<SiteBootstrap>()
-            launch {
-                if (BuildConfig.RUST_SQLITE) {
-                    suspendRunCatching {
-                        // Dedicated Rust-owned preference database. Never the live Room file:
-                        // P4 forbids Room and a second SQLite stack writing the same database.
-                        val outcome = activateSqlitePreferenceStore(
-                            router = koin.get<SwitchablePreferencesDataStore>(),
-                            databaseFile = getDatabasePath(preferencesDatabaseName),
-                            preferencesFile = SettingsDataStore.preferencesFile(this@RavenApplication),
-                        )
-                        RavenLog.i(TAG, "Preference import: $outcome; using Rust preference store")
-                    }.onFailure { RavenLog.w(TAG, "Preference import skipped", it) }
-                }
-            }
             launch {
                 suspendRunCatching {
                     val settings = preferencesRepository.currentSettings()

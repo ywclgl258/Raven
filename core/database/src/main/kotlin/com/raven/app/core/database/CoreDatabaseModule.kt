@@ -71,8 +71,15 @@ val coreDatabaseModule: Module = module {
         val directory = androidContext().noBackupFilesDir
         LocalCommentLikes(PreferenceDataStoreFactory.create { directory.resolve("comment_likes.preferences_pb") })
     }
-    // Preferences DataStore (P4 step 5: switched to the Rust preference store after import)
-    single { SwitchablePreferencesDataStore(SettingsDataStore.createDataStore(androidContext())) }
+    // Preferences DataStore (P4 step 5: switched to the Rust preference store after import).
+    // Gated only when the native library was built with the `sqlite` feature: otherwise the
+    // legacy store is used immediately and the gate is never involved.
+    single {
+        val legacy = SettingsDataStore.createDataStore(androidContext())
+        val rustSqlite = runCatching { NativeSqliteConnection.openInMemory().use { true } }
+            .getOrDefault(false)
+        SwitchablePreferencesDataStore(legacy, startGated = rustSqlite)
+    }
     single<DataStore<Preferences>> { get<SwitchablePreferencesDataStore>() }
     single<RavenInstallState> { RavenInstallState.detect(androidContext()) }
     single { SettingsDataStore(get<DataStore<Preferences>>(), get<RavenInstallState>()) }

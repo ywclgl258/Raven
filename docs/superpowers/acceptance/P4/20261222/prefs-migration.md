@@ -144,12 +144,12 @@ CREATE TABLE preference_values (
 
 ### 8.7 2026-12-23 续：读路径接入（`SwitchablePreferencesDataStore` + 启动切换）
 
-- `SwitchablePreferencesDataStore(fallback)`：实现 `DataStore<Preferences>`，初始委托旧 `raven_settings` DataStore（只读回退）；`data` 用 `delegate.flatMapLatest { it.data }`；`updateData` 与 `activate(next)` 由同一 `Mutex` 串行化，`activate` 后读写都走 `SqlitePreferenceDataStore`。
-- `CoreDatabaseModule`：`DataStore<Preferences>` 单例改为 `SwitchablePreferencesDataStore(SettingsDataStore.createDataStore(...))`；`SettingsDataStore` 等消费方代码不变。
-- `activateSqlitePreferenceStore(router, databaseFile, preferencesFile)`：打开专用偏好库（`raven_preferences.db`，绝不为 `raven.db`）→ `SettingsPreferenceImport.importIfNeeded(connection, router, preferencesFile)`（此时 router 仍读旧 DataStore，取到待迁移快照）→ 成功（`Imported` 或 `UpToDate`）则 `router.activate(SqlitePreferenceDataStore(connection))`，连接保留到进程结束；任一步失败则关闭连接并抛出，router 保持旧 DataStore 回退。
-- `RavenApplication`：`BuildConfig.RUST_SQLITE` 下调用 `activateSqlitePreferenceStore`（`suspendRunCatching`，失败仅记日志）；`SettingsPreferenceMigration` 已由该函数取代（删除）。
-- 测试：`SwitchablePreferencesDataStoreTest`（2 项）——旧 DataStore 上读/写 → 导入 → `activate` 后读 SQLite、写入只进 SQLite 不进旧 DataStore；`activateSqlitePreferenceStore` 首跑 `Imported(2)` + 重开（新 router）`UpToDate` 并读到 SQLite 中的最新值。`SettingsPreferenceImportTest` 改为直接验证文件库幂等与 Room 库拒开（`NativeSqliteConnection.open` 抛 `Room-owned`、字节不变）。
-- 验证：`:core:database:nativeRegression` `ran=208 failed=0`；`:app:compileDebugKotlin` 通过；`check-redlines`、`audit-stats -Verify` 通过（JVM `@Test` 3,544 / 656 文件）。
+- `SwitchablePreferencesDataStore(legacyStore, startGated)`：实现 `DataStore<Preferences>`。**门控**：`startGated = true`（原生库带 `sqlite` 特性）时，`data`/`updateData` 都先 `ready.await()`，在 `activate(next)` 或 `activateFallback()` 之前任何读写都等待——没有消费者能在导入期间读到旧设置，也没有写入能落进旧 DataStore 后在切换时丢失。`startGated = false`（release / 无 sqlite）立即使用旧 DataStore。
+- `CoreDatabaseModule`：`DataStore<Preferences>` 单例改为 `SwitchablePreferencesDataStore(legacy, startGated = rustSqlite)`，`rustSqlite` 由能力探测（`NativeSqliteConnection.openInMemory()` 成功与否）决定；`SettingsDataStore` 等消费方代码不变。
+- `activateSqlitePreferenceStore(router, databaseFile, preferencesFile)`：打开专用偏好库（`raven_preferences.db`，绝不为 `raven.db`）→ **直接读 `router.legacyStore`**（不经过 router，避免与门控互等）做幂等导入 → 成功（`Imported`/`UpToDate`）则 `router.activate(SqlitePreferenceDataStore(connection))` 并保留连接；**打开或导入失败时关闭连接并 `router.activateFallback()`**（释放门控回旧 DataStore）再抛出。
+- `RavenApplication`：`BuildConfig.RUST_SQLITE` 下把 `activateSqlitePreferenceStore` 作为独立的第一个 IO `launch`（在其它启动任务之前），`suspendRunCatching` 失败仅记日志；`SettingsPreferenceMigration` 已由该函数取代（删除）。
+- 测试：`SwitchablePreferencesDataStoreTest`（3 项）——旧 DataStore 上读/写 → 导入 → `activate` 后读 SQLite、写入只进 SQLite 不进旧 DataStore；`activateSqlitePreferenceStore` 首跑 `Imported(2)` + 重开（新 router）`UpToDate` 并读到 SQLite 中的最新值；`gated_router_blocks_reads_and_writes_until_selection_then_uses_the_sqlite_store`（门控下并发 `first()`/`updateData` 均挂起、旧库不变，激活后写入落到 SQLite、最终读回 LIGHT 且旧库仍 DARK）。`SettingsPreferenceImportTest` 改为直接验证文件库幂等与 Room 库拒开（`NativeSqliteConnection.open` 抛 `Room-owned`、字节不变）。
+- 验证：`:core:database:nativeRegression` `ran=209 failed=0`；`:app:compileDebugKotlin`、`detekt` 通过；`check-redlines`、`audit-stats -Verify` 通过（JVM `@Test` 3,545 / 656 文件）。
 
 ### 8.8 仍未做（步骤 5 剩余）
 
