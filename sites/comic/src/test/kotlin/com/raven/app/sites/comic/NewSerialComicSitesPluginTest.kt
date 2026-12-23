@@ -916,6 +916,32 @@ class NewSerialComicSitesPluginTest {
     }
 
     @Test
+    fun `relamanhua maps business code 210 to challenge Forbidden and HTTP 429 to RateLimited`() = runTest {
+        val business = FakeHttpClientAdapter { req -> jsonResp(req, """{"code":210,"message":"风控"}""") }
+        val businessError = runCatching { RelamanhuaSitePlugin(business).feedSource.loadHome() }.exceptionOrNull()
+        assertTrue(
+            "Expected challenge Forbidden for business 210, got $businessError",
+            businessError is SiteException.Forbidden && businessError.isChallenge,
+        )
+        assertTrue(business.recordedRequests.isNotEmpty())
+
+        val limited = FakeHttpClientAdapter { req ->
+            SiteHttpResponse(
+                code = 429,
+                finalUrl = req.url,
+                headers = mapOf("Retry-After" to listOf("7")),
+                body = ByteArray(0),
+            )
+        }
+        val limitedError = runCatching { RelamanhuaSitePlugin(limited).feedSource.loadHome() }.exceptionOrNull()
+        assertTrue(
+            "Expected RateLimited for HTTP 429, got $limitedError",
+            limitedError is SiteException.RateLimited && limitedError.retryAfterSeconds == 7L,
+        )
+        assertTrue(limited.recordedRequests.isNotEmpty())
+    }
+
+    @Test
     fun `mangacopy and relamanhua bind authEpoch to API requests and cancel on mid-flight logout`() = runTest {
         val mcHttp = FakeHttpClientAdapter()
         val mcStore = InMemorySiteSessionStore()
