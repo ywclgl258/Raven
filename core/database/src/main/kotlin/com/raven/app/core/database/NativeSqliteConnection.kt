@@ -72,6 +72,30 @@ class NativeSqliteConnection private constructor(private val handle: Int) : Clos
     fun deletePreference(scope: String, key: String): Int =
         outcome(563, { text(scope); text(key) }) { int() }
 
+    /**
+     * Atomically applies [upserts] and expected [deletes] in one transaction; op 564. Every
+     * write and every delete must affect exactly one row, otherwise the whole batch rolls back.
+     */
+    fun applyPreferences(
+        upserts: List<NativePreferenceImport>,
+        deletes: List<NativePreferenceDelete>,
+    ): Int =
+        outcome(564, {
+            int(upserts.size)
+            upserts.forEach { entry ->
+                text(entry.scope)
+                text(entry.key)
+                text(entry.type)
+                text(entry.value)
+                long(entry.updatedAt)
+            }
+            int(deletes.size)
+            deletes.forEach { entry ->
+                text(entry.scope)
+                text(entry.key)
+            }
+        }) { int() }
+
     /** Atomically upserts all [entries] in one transaction; returns the row count; op 562. */
     fun importPreferences(entries: List<NativePreferenceImport>): Int =
         outcome(562, {
@@ -132,6 +156,12 @@ data class NativePreferenceImport(
     val type: String,
     val value: String,
     val updatedAt: Long,
+)
+
+/** One expected delete for [NativeSqliteConnection.applyPreferences] (op 564). */
+data class NativePreferenceDelete(
+    val scope: String,
+    val key: String,
 )
 
 private const val TAG_NULL = 0

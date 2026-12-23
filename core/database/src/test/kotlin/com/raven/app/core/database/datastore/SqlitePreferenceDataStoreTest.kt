@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -72,6 +73,42 @@ class SqlitePreferenceDataStoreTest {
             assertEquals(12L, connection.readPreferences("global", "theme_mode").single().updatedAt)
             assertEquals(11L, connection.readPreferences("global", "incognito_mode").single().updatedAt)
             assertTrue(connection.readPreferences("nhentai").isEmpty())
+        }
+    }
+
+    @Test
+    fun failed_delete_rolls_back_the_whole_batch_and_keeps_the_flow_unchanged() {
+        assumeTrue(RustParsers.load())
+        NativeSqliteConnection.openInMemory().use { connection ->
+            val store = SqlitePreferenceDataStore(connection, clock = { 21L })
+            runBlocking {
+                store.updateData { prefs ->
+                    val next = prefs.toMutablePreferences()
+                    next[stringPreferencesKey("a")] = "one"
+                    next[stringPreferencesKey("b")] = "two"
+                    next.toPreferences()
+                }
+            }
+            val before = runBlocking { store.data.first() }
+            connection.execute(
+                "CREATE TRIGGER block_delete BEFORE DELETE ON preference_values WHEN OLD.key = 'b' " +
+                    "BEGIN SELECT RAISE(IGNORE); END",
+            )
+            val error = assertThrows(IllegalStateException::class.java) {
+                runBlocking {
+                    store.updateData { prefs ->
+                        val next = prefs.toMutablePreferences()
+                        next[stringPreferencesKey("a")] = "changed"
+                        next.remove(stringPreferencesKey("b"))
+                        next.toPreferences()
+                    }
+                }
+            }
+            assertTrue(error.message.orEmpty().contains("not deleted"))
+            // Both the table and the published snapshot stay at the pre-update state.
+            assertEquals(before, runBlocking { store.data.first() })
+            assertEquals("one", connection.readPreferences("global", "a").single().value)
+            assertEquals("two", connection.readPreferences("global", "b").single().value)
         }
     }
 

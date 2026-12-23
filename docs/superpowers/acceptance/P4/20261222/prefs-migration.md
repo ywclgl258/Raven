@@ -136,10 +136,11 @@ CREATE TABLE preference_values (
 
 - Rust op 563 `prefs.delete`（`live.rs::prefs_delete`，返回 `(flag, affected)`；删不存在键不算错）；op 560 在 `scope` 为空时改为跨 scope 读全部（键名为全名、天然唯一），`database.rs` 分发扩到 `550..=563`。
 - `NativeSqliteConnection.deletePreference(scope,key)`（op 563）、`readPreferences("")` 语义写入 KDoc。
-- `SqlitePreferenceDataStore(connection, clock)`：实现 `DataStore<Preferences>` 直接读写 `preference_values`（op 560/561/563），`SettingsDataStore` 可原样接入而无需改读路径代码；`updateData` 只写变化键、删除移除键；未知 type 行读时跳过。
+- `SqlitePreferenceDataStore(connection, clock)`：实现 `DataStore<Preferences>` 直接读写 `preference_values`（op 560/561/563），`SettingsDataStore` 可原样接入而无需改读路径代码；未知 type 行读时跳过。
+- **原子性修正**：`updateData` 的写/删改为单事务 op 564 `prefs.apply`（`live.rs::prefs_apply`：批量 upsert + 期望删除，逐行 `affected==1`，任一行失败整批回滚；重复键与空 scope/key 预检拒绝；`database.rs` 分发扩到 `550..=564`）。`NativeSqliteConnection.applyPreferences(upserts, deletes)`（`NativePreferenceDelete`）；`SqlitePreferenceDataStore.updateData` 仅在 op 564 成功后才 `state.value = updated`，失败时表与 Flow 都保持旧状态。
 - 抽共享工具：`preferenceScopeFor(name)`、`PREFERENCES_GLOBAL_SCOPE`、`encodePreferenceValue(name,value)`（导入与适配器共用，避免两份映射）。
-- 测试：`SqlitePreferenceDataStoreTest`（2 项）——六类型 + 站点 scope 往返、重开同快照、改键/删键影响行与 `updated_at`；未知 type 行跳过读。
-- 验证：`cargo test --all-features` 395+6、clippy 干净；`nativeRegression` `ran=205 failed=0`；`check-redlines`、`audit-stats -Verify` 通过（JVM `@Test` 3,541 / 655 文件）。
+- 测试：`SqlitePreferenceDataStoreTest`（3 项）——六类型 + 站点 scope 往返、重开同快照、改键/删键影响行与 `updated_at`；未知 type 行跳过读；`failed_delete_rolls_back_the_whole_batch_and_keeps_the_flow_unchanged`（`BEFORE DELETE ... RAISE(IGNORE)` 使删除 affected=0 → 抛 `not deleted`，同批 upsert 回滚、Flow 与表都保持旧值）。
+- 验证：`cargo test --all-features` 395+6、clippy 干净；`nativeRegression` `ran=206 failed=0`；`check-redlines`、`audit-stats -Verify` 通过（JVM `@Test` 3,542 / 655 文件）。
 
 ### 8.7 仍未做（步骤 5 剩余）
 

@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import com.raven.app.core.database.NativePreferenceDelete
+import com.raven.app.core.database.NativePreferenceImport
 import com.raven.app.core.database.NativeSqliteConnection
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,9 +22,10 @@ import kotlinx.coroutines.sync.withLock
  * so [SettingsDataStore] can read and write the Rust preference store unchanged.
  *
  * Reads load every scope once (an empty scope reads all rows; key names stay unique because
- * dynamic site keys carry their prefix). [updateData] writes only the keys that changed and
- * deletes removed keys, then publishes the new snapshot. Rows written with a newer/unknown
- * type are skipped on read rather than failing the store.
+ * dynamic site keys carry their prefix). [updateData] applies only the changed keys and the
+ * removed keys in one Rust transaction (op 564), so a mid-batch failure leaves both the table
+ * and the published snapshot untouched. Rows written with a newer/unknown type are skipped on
+ * read rather than failing the store.
  */
 class SqlitePreferenceDataStore(
     private val connection: NativeSqliteConnection,
@@ -40,16 +43,17 @@ class SqlitePreferenceDataStore(
             val before = current.asMap()
             val after = updated.asMap()
             val updatedAt = clock()
-            for ((key, value) in after) {
-                if (before[key] != value) {
+            val upserts = after.entries
+                .filter { (key, value) -> before[key] != value }
+                .map { (key, value) ->
                     val (type, text) = encodePreferenceValue(key.name, value)
-                    connection.writePreference(preferenceScopeFor(key.name), key.name, type, text, updatedAt)
+                    NativePreferenceImport(preferenceScopeFor(key.name), key.name, type, text, updatedAt)
                 }
-            }
-            for (key in before.keys) {
-                if (key !in after) {
-                    connection.deletePreference(preferenceScopeFor(key.name), key.name)
-                }
+            val deletes = before.keys
+                .filter { it !in after }
+                .map { NativePreferenceDelete(preferenceScopeFor(it.name), it.name) }
+            if (upserts.isNotEmpty() || deletes.isNotEmpty()) {
+                connection.applyPreferences(upserts, deletes)
             }
             state.value = updated
             updated

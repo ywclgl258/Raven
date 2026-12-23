@@ -1,7 +1,7 @@
 //! P4 step 3: JNI-visible SQLite connection handles (feature `sqlite`).
 //!
-//! Reached through the existing `parseV1` operation dispatch, operations `550..=563` (550..=557
-//! connection handles, 560..=563 preference store). Every
+//! Reached through the existing `parseV1` operation dispatch, operations `550..=564` (550..=557
+//! connection handles, 560..=564 preference store). Every
 //! response starts with a status flag and then either the payload or an error message, so an
 //! expected SQLite failure never looks like "no frame" to the host.
 
@@ -90,6 +90,11 @@ enum Request {
         scope: String,
         key: String,
     },
+    PrefsApply {
+        handle: i32,
+        upserts: Vec<PrefRow>,
+        deletes: Vec<(String, String)>,
+    },
 }
 
 struct PrefRow {
@@ -162,6 +167,26 @@ fn parse(kind: i32, r: &mut Reader<'_>) -> Option<Request> {
             scope: r.text()?.to_owned(),
             key: r.text()?.to_owned(),
         }),
+        564 => {
+            let handle = r.int()?;
+            let upsert_count = r.count()?;
+            let mut upserts = Vec::with_capacity(upsert_count);
+            for _ in 0..upsert_count {
+                upserts.push(PrefRow {
+                    scope: r.text()?.to_owned(),
+                    key: r.text()?.to_owned(),
+                    kind: r.text()?.to_owned(),
+                    value: r.text()?.to_owned(),
+                    updated_at: r.long()?,
+                });
+            }
+            let delete_count = r.count()?;
+            let mut deletes = Vec::with_capacity(delete_count);
+            for _ in 0..delete_count {
+                deletes.push((r.text()?.to_owned(), r.text()?.to_owned()));
+            }
+            Some(Request::PrefsApply { handle, upserts, deletes })
+        }
         _ => None,
     }
 }
@@ -187,6 +212,7 @@ fn dispatch(request: Request) -> Vec<u8> {
         } => prefs_write(handle, &scope, &key, &kind, &value, updated_at),
         Request::PrefsImport { handle, entries } => prefs_import(handle, &entries),
         Request::PrefsDelete { handle, scope, key } => prefs_delete(handle, &scope, &key),
+        Request::PrefsApply { handle, upserts, deletes } => prefs_apply(handle, &upserts, &deletes),
     }
 }
 
@@ -612,6 +638,91 @@ fn prefs_delete(handle: i32, scope: &str, key: &str) -> Vec<u8> {
             put_int(&mut out, affected as i32);
         }
         Err(error) => fail(&mut out, &error.to_string()),
+    }
+    out
+}
+
+/// Applies a batch of upserts and expected deletes in one transaction (op 564), used by
+/// `SqlitePreferenceDataStore.updateData` so a mid-batch failure leaves neither the database
+/// nor the caller's snapshot partially updated. Every delete must remove exactly one row.
+fn prefs_apply(handle: i32, upserts: &[PrefRow], deletes: &[(String, String)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    if let Some(bad) = upserts
+        .iter()
+        .find(|entry| entry.scope.is_empty() || entry.key.is_empty() || !valid_pref_type(&entry.kind))
+    {
+        fail(&mut out, &format!("invalid preference entry {}", bad.key));
+        return out;
+    }
+    if let Some((scope, key)) = deletes.iter().find(|(scope, key)| scope.is_empty() || key.is_empty()) {
+        fail(&mut out, &format!("invalid preference delete {scope}:{key}"));
+        return out;
+    }
+    let mut seen = std::collections::HashSet::with_capacity(upserts.len() + deletes.len());
+    for entry in upserts {
+        if !seen.insert((entry.scope.as_str(), entry.key.as_str())) {
+            fail(&mut out, &format!("duplicate preference key {}:{}", entry.scope, entry.key));
+            return out;
+        }
+    }
+    for (scope, key) in deletes {
+        if !seen.insert((scope.as_str(), key.as_str())) {
+            fail(&mut out, &format!("duplicate preference key {scope}:{key}"));
+            return out;
+        }
+    }
+    let Some(connection) = connection(handle) else {
+        fail(&mut out, "unknown connection");
+        return out;
+    };
+    let mut guard = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Err(error) = guard.ensure_preference_values() {
+        fail(&mut out, &error.to_string());
+        return out;
+    }
+    let result: Result<(), String> = (|| {
+        let transaction = guard.transaction().map_err(|error| error.to_string())?;
+        for entry in upserts {
+            let affected = transaction
+                .execute(
+                    PREFERENCE_UPSERT,
+                    &[
+                        SqlValue::Text(entry.scope.clone()),
+                        SqlValue::Text(entry.key.clone()),
+                        SqlValue::Text(entry.kind.clone()),
+                        SqlValue::Text(entry.value.clone()),
+                        SqlValue::Integer(entry.updated_at),
+                    ],
+                )
+                .map_err(|error| error.to_string())?;
+            if affected != 1 {
+                return Err(format!(
+                    "preference row not written {}:{} (affected {affected})",
+                    entry.scope, entry.key
+                ));
+            }
+        }
+        for (scope, key) in deletes {
+            let affected = transaction
+                .execute(
+                    "DELETE FROM preference_values WHERE scope = ?1 AND key = ?2",
+                    &[SqlValue::Text(scope.clone()), SqlValue::Text(key.clone())],
+                )
+                .map_err(|error| error.to_string())?;
+            if affected != 1 {
+                return Err(format!(
+                    "preference row not deleted {scope}:{key} (affected {affected})"
+                ));
+            }
+        }
+        transaction.commit().map_err(|error| error.to_string())
+    })();
+    match result {
+        Ok(()) => {
+            put_int(&mut out, 1);
+            put_int(&mut out, (upserts.len() + deletes.len()) as i32);
+        }
+        Err(error) => fail(&mut out, &error),
     }
     out
 }
