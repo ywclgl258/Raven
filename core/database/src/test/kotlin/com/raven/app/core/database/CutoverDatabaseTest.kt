@@ -551,6 +551,107 @@ class CutoverDatabaseTest {
         }
     }
 
+    @Test
+    fun rollback_drill_keeps_favorites_and_progress_written_after_cutover() {
+        assumeTrue(RustParsers.load())
+        val dir = Files.createTempDirectory("raven_cutover_rollback").toFile()
+        val file = File(dir, "raven.db")
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { jvm ->
+                createSchema(jvm)
+                jvm.createStatement().use { statement ->
+                    checkNotNull(LibrarySearchIndex.nativeStatements(LibrarySearchIndex.Batch.INSTALL))
+                        .forEach(statement::execute)
+                }
+            }
+            assertEquals(DatabaseCutover.Phase.SWITCHED, DatabaseCutover(file).run().phase)
+
+            // New writes after cutover go exclusively through the Rust connection.
+            NativeSqliteConnection.openForCutover(file.absolutePath).use { connection ->
+                val runner = RustConnectionTransactionRunner(connection)
+                val dao = CountingRejectingFavoriteDao()
+                runBlocking {
+                    FavoriteRepository(dao, runner, clock = { 7L }).add(
+                        FavoriteItem(
+                            siteId = SiteId.NHENTAI,
+                            targetId = "after-cutover-fav",
+                            kind = FavoriteKind.COMIC,
+                            title = "After Cutover",
+                            url = "https://example.invalid/fav",
+                            coverUrl = "https://example.invalid/fav.jpg",
+                            addedAt = 7L,
+                        ),
+                    )
+                    runner {
+                        assertEquals(
+                            1,
+                            runner.write(
+                                Change.SaveWatch, "nhentai", "media-watch", "u-watch", "Watch Title", "c-watch",
+                                1200L, 2400L, 9L, 0, null, 100,
+                            ),
+                        )
+                        assertEquals(
+                            1,
+                            runner.write(
+                                Change.SaveReading, "nhentai", "media-read", "u-read", "Read Title", "c-read",
+                                "COMIC", 3L, 10L, 0L, 9L, 0, null, null, null,
+                            ),
+                        )
+                    }
+                }
+                assertEquals(0, dao.writeAttempts)
+                assertEquals("ok", connection.integrityCheck())
+            }
+
+            // Roll back to the old Room/JDBC stack: everything written after cutover is readable
+            // and the old stack can still write to the same compatible v20 file.
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { jvm ->
+                assertEquals(
+                    listOf(listOf("after-cutover-fav")),
+                    jvm.rows("SELECT target_id FROM favorites WHERE site_id = 'nhentai'"),
+                )
+                assertEquals(
+                    listOf(listOf("Watch Title", "1200")),
+                    jvm.rows("SELECT title, position_ms FROM watch_progress WHERE media_id = 'media-watch'"),
+                )
+                assertEquals(
+                    listOf(listOf("Read Title", "3")),
+                    jvm.rows("SELECT title, current_page FROM reading_progress WHERE media_id = 'media-read'"),
+                )
+                assertEquals(
+                    "1",
+                    jvm.scalar(
+                        "SELECT COUNT(*) FROM library_search_fts WHERE library_search_fts MATCH 'search_text:after*'",
+                    ),
+                )
+                assertEquals("ok", jvm.scalar("PRAGMA integrity_check"))
+                jvm.createStatement().use {
+                    it.execute(
+                        "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra) " +
+                            "VALUES ('nhentai', 'COMIC', 'rollback-fav', 'Rollback', '', '', 10, '{}')",
+                    )
+                }
+            }
+
+            // Restart on the Rust connection: the old stack's rollback write is visible.
+            NativeSqliteConnection.openForCutover(file.absolutePath).use { connection ->
+                assertEquals(
+                    listOf(listOf("rollback-fav")),
+                    connection.query("SELECT target_id FROM favorites WHERE target_id = 'rollback-fav'"),
+                )
+                assertEquals("ok", connection.integrityCheck())
+                assertTrue(
+                    connection.query(
+                        "SELECT (SELECT COUNT(*) FROM favorites) + (SELECT COUNT(*) FROM watch_progress) + " +
+                            "(SELECT COUNT(*) FROM reading_progress)",
+                    ).single().single() == 4L,
+                )
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     /** Counts any JVM/Room write attempt and fails loudly: after cutover there must be none. */
     private class CountingRejectingFavoriteDao : FavoriteDao {
         var writeAttempts = 0

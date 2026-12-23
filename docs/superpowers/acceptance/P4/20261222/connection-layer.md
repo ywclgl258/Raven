@@ -91,7 +91,8 @@
   - journal 写入用临时文件 + `ATOMIC_MOVE`。
 - `RustConnectionTransactionRunner.maintenanceWindow { }`：复用事务互斥锁——等待在途事务结束，并在窗口内阻止新事务进入（窗口内不得从本 runner 事务内调用）。
 - JVM 证据（`CutoverDatabaseTest` 新增 3 项）：`maintenance_window_waits_for_in_flight_and_blocks_new_transactions`、`cutover_maintenance_seals_verifies_switches_and_is_repeatable`、`cutover_recovery_finishes_verified_snapshot_and_never_overwrites_new_writes`。`./gradlew -I tools/plugin-bench/native-tests.init.gradle "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:database:nativeRegression --no-daemon` → `ran=217 skipped=0 ignored=0 failed=0`。
-- 仍未做：`DatabaseCutover` 尚未在应用启动入口（`RavenApplication`/`CoreDatabaseModule`）接线调用；Room 连接关闭与读路径迁移未做；步骤 6 回退演练未做；真机未复跑（平板离线）。
+- 步骤 6 回退演练（2026-12-23，JVM 主机层部分）：新增 `rollback_drill_keeps_favorites_and_progress_written_after_cutover`——cutover 后经 `RustConnectionTransactionRunner` + 真实 `FavoriteRepository` 写收藏（JVM/Room DAO 写入口计数 0）、写 watch_progress 与 reading_progress；回退到旧版 JDBC/Room 侧读回全部切换后数据（含 FTS `MATCH 'search_text:after*'`）、`PRAGMA integrity_check=ok`，旧栈继续写 `rollback-fav`；再以 Rust 连接重启读回旧栈写入，三表合计 4 行。**设备级「停用 Room 回调后查询/写入/订阅刷新」仍待真机。**
+- 仍未做：`DatabaseCutover` 尚未在应用启动入口（`RavenApplication`/`CoreDatabaseModule`）接线调用；Room 连接关闭与读路径迁移未做；步骤 6 设备级订阅刷新演练未做；真机未复跑（平板离线）。
 
 ## 4. 仍未做（步骤 3 剩余）
 

@@ -17,7 +17,7 @@
 | P1 JNI 契约、取消与可观测性 | 已完成（契约层） | V2 帧、取消、遥测、禁止旧业务模式、幂等写 |
 | P2 插件独立更新 | 已完成 | 主机能力门槛 + 引擎声明强制执行 + 真机实测 |
 | P3 Rust 实际联网 | 进行中（约完成三分之二） | 匿名公开读已由原生承担；媒体/写入/凭据类仍走 OkHttp |
-| P4 Rust 独占数据库与偏好 | 进行中 | 连接层/JNI 550–565、34/34 普通表同源 A/B、偏好迁移（`SettingsPreferenceImport`/`SqlitePreferenceDataStore`/`SwitchablePreferencesDataStore`）、`RustConnectionTransactionRunner` 与 op 565 接管已落；**app 级 cutover 接线（2026-12-23：`nativeRoom` 泛化、runner commit→`RustCommitNotifier`、`CoreDatabaseModule` 运行时探测绑定）与步骤 4 维护窗口程序已落（`DatabaseCutover` + `maintenanceWindow`，JVM 3 项新测）**，步骤 6 回退演练、应用启动接线与真机复跑未开始；见 [acceptance/P4/20261222/connection-layer.md](acceptance/P4/20261222/connection-layer.md) §3.2–3.3、[prefs-migration.md](acceptance/P4/20261222/prefs-migration.md) |
+| P4 Rust 独占数据库与偏好 | 进行中 | 连接层/JNI 550–565、34/34 普通表同源 A/B、偏好迁移（`SettingsPreferenceImport`/`SqlitePreferenceDataStore`/`SwitchablePreferencesDataStore`）、`RustConnectionTransactionRunner` 与 op 565 接管已落；**app 级 cutover 接线（2026-12-23：`nativeRoom` 泛化、runner commit→`RustCommitNotifier`、`CoreDatabaseModule` 运行时探测绑定）、步骤 4 维护窗口程序（`DatabaseCutover` + `maintenanceWindow`，JVM 3 项新测）与步骤 6 回退演练（JVM 收藏/进度+旧栈继续写，1 项新测）已落**，应用启动接线、设备级回退演练与真机复跑未开始；见 [acceptance/P4/20261222/connection-layer.md](acceptance/P4/20261222/connection-layer.md) §3.2–3.3、[prefs-migration.md](acceptance/P4/20261222/prefs-migration.md) |
 | P5 五组站点逐能力收口 | 进行中 | 拷贝双站桌面契约测试（23 项）与 packet 预切清零已完成，能力表 base 62/62 + `update` 4/62（链接解析）已填，余 `update` 58 行待真机签名更新包重放；其余站点未开始 |
 | P6 下载、文件与后台任务 | 未开始 | 队列、恢复、校验、清理仍在 Kotlin |
 | P7 播放、阅读、投屏与媒体服务 | 未开始 | 会话、进度、源切换仍由宿主决定 |
@@ -140,7 +140,7 @@ adb devices                            # 看平板是否在线
 
 | 批次 | 现状（交接时实测） |
 |---|---|
-| P4 数据库与偏好 | **进行中**：连接层（`database/connection.rs`）与 JNI 操作 550–565、34/34 普通表同源 A/B 真机对照、`no_room_writer_after_cutover` 正向验收、偏好迁移与 `SwitchablePreferencesDataStore` 已落；**app 级 cutover 接线（2026-12-23）**：`nativeRoom` 泛化（40 处调用点对双 runner 生效）、`RustConnectionTransactionRunner` commit→`RustCommitNotifier` 通知、`CoreDatabaseModule` 运行时探测绑定 Rust runner；**步骤 4 维护窗口程序已落（2026-12-23）**：`DatabaseCutover`（journal 阶段 PREPARED→SEALED→VERIFIED→SWITCHING→SWITCHED、checkpoint TRUNCATE、integrity/FK/FTS/关键表校验、VACUUM INTO 快照、原子替换、恢复不覆盖切换后写入）与 `RustConnectionTransactionRunner.maintenanceWindow`；`CutoverDatabaseTest` 8 项真实执行、`:core:database:nativeRegression` `ran=217 skipped=0 failed=0`；仍待 `DatabaseCutover` 接入应用启动入口、真机复跑、关 Room 写入口/读路径迁移、步骤 6 回退演练；见 [acceptance/P4/20261222/connection-layer.md](acceptance/P4/20261222/connection-layer.md) §3.2–3.3、[prefs-migration.md](acceptance/P4/20261222/prefs-migration.md) |
+| P4 数据库与偏好 | **进行中**：连接层（`database/connection.rs`）与 JNI 操作 550–565、34/34 普通表同源 A/B 真机对照、`no_room_writer_after_cutover` 正向验收、偏好迁移与 `SwitchablePreferencesDataStore` 已落；**app 级 cutover 接线（2026-12-23）**：`nativeRoom` 泛化（40 处调用点对双 runner 生效）、`RustConnectionTransactionRunner` commit→`RustCommitNotifier` 通知、`CoreDatabaseModule` 运行时探测绑定 Rust runner；**步骤 4 维护窗口程序已落（2026-12-23）**：`DatabaseCutover`（journal 阶段 PREPARED→SEALED→VERIFIED→SWITCHING→SWITCHED、checkpoint TRUNCATE、integrity/FK/FTS/关键表校验、VACUUM INTO 快照、原子替换、恢复不覆盖切换后写入）与 `RustConnectionTransactionRunner.maintenanceWindow`；**步骤 6 回退演练（JVM 主机层部分）**：cutover 后经 Rust 写收藏+进度、旧 JDBC/Room 侧读回并继续写、Rust 重启再读回；`CutoverDatabaseTest` 9 项真实执行、`:core:database:nativeRegression` `ran=218 skipped=0 failed=0`；仍待 `DatabaseCutover` 接入应用启动入口、真机复跑、关 Room 写入口/读路径迁移、设备级回退演练；见 [acceptance/P4/20261222/connection-layer.md](acceptance/P4/20261222/connection-layer.md) §3.2–3.3、[prefs-migration.md](acceptance/P4/20261222/prefs-migration.md) |
 | P5 站点收口 | **进行中（2026-12-23）**：拷贝双站能力表已填 66/124（base 62/62 + update 4/62，余 58 行 `update` 待真机）；拷贝双站 `raw_response_to_complete_result` 契约测试已落（直调 comic 10 + novel 7，插件级 armed comic 3 + novel 3，共 23 项，见 [acceptance/P5/20261222/copy-raw-response.md](acceptance/P5/20261222/copy-raw-response.md)）；39 个活跃站点仍有 40 个生产文件直接调用 `RustParsers.*`，Kotlin 仍会预切 packet/补字段，能力表已回填拷贝双站 66/124 行的预期/证据（余 58 行均为 `update` 来源），`rust-rules` 解释器仍缺 |
 | P6 下载与后台任务 | `core/media` 下 20+ 生产文件已调用 Rust 规划类函数，但队列状态机、恢复、校验与清理仍由 Kotlin 决定 |
 | P7 播放与阅读 | 播放队列、进度、源切换、投屏规则仍在宿主 |
@@ -196,7 +196,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 .\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
 ```
 
-当前基线数字：Rust `cargo test --locked` **368** 单测；`--all-features` **393** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3564** 处（657 个文件）、`androidTest` `@Test` **193** 处（70 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
+当前基线数字：Rust `cargo test --locked` **368** 单测；`--all-features` **393** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3565** 处（657 个文件）、`androidTest` `@Test` **193** 处（70 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
 
 ## 5. 未完成清单（建议接手顺序）
 
