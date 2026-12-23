@@ -181,6 +181,8 @@ adb devices                            # 看平板是否在线
 
 2026-12-23 P5 十六后续（base 能力表收口）：按既有 JVM 测试与源码引用回填最后 7 站 base：asmr100 29/29、baozimh 22/22、ehentai 29/29、exhentai 29/29、guazimanhua 20/20、hipmh 20/20、iwara 32/32（未新增测试文件）；CSV 全部 41 站 base 885/885 已填，合计已填 889/1730；剩余 841 行全部为 update 来源，待真机签名更新包重放；`rust-rules` 解释器、packet 预切与 P10 四项独立验收仍未开始。
 
+2026-12-24 P5 十七后续（nhentai armed `raw_response_to_complete_result`）：新增 `sites/comic/src/test/kotlin/com/raven/app/sites/comic/NhentaiRawResponseToCompleteResultTest.kt` 6 个 armed 夹具（`setLegacyForbidden(true)`）：feed 列表（对象 envelope + 纯数组）完整 `FeedPage`、详情完整页/标签/时间、评论页（跨画廊/重复 id/空白过滤、`nextOffset`/`targets`）、`resolveApiUrl` 路线规划（分页/热门/搜索 scope+sort+过滤/日文流 `-language:chinese`）、畸形正文在 armed 下拒绝回落 Kotlin（`IllegalStateException`）。验证：`sites:comic:nativeRegression` `ran=310 skipped=0 ignored=0 failed=0`（含 6 项新测：op 366/367/389/394 执行，负例为预期 miss）；`check-site-coverage.ps1 -Fixtures -Strict` 仍 `covered=19/19 previous=35`；普通 JVM `:sites:comic:test` 中 6 项因无原生库 `skipped=6`。P5 其余未变：841 行 update、`rust-rules` 解释器、packet 预切未完成。
+
 ### P10　独立验收与交付（未开始）
 
 四项结论目前全部是「未验收」：业务全部 Rust、Kotlin 仅 UI、功能与用户数据、性能收益。
@@ -230,7 +232,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 .\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
 ```
 
-当前基线数字：Rust `cargo test --locked` **368** 单测；`--all-features` **393** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3615** 处（668 个文件）、`androidTest` `@Test` **194** 处（71 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
+当前基线数字：Rust `cargo test --locked` **368** 单测；`--all-features` **393** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3621** 处（669 个文件）、`androidTest` `@Test` **194** 处（71 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
 
 ## 5. 未完成清单（建议接手顺序）
 

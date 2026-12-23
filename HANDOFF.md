@@ -125,6 +125,8 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
 
 2026-12-23 P5 十六后续：最后 7 站 base 已补齐——asmr100 29/29、baozimh 22/22、ehentai 29/29、exhentai 29/29、guazimanhua 20/20、hipmh 20/20、iwara 32/32；全部 41 站 base 885/885 完成，CSV 合计已填 889/1730，剩余 841 行全部为 update 来源待真机签名更新包重放。
 
+2026-12-24 P5 十七后续：新增 `NhentaiRawResponseToCompleteResultTest`（6 项 armed `raw_response_to_complete_result`：listing/详情/评论/路线/畸形拒绝回落）并跑通 `:sites:comic:nativeRegression`（`ran=310 skipped=0 ignored=0 failed=0`）；JVM `@Test` 3615→3621（669 文件）；CSV 889/1730 不变。
+
 ---
 
 ## 4. 第一个小时怎么过
