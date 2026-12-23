@@ -159,6 +159,8 @@ adb devices                            # 看平板是否在线
 
 2026-12-23 P5 五后续（nhentai base 能力表补齐）：新增 `sites/comic/src/test/kotlin/com/raven/app/sites/comic/NhentaiCapabilityFixturesTest.kt` 4 个 JVM 夹具（404/500/坏 JSON/401 评论映射、detail/search 响应缓存 TTL 与失败不缓存、CDN 轮转最多 3 次与终态错误不轮转、页码边界与链接拒绝），回填 CSV nhentai base 22/22（CSV 662–705 中 base 行）；`NhentaiCapabilityFixturesTest` 4 项全通过。累计能力表已填 180/1730（拷贝双站 base 62/62 + update 4/62、relamanhua base 28/28、jmcomic base 27/27、wnacg base 20/20、hitomi base 17/17、nhentai base 22/22）；已覆盖 7 站剩余 update 172 行待真机签名更新包重放，其余 34 个 CSV 站点未开始。
 
+2026-12-23 P5 六后续（xxcosplay base 能力表补齐）：新增 `sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/XxCosplayCapabilityFixturesTest.kt` 4 个 JVM 夹具（429/401/403/500/异站重定向映射、galleries LRU 与 forceReload allowCache、搜索/目录缺页与错误、视频详情校验与 allowCache），回填 CSV xxcosplay base 23/23（CSV 1350–1393 中 base 行）；`XxCosplayCapabilityFixturesTest` 4 项全通过。累计能力表已填 203/1730（前述 7 站 base 180 行 + update 4 行，加 xxcosplay base 23 行）；已覆盖 8 站剩余 update 195 行待真机签名更新包重放，其余 33 个 CSV 站点未开始。
+
 ### P10　独立验收与交付（未开始）
 
 四项结论目前全部是「未验收」：业务全部 Rust、Kotlin 仅 UI、功能与用户数据、性能收益。
@@ -208,7 +210,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 .\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
 ```
 
-当前基线数字：Rust `cargo test --locked` **368** 单测；`--all-features` **393** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3594** 处（661 个文件）、`androidTest` `@Test` **194** 处（71 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
+当前基线数字：Rust `cargo test --locked` **368** 单测；`--all-features` **393** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3598** 处（662 个文件）、`androidTest` `@Test` **194** 处（71 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
 
 ## 5. 未完成清单（建议接手顺序）
 
