@@ -115,6 +115,8 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
 
 2026-12-23 P5 十一后续：foamgirl base 17/17 已补齐——新增 `FoamGirlCapabilityFixturesTest` 2 个 JVM 夹具（错误映射/内容页缓存与 forceReload），CSV 累计已填 301/1730；已覆盖 13 站剩余 update 293 行待真机签名更新包重放。
 
+2026-12-23 P5 十二后续：4kup base 20/20 已补齐——新增 `FourKupCapabilityFixturesTest` 3 个 JVM 夹具（错误映射/内容页缓存与 forceReload/链接解析拒绝），CSV 累计已填 321/1730；已覆盖 14 站剩余 update 313 行待真机签名更新包重放。
+
 ---
 
 ## 4. 第一个小时怎么过
