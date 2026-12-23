@@ -1,0 +1,8 @@
+
+com.raven.app.RustDeviceContractTest:.....
+
+Time: 0.394
+
+OK (5 tests)
+
+

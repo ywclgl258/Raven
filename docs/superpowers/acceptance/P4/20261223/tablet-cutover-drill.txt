@@ -1,0 +1,8 @@
+
+com.raven.app.RoomRustWriteComparisonAndroidTest:.
+
+Time: 0.118
+
+OK (1 test)
+
+

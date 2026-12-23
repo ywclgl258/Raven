@@ -4,7 +4,9 @@ import androidx.room.InvalidationTracker
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.raven.app.core.database.DatabaseCutover
 import com.raven.app.core.database.NativeSqliteConnection
+import com.raven.app.core.database.RustConnectionTransactionRunner
 import com.raven.app.core.database.entity.BackupRestoreJournalEntity
 import com.raven.app.core.database.entity.BlockedTermEntity
 import com.raven.app.core.database.entity.LocalMediaMetadataEntity
@@ -96,7 +98,6 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
-import org.junit.Ignore
 import org.junit.Test
 import java.io.File
 import org.junit.runner.RunWith
@@ -1301,77 +1302,145 @@ class RoomRustWriteComparisonAndroidTest {
         }
     }
 
-    @Ignore("P4: Room 与 Rust 不得同时写同一库；待重新设计为关闭 Room 后的订阅刷新验证")
+    /**
+     * P4 step 6 device drill: after the cutover maintenance window Rust is the single writer.
+     * Room stays open for reads and subscription refreshes (RustCommitNotifier); a restart
+     * reopens Room and sees every post-cutover favorite and watch progress. Room never writes
+     * the same database after the cutover (no RoomTransactionRunner writes and no Room DAO
+     * writes in this test).
+     */
     @Test
-    fun rust_commit_notifies_room_observers() {
+    fun cutover_drill_rust_writer_refreshes_room_subscriptions_and_restart_consistent() {
         assumeTrue(
             "requires -Praven.rustPlugins=true -Praven.rustSqlite=true",
             BuildConfig.RUST_PLUGINS && BuildConfig.RUST_SQLITE,
         )
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val name = "p4-notify-${System.nanoTime()}.db"
+        val name = "p4-cutover-drill-${System.nanoTime()}.db"
         val file = context.getDatabasePath(name)
         context.deleteDatabase(name)
         try {
-            val room = Room.databaseBuilder(context, RavenDatabase::class.java, name).build()
-            try {
-                val repository = FavoriteRepository(room.favoriteDao(), RoomTransactionRunner(room))
-                runBlocking {
-                    repository.add(
+            // Pre-cutover world: Room creates the schema and one seed favorite, then closes.
+            runBlocking {
+                val room = Room.databaseBuilder(context, RavenDatabase::class.java, name).build()
+                try {
+                    FavoriteRepository(room.favoriteDao(), RoomTransactionRunner(room)).add(
                         FavoriteItem(
                             siteId = SiteId.NHENTAI,
-                            targetId = "seed-fav",
+                            targetId = "pre-cutover",
                             kind = FavoriteKind.COMIC,
-                            title = "Seed Orbit",
-                            url = "https://example.invalid/seed",
+                            title = "Before Cutover",
+                            url = "https://example.invalid/pre",
                             addedAt = 1,
                         ),
                     )
+                } finally {
+                    room.close()
                 }
-                val invalidated = java.util.concurrent.CopyOnWriteArrayList<Set<String>>()
-                val observer = object : InvalidationTracker.Observer("favorites") {
-                    override fun onInvalidated(tables: Set<String>) {
-                        invalidated.add(tables.toSet())
-                    }
-                }
-                room.invalidationTracker.addObserver(observer)
+            }
+
+            // Maintenance-window step (journaled, idempotent procedure).
+            assertEquals(DatabaseCutover.Phase.SWITCHED, DatabaseCutover(file).run().phase)
+
+            // Cutover world: Rust is the single writer; Room stays open for reads/subscriptions.
+            NativeSqliteConnection.openForCutover(file.absolutePath).use { rust ->
+                val room = Room.databaseBuilder(context, RavenDatabase::class.java, name).build()
                 try {
-                    invalidated.clear()
+                    val notifier = RustCommitNotifier(room)
+                    val runner = RustConnectionTransactionRunner(rust, notifier::notifyCommitted)
+                    val favorites = FavoriteRepository(room.favoriteDao(), runner, clock = { 9L })
+                    val history = HistoryRepository(
+                        room.watchProgressDao(),
+                        room.readingProgressDao(),
+                        runner,
+                    )
                     runBlocking {
-                        val flow = repository.observeAll().produceIn(this)
+                        val flow = favorites.observeAll().produceIn(this)
                         try {
                             val initial = withTimeout(15_000) { flow.receive() }
-                            assertEquals(listOf("seed-fav"), initial.map { it.targetId })
-                            NativeSqliteConnection.open(file.absolutePath).use { rust ->
-                                assertEquals(
-                                    1,
-                                    rust.execute(
-                                        "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                                        listOf("nhentai", "COMIC", "rust-fav", "From Rust", "https://example.invalid/rust", "", 2L, "{}"),
+                            assertEquals(listOf("pre-cutover"), initial.map { it.targetId })
+
+                            val invalidated = java.util.concurrent.CopyOnWriteArrayList<Set<String>>()
+                            val observer = object : InvalidationTracker.Observer("favorites") {
+                                override fun onInvalidated(tables: Set<String>) {
+                                    invalidated.add(tables.toSet())
+                                }
+                            }
+                            room.invalidationTracker.addObserver(observer)
+                            try {
+                                favorites.add(
+                                    FavoriteItem(
+                                        siteId = SiteId.NHENTAI,
+                                        targetId = "post-cutover",
+                                        kind = FavoriteKind.COMIC,
+                                        title = "After Cutover",
+                                        url = "https://example.invalid/post",
+                                        addedAt = 2,
                                     ),
                                 )
-                                val changes = rust.takeCommittedChanges()
-                                assertEquals(listOf("favorites"), changes)
-                                RustCommitNotifier(room).notifyCommitted(changes)
+                                val updated = withTimeout(15_000) { flow.receive() }
+                                assertEquals(
+                                    listOf("post-cutover", "pre-cutover"),
+                                    updated.map { it.targetId }.sorted(),
+                                )
+                            } finally {
+                                room.invalidationTracker.removeObserver(observer)
                             }
-                            val updated = withTimeout(15_000) { flow.receive() }
-                            assertEquals(listOf("rust-fav", "seed-fav"), updated.map { it.targetId }.sorted())
+
+                            history.saveWatchProgress(
+                                WatchProgress(
+                                    siteId = SiteId.R34V,
+                                    mediaId = "after-cutover-w",
+                                    url = "https://example.invalid/w",
+                                    title = "Watch After",
+                                    positionMs = 500,
+                                    durationMs = 2_000,
+                                    updatedAt = 3,
+                                ),
+                            )
+                            assertEquals(
+                                "Watch After",
+                                history.getWatchProgress(SiteId.R34V, "after-cutover-w")?.title,
+                            )
+                            assertTrue(
+                                "expected an invalidation carrying favorites, got $invalidated",
+                                invalidated.any { it.contains("favorites") },
+                            )
                         } finally {
                             flow.cancel()
                         }
                     }
-                    assertTrue(
-                        "expected an invalidation carrying favorites, got $invalidated",
-                        invalidated.any { it.contains("favorites") },
+                } finally {
+                    room.close()
+                }
+            }
+
+            // Restart: a fresh Room instance reads everything committed after the cutover.
+            runBlocking {
+                val restarted = Room.databaseBuilder(context, RavenDatabase::class.java, name).build()
+                try {
+                    val tx = RoomTransactionRunner(restarted)
+                    val favorites = FavoriteRepository(restarted.favoriteDao(), tx).observeAll().first()
+                    assertEquals(
+                        listOf("post-cutover", "pre-cutover"),
+                        favorites.map { it.targetId }.sorted(),
+                    )
+                    val history = HistoryRepository(
+                        restarted.watchProgressDao(),
+                        restarted.readingProgressDao(),
+                        tx,
+                    )
+                    assertEquals(
+                        "Watch After",
+                        history.getWatchProgress(SiteId.R34V, "after-cutover-w")?.title,
                     )
                 } finally {
-                    room.invalidationTracker.removeObserver(observer)
+                    restarted.close()
                 }
-            } finally {
-                room.close()
             }
         } finally {
             context.deleteDatabase(name)
+            File(file.parentFile, "$name.cutover-journal").delete()
         }
     }
 }

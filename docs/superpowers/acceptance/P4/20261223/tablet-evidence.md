@@ -35,11 +35,34 @@
 
 即 §3.2 的 Koin 探测绑定（`openForCutover` + `RustCommitNotifier` + `RustConnectionTransactionRunner`）与 `SwitchablePreferencesDataStore` 的 Rust 偏好库在 API 37 设备上实际生效且应用正常启动/读写。
 
+## 2026-12-23 后续：DatabaseCutover 启动接线与设备级 cutover drill
+
+- 启动接线：`CoreDatabaseModule` 的 `DatabaseTransactionRunner` 单例在数据库文件存在时先执行 `DatabaseCutover(databaseFile).run()`
+  （冷启动窗口，进程尚无 Koin/DB 写者），再 `openForCutover` 打开唯一写入连接。
+  平板应用日志实拍：`CoreDatabaseModule: Cutover maintenance: SWITCHED resumed=false`（首启执行并写 journal），
+  再次启动 `CoreDatabaseModule: Cutover maintenance: SWITCHED resumed=true`（journal 命中，幂等空操作），
+  `CoreDatabaseModule: Cutover: routing database writes through Rust connection`。
+- 设备级 drill 测试（替换原 `@Ignore` 的 `rust_commit_notifies_room_observers`）：
+  `RoomRustWriteComparisonAndroidTest#cutover_drill_rust_writer_refreshes_room_subscriptions_and_restart_consistent`
+  —— Room 建 v20 schema + 种子收藏后关闭；`DatabaseCutover` 切到 `SWITCHED`；`openForCutover` +
+  `RustConnectionTransactionRunner(RustCommitNotifier(room)::notifyCommitted)` 写收藏与观看进度；
+  Room 流订阅收到刷新发射、`InvalidationTracker.Observer` 收到 `favorites`、`HistoryRepository.getWatchProgress` 读回、
+  重启（新 Room 实例）读回切换后写入的收藏与进度。
+- 平板结果：该用例 `OK (1 test)`；整类 `RoomRustWriteComparisonAndroidTest` 由 4 项变 `OK (5 tests)`；
+  `PlatformSqliteProbeAndroidTest`、`RustDeviceContractTest`、`RustTransportAndroidTest` 复跑仍 `OK`。
+
+| 原始输出 | 说明 |
+|---|---|
+| `tablet-cutover-drill.txt` | 设备级 cutover drill `OK (1 test)` |
+| `tablet-PlatformSqliteProbeAndroidTest-after.txt` | 改动后复跑 `OK (1 test)` |
+| `tablet-RustDeviceContractTest-after.txt` | 改动后复跑 `OK (5 tests)` |
+| `tablet-RustTransportAndroidTest-after.txt` | 改动后复跑 `OK (3 tests)` |
+
 ## 未覆盖
 
 - `CopyVersionComparisonAndroidTest#splitRoutingAndCovers`：需要系统 HTTP 代理开启 `ravenVerifyCopyDirect` 开关及用户手动配置，未改动用户设置，故未跑。
+- Room 写入口/回调关闭与 Room 连接关闭、读路径 `@RawQuery` 在 Rust 连接上的迁移仍未做（当前 `read()` 对非 Room runner 回落 DAO，Room 仍须保持打开）。
 - `LiveJourneyAndroidTest` 搜索→详情→阅读链路在 411x866 手机视口下搜索 `unresolved`（平板 1880x3008 视口曾通过 `cards-9`，此次 668x1070 视口搜索仅状态核对未断言）。
-- P4 步骤 6 设备级回退演练（停用 Room 回调后的订阅刷新）与 `rust_commit_notifies_room_observers`（仍 `@Ignore`）。
 - P5 更新源 58 行 `update` 真机签名更新包重放仍在进行中。
 
 ## 本轮新增

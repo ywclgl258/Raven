@@ -1,0 +1,8 @@
+
+com.raven.app.RustTransportAndroidTest:..
+
+Time: 0.985
+
+OK (3 tests)
+
+

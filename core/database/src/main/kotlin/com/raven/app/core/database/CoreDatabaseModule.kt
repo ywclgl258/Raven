@@ -40,9 +40,18 @@ val coreDatabaseModule: Module = module {
         val nativeSqlite = RustParsers.load() &&
             runCatching { NativeSqliteConnection.openInMemory().use { true } }.getOrDefault(false)
         if (nativeSqlite) {
+            val databaseFile = androidContext().getDatabasePath(RavenDatabase.DATABASE_NAME)
+            if (databaseFile.exists()) {
+                // P4 step 4 maintenance window: the process is still before Koin/DB writers start,
+                // so seal the WAL, verify and atomically switch the existing Room-owned file first.
+                val outcome = DatabaseCutover(databaseFile).run()
+                RavenLog.i(
+                    "CoreDatabaseModule",
+                    "Cutover maintenance: ${outcome.phase} resumed=${outcome.resumed}",
+                )
+            }
             RavenLog.i("CoreDatabaseModule", "Cutover: routing database writes through Rust connection")
-            val dbPath = androidContext().getDatabasePath(RavenDatabase.DATABASE_NAME).absolutePath
-            val connection = NativeSqliteConnection.openForCutover(dbPath)
+            val connection = NativeSqliteConnection.openForCutover(databaseFile.absolutePath)
             val notifier = RustCommitNotifier(database)
             RustConnectionTransactionRunner(connection, notifier::notifyCommitted)
         } else {
