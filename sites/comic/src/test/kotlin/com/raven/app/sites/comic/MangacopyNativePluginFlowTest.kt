@@ -248,19 +248,30 @@ class MangacopyNativePluginFlowTest {
     }
 
     @Test
-    fun homeFeedsAreNotCachedBetweenLoads() = runTest {
+    fun homeRefetchesUncachedWhenACachedHomeReplyIsNotAJsonObject() = runTest {
         val http = FakeHttpClientAdapter()
         stubMangacopyApi(http)
+        http.onMatch({ req -> req.url.contains("/api/v3/h5/homeIndex2") && req.allowCache }) { req ->
+            SiteHttpResponse(code = 200, finalUrl = req.url, body = "cached-error".toByteArray(), fromCache = true)
+        }
+        http.onMatch({ req -> req.url.contains("/api/v3/h5/homeIndex2") && !req.allowCache }) { req ->
+            jsonResp(
+                req,
+                """
+                {"code":200,"results":{
+                  "banners":[{"type":1,"comic":{"name":"FreshBanner","path_word":"fresh-banner","cover":"https://img.example.com/fb.jpg"}}],
+                  "recComics":{"list":[]},
+                  "newComics":[],
+                  "finishComics":{"list":[]}
+                }}
+                """.trimIndent(),
+            )
+        }
         val plugin = MangacopySitePlugin(http, InMemorySiteSessionStore())
-        fun homeRequests() = http.recordedRequests.count { it.url.contains("/api/v3/h5/homeIndex2") }
-
-        val first = plugin.feedSource.loadHome()
-        assertEquals("banner-one", first.heroItems.first().id)
-        assertEquals(1, homeRequests())
-
-        // Home and channel feeds have no cache layer: a second load requests the API again.
-        val second = plugin.feedSource.loadHome()
-        assertEquals("banner-one", second.heroItems.first().id)
-        assertEquals(2, homeRequests())
+        val home = plugin.feedSource.loadHome()
+        assertEquals("fresh-banner", home.heroItems.first().id)
+        val homeRequests = http.recordedRequests.filter { it.url.contains("/api/v3/h5/homeIndex2") }
+        assertEquals(listOf(true, false), homeRequests.map { it.allowCache })
+        assertEquals(1, homeRequests.distinctBy { it.url }.size)
     }
 }

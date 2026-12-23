@@ -108,8 +108,8 @@ Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过�
      （章节列表 LRU+TTL 5 分钟：TTL 内命中不重取、过期后重取）。
    - 2026-12-23 再补 1 行 base「搜索 / 旧缓存」（CSV 1654）：`CopynovelSitePluginTest#search bypasses a cached error reply and refetches the same URL`
      （`/api/v3/search/books` 的 fromCache 坏响应绕过缓存重取一次：`allowCache` 序列 `[true, false]`、同 URL 去重 1）。
-   - 2026-12-23 再补 1 行 base「首页与频道 / 旧缓存」（CSV 852）：`MangacopyNativePluginFlowTest#homeFeedsAreNotCachedBetweenLoads`
-     （首页与频道无缓存层：连续两次 `loadHome()` 各请求 `/api/v3/h5/homeIndex2` 一次，结构一致）。
+   - 2026-12-23 再补 1 行 base「首页与频道 / 旧缓存」（CSV 852）：`MangacopyNativePluginFlowTest#homeRefetchesUncachedWhenACachedHomeReplyIsNotAJsonObject`
+     （`homeIndex2` 缓存返回非 JSON 对象时绕过缓存重取一次：同 URL 的 `allowCache` 序列 `[true, false]`，取回新 banner `fresh-banner`）。
    - 2026-12-23 再补 4 行 base「限流 / 正常」「错误 / 正常」（CSV 884、892、1680、1688）：引用既有正常流程夹具
      `NewSerialComicSitesPluginTest#mangacopy sends official 3_1_1 signed headers, reorders chapter2 words, and supports home, author search, and login`
      与 `CopynovelSitePluginTest#loads home feed search and theme directory using Copy app headers`

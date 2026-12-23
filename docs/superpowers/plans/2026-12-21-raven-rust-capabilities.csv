@@ -849,7 +849,7 @@
 "mangacopy","SERIAL_COMIC","登录与验证","update","未授权","待采集","待采集","未测","未测","未测","待提供",""
 "mangacopy","SERIAL_COMIC","首页与频道","base","正常","1.1.15 固定 DEX：首页主列表 first、second（comparePublicHome fixture 模式断言两版一致）","首页条目完整相等且顺序一致（fixture 级断言）","真机 fixture equal=2；live 仅断言非空（populated）且当前版稳定请求头与 1.1.15 参考 matched，未断言条目一致","Kotlin DEX + JNI（逐项未归因）","未测","docs/superpowers/acceptance/P3/20261222/device-copy-fixture-compare-20261222.txt; device-copy-live-compare-20261222.txt","live 为 populated+matched 请求头，非条目对照；未完成全部频道对照；update 未采集"
 "mangacopy","SERIAL_COMIC","首页与频道","base","错误","1.1.15 在受控故障（重定向不跟随目标/延迟/截断/连接重置）后恢复 first、second","两版恢复结果一致；当前版不跟随重定向目标","controlledServerMatchesBothVersions 通过（OK 1 test）","Kotlin DEX（解析引擎未测）","未测","docs/superpowers/acceptance/P3/20261222/device-copy-controlled-20261222.txt","仅受控网络故障（Range 206/200/416 为站点循环外的 adapter 探针，不属两版首页恢复）；update 未采集"
-"mangacopy","SERIAL_COMIC","首页与频道","base","旧缓存","待采集","首页与频道无缓存层：连续两次 loadHome 均请求 /api/v3/h5/homeIndex2（各 1 次）并返回相同结构","未测","未测","未测","MangacopyNativePluginFlowTest.kt#homeFeedsAreNotCachedBetweenLoads","2026-12-23 JVM 夹具跑通；base 真机未采集"
+"mangacopy","SERIAL_COMIC","首页与频道","base","旧缓存","待采集","缓存返回非 JSON 对象的首页响应时绕过缓存重取一次：homeIndex2 同 URL 的 allowCache 序列为 [true, false]，取回新 banner（fresh-banner）","未测","未测","未测","MangacopyNativePluginFlowTest.kt#homeRefetchesUncachedWhenACachedHomeReplyIsNotAJsonObject","2026-12-23 JVM 夹具跑通（CopyAppProtocol 缓存坏响应重取路径）；base 真机未采集"
 "mangacopy","SERIAL_COMIC","首页与频道","update","正常","待采集","待采集","未测","未测","未测","待提供",""
 "mangacopy","SERIAL_COMIC","首页与频道","update","错误","待采集","待采集","未测","未测","未测","待提供",""
 "mangacopy","SERIAL_COMIC","首页与频道","update","旧缓存","待采集","待采集","未测","未测","未测","待提供",""
