@@ -28,6 +28,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -58,8 +59,11 @@ class CutoverDatabaseTest {
                         .forEach(statement::execute)
                 }
             }
+            // A Room-owned file is refused by the plain open (preference-store path) and only
+            // accepted through the explicit cutover takeover.
+            assertThrows(IllegalStateException::class.java) { NativeSqliteConnection.open(file.absolutePath) }
             val dao = CountingRejectingFavoriteDao()
-            NativeSqliteConnection.open(file.absolutePath).use { connection ->
+            NativeSqliteConnection.openForCutover(file.absolutePath).use { connection ->
                 val repository = FavoriteRepository(
                     favoriteDao = dao,
                     transactionRunner = RustConnectionTransactionRunner(connection),
@@ -90,6 +94,11 @@ class CutoverDatabaseTest {
                     ),
                 )
                 assertEquals("ok", restarted.scalar("PRAGMA integrity_check"))
+                // Room identity row is preserved for a Room-based read path / rollback.
+                assertEquals(
+                    "74047ca8c105f67faf8f8bac9b4f65da",
+                    restarted.scalar("SELECT identity_hash FROM room_master_table WHERE id = 42"),
+                )
             }
         } finally {
             dir.deleteRecursively()
@@ -111,7 +120,7 @@ class CutoverDatabaseTest {
                                 .forEach(statement::execute)
                         }
                     }
-                    NativeSqliteConnection.open(file.absolutePath).use { connection ->
+                    NativeSqliteConnection.openForCutover(file.absolutePath).use { connection ->
                         val runner = RustConnectionTransactionRunner(connection)
                         val single = Executors.newSingleThreadExecutor { Thread(it, "cutover-single") }.asCoroutineDispatcher()
                         try {
@@ -186,7 +195,7 @@ class CutoverDatabaseTest {
                         .forEach(statement::execute)
                 }
             }
-            NativeSqliteConnection.open(file.absolutePath).use { connection ->
+            NativeSqliteConnection.openForCutover(file.absolutePath).use { connection ->
                 val runner = RustConnectionTransactionRunner(connection)
                 val affected = runBlocking {
                     runner {
@@ -268,7 +277,7 @@ class CutoverDatabaseTest {
             )
 
             // 3) Sole writer: Rust connection on the same file; no JVM statement takes part.
-            NativeSqliteConnection.open(file.absolutePath).use { connection ->
+            NativeSqliteConnection.openForCutover(file.absolutePath).use { connection ->
                 assertEquals(
                     1,
                     connection.execute(
@@ -341,12 +350,17 @@ class CutoverDatabaseTest {
     private fun createSchema(db: Connection) {
         val stream = checkNotNull(javaClass.getResourceAsStream("/com.raven.app.core.database.RavenDatabase/20.json"))
         val schema = Json.parseToJsonElement(stream.bufferedReader().use { it.readText() }).jsonObject
+        val database = schema.getValue("database").jsonObject
         db.createStatement().use { statement ->
             statement.execute("PRAGMA foreign_keys = ON")
-            schema.getValue("database").jsonObject.getValue("entities").jsonArray.forEach { item ->
+            database.getValue("entities").jsonArray.forEach { item ->
                 val entity = item.jsonObject
                 val table = entity.getValue("tableName").jsonPrimitive.content
                 statement.execute(entity.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+            }
+            // Room also runs setupQueries (room_master_table + identity hash); real Room files keep it.
+            database.getValue("setupQueries").jsonArray.forEach { query ->
+                statement.execute(query.jsonPrimitive.content)
             }
         }
     }

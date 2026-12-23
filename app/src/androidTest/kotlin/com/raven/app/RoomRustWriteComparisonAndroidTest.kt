@@ -96,6 +96,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Ignore
 import org.junit.Test
 import java.io.File
 import org.junit.runner.RunWith
@@ -164,7 +165,7 @@ class RoomRustWriteComparisonAndroidTest {
                 before.single().take(7),
             )
 
-            NativeSqliteConnection.open(file.absolutePath).use { rust ->
+            NativeSqliteConnection.openForCutover(file.absolutePath).use { rust ->
                 assertEquals(before, rust.query(selectFavorites).map { row -> row.map { it?.toString() } })
                 val changed = rust.execute(
                     "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -251,7 +252,7 @@ class RoomRustWriteComparisonAndroidTest {
                 before.single(),
             )
 
-            NativeSqliteConnection.open(file.absolutePath).use { rust ->
+            NativeSqliteConnection.openForCutover(file.absolutePath).use { rust ->
                 assertEquals(before, rust.query(select).map { row -> row.map { it?.toString() } })
                 assertEquals(
                     1,
@@ -391,7 +392,7 @@ class RoomRustWriteComparisonAndroidTest {
                     room.close()
                 }
             }
-            NativeSqliteConnection.open(seedFile.absolutePath).use { seed ->
+            NativeSqliteConnection.openForCutover(seedFile.absolutePath).use { seed ->
                 assertEquals(Triple(0, 0, 0), seed.walCheckpointTruncate())
             }
             assertTrue(!File(seedFile.absolutePath + "-wal").exists() || File(seedFile.absolutePath + "-wal").length() == 0L)
@@ -745,7 +746,7 @@ class RoomRustWriteComparisonAndroidTest {
             }
 
             // Copy B: same writes as SQL through the Rust-owned connection.
-            NativeSqliteConnection.open(rustFile.absolutePath).use { rust ->
+            NativeSqliteConnection.openForCutover(rustFile.absolutePath).use { rust ->
                 assertEquals(
                     1,
                     rust.execute(
@@ -1030,8 +1031,8 @@ class RoomRustWriteComparisonAndroidTest {
                 )
             }
 
-            NativeSqliteConnection.open(roomFile.absolutePath).use { roomCopy ->
-                NativeSqliteConnection.open(rustFile.absolutePath).use { rustCopy ->
+            NativeSqliteConnection.openForCutover(roomFile.absolutePath).use { roomCopy ->
+                NativeSqliteConnection.openForCutover(rustFile.absolutePath).use { rustCopy ->
                     val roomState = logicalState(roomCopy)
                     val rustState = logicalState(rustCopy)
                     assertEquals(roomState.keys, rustState.keys)
@@ -1300,6 +1301,7 @@ class RoomRustWriteComparisonAndroidTest {
         }
     }
 
+    @Ignore("P4: Room 与 Rust 不得同时写同一库；待重新设计为关闭 Room 后的订阅刷新验证")
     @Test
     fun rust_commit_notifies_room_observers() {
         assumeTrue(

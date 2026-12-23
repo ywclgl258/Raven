@@ -1,7 +1,8 @@
 //! P4 step 3: JNI-visible SQLite connection handles (feature `sqlite`).
 //!
-//! Reached through the existing `parseV1` operation dispatch, operations `550..=564` (550..=557
-//! connection handles, 560..=564 preference store). Every
+//! Reached through the existing `parseV1` operation dispatch, operations `550..=565` (550..=557
+//! connection handles, 560..=564 preference store, 565 cutover takeover of a closed Room
+//! database). Every
 //! response starts with a status flag and then either the payload or an error message, so an
 //! expected SQLite failure never looks like "no frame" to the host.
 
@@ -50,6 +51,9 @@ pub(super) fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
 
 enum Request {
     Open(String),
+    /// Cutover takeover (op 565): the caller confirmed Room's connection is closed and the Rust
+    /// connection is the sole writer; a Room-owned file is allowed and keeps `room_master_table`.
+    OpenCutover(String),
     Execute {
         handle: i32,
         sql: String,
@@ -108,6 +112,7 @@ struct PrefRow {
 fn parse(kind: i32, r: &mut Reader<'_>) -> Option<Request> {
     match kind {
         550 => Some(Request::Open(r.text()?.to_owned())),
+        565 => Some(Request::OpenCutover(r.text()?.to_owned())),
         551 | 552 => {
             let (handle, sql, params) = read_request(r)?;
             if kind == 551 {
@@ -193,7 +198,8 @@ fn parse(kind: i32, r: &mut Reader<'_>) -> Option<Request> {
 
 fn dispatch(request: Request) -> Vec<u8> {
     match request {
-        Request::Open(path) => open(&path),
+        Request::Open(path) => open(&path, false),
+        Request::OpenCutover(path) => open(&path, true),
         Request::Execute { handle, sql, params } => execute(handle, &sql, &params),
         Request::Query { handle, sql, params } => query(handle, &sql, &params),
         Request::Close(handle) => close(handle),
@@ -293,10 +299,10 @@ fn contains_room_master_table(path: &Path) -> bool {
     }
 }
 
-fn open(path: &str) -> Vec<u8> {
+fn open(path: &str, takeover: bool) -> Vec<u8> {
     let mut out = Vec::new();
     let path = Path::new(path);
-    if !path.as_os_str().is_empty() && contains_room_master_table(path) {
+    if !takeover && !path.as_os_str().is_empty() && contains_room_master_table(path) {
         fail(&mut out, "refusing to open a Room-owned database through the Rust connection layer");
         return out;
     }
@@ -766,6 +772,28 @@ mod tests {
 
         let refused = call(550, &text(path.to_str().unwrap()));
         assert_eq!(Reader(&refused).int(), Some(0));
+
+        // Cutover takeover (op 565) opens the same Room-marked file after Room is closed and
+        // keeps the Room identity row intact.
+        let taken = call(565, &text(path.to_str().unwrap()));
+        let mut reader = Reader(&taken);
+        assert_eq!(reader.int(), Some(1));
+        let handle = reader.int().unwrap();
+        let mut execute = int(handle);
+        execute.extend(text("CREATE TABLE kv (k TEXT PRIMARY KEY)"));
+        execute.extend(int(0));
+        assert_eq!(Reader(&call(551, &execute)).int(), Some(1));
+        assert_eq!(call(553, &int(handle)).len(), 8);
+        let reopened = Connection::open(&path).unwrap();
+        assert_eq!(
+            reopened.query("SELECT identity_hash FROM room_master_table", &[]).unwrap(),
+            vec![vec![SqlValue::Text("hash".into())]],
+        );
+        assert_eq!(
+            reopened.query("SELECT count(*) FROM sqlite_master WHERE name = 'kv'", &[]).unwrap(),
+            vec![vec![SqlValue::Integer(1)]],
+        );
+        drop(reopened);
 
         // Without the marker, a fresh path opens fine (and stays writable).
         let clean = dir.join("clean.db");

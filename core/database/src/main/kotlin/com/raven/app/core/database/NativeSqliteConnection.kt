@@ -131,11 +131,29 @@ class NativeSqliteConnection private constructor(private val handle: Int) : Clos
     companion object {
         fun openInMemory(): NativeSqliteConnection = open("")
 
+        /**
+         * Opens a database that must not be Room-owned: a file containing Room's
+         * `room_master_table` marker is refused (used for the Rust-only preference database).
+         */
         fun open(path: String): NativeSqliteConnection {
             val handle = RustParsers.request(550, { text(path) }) {
                 if (!flag()) error(text())
                 int()
             } ?: error("native SQLite connection unavailable for operation 550")
+            return NativeSqliteConnection(handle)
+        }
+
+        /**
+         * P4 cutover takeover (op 565): opens a database whose Room connection has been closed
+         * and whose exclusive ownership by the Rust connection layer was confirmed by the caller.
+         * A Room-owned file is allowed and keeps its `room_master_table` identity row intact so a
+         * Room-based read path or rollback still validates it.
+         */
+        fun openForCutover(path: String): NativeSqliteConnection {
+            val handle = RustParsers.request(565, { text(path) }) {
+                if (!flag()) error(text())
+                int()
+            } ?: error("native SQLite connection unavailable for operation 565")
             return NativeSqliteConnection(handle)
         }
     }
