@@ -169,6 +169,8 @@ adb devices                            # 看平板是否在线
 
 2026-12-23 P5 十后续（4khd base 能力表补齐）：新增 `sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/FourKhdCapabilityFixturesTest.kt` 3 个 JVM 夹具（HTTP/challenge/重定向错误映射、内容页缓存与 forceReload/allowCache 透传、链接解析归一化与拒绝），回填 CSV 4khd base 17/17（CSV 1124–1157 中 base 行）；`FourKhdCapabilityFixturesTest` 3 项全通过。累计能力表已填 284/1730；已覆盖 12 站剩余 update 276 行待真机签名更新包重放，其余 29 个 CSV 站点未开始。
 
+2026-12-23 P5 十一后续（foamgirl base 能力表补齐）：新增 `sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/FoamGirlCapabilityFixturesTest.kt` 2 个 JVM 夹具（HTTP/challenge/重定向/无图错误映射、feed fromCache 与内容页缓存/forceReload/allowCache），回填 CSV foamgirl base 17/17（CSV 1316–1349 中 base 行）；`FoamGirlCapabilityFixturesTest` 2 项全通过。累计能力表已填 301/1730；已覆盖 13 站剩余 update 293 行待真机签名更新包重放，其余 28 个 CSV 站点未开始。
+
 ### P10　独立验收与交付（未开始）
 
 四项结论目前全部是「未验收」：业务全部 Rust、Kotlin 仅 UI、功能与用户数据、性能收益。
@@ -218,7 +220,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 .\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
 ```
 
-当前基线数字：Rust `cargo test --locked` **368** 单测；`--all-features` **393** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3610** 处（666 个文件）、`androidTest` `@Test` **194** 处（71 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
+当前基线数字：Rust `cargo test --locked` **368** 单测；`--all-features` **393** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3612** 处（667 个文件）、`androidTest` `@Test` **194** 处（71 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
 
 ## 5. 未完成清单（建议接手顺序）
 
