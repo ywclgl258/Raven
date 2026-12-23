@@ -461,4 +461,18 @@ class CopynovelSitePluginTest {
         assertTrue(err210 is SiteException.Forbidden && err210.isChallenge)
         assertEquals(1, blockedHttp.requests.size)
     }
+
+    @Test
+    fun directorySurfacesATypedErrorWhenTheThemeResponseIsMalformed() = runTest {
+        val http = RecordingHttp { request ->
+            check(request.url.contains("theme/book/count")) { "unexpected request: ${request.url}" }
+            SiteHttpResponse(code = 200, finalUrl = request.url, body = "not-json".toByteArray())
+        }
+        val plugin = CopynovelSitePlugin(http)
+        val error = runCatching {
+            plugin.directorySource.loadDirectory("themes", page = 1)
+        }.exceptionOrNull()
+        assertTrue("expected typed Network error, got $error", error is SiteException.Network)
+        assertTrue(http.requests.any { it.url.contains("theme/book/count") })
+    }
 }

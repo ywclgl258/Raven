@@ -1656,7 +1656,7 @@
 "copynovel","NOVEL","搜索","update","错误","待采集","待采集","未测","未测","未测","待提供",""
 "copynovel","NOVEL","搜索","update","旧缓存","待采集","待采集","未测","未测","未测","待提供",""
 "copynovel","NOVEL","目录","base","正常","待采集","题材目录计数正确，空名称回退 slug","未测","未测","未测","sites/novel/src/test/kotlin/com/raven/app/sites/novel/CopynovelRawResponseToCompleteResultTest.kt","桌面 armed 契约：qihuan=42、skip=1、limit=500（op=362）；DEX 设备待测"
-"copynovel","NOVEL","目录","base","错误","待采集","待采集","未测","未测","未测","待提供",""
+"copynovel","NOVEL","目录","base","错误","待采集","主题目录接口（theme/book/count）响应不是 JSON 对象 → 抛 SiteException.Network（「接口未返回 JSON 对象」），不返回空目录","未测","未测","未测","CopynovelSitePluginTest.kt#directorySurfacesATypedErrorWhenTheThemeResponseIsMalformed","2026-12-23 JVM 夹具跑通（仅 theme/book/count 返回坏响应并断言该请求命中）；base 真机未采"
 "copynovel","NOVEL","目录","base","旧缓存","待采集","待采集","未测","未测","未测","待提供",""
 "copynovel","NOVEL","目录","update","正常","待采集","待采集","未测","未测","未测","待提供",""
 "copynovel","NOVEL","目录","update","错误","待采集","待采集","未测","未测","未测","待提供",""
