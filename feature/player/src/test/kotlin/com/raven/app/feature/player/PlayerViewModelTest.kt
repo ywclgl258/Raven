@@ -1115,6 +1115,37 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun autoplay_keeps_window_mode() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val (registry, _) = buildRegistry()
+
+        harness.preferencesRepository.playback.setAutoFullscreen(true)
+        harness.preferencesRepository.playback.savePlaybackPreferences(
+            PlaybackPreferences(siteId = SiteId.R34V, autoFullscreen = true),
+        )
+
+        val vm = harness.createViewModel(registry)
+        val collectedEffects = mutableListOf<PlayerSideEffect>()
+        val collectJob = launch { vm.sideEffects.collect { collectedEffects += it } }
+
+        vm.open(
+            PlayerLaunchArgs(
+                siteId = SiteId.R34V,
+                mediaId = "v-autoplay-window-mode",
+                url = "https://r34v.example/video/v-autoplay-window-mode",
+                autoplay = true,
+            ),
+        )
+        advanceUntilIdle()
+        harness.playbackPort.simulateVideoSize(1920, 1080)
+        advanceUntilIdle()
+
+        assertTrue(collectedEffects.none { it is PlayerSideEffect.RequestAutoFullscreen })
+
+        collectJob.cancel()
+    }
+
+    @Test
     fun cachesDetailTagsUsesCachedTagsForRankingAndUpdatesCustomTranslationLive() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
         val (registry, _) = buildRegistry(

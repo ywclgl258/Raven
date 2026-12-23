@@ -133,4 +133,41 @@ class AudioFileDownloadSourceStreamingAndroidTest {
         assertFalse("part file must be cleaned up on cancel", cancelPart.exists())
         assertFalse("target file must not exist on cancel", cancelTarget.exists())
     }
+
+    @Test
+    fun range_ignored_restarts_without_append() = runBlocking {
+        val dir = temp.newFolder("audio-range-ignored")
+        val target = File(dir, "01.mp3")
+        val part = File(dir, "01.mp3.part")
+        part.writeText("stale-prefix-bytes")
+        val payload = "clean-full-audio-payload"
+        val factory = MediaTransportDataSourceFactory(
+            mediaClient = stubClient { req ->
+                val bytes = payload.toByteArray()
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(
+                        object : ResponseBody() {
+                            override fun contentType() = null
+                            override fun contentLength() = bytes.size.toLong()
+                            override fun source() = Buffer().write(bytes)
+                        },
+                    )
+                    .build()
+            },
+            siteRegistryProvider = { SiteRegistry(emptyList()) },
+        )
+
+        val ok = AudioFileDownloadSource(factory).fetch(
+            SiteId.ASMR100,
+            FileUnit("t1", "01.mp3", url = "https://cdn.example.test/01.mp3"),
+            target,
+        )
+        assertTrue(ok)
+        assertEquals(payload, target.readText())
+        assertFalse("part file must be cleaned up after publish", part.exists())
+    }
 }
