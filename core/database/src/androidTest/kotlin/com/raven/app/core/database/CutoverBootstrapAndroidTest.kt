@@ -53,4 +53,48 @@ class CutoverBootstrapAndroidTest {
             context.deleteDatabase(name)
         }
     }
+
+    @Test
+    fun freshSchema_rustOnlyBootstrap_isValidForBothRustAndRoomRollback() {
+        assertTrue("requires -Praven.rustPlugins=true -Praven.rustSqlite=true", RustParsers.load())
+        val context = instrumentation.targetContext
+        val name = "p4-cutover-bootstrap-${System.nanoTime()}.db"
+        val file = context.getDatabasePath(name)
+        assertFalse(file.exists())
+        try {
+            // Rust-only: Room is never opened for the schema bootstrap itself.
+            NativeSqliteConnection.openForCutover(file.absolutePath).use { connection ->
+                assertEquals("created", connection.bootstrapSchema())
+                seedCutoverDatabase(connection)
+                assertEquals(
+                    "42",
+                    connection.query(
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' " +
+                            "AND name LIKE 'library_search_sync_%'",
+                    ).single().single().toString(),
+                )
+                assertEquals(
+                    listOf(listOf(Shelf.WATCH_LATER_ID)),
+                    connection.query("SELECT id FROM shelves"),
+                )
+                assertEquals("ok", connection.integrityCheck())
+                assertEquals(
+                    "20",
+                    connection.query("PRAGMA user_version").single().single().toString(),
+                )
+            }
+            // Rollback compatibility: Room opens the same file and reads the Rust-seeded shelf.
+            val room = RavenDatabase.build(context, name, seedWithRoomCallback = false)
+            try {
+                val shelves = room.openHelper.readableDatabase
+                    .query("SELECT id FROM shelves")
+                    .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+                assertTrue(Shelf.WATCH_LATER_ID in shelves)
+            } finally {
+                room.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
 }

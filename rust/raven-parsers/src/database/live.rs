@@ -58,6 +58,8 @@ enum Request {
     /// Cutover takeover (op 565): the caller confirmed Room's connection is closed and the Rust
     /// connection is the sole writer; a Room-owned file is allowed and keeps `room_master_table`.
     OpenCutover(String),
+    /// P4 schema bootstrap / upgrade (op 566): create fresh v20 schema or migrate `1..20 -> 20`.
+    BootstrapSchema(i32),
     Execute {
         handle: i32,
         sql: String,
@@ -117,6 +119,7 @@ fn parse(kind: i32, r: &mut Reader<'_>) -> Option<Request> {
     match kind {
         550 => Some(Request::Open(r.text()?.to_owned())),
         565 => Some(Request::OpenCutover(r.text()?.to_owned())),
+        566 => Some(Request::BootstrapSchema(r.int()?)),
         551 | 552 => {
             let (handle, sql, params) = read_request(r)?;
             if kind == 551 {
@@ -216,6 +219,7 @@ fn dispatch(request: Request) -> Vec<u8> {
     match request {
         Request::Open(path) => open(&path, false),
         Request::OpenCutover(path) => open(&path, true),
+        Request::BootstrapSchema(handle) => bootstrap_schema(handle),
         Request::Execute {
             handle,
             sql,
@@ -496,6 +500,25 @@ fn checkpoint(handle: i32) -> Vec<u8> {
             put_int(&mut out, busy as i32);
             put_int(&mut out, log as i32);
             put_int(&mut out, checkpointed as i32);
+        }
+        Err(error) => fail(&mut out, &error.to_string()),
+    }
+    out
+}
+
+fn bootstrap_schema(handle: i32) -> Vec<u8> {
+    let mut out = Vec::new();
+    let Some(connection) = connection(handle) else {
+        fail(&mut out, "unknown connection");
+        return out;
+    };
+    let mut connection = connection
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match connection.bootstrap_schema() {
+        Ok(status) => {
+            put_int(&mut out, 1);
+            put_text(&mut out, &status);
         }
         Err(error) => fail(&mut out, &error.to_string()),
     }

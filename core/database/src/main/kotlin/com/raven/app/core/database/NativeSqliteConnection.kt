@@ -29,6 +29,9 @@ class NativeSqliteConnection private constructor(private val handle: Int) : Clos
 
     fun integrityCheck(): String = outcome(556, {}) { text() }
 
+    /** P4 schema bootstrap / upgrade (op 566): create fresh v20 schema or migrate 1..20 -> 20. */
+    fun bootstrapSchema(): String = outcome(566, {}) { text() }
+
     fun walCheckpointTruncate(): Triple<Int, Int, Int> =
         outcome(557, {}) { Triple(int(), int(), int()) }
 

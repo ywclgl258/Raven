@@ -367,6 +367,93 @@ impl Connection {
         Ok((value(0)?, value(1)?, value(2)?))
     }
 
+    /// Creates the fresh v20 schema or runs step migrations `v -> 20` on this connection without
+    /// opening Room. Rejects future schema versions and rolls back atomically on any failure.
+    pub(crate) fn bootstrap_schema(&mut self) -> Result<String, SqliteError> {
+        let target = super::schema::CURRENT_SCHEMA_VERSION;
+        let version = self
+            .inner
+            .query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0))?;
+        if version == target {
+            return Ok("up_to_date".to_string());
+        }
+        if version > target {
+            return Err(SqliteError::InvalidParameterName(format!(
+                "unsupported future schema version {version}"
+            )));
+        }
+        let (setup, ddl) = super::schema::v20_setup_and_ddl().ok_or_else(|| {
+            SqliteError::InvalidParameterName("embedded v20 schema JSON is invalid".to_string())
+        })?;
+        if version == 0 {
+            self.inner.execute_batch("BEGIN IMMEDIATE;")?;
+            let result = (|| -> Result<(), SqliteError> {
+                for sql in &ddl {
+                    self.inner.execute_batch(sql)?;
+                }
+                for sql in &setup {
+                    self.inner.execute_batch(sql)?;
+                }
+                self.inner
+                    .execute_batch(&format!("PRAGMA user_version = {target};"))?;
+                Ok(())
+            })();
+            if let Err(error) = result {
+                let _ = self.inner.execute_batch("ROLLBACK;");
+                return Err(error);
+            }
+            self.inner.execute_batch("COMMIT;")?;
+            install_dirty_tracking(&self.inner)?;
+            return Ok("created".to_string());
+        }
+        if version < 0 {
+            return Err(SqliteError::InvalidParameterName(format!(
+                "unsupported negative schema version {version}"
+            )));
+        }
+        self.inner.execute_batch("PRAGMA foreign_keys = OFF;")?;
+        let migrated = (|| -> Result<(), SqliteError> {
+            self.inner.execute_batch("BEGIN IMMEDIATE;")?;
+            let step_result = (|| -> Result<(), SqliteError> {
+                for from in version..target {
+                    let statements =
+                        super::schema::step_statements(from, from + 1).ok_or_else(|| {
+                            SqliteError::InvalidParameterName(format!(
+                                "missing migration step {from}->{}",
+                                from + 1
+                            ))
+                        })?;
+                    for sql in statements {
+                        self.inner.execute_batch(&sql)?;
+                    }
+                }
+                for sql in &setup {
+                    self.inner.execute_batch(sql)?;
+                }
+                self.inner
+                    .execute_batch(&format!("PRAGMA user_version = {target};"))?;
+                Ok(())
+            })();
+            if let Err(error) = step_result {
+                let _ = self.inner.execute_batch("ROLLBACK;");
+                return Err(error);
+            }
+            self.inner.execute_batch("COMMIT;")?;
+            Ok(())
+        })();
+        let _ = self.inner.execute_batch("PRAGMA foreign_keys = ON;");
+        migrated?;
+        let fk_violations = self.foreign_key_check()?;
+        if !fk_violations.is_empty() {
+            return Err(SqliteError::InvalidParameterName(format!(
+                "foreign key check failed after migrating {version}->{target}: {} violation(s)",
+                fk_violations.len()
+            )));
+        }
+        install_dirty_tracking(&self.inner)?;
+        Ok(format!("migrated:{version}->{target}"))
+    }
+
     /// `BEGIN IMMEDIATE`: a transaction that rolls back when dropped without `commit`.
     pub(crate) fn transaction(&mut self) -> Result<Tx<'_>, SqliteError> {
         self.inner.execute_batch("BEGIN IMMEDIATE;")?;

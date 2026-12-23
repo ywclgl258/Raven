@@ -112,6 +112,72 @@ class CutoverDatabaseTest {
     }
 
     @Test
+    fun rust_bootstrap_creates_fresh_v20_and_migrates_v1_to_v20_without_room() {
+        assumeTrue(RustParsers.load())
+        val dir = Files.createTempDirectory("raven_rust_bootstrap").toFile()
+        try {
+            // Fresh: an empty file (no Room, no schema) is bootstrapped by the Rust connection alone.
+            val fresh = File(dir, "fresh.db")
+            fresh.createNewFile()
+            NativeSqliteConnection.openForCutover(fresh.absolutePath).use { connection ->
+                assertEquals("created", connection.bootstrapSchema())
+                assertEquals("up_to_date", connection.bootstrapSchema())
+                assertEquals(
+                    "20",
+                    connection.query("PRAGMA user_version").single().single().toString(),
+                )
+                seedCutoverDatabase(connection)
+                assertEquals(
+                    "1",
+                    connection.query("SELECT COUNT(*) FROM shelves WHERE id = '${Shelf.WATCH_LATER_ID}'")
+                        .single().single().toString(),
+                )
+                assertEquals(
+                    "42",
+                    connection.query(
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'library_search_sync_%'",
+                    ).single().single().toString(),
+                )
+                assertEquals("ok", connection.integrityCheck())
+            }
+
+            // Upgrade: a v1 database (exported schema + one favorite) migrates 1 -> 20 in Rust.
+            val legacy = File(dir, "legacy.db")
+            DriverManager.getConnection("jdbc:sqlite:${legacy.absolutePath}").use { jvm ->
+                createSchema(jvm, version = 1)
+                jvm.createStatement().use { statement ->
+                    statement.execute(
+                        "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra) " +
+                            "VALUES ('mangacopy', 'SERIAL_COMIC', 't-v1', '钢之炼金术师', 'https://example.invalid/fma', '', 7, '{}')",
+                    )
+                    statement.execute("PRAGMA user_version = 1")
+                }
+            }
+            NativeSqliteConnection.openForCutover(legacy.absolutePath).use { connection ->
+                assertEquals("migrated:1->20", connection.bootstrapSchema())
+                assertEquals("up_to_date", connection.bootstrapSchema())
+                assertEquals(
+                    "20",
+                    connection.query("PRAGMA user_version").single().single().toString(),
+                )
+                assertEquals(
+                    listOf(listOf("钢之炼金术师")),
+                    connection.query("SELECT title FROM favorites WHERE target_id = 't-v1'"),
+                )
+                assertEquals(
+                    "1",
+                    connection.query(
+                        "SELECT COUNT(*) FROM library_search_fts WHERE library_search_fts MATCH '钢之炼金术师'",
+                    ).single().single().toString(),
+                )
+                assertEquals("ok", connection.integrityCheck())
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun cutover_seed_installs_fts_triggers_and_default_shelf_idempotently() {
         assumeTrue(RustParsers.load())
         val dir = Files.createTempDirectory("raven_cutover_seed").toFile()
@@ -789,8 +855,10 @@ class CutoverDatabaseTest {
         }
     }
 
-    private fun createSchema(db: Connection) {
-        val stream = checkNotNull(javaClass.getResourceAsStream("/com.raven.app.core.database.RavenDatabase/20.json"))
+    private fun createSchema(db: Connection, version: Int = 20) {
+        val stream = checkNotNull(
+            javaClass.getResourceAsStream("/com.raven.app.core.database.RavenDatabase/$version.json"),
+        )
         val schema = Json.parseToJsonElement(stream.bufferedReader().use { it.readText() }).jsonObject
         val database = schema.getValue("database").jsonObject
         db.createStatement().use { statement ->
@@ -799,6 +867,11 @@ class CutoverDatabaseTest {
                 val entity = item.jsonObject
                 val table = entity.getValue("tableName").jsonPrimitive.content
                 statement.execute(entity.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+                val indices = entity["indices"]?.jsonArray ?: return@forEach
+                indices.forEach { index ->
+                    val createSql = index.jsonObject.getValue("createSql").jsonPrimitive.content
+                    statement.execute(createSql.replace("\${TABLE_NAME}", table))
+                }
             }
             // Room also runs setupQueries (room_master_table + identity hash); real Room files keep it.
             database.getValue("setupQueries").jsonArray.forEach { query ->

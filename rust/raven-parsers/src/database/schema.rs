@@ -2,10 +2,47 @@
 //! routines as fresh install and restore. Version 0 requests only the bound seed.
 use crate::wire::Reader;
 
+#[cfg(feature = "sqlite")]
+pub(super) const CURRENT_SCHEMA_VERSION: i32 = 20;
+
+#[cfg(feature = "sqlite")]
+const SCHEMA_V20_JSON: &str = include_str!(
+    "../../../../core/database/schemas/com.raven.app.core.database.RavenDatabase/20.json"
+);
+
+#[cfg(feature = "sqlite")]
+pub(super) fn v20_setup_and_ddl() -> Option<(Vec<String>, Vec<String>)> {
+    let doc: serde_json::Value = serde_json::from_str(SCHEMA_V20_JSON).ok()?;
+    let db = doc.get("database")?;
+    let setup = db
+        .get("setupQueries")?
+        .as_array()?
+        .iter()
+        .map(|value| value.as_str().map(str::to_owned))
+        .collect::<Option<Vec<_>>>()?;
+    let mut ddl = Vec::new();
+    for entity in db.get("entities")?.as_array()? {
+        let table = entity.get("tableName")?.as_str()?;
+        let create = entity.get("createSql")?.as_str()?;
+        ddl.push(create.replace("${TABLE_NAME}", table));
+        if let Some(indices) = entity.get("indices").and_then(serde_json::Value::as_array) {
+            for index in indices {
+                let sql = index.get("createSql")?.as_str()?;
+                ddl.push(sql.replace("${TABLE_NAME}", table));
+            }
+        }
+    }
+    Some((setup, ddl))
+}
+
 pub(super) fn plan(mut reader: Reader<'_>) -> Option<Vec<u8>> {
     let from = reader.int()?;
     let to = reader.int()?;
     reader.finish()?;
+    Some(super::encode_statements(step_statements(from, to)?))
+}
+
+pub(super) fn step_statements(from: i32, to: i32) -> Option<Vec<String>> {
     let ddl: &[&str] = match (from, to) {
         (0, 20) => &[
             "INSERT OR IGNORE INTO shelves
@@ -200,7 +237,7 @@ WHERE `series_id` IS NULL
     if (8..=11).contains(&from) {
         sql.extend(super::maintenance_sql(from)?);
     }
-    Some(super::encode_statements(sql))
+    Some(sql)
 }
 
 #[cfg(test)]

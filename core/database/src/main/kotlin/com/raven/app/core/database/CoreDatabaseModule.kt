@@ -40,32 +40,39 @@ val coreDatabaseModule: Module = module {
         )
     }
 
-    // P4 cutover: when the native library was built with the `sqlite` feature,
-    // Room runs schema bootstrap/migrations only, then closes. All reads, writes,
+    // P4 cutover: when the native library was built with the `sqlite` feature, the Rust
+    // connection owns schema bootstrap (op 566) and Room is never opened. All reads, writes,
     // and reactive Flow notifications run exclusively on the Rust-owned SQLite connection.
+    // The lazy `single<RavenDatabase>` DAO bindings below only instantiate Room when a
+    // non-cutover build resolves them.
     single<DatabaseTransactionRunner> {
-        val database = get<RavenDatabase>()
         if (nativeSqliteAvailable()) {
             val databaseFile = androidContext().getDatabasePath(RavenDatabase.DATABASE_NAME)
-            if (databaseFile.exists()) {
+            databaseFile.parentFile?.mkdirs()
+            val existed = databaseFile.exists()
+            // P4 op 566: Rust owns the schema bootstrap entirely (fresh v20 DDL or step
+            // migrations 1..20 -> 20) without ever opening Room in this process.
+            val schemaStatus = NativeSqliteConnection.openForCutover(databaseFile.absolutePath).use { connection ->
+                val status = connection.bootstrapSchema()
+                seedCutoverDatabase(connection)
+                status
+            }
+            RavenLog.i("CoreDatabaseModule", "Cutover schema bootstrap: $schemaStatus")
+            if (existed) {
                 // P4 step 4 maintenance window: the process is still before Koin/DB writers start,
-                // so seal the WAL, verify and atomically switch the existing Room-owned file first.
+                // so seal the WAL, verify and atomically switch the existing database file.
                 val outcome = DatabaseCutover(databaseFile).run()
                 RavenLog.i(
                     "CoreDatabaseModule",
                     "Cutover maintenance: ${outcome.phase} resumed=${outcome.resumed}",
                 )
             }
-            // Room owns schema bootstrap (fresh DDL or pending migrations); close it immediately
-            // afterward so Rust receives exclusive read/write ownership of the database file.
-            database.openHelper.writableDatabase
-            database.close()
-            RavenLog.i("CoreDatabaseModule", "Cutover: closed Room connection; Rust owns reads and writes exclusively")
             val connection = NativeSqliteConnection.openForCutover(databaseFile.absolutePath)
-            seedCutoverDatabase(connection)
+            RavenLog.i("CoreDatabaseModule", "Cutover: Rust owns schema, reads and writes exclusively; Room never opened")
             val dispatchers = getOrNull<AppDispatchers>() ?: DefaultAppDispatchers()
             RustConnectionTransactionRunner(connection, readDatabase = null, dispatchers = dispatchers)
         } else {
+            val database = get<RavenDatabase>()
             RoomTransactionRunner(database)
         }
     }

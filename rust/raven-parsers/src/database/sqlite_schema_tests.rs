@@ -303,3 +303,164 @@ fn step_migrations_from_v1_to_v20_match_the_fresh_v20_schema() {
         .unwrap();
     assert_eq!(gone_hits, 0);
 }
+
+fn temp_db_path(label: &str) -> PathBuf {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    std::env::temp_dir().join(format!("raven_{label}_{}_{stamp}.db", std::process::id()))
+}
+
+#[test]
+fn bootstrap_schema_creates_fresh_v20_matching_room_and_is_idempotent() {
+    let path = temp_db_path("bootstrap_fresh");
+    let _ = std::fs::remove_file(&path);
+    let mut rust_conn = super::connection::Connection::open(&path).unwrap();
+    assert_eq!(rust_conn.bootstrap_schema().unwrap(), "created");
+    assert_eq!(rust_conn.bootstrap_schema().unwrap(), "up_to_date");
+
+    let fresh = create_v20();
+    let migrated_raw = Connection::open(&path).unwrap();
+    let version: i32 = migrated_raw
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 20);
+    let expected_hash = load_schema(20)["database"]["identityHash"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let actual_hash: String = migrated_raw
+        .query_row(
+            "SELECT identity_hash FROM room_master_table WHERE id = 42",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(actual_hash, expected_hash);
+
+    let (tables_m, columns_m, indexes_m) = snapshot(&migrated_raw);
+    let (tables_f, columns_f, indexes_f) = snapshot(&fresh);
+    assert_eq!(tables_m, tables_f);
+    assert_eq!(indexes_m, indexes_f);
+    for table in &tables_f {
+        assert_eq!(
+            columns_m.get(table),
+            columns_f.get(table),
+            "columns of {table}"
+        );
+    }
+
+    rust_conn
+        .execute(
+            "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra)
+             VALUES ('nhentai', 'COMIC', 'boot-1', 'Boot', 'https://example.invalid', '', 1, '{}')",
+            &[],
+        )
+        .unwrap();
+    assert_eq!(
+        rust_conn.take_committed_changes(),
+        vec!["favorites".to_string()]
+    );
+    drop(migrated_raw);
+    drop(rust_conn);
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(format!("{}-wal", path.display()));
+    let _ = std::fs::remove_file(format!("{}-shm", path.display()));
+}
+
+#[test]
+fn bootstrap_schema_migrates_v1_to_v20_preserving_rows_and_updating_identity() {
+    let path = temp_db_path("bootstrap_v1");
+    let _ = std::fs::remove_file(&path);
+    {
+        let v1 = Connection::open(&path).unwrap();
+        let doc = load_schema(1);
+        let db = &doc["database"];
+        for query in db["setupQueries"].as_array().unwrap() {
+            v1.execute_batch(query.as_str().unwrap()).unwrap();
+        }
+        for entity in db["entities"].as_array().unwrap() {
+            let table = entity["tableName"].as_str().unwrap();
+            let create = entity["createSql"]
+                .as_str()
+                .unwrap()
+                .replace("${TABLE_NAME}", table);
+            v1.execute_batch(&create).unwrap();
+            for index in entity
+                .get("indices")
+                .and_then(Value::as_array)
+                .map_or(&[][..], Vec::as_slice)
+            {
+                let sql = index["createSql"]
+                    .as_str()
+                    .unwrap()
+                    .replace("${TABLE_NAME}", table);
+                v1.execute_batch(&sql).unwrap();
+            }
+        }
+        v1.execute(
+            "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra)
+             VALUES ('mangacopy', 'SERIAL_COMIC', 't-boot-v1', '钢之炼金术师', 'https://example.invalid/fma', '', 7, '{}')",
+            [],
+        )
+        .unwrap();
+        v1.execute_batch("PRAGMA user_version = 1;").unwrap();
+    }
+
+    let mut rust_conn = super::connection::Connection::open(&path).unwrap();
+    assert_eq!(rust_conn.bootstrap_schema().unwrap(), "migrated:1->20");
+    assert_eq!(rust_conn.bootstrap_schema().unwrap(), "up_to_date");
+
+    let verify = Connection::open(&path).unwrap();
+    let version: i32 = verify
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 20);
+    let expected_hash = load_schema(20)["database"]["identityHash"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let actual_hash: String = verify
+        .query_row(
+            "SELECT identity_hash FROM room_master_table WHERE id = 42",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(actual_hash, expected_hash);
+    let title: String = verify
+        .query_row(
+            "SELECT title FROM favorites WHERE target_id = 't-boot-v1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(title, "钢之炼金术师");
+    let hits: i64 = verify
+        .query_row(
+            "SELECT COUNT(*) FROM library_search_fts WHERE library_search_fts MATCH '钢之炼金术师'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(hits, 1);
+
+    drop(verify);
+    drop(rust_conn);
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(format!("{}-wal", path.display()));
+    let _ = std::fs::remove_file(format!("{}-shm", path.display()));
+}
+
+#[test]
+fn bootstrap_schema_rejects_future_version() {
+    let mut rust_conn = super::connection::Connection::open_in_memory().unwrap();
+    rust_conn
+        .execute_batch("PRAGMA user_version = 21;")
+        .unwrap();
+    let err = rust_conn.bootstrap_schema().unwrap_err();
+    assert!(err.to_string().contains("21"), "unexpected error: {err}");
+    let version = rust_conn.query("PRAGMA user_version", &[]).unwrap();
+    assert_eq!(version[0][0], rusqlite::types::Value::Integer(21));
+}

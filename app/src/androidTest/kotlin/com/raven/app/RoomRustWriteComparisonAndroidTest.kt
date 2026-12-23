@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.raven.app.core.database.DatabaseCutover
+import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.NativeSqliteConnection
 import com.raven.app.core.database.RustConnectionTransactionRunner
 import com.raven.app.core.database.entity.BackupRestoreJournalEntity
@@ -96,9 +97,11 @@ import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import org.koin.core.context.GlobalContext
 import java.io.File
 import org.junit.runner.RunWith
 
@@ -1525,5 +1528,32 @@ class RoomRustWriteComparisonAndroidTest {
             context.deleteDatabase(name)
             File(file.parentFile, "$name.cutover-journal").delete()
         }
+    }
+
+    /**
+     * P4 op 566: in a cutover build the app wires [DatabaseTransactionRunner] to the Rust
+     * connection and bootstraps the schema there; resolving the runner and running a read must
+     * never open the Room [RavenDatabase].
+     */
+    @Test
+    fun cutover_app_never_opens_room_database() {
+        assumeTrue(
+            "requires -Praven.rustPlugins=true -Praven.rustSqlite=true",
+            BuildConfig.RUST_PLUGINS && BuildConfig.RUST_SQLITE,
+        )
+        val koin = GlobalContext.get()
+        val runner = koin.get<DatabaseTransactionRunner>()
+        assertTrue(
+            "cutover must wire the Rust runner",
+            runner is RustConnectionTransactionRunner,
+        )
+        runBlocking {
+            val repository = koin.get<FavoriteRepository>()
+            repository.isFavorite(SiteId.R34V, FavoriteKind.COMIC, "cutover-check")
+        }
+        assertFalse(
+            "cutover app must never open Room",
+            koin.get<RavenDatabase>().isOpen,
+        )
     }
 }
