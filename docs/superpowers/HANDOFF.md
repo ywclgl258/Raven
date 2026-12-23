@@ -173,6 +173,10 @@ adb devices                            # 看平板是否在线
 
 2026-12-23 P5 十二后续（4kup base 能力表补齐）：新增 `sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/FourKupCapabilityFixturesTest.kt` 3 个 JVM 夹具（HTTP/challenge/重定向/无图/不支持 scope 错误映射、contentPageCache/forceReload/fromCache/allowCache、链接解析与保留段拒绝），回填 CSV 4kup base 20/20（CSV 1192–1229 中 base 行）；`FourKupCapabilityFixturesTest` 3 项全通过。累计能力表已填 321/1730；已覆盖 14 站剩余 update 313 行待真机签名更新包重放，其余 27 个 CSV 站点未开始。
 
+2026-12-23 P5 十三后续（批量补齐 base 能力表）：按既有 JVM 测试与源码引用回填 linovelib base 14/14、missav base 22/22、rouvideo base 22/22、pornhub base 20/20（未新增测试文件）；累计能力表已填 399/1730；已覆盖 18 站剩余 update 391 行待真机签名更新包重放，其余 23 个 CSV 站点未开始。
+
+2026-12-23 P5 十四后续（批量补齐 base 能力表）：按既有 JVM 测试与源码引用回填 hohoj base 20/20、javmenu base 20/20、leakgallery base 17/17、javguru base 17/17、xasiat base 17/17（未新增测试文件）；累计能力表已填 490/1730；已覆盖 23 站剩余 update 482 行待真机签名更新包重放，其余 18 个 CSV 站点（共 399 行 base）未开始。
+
 ### P10　独立验收与交付（未开始）
 
 四项结论目前全部是「未验收」：业务全部 Rust、Kotlin 仅 UI、功能与用户数据、性能收益。
