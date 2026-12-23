@@ -11,14 +11,23 @@ import java.io.File
 import java.nio.file.Files
 import java.sql.Connection
 import java.sql.DriverManager
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.asCoroutineDispatcher
+import java.util.concurrent.Executors
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -86,6 +95,83 @@ class CutoverDatabaseTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun independent_coroutine_on_the_same_thread_is_not_a_nested_transaction() =
+        runBlocking(Dispatchers.Default) {
+            supervisorScope {
+                assumeTrue(RustParsers.available)
+                val dir = Files.createTempDirectory("raven_cutover_isolated").toFile()
+                val file = File(dir, "raven.db")
+                try {
+                    DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { jvm ->
+                        createSchema(jvm)
+                        jvm.createStatement().use { statement ->
+                            checkNotNull(LibrarySearchIndex.nativeStatements(LibrarySearchIndex.Batch.INSTALL))
+                                .forEach(statement::execute)
+                        }
+                    }
+                    NativeSqliteConnection.open(file.absolutePath).use { connection ->
+                        val runner = RustConnectionTransactionRunner(connection)
+                        val single = Executors.newSingleThreadExecutor { Thread(it, "cutover-single") }.asCoroutineDispatcher()
+                        try {
+                            val started = CompletableDeferred<Unit>()
+                            val release = CompletableDeferred<Unit>()
+                            // A: transaction that suspends on a single-threaded dispatcher; it fails on
+                            // purpose, so it runs as a Deferred whose failure is awaited, never uncaught.
+                            val a = async(single) {
+                                runner {
+                                    runner.write(
+                                        Change.SaveFavorite, "r34v", "COMIC", "a-row", "A", "", "", 2L, "{}",
+                                    )
+                                    started.complete(Unit)
+                                    release.await()
+                                    error("rollback A")
+                                }
+                            }
+                            started.await()
+                            // B: an independent call on the same thread while A is suspended. It must
+                            // wait for A's transaction and then commit on its own — never join it.
+                            val b = async(single) {
+                                runner {
+                                    runner.write(
+                                        Change.SaveFavorite, "r34v", "COMIC", "b-row", "B", "", "", 3L, "{}",
+                                    )
+                                }
+                            }
+                            // Yield the single thread so B would run if it were mistakenly treated as
+                            // nested (it must not finish before A's transaction ends).
+                            yield()
+                            assertFalse(b.isCompleted)
+                            release.complete(Unit)
+                            assertTrue(runCatching { a.await() }.exceptionOrNull()?.message == "rollback A")
+                            assertEquals(1, b.await())
+
+                            // Nested call from inside the transaction coroutine on another dispatcher.
+                            val nested = withContext(single) {
+                                runner {
+                                    withContext(Dispatchers.Default) {
+                                        runner.write(
+                                            Change.SaveFavorite, "r34v", "COMIC", "nested-row", "N", "", "", 4L,
+                                            "{}",
+                                        )
+                                    }
+                                }
+                            }
+                            assertEquals(1, nested)
+                        } finally {
+                            single.close()
+                        }
+                        val rows = connection.query("SELECT target_id FROM favorites ORDER BY target_id").map { row ->
+                            row.single() as String
+                        }
+                        assertEquals(listOf("b-row", "nested-row"), rows)
+                    }
+                } finally {
+                    dir.deleteRecursively()
+                }
+            }
+        }
 
     @Test
     fun rust_connection_runner_nests_rolls_back_and_returns_inserted_ids() {

@@ -2,10 +2,14 @@ package com.raven.app.core.database
 
 import androidx.room.withTransaction
 import com.raven.app.core.common.RustParsers
-import java.util.concurrent.locks.ReentrantLock
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
 
 /**
@@ -68,41 +72,42 @@ class RoomTransactionRunner(
  * writes through it perform zero JVM/Room write attempts. The caller must close Room's
  * connection first: P4 forbids Room and a second SQLite stack writing the same database file.
  *
- * Transactions are serialized by a reentrant lock and pumped with `runBlocking` so suspended
- * repository continuations keep the SQLite handle's thread, mirroring [RoomTransactionRunner].
+ * Serialization and transaction membership are tracked in the coroutine context rather than by
+ * threads: a [Mutex] makes concurrent `invoke` calls (including nested ones on another
+ * dispatcher) wait for the active transaction, and [IN_TRANSACTION] marks the *store* as a
+ * coroutine context element, so an independent coroutine running on the same thread while the
+ * transaction suspends is never mistaken for a nested call and its write cannot be rolled back
+ * together with the transaction. Only the active transaction coroutine may touch SQLite; the
+ * connection's guard rejects foreign-thread use.
  */
 class RustConnectionTransactionRunner(
     internal val connection: NativeSqliteConnection,
 ) : DatabaseTransactionRunner {
-    private val lock = ReentrantLock()
-    private var depth = 0
+    private val mutex = Mutex()
 
-    override suspend fun <R> invoke(block: suspend () -> R): R = runBlocking {
-        lock.lock()
-        try {
-            if (depth > 0) {
-                depth++
-                try {
-                    block()
-                } finally {
-                    depth--
-                }
-            } else {
-                connection.execute("BEGIN IMMEDIATE")
-                depth = 1
-                try {
-                    val result = block()
-                    connection.execute("COMMIT")
-                    result
-                } catch (failure: Throwable) {
-                    connection.execute("ROLLBACK")
-                    throw failure
-                } finally {
-                    depth = 0
-                }
+    private class TransactionElement(
+        override val key: CoroutineContext.Key<*>,
+        val owner: RustConnectionTransactionRunner,
+    ) : CoroutineContext.Element
+
+    override suspend fun <R> invoke(block: suspend () -> R): R {
+        // A nested call from the transaction's own coroutine context joins the active transaction.
+        val inTransaction = currentCoroutineContext()[IN_TRANSACTION]
+        if (inTransaction?.owner === this) return block()
+        return mutex.withLock {
+            connection.execute("BEGIN IMMEDIATE")
+            try {
+                val result = withContext(coroutineContext + TransactionElement(IN_TRANSACTION, this)) { block() }
+                connection.execute("COMMIT")
+                result
+            } catch (failure: Throwable) {
+                connection.execute("ROLLBACK")
+                throw failure
             }
-        } finally {
-            lock.unlock()
         }
+    }
+
+    private companion object {
+        private val IN_TRANSACTION = object : CoroutineContext.Key<TransactionElement> {}
     }
 }

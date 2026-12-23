@@ -96,8 +96,10 @@ class NativeSuite {
         StringBuilder failures = new StringBuilder();
         for (var failure : result.getFailures()) {
             failures.append(System.lineSeparator()).append(failure.getTestHeader()).append(' ')
-                    .append(failure.getException().getClass().getSimpleName());
+                    .append(failure.getException().getClass().getSimpleName())
+                    .append(": ").append(String.valueOf(failure.getException().getMessage()));
             System.err.println("Test failed " + failure.getTestHeader() + " " + failure.getException().getClass().getSimpleName());
+            failure.getException().printStackTrace(System.err);
         }
         String report = "ran=" + result.getRunCount() + " skipped=" + result.getAssumptionFailureCount()
                 + " ignored=" + result.getIgnoreCount() + " failed=" + result.getFailureCount();
