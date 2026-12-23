@@ -95,7 +95,9 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
 2026-12-23 再后续：关闭 Room 种子回调与 DAO 写回落——cutover 构建不再注册 `watchLaterSeedCallback`，改由 `seedCutoverDatabase` 在 Rust 连接上幂等安装 42 条 FTS 触发器并写入默认「稍后看」；`CoreDatabaseModule` 先让 Room 完成 schema bootstrap 再 `openForCutover`；`writeBatchThroughConnection` 原生 writer 缺失时 fail-closed，不再回落 Room DAO 写。验证：`core:database:nativeRegression` 新增用例 `source=ok`、平板 `CutoverBootstrapAndroidTest` `OK (1 test)`、`RoomRustWriteComparisonAndroidTest` `OK (5 tests)`（详见 `docs/superpowers/acceptance/P4/20261223/tablet-evidence.md`）。
 下一步从第 5 项剩余（P4：读路径从 Room `readDatabase` 进一步迁到 Rust 连接本身，关闭 Room 连接；升级迁移写路径）或第 4 项剩余（`update` 来源 58 行需真机签名更新包重放、其余站点）或第 2 项（媒体零整包消费）入手。
 
-2026-12-23 P5 再后续：jmcomic base 27/27 已补齐——新增 `JmcomicCapabilityFixturesTest` 6 个 JVM 夹具（错误映射/无旧缓存/章节缓存与失效/章节元数据校验/只读评论/链接解析），CSV 累计已填 135/1730（拷贝双站 base 62/62 + update 4/62、relamanhua base 28/28、jmcomic base 27/27）；剩余 update 113 行待真机签名更新包重放。
+2026-12-23 P5 再后续：jmcomic base 27/27 已补齐——新增 `JmcomicCapabilityFixturesTest` 6 个 JVM 夹具（错误映射/无旧缓存/章节缓存与失效/章节元数据校验/只读评论/链接解析），CSV 累计已填 121/1730（拷贝双站 base 62/62 + update 4/62、relamanhua base 28/28、jmcomic base 27/27）；剩余 update 113 行待真机签名更新包重放。
+
+2026-12-23 P5 三后续：wnacg base 20/20 已补齐——新增 `WnacgCapabilityFixturesTest` 7 个 JVM 夹具（错误映射/搜索空结果/次页空结果/无响应缓存与 forceReload/链接解析/详情分类与损坏 reader ParseError/语言筛选路由），CSV 累计已填 141/1730（拷贝双站 base 62/62 + update 4/62、relamanhua base 28/28、jmcomic base 27/27、wnacg base 20/20）；已覆盖 5 站剩余 update 133 行待真机签名更新包重放。
 
 ---
 

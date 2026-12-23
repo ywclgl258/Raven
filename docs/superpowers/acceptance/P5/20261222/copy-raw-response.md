@@ -147,11 +147,20 @@ Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过�
    `#jmcomic comments load read-only from album pages and reject non-album or login-gated contexts`、
    `#jmcomic link resolver rejects foreign hosts and malformed resource links`），
    并引用既有 `WnacgAndJmcomicPluginTest`、`ComicSitesUpgradeTest`、`WaveABatch3AFixesTest`、`ComicAccessRegressionTest`、`JmcomicReadingLinkTest`、`JmcomicStripMathTest`；实际/执行引擎/是否回退保持未测（base 真机未采集）。
-   其余 35 个活跃站点的逐能力表与 packet 预切尚未开始；`rust-rules` 解释器仍缺。
+   2026-12-23 wnacg base 20/20 补齐（CSV 740–777 的 base 行）：新增 `sites/comic/src/test/kotlin/com/raven/app/sites/comic/WnacgCapabilityFixturesTest.kt` 7 个 JVM 夹具
+   （`#wnacg maps 404 401 429 and empty bodies to typed errors and stops after one request`、
+   `#wnacg search maps typed errors and explicit empty page to empty results`、
+   `#wnacg feeds search and galleries never serve stale cached responses`、
+   `#wnacg feed recovers when the next page link is missing and reports hasMore from pagination`、
+   `#wnacg links reject foreign hosts, malformed ids, and unrelated resource pages`、
+   `#wnacg detail classifies serial albums and rejects damaged slide readers with ParseError`、
+   `#wnacg language filters and sort params build deterministic feed routes`），
+   并引用既有 `WnacgAndJmcomicPluginTest`、`WnacgReaderTest`、`ComicDiscoveryTest`；实际/执行引擎/是否回退保持未测（base 真机未采集）。
+   其余 36 个 CSV 站点的逐能力表与 packet 预切尚未开始；`rust-rules` 解释器仍缺。
 **已覆盖**：插件级 armed 流程（`MangacopyNativePluginFlowTest`、`CopynovelNativePluginFlowTest`）——
 首页/列表分页游标/作者搜索/详情/章节图序/书籍详情/分卷分组，请求方法、路径与查询参数已断言。
-拷贝双站 base 62/62（+ `update` 4/62）、`relamanhua` base 28/28 与 `jmcomic` base 27/27 均按 JVM 夹具引用补齐；
-四站剩余 `update` 共 113 行仍待真机签名更新包通道采集。
+拷贝双站 base 62/62（+ `update` 4/62）、`relamanhua` base 28/28、`jmcomic` base 27/27 与 `wnacg` base 20/20 均按 JVM 夹具引用补齐；
+已覆盖五站剩余 `update` 共 133 行仍待真机签名更新包通道采集。
 
 4. **真机**：平板 2026-12-22 恢复在线；P3 设备用例与 `LiveSiteTimingAndroidTest` 拷贝双站已跑（见
    [P3/20261222/device-evidence.md](../../P3/20261222/device-evidence.md)）。copynovel 小说正文已由第二轮
