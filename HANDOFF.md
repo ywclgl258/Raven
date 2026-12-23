@@ -105,6 +105,8 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
 
 2026-12-23 P5 六后续：xxcosplay base 23/23 已补齐——新增 `XxCosplayCapabilityFixturesTest` 4 个 JVM 夹具（错误映射/缓存与 forceReload/搜索与目录缺页/视频详情校验），CSV 累计已填 203/1730（含拷贝双站 base 62/62 + update 4/62、relamanhua 28/28、jmcomic 27/27、wnacg 20/20、hitomi 17/17、nhentai 22/22、xxcosplay 23/23）；已覆盖 8 站剩余 update 195 行待真机签名更新包重放。
 
+2026-12-23 P5 七后续：pixibb base 23/23 已补齐——新增 `PixiBBCapabilityFixturesTest` 2 个 JVM 夹具（错误映射/视频与目录校验），CSV 累计已填 226/1730；已覆盖 9 站剩余 update 218 行待真机签名更新包重放。
+
 ---
 
 ## 4. 第一个小时怎么过
