@@ -115,9 +115,11 @@ Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过�
      与 `CopynovelSitePluginTest#loads home feed search and theme directory using Copy app headers`
      （正常响应不触发限流/错误映射，正常返回条目；实际/执行引擎/是否回退保持未测）。
    其余 58 行仍「待采集/未测/待提供」（均为 `update` 来源；base 场景缺口 0 行）。
-   - 2026-12-23 另补 relamanhua base 9 行（CSV 896/900/901/902/912/918/924/930/936）：引用既有夹具
-     `NewSerialComicSitesPluginTest#relamanhua loads home, list, author search, detail chapters, chapter images, login, and links`
-     与 `#mangacopy and relamanhua never cache or report a truncated chapter list`（主机路由/目录/登录/首页/搜索/图集/链接解析正常 + 章节错误/旧缓存）。口径（Codex 咨询结论）：
+   - 2026-12-23 另补 relamanhua base 15 行（CSV 896/900/901/902/912/914/918/924/930/936/937/940/941/948/949）：引用既有夹具
+     `NewSerialComicSitesPluginTest#relamanhua loads home, list, author search, detail chapters, chapter images, login, and links`、
+     `#mangacopy and relamanhua never cache or report a truncated chapter list`、
+     `#mangacopy and relamanhua bind authEpoch to API requests and cancel on mid-flight logout`，
+     以及共享 `ComicCommon.kt:30-60`/`CopyApiTransport.kt:67` 与 `RelamanhuaLinkResolver.kt:24-26`。口径（Codex 咨询结论）：
    base=当前内建基础包 DEX，update=签名校验后实际启用的更新包；基线行为=迁移前同输入观测。
 3. **未覆盖能力**：账号写入（`request`/`login` 流程）、评论（`CopyCommentBook` 的 362/393 以外）、链接解析、限流、
    旧缓存、封面与图片处理、媒体钩子；`relamanhua` 只覆盖了首页/列表/章节页直调；插件级流程未覆盖 `relamanhua` 与
