@@ -1,7 +1,7 @@
 //! P4 step 3: JNI-visible SQLite connection handles (feature `sqlite`).
 //!
-//! Reached through the existing `parseV1` operation dispatch, operations `550..=562` (550..=557
-//! connection handles, 560..=562 preference store). Every
+//! Reached through the existing `parseV1` operation dispatch, operations `550..=563` (550..=557
+//! connection handles, 560..=563 preference store). Every
 //! response starts with a status flag and then either the payload or an error message, so an
 //! expected SQLite failure never looks like "no frame" to the host.
 
@@ -85,6 +85,11 @@ enum Request {
         handle: i32,
         entries: Vec<PrefRow>,
     },
+    PrefsDelete {
+        handle: i32,
+        scope: String,
+        key: String,
+    },
 }
 
 struct PrefRow {
@@ -152,6 +157,11 @@ fn parse(kind: i32, r: &mut Reader<'_>) -> Option<Request> {
             }
             Some(Request::PrefsImport { handle, entries })
         }
+        563 => Some(Request::PrefsDelete {
+            handle: r.int()?,
+            scope: r.text()?.to_owned(),
+            key: r.text()?.to_owned(),
+        }),
         _ => None,
     }
 }
@@ -176,6 +186,7 @@ fn dispatch(request: Request) -> Vec<u8> {
             updated_at,
         } => prefs_write(handle, &scope, &key, &kind, &value, updated_at),
         Request::PrefsImport { handle, entries } => prefs_import(handle, &entries),
+        Request::PrefsDelete { handle, scope, key } => prefs_delete(handle, &scope, &key),
     }
 }
 
@@ -443,12 +454,18 @@ fn prefs_read(handle: i32, scope: &str, key: Option<&str>) -> Vec<u8> {
         fail(&mut out, &error.to_string());
         return out;
     }
-    let rows = match key {
-        Some(key) => guard.query(
+    // An empty scope reads every row across scopes (the key name is the full preference name,
+    // so it stays unique); the `scope` column only groups dynamic site keys.
+    let rows = match (scope.is_empty(), key) {
+        (true, _) => guard.query(
+            "SELECT key, type, value, updated_at FROM preference_values ORDER BY key",
+            &[],
+        ),
+        (false, Some(key)) => guard.query(
             "SELECT key, type, value, updated_at FROM preference_values WHERE scope = ?1 AND key = ?2 ORDER BY key",
             &[SqlValue::Text(scope.to_owned()), SqlValue::Text(key.to_owned())],
         ),
-        None => guard.query(
+        (false, None) => guard.query(
             "SELECT key, type, value, updated_at FROM preference_values WHERE scope = ?1 ORDER BY key",
             &[SqlValue::Text(scope.to_owned())],
         ),
@@ -565,6 +582,36 @@ fn prefs_import(handle: i32, entries: &[PrefRow]) -> Vec<u8> {
             put_int(&mut out, entries.len() as i32);
         }
         Err(error) => fail(&mut out, &error),
+    }
+    out
+}
+
+/// Removes one preference row (op 563). Returns `(flag, affected)`; deleting an absent key is
+/// not an error.
+fn prefs_delete(handle: i32, scope: &str, key: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    if scope.is_empty() || key.is_empty() {
+        fail(&mut out, "invalid preference scope/key");
+        return out;
+    }
+    let Some(connection) = connection(handle) else {
+        fail(&mut out, "unknown connection");
+        return out;
+    };
+    let guard = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Err(error) = guard.ensure_preference_values() {
+        fail(&mut out, &error.to_string());
+        return out;
+    }
+    match guard.execute(
+        "DELETE FROM preference_values WHERE scope = ?1 AND key = ?2",
+        &[SqlValue::Text(scope.to_owned()), SqlValue::Text(key.to_owned())],
+    ) {
+        Ok(affected) => {
+            put_int(&mut out, 1);
+            put_int(&mut out, affected as i32);
+        }
+        Err(error) => fail(&mut out, &error.to_string()),
     }
     out
 }

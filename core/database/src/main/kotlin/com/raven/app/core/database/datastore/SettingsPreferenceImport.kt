@@ -69,7 +69,7 @@ class SettingsPreferenceImport(
         preferencesFile: File,
     ): PreferenceImportOutcome {
         val digest = fileDigest(preferencesFile)
-        val state = connection.readPreferences(GLOBAL_SCOPE, IMPORT_STATE_KEY).firstOrNull()
+        val state = connection.readPreferences(PREFERENCES_GLOBAL_SCOPE, IMPORT_STATE_KEY).firstOrNull()
         if (state?.value == digest) return PreferenceImportOutcome.UpToDate
         val updatedAt = clock()
         val rows = preferences.asMap().entries.mapNotNull { (key, value) ->
@@ -83,34 +83,14 @@ class SettingsPreferenceImport(
                     "expected ${row.type}:${row.value}, stored ${stored?.type}:${stored?.value}"
             }
         }
-        connection.writePreference(GLOBAL_SCOPE, IMPORT_STATE_KEY, TYPE_STRING, digest, updatedAt)
+        connection.writePreference(PREFERENCES_GLOBAL_SCOPE, IMPORT_STATE_KEY, PREFERENCE_TYPE_STRING, digest, updatedAt)
         return PreferenceImportOutcome.Imported(rows.size)
     }
 
     private fun rowFor(name: String, value: Any, updatedAt: Long): NativePreferenceImport? {
         if (name in EXCLUDED_KEYS) return null
-        val (type, text) = when (value) {
-            is Boolean -> TYPE_BOOLEAN to value.toString()
-            is Int -> TYPE_INT to value.toString()
-            is Long -> TYPE_LONG to value.toString()
-            is Float -> TYPE_FLOAT to value.toString()
-            is String -> TYPE_STRING to value
-            is Set<*> -> TYPE_STRING_SET to SettingsSerialization.encodeStringSet(
-                value.map { it as? String ?: error("unsupported string set element for $name") }.toSet(),
-            )
-            // DataStore's remaining type is Double; the app defines no double keys, so an
-            // unexpected value fails the import loudly instead of being silently dropped.
-            else -> error("unsupported preference value type ${value::class.java.name} for $name")
-        }
-        return NativePreferenceImport(scopeFor(name), name, type, text, updatedAt)
-    }
-
-    private fun scopeFor(name: String): String = when {
-        name.startsWith(SettingsKeys.SITE_LANGUAGE_PREFIX) ->
-            name.removePrefix(SettingsKeys.SITE_LANGUAGE_PREFIX)
-        name.startsWith(SettingsKeys.SITE_EXPLORE_FILTER_PREFIX) ->
-            name.removePrefix(SettingsKeys.SITE_EXPLORE_FILTER_PREFIX)
-        else -> GLOBAL_SCOPE
+        val (type, text) = encodePreferenceValue(name, value)
+        return NativePreferenceImport(preferenceScopeFor(name), name, type, text, updatedAt)
     }
 
     private fun verificationSample(rows: List<NativePreferenceImport>): List<NativePreferenceImport> =
@@ -129,17 +109,46 @@ class SettingsPreferenceImport(
 
     companion object {
         const val IMPORT_STATE_KEY: String = "prefs_import_state"
-        private const val GLOBAL_SCOPE: String = "global"
         private const val VERIFICATION_SAMPLES: Int = 5
-        private const val TYPE_STRING: String = "string"
-        private const val TYPE_BOOLEAN: String = "boolean"
-        private const val TYPE_INT: String = "int"
-        private const val TYPE_LONG: String = "long"
-        private const val TYPE_FLOAT: String = "float"
-        private const val TYPE_STRING_SET: String = "stringset"
         private val EXCLUDED_KEYS: Set<String> = setOf(
             SettingsKeys.APPLIED_RESTORE_ID.name,
             SettingsKeys.KEY_LEGACY_PORTABLE_SETTINGS,
         )
     }
+}
+
+internal const val PREFERENCE_TYPE_STRING: String = "string"
+internal const val PREFERENCE_TYPE_BOOLEAN: String = "boolean"
+internal const val PREFERENCE_TYPE_INT: String = "int"
+internal const val PREFERENCE_TYPE_LONG: String = "long"
+internal const val PREFERENCE_TYPE_FLOAT: String = "float"
+internal const val PREFERENCE_TYPE_STRING_SET: String = "stringset"
+
+/**
+ * Encodes one DataStore preference value as `(type, text)` for `preference_values`.
+ * DataStore's remaining type is Double; the app defines no double keys, so an unexpected value
+ * fails loudly instead of being silently dropped.
+ */
+internal fun encodePreferenceValue(name: String, value: Any): Pair<String, String> = when (value) {
+    is Boolean -> PREFERENCE_TYPE_BOOLEAN to value.toString()
+    is Int -> PREFERENCE_TYPE_INT to value.toString()
+    is Long -> PREFERENCE_TYPE_LONG to value.toString()
+    is Float -> PREFERENCE_TYPE_FLOAT to value.toString()
+    is String -> PREFERENCE_TYPE_STRING to value
+    is Set<*> -> PREFERENCE_TYPE_STRING_SET to SettingsSerialization.encodeStringSet(
+        value.map { it as? String ?: error("unsupported string set element for $name") }.toSet(),
+    )
+    else -> error("unsupported preference value type ${value::class.java.name} for $name")
+}
+
+/** Scope that owns every preference key without a site prefix. */
+internal const val PREFERENCES_GLOBAL_SCOPE: String = "global"
+
+/** Scope for a preference key: dynamic site keys live under the site id, others under global. */
+internal fun preferenceScopeFor(name: String): String = when {
+    name.startsWith(SettingsKeys.SITE_LANGUAGE_PREFIX) ->
+        name.removePrefix(SettingsKeys.SITE_LANGUAGE_PREFIX)
+    name.startsWith(SettingsKeys.SITE_EXPLORE_FILTER_PREFIX) ->
+        name.removePrefix(SettingsKeys.SITE_EXPLORE_FILTER_PREFIX)
+    else -> PREFERENCES_GLOBAL_SCOPE
 }

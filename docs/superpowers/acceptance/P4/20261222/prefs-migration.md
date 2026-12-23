@@ -132,7 +132,16 @@ CREATE TABLE preference_values (
   - Kotlin `SettingsPreferenceImportTest#live_room_database_is_refused_and_left_byte_identical`（Room 标记库拒开、目录内文件逐字节不变、消息含 `Room-owned`）。
 - 验证：`cargo test --all-features` 395+6、clippy 干净；`:app:compileDebugKotlin` 通过；`nativeRegression` `ran=203 failed=0`；`check-redlines`、`audit-stats -Verify` 通过（JVM `@Test` 3,539 / 654 文件）。
 
-### 8.6 仍未做（步骤 5 剩余）
+### 8.6 2026-12-23 续：读取方切换底座（`SqlitePreferenceDataStore`）
 
-- 读取方切换：`SettingsDataStore` 读路径切到 `preference_values`（保留旧 DataStore 只读回退开关）。
+- Rust op 563 `prefs.delete`（`live.rs::prefs_delete`，返回 `(flag, affected)`；删不存在键不算错）；op 560 在 `scope` 为空时改为跨 scope 读全部（键名为全名、天然唯一），`database.rs` 分发扩到 `550..=563`。
+- `NativeSqliteConnection.deletePreference(scope,key)`（op 563）、`readPreferences("")` 语义写入 KDoc。
+- `SqlitePreferenceDataStore(connection, clock)`：实现 `DataStore<Preferences>` 直接读写 `preference_values`（op 560/561/563），`SettingsDataStore` 可原样接入而无需改读路径代码；`updateData` 只写变化键、删除移除键；未知 type 行读时跳过。
+- 抽共享工具：`preferenceScopeFor(name)`、`PREFERENCES_GLOBAL_SCOPE`、`encodePreferenceValue(name,value)`（导入与适配器共用，避免两份映射）。
+- 测试：`SqlitePreferenceDataStoreTest`（2 项）——六类型 + 站点 scope 往返、重开同快照、改键/删键影响行与 `updated_at`；未知 type 行跳过读。
+- 验证：`cargo test --all-features` 395+6、clippy 干净；`nativeRegression` `ran=205 failed=0`；`check-redlines`、`audit-stats -Verify` 通过（JVM `@Test` 3,541 / 655 文件）。
+
+### 8.7 仍未做（步骤 5 剩余）
+
+- 接入：`CoreDatabaseModule` 的 `DataStore<Preferences>` 在 `BuildConfig.RUST_SQLITE` 且导入标记存在时改用 `SqlitePreferenceDataStore`（旧 DataStore 保留只读回退开关）；需处理 `prefs_import_state` 键不进 `AppSettings` 语义与 DataStore 初始化时序。
 - 真机迁移演练（重复导入、升级路径、重启后读回）。

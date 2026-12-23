@@ -32,7 +32,10 @@ class NativeSqliteConnection private constructor(private val handle: Int) : Clos
     fun walCheckpointTruncate(): Triple<Int, Int, Int> =
         outcome(557, {}) { Triple(int(), int(), int()) }
 
-    /** Reads `preference_values` rows for [scope] (optionally one [key]); op 560. */
+    /**
+     * Reads `preference_values` rows for [scope] (optionally one [key]); op 560. An empty
+     * [scope] reads every row across scopes (the key name is the full preference name).
+     */
     fun readPreferences(scope: String, key: String? = null): List<NativePreferenceValue> =
         outcome(
             560,
@@ -61,6 +64,13 @@ class NativeSqliteConnection private constructor(private val handle: Int) : Clos
             long(updatedAt)
         }) {}
     }
+
+    /**
+     * Deletes one `preference_values` row (op 563); returns the number of rows removed (0 when
+     * the key was absent).
+     */
+    fun deletePreference(scope: String, key: String): Int =
+        outcome(563, { text(scope); text(key) }) { int() }
 
     /** Atomically upserts all [entries] in one transaction; returns the row count; op 562. */
     fun importPreferences(entries: List<NativePreferenceImport>): Int =

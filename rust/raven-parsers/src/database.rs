@@ -502,7 +502,7 @@ pub fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
         512 => search_pages::next(r),
         513 => subscriptions::saved_search(r),
         #[cfg(feature = "sqlite")]
-        550..=562 => live::run(kind, data),
+        550..=563 => live::run(kind, data),
         _ => None,
     }
 }
