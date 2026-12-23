@@ -1,0 +1,118 @@
+package com.raven.app.core.database.datastore
+
+import androidx.datastore.preferences.core.preferencesOf
+import androidx.datastore.preferences.core.stringPreferencesKey
+import com.raven.app.core.common.RustParsers
+import com.raven.app.core.database.InMemoryPreferencesDataStore
+import com.raven.app.core.database.NativeSqliteConnection
+import java.io.File
+import java.nio.file.Files
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+/** P4 step 5: DataStore fallback → Rust `preference_values` switch (read/write routing). */
+class SwitchablePreferencesDataStoreTest {
+    @Test
+    fun starts_on_the_fallback_and_switches_to_the_sqlite_store() = runBlocking {
+        assumeTrue(RustParsers.load())
+        NativeSqliteConnection.openInMemory().use { connection ->
+            val fallback = InMemoryPreferencesDataStore(
+                preferencesOf(stringPreferencesKey("theme_mode") to "FALLBACK"),
+            )
+            val router = SwitchablePreferencesDataStore(fallback)
+            assertEquals("FALLBACK", router.data.first()[stringPreferencesKey("theme_mode")])
+
+            router.updateData { prefs ->
+                val next = prefs.toMutablePreferences()
+                next[stringPreferencesKey("theme_mode")] = "DARK"
+                next.toPreferences()
+            }
+            assertEquals("DARK", fallback.data.first()[stringPreferencesKey("theme_mode")])
+
+            val file = Files.createTempFile("raven_settings", ".pb").toFile()
+            try {
+                file.writeBytes("snapshot".toByteArray())
+                assertEquals(
+                    PreferenceImportOutcome.Imported(1),
+                    SettingsPreferenceImport(clock = { 7L }).importIfNeeded(connection, router, file),
+                )
+                router.activate(SqlitePreferenceDataStore(connection, clock = { 8L }))
+                assertEquals("DARK", router.data.first()[stringPreferencesKey("theme_mode")])
+
+                router.updateData { prefs ->
+                    val next = prefs.toMutablePreferences()
+                    next[stringPreferencesKey("theme_mode")] = "LIGHT"
+                    next.toPreferences()
+                }
+                assertEquals("LIGHT", connection.readPreferences("global", "theme_mode").single().value)
+                // The fallback DataStore is no longer written after the switch.
+                assertEquals("DARK", fallback.data.first()[stringPreferencesKey("theme_mode")])
+            } finally {
+                file.delete()
+            }
+        }
+    }
+
+    @Test
+    fun activation_imports_switches_and_reruns_as_up_to_date() {
+        assumeTrue(RustParsers.load())
+        val dir = Files.createTempDirectory("raven_prefs_activation").toFile()
+        val file = File(dir, "raven_settings.preferences_pb").apply { writeBytes("snapshot".toByteArray()) }
+        try {
+            NativeSqliteConnection.openInMemory().use { connection ->
+                val fallback = InMemoryPreferencesDataStore(
+                    preferencesOf(
+                        stringPreferencesKey("theme_mode") to "DARK",
+                        stringPreferencesKey("site_language_nhentai") to "zh",
+                    ),
+                )
+                val router = SwitchablePreferencesDataStore(fallback)
+                val outcome = runBlocking {
+                    activateSqlitePreferenceStore(
+                        router = router,
+                        databaseFile = File(dir, "raven_preferences.db"),
+                        preferencesFile = file,
+                        clock = { 7L },
+                        openConnection = { connection },
+                    )
+                }
+                assertEquals(PreferenceImportOutcome.Imported(2), outcome)
+                assertEquals("zh", runBlocking { router.data.first()[stringPreferencesKey("site_language_nhentai")] })
+                runBlocking {
+                    router.updateData { prefs ->
+                        val next = prefs.toMutablePreferences()
+                        next[stringPreferencesKey("theme_mode")] = "LIGHT"
+                        next.toPreferences()
+                    }
+                }
+                assertEquals("LIGHT", connection.readPreferences("global", "theme_mode").single().value)
+                assertEquals("DARK", runBlocking { fallback.data.first()[stringPreferencesKey("theme_mode")] })
+
+                // A second process-like start with the same DataStore file switches without writing.
+                val nextFallback = InMemoryPreferencesDataStore(
+                    preferencesOf(
+                        stringPreferencesKey("theme_mode") to "DARK",
+                        stringPreferencesKey("site_language_nhentai") to "zh",
+                    ),
+                )
+                val nextRouter = SwitchablePreferencesDataStore(nextFallback)
+                val again = runBlocking {
+                    activateSqlitePreferenceStore(
+                        router = nextRouter,
+                        databaseFile = File(dir, "raven_preferences.db"),
+                        preferencesFile = file,
+                        clock = { 8L },
+                        openConnection = { connection },
+                    )
+                }
+                assertEquals(PreferenceImportOutcome.UpToDate, again)
+                assertEquals("LIGHT", runBlocking { nextRouter.data.first()[stringPreferencesKey("theme_mode")] })
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+}

@@ -10,25 +10,32 @@ import kotlinx.coroutines.flow.first
 
 /**
  * P4 step 5 production entry: imports the DataStore snapshot into the **Rust-owned preference
- * database** (`raven_preferences.db`), never into the live Room file `raven.db`. P4 plan line
- * 135 forbids Room and a second SQLite stack writing the same database, so the migration must
- * not touch `raven.db`; Room still owns that file exclusively until the cutover gate closes.
+ * database** (`raven_preferences.db`), never into the live Room file `raven.db` (P4 plan line
+ * 135 forbids Room and a second SQLite stack writing the same database; the Rust connection
+ * layer refuses files carrying Room's `room_master_table` marker). On success [router] is
+ * switched to the SQLite-backed store so later reads and writes go through Rust; the
+ * connection stays open for the process lifetime.
  *
- * The preference database is created on first run (it is Rust-owned). Opening a file that
- * carries Room's `room_master_table` marker is refused by the Rust connection layer itself.
+ * On any failure the connection is closed and the exception propagates, so the caller keeps the
+ * DataStore fallback (the router was not switched).
  */
-class SettingsPreferenceMigration(
-    private val clock: () -> Long = System::currentTimeMillis,
-    private val openConnection: (File) -> NativeSqliteConnection = {
+suspend fun activateSqlitePreferenceStore(
+    router: SwitchablePreferencesDataStore,
+    databaseFile: File,
+    preferencesFile: File,
+    clock: () -> Long = System::currentTimeMillis,
+    openConnection: (File) -> NativeSqliteConnection = {
         NativeSqliteConnection.open(it.absolutePath)
     },
-) {
-    suspend fun migrate(
-        databaseFile: File,
-        preferencesFile: File,
-        dataStore: DataStore<Preferences>,
-    ): PreferenceImportOutcome = openConnection(databaseFile).use { connection ->
-        SettingsPreferenceImport(clock = clock).importIfNeeded(connection, dataStore, preferencesFile)
+): PreferenceImportOutcome {
+    val connection = openConnection(databaseFile)
+    return try {
+        val outcome = SettingsPreferenceImport(clock = clock).importIfNeeded(connection, router, preferencesFile)
+        router.activate(SqlitePreferenceDataStore(connection, clock))
+        outcome
+    } catch (failure: Throwable) {
+        connection.close()
+        throw failure
     }
 }
 

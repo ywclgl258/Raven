@@ -160,7 +160,7 @@ class SettingsPreferenceImportTest {
     }
 
     @Test
-    fun migrate_creates_the_preferences_database_and_is_idempotent() {
+    fun file_backed_import_is_idempotent_across_reopen() {
         assumeTrue(RustParsers.load())
         val dir = Files.createTempDirectory("raven_prefs_migration").toFile()
         try {
@@ -173,16 +173,17 @@ class SettingsPreferenceImportTest {
                     stringPreferencesKey("site_language_nhentai") to "zh",
                 ),
             )
-            val migration = SettingsPreferenceMigration(clock = { 7L })
-
-            assertEquals(
-                PreferenceImportOutcome.Imported(2),
-                runBlocking { migration.migrate(databaseFile, preferencesFile, dataStore) },
-            )
-            assertEquals(
-                PreferenceImportOutcome.UpToDate,
-                runBlocking { migration.migrate(databaseFile, preferencesFile, dataStore) },
-            )
+            NativeSqliteConnection.open(databaseFile.absolutePath).use { connection ->
+                val importer = SettingsPreferenceImport(clock = { 7L })
+                assertEquals(
+                    PreferenceImportOutcome.Imported(2),
+                    runBlocking { importer.importIfNeeded(connection, dataStore, preferencesFile) },
+                )
+                assertEquals(
+                    PreferenceImportOutcome.UpToDate,
+                    runBlocking { importer.importIfNeeded(connection, dataStore, preferencesFile) },
+                )
+            }
             NativeSqliteConnection.open(databaseFile.absolutePath).use { connection ->
                 assertEquals("DARK", connection.readPreferences("global", "theme_mode").single().value)
                 assertEquals("zh", connection.readPreferences("nhentai", "site_language_nhentai").single().value)
@@ -199,7 +200,7 @@ class SettingsPreferenceImportTest {
         val dir = Files.createTempDirectory("raven_prefs_room_guard").toFile()
         try {
             // A Room-owned database carries `room_master_table`; the Rust connection layer
-            // refuses to open such a file, so a miswired migration cannot clobber it.
+            // refuses to open such a file, so a miswired caller cannot clobber it.
             val roomFile = File(dir, "raven.db")
             NativeSqliteConnection.open(roomFile.absolutePath).use { connection ->
                 connection.execute("CREATE TABLE favorites (id INTEGER PRIMARY KEY, title TEXT NOT NULL)")
@@ -208,20 +209,10 @@ class SettingsPreferenceImportTest {
                 connection.execute("INSERT INTO room_master_table VALUES (42, ?1)", listOf("hash"))
                 connection.walCheckpointTruncate()
             }
-            val preferencesFile = File(dir, "raven_settings.preferences_pb")
-            preferencesFile.writeBytes("snapshot".toByteArray())
             val before = dir.listFiles().orEmpty().associate { it.name to it.readBytes() }
 
             val error = assertThrows(IllegalStateException::class.java) {
-                runBlocking {
-                    SettingsPreferenceMigration(clock = { 3L }).migrate(
-                        databaseFile = roomFile,
-                        preferencesFile = preferencesFile,
-                        dataStore = InMemoryPreferencesDataStore(
-                            preferencesOf(stringPreferencesKey("theme_mode") to "DARK"),
-                        ),
-                    )
-                }
+                NativeSqliteConnection.open(roomFile.absolutePath)
             }
             assertTrue(error.message.orEmpty().contains("Room-owned"))
             val after = dir.listFiles().orEmpty().associate { it.name to it.readBytes() }

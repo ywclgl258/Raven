@@ -3,8 +3,6 @@ package com.raven.app
 import android.app.Application
 import android.view.View
 import androidx.core.view.doOnPreDraw
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -13,7 +11,8 @@ import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.RavenDatabase
 import com.raven.app.core.database.datastore.SettingsDataStore
-import com.raven.app.core.database.datastore.SettingsPreferenceMigration
+import com.raven.app.core.database.datastore.SwitchablePreferencesDataStore
+import com.raven.app.core.database.datastore.activateSqlitePreferenceStore
 import com.raven.app.core.database.repository.BackupDataRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
@@ -123,12 +122,12 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
                     suspendRunCatching {
                         // Dedicated Rust-owned preference database. Never the live Room file:
                         // P4 forbids Room and a second SQLite stack writing the same database.
-                        val outcome = SettingsPreferenceMigration().migrate(
+                        val outcome = activateSqlitePreferenceStore(
+                            router = koin.get<SwitchablePreferencesDataStore>(),
                             databaseFile = getDatabasePath(preferencesDatabaseName),
                             preferencesFile = SettingsDataStore.preferencesFile(this@RavenApplication),
-                            dataStore = koin.get<DataStore<Preferences>>(),
                         )
-                        RavenLog.i(TAG, "Preference import: $outcome")
+                        RavenLog.i(TAG, "Preference import: $outcome; using Rust preference store")
                     }.onFailure { RavenLog.w(TAG, "Preference import skipped", it) }
                 }
             }

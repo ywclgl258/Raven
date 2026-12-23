@@ -142,7 +142,16 @@ CREATE TABLE preference_values (
 - 测试：`SqlitePreferenceDataStoreTest`（3 项）——六类型 + 站点 scope 往返、重开同快照、改键/删键影响行与 `updated_at`；未知 type 行跳过读；`failed_delete_rolls_back_the_whole_batch_and_keeps_the_flow_unchanged`（`BEFORE DELETE ... RAISE(IGNORE)` 使删除 affected=0 → 抛 `not deleted`，同批 upsert 回滚、Flow 与表都保持旧值）。
 - 验证：`cargo test --all-features` 395+6、clippy 干净；`nativeRegression` `ran=206 failed=0`；`check-redlines`、`audit-stats -Verify` 通过（JVM `@Test` 3,542 / 655 文件）。
 
-### 8.7 仍未做（步骤 5 剩余）
+### 8.7 2026-12-23 续：读路径接入（`SwitchablePreferencesDataStore` + 启动切换）
 
-- 接入：`CoreDatabaseModule` 的 `DataStore<Preferences>` 在 `BuildConfig.RUST_SQLITE` 且导入标记存在时改用 `SqlitePreferenceDataStore`（旧 DataStore 保留只读回退开关）；需处理 `prefs_import_state` 键不进 `AppSettings` 语义与 DataStore 初始化时序。
-- 真机迁移演练（重复导入、升级路径、重启后读回）。
+- `SwitchablePreferencesDataStore(fallback)`：实现 `DataStore<Preferences>`，初始委托旧 `raven_settings` DataStore（只读回退）；`data` 用 `delegate.flatMapLatest { it.data }`；`updateData` 与 `activate(next)` 由同一 `Mutex` 串行化，`activate` 后读写都走 `SqlitePreferenceDataStore`。
+- `CoreDatabaseModule`：`DataStore<Preferences>` 单例改为 `SwitchablePreferencesDataStore(SettingsDataStore.createDataStore(...))`；`SettingsDataStore` 等消费方代码不变。
+- `activateSqlitePreferenceStore(router, databaseFile, preferencesFile)`：打开专用偏好库（`raven_preferences.db`，绝不为 `raven.db`）→ `SettingsPreferenceImport.importIfNeeded(connection, router, preferencesFile)`（此时 router 仍读旧 DataStore，取到待迁移快照）→ 成功（`Imported` 或 `UpToDate`）则 `router.activate(SqlitePreferenceDataStore(connection))`，连接保留到进程结束；任一步失败则关闭连接并抛出，router 保持旧 DataStore 回退。
+- `RavenApplication`：`BuildConfig.RUST_SQLITE` 下调用 `activateSqlitePreferenceStore`（`suspendRunCatching`，失败仅记日志）；`SettingsPreferenceMigration` 已由该函数取代（删除）。
+- 测试：`SwitchablePreferencesDataStoreTest`（2 项）——旧 DataStore 上读/写 → 导入 → `activate` 后读 SQLite、写入只进 SQLite 不进旧 DataStore；`activateSqlitePreferenceStore` 首跑 `Imported(2)` + 重开（新 router）`UpToDate` 并读到 SQLite 中的最新值。`SettingsPreferenceImportTest` 改为直接验证文件库幂等与 Room 库拒开（`NativeSqliteConnection.open` 抛 `Room-owned`、字节不变）。
+- 验证：`:core:database:nativeRegression` `ran=208 failed=0`；`:app:compileDebugKotlin` 通过；`check-redlines`、`audit-stats -Verify` 通过（JVM `@Test` 3,544 / 656 文件）。
+
+### 8.8 仍未做（步骤 5 剩余）
+
+- 真机迁移演练（重复导入、升级路径、重启后读回）——平板离线。
+- 回退开关的显式用户开关/降级路径（当前为「Rust 不可用或失败 → 旧 DataStore 回退」）。

@@ -12,6 +12,7 @@ import com.raven.app.core.database.dao.ReadingProgressDao
 import com.raven.app.core.database.dao.UpdateInboxDao
 import com.raven.app.core.database.datastore.RavenInstallState
 import com.raven.app.core.database.datastore.SettingsDataStore
+import com.raven.app.core.database.datastore.SwitchablePreferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import org.koin.android.ext.koin.androidContext
@@ -70,8 +71,9 @@ val coreDatabaseModule: Module = module {
         val directory = androidContext().noBackupFilesDir
         LocalCommentLikes(PreferenceDataStoreFactory.create { directory.resolve("comment_likes.preferences_pb") })
     }
-    // Preferences DataStore
-    single<DataStore<Preferences>> { SettingsDataStore.createDataStore(androidContext()) }
+    // Preferences DataStore (P4 step 5: switched to the Rust preference store after import)
+    single { SwitchablePreferencesDataStore(SettingsDataStore.createDataStore(androidContext())) }
+    single<DataStore<Preferences>> { get<SwitchablePreferencesDataStore>() }
     single<RavenInstallState> { RavenInstallState.detect(androidContext()) }
     single { SettingsDataStore(get<DataStore<Preferences>>(), get<RavenInstallState>()) }
     single {
