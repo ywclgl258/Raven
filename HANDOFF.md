@@ -18,10 +18,10 @@
 | P1 | JNI 契约、取消、可观测性 | ✅ 已完成（契约层） |
 | P2 | 插件独立更新与原生代码分发 | ✅ 已完成 |
 | P3 | Rust 实际联网 | 🔶 进行中：匿名公开读（`PAGE`/`API`/`PROBE`）与匿名非签名 `IMAGE`/`MEDIA`（含 `Range` 与 `limit=0` 无上限流式消费）已由原生承担；凭据/写入/签名源/`ISOLATED` 仍走 OkHttp（见 [media-streaming.md](docs/superpowers/acceptance/P3/20261224/media-streaming.md)） |
-| P4 | Rust 独占业务数据库与偏好设置 | 🔶 进行中：连接层、34/34 A/B、偏好迁移、`DatabaseCutover` 启动接线、`seedCutoverDatabase` 均已落；**2026-12-24 运行时全部读与响应式 `Flow` 迁至 `NativeSqliteConnection`（`RustTableInvalidationBus` / `RustRowMappers` / `RustNativeQueries` / `LibrarySearchRepository` / `ReadingSessionRepository`），bootstrap 后立即 `database.close()`**；平板 `RoomRustWriteComparisonAndroidTest` `OK (6 tests)`、`CutoverBootstrapAndroidTest` `OK (1 test)`、`:core:database:nativeRegression` `ran=220 failed=0`（见 [rust-reads-room-closed.md](docs/superpowers/acceptance/P4/20261224/rust-reads-room-closed.md)）；仅启动期 schema bootstrap/迁移仍由 Room 完成 |
-| P5 | 五组站点插件逐能力收口 | 🔶 进行中：全部 41 站 `base` 885/885 完成；**2026-12-24 新增 6 文件 13 项 armed `raw_response_to_complete_result` 用例、op 303（`Manwa2Parser.parseChapters`）改为 Rust 直读原始 JSON、平板 `SiteCatalogUpdateAndroidTest` 补齐 `hanime1` 并回放通过**；CSV 累计已填 **891/1730**（`base` 885/885 + `update` 6/845），余 839 行 `update` 与 `rust-rules` 解释器待续（见 [p5-armed-and-update.md](docs/superpowers/acceptance/P5/20261224/p5-armed-and-update.md)） |
-| P6 | 下载、文件与后台任务 | ❌ 未开始 |
-| P7 | 播放、阅读、投屏与媒体服务 | ❌ 未开始 |
+| P4 | Rust 独占业务数据库与偏好设置 | 🔶 进行中：连接层、34/34 A/B、偏好迁移、`DatabaseCutover` 启动接线、`seedCutoverDatabase` 均已落；**2026-12-24 运行时全部读与响应式 `Flow` 迁至 `NativeSqliteConnection`（`RustTableInvalidationBus` / `RustRowMappers` / `RustNativeQueries` / `LibrarySearchRepository` / `ReadingSessionRepository`），bootstrap 后立即 `database.close()`**；平板 `RoomRustWriteComparisonAndroidTest` `OK (6 tests)`、`CutoverBootstrapAndroidTest` `OK (1 test)`、`:core:database:nativeRegression` `ran=220 failed=0`（见 [rust-reads-room-closed.md](docs/superpowers/acceptance/P4/20261224/rust-reads-room-closed.md)）；**2026-12-24 后续：op 566 Rust 原生 schema bootstrap 与 v1→v20 升级已落（`88a7d928`），cutover 构建启动期不再打开 Room**；平板 `RoomRustWriteComparisonAndroidTest` `OK (7 tests)`、`CutoverBootstrapAndroidTest` `OK (2 tests)`、`raven.log` 实拍 `Room never opened`；详见 [rust-schema-bootstrap.md](docs/superpowers/acceptance/P4/20261224/rust-schema-bootstrap.md) |
+| P5 | 五组站点插件逐能力收口 | 🔶 进行中：全部 41 站 `base` 885/885 完成；**2026-12-24 新增 6 文件 13 项 armed `raw_response_to_complete_result` 用例、op 303（`Manwa2Parser.parseChapters`）改为 Rust 直读原始 JSON、平板 `SiteCatalogUpdateAndroidTest` 补齐 `hanime1` 并回放通过**；CSV 累计已填 **891/1730**（`base` 885/885 + `update` 6/845），余 839 行 `update` 与 `rust-rules` 解释器待续（见 [p5-armed-and-update.md](docs/superpowers/acceptance/P5/20261224/p5-armed-and-update.md)）；**全 5 组站点模块均具 armed `raw_response_to_complete_result` 覆盖（`04c62422`：audio 3 / gallery 3 / video 4，`ran=47/190/248 failed=0`）**，详见 [all-five-groups-armed.md](docs/superpowers/acceptance/P5/20261224/all-five-groups-armed.md) |
+| P6 | 下载、文件与后台任务 | 🔶 进行中：5 个计划命名契约测试已落（`range_ignored_restarts_without_append` 平板 `OK (2 tests)`、`restart_claims_once`、`stale_player_callback_is_ignored`、`media_range_uses_rust`、`autoplay_keeps_window_mode`），见 [p6-p7-contracts.md](docs/superpowers/acceptance/P6/20261224/p6-p7-contracts.md)；整体状态机待迁 |
+| P7 | 播放、阅读、投屏与媒体服务 | 🔶 进行中：5 个计划命名契约测试已落（同上，见 [p6-p7-contracts.md](docs/superpowers/acceptance/P6/20261224/p6-p7-contracts.md)）；整体状态机待迁 |
 | P8 | 全仓剩余业务清零 | ❌ 未开始 |
 | P9 | 普通构建切换与旧路径退出 | ❌ 未开始 |
 | P10 | 独立验收与交付 | ❌ 未开始 |
@@ -151,7 +151,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 adb devices
 ```
 
-当前基线数字（用来对照你跑出来的结果）：Rust `--locked` **369** 项单测、`--all-features` **396** 项单测 + 6 项集成通过；JVM `@Test` **3,639** 处（676 个文件）、`androidTest` `@Test` **196** 处（72 个文件）；21 个模块、35 张 Room 表、39 个活跃站点、22 个领域仓储、版本 1.1.15 / versionCode 56。
+当前基线数字（用来对照你跑出来的结果）：Rust `--locked` **369** 项单测、`--all-features` **399** 项单测 + 6 项集成通过；JVM `@Test` **3,654** 处（681 个文件）、`androidTest` `@Test` **199** 处（72 个文件）；21 个模块、35 张 Room 表、39 个活跃站点、22 个领域仓储、版本 1.1.15 / versionCode 56。
 
 原生回归（需要先构建宿主原生库）：
 
