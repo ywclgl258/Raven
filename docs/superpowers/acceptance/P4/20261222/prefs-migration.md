@@ -119,13 +119,18 @@ CREATE TABLE preference_values (
 | `./gradlew.bat -I tools/plugin-bench/native-tests.init.gradle :core:database:nativeRegression --no-daemon` | `ran=201 skipped=0 ignored=0 failed=0`（198 + 新 3 项） |
 | `scripts/check-redlines.ps1` / `scripts/audit-stats.ps1 -Verify` | 通过（JVM `@Test` 3,537 / 654 文件，README/ONBOARDING 已同步） |
 
-### 8.5 2026-12-23 续：生产调用点接线
+### 8.5 2026-12-23 续：生产调用点接线（专用 Rust 偏好库，绝不碰 live Room 库）
 
-- `SettingsDataStore.preferencesFile(context)`：暴露 `raven_settings.preferences_pb` 路径（与 `createDataStore` 同一文件，`produceFile` 也改为复用它）。
-- `SettingsPreferenceMigration`（`datastore/SettingsPreferenceImport.kt`）：`migrateIfPresent(databaseFile, preferencesFile, dataStore)` —— 数据库文件不存在（全新安装）返回 `null` 且不创建文件；存在则 `NativeSqliteConnection.open(...)` 后执行幂等导入。
-- 生产调用：`RavenApplication.onCreate` 的 IO 作用域内 `if (BuildConfig.RUST_SQLITE)` 才跑（release 与未开 `raven.rustSqlite` 的构建完全不触碰该路径），`suspendRunCatching` 包裹、失败仅记日志不阻塞启动；发生在站点预热等启动任务之前的独立 `launch`。
-- 回归：`SettingsPreferenceImportTest#migrate_if_present_imports_into_the_database_file_and_skips_when_missing`（无库文件→null 且不建库；有库→`Imported(2)`；重跑→`UpToDate`；重开后读回 global/nhentai 两行与标记）。
-- 验证：`:app:compileDebugKotlin` 通过；`nativeRegression` `ran=202 failed=0`；`check-redlines`、`audit-stats -Verify` 通过（JVM `@Test` 3,538 / 654 文件）。
+- **修正**：第一版把迁移指向 live `raven.db`，违反 P4 计划第 135 行「禁止 Room 和另一套 SQLite 同时写同一个库」。改为独立库 `raven_preferences.db`（`RavenApplication.preferencesDatabaseName` 由 `raven.db` 推导 `raven_preferences.db`），Room 对 `raven.db` 仍保持独占直到 cutover。
+- **Rust 侧护栏**：`live.rs` 的 `open()` 在打开非空路径前扫描文件是否含 Room 标记 `room_master_table`（流式窗口扫描），命中即 `fail("refusing to open a Room-owned database through the Rust connection layer")`，任何误接指向 Room 文件的路径都会被拒、不产生写入。`SettingsPreferenceImport`/op 560..562 一律经此入口。
+- `SettingsDataStore.preferencesFile(context)`：暴露 `raven_settings.preferences_pb` 路径（与 `createDataStore` 同一文件，`produceFile` 复用）。
+- `SettingsPreferenceMigration.migrate(databaseFile, preferencesFile, dataStore)`：打开（首次创建）专用偏好库并执行幂等导入，返回 `PreferenceImportOutcome`。
+- 生产调用：`RavenApplication.onCreate` 的 IO 作用域内 `if (BuildConfig.RUST_SQLITE)` 才跑（release 与未开 `raven.rustSqlite` 的构建完全不触碰该路径），`suspendRunCatching` 包裹、失败仅记日志不阻塞启动。
+- 回归：
+  - Rust `database::live::tests::opening_a_room_database_is_refused`（含 `room_master_table` 的文件被拒 `flag=0`；无标记文件可开）；
+  - Kotlin `SettingsPreferenceImportTest#migrate_creates_the_preferences_database_and_is_idempotent`（首跑 `Imported(2)`、重跑 `UpToDate`、重开读回）；
+  - Kotlin `SettingsPreferenceImportTest#live_room_database_is_refused_and_left_byte_identical`（Room 标记库拒开、目录内文件逐字节不变、消息含 `Room-owned`）。
+- 验证：`cargo test --all-features` 395+6、clippy 干净；`:app:compileDebugKotlin` 通过；`nativeRegression` `ran=203 failed=0`；`check-redlines`、`audit-stats -Verify` 通过（JVM `@Test` 3,539 / 654 文件）。
 
 ### 8.6 仍未做（步骤 5 剩余）
 

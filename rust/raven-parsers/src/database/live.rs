@@ -226,12 +226,47 @@ fn read_request(r: &mut Reader<'_>) -> Option<(i32, String, Vec<SqlValue>)> {
     Some((handle, sql, params))
 }
 
+/// P4 plan line 135: Room and the Rust SQLite stack must never write the same database.
+/// A Room-owned file is recognizable by its `room_master_table` (Room writes it during
+/// initialization, before any entity table). Opening one through the Rust connection layer
+/// is refused, so a miswired caller cannot clobber live application data.
+fn contains_room_master_table(path: &Path) -> bool {
+    use std::io::Read;
+    const NEEDLE: &[u8] = b"room_master_table";
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut buffer = vec![0u8; 64 * 1024];
+    let mut carry: Vec<u8> = Vec::new();
+    loop {
+        let Ok(read) = file.read(&mut buffer) else {
+            return false;
+        };
+        if read == 0 {
+            return false;
+        }
+        let mut window = std::mem::take(&mut carry);
+        window.extend_from_slice(&buffer[..read]);
+        if window.windows(NEEDLE.len()).any(|slice| slice == NEEDLE) {
+            return true;
+        }
+        // Keep the tail so a needle spanning two reads is still found.
+        let keep = window.len().min(NEEDLE.len() - 1);
+        carry = window[window.len() - keep..].to_vec();
+    }
+}
+
 fn open(path: &str) -> Vec<u8> {
     let mut out = Vec::new();
-    let result = if path.is_empty() {
+    let path = Path::new(path);
+    if !path.as_os_str().is_empty() && contains_room_master_table(path) {
+        fail(&mut out, "refusing to open a Room-owned database through the Rust connection layer");
+        return out;
+    }
+    let result = if path.as_os_str().is_empty() {
         Connection::open_in_memory()
     } else {
-        Connection::open(Path::new(path))
+        Connection::open(path)
     };
     match result {
         Ok(connection) => {
@@ -550,6 +585,41 @@ mod tests {
 
     fn call(kind: i32, input: &[u8]) -> Vec<u8> {
         run(kind, input).expect("frame")
+    }
+
+    #[test]
+    fn opening_a_room_database_is_refused() {
+        let dir = std::env::temp_dir().join(format!(
+            "raven_room_guard_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("raven.db");
+        let file = std::fs::File::create(&path).unwrap();
+        drop(file);
+        let connection = Connection::open(&path).unwrap();
+        connection.execute("CREATE TABLE room_master_table (identity_hash TEXT)", &[]).unwrap();
+        connection.execute("INSERT INTO room_master_table VALUES (?1)", &[SqlValue::Text("hash".into())]).unwrap();
+        drop(connection);
+
+        let refused = call(550, &text(path.to_str().unwrap()));
+        assert_eq!(Reader(&refused).int(), Some(0));
+
+        // Without the marker, a fresh path opens fine (and stays writable).
+        let clean = dir.join("clean.db");
+        let connection = Connection::open(&clean).unwrap();
+        connection.execute("CREATE TABLE kv (k TEXT PRIMARY KEY)", &[]).unwrap();
+        drop(connection);
+        let accepted = call(550, &text(clean.to_str().unwrap()));
+        let mut reader = Reader(&accepted);
+        assert_eq!(reader.int(), Some(1));
+        let handle = reader.int().unwrap();
+        assert_eq!(call(553, &int(handle)).len(), 8);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

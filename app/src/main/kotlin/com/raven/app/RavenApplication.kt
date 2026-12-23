@@ -58,6 +58,10 @@ import org.koin.core.context.startKoin
 class RavenApplication : Application(), SingletonImageLoader.Factory {
     private val firstFrame = CompletableDeferred<Unit>()
 
+    /** Rust-owned preference store, separate from Room's [RavenDatabase.DATABASE_NAME]. */
+    private val preferencesDatabaseName: String
+        get() = "${RavenDatabase.DATABASE_NAME.removeSuffix(".db")}_preferences.db"
+
     internal fun observeFirstFrame(view: View) {
         if (!firstFrame.isCompleted) {
             view.doOnPreDraw { it.post { firstFrame.complete(Unit) } }
@@ -117,12 +121,14 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
             launch {
                 if (BuildConfig.RUST_SQLITE) {
                     suspendRunCatching {
-                        val outcome = SettingsPreferenceMigration().migrateIfPresent(
-                            databaseFile = getDatabasePath(RavenDatabase.DATABASE_NAME),
+                        // Dedicated Rust-owned preference database. Never the live Room file:
+                        // P4 forbids Room and a second SQLite stack writing the same database.
+                        val outcome = SettingsPreferenceMigration().migrate(
+                            databaseFile = getDatabasePath(preferencesDatabaseName),
                             preferencesFile = SettingsDataStore.preferencesFile(this@RavenApplication),
                             dataStore = koin.get<DataStore<Preferences>>(),
                         )
-                        RavenLog.i(TAG, "Preference import: ${outcome ?: "no database file"}")
+                        RavenLog.i(TAG, "Preference import: $outcome")
                     }.onFailure { RavenLog.w(TAG, "Preference import skipped", it) }
                 }
             }

@@ -160,11 +160,11 @@ class SettingsPreferenceImportTest {
     }
 
     @Test
-    fun migrate_if_present_imports_into_the_database_file_and_skips_when_missing() {
+    fun migrate_creates_the_preferences_database_and_is_idempotent() {
         assumeTrue(RustParsers.load())
         val dir = Files.createTempDirectory("raven_prefs_migration").toFile()
         try {
-            val databaseFile = File(dir, "raven.db")
+            val databaseFile = File(dir, "raven_preferences.db")
             val preferencesFile = File(dir, "raven_settings.preferences_pb")
             preferencesFile.writeBytes("snapshot".toByteArray())
             val dataStore = InMemoryPreferencesDataStore(
@@ -175,27 +175,59 @@ class SettingsPreferenceImportTest {
             )
             val migration = SettingsPreferenceMigration(clock = { 7L })
 
-            // Fresh install: no database file yet, so the import does not create one.
-            assertEquals(
-                null,
-                runBlocking { migration.migrateIfPresent(databaseFile, preferencesFile, dataStore) },
-            )
-            assertTrue(!databaseFile.exists())
-
-            // Upgrade: an existing database receives the snapshot, then is idempotent.
-            NativeSqliteConnection.open(databaseFile.absolutePath).use { }
             assertEquals(
                 PreferenceImportOutcome.Imported(2),
-                runBlocking { migration.migrateIfPresent(databaseFile, preferencesFile, dataStore) },
+                runBlocking { migration.migrate(databaseFile, preferencesFile, dataStore) },
             )
             assertEquals(
                 PreferenceImportOutcome.UpToDate,
-                runBlocking { migration.migrateIfPresent(databaseFile, preferencesFile, dataStore) },
+                runBlocking { migration.migrate(databaseFile, preferencesFile, dataStore) },
             )
             NativeSqliteConnection.open(databaseFile.absolutePath).use { connection ->
                 assertEquals("DARK", connection.readPreferences("global", "theme_mode").single().value)
                 assertEquals("zh", connection.readPreferences("nhentai", "site_language_nhentai").single().value)
                 assertEquals(1, connection.readPreferences("global", SettingsPreferenceImport.IMPORT_STATE_KEY).size)
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun live_room_database_is_refused_and_left_byte_identical() {
+        assumeTrue(RustParsers.load())
+        val dir = Files.createTempDirectory("raven_prefs_room_guard").toFile()
+        try {
+            // A Room-owned database carries `room_master_table`; the Rust connection layer
+            // refuses to open such a file, so a miswired migration cannot clobber it.
+            val roomFile = File(dir, "raven.db")
+            NativeSqliteConnection.open(roomFile.absolutePath).use { connection ->
+                connection.execute("CREATE TABLE favorites (id INTEGER PRIMARY KEY, title TEXT NOT NULL)")
+                connection.execute("INSERT INTO favorites (title) VALUES (?1)", listOf("keep"))
+                connection.execute("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+                connection.execute("INSERT INTO room_master_table VALUES (42, ?1)", listOf("hash"))
+                connection.walCheckpointTruncate()
+            }
+            val preferencesFile = File(dir, "raven_settings.preferences_pb")
+            preferencesFile.writeBytes("snapshot".toByteArray())
+            val before = dir.listFiles().orEmpty().associate { it.name to it.readBytes() }
+
+            val error = assertThrows(IllegalStateException::class.java) {
+                runBlocking {
+                    SettingsPreferenceMigration(clock = { 3L }).migrate(
+                        databaseFile = roomFile,
+                        preferencesFile = preferencesFile,
+                        dataStore = InMemoryPreferencesDataStore(
+                            preferencesOf(stringPreferencesKey("theme_mode") to "DARK"),
+                        ),
+                    )
+                }
+            }
+            assertTrue(error.message.orEmpty().contains("Room-owned"))
+            val after = dir.listFiles().orEmpty().associate { it.name to it.readBytes() }
+            assertEquals(before.keys, after.keys)
+            before.forEach { (name, bytes) ->
+                assertEquals(name, true, bytes.contentEquals(after.getValue(name)))
             }
         } finally {
             dir.deleteRecursively()

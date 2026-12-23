@@ -9,10 +9,13 @@ import java.security.MessageDigest
 import kotlinx.coroutines.flow.first
 
 /**
- * P4 step 5 production entry: runs [SettingsPreferenceImport] against the app's `raven.db`
- * file during startup on upgrade. Skips cleanly when the database file does not exist yet
- * (fresh install — there is nothing to migrate and opening a new file would race Room's own
- * creation).
+ * P4 step 5 production entry: imports the DataStore snapshot into the **Rust-owned preference
+ * database** (`raven_preferences.db`), never into the live Room file `raven.db`. P4 plan line
+ * 135 forbids Room and a second SQLite stack writing the same database, so the migration must
+ * not touch `raven.db`; Room still owns that file exclusively until the cutover gate closes.
+ *
+ * The preference database is created on first run (it is Rust-owned). Opening a file that
+ * carries Room's `room_master_table` marker is refused by the Rust connection layer itself.
  */
 class SettingsPreferenceMigration(
     private val clock: () -> Long = System::currentTimeMillis,
@@ -20,15 +23,12 @@ class SettingsPreferenceMigration(
         NativeSqliteConnection.open(it.absolutePath)
     },
 ) {
-    suspend fun migrateIfPresent(
+    suspend fun migrate(
         databaseFile: File,
         preferencesFile: File,
         dataStore: DataStore<Preferences>,
-    ): PreferenceImportOutcome? {
-        if (!databaseFile.exists()) return null
-        return openConnection(databaseFile).use { connection ->
-            SettingsPreferenceImport(clock = clock).importIfNeeded(connection, dataStore, preferencesFile)
-        }
+    ): PreferenceImportOutcome = openConnection(databaseFile).use { connection ->
+        SettingsPreferenceImport(clock = clock).importIfNeeded(connection, dataStore, preferencesFile)
     }
 }
 
