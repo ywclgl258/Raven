@@ -9,10 +9,13 @@ import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.raven.app.core.common.RustParsers
+import com.raven.app.core.database.InMemoryPreferencesDataStore
 import com.raven.app.core.database.NativePreferenceValue
 import com.raven.app.core.database.NativeSqliteConnection
+import java.io.File
 import java.nio.file.Files
 import java.security.MessageDigest
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -153,6 +156,49 @@ class SettingsPreferenceImportTest {
             }
         } finally {
             file.delete()
+        }
+    }
+
+    @Test
+    fun migrate_if_present_imports_into_the_database_file_and_skips_when_missing() {
+        assumeTrue(RustParsers.load())
+        val dir = Files.createTempDirectory("raven_prefs_migration").toFile()
+        try {
+            val databaseFile = File(dir, "raven.db")
+            val preferencesFile = File(dir, "raven_settings.preferences_pb")
+            preferencesFile.writeBytes("snapshot".toByteArray())
+            val dataStore = InMemoryPreferencesDataStore(
+                preferencesOf(
+                    stringPreferencesKey("theme_mode") to "DARK",
+                    stringPreferencesKey("site_language_nhentai") to "zh",
+                ),
+            )
+            val migration = SettingsPreferenceMigration(clock = { 7L })
+
+            // Fresh install: no database file yet, so the import does not create one.
+            assertEquals(
+                null,
+                runBlocking { migration.migrateIfPresent(databaseFile, preferencesFile, dataStore) },
+            )
+            assertTrue(!databaseFile.exists())
+
+            // Upgrade: an existing database receives the snapshot, then is idempotent.
+            NativeSqliteConnection.open(databaseFile.absolutePath).use { }
+            assertEquals(
+                PreferenceImportOutcome.Imported(2),
+                runBlocking { migration.migrateIfPresent(databaseFile, preferencesFile, dataStore) },
+            )
+            assertEquals(
+                PreferenceImportOutcome.UpToDate,
+                runBlocking { migration.migrateIfPresent(databaseFile, preferencesFile, dataStore) },
+            )
+            NativeSqliteConnection.open(databaseFile.absolutePath).use { connection ->
+                assertEquals("DARK", connection.readPreferences("global", "theme_mode").single().value)
+                assertEquals("zh", connection.readPreferences("nhentai", "site_language_nhentai").single().value)
+                assertEquals(1, connection.readPreferences("global", SettingsPreferenceImport.IMPORT_STATE_KEY).size)
+            }
+        } finally {
+            dir.deleteRecursively()
         }
     }
 }

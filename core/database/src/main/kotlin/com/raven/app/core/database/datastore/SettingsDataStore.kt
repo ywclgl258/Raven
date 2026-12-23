@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.SiteId
+import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -154,10 +155,14 @@ class SettingsDataStore(
 
         val PORTABLE_BACKUP_KEYS: Set<String> = SettingsPortableBackup.keys
 
+        /** `raven_settings.preferences_pb` location (the same file [createDataStore] uses). */
+        fun preferencesFile(context: Context): File =
+            context.applicationContext.preferencesDataStoreFile(FILE_NAME)
+
         fun createDataStore(context: Context): DataStore<Preferences> =
             PreferenceDataStoreFactory.create(
                 corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-                produceFile = { context.applicationContext.preferencesDataStoreFile(FILE_NAME) },
+                produceFile = { preferencesFile(context) },
             )
 
         internal fun encodeSiteIdList(siteIds: List<SiteId>): String = SettingsSerialization.encodeSiteIdList(siteIds)

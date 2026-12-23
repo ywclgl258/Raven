@@ -8,6 +8,30 @@ import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.flow.first
 
+/**
+ * P4 step 5 production entry: runs [SettingsPreferenceImport] against the app's `raven.db`
+ * file during startup on upgrade. Skips cleanly when the database file does not exist yet
+ * (fresh install — there is nothing to migrate and opening a new file would race Room's own
+ * creation).
+ */
+class SettingsPreferenceMigration(
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val openConnection: (File) -> NativeSqliteConnection = {
+        NativeSqliteConnection.open(it.absolutePath)
+    },
+) {
+    suspend fun migrateIfPresent(
+        databaseFile: File,
+        preferencesFile: File,
+        dataStore: DataStore<Preferences>,
+    ): PreferenceImportOutcome? {
+        if (!databaseFile.exists()) return null
+        return openConnection(databaseFile).use { connection ->
+            SettingsPreferenceImport(clock = clock).importIfNeeded(connection, dataStore, preferencesFile)
+        }
+    }
+}
+
 /** Result of [SettingsPreferenceImport.importIfNeeded]. */
 sealed interface PreferenceImportOutcome {
     /** The DataStore file digest already matches `prefs_import_state`; nothing was written. */

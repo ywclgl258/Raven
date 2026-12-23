@@ -3,12 +3,17 @@ package com.raven.app
 import android.app.Application
 import android.view.View
 import androidx.core.view.doOnPreDraw
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.database.RavenDatabase
+import com.raven.app.core.database.datastore.SettingsDataStore
+import com.raven.app.core.database.datastore.SettingsPreferenceMigration
 import com.raven.app.core.database.repository.BackupDataRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
@@ -109,6 +114,18 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
             val siteRegistry = koin.get<SiteRegistry>()
             val catalog = koin.get<SiteCatalogSyncer>()
             val sites = koin.get<SiteBootstrap>()
+            launch {
+                if (BuildConfig.RUST_SQLITE) {
+                    suspendRunCatching {
+                        val outcome = SettingsPreferenceMigration().migrateIfPresent(
+                            databaseFile = getDatabasePath(RavenDatabase.DATABASE_NAME),
+                            preferencesFile = SettingsDataStore.preferencesFile(this@RavenApplication),
+                            dataStore = koin.get<DataStore<Preferences>>(),
+                        )
+                        RavenLog.i(TAG, "Preference import: ${outcome ?: "no database file"}")
+                    }.onFailure { RavenLog.w(TAG, "Preference import skipped", it) }
+                }
+            }
             launch {
                 suspendRunCatching {
                     val settings = preferencesRepository.currentSettings()

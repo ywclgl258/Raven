@@ -119,8 +119,15 @@ CREATE TABLE preference_values (
 | `./gradlew.bat -I tools/plugin-bench/native-tests.init.gradle :core:database:nativeRegression --no-daemon` | `ran=201 skipped=0 ignored=0 failed=0`（198 + 新 3 项） |
 | `scripts/check-redlines.ps1` / `scripts/audit-stats.ps1 -Verify` | 通过（JVM `@Test` 3,537 / 654 文件，README/ONBOARDING 已同步） |
 
-### 8.5 仍未做（步骤 5 剩余）
+### 8.5 2026-12-23 续：生产调用点接线
 
-- 生产调用点：在 app 启动/升级路径调用 `SettingsPreferenceImport.importIfNeeded(...)`（当前类与连接层已就绪，尚无生产调用方）。
+- `SettingsDataStore.preferencesFile(context)`：暴露 `raven_settings.preferences_pb` 路径（与 `createDataStore` 同一文件，`produceFile` 也改为复用它）。
+- `SettingsPreferenceMigration`（`datastore/SettingsPreferenceImport.kt`）：`migrateIfPresent(databaseFile, preferencesFile, dataStore)` —— 数据库文件不存在（全新安装）返回 `null` 且不创建文件；存在则 `NativeSqliteConnection.open(...)` 后执行幂等导入。
+- 生产调用：`RavenApplication.onCreate` 的 IO 作用域内 `if (BuildConfig.RUST_SQLITE)` 才跑（release 与未开 `raven.rustSqlite` 的构建完全不触碰该路径），`suspendRunCatching` 包裹、失败仅记日志不阻塞启动；发生在站点预热等启动任务之前的独立 `launch`。
+- 回归：`SettingsPreferenceImportTest#migrate_if_present_imports_into_the_database_file_and_skips_when_missing`（无库文件→null 且不建库；有库→`Imported(2)`；重跑→`UpToDate`；重开后读回 global/nhentai 两行与标记）。
+- 验证：`:app:compileDebugKotlin` 通过；`nativeRegression` `ran=202 failed=0`；`check-redlines`、`audit-stats -Verify` 通过（JVM `@Test` 3,538 / 654 文件）。
+
+### 8.6 仍未做（步骤 5 剩余）
+
 - 读取方切换：`SettingsDataStore` 读路径切到 `preference_values`（保留旧 DataStore 只读回退开关）。
 - 真机迁移演练（重复导入、升级路径、重启后读回）。
