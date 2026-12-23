@@ -130,7 +130,7 @@ adb devices
 | 领先 `origin/main` | 50+ 个提交，**全部未推送**（本文件写下时为 55 个，以 `git log --oneline origin/main..HEAD | Measure-Object -Line` 现场核对） |
 | 版本 | 1.1.15 / versionCode 56（`release.properties` 是唯一源） |
 | 正式签名 | 未触碰；证书指纹仍为 `1F9407…52F3A` |
-| 目标设备 | 平板 `192.168.0.104:43593`，arm64-v8a / API 37，**当前离线**；本地模拟器 `RavenAudit34`（API 34，x86_64 镜像 + `libndk_translation` 跑 arm64-v8a）可先跑设备用例（装包 `adb install --abi arm64-v8a`，回环用例前清 `http_proxy`），见 `docs/superpowers/acceptance/P4/20261223/emulator-evidence.md` |
+| 目标设备 | 平板 `adb-XCZPV8IVCYEUJJ8D-r5yLYE._adb-tls-connect._tcp`（型号 25079RPDCC，arm64-v8a / API 37）已在线，**2026-12-23 已完成全套设备用例复跑**，见 `docs/superpowers/acceptance/P4/20261223/tablet-evidence.md` |
 
 **纪律（来自 `AGENTS.md`，必须遵守）：**
 

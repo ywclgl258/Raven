@@ -1,0 +1,8 @@
+
+com.raven.app.CopyVersionComparisonAndroidTest:.
+
+Time: 4.848
+
+OK (1 test)
+
+

@@ -1,6 +1,7 @@
 # P3/P4/P5 本地模拟器复跑证据（2026-12-23）
 
-平板 `192.168.0.104:43593` 仍离线，改用本地 AVD `RavenAudit34` 执行设备侧用例。
+平板当时离线，改用本地 AVD `RavenAudit34` 执行设备侧用例。平板恢复在线后已于 2026-12-23 复跑同样一套
+设备用例（真机 API 37 通过，见 [tablet-evidence.md](tablet-evidence.md)），本文模拟器证据保留作环境对照。
 **性质**：模拟器（API 34，x86_64 镜像 + `libndk_translation` 跑 arm64-v8a），不等同于平板 API 37；结论按「模拟器」
 记录，平板最终复跑仍保留。
 
@@ -71,4 +72,6 @@
 - `LiveJourneyAndroidTest` 搜索→详情→阅读链路：模拟器 411x866 视口下两站搜索 `unresolved`（平板 1880x3008 曾通过 `cards-9`）。
 - `CopyVersionComparisonAndroidTest#splitRoutingAndCovers`（需系统代理 + `-e ravenVerifyCopyDirect true`，未改动用户设置）。
 - P4 步骤 6 设备级回退演练（停用 Room 回调后的订阅刷新）与 `rust_commit_notifies_room_observers`（仍 `@Ignore`）。
-- 平板 API 37 真机复跑。
+- ~~平板 API 37 真机复跑~~ **已完成 2026-12-23**（[tablet-evidence.md](tablet-evidence.md)：`LiveJourney` 真机 `cards-9` 链路通过、cutover 日志生效）。
+- P4 步骤 6 设备级回退演练（停用 Room 回调后的订阅刷新）与 `rust_commit_notifies_room_observers`（仍 `@Ignore`）。
+- `CopyVersionComparisonAndroidTest#splitRoutingAndCovers`（需系统代理 + `-e ravenVerifyCopyDirect true`，未改动用户设置）。
