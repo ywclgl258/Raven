@@ -1034,4 +1034,37 @@ class NewSerialComicSitesPluginTest {
         val hipSlugs = hipFeed.items.single().tags.map { it.slug }.toSet()
         assertTrue("纯爱" in hipSlugs && "校园" in hipSlugs && "romance" in hipSlugs)
     }
+
+    @Test
+    fun `mangacopy caches the chapter list for five minutes and refetches after expiry`() = runTest {
+        var now = 1_000L
+        val http = FakeHttpClientAdapter()
+        http.onMatch({ req -> req.url.contains("/api/v3/comic2/cache-work") }) { req ->
+            jsonResp(
+                req,
+                """{"code":200,"results":{"comic":{"name":"Cache","path_word":"cache-work","cover":""},"groups":{"default":{"path_word":"default"}}}}""",
+            )
+        }
+        http.onMatch({ req -> req.url.contains("/api/v3/comic/cache-work/group/default/chapters") }) { req ->
+            jsonResp(req, """{"code":200,"results":{"total":1,"offset":0,"list":[{"uuid":"c1","name":"第 1 话"}]}}""")
+        }
+        val plugin = MangacopySitePlugin(http) { now }
+        fun chapterRequests() =
+            http.recordedRequests.count { it.url.contains("/api/v3/comic/cache-work/group/default/chapters") }
+        val request = FeedRequest(siteId = SiteId.MANGACOPY, section = "chapters", category = "cache-work")
+
+        val first = plugin.feedSource.loadFeed(request)
+        assertEquals("cache-work:c1", first.items.single().id)
+        assertEquals(1, chapterRequests())
+
+        // Inside the 5-minute TTL the chapter list is served from cache without another request.
+        val cached = plugin.feedSource.loadFeed(request)
+        assertEquals("cache-work:c1", cached.items.single().id)
+        assertEquals(1, chapterRequests())
+
+        // After the 5-minute TTL the chapter list cache expires and is refetched.
+        now += 5 * 60 * 1_000L + 1
+        plugin.feedSource.loadFeed(request)
+        assertEquals(2, chapterRequests())
+    }
 }

@@ -505,4 +505,24 @@ class CopynovelSitePluginTest {
         plugin.directorySource.loadDirectory("themes", page = 1)
         assertEquals(2, themeRequests())
     }
+
+    @Test
+    fun `search bypasses a cached error reply and refetches the same URL`() = runTest {
+        val http = RecordingHttp { req ->
+            when (URI(req.url).path) {
+                "/api/v3/search/books" -> if (req.allowCache) {
+                    SiteHttpResponse(200, req.url, body = "error".toByteArray(), fromCache = true)
+                } else {
+                    jsonResp(req.url, """{"list":[${bookJson("rezero", "Re:Zero")}],"total":1,"limit":18,"offset":0}""")
+                }
+                else -> jsonResp(req.url, """{"api":[],"version":"3.1.1"}""")
+            }
+        }
+        val plugin = CopynovelSitePlugin(http)
+        val result = plugin.searchSource.search(FeedRequest(SiteId.COPYNOVEL, query = "Re", scope = SearchScope.ALL))
+        assertEquals("rezero", result.items.single().id)
+        val requests = http.requests.filter { URI(it.url).path == "/api/v3/search/books" }
+        assertEquals(listOf(true, false), requests.map { it.allowCache })
+        assertEquals(1, requests.distinctBy { it.url }.size)
+    }
 }

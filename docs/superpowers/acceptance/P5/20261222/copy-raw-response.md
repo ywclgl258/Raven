@@ -76,7 +76,7 @@ Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过�
    `readEntry(volume)` 回填 `GroupedEntry` 时查 `volume.contents[index]`（模型来自 322/379 的 frame 解码）。
    其他站点（`baozi`/`guazi`/`eh`/`jm`/`wnacg` 等）仍有 packet 形式，属 P5 后续批次。
 2. **能力表部分回填（2026-12-22）**：`docs/superpowers/plans/2026-12-21-raven-rust-capabilities.csv` 的
-   mangacopy/copynovel 共 124 行中已填 59 行的「预期」（其中 4 行另有真机固定 DEX 证据）：
+   mangacopy/copynovel 共 124 行中已填 61 行的「预期」（其中 4 行另有真机固定 DEX 证据）：
    - 首页与频道 base 正常/错误 × 两站（4 行）：1.1.15 固定 DEX 对照真机证据（`comparePublicHome` fixture 断言条目一致；
      live 仅 `populated`+稳定请求头 `matched`；`controlledServerMatchesBothVersions` 覆盖重定向/延迟/截断/连接重置）；
    - 连载目录与章节 / 搜索 / 图集与看图（mangacopy）与 目录 / 小说正文与章节（copynovel）base 正常（5 行）：
@@ -104,7 +104,11 @@ Rust 单测：`cargo test --locked` 与 `--all-features` 各 **368** 项通过�
      （图页列表 LRU+TTL 30 分钟：TTL 内命中不重取、`forceReload=true` 绕过、过期后重取）。
    - 2026-12-23 再补 1 行 base「目录 / 旧缓存」（CSV 1660）：`CopynovelSitePluginTest#theme directory is cached within the ttl and refetched after expiry`
      （题材目录 themes LRU+TTL 30 分钟：TTL 内命中不重取、过期后重取；只统计 `theme/book/count` 请求）。
-   其余 65 行仍「待采集/未测/待提供」（`update` 余 58 行、base 场景缺口 7 行：旧缓存 3 行 = 852/858/1654，
+   - 2026-12-23 再补 1 行 base「连载目录与章节 / 旧缓存」（CSV 858）：`NewSerialComicSitesPluginTest#mangacopy caches the chapter list for five minutes and refetches after expiry`
+     （章节列表 LRU+TTL 5 分钟：TTL 内命中不重取、过期后重取）。
+   - 2026-12-23 再补 1 行 base「搜索 / 旧缓存」（CSV 1654）：`CopynovelSitePluginTest#search bypasses a cached error reply and refetches the same URL`
+     （`/api/v3/search/books` 的 fromCache 坏响应绕过缓存重取一次：`allowCache` 序列 `[true, false]`、同 URL 去重 1）。
+   其余 63 行仍「待采集/未测/待提供」（`update` 余 58 行、base 场景缺口 5 行：旧缓存 1 行 = 852，
    限流|正常 2 行 = 884/1680，错误|正常 2 行 = 892/1688）。口径（Codex 咨询结论）：
    base=当前内建基础包 DEX，update=签名校验后实际启用的更新包；基线行为=迁移前同输入观测。
 3. **未覆盖能力**：账号写入（`request`/`login` 流程）、评论（`CopyCommentBook` 的 362/393 以外）、链接解析、限流、
