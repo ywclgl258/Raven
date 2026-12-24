@@ -198,6 +198,12 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
   - P4 辅助 `prefs_store` 清理（`RavenDiagnostics.kt` + `PlayerSubtitleDocuments.kt` + `CopyDirectNetwork.kt` + `ExploreTastePreferences.kt`）：4 处辅助偏好全部迁出 DataStore / SharedPreferences 改走原子文件并兼容旧数据一次性导入，`prefs_store` 从 `8` 减半至 **`4`**。
   - P5/P9 `:sites:gallery` Rust 升级与回退清理（`gallery/{coswives,images,xxcosplay}.rs` + `CoswivesParsers.kt` + `RscUuidImageExtractor.kt` + `XxCosplayParser.kt` + `BuonDuaSitePlugin.kt`）：op 225/226/208/209/220/221 原生补齐空搜索、文档级图片数组、多层 JS 转义、懒加载与 srcset 排序，新增 6 项 Rust 单测，目标文件 `kotlin_fallback` 6 处全部清零。
   - 实测：Rust 单测增至 **`463`（`--locked`） / `493 + 6`（`--all-features`）**，`cargo fmt --check` 与 `cargo clippy --locked --all-targets --all-features -- -D warnings` 全零警告；边界扫描降至 **`236`**（`-10`；`kotlin_fallback` **`60 -> 54`**、`prefs_store` **`8 -> 4`**）；`check-site-coverage.ps1 -Fixtures -Strict` 通过（`Site operations=247 returned=5539 targetReturned=605`、`allMissing` 首次跌破 200 至 **`199`**、`Fixtures covered=19/19`）；全 21 模块 JVM 单测（3,679 项）、`:detekt`、15 模块 `:nativeRegression`、`--configuration-cache` 复用、红线与 `audit-stats.ps1 -Verify` 全通过；零参数 `arm64-v8a` Debug APK 确认仅含 `lib/arm64-v8a/libraven_parsers.so`，平板 `25079RPDCC` 5 组核心 `androidTest` **18/18 全通过**（`26.381s`）。
+- 第十六批 P4/P5/P9 四路并发推进（4 路并行 Codex 协作，仅本地 `main`，未推送）
+  - P4 `:app` `prefs_store` 收口（`AlbumCountCache.kt` + `AppModule.kt` + `SiteBootstrap.kt`）：抽取共享 `atomicPreferencesDataStore(file)`（基于 `PreferencesFileSerializer` + `AtomicFiles` + `Mutex` + `MutableStateFlow`），替换 `site_catalog.preferences_pb` 与 `album-counts.preferences_pb` 的 `PreferenceDataStoreFactory.create`，`prefs_store` 从 `4` 降至 **`2`**（仅余 `SettingsDataStore` 旧数据一次性导入与 `CoreDatabaseModule` `LocalCommentLikes`）。
+  - P5/P9 `:sites:comic` 升级与清理（`books/nhentai.rs` + 9 个 Kotlin 文件）：op 366 新增单条坏记录跳过（`truncate`）并保持损坏 JSON 返回 `None` 与 armed 拒退契约（新增 3 项 Rust 单测）；清理 10 处严格 fail-closed Elvis 误报，保留 `NhentaiResponses.kt:55,78` 两处真实回退。
+  - P5/P9 `:sites:video` 升级与清理（`video/{api,catalog,listings}.rs` + 8 个 Kotlin 文件）：op 176 补齐 Huazi 空/null 列表，op 133 补齐 MxFuns Unicode 十进制数字，op 185 补齐 MxFuns `<base href>` 与大小写无关播放列表链接（新增 4 项 Rust 单测）；移除 `HuaziSitePlugin:111`、`MxFunsSitePlugin:213,246` Kotlin 回退并清理 4 处 fail-closed Elvis 误报，保留 3 处 2/16 MiB 容量上限回退。
+  - P3 审计与 `CopyAppProtocol` / `Linovelib` / `RustContract` 收口（`books/copy_feed.rs` + `CopyAppProtocol.kt` + `LinovelibParsers.kt` + `RustContract.kt`）：op 333 对缺失/畸形配置输出空帧（新增 1 项 Rust 单测）并移除 `CopyAppProtocol.kt` Kotlin JSON 回退；清理 `LinovelibParsers.kt` 2 处与 `RustContract.kt` 5 处 fail-closed 误报；核实 `SiteConnectionWarmer.kt:153` 因 `https.rs` 按 `connect_ms` 分池（3s 探针 vs 5s 页面/API）及 `SiteHttpClientTest:270` 池预热契约暂保留在 OkHttp。
+  - 实测：Rust 单测突破 500，增至 **`471`（`--locked`） / `501 + 6`（`--all-features`）**，`cargo fmt --check` 与 `cargo clippy --locked --all-targets --all-features -- -D warnings` 全零警告；边界扫描大幅降至 **`210`**（`-26`，较基线 `418` 累计消除 50%；`kotlin_fallback` **`54 -> 30`**、`prefs_store` **`4 -> 2`**）；`check-site-coverage.ps1 -Fixtures -Strict` 通过（`Site operations=247 returned=5544 targetReturned=605`、`allMissing` **`199 -> 194`**、`Fixtures covered=19/19`）；全 21 模块 JVM 单测（3,679 项）、`:detekt`、15 模块 `:nativeRegression`、`--configuration-cache` 复用、红线与 `audit-stats.ps1 -Verify` 全通过；零参数 `arm64-v8a` Debug APK 确认仅含 `lib/arm64-v8a/libraven_parsers.so`，平板 `25079RPDCC` 5 组核心 `androidTest` **18/18 全通过**（`26.599s`）。
 
 ---
 
@@ -218,7 +224,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 adb devices
 ```
 
-当前基线数字（用来对照你跑出来的结果）：Rust `--locked` **380** 项单测、`--all-features` **410** 项单测 + 6 项集成通过；JVM `@Test` **3,679** 处（687 个文件）、`androidTest` `@Test` **199** 处（73 个文件）；21 个模块、35 张 Room 表、39 个活跃站点、22 个领域仓储、版本 1.1.15 / versionCode 56。
+当前基线数字（用来对照你跑出来的结果）：Rust `--locked` **471** 项单测、`--all-features` **501** 项单测 + 6 项集成通过；JVM `@Test` **3,679** 处（687 个文件）、`androidTest` `@Test` **199** 处（73 个文件）；21 个模块、35 张 Room 表、39 个活跃站点、22 个领域仓储、版本 1.1.15 / versionCode 56。
 
 原生回归（需要先构建宿主原生库）：
 
