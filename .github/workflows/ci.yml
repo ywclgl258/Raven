@@ -177,6 +177,9 @@ jobs:
       - name: Install Android SDK packages
         uses: ./.github/actions/install-android-sdk
 
+      - name: Set up Rust Android toolchain
+        uses: ./.github/actions/setup-rust-android
+
       - name: Verify Wrapper launcher and Gradle build use JDK 17
         shell: bash
         run: |
@@ -430,6 +433,9 @@ jobs:
       - name: Install Android SDK packages
         uses: ./.github/actions/install-android-sdk
 
+      - name: Set up Rust Android toolchain
+        uses: ./.github/actions/setup-rust-android
+
       - name: Build minified smoke APK with debug signing
         run: ./gradlew :app:assembleDebug -Praven.r8Smoke=true --no-daemon --max-workers=2
 
@@ -498,6 +504,9 @@ jobs:
 
       - name: Install Android SDK packages
         uses: ./.github/actions/install-android-sdk
+
+      - name: Set up Rust Android toolchain
+        uses: ./.github/actions/setup-rust-android
 
       - name: Build instrumentation APKs before starting the emulator
         run: >-
@@ -601,6 +610,9 @@ jobs:
 
       - name: Install Android SDK packages
         uses: ./.github/actions/install-android-sdk
+
+      - name: Set up Rust Android toolchain
+        uses: ./.github/actions/setup-rust-android
 
       - name: Build instrumentation APKs before starting the emulator
         run: >-

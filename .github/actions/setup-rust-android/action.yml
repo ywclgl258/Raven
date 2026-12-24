@@ -1,0 +1,55 @@
+name: Set up Rust Android toolchain
+description: Install the Android NDK, Rust targets and cargo-ndk for JNI builds.
+
+inputs:
+  ndk-version:
+    description: Android NDK version
+    default: '28.2.13676358'
+  targets:
+    description: Space-separated Rust Android targets
+    default: 'aarch64-linux-android x86_64-linux-android'
+
+runs:
+  using: composite
+  steps:
+    - name: Install Android NDK
+      shell: bash
+      env:
+        NDK_VERSION: ${{ inputs.ndk-version }}
+      run: |
+        set -euo pipefail
+        sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+        sdkmanager=''
+        if [ -n "$sdk_root" ]; then
+          for candidate in \
+            "$sdk_root/cmdline-tools/latest/bin/sdkmanager" \
+            "$sdk_root/cmdline-tools/bin/sdkmanager" \
+            "$sdk_root/tools/bin/sdkmanager"; do
+            if [ -x "$candidate" ]; then
+              sdkmanager="$candidate"
+              break
+            fi
+          done
+        fi
+        if [ -z "$sdkmanager" ] && command -v sdkmanager > /dev/null 2>&1; then
+          sdkmanager="$(command -v sdkmanager)"
+        fi
+        if [ -z "$sdkmanager" ]; then
+          echo "sdkmanager was not found (ANDROID_HOME=${sdk_root:-<unset>})" >&2
+          exit 1
+        fi
+        echo "Using $sdkmanager"
+        yes | "$sdkmanager" --licenses > /dev/null 2>&1 || true
+        "$sdkmanager" "ndk;$NDK_VERSION"
+
+    - name: Install Rust Android targets
+      shell: bash
+      env:
+        RUST_TARGETS: ${{ inputs.targets }}
+      run: |
+        read -r -a targets <<< "$RUST_TARGETS"
+        rustup target add "${targets[@]}"
+
+    - name: Install cargo-ndk
+      shell: bash
+      run: command -v cargo-ndk >/dev/null 2>&1 || cargo install cargo-ndk --locked

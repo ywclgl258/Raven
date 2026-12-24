@@ -57,6 +57,11 @@ jobs:
       - name: Install Android SDK packages
         uses: ./.github/actions/install-android-sdk
 
+      - name: Set up Rust Android toolchain
+        uses: ./.github/actions/setup-rust-android
+        with:
+          targets: aarch64-linux-android
+
       - name: Validate external signing and build Release APK
         shell: bash
         env:

@@ -1,14 +1,18 @@
 # Preserve source positions for retracing crash reports with the Release mapping.
 -keepattributes SourceFile,LineNumberTable
 
-# The ARM64 library binds this versioned entry point by its JNI symbol.
+# JNI entry points are bound by name.
 -keep class com.raven.app.core.common.RustParsers {
-    private static native byte[] parseV1(int, byte[], long, int, boolean);
+    native <methods>;
 }
 -keep class com.raven.app.core.network.NativeSiteExchange { *; }
 -keep class com.raven.app.core.network.NativePublicHttp { *; }
 -keep class com.raven.app.core.media.NativeMediaCommands { *; }
 -keep class com.raven.app.core.database.NativeRoomTransaction { *; }
+-keep class com.raven.app.core.database.NativeWriter { *; }
+-keep class com.raven.app.core.media.reader.NativeImageStructure {
+    native <methods>;
+}
 -keep class com.raven.app.core.media.cast.NativeLanHttp {
     private static native long relayV1(com.raven.app.core.media.cast.LanCastByteSource, java.io.OutputStream, byte[], long, java.lang.Runnable);
     private static native byte[] requestV1(byte[], byte[], java.lang.Runnable);

@@ -1,4 +1,5 @@
 import java.io.File
+import java.nio.file.Files
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.util.Locale
@@ -75,11 +76,17 @@ fun loadExternalReleaseSigning(): ExternalReleaseSigning? {
 
 val externalReleaseSigning: ExternalReleaseSigning? = loadExternalReleaseSigning()
 
-val rustPlugins = providers.gradleProperty("raven.rustPlugins").orNull?.toBooleanStrict() ?: false
+val rustPlugins = providers.gradleProperty("raven.rustPlugins").orNull?.toBooleanStrict() ?: true
 val installedBaseTest = providers.gradleProperty("raven.testInstalledBase").orNull == "true"
-// P4 experiment: opt-in Rust SQLite connection layer in the app JNI library (adds bundled SQLite).
-val rustSqlite = providers.gradleProperty("raven.rustSqlite").orNull == "true"
+val rustSqlite = rustPlugins && (providers.gradleProperty("raven.rustSqlite").orNull?.toBooleanStrict() ?: true)
+val supportedRustAbis = setOf("arm64-v8a", "x86_64", "armeabi-v7a", "x86")
+val rustAbis = providers.gradleProperty("raven.rustAbis").orNull
+    ?.split(',')?.map { it.trim() }?.distinct() ?: listOf("arm64-v8a", "x86_64")
+rustAbis.forEach { abi ->
+    require(abi in supportedRustAbis) { "Invalid raven.rustAbis entry '$abi'. Supported ABIs: $supportedRustAbis" }
+}
 val rustJni = layout.buildDirectory.dir("generated/rust/jniLibs")
+val rustReleaseJni = layout.buildDirectory.dir("generated/rust/releaseJniLibs")
 val rustDebugAssets = layout.buildDirectory.dir("generated/rust/debugAssets")
 
 android {
@@ -164,8 +171,13 @@ android {
     }
 
     if (rustPlugins) {
-        sourceSets.named("main") { jniLibs.directories.add(rustJni.get().asFile.absolutePath) }
-        sourceSets.named("debug") { assets.directories.add(rustDebugAssets.get().asFile.absolutePath) }
+        sourceSets.named("debug") {
+            jniLibs.directories.add(rustJni.get().asFile.absolutePath)
+            assets.directories.add(rustDebugAssets.get().asFile.absolutePath)
+        }
+        sourceSets.named("release") {
+            jniLibs.directories.add(rustReleaseJni.get().asFile.absolutePath)
+        }
     }
 
     providers.gradleProperty("raven.siteTestAssets").orNull?.let { folder ->
@@ -220,24 +232,47 @@ if (rustPlugins) {
     val crate = rootProject.file("rust/raven-parsers")
     val ndk = androidComponents.sdkComponents.sdkDirectory.get().dir("ndk/${libs.versions.rustNdk.get()}")
     val offline = gradle.startParameter.isOffline
-    val buildRustPlugins = tasks.register<Exec>("buildRustPlugins") {
+    fun Exec.configureRustBuild(abis: List<String>, jniDir: File) {
         group = "build"
-        description = "Build the optional ARM64 site parsers for API 24+"
+        description = "Build Rust JNI libraries for API 24+ (${abis.joinToString()})"
         workingDir(crate)
         inputs.files(crate.resolve("Cargo.toml"), crate.resolve("Cargo.lock"))
         inputs.dir(crate.resolve("src"))
         inputs.property("ndk", ndk.asFile.absolutePath)
         inputs.property("installedBaseTest", installedBaseTest)
         inputs.property("sqliteFeature", rustSqlite)
-        outputs.file(rustJni.map { it.file("arm64-v8a/libraven_parsers.so") })
+        inputs.property("abis", abis)
         environment("ANDROID_NDK_HOME", ndk.asFile.absolutePath)
-        commandLine("cargo", "ndk", "-t", "arm64-v8a", "--platform", "24",
-            "-o", rustJni.get().asFile.absolutePath, "build", "--release", "--locked")
+        commandLine("cargo", "ndk")
+        abis.forEach { abi -> args("-t", abi) }
+        args("--platform", "24", "-o", jniDir.absolutePath, "build", "--release", "--locked")
         if (installedBaseTest) args("--features", "device-metrics")
         if (rustSqlite) args("--features", "sqlite")
         if (offline) args("--offline")
     }
-    tasks.named("preBuild") { dependsOn(buildRustPlugins) }
+    val buildRustPlugins = tasks.register<Exec>("buildRustPlugins") {
+        val jniDir = rustJni.get().asFile
+        configureRustBuild(rustAbis, jniDir)
+        outputs.files(rustAbis.map { jniDir.resolve("$it/libraven_parsers.so") })
+        // cargo-ndk leaves previous targets in the source directory when the ABI list shrinks.
+        val staleLibraries = (supportedRustAbis - rustAbis).map { jniDir.resolve("$it/libraven_parsers.so") }
+        doFirst {
+            staleLibraries.forEach { Files.deleteIfExists(it.toPath()) }
+        }
+    }
+    val buildRustRelease = tasks.register<Exec>("buildRustRelease") {
+        val jniDir = rustReleaseJni.get().asFile
+        configureRustBuild(listOf("arm64-v8a"), jniDir)
+        outputs.file(jniDir.resolve("arm64-v8a/libraven_parsers.so"))
+    }
+    tasks.matching {
+        it.name == "mergeDebugJniLibFolders" || it.name == "mergeDebugNativeLibs" ||
+            (it.name.contains("lint", ignoreCase = true) && it.name.contains("Debug"))
+    }.configureEach { dependsOn(buildRustPlugins) }
+    tasks.matching {
+        it.name == "mergeReleaseJniLibFolders" || it.name == "mergeReleaseNativeLibs" ||
+            (it.name.contains("lint", ignoreCase = true) && it.name.contains("Release"))
+    }.configureEach { dependsOn(buildRustRelease) }
 
     // Test current site sources with the matching host, without replacing the release pin.
     val stageRustDebugSites = tasks.register<Sync>("stageRustDebugSites") {
@@ -248,7 +283,9 @@ if (rustPlugins) {
         }
         into(rustDebugAssets)
     }
-    tasks.matching { it.name == "mergeDebugAssets" }.configureEach { dependsOn(stageRustDebugSites) }
+    tasks.matching {
+        it.name == "mergeDebugAssets" || (it.name.contains("lint", ignoreCase = true) && it.name.contains("Debug"))
+    }.configureEach { dependsOn(stageRustDebugSites) }
 }
 
 kotlin {

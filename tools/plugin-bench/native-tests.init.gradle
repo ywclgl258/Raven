@@ -2,7 +2,7 @@
 // A library instrumentation APK does not share the host's classloader or lib directory.
 // Only the explicitly instrumented ARM64 database and media tests use the matching host binary.
 gradle.beforeProject { target ->
-    if (!(target.path in [':core:database', ':core:media']) || target.findProperty('raven.rustPlugins') != 'true' ||
+    if (!(target.path in [':core:database', ':core:media']) || target.findProperty('raven.rustPlugins') == 'false' ||
             target.findProperty('raven.testInstalledBase') != 'true') return
     target.pluginManager.withPlugin('com.android.library') {
         target.androidComponents.finalizeDsl { android ->
