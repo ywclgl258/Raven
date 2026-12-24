@@ -370,6 +370,21 @@ fn current_page(doc: &Html, css: &str) -> Option<i32> {
     current.next().is_none().then_some(value)
 }
 
+fn epic_images(doc: &Html, html: &str) -> Option<Vec<u8>> {
+    let script_text = doc
+        .select(&selector("script")?)
+        .map(|s| s.text().collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n");
+    if !script_text.is_empty() {
+        let urls = images::epic_uuids(&script_text)?;
+        if !urls.is_empty() {
+            return Some(urls);
+        }
+    }
+    images::epic_uuids(html).filter(|urls| !urls.is_empty())
+}
+
 /// Extract ordered media candidates without serializing the full DOM back to
 /// Android. No URL is accepted here; the descriptor still decides that.
 pub(super) fn detail(mut r: Reader<'_>, operation: i32) -> Option<Vec<u8>> {
@@ -404,12 +419,17 @@ pub(super) fn detail(mut r: Reader<'_>, operation: i32) -> Option<Vec<u8>> {
         return None;
     }
     let html = r.text()?;
-    let doc = doc_for(html)?;
     r.finish()?;
     let tele = operation == 261;
     if tele && site != "cosplaytele" {
         return None;
     }
+    // Only the current article frames reserve page count zero for a declined page.
+    // Continuations and legacy articles retain their original missing-frame contract.
+    let no_article = || matches!(operation, 236 | 261).then(|| 0i32.to_be_bytes().to_vec());
+    let Some(doc) = doc_for(html) else {
+        return no_article();
+    };
     let image_root = if containers.is_empty() {
         Some(doc.root_element())
     } else {
@@ -420,31 +440,16 @@ pub(super) fn detail(mut r: Reader<'_>, operation: i32) -> Option<Vec<u8>> {
     let root = match image_root {
         Some(root) => root,
         None if tele => doc.root_element(),
-        None => return None,
+        None => return no_article(),
     };
     let img_css = selector("img")?;
     let mut out = Vec::new();
     if whole {
         super::article::details(&doc, site, pager, &meta_excludes, operation, &mut out)?;
         if site == "galleryepic" {
-            let script_text = doc
-                .select(&selector("script")?)
-                .map(|s| s.text().collect::<String>())
-                .collect::<Vec<_>>()
-                .join("\n");
-            let urls = if !script_text.is_empty() {
-                let from_scripts = images::epic_uuids(&script_text)?;
-                if !from_scripts.is_empty() {
-                    from_scripts
-                } else {
-                    images::epic_uuids(html)?
-                }
-            } else {
-                images::epic_uuids(html)?
+            let Some(urls) = epic_images(&doc, html) else {
+                return no_article();
             };
-            if urls.is_empty() {
-                return None;
-            }
             out.extend(urls);
             return Some(out);
         }
@@ -518,6 +523,7 @@ pub(super) fn detail(mut r: Reader<'_>, operation: i32) -> Option<Vec<u8>> {
                 .next()
                 .is_some()))
     .then_some(out)
+    .or_else(no_article)
 }
 
 #[cfg(test)]
@@ -530,6 +536,44 @@ mod tests {
             put_text(out, v);
         }
     }
+
+    #[test]
+    fn declined_articles_use_zero_pages_only_for_current_operations() {
+        let request = |site: &str, html: &str| {
+            let mut data = Vec::new();
+            put_text(&mut data, site);
+            put_text(&mut data, "");
+            options(&mut data, &[]);
+            put_int(&mut data, 0);
+            options(&mut data, &["main"]);
+            put_text(&mut data, "img");
+            options(&mut data, &[]);
+            put_text(&mut data, "");
+            put_text(&mut data, "");
+            options(&mut data, &[]);
+            put_text(&mut data, html);
+            data
+        };
+        for (op, site) in [(236, "everia"), (261, "cosplaytele")] {
+            for html in [
+                "<base href='/other/'><main><img src='photo.jpg'></main>",
+                "<aside><img src='sidebar.jpg'></aside>",
+                "<main><img width=24 height=24 src='icon.png'></main>",
+            ] {
+                let mut data = request(site, html);
+                assert_eq!(crate::gallery::run(op, &data), Some(vec![0; 4]));
+                assert!(crate::gallery::run(231, &data).is_none());
+                data.pop();
+                assert!(crate::gallery::run(op, &data).is_none());
+            }
+            let data = request(site, "<main><img src='photo.jpg'></main>");
+            let out = crate::gallery::run(op, &data).unwrap();
+            assert_eq!(Reader(&out).int(), Some(1));
+        }
+        let data = request("galleryepic", "<main></main>");
+        assert_eq!(crate::gallery::run(236, &data), Some(vec![0; 4]));
+    }
+
     fn listing(mode: i32, html: &str) -> Option<Vec<u8>> {
         let mut body = Vec::new();
         put_int(&mut body, mode);

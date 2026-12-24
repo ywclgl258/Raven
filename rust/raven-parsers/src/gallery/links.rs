@@ -2,6 +2,10 @@
 //! path/query values. Only recognized public parameters belong in this frame.
 use crate::{put_int, put_text, wire::Reader};
 
+fn unmatched() -> Vec<u8> {
+    0i32.to_be_bytes().to_vec()
+}
+
 fn feed(section: &str, category: &str, query: &str, scope: &str, page: i32) -> Vec<u8> {
     let mut out = Vec::new();
     put_int(&mut out, 1);
@@ -89,15 +93,22 @@ fn wordpress(mut r: Reader<'_>, blocks: bool) -> Option<Vec<u8>> {
         .max()
         .unwrap_or(1)
         .max(1);
+    let search_feed = |enabled: bool, term: &str, scope: &str| {
+        if enabled {
+            feed("", "", term, scope, page)
+        } else {
+            unmatched()
+        }
+    };
     if !search.is_empty() {
-        return search_enabled.then(|| feed("", "", search, "ALL", page));
+        return Some(search_feed(search_enabled, search, "ALL"));
     }
     if let [kind, value, ..] = segments.as_slice() {
         if kind.eq_ignore_ascii_case("search") {
-            return (blocks || search_enabled).then(|| feed("", "", value, "ALL", page));
+            return Some(search_feed(blocks || search_enabled, value, "ALL"));
         }
         if kind.eq_ignore_ascii_case("tag") {
-            return (blocks || tag_enabled).then(|| feed("", "", value, "TAG", page));
+            return Some(search_feed(blocks || tag_enabled, value, "TAG"));
         }
         if blocks && kind.eq_ignore_ascii_case("pages") {
             return Some(if value.eq_ignore_ascii_case("popular") {
@@ -130,9 +141,25 @@ fn wordpress(mut r: Reader<'_>, blocks: bool) -> Option<Vec<u8>> {
             return Some(feed("latest", "", "", "ALL", page));
         }
     }
-    segments
-        .is_empty()
-        .then(|| feed("latest", "", "", "ALL", page))
+    Some(if segments.is_empty() {
+        feed("latest", "", "", "ALL", page)
+    } else {
+        unmatched()
+    })
+}
+
+fn foam_page(path: &str) -> Option<i32> {
+    if path.is_empty() || path == "/" {
+        return Some(1);
+    }
+    let number = path
+        .strip_suffix('/')
+        .unwrap_or(path)
+        .strip_prefix("/page/")?;
+    if number.starts_with('0') || !number.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    number.parse().ok()
 }
 
 pub(super) fn foam_target(mut r: Reader<'_>) -> Option<Vec<u8>> {
@@ -142,19 +169,11 @@ pub(super) fn foam_target(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let query = r.text()?.trim();
     r.finish()?;
     if has_query && (query.is_empty() || kind != "post") {
-        return None;
+        return Some(unmatched());
     }
-    let page = if path.is_empty() || path == "/" {
-        1
-    } else {
-        let number = path
-            .strip_suffix('/')
-            .unwrap_or(path)
-            .strip_prefix("/page/")?;
-        if number.starts_with('0') || !number.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        number.parse::<i32>().ok()?
+    // The positive page number doubles as the match tag.
+    let Some(page) = foam_page(path) else {
+        return Some(unmatched());
     };
     let mut out = Vec::new();
     put_int(&mut out, page);
@@ -167,9 +186,9 @@ pub(super) fn resolve(mut r: Reader<'_>) -> Option<Vec<u8>> {
         0 => wordpress(r, false),
         1 => wordpress(r, true),
         2 => {
-            let result = epic(r.text()?, r.text()?)?;
+            let result = epic(r.text()?, r.text()?);
             r.finish()?;
-            Some(result)
+            Some(result.unwrap_or_else(unmatched))
         }
         _ => None,
     }
@@ -193,9 +212,37 @@ mod tests {
         let mut r = Reader(&out);
         assert_eq!(r.int(), Some(2));
         assert_eq!(r.text(), Some("name"));
-        assert!(route("/page/02", "post").is_none());
-        assert!(route("/page/2/", "other").is_none());
-        assert!(route("/page/2//", "post").is_none());
+        r.finish().unwrap();
+        for (path, kind) in [
+            ("/page/02", "post"),
+            ("/page/2/", "other"),
+            ("/page/2//", "post"),
+            ("/page/2147483648", "post"),
+            ("/category/sample", "post"),
+        ] {
+            assert_eq!(route(path, kind), Some(vec![0; 4]));
+        }
+        assert!(foam_target(Reader(&[])).is_none());
+    }
+
+    #[test]
+    fn unmatched_archives_have_a_zero_tag_only_for_complete_requests() {
+        for scheme in 0..=2 {
+            let mut request = Vec::new();
+            put_int(&mut request, scheme);
+            if scheme == 2 {
+                put_text(&mut request, "/en/cosplays/0");
+                put_text(&mut request, "");
+            } else {
+                put_int(&mut request, 1);
+                put_text(&mut request, "about");
+                // Empty search, pager, flags, query page, category, popular path and section list.
+                request.extend([0; 32]);
+            }
+            assert_eq!(resolve(Reader(&request)), Some(vec![0; 4]));
+            request.push(0);
+            assert!(resolve(Reader(&request)).is_none());
+        }
     }
 
     #[test]

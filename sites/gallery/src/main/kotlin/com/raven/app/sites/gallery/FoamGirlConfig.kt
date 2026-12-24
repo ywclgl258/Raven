@@ -10,6 +10,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
+import java.util.Optional
 
 private const val HOST = "foamgirl.net"
 private const val BASE_URL = "https://$HOST"
@@ -57,17 +58,19 @@ internal fun foamArchive(url: String): FeedRequest? {
     val uri = DESCRIPTOR.pageUriOrNull(url) ?: return null
     val path = uri.rawPath.orEmpty()
     val params = GalleryUrlUtils.queryParameters(uri)
-    return RustParsers.request(239, {
+    return checkNotNull(RustParsers.request(239, {
         text(path)
         flag(!uri.rawQuery.isNullOrBlank())
         text(params["post_type"].orEmpty())
         text(params["s"].orEmpty())
     }) {
-        FeedRequest(
+        val page = int().also { require(it >= 0) }
+        if (page == 0) return@request Optional.empty<FeedRequest>()
+        Optional.of(FeedRequest(
             DESCRIPTOR.id, section = FOAMGIRL_LATEST_SECTION.id,
-            page = int().also { require(it > 0) }, query = text().ifBlank { null },
-        )
-    }
+            page = page, query = text().ifBlank { null },
+        ))
+    }) { "Rust op 239 unavailable" }.orElse(null)
 }
 
 internal fun buildFoamGirlConfig() = PhotoSiteConfig(

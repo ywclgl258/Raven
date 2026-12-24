@@ -7,6 +7,7 @@ import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
+import java.util.Optional
 
 /** Maps photo site URLs to feed, directory, and gallery routes. */
 internal class WordPressPhotoRoutes(internal val config: PhotoSiteConfig) : LinkResolver {
@@ -80,12 +81,7 @@ internal class WordPressPhotoRoutes(internal val config: PhotoSiteConfig) : Link
         val segments = GalleryUrlUtils.pathSegments(uri)
         val queryParams = GalleryUrlUtils.queryParameters(uri)
 
-        nativeArchiveLink(path, segments, queryParams, httpsUrl)?.let { return it }
-        return when (val scheme = config.routeScheme) {
-            is PhotoRouteScheme.WordPressPath -> this.resolveWordPressPathLink(scheme, segments, queryParams)
-            is PhotoRouteScheme.QueryParamWithPathSearch -> this.resolveQueryParamPathLink(scheme, segments, queryParams)
-            is PhotoRouteScheme.GalleryEpicRoutes -> this.resolveGalleryEpicLink(path, queryParams, httpsUrl)
-        }
+        return nativeArchiveLink(path, segments, queryParams, httpsUrl)
     }
 }
 
@@ -95,7 +91,7 @@ internal fun WordPressPhotoRoutes.nativeArchiveLink(
     segments: List<String>,
     params: Map<String, String>,
     httpsUrl: String,
-): ResolvedLink? = RustParsers.request(238, {
+): ResolvedLink? = checkNotNull(RustParsers.request(238, {
     val scheme = config.routeScheme
     if (scheme is PhotoRouteScheme.GalleryEpicRoutes) {
         int(2)
@@ -121,7 +117,8 @@ internal fun WordPressPhotoRoutes.nativeArchiveLink(
         }
     }
 }) {
-    when (int()) {
+    val link = when (int()) {
+        0 -> null
         1 -> ResolvedLink.Feed(
             FeedRequest(
                 siteId = siteId,
@@ -140,6 +137,7 @@ internal fun WordPressPhotoRoutes.nativeArchiveLink(
             require(suffix.isEmpty() || suffix.startsWith("/en/"))
             ResolvedLink.Directory(siteId, section, if (suffix.isEmpty()) httpsUrl else descriptor.baseUrl + suffix)
         }
-        else -> null
+        else -> throw IllegalArgumentException("Unknown archive link tag")
     }
-}
+    Optional.ofNullable(link)
+}) { "Rust op 238 unavailable" }.orElse(null)

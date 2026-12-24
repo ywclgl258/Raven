@@ -9,6 +9,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.pageUriOrNull
+import java.util.Optional
 
 /** Public article fields, with embed candidates checked by the existing site resolver. */
 internal class WordPressArticle(
@@ -40,7 +41,8 @@ internal fun WordPressPhotoEngine.rustArticle(page: GalleryHttpPage, canonical: 
         imageRequest(dom ?: ImageExtractionSpec.DomImages(emptyList()), if (site == SiteId.FOAMGIRL) 1 else 0)
         text(page.html)
     }) {
-        val pages = int().also { require(it > 0) }
+        val pages = int().also { require(it >= 0) }
+        if (pages == 0) return@request Optional.empty<WordPressArticle>()
         val documentTitle = text()
         val title = detailParser.extractDetailTitle(documentTitle, text(), text())
         val cover = text()
@@ -67,22 +69,22 @@ internal fun WordPressPhotoEngine.rustArticle(page: GalleryHttpPage, canonical: 
                 val parsed = mediaNodes(base)
                 media = if (parsed.nodes.isEmpty() && !embeds.isNullOrEmpty()) {
                     ExtractedImages(emptyList(), emptyList())
-                } else detailParser.readImages(spec, parsed) ?: return@request null
+                } else detailParser.readImages(spec, parsed) ?: return@request Optional.empty<WordPressArticle>()
             }
             is ImageExtractionSpec.NextJsRscUuidPayload -> {
                 val urls = buildList { while (hasRemaining()) add(spec.cdnPrefix + text()) }
-                if (urls.isEmpty()) return@request null
+                if (urls.isEmpty()) return@request Optional.empty<WordPressArticle>()
                 media = ExtractedImages(urls, List(urls.size) { null })
                 ratio = config.metadataSpec.defaultAspectRatio ?: config.cardSpec.defaultAspectRatio
             }
         }
-        WordPressArticle(
+        Optional.of(WordPressArticle(
             embeds, title, detailParser.extractDetailCover(cover, media.images), date,
             pages, media, ratio, metadata, related, comments,
             indexedSizes = if (links.isEmpty()) null else indexedSizes(links, base, title, media.images.size),
             description = description, aiEnhanced = aiEnhanced,
-        )
-    }
+        ))
+    }?.orElse(null)
 }
 
 private fun RustParsers.Frame.rowCount(minRowBytes: Int) = count(minRowBytes).also { require(it <= 80_000) }
