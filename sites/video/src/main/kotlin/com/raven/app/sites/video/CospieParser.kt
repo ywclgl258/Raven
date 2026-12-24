@@ -11,7 +11,6 @@ import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.ResolvedLink
 import java.net.URI
-import java.util.Locale
 import org.jsoup.nodes.Document
 
 internal object CospieParser {
@@ -21,7 +20,6 @@ internal object CospieParser {
     private const val AGE_HEADING = "成人内容提示"
     private const val AGE_CONFIRMATION = "我已满 18 岁，进入"
     private const val HIDDEN = "[hidden], template, noscript, iframe"
-    private const val DEFAULT_SORT = "new"
     private val watchPath = Regex("/watch/([1-9][0-9]*)")
     private val emptyMarkers = listOf(
         "没有找到", "沒有找到", "找不到", "无结果", "無結果", "暂无", "暫無", "no results", "nothing found",
@@ -58,14 +56,13 @@ internal object CospieParser {
 
     /** Called after the normal access checks. Confirmation probes retain their dedicated parser. */
     fun publicListing(document: Document): List<MediaItem> {
-        if (!RustParsers.available) return cards(document)
         val location = document.location()
         if (siteUri(location) == null) return emptyList()
         val rows = document.select("div.grid > a.card[href]").mapNotNull { card ->
             val link = resolveSiteUri(location, card.attr("href"))?.let(::watchLink) ?: return@mapNotNull null
             link to card
         }
-        return RustParsers.request(179, {
+        return checkNotNull(RustParsers.request(179, {
             int(rows.size)
             rows.forEach { (link, card) ->
                 text(link.id)
@@ -92,7 +89,7 @@ internal object CospieParser {
                     )
                 }
             }
-        } ?: cards(document)
+        }) { "Rust op 179 unavailable" }
     }
 
     fun cards(document: Document): List<MediaItem> {
@@ -148,39 +145,21 @@ internal object CospieParser {
     private fun nextPage(location: String, hrefs: List<String>): Int? {
         val current = siteUri(location)?.takeIf(::isRoot) ?: return null
         val params = VideoSiteSupport.parseQueryParams(current)
-        RustParsers.request(131, {
+        val next = RustParsers.request(131, {
             val candidates = hrefs.mapNotNull { href ->
                 resolveSiteUri(location, href)?.takeIf(::isRoot)
             }
             int(candidates.size + 1)
             fun writePage(values: Map<String, List<String>>) {
-                strings(values["page"].orEmpty())
+                // Kotlin accepts Unicode decimal digits. Rust expects ASCII page numbers.
+                strings(values["page"].orEmpty().map { it.toIntOrNull()?.toString().orEmpty() })
                 strings(values["q"].orEmpty())
                 strings(values["sort"].orEmpty())
             }
             writePage(params)
             candidates.forEach { writePage(VideoSiteSupport.parseQueryParams(it)) }
-        }) { int() }?.let { return it.takeIf { page -> page > 0 } }
-        val page = params["page"]?.let { it.singleOrNull()?.toIntOrNull() ?: return null } ?: 1
-        if (page < 1 || page == Int.MAX_VALUE) return null
-        val query = params["q"] ?: listOf("")
-        val sort = sortValue(params)
-        if (query.size != 1 || sort == null) return null
-
-        val next = page + 1
-        val hasNext = hrefs.any { href ->
-            val uri = resolveSiteUri(location, href)?.takeIf(::isRoot) ?: return@any false
-            val target = VideoSiteSupport.parseQueryParams(uri)
-            target["page"]?.singleOrNull()?.toIntOrNull() == next &&
-                (target["q"] ?: listOf("")) == query && sortValue(target) == sort
-        }
-        return next.takeIf { hasNext }
-    }
-
-    private fun sortValue(params: Map<String, List<String>>): String? {
-        val raw = params["sort"] ?: return DEFAULT_SORT
-        val single = raw.singleOrNull() ?: return null
-        return single.trim().lowercase(Locale.ROOT).ifBlank { DEFAULT_SORT }
+        }) { int() }
+        return checkNotNull(next) { "Rust op 131 unavailable" }.takeIf { it > 0 }
     }
 
     internal fun nativeDetail(page: VideoHtmlPage, link: ResolvedLink.Video): VideoDetail? {

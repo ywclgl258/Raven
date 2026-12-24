@@ -350,21 +350,16 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
         val sources = doc.select("video").asSequence().flatMap { it.declaredVideoSources() }
         val config = doc.select("script:not([src])").asSequence().flatMap { script ->
             val data = script.data()
-            RustParsers.parseText(128, data) {
-                buildList {
+            if (data.isEmpty()) return@flatMap emptySequence()
+            checkNotNull(RustParsers.parseText(128, data) {
+                buildList<NativeVideoSource> {
                     while (hasRemaining()) {
                         val url = JsExtractor.unescapeJsString(text())
                         val quality = JsExtractor.unescapeJsString(text())
                         add(NativeVideoSource(url, quality = quality))
                     }
                 }
-            }?.let { return@flatMap it.asSequence() }
-            val fields = streamField.findAll(data).associate {
-                it.groupValues[1] to JsExtractor.unescapeJsString(it.groupValues[2])
-            }
-            fields.asSequence().filter { !it.key.endsWith("_text") }.map { (key, value) ->
-                NativeVideoSource(value, quality = fields["${key}_text"].orEmpty())
-            }
+            }) { "Rust op 128 unavailable" }.asSequence()
         }
         val structured = VideoJsonLdSupport.workBoundContentUrls(doc) { raw ->
             raw.isNotBlank() && linkResolver.video(VideoSiteSupport.resolveAbsolute(doc.location(), raw))?.id == workId
@@ -375,5 +370,3 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
         }.distinctBy { it.url }.sortedByDescending { VideoSiteSupport.parseStreamHeight(it.label) }.toList()
     }
 }
-
-private val streamField = Regex("""\b(video_(?:alt_)?url\d*(?:_text)?)['"]?\s*:\s*['"]([^'"]+)['"]""")

@@ -126,9 +126,9 @@ internal object VideoSiteFilters {
             }
         }
         val heroPool = rankedPage?.items.orEmpty() + primaryPage.items
-        val heroes = RustParsers.request(106, { strings(heroPool.map { it.id }) }) {
+        val heroes = checkNotNull(RustParsers.request(106, { strings(heroPool.map { it.id }) }) {
             indices(heroPool.size).map(heroPool::get)
-        } ?: heroPool.distinctBy { it.id }.take(5)
+        }) { "Rust op 106 unavailable" }
         return HomeFeed(
             siteId = siteId,
             heroItems = heroes,

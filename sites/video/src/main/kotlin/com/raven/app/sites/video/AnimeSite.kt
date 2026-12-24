@@ -57,23 +57,23 @@ internal data class AnimeSeries(
     val preferredLine: String? = null,
 ) {
     fun select(target: AnimeLink): Episode? {
-        RustParsers.request(109, {
+        // Avoid repeating the same source and line for every episode in a long series.
+        val candidates = episodes.filter { it.link.episode == target.episode }
+        val index = RustParsers.request(109, {
             int(target.episode)
             text(target.source)
             int(if (preferredLine == null) 0 else 1)
             preferredLine?.let { text(it) }
-            int(episodes.size)
-            episodes.forEach {
+            int(candidates.size)
+            candidates.forEach {
                 int(it.link.episode)
                 text(it.link.source)
                 text(it.line)
             }
         }) {
-            int().also { require(it == -1 || it in episodes.indices) }
-        }?.let { return episodes.getOrNull(it) }
-        val candidates = episodes.filter { it.link.episode == target.episode }
-        if (target.source.isNotEmpty()) return candidates.firstOrNull { it.link.source == target.source }
-        return candidates.firstOrNull { it.line == preferredLine } ?: candidates.firstOrNull()
+            int().also { require(it == -1 || it in candidates.indices) }
+        }
+        return candidates.getOrNull(checkNotNull(index) { "Rust op 109 unavailable" })
     }
 }
 

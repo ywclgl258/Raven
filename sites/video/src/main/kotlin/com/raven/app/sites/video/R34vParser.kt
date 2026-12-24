@@ -22,7 +22,6 @@ internal fun Element?.r34vCleanText(): String = HtmlUrlCleaner.cleanText(this?.t
 internal object R34vParser {
     private val pageOfRegex = Regex("Page\\s+([\\d,]+)\\s+of\\s+([\\d,]+)")
     private val pathPageRegex = Regex("/(\\d+)/?(?:\\?.*)?$")
-    private val flashvarFieldRegex = Regex("""([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(['"])((?:\\.|(?!\2).)*)\2""")
     private val emptyMarkers = listOf(
         "no videos found", "no results", "nothing found", "沒有找到", "没有找到", "找不到", "暫無", "暂无",
     )
@@ -178,13 +177,12 @@ internal object R34vParser {
         for (script in scripts) {
             val block = JsExtractor.extractBraceObject(script, "flashvars") ?: continue
             val inner = block.removePrefix("{").removeSuffix("}")
-            val fields = RustParsers.parseText(112, inner) {
-                buildMap {
+            if (inner.isEmpty()) continue
+            val fields = checkNotNull(RustParsers.parseText(112, inner) {
+                buildMap<String, String> {
                     while (hasRemaining()) put(text(), JsExtractor.unescapeJsString(text()))
                 }
-            } ?: flashvarFieldRegex.findAll(inner).associate { m ->
-                m.groupValues[1] to JsExtractor.unescapeJsString(m.groupValues[3])
-            }
+            }) { "Rust op 112 unavailable" }
             if (fields.isNotEmpty()) return fields
         }
         return emptyMap()

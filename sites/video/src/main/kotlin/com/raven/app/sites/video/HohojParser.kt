@@ -26,7 +26,6 @@ internal object HohojParser {
     private val boundVideo = Regex("""\bvar\s+video\s*=\s*document\.getElementById\(\s*['"]my-video['"]\s*\)""")
     private val hlsLoad = Regex("""\bhls\.loadSource\(\s*videoSrc\s*\)""")
     private val hlsAttach = Regex("""\bhls\.attachMedia\(\s*video\s*\)""")
-    private val pageCall = Regex("""(?:javascript:\s*)?changePage\(\s*([0-9]+)\s*\)\s*;?""")
     private val emptyMarkers = listOf(
         "找不到", "沒有找到", "没有找到", "無結果", "无结果", "暫無", "暂无", "no results", "nothing found",
     )
@@ -87,18 +86,14 @@ internal object HohojParser {
 
     fun lastPage(doc: Document): Int? {
         val links = doc.select("ul.pagination a.page-link")
-        RustParsers.request(124, {
+        val last = RustParsers.request(124, {
             int(links.size)
             links.forEach { link ->
                 text(link.attr("onclick"))
                 text(link.attr("href"))
             }
-        }) { int() }?.let { return it.takeIf { page -> page >= 0 } }
-        return links.mapNotNull { link ->
-            listOf(link.attr("onclick"), link.attr("href")).firstNotNullOfOrNull { action ->
-                pageCall.matchEntire(action.trim())?.groupValues?.get(1)?.toIntOrNull()
-            }
-        }.maxOrNull()
+        }) { int() }
+        return checkNotNull(last) { "Rust op 124 unavailable" }.takeIf { it >= 0 }
     }
 
     data class Category(val id: String, val name: String) {

@@ -168,20 +168,17 @@ internal object JavMenuParser {
         val currentPath = sitePath(current)
         val query = VideoSiteSupport.queryParam(current, "wd")
         val pages = links.mapNotNull(::siteUri)
-        RustParsers.request(132, {
+        val last = RustParsers.request(132, {
             text(currentPath)
             strings(listOfNotNull(query))
             int(pages.size)
             pages.forEach { page ->
                 text(sitePath(page))
                 strings(listOfNotNull(VideoSiteSupport.queryParam(page, "wd")))
-                text(VideoSiteSupport.queryParam(page, "page").orEmpty())
+                text(VideoSiteSupport.queryParam(page, "page")?.toIntOrNull()?.toString().orEmpty())
             }
-        }) { int() }?.let { return it.takeIf { page -> page > 0 } }
-        return pages.mapNotNull { uri ->
-            if (sitePath(uri) != currentPath || VideoSiteSupport.queryParam(uri, "wd") != query) return@mapNotNull null
-            VideoSiteSupport.queryParam(uri, "page")?.toIntOrNull()?.takeIf { it > 0 }
-        }.maxOrNull()
+        }) { int() }
+        return checkNotNull(last) { "Rust op 132 unavailable" }.takeIf { it > 0 }
     }
 
     fun siteUri(url: String): URI? = httpsUri(url)?.takeIf { uri -> isSiteHost(uri.host.orEmpty()) }

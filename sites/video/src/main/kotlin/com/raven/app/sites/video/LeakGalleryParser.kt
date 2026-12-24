@@ -189,7 +189,7 @@ internal object LeakGalleryParser {
 
     private fun cards(document: Document, records: List<JsonObject>): List<PublicCard> {
         val distinct = records.distinct()
-        val byId = RustParsers.request(130, {
+        val byId = checkNotNull(RustParsers.request(130, {
             int(distinct.size)
             distinct.forEach { record ->
                 text(record.mediaId().orEmpty())
@@ -200,7 +200,7 @@ internal object LeakGalleryParser {
                 val record = distinct[index]
                 record.mediaId() to record
             }
-        } ?: distinct.groupBy { it.mediaId() }.mapValues { (_, group) -> group.singleOrNull()?.takeIf { it.isVideo() } }
+        }) { "Rust op 130 unavailable" }
         val rows = document.select(CARD).mapNotNull { card ->
             val link = videoLink(card.absUrl("href")) ?: return@mapNotNull null
             val record = byId[link.id] ?: return@mapNotNull null
@@ -211,7 +211,7 @@ internal object LeakGalleryParser {
             val cover = cdnUrl(card.selectFirst(".thumbnail-container img[src]")?.attr("src").orEmpty(), document.baseUri())
             return PublicCard(item(link, title, cover, record), publicFile(record.text("file_path")))
         }
-        return RustParsers.request(180, {
+        return checkNotNull(RustParsers.request(180, {
             int(rows.size)
             rows.forEach { (card, link, record) ->
                 text(link.id)
@@ -223,13 +223,7 @@ internal object LeakGalleryParser {
             buildList {
                 while (hasRemaining()) add(result(int().also { require(it in rows.indices) }, text()))
             }
-        } ?: rows.mapIndexedNotNull { index, (card, _, record) ->
-            val title = clean(card.selectFirst("p.media-title")?.text().orEmpty())
-                .ifBlank { clean(record.text("caption_title")) }
-                .ifBlank { clean(record.text("title")) }
-            if (title.isBlank()) return@mapIndexedNotNull null
-            result(index, title)
-        }.distinctBy { it.item.id }
+        }) { "Rust op 180 unavailable" }
     }
 
     // The index supplies a relative file name, never an arbitrary URL or a preview-derived path.
