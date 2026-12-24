@@ -3,17 +3,10 @@
 use super::*;
 use serde_json::Value;
 
-fn text(value: &Value) -> &str {
-    value.as_str().unwrap_or_default()
-}
-
-fn digits(value: &Value) -> Option<String> {
+fn text(value: &Value) -> std::borrow::Cow<'_, str> {
     match value {
-        Value::String(s) if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) => {
-            Some(s.clone())
-        }
-        Value::Number(n) => Some(n.as_u64()?.to_string()),
-        _ => None,
+        Value::String(s) => s.as_str().into(),
+        _ => catalog::primitive(value).into(),
     }
 }
 
@@ -95,7 +88,7 @@ fn discussion_excludes_cross_gallery_and_duplicate_comment_ids() {
     assert_eq!(r.long(), Some(0));
     assert_eq!(r.finish(), Some(()));
 }
-fn first<'a>(values: impl IntoIterator<Item = &'a Value>) -> &'a str {
+fn first<'a>(values: impl IntoIterator<Item = &'a Value>) -> std::borrow::Cow<'a, str> {
     values
         .into_iter()
         .map(text)
@@ -103,36 +96,43 @@ fn first<'a>(values: impl IntoIterator<Item = &'a Value>) -> &'a str {
         .unwrap_or_default()
 }
 
-fn card(out: &mut Vec<u8>, row: &Value) -> Option<()> {
-    put_text(out, &digits(&row["id"])?);
-    put_text(out, &digits(&row["media_id"])?);
+fn card(out: &mut Vec<u8>, row: &Value, detail: bool) {
+    let id = text(&row["id"]);
+    let media = text(&row["media_id"]);
     let title = &row["title"];
-    let english = first([&row["english_title"], &title["english"]]);
     let japanese = first([&row["japanese_title"], &title["japanese"]]);
-    let name = if !english.is_empty() {
-        english
-    } else if !japanese.is_empty() {
-        japanese
-    } else {
-        text(&title["pretty"])
-    };
-    if name.trim().is_empty() {
-        return None;
+    let name = first([
+        &row["english_title"],
+        &title["english"],
+        &row["japanese_title"],
+        &title["japanese"],
+        &title["pretty"],
+    ]);
+    // Gallery retries use the media ID and page even when summary metadata is incomplete.
+    if !detail
+        && (name.is_empty()
+            || [&id, &media]
+                .iter()
+                .any(|s| s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit())))
+    {
+        return;
     }
-    put_text(out, name);
-    put_text(out, japanese);
+    put_text(out, &id);
+    put_text(out, &media);
+    put_text(out, &name);
+    put_text(out, &japanese);
     let thumb = &row["thumbnail"];
     put_text(
         out,
-        if thumb.is_object() {
-            text(&thumb["path"])
+        &text(if thumb.is_object() {
+            &thumb["path"]
         } else {
-            text(thumb)
-        },
+            thumb
+        }),
     );
     for key in ["width", "height"] {
         let n = int(&row[format!("thumbnail_{key}")]);
-        put_int(out, if n > 0 { n } else { int(&thumb[key]).max(0) });
+        put_int(out, if n > 0 { n } else { int(&thumb[key]) });
     }
     put_int(out, int(&row["num_pages"]));
     let favorites = number(&row["num_favorites"]);
@@ -145,49 +145,51 @@ fn card(out: &mut Vec<u8>, row: &Value) -> Option<()> {
             .unwrap_or_default()
             .to_be_bytes(),
     );
-    Some(())
 }
 
 pub(super) fn parse(input: &[u8], detail: bool) -> Option<Vec<u8>> {
-    let root: Value = serde_json::from_slice(input).ok()?;
+    // Domain errors are complete frames, never a request to run a legacy decoder.
+    let Ok(root) = serde_json::from_slice::<Value>(input) else {
+        return Some(1i32.to_be_bytes().to_vec());
+    };
+    if !root.is_object() && (detail || !root.is_array()) {
+        return Some(2i32.to_be_bytes().to_vec());
+    }
     let mut out = Vec::new();
+    put_int(&mut out, 0);
     if !detail {
-        let rows = if let Some(items) = root.as_array() {
-            items
-        } else {
-            root["result"].as_array()?
+        let Some(rows) = root.as_array().or_else(|| root["result"].as_array()) else {
+            return Some(3i32.to_be_bytes().to_vec());
         };
         put_int(&mut out, int(&root["num_pages"]).max(1));
-        let header_len = out.len();
+        put_int(&mut out, rows.len() as i32);
         for row in rows {
-            let start = out.len();
-            if card(&mut out, row).is_none() {
-                out.truncate(start);
+            if row.is_object() {
+                card(&mut out, row, false);
             }
-        }
-        if !rows.is_empty() && out.len() == header_len {
-            return None;
         }
         return Some(out);
     }
-    card(&mut out, &root)?;
-    let pages = root["pages"].as_array()?;
-    let expected = int(&root["num_pages"]);
-    if pages.is_empty() || (expected > 0 && expected as usize != pages.len()) {
-        return None;
-    }
-    put_int(&mut out, pages.len() as i32);
-    for (idx, page) in pages.iter().enumerate() {
-        // Delegate mismatches so the site's specific error and single-page
-        // retry behaviour remain identical.
-        if int(&page["number"]) as usize != idx + 1 {
-            return None;
+    card(&mut out, &root, true);
+    let pages = root["pages"].as_array();
+    put_int(&mut out, pages.is_some().into());
+    if let Some(pages) = pages {
+        put_int(&mut out, pages.len() as i32);
+        for page in pages {
+            put_int(&mut out, page.is_object().into());
+            if !page.is_object() {
+                continue;
+            }
+            put_int(&mut out, int(&page["number"]));
+            put_text(&mut out, &text(&page["path"]));
+            put_text(&mut out, &first([&page["thumbnail"], &page["thumb_path"]]));
+            put_int(&mut out, int(&page["width"]));
+            put_int(&mut out, int(&page["height"]));
         }
-        put_text(&mut out, text(&page["path"]));
-        put_text(&mut out, first([&page["thumbnail"], &page["thumb_path"]]));
-        put_int(&mut out, int(&page["width"]).max(0));
-        put_int(&mut out, int(&page["height"]).max(0));
     }
+    let offset = out.len();
+    put_int(&mut out, 0);
+    let mut count = 0i32;
     if let Some(tags) = root["tags"].as_array() {
         for tag in tags {
             let name = text(&tag["name"]);
@@ -195,10 +197,12 @@ pub(super) fn parse(input: &[u8], detail: bool) -> Option<Vec<u8>> {
                 continue;
             }
             put_text(&mut out, &text(&tag["type"]).to_lowercase());
-            put_text(&mut out, name);
-            put_int(&mut out, int(&tag["count"]).max(0));
+            put_text(&mut out, &name);
+            put_int(&mut out, int(&tag["count"]));
+            count += 1;
         }
     }
+    out[offset..offset + 4].copy_from_slice(&count.to_be_bytes());
     Some(out)
 }
 
@@ -228,7 +232,9 @@ mod tests {
         ] {
             let data = parse(html.as_bytes(), false).unwrap();
             let mut r = Reader(&data);
+            assert_eq!(r.int(), Some(0));
             assert_eq!(r.int(), Some(n));
+            assert_eq!(r.int(), Some(1));
             read_card(&mut r);
             assert!(r.finish().is_some());
         }
@@ -244,57 +250,100 @@ mod tests {
             let body = format!(r#"{{"num_pages":5,"result":[{ROW},{bad},{ROW}]}}"#);
             let data = parse(body.as_bytes(), false).unwrap();
             let mut r = Reader(&data);
+            assert_eq!(r.int(), Some(0));
             assert_eq!(r.int(), Some(5));
+            assert_eq!(r.int(), Some(3));
             read_card(&mut r);
             read_card(&mut r);
             assert_eq!(r.finish(), Some(()));
         }
-        let mixed = format!("[{ROW},false]");
-        assert_eq!(
-            parse(mixed.as_bytes(), false),
-            parse(format!("[{ROW}]").as_bytes(), false)
-        );
     }
+
     #[test]
     fn listing_distinguishes_empty_from_corrupt_responses() {
-        for body in ["[]", r#"{"result":[]}"#] {
+        for (body, count) in [
+            ("[]", 0),
+            (r#"{"result":[]}"#, 0),
+            ("[false,null]", 2),
+            (r#"{"result":[{"id":1}]}"#, 1),
+        ] {
+            let data = parse(body.as_bytes(), false).unwrap();
+            let mut r = Reader(&data);
+            assert_eq!((r.int(), r.int(), r.int()), (Some(0), Some(1), Some(count)));
+            assert_eq!(r.finish(), Some(()));
+        }
+    }
+
+    #[test]
+    fn format_errors_have_explicit_status_frames() {
+        for (body, detail, status) in [
+            ("{", false, 1i32),
+            ("null", false, 2),
+            ("{}", false, 3),
+            (r#"{"result":{}}"#, false, 3),
+            ("{", true, 1),
+            ("[]", true, 2),
+        ] {
             assert_eq!(
-                parse(body.as_bytes(), false),
-                Some(1i32.to_be_bytes().to_vec())
+                parse(body.as_bytes(), detail).unwrap(),
+                status.to_be_bytes()
             );
         }
-        for body in [
-            "{",
-            "{}",
-            r#"{"result":{}}"#,
-            "[false,null]",
-            r#"{"result":[{"id":1}]}"#,
+    }
+
+    #[test]
+    fn detail_distinguishes_missing_and_empty_pages() {
+        for present in [false, true] {
+            let mut root: Value = serde_json::from_str(ROW).unwrap();
+            root.as_object_mut().unwrap().remove("tags");
+            if present {
+                root["pages"] = serde_json::json!([]);
+            } else {
+                root.as_object_mut().unwrap().remove("pages");
+            }
+            let data = parse(root.to_string().as_bytes(), true).unwrap();
+            let mut r = Reader(&data);
+            assert_eq!(r.int(), Some(0));
+            read_card(&mut r);
+            assert_eq!(r.int(), Some(present.into()));
+            if present {
+                assert_eq!(r.int(), Some(0));
+            }
+            assert_eq!(r.int(), Some(0));
+            assert_eq!(r.finish(), Some(()));
+        }
+    }
+
+    #[test]
+    fn detail_preserves_reported_numbers_and_null_slots_for_retries() {
+        for (body, count, number) in [
+            (ROW.to_owned(), 1, 1),
+            (
+                ROW.replace(r#"[{"number":1"#, r#"[false,{"number":7"#),
+                2,
+                7,
+            ),
         ] {
-            assert!(parse(body.as_bytes(), false).is_none());
+            let data = parse(body.as_bytes(), true).unwrap();
+            let mut r = Reader(&data);
+            assert_eq!(r.int(), Some(0));
+            read_card(&mut r);
+            assert_eq!(r.int(), Some(1));
+            assert_eq!(r.int(), Some(count));
+            if count == 2 {
+                assert_eq!(r.int(), Some(0));
+            }
+            assert_eq!(r.int(), Some(1));
+            assert_eq!(r.int(), Some(number));
+            assert_eq!(r.text(), Some("galleries/90/1.jpg"));
+            assert_eq!(r.text(), Some("t"));
+            assert_eq!(r.int(), Some(300));
+            assert_eq!(r.int(), Some(600));
+            assert_eq!(r.int(), Some(1));
+            assert_eq!(r.text(), Some("group"));
+            assert_eq!(r.text(), Some("Group"));
+            assert_eq!(r.int(), Some(8));
+            assert!(r.finish().is_some());
         }
-    }
-    #[test]
-    fn detail_refuses_incomplete_or_malformed_responses() {
-        for body in ["{", r#"{"id":1}"#] {
-            assert!(parse(body.as_bytes(), true).is_none());
-        }
-        let mismatch = ROW.replace(r#""num_pages":"1""#, r#""num_pages":2"#);
-        assert!(parse(mismatch.as_bytes(), true).is_none());
-    }
-    #[test]
-    fn detail_validates_order_and_extracts_pages_tags() {
-        let data = parse(ROW.as_bytes(), true).unwrap();
-        let mut r = Reader(&data);
-        read_card(&mut r);
-        assert_eq!(r.int(), Some(1));
-        assert_eq!(r.text(), Some("galleries/90/1.jpg"));
-        assert_eq!(r.text(), Some("t"));
-        assert_eq!(r.int(), Some(300));
-        assert_eq!(r.int(), Some(600));
-        assert_eq!(r.text(), Some("group"));
-        assert_eq!(r.text(), Some("Group"));
-        assert_eq!(r.int(), Some(8));
-        assert!(r.finish().is_some());
-        assert!(parse(ROW.replace("\"number\":1", "\"number\":2").as_bytes(), true).is_none());
     }
 }

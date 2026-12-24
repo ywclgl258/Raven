@@ -7,6 +7,7 @@ import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.model.TagTranslationEntry
 import com.raven.app.core.model.TagTranslationSource
 import java.io.ByteArrayInputStream
+import java.nio.charset.CharacterCodingException
 import java.util.Locale
 import java.util.zip.GZIPInputStream
 import kotlinx.serialization.Serializable
@@ -69,6 +70,24 @@ internal fun cleanMarkdownText(raw: String): String {
         .trim()
 }
 
+private const val BATCH_BYTES = 1_800_000
+private const val HEADER_BYTES = 2 * Int.SIZE_BYTES
+
+private fun String.dictionaryBytes(): ByteArray = try {
+    encodeToByteArray(throwOnInvalidSequence = true)
+} catch (_: CharacterCodingException) {
+    val chars = toCharArray()
+    for (i in indices) {
+        val lone = when {
+            this[i].isHighSurrogate() -> getOrNull(i + 1)?.isLowSurrogate() != true
+            this[i].isLowSurrogate() -> getOrNull(i - 1)?.isHighSurrogate() != true
+            else -> false
+        }
+        if (lone) chars[i] = '\uFFFD'
+    }
+    chars.concatToString().encodeToByteArray()
+}
+
 internal fun parseEhTagJson(
     jsonText: String,
     updatedAt: Long,
@@ -88,28 +107,39 @@ internal fun parseEhTagJson(
                 source = TagTranslationSource.COMMUNITY_EHTAG,
                 updatedAt = updatedAt,
             )
-        // Descriptions may contain long Markdown. An oversized chunk alone uses the JVM parser.
-        block.data.entries.asSequence().chunked(256).forEach { batch ->
-            val cleaned = RustParsers.request(73, {
+        val fields = ArrayList<ByteArray>()
+        var packetBytes = HEADER_BYTES
+        fun flush() {
+            if (fields.isEmpty()) return
+            val cleaned = checkNotNull(RustParsers.request(73, {
                 flag(UNICODE_SPACE)
-                int(batch.size)
-                batch.forEach { (slug, item) ->
-                    text(ChineseScriptNormalizer.toSimplified(slug))
-                    text(item.name)
-                    text(item.intro)
-                }
+                int(fields.size / 3)
+                fields.forEach { bytes(it) }
             }) {
-                buildList {
+                buildList<TagTranslationEntry> {
                     while (hasRemaining()) add(entry(text(), text(), text()))
                 }
-            } ?: batch.mapNotNull { (slug, item) ->
-                val cleanSlug = TagDictionary.normalizeBareSlug(slug)
-                val cleanName = cleanMarkdownText(item.name)
-                if (cleanSlug.isEmpty() || cleanName.isEmpty()) return@mapNotNull null
-                entry(cleanSlug, cleanName, cleanMarkdownText(item.intro))
-            }
+            }) { "Rust op 73 unavailable" }
             result.addAll(cleaned)
+            fields.clear()
+            packetBytes = HEADER_BYTES
         }
+
+        for ((slug, item) in block.data) {
+            val key = ChineseScriptNormalizer.toSimplified(slug).dictionaryBytes()
+            val name = item.name.dictionaryBytes()
+            // Strip Markdown before truncation in Rust. A leading image can hide the entire intro.
+            val intro = item.intro.dictionaryBytes()
+            val rowBytes = 3 * Int.SIZE_BYTES + key.size + name.size + intro.size
+            if (packetBytes + rowBytes > BATCH_BYTES || fields.size == 3 * 256) flush()
+            // A single row may use the remaining headroom up to the bridge's hard limit.
+            require(HEADER_BYTES + rowBytes <= 2 * 1024 * 1024) { "EhTag 词条超出解析上限" }
+            fields.add(key)
+            fields.add(name)
+            fields.add(intro)
+            packetBytes += rowBytes
+        }
+        flush()
     }
     return result
 }

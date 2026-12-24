@@ -254,14 +254,14 @@ fn clean_markdown(raw: &str, unicode_space: bool) -> String {
     static HTML: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
     static SPACE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
     static ASCII: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\s+)").unwrap());
-    if raw.trim().is_empty() {
+    if trim_tag(raw).is_empty() {
         return String::new();
     }
     let without_images = IMAGE.replace_all(raw, "");
     let links = LINK.replace_all(&without_images, "$1");
     let plain = HTML.replace_all(&links, "");
     let spaces = if unicode_space { &*SPACE } else { &*ASCII };
-    spaces.replace_all(&plain, " ").trim().to_owned()
+    trim_tag(&spaces.replace_all(&plain, " ")).to_owned()
 }
 
 fn markdown_entries(r: &mut Reader<'_>) -> Option<Vec<u8>> {
@@ -284,6 +284,13 @@ fn markdown_entries(r: &mut Reader<'_>) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn markdown_preserves_text_after_large_images_and_matches_kotlin_trim() {
+        let intro = format!("![icon]({})[visible](url)\u{1c}", "x".repeat(1_799_900));
+        assert_eq!(clean_markdown(&intro, false), "visible");
+        assert_eq!(clean_markdown("\u{85}label", false), "\u{85}label");
+    }
 
     #[test]
     fn markdown_rows_keep_source_order_and_remove_empty_labels() {

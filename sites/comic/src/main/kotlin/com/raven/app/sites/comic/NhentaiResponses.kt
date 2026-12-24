@@ -1,11 +1,10 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustContract
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
 
 /** Cached independently of CDN choice so retries can rotate servers without another API request. */
 internal sealed interface NhentaiResponse
@@ -51,78 +50,43 @@ private fun RustParsers.Frame.readCard() = NhentaiCard(
     uploadDate = long(),
 )
 
-internal fun NhentaiSitePlugin.decodeListing(body: String): NhentaiListing {
-    RustParsers.parseText(366, body) {
-        val total = int().also { require(it > 0) }
-        val cards = buildList<NhentaiCard> { while (hasRemaining()) add(readCard()) }
-        NhentaiListing(cards, total)
-    }?.let { return it }
-    // A nonempty, entirely corrupt listing is refused by op 366. Keep the original
-    // row count so parseFeed can distinguish that failure from a genuine empty page.
-    val root = parseApiJson(body)
-    val rows: JsonArray
-    val total: Int
-    if (root is JsonArray) {
-        rows = root
-        total = 1
-    } else {
-        val obj = root.asObjectOrThrow("nhentai 列表响应格式无效")
-        rows = obj["result"]?.asArrayOrNull()
-            ?: throw SiteException.ParseError("nhentai 未返回画廊列表", siteId = SiteId.NHENTAI)
-        total = obj.intOrZero("num_pages").coerceAtLeast(1)
+private fun RustParsers.Frame.readStatus(rootError: String) {
+    val message = when (int()) {
+        0 -> return
+        1 -> "nhentai JSON 解析失败"
+        2 -> rootError
+        3 -> "nhentai 未返回画廊列表"
+        else -> error("Unknown nhentai response status")
     }
-    return NhentaiListing(rows.mapNotNull { it.asObjectOrNull()?.card() }, total, rows.size)
+    // Strict callers expect malformed responses to fail without recording legacy execution.
+    check(!RustContract.legacyViolation()) { message }
+    throw SiteException.ParseError(message, siteId = SiteId.NHENTAI)
 }
 
-internal fun NhentaiSitePlugin.decodeGallery(body: String): NhentaiGallery {
-    RustParsers.parseText(367, body) {
+internal fun NhentaiSitePlugin.decodeListing(body: String): NhentaiListing =
+    checkNotNull(RustParsers.largeText(366, body.ifEmpty { " " }) {
+        readStatus("nhentai 列表响应格式无效")
+        val total = int().also { require(it > 0) }
+        val rawCount = int().also { require(it >= 0) }
+        val cards = buildList<NhentaiCard> { while (hasRemaining()) add(readCard()) }
+        require(cards.size <= rawCount)
+        NhentaiListing(cards, total, rawCount)
+    }) { "Rust op 366 unavailable" }
+
+internal fun NhentaiSitePlugin.decodeGallery(body: String): NhentaiGallery =
+    checkNotNull(RustParsers.largeText(367, body.ifEmpty { " " }) {
+        readStatus("nhentai 画廊详情格式无效")
         val card = readCard()
-        val count = int().also { require(it > 0 && (card.pageCount <= 0 || card.pageCount == it)) }
-        val pages = buildList {
-            repeat(count) { add(NhentaiImage(it + 1, text(), text(), int(), int())) }
+        val pages = if (flag()) {
+            List<NhentaiImage?>(count(Int.SIZE_BYTES)) {
+                if (flag()) NhentaiImage(int(), text(), text(), int(), int()) else null
+            }
+        } else {
+            null
         }
-        val tags = buildList {
-            while (hasRemaining()) add(NhentaiTag(text(), text(), int()))
+        val tags = List(count(3 * Int.SIZE_BYTES)) { NhentaiTag(text(), text(), int()) }
+        if (card.mediaId.isBlank() && pages == null) {
+            check(!RustContract.legacyViolation()) { "nhentai 画廊缺少媒体信息" }
         }
         NhentaiGallery(card, pages, tags)
-    }?.let { return it }
-    // Op 367 only encodes complete, sequential pages. Preserve the reported numbers
-    // here because a single-page retry can still succeed when the full gallery fails.
-    val root = parseApiJson(body).asObjectOrThrow("nhentai 画廊详情格式无效")
-    val pages = root["pages"]?.asArrayOrNull()?.map { el ->
-        val obj = el.asObjectOrNull() ?: return@map null
-        NhentaiImage(
-            obj.intOrZero("number"), obj.stringOrEmpty("path"),
-            obj.stringOrEmpty("thumbnail").ifBlank { obj.stringOrEmpty("thumb_path") },
-            obj.intOrZero("width"), obj.intOrZero("height"),
-        )
-    }
-    val tags = root["tags"]?.asArrayOrNull()?.mapNotNull { el ->
-        val obj = el.asObjectOrNull() ?: return@mapNotNull null
-        val name = obj.stringOrEmpty("name").ifBlank { return@mapNotNull null }
-        NhentaiTag(obj.stringOrEmpty("type").lowercase(), name, obj.intOrZero("count"))
-    }.orEmpty()
-    return NhentaiGallery(root.card(), pages, tags)
-}
-
-private fun JsonObject.card(): NhentaiCard {
-    val title = this["title"]?.asObjectOrNull()
-    val japanese = stringOrEmpty("japanese_title").ifBlank { title?.stringOrEmpty("japanese").orEmpty() }
-    val thumbnail = this["thumbnail"]
-    val thumb = thumbnail?.asObjectOrNull()
-    return NhentaiCard(
-        id = stringOrEmpty("id"),
-        mediaId = stringOrEmpty("media_id"),
-        title = stringOrEmpty("english_title")
-            .ifBlank { title?.stringOrEmpty("english").orEmpty() }
-            .ifBlank { japanese }
-            .ifBlank { title?.stringOrEmpty("pretty").orEmpty() },
-        japanese = japanese,
-        thumbnail = thumb?.stringOrEmpty("path") ?: thumbnail?.stringOrNull().orEmpty(),
-        width = intOrZero("thumbnail_width").takeIf { it > 0 } ?: thumb?.intOrZero("width") ?: 0,
-        height = intOrZero("thumbnail_height").takeIf { it > 0 } ?: thumb?.intOrZero("height") ?: 0,
-        pageCount = intOrZero("num_pages"),
-        favorites = longOrNull("num_favorites"),
-        uploadDate = longOrNull("upload_date") ?: 0L,
-    )
-}
+    }) { "Rust op 367 unavailable" }
