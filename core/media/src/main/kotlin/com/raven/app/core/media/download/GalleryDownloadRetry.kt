@@ -39,7 +39,7 @@ internal class GalleryDownloadRetry(
         val now = clockMs()
         val failure = DownloadErrorClassifier.classify(error, stage, now)
             .also { DownloadFailureLedger.record(it.category) }
-        val waitMs = retryDelay(failure, now, attempt) ?: throw error
+        val waitMs = inlineWait(failure, now, attempt) ?: throw error
         queue.updateDownloading(taskId) { current ->
             current.copy(
                 errorCategory = failure.category,
@@ -50,7 +50,7 @@ internal class GalleryDownloadRetry(
         delay(waitMs)
     }
 
-    private fun retryDelay(failure: ClassifiedDownloadFailure, now: Long, attempt: Int): Long? {
+    private fun inlineWait(failure: ClassifiedDownloadFailure, now: Long, attempt: Int): Long? {
         val decision = checkNotNull(RustParsers.request(703, {
             int(attempt)
             int(DownloadErrorClassifier.MAX_ATTEMPTS)
@@ -60,13 +60,20 @@ internal class GalleryDownloadRetry(
             flag(failure.retryAtEpochMs != null)
             failure.retryAtEpochMs?.let(::long)
         }) { long() }) { "Rust gallery retry delay (op 703) unavailable" }
-        if (decision == -2L) throw GalleryRetryWait(failure)
-        return decision.takeIf { it in 0L..DownloadErrorClassifier.MAX_AUTO_WAIT_MS }
+        return when (decision) {
+            -2L -> throw GalleryRetryWait(failure)
+            -1L -> null
+            else -> decision
+        }
     }
 
     suspend fun schedule(task: DownloadItem) {
         val targetRetryAt = task.retryAtEpochMs ?: return
-        val delayMs = (targetRetryAt - clockMs()).coerceAtLeast(0L)
+        val delayMs = checkNotNull(RustParsers.request(727, {
+            text("TIMER")
+            long(targetRetryAt)
+            long(clockMs())
+        }) { long() }) { "Rust op 727 unavailable" }
         val timer = applicationScope.launch(dispatchers.io, start = CoroutineStart.LAZY) {
             delay(delayMs)
             val requeued = queue.transition(task.id, GalleryStep.RetryDue(targetRetryAt))

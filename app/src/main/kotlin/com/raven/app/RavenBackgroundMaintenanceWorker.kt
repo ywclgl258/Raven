@@ -1,6 +1,7 @@
 package com.raven.app
 
 import android.content.Context
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -8,10 +9,10 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.dao.UpdateInboxDao
 import com.raven.app.core.database.model.AppSettings
-import com.raven.app.core.media.download.OfflineAutoCleanup
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -28,7 +29,7 @@ class RavenBackgroundMaintenanceWorker(
 
     override suspend fun doWork(): Result = withContext(targets.dispatchers.io) {
         val settings = runStep("Settings read") { sources.preferencesRepository.currentSettings() }
-        val plan = planBackgroundMaintenance(settings)
+        val (plan, retry) = maintenancePolicy(settings)
         val discovered = if (plan.runSubscriptionSync && settings != null) {
             val subscriptionSync = runStep("Subscription sync") { sources.subscriptionSyncRunner.syncAll() }
             val series = runStep("Series follow sync") { sources.seriesFollowSyncRunner.syncAll() }
@@ -52,7 +53,7 @@ class RavenBackgroundMaintenanceWorker(
         if (discovered > 0 && plan.runSubscriptionSync) {
             runStep("Update notification") { notifyAboutUpdates() }
         }
-        Result.success()
+        if (retry) Result.retry() else Result.success()
     }
 
     private suspend fun notifyAboutUpdates() {
@@ -80,22 +81,22 @@ class RavenBackgroundMaintenanceWorker(
     companion object {
         private const val TAG: String = "RavenMaintenanceWorker"
         private const val WORK_NAME: String = "raven_periodic_maintenance"
-        private const val INTERVAL_HOURS: Long = 12L
-        private const val STALE_TEMP_AGE_MS: Long = 24L * 60L * 60L * 1_000L
 
         fun schedulePeriodic(context: Context) {
-            val request = PeriodicWorkRequestBuilder<RavenBackgroundMaintenanceWorker>(
-                INTERVAL_HOURS,
-                TimeUnit.HOURS,
-            ).setConstraints(
-                Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
-                    .setRequiresBatteryNotLow(true)
-                    .build(),
-            ).build()
+            val (request, policy) = checkNotNull(RustParsers.request(727, { text("PERIODIC") }) {
+                val intervalMs = long()
+                val constraints = Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.valueOf(text()))
+                    .setRequiresBatteryNotLow(flag())
+                    .build()
+                PeriodicWorkRequestBuilder<RavenBackgroundMaintenanceWorker>(intervalMs, TimeUnit.MILLISECONDS)
+                    .setConstraints(constraints)
+                    .setBackoffCriteria(BackoffPolicy.valueOf(text()), long(), TimeUnit.MILLISECONDS)
+                    .build() to ExistingPeriodicWorkPolicy.valueOf(text())
+            }) { "Rust op 727 unavailable" }
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 WORK_NAME,
-                ExistingPeriodicWorkPolicy.UPDATE,
+                policy,
                 request,
             )
         }
@@ -104,7 +105,10 @@ class RavenBackgroundMaintenanceWorker(
             context: Context,
             nowMs: Long = System.currentTimeMillis(),
         ) {
-            val cutoff = nowMs - STALE_TEMP_AGE_MS
+            val cutoff = checkNotNull(RustParsers.request(727, {
+                text("CUTOFF")
+                long(nowMs)
+            }) { long() }) { "Rust op 727 unavailable" }
             val exportsDir = File(context.cacheDir, "raven-exports")
             if (exportsDir.isDirectory) {
                 exportsDir.listFiles().orEmpty().forEach { entry ->
@@ -137,11 +141,19 @@ internal data class MaintenanceExecutionPlan(
  * when `incognitoMode` is active, network-facing subscription/series sync, auto-caching, and
  * WebDAV cloud sync are skipped while non-sensitive local pruning and `OfflineAutoCleanup` still run.
  */
-internal fun planBackgroundMaintenance(settings: AppSettings?): MaintenanceExecutionPlan {
-    val incognito = settings?.incognitoMode == true
-    return MaintenanceExecutionPlan(
-        runSubscriptionSync = !incognito && settings?.backgroundSubscriptionSync == true,
-        runWebDavSync = !incognito && settings != null,
-        runLocalCleanup = true,
-    )
-}
+internal fun planBackgroundMaintenance(settings: AppSettings?): MaintenanceExecutionPlan =
+    maintenancePolicy(settings).first
+
+private fun maintenancePolicy(settings: AppSettings?): Pair<MaintenanceExecutionPlan, Boolean> =
+    checkNotNull(RustParsers.request(727, {
+        text("MAINTENANCE")
+        flag(settings != null)
+        flag(settings?.incognitoMode == true)
+        flag(settings?.backgroundSubscriptionSync == true)
+    }) {
+        MaintenanceExecutionPlan(
+            runSubscriptionSync = flag(),
+            runWebDavSync = flag(),
+            runLocalCleanup = flag(),
+        ) to flag()
+    }) { "Rust op 727 unavailable" }

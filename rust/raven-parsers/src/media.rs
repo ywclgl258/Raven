@@ -59,6 +59,7 @@ pub(crate) fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
         724 => gallery_download::worker(&mut r)?,
         725 => lifecycle::notification(&mut r)?,
         726 => dlsite::detail(&mut r)?,
+        727 => service::schedule(&mut r)?,
         _ => return None,
     };
     r.finish()?;

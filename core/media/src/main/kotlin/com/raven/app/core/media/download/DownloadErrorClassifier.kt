@@ -38,9 +38,23 @@ data class ClassifiedDownloadFailure(
  * retryability, backoff intervals, and `Retry-After` `RETRY_WAIT` deadlines.
  */
 object DownloadErrorClassifier {
-    const val MAX_ATTEMPTS: Int = 3
-    const val MAX_AUTO_WAIT_MS: Long = 30_000L
-    const val MAX_RETRY_AFTER_MS: Long = 7L * 24L * 60L * 60L * 1_000L
+    private data class Limits(val attempts: Int, val inlineMs: Long, val serverMs: Long)
+
+    private val limits by lazy {
+        checkNotNull(RustParsers.request(727, { text("LIMITS") }) {
+            Limits(int(), long(), long())
+        }) { "Rust op 727 unavailable" }
+    }
+
+    val MAX_ATTEMPTS: Int get() = limits.attempts
+    val MAX_AUTO_WAIT_MS: Long get() = limits.inlineMs
+    val MAX_RETRY_AFTER_MS: Long get() = limits.serverMs
+
+    private fun timing(command: String, write: RustParsers.Packet.() -> Unit): Long =
+        checkNotNull(RustParsers.request(727, {
+            text(command)
+            write()
+        }) { long() }) { "Rust op 727 unavailable" }
 
     fun classify(
         error: Throwable,
@@ -48,7 +62,7 @@ object DownloadErrorClassifier {
         nowMs: Long = System.currentTimeMillis(),
     ): ClassifiedDownloadFailure {
         val facts = facts(error, stage)
-        return facts.native(nowMs) ?: facts.local(nowMs)
+        return checkNotNull(facts.native(nowMs)) { "Rust op 720 unavailable" }
     }
 
     internal enum class Cause {
@@ -100,8 +114,10 @@ object DownloadErrorClassifier {
             }
             val retry = !original && !nonRetryable(category)
             val deadline = retrySeconds?.takeIf { retry }?.let {
-                val delay = it.coerceIn(0L, MAX_RETRY_AFTER_MS / 1_000L) * 1_000L
-                if (now > Long.MAX_VALUE - delay) Long.MAX_VALUE else now + delay
+                timing("DEADLINE") {
+                    long(now)
+                    long(it)
+                }
             }
             return result(category, retry, deadline)
         }
@@ -173,11 +189,7 @@ object DownloadErrorClassifier {
             } == true
     }
 
-    fun backoffMs(attempt: Int): Long = when (attempt.coerceAtLeast(1)) {
-        1 -> 1_000L
-        2 -> 2_000L
-        else -> 4_000L
-    }
+    fun backoffMs(attempt: Int): Long = timing("BACKOFF") { int(attempt) }
 
     /**
      * Returns the inline delay (ms) if automatic in-worker retry should proceed, or `null` when
@@ -187,25 +199,28 @@ object DownloadErrorClassifier {
     fun automaticDelayMs(
         failure: ClassifiedDownloadFailure,
         nowMs: Long = System.currentTimeMillis(),
-    ): Long? {
-        if (!failure.retryable) return null
-        val retryAt = failure.retryAtEpochMs ?: return 0L
-        val waitMs = (retryAt - nowMs).coerceAtLeast(0L)
-        return if (waitMs > MAX_AUTO_WAIT_MS) null else waitMs
-    }
+    ): Long? = timing("INLINE") {
+        flag(failure.retryable)
+        long(nowMs)
+        flag(failure.retryAtEpochMs != null)
+        failure.retryAtEpochMs?.let(::long)
+    }.takeUnless { it == -1L }
 
     fun parseRetryAfterMs(raw: String?, nowMs: Long = System.currentTimeMillis()): Long? {
         val value = raw?.trim().orEmpty()
         if (value.isEmpty()) return null
         value.toLongOrNull()?.let { seconds ->
-            return seconds.coerceIn(0L, MAX_RETRY_AFTER_MS / 1_000L) * 1_000L
+            return timing("SECONDS") { long(seconds) }
         }
         for (pattern in HTTP_DATE_PATTERNS) {
             val parsed = SimpleDateFormat(pattern, Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("GMT")
                 isLenient = false
             }.parse(value, ParsePosition(0)) ?: continue
-            return (parsed.time - nowMs).coerceIn(0L, MAX_RETRY_AFTER_MS)
+            return timing("DATE") {
+                long(parsed.time)
+                long(nowMs)
+            }
         }
         return null
     }
