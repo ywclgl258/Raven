@@ -248,6 +248,12 @@ adb devices                            # 看平板是否在线
   - 活跃站点剩余 `kotlin_preparse` 收口（`video/listings.rs` op 150 + `video/extra.rs` op 429 mode 8 + `HanimeSources.kt`；`books/jm_feed.rs` + `books/jm_chapter.rs` + `JmcomicRouting.kt` + `JmcomicFeed.kt`）：`HanimeSources.kt` 彻底移除 Jsoup（公开空页与账号身份/列表全走 Rust），`JmcomicRouting.kt` 移除 `fetchDocument()` 并补齐原生镜像探测、空搜索与付费提示链接提取（新增 6 项 Rust 单测）。
   - P6/P7/P9 核心回退升级（`natural.rs` + `media/range.rs` + `reading.rs` + `NaturalSortComparator` / `LanCastByteRange` / `PlaybackQueueMutations` / `ReadingPlans` / `NativeLibrarySearch`）：`natural.rs` op 5 扩展 Unicode 分词，`media/range.rs` ops 708–710 解除 ASCII 限制并移除 `LanCastByteRange.kt` 全部 3 处生产回退，`reading.rs` op 80 支持空 ID，`NativeLibrarySearch.kt` 修复截断代理对并去重隐藏站点（新增 4 项 Rust 单测）。
   - 实测：Rust 单测增至 **`455`（`--locked`） / `485 + 6`（`--all-features`）**，`cargo fmt --check` 与 `cargo clippy --locked --all-targets --all-features -- -D warnings` 全零警告；边界扫描降至 **`246`**（`kotlin_preparse` **`11 -> 10`**，活跃站点仅余 **5 处**；`kotlin_fallback` **`62 -> 60`**）；`check-site-coverage.ps1 -Fixtures -Strict` 通过（`Site operations=247 returned=5538 targetReturned=605`、`allMissing=200`、`Fixtures covered=19/19`）；全 21 模块 JVM 单测、`:detekt`、15 模块 `:nativeRegression`、`--configuration-cache` 复用、红线与 `audit-stats.ps1 -Verify` 全通过；零参数 `arm64-v8a` Debug APK 确认仅含 `lib/arm64-v8a/libraven_parsers.so`，平板 `25079RPDCC` 5 组核心 `androidTest` **18/18 全通过**（`26.614s`）。
+- 第十五批 P3/P4/P5/P9 四路并发推进（4 路并行 Codex 协作，仅本地 `main`，未推送）
+  - P5 `rust-rules` 端到端闭环（`SiteBase.kt` + `SiteBootstrap.kt` + `AppModule.kt` + `PhotoRulePlugin.kt` + `WordPressPhotoEngine.kt`）：打通 `SiteBase.rustRule -> SiteBootstrap.loadRustRule -> AppModule -> SiteCatalogSyncer` 装载链路并在 `WordPressPhotoEngine` 接入 op `262 + 264` 原生规则执行，同时完整保留 P2 `loadRustRule == null` 拒包契约。
+  - P3 匿名无 Cookie `ISOLATED` 正式切入 Rust HTTPS（`network/https.rs` + `PublicHttpTransport.kt` + `SiteHttpExchange.kt` + `NativeSiteExchangeTest.kt` + `docs/DATA_MEDIA_SECURITY.md`）：匿名 `ISOLATED` GET/HEAD 正式由 Rust 原生执行（首跳及重定向均不读写 `CookieJar`、不查站点会话），新增 2 项 Rust 零 Cookie 隔离单测，同步更新 `docs/DATA_MEDIA_SECURITY.md` 归属表。
+  - P4 辅助 `prefs_store` 清理（`RavenDiagnostics.kt` + `PlayerSubtitleDocuments.kt` + `CopyDirectNetwork.kt` + `ExploreTastePreferences.kt`）：4 处辅助偏好全部迁出 DataStore / SharedPreferences 改走原子文件并兼容旧数据一次性导入，`prefs_store` 从 `8` 减半至 **`4`**。
+  - P5/P9 `:sites:gallery` Rust 升级与回退清理（`gallery/{coswives,images,xxcosplay}.rs` + `CoswivesParsers.kt` + `RscUuidImageExtractor.kt` + `XxCosplayParser.kt` + `BuonDuaSitePlugin.kt`）：op 225/226/208/209/220/221 原生补齐空搜索、文档级图片数组、多层 JS 转义、懒加载与 srcset 排序，新增 6 项 Rust 单测，目标文件 `kotlin_fallback` 6 处全部清零。
+  - 实测：Rust 单测增至 **`463`（`--locked`） / `493 + 6`（`--all-features`）**，`cargo fmt --check` 与 `cargo clippy --locked --all-targets --all-features -- -D warnings` 全零警告；边界扫描降至 **`236`**（`-10`；`kotlin_fallback` **`60 -> 54`**、`prefs_store` **`8 -> 4`**）；`check-site-coverage.ps1 -Fixtures -Strict` 通过（`Site operations=247 returned=5539 targetReturned=605`、`allMissing` 首次跌破 200 至 **`199`**、`Fixtures covered=19/19`）；全 21 模块 JVM 单测（3,679 项）、`:detekt`、15 模块 `:nativeRegression`、`--configuration-cache` 复用、红线与 `audit-stats.ps1 -Verify` 全通过；零参数 `arm64-v8a` Debug APK 确认仅含 `lib/arm64-v8a/libraven_parsers.so`，平板 `25079RPDCC` 5 组核心 `androidTest` **18/18 全通过**（`26.381s`）。
 
 ### P10　独立验收与交付（未开始）
 
@@ -298,7 +304,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 .\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
 ```
 
-当前基线数字：Rust `cargo test --locked` **455** 单测；`--all-features` **485** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3679** 处（687 个文件）、`androidTest` `@Test` **199** 处（73 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
+当前基线数字：Rust `cargo test --locked` **463** 单测；`--all-features` **493** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3679** 处（687 个文件）、`androidTest` `@Test` **199** 处（73 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
 
 ## 5. 未完成清单（建议接手顺序）
 
