@@ -119,7 +119,23 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_parseV1(
         }
         let max = if matches!(
             kind,
-            1 | 63 | 110 | 127 | 318 | 319 | 323 | 340 | 341 | 366 | 367 | 372 | 395 | 396 | 701
+            1 | 63
+                | 80
+                | 82
+                | 83
+                | 110
+                | 127
+                | 318
+                | 319
+                | 323
+                | 340
+                | 341
+                | 366
+                | 367
+                | 372
+                | 395
+                | 396
+                | 701
         ) {
             MAX_BYTES
         } else {

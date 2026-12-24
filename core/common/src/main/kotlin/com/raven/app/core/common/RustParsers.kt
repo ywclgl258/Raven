@@ -217,7 +217,8 @@ object RustParsers {
     }
 
     private fun isLargePayloadOperation(operation: Int): Boolean =
-        operation == 110 || operation == 127 || operation == 366 || operation == 367 ||
+        operation == 80 || operation == 82 || operation == 83 ||
+            operation == 110 || operation == 127 || operation == 366 || operation == 367 ||
             operation == 372 || operation == 395 || operation == 396 || operation == 701
 
     fun <T> binary(operation: Int, data: ByteArray, argument: Long = 0L, read: Frame.() -> T): T? {
