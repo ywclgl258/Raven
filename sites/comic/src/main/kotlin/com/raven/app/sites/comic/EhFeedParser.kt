@@ -10,8 +10,6 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import java.util.Locale
-import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
 /**
@@ -24,31 +22,8 @@ internal fun EhHtmlParser.ehParseFeed(
     clientLanguage: ComicLanguage,
     heading: String,
 ): FeedPage {
-    val doc = Jsoup.parse(body, baseUrl)
-    checkAccess(body, doc)
-    val target = ComicUrl.parseStrictHttps(baseUrl)
-    val personal = target?.isEhWatched == true || target?.encodedPath == "/favorites.php"
-    if (personal) validateAccountAccess(doc)
-    val languages = clientLanguage.languageKeys()
-    val native = if (personal) null else nativeListings(body, languages, baseUrl)
-    val filteredItems = if (native.isNullOrEmpty()) {
-        // An empty native result can also mean every gallery was filtered out.
-        val rows = (doc.select("table.itg tr") + doc.select(".itg .gl1t")).distinct()
-        val records = publicListings(rows)
-        if (records.isEmpty()) validateEmptyFeed(doc)
-        native ?: kotlinListings(records, languages, baseUrl)
-    } else {
-        native
-    }
-
-    val nextCursor = ehExtractNextCursor(doc, baseUrl, descriptor)
-    if (personal && nextCursor != null) {
-        val section = if (target.isEhWatched == true) "watched" else "favorites"
-        if (ComicUrl.parseStrictHttps(nextCursor)?.matchesEhFeed(descriptor, section) != true) {
-            throw SiteException.ParseError("原站列表翻页地址异常", siteId)
-        }
-    }
-
+    val (filteredItems, nextCursor) = nativeFeed(body, clientLanguage.languageKeys(), baseUrl)
+        ?: throw SiteException.ParseError("原站未返回可识别的画廊列表，请稍后重试", siteId)
     return FeedPage(
         items = filteredItems,
         nextPage = if (nextCursor != null) page + 1 else null,
@@ -85,18 +60,46 @@ internal fun EhHtmlParser.publicListings(rows: List<Element>): List<EhListing> =
         EhListing(row, imageEl, gid, canonical, title, category)
     }
 
-// Watched and favorites pages stay on the account path in ehParseFeed.
+// PublicComicParserParityTest compares these row helpers against the native result.
 internal fun EhHtmlParser.nativeListings(
     body: String,
     languages: List<String>,
     baseUrl: String,
-): List<MediaItem>? {
+): List<MediaItem>? = nativeFeed(body, languages, baseUrl)?.first
+
+private fun EhHtmlParser.nativeFeed(
+    body: String,
+    languages: List<String>,
+    baseUrl: String,
+): Pair<List<MediaItem>, String?>? {
+    val base = ComicUrl.requireParse(baseUrl, siteId)
+    val section = when {
+        base.isEhWatched -> "watched"
+        base.encodedPath == "/favorites.php" -> "favorites"
+        else -> null
+    }
+    fun cursor(candidate: String): String? {
+        val url = ehParseCursorUrl(candidate)?.takeIf { descriptor.matchesHost(it.host) } ?: return null
+        return if (candidate.length <= EH_MAX_URL_LENGTH) candidate else url.toString()
+    }
     return RustParsers.request(373, {
         strings(languages)
         text(body)
+        text(baseUrl)
+        strings(descriptor.allHosts.toList())
+        flag(requiresAuthGate)
+        flag(section != null)
     }) {
-        val base = ComicUrl.requireParse(baseUrl, siteId)
-        buildList<MediaItem> {
+        checkFeedStatus(text())
+        val primary = text()
+        val fallback = text()
+        val nextCursor = cursor(primary) ?: cursor(fallback)
+        if (section != null && nextCursor != null &&
+            ComicUrl.parseStrictHttps(nextCursor)?.matchesEhFeed(descriptor, section) != true
+        ) {
+            throw SiteException.ParseError("原站列表翻页地址异常", siteId)
+        }
+        val items = buildList<MediaItem> {
             while (hasRemaining()) {
                 val href = text()
                 val title = text()
@@ -110,7 +113,7 @@ internal fun EhHtmlParser.nativeListings(
                 val dateLabel = text()
                 val uploader = text()
                 val tags = buildList<TagRef> {
-                    repeat(int().also { require(it >= 0) }) {
+                    repeat(count(8)) {
                         val ns = text()
                         val label = text()
                         val slug = if (ns.isEmpty()) label else "$ns:$label"
@@ -119,7 +122,7 @@ internal fun EhHtmlParser.nativeListings(
                     if (flag()) add(categoryTag(category))
                 }
                 // Consume the entire row before skipping an invalid gallery URL.
-                val canonical = ehCanonicalGalleryUrl(base.resolve(href)?.toString().orEmpty(), descriptor)
+                val canonical = ehCanonicalGalleryUrl(href, descriptor)
                     ?: continue
                 val gid = EhSharedEngine.GALLERY_PATH_REGEX.find(ComicUrl.requireParse(canonical, siteId).encodedPath)
                     ?.groupValues?.get(1) ?: continue
@@ -131,6 +134,7 @@ internal fun EhHtmlParser.nativeListings(
                 )
             }
         }
+        items to nextCursor
     }
 }
 
@@ -204,42 +208,22 @@ private fun categoryTag(category: String): TagRef {
     return TagRef(slug = category.lowercase(), label = label, namespace = "category")
 }
 
-internal fun EhHtmlParser.validateAccountAccess(doc: Document) {
-    if (doc.selectFirst("#cf-challenge, #challenge-form, script[src*=/cdn-cgi/challenge-platform/]") != null ||
-        doc.title().startsWith("Just a moment", ignoreCase = true) ||
-        doc.body().select(":containsOwn(Checking your browser), :containsOwn(DDoS-Guard)")
-            .any { it.closest(".itg") == null }
-    ) {
-        throw SiteException.Forbidden(true, "原站要求完成浏览器验证", siteId = siteId)
+internal fun EhHtmlParser.checkFeedStatus(status: String) {
+    when (status) {
+        "ok" -> return
+        "quota" -> throw SiteException.QuotaExceeded("原站图片配额已用尽，请稍后重试", siteId)
+        "rate" -> throw SiteException.RateLimited(message = "原站访问频率已受限，请稍后重试", siteId = siteId)
+        "removed" -> throw SiteException.NotFound("该画廊已被原站移除", siteId)
+        "expired" -> throw SiteException.AuthRequired(EX_SESSION_EXPIRED, siteId)
+        "denied" -> throw SiteException.AuthRequired(EX_ACCESS_DENIED, siteId)
+        "challenge" -> throw SiteException.Forbidden(true, "原站要求完成浏览器验证", siteId)
+        "login" -> throw SiteException.AuthRequired("请重新登录后查看原站列表", siteId)
+        "missing" -> if (requiresAuthGate) {
+            throw SiteException.AuthRequired("ExHentai 未返回画廊，请检查本站会话和账号权限", siteId)
+        }
     }
-    if (doc.selectFirst("form[action*=act=Login], input[type=password], a[href*=act=Login]") != null) {
-        throw SiteException.AuthRequired("请重新登录后查看原站列表", siteId = siteId)
-    }
+    throw SiteException.ParseError("原站未返回可识别的画廊列表，请稍后重试", siteId)
 }
-
-private fun EhHtmlParser.validateEmptyFeed(doc: Document) {
-    val visibleText = doc.body().text()
-    val searchNotices = doc.select(".searchtext").map { it.text().trim() }
-    val emptyNotice = isEhEmptyNotice(visibleText) ||
-        searchNotices.any { it.isEmpty() || isEhEmptyNotice(it) }
-    if (emptyNotice) return
-    if (requiresAuthGate) {
-        throw SiteException.AuthRequired("ExHentai 未返回画廊，请检查本站会话和账号权限", siteId = siteId)
-    }
-    throw SiteException.ParseError("原站未返回可识别的画廊列表，请稍后重试", siteId = siteId)
-}
-
-private val EH_EMPTY_NOTICE_MARKERS = listOf(
-    "No hits found",
-    "No unfiltered results",
-    "You do not have any favorites",
-    "No results found",
-    "Nothing found",
-    "Found 0 results",
-)
-
-private fun isEhEmptyNotice(text: String): Boolean =
-    EH_EMPTY_NOTICE_MARKERS.any { text.contains(it, ignoreCase = true) }
 
 private fun parseListingTags(row: Element, categoryText: String): List<TagRef> {
     val result = ArrayList<TagRef>()

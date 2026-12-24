@@ -31,6 +31,8 @@ pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
         302 => image_order(input),
         303..=306 => chapters::run(kind, Reader(input)),
         307 => eh::page_image(Reader(input)),
+        308 => eh::favorite_form(Reader(input)),
+        309 => eh::favorite_folders(Reader(input)),
         310 | 311 => query::combine(kind == 311, Reader(input)),
         312 => crate::hitomi::routing(std::str::from_utf8(input).ok()?),
         313 => crate::hitomi::terms(Reader(input)),

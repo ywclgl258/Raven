@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -14,7 +15,6 @@ import com.raven.app.core.sitespi.AccountFolders
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.readAccount
 import com.raven.app.core.sitespi.rejectSession
-import org.jsoup.Jsoup
 
 /**
  * Feed/search request handling for [EhSharedEngine].
@@ -77,20 +77,18 @@ internal fun EhSharedEngine.favoriteFolders() = AccountFolders(
         withAccountResponse(url, epoch) { response ->
             val base = validateFeedResponse(response, url, request)
             val body = response.bodyText()
-            val doc = Jsoup.parse(body, base)
-            htmlParser.checkAccess(body, doc)
-            htmlParser.validateAccountAccess(doc)
-            val groups = doc.select("a[href*=favcat], .fp[onclick*=favcat]").mapNotNull { element ->
-                val value = if (element.hasAttr("href")) {
-                    ComicUrl.parseStrictHttps(element.absUrl("href"))
-                        ?.takeIf { it.host == descriptor.defaultHost && it.encodedPath == "/favorites.php" }
-                        ?.queryParameter("favcat")
-                } else element.attr("onclick").substringAfter("favcat=", "").takeWhile(Char::isDigit)
-                val number = value?.singleOrNull()?.takeIf { it in '0'..'9' } ?: return@mapNotNull null
-                val name = element.children().lastOrNull()?.text().orEmpty().ifBlank { element.text() }
-                AccountFolder(number.toString(), name)
+            val groups = RustParsers.request(309, {
+                text(base)
+                text(descriptor.defaultHost)
+                flag(requiresAuthGate)
+                text(body)
+            }) {
+                htmlParser.checkFeedStatus(text())
+                buildList<AccountFolder> {
+                    while (hasRemaining()) add(AccountFolder(text(), text()))
+                }
             }
-            if (groups.isEmpty() || page != 1) throw SiteException.ParseError("原站未返回收藏分组", siteId)
+            if (groups.isNullOrEmpty() || page != 1) throw SiteException.ParseError("原站未返回收藏分组", siteId)
             AccountFolderPage(groups, page, more = false)
         }
     },

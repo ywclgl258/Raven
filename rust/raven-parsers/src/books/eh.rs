@@ -42,11 +42,7 @@ fn put_links(
     css: &str,
     accept: impl Fn(&Url) -> bool,
 ) -> Option<()> {
-    let base = doc
-        .select(&Selector::parse("base[href]").ok()?)
-        .next()
-        .and_then(|node| url.join(node.attr("href")?).ok());
-    let base = base.as_ref().unwrap_or(url);
+    let base = document_base(doc, url)?;
     let start = out.len();
     put_int(out, 0);
     let mut count = 0i32;
@@ -297,12 +293,314 @@ fn dimension(value: &str, style: &str, re: &Regex) -> i32 {
         .unwrap_or_default()
 }
 
+fn document_base(doc: &scraper::Html, url: &Url) -> Option<Url> {
+    Some(
+        doc.select(&Selector::parse("base[href]").ok()?)
+            .next()
+            .and_then(|node| url.join(node.attr("href")?).ok())
+            .unwrap_or_else(|| url.clone()),
+    )
+}
+
+fn single<T>(mut elements: impl Iterator<Item = T>) -> Option<T> {
+    let first = elements.next()?;
+    elements.next().is_none().then_some(first)
+}
+
+pub(super) fn favorite_form(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    let url = Url::parse(r.text()?).ok()?;
+    let html = r.text()?;
+    r.finish()?;
+    // html5ever normalizes CRLF to LF. Protect raw carriage returns in notes
+    // before tokenization, leaving HTML tag whitespace alone.
+    static TEXTAREA: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?is)(<textarea\b(?:[^>"']|"[^"]*"|'[^']*')*>)(.*?)(</textarea\s*>)"#)
+            .unwrap()
+    });
+    let source = if html.contains('\r') {
+        TEXTAREA.replace_all(html, |c: &regex::Captures<'_>| {
+            format!("{}{}{}", &c[1], c[2].replace('\r', "&#13;"), &c[3])
+        })
+    } else {
+        html.into()
+    };
+    let doc = dom::document(&source)?;
+    // A malformed popup is an account validation failure, not a missing parser.
+    Some(parse_favorite_form(&doc, &url).unwrap_or_else(|| 0_i32.to_be_bytes().to_vec()))
+}
+
+fn parse_favorite_form(doc: &scraper::Html, url: &Url) -> Option<Vec<u8>> {
+    let note = single(doc.select(&Selector::parse("form textarea[name=favnote i]").ok()?))?;
+    let form = note
+        .ancestors()
+        .filter_map(ElementRef::wrap)
+        .find(|el| el.value().name() == "form")?;
+    if let Some(action) = form.attr("action").filter(|s| !s.trim().is_empty()) {
+        if document_base(doc, url)?.join(action).ok()? != *url {
+            return None;
+        }
+    }
+    let submit =
+        single(form.select(&Selector::parse("input[name=submit i]").ok()?))?.attr("value")?;
+    let mut groups = Vec::new();
+    let mut checked = Vec::new();
+    let mut saved = false;
+    for radio in form.select(&Selector::parse("input[name=favcat i][type=radio i]").ok()?) {
+        let value = radio.attr("value").unwrap_or_default();
+        saved |= value == "favdel";
+        if !group_number(value) || radio.attr("disabled").is_some() {
+            continue;
+        }
+        if groups.iter().any(|(id, _)| *id == value) {
+            return None;
+        }
+        if radio.attr("checked").is_some() {
+            checked.push(value);
+        }
+        let label = match radio
+            .ancestors()
+            .filter_map(ElementRef::wrap)
+            .find(|el| el.value().name() == "label")
+        {
+            Some(el) => dom::rich_text(el)?,
+            None => String::new(),
+        };
+        groups.push((value, label));
+    }
+    let current = match (saved, submit) {
+        (true, "Apply Changes") => single(checked.into_iter())?,
+        (false, "Add to Favorites") => "favdel",
+        _ => return None,
+    };
+    if groups.is_empty() {
+        return None;
+    }
+    let mut out = Vec::new();
+    put_int(&mut out, 1);
+    put_text(&mut out, current);
+    put_text(&mut out, &dom::whole_text(note)?);
+    put_text(&mut out, submit);
+    put_int(&mut out, groups.len() as i32);
+    for (id, label) in groups {
+        put_text(&mut out, id);
+        put_text(&mut out, &label);
+    }
+    for input in form.select(&Selector::parse("input[type=hidden i][name]").ok()?) {
+        let key = input.attr("name")?;
+        if matches!(key, "csrf_token" | "token" | "formkey") {
+            put_text(&mut out, key);
+            put_text(&mut out, input.attr("value").unwrap_or_default());
+        }
+    }
+    Some(out)
+}
+
+fn group_number(value: &str) -> bool {
+    value.len() == 1 && value.as_bytes()[0].is_ascii_digit()
+}
+
+fn own_warning(doc: &scraper::Html, body_only: bool, messages: &[&str]) -> Option<bool> {
+    let elements = Selector::parse(if body_only { "body, body *" } else { "*" }).ok()?;
+    Some(doc.select(&elements).any(|el| {
+        if matches!(el.value().name(), "script" | "style") {
+            return false;
+        }
+        let mut own = String::new();
+        for child in el.children() {
+            if let Some(text) = child.value().as_text() {
+                own.push_str(text);
+            } else if ElementRef::wrap(child).is_some_and(|e| e.value().name() == "br") {
+                own.push(' ');
+            }
+        }
+        if own.is_empty() {
+            return false;
+        }
+        let text = own
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_ascii_lowercase();
+        messages.iter().any(|marker| text.contains(*marker))
+            && std::iter::once(el)
+                .chain(el.ancestors().filter_map(ElementRef::wrap))
+                .all(|node| {
+                    !node
+                        .value()
+                        .classes()
+                        .any(|class| class.eq_ignore_ascii_case("itg"))
+                })
+    }))
+}
+
+fn feed_access(
+    doc: &scraper::Html,
+    html: &str,
+    gated: bool,
+    personal: bool,
+) -> Option<&'static str> {
+    let lower = html.to_ascii_lowercase();
+    for (marker, status) in [
+        ("image view limit exceeded", "quota"),
+        ("temporarily banned", "rate"),
+        ("excessive pageloads", "rate"),
+        ("this gallery has been removed", "removed"),
+        ("pining for the fjords", "removed"),
+    ] {
+        if lower.contains(marker) && own_warning(doc, false, &[marker])? {
+            return Some(status);
+        }
+    }
+    if gated
+        && !["class=\"itg", "id=\"gn\"", "id=\"img\""]
+            .iter()
+            .any(|s| lower.contains(*s))
+    {
+        if lower.contains("act=login") {
+            return Some("expired");
+        }
+        if !lower.contains("<html") {
+            return Some("denied");
+        }
+    }
+    if personal {
+        let has = |css: &str| Some(doc.select(&Selector::parse(css).ok()?).next().is_some());
+        if has(r#"#cf-challenge, #challenge-form, script[src*="/cdn-cgi/challenge-platform/" i]"#)?
+            || first_text(doc.root_element(), &Selector::parse("title").ok()?)?
+                .to_ascii_lowercase()
+                .starts_with("just a moment")
+            || own_warning(doc, true, &["checking your browser", "ddos-guard"])?
+        {
+            return Some("challenge");
+        }
+        if has(r#"form[action*="act=Login" i], input[type=password i], a[href*="act=Login" i]"#)? {
+            return Some("login");
+        }
+    }
+    Some("ok")
+}
+
+fn strict_https(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.as_str().len() <= 4096
+}
+
+pub(super) fn favorite_folders(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    let url = Url::parse(r.text()?).ok()?;
+    let host = r.text()?;
+    let gated = r.int()? != 0;
+    let html = r.text()?;
+    r.finish()?;
+    let doc = dom::document(html)?;
+    let mut out = Vec::new();
+    let status = feed_access(&doc, html, gated, true)?;
+    put_text(&mut out, status);
+    if status != "ok" {
+        return Some(out);
+    }
+    let base = document_base(&doc, &url)?;
+    static ONCLICK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d+").unwrap());
+    for el in doc.select(&Selector::parse("a[href*=favcat i], .fp[onclick*=favcat i]").ok()?) {
+        let value = if let Some(href) = el.attr("href") {
+            base.join(href)
+                .ok()
+                .filter(|link| {
+                    strict_https(link)
+                        && link.host_str() == Some(host)
+                        && link.path() == "/favorites.php"
+                })
+                .and_then(|link| {
+                    link.query_pairs()
+                        .find(|(k, _)| k == "favcat")
+                        .map(|(_, v)| v.into_owned())
+                })
+        } else {
+            el.attr("onclick")?
+                .split_once("favcat=")
+                .and_then(|(_, s)| ONCLICK.find(s))
+                .map(|m| m.as_str().to_owned())
+        };
+        let Some(id) = value.filter(|s| group_number(s)) else {
+            continue;
+        };
+        let mut name = match el.child_elements().last() {
+            Some(child) => dom::rich_text(child)?,
+            None => String::new(),
+        };
+        if name.is_empty() {
+            name = dom::rich_text(el)?;
+        }
+        put_text(&mut out, &id);
+        put_text(&mut out, &name);
+    }
+    Some(out)
+}
+
+fn empty_feed(doc: &scraper::Html) -> Option<bool> {
+    for el in doc.select(&Selector::parse("body, .searchtext").ok()?) {
+        let text = dom::rich_text(el)?.to_ascii_lowercase();
+        if (text.is_empty() && el.value().name() != "body")
+            || [
+                "no hits found",
+                "no unfiltered results",
+                "you do not have any favorites",
+                "no results found",
+                "nothing found",
+                "found 0 results",
+            ]
+            .iter()
+            .any(|s| text.contains(*s))
+        {
+            return Some(true);
+        }
+    }
+    Some(false)
+}
+
+fn put_cursors(out: &mut Vec<u8>, doc: &scraper::Html, base: &Url, url: &Url) -> Option<()> {
+    let next = doc.select(&Selector::parse("a#unext[href]").ok()?).next();
+    let last = doc
+        .select(&Selector::parse(".ptt a[href]").ok()?)
+        .next_back();
+    let resolve = |el: ElementRef<'_>| base.join(el.attr("href")?).ok();
+    let primary = next.and_then(resolve);
+    let fallback = last
+        .filter(|el| dom::rich_text(*el).is_some_and(|s| s.contains('>')))
+        .and_then(resolve)
+        .filter(|link| link != url);
+    for link in [primary, fallback] {
+        put_text(out, link.as_ref().map_or("", Url::as_str));
+    }
+    Some(())
+}
+
 pub(super) fn listing(mut r: Reader<'_>) -> Option<Vec<u8>> {
     static GID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/g/([0-9]+)/").unwrap());
     let filter = r.strings()?;
     let html = r.text()?;
-    r.finish()?;
     let doc = dom::document(html)?;
+    let mut out = Vec::new();
+    // The original rows-only frame is still accepted by parser parity callers.
+    let context = if r.0.is_empty() {
+        None
+    } else {
+        let url = Url::parse(r.text()?).ok()?;
+        let hosts = r.strings()?;
+        let gated = r.int()? != 0;
+        let personal = r.int()? != 0;
+        r.finish()?;
+        let status = feed_access(&doc, html, gated, personal)?;
+        put_text(&mut out, status);
+        if status != "ok" {
+            return Some(out);
+        }
+        let base = document_base(&doc, &url)?;
+        put_cursors(&mut out, &doc, &base, &url)?;
+        Some((base, hosts))
+    };
     let table = Selector::parse("table.itg tr").ok()?;
     let grid = Selector::parse(".itg .gl1t").ok()?;
     let link = Selector::parse(r#".glname a[href*="/g/"], a[href*="/g/"]"#).ok()?;
@@ -313,7 +611,6 @@ pub(super) fn listing(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let category_selector = Selector::parse(".cn, .cs").ok()?;
     let posted = Selector::parse(r#"div[id^="posted_"]"#).ok()?;
     let uploader = Selector::parse(r#"a[href*="/uploader/"]"#).ok()?;
-    let mut out = Vec::new();
     let mut nodes = HashSet::new();
     let mut ids = HashSet::new();
     for row in doc.select(&table).chain(doc.select(&grid)) {
@@ -324,6 +621,26 @@ pub(super) fn listing(mut r: Reader<'_>) -> Option<Vec<u8>> {
             continue;
         };
         let href = anchor.attr("href")?;
+        let resolved;
+        let href = if let Some((base, hosts)) = &context {
+            static PATH: LazyLock<Regex> =
+                LazyLock::new(|| Regex::new(r"^/g/[0-9]+/[a-fA-F0-9]+/?$").unwrap());
+            let Ok(link) = base.join(href) else {
+                continue;
+            };
+            if !strict_https(&link)
+                || !PATH.is_match(link.path())
+                || !link
+                    .host_str()
+                    .is_some_and(|host| matches_host(host, hosts))
+            {
+                continue;
+            }
+            resolved = link;
+            resolved.as_str()
+        } else {
+            href
+        };
         let Some(gid) = GID.captures(href).and_then(|m| m.get(1)) else {
             continue;
         };
@@ -348,7 +665,7 @@ pub(super) fn listing(mut r: Reader<'_>) -> Option<Vec<u8>> {
         {
             return None;
         }
-        if !ids.insert(gid.as_str()) {
+        if !ids.insert(gid.as_str().to_owned()) {
             continue;
         }
         let languages: Vec<_> = row
@@ -414,6 +731,10 @@ pub(super) fn listing(mut r: Reader<'_>) -> Option<Vec<u8>> {
             .into(),
         );
     }
+    if context.is_some() && ids.is_empty() && !empty_feed(&doc)? {
+        out.clear();
+        put_text(&mut out, "missing");
+    }
     Some(out)
 }
 
@@ -441,19 +762,19 @@ pub(super) fn taxonomy(mut r: Reader<'_>) -> Option<Vec<u8>> {
     Some(out)
 }
 
+fn matches_host(candidate: &str, allowed_hosts: &[&str]) -> bool {
+    let candidate = candidate.trim().to_ascii_lowercase();
+    !candidate.is_empty()
+        && allowed_hosts.iter().any(|known| {
+            let known = known.trim().to_ascii_lowercase();
+            let bare = known.strip_prefix("www.").unwrap_or(&known);
+            candidate == known || candidate == bare || candidate == format!("www.{bare}")
+        })
+}
+
 pub(super) fn previews(mut r: Reader<'_>) -> Option<Vec<u8>> {
     static IMAGE_PATH_REGEX: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^/s/([a-fA-F0-9]+)/([0-9]+)-([0-9]+)/?$").unwrap());
-
-    fn matches_host(candidate: &str, allowed_hosts: &[&str]) -> bool {
-        let candidate = candidate.trim().to_ascii_lowercase();
-        !candidate.is_empty()
-            && allowed_hosts.iter().any(|known| {
-                let known = known.trim().to_ascii_lowercase();
-                let bare = known.strip_prefix("www.").unwrap_or(&known);
-                candidate == known || candidate == bare || candidate == format!("www.{bare}")
-            })
-    }
 
     let base = reqwest::Url::parse(r.text()?).ok()?;
     let allowed_hosts = r.strings()?;
@@ -772,6 +1093,164 @@ mod tests {
         }
         assert!(r.finish().is_some());
     }
+    #[test]
+    fn popup_validates_selection_action_and_preserves_note() {
+        let parse = |html: &str| {
+            let mut input = Vec::new();
+            put_text(
+                &mut input,
+                "https://e-hentai.org/gallerypopups.php?gid=7&t=abc&act=addfav",
+            );
+            put_text(&mut input, html);
+            run(308, &input).unwrap()
+        };
+        let html = r#"<form action="/gallerypopups.php?gid=7&amp;t=abc&amp;act=addfav">
+        <textarea name=favnote>  A&amp;B
+  C  </textarea>
+        <label><input name=favcat type=radio value=2 checked> Art </label>
+        <input name=favcat type=radio value=1 disabled checked>
+        <input name=favcat type=radio value=favdel>
+        <input type=hidden name=token value="a&amp;b"><input type=hidden name=ignored>
+        <input name=submit value="Apply Changes"></form>"#;
+        for newline in ["\n", "\r\n"] {
+            let bytes = parse(&html.replace('\n', newline));
+            let mut r = Reader(&bytes);
+            assert_eq!(r.int(), Some(1));
+            assert_eq!(r.text(), Some("2"));
+            assert_eq!(r.text().unwrap(), format!("  A&B{newline}  C  "));
+            assert_eq!(r.text(), Some("Apply Changes"));
+            assert_eq!(r.int(), Some(1));
+            for field in ["2", "Art", "token", "a&b"] {
+                assert_eq!(r.text(), Some(field));
+            }
+            assert_eq!(r.finish(), Some(()));
+        }
+        for invalid in [
+            html.repeat(2),
+            html.replace("checked", ""),
+            html.replace("disabled", ""),
+            html.replace("disabled checked", "")
+                .replace("value=1", "value=2"),
+            html.replace("/gallerypopups", "//other.test/gallerypopups"),
+            html.replace("Apply Changes", "Add to Favorites"),
+        ] {
+            assert_eq!(parse(&invalid), 0i32.to_be_bytes());
+        }
+        let bytes = parse(
+            &html
+                .replace("favdel", "other")
+                .replace("Apply Changes", "Add to Favorites"),
+        );
+        let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.text(), Some("favdel"));
+    }
+
+    #[test]
+    fn folders_validate_origin_and_prioritize_account_errors() {
+        let parse = |html: &str| {
+            let mut input = Vec::new();
+            put_text(&mut input, "https://e-hentai.org/favorites.php");
+            put_text(&mut input, "e-hentai.org");
+            put_int(&mut input, 0);
+            put_text(&mut input, html);
+            run(309, &input).unwrap()
+        };
+        let html = r#"<div class=fp onclick="location='?favcat=2'"><span>5</span><span>Art</span></div>
+            <a href="?favcat=0">Books</a><a href="?favcat=all">All</a>
+            <a href="//other.test/favorites.php?favcat=1">Foreign</a>
+            <a href="/watched?favcat=4">Wrong</a>"#;
+        let bytes = parse(html);
+        let mut r = Reader(&bytes);
+        for value in ["ok", "2", "Art", "0", "Books"] {
+            assert_eq!(r.text(), Some(value));
+        }
+        assert_eq!(r.finish(), Some(()));
+        for (prefix, status) in [
+            ("<input type=password>", "login"),
+            ("<form id=challenge-form></form>", "challenge"),
+            ("temporarily banned", "rate"),
+            ("Image View Limit Exceeded", "quota"),
+            ("pining for the fjords", "removed"),
+        ] {
+            let bytes = parse(&format!("{prefix}{html}"));
+            let mut r = Reader(&bytes);
+            assert_eq!(r.text(), Some(status));
+            assert_eq!(r.finish(), Some(()));
+        }
+    }
+
+    fn feed(html: &str, personal: bool, gated: bool) -> Option<Vec<u8>> {
+        let mut input = Vec::new();
+        strings(&mut input, &[]);
+        put_text(&mut input, html);
+        put_text(&mut input, "https://e-hentai.org/watched");
+        strings(&mut input, &["e-hentai.org"]);
+        put_int(&mut input, gated.into());
+        put_int(&mut input, personal.into());
+        run(373, &input)
+    }
+
+    #[test]
+    fn account_notices_require_visible_text_and_yield_to_access_checks() {
+        for (html, status) in [
+            ("<p>No <b>unfiltered</b> results</p>", "ok"),
+            ("<div class=searchtext></div>", "ok"),
+            ("<script>No hits found</script>", "missing"),
+            ("<title>Just a moment...</title>No hits found", "challenge"),
+            ("Checking your browser<p>No hits found</p>", "challenge"),
+            ("<form action='?act=Login'></form>No hits found", "login"),
+        ] {
+            let bytes = feed(html, true, false).unwrap();
+            assert_eq!(Reader(&bytes).text(), Some(status));
+        }
+        for (html, status) in [("", "denied"), ("<html>act=Login", "expired")] {
+            let bytes = feed(html, false, true).unwrap();
+            assert_eq!(Reader(&bytes).text(), Some(status));
+        }
+    }
+
+    #[test]
+    fn foreign_galleries_do_not_validate_the_feed_or_hide_a_local_duplicate() {
+        let foreign = r#"<div class=itg><div class=gl1t><a href="//other.test/g/7/abc/">Foreign</a></div></div>"#;
+        let bytes = feed(foreign, true, false).unwrap();
+        assert_eq!(Reader(&bytes).text(), Some("missing"));
+        let local = r#"<div class=itg><div class=gl1t><a href="/g/7/def/">Local</a></div></div>"#;
+        let bytes = feed(&format!("{foreign}{local}"), true, false).unwrap();
+        let mut r = Reader(&bytes);
+        for field in ["ok", "", "", "https://e-hentai.org/g/7/def/", "Local"] {
+            assert_eq!(r.text(), Some(field));
+        }
+    }
+
+    #[test]
+    fn complete_feed_preserves_cursors_images_and_rejects_unicode_counts() {
+        let html = r#"<table class="itg"><tr><td><a href="/g/711/abc123/">Checking your browser</a>
+            <img data-src="/real" src="/fallback" width=100 style="height:200px"><div>12 pages</div>
+            </td></tr></table><a id=unext href="?next=1&amp;x=2">next</a>
+            <div class=ptt><a href="?next=2">&gt;</a></div>"#;
+        for personal in [true, false] {
+            let bytes = feed(html, personal, false).unwrap();
+            let mut r = Reader(&bytes);
+            for field in [
+                "ok",
+                "https://e-hentai.org/watched?next=1&x=2",
+                "https://e-hentai.org/watched?next=2",
+                "https://e-hentai.org/g/711/abc123/",
+                "Checking your browser",
+                "/real",
+                "/fallback",
+            ] {
+                assert_eq!(r.text(), Some(field));
+            }
+            assert_eq!(
+                (r.int(), r.int(), r.int()),
+                (Some(100), Some(200), Some(12))
+            );
+            assert!(feed(&html.replace("12 pages", "１２ pages"), personal, false).is_none());
+        }
+    }
+
     fn listings(filter: &[&str], html: &str) -> Option<Vec<u8>> {
         let mut input = Vec::new();
         strings(&mut input, filter);

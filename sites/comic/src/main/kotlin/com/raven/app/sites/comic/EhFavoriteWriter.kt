@@ -1,12 +1,12 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.sitespi.AccountChoice
 import com.raven.app.core.sitespi.AccountField
 import com.raven.app.core.sitespi.AccountMutation
 import com.raven.app.core.sitespi.AccountSnapshot
 import com.raven.app.core.sitespi.AccountWriter
-import org.jsoup.Jsoup
 
 internal fun EhSharedEngine.favoriteWriter(): AccountWriter {
     val origin = "https://${descriptor.defaultHost}"
@@ -18,31 +18,34 @@ internal fun EhSharedEngine.favoriteWriter(): AccountWriter {
         if (!EhSharedEngine.hasValidIdentity(cookies)) invalid()
         val token = gallery(item.url)?.groupValues?.get(2) ?: invalid()
         val path = "/gallerypopups.php?gid=${item.id}&t=$token&act=addfav"
-        val doc = Jsoup.parse(get(path).bodyText(), origin + path)
-        val form = doc.select("form:has(textarea[name=favnote])").singleOrNull() ?: invalid()
-        if (form.attr("action").isNotBlank() && form.absUrl("action") != origin + path) invalid()
-        val note = form.select("textarea[name=favnote]").singleOrNull()?.wholeText() ?: invalid()
-        val controls = form.select("input[name=favcat][type=radio]")
-        val groups = controls.filter { it.attr("value").singleOrNull() in '0'..'9' && !it.hasAttr("disabled") }
-        val saved = controls.any { it.attr("value") == "favdel" }
-        val submit = form.select("input[name=submit]").singleOrNull()?.attr("value") ?: invalid()
-        if (submit != (if (saved) "Apply Changes" else "Add to Favorites")) invalid()
-        val current = if (saved) groups.singleOrNull { it.hasAttr("checked") }?.attr("value") ?: invalid() else "favdel"
-        val names = groups.associate { radio ->
-            val label = radio.closest("label")?.text()?.trim().orEmpty()
-            val value = radio.attr("value")
-            value to label.ifBlank { "分组 ${value.toInt() + 1}" }
-        }
-        if (names.isEmpty() || names.size != groups.size) invalid()
-        val hidden = form.select("input[type=hidden][name]").filter {
-            it.attr("name") in setOf("csrf_token", "token", "formkey")
-        }.associate { it.attr("name") to it.attr("value") }
+        val body = get(path).bodyText()
+        val popup = RustParsers.request(308, {
+            text(origin + path)
+            text(body)
+        }) {
+            if (!flag()) invalid()
+            val current = text()
+            val note = text()
+            val submit = text()
+            val names = buildMap<String, String> {
+                repeat(count(8)) {
+                    val id = text()
+                    put(id, text().ifBlank { "分组 ${id.toInt() + 1}" })
+                }
+            }
+            val hidden = buildMap<String, String> {
+                while (hasRemaining()) put(text(), text())
+            }
+            FavoritePopup(current, note, submit, names, hidden)
+        } ?: invalid()
+        val (current, note, submit, names, hidden) = popup
+        val saved = current != "favdel"
         val headers = mapOf("Origin" to origin, "Referer" to origin + path)
         fun choice(target: String, label: String): AccountChoice {
             val fields = hidden + mapOf("favcat" to target, "favnote" to note, "submit" to submit, "update" to "1")
             return AccountChoice(target, label, AccountMutation(path, headers = headers, form = fields))
         }
-        val choices = buildList {
+        val choices = buildList<AccountChoice> {
             names.forEach { (key, name) -> add(choice(key, if (saved) "移至「$name」" else "收藏到「$name」")) }
             if (saved) add(choice("favdel", "移出原站收藏"))
         }
@@ -50,3 +53,11 @@ internal fun EhSharedEngine.favoriteWriter(): AccountWriter {
         AccountSnapshot("${cookies["ipb_member_id"]}:${item.id}:$token", listOf(AccountField("group", current, status, choices)))
     }
 }
+
+private data class FavoritePopup(
+    val current: String,
+    val note: String,
+    val submit: String,
+    val names: Map<String, String>,
+    val hidden: Map<String, String>,
+)
