@@ -119,7 +119,10 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_parseV1(
         }
         let max = if matches!(
             kind,
-            1 | 63
+            1 | 31
+                | 33
+                | 36
+                | 63
                 | 80
                 | 82
                 | 83
