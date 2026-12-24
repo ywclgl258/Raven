@@ -39,14 +39,18 @@ object RustParsers {
         buildMap { while (hasRemaining()) put(int(), int() to int()) }
     }
 
+    fun loadOrThrow() {
+        if (ready) return
+        System.loadLibrary("raven_parsers")
+        ready = true
+    }
+
     fun load(): Boolean {
-        if (ready) return true
         return try {
-            System.loadLibrary("raven_parsers")
-            ready = true
+            loadOrThrow()
             true
         } catch (error: UnsatisfiedLinkError) {
-            RavenLog.w("RustParsers", "Native parsers unavailable, using Kotlin", error)
+            RavenLog.w("RustParsers", "Native parsers unavailable", error)
             false
         }
     }
@@ -333,10 +337,9 @@ object RustParsers {
             val outcome = buffer.int
             val length = buffer.int
             require(version == CONTRACT_VERSION)
-            require(length >= 0 && length <= buffer.remaining())
+            require(length == buffer.remaining())
             val body = ByteArray(length)
             buffer.get(body)
-            require(!buffer.hasRemaining())
             ContractFrame(requestId, outcome, body)
         } catch (error: IllegalArgumentException) {
             RavenLog.w("RustParsers", "Invalid V2 result frame", error)

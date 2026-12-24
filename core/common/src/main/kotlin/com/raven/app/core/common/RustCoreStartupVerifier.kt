@@ -18,7 +18,7 @@ object RustCoreStartupVerifier {
     fun requireReady(
         requirePlugins: Boolean,
         requireSqlite: Boolean = false,
-        loadLibrary: () -> Boolean = RustParsers::load,
+        loadLibrary: () -> Boolean = { RustParsers.loadOrThrow(); true },
         readContractVersion: () -> Int? = RustContract::version,
         expectedVersion: Int = RustParsers.CONTRACT_VERSION,
     ) {

@@ -45,6 +45,7 @@ class RustCoreStartupVerifierTest {
             }
             assertEquals(FailureReason.ABI_OR_LINK_ERROR, failure.reason)
             assertSame(linkError, failure.cause)
+            assertEquals(linkError.message, failure.cause?.message)
         }
     }
 
@@ -89,5 +90,19 @@ class RustCoreStartupVerifierTest {
     fun liveNativeLibraryPassesStartupVerificationWhenAvailable() {
         assumeTrue(RustParsers.load())
         RustCoreStartupVerifier.requireReady(requirePlugins = true, requireSqlite = true)
+
+        val expected = RustParsers.CONTRACT_VERSION + 1
+        val failure = assertThrows(RustCoreStartupException::class.java) {
+            RustCoreStartupVerifier.requireReady(
+                requirePlugins = true,
+                requireSqlite = true,
+                expectedVersion = expected,
+            )
+        }
+        assertEquals(FailureReason.PROTOCOL_VERSION_MISMATCH, failure.reason)
+        assertEquals(
+            "Rust native contract version mismatch: expected $expected, actual ${RustParsers.CONTRACT_VERSION}",
+            failure.message,
+        )
     }
 }

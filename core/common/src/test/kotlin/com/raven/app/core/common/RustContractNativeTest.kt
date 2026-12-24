@@ -1,7 +1,9 @@
 package com.raven.app.core.common
 
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -44,7 +46,20 @@ class RustContractNativeTest {
             routeEpoch = 11L,
             data = naturalInput(),
         )
-        val response = RustContract.dispatch(request)
+        // legacyViolation() exposes the armed flag. The counters record actual executions.
+        fun legacyCounts() = checkNotNull(RustParsers.legacyCountsSnapshot()?.let(RustContract::decodeLegacyCounts))
+
+        RustContract.setLegacyForbidden(true)
+        val response = try {
+            assertTrue(RustContract.legacyViolation())
+            val before = legacyCounts()
+            val result = RustContract.dispatch(request)
+            assertEquals(before, legacyCounts())
+            result
+        } finally {
+            RustContract.setLegacyForbidden(false)
+        }
+        assertTrue(!RustContract.legacyViolation())
         val outcome = response.outcome
         assertTrue("expected a successful result but got $outcome", outcome is RustContract.Outcome.Ok)
         assertTrue((outcome as RustContract.Outcome.Ok).body.isNotEmpty())
@@ -53,12 +68,22 @@ class RustContractNativeTest {
 
     @Test
     fun aBrokenFrameIsReportedAsProtocolError() {
+        fun result(version: Int = RustParsers.CONTRACT_VERSION, length: Int = 1) =
+            ByteBuffer.allocate(21).putInt(version).putLong(101L).putInt(0).putInt(length).put(1).array()
+
+        val valid = result()
+        assertEquals(101L, RustParsers.decodeResult(valid)?.requestId)
+        assertNull(RustParsers.decodeResult(result(version = RustParsers.CONTRACT_VERSION + 1)))
+        assertNull(RustParsers.decodeResult(result(version = 0)))
+        assertNull(RustParsers.decodeResult(valid.copyOf(19)))
+        assertNull(RustParsers.decodeResult(valid.copyOf(20)))
+        assertNull(RustParsers.decodeResult(result(length = -1)))
+        assertNull(RustParsers.decodeResult(result(length = Int.MAX_VALUE)))
+        assertNull(RustParsers.decodeResult(valid + byteArrayOf(42)))
+
         assumeTrue(RustParsers.load())
-        val frame = RustParsers.dispatchFrame(byteArrayOf(1, 2, 3))
-        assertTrue("a broken frame must still answer with a frame", frame != null)
-        val decoded = RustParsers.decodeResult(frame!!)
-        assertTrue(decoded != null)
-        assertEquals(10, decoded!!.outcome)
+        val frame = checkNotNull(RustParsers.dispatchFrame(byteArrayOf(1, 2, 3)))
+        assertEquals(10, RustParsers.decodeResult(frame)?.outcome)
     }
 
     @Test
