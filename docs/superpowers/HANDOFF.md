@@ -8,7 +8,7 @@
 
 ## 0. 一句话状态
 
-截至第 21 批（第 10–20 批汇总见[验收台账](acceptance/P9/20261224/batches-10-to-20-summary.md)），P0–P2 已完成（P1 限契约层），P3–P9 进行中，P10 尚未开始。
+截至第 22 批（第 10–20 批汇总见[验收台账](acceptance/P9/20261224/batches-10-to-20-summary.md)），P0–P2 已完成（P1 限契约层），P3–P9 进行中，P10 尚未开始。
 **迁移尚未全部验收，全局结论仍是未验收，不允许对外宣称“业务全部 Rust”或“Kotlin 仅 UI”。**
 
 | 批次 | 状态 | 一句话说明 |
@@ -16,13 +16,13 @@
 | P0 锁定比较对象与分母 | 已完成 | 基线快照、能力表、边界扫描器就位 |
 | P1 JNI 契约、取消与可观测性 | 已完成（契约层） | V2 帧、取消、遥测、禁止旧业务模式、幂等写 |
 | P2 插件独立更新 | 已完成 | 主机能力门槛 + 引擎声明强制执行 + 真机实测 |
-| P3 Rust 实际联网 | 进行中 | 匿名公开读（`PAGE`/`API`/`PROBE`）、匿名非签名 `IMAGE`/`MEDIA`（含 `Range` 与 `limit=0` 流式）、匿名无 Cookie `ISOLATED`、匿名外部公开 GET（DLsite、GitHub 词库、更新发现与 APK、超分模型与引擎）以及封面、图集原图、签名更新通道均接入共享原生 `PublicHttpTransport` / `ExternalPublicHttp`（含受控 TLS op `811` 回归验证）。`:core:media` `java_network` 已清零，全仓 `java_network` 降至 `20`。凭据、写入、签名源、WebView、Feedback POST、WebDAV、LAN 仍走 OkHttp。 |
-| P4 Rust 独占数据库与偏好 | 进行中 | 全部运行时读与 Flow 已迁至 Rust `NativeSqliteConnection`。op `566` 实现原生 schema bootstrap 与 v1→v20 升级，`raven.rustSqlite` 默认开启，平板日志记录 `Room never opened`。`RavenDiagnostics`、`PlayerSubtitleDocuments`、`CopyDirectNetwork`、`ExploreTastePreferences`、`SiteBootstrap`、`AlbumCountCache`、`LocalCommentLikes` 已迁至原子文件，`prefs_store` 从 `8` 降至 `1`，仅余 `SettingsDataStore` 旧数据一次性导入。`room_write` 余 131 条（167 − 36），Room 迁移对照与回退脚本待 P9 移除。 |
-| P5 五组站点逐能力收口 | 进行中 | 41 站 `base` 已完成 885/885，5 组站点均有 armed `raw_response_to_complete_result` 契约，`rust-rules`（op `262/264`）已端到端接通并通过 schema v3 双签校验及平板 arm64 真机实测。**39 个活跃站点实现中 `Jsoup.parse` 为 0 处**，全仓 `kotlin_preparse` 从 `65` 降至 `4`（仅余退役 `CosersloveSitePlugin`）。`update` 侧 CSV 回放待续。 |
+| P3 Rust 实际联网 | 进行中 | 匿名公开读（`PAGE`/`API`/`PROBE`）、匿名非签名 `IMAGE`/`MEDIA`（含 `Range` 与 `limit=0` 流式）、匿名无 Cookie `ISOLATED`、匿名外部公开 GET、封面/图集原图/签名更新通道以及外部 HTTPS 写与认证交换（`FeedbackClient` multipart POST、`NovelApiTtsSynthesizer` Bearer POST、`WebDavSyncHttp` Basic `PROPFIND`/`HEAD`/`GET`/`PUT`）均已接入共享原生 `PublicHttpTransport` / `ExternalPublicHttp`（`openV1` + `openExchangeV1`，受控 TLS op `811` 回归验证通过）。`:core:media` 与 `:feature:reader` `java_network` 清零，`:feature:settings` 非 WebView `java_network` 清零，全仓 `java_network` 降至 `17`。站点凭据、签名源、WebView、LAN 仍走 OkHttp。 |
+| P4 Rust 独占数据库与偏好 | 进行中 | 全部运行时读与 Flow 已迁至 Rust `NativeSqliteConnection`。op `566` 实现原生 schema bootstrap 与 v1→v20 升级，`raven.rustSqlite` 默认开启，平板日志记录 `Room never opened`。`RavenDiagnostics`、`PlayerSubtitleDocuments`、`CopyDirectNetwork`、`ExploreTastePreferences`、`SiteBootstrap`、`AlbumCountCache`、`LocalCommentLikes` 已迁至原子文件，`prefs_store` 从 `8` 降至 `1`，仅余 `SettingsDataStore` 旧数据一次性导入。`room_write` 余 131 条（156 − 25），Room 迁移对照与回退脚本待 P9 移除。 |
+| P5 五组站点逐能力收口 | 进行中 | 41 站 `base` 已完成 885/885，5 组站点均有 armed `raw_response_to_complete_result` 契约，`rust-rules`（op `262/264`）已端到端接通并通过 schema v3 双签校验及平板 arm64 真机实测。冻结站 `CosersloveSitePlugin` 4 处 `Jsoup.parse` 已迁至 Rust ops `265–267`，**全仓 21 模块 `kotlin_preparse` 从 `65` 清零至 `0`**。`update` 侧 CSV 回放待续。 |
 | P6 下载、文件与后台任务 | 进行中 | P6/P7 合计已落地 5 个计划命名契约测试。下载重试与唤醒调度策略（op `727`）已迁至 Rust，`service_retry` 降至 `4`（仅余 4 处 WorkManager 平台桥），下载状态机待收口。 |
-| P7 播放、阅读、投屏与媒体服务 | 进行中 | Unicode 字节范围（ops `708–710`）、16 MiB 播放队列去重（op `701`）与本地小说解析（ops `340–343`）已迁至 Rust，长生命周期服务状态机待收口。 |
-| P8 全仓剩余业务清零 | 进行中 | 非 Room 边界违规余 36 条。仍需处理 `java_network`、P6/P7 状态机与 Room 退场。 |
-| P9 普通构建切换与旧路径退出 | 进行中 | `raven.rustPlugins` / `raven.rustSqlite` 默认开启，零参数 Debug APK 的原生库仅有 `lib/arm64-v8a/libraven_parsers.so`。**5 组站点模块的 `kotlin_fallback` 均已清零**，全仓 `kotlin_fallback` 从 `160` 降至 `6`，总边界违规从 `418` 降至 `167`（累计消除 60.0%）。仍待彻底移除 Room，并在缺库时切换至 fail-closed。 |
+| P7 播放、阅读、投屏与媒体服务 | 进行中 | Unicode 字节范围（ops `708–710`）、16 MiB 播放队列去重（op `701`）与 16 MiB 本地小说解析（ops `340–343`，含 GB18030 原生路由）已迁至 Rust，长生命周期服务状态机待收口。 |
+| P8 全仓剩余业务清零 | 进行中 | 非 Room 边界违规余 25 条。仍需处理剩余 `java_network`、P6/P7 状态机与 Room 退场。 |
+| P9 普通构建切换与旧路径退出 | 进行中 | `raven.rustPlugins` / `raven.rustSqlite` 默认开启，零参数 Debug APK 的原生库仅有 `lib/arm64-v8a/libraven_parsers.so`。**5 组站点模块、`:core:database` 与 `:core:media` 的 `kotlin_fallback` 均已清零**，全仓 `kotlin_fallback` 从 `160` 降至 `2`（仅余 `NaturalSortComparator`），总边界违规从 `418` 降至 `156`（累计消除 62.7%）。仍待彻底移除 Room，并在缺库时切换至 fail-closed。 |
 | P10 独立验收与交付 | ❌ 未开始 | 四项结论全部「未验收」，严禁宣称迁移已验收或全部完成。 |
 
 ## 0.1 怎么向别人说明（三句话版）
@@ -31,7 +31,7 @@
 >
 > 我们在把 Raven 的业务从 Kotlin 迁到 Rust，方案和验收标准都在 `docs/superpowers/` 里。
 > **进度看 `docs/superpowers/HANDOFF.md`，证据看 `docs/superpowers/acceptance/`。**
-> P3–P9 仍在推进。第 20–21 批已清零活跃站点的 `Jsoup.parse`、五组站点模块的 `kotlin_fallback` 与 `:core:media` 的 `java_network`，P10 独立验收尚未开始。
+> P3–P9 仍在推进。第 20–22 批已清零全仓 `kotlin_preparse`、五组站点与 `:core:database`/`:core:media` 的 `kotlin_fallback` 并接入外部 HTTPS 写入/认证，P10 独立验收尚未开始。
 
 | 他要做什么 | 让他先看哪里 | 从哪开始动手 |
 |---|---|---|
@@ -292,6 +292,13 @@ adb devices                            # 看平板是否在线
   - P5 `rust-rules` Schema v3 双签校验与平板 arm64 真机契约验证（`SiteCatalogSyncerTest.kt` + `RustDeviceContractTest.kt`）：补齐真实 schema v3 签名清单经 op `262` 校验及非法跨主机规则拒收回归；在真机 `RustDeviceContractTest` 增补 `verifyRustRuleEngineOnDevice()`，于 arm64 硬件现场验证契约版本 2、op `262` 规则校验、op `264` FEED/DETAIL 解析与非法 CSS 选择器拒收。
   - 文档交接表刷新与验收台账（`HANDOFF.md` + `docs/superpowers/HANDOFF.md` + 新增 `docs/superpowers/acceptance/P9/20261224/batches-10-to-20-summary.md`）：同步顶层 P3–P9 状态表并归档第 10–20 批指标曲线与 P10 剩余缺口。
   - 实测：Rust `cargo fmt --check` / `cargo test --locked`（**`527/527`**）通过；边界扫描降至 **`167`**（`-3`，较基线 `418` 累计消除 **60.0%**，非 Room 仅余 **36** 条：`java_network=20`、`kotlin_fallback=6`、`kotlin_preparse=4`、`service_retry=4`、`prefs_store=1`、`native_load_fallback=1`）；`check-site-coverage.ps1 -Fixtures -Strict`（`Site operations=247 returned=5612 targetReturned=606`、`allMissing=174`、`Fixtures covered=19/19`）、红线与 `audit-stats.ps1 -Verify` 全通过；全 21 模块 JVM 单测（3,679 项 / 689 文件）、`:detekt`、15 模块 `nativeRegression`、`--configuration-cache` 复用全通过；零参数 `arm64-v8a` Debug APK 确认仅含 `lib/arm64-v8a/libraven_parsers.so`，平板 `25079RPDCC` 6 组核心 `androidTest`（含新增真机 `verifyRustRuleEngineOnDevice()`）**`OK (19 tests)`**（`26.52s`）。
+- 第二十二批 P3/P5/P9 四路并发实现**全仓 0 `kotlin_preparse`**、**外部 HTTPS 写入/认证接入 Rust** 与 **`:core:database`/`:core:media` `kotlin_fallback` 双清零**（仅本地 `main`，未推送）
+  - 16 MiB 大包白名单扩展（`rust/raven-parsers/src/lib.rs` + `RustParsers.kt`）：为 ops `342 / 343 / 512` 开放 16 MiB `largeText` / `largeRequest`。
+  - P3 外部 HTTPS 写与认证 API 接入 Rust（`network/https.rs` + `PublicHttpTransport.kt` + `ExternalPublicHttp.kt` + `NativeSiteExchangeTest.kt` + `NovelApiTtsSynthesizer.kt` + `FeedbackClient.kt` + `WebDavSyncHttp.kt` + `docs/DATA_MEDIA_SECURITY.md`）：保留 `openV1` 兼容并新增 `openExchangeV1`（支持 HTTPS `GET`/`HEAD`/`POST`/`PUT`/`PROPFIND`/`DELETE`、32 MiB 请求体、`Authorization`/`Content-Type`/`Depth`/`If-Match`、写请求禁重试、无 CookieJar）；3 个特性模块全部移除直接 `.newCall`（`:feature:reader` 0 `java_network`、`:feature:settings` 0 非 WebView `java_network`，全仓 `java_network` **`20 -> 17`**），受控 TLS 回归实证 POST/PROPFIND/PUT 走 `NativePublicBody` 并累加 op `811`（新增 Rust 单测）。
+  - P5 冻结站 `CosersloveSitePlugin` 4 处 `Jsoup.parse` 下沉 Rust（`gallery.rs` + 新增 `gallery/coserslove.rs` ops `265–267` + `CosersloveSitePlugin.kt` + `CosersloveParsers.kt`）：卡片列表、图集元数据与视频反链全量下沉 Rust fail-closed（新增 7 项 Rust 单测），**全仓 21 模块达成 0 `kotlin_preparse`**（`65 -> 0`，100% 消除）。
+  - P9 `:core:database` 清零 `kotlin_fallback`（`dictionary.rs` + `database/search_pages.rs` + `TagDictionaryRepository.kt` + `NativeLibrarySearch.kt` + `TagDictionaryBatchTest.kt`）：op `70` 加固简繁无冒号/命名空间裁剪并改动态 UTF-8 字节分批与孤立代理安全转义；op `512` 切 16 MiB `largeRequest` 与 fail-closed，移除 2 处回退。
+  - P9 `:core:media` 清零 `kotlin_fallback`（`books/local.rs` + `TxtNovelParser.kt` + `NovelHtmlTextExtractor.kt` + `NovelTextDecoding.kt` + `NovelImportParsersTest.kt`）：ops `342/343` 升级 16 MiB `largeText`，新增 `isNativeDecodableBytes` 精准路由 UTF-8/UTF-16（ops `340/341` fail-closed）与 GB18030（16 MiB 内全走 Rust ops `342/343`），移除 2 处回退，全仓 `kotlin_fallback` **`6 -> 2`**（较 160 消除 **98.8%**）。
+  - 实测：Rust 单测增至 **`541`（`--locked`） / `571 + 6`（`--all-features`）**（`+14`），`cargo fmt --check` 与 `cargo clippy --locked --all-targets --all-features -- -D warnings` 全零警告；边界扫描降至 **`156`**（`-11`，较基线 `418` 累计消除 **62.7%**，非 Room 仅余 **25** 条：`java_network=17`、`service_retry=4`、`kotlin_fallback=2`、`prefs_store=1`、`native_load_fallback=1`，`kotlin_preparse=0`）；`check-site-coverage.ps1 -Fixtures -Strict`（`Site operations=249 returned=5633 targetReturned=606`、`allMissing=174`、`Fixtures covered=19/19`）、红线（零警告）与 `audit-stats.ps1 -Verify` 全通过；全 21 模块 JVM 单测（3,679 项 / 689 文件）、`:detekt`、15 模块 `nativeRegression`、`--configuration-cache` 复用全通过；零参数 `arm64-v8a` Debug APK（含交叉编译 `aarch64-linux-android`）确认仅含 `lib/arm64-v8a/libraven_parsers.so`（本批验收时平板 `25079RPDCC` 无线 ADB 离线，`androidTest` 诚实标注未复跑）。
 
 ### P10　独立验收与交付（未开始）
 
@@ -342,7 +349,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 .\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
 ```
 
-当前基线数字：Rust `cargo test --locked` **527** 单测；`--all-features` **557** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3679** 处（689 个文件）、`androidTest` `@Test` **199** 处（73 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
+当前基线数字：Rust `cargo test --locked` **541** 单测；`--all-features` **571** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3679** 处（689 个文件）、`androidTest` `@Test` **199** 处（73 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
 
 ## 5. 未完成清单（建议接手顺序）
 
