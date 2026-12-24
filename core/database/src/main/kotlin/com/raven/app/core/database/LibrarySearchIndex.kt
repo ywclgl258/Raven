@@ -25,10 +25,6 @@ internal object LibrarySearchIndex {
         statements.forEach(db::execSQL)
     }
 
-    fun migrateFrom8(db: SupportSQLiteDatabase) = execute(db, Batch.FROM_8)
-    fun migrateFrom9(db: SupportSQLiteDatabase) = execute(db, Batch.FROM_9)
-    fun migrateFrom10(db: SupportSQLiteDatabase) = execute(db, Batch.FROM_10)
-    fun migrateFrom11(db: SupportSQLiteDatabase) = execute(db, Batch.FROM_11)
     fun installTriggers(db: SupportSQLiteDatabase) = execute(db, Batch.INSTALL)
     fun dropTriggers(db: SupportSQLiteDatabase) = execute(db, Batch.DROP)
     fun rebuildIndex(db: SupportSQLiteDatabase) = execute(db, Batch.REBUILD)

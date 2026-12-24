@@ -326,20 +326,17 @@ fn sql(op: i32, n: usize) -> Option<String> {
 
 pub(super) fn select(mut input: Reader<'_>, include_visibility: bool) -> Option<Vec<u8>> {
     let op = input.int()?;
-    let count = usize::try_from(input.int()?).ok()?;
+    let count = input.int()?;
     input.finish()?;
     let mut result = Vec::new();
-    let query = sql(op, count)?;
-    if include_visibility {
-        if !matches!(op, 508 | 509 | 565 | 566 | 615 | 621..=624) {
-            return None;
-        }
-        put_text(
+    let query = usize::try_from(count).ok().and_then(|n| sql(op, n));
+    match query {
+        Some(query) if !include_visibility => put_text(&mut result, &query),
+        Some(query) if matches!(op, 508 | 509 | 565 | 566 | 615 | 621..=624) => put_text(
             &mut result,
             &format!("{}{query}", super::HIDDEN_LIBRARY_CTE),
-        );
-    } else {
-        put_text(&mut result, &query);
+        ),
+        _ => put_text(&mut result, ""),
     }
     Some(result)
 }
@@ -347,6 +344,42 @@ pub(super) fn select(mut input: Reader<'_>, include_visibility: bool) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn select_frames_sql_or_an_explicit_empty_string_for_unsupported_shapes() {
+        let request = [502i32.to_be_bytes(), 0i32.to_be_bytes()].concat();
+        let frame = select(Reader(&request), false).unwrap();
+        let mut reader = Reader(&frame);
+        assert_eq!(
+            reader.text(),
+            Some("SELECT * FROM watch_progress ORDER BY updated_at DESC")
+        );
+        assert!(reader.finish().is_some());
+
+        for (op, count, visibility) in [
+            (502i32, 1i32, false),
+            (509, 1, true),
+            (502, 0, true),
+            (536, 1000, false),
+            (625, -1, false),
+            (-1, 0, false),
+        ] {
+            let packet = [op.to_be_bytes(), count.to_be_bytes()].concat();
+            assert_eq!(select(Reader(&packet), visibility), Some(vec![0; 4]));
+        }
+    }
+
+    #[test]
+    fn select_rejects_truncated_packets_and_trailing_bytes() {
+        for (op, visibility) in [(500i32, false), (508, true)] {
+            let mut packet = [op.to_be_bytes(), 2i32.to_be_bytes()].concat();
+            for end in 0..packet.len() {
+                assert!(select(Reader(&packet[..end]), visibility).is_none());
+            }
+            packet.push(0);
+            assert!(select(Reader(&packet), visibility).is_none());
+        }
+    }
 
     #[test]
     fn visibility_is_only_added_to_queries_that_use_the_hidden_set() {
@@ -360,15 +393,9 @@ mod tests {
             (622, 4),
             (623, 0),
             (624, 1),
-            (502, 0),
         ] {
             let request = [op.to_be_bytes(), n.to_be_bytes()].concat();
-            let result = select(Reader(&request), true);
-            if op == 502 {
-                assert!(result.is_none());
-                continue;
-            }
-            let frame = result.unwrap();
+            let frame = select(Reader(&request), true).unwrap();
             let mut reader = Reader(&frame);
             let sql = reader.text().unwrap();
             assert!(reader.finish().is_some());
@@ -395,10 +422,6 @@ mod tests {
             }
             assert!(valid, "no valid parameters for {op}");
             assert!(sql(op, 1000).is_none());
-            let mut request = i32::to_be_bytes(op).to_vec();
-            assert!(select(Reader(&request), false).is_none());
-            request.extend_from_slice(&(-1i32).to_be_bytes());
-            assert!(select(Reader(&request), false).is_none());
         }
     }
 }

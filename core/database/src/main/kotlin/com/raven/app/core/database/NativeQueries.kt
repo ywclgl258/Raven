@@ -45,6 +45,9 @@ import com.raven.app.core.database.entity.WatchProgressEntity
 import com.raven.app.core.model.FavoriteKind
 import kotlinx.coroutines.flow.Flow
 
+// Unsupported shapes are valid frames. A null decoder result would count as a rejection.
+private class NativeSql(val sql: String?)
+
 // Stable wire IDs. Rust sees only the operation and argument count, never the values.
 internal enum class Select(val operation: Int) {
     Watch(500),
@@ -186,6 +189,7 @@ internal enum class Select(val operation: Int) {
             int(count)
         }) {
             val sql = text()
+            if (sql.isEmpty()) return@request NativeSql(null)
             val prefix = when {
                 visibility -> "WITH hidden_members AS ("
                 this@Select == CleanupCandidates -> "WITH download_works AS ("
@@ -194,8 +198,8 @@ internal enum class Select(val operation: Int) {
             }
             require(sql.startsWith(prefix))
             require(sql.count { it == '?' } == count)
-            sql
-        }
+            NativeSql(sql)
+        }?.sql
     }
 }
 
