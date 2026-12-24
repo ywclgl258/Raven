@@ -144,6 +144,9 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
   - [P5 验收](docs/superpowers/acceptance/P5/20261224/eh-page-image-raw-html.md) `e6107ea9` 将 EH 单页图片 HTML 解析（op 307，`eh::page_image`）迁入 Rust，新增 2 条 armed 契约测试（至此 EH 五大公共 HTML 解析 `op 307/373/375/384/393` 全部直读原始 HTML）；`:sites:comic:nativeRegression` `ran=329 failed=0`，`op=307 cleanTests=10 returned=32 missing=0 rejected=0`，严格覆盖 `Site operations=241 returned=5317 targetReturned=569`、`Fixtures covered=19/19`。
   - [P8 验收](docs/superpowers/acceptance/P8/20261224/dlsite-detail-rust.md) `d3709c2c` 将 `:feature:player` 的 `DlsiteDetailParser` 迁入 Rust（op 726，`rust/raven-parsers/src/media/dlsite.rs`），把 `:feature:player` 接入 `native-tests.init.gradle` 并新增 3 条 armed 测试；`:feature:player:nativeRegression` `ran=15 failed=0`，`op=726 cleanTests=6 returned=6 missing=0 rejected=0`。
   - [P9 盘点与平板复验](docs/superpowers/acceptance/P9/20261224/build-matrix-and-boundary-audit.md)：`check-rust-boundary.ps1 -SelfTest` 通过（当前 416 条违规、16 条已登记平台桥）；默认 Debug 构建与全量 Rust Debug/androidTest 构建矩阵均通过；平板 `25079RPDCC`（API 37 `arm64-v8a`）覆盖安装含最新 `op 375/307/726` 的 `com.raven.app.debug` 后 18/18 全通过，`raven.log` 确认 `Cutover: Rust owns schema, reads and writes exclusively; Room never opened`。
+- 第五批 Codex 协作轮（仅本地 `main`，未推送）
+  - [P5 验收](docs/superpowers/acceptance/P5/20261224/javguru-redirect-rust.md) `61e7044c` 将 `JavGuruPlayback.redirectUrl`（HTML + `window.cfg` 重定向令牌解析）迁入 Rust `op 426`（`rust/raven-parsers/src/video/javguru.rs`），新增 4 项 Rust 单测与 1 项 armed 契约测试；`:sites:video:nativeRegression` `ran=249 skipped=0 ignored=0 failed=0`，`op=426 cleanTests=13 returned=63 missing=0 rejected=0`，严格覆盖 `Site operations=242 returned=5380 targetReturned=569`。
+  - [P9 验收](docs/superpowers/acceptance/P9/20261224/rust-startup-verifier.md) `863c2c8e` 新增启动期原生校验门禁 `RustCoreStartupVerifier` 并接入 `RavenApplication.onCreate()`（启用 `RUST_PLUGINS`/`RUST_SQLITE` 时缺库、ABI/符号链接失败或协议不匹配立即抛 `RustCoreStartupException`），新增 6 项单元测试；`:core:common:nativeRegression` `ran=82 failed=0`。平板 `25079RPDCC` 覆盖安装后 18/18 全通过，`raven.log` 实拍 `RustCoreStartup: Rust native contract version 2 verified` 与 `Cutover: Rust owns schema, reads and writes exclusively; Room never opened`。
 
 ---
 
@@ -164,7 +167,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 adb devices
 ```
 
-当前基线数字（用来对照你跑出来的结果）：Rust `--locked` **376** 项单测、`--all-features` **406** 项单测 + 6 项集成通过；JVM `@Test` **3,672** 处（685 个文件）、`androidTest` `@Test` **199** 处（72 个文件）；21 个模块、35 张 Room 表、39 个活跃站点、22 个领域仓储、版本 1.1.15 / versionCode 56。
+当前基线数字（用来对照你跑出来的结果）：Rust `--locked` **380** 项单测、`--all-features` **410** 项单测 + 6 项集成通过；JVM `@Test` **3,679** 处（687 个文件）、`androidTest` `@Test` **199** 处（72 个文件）；21 个模块、35 张 Room 表、39 个活跃站点、22 个领域仓储、版本 1.1.15 / versionCode 56。
 
 原生回归（需要先构建宿主原生库）：
 
