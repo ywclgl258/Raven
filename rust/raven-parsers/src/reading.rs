@@ -41,14 +41,17 @@ fn catalog(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let mut returned = HashSet::new();
     let mut order = Vec::new();
     let mut added = Vec::new();
+    let mut has_new_id = false;
     for (i, id) in incoming.into_iter().enumerate() {
-        if id.is_empty() {
-            return None;
-        }
         if returned.insert(id) {
-            order.push(id);
+            // Integrity ignores empty IDs, but a complete snapshot still
+            // appends their first occurrence in the original chapter order.
+            if !id.is_empty() {
+                order.push(id);
+            }
             if !seen.contains(id) {
                 added.push(i);
+                has_new_id |= !id.is_empty();
             }
         }
     }
@@ -61,9 +64,9 @@ fn catalog(mut r: Reader<'_>) -> Option<Vec<u8>> {
         3 // Empty
     } else if known.len() < 2 {
         0
-    } else if added.is_empty() && missing == 0 {
+    } else if !has_new_id && missing == 0 {
         i32::from(order != known) // 1 means the same IDs were reordered
-    } else if added.is_empty() || missing > 1 {
+    } else if !has_new_id || missing > 1 {
         2 // Truncated
     } else {
         0
@@ -436,6 +439,36 @@ mod tests {
         expected.extend(indices([1, 4]));
         assert_eq!(run(80, &req), Some(expected));
     }
+    #[test]
+    fn empty_ids_only_participate_in_complete_writes() {
+        for (incoming, status) in [
+            (&["", ""][..], 3),
+            (&["", "甲"], 2),
+            (&["乙", "", "甲"], 1),
+            (&["甲", "", "甲", "", "٣"], 0),
+        ] {
+            let mut req = Vec::new();
+            strings(&mut req, &["甲", "乙"]);
+            strings(&mut req, incoming);
+            let mut expected = Vec::new();
+            put_int(&mut expected, status);
+            if status == 0 {
+                expected.extend(indices([0, 1]));
+                expected.extend(indices([1, 4]));
+            }
+            assert_eq!(run(80, &req), Some(expected));
+        }
+    }
+
+    #[test]
+    fn distinct_and_history_accept_empty_batches_and_unicode_ids() {
+        assert_eq!(run(82, &[0; 4]), Some(indices([])));
+        assert_eq!(run(83, &[0; 4]), Some(Vec::new()));
+        let mut req = Vec::new();
+        strings(&mut req, &["", "章😀", "", "章😀", "章２"]);
+        assert_eq!(run(82, &req), Some(indices([0, 1, 4])));
+    }
+
     #[test]
     fn schedule_clamps_observations_and_preserves_absent_average() {
         const H: i64 = 3_600_000;

@@ -18,7 +18,7 @@ internal data class SeriesCatalogDelta(
 /** Call after re-reading the follow in the transaction. Never use the request's stale snapshot. */
 internal fun seriesCatalogDelta(stored: List<String>, chapters: List<MediaItem>): SeriesCatalogDelta {
     if (chapters.isEmpty()) return SeriesCatalogDelta(SeriesCatalogIntegrity.EMPTY, emptyList(), stored)
-    if (chapters.any { it.id.isEmpty() }) return localCatalogDelta(stored, chapters)
+    // Both snapshots share one 2 MiB packet. Splitting it would lose missing anchors.
     return RustParsers.request(80, {
         strings(stored)
         int(chapters.size)
@@ -54,6 +54,7 @@ private fun localCatalogDelta(stored: List<String>, chapters: List<MediaItem>): 
 
 internal fun uniqueChapterIds(ids: List<String>): List<String> {
     if (ids.size < 2) return ids
+    // The repository chunks SQL parameters only after global deduplication.
     return RustParsers.request(82, { strings(ids) }) {
         val positions = indices(ids.size)
         if (positions.size == ids.size) ids else positions.map(ids::get)
@@ -81,6 +82,7 @@ internal fun seriesSchedule(
  * timestamps and presence flags. Descriptive fields are resolved from the visible rows here. */
 internal fun List<ReadingProgress>.readingHistoryByWork(): List<ReadingProgress> {
     if (isEmpty()) return emptyList()
+    // The full visible history is unbounded. Per-page merges lose inherited metadata.
     val rows = this
     return RustParsers.request(83, {
         int(rows.size)

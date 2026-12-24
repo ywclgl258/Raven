@@ -17,6 +17,40 @@ object NaturalSortComparator : Comparator<String> {
 
     private fun tokens(value: String) = tokenRegex.findAll(value.lowercase()).map { it.value }.toList()
 
+    internal fun order(names: List<String>): IntArray {
+        RustParsers.naturalOrder(names)?.let { return it }
+        // The compact bridge excludes surrogates and non-ASCII digits. Supply
+        // the runtime's token boundaries because ART and JVM regexes differ.
+        if (names.size <= 65_536 && names.any(::needsPlatformTokens)) {
+            RustParsers.request(5, {
+                int(0x0000FFFF) // Empty original with an impossible lowercase length.
+                int(names.size)
+                names.forEach { raw ->
+                    text(raw)
+                    val parts = tokens(raw)
+                    int(parts.size)
+                    parts.forEach { part ->
+                        flag(part[0].isDigit())
+                        text(part)
+                    }
+                }
+            }) {
+                val seen = BooleanArray(names.size)
+                IntArray(names.size) {
+                    val index = int()
+                    require(index in names.indices && !seen[index])
+                    seen[index] = true
+                    index
+                }
+            }?.let { return it }
+        }
+        // An oversized or unencodable batch must still sort as a single list.
+        return kotlinOrder(names).toIntArray()
+    }
+
+    private fun needsPlatformTokens(name: String): Boolean =
+        name.length > Char.MAX_VALUE.code || name.any { it.isSurrogate() || (it > '9' && it.isDigit()) }
+
     internal fun kotlinOrder(names: List<String>): List<Int> {
         val keys = names.map(::tokens)
         return names.indices.sortedWith { a, b -> compareKeys(keys[a], keys[b], names[a], names[b]) }
@@ -49,6 +83,5 @@ fun <T> List<T>.sortedByNaturalName(name: (T) -> String): List<T> {
     if (size < 2) return toList()
     val items = if (this is RandomAccess) this else toList()
     val names = items.map(name)
-    val order = RustParsers.naturalOrder(names)
-    return order?.map(items::get) ?: NaturalSortComparator.kotlinOrder(names).map(items::get)
+    return NaturalSortComparator.order(names).map(items::get)
 }

@@ -26,7 +26,7 @@ internal sealed interface LanCastRange {
 internal fun parseLanCastRange(header: String?, totalLength: Long): LanCastRange {
     val value = header?.trim().orEmpty()
     if (value.isEmpty()) return LanCastRange.Full
-    return RustParsers.request(708, {
+    return checkNotNull(RustParsers.request(708, {
         text(value)
         long(totalLength)
     }) {
@@ -41,7 +41,7 @@ internal fun parseLanCastRange(header: String?, totalLength: Long): LanCastRange
             }
             else -> throw IllegalArgumentException("Invalid cast range")
         }
-    } ?: kotlinLanCastRange(value, totalLength)
+    }) { "Rust cast range (op 708) unavailable" }
 }
 
 internal fun kotlinLanCastRange(value: String, totalLength: Long): LanCastRange {
@@ -82,7 +82,7 @@ internal fun lanCastLengths(
     requested: Long,
     contentRange: String?,
     contentLength: String?,
-): LanCastLengths = RustParsers.request(709, {
+): LanCastLengths = checkNotNull(RustParsers.request(709, {
     long(known)
     long(opened)
     long(position)
@@ -97,24 +97,14 @@ internal fun lanCastLengths(
     require(opened < 0 || available in 0..opened)
     require(total < 0 || position >= 0 && available in 0..(total - position).coerceAtLeast(0))
     LanCastLengths(total, available)
-} ?: run {
-    val total = known.takeIf { it >= 0 }
-        ?: lanCastRangeTotal(contentRange)
-        ?: contentLength?.toLongOrNull()?.takeIf { it >= 0 && contentRange == null }
-        ?: opened.takeIf { it >= 0 && position == 0L && requested < 0 }
-        ?: LanCastByteSource.UNKNOWN_LENGTH
-    val remaining = if (total >= 0) (total - position).coerceAtLeast(0) else LanCastByteSource.UNKNOWN_LENGTH
-    val available = listOf(opened, remaining, requested).filter { it >= 0 }.minOrNull()
-        ?: LanCastByteSource.UNKNOWN_LENGTH
-    LanCastLengths(total, available)
-}
+}) { "Rust cast lengths (op 709) unavailable" }
 
 internal fun lanCastRangeTotal(contentRange: String?): Long? =
     contentRange?.substringAfterLast('/')?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
 
 /** Decide again after opening the source. Its actual length and MIME can differ from the request. */
 internal fun lanCastSegment(start: Long, total: Long, length: Long, contentType: String?): LanCastRange =
-    RustParsers.request(710, {
+    checkNotNull(RustParsers.request(710, {
         long(start)
         long(total)
         long(length)
@@ -130,12 +120,4 @@ internal fun lanCastSegment(start: Long, total: Long, length: Long, contentType:
             }
             else -> throw IllegalArgumentException("Invalid relay response")
         }
-    } ?: run {
-        val mime = contentType?.substringBefore(';')?.trim()
-        when {
-            length == 0L || (total >= 0 && start >= total) -> LanCastRange.Unsatisfiable
-            length < 0 || start > Long.MAX_VALUE - length || mime.equals(LanCastHlsPlaylist.MIME_HLS, true) ||
-                mime.equals("application/x-mpegURL", true) -> LanCastRange.Full
-            else -> LanCastRange.Partial(start, start + length - 1)
-        }
-    }
+    }) { "Rust cast segment (op 710) unavailable" }

@@ -8,8 +8,9 @@ internal data class PlaybackQueueRemoval(val items: List<MediaItem>, val current
 
 internal fun List<MediaItem>.uniqueQueueItems(): List<MediaItem> {
     if (size < 2) return toList()
-    // Deduplication precedes the queue limit. Composite keys can exceed the 2 MiB packet budget.
-    val entries = this
+    // The 50,000-item limit applies after deduplication. Even 38-byte keys
+    // plus their four-byte lengths already exceed the 2 MiB packet budget.
+    val entries = if (this is RandomAccess) this else toList()
     return RustParsers.request(701, {
         int(entries.size)
         entries.forEach { text(it.compositeKey) }

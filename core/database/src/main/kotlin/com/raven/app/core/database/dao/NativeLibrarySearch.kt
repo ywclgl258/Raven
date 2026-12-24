@@ -34,13 +34,18 @@ internal suspend fun nativeLibrarySearch(
 ): List<LibrarySearchRow>? {
     val fragment = query.trim().take(256)
     if (fragment.isEmpty() || limit <= 0) return emptyList()
-    val hidden = if (revealPrivate) emptyList() else hiddenSites
+    // Match LibraryFtsDao when the UTF-16 limit splits a pair. Only prefix
+    // tokenization needs a valid UTF-8 copy; bind the original for infix.
+    val terms = if (fragment.any { it.isSurrogate() }) fragment.encodeToByteArray().decodeToString() else fragment
+    val hidden = if (revealPrivate) emptyList() else hiddenSites.distinct()
+    // page_query reserves four SQLite bindings before prefix exclusions.
+    if (hidden.size > 995) return null
     val hits = ArrayList<LibrarySearchRow>()
     var page = Page(0, 0, Long.MAX_VALUE, null)
     var candidates = emptyList<LibrarySearchCandidate>()
     while (true) {
         page = RustParsers.request(512, {
-            text(fragment)
+            text(terms)
             int(limit)
             int(hidden.size)
             hidden.forEach { text(it) }
@@ -52,7 +57,7 @@ internal suspend fun nativeLibrarySearch(
             candidates.forEach { row ->
                 long(row.hit.rowId)
                 when {
-                    row.hit.source != "smart_shelves" -> int(0)
+                    hidden.isEmpty() || row.hit.source != "smart_shelves" -> int(0)
                     row.shelfFilter == null -> int(2)
                     else -> {
                         int(1)
@@ -80,14 +85,14 @@ internal suspend fun nativeLibrarySearch(
             require(pass > page.pass || (pass == page.pass && ceiling < page.ceiling))
             val args = buildList<Any> {
                 repeat(excluded) { add(hits[it].rowId) }
-                add(term)
+                add(if (pass == 2) fragment else term)
                 add(ceiling)
                 add(revealPrivate)
                 addAll(hidden)
                 add(size)
             }
             Page(pass, excluded, ceiling, SimpleSQLiteQuery(sql, args.toTypedArray()))
-        } ?: return null
+        } ?: return null // Oversized shelf filters require a fresh DAO search with the same policy.
         val next = page.query ?: return hits
         candidates = searchCandidates(next)
     }

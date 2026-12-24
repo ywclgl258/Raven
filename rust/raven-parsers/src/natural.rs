@@ -1,4 +1,4 @@
-use crate::put_int;
+use crate::{put_int, wire::Reader};
 use std::cmp::Ordering;
 
 // Big-endian UTF-16 code units preserve Android's String.compareTo order.
@@ -47,7 +47,66 @@ pub(super) fn compare(mut a: &[Unit], mut b: &[Unit]) -> Ordering {
     a.len().cmp(&b.len())
 }
 
+// An empty original cannot have a 65535-unit lowercase key in the legacy
+// format. This prefix selects host-tokenized keys for JVM/ART Unicode rules.
+const TOKENIZED: [u8; 4] = 65535_i32.to_be_bytes();
+
+fn token_order(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    let count = r.count()?;
+    if !(2..=65536).contains(&count) {
+        return None;
+    }
+    let mut rows = Vec::with_capacity(count);
+    for index in 0..count {
+        let original = r.text()?;
+        let mut tokens = Vec::new();
+        for _ in 0..r.count()? {
+            let numeric = match r.int()? {
+                0 => false,
+                1 => true,
+                _ => return None,
+            };
+            let raw = r.text()?;
+            if raw.is_empty() {
+                return None;
+            }
+            tokens.push((numeric, raw));
+        }
+        rows.push((tokens, original, index));
+    }
+    r.finish()?;
+    rows.sort_unstable_by(|a, b| {
+        for (&(nx, x), &(ny, y)) in a.0.iter().zip(&b.0) {
+            let order = if nx && ny {
+                let x = x.trim_start_matches('0');
+                let y = y.trim_start_matches('0');
+                x.encode_utf16()
+                    .count()
+                    .cmp(&y.encode_utf16().count())
+                    .then_with(|| x.encode_utf16().cmp(y.encode_utf16()))
+            } else {
+                x.encode_utf16().cmp(y.encode_utf16())
+            };
+            if order != Ordering::Equal {
+                return order;
+            }
+        }
+        a.0.len()
+            .cmp(&b.0.len())
+            .then_with(|| a.1.encode_utf16().cmp(b.1.encode_utf16()))
+            .then_with(|| a.2.cmp(&b.2))
+    });
+    let mut out = Vec::with_capacity(count * 4);
+    for (_, _, index) in rows {
+        put_int(&mut out, index as i32);
+    }
+    Some(out)
+}
+
 pub fn order(input: &[u8]) -> Option<Vec<u8>> {
+    if let Some(body) = input.strip_prefix(&TOKENIZED) {
+        return token_order(Reader(body));
+    }
     let (mut units, tail) = input.as_chunks::<2>();
     if !tail.is_empty() {
         return None;
@@ -76,6 +135,32 @@ pub fn order(input: &[u8]) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn platform_tokens_preserve_unicode_boundaries_and_utf16_ties() {
+        let mut data = TOKENIZED.to_vec();
+        put_int(&mut data, 5);
+        for (prefix, digits) in [
+            ("😀", "１０"),
+            ("😀", "２"),
+            ("\u{e000}", "1"),
+            ("😀", "２"),
+            ("😀", "02"),
+        ] {
+            crate::put_text(&mut data, &format!("{prefix}{digits}"));
+            put_int(&mut data, 2);
+            put_int(&mut data, 0);
+            crate::put_text(&mut data, prefix);
+            put_int(&mut data, 1);
+            crate::put_text(&mut data, digits);
+        }
+        assert_eq!(
+            order(&data),
+            Some([4_i32, 1, 3, 0, 2].map(i32::to_be_bytes).concat())
+        );
+        data.pop();
+        assert!(order(&data).is_none());
+    }
 
     #[test]
     fn numeric_runs_keep_original_case_and_stable_ties() {
