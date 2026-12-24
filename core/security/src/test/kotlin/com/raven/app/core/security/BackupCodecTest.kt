@@ -134,9 +134,16 @@ class BackupCodecTest {
         val json = Json.encodeToString(RavenBackupPayload.serializer(), payload)
         val wire = codec.encryptWireBytes(BackupCodec.RAVEN_MAGIC_BYTES, json.toByteArray(), oldPassword)
 
+        assertArrayEquals("RVNBK01\u0000".toByteArray(), wire.copyOf(BackupCodec.MAGIC_BYTES))
+        assertThrows(BackupCodecException::class.java) { codec.decode(wire, password) }
         val decoded = codec.decode(wire, oldPassword)
         assertEquals(BackupFormat.RAVEN_V1, decoded.format)
         assertEquals(payload, decoded.payload)
+
+        val upgraded = codec.decode(codec.encode(decoded.payload, password), password)
+        assertEquals(BackupFormat.RAVEN_V2, upgraded.format)
+        assertEquals(payload, upgraded.payload)
+        assertEquals(decoded.summary, upgraded.summary)
     }
 
     @Test
@@ -155,7 +162,15 @@ class BackupCodecTest {
             codec.decode(wire, "wrong-password-123".toCharArray())
         }
 
-        // Tampered ciphertext / GCM auth tag
+        val bodyFlip = wire.copyOf().also {
+            it[BackupCodec.HEADER_BYTES] = (it[BackupCodec.HEADER_BYTES].toInt() xor 1).toByte()
+        }
+        assertThrows(BackupCodecException::class.java) { codec.decode(bodyFlip, password) }
+        val truncated = wire.copyOf(wire.size - BackupCodec.GCM_TAG_BYTES - 1)
+        assertEquals(BackupFormat.RAVEN_V2, codec.detectFormat(truncated))
+        assertThrows(BackupCodecException::class.java) { codec.decode(truncated, password) }
+
+        // Tampered GCM auth tag
         val tagFlip = wire.copyOf().also { it[it.lastIndex] = (it.last().toInt() xor 0x01).toByte() }
         assertThrows(BackupCodecException::class.java) {
             codec.decode(tagFlip, password)
@@ -168,6 +183,9 @@ class BackupCodecTest {
         }
 
         // Short & unrecognized magic
+        val invalidMagic = wire.copyOf().also { it[BackupCodec.MAGIC_BYTES - 1] = 1 }
+        assertNull(codec.detectFormat(invalidMagic))
+        assertThrows(BackupCodecException::class.java) { codec.decode(invalidMagic, password) }
         assertNull(codec.detectFormat(ByteArray(4)))
         assertThrows(BackupCodecException::class.java) { codec.decode(ByteArray(12), password) }
         assertThrows(BackupCodecException::class.java) { codec.decode(ByteArray(80), password) }

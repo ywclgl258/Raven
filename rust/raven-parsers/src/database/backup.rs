@@ -187,6 +187,55 @@ mod tests {
     use super::*;
     use crate::put_text;
 
+    fn frame(words: &[i32]) -> Vec<u8> {
+        words.iter().flat_map(|word| word.to_be_bytes()).collect()
+    }
+
+    fn reject_partial_frames(operation: i32, request: &[u8]) {
+        for end in 0..request.len() {
+            assert_eq!(
+                crate::database::run(operation, &request[..end]),
+                None,
+                "cut at {end}"
+            );
+        }
+        let mut trailing = request.to_vec();
+        trailing.push(0);
+        assert_eq!(crate::database::run(operation, &trailing), None);
+    }
+
+    #[test]
+    fn invalid_counts_tokens_and_inbox_flags_reject_the_entire_frame() {
+        for count in [-1, i32::MAX] {
+            assert!(removed_favorites(Reader(&frame(&[0, count]))).is_none());
+            assert!(favorite_delta(Reader(&frame(&[0, count]))).is_none());
+            assert!(locked_export(Reader(&frame(&[4, 0, 0, 0, 0, 0, count]))).is_none());
+        }
+        assert!(favorite_delta(Reader(&frame(&[0, 1, 1, -1]))).is_none());
+        for [allowed, source, visible] in [[-1, 2, 1], [1, 3, 1], [0, 2, 2]] {
+            let bytes = frame(&[4, 0, 0, 0, 0, 0, 1, allowed, source, visible]);
+            assert!(locked_export(Reader(&bytes)).is_none());
+        }
+    }
+
+    #[test]
+    fn repeated_merge_preserves_unchanged_rows_and_replays_the_last_edit() {
+        let merged = [5, 1, 11, 2, 21, 2, 21, 2, 22, 3, 30];
+        let first = frame(&[&[2, 1, 11, 2, 20][..], &merged].concat());
+        reject_partial_frames(509, &first);
+        let expected = [indices([]), indices([1, 3]), indices([4])].concat();
+        assert_eq!(favorite_delta(Reader(&first)), Some(expected));
+
+        // Replaying the conflicting history still ends at 22. No existing
+        // key is deleted, so its local folder memberships survive both passes.
+        let committed = [3, 1, 11, 2, 22, 3, 30];
+        let replay = frame(&[&committed[..], &merged].concat());
+        let edits = [indices([]), indices([1, 3]), indices([])].concat();
+        assert_eq!(favorite_delta(Reader(&replay)), Some(edits));
+        let stable = frame(&[committed, committed].concat());
+        assert_eq!(favorite_delta(Reader(&stable)), Some(vec![0; 12]));
+    }
+
     #[test]
     fn favorite_delta_handles_edits_back_to_original_and_repeated_inserts() {
         let input = [
@@ -224,12 +273,9 @@ mod tests {
         .flat_map(i32::to_be_bytes)
         .collect();
         assert_eq!(crate::database::run(508, &bytes), Some(expected));
-        assert!(locked_export(Reader(&bytes[..bytes.len() - 1])).is_none());
+        reject_partial_frames(508, &bytes);
         let mut corrupt = bytes;
         corrupt[7 * 4..8 * 4].copy_from_slice(&2i32.to_be_bytes());
-        assert!(locked_export(Reader(&corrupt)).is_none());
-        corrupt[7 * 4..8 * 4].copy_from_slice(&1i32.to_be_bytes());
-        corrupt.push(0);
         assert!(locked_export(Reader(&corrupt)).is_none());
     }
 
@@ -255,8 +301,8 @@ mod tests {
             removed_favorites(Reader(&request)),
             Some(indices([0, 2, 3]))
         );
-        assert!(removed_favorites(Reader(&request[..request.len() - 1])).is_none());
-        request.push(0);
+        reject_partial_frames(506, &request);
+        request[8] = 0xff; // invalid UTF-8 in the first retained key
         assert!(removed_favorites(Reader(&request)).is_none());
         assert_eq!(removed_favorites(Reader(&[0; 8])), Some(indices([])));
     }

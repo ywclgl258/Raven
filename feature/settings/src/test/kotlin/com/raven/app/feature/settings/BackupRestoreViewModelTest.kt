@@ -1,6 +1,9 @@
 package com.raven.app.feature.settings
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import app.cash.turbine.test
+import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.entity.FavoriteEntity
 import com.raven.app.core.database.entity.WatchProgressEntity
 import com.raven.app.core.model.FavoriteKind
@@ -20,6 +23,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BackupRestoreViewModelTest {
@@ -27,8 +31,9 @@ class BackupRestoreViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
-    private fun createEnv(): Triple<BackupRestoreViewModel, FakeDatabaseBundle, InMemoryBackupSafBridge> {
-        val db = FakeDatabaseBundle()
+    private fun createEnv(
+        db: FakeDatabaseBundle = FakeDatabaseBundle(),
+    ): Triple<BackupRestoreViewModel, FakeDatabaseBundle, InMemoryBackupSafBridge> {
         val registry = createTestSiteRegistry()
         val validator = BackupValidator(registry)
         val codec = BackupCodec(validator = validator, siteRegistry = registry)
@@ -106,13 +111,32 @@ class BackupRestoreViewModelTest {
             val encryptedBytes = saf.files[exportUri]!!
             assertArrayEquals(BackupCodec.RAVEN_V2_MAGIC_BYTES, encryptedBytes.copyOfRange(0, BackupCodec.MAGIC_BYTES))
 
-            // Wipe local DB and re-import via SAF
+            // Keep a local-only favorite and a different setting to detect premature writes.
+            val local = db.favoriteDao.getAll().single().copy(targetId = "local", title = "Local only")
             db.favoriteDao.deleteAll()
+            db.favoriteDao.upsert(local)
             db.watchProgressDao.deleteAll()
+            db.preferencesRepository.sites.setStartupDefaultSiteId(SiteId.R34V)
+            val before = db.backupDataRepository.exportPayload()
             saf.releasedGrants.clear()
+
+            val damagedUri = "content://saf/truncated.rvnbk"
+            saf.files[damagedUri] = encryptedBytes.copyOf(encryptedBytes.size - 1)
+            vm.selectImportDocument(damagedUri)
+            advanceUntilIdle()
+            vm.updateImportPassword(pass)
+            vm.decryptAndPreviewImport()
+            advanceUntilIdle()
+            val damaged = expectMostRecentItem()
+            assertNotNull(damaged.importError)
+            assertNull(damaged.importPreview)
+            vm.confirmAndRestoreImport()
+            advanceUntilIdle()
+            assertEquals(before, db.backupDataRepository.exportPayload())
 
             vm.selectImportDocument(exportUri)
             advanceUntilIdle()
+            assertTrue(damagedUri in saf.releasedGrants)
             val selected = expectMostRecentItem()
             assertTrue(selected.hasSelectedImportFile)
             assertEquals(BackupFormat.RAVEN_V2, selected.detectedImportFormat)
@@ -123,6 +147,12 @@ class BackupRestoreViewModelTest {
             val wrongPwdState = expectMostRecentItem()
             assertNotNull(wrongPwdState.importError)
             assertNull(wrongPwdState.importPreview)
+            assertTrue(wrongPwdState.hasSelectedImportFile)
+            assertFalse(exportUri in saf.releasedGrants)
+            vm.confirmAndRestoreImport()
+            advanceUntilIdle()
+            assertEquals(before, db.backupDataRepository.exportPayload())
+            assertNull(db.backupRestoreJournalDao.get())
 
             // Correct password produces BackupSummary preview
             vm.updateImportPassword(pass)
@@ -141,18 +171,40 @@ class BackupRestoreViewModelTest {
             val restoredState = expectMostRecentItem()
             val restored = restoredState.restoreCompleted
             assertNotNull(restored)
-            assertEquals(1, restored!!.mergedSummary.favoritesCount)
-            assertEquals(1, db.favoriteDao.getAll().size)
+            assertEquals(2, restored!!.mergedSummary.favoritesCount)
+            assertEquals(2, db.favoriteDao.getAll().size)
+            assertTrue(local in db.favoriteDao.getAll())
             assertEquals(1, db.watchProgressDao.getAll().size)
             assertEquals(SiteId.NHENTAI, db.preferencesRepository.currentSettings().startupDefaultSiteId)
             assertTrue(exportUri in saf.releasedGrants)
+            val once = db.backupDataRepository.exportPayload()
+            vm.selectImportDocument(exportUri)
+            advanceUntilIdle()
+            vm.updateImportPassword(pass)
+            vm.decryptAndPreviewImport()
+            advanceUntilIdle()
+            assertNotNull(vm.uiState.value.importPreview)
+            vm.confirmAndRestoreImport()
+            advanceUntilIdle()
+            assertNotNull(expectMostRecentItem().restoreCompleted)
+            assertEquals(once, db.backupDataRepository.exportPayload())
+            assertEquals(2, saf.releasedGrants.count { it == exportUri })
             cancelAndIgnoreRemainingEvents()
         }
     }
 
     @Test
     fun `legacy R34VBK01 import renders structured preview with retired-site warnings and merges losslessly`() = runTest {
-        val (vm, db, saf) = createEnv()
+        val preferences = InMemoryPreferencesDataStore()
+        val interrupted = object : DataStore<Preferences> by preferences {
+            var failWrite = false
+
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+                if (failWrite) throw IOException("Settings write interrupted")
+                return preferences.updateData(transform)
+            }
+        }
+        val (vm, db, saf) = createEnv(FakeDatabaseBundle(SettingsDataStore(interrupted)))
         val localHash = "a".repeat(64)
         val legacyJson = """
             {
@@ -234,6 +286,36 @@ class BackupRestoreViewModelTest {
             assertTrue(preview.warnings.any { it.contains("R34VBK01") })
             assertTrue(preview.warnings.any { it.contains("kbj") })
 
+            val priorSettings = db.settingsDataStore.currentSettings()
+            interrupted.failWrite = true
+            vm.confirmAndRestoreImport()
+            advanceUntilIdle()
+            val failed = expectMostRecentItem()
+            assertNotNull(failed.importError)
+            assertFalse(failed.isRestoring)
+            assertFalse(failed.hasSelectedImportFile)
+            assertNull(failed.restoreCompleted)
+            assertNull(failed.importPreview)
+            assertTrue(legacyUri in saf.releasedGrants)
+            assertNotNull(db.backupRestoreJournalDao.get())
+            assertEquals(priorSettings, db.settingsDataStore.currentSettings())
+            val committed = db.favoriteDao.getAll()
+            assertEquals(2, committed.size)
+
+            interrupted.failWrite = false
+            assertTrue(db.backupDataRepository.recoverPendingSettings())
+            assertFalse(db.backupDataRepository.recoverPendingSettings())
+            assertNull(db.backupRestoreJournalDao.get())
+            assertEquals(committed, db.favoriteDao.getAll())
+            assertEquals("1080p", db.settingsDataStore.currentSettings().preferredQuality)
+            assertEquals(1.5f, db.settingsDataStore.currentSettings().defaultPlaybackSpeed, 0.001f)
+
+            saf.releasedGrants.clear()
+            vm.selectImportDocument(legacyUri)
+            advanceUntilIdle()
+            vm.updateImportPassword(legacyPass)
+            vm.decryptAndPreviewImport()
+            advanceUntilIdle()
             vm.confirmAndRestoreImport()
             advanceUntilIdle()
 

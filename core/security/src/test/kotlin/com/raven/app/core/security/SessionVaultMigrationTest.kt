@@ -30,12 +30,21 @@ class SessionVaultMigrationTest {
         assertEquals("current", vault.getCookies(alias)["sid"])
         val oldEpoch = vault.authEpoch(alias)
         vault.clearSite(alias)
+        assertFalse(vault.hasSession(canonical))
+        assertNull(storage.getString(VaultKeys.storageKey(canonical)))
+        assertNull(storage.getString(VaultKeys.storageKey(alias)))
+        vault.clearSite(canonical)
         assertNull(storage.getString(VaultKeys.storageKey(canonical)))
         assertNull(storage.getString(VaultKeys.storageKey(alias)))
         assertFalse(SessionVault(cipher, storage).hasSession(canonical))
 
         vault.saveCookies(canonical, mapOf("sid" to "fresh"))
-        assertFalse(vault.storeSessionSnapshotIfEpoch(alias, oldEpoch, mapOf("sid" to "stale"), emptyMap()))
+        val freshEpoch = vault.authEpoch(canonical)
+        val freshRecord = storage.getString(VaultKeys.storageKey(canonical))
+        assertFalse(vault.storeSessionSnapshotIfEpoch(alias, oldEpoch, mapOf("sid" to "stale"), mapOf("token" to "old")))
+        assertEquals(freshEpoch, vault.authEpoch(alias))
+        assertEquals(freshRecord, storage.getString(VaultKeys.storageKey(canonical)))
+        assertNull(vault.getSecret(canonical, "token"))
         val reopened = SessionVault(cipher, storage)
         assertEquals("fresh", reopened.getCookies(alias)["sid"])
         assertEquals("unrelated", reopened.getCookies(SiteId.IWARA)["sid"])
@@ -44,7 +53,25 @@ class SessionVaultMigrationTest {
     @Test
     fun recordSealedForDifferentOwnerIsRejectedEvenWhenAliasHoldsAValidRecord() {
         putRecord(alias, "old")
+        putRecord(SiteId.IWARA, "independent")
+        val siblingKey = VaultKeys.storageKey(SiteId.IWARA)
+        val sibling = storage.getString(siblingKey)
         putRecord(canonical, "wrong-owner", sealedFor = alias)
         assertThrows(SessionVaultException::class.java) { vault.getCookies(canonical) }
+
+        val key = VaultKeys.storageKey(canonical)
+        val aad = VaultKeys.aadFor(canonical)
+        val json = """{"cookies":{"sid":"current"}}"""
+        val incompleteJson = vault.seal(json.dropLast(1), aad)
+        val truncatedCiphertext = vault.seal(json, aad).dropLast(4)
+        for (broken in listOf(incompleteJson, truncatedCiphertext)) {
+            storage.putString(key, broken)
+            val reopened = SessionVault(cipher, storage)
+            assertThrows(SessionVaultException::class.java) { reopened.getCookies(canonical) }
+            assertThrows(SessionVaultException::class.java) { reopened.getCookies(alias) }
+            assertEquals(broken, storage.getString(key))
+            assertEquals(sibling, storage.getString(siblingKey))
+            assertEquals("independent", reopened.getCookies(SiteId.IWARA)["sid"])
+        }
     }
 }
