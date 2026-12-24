@@ -11,14 +11,16 @@ import com.google.common.util.concurrent.MoreExecutors
 import com.google.common.util.concurrent.SettableFuture
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.common.ResponseLimitExceeded
 import com.raven.app.core.common.ResponseStreams
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.network.awaitResponse
+import com.raven.app.core.network.executePublicCall
+import com.raven.app.core.network.forPublicImageRead
 import com.raven.app.core.sitespi.SiteRegistry
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -119,21 +121,29 @@ class RavenMediaBitmapLoader(
     private suspend fun fetchRemoteArtworkBytes(url: String, host: String): ByteArray {
         val registry = tryMediaOperation(LOG_TAG, "Could not resolve artwork site registry", siteRegistryProvider)
         val request = buildArtworkHttpRequest(url = url, host = host, siteRegistry = registry)
-        val call = imageClient.newCall(request)
-        call.timeout().timeout(timeoutMs.coerceAtLeast(MIN_ARTWORK_TIMEOUT_MS), TimeUnit.MILLISECONDS)
-        return call.awaitResponse().use { response ->
-            if (!response.isSuccessful) throw IOException("Artwork HTTP ${response.code}")
-            val body = response.body
-            val declaredLength = body.contentLength()
-            if (declaredLength > maxEncodedBytes.toLong()) {
-                throw IOException("Artwork response exceeds max size ($declaredLength > $maxEncodedBytes)")
+            .forPublicImageRead(maxEncodedBytes)
+        return executePublicCall(imageClient, request, timeoutMs.coerceAtLeast(MIN_ARTWORK_TIMEOUT_MS)) { call ->
+            val opened = try {
+                call.awaitResponse()
+            } catch (error: ResponseLimitExceeded) {
+                throw IOException(payloadLimitMessage, error)
             }
-            body.byteStream().use(::readBoundedInputStream)
+            opened.use { response ->
+                if (!response.isSuccessful) throw IOException("Artwork HTTP ${response.code}")
+                val body = response.body
+                val declaredLength = body.contentLength()
+                if (declaredLength > maxEncodedBytes.toLong()) {
+                    throw IOException("Artwork response exceeds max size ($declaredLength > $maxEncodedBytes)")
+                }
+                body.byteStream().use(::readBoundedInputStream)
+            }
         }
     }
 
+    private val payloadLimitMessage get() = "Artwork payload exceeds max size ($maxEncodedBytes bytes)"
+
     private fun readBoundedInputStream(stream: InputStream): ByteArray =
-        ResponseStreams.readBounded(stream, maxEncodedBytes, "Artwork payload exceeds max size ($maxEncodedBytes bytes)") {}
+        ResponseStreams.readBounded(stream, maxEncodedBytes, payloadLimitMessage) {}
 
     companion object {
         private const val LOG_TAG = "MediaArtwork"

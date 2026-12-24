@@ -81,7 +81,7 @@ internal class PublicHttpTransport(
             limit = external.limit
             allowRange = external.allowRange
             allowRetry = true
-            followRedirects = chain.followRedirects && !noImageRedirects
+            followRedirects = external.followRedirects && chain.followRedirects && !noImageRedirects
             timeoutNanos = call.timeout().timeoutNanos()
         } else {
             val native = request.tag(NativePublicRead::class.java) ?: return chain.proceed(request)
@@ -94,7 +94,8 @@ internal class PublicHttpTransport(
             limit = native.limit
             allowRange = policy.kind.allowsNativeRange
             allowRetry = policy.allowRetry
-            timeoutNanos = (policy.timeoutMs ?: 0L).coerceIn(0L, Int.MAX_VALUE.toLong()) * 1_000_000L
+            timeoutNanos = call.timeout().timeoutNanos().takeIf { it > 0L }
+                ?: ((policy.timeoutMs ?: 0L).coerceIn(0L, Int.MAX_VALUE.toLong()) * 1_000_000L)
         }
         if (!RustParsers.available || base.proxy != null ||
             base.proxySelector !is SystemProxySelector || base.dns !is Ipv4FirstDns

@@ -239,14 +239,16 @@ Rust 原生 HTTPS 承接在线站点匿名、无凭据、不可缓存的 `PAGE` 
 | 跳转后的后续跳 | 同上 | Rust 逐跳重新判定系统代理与 DNS | 已迁 |
 | 站点网络诊断探测（kind=PROBE） | `apiClient` / `probeClient` | Rust 流式读（带站点身份且匿名时，`NetworkDiagnostics.diagnose` 走 `SiteHttpClient`） | 已迁 |
 | 站点预热探测（favicon HEAD） | `probeClient` | OkHttp（`SiteConnectionWarmer` 直接构造请求，不带站点标记，不进入原生读） | 未迁 |
-| 封面与图库图片（Coil、`GalleryImageFetcher`） | `imageClient` | Rust 流式读（匿名非签名源、`!originalLocation` 时经 `NativePublicRead`；`NoImageRedirects` 在 `PublicHttpTransport` 内同效拦截 3xx；需整图解混淆/解密时由 `SiteImageTransportUnwrapInterceptor` 消费） | 已迁（匿名公开） |
+| 通知与锁屏封面（`RavenMediaBitmapLoader`） | `imageClient` | `ExternalPublicHttp.kt` 按站点归属为在线站点添加 `NativePublicRead`，为无站点标记的封面添加 `NativeExternalRead`。`PublicHttpTransport` 沿用封面大小上限和单次调用超时预算，跳转不重置预算 | 已迁（匿名公开） |
+| 封面与图库图片（Coil、`GalleryImageFetcher`） | `imageClient` | 图库通过 `ExternalPublicHttp.kt` 的 `executePublicCall` 保留可取消的响应读取。在线站点普通图和隔离原图地址均可经 `NativePublicRead` 读取，原图禁用 Cookie，`NoImageRedirects` 在 Rust 和 OkHttp 路径均拒绝额外跳转。整图解混淆或解密仍由 `SiteImageTransportUnwrapInterceptor` 处理 | 已迁（匿名公开） |
 | 视频与音频播放（Media3） | `mediaClient` | Rust 流式读（匿名非签名源、非投屏时经 `NativePublicRead(0)`；无编码时保留 `Content-Length` 以支持 206 `Range` 拖动；`MediaRedirectCache` 通过 `recordRedirect` 记录跨域 CDN 跳转） | 已迁（匿名公开） |
 | 媒体与音频离线下载（`VideoDownloadEngine`、`AudioFileDownloadSource`） | `mediaClient` / `externalDownloadClient` | 站点媒体流经 Rust `NativePublicRead(0)` 边读边落盘（`.part` → 原子发布，失败/取消即删）；外部大文件下载仍走 OkHttp | 部分已迁 |
 | 局域网投屏中继 | `lanClient`、`MediaTransportDataSourceFactory.lanCastClient` | OkHttp（投屏中继不挂 `NativePublicRead`） | 未迁 |
 | DLsite 详情（`DlsiteDetailClient`）、社区词库（`TagDictionarySyncer.kt` 中的 `EhTagTranslationSyncer`） | `externalApiClient` | Rust HTTPS，保留词库条件请求与 gzip 读取上限 | 已迁（匿名公开） |
 | 应用更新清单与 APK（`UpdateReleaseDiscovery`、`UpdateApkFiles`） | `externalApiClient` / `externalDownloadClient` | Rust HTTPS，APK 全量流式下载，保留大小、摘要和签名校验 | 已迁（匿名公开） |
 | 超分模型与引擎（`UpscaleModelManager`、`UpscaleEngineInstaller`） | `imageClient` | Rust HTTPS，流式下载并校验 SHA-256 | 已迁（匿名公开） |
-| 站点基础包等签名通道、WebDAV 备份、反馈 POST 与镜像清单同步 | `externalApiClient` / `externalDownloadClient` | OkHttp | 未迁 |
+| 站点目录与基础包签名更新通道（`SignedChannel`） | 隔离的外部客户端 | `executeExternalPublicGet` 允许匿名 HTTPS 经 `PublicHttpTransport` 读取，禁用 Cookie、认证器与自动跳转。保留同源检查和 ETag。原生层使用 `limit=0`，由通道探读上限外一个字节并按原规则拒绝超限响应 | 已迁（匿名公开） |
+| WebDAV 备份、反馈 POST 与镜像清单同步 | `externalApiClient` / `externalDownloadClient` | OkHttp | 未迁 |
 | 站点挑战回退 | `ChallengeFallbackHttpClient`（包装 `HttpClientAdapter`） | 随被代理的请求种类 | 未迁 |
 | 第三方 TTS 合成 | `apiClient` | OkHttp（请求不带站点标记，不进入原生读；但用的是站点 `apiClient` 而非 `externalApiClient`，迁移时须改判） | 未迁 |
 | 登录与浏览器验证页面 | 系统 WebView | WebView 自带网络栈 | 按计划单列，不纳入迁移 |

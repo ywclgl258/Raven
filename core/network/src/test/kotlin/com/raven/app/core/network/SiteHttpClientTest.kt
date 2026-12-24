@@ -13,6 +13,7 @@ import com.raven.app.core.security.SessionVault
 import com.raven.app.core.security.SoftwareAesGcmVaultCipher
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
+import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
@@ -212,7 +213,7 @@ class SiteHttpClientTest {
     )
 
     @Test
-    fun `external clients follow redirects without reading or writing site credentials`() {
+    fun `external clients follow redirects without reading or writing site credentials`() = runBlocking {
         val stack = buildTestStack()
         val cookies = mapOf("session" to "before")
         stack.vault.replaceCookies(SiteId.IWARA, cookies)
@@ -232,6 +233,35 @@ class SiteHttpClientTest {
                 }
                 assertEquals(cookies, stack.vault.getCookies(SiteId.IWARA))
             }
+        }
+        ControlledTls.server().use { server ->
+            server.start()
+            val probe = exchangeProbe(InMemorySiteSessionStore(), followRedirects = true)
+            val request = Request.Builder().url(ControlledTls.url(server.port, "/latest")).build()
+            val target = "https://${ControlledTls.NEXT_HOST}:${server.port}/package"
+            repeat(2) {
+                server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", target)
+                    .setHeader("Set-Cookie", "session=changed; Domain=exchange.example; Path=/"))
+            }
+            server.enqueue(MockResponse().setBody("package"))
+            executeExternalPublicGet(probe.client, request, followRedirects = false, timeoutMs = 5_000L) {
+                assertEquals(302, it.code)
+                assertEquals(target, it.header("Location"))
+                assertFalse(requireNotNull(it.request.tag(NativeExternalRead::class.java)).followRedirects)
+            }
+            assertEquals(1, server.requestCount)
+            executeExternalPublicGet(probe.client, request, followRedirects = true) {
+                assertEquals(target, it.request.url.toString())
+                assertEquals("package", it.body.string())
+            }
+            for (path in listOf("/latest", "/latest", "/package")) {
+                val sent = requireNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+                assertEquals(path, sent.path)
+                assertNull(sent.getHeader("Cookie"))
+                assertNull(sent.getHeader("Authorization"))
+            }
+            val expected = if (RustParsers.available) emptyList() else listOf("GET /latest", "GET /latest", "GET /package")
+            assertEquals(expected, probe.oldClientHops)
         }
     }
 

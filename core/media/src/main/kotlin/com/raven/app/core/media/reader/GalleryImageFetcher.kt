@@ -6,11 +6,12 @@ import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.HostPacer
-import com.raven.app.core.network.NativePublicRead
 import com.raven.app.core.network.NoImageRedirects
 import com.raven.app.core.network.SiteErrorReporter
 import com.raven.app.core.network.SiteHttpErrorMapper
 import com.raven.app.core.network.SiteRequestTag
+import com.raven.app.core.network.executePublicCall
+import com.raven.app.core.network.forPublicImageRead
 import com.raven.app.core.network.imageRefererForTarget
 import com.raven.app.core.network.recordSiteFailure
 import com.raven.app.core.sitespi.GallerySource
@@ -190,8 +191,6 @@ internal class GalleryImageFetcher(
             )
         if (originalLocation) {
             reqBuilder.tag(NoImageRedirects::class.java, NoImageRedirects)
-        } else if (siteId.isLive) {
-            reqBuilder.tag(NativePublicRead::class.java, NativePublicRead(MAX_GALLERY_IMAGE_BYTES.toInt()))
         }
         imageRefererForTarget(referer, parsedTarget)?.let { reqBuilder.header("Referer", it) }
 
@@ -203,18 +202,19 @@ internal class GalleryImageFetcher(
         )
 
         val ctx = currentCoroutineContext()
-        val result = imageClient.newCall(reqBuilder.build()).consumeResponse(
-            mapRequestFailure = { failure ->
+        val request = reqBuilder.build().forPublicImageRead(MAX_GALLERY_IMAGE_BYTES.toInt())
+        val result = executePublicCall(imageClient, request) { call ->
+            call.consumeResponse(mapRequestFailure = { failure ->
                 val error = SiteHttpErrorMapper.fromThrowable(failure, siteId)
                 if (plugin != null) errorReporter?.recordSiteFailure(plugin, error, parsedTarget.host)
                 error
-            },
-        ) { response ->
-            if (originalLocation && response.request.url != parsedTarget) {
-                throw SiteException.Network("原图地址发生了额外跳转", siteId = siteId)
-            }
-            readGalleryImageResponse(response, siteId, parsedTarget.host, gallerySource.rejectCrossHostImageRedirect) {
-                ctx.ensureActive()
+            }) { response ->
+                if (originalLocation && response.request.url != parsedTarget) {
+                    throw SiteException.Network("原图地址发生了额外跳转", siteId = siteId)
+                }
+                readGalleryImageResponse(response, siteId, parsedTarget.host, gallerySource.rejectCrossHostImageRedirect) {
+                    ctx.ensureActive()
+                }
             }
         }
         val rawBytes = when (result) {
