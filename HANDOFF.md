@@ -140,6 +140,10 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
 - 第三批 Codex 协作轮（仅本地 `main`，未推送）
   - [P3 验收](docs/superpowers/acceptance/P3/20261224/https-generation-test-race.md) `abf5dab4` 修复 `rust/raven-parsers/src/network/https.rs` 中 `#[cfg(test)] mod tests` 的 `CURRENT_GENERATION` 并发竞态（新增 `GENERATION_TEST_LOCK` 保护 17 个测试入口，零生产改动），默认并发压测 10/10 轮（200 项）全通过。
   - [P5 验收](docs/superpowers/acceptance/P5/20261224/eh-previews-raw-html.md) `83c5b4d5` 将 EH 预览链接（op 375）改为 Rust 直读原始画廊 HTML（先按 `SiteDescriptor.matchesHost` 同源过滤再去重升序排序，缩略图镜像规范化留在 Kotlin），新增 1 条双站 armed 契约测试。`:sites:comic:nativeRegression` `ran=327 skipped=0 ignored=0 failed=0`，`op=375 cleanTests=8 returned=11 missing=0 rejected=0`，`Site operations=240 returned=5285 targetReturned=569`、`Fixtures covered=19/19 previous=35 allMissing=232 allRejected=15`。
+- 第四批 Codex 协作轮（仅本地 `main`，未推送）
+  - [P5 验收](docs/superpowers/acceptance/P5/20261224/eh-page-image-raw-html.md) `e6107ea9` 将 EH 单页图片 HTML 解析（op 307，`eh::page_image`）迁入 Rust，新增 2 条 armed 契约测试（至此 EH 五大公共 HTML 解析 `op 307/373/375/384/393` 全部直读原始 HTML）；`:sites:comic:nativeRegression` `ran=329 failed=0`，`op=307 cleanTests=10 returned=32 missing=0 rejected=0`，严格覆盖 `Site operations=241 returned=5317 targetReturned=569`、`Fixtures covered=19/19`。
+  - [P8 验收](docs/superpowers/acceptance/P8/20261224/dlsite-detail-rust.md) `d3709c2c` 将 `:feature:player` 的 `DlsiteDetailParser` 迁入 Rust（op 726，`rust/raven-parsers/src/media/dlsite.rs`），把 `:feature:player` 接入 `native-tests.init.gradle` 并新增 3 条 armed 测试；`:feature:player:nativeRegression` `ran=15 failed=0`，`op=726 cleanTests=6 returned=6 missing=0 rejected=0`。
+  - [P9 盘点与平板复验](docs/superpowers/acceptance/P9/20261224/build-matrix-and-boundary-audit.md)：`check-rust-boundary.ps1 -SelfTest` 通过（当前 416 条违规、16 条已登记平台桥）；默认 Debug 构建与全量 Rust Debug/androidTest 构建矩阵均通过；平板 `25079RPDCC`（API 37 `arm64-v8a`）覆盖安装含最新 `op 375/307/726` 的 `com.raven.app.debug` 后 18/18 全通过，`raven.log` 确认 `Cutover: Rust owns schema, reads and writes exclusively; Room never opened`。
 
 ---
 
@@ -160,7 +164,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 adb devices
 ```
 
-当前基线数字（用来对照你跑出来的结果）：Rust `--locked` **372** 项单测、`--all-features` **402** 项单测 + 6 项集成通过；JVM `@Test` **3,667** 处（684 个文件）、`androidTest` `@Test` **199** 处（72 个文件）；21 个模块、35 张 Room 表、39 个活跃站点、22 个领域仓储、版本 1.1.15 / versionCode 56。
+当前基线数字（用来对照你跑出来的结果）：Rust `--locked` **376** 项单测、`--all-features` **406** 项单测 + 6 项集成通过；JVM `@Test` **3,672** 处（685 个文件）、`androidTest` `@Test` **199** 处（72 个文件）；21 个模块、35 张 Room 表、39 个活跃站点、22 个领域仓储、版本 1.1.15 / versionCode 56。
 
 原生回归（需要先构建宿主原生库）：
 
