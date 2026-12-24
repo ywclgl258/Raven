@@ -18,7 +18,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import org.jsoup.nodes.Document
 
 /**
  * Pure JSON and HTML parsers for [HipmhSitePlugin]. Obfuscated image-list decoding lives in
@@ -140,13 +139,16 @@ internal class HipmhParser(
     }
 
     fun parseWorkDetail(html: String, canonical: String, mid: String): ParsedWorkDetail =
-        RustParsers.parseText(371, html) {
+        RustParsers.request(371, {
+            text(canonical)
+            text(mid)
+            text(html)
+        }) {
             val title = text()
             val cover = normalizeCoverUrl(text())
             val status = text().ifBlank { null }
             val configMid = text().ifBlank { null }
-            val anchor = org.jsoup.nodes.Element("a").apply { setBaseUri(canonical) }
-            fun href(raw: String): String = ComicUrl.parseStrictHttps(anchor.attr("href", raw).absUrl("href"))
+            fun href(raw: String): String = ComicUrl.parseStrictHttps(raw)
                 ?.takeIf { descriptor.matchesHost(it.host) }?.toString().orEmpty()
             fun sizeField(): Int = int().also { require(it in 0..html.length) }
             val authors = buildList<AuthorRef> {
@@ -170,52 +172,7 @@ internal class HipmhParser(
             val info = textList().joinToString("\n\n")
             val related = readRelated(mid)
             workDetail(title, cover, authors, tags, aliases, status, info, configMid, related)
-        } ?: parseWorkDetail(org.jsoup.Jsoup.parse(html, canonical), mid)
-
-    fun parseWorkDetail(doc: Document, mid: String): ParsedWorkDetail {
-        val title = doc.selectFirst("meta[property=og:title]")?.attr("content")
-            ?.takeIf { it.isNotBlank() }
-            ?: doc.selectFirst("h1")?.text()?.takeIf { it.isNotBlank() }
-            ?: doc.title().substringBefore(" - ").ifBlank { "作品 $mid" }
-        val rawCover = doc.selectFirst("meta[property=og:image]")?.attr("content").orEmpty().trim()
-            .ifBlank { doc.selectFirst("[data-cover]")?.attr("data-cover").orEmpty().trim() }
-        val cover = normalizeCoverUrl(rawCover)
-
-        val authors = doc.select("a[href^=/author/]").mapNotNull { el ->
-            val name = HtmlUrlCleaner.cleanText(el.text())
-            if (name.isBlank()) return@mapNotNull null
-            val safeUrl = ComicUrl.parseStrictHttps(el.absUrl("href"))
-                ?.takeIf { descriptor.matchesHost(it.host) }
-                ?.toString()
-                .orEmpty()
-            AuthorRef(id = name, name = name, url = safeUrl)
-        }.distinctBy { it.name }
-        val tags = doc.select("#d-tab-info a[href^=/tag/], #d-tab-info a[href^=/genre/]").mapNotNull { el ->
-            val label = HtmlUrlCleaner.cleanText(el.text()).removePrefix("#").trim()
-            if (label.isBlank()) return@mapNotNull null
-            val safeUrl = ComicUrl.parseStrictHttps(el.absUrl("href"))
-                ?.takeIf { descriptor.matchesHost(it.host) }
-                ?.toString()
-                .orEmpty()
-            TagRef(slug = label, label = label, url = safeUrl)
-        }.distinctBy { it.label }
-        val altTitles = doc.select("[data-alt-title-list] > [title]").mapNotNull { el ->
-            HtmlUrlCleaner.cleanText(el.attr("title")).takeIf { it.isNotBlank() }
-        }
-        val statusLabel = when {
-            doc.select("a[href=/ongoing][title=連載中], a[href=/status/ongoing][title=連載中]").isNotEmpty() -> "連載中"
-            doc.select("a[href=/completed][title=完結], a[href=/status/completed][title=完結]").isNotEmpty() -> "已完結"
-            else -> null
-        }
-        val infoText = doc.select("#d-info-content p")
-            .map { HtmlUrlCleaner.cleanText(it.text()) }
-            .filter { it.isNotBlank() }
-            .joinToString("\n\n")
-        val configMid = doc.selectFirst("#chapters-config[data-mid]")?.attr("data-mid")
-            ?.trim()?.takeIf { it.isNotBlank() }
-        val related = parseRelatedWorks(doc, mid)
-        return workDetail(title, cover, authors, tags, altTitles, statusLabel, infoText, configMid, related)
-    }
+        } ?: throw SiteException.ParseError("未能识别嬉皮漫畫作品详情", descriptor.id)
 
     private fun workDetail(
         title: String, cover: String, authors: List<AuthorRef>, tags: List<TagRef>, altTitles: List<String>,
@@ -261,61 +218,27 @@ internal class HipmhParser(
     }
 
     fun parseArchive(html: String, url: String, kind: String, page: Int): Archive {
-        RustParsers.request<Archive>(391, {
+        return RustParsers.request<Archive>(391, {
             text(kind)
             text(html)
+            text(url)
+            int(page)
         }) {
             val id = int()
             if (id > 0) return@request Archive.Api(id, text())
+            if (id == -1) throw SiteException.ParseError("嬉皮漫畫页面缺少对应的分类编号", descriptor.id)
             require(kind == "author" && id == 0)
-            val anchor = org.jsoup.nodes.Element("a").apply { setBaseUri(url) }
-            val links = buildList {
-                repeat(int().also { require(it >= 0) }) {
-                    add(anchor.attr("href", text()).absUrl("href"))
-                }
-            }
-            Archive.Author(readRelated("").also { require(it.isNotEmpty()) }, links)
-        }?.let { return it }
-        val doc = org.jsoup.Jsoup.parse(html, url)
-        val container = doc.selectFirst("#manga-list-container")
-        if (kind == "author" && container == null) {
-            val items = parseRelatedWorks(doc, "", authorPage = true)
-            if (items.isEmpty() && (page != 1 || !looksLikeArchiveEmpty(doc))) {
+            val links = List(int().also { require(it in 0..html.length) }) { text() }
+            val hasCards = hasRemaining()
+            val items = readRelated("")
+            if (items.isEmpty() && (hasCards || page != 1)) {
                 throw SiteException.ParseError("未找到作者作品列表", descriptor.id)
             }
-            return Archive.Author(items, doc.select("a[href*='page=']").map { it.absUrl("href") })
-        }
-        val id = container?.attr("data-$kind-id")?.toIntOrNull()?.takeIf { it > 0 }
-            ?: throw SiteException.ParseError("嬉皮漫畫页面缺少对应的分类编号", descriptor.id)
-        return Archive.Api(id, container.attr("data-page-title"))
-    }
-
-    /** Author archives with no works render an empty list container / "暫無作品" copy. */
-    fun looksLikeArchiveEmpty(doc: Document): Boolean {
-        if (doc.select("#manga-list-container .manga-item, #manga-list-container a[href*=/works/]").isNotEmpty()) {
-            return false
-        }
-        val text = doc.text()
-        return text.contains("暫無", ignoreCase = true) ||
-            text.contains("暂无", ignoreCase = true) ||
-            text.contains("沒有", ignoreCase = true) ||
-            text.contains("没有", ignoreCase = true) ||
-            text.contains("no results", ignoreCase = true)
-    }
-
-    fun parseRelatedWorks(doc: Document, selfMid: String, authorPage: Boolean = false): List<MediaItem> {
-        val selector = if (authorPage) "a.manga-card-link[href^=/works/]" else "a[href^=/works/]"
-        return doc.select(selector).mapNotNull { anchor ->
-            val href = anchor.attr("href").trim()
-            val container = anchor.closest("a.manga-card-link, article, li, .comic-card, .manga-item, .work-card, div") ?: anchor
-            val title = anchor.attr("title")
-                .ifBlank { container.selectFirst("h3, h4, .title, .name")?.text().orEmpty() }
-                .ifBlank { anchor.text() }
-            val rawCover = container.selectFirst("img")?.let { img ->
-                img.attr("data-src").ifBlank { img.attr("src") }
-            }.orEmpty()
-            relatedItem(selfMid, href, title, rawCover)
-        }.distinctBy { it.id }
+            Archive.Author(items, links)
+        } ?: throw SiteException.ParseError(
+            if (kind == "author") "未找到作者作品列表" else "嬉皮漫畫页面缺少对应的分类编号",
+            descriptor.id,
+        )
     }
 
     private fun relatedItem(selfMid: String, href: String, name: String, rawCover: String): MediaItem? {

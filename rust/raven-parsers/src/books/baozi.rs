@@ -1,5 +1,6 @@
 use super::*;
 use crate::dom::document;
+use reqwest::Url;
 use scraper::{ElementRef, Html, Selector};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -108,14 +109,8 @@ fn card_list(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
     let poster = Selector::parse(".comics-card__poster").ok()?;
     let image = Selector::parse("amp-img,img").ok()?;
     let tag = Selector::parse("small.tags,.tags span").ok()?;
+    let mut posters = HashSet::new();
     for row in doc.select(&card) {
-        if row
-            .ancestors()
-            .filter_map(ElementRef::wrap)
-            .any(|el| card.matches(&el))
-        {
-            return None;
-        }
         let Some(heading) = row.select(&title).next() else {
             continue;
         };
@@ -126,6 +121,9 @@ fn card_list(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
         let Some(link) = row.select(&poster).next() else {
             continue;
         };
+        if !posters.insert(link.id()) {
+            continue;
+        }
         let href = match link.attr("href").filter(|s| !s.trim().is_empty()) {
             Some(value) => value.to_owned(),
             None => match link.attr("onclick").and_then(|s| POSTER.captures(s)) {
@@ -153,48 +151,52 @@ fn card_list(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
         for t in tags {
             put_text(out, &t);
         }
+        if out.len() > crate::MAX_BYTES {
+            return None;
+        }
     }
     Some(())
 }
 
-// Restrict the fast path to ordinary numeric slots. Any unusual URL is
-// reinterpreted by ComicUrl along with the entire document on the host.
-fn slot(href: &str) -> Option<String> {
-    if href.len() > 3800
-        || !href.starts_with('/')
-        || href.starts_with("//")
-        || href.contains(['#', '%', '\\'])
-        || href.contains(char::is_whitespace)
+// Only the path and query identify a chapter, independent of the serving mirror.
+fn slot(base: &Url, href: &str) -> Option<String> {
+    if href.encode_utf16().count() > 4096 {
+        return None;
+    }
+    let url = base.join(href.trim()).ok()?;
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
     {
         return None;
     }
-    let (group, number) = if let Some((_, query)) = href.split_once('?') {
-        let parts = form_urlencoded::parse(query.as_bytes()).collect::<Vec<_>>();
-        let arg = |key: &str| {
-            parts
-                .iter()
-                .find(|(name, _)| name == key)
-                .map(|(_, v)| v.as_ref())
-        };
-        if arg("comic_id")?.trim().is_empty() {
-            return None;
-        }
-        (
-            arg("section_slot")?.to_owned(),
-            arg("chapter_slot")?.to_owned(),
-        )
-    } else {
-        let (_, rest) = href.split_once("/chapter/")?;
-        let (id, file) = rest.split_once('/')?;
-        if id.trim().is_empty() || file.contains('/') {
-            return None;
-        }
-        let mut parts = file.split('.').next()?.split('_');
-        (parts.next()?.to_owned(), parts.next()?.to_owned())
+    let arg = |key: &str| {
+        url.query_pairs()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value)
+            .filter(|value| !value.trim().is_empty())
     };
-    group.parse::<u32>().ok()?;
-    number.parse::<u32>().ok()?;
-    Some(format!("{group}_{number}"))
+    if arg("comic_id").is_some() {
+        return Some(format!("{}_{}", arg("section_slot")?, arg("chapter_slot")?));
+    }
+    // Decode each path segment separately, preserving literal '+' and '&'.
+    let mut segments = url.path_segments()?.map(|segment| {
+        let field = format!("v={}", segment.replace('+', "%2B").replace('&', "%26"));
+        form_urlencoded::parse(field.as_bytes())
+            .next()
+            .map(|(_, s)| s.into_owned())
+            .unwrap_or_default()
+    });
+    segments.find(|segment| segment == "chapter")?;
+    if segments.next()?.trim().is_empty() {
+        return None;
+    }
+    let filename = segments.next()?;
+    let file = filename.split('.').next()?.trim();
+    if file.is_empty() {
+        return None;
+    }
+    Some(file.split('_').take(2).collect::<Vec<_>>().join("_"))
 }
 
 fn chapter_list(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
@@ -210,14 +212,8 @@ fn chapter_list(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
     let clicked = Selector::parse("[onclick]").ok()?;
     let mut chapters = Vec::new();
     let mut seen = HashSet::new();
+    let base = Url::parse("https://tw.webmota.com/").ok()?;
     for item in doc.select(&selector) {
-        if item
-            .ancestors()
-            .filter_map(ElementRef::wrap)
-            .any(|el| selector.matches(&el))
-        {
-            return None;
-        }
         let anchor = if link.matches(&item) {
             Some(item)
         } else {
@@ -227,16 +223,18 @@ fn chapter_list(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
             .and_then(|a| a.attr("href"))
             .filter(|s| !s.trim().is_empty());
         let key = if let Some(value) = href {
-            slot(value)?
+            slot(&base, value)
         } else {
             let onclick = item.attr("onclick").or_else(|| {
                 item.select(&clicked)
                     .next()
                     .and_then(|el| el.attr("onclick"))
-            })?;
-            let m = SLOT.captures(onclick)?;
-            format!("{}_{}", &m[1], &m[2])
+            });
+            onclick
+                .and_then(|s| SLOT.captures(s))
+                .map(|m| format!("{}_{}", &m[1], &m[2]))
         };
+        let Some(key) = key else { continue };
         if seen.insert(key.clone()) {
             chapters.push((key, inline_text(anchor.unwrap_or(item))?));
         }
@@ -272,7 +270,9 @@ fn detail(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
             .and_then(|el| el.attr("content"))
             .unwrap_or_default()
     };
-    let cover=single("div.pure-g div > amp-img[src],.comics-detail__info amp-img[src],.comics-detail__info img[src]").and_then(|el|el.attr("src")).unwrap_or_else(||meta(r#"meta[property="og:image"]"#));
+    let cover = single(
+        "div.pure-g div > amp-img[src],.comics-detail__info amp-img[src],.comics-detail__info img[src]",
+    ).and_then(|el| el.attr("src")).unwrap_or_else(|| meta(r#"meta[property="og:image"]"#));
     put_text(out, &value("h1.comics-detail__title")?);
     put_text(out, meta(r#"meta[property="og:title"]"#));
     put_text(out, cover);
@@ -348,16 +348,22 @@ fn images(doc: &Html) -> Option<Vec<u8>> {
         .ok()?,
     ) {
         let content = script.text().collect::<String>();
-        if content.trim().is_empty() {
-            continue;
+        if let Ok(config) = serde_json::from_str::<Value>(&content) {
+            add(&super::catalog::primitive(&config["url"]));
         }
-        let config: Value = serde_json::from_str(&content).ok()?;
-        add(&super::catalog::primitive(&config["url"]));
     }
-    for el in doc.select(&Selector::parse("div.chapter-img img.comic-contain__item,.comic-contain img,amp-img.comic-contain__item").ok()?){
-        add(el.attr("data-src").filter(|s|!s.trim().is_empty()).or_else(||el.attr("src")).unwrap_or_default());
+    let images = Selector::parse(
+        "div.chapter-img img.comic-contain__item,.comic-contain img,amp-img.comic-contain__item",
+    )
+    .ok()?;
+    for el in doc.select(&images) {
+        add(el
+            .attr("data-src")
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| el.attr("src"))
+            .unwrap_or_default());
     }
-    (!seen.is_empty()).then_some(out)
+    Some(out)
 }
 
 pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
@@ -373,7 +379,7 @@ pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
         detail(&doc, &mut out)?;
     }
     card_list(&doc, &mut out)?;
-    (!out.is_empty()).then_some(out)
+    Some(out)
 }
 
 #[cfg(test)]
@@ -422,6 +428,66 @@ mod tests {
         assert_eq!(r.int(), Some(0));
         assert_eq!(r.finish(), Some(()));
         assert!(run(359, b"<html></html>").is_none());
+    }
+
+    #[test]
+    fn empty_and_nested_cards_are_complete_frames() {
+        assert_eq!(run(358, b"<main></main>"), Some(vec![]));
+        let html = br#"<div class="comics-card"><div class="comics-card">
+            <a class="comics-card__poster" href="/comic/x"></a>
+            <span class="comics-card__title">X</span></div></div>"#;
+        let bytes = run(358, html).unwrap();
+        let mut r = Reader(&bytes);
+        for field in ["/comic/x", "X", ""] {
+            assert_eq!(r.text(), Some(field));
+        }
+        assert_eq!(r.int(), Some(0));
+        assert_eq!(r.finish(), Some(()));
+    }
+
+    #[test]
+    fn unusable_rows_require_an_explicit_empty_notice() {
+        let html = "<div class=comics-chapters><a href='/broken'>?</a></div>";
+        assert!(run(359, html.as_bytes()).is_none());
+        let html = format!("{html}<div class=empty_chapters_tips>缺少章节</div>");
+        let frame = run(359, html.as_bytes()).unwrap();
+        // Four metadata strings, tag count, date, description and chapter count.
+        assert_eq!(frame, vec![0; 32]);
+    }
+
+    #[test]
+    fn absolute_and_encoded_chapter_links_share_slot_identity() {
+        let html = r#"<a class="comics-chapters" href="https://example.org/comic/chapter/id/1%5F3_2.html?v=1#p">A</a>
+            <a class="comics-chapters" href="/page_direct?comic_id=x&amp;section_slot=%31&amp;chapter_slot=3">B</a>
+            <a class="comics-chapters" href="/page_direct?comic_id=x&amp;section_slot=%31&amp;chapter_slot=%32">C</a>"#;
+        let mut bytes = Vec::new();
+        chapter_list(&document(html).unwrap(), &mut bytes).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(2));
+        for value in ["1_2", "C", "1_3", "A"] {
+            assert_eq!(r.text(), Some(value));
+        }
+        assert_eq!(r.finish(), Some(()));
+    }
+
+    #[test]
+    fn malformed_amp_does_not_hide_dom_images_or_empty_parts() {
+        let html = r#"<amp-state id="chapter1Src"><script type="application/json">{bad</script></amp-state>
+            <div class="next_chapter"><a href="next.html">下一页</a></div>"#;
+        for image in [
+            "",
+            "<div class=chapter-img><img class=comic-contain__item src='http://img/p'></div>",
+        ] {
+            let bytes = run(360, format!("{html}{image}").as_bytes()).unwrap();
+            let mut r = Reader(&bytes);
+            assert_eq!(r.int(), Some(1));
+            assert_eq!(r.text(), Some("next.html"));
+            if !image.is_empty() {
+                assert_eq!(r.text(), Some("https://img/p"));
+            }
+            assert_eq!(r.finish(), Some(()));
+        }
+        assert_eq!(run(360, b"<div class=chapter-img></div>"), Some(vec![0; 4]));
     }
 
     #[test]

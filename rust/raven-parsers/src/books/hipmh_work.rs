@@ -1,14 +1,47 @@
 use super::*;
 use crate::dom::document;
-use scraper::{ElementRef, Selector};
-use std::collections::HashSet;
+use reqwest::Url;
+use scraper::{ElementRef, Html, Selector};
+
+fn page_base(doc: &Html, canonical: &str) -> Option<Url> {
+    let page = Url::parse(canonical).ok();
+    let href = doc
+        .select(&Selector::parse("base[href]").ok()?)
+        .next()
+        .and_then(|el| el.attr("href"));
+    href.and_then(|href| {
+        Url::options()
+            .base_url(page.as_ref())
+            .parse(href.trim())
+            .ok()
+    })
+    .or(page)
+}
+
+fn put_link(out: &mut Vec<u8>, base: Option<&Url>, href: &str) -> Option<()> {
+    match base {
+        Some(url) => {
+            let resolved = url.join(href.trim()).ok();
+            put_text(out, resolved.as_ref().map(Url::as_str).unwrap_or_default());
+        }
+        None => put_text(out, href),
+    }
+    (out.len() <= crate::MAX_BYTES).then_some(())
+}
 
 pub(super) fn parse(input: &[u8]) -> Option<Vec<u8>> {
-    let doc = document(std::str::from_utf8(input).ok()?)?;
+    // Legacy callers send raw HTML. The bounded URL length prefix starts with zero.
+    let (canonical, mid, html) = if input.first() == Some(&0) {
+        let mut r = Reader(input);
+        let fields = (r.text()?, r.text()?, r.text()?);
+        r.finish()?;
+        fields
+    } else {
+        ("", "", std::str::from_utf8(input).ok()?)
+    };
+    let doc = document(html)?;
+    let base = page_base(&doc, canonical);
     let first = |pattern: &str| doc.select(&Selector::parse(pattern).ok()?).next();
-    if first("base[href]").is_some() {
-        return None;
-    }
     let attr = |pattern: &str, key: &str| {
         first(pattern)
             .and_then(|el| el.attr(key))
@@ -17,10 +50,15 @@ pub(super) fn parse(input: &[u8]) -> Option<Vec<u8>> {
     };
     let mut title = attr(r#"meta[property="og:title" i]"#, "content").to_string();
     if title.is_empty() {
-        title = inline_text(first("h1")?)?;
+        title = first("h1").and_then(inline_text).unwrap_or_default();
     }
     if title.is_empty() {
-        return None;
+        let full = first("title").and_then(inline_text).unwrap_or_default();
+        let normalized = full.split_whitespace().collect::<Vec<_>>().join(" ");
+        title = normalized.split(" - ").next()?.to_owned();
+    }
+    if title.is_empty() && !mid.is_empty() {
+        title = format!("作品 {mid}");
     }
     let mut cover = attr(r#"meta[property="og:image" i]"#, "content");
     if cover.is_empty() {
@@ -68,7 +106,7 @@ pub(super) fn parse(input: &[u8]) -> Option<Vec<u8>> {
                 put_text(&mut out, &inline_text(row)?);
             }
             if i < 2 {
-                put_text(&mut out, row.attr("href")?);
+                put_link(&mut out, base.as_ref(), row.attr("href")?)?;
             }
         }
     }
@@ -84,16 +122,29 @@ pub(super) fn archive(mut input: Reader<'_>) -> Option<Vec<u8>> {
         _ => return None,
     };
     let doc = document(input.text()?)?;
+    let (url, page) = if input.0.is_empty() {
+        ("", 1)
+    } else {
+        (input.text()?, input.int()?)
+    };
     input.finish()?;
     let mut out = Vec::new();
     if let Some(container) = doc
         .select(&Selector::parse("#manga-list-container").ok()?)
         .next()
     {
-        let id: i32 = container.attr(key)?.parse().ok()?;
-        if id <= 0 {
+        let id = container
+            .attr(key)
+            .and_then(|v| v.parse::<i32>().ok())
+            .filter(|id| *id > 0);
+        let Some(id) = id else {
+            // Distinguish a malformed API container from a missing author listing.
+            if key == "data-author-id" {
+                put_int(&mut out, -1);
+                return Some(out);
+            }
             return None;
-        }
+        };
         put_int(&mut out, id);
         put_text(
             &mut out,
@@ -101,36 +152,46 @@ pub(super) fn archive(mut input: Reader<'_>) -> Option<Vec<u8>> {
         );
         return Some(out);
     }
-    if key != "data-author-id"
-        || doc
-            .select(&Selector::parse("base[href]").ok()?)
-            .next()
-            .is_some()
-    {
+    if key != "data-author-id" {
         return None;
     }
+    let base = page_base(&doc, url);
     put_int(&mut out, 0);
     let links: Vec<_> = doc
         .select(&Selector::parse(r#"a[href*="page=" i]"#).ok()?)
         .collect();
     put_int(&mut out, links.len() as i32);
     for link in links {
-        put_text(&mut out, link.attr("href")?);
+        put_link(&mut out, base.as_ref(), link.attr("href")?)?;
     }
     let start = out.len();
     write_cards(&doc, &mut out, true)?;
-    // Empty archives need the exact site copy check before being accepted.
-    (out.len() > start).then_some(out)
+    if out.len() == start {
+        if page != 1 {
+            return None;
+        }
+        let text = inline_text(doc.root_element())?.to_ascii_lowercase();
+        if !["暫無", "暂无", "沒有", "没有", "no results"]
+            .iter()
+            .any(|marker| text.contains(marker))
+        {
+            return None;
+        }
+        // No works means there are no author pagination links.
+        out.clear();
+        put_int(&mut out, 0);
+        put_int(&mut out, 0);
+    }
+    Some(out)
 }
 
-fn write_cards(doc: &scraper::Html, out: &mut Vec<u8>, author_only: bool) -> Option<()> {
+fn write_cards(doc: &Html, out: &mut Vec<u8>, author_only: bool) -> Option<()> {
     let container = Selector::parse(
         "a.manga-card-link, article, li, .comic-card, .manga-item, .work-card, div",
     )
     .ok()?;
     let heading = Selector::parse("h3, h4, .title, .name").ok()?;
     let image = Selector::parse("img").ok()?;
-    let mut seen = HashSet::new();
     let selector = if author_only {
         r#"a.manga-card-link[href^="/works/" i]"#
     } else {
@@ -141,9 +202,6 @@ fn write_cards(doc: &scraper::Html, out: &mut Vec<u8>, author_only: bool) -> Opt
             .chain(anchor.ancestors().filter_map(ElementRef::wrap))
             .find(|el| container.matches(el))
             .unwrap_or(anchor);
-        if !seen.insert(block.id()) {
-            return None;
-        }
         let name = match anchor.attr("title").filter(|s| !s.trim().is_empty()) {
             Some(s) => s.to_owned(),
             None => {
@@ -160,6 +218,9 @@ fn write_cards(doc: &scraper::Html, out: &mut Vec<u8>, author_only: bool) -> Opt
                 }
             }
         };
+        if name.trim().is_empty() {
+            continue;
+        }
         let cover = block
             .select(&image)
             .next()
@@ -228,4 +289,59 @@ fn work_metadata_and_related_covers_keep_original_order() {
         assert_eq!(r.text(), Some(field));
     }
     assert!(r.finish().is_some());
+}
+
+#[test]
+fn work_title_fallbacks_and_base_links_use_request_context() {
+    for (heading, title) in [
+        ("<title>Book - Site</title>", "Book"),
+        ("<title>Other - Site</title><h1>Heading</h1>", "Heading"),
+        ("", "作品 work"),
+    ] {
+        let mut req = Vec::new();
+        put_text(&mut req, "https://m.hipmh.com/works/work");
+        put_text(&mut req, "work");
+        put_text(
+            &mut req,
+            &format!(r#"{heading}<base href="//www.hipmh.com/root/"><a href="/author/a">A</a>"#),
+        );
+        let bytes = parse(&req).unwrap();
+        let mut r = Reader(&bytes);
+        for field in [title, "", "", ""] {
+            assert_eq!(r.text(), Some(field));
+        }
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.text(), Some("A"));
+        assert_eq!(r.text(), Some("https://www.hipmh.com/author/a"));
+    }
+}
+
+#[test]
+fn empty_author_requires_visible_copy_on_page_one() {
+    let author = |html: &str, page| {
+        let mut req = Vec::new();
+        put_text(&mut req, "author");
+        put_text(&mut req, html);
+        put_text(&mut req, "https://m.hipmh.com/author/a");
+        put_int(&mut req, page);
+        archive(Reader(&req))
+    };
+    for marker in ["暫無", "暂无", "沒有", "没有", "No   RESULTS"] {
+        let html = format!("<div>{marker}</div><a href='?page=2'>Next</a>");
+        assert_eq!(author(&html, 1), Some(vec![0; 8]));
+        assert!(author(&html, 2).is_none());
+    }
+    assert!(author(
+        "<script>暂无</script><style>沒有</style><!-- no results -->",
+        1
+    )
+    .is_none());
+    assert!(author("<main>unknown</main>", 1).is_none());
+    let bytes = author("<base href='/author/b'><a href='?page=2'>Next</a><a class=manga-card-link href='/works/x'>X</a>", 1).unwrap();
+    let mut r = Reader(&bytes);
+    assert_eq!(r.int(), Some(0));
+    assert_eq!(
+        r.strings(),
+        Some(vec!["https://m.hipmh.com/author/b?page=2"])
+    );
 }
