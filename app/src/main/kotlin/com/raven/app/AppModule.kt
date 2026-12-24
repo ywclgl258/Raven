@@ -2,7 +2,9 @@ package com.raven.app
 
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.coreDatabaseModule
+import com.raven.app.core.database.datastore.atomicPreferencesDataStore
 import com.raven.app.core.media.coreMediaModule
+import com.raven.app.core.media.storage.AtomicFiles
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.RavenOkHttpPool
@@ -83,7 +85,10 @@ val appModule: Module = module {
         SiteCatalogSyncer(
             client = get<RavenOkHttpPool>().externalApiClient,
             pacer = get(),
-            store = atomicPreferencesDataStore(context.noBackupFilesDir.resolve("site_catalog.preferences_pb")),
+            store = atomicPreferencesDataStore(
+                context.noBackupFilesDir.resolve("site_catalog.preferences_pb"),
+                AtomicFiles::publish,
+            ),
             registry = get(),
             publicKey = { context.assets.siteConfigPublicKey() },
             loadRule = get<SiteBootstrap>()::loadRule,
@@ -158,7 +163,7 @@ internal fun ravenBuildInfo(): RavenAppInfo = RavenAppInfo(
 val allRavenKoinModules: List<Module> = listOf(
     coreSecurityModule,
     coreNetworkModule,
-    coreDatabaseModule,
+    coreDatabaseModule(AtomicFiles::publish),
     coreMediaModule,
     browseFeatureModule,
     libraryFeatureModule,

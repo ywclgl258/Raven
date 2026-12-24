@@ -2,6 +2,8 @@ package com.raven.app
 
 import android.content.Context
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.database.datastore.atomicPreferencesDataStore
+import com.raven.app.core.media.storage.AtomicFiles
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.HostPacer
 import com.raven.app.core.sitespi.HttpClientAdapter
@@ -41,7 +43,10 @@ internal class SiteBootstrap(
         }
         SiteBaseCache(client, pacer, context.noBackupFilesDir.resolve("site-base"), digest)
     }
-    private val declarations = atomicPreferencesDataStore(context.cacheDir.resolve("album-counts.preferences_pb"))
+    private val declarations = atomicPreferencesDataStore(
+        context.cacheDir.resolve("album-counts.preferences_pb"),
+        AtomicFiles::publish,
+    )
     private val startup = MutableStateFlow(SiteStartup.LOADING)
     val state = startup.asStateFlow()
     private lateinit var bridge: Class<*>

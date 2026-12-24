@@ -94,7 +94,7 @@ class SwitchablePreferencesDataStoreTest {
                         databaseFile = File("unused.db"),
                         preferencesFile = file,
                         clock = { 7L },
-                        openConnection = { connection },
+                        connect = { connection },
                     ),
                 )
                 // The pending write now applies to the SQLite store; nothing is lost.
@@ -130,7 +130,7 @@ class SwitchablePreferencesDataStoreTest {
                         databaseFile = File(dir, "raven_preferences.db"),
                         preferencesFile = file,
                         clock = { 7L },
-                        openConnection = { connection },
+                        connect = { connection },
                     )
                 }
                 assertEquals(PreferenceImportOutcome.Imported(2), outcome)
@@ -159,7 +159,7 @@ class SwitchablePreferencesDataStoreTest {
                         databaseFile = File(dir, "raven_preferences.db"),
                         preferencesFile = file,
                         clock = { 8L },
-                        openConnection = { connection },
+                        connect = { connection },
                     )
                 }
                 assertEquals(PreferenceImportOutcome.UpToDate, again)

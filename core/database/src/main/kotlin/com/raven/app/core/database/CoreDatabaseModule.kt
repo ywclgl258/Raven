@@ -1,7 +1,6 @@
 package com.raven.app.core.database
 
 import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
@@ -16,6 +15,8 @@ import com.raven.app.core.database.dao.UpdateInboxDao
 import com.raven.app.core.database.datastore.RavenInstallState
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.datastore.SwitchablePreferencesDataStore
+import com.raven.app.core.database.datastore.atomicPreferencesDataStore
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import org.koin.android.ext.koin.androidContext
@@ -27,7 +28,7 @@ import org.koin.dsl.module
  * Provides [RavenDatabase], Room DAOs and [SettingsDataStore]; the repository bindings live in
  * [databaseRepositoriesModule] and are included here so consumers keep a single graph entry point.
  */
-val coreDatabaseModule: Module = module {
+fun coreDatabaseModule(publishFile: (File, File) -> Unit): Module = module {
     includes(databaseRepositoriesModule)
 
     single<RavenDatabase> {
@@ -116,7 +117,7 @@ val coreDatabaseModule: Module = module {
 
     single {
         val directory = androidContext().noBackupFilesDir
-        LocalCommentLikes(PreferenceDataStoreFactory.create { directory.resolve("comment_likes.preferences_pb") })
+        LocalCommentLikes(atomicPreferencesDataStore(directory.resolve("comment_likes.preferences_pb"), publishFile))
     }
     // Preferences DataStore (P4 step 5: switched to the Rust preference store after import).
     // Gated only when the native library was built with the `sqlite` feature: otherwise the

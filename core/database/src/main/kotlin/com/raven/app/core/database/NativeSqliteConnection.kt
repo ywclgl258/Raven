@@ -127,7 +127,8 @@ class NativeSqliteConnection private constructor(private val handle: Int) : Clos
         }) {
             if (!flag()) error(text())
             read()
-        } ?: error("native SQLite connection unavailable for operation $operation")
+        }
+        if (result == null) error("native SQLite connection unavailable for operation $operation")
         return result
     }
 
@@ -142,7 +143,8 @@ class NativeSqliteConnection private constructor(private val handle: Int) : Clos
             val handle = RustParsers.request(550, { text(path) }) {
                 if (!flag()) error(text())
                 int()
-            } ?: error("native SQLite connection unavailable for operation 550")
+            }
+            if (handle == null) error("native SQLite connection unavailable for operation 550")
             return NativeSqliteConnection(handle)
         }
 
@@ -156,7 +158,8 @@ class NativeSqliteConnection private constructor(private val handle: Int) : Clos
             val handle = RustParsers.request(565, { text(path) }) {
                 if (!flag()) error(text())
                 int()
-            } ?: error("native SQLite connection unavailable for operation 565")
+            }
+            if (handle == null) error("native SQLite connection unavailable for operation 565")
             return NativeSqliteConnection(handle)
         }
     }

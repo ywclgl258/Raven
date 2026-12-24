@@ -25,12 +25,12 @@ suspend fun activateSqlitePreferenceStore(
     databaseFile: File,
     preferencesFile: File,
     clock: () -> Long = System::currentTimeMillis,
-    openConnection: (File) -> NativeSqliteConnection = {
+    connect: (File) -> NativeSqliteConnection = {
         NativeSqliteConnection.open(it.absolutePath)
     },
 ): PreferenceImportOutcome {
     val connection = try {
-        openConnection(databaseFile)
+        connect(databaseFile)
     } catch (failure: Throwable) {
         router.activateFallback()
         throw failure
