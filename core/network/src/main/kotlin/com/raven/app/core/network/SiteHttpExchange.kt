@@ -68,7 +68,12 @@ internal class NativeSiteExchange(
     }
 
     private fun disableCache() {
-        builder.cacheControl(CacheControl.Builder().noCache().noStore().build())
+        val control = CacheControl.Builder().noCache().noStore()
+        // Replacing Cache-Control must not turn a cache-only lookup into a network read.
+        if (request.headers.keys.any { it.equals("Cache-Control", ignoreCase = true) } &&
+            builder.build().cacheControl.onlyIfCached
+        ) control.onlyIfCached()
+        builder.cacheControl(control.build())
     }
 
     private fun publicRead(limit: Long) {
@@ -98,7 +103,14 @@ internal class NativeSiteExchange(
         if (!request.allowCache || request.authEpoch != null || active || challenge) {
             check(built.cacheControl.noCache && built.cacheControl.noStore)
         }
-        queue(built, route, timeoutMs, maxBytes)
+        // The planner calls publicRead only for SITE. Keep its no-cookie route and byte
+        // budget for isolated reads, checking the actual method and headers after assembly.
+        val queued = if (request.sessionScope == RequestSessionScope.ISOLATED && !signed &&
+            request.siteId?.isLive == true && RustParsers.available && request.allowsPublicRead(built)
+        ) {
+            built.newBuilder().tag(NativePublicRead::class.java, NativePublicRead(maxBytes.toInt())).build()
+        } else built
+        queue(queued, route, timeoutMs, maxBytes)
     }
 }
 

@@ -271,9 +271,19 @@ fn client_for(route: &Route, roots: &[Certificate]) -> Result<Client, Failure> {
         pool.push_front(item);
         return Ok(client);
     }
+    let client = route_builder(&route, roots)?
+        .https_only(true)
+        .build()
+        .map_err(|_| Failure::Setup)?;
+    pool.push_front((route, client.clone()));
+    pool.truncate(24);
+    Ok(client)
+}
+
+// Routes share connections across anonymous scopes. Never install a cookie store here.
+fn route_builder(route: &Route, roots: &[Certificate]) -> Result<reqwest::ClientBuilder, Failure> {
     let mut builder = Client::builder()
         .no_proxy()
-        .https_only(true)
         .tls_built_in_root_certs(false)
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
@@ -289,10 +299,7 @@ fn client_for(route: &Route, roots: &[Certificate]) -> Result<Client, Failure> {
     for cert in roots {
         builder = builder.add_root_certificate(cert.clone());
     }
-    let client = builder.build().map_err(|_| Failure::Setup)?;
-    pool.push_front((route, client.clone()));
-    pool.truncate(24);
-    Ok(client)
+    Ok(builder)
 }
 
 async fn send(client: &Client, read: &Read) -> Result<reqwest::Response, Failure> {
@@ -1116,7 +1123,7 @@ mod tests {
             .unwrap()
     }
 
-    fn read_head(socket: &mut std::net::TcpStream) {
+    fn read_head(socket: &mut std::net::TcpStream) -> Vec<u8> {
         let mut head = Vec::new();
         let mut byte = [0u8; 1];
         while !head.ends_with(b"\r\n\r\n") {
@@ -1125,6 +1132,50 @@ mod tests {
                 Ok(_) => head.push(byte[0]),
             }
         }
+        head
+    }
+
+    fn check_cookie_free_reuse(method: Method) {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap();
+        let remote = std::thread::spawn(move || {
+            let (mut socket, _) = server.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            assert!(read_head(&mut socket).starts_with(b"GET / "));
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nSet-Cookie: sid=fixture; Path=/\r\nContent-Length: 2\r\n\r\nok")
+                .unwrap();
+            let next = read_head(&mut socket);
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                .unwrap();
+            String::from_utf8(next).unwrap()
+        });
+        let first = stream_read(address, 16, false);
+        // Use the production builder with cleartext loopback so the server can inspect both heads.
+        let client = route_builder(&first.route, &[]).unwrap().build().unwrap();
+        let mut second = stream_read(address, 16, false);
+        second.method = method.clone();
+        runtime().unwrap().block_on(async {
+            assert_eq!(exchange(client.clone(), first).await.unwrap().body, b"ok");
+            assert_eq!(exchange(client, second).await.unwrap().code, 200);
+        });
+        let head = remote.join().unwrap();
+        assert!(head.starts_with(&format!("{method} / ")));
+        assert!(head.ends_with("\r\n\r\n"));
+        assert!(!head.to_ascii_lowercase().contains("\r\ncookie:"));
+    }
+
+    #[test]
+    fn pooled_get_does_not_replay_set_cookie() {
+        check_cookie_free_reuse(Method::GET);
+    }
+
+    #[test]
+    fn pooled_head_does_not_replay_set_cookie() {
+        check_cookie_free_reuse(Method::HEAD);
     }
 
     #[test]

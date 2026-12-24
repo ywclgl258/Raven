@@ -227,19 +227,20 @@ flowchart LR
 
 ### 2.1.1 原生传输归属现状（P3）
 
-Rust 原生 HTTPS 承接「匿名、无凭据、不可缓存」的 `PAGE` / `API` / `PROBE` / `IMAGE` / `MEDIA` 读取（`Range` 仅允许在 `IMAGE` / `MEDIA` 上启用；`MEDIA` 播放与音频下载传入 `limit=0` 无上限流式读取）。带凭据、Cookie、签名源、写入（POST/PUT/DELETE）、`ISOLATED` 作用域（如投屏中继、原图位置直跳）与 `PAGE`/`API`/`PROBE` 的 `Range` 或可缓存读仍由 OkHttp 执行。判定入口是 `PublicHttpTransport`，未迁种类在 `TransportOwnershipTest.transport_owner_by_request_kind` 中逐项列出，`NativeSiteExchangeTest.unmigratedKindsAreCaughtByTheOldClient` 用受控服务端证明它们确实仍由旧客户端执行。
+Rust 原生 HTTPS 承接在线站点匿名、无凭据、不可缓存的 `PAGE` / `API` / `PROBE` / `IMAGE` / `MEDIA` GET 和 HEAD 请求。`Range` 仅允许用于 `IMAGE` / `MEDIA`，媒体播放与音频下载传入 `limit=0` 无上限流式读取。带凭据或 Cookie 的请求、签名源、写入（POST/PUT/DELETE）、可缓存读和仅查缓存的请求仍由 OkHttp 执行。`PublicHttpTransport` 在发送前复核请求，`NativeSiteExchangeTest.unmigratedKindsAreCaughtByTheOldClient` 用受控服务端核对实际执行路径。
 
 | 业务流 | 客户端 | 执行引擎 | 状态 |
 | :--- | :--- | :--- | :--- |
 | 站点页面读（kind=PAGE） | `pageClient` | Rust 流式读（`openV1`/`nextV1`/`closeV1`，匿名、无凭据、无 Range、不可缓存时） | 已迁 |
 | 站点接口读（kind=API） | `apiClient` | 同上 | 已迁 |
+| 隔离站点请求（`ISOLATED`） | 对应种类的无 Cookie 客户端 | 满足上述条件且 `allowCookies=false`、`authEpoch=null` 时走 Rust。首跳和重定向均不查询站点会话、不读写 `CookieJar`，响应的 `Set-Cookie` 不入库。`allowCookies=true`、`authEpoch` 非空、携带凭据、POST 或签名源仍走 OkHttp | 已迁（匿名读取） |
 | 跳转后的后续跳 | 同上 | Rust 逐跳重新判定系统代理与 DNS | 已迁 |
 | 站点网络诊断探测（kind=PROBE） | `apiClient` / `probeClient` | Rust 流式读（带站点身份且匿名时，`NetworkDiagnostics.diagnose` 走 `SiteHttpClient`） | 已迁 |
 | 站点预热探测（favicon HEAD） | `probeClient` | OkHttp（`SiteConnectionWarmer` 直接构造请求，不带站点标记，不进入原生读） | 未迁 |
 | 封面与图库图片（Coil、`GalleryImageFetcher`） | `imageClient` | Rust 流式读（匿名非签名源、`!originalLocation` 时经 `NativePublicRead`；`NoImageRedirects` 在 `PublicHttpTransport` 内同效拦截 3xx；需整图解混淆/解密时由 `SiteImageTransportUnwrapInterceptor` 消费） | 已迁（匿名公开） |
 | 视频与音频播放（Media3） | `mediaClient` | Rust 流式读（匿名非签名源、非投屏时经 `NativePublicRead(0)`；无编码时保留 `Content-Length` 以支持 206 `Range` 拖动；`MediaRedirectCache` 通过 `recordRedirect` 记录跨域 CDN 跳转） | 已迁（匿名公开） |
 | 媒体与音频离线下载（`VideoDownloadEngine`、`AudioFileDownloadSource`） | `mediaClient` / `externalDownloadClient` | 站点媒体流经 Rust `NativePublicRead(0)` 边读边落盘（`.part` → 原子发布，失败/取消即删）；外部大文件下载仍走 OkHttp | 部分已迁 |
-| 局域网投屏中继 | `lanClient`、`MediaTransportDataSourceFactory.lanCastClient` | OkHttp（`ISOLATED` 作用域不挂 `NativePublicRead`） | 未迁 |
+| 局域网投屏中继 | `lanClient`、`MediaTransportDataSourceFactory.lanCastClient` | OkHttp（投屏中继不挂 `NativePublicRead`） | 未迁 |
 | 应用更新与站点基础包通道 | `externalApiClient` / `externalDownloadClient` | OkHttp（签名与摘要校验在 Rust 侧完成） | 未迁 |
 | WebDAV 备份、反馈诊断、词典与镜像清单同步 | `externalApiClient` | OkHttp | 未迁 |
 | 站点挑战回退 | `ChallengeFallbackHttpClient`（包装 `HttpClientAdapter`） | 随被代理的请求种类 | 未迁 |

@@ -35,11 +35,25 @@ import okio.Source
 import okio.Timeout
 import okio.buffer
 
-/** Only the native request planner or media/image adapters may opt a site read into this transport. */
+/** Only the site exchange or media/image adapters may opt a site read into this transport. */
 class NativePublicRead(val limit: Int)
 
 internal val SiteRequestKind.allowsNativeRange: Boolean
     get() = this == SiteRequestKind.IMAGE || this == SiteRequestKind.MEDIA
+
+private val publicKinds = setOf(
+    SiteRequestKind.PAGE,
+    SiteRequestKind.API,
+    SiteRequestKind.PROBE,
+    SiteRequestKind.IMAGE,
+    SiteRequestKind.MEDIA,
+)
+
+internal fun SiteHttpRequest.allowsPublicRead(request: Request): Boolean =
+    authEpoch == null && (sessionScope == RequestSessionScope.SITE ||
+        (sessionScope == RequestSessionScope.ISOLATED && !allowCookies)) &&
+        kind in publicKinds && (kind.allowsNativeRange || rangeHeader.isNullOrBlank()) &&
+        !request.cacheControl.onlyIfCached && request.isPublicRead(allowRange = kind.allowsNativeRange)
 
 /** Runs after the site's headers and epoch scope, before the OkHttp connection interceptors. */
 internal class PublicHttpTransport(
@@ -54,11 +68,8 @@ internal class PublicHttpTransport(
         val policy = tag?.siteRequest
         val site = tag?.siteId
         val native = request.tag(NativePublicRead::class.java) ?: return chain.proceed(request)
-        val allowRange = policy?.kind?.allowsNativeRange == true
         if (policy == null || site == null ||
-            !site.isLive || !RustParsers.available || !request.isPublicRead(allowRange = allowRange) ||
-            policy.authEpoch != null || policy.sessionScope != RequestSessionScope.SITE ||
-            policy.kind !in publicKinds || (!allowRange && !policy.rangeHeader.isNullOrBlank()) ||
+            !site.isLive || !RustParsers.available || !policy.allowsPublicRead(request) ||
             base.proxy != null || base.proxySelector !is SystemProxySelector || base.dns !is Ipv4FirstDns
         ) return chain.proceed(request)
         val noImageRedirects = request.tag(NoImageRedirects::class.java) != null
@@ -66,11 +77,11 @@ internal class PublicHttpTransport(
 
         val cacheable = hasCache && (policy.kind == SiteRequestKind.PAGE || policy.kind == SiteRequestKind.API) &&
             policy.allowCache && policy.allowRetry && followRedirects && !request.cacheControl.noStore
-        if (cacheable || request.cacheControl.onlyIfCached) return chain.proceed(request)
-        val vault = sessions()
-        if (vault.hasSession(site) || vault.getChallengeSession(site) != null ||
-            chain.cookieJar.loadForRequest(request.url).isNotEmpty()
-        ) return chain.proceed(request)
+        if (cacheable) return chain.proceed(request)
+        val vault = if (policy.sessionScope == RequestSessionScope.SITE) sessions() else null
+        if (vault != null && (vault.hasSession(site) || vault.getChallengeSession(site) != null)) {
+            return chain.proceed(request)
+        }
 
         val call = chain.call()
         // The request timeout covers the whole call, including every redirect hop and the body.
@@ -81,7 +92,9 @@ internal class PublicHttpTransport(
         while (true) {
             // A session or challenge that appeared mid-call changes the credential scope, so
             // that hop returns to the guarded client instead of staying on the anonymous read.
-            if (vault.hasSession(site) || vault.getChallengeSession(site) != null) {
+            if (vault != null && (chain.cookieJar.loadForRequest(current.url).isNotEmpty() ||
+                    vault.hasSession(site) || vault.getChallengeSession(site) != null)
+            ) {
                 return chain.proceed(current)
             }
             if (deadlineNanos != null && deadlineNanos - System.nanoTime() <= 0L) {
@@ -91,14 +104,15 @@ internal class PublicHttpTransport(
             val packet = packet(chain, current, policy, native, followRedirects, deadlineNanos)
                 ?: return chain.proceed(current)
             val response = NativePublicHttp(base, call).open(packet, current) ?: return chain.proceed(current)
-            try {
-                val cookies = Cookie.parseAll(current.url, response.headers)
-                if (cookies.isNotEmpty()) chain.cookieJar.saveFromResponse(current.url, cookies)
-            } catch (error: Throwable) {
-                // The native stream stays open until the body is closed, so a failing cookie jar
-                // must not leave the background read running.
-                response.close()
-                throw error
+            if (vault != null) {
+                try {
+                    val cookies = Cookie.parseAll(current.url, response.headers)
+                    if (cookies.isNotEmpty()) chain.cookieJar.saveFromResponse(current.url, cookies)
+                } catch (error: Throwable) {
+                    // A failing cookie jar must not leave the background read running.
+                    response.close()
+                    throw error
+                }
             }
             if (noImageRedirects && response.isRedirect) {
                 response.close()
@@ -118,7 +132,7 @@ internal class PublicHttpTransport(
             // Close before the next hop's cookie lookup can fail.
             response.close()
             current = current.newBuilder().url(next).build()
-            if (!current.isPublicRead(allowRange = allowRange) || chain.cookieJar.loadForRequest(next).isNotEmpty()) {
+            if (!current.isPublicRead(allowRange = policy.kind.allowsNativeRange)) {
                 return chain.proceed(current)
             }
         }
@@ -178,13 +192,6 @@ internal class PublicHttpTransport(
     }
 
     private companion object {
-        val publicKinds = setOf(
-            SiteRequestKind.PAGE,
-            SiteRequestKind.API,
-            SiteRequestKind.PROBE,
-            SiteRequestKind.IMAGE,
-            SiteRequestKind.MEDIA,
-        )
         const val MAX_REDIRECTS: Int = 20
     }
 }

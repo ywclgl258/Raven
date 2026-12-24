@@ -29,6 +29,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import okhttp3.Call
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.mockwebserver.Dispatcher
@@ -72,9 +75,16 @@ class NativeSiteExchangeTest {
         assertEquals(if (RustParsers.available) 321 else null, selected(sample.copy(kind = SiteRequestKind.MEDIA)))
         assertEquals(null, selected(sample.copy(rangeHeader = "bytes=0-1")))
         assertEquals(if (RustParsers.available) 321 else null, selected(sample.copy(kind = SiteRequestKind.MEDIA, rangeHeader = "bytes=0-1")))
-        assertEquals(null, selected(sample.copy(sessionScope = RequestSessionScope.ISOLATED)))
+        val isolated = sample.copy(sessionScope = RequestSessionScope.ISOLATED, allowCookies = false)
+        val nativeBudget = if (RustParsers.available) 321 else null
+        assertEquals(nativeBudget, selected(isolated))
+        assertNull(selected(isolated.copy(allowCookies = true)))
+        assertNull(selected(isolated.copy(headers = mapOf("Cookie" to "candidate=1"))))
+        assertNull(selected(isolated.copy(rangeHeader = "bytes=0-1")))
+        assertEquals(nativeBudget, selected(isolated.copy(kind = SiteRequestKind.IMAGE, rangeHeader = "bytes=0-1")))
         sessions.saveCookies(SiteId.IWARA, mapOf("s" to "fixture"))
         assertEquals(null, selected(sample))
+        assertEquals(nativeBudget, selected(isolated.copy(method = SiteHttpMethod.HEAD)))
     }
 
     @Test
@@ -252,6 +262,27 @@ class NativeSiteExchangeTest {
                 nativeHops = emptyList(),
                 fallbackHops = listOf("GET /start", "GET /next"),
             )
+            if (RustParsers.available) {
+                sessions.saveCookies(SiteId.IWARA, mapOf("s" to "fixture"))
+                val jar = object : CookieJar {
+                    override fun loadForRequest(url: HttpUrl): List<Cookie> = error("isolated cookie lookup")
+                    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>): Unit =
+                        error("isolated cookie write")
+                }
+                val isolatedProbe = exchangeProbe(sessions, followRedirects = true, cookieJar = jar)
+                server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/next")
+                    .setHeader("Set-Cookie", "redirect=1; Path=/"))
+                server.enqueue(MockResponse().setHeader("Set-Cookie", "final=1; Path=/").setBody("isolated"))
+                val isolated = publicRead(server.port, "/start", followRedirects = true)
+                    .copy(sessionScope = RequestSessionScope.ISOLATED)
+                assertEquals("isolated", runExchange(isolated, sessions, isolatedProbe).body)
+                for (path in listOf("/start", "/next")) {
+                    val hop = server.recorded()
+                    assertEquals(path, hop.path)
+                    assertNull(hop.getHeader("Cookie"))
+                }
+                assertTrue(isolatedProbe.oldClientHops.isEmpty())
+            }
         }
     }
 
@@ -1024,7 +1055,23 @@ class NativeSiteExchangeTest {
             )
             caught("signed-origin", base(), signed = true)
             caught("account-epoch", base().copy(authEpoch = 0L))
-            caught("isolated-scope", base().copy(sessionScope = RequestSessionScope.ISOLATED))
+            val isolated = base().copy(sessionScope = RequestSessionScope.ISOLATED)
+            caught("isolated-scope", isolated, tagged = true, nativeWhenAvailable = true)
+            caught("isolated-cookies", isolated.copy(allowCookies = true))
+            caught("isolated-cookie-header", isolated.copy(headers = mapOf("Cookie" to "candidate=1")))
+            caught("isolated-authorization", isolated.copy(headers = mapOf("Authorization" to "Bearer fixture")))
+            caught("isolated-epoch", isolated.copy(authEpoch = 0L))
+            caught("isolated-post", isolated.copy(method = SiteHttpMethod.POST))
+            caught("isolated-signed", isolated, signed = true)
+            caught(
+                "isolated-cache",
+                isolated.copy(followRedirects = true, allowCache = true, allowRetry = true),
+                tagged = true,
+            )
+            val cacheOnly = isolated.copy(headers = mapOf("Cache-Control" to "only-if-cached"))
+            val miss = runExchange(cacheOnly, sessions, probe)
+            assertEquals(504, miss.code)
+            assertFalse(miss.nativeTagged)
             // These stay tagged for planning but the host guard rejects them before the native packet.
             caught("credential-header", base().copy(headers = mapOf("Authorization" to "Bearer fixture")), tagged = null)
             caught(
@@ -1034,7 +1081,7 @@ class NativeSiteExchangeTest {
             )
             sessions.saveCookies(SiteId.IWARA, mapOf("s" to "fixture"))
             caught("stored-session", base(), tagged = null)
-            assertEquals(10, server.requestCount)
+            assertEquals(17, server.requestCount)
         }
     }
 
