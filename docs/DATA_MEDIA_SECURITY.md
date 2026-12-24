@@ -227,7 +227,9 @@ flowchart LR
 
 ### 2.1.1 原生传输归属现状（P3）
 
-Rust 原生 HTTPS 承接在线站点匿名、无凭据、不可缓存的 `PAGE` / `API` / `PROBE` / `IMAGE` / `MEDIA` GET 和 HEAD 请求。`Range` 仅允许用于 `IMAGE` / `MEDIA`，媒体播放与音频下载传入 `limit=0` 无上限流式读取。带凭据或 Cookie 的站点请求、签名源、写入（POST/PUT/DELETE）、可缓存读和仅查缓存的请求仍由 OkHttp 执行。`PublicHttpTransport` 在发送前复核请求，`NativeSiteExchangeTest.unmigratedKindsAreCaughtByTheOldClient` 用受控服务端核对实际执行路径。
+Rust 原生 HTTPS 承接在线站点匿名、无凭据、不可缓存的 `PAGE` / `API` / `PROBE` / `IMAGE` / `MEDIA` GET 和 HEAD 请求。`Range` 仅允许用于 `IMAGE` / `MEDIA`，媒体播放与音频下载传入 `limit=0` 无上限流式读取。签名源、带 Cookie 或 `authEpoch` 的请求、站点账号请求、PUT / DELETE、可缓存读和仅查缓存的请求仍由 OkHttp 执行。`PublicHttpTransport` 在发送前复核请求，`NativeSiteExchangeTest.unmigratedKindsAreCaughtByTheOldClient` 用受控服务端核对实际执行路径。
+
+在线站点禁用 Cookie 时，匿名 POST 和隔离作用域显式携带 `Authorization` 的 GET / HEAD 可经 Rust `openExchangeV1` 执行。POST 直接传递原始字节（最多 32 MiB），保留 `Content-Type`，不预读 OkHttp 的一次性请求体。Rust 在发送前拒绝请求时可回退到 OkHttp。原生 POST 不重试，允许跟随跳转时遇 301 / 302 / 303 改用无正文、无 `Content-Type` 的 GET，遇 307 / 308 停止。跨主机或端口跳转时移除 `Authorization`。
 
 外部匿名 GET / HEAD 由 `ExternalPublicHttp.kt` 的 `executeExternalPublicGet` 添加 `NativeExternalRead` 标记。`RavenOkHttpPool` 的 `externalApiClient`、`externalDownloadClient` 和 `imageClient` 共用 `PublicHttpTransport`。无站点标记、无凭据且路由受支持的 HTTPS 读取可走 Rust，逐跳复核代理与 DNS，最多跟随 20 次 HTTPS 跳转，不降级到 HTTP，不查询站点会话或读写 Cookie。
 
@@ -239,7 +241,8 @@ Rust 原生 HTTPS 承接在线站点匿名、无凭据、不可缓存的 `PAGE` 
 | :--- | :--- | :--- | :--- |
 | 站点页面读（kind=PAGE） | `pageClient` | Rust 流式读（`openV1`/`nextV1`/`closeV1`，匿名、无凭据、无 Range、不可缓存时） | 已迁 |
 | 站点接口读（kind=API） | `apiClient` | 同上 | 已迁 |
-| 隔离站点请求（`ISOLATED`） | 对应种类的无 Cookie 客户端 | 满足上述条件且 `allowCookies=false`、`authEpoch=null` 时走 Rust。首跳和重定向均不查询站点会话、不读写 `CookieJar`，响应的 `Set-Cookie` 不入库。`allowCookies=true`、`authEpoch` 非空、携带凭据、POST 或签名源仍走 OkHttp | 已迁（匿名读取） |
+| 匿名站点 POST（`SITE`） | 对应种类的无 Cookie 客户端 | `allowCookies=false`、`authEpoch=null` 时可走 Rust `openExchangeV1`。每跳检查站点会话、挑战会话及目标 URL 的 Cookie，任一存在即交给 OkHttp。原生路径不保存 `Set-Cookie` | 已迁 |
+| 隔离站点请求（`ISOLATED`） | 对应种类的无 Cookie 客户端 | `allowCookies=false`、`authEpoch=null` 时，匿名读取走 Rust `openV1`，匿名 POST 和显式携带 `Authorization` 的 GET / HEAD 走 Rust `openExchangeV1`。首跳和重定向均不查询站点会话、不读写 `CookieJar`。显式 `Cookie` 头或允许 Cookie 时仍走 OkHttp | 已迁 |
 | 跳转后的后续跳 | 同上 | Rust 逐跳重新判定系统代理与 DNS | 已迁 |
 | 站点网络诊断探测（kind=PROBE） | `apiClient` / `probeClient` | Rust 流式读（带站点身份且匿名时，`NetworkDiagnostics.diagnose` 走 `SiteHttpClient`） | 已迁 |
 | 站点预热探测（favicon HEAD） | `probeClient` | OkHttp（`SiteConnectionWarmer` 直接构造请求，不带站点标记，不进入原生读） | 未迁 |
@@ -270,7 +273,7 @@ Rust 原生 HTTPS 承接在线站点匿名、无凭据、不可缓存的 `PAGE` 
 - 原生读的重试与 OkHttp 对齐：只有连接阶段失败（尚未收到响应头）且请求允许重试、并且走直连路由时才重试一次；已经开始传输正文的读取、代理隧道失败都不重放。
 - 原生读改为后台任务增量交付：`openV1` 在当前调用线程完成请求校验与信任根加载后，把整次读取交给 Rust 运行时线程；响应头与正文块经有界队列（4 个事件）由 `nextV1(handle, waitMs)` 按需拉取，单个正文块不超过 64KB。读取结束、失败、调用方关闭或请求取消时，`closeV1` 移除句柄并中止后台任务；宿主每 50ms 轮询一次取消标记，覆盖 OkHttp 调用取消与上层协程取消。
 - 请求级超时跨跳共享：请求包携带本跳剩余的调用超时，原生在响应头与每个正文块投递前判定该预算，因此停滞的正文不会越过请求超时；读超时仍然单独生效并保留「超时」分类。流式正文不把整包字节一次性放在原生内存里，`ResponseBody.contentLength()` 返回 `-1`，长度上限仍由 Rust 在读取过程中执行，Kotlin 侧再按同一上限兜底。
-- 响应头到达即保存站点 Cookie（与 OkHttp 的 `BridgeInterceptor` 一致）；即使正文随后截断失败，响应头里的 `Set-Cookie` 也已经落库。页面读取的消费方仍通过 `NativePublicBody.readBounded` 在 Kotlin 侧收集为 `ByteArray`（保持 `SiteHttpResponse` 契约，并避免再经 JNI 走一遍 Rust 整包读取），真正边读边消费的媒体与下载链路留给后续阶段。
+- 仅 `SITE` 作用域且允许 Cookie 时，响应头到达即保存站点 Cookie（与 OkHttp 的 `BridgeInterceptor` 一致）。即使正文随后截断失败，响应头里的 `Set-Cookie` 也已经落库。页面读取的消费方仍通过 `NativePublicBody.readBounded` 在 Kotlin 侧收集为 `ByteArray`（保持 `SiteHttpResponse` 契约，并避免再经 JNI 走一遍 Rust 整包读取），真正边读边消费的媒体与下载链路留给后续阶段。
 
 ### 2.2 DNS、代理与网络路由感知
 

@@ -27,7 +27,7 @@ import okhttp3.Response
 
 /**
  * Rust chooses the route and queues the call. Account headers stay on the JVM.
- * Only eligible anonymous reads can reach the native HTTPS connection pool.
+ * The transport rechecks the assembled headers before native dispatch.
  */
 internal class NativeSiteExchange(
     private val request: SiteHttpRequest,
@@ -103,13 +103,16 @@ internal class NativeSiteExchange(
         if (!request.allowCache || request.authEpoch != null || active || challenge) {
             check(built.cacheControl.noCache && built.cacheControl.noStore)
         }
-        // The planner calls publicRead only for SITE. Keep its no-cookie route and byte
-        // budget for isolated reads, checking the actual method and headers after assembly.
-        val queued = if (request.sessionScope == RequestSessionScope.ISOLATED && !signed &&
-            request.siteId?.isLive == true && RustParsers.available && request.allowsPublicRead(built)
-        ) {
-            built.newBuilder().tag(NativePublicRead::class.java, NativePublicRead(maxBytes.toInt())).build()
-        } else built
+        // The Rust planner already tags public SITE reads. Only this planner knows whether
+        // the origin is signed, so media/image budget tags alone cannot enable exchanges.
+        val budget = when {
+            signed || challenge || request.siteId?.isLive != true || !RustParsers.available -> null
+            request.allowsSiteExchange(built) -> NativePublicRead(maxBytes.toInt(), siteExchange = true)
+            request.sessionScope == RequestSessionScope.ISOLATED && request.allowsPublicRead(built) ->
+                NativePublicRead(maxBytes.toInt())
+            else -> null
+        }
+        val queued = if (budget == null) built else built.newBuilder().tag(NativePublicRead::class.java, budget).build()
         queue(queued, route, timeoutMs, maxBytes)
     }
 }
@@ -123,7 +126,7 @@ internal suspend fun executeSiteCallCancellable(
 ): SiteHttpResponse = suspendCancellableCoroutine { continuation ->
     NativeSiteExchange(request, url, sessions, signed) { built, route, timeoutMs, limit ->
         val client = if (signed) pool.signedSiteClient else pool.clientFor(request, route)
-        val call = client.newCall(built)
+        val call = openCall(client, built)
         if (timeoutMs > 0L) call.timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS)
         call.enqueueResponse(continuation, limit, request)
     }.enqueue()

@@ -918,7 +918,7 @@ class NativeSiteExchangeTest {
                 cookieJar = ThrowingCookieJar(),
             )
             val error = assertThrows(IOException::class.java) {
-                runExchange(publicRead(server.port, "/cookie"), sessions, probe)
+                runExchange(publicRead(server.port, "/cookie").copy(allowCookies = true), sessions, probe)
             }
             assertTrue(
                 "the cookie failure must reach the caller, got " + error,
@@ -1007,7 +1007,7 @@ class NativeSiteExchangeTest {
             val jar = RecordingCookieJar()
             val probe = exchangeProbe(sessions, followRedirects = false, cookieJar = jar)
             assertThrows(IOException::class.java) {
-                runExchange(publicRead(server.port, "/truncated-cookie"), sessions, probe)
+                runExchange(publicRead(server.port, "/truncated-cookie").copy(allowCookies = true), sessions, probe)
             }
             assertTrue(
                 "a Set-Cookie header received with the response must be stored",
@@ -1124,6 +1124,7 @@ class NativeSiteExchangeTest {
 
     @Test
     fun unmigratedKindsAreCaughtByTheOldClient() {
+        if (RustParsers.available) assertNativeSiteExchanges()
         ControlledTls.server().use { server ->
             server.start()
             server.dispatcher = object : Dispatcher() {
@@ -1172,6 +1173,7 @@ class NativeSiteExchangeTest {
                     body = "sample".encodeToByteArray(),
                     contentType = "text/plain",
                 ),
+                tagged = true, nativeWhenAvailable = true,
             )
             caught("signed-origin", base(), signed = true)
             caught("account-epoch", base().copy(authEpoch = 0L))
@@ -1179,9 +1181,12 @@ class NativeSiteExchangeTest {
             caught("isolated-scope", isolated, tagged = true, nativeWhenAvailable = true)
             caught("isolated-cookies", isolated.copy(allowCookies = true))
             caught("isolated-cookie-header", isolated.copy(headers = mapOf("Cookie" to "candidate=1")))
-            caught("isolated-authorization", isolated.copy(headers = mapOf("Authorization" to "Bearer fixture")))
+            caught(
+                "isolated-authorization", isolated.copy(headers = mapOf("Authorization" to "Bearer fixture")),
+                tagged = true, nativeWhenAvailable = true,
+            )
             caught("isolated-epoch", isolated.copy(authEpoch = 0L))
-            caught("isolated-post", isolated.copy(method = SiteHttpMethod.POST))
+            caught("isolated-post", isolated.copy(method = SiteHttpMethod.POST), tagged = true, nativeWhenAvailable = true)
             caught("isolated-signed", isolated, signed = true)
             caught(
                 "isolated-cache",
@@ -1201,7 +1206,76 @@ class NativeSiteExchangeTest {
             )
             sessions.saveCookies(SiteId.IWARA, mapOf("s" to "fixture"))
             caught("stored-session", base(), tagged = null)
-            assertEquals(17, server.requestCount)
+            caught("stored-session-post", base().copy(method = SiteHttpMethod.POST), tagged = null)
+            assertEquals(18, server.requestCount)
+        }
+    }
+
+    private fun assertNativeSiteExchanges() {
+        ControlledTls.server().use { server ->
+            server.start()
+            val jar = RecordingCookieJar()
+            val probe = exchangeProbe(sessions, followRedirects = true, cookieJar = jar)
+            val bytes = byteArrayOf(0, -1, 42, 13, 10)
+            val post = publicRead(server.port, "/submit", followRedirects = true).copy(
+                method = SiteHttpMethod.POST, body = bytes, contentType = "application/octet-stream",
+            )
+            val before = RustParsers.operationCounts()
+            server.enqueue(MockResponse().setHeader("Set-Cookie", "ignored=1; Path=/").setBody("accepted"))
+            openLive(post, probe).second.use { response ->
+                assertTrue(response.body is NativePublicBody)
+                assertEquals("accepted", response.body.string())
+            }
+            val upload = server.recorded()
+            assertEquals("POST", upload.method)
+            assertArrayEquals(bytes, upload.body.readByteArray())
+            assertEquals(post.contentType, upload.getHeader("Content-Type"))
+            assertNull(upload.getHeader("Cookie"))
+            assertTrue(jar.saved.isEmpty())
+            if (before != null) {
+                val after = checkNotNull(RustParsers.operationCounts())
+                assertTrue(after.getValue(811).first > (before[811]?.first ?: 0))
+            }
+
+            for (code in listOf(301, 302, 303, 307, 308)) {
+                server.enqueue(MockResponse().setResponseCode(code).setHeader("Location", "/result"))
+                if (code < 307) server.enqueue(MockResponse().setBody("result"))
+                val snapshot = runExchange(post.copy(allowRetry = true), sessions, probe)
+                assertEquals("POST", server.recorded().method)
+                if (code >= 307) {
+                    assertEquals(code, snapshot.code)
+                } else {
+                    assertEquals("result", snapshot.body)
+                    val next = server.recorded()
+                    assertEquals("GET", next.method)
+                    assertEquals(0L, next.bodySize)
+                    assertNull(next.getHeader("Content-Type"))
+                    assertNull(next.getHeader("Cookie"))
+                }
+            }
+            val isolated = publicRead(server.port, "/auth", followRedirects = true).copy(
+                sessionScope = RequestSessionScope.ISOLATED, headers = mapOf("Authorization" to "Bearer fixture"),
+            )
+            server.enqueue(MockResponse())
+            assertEquals(200, runExchange(isolated.copy(method = SiteHttpMethod.HEAD), sessions, probe).code)
+            val head = server.recorded()
+            assertEquals("HEAD", head.method)
+            assertEquals("Bearer fixture", head.getHeader("Authorization"))
+            assertNull(head.getHeader("Cookie"))
+            server.enqueue(MockResponse().setResponseCode(302)
+                .setHeader("Location", "https://${ControlledTls.NEXT_HOST}:${server.port}/next"))
+            server.enqueue(MockResponse().setBody("public"))
+            assertEquals("public", runExchange(isolated, sessions, probe).body)
+            assertEquals("Bearer fixture", server.recorded().getHeader("Authorization"))
+            assertNull(server.recorded().getHeader("Authorization"))
+            assertTrue(probe.oldClientHops.isEmpty())
+
+            val fallback = exchangeProbe(sessions, followRedirects = false, blockOldClient = false)
+            server.enqueue(MockResponse().setBody("fallback"))
+            val unsupported = post.copy(headers = mapOf("X-Unsupported" to "fixture"))
+            assertEquals("fallback", runExchange(unsupported, sessions, fallback).body)
+            assertArrayEquals(bytes, server.recorded().body.readByteArray())
+            assertEquals(listOf("POST /submit"), fallback.oldClientHops)
         }
     }
 

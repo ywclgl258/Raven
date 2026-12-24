@@ -4,6 +4,7 @@ import com.raven.app.core.common.ResponseLimitExceeded
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.sitespi.RequestSessionScope
+import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
@@ -37,8 +38,10 @@ import okio.Source
 import okio.Timeout
 import okio.buffer
 
-/** Only the site exchange or media/image adapters may opt a site read into this transport. */
-class NativePublicRead(val limit: Int)
+/** Media and image adapters can opt into public reads only. */
+class NativePublicRead internal constructor(val limit: Int, internal val siteExchange: Boolean) {
+    constructor(limit: Int) : this(limit, siteExchange = false)
+}
 
 internal val SiteRequestKind.allowsNativeRange: Boolean
     get() = this == SiteRequestKind.IMAGE || this == SiteRequestKind.MEDIA
@@ -56,6 +59,19 @@ internal fun SiteHttpRequest.allowsPublicRead(request: Request): Boolean =
         (sessionScope == RequestSessionScope.ISOLATED && !allowCookies)) &&
         kind in publicKinds && (kind.allowsNativeRange || rangeHeader.isNullOrBlank()) &&
         !request.cacheControl.onlyIfCached && request.isPublicRead(allowRange = kind.allowsNativeRange)
+
+internal fun SiteHttpRequest.allowsSiteExchange(request: Request): Boolean {
+    if (allowCookies || authEpoch != null || method.name != request.method || !request.allowsExchange() ||
+        (!kind.allowsNativeRange && (!rangeHeader.isNullOrBlank() || request.header("Range") != null))
+    ) return false
+    return when (method) {
+        SiteHttpMethod.POST -> request.body != null && (body?.size ?: 0) <= MAX_UPLOAD_BYTES &&
+            request.headers.none { (name, _) -> CrossHostCredentialGuardInterceptor.isCredentialHeader(name) }
+        SiteHttpMethod.GET, SiteHttpMethod.HEAD -> sessionScope == RequestSessionScope.ISOLATED &&
+            request.body == null && request.header("Authorization") != null
+        else -> false
+    }
+}
 
 /** Runs after the site's headers and epoch scope, before the OkHttp connection interceptors. */
 internal class PublicHttpTransport(
@@ -76,8 +92,9 @@ internal class PublicHttpTransport(
         val allowRetry: Boolean
         val followRedirects: Boolean
         val timeoutNanos: Long
+        var siteUpload: ByteArray? = null
         if (exchange != null) {
-            if (!request.allowsExternalExchange()) return chain.proceed(request)
+            if (!request.allowsExchange()) return chain.proceed(request)
             limit = exchange.limit
             allowRange = true
             allowRetry = request.body == null && request.method in READ_METHODS
@@ -96,14 +113,19 @@ internal class PublicHttpTransport(
         } else {
             val native = request.tag(NativePublicRead::class.java) ?: return chain.proceed(request)
             val policy = tag.siteRequest ?: return chain.proceed(request)
-            if (site == null || !site.isLive || !policy.allowsPublicRead(request)) return chain.proceed(request)
+            if (site == null || !site.isLive) return chain.proceed(request)
+            if (native.siteExchange) {
+                if (!policy.allowsSiteExchange(request)) return chain.proceed(request)
+                // Leave SingleUseRequestBody untouched if Rust declines before dispatch.
+                siteUpload = policy.body ?: EMPTY_BODY
+            } else if (!policy.allowsPublicRead(request)) return chain.proceed(request)
             followRedirects = policy.followRedirects && !noImageRedirects
             val cacheable = hasCache && (policy.kind == SiteRequestKind.PAGE || policy.kind == SiteRequestKind.API) &&
                 policy.allowCache && policy.allowRetry && followRedirects && !request.cacheControl.noStore
             if (cacheable) return chain.proceed(request)
             limit = native.limit
             allowRange = policy.kind.allowsNativeRange
-            allowRetry = policy.allowRetry
+            allowRetry = policy.allowRetry && policy.method != SiteHttpMethod.POST
             timeoutNanos = call.timeout().timeoutNanos().takeIf { it > 0L }
                 ?: ((policy.timeoutMs ?: 0L).coerceIn(0L, Int.MAX_VALUE.toLong()) * 1_000_000L)
         }
@@ -116,8 +138,8 @@ internal class PublicHttpTransport(
         }
         // The request timeout covers the whole call, including every redirect hop and the body.
         val deadlineNanos = timeoutNanos.takeIf { it > 0L }?.let { System.nanoTime() + it }
-        val upload = if (exchange != null) request.bufferUpload() ?: return chain.proceed(request) else null
-        val contentType = if (exchange != null && request.header("Content-Type") == null) {
+        val upload = if (exchange != null) request.bufferUpload() ?: return chain.proceed(request) else siteUpload
+        val contentType = if (upload != null && request.header("Content-Type") == null) {
             request.body?.contentType()
         } else null
         var current = if (contentType == null) request else {
@@ -144,7 +166,7 @@ internal class PublicHttpTransport(
             } else {
                 transport.openExchange(packet, if (current.body == null) EMPTY_BODY else upload, current)
             } ?: return chain.proceed(current)
-            if (vault != null) {
+            if (vault != null && tag?.siteRequest?.allowCookies == true) {
                 try {
                     val cookies = Cookie.parseAll(current.url, response.headers)
                     if (cookies.isNotEmpty()) chain.cookieJar.saveFromResponse(current.url, cookies)
@@ -164,7 +186,7 @@ internal class PublicHttpTransport(
             }
             val next = response.header("Location")?.let(current.url::resolve) ?: return response
             if (!next.isHttps || next.username.isNotEmpty() || next.password.isNotEmpty()) return response
-            if (exchange != null && (next.fragment != null ||
+            if (upload != null && (next.fragment != null ||
                     (current.method !in READ_METHODS && response.code in 307..308))
             ) return response
             redirects++
@@ -175,7 +197,7 @@ internal class PublicHttpTransport(
             // Close before the next hop's cookie lookup can fail.
             response.close()
             val builder = current.newBuilder().url(next)
-            if (exchange != null) {
+            if (upload != null) {
                 if (next.host != current.url.host || next.port != current.url.port) {
                     builder.removeHeader("Authorization")
                 }
@@ -183,7 +205,7 @@ internal class PublicHttpTransport(
                 if (current.method !in READ_METHODS) builder.get().removeHeader("Content-Type")
             }
             current = builder.build()
-            if (exchange == null && !current.isPublicRead(allowRange)) {
+            if (upload == null && !current.isPublicRead(allowRange)) {
                 return chain.proceed(current)
             }
         }
@@ -253,7 +275,7 @@ private val EMPTY_BODY = ByteArray(0)
 private val EXCHANGE_METHODS = setOf("GET", "HEAD", "POST", "PUT", "PROPFIND", "DELETE")
 private val FORBIDDEN_HEADERS = setOf("Cookie", "Host", "Content-Length", "Proxy-Authorization", "Transfer-Encoding")
 
-private fun Request.allowsExternalExchange(): Boolean =
+private fun Request.allowsExchange(): Boolean =
     url.isHttps && url.username.isEmpty() && url.password.isEmpty() && url.fragment == null &&
         method in EXCHANGE_METHODS && !cacheControl.onlyIfCached && FORBIDDEN_HEADERS.none { header(it) != null }
 
