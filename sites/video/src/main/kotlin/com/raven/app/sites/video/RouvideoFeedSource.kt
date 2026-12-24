@@ -16,7 +16,6 @@ import com.raven.app.core.sitespi.progressiveHomeFeed
 import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.last
-import org.jsoup.Jsoup
 
 /**
  * rou.video feed/home source.
@@ -101,22 +100,16 @@ internal class RouvideoFeedSource(
             }
         }
         val native = RouvideoParser.browse(html, url)
-        val doc by lazy(LazyThreadSafetyMode.NONE) { Jsoup.parse(html, url) }
-        val items = native?.items ?: RouvideoSitePlugin.parseCards(doc, RouvideoSitePlugin.BASE_URL)
-        if (native == null && items.isEmpty() && !RouvideoSitePlugin.looksEmpty(doc)) {
-            throw SiteException.ParseError("rou.video 未返回可识别的列表，站点可能已改版", siteId = SiteId.ROUVIDEO)
-        }
+            ?: throw SiteException.ParseError("rou.video 未返回可识别的列表，站点可能已改版", siteId = SiteId.ROUVIDEO)
         val filtered = VideoSiteSupport.applyLocalFilters(
-            items = items,
+            items = native.items,
             filters = request.advancedFilters,
             filterDuration = true,
             filterRating = false,
             filterDateRange = true,
         )
         val current = request.page.coerceAtLeast(1)
-        val total = if (native != null) {
-            native.pages?.coerceAtLeast(current) ?: RouvideoRoutes.totalPages(url, native.links, current)
-        } else RouvideoSitePlugin.totalPages(doc, current)
+        val total = native.pages?.coerceAtLeast(current) ?: RouvideoRoutes.totalPages(url, native.links, current)
         return numberedFeedPage(
             items = filtered,
             page = current,

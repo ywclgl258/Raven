@@ -1,8 +1,9 @@
 package com.raven.app.sites.video
 
-import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.SearchScriptHint
+import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -53,15 +54,18 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
                 http, id, url, recognizesPage = HohojParser::recognizesPage,
             )
             val native = HohojParser.browse(html, url)
-            val doc by lazy(LazyThreadSafetyMode.NONE) { Jsoup.parse(html, url) }
-            val items = native?.items ?: HohojParser.parseCards(doc)
-            if (items.isEmpty() && !HohojParser.isEmptyListing(doc)) {
-                throw SiteException.ParseError("HohoJ 未返回可识别的影片列表", siteId = id)
-            }
+                // VideoBrowse discards HohoJ frames with no cards. Only accept a complete header.
+                ?: RustParsers.parseText(170, html) {
+                    val pages = int().takeIf { it >= 0 }
+                    repeat(count(4)) { text() }
+                    require(!hasRemaining())
+                    VideoBrowsePage(emptyList(), pages, emptyList())
+                }
+                ?: throw SiteException.ParseError("HohoJ 未返回可识别的影片列表", siteId = id)
             return numberedFeedPage(
-                items = items,
+                items = native.items,
                 page = request.page,
-                lastPage = if (native != null) native.pages else HohojParser.lastPage(doc),
+                lastPage = native.pages,
                 title = request.query?.trim()?.takeIf { it.isNotEmpty() }
                     ?: category?.name
                     ?: descriptor.sections.firstOrNull { it.id == request.section }?.title

@@ -347,8 +347,36 @@ pub(super) fn parse(kind: i32, html: &str) -> Option<Vec<u8>> {
     put_text(&mut out, &title);
     let header = out.len();
     emit_cards(kind, root, &mut out)?;
-    // Preserve each provider's existing empty-page, interstitial and malformed-page decisions.
-    (out.len() > header).then_some(out)
+    (out.len() > header || empty_listing(kind, root)).then_some(out)
+}
+
+fn empty_listing(kind: i32, root: ElementRef<'_>) -> bool {
+    let markers = match kind {
+        152 => {
+            if root.select(css!(".thumbs,.empty-content")).next().is_some() {
+                return true;
+            }
+            pattern!(
+                r"(?i)no videos found|no results|nothing found|沒有找到|没有找到|找不到|暫無|暂无"
+            )
+        }
+        170 => {
+            if root.select(css!(".video-item")).next().is_some() {
+                return false;
+            }
+            if root.select(css!(".video-list")).next().is_some() {
+                return true;
+            }
+            pattern!(
+                r"(?i)找不到|沒有找到|没有找到|無結果|无结果|暫無|暂无|no results|nothing found"
+            )
+        }
+        171 => {
+            pattern!(r"(?i)沒有結果|没有结果|沒有找到|没有找到|找不到|暫無影片|暂无影片|no results")
+        }
+        _ => return false,
+    };
+    dom::rich_text(root).is_some_and(|s| markers.is_match(&s))
 }
 
 fn emit_cards(kind: i32, root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
@@ -571,7 +599,7 @@ impl BrowseFields<'_> {
     }
 }
 
-fn browse_card(kind: i32, item: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
+fn browse_card(kind: i32, item: ElementRef<'_>, detail: bool, out: &mut Vec<u8>) -> Option<()> {
     let mut image = item.select(css!("img")).next();
     let mut date = Vec::new();
     let mut rating = None;
@@ -583,6 +611,9 @@ fn browse_card(kind: i32, item: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()>
     let covers: &[&str] = match kind {
         170 => {
             title = first(item, css!(".video-item-title"));
+            if !detail && title.is_empty() {
+                return Some(());
+            }
             image = item.select(css!("img[src]")).next();
             rating = stars(&first(item, css!(".video-item-rating")));
             &["src"]
@@ -590,6 +621,14 @@ fn browse_card(kind: i32, item: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()>
         171 => {
             title = first(item, css!("h3"));
             fallback = clean(&attr(image, "alt"));
+            // Navigation links must not hide loader cards or an explicit empty state.
+            if !detail
+                && ((title.is_empty() && fallback.is_empty())
+                    || !pattern!(r"^/v/[A-Za-z0-9]{16,40}/?(?:[?#]|$)")
+                        .is_match(item.attr("href")?))
+            {
+                return Some(());
+            }
             let labels: Vec<_> = item
                 .select(css!("span"))
                 .map(text)
@@ -748,7 +787,7 @@ pub(super) fn browse(kind: i32, html: &str) -> Option<Vec<u8>> {
     let kind = if mx_search { 172 } else { kind };
     let doc = dom::document(html)?;
     let root = doc.root_element();
-    // Use Jsoup for documents with a custom resolution base or alternate page shells.
+    // A custom resolution base would change how the host interprets relative links.
     if root.select(css!("base[href]")).next().is_some() {
         return None;
     }
@@ -801,10 +840,14 @@ pub(super) fn browse(kind: i32, html: &str) -> Option<Vec<u8>> {
     }
     let header = out.len();
     browse_cards(kind, root, html.len(), false, &mut out)?;
-    if out.len() == header && kind == 171 && rou_cards(router.as_deref()?, &mut out)? {
-        return Some(out);
+    if let Some(script) =
+        router.filter(|s| out.len() == header && super::catalog::rou_list_start(s).is_some())
+    {
+        if rou_cards(&script, &mut out)? {
+            return Some(out);
+        }
     }
-    (out.len() > header).then_some(out)
+    (out.len() > header || empty_listing(kind, root)).then_some(out)
 }
 
 fn browse_cards(
@@ -855,7 +898,7 @@ fn browse_cards(
             if detail && matches!(kind, 173 | 174) && item.select(css!("h1")).next().is_some() {
                 continue;
             }
-            browse_card(kind, item, out)?;
+            browse_card(kind, item, detail, out)?;
         }
     }
     Some(())
@@ -1091,6 +1134,75 @@ pub(super) fn detail(kind: i32, html: &str) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
     use crate::wire::Reader;
+
+    #[test]
+    fn r34v_empty_results_keep_heading_and_pager() {
+        for marker in [
+            "<div class='thumbs'></div>",
+            "<div class='empty-content'></div>",
+            "No videos found",
+            "NOTHING FOUND",
+            "暂无",
+        ] {
+            let html =
+                format!("<h1>Search</h1>{marker}<button class='page-of'>Page 2 of 3</button>");
+            let bytes = parse(152, &html).unwrap();
+            let mut frame = Reader(&bytes);
+            assert_eq!((frame.int(), frame.int()), (Some(2), Some(3)));
+            assert_eq!(frame.text(), Some("Search"));
+            assert!(frame.finish().is_some());
+        }
+        assert!(parse(152, "<h1>Broken</h1><script>No results</script>").is_none());
+        assert!(parse(152, "<p>無結果</p>").is_none());
+    }
+
+    #[test]
+    fn hohoj_empty_results_require_no_video_items() {
+        for marker in [
+            "<div class='video-list'></div>",
+            "找不到相關影片",
+            "No Results",
+            "無結果",
+        ] {
+            let html = format!(
+                "{marker}<ul class='pagination'><li><a class='page-link' href='javascript:changePage(3)'>3</a></li></ul>"
+            );
+            let bytes = browse(170, &html).unwrap();
+            let mut frame = Reader(&bytes);
+            assert_eq!(frame.int(), Some(3));
+            assert_eq!(frame.strings(), Some(vec!["javascript:changePage(3)"]));
+            assert!(frame.finish().is_some());
+        }
+        assert!(browse(
+            170,
+            "<div class='video-item'><a href='/video?id=1'>No results</a></div>"
+        )
+        .is_none());
+        assert!(browse(170, "<p>Broken</p>").is_none());
+        assert!(browse(170, "<base href='/other'>找不到").is_none());
+    }
+
+    #[test]
+    fn rou_navigation_does_not_mask_empty_results_or_loader_cards() {
+        let nav = "<a href='/v/aaaaaaaaaaaaaaaa1111'>nav</a><a href='?page=2'>2</a>";
+        for marker in ["沒有找到相關影片", "没有结果", "暂无影片", "NO RESULTS"] {
+            let bytes = browse(171, &format!("{nav}<p>{marker}</p>")).unwrap();
+            let mut frame = Reader(&bytes);
+            assert_eq!(frame.int(), Some(-1));
+            assert_eq!(frame.strings(), Some(vec!["?page=2"]));
+            assert!(frame.finish().is_some());
+        }
+        assert!(browse(171, nav).is_none());
+        assert!(browse(171, "<p>暂无简介</p>").is_none());
+        assert!(browse(171, "<base href='/other'>No results").is_none());
+        let loader = r#"<script>$_TSR.router=(videos:$R[2]=[$R[3]={id:"abcdefghijklmnop",name:"Clip"}])</script>"#;
+        let bytes = browse(171, &format!("{nav}{loader}")).unwrap();
+        let mut frame = Reader(&bytes);
+        assert_eq!(frame.int(), Some(-1));
+        assert_eq!(frame.strings(), Some(vec!["?page=2"]));
+        assert_eq!((frame.text(), frame.text()), (Some(""), Some("Clip")));
+    }
+
     #[test]
     fn router_detail_extracts_selected_record_and_related_without_anchors() {
         let html = r#"<script>_TSR.router = {video:$R[1]={id:"1234567890abcdef",name:"Selected",duration:125},

@@ -11,7 +11,6 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.JsExtractor
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 
 internal fun Element?.r34vCleanText(): String = HtmlUrlCleaner.cleanText(this?.text().orEmpty())
@@ -20,8 +19,6 @@ internal fun Element?.r34vCleanText(): String = HtmlUrlCleaner.cleanText(this?.t
  * Pure HTML/DOM/flashvars parsers for Rule34Video (`rule34video.com`) feeds.
  */
 internal object R34vParser {
-    private val pageOfRegex = Regex("Page\\s+([\\d,]+)\\s+of\\s+([\\d,]+)")
-    private val pathPageRegex = Regex("/(\\d+)/?(?:\\?.*)?$")
     private val emptyMarkers = listOf(
         "no videos found", "no results", "nothing found", "沒有找到", "没有找到", "找不到", "暫無", "暂无",
     )
@@ -121,54 +118,29 @@ internal object R34vParser {
         baseUrl: String = R34vSitePlugin.BASE_URL,
         fromCache: Boolean = false,
     ): FeedPage {
-        PublicVideoListing.R34v.parse(html, baseUrl)?.let { page ->
-            val current = page.page ?: request.page.coerceAtLeast(1)
-            val total = if (request.isR34vRecommendation) 1 else maxOf(current, page.lastPage ?: current)
-            return FeedPage(
-                items = page.items,
-                nextPage = (current + 1).takeIf { current < total },
-                hasMore = current < total,
-                totalPages = total,
-                title = page.heading,
-                fromCache = fromCache,
-            )
-        }
-        val doc = Jsoup.parse(html, baseUrl)
-        val videos = parseCards(doc, baseUrl)
-        if (videos.isEmpty() && doc.selectFirst(".thumbs") == null) {
-            val pageText by lazy(LazyThreadSafetyMode.NONE) { doc.text() }
-            if (doc.selectFirst(".empty-content") != null ||
-                emptyMarkers.any { pageText.contains(it, ignoreCase = true) }
-            ) {
-                return FeedPage(
-                    items = emptyList(),
-                    totalPages = 1,
-                    title = doc.selectFirst("h1").r34vCleanText().ifBlank { null },
-                    fromCache = fromCache,
-                )
+        // The shared listing decoder discards header-only frames.
+        val page = RustParsers.parseText(152, html) {
+            val current = int().takeIf { it >= 0 }
+            val last = int().takeIf { it >= 0 }
+            val heading = text().ifBlank { null }
+            val hasCards = hasRemaining()
+            val items = PublicVideoListing.R34v.readCards(this, baseUrl)
+            if (hasCards && items.isEmpty()) {
+                throw SiteException.ParseError("列表结构已变化：没有可识别的视频链接", siteId = SiteId.R34V)
             }
-            throw SiteException.ParseError("列表页结构无法识别，可能触发站点限流或站点已改版，建议切换代理路线/节点后重试", siteId = SiteId.R34V)
-        }
-        if (videos.isEmpty() && feedScope(doc).select("div.item").isNotEmpty()) {
-            throw SiteException.ParseError("列表结构已变化：没有可识别的视频链接", siteId = SiteId.R34V)
-        }
-        val pager = doc.select("button.page-of, [data-rd-jump], nav.fs-pager button")
-            .firstNotNullOfOrNull { pageOfRegex.find(it.text()) }
-        val current = pager?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull() ?: request.page.coerceAtLeast(1)
-        val total = pager?.groupValues?.get(2)?.replace(",", "")?.toIntOrNull()
-            ?: doc.select("nav a[data-page], .pagination a, .fs-pager a").mapNotNull { a ->
-                a.attr("data-page").toIntOrNull()
-                    ?: pathPageRegex.find(a.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
-            }.maxOrNull()
-            ?: current
-        val safeTotal = if (request.isR34vRecommendation) 1 else total.coerceAtLeast(current)
-        val hasMore = current < safeTotal
+            VideoListingPage(items, current, last, heading)
+        } ?: throw SiteException.ParseError(
+            "列表页结构无法识别，可能触发站点限流或站点已改版，建议切换代理路线/节点后重试",
+            siteId = SiteId.R34V,
+        )
+        val current = page.page ?: request.page.coerceAtLeast(1)
+        val total = if (request.isR34vRecommendation) 1 else maxOf(current, page.lastPage ?: current)
         return FeedPage(
-            items = videos,
-            nextPage = if (hasMore) current + 1 else null,
-            hasMore = hasMore,
-            totalPages = safeTotal,
-            title = doc.selectFirst("h1").r34vCleanText().ifBlank { null },
+            items = page.items,
+            nextPage = (current + 1).takeIf { current < total },
+            hasMore = current < total,
+            totalPages = total,
+            title = page.heading,
             fromCache = fromCache,
         )
     }
