@@ -2,8 +2,13 @@ package com.raven.app.sites.novel
 
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.NovelChapterRef
 import com.raven.app.core.model.NovelContentBlock
+import com.raven.app.core.model.NovelVolume
 import com.raven.app.core.model.SiteId
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
+import org.jsoup.select.Selector
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -23,7 +28,7 @@ class LinovelibParsersTest {
             <h2 class="v-line"><a href="#">第一卷</a></h2>
             <ul class="chapter-list"><li><a href="/novel/8/2.html"><span>第一</span>话</a></li>
             <li><a href="/novel/9/3.html">其他书</a></li></ul></div></div>"""
-        val expected = LinovelibParsers.kotlinCatalog("8", toc)
+        val expected = kotlinCatalog("8", toc)
         val book = if (RustParsers.available) requireNotNull(LinovelibParsers.rustDetail("8", info, toc))
             else LinovelibParsers.parseNovelDetail("8", info, toc)
         assertEquals("作品 甲", book.item.title)
@@ -244,5 +249,46 @@ class LinovelibParsersTest {
         assertTrue(!LinovelibParsers.isSameChapterSubpage("12", "34", "/novel/12/35_3.html"))
         assertTrue(!LinovelibParsers.isSameChapterSubpage("12", "34", "/novel/12/34.html"))
         assertTrue(!LinovelibParsers.isSameChapterSubpage("12", "34", null))
+    }
+
+    private fun kotlinCatalog(novelId: String, catalogHtml: String): List<NovelVolume> {
+        val doc = Jsoup.parse(catalogHtml, LinovelibDescriptor.BASE_URL)
+        val heading = Selector.evaluatorOf("h2.v-line")
+        val cover = Selector.evaluatorOf("a.volume-cover img")
+        val links = Selector.evaluatorOf("ul.chapter-list li a[href]")
+        val chapter = LinovelibParsers.CHAPTER_LINK_REGEX.toPattern().matcher("")
+        return doc.select("div#volume-list div.volume").mapNotNull { vol ->
+            val volumeTitle = vol.selectFirst(heading)?.text()?.trim().orEmpty()
+            val volumeCover = resolveImageAttr(vol.selectFirst(cover))
+            val chapters = vol.select(links).mapNotNull { a ->
+                val path = LinovelibParsers.normalizePath(a.attr("href")) ?: return@mapNotNull null
+                if (!chapter.reset(path).matches() || chapter.group(1) != novelId) return@mapNotNull null
+                val chapterId = chapter.group(2) ?: return@mapNotNull null
+                val chapterTitle = a.text().trim()
+                if (chapterTitle.isEmpty()) return@mapNotNull null
+                NovelChapterRef(
+                    id = chapterId,
+                    title = chapterTitle,
+                    url = "${LinovelibDescriptor.BASE_URL}$path",
+                    volumeTitle = volumeTitle,
+                )
+            }
+            if (chapters.isEmpty()) null else NovelVolume(volumeTitle, volumeCover, chapters)
+        }
+    }
+
+    private fun resolveImageAttr(img: Element?): String {
+        if (img == null) return ""
+        val candidates = listOf(img.attr("data-original"), img.attr("data-src"), img.attr("src"))
+        for (raw in candidates) {
+            val cleaned = raw.trim()
+            if (cleaned.isEmpty() || cleaned.startsWith("data:") || cleaned.contains(PLACEHOLDER_COVER)) continue
+            return LinovelibParsers.resolveImageUrl(cleaned)
+        }
+        return ""
+    }
+
+    private companion object {
+        private const val PLACEHOLDER_COVER = "book-cover-no.svg"
     }
 }

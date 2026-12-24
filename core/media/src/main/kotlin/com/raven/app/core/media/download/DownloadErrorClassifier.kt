@@ -189,7 +189,7 @@ object DownloadErrorClassifier {
             } == true
     }
 
-    fun backoffMs(attempt: Int): Long = timing("BACKOFF") { int(attempt) }
+    fun exponentialWaitMs(attempt: Int): Long = timing("BACKOFF") { int(attempt) }
 
     /**
      * Returns the inline delay (ms) if automatic in-worker retry should proceed, or `null` when

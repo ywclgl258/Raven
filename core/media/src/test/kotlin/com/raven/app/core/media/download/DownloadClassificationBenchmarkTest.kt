@@ -75,7 +75,7 @@ class DownloadClassificationBenchmarkTest {
         val elapsed = measure {
             repeat(RETRY_ITERATIONS) { index ->
                 val attempt = index % 4 + 1
-                DownloadErrorClassifier.backoffMs(attempt)
+                DownloadErrorClassifier.exponentialWaitMs(attempt)
                 DownloadErrorClassifier.parseRetryAfterMs("${index % 300}", NOW_MS)
             }
         }

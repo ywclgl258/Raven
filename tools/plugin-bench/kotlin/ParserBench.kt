@@ -8,6 +8,8 @@ import com.raven.app.core.common.ResponseStreams
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.sortedByNaturalName
 import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.NovelChapterRef
+import com.raven.app.core.model.NovelVolume
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteHttpRequest
@@ -24,6 +26,7 @@ import com.raven.app.sites.comic.pageWordMatches
 import com.raven.app.sites.comic.rustWordPage
 import com.raven.app.sites.gallery.XxArchivePage
 import com.raven.app.sites.gallery.XxCosplayParser
+import com.raven.app.sites.novel.LinovelibDescriptor
 import com.raven.app.sites.novel.LinovelibParsers
 import java.io.IOException
 import java.io.InputStream
@@ -34,6 +37,8 @@ import java.util.concurrent.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
+import org.jsoup.Jsoup
+import org.jsoup.select.Selector
 
 private const val SAMPLES = 60
 
@@ -51,6 +56,47 @@ private fun catalogFixture(size: Int) = buildString {
     }
     append("</div>")
 }.toByteArray()
+
+private val benchChapterLink = Regex("^/novel/(\\d+)/(\\d+)\\.html$")
+
+private fun benchKotlinCatalog(novelId: String, catalogHtml: String): List<NovelVolume> {
+    val doc = Jsoup.parse(catalogHtml, LinovelibDescriptor.BASE_URL)
+    val heading = Selector.evaluatorOf("h2.v-line")
+    val cover = Selector.evaluatorOf("a.volume-cover img")
+    val links = Selector.evaluatorOf("ul.chapter-list li a[href]")
+    return doc.select("div#volume-list div.volume").mapNotNull { vol ->
+        val volumeTitle = vol.selectFirst(heading)?.text()?.trim().orEmpty()
+        val img = vol.selectFirst(cover)
+        val rawCover = img?.let { el ->
+            listOf("data-original", "data-src", "src").firstNotNullOfOrNull { attr ->
+                el.attr(attr).trim().takeIf { it.isNotEmpty() }
+            }
+        }.orEmpty()
+        val volumeCover = when {
+            rawCover.startsWith("//") -> "https:$rawCover"
+            rawCover.startsWith("/") -> "${LinovelibDescriptor.BASE_URL}$rawCover"
+            else -> rawCover
+        }
+        val chapters = vol.select(links).mapNotNull { a ->
+            val href = a.attr("href").trim().substringBefore('#').substringBefore('?')
+            val path = href.removePrefix(LinovelibDescriptor.BASE_URL)
+                .removePrefix("https://linovelib.com")
+                .removePrefix("http://linovelib.com")
+            val match = benchChapterLink.matchEntire(path) ?: return@mapNotNull null
+            if (match.groupValues[1] != novelId) return@mapNotNull null
+            val chapterId = match.groupValues[2]
+            val chapterTitle = a.text().trim()
+            if (chapterTitle.isEmpty()) return@mapNotNull null
+            NovelChapterRef(
+                id = chapterId,
+                title = chapterTitle,
+                url = "${LinovelibDescriptor.BASE_URL}$path",
+                volumeTitle = volumeTitle,
+            )
+        }
+        if (chapters.isEmpty()) null else NovelVolume(volumeTitle, volumeCover, chapters)
+    }
+}
 
 private fun actorFixture(size: Int) = (1..size).joinToString(",", "[null,{},", "]") {
     val name = if (it % 5 == 0) "  声优   A$it " else "声优B$it"
@@ -252,15 +298,15 @@ fun main(args: Array<String>) {
             Asmr100Parsers.parseCirclesDirectory(Json.parseToJsonElement(circles).jsonArray))
         check(Asmr100DirectoryParsers.rustAuthors(Asmr100QueryBuilder.DIR_VAS, """[{"name":"A","count":"2"}]""") == null)
         val mixed = String(catalogFixture(40), Charsets.UTF_8).replace("第 0 章", "<b>第 0 章</b>")
-        check(checkNotNull(LinovelibParsers.rustCatalog("1", mixed)) == LinovelibParsers.kotlinCatalog("1", mixed))
-        check(LinovelibParsers.parseCatalog("1", mixed) == LinovelibParsers.kotlinCatalog("1", mixed))
+        check(checkNotNull(LinovelibParsers.rustCatalog("1", mixed)) == benchKotlinCatalog("1", mixed))
+        check(LinovelibParsers.parseCatalog("1", mixed) == benchKotlinCatalog("1", mixed))
         val book = String(catalogFixture(40), Charsets.UTF_8)
             .replace("/novel/1/", "https://linovelib.com/novel/239/")
             .replace("img src=", "img data-src='//covers.example.org/book.jpg' src=")
-        check(LinovelibParsers.rustCatalog("239", book) == LinovelibParsers.kotlinCatalog("239", book))
+        check(LinovelibParsers.rustCatalog("239", book) == benchKotlinCatalog("239", book))
         for (size in listOf(1000, 40)) {
             compare("html-$size", catalogFixture(size), {
-                LinovelibParsers.kotlinCatalog("1", String(it, Charsets.UTF_8))
+                benchKotlinCatalog("1", String(it, Charsets.UTF_8))
             }, { checkNotNull(LinovelibParsers.rustCatalog("1", String(it, Charsets.UTF_8))) })
         }
         for (size in listOf(3000, 50)) {

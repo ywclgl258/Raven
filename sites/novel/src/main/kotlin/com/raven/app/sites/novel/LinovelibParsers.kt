@@ -13,16 +13,12 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.pageUriOrNull
-import org.jsoup.Jsoup
-import org.jsoup.nodes.Element
-import org.jsoup.select.Selector
 
 internal object LinovelibParsers {
     private val NOVEL_ID_REGEX = Regex("""^/novel/(\d+)\.html$""")
     private val CATALOG_ID_REGEX = Regex("""^/novel/(\d+)/catalog/?$""")
-    private val CHAPTER_LINK_REGEX = Regex("""^/novel/(\d+)/(\d+)\.html$""")
+    internal val CHAPTER_LINK_REGEX = Regex("""^/novel/(\d+)/(\d+)\.html$""")
     private val CHAPTER_SUBPAGE_REGEX = Regex("""^/novel/(\d+)/(\d+)_(\d+)\.html$""")
-    private const val PLACEHOLDER_COVER = "book-cover-no.svg"
 
     internal data class ParsedPageFragment(
         val title: String,
@@ -181,32 +177,6 @@ internal object LinovelibParsers {
             }
         }
 
-    internal fun kotlinCatalog(novelId: String, catalogHtml: String): List<NovelVolume> {
-        val doc = Jsoup.parse(catalogHtml, LinovelibDescriptor.BASE_URL)
-        val heading = Selector.evaluatorOf("h2.v-line")
-        val cover = Selector.evaluatorOf("a.volume-cover img")
-        val links = Selector.evaluatorOf("ul.chapter-list li a[href]")
-        val chapter = CHAPTER_LINK_REGEX.toPattern().matcher("")
-        return doc.select("div#volume-list div.volume").mapNotNull { vol ->
-            val volumeTitle = vol.selectFirst(heading)?.text()?.trim().orEmpty()
-            val volumeCover = resolveImageAttr(vol.selectFirst(cover))
-            val chapters = vol.select(links).mapNotNull { a ->
-                val path = normalizePath(a.attr("href")) ?: return@mapNotNull null
-                if (!chapter.reset(path).matches() || chapter.group(1) != novelId) return@mapNotNull null
-                val chapterId = chapter.group(2) ?: return@mapNotNull null
-                val chapterTitle = a.text().trim()
-                if (chapterTitle.isEmpty()) return@mapNotNull null
-                NovelChapterRef(
-                    id = chapterId,
-                    title = chapterTitle,
-                    url = "${LinovelibDescriptor.BASE_URL}$path",
-                    volumeTitle = volumeTitle,
-                )
-            }
-            if (chapters.isEmpty()) null else NovelVolume(volumeTitle, volumeCover, chapters)
-        }
-    }
-
     fun chapterStep(html: String, novel: String, chapter: String, first: Boolean): ParsedPageFragment {
         val result = RustParsers.request(332, {
             text(novel)
@@ -266,18 +236,7 @@ internal object LinovelibParsers {
     private fun authorProfileUrl(name: String): String =
         "${LinovelibDescriptor.BASE_URL}/authorarticle/${HtmlUrlCleaner.encodePathSegment(name)}.html"
 
-    private fun resolveImageAttr(img: Element?): String {
-        if (img == null) return ""
-        val candidates = listOf(img.attr("data-original"), img.attr("data-src"), img.attr("src"))
-        for (raw in candidates) {
-            val cleaned = raw.trim()
-            if (cleaned.isEmpty() || cleaned.startsWith("data:") || cleaned.contains(PLACEHOLDER_COVER)) continue
-            return resolveImageUrl(cleaned)
-        }
-        return ""
-    }
-
-    private fun resolveImageUrl(cleaned: String) = when {
+    internal fun resolveImageUrl(cleaned: String) = when {
         cleaned.startsWith("https://") -> cleaned
         cleaned.startsWith("//") -> "https:$cleaned"
         cleaned.startsWith("/") -> "${LinovelibDescriptor.BASE_URL}$cleaned"
