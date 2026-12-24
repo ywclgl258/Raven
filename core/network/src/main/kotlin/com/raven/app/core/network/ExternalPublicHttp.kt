@@ -26,6 +26,17 @@ internal fun OkHttpClient.withoutRedirects(): OkHttpClient =
         noRedirectClients.getOrPut(this) { newBuilder().followRedirects(false).build() }
     }
 
+@PublishedApi
+internal fun openCall(factory: Call.Factory, request: Request): Call = factory.newCall(request)
+
+fun taggedMediaCallFactory(
+    delegate: Call.Factory,
+    tagRequest: (Request) -> Request,
+    onCall: ((Call) -> Unit)? = null,
+): Call.Factory = Call.Factory { request ->
+    openCall(delegate, tagRequest(request)).also { onCall?.invoke(it) }
+}
+
 /** Keep the caller's cancellable response consumer in charge of the entire body read. */
 suspend inline fun <T> executePublicCall(
     client: Call.Factory,
@@ -33,7 +44,7 @@ suspend inline fun <T> executePublicCall(
     timeoutMs: Long? = null,
     consume: (Call) -> T,
 ): T {
-    val call = client.newCall(request)
+    val call = openCall(client, request)
     if (timeoutMs != null) call.timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS)
     // awaitResponse stops listening for cancellation once headers arrive. A child job
     // can still cancel a blocking body read before the caller's own job completes.

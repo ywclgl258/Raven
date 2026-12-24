@@ -474,6 +474,63 @@ class NativeSiteExchangeTest {
             assertEquals("", snapshot.body)
             assertOldClientHops(probe, nativeHops = emptyList(), fallbackHops = listOf("GET /page"))
         }
+        assertExternalPublicGets()
+    }
+
+    private fun assertExternalPublicGets() = runBlocking {
+        ControlledTls.server().use { server ->
+            server.start()
+            val probe = exchangeProbe(sessions, followRedirects = true)
+            val before = RustParsers.operationCounts()
+            val conditional = Request.Builder()
+                .url(ControlledTls.url(server.port, "/conditional"))
+                .header("If-None-Match", "\"v1\"")
+                .build()
+            server.enqueue(MockResponse().setResponseCode(304).setHeader("ETag", "\"v1\""))
+            executeExternalPublicGet(probe.client, conditional) { response ->
+                assertEquals(304, response.code)
+                assertEquals("\"v1\"", response.header("ETag"))
+                assertEquals("", response.body.string())
+            }
+            assertEquals("\"v1\"", server.recorded().getHeader("If-None-Match"))
+
+            val start = Request.Builder().url(ControlledTls.url(server.port, "/start")).build()
+            val target = "https://${ControlledTls.NEXT_HOST}:${server.port}/next"
+            repeat(2) {
+                server.enqueue(
+                    MockResponse().setResponseCode(302)
+                        .setHeader("Location", target)
+                        .setHeader("Set-Cookie", "session=private; Domain=exchange.example; Secure"),
+                )
+            }
+            server.enqueue(MockResponse().setBody("next-host"))
+            executeExternalPublicGet(probe.client, start, followRedirects = false) { response ->
+                assertEquals(302, response.code)
+                assertEquals(target, response.header("Location"))
+            }
+            assertEquals(2, server.requestCount)
+            executeExternalPublicGet(probe.client, start, followRedirects = true) { response ->
+                assertEquals(200, response.code)
+                assertEquals(target, response.request.url.toString())
+                if (RustParsers.available) assertTrue(response.body is NativePublicBody)
+                assertEquals("next-host", response.body.string())
+            }
+            assertEquals(4, server.requestCount)
+            for (path in listOf("/start", "/start", "/next")) {
+                val hop = server.recorded()
+                assertEquals(path, hop.path)
+                assertNull(hop.getHeader("Cookie"))
+                assertNull(hop.getHeader("Authorization"))
+            }
+            assertOldClientHops(
+                probe, nativeHops = emptyList(),
+                fallbackHops = listOf("GET /conditional", "GET /start", "GET /start", "GET /next"),
+            )
+            if (before != null) {
+                val after = checkNotNull(RustParsers.operationCounts())
+                assertTrue("Expected successful native HTTPS reads", after.getValue(811).first > (before[811]?.first ?: 0))
+            }
+        }
     }
 
     @Test

@@ -13,6 +13,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.network.NativePublicRead
 import com.raven.app.core.network.SiteRequestTag
+import com.raven.app.core.network.taggedMediaCallFactory
 import com.raven.app.core.sitespi.MediaTransportHook
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpRequest
@@ -175,15 +176,18 @@ class MediaTransportDataSourceFactory(
             val hook = plugin?.mediaTransportHook ?: MediaTransportHook.None
             val descriptor = plugin?.descriptor
 
-            val callFactory = Call.Factory { request ->
-                val tagged = tagMediaRequest(
-                    request = request,
-                    resolvedSiteId = resolvedSiteId,
-                    isCast = onCastCall != null,
-                    signedOriginCheck = signedOriginCheck,
-                )
-                mediaClient.newCall(tagged).also { onCastCall?.invoke(it) }
-            }
+            val callFactory = taggedMediaCallFactory(
+                delegate = mediaClient,
+                tagRequest = { request ->
+                    tagMediaRequest(
+                        request = request,
+                        resolvedSiteId = resolvedSiteId,
+                        isCast = onCastCall != null,
+                        signedOriginCheck = signedOriginCheck,
+                    )
+                },
+                onCall = onCastCall,
+            )
 
             val mergedHeaders = LinkedHashMap<String, String>()
             val referer = descriptor?.networkProfile?.mediaReferer?.takeIf { it.isNotBlank() }
