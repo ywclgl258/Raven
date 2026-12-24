@@ -49,6 +49,10 @@ fn cards(root: ElementRef<'_>, segment: &str, missav: bool, out: &mut Vec<u8>) -
         &["data-thumb_url", "data-src", "data-image", "src"]
     };
     let mut scans = 0usize;
+    // Flat directories can share one parent across thousands of sibling links.
+    let mut last_card = None;
+    let mut card_image = None;
+    let mut card_count = None;
     for a in root.select(css!("a[href]")) {
         let href = a.attr("href")?;
         if !href.to_ascii_lowercase().contains(segment) {
@@ -74,9 +78,21 @@ fn cards(root: ElementRef<'_>, segment: &str, missav: bool, out: &mut Vec<u8>) -
             .find(|e| wrapper.matches(e))
             .or_else(|| parent(a))
             .unwrap_or(a);
-        scans += card.descendants().count();
-        if scans > MAX_BYTES {
-            return None;
+        if last_card != Some(card.id()) {
+            scans += card.descendants().count();
+            if scans > MAX_BYTES {
+                return None;
+            }
+            last_card = Some(card.id());
+            card_image = card.select(css!("img")).next();
+            card_count = if missav {
+                card.select(css!("p,span"))
+                    .map(text)
+                    .find(|s| s.bytes().any(|b| b.is_ascii_digit()))
+                    .and_then(|s| count(&s))
+            } else {
+                count(&first(card, css!(".videoCount,.videosNumber,.videos,var")))
+            };
         }
         let title = if missav {
             title_or_link(a, css!("h4,h3,span"))?
@@ -85,23 +101,12 @@ fn cards(root: ElementRef<'_>, segment: &str, missav: bool, out: &mut Vec<u8>) -
         } else {
             title_or_link(a, css!("strong,span.title,.performerCardName"))?
         };
-        let img = a
-            .select(css!("img"))
-            .next()
-            .or_else(|| card.select(css!("img")).next());
-        let count = if missav {
-            card.select(css!("p,span"))
-                .map(text)
-                .find(|s| s.bytes().any(|b| b.is_ascii_digit()))
-                .and_then(|s| count(&s))
-        } else {
-            count(&first(card, css!(".videoCount,.videosNumber,.videos,var")))
-        };
+        let img = a.select(css!("img")).next().or(card_image);
         Entry {
             id,
             title,
             image: thumbnail(img, attrs),
-            count,
+            count: card_count,
             ..Entry::default()
         }
         .emit(out, href)?;
@@ -137,7 +142,7 @@ fn standard(root: ElementRef<'_>, segment: &str, works: bool, out: &mut Vec<u8>)
         };
         if works {
             row.title = clean(&dom::rich_text(a)?);
-            if row.title.is_empty() || pattern!(r"(?i)^all\s+[0-9]+$").is_match(&row.title) {
+            if row.title.is_empty() || pattern!(r"(?i)^all\s+\d+$").is_match(&row.title) {
                 continue;
             }
         } else {
@@ -274,6 +279,74 @@ mod tests {
         put_text(&mut data, segment);
         put_text(&mut data, html);
         parse(kind, Reader(&data))
+    }
+
+    #[test]
+    fn empty_directories_emit_empty_frames_except_for_rejected_bases() {
+        for (kind, segment) in [
+            (142, "/channels/"),
+            (143, "/actresses/"),
+            (144, "/tags/"),
+            (145, ""),
+            (146, ""),
+        ] {
+            for html in [
+                "",
+                "<div class='empty-content'>No videos found</div>",
+                "<script src='/cdn-cgi/challenge-platform/scripts/jsd/main.js'></script>",
+            ] {
+                assert_eq!(fields(kind, segment, html), Some(Vec::new()));
+            }
+        }
+        let html = "<base href='/'><a href='/categories/animation/'>Animation</a>";
+        assert!(fields(142, "/categories/", html).is_none());
+    }
+
+    #[test]
+    fn works_ignore_unicode_totals_and_keep_absolute_links_with_passive_scripts() {
+        let html = r#"<script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script>
+            <a href="/top-characters/all/">ALL&nbsp;１２</a>
+            <a href="/top-characters/more/">All ١٢٣</a>
+            <a href="https://rule34video.com/top-characters/blue-mage/">Blue <b>Mage</b></a>"#;
+        let mut expected = Vec::new();
+        Entry {
+            id: "blue-mage".into(),
+            title: "Blue Mage".into(),
+            ..Entry::default()
+        }
+        .emit(
+            &mut expected,
+            "https://rule34video.com/top-characters/blue-mage/",
+        )
+        .unwrap();
+        assert_eq!(fields(145, "", html), Some(expected));
+    }
+
+    #[test]
+    fn flat_maker_directory_shares_card_scan_but_prefers_each_links_image() {
+        let html = "<a href='/makers/a'>A</a><a href='/makers/b'><img src='/b.jpg'>B</a>";
+        let html = format!(
+            "<div><img src='/a.jpg'><p>12 videos</p>{}</div>",
+            html.repeat(1500)
+        );
+        let payload = fields(143, "/makers/", &html).unwrap();
+        let mut r = Reader(&payload);
+        for _ in 0..1500 {
+            for (href, id, title, image) in [
+                ("/makers/a", "a", "A", "/a.jpg"),
+                ("/makers/b", "b", "B", "/b.jpg"),
+            ] {
+                assert_eq!(
+                    (r.text(), r.text(), r.text()),
+                    (Some(href), Some(id), Some(title))
+                );
+                assert_eq!(
+                    (r.text(), r.text(), r.long(), r.int()),
+                    (Some(""), Some(image), Some(12), Some(0))
+                );
+            }
+        }
+        assert!(r.finish().is_some());
     }
 
     #[test]
