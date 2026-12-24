@@ -10,23 +10,18 @@ import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
 
 /**
  * Warms DNS records in [Ipv4FirstDns] and optionally pre-establishes pooled TLS / HTTP/2 sockets
- * on [probeClient] (zero cookies, zero redirects, zero `HostPacer` slot consumption).
+ * through [probeClient] (zero cookies, zero redirects, zero `HostPacer` slot consumption).
  *
  * Strictly honors privacy boundaries: callers skip incognito/hidden sites, and auth-gated sites
  * (`requiresAuthGate == true`) are never probed unauthenticated.
@@ -131,7 +126,7 @@ class SiteConnectionWarmer(
             .head()
             .build()
         try {
-            awaitHeadProbe(request)
+            executeExternalPublicGet(probeClient, request, limit = 0, followRedirects = false) { }
         } catch (ce: CancellationException) {
             preconnectedAtMs.remove(host, now)
             throw ce
@@ -147,25 +142,6 @@ class SiteConnectionWarmer(
         } catch (error: Exception) {
             RavenLog.i(TAG, "DNS warmup miss (${error.javaClass.simpleName})")
         }
-    }
-
-    private suspend fun awaitHeadProbe(request: Request) = suspendCancellableCoroutine { continuation ->
-        val call = probeClient.newCall(request)
-        continuation.invokeOnCancellation { call.cancel() }
-        call.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                if (continuation.isActive) {
-                    continuation.resume(Unit)
-                }
-            }
-
-            override fun onResponse(call: Call, response: Response) {
-                response.close()
-                if (continuation.isActive) {
-                    continuation.resume(Unit)
-                }
-            }
-        })
     }
 
     companion object {

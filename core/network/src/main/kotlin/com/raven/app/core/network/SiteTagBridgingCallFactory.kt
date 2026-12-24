@@ -13,41 +13,38 @@ import okhttp3.Request
  * request enters OkHttp interceptors or leaves the device.
  */
 internal class SiteTagBridgingCallFactory(
-    private val delegate: Call.Factory,
-) : Call.Factory {
-    override fun newCall(request: Request): Call {
-        val rawSiteId = request.header(SiteImageHeadersInterceptor.INTERNAL_SITE_ID_HEADER)
-        if (rawSiteId.isNullOrBlank()) {
-            return delegate.newCall(request)
-        }
-        val siteId = runCatching { SiteId.of(rawSiteId) }.getOrNull()
-        val tagged = request.newBuilder()
-            .removeHeader(SiteImageHeadersInterceptor.INTERNAL_SITE_ID_HEADER)
-            .apply {
-                if (siteId != null && request.tag(SiteRequestTag::class.java) == null) {
-                    tag(
-                        SiteRequestTag::class.java,
-                        SiteRequestTag(
-                            siteId = siteId,
-                            siteRequest = SiteHttpRequest(
-                                url = request.url.toString(),
-                                siteId = siteId,
-                                kind = SiteRequestKind.IMAGE,
-                                allowCookies = false,
-                                allowCache = false,
-                            ),
-                        ),
-                    )
-                }
-                if (siteId != null && siteId.isLive && request.tag(NativePublicRead::class.java) == null) {
-                    tag(NativePublicRead::class.java, NativePublicRead(MAX_COVER_BYTES))
-                }
-            }
-            .build()
-        return delegate.newCall(tagged)
-    }
+    delegate: Call.Factory,
+) : Call.Factory by taggedMediaCallFactory(delegate, ::bridgeSiteTag)
 
-    private companion object {
-        const val MAX_COVER_BYTES: Int = 32 * 1024 * 1024
+private const val MAX_COVER_BYTES: Int = 32 * 1024 * 1024
+
+private fun bridgeSiteTag(request: Request): Request {
+    val rawSiteId = request.header(SiteImageHeadersInterceptor.INTERNAL_SITE_ID_HEADER)
+    if (rawSiteId.isNullOrBlank()) {
+        return request
     }
+    val siteId = runCatching { SiteId.of(rawSiteId) }.getOrNull()
+    return request.newBuilder()
+        .removeHeader(SiteImageHeadersInterceptor.INTERNAL_SITE_ID_HEADER)
+        .apply {
+            if (siteId != null && request.tag(SiteRequestTag::class.java) == null) {
+                tag(
+                    SiteRequestTag::class.java,
+                    SiteRequestTag(
+                        siteId = siteId,
+                        siteRequest = SiteHttpRequest(
+                            url = request.url.toString(),
+                            siteId = siteId,
+                            kind = SiteRequestKind.IMAGE,
+                            allowCookies = false,
+                            allowCache = false,
+                        ),
+                    ),
+                )
+            }
+            if (siteId != null && siteId.isLive && request.tag(NativePublicRead::class.java) == null) {
+                tag(NativePublicRead::class.java, NativePublicRead(MAX_COVER_BYTES))
+            }
+        }
+        .build()
 }

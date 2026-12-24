@@ -24,9 +24,12 @@ import java.net.UnknownHostException
 import java.security.cert.CertificateException
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.Call
 import okhttp3.Cookie
@@ -478,6 +481,54 @@ class NativeSiteExchangeTest {
             assertOldClientHops(probe, nativeHops = emptyList(), fallbackHops = listOf("GET /page"))
         }
         assertExternalPublicGets()
+        assertExternalHeadProbe()
+    }
+
+    private fun assertExternalHeadProbe() {
+        ControlledTls.server().use { server ->
+            // Exercise socket disconnects on HTTP/1.1 without multiplexed streams.
+            server.protocolNegotiationEnabled = false
+            server.start()
+            val probe = exchangeProbe(sessions, followRedirects = false)
+            val head = Request.Builder().url(ControlledTls.url(server.port, "/favicon.ico")).head().build()
+            suspend fun preconnect(read: (Response) -> Unit) =
+                executeExternalPublicGet(probe.client, head, limit = 0, followRedirects = false, read = read)
+
+            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/next"))
+            runBlocking {
+                preconnect { response ->
+                    assertEquals(302, response.code)
+                    val tag = requireNotNull(response.request.tag(NativeExternalRead::class.java))
+                    assertEquals(0, tag.limit)
+                    assertFalse(tag.allowRange)
+                    assertFalse(tag.followRedirects)
+                    if (RustParsers.available) assertTrue(response.body is NativePublicBody)
+                }
+            }
+            assertEquals(1, server.requestCount)
+            val received = server.recorded()
+            assertEquals("HEAD", received.method)
+            assertEquals("/favicon.ico", received.path)
+            assertNull(received.getHeader("Cookie"))
+
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+            assertThrows(IOException::class.java) {
+                runBlocking { preconnect { error("Unexpected response after disconnect") } }
+            }
+            assertEquals("HEAD", server.recorded().method)
+
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            runBlocking {
+                val pending = launch(start = CoroutineStart.UNDISPATCHED) {
+                    preconnect { error("Unexpected response before cancellation") }
+                }
+                assertEquals("HEAD", server.recorded().method)
+                val call = probe.client.dispatcher.runningCalls().single()
+                pending.cancelAndJoin()
+                assertTrue(call.isCanceled())
+            }
+            assertEquals(3, server.requestCount)
+        }
     }
 
     private fun assertExternalPublicGets() = runBlocking {
