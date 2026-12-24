@@ -59,12 +59,15 @@ abstract class LibraryFtsDao {
     ): List<LibrarySearchRow> {
         if (limit <= 0) return emptyList()
         val fragment = query.trim().take(256)
-        val (matchQuery, boundedLimit) = RustParsers.request(51, {
-            text(fragment)
+        if (fragment.isEmpty()) return emptyList()
+        // Truncation can split a surrogate pair. A replacement character is a token separator.
+        val terms = if (fragment.any { it.isSurrogate() }) fragment.encodeToByteArray().decodeToString() else fragment
+        val (matchQuery, boundedLimit) = checkNotNull(RustParsers.request(51, {
+            text(terms)
             int(limit)
         }) {
             text() to int().also { require(it in 1..minOf(limit, 200)) }
-        } ?: (libraryPrefixQuery(fragment).orEmpty() to limit.coerceAtMost(200))
+        }) { "Rust library prefix query (op 51) unavailable" }
         if (matchQuery.isEmpty()) return emptyList()
         val hiddenSiteIds = if (revealPrivate) emptySet() else hiddenSites.mapTo(hashSetOf(), SiteId::of)
         suspend fun page(term: String, excluded: List<Long>?, size: Int): List<LibrarySearchRow> {
@@ -161,23 +164,19 @@ abstract class LibraryFtsDao {
 }
 
 /** Rust builds the full query. User text and private identifiers are bound on the Room connection. */
-internal fun nativeLibraryPage(excluded: Int?, hidden: Int): String? = RustParsers.request(503, {
-    int(excluded ?: -1)
-    int(hidden)
-}) {
-    val sql = text()
-    require(sql.startsWith("WITH hidden_members AS (") && sql.endsWith("ORDER BY rowid DESC LIMIT ?"))
-    require(sql.count { it == '?' } == 4 + (excluded ?: 0) + hidden)
-    sql
+internal fun nativeLibraryPage(excluded: Int?, hidden: Int): String? {
+    val count = excluded ?: -1
+    if (count !in -1..200 || hidden !in 0..(995 - count.coerceAtLeast(0))) return null
+    return checkNotNull(RustParsers.request(503, {
+        int(count)
+        int(hidden)
+    }) {
+        val sql = text()
+        require(sql.startsWith("WITH hidden_members AS (") && sql.endsWith("ORDER BY rowid DESC LIMIT ?"))
+        require(sql.count { it == '?' } == 4 + count.coerceAtLeast(0) + hidden)
+        sql
+    }) { "Rust library page (op 503) unavailable" }
 }
-
-// Keep query syntax separate from user text. CJK words can also match within a token via infix search.
-private val librarySearchToken = Regex("[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N}]*")
-
-private fun libraryPrefixQuery(fragment: String): String? = librarySearchToken.findAll(fragment)
-    .take(16)
-    .joinToString(" ") { "search_text:${it.value.lowercase()}*" }
-    .ifEmpty { null }
 
 // Progress coordinates change often. Read them by primary key without rewriting FTS entries.
 private const val SELECT_LIBRARY_HIT =

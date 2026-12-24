@@ -33,6 +33,7 @@ internal suspend fun nativeLibrarySearch(
     searchCandidates: suspend (SimpleSQLiteQuery) -> List<LibrarySearchCandidate>,
 ): List<LibrarySearchRow>? {
     val fragment = query.trim().take(256)
+    if (fragment.isEmpty() || limit <= 0) return emptyList()
     val hidden = if (revealPrivate) emptyList() else hiddenSites
     val hits = ArrayList<LibrarySearchRow>()
     var page = Page(0, 0, Long.MAX_VALUE, null)

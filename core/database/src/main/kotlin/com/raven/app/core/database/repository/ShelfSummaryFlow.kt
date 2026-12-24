@@ -6,6 +6,7 @@ import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.Select
 import com.raven.app.core.database.ShelfSummaryItem
 import com.raven.app.core.database.dao.ShelfItemDao
+import com.raven.app.core.database.domain.MAX_DATABASE_PACKET_BYTES
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.database.read
 import com.raven.app.core.database.withLibraryVisibility
@@ -43,7 +44,8 @@ internal class ShelfSummaryFlow(
 internal fun summarizeShelves(shelves: List<Shelf>, items: List<ShelfSummaryItem>): List<ShelfWithSummary> {
     if (shelves.isEmpty()) return emptyList()
     if (items.isEmpty()) return shelves.map { ShelfWithSummary(it, 0, 0) }
-    return RustParsers.request(502, {
+    if (8L + 8L * items.size > MAX_DATABASE_PACKET_BYTES) return summarizeOversizedShelves(shelves, items)
+    return checkNotNull(RustParsers.request(502, {
         val byId = shelves.indices.associateBy { shelves[it].id }
         int(shelves.size)
         int(items.size)
@@ -69,16 +71,18 @@ internal fun summarizeShelves(shelves: List<Shelf>, items: List<ShelfSummaryItem
             result[index] = ShelfWithSummary(shelf, total, completed, covers)
         }
         shelves.mapIndexed { index, shelf -> result[index] ?: ShelfWithSummary(shelf, 0, 0) }
-    } ?: run {
-        val groups = items.groupBy { it.shelfId }
-        shelves.map { shelf ->
-            val rows = groups[shelf.id].orEmpty()
-            val selected = shelf.coverCompositeKey?.let { key ->
-                rows.firstOrNull { "${it.siteId}:${it.mediaId}" == key }?.coverUrl?.takeIf(String::isNotBlank)
-            }
-            val covers = if (selected != null) listOf(selected)
-            else rows.asSequence().map { it.coverUrl }.filter(String::isNotBlank).take(3).toList()
-            ShelfWithSummary(shelf, rows.size, rows.count { it.completed }, covers)
+    }) { "Rust shelf summaries (op 502) unavailable" }
+}
+
+private fun summarizeOversizedShelves(shelves: List<Shelf>, items: List<ShelfSummaryItem>): List<ShelfWithSummary> {
+    val groups = items.groupBy { it.shelfId }
+    return shelves.map { shelf ->
+        val rows = groups[shelf.id].orEmpty()
+        val selected = shelf.coverCompositeKey?.let { key ->
+            rows.firstOrNull { "${it.siteId}:${it.mediaId}" == key }?.coverUrl?.takeIf(String::isNotBlank)
         }
+        val covers = if (selected != null) listOf(selected)
+        else rows.asSequence().map { it.coverUrl }.filter(String::isNotBlank).take(3).toList()
+        ShelfWithSummary(shelf, rows.size, rows.count { it.completed }, covers)
     }
 }

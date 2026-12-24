@@ -22,85 +22,45 @@ internal fun mergeImageFavorites(
     local: List<ImageFavorite>,
     incoming: List<ImageFavorite>,
 ): List<ImageFavorite> {
-    if (RustParsers.available && (local.isNotEmpty() || incoming.isNotEmpty())) {
-        fun valid(row: ImageFavorite) = row.mediaId.isNotBlank() && row.pageIndex >= 0
-        val first = local.filter(::valid)
-        val rows = first + incoming.filter(::valid)
-        RustParsers.request(402, {
-            val pages = BackupKeys<ImageFavoritePageKey>()
-            val ids = BackupKeys<String>()
-            val localPages = local.mapTo(HashSet(local.size), ImageFavorite::pageKey)
-            int(RavenBackupPayload.MAX_IMAGE_FAVORITES)
-            int(first.size)
-            int(rows.size)
-            rows.forEach { row ->
-                val page = row.pageKey()
-                int(pages[page])
-                int(if (row.id.isBlank()) -1 else ids[row.id])
-                long(row.addedAt)
-                int(presentFields(row.mediaTitle, row.pageUrl, row.imageUrl))
-                flag(page in localPages)
-            }
-        }) {
-            buildList {
-                while (hasRemaining()) {
-                    val base = source(rows)
-                    val title = source(rows).mediaTitle
-                    val page = source(rows).pageUrl
-                    val image = source(rows).imageUrl
-                    val id = int().also { require(it == -1 || it in rows.indices) }
-                    add(
-                        base.copy(
-                            id = rows.getOrNull(id)?.id.orEmpty(),
-                            pageIndex = base.pageIndex.coerceAtLeast(1),
-                            mediaTitle = title,
-                            pageUrl = page,
-                            imageUrl = image,
-                        ),
-                    )
-                }
-            }
-        }?.let { return it.assignImageIds() }
-    }
-    val byPage = linkedMapOf<ImageFavoritePageKey, ImageFavorite>()
-    val localIds = HashSet<String>(local.size)
-
-    fun accept(favorite: ImageFavorite, preferOnTie: Boolean) {
-        if (favorite.mediaId.isBlank() || favorite.pageIndex < 0) return
-        val key = favorite.pageKey()
-        val id = favorite.id.takeUnless(localIds::contains).orEmpty()
-        val normalized = if (key.pageIndex == favorite.pageIndex && id == favorite.id) {
-            favorite
-        } else {
-            favorite.copy(id = id, pageIndex = key.pageIndex)
+    fun valid(row: ImageFavorite) = row.mediaId.isNotBlank() && row.pageIndex >= 0
+    val first = local.filter(::valid)
+    val rows = first + incoming.filter(::valid)
+    if (rows.isEmpty()) return emptyList()
+    return checkNotNull(RustParsers.request(402, {
+        val pages = BackupKeys<ImageFavoritePageKey>()
+        val ids = BackupKeys<String>()
+        val localPages = local.mapTo(HashSet(local.size), ImageFavorite::pageKey)
+        int(RavenBackupPayload.MAX_IMAGE_FAVORITES)
+        int(first.size)
+        int(rows.size)
+        rows.forEach { row ->
+            val page = row.pageKey()
+            int(pages[page])
+            int(if (row.id.isBlank()) -1 else ids[row.id])
+            long(row.addedAt)
+            int(presentFields(row.mediaTitle, row.pageUrl, row.imageUrl))
+            flag(page in localPages)
         }
-        val previous = byPage[key]
-        if (previous == null) {
-            byPage[key] = normalized
-            return
+    }) {
+        buildList<ImageFavorite> {
+            while (hasRemaining()) {
+                val base = source(rows)
+                val title = source(rows).mediaTitle
+                val page = source(rows).pageUrl
+                val image = source(rows).imageUrl
+                val id = int().also { require(it == -1 || it in rows.indices) }
+                add(
+                    base.copy(
+                        id = rows.getOrNull(id)?.id.orEmpty(),
+                        pageIndex = base.pageIndex.coerceAtLeast(1),
+                        mediaTitle = title,
+                        pageUrl = page,
+                        imageUrl = image,
+                    ),
+                )
+            }
         }
-        val preferNew = normalized.addedAt.isNewerThan(previous.addedAt, preferOnTie)
-        val winner = if (preferNew) normalized else previous
-        val other = if (preferNew) previous else normalized
-        byPage[key] = winner.copy(
-            id = if (previous.id in localIds) previous.id else winner.id,
-            mediaTitle = winner.mediaTitle.ifBlank { other.mediaTitle },
-            pageUrl = winner.pageUrl.ifBlank { other.pageUrl },
-            imageUrl = winner.imageUrl.ifBlank { other.imageUrl },
-        )
-    }
-
-    local.forEach { accept(it, preferOnTie = false) }
-    byPage.values.forEach { if (it.id.isNotBlank()) localIds.add(it.id) }
-    incoming.forEach { accept(it, preferOnTie = true) }
-
-    val retained = keepLocalFirst(
-        merged = byPage.values.sortedByDescending(ImageFavorite::addedAt),
-        local = local,
-        limit = RavenBackupPayload.MAX_IMAGE_FAVORITES,
-        key = ImageFavorite::pageKey,
-    )
-    return retained.assignImageIds()
+    }) { "Rust image favorite merge (op 402) unavailable" }.assignImageIds()
 }
 
 private fun List<ImageFavorite>.assignImageIds(): List<ImageFavorite> {
@@ -136,13 +96,9 @@ internal fun <T, K> keepLocalFirst(
 ): List<T> {
     if (merged.size <= limit) return merged
     val localKeys = local.mapTo(HashSet(local.size), key)
-    RustParsers.request(62, {
+    return checkNotNull(RustParsers.request(62, {
         int(limit)
         int(merged.size)
         merged.forEach { flag(key(it) in localKeys) }
-    }) { indices(merged.size).map(merged::get) }?.let { return it }
-    val keptLocal = merged.filter { key(it) in localKeys }
-    if (keptLocal.size >= limit) return keptLocal.take(limit)
-    val keptIncoming = merged.asSequence().filter { key(it) !in localKeys }.take(limit - keptLocal.size)
-    return keptLocal + keptIncoming
+    }) { indices(merged.size).map(merged::get) }) { "Rust local retention (op 62) unavailable" }
 }

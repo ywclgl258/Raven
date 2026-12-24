@@ -26,10 +26,11 @@ internal fun mergeWatchProgress(local: List<WatchProgress>, incoming: List<Watch
 }
 
 internal fun mergeReadingProgress(local: List<ReadingProgress>, incoming: List<ReadingProgress>): List<ReadingProgress> {
-    if (RustParsers.available) {
-        val first = local.filter { it.mediaId.isNotBlank() }
-        val rows = first + incoming.filter { it.mediaId.isNotBlank() }
-        RustParsers.request(68, {
+    val first = local.filter { it.mediaId.isNotBlank() }
+    val rows = first + incoming.filter { it.mediaId.isNotBlank() }
+    if (rows.isEmpty()) return emptyList()
+    if (12L + 24L * rows.size <= MAX_DATABASE_PACKET_BYTES) {
+        val selected = checkNotNull(RustParsers.request(68, {
             val keys = BackupKeys<String>()
             val sites = BackupKeys<com.raven.app.core.model.SiteId>()
             // Tie-breaking depends on Kotlin's lexical order. Only ranks leave the VM.
@@ -50,7 +51,7 @@ internal fun mergeReadingProgress(local: List<ReadingProgress>, incoming: List<R
                 require(index == -1 || index in rows.indices)
                 return rows.getOrNull(index)
             }
-            buildList {
+            buildList<ReadingProgress> {
                 while (hasRemaining()) {
                     val winner = source(rows)
                     add(
@@ -62,7 +63,8 @@ internal fun mergeReadingProgress(local: List<ReadingProgress>, incoming: List<R
                     )
                 }
             }
-        }?.let { return CompletionPolicy.readingRows(it) }
+        }) { "Rust reading progress merge (op 68) unavailable" }
+        return CompletionPolicy.readingRows(selected)
     }
     val byKey = linkedMapOf<String, ReadingProgress>()
     fun accept(entry: ReadingProgress, preferOnTie: Boolean) {
@@ -165,7 +167,7 @@ private fun resolvePageBookmarks(local: List<PageBookmark>, incoming: List<PageB
 
 /** Time bookmark IDs distinguish multiple labels saved at the same position. */
 internal fun mergeTimeBookmarks(local: List<TimeBookmark>, incoming: List<TimeBookmark>): List<TimeBookmark> {
-    val resolved = nativeBookmarks(
+    val resolved = checkNotNull(nativeBookmarks(
         local, incoming,
         valid = { it.mediaId.isNotBlank() && it.positionMs >= 0 && it.id.isNotBlank() },
         key = { it.id.trim() },
@@ -174,69 +176,36 @@ internal fun mergeTimeBookmarks(local: List<TimeBookmark>, incoming: List<TimeBo
         extent = TimeBookmark::durationMs,
     ) { winner, label, group, cover, duration ->
         winner.copy(label = label.label, groupName = group.groupName, coverUrl = cover.coverUrl, durationMs = duration)
-    } ?: resolveNamedTimeBookmarks(local, incoming)
+    }) { "Time bookmarks exceed the backup packet limit" }
 
     // Legacy bookmarks have no id. Compare their portable identity once, including
     // newly imported anonymous rows, instead of rescanning every retained bookmark.
     val anonymous = (local.asSequence() + incoming.asSequence()).filter {
         it.mediaId.isNotBlank() && it.positionMs >= 0L && it.id.isBlank()
     }.toList()
-    if (RustParsers.available && anonymous.isNotEmpty()) {
-        val rows = resolved + anonymous
-        RustParsers.request(406, {
-            val keys = BackupKeys<LegacyBookmark>()
-            val localIds = local.mapTo(hashSetOf()) { it.id }
-            int(RavenBackupPayload.MAX_TIME_BOOKMARKS)
-            int(resolved.size)
-            int(rows.size)
-            rows.forEach { row ->
-                int(keys[LegacyBookmark(row)])
-                long(row.createdAt)
-                flag(row.id.isNotBlank() && row.id in localIds)
-            }
-        }) {
-            indices(rows.size).map { index ->
-                val row = rows[index]
-                if (index < resolved.size) row else row.copy(id = UUID.randomUUID().toString())
-            }
-        }?.let { return it }
-    }
-    val seen by lazy(LazyThreadSafetyMode.NONE) { resolved.mapTo(hashSetOf(), ::LegacyBookmark) }
-    val extra = anonymous.filter { seen.add(LegacyBookmark(it)) }.map { it.copy(id = UUID.randomUUID().toString()) }
-    val merged = (resolved + extra).sortedByDescending { it.createdAt }
-    return keepLocalFirst(merged, local, RavenBackupPayload.MAX_TIME_BOOKMARKS) { it.id }
+    val rows = resolved + anonymous
+    if (rows.isEmpty()) return emptyList()
+    return checkNotNull(RustParsers.request(406, {
+        val keys = BackupKeys<LegacyBookmark>()
+        val localIds = local.mapTo(hashSetOf()) { it.id }
+        int(RavenBackupPayload.MAX_TIME_BOOKMARKS)
+        int(resolved.size)
+        int(rows.size)
+        rows.forEach { row ->
+            int(keys[LegacyBookmark(row)])
+            long(row.createdAt)
+            flag(row.id.isNotBlank() && row.id in localIds)
+        }
+    }) {
+        indices(rows.size).map { index ->
+            val row = rows[index]
+            if (index < resolved.size) row else row.copy(id = UUID.randomUUID().toString())
+        }
+    }) { "Rust time bookmark retention (op 406) unavailable" }
 }
 
 private data class LegacyBookmark(
     val site: String, val media: String, val positionMs: Long, val label: String, val group: String,
 ) {
     constructor(row: TimeBookmark) : this(row.siteId.value, row.mediaId, row.positionMs, row.label, row.groupName)
-}
-
-private fun resolveNamedTimeBookmarks(local: List<TimeBookmark>, incoming: List<TimeBookmark>): List<TimeBookmark> {
-    val byId = linkedMapOf<String, TimeBookmark>()
-    fun accept(bookmark: TimeBookmark, preferOnTie: Boolean) {
-        if (bookmark.mediaId.isBlank() || bookmark.positionMs < 0L) return
-        val id = bookmark.id.trim()
-        if (id.isEmpty()) return
-        val prev = byId[id]
-        if (prev == null) {
-            byId[id] = bookmark
-            return
-        }
-        // Label edits refresh createdAt, so a stale backup cannot overwrite the edited label.
-        val preferNew = bookmark.createdAt.isNewerThan(prev.createdAt, preferOnTie)
-        val winner = if (preferNew) bookmark else prev
-        val other = if (preferNew) prev else bookmark
-        byId[id] = winner.copy(
-            label = winner.label.ifBlank { other.label },
-            groupName = winner.groupName.ifBlank { other.groupName },
-            coverUrl = winner.coverUrl.ifBlank { other.coverUrl },
-            durationMs = maxOf(winner.durationMs, other.durationMs),
-        )
-    }
-    local.forEach { accept(it, preferOnTie = false) }
-    incoming.forEach { accept(it, preferOnTie = true) }
-
-    return byId.values.toList()
 }

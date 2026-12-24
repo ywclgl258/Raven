@@ -5,7 +5,6 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SeriesCatalogIntegrity
 import com.raven.app.core.model.classifySeriesCatalog
-import com.raven.app.core.model.computeSmartUpdateSchedule
 import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.model.workId
 import com.raven.app.core.model.workTitle
@@ -18,7 +17,9 @@ internal data class SeriesCatalogDelta(
 
 /** Call after re-reading the follow in the transaction. Never use the request's stale snapshot. */
 internal fun seriesCatalogDelta(stored: List<String>, chapters: List<MediaItem>): SeriesCatalogDelta {
-    RustParsers.request(80, {
+    if (chapters.isEmpty()) return SeriesCatalogDelta(SeriesCatalogIntegrity.EMPTY, emptyList(), stored)
+    if (chapters.any { it.id.isEmpty() }) return localCatalogDelta(stored, chapters)
+    return RustParsers.request(80, {
         strings(stored)
         int(chapters.size)
         chapters.forEach { text(it.id) }
@@ -35,12 +36,15 @@ internal fun seriesCatalogDelta(stored: List<String>, chapters: List<MediaItem>)
         }
         val known = indices(stored.size)
         val added = indices(chapters.size).map(chapters::get)
-        val baseline = buildList(known.size + added.size) {
+        val baseline = buildList<String>(known.size + added.size) {
             known.forEach { add(stored[it]) }
             added.forEach { add(it.id) }
         }
         SeriesCatalogDelta(integrity, added, baseline)
-    }?.let { return it }
+    } ?: localCatalogDelta(stored, chapters)
+}
+
+private fun localCatalogDelta(stored: List<String>, chapters: List<MediaItem>): SeriesCatalogDelta {
     val integrity = classifySeriesCatalog(stored, chapters)
     if (integrity != SeriesCatalogIntegrity.COMPLETE) return SeriesCatalogDelta(integrity, emptyList(), stored)
     val ids = stored.toCollection(linkedSetOf())
@@ -48,18 +52,20 @@ internal fun seriesCatalogDelta(stored: List<String>, chapters: List<MediaItem>)
     return SeriesCatalogDelta(integrity, added, ids.toList())
 }
 
-internal fun uniqueChapterIds(ids: List<String>): List<String> =
-    RustParsers.request(82, { strings(ids) }) {
+internal fun uniqueChapterIds(ids: List<String>): List<String> {
+    if (ids.size < 2) return ids
+    return RustParsers.request(82, { strings(ids) }) {
         val positions = indices(ids.size)
         if (positions.size == ids.size) ids else positions.map(ids::get)
     } ?: ids.distinct()
+}
 
 internal fun seriesSchedule(
     previousLastCheckedAt: Long?,
     previousAvgIntervalMs: Long?,
     discoveredCount: Int,
     nowMs: Long,
-): Pair<Long?, Long> = RustParsers.request(81, {
+): Pair<Long?, Long> = checkNotNull(RustParsers.request(81, {
     int(if (previousLastCheckedAt == null) 0 else 1)
     previousLastCheckedAt?.let(::long)
     int(if (previousAvgIntervalMs == null) 0 else 1)
@@ -69,11 +75,12 @@ internal fun seriesSchedule(
 }) {
     val average = if (int() == 0) null else long()
     average to long()
-} ?: computeSmartUpdateSchedule(previousLastCheckedAt, previousAvgIntervalMs, discoveredCount, nowMs)
+}) { "Rust series schedule (op 81) unavailable" }
 
 /** Visibility has already been applied by the caller. The native reducer only gets identifiers,
  * timestamps and presence flags. Descriptive fields are resolved from the visible rows here. */
 internal fun List<ReadingProgress>.readingHistoryByWork(): List<ReadingProgress> {
+    if (isEmpty()) return emptyList()
     val rows = this
     return RustParsers.request(83, {
         int(rows.size)
@@ -92,7 +99,7 @@ internal fun List<ReadingProgress>.readingHistoryByWork(): List<ReadingProgress>
             int(flags)
         }
     }) {
-        buildList {
+        buildList<ReadingProgress> {
             while (hasRemaining()) {
                 val latest = rows[int().also { require(it in rows.indices) }]
                 val work = latest.workId

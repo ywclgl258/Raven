@@ -40,11 +40,12 @@ internal fun mergeReaderPreferences(local: List<ReaderPreferences>, incoming: Li
 
 private fun <T> preferenceOverrides(rows: List<T>, key: (T) -> String): List<T> {
     if (rows.size < 2) return rows
-    return RustParsers.request(407, {
+    if (4L + 4L * rows.size > MAX_DATABASE_PACKET_BYTES) return rows.associateBy(key).values.toList()
+    return checkNotNull(RustParsers.request(407, {
         val keys = BackupKeys<String>()
         int(rows.size)
         rows.forEach { int(keys[key(it)]) }
-    }) { indices(rows.size).map(rows::get) } ?: rows.associateBy(key).values.toList()
+    }) { indices(rows.size).map(rows::get) }) { "Rust preference overrides (op 407) unavailable" }
 }
 
 private val legacyBlockedTermWhitespace = Regex("\\s+")
@@ -57,22 +58,24 @@ internal fun mergeBlockedTerms(local: List<BlockedTerm>, incoming: List<BlockedT
         if (normalized.isEmpty()) null else entry.copy(term = normalized)
     }.toList()
     if (rows.isEmpty()) return emptyList()
-    RustParsers.request(69, {
-        val keys = BackupKeys<String>()
-        val sites = rows.map { it.siteId.value }.distinct().sorted().withIndex().associate { it.value to it.index }
-        int(MAX_BLOCKED_PER_SITE)
-        int(0)
-        int(rows.size)
-        rows.forEach { row ->
-            int(keys["${row.siteId.value}:${row.term}"])
-            int(sites.getValue(row.siteId.value))
-            long(row.createdAt)
-        }
-    }) {
-        buildList {
-            while (hasRemaining()) add(source(rows).copy(createdAt = long()))
-        }
-    }?.let { return it }
+    if (12L + 16L * rows.size <= MAX_DATABASE_PACKET_BYTES) {
+        return checkNotNull(RustParsers.request(69, {
+            val keys = BackupKeys<String>()
+            val sites = rows.map { it.siteId.value }.distinct().sorted().withIndex().associate { it.value to it.index }
+            int(MAX_BLOCKED_PER_SITE)
+            int(0)
+            int(rows.size)
+            rows.forEach { row ->
+                int(keys["${row.siteId.value}:${row.term}"])
+                int(sites.getValue(row.siteId.value))
+                long(row.createdAt)
+            }
+        }) {
+            buildList<BlockedTerm> {
+                while (hasRemaining()) add(source(rows).copy(createdAt = long()))
+            }
+        }) { "Rust blocked term merge (op 69) unavailable" }
+    }
     val byKey = linkedMapOf<String, BlockedTerm>()
     rows.forEach { entry ->
         val key = "${entry.siteId.value}:${entry.term}"
@@ -109,7 +112,7 @@ internal fun mergeCustomTagTranslations(
     val first = local.mapNotNull(::normalize)
     val rows = first + incoming.mapNotNull(::normalize)
     if (rows.isEmpty()) return emptyList()
-    val winners = RustParsers.request(403, {
+    val winners = checkNotNull(RustParsers.request(403, {
         val keys = BackupKeys<Pair<String, String>>()
         int(rows.size)
         int(first.size)
@@ -118,17 +121,7 @@ internal fun mergeCustomTagTranslations(
             int(keys[entry.namespace to entry.rawSlug])
             long(entry.updatedAt)
         }
-    }) { indices(rows.size).map(rows::get) } ?: run {
-        val byKey = linkedMapOf<Pair<String, String>, TagTranslationEntry>()
-        rows.forEachIndexed { index, entry ->
-            val key = entry.namespace to entry.rawSlug
-            val prev = byKey[key]
-            if (prev == null || entry.updatedAt.isNewerThan(prev.updatedAt, index >= first.size)) {
-                byKey[key] = entry
-            }
-        }
-        byKey.values
-    }
+    }) { indices(rows.size).map(rows::get) }) { "Rust custom translation merge (op 403) unavailable" }
     val merged = winners.sortedWith(
         compareByDescending<TagTranslationEntry> { it.updatedAt }
             .thenBy { it.namespace }

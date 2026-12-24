@@ -1,7 +1,6 @@
 package com.raven.app.core.database.domain
 
 import com.raven.app.core.common.RustParsers
-import java.nio.ByteBuffer
 import com.raven.app.core.database.model.BackupSummary
 import com.raven.app.core.model.NovelAnnotation
 import com.raven.app.core.model.RavenBackupPayload
@@ -9,6 +8,7 @@ import com.raven.app.core.model.ReadingSession
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.workId
+import java.nio.ByteBuffer
 
 /** Merges portable backups using the same collection limits as restore and export. */
 object BackupMerger {
@@ -109,9 +109,10 @@ internal fun mergeNovelAnnotations(
     local: List<NovelAnnotation>,
     incoming: List<NovelAnnotation>,
 ): List<NovelAnnotation> {
-    if (RustParsers.available && incoming.isNotEmpty()) {
-        val all = local + incoming
-        RustParsers.request(64, {
+    val all = local + incoming
+    if (all.isEmpty()) return emptyList()
+    if (12L + 28L * all.size <= MAX_DATABASE_PACKET_BYTES) {
+        return checkNotNull(RustParsers.request(64, {
             val anchors = BackupKeys<AnnotationKey>()
             val anonymous = BackupKeys<NovelAnnotation>()
             int(RavenBackupPayload.MAX_NOVEL_ANNOTATIONS)
@@ -125,14 +126,14 @@ internal fun mergeNovelAnnotations(
                 long(row.updatedAt)
             }
         }) {
-            buildList {
+            buildList<NovelAnnotation> {
                 while (hasRemaining()) {
                     val row = source(all)
                     val id = long()
                     add(if (id == row.id) row else row.copy(id = id))
                 }
             }
-        }?.let { return it }
+        }) { "Rust annotation merge (op 64) unavailable" }
     }
     val rows = local.associateByTo(linkedMapOf()) { it.id }
     val ids = local.associateTo(mutableMapOf()) { it.mergeKey() to it.id }
@@ -168,11 +169,14 @@ internal fun mergeReadingSessions(
     val limit = RavenBackupPayload.MAX_READING_SESSIONS
     // A pair of valid backups can hold 400,000 sessions. A single fixed-size
     // frame avoids text encoding, growing buffers and sending private identifiers.
-    if (RustParsers.available && rows.isNotEmpty() && rows.size <= 2 * limit) {
+    if (rows.isEmpty()) return emptyList()
+    if (rows.size <= 2 * limit) {
         val packet = ByteBuffer.allocate(8 + rows.size * 12).putInt(limit).putInt(rows.size)
         val keys = BackupKeys<String>()
         rows.forEach { row -> packet.putInt(keys[row.intervalKey()]).putLong(row.startedAt) }
-        RustParsers.binary(63, packet.array()) { indices(rows.size).map(rows::get) }?.let { return it }
+        return checkNotNull(RustParsers.binary(63, packet.array()) { indices(rows.size).map(rows::get) }) {
+            "Rust reading session merge (op 63) unavailable"
+        }
     }
     return rows.distinctBy(ReadingSession::intervalKey).sortedByDescending { it.startedAt }.take(limit)
 }

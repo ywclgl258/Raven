@@ -8,15 +8,23 @@ import com.raven.app.core.model.SeriesFollow
 import com.raven.app.core.model.TagSubscription
 import com.raven.app.core.model.UpdateInboxItem
 
+// The fixed row size already includes the three timestamp presence flags.
+private fun timestampBytes(checked: Long?, interval: Long?, next: Long?): Long =
+    (if (checked == null) 0L else 8L) + (if (interval == null) 0L else 8L) + (if (next == null) 0L else 8L)
+
 private val subscriptionOrder = compareBy<TagSubscription> { it.siteId.value }
     .thenBy { it.sortOrder }
     .thenBy { it.createdAt }
 
 internal fun mergeTagSubscriptions(local: List<TagSubscription>, incoming: List<TagSubscription>): List<TagSubscription> {
-    if (RustParsers.available && (local.isNotEmpty() || incoming.isNotEmpty())) {
-        val first = local.filter { it.slug.isNotBlank() }
-        val rows = first + incoming.filter { it.slug.isNotBlank() }
-        RustParsers.request(400, {
+    val first = local.filter { it.slug.isNotBlank() }
+    val rows = first + incoming.filter { it.slug.isNotBlank() }
+    if (rows.isEmpty()) return emptyList()
+    val packetBytes = 16L + rows.sumOf { row ->
+        36L + timestampBytes(row.lastCheckedAt, row.avgUpdateIntervalMs, row.nextCheckAfterMs)
+    }
+    if (packetBytes <= MAX_DATABASE_PACKET_BYTES) {
+        return checkNotNull(RustParsers.request(400, {
             val keys = BackupKeys<String>()
             val sites = rows.map { it.siteId.value }.distinct().sorted().withIndex().associate { it.value to it.index }
             int(MAX_SUBSCRIPTIONS_PER_SITE)
@@ -34,7 +42,7 @@ internal fun mergeTagSubscriptions(local: List<TagSubscription>, incoming: List<
                 optionalTimestamp(row.nextCheckAfterMs)
             }
         }) {
-            buildList {
+            buildList<TagSubscription> {
                 while (hasRemaining()) {
                     val base = source(rows)
                     val label = int().also { require(it == -1 || it in rows.indices) }
@@ -51,7 +59,7 @@ internal fun mergeTagSubscriptions(local: List<TagSubscription>, incoming: List<
                     )
                 }
             }
-        }?.let { return it }
+        }) { "Rust tag subscription merge (op 400) unavailable" }
     }
     val bySite = linkedMapOf<String, LinkedHashMap<String, TagSubscription>>()
     fun siteMap(siteId: String) = bySite.getOrPut(siteId) { linkedMapOf() }
@@ -92,11 +100,15 @@ internal fun mergeTagSubscriptions(local: List<TagSubscription>, incoming: List<
 }
 
 internal fun mergeSeriesFollows(local: List<SeriesFollow>, incoming: List<SeriesFollow>): List<SeriesFollow> {
-    if (RustParsers.available && (local.isNotEmpty() || incoming.isNotEmpty())) {
-        val first = local.filter { it.seriesId.isNotBlank() }
-        val rows = first + incoming.filter { it.seriesId.isNotBlank() }
+    val first = local.filter { it.seriesId.isNotBlank() }
+    val rows = first + incoming.filter { it.seriesId.isNotBlank() }
+    if (rows.isEmpty()) return emptyList()
+    val packetBytes = 16L + rows.sumOf { row ->
+        44L + timestampBytes(row.lastCheckedAt, row.avgUpdateIntervalMs, row.nextCheckAfterMs) + 4L * row.seenChapterIds.size
+    }
+    if (packetBytes <= MAX_DATABASE_PACKET_BYTES) {
         val chapters = ArrayList<String>()
-        RustParsers.request(401, {
+        return checkNotNull(RustParsers.request(401, {
             val sites = BackupKeys<String>()
             val keys = BackupKeys<String>()
             int(MAX_SUBSCRIPTIONS_PER_SITE)
@@ -120,7 +132,7 @@ internal fun mergeSeriesFollows(local: List<SeriesFollow>, incoming: List<Series
                 }
             }
         }) {
-            buildList {
+            buildList<SeriesFollow> {
                 while (hasRemaining()) {
                     add(
                         source(rows).copy(
@@ -137,7 +149,7 @@ internal fun mergeSeriesFollows(local: List<SeriesFollow>, incoming: List<Series
                     )
                 }
             }
-        }?.let { return it }
+        }) { "Rust series follow merge (op 401) unavailable" }
     }
     val byKey = linkedMapOf<String, SeriesFollow>()
     for (follow in local) {
@@ -177,92 +189,49 @@ internal fun mergeSeriesFollows(local: List<SeriesFollow>, incoming: List<Series
 }
 
 internal fun mergeSavedSearches(local: List<SavedSearch>, incoming: List<SavedSearch>): List<SavedSearch> {
-    if (RustParsers.available) {
-        val first = local.filter { it.id.isNotBlank() }
-        val rows = first + incoming.filter { it.id.isNotBlank() }
-        RustParsers.request(66, {
-            val keys = BackupKeys<String>()
-            int(RavenBackupPayload.MAX_SAVED_SEARCHES)
-            int(first.size)
-            int(rows.size)
-            rows.forEach { row ->
-                int(keys[row.id])
-                long(row.createdAt)
-                optionalTimestamp(row.lastCheckedAt)
-            }
-        }) {
-            buildList {
-                while (hasRemaining()) {
-                    val search = source(rows)
-                    add(search.copy(createdAt = long(), lastCheckedAt = optionalTimestamp()))
-                }
-            }
-        }?.let { return it }
-    }
-    val byId = linkedMapOf<String, SavedSearch>()
-    for (search in local) {
-        if (search.id.isNotBlank()) byId[search.id] = search
-    }
-    for (search in incoming) {
-        if (search.id.isBlank()) continue
-        val prev = byId[search.id]
-        byId[search.id] = if (prev == null) {
-            search
-        } else {
-            val prevStamp = prev.lastCheckedAt ?: prev.createdAt
-            val nextStamp = search.lastCheckedAt ?: search.createdAt
-            val winner = if (nextStamp >= prevStamp) search else prev
-            val latestCheck = listOfNotNull(prev.lastCheckedAt, search.lastCheckedAt).maxOrNull()
-            winner.copy(
-                createdAt = minPositive(prev.createdAt, search.createdAt),
-                lastCheckedAt = latestCheck,
-            )
+    val first = local.filter { it.id.isNotBlank() }
+    val rows = first + incoming.filter { it.id.isNotBlank() }
+    if (rows.isEmpty()) return emptyList()
+    return checkNotNull(RustParsers.request(66, {
+        val keys = BackupKeys<String>()
+        int(RavenBackupPayload.MAX_SAVED_SEARCHES)
+        int(first.size)
+        int(rows.size)
+        rows.forEach { row ->
+            int(keys[row.id])
+            long(row.createdAt)
+            optionalTimestamp(row.lastCheckedAt)
         }
-    }
-    val merged = byId.values.sortedByDescending { it.createdAt }
-    return keepLocalFirst(merged, local, RavenBackupPayload.MAX_SAVED_SEARCHES) { it.id }
+    }) {
+        buildList<SavedSearch> {
+            while (hasRemaining()) {
+                val search = source(rows)
+                add(search.copy(createdAt = long(), lastCheckedAt = optionalTimestamp()))
+            }
+        }
+    }) { "Rust saved search merge (op 66) unavailable" }
 }
 
 internal fun mergeUpdateInbox(local: List<UpdateInboxItem>, incoming: List<UpdateInboxItem>): List<UpdateInboxItem> {
-    if (RustParsers.available) {
-        fun valid(row: UpdateInboxItem) = row.sourceId.isNotBlank() && row.item.id.isNotBlank()
-        val first = local.filter(::valid)
-        val rows = first + incoming.filter(::valid)
-        RustParsers.request(61, {
-            val keys = BackupKeys<String>()
-            int(RavenBackupPayload.MAX_INBOX_ITEMS)
-            int(first.size)
-            int(rows.size)
-            rows.forEach { row ->
-                int(keys["${row.sourceKind.name}:${row.sourceId}:${row.item.compositeKey}"])
-                long(row.discoveredAt)
-                flag(row.isRead)
-            }
-        }) {
-            buildList {
-                while (hasRemaining()) add(source(rows).copy(isRead = flag()))
-            }
-        }?.let { return it.assignInboxIds() }
-    }
-    val byComposite = linkedMapOf<String, UpdateInboxItem>()
-    fun accept(entry: UpdateInboxItem, preferOnTie: Boolean) {
-        if (entry.sourceId.isBlank() || entry.item.id.isBlank()) return
-        val key = "${entry.sourceKind.name}:${entry.sourceId}:${entry.item.compositeKey}"
-        val prev = byComposite[key]
-        if (prev == null) {
-            byComposite[key] = entry
-            return
+    fun valid(row: UpdateInboxItem) = row.sourceId.isNotBlank() && row.item.id.isNotBlank()
+    val first = local.filter(::valid)
+    val rows = first + incoming.filter(::valid)
+    if (rows.isEmpty()) return emptyList()
+    return checkNotNull(RustParsers.request(61, {
+        val keys = BackupKeys<String>()
+        int(RavenBackupPayload.MAX_INBOX_ITEMS)
+        int(first.size)
+        int(rows.size)
+        rows.forEach { row ->
+            int(keys["${row.sourceKind.name}:${row.sourceId}:${row.item.compositeKey}"])
+            long(row.discoveredAt)
+            flag(row.isRead)
         }
-        val winner = if (entry.discoveredAt.isNewerThan(prev.discoveredAt, preferOnTie)) entry else prev
-        byComposite[key] = winner.copy(isRead = prev.isRead || entry.isRead)
-    }
-    local.forEach { accept(it, preferOnTie = false) }
-    incoming.forEach { accept(it, preferOnTie = true) }
-
-    return byComposite.values
-        .sortedByDescending { it.discoveredAt }
-        .take(RavenBackupPayload.MAX_INBOX_ITEMS)
-        .assignInboxIds()
+    }) {
+        buildList<UpdateInboxItem> {
+            while (hasRemaining()) add(source(rows).copy(isRead = flag()))
+        }
+    }) { "Rust inbox merge (op 61) unavailable" }.assignInboxIds()
 }
 
 private fun List<UpdateInboxItem>.assignInboxIds(): List<UpdateInboxItem> {

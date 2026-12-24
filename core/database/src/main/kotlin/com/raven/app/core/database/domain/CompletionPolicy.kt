@@ -22,6 +22,8 @@ import com.raven.app.core.model.WatchProgress
  * - Completed when `completed = true` or (`totalPages > 0 && currentPage >= totalPages`).
  */
 object CompletionPolicy {
+    private const val PROGRESS_BATCH_SIZE = 50_000 // At most 24 bytes per row.
+
     const val SHORT_CLIP_MAX_DURATION_MS: Long = 40_000L
     const val LONG_VIDEO_END_GRACE_MS: Long = 20_000L
     const val SHORT_CLIP_RESUME_MIN_MS: Long = 1_000L
@@ -76,23 +78,34 @@ object CompletionPolicy {
         flag(progress.completed)
     }
 
-    internal fun watchRows(rows: List<WatchProgress>): List<WatchProgress> = RustParsers.request(53, {
-        int(rows.size)
-        rows.forEach { watch(it) }
-    }) {
-        rows.map { it.copy(positionMs = long(), durationMs = long(), completed = flag()) }
-    } ?: rows.map(::normalizeWatch)
+    internal fun watchRows(rows: List<WatchProgress>): List<WatchProgress> {
+        if (rows.isEmpty()) return emptyList()
+        if (rows.size > PROGRESS_BATCH_SIZE) return rows.chunked(PROGRESS_BATCH_SIZE).flatMap(::watchRows)
+        return checkNotNull(RustParsers.request(53, {
+            int(rows.size)
+            rows.forEach { watch(it) }
+        }) {
+            rows.map { it.copy(positionMs = long(), durationMs = long(), completed = flag()) }
+        }) { "Rust watch progress (op 53) unavailable" }
+    }
 
-    internal fun readingRows(rows: List<ReadingProgress>): List<ReadingProgress> = RustParsers.request(54, {
-        int(rows.size)
-        rows.forEach { reading(it) }
-    }) {
-        rows.map { it.copy(currentPage = int(), totalPages = int(), completed = flag()) }
-    } ?: rows.map(::normalizeReading)
+    internal fun readingRows(rows: List<ReadingProgress>): List<ReadingProgress> {
+        if (rows.isEmpty()) return emptyList()
+        if (rows.size > PROGRESS_BATCH_SIZE) return rows.chunked(PROGRESS_BATCH_SIZE).flatMap(::readingRows)
+        return checkNotNull(RustParsers.request(54, {
+            int(rows.size)
+            rows.forEach { reading(it) }
+        }) {
+            rows.map { it.copy(currentPage = int(), totalPages = int(), completed = flag()) }
+        }) { "Rust reading progress (op 54) unavailable" }
+    }
 
     /** Stable indices into watches followed by readings. No URLs, titles or IDs cross JNI. */
-    fun continueOrder(watches: List<WatchProgress>, readings: List<ReadingProgress>): IntArray =
-        RustParsers.request(55, {
+    fun continueOrder(watches: List<WatchProgress>, readings: List<ReadingProgress>): IntArray {
+        if (watches.isEmpty() && readings.isEmpty()) return IntArray(0)
+        val packetBytes = 8L + 32L * watches.size + 24L * readings.size
+        if (packetBytes > MAX_DATABASE_PACKET_BYTES) return kotlinContinueOrder(watches, readings)
+        return checkNotNull(RustParsers.request(55, {
             int(watches.size)
             watches.forEach {
                 watch(it)
@@ -106,7 +119,8 @@ object CompletionPolicy {
             }
         }) {
             indices(watches.size + readings.size)
-        } ?: kotlinContinueOrder(watches, readings)
+        }) { "Rust continue order (op 55) unavailable" }
+    }
 
     internal fun kotlinContinueOrder(watches: List<WatchProgress>, readings: List<ReadingProgress>): IntArray {
         val video = watches.indices.filter { isWatchStarted(watches[it]) && !isWatchCompleted(watches[it]) }
@@ -120,7 +134,7 @@ object CompletionPolicy {
     }
 
     fun resolveWatchProgress(progress: WatchProgress): WatchProgress =
-        if (RustParsers.available) watchRows(listOf(progress)).single() else normalizeWatch(progress)
+        watchRows(listOf(progress)).single()
 
     internal fun normalizeWatch(progress: WatchProgress): WatchProgress {
         val safePosition = progress.positionMs.coerceAtLeast(0L)
@@ -139,7 +153,7 @@ object CompletionPolicy {
         isReadingStarted(progress) && !isReadingCompleted(progress)
 
     fun resolveReadingProgress(progress: ReadingProgress): ReadingProgress =
-        if (RustParsers.available) readingRows(listOf(progress)).single() else normalizeReading(progress)
+        readingRows(listOf(progress)).single()
 
     internal fun normalizeReading(progress: ReadingProgress): ReadingProgress {
         val safeTotal = progress.totalPages.coerceAtLeast(0)

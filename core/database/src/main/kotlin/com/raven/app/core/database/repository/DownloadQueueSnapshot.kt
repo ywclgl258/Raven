@@ -2,6 +2,7 @@ package com.raven.app.core.database.repository
 
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.GalleryPriorityRow
+import com.raven.app.core.database.domain.MAX_DATABASE_PACKET_BYTES
 import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.model.DownloadErrorCategory
@@ -52,7 +53,8 @@ private fun RustParsers.Packet.queueRows(rows: List<DownloadItemEntity>, include
 internal fun List<DownloadItemEntity>.gallerySnapshot(): GalleryQueueSnapshot {
     if (isEmpty()) return GalleryQueueSnapshot(0, null, null, emptyList())
     val rows = this
-    return RustParsers.request(250, { queueRows(rows, includeErrors = true) }) {
+    if (4L + 20L * rows.size > MAX_DATABASE_PACKET_BYTES) return oversizedSnapshot()
+    return checkNotNull(RustParsers.request(250, { queueRows(rows, includeErrors = true) }) {
         fun optionalRow() = int().let { index ->
             require(index == -1 || index in rows.indices)
             rows.getOrNull(index)
@@ -66,21 +68,25 @@ internal fun List<DownloadItemEntity>.gallerySnapshot(): GalleryQueueSnapshot {
         require((1 until retry.size).all { retry[it - 1] < retry[it] })
         val waiting = retry.map { index -> rows[index].also { require(it.status == DownloadStatus.RETRY_WAIT) } }
         GalleryQueueSnapshot(count, primary, next, waiting)
-    } ?: GalleryQueueSnapshot(
+    }) { "Rust download snapshot (op 250) unavailable" }
+}
+
+private fun List<DownloadItemEntity>.oversizedSnapshot(): GalleryQueueSnapshot =
+    GalleryQueueSnapshot(
         runnableCount = count { it.runnable },
         notification = firstOrNull { it.status == DownloadStatus.DOWNLOADING }
             ?: firstOrNull { it.errorCategory == DownloadErrorCategory.STORAGE },
         candidate = asSequence().filter { it.runnable }.minWithOrNull(queueOrder),
         waiting = filter { it.status == DownloadStatus.RETRY_WAIT },
     )
-}
 
 /** The SQL projection is already in scheduler order and excludes terminal rows. */
 internal fun List<GalleryPriorityRow>.nativePriorityChanges(id: String, delta: Int): Map<String, Int>? {
     val target = indexOfFirst { it.id == id }
     if (target < 0 || delta == 0) return emptyMap()
     val rows = this
-    return RustParsers.request(511, {
+    if (12L + 4L * rows.size > MAX_DATABASE_PACKET_BYTES) return null
+    return checkNotNull(RustParsers.request(511, {
         int(target)
         int(delta)
         int(rows.size)
@@ -96,7 +102,7 @@ internal fun List<GalleryPriorityRow>.nativePriorityChanges(id: String, delta: I
                 last = priority
             }
         }
-    }
+    }) { "Rust priority changes (op 511) unavailable" }
 }
 
 /** The private task ID stays local. Equal scheduling keys retain the database row order. */
@@ -104,27 +110,29 @@ internal fun List<DownloadItemEntity>.galleryPriorities(id: String, delta: Int):
     val rows = this
     val target = indexOfFirst { it.id == id }
     if (target < 0 || delta == 0 || !rows[target].reorderable) return emptyMap()
-    val ordered = RustParsers.request(251, {
-        int(target)
-        int(delta)
-        queueRows(rows, includeErrors = false)
-    }) {
-        val order = indices(rows.size)
-        if (order.isEmpty()) return@request emptyList<DownloadItemEntity>()
-        require(order.size == rows.count { it.reorderable })
-        val seen = BooleanArray(rows.size)
-        order.map { index ->
-            require(!seen[index] && rows[index].reorderable)
-            seen[index] = true
-            rows[index]
-        }
-    } ?: run {
+    val ordered = if (12L + 16L * rows.size > MAX_DATABASE_PACKET_BYTES) {
         val sorted = filter { it.reorderable }.sortedWith(queueOrder).toMutableList()
         val from = sorted.indexOfFirst { it.id == id }
         val to = from + delta
         if (to !in sorted.indices) return emptyMap()
         sorted.add(to, sorted.removeAt(from))
         sorted
+    } else {
+        checkNotNull(RustParsers.request(251, {
+            int(target)
+            int(delta)
+            queueRows(rows, includeErrors = false)
+        }) {
+            val order = indices(rows.size)
+            if (order.isEmpty()) return@request emptyList<DownloadItemEntity>()
+            require(order.size == rows.count { it.reorderable })
+            val seen = BooleanArray(rows.size)
+            order.map { index ->
+                require(!seen[index] && rows[index].reorderable)
+                seen[index] = true
+                rows[index]
+            }
+        }) { "Rust download reorder (op 251) unavailable" }
     }
     return buildMap {
         ordered.forEachIndexed { index, row ->

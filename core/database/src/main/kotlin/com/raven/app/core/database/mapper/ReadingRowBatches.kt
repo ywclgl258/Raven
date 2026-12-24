@@ -6,6 +6,9 @@ import com.raven.app.core.database.entity.ReadingSessionEntity
 import com.raven.app.core.model.NovelAnnotation
 import com.raven.app.core.model.ReadingSession
 
+// An annotation occupies 72 bytes and a session at most 64 bytes in the request.
+private const val READING_BATCH_SIZE = 20_000
+
 // Keep the actual note, highlight and title in the caller. The planner receives
 // only UTF-16 ranges, so it can truncate before allocating the final substrings.
 private fun RustParsers.Packet.trimmedSpan(value: String?) {
@@ -30,8 +33,9 @@ private fun RustParsers.Frame.slice(value: String?): String? {
 
 internal fun List<NovelAnnotation>.annotationRows(): List<NovelAnnotationEntity> {
     if (isEmpty()) return emptyList()
+    if (size > READING_BATCH_SIZE) return chunked(READING_BATCH_SIZE).flatMap { it.annotationRows() }
     val rows = this
-    return RustParsers.request(84, {
+    return checkNotNull(RustParsers.request(84, {
         int(NovelAnnotation.MAX_CHAPTER_TITLE_LENGTH)
         int(NovelAnnotation.MAX_EXCERPT_LENGTH)
         int(NovelAnnotation.MAX_NOTE_LENGTH)
@@ -69,18 +73,21 @@ internal fun List<NovelAnnotation>.annotationRows(): List<NovelAnnotationEntity>
                 color = slice(row.color),
             )
         }
-    } ?: rows.map { it.toEntity() }
+    }) { "Rust annotation rows (op 84) unavailable" }
 }
 
 internal fun List<ReadingSession>.sessionRows(): List<ReadingSessionEntity> {
     if (isEmpty()) return emptyList()
+    if (size > READING_BATCH_SIZE) return chunked(READING_BATCH_SIZE).flatMap { it.sessionRows() }
+    // Rust delegates Unicode case mapping to the JVM.
+    if (any { row -> row.mediaKind.any { it.code > 127 } }) return map { it.toEntity() }
     val rows = this
-    return RustParsers.request(85, {
+    return checkNotNull(RustParsers.request(85, {
         int(ReadingSession.MAX_TITLE_LENGTH)
         int(rows.size)
         for (row in rows) {
             trimmedSpan(row.mediaTitle)
-            text(row.mediaKind.trim())
+            text(row.mediaKind.trim().take(32))
             long(row.startedAt)
             long(row.durationMs)
             int(row.pagesRead)
@@ -97,5 +104,5 @@ internal fun List<ReadingSession>.sessionRows(): List<ReadingSessionEntity> {
                 pagesRead = int(),
             )
         }
-    } ?: rows.map { it.toEntity() }
+    }) { "Rust session rows (op 85) unavailable" }
 }
