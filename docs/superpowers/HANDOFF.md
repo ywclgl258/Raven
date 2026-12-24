@@ -206,6 +206,9 @@ adb devices                            # 看平板是否在线
 - 第六批 P9 默认构建切换（仅本地 `main`，未推送）
   - [P9 默认切换验收](acceptance/P9/20261224/default-rust-build-switch.md)：`app/build.gradle.kts` 将 `raven.rustPlugins` 与 `raven.rustSqlite` 切换为默认 `true`（传 `-Praven.rustPlugins=false` 联动关闭回退）；Debug 与 Release 默认均仅打包 `arm64-v8a`（本地 `x86_64` 模拟器或 CI 模拟器 job 显式传 `-Praven.rustAbis=x86_64`），均挂 JNI 合并与 Lint 任务而不挂 `preBuild`（零参数 `:app:testDebugUnitTest` 不触发 NDK）；补齐 `app/proguard-rules.pro`（`RustParsers` 全量 `native <methods>`、`NativeWriter`、`NativeImageStructure`），更新 `native-tests.init.gradle` 并新增 `.github/actions/setup-rust-android/action.yml` 接入 `ci.yml` / `release-verify.yml`。
   - 实测：零参数 `:app:testDebugUnitTest` `1m 32s`、回退构建 `34s`（`.so` 计数 0）、R8 冒烟 `2m 26s`（仅 `arm64-v8a` 10.75 MB）、**零参数默认 `:app:assembleDebug`** 仅打包 `arm64-v8a`（10.75 MB，不含 `x86_64`）。零参数默认 APK 安装平板 `25079RPDCC` 后 `RoomRustWriteComparisonAndroidTest` 7/7、`SiteCatalogUpdateAndroidTest` 1/1、`RustDeviceContractTest` 5/5、`AudioFileDownloadSourceStreamingAndroidTest` 2/2 全通过，`raven.log` 确认 `Rust native contract version 2 verified` 与 `Room never opened`。
+- 第七批 P9 过渡期旧路径清理与平板专项测试对齐（仅本地 `main`，未推送）
+  - 平板专项测试修复（`57415a2b`）：定位 `CompletedDownloadPlaybackAndroidTest` 与 `NativeSourceAndroidTest` 失败均源于既有功能变更（`0957ac2b` 离线视频从下载页进入默认 `autoplay = false` 停在详情页；`55320df8` 有 `playbackSources` 时线路芯片显示 `"$id · 可播放"` 与 `"原站选源"` 行；`6cf041ff` UI v4.0 进度条快速甩手按 `160ms` 惯性投射），而非 Rust 回归。对齐测试断言并改用停顿释手的拖动后，平板 `25079RPDCC` 复测全绿。
+  - P9 过渡期旧路径清理：移除 `RustParsers.kt` 中 12 处旧版 ABI 静默回退 `catch (UnsatisfiedLinkError)` 与 `NativeWriter.kt` / `NativeRoomTransaction.kt` 中同类回退（缺符号改为快速失败，交由 `RustCoreStartupVerifier` 报 `ABI_OR_LINK_ERROR`）；将仅用于对照测试的 `RustCommitNotifier`（Room 2.8.5 反射）从生产 `:core:database` 移入 `app/src/androidTest`；移除 `RustConnectionTransactionRunner` 废弃参数 `readDatabase`；收紧 `NativeQueries.read` 与 `seedCutoverDatabase` 在 cutover 模式下拒绝静默回退 Room/Kotlin SQL；复用 `nativeSqliteAvailable()` 并登记 `RustCoreStartupVerifier` 平台桥。边界扫描从 `418` 降至 `404`（`native_load_fallback` `15 -> 1`），生产源码文件 `2227 -> 2226`；`:core:common:nativeRegression` `82/82`、`:core:database:nativeRegression` `221/221`、平板 `25079RPDCC` 6 组共 `20/20` 通过（`CompletedDownloadPlaybackAndroidTest` 1/1、`NativeSourceAndroidTest` 3/3、`RoomRustWriteComparisonAndroidTest` 7/7、`RustDeviceContractTest` 5/5、`VideoDownloadQueueAndroidTest` 2/2、`BackgroundPlaybackAndroidTest` 2/2），默认 APK 仅含 `lib/arm64-v8a/libraven_parsers.so`。
 
 ### P10　独立验收与交付（未开始）
 
@@ -256,7 +259,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 .\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
 ```
 
-当前基线数字：Rust `cargo test --locked` **380** 单测；`--all-features` **410** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3679** 处（687 个文件）、`androidTest` `@Test` **199** 处（72 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
+当前基线数字：Rust `cargo test --locked` **380** 单测；`--all-features` **410** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3679** 处（687 个文件）、`androidTest` `@Test` **199** 处（73 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
 
 ## 5. 未完成清单（建议接手顺序）
 
