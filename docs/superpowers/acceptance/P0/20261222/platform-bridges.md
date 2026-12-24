@@ -102,3 +102,43 @@ pwsh -NoProfile -File tools/plugin-bench/check-rust-boundary.ps1
 - `core/media/.../cast/NativeLanHttp.kt` 的局域网控制面原生 HTTP——P7。
 
 按计划 P9 的要求（「清点平台适配文件并对非 UI Kotlin 单独计数」），上述各项在对应批次完成时补登记。
+
+## 2026-12-25 补录（Batch 28）
+
+> 按计划 P9「清点平台适配文件并对非 UI Kotlin 单独计数」的路径，逐条核实
+> [P9 残余审计](../../P9/20261224/residual-boundary-audit.md) 标记为 B 类的候选后登记。
+> 登记表唯一来源仍是 [rust-boundary-allowlist.json](../../../../../tools/plugin-bench/rust-boundary-allowlist.json)。
+
+本轮登记 5 个文件、命中 8 个代码位置（`service_retry` 4 条、`java_network` 4 条）。
+**登记仅表示「这一处不必迁到 Rust」，不代表 P10 验收通过，也不代表业务迁移完成**；
+P10 仍需独立验收人重建候选、复跑正反例并追踪实际执行者。
+
+### service_retry：WorkManager 平台桥（op 727）
+
+两个 Worker 满足判据一（只返回系统事实或执行明确指令）的核实过程：周期/延迟、约束、退避、
+去重策略、维护计划与重试决策 100% 来自 `RustParsers.request(727, ...)`（`checkNotNull` 强制
+Rust 缺席即失败），JVM 侧只有 `WorkManager.getInstance(...).enqueueUnique*` 这一条执行指令。
+Rust 侧 `rust/raven-parsers/src/media/service.rs` 的 `schedule()` 是唯一决策者，
+其 `#[cfg(test)]` 单测逐字段钉死返回值（间隔 12h/钳制后的延迟、`CONNECTED`、非低电量、
+`EXPONENTIAL`/30s、`UPDATE`/`REPLACE`）并拒绝畸形帧。
+
+| 位置 | Rust 命令 | JVM 侧唯一动作 | JVM 测试 |
+|---|---|---|---|
+| `app/.../RavenBackgroundMaintenanceWorker.kt:97`（2 命中：`enqueueUniquePeriodicWork`） | `PERIODIC`（请求构造）+ `MAINTENANCE`（执行计划与 retry 标志）+ `CUTOFF`（临时目录清理截止时间） | `WorkManager.getInstance(context).enqueueUniquePeriodicWork(WORK_NAME, policy, request)` 原样提交 Rust 请求 | `app/src/test/kotlin/com/raven/app/RavenBackgroundMaintenanceWorkerTest.kt`（Robolectric 走真 Rust op 727）；`app/src/test/kotlin/com/raven/app/RavenShellIntegrationTest.kt`（`planBackgroundMaintenance` 四象限断言） |
+| `core/media/.../download/GalleryRetryWakeupWorker.kt:70,71`（2 命中：`enqueueUniqueWork`） | `WAKEUP`（请求构造）+ `RESUMED`（`Result.retry` 与否，`resumePending()==false` 才重试） | `WorkManager.getInstance(context.applicationContext).enqueueUniqueWork("$UNIQUE_WORK_NAME:$taskId", policy, request)` 按任务 ID 原样提交 | 无该 Worker 的专用 JVM 测试文件；其转发值由上述 Rust op 727 单测钉死，`Result.retry` 决策由 `retry_only_when_gallery_resume_failed` 覆盖。调用方 `GalleryDownloadRetry.schedule` 的延迟值来自同一 op 727 `TIMER` |
+
+### java_network：交互式 WebView 的 `loadUrl`
+
+三处 `loadUrl` 满足判据一的核实过程：flagged 行均为 `android.webkit.WebView.loadUrl(...)`
+这一条用户可见界面指令——网络执行者是系统 WebView 引擎本身；三个文件内零 `OkHttpClient`、
+零后台 HTTP 抓取、零自主重试（`WebViewChallengeHtmlTransport` 的 `postDelayed` 仅是已登记的
+DOM 稳定检测 UI 计时器，不重发请求）。
+
+| 位置 | 放行前置条件 | JVM 测试 |
+|---|---|---|
+| `feature/settings/.../auth/SiteAuthSession.kt:71`（`loadPage`） | `isCurrent(web)` 浏览器可用且未结束 + `allowsMainFrameRequest` 按 `SiteAuthPolicy`/`SiteChallengePolicy` 白名单放行，认证 WebView 唯一主框架导航入口 | `feature/settings/src/test/.../auth/SiteAuthWebPolicyTest.kt`；`feature/settings/src/test/.../auth/SiteChallengePolicyTest.kt` |
+| `feature/settings/.../auth/GalleryUnlockActivity.kt:97,189` | 进入前 https + 站点 host 校验；页内跳转受 `isAllowedUnlockNavigation` 允许列表约束；失败置 `failed` 由用户手动重试 | `feature/settings/src/test/.../auth/GalleryUnlockScriptsTest.kt`（页状态机与收集脚本）；`feature/settings/src/test/.../auth/GalleryUnlockWebViewTest.kt`（导航允许列表正反例） |
+| `feature/settings/.../auth/WebViewChallengeHtmlTransport.kt:277` | 仅当站点持用户手动通过挑战后的有效 `ChallengeSession`；目标必须 https；子资源限制在站点 host 与 challenges.cloudflare.com；SSL 错误即取消绝不重发；同源 POST 走页内 fetch + JS 桥 | `core/network/src/test/.../ChallengeFallbackHttpClientTest.kt`（无会话/无挑战/非页面请求均不走浏览器通道）；`feature/settings/src/test/.../auth/ChallengeFetchScriptTest.kt`（同源 fetch 脚本与桥载荷） |
+
+登记后各文件的全部命中均进入 `bridges.csv`，不再计入待迁分母；`boundary.csv` 与
+`bridges.csv` 保持为扫描器生成的当日快照，不手工编辑。

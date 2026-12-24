@@ -110,6 +110,56 @@
       "platform": "android.view.View.postDelayed",
       "reason": "图库解锁页的页内图片 URL 轮询是 UI 节奏控制，不是业务重试。",
       "test": "feature/settings/src/test/.../auth/GalleryUnlockScriptsTest.kt"
+    },
+    {
+      "category": "service_retry",
+      "path": "app/src/main/kotlin/com/raven/app/RavenBackgroundMaintenanceWorker.kt",
+      "phase": "P6",
+      "input": "偏好设置快照（AppSettings）与当前时间戳",
+      "output": "Rust op 727 返回的周期任务请求（12h 间隔、CONNECTED 网络、非低电量、EXPONENTIAL/30s 退避、UPDATE 策略）、维护计划（订阅/系列同步、WebDAV、本地清理）与重试布尔值；JVM 只按计划执行",
+      "platform": "androidx.work.WorkManager（enqueueUniquePeriodicWork + PeriodicWorkRequestBuilder）",
+      "reason": "周期、约束、退避、维护步骤取舍与 Result.retry 全部来自 Rust op 727（PERIODIC / MAINTENANCE / CUTOFF 命令，checkNotNull 强制 Rust 缺席即失败），JVM 侧仅调用 WorkManager.getInstance(...).enqueueUniquePeriodicWork 原样执行 Rust 计划，无任何 JVM 二次决策。",
+      "test": "app/src/test/kotlin/com/raven/app/RavenBackgroundMaintenanceWorkerTest.kt; app/src/test/kotlin/com/raven/app/RavenShellIntegrationTest.kt; rust/raven-parsers/src/media/service.rs（#[cfg(test)] 单测）"
+    },
+    {
+      "category": "service_retry",
+      "path": "core/media/src/main/kotlin/com/raven/app/core/media/download/GalleryRetryWakeupWorker.kt",
+      "phase": "P6",
+      "input": "任务 ID、GalleryDownloadRetry 由 Rust op 727 TIMER 计算的延迟毫秒，以及 resumePending 结果",
+      "output": "一次性唤醒工作请求（延迟、CONNECTED 网络、非低电量、EXPONENTIAL/30s 退避、REPLACE 策略）与按 Rust 决策返回的 Result.retry/success",
+      "platform": "androidx.work.WorkManager（enqueueUniqueWork + OneTimeWorkRequestBuilder）",
+      "reason": "延迟、约束、退避、去重策略与重试决策全部来自 Rust op 727（WAKEUP / RESUMED 命令，checkNotNull 强制 Rust 缺席即失败），JVM 侧仅调用 WorkManager.getInstance(...).enqueueUniqueWork 按任务 ID 原样提交唯一工作，无 JVM 二次决策。",
+      "test": "rust/raven-parsers/src/media/service.rs（#[cfg(test)] 单测逐字段钉死 WAKEUP/RESUMED 返回值并拒绝畸形帧）"
+    },
+    {
+      "category": "java_network",
+      "path": "feature/settings/src/main/kotlin/com/raven/app/feature/settings/auth/SiteAuthSession.kt",
+      "phase": "P5",
+      "input": "当前认证阶段（SiteAuthPhase）与待加载的主框架 URL",
+      "output": "通过阶段与主框架策略校验后由系统 WebView 加载该 URL；被拒绝的导航不加载",
+      "platform": "android.webkit.WebView（登录/挑战/目标页用户界面）",
+      "reason": "loadPage 是认证 WebView 唯一的主框架导航入口：先经 isCurrent 校验当前浏览器可用，再经 allowsMainFrameRequest 按 SiteAuthPolicy/SiteChallengePolicy 白名单放行，最后仅执行 web.loadUrl 这一条明确指令；无 OkHttp、无后台请求、无自主重试，页面网络由用户可见的 WebView 引擎完成。",
+      "test": "feature/settings/src/test/kotlin/com/raven/app/feature/settings/auth/SiteAuthWebPolicyTest.kt; feature/settings/src/test/kotlin/com/raven/app/feature/settings/auth/SiteChallengePolicyTest.kt"
+    },
+    {
+      "category": "java_network",
+      "path": "feature/settings/src/main/kotlin/com/raven/app/feature/settings/auth/GalleryUnlockActivity.kt",
+      "phase": "P5",
+      "input": "意图中的图集 URL（https 且 host 匹配站点描述）与页码导航目标",
+      "output": "系统 WebView 渲染的用户可见解锁页面；收集到的图片 URL 经页内 JS 读取后写入解锁缓存",
+      "platform": "android.webkit.WebView（用户可见交互界面）",
+      "reason": "两处 loadUrl 仅驱动用户可见的图库解锁 WebView 打开图集首页与翻页目标：URL 进入前已做 https 与站点 host 校验，页内跳转受 isAllowedUnlockNavigation 允许列表约束；网络执行者是系统 WebView 引擎本身，无 OkHttp、无后台抓取、无自主重试（失败置 failed 后由用户手动重试）。",
+      "test": "feature/settings/src/test/kotlin/com/raven/app/feature/settings/auth/GalleryUnlockScriptsTest.kt; feature/settings/src/test/kotlin/com/raven/app/feature/settings/auth/GalleryUnlockWebViewTest.kt"
+    },
+    {
+      "category": "java_network",
+      "path": "feature/settings/src/main/kotlin/com/raven/app/feature/settings/auth/WebViewChallengeHtmlTransport.kt",
+      "phase": "P5",
+      "input": "持有效用户挑战会话（ChallengeSession.isValid）时的 https 目标 URL 与展开 DOM 选项",
+      "output": "系统 WebView 渲染后的页面快照（状态码、最终 URL、HTML）；无会话或非 https 直接返回 null",
+      "platform": "android.webkit.WebView（ChallengeHtmlTransport 的浏览器渲染通道）",
+      "reason": "loadUrl 只执行已批准的挑战导航：目标必须 https 且站点必须有用户手动通过挑战后的有效会话，子资源被 WebViewClient 限制在站点 host 与 challenges.cloudflare.com，SSL 错误即取消且绝不重发；同源 POST 走页内 fetch + JS 桥。网络执行者是系统 WebView 引擎，文件内无 OkHttp、无自主重试循环。",
+      "test": "core/network/src/test/kotlin/com/raven/app/core/network/ChallengeFallbackHttpClientTest.kt; feature/settings/src/test/kotlin/com/raven/app/feature/settings/auth/ChallengeFetchScriptTest.kt"
     }
   ]
 }
