@@ -297,7 +297,7 @@ pub(in crate::video) fn leak(mut r: Reader<'_>, detail: bool) -> Option<Vec<u8>>
             put_text(&mut out, link.attr("href")?);
         }
     } else if root.select(css!("app-medias-album")).next().is_none() {
-        // An unrelated response (including a challenge) must still decline the frame.
+        // Unrelated pages cannot be treated as empty even on search and tag routes.
         if root
             .select(css!("#ng-state, app-search, app-tag, app-models-album"))
             .next()
@@ -316,7 +316,8 @@ pub(in crate::video) fn leak(mut r: Reader<'_>, detail: bool) -> Option<Vec<u8>>
                 ],
             )
         {
-            return None;
+            put_int(&mut out, 7);
+            return Some(out);
         }
         put_int(&mut out, 1);
         return Some(out);
@@ -538,8 +539,26 @@ mod tests {
     }
 
     #[test]
+    fn unrelated_leak_pages_keep_the_listing_and_detail_headers() {
+        for html in [
+            "<html>challenge</html>",
+            "No media",
+            "<script>No results</script>",
+        ] {
+            let listing = album(html, "").unwrap();
+            let mut r = Reader(&listing);
+            assert_eq!((r.text(), r.int()), (Some(""), Some(7)));
+            r.finish().unwrap();
+
+            let detail = album(html, "1").unwrap();
+            let mut r = Reader(&detail);
+            assert_eq!((r.text(), r.int(), r.int()), (Some(""), Some(0), Some(2)));
+            r.finish().unwrap();
+        }
+    }
+
+    #[test]
     fn leak_empty_shells_and_invalid_albums_are_distinct() {
-        assert!(album("<html>challenge</html>", "").is_none());
         for (html, status) in [
             ("<app-search><app-models-album></app-models-album></app-search>",1),
             ("<app-tag></app-tag>",1), ("No Results",1),

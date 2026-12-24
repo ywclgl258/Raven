@@ -333,6 +333,21 @@ fn pages(root: ElementRef<'_>, kind: i32) -> (Option<i32>, Option<i32>) {
 }
 
 pub(super) fn parse(kind: i32, html: &str) -> Option<Vec<u8>> {
+    match listing_page(kind, html) {
+        // Public Hanime discards even the heading and pager on unusable pages.
+        // A recognized empty search keeps its original header.
+        None if kind == 150 => {
+            let mut out = Vec::new();
+            put_int(&mut out, -1);
+            put_int(&mut out, -1);
+            put_text(&mut out, "");
+            Some(out)
+        }
+        page => page,
+    }
+}
+
+fn listing_page(kind: i32, html: &str) -> Option<Vec<u8>> {
     let doc = dom::document(html)?;
     let root = doc.root_element();
     let mut out = Vec::new();
@@ -1253,14 +1268,20 @@ mod tests {
             (Some(-1), Some(4), Some("Search"))
         );
         r.finish().unwrap();
-        assert!(parse(150, "<p>No results</p>").is_some());
-        assert!(parse(150, "<script>No results</script>").is_none());
-        assert!(parse(150, &format!("Just a moment{html}")).is_none());
+        let assert_empty = |body: &str| {
+            let bytes = parse(150, body).unwrap();
+            let mut r = Reader(&bytes);
+            assert_eq!((r.int(), r.int(), r.text()), (Some(-1), Some(-1), Some("")));
+            r.finish().unwrap();
+        };
+        assert_empty("<p>No results</p>");
+        assert_empty("<script>No results</script>");
+        assert_empty(&format!("Just a moment{html}"));
         for href in ["", "href=''", "href='/watch?v=x'", "href='/watch?v=1'"] {
             let broken = format!(
                 "{html}<div class=video-item-container><a class=video-link {href}></a></div>"
             );
-            assert!(parse(150, &broken).is_none());
+            assert_empty(&broken);
         }
     }
 
@@ -1743,7 +1764,10 @@ mod tests {
             assert_eq!(r.text(), Some(key));
             assert_eq!(r.text(), Some(title));
             assert_eq!(r.text(), Some(image));
-            assert!(parse(kind, "<html>empty page</html>").is_none());
+            assert_eq!(
+                parse(kind, "<html>empty page</html>").is_some(),
+                kind == 150
+            );
         }
     }
 }

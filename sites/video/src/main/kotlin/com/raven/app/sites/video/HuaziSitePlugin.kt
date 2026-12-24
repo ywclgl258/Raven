@@ -108,8 +108,9 @@ internal class Huazi(http: HttpClientAdapter) : AnimeSite(
             if (type == null) "items?" else "items?typeId=$type&"
         }
         val (body, cached) = catalog("${route}page=$page&pageSize=24")
-        val feed = RustParsers.parseText(176, body) {
+        val feed = RustParsers.parseText(176, body.ifEmpty { " " }) {
             val pages = int()
+            if (pages == 0) invalidFeed(body)
             val items = buildList {
                 while (hasRemaining()) {
                     val key = int().also { require(it > 0) }.toString()
@@ -122,12 +123,14 @@ internal class Huazi(http: HttpClientAdapter) : AnimeSite(
             }
             numberedFeedPage(items, page, pages, query.ifBlank { section?.title }, cached)
         }
-        if (feed == null) {
-            // Preserve HTML and JSON challenge classification on rejected frames.
-            response(body)
-            throw SiteException.ParseError("番剧列表格式异常", id)
-        }
+        if (feed == null) invalidFeed(body)
         return feed
+    }
+
+    private fun invalidFeed(body: String): Nothing {
+        // Preserve HTML and JSON challenge classification before reporting a malformed list.
+        response(body)
+        throw SiteException.ParseError("番剧列表格式异常", id)
     }
 
     private fun card(data: JsonObject): MediaItem? {

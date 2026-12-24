@@ -91,8 +91,8 @@ internal fun buildHanimeFeedSource(
             recognizesPage = HanimeParser::recognizesPage,
         )
         val listing = if (account == null) {
-            // Public lists tolerate unusable cards. Keep header-only native results.
-            RustParsers.parseText(150, html) { readHanimeListing() }
+            // Keep header-only pages, including the empty header for unusable public cards.
+            RustParsers.parseText(150, html.ifEmpty { " " }) { readHanimeListing() }
         } else {
             account.verifyResponse(url, response, html)
         }

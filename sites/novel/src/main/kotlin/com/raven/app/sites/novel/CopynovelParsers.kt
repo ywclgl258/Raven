@@ -37,8 +37,12 @@ internal object CopynovelParsers {
         }
     }
 
+    // A decoded API error must reach the caller's envelope validation without rejecting the frame.
+    private class CatalogResult(val page: FeedPage?)
+
     fun rustBooks(body: String, page: Int, requestedOffset: Long, title: String): FeedPage? =
-        RustParsers.parseText(361, body) {
+        RustParsers.parseText(361, body.ifEmpty { " " }) {
+            if (!flag()) return@parseText CatalogResult(null)
             val total = int()
             val offset = int().takeIf { it >= 0 }?.toLong() ?: requestedOffset
             val items = buildList {
@@ -66,8 +70,8 @@ internal object CopynovelParsers {
                     ))
                 }
             }
-            offsetFeedPage(items, page, offset, total, title)
-        }
+            CatalogResult(offsetFeedPage(items, page, offset, total, title))
+        }?.page
 
     fun parseBookSummary(raw: JsonObject): MediaItem? {
         val obj = raw.safeObject("book") ?: raw

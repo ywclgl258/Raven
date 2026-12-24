@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustContract
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.MediaItem
@@ -54,19 +55,26 @@ internal object LeakGalleryParser {
     fun feed(page: VideoHtmlPage): List<PublicCard> =
         nativeFeed(page) ?: throw parseError("未找到视频列表")
 
+    private class AlbumResult(val cards: List<PublicCard>?)
+
     internal fun nativeFeed(page: VideoHtmlPage): List<PublicCard>? =
         RustParsers.request(192, { text(page.html); text("") }) {
             val base = readBase(page.location)
-            when (val status = status()) {
+            val cards = when (val status = status()) {
                 1 -> {
                     if (!isSearchOrTag(page.location)) throw parseError("未找到视频列表")
                     emptyList<PublicCard>()
+                }
+                7 -> {
+                    check(!RustContract.legacyViolation()) { "Legacy Kotlin execution of operation 192 while forbidden" }
+                    null
                 }
                 else -> readCards(base).also {
                     if (status == 6 && it.isEmpty()) throw parseError("列表卡片与视频数据不匹配")
                 }
             }
-        }
+            AlbumResult(cards)
+        }?.cards
 
     private fun isSearchOrTag(location: String): Boolean {
         val path = siteUri(location)?.path.orEmpty()
@@ -77,7 +85,7 @@ internal object LeakGalleryParser {
         VideoSiteSupport.resolveAbsolute(location, text()).ifBlank { location }
 
     private fun RustParsers.Frame.status(): Int = when (val status = int()) {
-        0, 1, 6 -> status
+        0, 1, 6, 7 -> status
         2 -> throw parseError("页面缺少媒体数据")
         3 -> throw parseError("媒体数据格式异常")
         4 -> throw parseError("详情缺少匹配的视频数据")

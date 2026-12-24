@@ -314,6 +314,11 @@ pub(super) fn huazi_series(input: &[u8], plain_text: bool) -> Option<Vec<u8>> {
 }
 
 pub(super) fn huazi(input: &[u8]) -> Option<Vec<u8>> {
+    // Valid pages always start at one. Zero delegates error classification to the host.
+    Some(huazi_page(input).unwrap_or_else(|| 0_i32.to_be_bytes().to_vec()))
+}
+
+fn huazi_page(input: &[u8]) -> Option<Vec<u8>> {
     let data = huazi_response(input)?;
     let total = int(&data["total"]);
     let rows = match data.get("list") {
@@ -833,6 +838,8 @@ mod tests {
         }
         for invalid in [
             "<title>Just a moment...</title>",
+            "[]",
+            r#"{"code":4001,"list":[]}"#,
             r#"{"message":"验证码","list":null}"#,
             r#"{"list":null,"total":"5"}"#,
             r#"{"data":null,"total":1}"#,
@@ -842,7 +849,7 @@ mod tests {
             r#"{"list":[null,{}]}"#,
             r#"{"list":"#,
         ] {
-            assert!(huazi(invalid.as_bytes()).is_none());
+            assert_eq!(huazi(invalid.as_bytes()).unwrap(), 0_i32.to_be_bytes());
         }
     }
 
@@ -876,7 +883,6 @@ mod tests {
         }
         assert_eq!(r.int(), Some(4));
         assert!(r.finish().is_some());
-        assert!(huazi(br#"{"code":4001,"list":[]}"#).is_none());
     }
     #[test]
     fn iwara_nested_results_gallery_ratio_and_video_thumbnail() {

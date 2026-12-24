@@ -360,6 +360,14 @@ fn tags(out: &mut Vec<u8>, values: &Value) {
 }
 
 pub fn catalog(input: &[u8], themes: bool) -> Option<Vec<u8>> {
+    // Only op 361 has a validity flag. Theme pagination (362) keeps its original header.
+    match catalog_page(input, themes) {
+        None if !themes => Some(0_i32.to_be_bytes().to_vec()),
+        page => page,
+    }
+}
+
+fn catalog_page(input: &[u8], themes: bool) -> Option<Vec<u8>> {
     let root: Value = serde_json::from_slice(input).ok()?;
     if !root["code"].is_null() && number(&root["code"]) != Some(200) {
         return None;
@@ -367,6 +375,9 @@ pub fn catalog(input: &[u8], themes: bool) -> Option<Vec<u8>> {
     let results = root.get("results")?;
     let list = results["list"].as_array()?;
     let mut out = Vec::new();
+    if !themes {
+        put_int(&mut out, 1);
+    }
     put_int(&mut out, number(&results["total"]).unwrap_or(0));
     let offset = number(&results["offset"]);
     if offset.is_some_and(|n| n < 0) {
@@ -412,16 +423,26 @@ pub fn catalog(input: &[u8], themes: bool) -> Option<Vec<u8>> {
 }
 
 #[test]
-fn rejects_invalid_or_unrecognizable_catalog_but_keeps_a_real_empty_page() {
+fn catalog_error_flag_is_distinct_from_an_empty_page() {
     for body in [
+        "",
+        "[]",
+        "{}",
+        r#"{"results":{"list":null}}"#,
+        r#"{"results":{"list":[],"offset":-1}}"#,
         r#"<html>no data</html>"#,
         r#"{"code":403,"results":{"list":[]}}"#,
         r#"{"code":200,"results":{}}"#,
         r#"{"code":200,"results":{"list":[{"unknown":"value"}]}}"#,
     ] {
-        assert!(super::run(361, body.as_bytes()).is_none());
+        let bytes = super::run(361, body.as_bytes()).unwrap();
+        assert_eq!(bytes, 0_i32.to_be_bytes());
+        assert!(super::run(362, body.as_bytes()).is_none());
     }
-    assert!(super::run(361, br#"{"code":200,"results":{"list":[]}}"#).is_some());
+    let bytes = super::run(361, br#"{"code":200,"results":{"list":[]}}"#).unwrap();
+    let mut r = Reader(&bytes);
+    assert_eq!((r.int(), r.int(), r.int()), (Some(1), Some(0), Some(-1)));
+    r.finish().unwrap();
 }
 
 fn write_volume(out: &mut Vec<u8>, row: &Value) -> Option<bool> {
@@ -515,6 +536,7 @@ mod tests {
         let body=br#"{"code":200,"results":{"list":[null,{},{"book":{"name":"book","path_word":"b","brief":"desc","popular":"99","author":[{"name":"a"}],"theme":[{"path_word":"s","name":"tag"}]}}],"offset":18,"total":"30"}}"#;
         let bytes = catalog(body, false).unwrap();
         let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(1));
         assert_eq!(r.int(), Some(30));
         assert_eq!(r.int(), Some(18));
         for s in ["b", "book", "", "", "desc"] {
@@ -529,7 +551,7 @@ mod tests {
         assert_eq!(r.finish(), Some(()));
         assert_eq!(
             catalog(br#"{"code":210,"results":{"list":[]}}"#, false),
-            None
+            Some(0_i32.to_be_bytes().to_vec())
         );
         assert_eq!(
             catalog(br#"{"code":"401","results":{"list":[]}}"#, true),
