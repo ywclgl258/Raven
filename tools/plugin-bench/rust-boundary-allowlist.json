@@ -63,6 +63,16 @@
     },
     {
       "category": "native_load_fallback",
+      "path": "core/common/src/main/kotlin/com/raven/app/core/common/RustCoreStartupVerifier.kt",
+      "phase": "P9",
+      "input": "libraven_parsers 装载与 V2 协议版本校验结果",
+      "output": "校验通过或立即抛出 RustCoreStartupException(ABI_OR_LINK_ERROR / MISSING_OR_UNLOADABLE_LIBRARY / PROTOCOL_VERSION_MISMATCH)",
+      "platform": "android.os.System.loadLibrary + JNI 符号绑定校验",
+      "reason": "此处捕获 UnsatisfiedLinkError 仅用于将其封装为带明确 FailureReason 的 RustCoreStartupException 立即快速失败，绝不回退 Kotlin 执行。",
+      "test": "core/common/src/test/.../RustCoreStartupVerifierTest.kt"
+    },
+    {
+      "category": "native_load_fallback",
       "path": "core/media/src/main/kotlin/com/raven/app/core/media/reader/NcnnImageUpscalerBridge.kt",
       "phase": "P9",
       "input": "已解码的 Bitmap + 放大倍率与输出尺寸上限",

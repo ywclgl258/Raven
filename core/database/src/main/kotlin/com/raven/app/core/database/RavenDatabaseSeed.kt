@@ -33,7 +33,9 @@ internal fun seedCutoverDatabase(connection: NativeSqliteConnection) {
         "native FTS trigger batch unavailable after cutover"
     }
     triggers.forEach { connection.execute(it) }
-    val seed = nativeSchemaStatements(0, RavenDatabase.SCHEMA_VERSION)?.single() ?: SEED_SHELF_SQL
+    val seed = checkNotNull(nativeSchemaStatements(0, RavenDatabase.SCHEMA_VERSION)?.single()) {
+        "native default shelf seed unavailable after cutover"
+    }
     val now = System.currentTimeMillis()
     connection.execute(
         seed,

@@ -424,7 +424,7 @@ class CutoverDatabaseTest {
                 }
             }
             NativeSqliteConnection.openForCutover(file.absolutePath).use { connection ->
-                val runner = RustConnectionTransactionRunner(connection, readDatabase = null)
+                val runner = RustConnectionTransactionRunner(connection)
                 runBlocking {
                     // Observe favorites with NO Room database open at all.
                     val initial = runner.read(Select.Favorites, native = { favorites(it) }) {
@@ -465,6 +465,20 @@ class CutoverDatabaseTest {
                         assertEquals(1_500L, watch?.positionMs)
                         assertEquals("1080p", watch?.quality)
                         assertEquals(false, watch?.completed)
+
+                        // Invalid argument count must fail loudly on cutover instead of invoking Room fallback.
+                        var fallbackCalled = false
+                        val invalidRead = runCatching {
+                            runner.read(Select.Watch, "only-one-arg", native = { watch(it) }) {
+                                fallbackCalled = true
+                                null
+                            }
+                        }
+                        assertTrue("cutover read must refuse Room fallback", invalidRead.isFailure)
+                        assertEquals(false, fallbackCalled)
+                        assertTrue(
+                            invalidRead.exceptionOrNull()?.message.orEmpty().contains("refusing Room fallback"),
+                        )
                     } finally {
                         collector.cancel()
                     }

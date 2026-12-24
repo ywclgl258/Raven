@@ -208,7 +208,9 @@ internal inline fun <T> DatabaseTransactionRunner?.read(
 ): T {
     return when (this) {
         is RustConnectionTransactionRunner -> {
-            val sql = select.sql(args.size) ?: return fallback()
+            val sql = checkNotNull(select.sql(args.size)) {
+                "Rust query unavailable after cutover; refusing Room fallback for ${select.name}"
+            }
             this.rustQueries.native(RustSqlQuery(sql, args))
         }
         is RoomTransactionRunner -> {

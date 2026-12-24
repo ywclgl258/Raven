@@ -1,7 +1,6 @@
 package com.raven.app.core.database
 
 import androidx.annotation.Keep
-import com.raven.app.core.common.log.RavenLog
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.CoroutineContext
 
@@ -52,16 +51,12 @@ internal class NativeRoomTransaction<R>(
         database.endTransaction()
     }
 
-    /** Null means an older optional library lacked this entry point, before any work. */
-    fun run(bulk: Boolean): Result<R>? {
+    /** Runs the transaction on the native SQLite entry point once `libraven_parsers` is loaded. */
+    fun run(bulk: Boolean): Result<R> {
         try {
             check(transactionV1(bulk) && !open) { "Native transaction did not finish" }
             return checkNotNull(result)
         } catch (failure: Throwable) {
-            if (!started && failure is UnsatisfiedLinkError) {
-                RavenLog.w("NativeRoomTransaction", "Native transaction entry point unavailable", failure)
-                return null
-            }
             // Last resort if JNI itself failed between begin and end (including panic).
             if (open) {
                 try {

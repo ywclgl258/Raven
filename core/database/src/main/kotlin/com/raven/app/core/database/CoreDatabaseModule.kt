@@ -70,7 +70,7 @@ val coreDatabaseModule: Module = module {
             val connection = NativeSqliteConnection.openForCutover(databaseFile.absolutePath)
             RavenLog.i("CoreDatabaseModule", "Cutover: Rust owns schema, reads and writes exclusively; Room never opened")
             val dispatchers = getOrNull<AppDispatchers>() ?: DefaultAppDispatchers()
-            RustConnectionTransactionRunner(connection, readDatabase = null, dispatchers = dispatchers)
+            RustConnectionTransactionRunner(connection, dispatchers = dispatchers)
         } else {
             val database = get<RavenDatabase>()
             RoomTransactionRunner(database)
@@ -123,9 +123,7 @@ val coreDatabaseModule: Module = module {
     // legacy store is used immediately and the gate is never involved.
     single {
         val legacy = SettingsDataStore.createDataStore(androidContext())
-        val rustSqlite = runCatching { NativeSqliteConnection.openInMemory().use { true } }
-            .getOrDefault(false)
-        SwitchablePreferencesDataStore(legacy, startGated = rustSqlite)
+        SwitchablePreferencesDataStore(legacy, startGated = nativeSqliteAvailable())
     }
     single<DataStore<Preferences>> { get<SwitchablePreferencesDataStore>() }
     single<RavenInstallState> { RavenInstallState.detect(androidContext()) }

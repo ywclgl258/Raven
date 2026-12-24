@@ -1,18 +1,16 @@
-package com.raven.app.core.database
+package com.raven.app
 
 import androidx.room.InvalidationTracker
+import com.raven.app.core.database.RavenDatabase
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 
 /**
- * P4 step 3: forwards Rust-committed table names to Room's invalidation machinery.
- *
- * Room 2.8 keeps two observer paths that normally only see writes made through Room's own
- * connection: explicit [InvalidationTracker.Observer] / LiveData observers (observer map) and
- * `createFlow` DAO queries (they collect `ObservedTableVersions`). Both are driven through the
- * pinned Room 2.8.5 internals; revisit when Room is upgraded.
+ * Test-only helper for P4 Room/Rust comparison drills: forwards Rust-committed table names to
+ * Room's invalidation machinery when Room stays open alongside a Rust writer in tests.
+ * Production cutover never opens Room and uses `RustTableInvalidationBus` directly.
  */
-class RustCommitNotifier(private val database: RavenDatabase) {
+internal class RustCommitNotifier(private val database: RavenDatabase) {
     private val tracker = database.invalidationTracker
     private val tableIdLookup: Map<*, *>
     private val observedTableVersions: Any

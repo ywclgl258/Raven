@@ -4,7 +4,6 @@ import androidx.annotation.Keep
 import androidx.sqlite.db.SupportSQLiteProgram
 import androidx.sqlite.db.SupportSQLiteStatement
 import com.raven.app.core.common.RustParsers
-import com.raven.app.core.common.log.RavenLog
 import kotlinx.coroutines.ensureActive
 
 internal enum class Change(val operation: Int, val columns: Int) {
@@ -202,13 +201,7 @@ internal class NativeWriter(private val bindAndExecute: (String, Int, Int) -> In
             },
         )
         if (!RustParsers.available) return null
-        val result = try {
-            mutateV1(change.operation, columns, rows)
-        } catch (missing: UnsatisfiedLinkError) {
-            if (started) throw missing
-            RavenLog.w("NativeWriter", "Native SQLite entry point unavailable", missing)
-            return null
-        }
+        val result = mutateV1(change.operation, columns, rows)
         check(result >= 0 && started) { "Invalid native transaction for ${change.name}" }
         return result
     }
@@ -344,7 +337,7 @@ private suspend fun RoomTransactionRunner.writeBatchThroughRoom(
     } finally {
         statements.values.forEach { it.close() }
     }
-}?.getOrThrow()
+}.getOrThrow()
 
 /**
  * P4 step 3 cutover: runs the Rust-selected mutation SQL on the Rust-owned SQLite connection

@@ -40,12 +40,11 @@ class RoomTransactionRunner(
 
     private suspend fun <R> transaction(bulk: Boolean, block: suspend () -> R): R {
         if (RustParsers.available) {
-            val result = onWriter(bulk) { context ->
+            return onWriter(bulk) { context ->
                 // SQLite is thread-bound. Pump suspended DAO continuations on this Room
                 // worker for the lifetime of the synchronous JNI call, retaining the job.
                 runBlocking(context.minusKey(ContinuationInterceptor)) { block() }
-            }
-            if (result != null) return result.getOrThrow()
+            }.getOrThrow()
         }
         if (!bulk) return database.withTransaction(block)
         return database.withTransaction {
@@ -61,7 +60,7 @@ class RoomTransactionRunner(
         }
     }
 
-    internal suspend fun <R> onWriter(bulk: Boolean, block: (CoroutineContext) -> R): Result<R>? =
+    internal suspend fun <R> onWriter(bulk: Boolean, block: (CoroutineContext) -> R): Result<R> =
         suspendCoroutineUninterceptedOrReturn { continuation ->
             RoomWriterContext.run(database, { context ->
                 NativeRoomTransaction(database, context, block).run(bulk)
@@ -86,12 +85,6 @@ class RoomTransactionRunner(
 class RustConnectionTransactionRunner(
     internal val connection: NativeSqliteConnection,
     private val notifier: ((List<String>) -> Unit)? = null,
-    /**
-     * Optional Room database kept open only in transitional/comparison tests. Production cutover
-     * closes Room and passes `null`; all reads and reactive flows run through [rustQueries] on
-     * [connection] and [invalidationBus].
-     */
-    internal val readDatabase: RavenDatabase? = null,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
 ) : DatabaseTransactionRunner {
     private val mutex = Mutex()

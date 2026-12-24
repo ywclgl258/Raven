@@ -87,38 +87,19 @@ object RustParsers {
     /** Contract version this library speaks, or null when the native core is absent. */
     internal fun contractVersion(): Int? {
         if (!ready && !load()) return null
-        return try {
-            contractVersionV2()
-        } catch (error: UnsatisfiedLinkError) {
-            ready = false
-            RavenLog.w("RustParsers", "Incompatible parser ABI for the V2 contract", error)
-            null
-        }
+        return contractVersionV2()
     }
 
     /** Open the durable write journal used to refuse repeated writes after a restart. */
     internal fun openWriteJournal(path: String): Boolean {
         if (!ready && !load()) return false
-        val bytes = path.encodeToByteArray()
-        return try {
-            openJournalV2(bytes)
-        } catch (error: UnsatisfiedLinkError) {
-            ready = false
-            RavenLog.w("RustParsers", "Incompatible parser ABI for the write journal", error)
-            false
-        }
+        return openJournalV2(path.encodeToByteArray())
     }
 
     /** Move the native core to a new session and route generation. */
     internal fun moveToEpochs(sessionEpoch: Long, routeEpoch: Long): Boolean {
         if (!ready && !load()) return false
-        return try {
-            setEpochsV2(sessionEpoch, routeEpoch)
-        } catch (error: UnsatisfiedLinkError) {
-            ready = false
-            RavenLog.w("RustParsers", "Incompatible parser ABI for the epoch handshake", error)
-            false
-        }
+        return setEpochsV2(sessionEpoch, routeEpoch)
     }
 
     /**
@@ -127,35 +108,18 @@ object RustParsers {
      */
     internal fun dispatchFrame(frame: ByteArray): ByteArray? {
         if (!ready && !load()) return null
-        return try {
-            dispatchV2(frame)
-        } catch (error: UnsatisfiedLinkError) {
-            ready = false
-            RavenLog.w("RustParsers", "Incompatible parser ABI for the V2 dispatch", error)
-            null
-        }
+        return dispatchV2(frame)
     }
 
     /** Aggregate per-operation telemetry. Contains no payload, URL or credential. */
     internal fun telemetrySnapshot(): ByteArray? {
         if (!ready && !load()) return null
-        return try {
-            telemetryV2()
-        } catch (error: UnsatisfiedLinkError) {
-            ready = false
-            RavenLog.w("RustParsers", "Incompatible parser ABI for telemetry", error)
-            null
-        }
+        return telemetryV2()
     }
 
     internal fun resetTelemetry() {
         if (!ready && !load()) return
-        try {
-            resetTelemetryV2()
-        } catch (error: UnsatisfiedLinkError) {
-            ready = false
-            RavenLog.w("RustParsers", "Incompatible parser ABI for telemetry reset", error)
-        }
+        resetTelemetryV2()
     }
 
     /**
@@ -164,43 +128,22 @@ object RustParsers {
      */
     internal fun legacyObserved(operation: Int): Boolean {
         if (!ready && !load()) return false
-        return try {
-            legacyObservedV2(operation)
-        } catch (error: UnsatisfiedLinkError) {
-            ready = false
-            RavenLog.w("RustParsers", "Incompatible parser ABI for the legacy meter", error)
-            false
-        }
+        return legacyObservedV2(operation)
     }
 
     internal fun setLegacyForbidden(enabled: Boolean) {
         if (!ready && !load()) return
-        try {
-            setLegacyForbiddenV2(enabled)
-        } catch (error: UnsatisfiedLinkError) {
-            ready = false
-            RavenLog.w("RustParsers", "Incompatible parser ABI for the legacy test mode", error)
-        }
+        setLegacyForbiddenV2(enabled)
     }
 
     internal fun legacyViolation(): Boolean {
         if (!ready && !load()) return false
-        return try {
-            legacyViolationV2()
-        } catch (error: UnsatisfiedLinkError) {
-            ready = false
-            false
-        }
+        return legacyViolationV2()
     }
 
     internal fun legacyCountsSnapshot(): ByteArray? {
         if (!ready && !load()) return null
-        return try {
-            legacyCountsV2()
-        } catch (error: UnsatisfiedLinkError) {
-            ready = false
-            null
-        }
+        return legacyCountsV2()
     }
 
     /** A native call that produced nothing means Kotlin takes over: count it as legacy work. */
@@ -214,13 +157,7 @@ object RustParsers {
     /** Cancel one in-flight V2 request. Returns false when it already finished. */
     internal fun cancelFrame(requestId: Long): Boolean? {
         if (!ready && !load()) return null
-        val frame = try {
-            cancelV2(requestId)
-        } catch (error: UnsatisfiedLinkError) {
-            ready = false
-            RavenLog.w("RustParsers", "Incompatible parser ABI for the V2 cancel", error)
-            null
-        } ?: return null
+        val frame = cancelV2(requestId) ?: return null
         // 5 is the Cancelled outcome; a finished request answers with Ok.
         return decodeResult(frame)?.outcome == 5
     }
@@ -382,13 +319,7 @@ object RustParsers {
     private fun <T> decode(
         kind: Int, bytes: ByteArray, id: Long, limit: Int, ascending: Boolean, read: Frame.() -> T,
     ): T? {
-        val payload = try {
-            parseV1(kind, bytes, id, limit, ascending)
-        } catch (error: UnsatisfiedLinkError) {
-            ready = false
-            RavenLog.w("RustParsers", "Incompatible parser ABI, using Kotlin", error)
-            null
-        } ?: run {
+        val payload = parseV1(kind, bytes, id, limit, ascending) ?: run {
             noteLegacyExecution(kind)
             return null
         }

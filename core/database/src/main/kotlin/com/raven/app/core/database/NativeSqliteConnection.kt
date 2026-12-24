@@ -4,10 +4,10 @@ import com.raven.app.core.common.RustParsers
 import java.io.Closeable
 
 /**
- * P4 step 3: JNI handle to the Rust-owned SQLite connection layer (operations 550..557,
- * available only when the host library was built with the `sqlite` feature). Responses start
+ * P4/P9: JNI handle to the Rust-owned SQLite connection layer (operations 550..566,
+ * available when `libraven_parsers` is built with the `sqlite` feature). Responses start
  * with a status flag; SQLite failures surface as [IllegalStateException] with the native
- * message instead of an empty result. Nothing in production calls this yet.
+ * message instead of an empty result.
  */
 class NativeSqliteConnection private constructor(private val handle: Int) : Closeable {
     fun execute(sql: String, params: List<Any?> = emptyList()): Int =

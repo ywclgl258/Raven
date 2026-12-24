@@ -18,7 +18,6 @@ import com.raven.app.core.database.converter.RavenReadingTypeConverters
 import com.raven.app.core.database.converter.RavenTypeConverters
 import com.raven.app.core.database.RavenDatabase
 import com.raven.app.core.database.RoomTransactionRunner
-import com.raven.app.core.database.RustCommitNotifier
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.BrowsePositionRepository
 import com.raven.app.core.database.repository.FavoriteFolderRepository
@@ -1479,7 +1478,7 @@ class RoomRustWriteComparisonAndroidTest {
             assertEquals(DatabaseCutover.Phase.SWITCHED, DatabaseCutover(file).run().phase)
 
             NativeSqliteConnection.openForCutover(file.absolutePath).use { rust ->
-                val runner = RustConnectionTransactionRunner(rust, readDatabase = null)
+                val runner = RustConnectionTransactionRunner(rust)
                 val favorites = FavoriteRepository(favoriteDao, runner, clock = { 10L })
                 val history = HistoryRepository(watchDao, readingDao, runner)
                 runBlocking {
