@@ -11,15 +11,12 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import com.raven.app.core.sitespi.safeString
 import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeLong
 import com.raven.app.core.sitespi.safeObject
-import com.raven.app.core.sitespi.safeArray
 import com.raven.app.core.sitespi.safePrimitiveContent
 
 /**
@@ -72,53 +69,34 @@ private suspend fun HipmhSitePlugin.fetchChapterPage(
         if (throwOnError) throw error
         return null
     }
-    RustParsers.request(306, {
+    val result = RustParsers.request(306, {
         int(page)
         text(body)
     }) {
+        val status = int()
+        if (status == -1) return@request ChapterBatch(null, emptyList())
+        require(status in 0..1)
         val stats = ChapterPageStats(int(), int(), int())
         val entries = buildList {
             while (hasRemaining()) add(ChapterEntry(text(), HtmlUrlCleaner.cleanText(text())))
         }
         require(entries.size <= stats.rawCount)
-        stats to entries
-    }?.let { (stats, entries) ->
-        entries.forEach { seen.putIfAbsent(it.hid, it) }
-        return stats
+        ChapterBatch(stats, entries, missingIds = status == 1)
     }
-    val root = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
-    val data = root?.safeObject("data")
-    val status = root?.safeInt("code")
-    val number = data?.safeInt("page")
-    if (data == null || status != null && status != 200 || number != null && number != page) {
+    if (result?.stats == null) {
         if (throwOnError) throw truncatedChapters()
         return null
     }
-    val items = data.safeArray("items")
-    if (items == null) {
-        if (throwOnError) throw truncatedChapters()
-        return null
-    }
-    collectChapterItems(items, seen, throwOnError)
-    return ChapterPageStats(data.safeInt("total_pages") ?: 0, data.safeInt("total") ?: 0, items.size)
+    if (throwOnError && result.missingIds) throw truncatedChapters()
+    result.entries.forEach { seen.putIfAbsent(it.hid, it) }
+    return result.stats
 }
 
-private fun collectChapterItems(
-    items: List<JsonElement>,
-    seen: MutableMap<String, ChapterEntry>,
-    strict: Boolean,
-) {
-    items.forEach { element ->
-        val obj = element as? JsonObject
-        val hid = obj?.safeString("hid")
-        if (hid.isNullOrBlank()) {
-            if (strict) throw truncatedChapters()
-            return@forEach
-        }
-        val title = HtmlUrlCleaner.cleanText(obj.safeString("title").ifBlank { "章节" })
-        seen.putIfAbsent(hid, ChapterEntry(hid, title))
-    }
-}
+private data class ChapterBatch(
+    val stats: ChapterPageStats?,
+    val entries: List<ChapterEntry>,
+    val missingIds: Boolean = false,
+)
 
 private fun truncatedChapters() =
     SiteException.TruncatedCatalog("嬉皮漫畫章节目录未能完整加载，请重试", siteId = SiteId.HIPMH)

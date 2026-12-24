@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustContract
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -11,6 +12,8 @@ import com.raven.app.core.sitespi.HtmlUrlCleaner
 
 internal data class WnacgCards(val entries: List<MediaItem>, val nextLinks: List<String>, val lastPage: Int?)
 
+private data class CardResponse(val page: WnacgCards?)
+
 internal fun WnacgSitePlugin.rustCards(body: String, base: ComicUrl): WnacgCards? =
     RustParsers.request(321, {
         flag(isSearchFeedPath(base.encodedPath))
@@ -18,13 +21,19 @@ internal fun WnacgSitePlugin.rustCards(body: String, base: ComicUrl): WnacgCards
         strings(WnacgSitePlugin.EMPTY_STATE_MARKERS)
         text(body)
     }) {
-        val lastPage = int().takeIf { it > 0 }
+        val maxPage = int()
+        if (maxPage == -1) {
+            check(!RustContract.legacyViolation()) { "WNACG 未返回可识别的画廊列表" }
+            return@request CardResponse(null)
+        }
+        require(maxPage >= 0)
+        val lastPage = maxPage.takeIf { it > 0 }
         val count = count(Int.SIZE_BYTES)
         val links = buildList<String> { repeat(count) { add(text()) } }
         val hasRows = hasRemaining()
         val cards = readGalleryCards(this, base)
-        WnacgCards(cards, links, lastPage).takeIf { !hasRows || cards.isNotEmpty() }
-    }
+        CardResponse(WnacgCards(cards, links, lastPage).takeIf { !hasRows || cards.isNotEmpty() })
+    }?.page
 
 internal fun WnacgSitePlugin.readGalleryCards(frame: RustParsers.Frame, base: ComicUrl): List<MediaItem> =
     with(frame) {

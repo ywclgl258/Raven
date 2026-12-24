@@ -42,6 +42,12 @@ pub fn cards(input: &[u8]) -> Option<Vec<u8>> {
     let markers = input.strings()?;
     let html = input.text()?;
     input.finish()?;
+    // Negative page numbers cannot occur in a valid listing. Keep the
+    // ordinary pagination header for confirmed empty searches and tags.
+    Some(card_page(html, search, tag, &markers).unwrap_or_else(|| (-1_i32).to_be_bytes().to_vec()))
+}
+
+fn card_page(html: &str, search: bool, tag: bool, markers: &[&str]) -> Option<Vec<u8>> {
     let doc = document(html)?;
     let mut max_page = 0;
     for page in doc.select(&Selector::parse(".paginator a, .paginator span.thispage").ok()?) {
@@ -520,17 +526,23 @@ fn confirmed_empty_search_and_tag_are_distinct_from_broken_pages() {
         feed("<p>沒有<span>找到</span></p>", true, false),
         Some(vec![0; 8])
     );
-    assert!(feed(zero, false, false).is_none());
-    assert!(feed(shell, true, false).is_none());
-    assert!(feed(&zero.replace(">0<", ">4<"), true, false).is_none());
-    assert!(feed(
-        &format!("{zero}<div class='gallary_item'></div>"),
-        true,
-        false
-    )
-    .is_none());
-    assert!(feed("<script>沒有找到</script><p>verify</p>", true, false).is_none());
-    assert!(feed("<div id=bodywrap>verify</div>", false, true).is_none());
+    for (html, search, tag) in [
+        (zero, false, false),
+        (shell, true, false),
+        (&zero.replace(">0<", ">4<"), true, false),
+        (
+            &format!("{zero}<div class='gallary_item'></div>"),
+            true,
+            false,
+        ),
+        ("<script>沒有找到</script><p>verify</p>", true, false),
+        ("<div id=bodywrap>verify</div>", false, true),
+        ("", false, false),
+        ("<html>not a gallery</html>", false, false),
+    ] {
+        assert_eq!(feed(html, search, tag).unwrap(), (-1_i32).to_be_bytes());
+    }
+    assert!(cards(&[0; 12]).is_none());
 }
 
 #[test]
@@ -556,20 +568,26 @@ fn page_cards_keep_localized_labels_and_raw_hrefs() {
     }
     assert_eq!(r.int(), Some(1024));
     assert_eq!(r.finish(), Some(()));
-    assert_eq!(feed("<div>no results</div>", true, false), None);
+    assert_eq!(
+        feed("<div>no results</div>", true, false).unwrap(),
+        (-1_i32).to_be_bytes()
+    );
 }
 
 #[test]
 fn localized_search_totals_and_pagination_keep_empty_evidence_strict() {
     let zero = "<div id='bodywrap'><p class='result'><b>０</b><b>２３</b></p></div>";
     assert_eq!(feed(zero, true, false), Some(vec![0; 8]));
-    assert!(feed(
-        &format!("{}沒有找到", zero.replace('０', "３")),
-        true,
-        false
-    )
-    .is_none());
-    assert!(feed("<html>not a gallery</html>", false, false).is_none());
+    assert_eq!(
+        feed(
+            &format!("{}沒有找到", zero.replace('０', "３")),
+            true,
+            false
+        )
+        .unwrap(),
+        (-1_i32).to_be_bytes()
+    );
+
     let page = format!("{zero}<div class='paginator'><a>下一頁２</a><a>１２</a></div>");
     let bytes = feed(&page, true, false).unwrap();
     assert_eq!(Reader(&bytes).int(), Some(12));

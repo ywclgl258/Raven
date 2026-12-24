@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustContract
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaItem
@@ -61,8 +62,7 @@ internal object CopyHotParsers {
         }
     }
 
-    private fun RustParsers.Frame.checkStatus(siteId: SiteId) {
-        val code = int()
+    private fun RustParsers.Frame.checkStatus(siteId: SiteId, code: Int = int()) {
         if (code != 200) {
             CopyHotApiSupport.parseApiErrorOrNull(code, text(), siteId)?.let { throw it }
         }
@@ -89,9 +89,17 @@ internal object CopyHotParsers {
         return readSummary(siteId, baseUrl, prefix, text(), locked)
     }
 
+    private data class FeedResponse(val rows: CopyFeedRows?)
+
     fun nativeFeed(body: String, baseUrl: String, siteId: SiteId = SiteId.MANGACOPY): CopyFeedRows? =
-        RustParsers.parseText(if (siteId == SiteId.RELAMANHUA) 328 else 398, body) {
-            checkStatus(siteId)
+        RustParsers.parseText(if (siteId == SiteId.RELAMANHUA) 328 else 398, body.ifEmpty { " " }) {
+            val code = int()
+            if (code == -1 && !hasRemaining()) {
+                check(!RustContract.legacyViolation()) { "Invalid comic feed response" }
+                return@parseText FeedResponse(null)
+            }
+            checkStatus(siteId, code)
+
             val total = if (flag()) int() else null
             val offset = if (flag()) int() else null
             val rowCount = int().also { require(it >= 0) }
@@ -101,8 +109,8 @@ internal object CopyHotParsers {
                     add(publicRow(siteId, baseUrl))
                 }
             }
-            CopyFeedRows(items, rowCount, total, offset)
-        }
+            FeedResponse(CopyFeedRows(items, rowCount, total, offset))
+        }?.rows
 
     private fun RustParsers.Frame.readSummary(
         siteId: SiteId, baseUrl: String, prefix: String, cover: String, locked: Boolean,

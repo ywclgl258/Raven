@@ -21,18 +21,29 @@ fn number(value: &Value) -> Option<i32> {
 /// Decode the public response in one pass without projecting every row through
 /// a second JVM JSON tree. A status from the API is a valid wire result.
 pub(super) fn feed(input: &[u8], hot: bool, home: bool) -> Option<Vec<u8>> {
-    let root: Value = serde_json::from_slice(input).ok()?;
+    // Only list operations 328/398 use a standalone rejection code. API
+    // errors always carry a message field, even when their code is -1.
+    let rejected = || (!home).then(|| (-1_i32).to_be_bytes().to_vec());
+    let Ok(root) = serde_json::from_slice::<Value>(input) else {
+        return rejected();
+    };
     let mut out = Vec::new();
     let status = match root.get("code") {
-        Some(value) if !value.is_null() => number(value)?,
+        Some(value) if !value.is_null() => match number(value) {
+            Some(code) => code,
+            None => return rejected(),
+        },
         _ => 200,
     };
+
     put_int(&mut out, status);
     if status != 200 {
         put_text(&mut out, &primitive(&root["message"]));
         return Some(out);
     }
-    let result = root.get("results")?.as_object()?;
+    let Some(result) = root["results"].as_object() else {
+        return rejected();
+    };
     if home {
         let keys = [
             "banners",
@@ -68,7 +79,9 @@ pub(super) fn feed(input: &[u8], hot: bool, home: bool) -> Option<Vec<u8>> {
         }
         return Some(out);
     }
-    let rows = result.get("list")?.as_array()?;
+    let Some(rows) = result.get("list").and_then(Value::as_array) else {
+        return rejected();
+    };
     for name in ["total", "offset"] {
         let value = result.get(name).and_then(number);
         put_int(&mut out, i32::from(value.is_some()));
@@ -208,6 +221,41 @@ fn copy_home_filters_non_comic_banners_without_losing_the_update_position() {
 }
 
 #[test]
+fn public_lists_distinguish_rejection_empty_and_negative_api_codes() {
+    for op in [328, 398] {
+        for body in [
+            "",
+            "<html>",
+            "{",
+            "[]",
+            "{}",
+            r#"{"code":"bad"}"#,
+            r#"{"results":{"rows":[]}}"#,
+            r#"{"results":{"list":{}}}"#,
+        ] {
+            assert_eq!(
+                super::run(op, body.as_bytes()).unwrap(),
+                (-1_i32).to_be_bytes()
+            );
+        }
+        let bytes = super::run(op, br#"{"results":{"list":[]}}"#).unwrap();
+        let mut r = Reader(&bytes);
+        for n in [200, 0, 0, 0] {
+            assert_eq!(r.int(), Some(n));
+        }
+        r.finish().unwrap();
+        let bytes = super::run(op, br#"{"code":-1,"message":"denied"}"#).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(-1));
+        assert_eq!(r.text(), Some("denied"));
+        r.finish().unwrap();
+    }
+    for op in [329, 330] {
+        assert!(super::run(op, b"<html>").is_none());
+    }
+}
+
+#[test]
 fn hot_list_lock_uses_wrapper_or_comic() {
     let body = br#"{"results":{"list":[{"comic":{"name":"a","path_word":"b","is_lock":1}}]}}"#;
     let bytes = super::run(328, body).unwrap();
@@ -236,7 +284,7 @@ fn whole_feed_preserves_wrappers_ranking_and_tag_precedence() {
     assert_eq!(r.text(), Some("first"));
     r.finish().unwrap();
     assert!(feed(br#"{"results":{"list":[]}}"#, false, false).is_some());
-    assert!(feed(br#"{"results":{"rows":[]}}"#, false, false).is_none());
+
     let error = feed(br#"{"code":401,"message":"expired"}"#, false, false).unwrap();
     let mut r = Reader(&error);
     assert_eq!(r.int(), Some(401));

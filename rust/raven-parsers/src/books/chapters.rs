@@ -46,45 +46,74 @@ pub fn run(kind: i32, mut r: Reader<'_>) -> Option<Vec<u8>> {
     }
 }
 
-// Fast path for the public Hipmh chapter endpoint. Nonstandard fields (including
-// numeric strings or missing IDs) defer to the compatibility parser and its errors.
+// Status 0 is a complete page, 1 retains preview rows with missing IDs,
+// and -1 rejects the entire response. A broken request packet still fails.
 fn hipmh_page(mut r: Reader<'_>) -> Option<Vec<u8>> {
-    use serde_json::Value;
     let page = r.int()?;
-    let root: Value = serde_json::from_str(r.text()?).ok()?;
+    let body = r.text()?;
     r.finish()?;
-    let data = root.get("data")?;
-    fn number(field: Option<&Value>, default: i32) -> Option<i32> {
-        match field {
-            Some(v) => i32::try_from(v.as_i64()?).ok(),
-            None => Some(default),
-        }
+    Some(hipmh_rows(body, page).unwrap_or_else(|| (-1_i32).to_be_bytes().to_vec()))
+}
+
+fn hipmh_rows(body: &str, page: i32) -> Option<Vec<u8>> {
+    use serde_json::Value;
+    fn number(value: &Value) -> Option<i32> {
+        value
+            .as_i64()
+            .and_then(|n| n.try_into().ok())
+            .or_else(|| value.as_str()?.parse().ok())
     }
-    if number(root.get("code"), 200)? != 200 || number(data.get("page"), page)? != page {
+    let root: Value = serde_json::from_str(body)
+        .ok()
+        .or_else(|| hipmh_lenient_json(body))?;
+
+    let data = root.get("data")?;
+    if number(&root["code"]).is_some_and(|code| code != 200)
+        || number(&data["page"]).is_some_and(|n| n != page)
+    {
         return None;
     }
-    let items = data.get("items")?.as_array()?;
+    let items = data["items"].as_array()?;
     let mut out = Vec::new();
-    put_int(&mut out, number(data.get("total_pages"), 0)?);
-    put_int(&mut out, number(data.get("total"), 0)?);
+    put_int(&mut out, 0);
+    put_int(&mut out, number(&data["total_pages"]).unwrap_or_default());
+    put_int(&mut out, number(&data["total"]).unwrap_or_default());
     put_int(&mut out, items.len() as i32);
     let mut seen = HashSet::new();
     for item in items {
-        let id = item.get("hid")?.as_str()?.trim();
+        let id = catalog::primitive(&item["hid"]);
         if id.is_empty() {
-            return None;
-        }
-        if !seen.insert(id) {
+            out[..4].copy_from_slice(&1_i32.to_be_bytes());
             continue;
         }
-        let title = match item.get("title") {
-            None | Some(Value::Null) => "",
-            Some(value) => value.as_str()?.trim(),
-        };
-        put_text(&mut out, id);
-        put_text(&mut out, if title.is_empty() { "章节" } else { title });
+        if seen.contains(&id) {
+            continue;
+        }
+        let title = catalog::primitive(&item["title"]);
+        put_text(&mut out, &id);
+        put_text(&mut out, if title.is_empty() { "章节" } else { &title });
+        seen.insert(id);
     }
     Some(out)
+}
+
+// Hipmh uses Json.isLenient. Quote bare keys and values while leaving
+// quoted strings intact. Serde still validates the object/array structure.
+fn hipmh_lenient_json(body: &str) -> Option<serde_json::Value> {
+    if !body.trim_start().starts_with('{') {
+        return None;
+    }
+    static TOKEN: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#""(?:[^"\\]|\\.)*"|[^"\\\x00-\x20,:\[\]{}]+"#).unwrap());
+    let normalized = TOKEN.replace_all(body, |caps: &regex::Captures<'_>| {
+        let token = &caps[0];
+        if token.starts_with('"') || token == "null" {
+            token.to_owned()
+        } else {
+            format!("\"{token}\"")
+        }
+    });
+    serde_json::from_str(&normalized).ok()
 }
 
 fn manwa2_chapters(mut r: Reader<'_>) -> Option<Vec<u8>> {
@@ -204,11 +233,51 @@ mod tests {
         );
         let bytes = hipmh_page(Reader(&req)).unwrap();
         let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(0));
         assert_eq!([r.int(), r.int(), r.int()], [Some(2), Some(0), Some(2)]);
         assert_eq!(r.text(), Some("1"));
         assert_eq!(r.text(), Some("章节"));
         assert_eq!(r.finish(), Some(()));
         req[3] = 2;
-        assert_eq!(hipmh_page(Reader(&req)), None);
+        assert_eq!(
+            hipmh_page(Reader(&req)),
+            Some((-1_i32).to_be_bytes().to_vec())
+        );
+    }
+
+    #[test]
+    fn hipmh_distinguishes_invalid_empty_and_partial_pages() {
+        let decode = |body: &str| {
+            let mut req = Vec::new();
+            put_int(&mut req, 1);
+            put_text(&mut req, body);
+            super::super::run(306, &req).unwrap()
+        };
+        for body in [
+            "",
+            "{",
+            "[]",
+            "{}",
+            r#"{"data":{"items":null}}"#,
+            r#"{"code":"403","data":{"items":[]}}"#,
+        ] {
+            assert_eq!(decode(body), (-1_i32).to_be_bytes());
+        }
+        assert_eq!(decode(r#"{"data":{"items":[]}}"#), [0; 16]);
+        assert_eq!(
+            decode(r#"{data:{items:[{hid:A,title:"part: 1"}]}}"#),
+            decode(r#"{"data":{"items":[{"hid":"A","title":"part: 1"}]}}"#)
+        );
+        let bytes = decode(
+            r#"{"data":{"page":"1","total_pages":"2","total":"5","items":[{"hid":7},null,{"hid":" "},{"hid":"7"},{"hid":" C ","title":42}]}}"#,
+        );
+        let mut r = Reader(&bytes);
+        for value in [1, 2, 5, 5] {
+            assert_eq!(r.int(), Some(value));
+        }
+        for value in ["7", "章节", "C", "42"] {
+            assert_eq!(r.text(), Some(value));
+        }
+        assert_eq!(r.finish(), Some(()));
     }
 }
