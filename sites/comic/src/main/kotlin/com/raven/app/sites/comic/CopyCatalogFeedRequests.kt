@@ -151,19 +151,16 @@ internal class CopyCatalogFeedRequests(
         val actual = result.offset?.toLong() ?: offset
         val rows = result.rowCount ?: items.size
         val total = result.total ?: 0
-        val next = RustParsers.request(335, {
-            int(page)
-            long(offset)
-            long(actual)
-            int(rows)
-            int(items.size)
-            int(total)
-        }) { long() } ?: when {
-            items.isEmpty() -> 0L
-            actual != offset || rows < items.size -> -1L
-            page < Int.MAX_VALUE && offset + rows < total -> offset + rows
-            else -> 0L
-        }
+        val next = checkNotNull(
+            RustParsers.request(335, {
+                int(page)
+                long(offset)
+                long(actual)
+                int(rows)
+                int(items.size)
+                int(total)
+            }) { long() },
+        ) { "Rust Copy catalog cursor planner (op 335) unavailable" }
         if (next < 0) {
             throw SiteException.ParseError("拷贝漫画列表分页位置异常", siteId = descriptor.id)
         }
@@ -182,57 +179,23 @@ internal class CopyCatalogFeedRequests(
         val ranking = copyHotRankTitles[section]
         val popular = section == "popular" || sort == FeedSort.POPULAR ||
             (!hot && sort == FeedSort.DEFAULT && section != "latest" && section != "finish")
-        RustParsers.request(380, {
-            flag(hot)
-            text(section)
-            flag(popular)
-            int(pageSize)
-            long(offset)
-            flag(theme != null)
-            if (theme != null) text(theme)
-            text(themeName.orEmpty())
-            text(ranking.orEmpty())
-            flag(themeSearch)
-        }) {
-            val path = text().also { require(it == "comics" || it == "recs" || it == "ranks" || it == "update/newest") }
-            CopyCatalogRoute(path, text(), copyCatalogParams())
-        }?.let { return it }
-
-        val size = pageSize.toString()
-        val start = offset.toString()
-        val paging = listOf("limit" to size, "offset" to start)
-        val platform = "platform" to "3"
-        if (!hot && section == "latest" && !popular && theme == null) {
-            return CopyCatalogRoute("update/newest", "最近更新", listOf("date" to "") + paging + platform)
-        }
-        if (section == "recs") {
-            return if (hot) {
-                CopyCatalogRoute("recs", "推荐", listOf("pos" to "2201202", "free_type" to "1") + paging)
-            } else {
-                CopyCatalogRoute("recs", "推荐漫画", listOf("pos" to "3200102") + paging + platform)
-            }
-        }
-        if (ranking != null) {
-            val params = listOf("type" to "1", "date_type" to section.removePrefix("rank_"), "audience_type" to "male")
-            return CopyCatalogRoute("ranks", ranking, params + paging + platform)
-        }
-        val title = when {
-            section == "finish" -> "已完结"
-            themeName != null -> themeName
-            popular -> "人气"
-            else -> "最近更新"
-        }
-        val params = buildList {
-            add("free_type" to "1")
-            if (!hot) addAll(paging)
-            add("ordering" to if (popular) "-popular" else "-datetime_updated")
-            if (hot && themeSearch && theme != null) add("theme" to theme)
-            if (hot) addAll(paging)
-            if (!hot || themeSearch) add(platform)
-            if (theme != null && (if (hot) !themeSearch else theme.isNotBlank())) add("theme" to theme)
-            if (section == "finish") add("top" to "finish")
-        }
-        return CopyCatalogRoute("comics", title, params)
+        return checkNotNull(
+            RustParsers.request(380, {
+                flag(hot)
+                text(section)
+                flag(popular)
+                int(pageSize)
+                long(offset)
+                flag(theme != null)
+                if (theme != null) text(theme)
+                text(themeName.orEmpty())
+                text(ranking.orEmpty())
+                flag(themeSearch)
+            }) {
+                val path = text().also { require(it == "comics" || it == "recs" || it == "ranks" || it == "update/newest") }
+                CopyCatalogRoute(path, text(), copyCatalogParams())
+            },
+        ) { "Rust Copy catalog route planner (op 380) unavailable" }
     }
 
     private companion object {

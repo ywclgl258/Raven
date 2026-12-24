@@ -258,24 +258,8 @@ internal object CopyHotParsers {
      * Extracts chapter image URLs and restores real page order when the API provides
      * a valid `words` index permutation (used by CopyManga `/chapter2/`).
      */
-    fun orderChapterImages(chapterObj: JsonObject): List<String> {
-        RustParsers.parseText(302, chapterObj.toString()) { List(count(Int.SIZE_BYTES)) { text() } }
-            ?.let { return it }
-        val rawUrls = (chapterObj["contents"] as? JsonArray).orEmpty().mapNotNull { el ->
-            (el as? JsonObject)?.safeString("url")?.takeIf { it.isNotBlank() }
-        }
-        if (rawUrls.isEmpty()) return emptyList()
-        val wordsArr = chapterObj["words"] as? JsonArray ?: return rawUrls
-        if (wordsArr.size != rawUrls.size) return rawUrls
-        val indices = wordsArr.mapNotNull { it.safePrimitiveContent()?.toIntOrNull() }
-        if (indices.size != rawUrls.size) return rawUrls
-        if (indices.toSet().size != rawUrls.size || indices.any { it !in rawUrls.indices }) {
-            return rawUrls
-        }
-        val ordered = MutableList(rawUrls.size) { "" }
-        for (i in rawUrls.indices) {
-            ordered[indices[i]] = rawUrls[i]
-        }
-        return ordered.filter { it.isNotBlank() }
-    }
+    fun orderChapterImages(chapterObj: JsonObject): List<String> =
+        checkNotNull(
+            RustParsers.parseText(302, chapterObj.toString()) { List(count(Int.SIZE_BYTES)) { text() } },
+        ) { "Rust Copy chapter image order parser (op 302) unavailable" }
 }

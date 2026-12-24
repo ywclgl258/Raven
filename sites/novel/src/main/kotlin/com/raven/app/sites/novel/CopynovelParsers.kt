@@ -108,25 +108,19 @@ internal object CopynovelParsers {
     }
 
     private fun readBook(book: JsonObject, rows: JsonArray): BookDetails =
-        RustParsers.request(379, {
-            text(book.toString())
-            text(rows.toString())
-        }) {
-            BookDetails(
-                title = text(), cover = text(), brief = text(), date = text(), views = long(),
-                status = text(), region = text(), authors = readTags(),
-                tags = (readTags() + readTags()).distinctBy { it.slug },
-                volumes = buildList { while (hasRemaining()) add(readVolume()) },
-            )
-        } ?: BookDetails(
-            title = book.safeString("name"), cover = book.safeString("cover"),
-            brief = book.safeString("brief"), date = book.safeString("datetime_updated"),
-            views = book.safeLong("popular") ?: 0, status = book.safeObject("status")?.safeString("display").orEmpty(),
-            region = book.safeObject("region")?.safeString("display").orEmpty(),
-            authors = parseTagList(book, "author"),
-            tags = (parseTagList(book, "theme") + parseTagList(book, "parodies")).distinctBy { it.slug },
-            volumes = rows.mapNotNull { (it as? JsonObject)?.let(::parseVolumeSummary) },
-        )
+        checkNotNull(
+            RustParsers.request(379, {
+                text(book.toString())
+                text(rows.toString())
+            }) {
+                BookDetails(
+                    title = text(), cover = text(), brief = text(), date = text(), views = long(),
+                    status = text(), region = text(), authors = readTags(),
+                    tags = (readTags() + readTags()).distinctBy { it.slug },
+                    volumes = buildList { while (hasRemaining()) add(readVolume()) },
+                )
+            },
+        ) { "Rust Copynovel book detail parser (op 379) unavailable" }
 
     fun parseNovelDetail(pathWord: String, detailResults: JsonObject, volumesResults: JsonObject): NovelDetail {
         val rows = volumesResults.safeArray("list") ?: JsonArray(emptyList())
@@ -177,8 +171,7 @@ internal object CopynovelParsers {
         val volObj = results.safeObject("volume")
             ?: throw SiteException.ParseError("轻小说分卷数据为空", siteId = SiteId.COPYNOVEL)
         val fields = JsonObject(volObj.filterKeys { it != "txt_addr" })
-        val native = RustParsers.parseText(322, fields.toString()) { readVolume() }
-        val volume = native ?: parseVolumeSummary(volObj)
+        val volume = RustParsers.parseText(322, fields.toString()) { readVolume() }
             ?: throw SiteException.ParseError("轻小说分卷编号缺失", siteId = SiteId.COPYNOVEL)
         return CopyVolumeDetail(
             bookPathWord = book?.safeString("path_word")?.takeIf { it.isNotEmpty() } ?: fallbackPathWord,
@@ -228,12 +221,11 @@ internal object CopynovelParsers {
                 throw SiteException.ParseError("正文目录行号超出范围（条目 ${target.entryIndex}）", siteId = SiteId.COPYNOVEL)
             }
             val chapter = lines.subList(textEntry.startLines, textEntry.endLines)
-            RustParsers.request(301, { strings(chapter) }) {
-                buildList { while (hasRemaining()) add(NovelContentBlock.Paragraph(text())) }
-            } ?: chapter
-                .map { CopynovelTextDecoder.decodeCharacterReferences(it) }
-                .filter { it.isNotBlank() }
-                .map { NovelContentBlock.Paragraph(it) }
+            checkNotNull(
+                RustParsers.request(301, { strings(chapter) }) {
+                    buildList { while (hasRemaining()) add(NovelContentBlock.Paragraph(text())) }
+                },
+            ) { "Rust Copynovel chapter lines parser (op 301) unavailable" }
         }
         val volumeUrl = "${CopynovelDescriptor.BASE_URL}/book/$pathWord/volume/"
         return NovelChapterContent(
@@ -245,28 +237,6 @@ internal object CopynovelParsers {
             blocks = blocks,
             prevChapterUrl = previous?.let { volumeUrl + it },
             nextChapterUrl = next?.let { volumeUrl + it },
-        )
-    }
-
-    private fun parseVolumeSummary(obj: JsonObject): CopyVolumeSummary? {
-        val id = obj.safeString("id").takeIf { it.isNotEmpty() } ?: return null
-        val name = HtmlUrlCleaner.cleanText(obj.safeString("name")).ifBlank { "第 $id 卷" }
-        val contents = obj.safeArray("contents").orEmpty().map { el ->
-            val c = el as? JsonObject ?: return@map CopyContentEntry("", 0)
-            CopyContentEntry(
-                name = HtmlUrlCleaner.cleanText(c.safeString("name")),
-                contentType = c.safeInt("content_type", 0) ?: 0,
-                content = c.safeString("content").takeIf { it.isNotEmpty() },
-                startLines = c.safeInt("start_lines", -1) ?: -1,
-                endLines = c.safeInt("end_lines", -1) ?: -1,
-            )
-        }
-        return CopyVolumeSummary(
-            id = id,
-            name = name,
-            prevId = obj.safeString("prev").takeIf { it.isNotEmpty() },
-            nextId = obj.safeString("next").takeIf { it.isNotEmpty() },
-            contents = contents,
         )
     }
 

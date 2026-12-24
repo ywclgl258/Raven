@@ -53,33 +53,30 @@ private fun Map<String, String>.forEachLayerKey(
     accept: (key: LayerKey, zh: String) -> Unit,
 ) {
     entries.asSequence().chunked(TAG_BATCH_SIZE).forEach { batch ->
-        val keys = RustParsers.request(71, {
-            flag(scoped)
-            flag(community)
-            strings(CREATOR_NAMESPACES)
-            int(batch.size)
-            batch.forEach { (raw, _) ->
-                text(raw)
-                val simplified = ChineseScriptNormalizer.toSimplified(raw)
-                text(if (simplified === raw) "" else simplified)
-            }
-        }) {
-            buildList {
-                while (hasRemaining()) {
-                    val index = int().also { require(it in batch.indices) }
-                    val fallback = flag()
-                    val bare = text()
-                    val namespace = text()
-                    require(bare.isNotEmpty() && (scoped || namespace.isEmpty()))
-                    add(LayerKey(index, bare, namespace, fallback))
+        val keys = checkNotNull(
+            RustParsers.request(71, {
+                flag(scoped)
+                flag(community)
+                strings(CREATOR_NAMESPACES)
+                int(batch.size)
+                batch.forEach { (raw, _) ->
+                    text(raw)
+                    val simplified = ChineseScriptNormalizer.toSimplified(raw)
+                    text(if (simplified === raw) "" else simplified)
                 }
-            }
-        } ?: batch.mapIndexedNotNull { index, (raw, _) ->
-            val (namespace, bare) = if (scoped) TagSlugNormalizer.parseNamespacedKey(raw)
-                else "" to TagSlugNormalizer.normalizeBareSlug(raw)
-            if (bare.isEmpty()) return@mapIndexedNotNull null
-            LayerKey(index, bare, namespace, community && namespace.isNotEmpty() && namespace !in CREATOR_NAMESPACES)
-        }
+            }) {
+                buildList<LayerKey> {
+                    while (hasRemaining()) {
+                        val index = int().also { require(it in batch.indices) }
+                        val fallback = flag()
+                        val bare = text()
+                        val namespace = text()
+                        require(bare.isNotEmpty() && (scoped || namespace.isEmpty()))
+                        add(LayerKey(index, bare, namespace, fallback))
+                    }
+                }
+            },
+        ) { "Rust tag layer key normalizer (op 71) unavailable" }
         keys.forEach { key ->
             val zh = batch[key.index].value.trim()
             if (zh.isNotEmpty()) accept(key, zh)
@@ -191,38 +188,28 @@ internal fun buildReverseIndex(
 ): Map<String, List<String>> {
     if (bareMap.isEmpty() && namespacedMap.isEmpty()) return emptyMap()
     val acc = HashMap<String, LinkedHashSet<String>>()
-    fun add(slug: String, zh: String) {
-        val zhKey = TagSlugNormalizer.normalizeChineseKey(zh)
-        if (zhKey.isEmpty() || slug.isEmpty()) return
-        acc.getOrPut(zhKey) { LinkedHashSet(2) }.add(slug)
-    }
     fun index(rows: Map<String, String>, scoped: Boolean) {
         rows.entries.asSequence().chunked(TAG_BATCH_SIZE).forEach { batch ->
-            val groups = RustParsers.request(72, {
-                flag(scoped)
-                strings(excludedNamespaces)
-                int(batch.size)
-                batch.forEach { (slug, zh) ->
-                    text(slug)
-                    text(ChineseScriptNormalizer.toSimplified(zh))
-                }
-            }) {
-                buildList {
-                    while (hasRemaining()) {
-                        val zhKey = text()
-                        val count = int().also { require(it in 1..batch.size) }
-                        add(zhKey to List(count) { text() })
+            val groups = checkNotNull(
+                RustParsers.request(72, {
+                    flag(scoped)
+                    strings(excludedNamespaces)
+                    int(batch.size)
+                    batch.forEach { (slug, zh) ->
+                        text(slug)
+                        text(ChineseScriptNormalizer.toSimplified(zh))
                     }
-                }
-            }
-            if (groups == null) {
-                batch.forEach { (slug, zh) ->
-                    if (!scoped) add(slug, zh)
-                    else if (slug.substringBefore(':', "") !in excludedNamespaces) add(slug.substringAfter(':'), zh)
-                }
-            } else {
-                groups.forEach { (key, values) -> acc.getOrPut(key) { LinkedHashSet(2) }.addAll(values) }
-            }
+                }) {
+                    buildList<Pair<String, List<String>>> {
+                        while (hasRemaining()) {
+                            val zhKey = text()
+                            val count = int().also { require(it in 1..batch.size) }
+                            add(zhKey to List(count) { text() })
+                        }
+                    }
+                },
+            ) { "Rust reverse tag index builder (op 72) unavailable" }
+            groups.forEach { (key, values) -> acc.getOrPut(key) { LinkedHashSet(2) }.addAll(values) }
         }
     }
     index(bareMap, scoped = false)

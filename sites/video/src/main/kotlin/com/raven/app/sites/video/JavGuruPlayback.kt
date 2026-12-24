@@ -14,8 +14,6 @@ import com.raven.app.core.sitespi.PlaybackSourceState
 import com.raven.app.core.sitespi.withPlaybackSources
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.pageUriOrNull
-import com.raven.app.core.sitespi.safeArray
-import com.raven.app.core.sitespi.safePrimitiveContent
 import com.raven.app.core.sitespi.safeString
 import java.io.IOException
 import kotlin.io.encoding.Base64
@@ -28,7 +26,6 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
 internal class JavGuruPlayback(private val site: SiteDescriptor) {
@@ -152,34 +149,18 @@ internal class JavGuruPlayback(private val site: SiteDescriptor) {
         return query.keys.all { it == param || it == "bg" } && tokenPart.matches(token)
     }
 
-    private data class RedirectOutcome(val url: String?)
-
-    internal fun redirectUrl(html: String, key: String): String? {
+    internal fun redirectUrl(html: String, key: String): String? =
         RustParsers.request(426, {
             text(search)
             text(key)
             text(html)
         }) {
-            RedirectOutcome(if (flag()) text() else null)
-        }?.let { return it.url }
+            if (flag()) text() else null
+        }
 
-        val doc = Jsoup.parse(html)
-        val cfg = doc.select("script:not([src])").firstNotNullOfOrNull {
-            val script = it.data()
-            script.objectAt(configAssignment.find(script), singleQuotes = true)
-        } ?: return null
-        if (cfg.safeString("base") != search || cfg.safeString("rtype") != key) return null
-        val carrier = doc.getElementById(cfg.safeString("cid")) ?: return null
-        val keys = cfg.safeArray("keys")?.map { it.safePrimitiveContent().orEmpty() } ?: return null
-        if (keys.size != 3 || keys.distinct().size != 3 || !keys.all(dataAttribute::matches)) return null
-        val parts = keys.map(carrier::attr)
-        if (!parts.all(tokenPart::matches)) return null
-        return "$search?${key}r=${parts.joinToString("").reversed()}"
-    }
-
-    private fun String.objectAt(match: MatchResult?, singleQuotes: Boolean = false): JsonObject? {
+    private fun String.objectAt(match: MatchResult?): JsonObject? {
         val raw = JsExtractor.extractBalanced(this, match?.range?.last ?: return null) ?: return null
-        return json.parseToJsonElement(if (singleQuotes) raw.replace('\'', '"') else raw) as? JsonObject
+        return json.parseToJsonElement(raw) as? JsonObject
     }
 
     private companion object {
@@ -188,8 +169,6 @@ internal class JavGuruPlayback(private val site: SiteDescriptor) {
         val pickerTargets = setOf("", "#", "javascript:;", "javascript:void(0)", "javascript:void(0);")
         val json = Json { isLenient = true }
         val localize = Regex("""\bvar\s+(\w+)\s*=\s*\{""")
-        val configAssignment = Regex("""\bwindow\.cfg\s*=\s*\{""")
-        val dataAttribute = Regex("""data-[a-zA-Z0-9_-]{1,64}""")
         val tokenPart = Regex("""[a-zA-Z0-9]{1,256}""")
     }
 }

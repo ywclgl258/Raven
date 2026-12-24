@@ -45,31 +45,21 @@ internal class Manwa2Parser(
     )
 
     fun parseCateHtml(html: String, host: String, page: Int): Pair<List<MediaItem>, Boolean> =
-        RustParsers.request(392, {
-            int(page)
-            text(html)
-        }) {
-            val more = flag()
-            val cards = buildList<MediaItem> {
-                while (hasRemaining()) htmlCard(host, text(), text(), text())?.let(::add)
-            }.distinctBy { it.id }
-            cards to more
-        } ?: org.jsoup.Jsoup.parse(html, "https://$host").let { doc ->
-            val more = doc.select("a[href*=\"page=${page + 1}\"], li.next:not(.disabled)").isNotEmpty()
-            parseCateHtmlCards(doc, host) to more
-        }
+        checkNotNull(
+            RustParsers.request(392, {
+                int(page)
+                text(html)
+            }) {
+                val more = flag()
+                val cards = buildList<MediaItem> {
+                    while (hasRemaining()) htmlCard(host, text(), text(), text())?.let(::add)
+                }.distinctBy { it.id }
+                cards to more
+            },
+        ) { "Rust Manwa2 category HTML parser (op 392) unavailable" }
 
     fun parseCateHtmlCards(doc: Document, host: String): List<MediaItem> =
-        doc.select("a[href*=/comic/]").mapNotNull { anchor ->
-            val img = anchor.selectFirst("img") ?: anchor.parent()?.selectFirst("img")
-            val rawCover = img?.attr("data-src")?.takeIf { it.isNotBlank() }
-                ?: img?.attr("data-original")?.takeIf { it.isNotBlank() }
-                ?: img?.attr("src").orEmpty()
-            val title = anchor.attr("title").ifBlank {
-                anchor.selectFirst("h3, h4, p, .title, .name")?.text() ?: anchor.text()
-            }
-            htmlCard(host, anchor.attr("href"), title, rawCover)
-        }.distinctBy { it.id }
+        parseCateHtml(doc.outerHtml(), host, page = 1).first
 
     private fun htmlCard(host: String, rawHref: String, name: String, cover: String): MediaItem? {
         val href = rawHref.trim()
@@ -217,38 +207,22 @@ internal class Manwa2Parser(
         )
     }
 
-    fun parseChapters(data: JsonElement): List<ChapterEntry> {
-        RustParsers.request(303, {
-            text(data.toString())
-        }) {
-            buildList {
-                while (hasRemaining()) {
-                    val id = text()
-                    val title = text()
-                    val sortId = Double.fromBits(long())
-                    val date = text().ifEmpty { null }
-                    add(ChapterEntry(id = id, title = title, sortId = sortId, dateLabel = date))
+    fun parseChapters(data: JsonElement): List<ChapterEntry> =
+        checkNotNull(
+            RustParsers.request(303, {
+                text(data.toString())
+            }) {
+                buildList {
+                    while (hasRemaining()) {
+                        val id = text()
+                        val title = text()
+                        val sortId = Double.fromBits(long())
+                        val date = text().ifEmpty { null }
+                        add(ChapterEntry(id = id, title = title, sortId = sortId, dateLabel = date))
+                    }
                 }
-            }
-        }?.let { return it }
-        val arr = when (data) {
-            is JsonArray -> data
-            is JsonObject -> data.safeArray("list") ?: data.safeArray("chapters") ?: JsonArray(emptyList())
-            else -> JsonArray(emptyList())
-        }
-        return arr.mapNotNull { el ->
-            val obj = el as? JsonObject ?: return@mapNotNull null
-            val id = obj.safeInt("id")?.toString() ?: obj.safeString("id").takeIf { it.isNotBlank() }
-                ?: return@mapNotNull null
-            val title = obj.safeString("title").ifBlank { obj.safeString("name") }.ifBlank { "章节 $id" }
-            val sortId = obj.safeString("sortId").toDoubleOrNull() ?: Double.MAX_VALUE
-            val date = obj.safeString("createTime")
-                .ifBlank { obj.safeString("updateTime") }
-                .ifBlank { obj.safeString("updatedAt") }
-                .ifBlank { null }
-            ChapterEntry(id = id, title = HtmlUrlCleaner.cleanText(title), sortId = sortId, dateLabel = date)
-        }.sortedBy { it.sortId }.distinctBy { it.id }
-    }
+            },
+        ) { "Rust Manwa2 chapters parser (op 303) unavailable" }
 
     fun parseComicMeta(obj: JsonObject, comicId: String): ComicMeta {
         val title = obj.safeString("title").ifBlank { "漫画 $comicId" }.let { HtmlUrlCleaner.cleanText(it) }

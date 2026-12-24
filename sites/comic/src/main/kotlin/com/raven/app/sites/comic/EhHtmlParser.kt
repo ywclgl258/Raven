@@ -8,9 +8,7 @@ import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.LinkResolver
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
 /**
@@ -75,38 +73,26 @@ internal class EhHtmlParser(
     fun parsePreviewLinks(doc: Document): List<GalleryPage> =
         parsePreviewLinks(doc.outerHtml(), doc.location())
 
-    fun parsePreviewLinks(html: String, baseUrl: String): List<GalleryPage> =
-        RustParsers.request(375, {
-            text(baseUrl)
-            strings(descriptor.allHosts.toList())
-            text(html)
-        }) {
-            buildList {
-                while (hasRemaining()) {
-                    val index = int()
-                    val href = text()
-                    val dataSrc = text()
-                    val src = text()
-                    val thumb = ehNormalizeThumbUrl(dataSrc.ifBlank { src }, href)
-                    add(GalleryPage(index = index, pageUrl = href, thumbUrl = thumb.takeIf { it.isNotEmpty() }))
+    fun parsePreviewLinks(html: String, baseUrl: String): List<GalleryPage> {
+        if (html.isBlank()) return emptyList()
+        return checkNotNull(
+            RustParsers.request(375, {
+                text(baseUrl)
+                strings(descriptor.allHosts.toList())
+                text(html)
+            }) {
+                buildList {
+                    while (hasRemaining()) {
+                        val index = int()
+                        val href = text()
+                        val dataSrc = text()
+                        val src = text()
+                        val thumb = ehNormalizeThumbUrl(dataSrc.ifBlank { src }, href)
+                        add(GalleryPage(index = index, pageUrl = href, thumbUrl = thumb.takeIf { it.isNotEmpty() }))
+                    }
                 }
-            }
-        } ?: fallbackPreviewLinks(Jsoup.parse(html, baseUrl))
-
-    private fun fallbackPreviewLinks(doc: Document): List<GalleryPage> {
-        val pages = doc.select("#gdt a[href]").mapNotNull { anchor ->
-            val href = anchor.absUrl("href")
-            val index = ehExtractPageIndex(href, descriptor) ?: return@mapNotNull null
-            val thumb = anchor.selectFirst("img")?.let { img ->
-                ehNormalizeThumbUrl(img.attr("data-src").ifBlank { img.attr("src") }, href)
-            }
-            GalleryPage(
-                index = index,
-                pageUrl = href,
-                thumbUrl = thumb?.takeIf { it.isNotEmpty() },
-            )
-        }
-        return pages.distinctBy { it.index }.sortedBy { it.index }
+            },
+        ) { "Rust EH preview parser (op 375) unavailable" }
     }
 
     fun parsePageImage(
@@ -123,18 +109,11 @@ internal class EhHtmlParser(
             val originalSize: String,
         )
 
-        val raw = RustParsers.request(307, { text(body) }) {
-            RawPageImage(text(), text(), text(), text())
-        } ?: run {
-            val doc = Jsoup.parse(body, pageUrl)
-            RawPageImage(
-                imgSrc = doc.selectFirst("img#img")?.attr("src").orEmpty(),
-                reloadToken = NL_TOKEN_REGEX.find(body)?.groupValues?.get(1).orEmpty(),
-                originalHref = doc.selectFirst("a[href*=fullimg.php]")?.attr("href").orEmpty(),
-                originalSize = ORIGINAL_SIZE_REGEX.find(doc.body().text())
-                    ?.groupValues?.get(1)?.let { HtmlUrlCleaner.cleanText(it) }.orEmpty(),
-            )
-        }
+        val raw = checkNotNull(
+            RustParsers.request(307, { text(body) }) {
+                RawPageImage(text(), text(), text(), text())
+            },
+        ) { "Rust EH page image parser (op 307) unavailable" }
         val displayUrl = ehResolveHttps(raw.imgSrc, pageUrl)
         if (displayUrl.contains("509.gif", ignoreCase = true) ||
             displayUrl.contains("509s.gif", ignoreCase = true)
@@ -158,14 +137,6 @@ internal class EhHtmlParser(
             originalImageUrl = originalUrl,
             reloadToken = reloadToken,
             originalSizeLabel = originalSize,
-        )
-    }
-
-    private companion object {
-        private val NL_TOKEN_REGEX = Regex("""nl\(['"]([A-Za-z0-9-]+)['"]\)""")
-        private val ORIGINAL_SIZE_REGEX = Regex(
-            """(?:Load|Download)\s+original[^,]*,\s*size:\s*([\d.]+\s*[KMGT]?B)""",
-            RegexOption.IGNORE_CASE,
         )
     }
 }
