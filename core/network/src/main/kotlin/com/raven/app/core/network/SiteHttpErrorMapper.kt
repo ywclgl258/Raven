@@ -86,7 +86,7 @@ object SiteHttpErrorMapper {
             body.contains("you have been blocked", ignoreCase = true))
         val markup = body.contains("<html", ignoreCase = true) || body.contains("<!doctype", ignoreCase = true)
         val content = hasPageContent(body)
-        return RustParsers.request(605, {
+        return checkNotNull(RustParsers.request(605, {
             flag(success)
             flag(declaredHtml)
             flag(markup)
@@ -96,8 +96,7 @@ object SiteHttpErrorMapper {
             flag(provider)
             flag(blocked)
             flag(content)
-        }) { flag() } ?: ((!success || (!json && (declaredHtml || markup))) &&
-            !content && (title || widget || (provider && blocked)))
+        }) { flag() }) { "Rust challenge detection (op 605) unavailable" }
     }
 
     private fun hasChallengeTitle(body: String): Boolean {

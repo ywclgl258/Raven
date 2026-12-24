@@ -61,7 +61,7 @@ class HostPacer(
     suspend fun pace(host: String, gapMs: Long, burst: Int = 1): Long {
         if (gapMs <= 0L) return 0L
         return schedule(host) { now, next, cooldown ->
-            RustParsers.request(42, {
+            checkNotNull(RustParsers.request(42, {
                 long(now)
                 long(next)
                 long(cooldown)
@@ -69,7 +69,7 @@ class HostPacer(
                 int(burst)
             }) {
                 long().also { require(it >= 0) } to long().also { require(it >= now) }
-            } ?: reserveFallback(now, next, cooldown, gapMs, burst)
+            }) { "Rust host reservation (op 42) unavailable" }
         }
     }
 
@@ -93,12 +93,6 @@ class HostPacer(
             }
             if (cooldownVersion == slot.cooldownVersion) return totalWaitMs
         }
-    }
-
-    private fun reserveFallback(now: Long, next: Long, cooldown: Long, gap: Long, burst: Int): Pair<Long, Long> {
-        val allowance = if (now < cooldown + BURST_RECOVERY_MS) 0L else (burst.coerceAtLeast(1) - 1) * gap
-        val theoretical = maxOf(now, next)
-        return (maxOf(now, theoretical - allowance) - now).coerceAtLeast(0L) to (theoretical + gap)
     }
 
     /**
@@ -141,7 +135,6 @@ class HostPacer(
         )
         return schedule(host) { now, next, cooldown ->
             image.nativeReservation(now, next, cooldown)
-                ?: reserveFallback(now, next, cooldown, image.kotlinGap(), 1)
         }
     }
 
@@ -153,8 +146,8 @@ class HostPacer(
         val interval: Long,
         val sample: Double,
     ) {
-        fun nativeReservation(now: Long, next: Long, cooldown: Long): Pair<Long, Long>? =
-            RustParsers.request(611, {
+        fun nativeReservation(now: Long, next: Long, cooldown: Long): Pair<Long, Long> =
+            checkNotNull(RustParsers.request(611, {
                 long(now)
                 long(next)
                 long(cooldown)
@@ -165,7 +158,7 @@ class HostPacer(
                 long(sample.toBits())
             }) {
                 long().also { require(it >= 0) } to long().also { require(it >= maxOf(now, next)) }
-            }
+            }) { "Rust image reservation (op 611) unavailable" }
 
         fun kotlinGap(): Long {
             val base = if (requestHost || (mediaHost && paceImages)) {
@@ -216,7 +209,7 @@ class HostPacer(
         val isImage = kind == SiteRequestKind.IMAGE || BrowserHeaders.isImagePath(encodedPath)
         val requestHost = descriptor.matchesRequestHost(host)
         val imageHostRequested = !requestHost && isImage && pacingPolicy.paceImageHosts && descriptor.matchesMediaHost(host)
-        RustParsers.request(41, {
+        val (gapMs, burst) = checkNotNull(RustParsers.request(41, {
             text(kind.name)
             flag(requestHost)
             flag(imageHostRequested)
@@ -228,17 +221,7 @@ class HostPacer(
             long(descriptor.networkProfile.imageIntervalMs)
         }) {
             long().also { require(it >= 0L) } to int().also { require(it in 1..3) }
-        }?.let { (gap, burst) -> return pace(host, gap, burst) }
-        if (!requestHost && !imageHostRequested) return 0L
-        if (kind == SiteRequestKind.MEDIA && !pacingPolicy.paceMediaRequests) return 0L
-        val gapMs = when {
-            kind == SiteRequestKind.MEDIA -> descriptor.networkProfile.pageIntervalMs
-            isImage -> descriptor.networkProfile.imageIntervalMs
-            else -> descriptor.networkProfile.pageIntervalMs
-        }
-        // Only document/API loads burst; image and media schedules keep their existing cadence.
-        val documentLoad = kind == SiteRequestKind.PAGE || kind == SiteRequestKind.API
-        val burst = if (burstable && documentLoad && !isImage) pageBurstFor(gapMs) else 1
+        }) { "Rust request pacing (op 41) unavailable" }
         return pace(host, gapMs, burst)
     }
 

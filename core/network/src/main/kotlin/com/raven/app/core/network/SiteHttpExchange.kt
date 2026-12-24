@@ -47,20 +47,12 @@ internal class NativeSiteExchange(
     private external fun enqueueV1(policy: ByteArray, signed: Boolean, headers: Boolean, range: Boolean)
 
     fun enqueue() {
-        val bytes = RustParsers.encodePacket { request.writePolicy(this, active, challenge) }
-        if (bytes != null) {
-            require(bytes.size in 1..128)
-            // An exception from a JVM callback may follow dispatch. Never replay this request.
-            enqueueV1(bytes, signed, request.headers.isNotEmpty(), hasRange)
-            return
+        val bytes = checkNotNull(RustParsers.encodePacket { request.writePolicy(this, active, challenge) }) {
+            "Rust HTTP dispatch (op 801) unavailable"
         }
-        val plan = request.kotlinPlan(active, challenge)
-        if (plan.singleExchange) singleExchange()
-        copyHeaders()
-        if (hasRange) applyRange()
-        if (plan.noStore) disableCache()
-        applyMethod(request.method.name, plan.hasBody, plan.oneShot)
-        submit(if (signed) "signed" else plan.client, plan.timeoutMs ?: 0L, plan.maxBytes)
+        require(bytes.size in 1..128)
+        // An exception from a JVM callback may follow dispatch. Never replay this request.
+        enqueueV1(bytes, signed, request.headers.isNotEmpty(), hasRange)
     }
 
     private fun singleExchange() {
@@ -194,17 +186,13 @@ private fun Response.shouldReadBody(policy: SiteHttpRequest): Boolean {
     if (code == 200 && !head) return true
     val media = policy.kind == SiteRequestKind.MEDIA && request.method == "GET"
     val ranged = !policy.rangeHeader.isNullOrBlank()
-    return RustParsers.request(612, {
+    return checkNotNull(RustParsers.request(612, {
         int(code)
         flag(head)
         flag(media)
         flag(ranged)
         flag(policy.followRedirects)
-    }) { flag() } ?: when {
-        head || code in 100..199 || code == 204 || code == 205 || code == 304 -> false
-        media && ranged && !policy.followRedirects && isRedirect -> false
-        else -> true
-    }
+    }) { flag() }) { "Rust response body policy (op 612) unavailable" }
 }
 
 /** Instrumented runs only. No host, path, user input, exception message or response is retained. */

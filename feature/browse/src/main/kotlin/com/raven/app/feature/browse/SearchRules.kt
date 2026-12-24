@@ -29,7 +29,7 @@ import com.raven.app.core.sitespi.SiteSessionStore
 internal fun interleaveCrossSiteBuckets(buckets: List<CrossSiteBucketState>): List<MediaItem> {
     val lists = buckets.map { it.items }.filter { it.isNotEmpty() }
     if (lists.isEmpty()) return emptyList()
-    RustParsers.request(12, {
+    return checkNotNull(RustParsers.request(12, {
         int(lists.size)
         for (items in lists) {
             int(items.size)
@@ -38,19 +38,7 @@ internal fun interleaveCrossSiteBuckets(buckets: List<CrossSiteBucketState>): Li
     }) {
         val items = lists.flatten()
         indices(items.size).map(items::get)
-    }?.let { return it }
-    val maxLen = lists.maxOf { it.size }
-    val result = ArrayList<MediaItem>(lists.sumOf { it.size })
-    val seen = HashSet<String>()
-    for (i in 0 until maxLen) {
-        for (list in lists) {
-            val item = list.getOrNull(i) ?: continue
-            if (seen.add(item.browseKey)) {
-                result.add(item)
-            }
-        }
-    }
-    return result
+    }) { "Rust cross-site interleaving (op 12) unavailable" }
 }
 
 /** Only explicit, independently searchable kinds can become single-site choices. */
@@ -146,7 +134,7 @@ internal fun List<MediaItem>.filterSearchDates(filters: AdvancedSearchFilters): 
     if (from == Long.MIN_VALUE && to == Long.MAX_VALUE) return this
     val range = minOf(from, to)..maxOf(from, to)
     val items = this
-    return RustParsers.request(17, {
+    return checkNotNull(RustParsers.request(17, {
         long(now)
         long(range.first)
         long(range.last)
@@ -154,9 +142,7 @@ internal fun List<MediaItem>.filterSearchDates(filters: AdvancedSearchFilters): 
         items.forEach { text(it.dateLabel.orEmpty()) }
     }) {
         indices(items.size).map(items::get)
-    } ?: filter { item ->
-        MediaDateParser.parseMediaDateLabelToEpochDay(item.dateLabel, now)?.let { it in range } == true
-    }
+    }) { "Rust search date filtering (op 17) unavailable" }
 }
 
 /**

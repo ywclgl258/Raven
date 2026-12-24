@@ -37,7 +37,6 @@ import kotlinx.coroutines.withContext
  *   [executeChecked] for full HTTP-status -> [SiteException] throwing semantics.
  */
 private const val NET_LOG_TAG: String = "RavenNet"
-private const val DEFAULT_RATE_LIMIT_COOLDOWN_MS: Long = SitePacingPolicy.DEFAULT_RATE_LIMIT_COOLDOWN_MS
 private const val MAX_RATE_LIMIT_COOLDOWN_MS: Long = 15L * 60L * 1_000L
 
 class SiteHttpClient(
@@ -167,17 +166,15 @@ class SiteHttpClient(
         retryAfterSeconds: Long?,
         pacingPolicy: SitePacingPolicy = SitePacingPolicy.Default,
     ): Long {
-        RustParsers.request(43, {
+        return checkNotNull(RustParsers.request(43, {
             long(pacingPolicy.rateLimitCooldownMs)
             flag(retryAfterSeconds != null)
             retryAfterSeconds?.let { long(it) }
         }) {
             long().also { require(it in 0..MAX_RATE_LIMIT_COOLDOWN_MS) }
-        }?.let { return it }
-        val defaultMs = pacingPolicy.rateLimitCooldownMs.takeIf { it > 0L } ?: DEFAULT_RATE_LIMIT_COOLDOWN_MS
-        val serverMs = retryAfterSeconds?.coerceIn(0L, MAX_RATE_LIMIT_COOLDOWN_MS / 1_000L)?.times(1_000L)
-        return (serverMs ?: defaultMs).coerceAtMost(MAX_RATE_LIMIT_COOLDOWN_MS)
+        }) { "Rust rate limit cooldown (op 43) unavailable" }
     }
+
     /**
      * Executes [request] and throws a typed [SiteException] (`RateLimited`, `AuthRequired`,
      * `Forbidden`, `NotFound`, `QuotaExceeded`, `Network`) if the HTTP response is non-2xx

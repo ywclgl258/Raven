@@ -135,8 +135,9 @@ private fun MutableMap<String, Int>.token(key: String): Int = getOrPut(key) { si
 internal fun reconcileCookies(
     stored: List<Cookie>, permitted: List<Cookie>, descriptor: SiteDescriptor, now: Long,
 ): List<Cookie> {
+    if (permitted.isEmpty()) return stored
     val rows = stored + permitted
-    return RustParsers.request(606, {
+    return checkNotNull(RustParsers.request(606, {
         val names = HashMap<String, Int>()
         val domains = HashMap<String, Int>()
         val paths = HashMap<String, Int>()
@@ -156,22 +157,13 @@ internal fun reconcileCookies(
             previous = index
             rows[index].also { require(index < stored.size || it.expiresAt > now) }
         }
-    } ?: stored.toMutableList().apply {
-        permitted.forEach { cookie ->
-            val live = cookie.expiresAt > now
-            removeAll { existing ->
-                SiteCookieCodec.sameCookieIdentity(existing, cookie) ||
-                    (live && !descriptor.matchesHost(existing.domain) && existing.name == cookie.name)
-            }
-            if (live) add(cookie)
-        }
-    }
+    }) { "Rust cookie reconciliation (op 606) unavailable" }
 }
 
 internal fun selectCookies(direct: List<Cookie>, aliases: List<Cookie>, defaults: Set<String>): List<Cookie> {
     if (aliases.isEmpty() && (direct.isEmpty() || defaults.isEmpty())) return direct
     val rows = direct + aliases
-    return RustParsers.request(607, {
+    return checkNotNull(RustParsers.request(607, {
         val names = HashMap<String, Int>()
         int(defaults.size)
         defaults.forEach { int(names.token(it)) }
@@ -187,8 +179,5 @@ internal fun selectCookies(direct: List<Cookie>, aliases: List<Cookie>, defaults
             previous = index
             rows[index].also { require(it.name !in defaults) }
         }
-    } ?: run {
-        val taken = direct.mapTo(defaults.toMutableSet()) { it.name }
-        direct.filterNot { it.name in defaults } + aliases.filter { taken.add(it.name) }
-    }
+    }) { "Rust cookie selection (op 607) unavailable" }
 }

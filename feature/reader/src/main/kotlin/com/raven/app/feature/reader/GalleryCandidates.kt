@@ -16,27 +16,32 @@ internal data class GalleryQueries(
     companion object {
         fun plan(
             author: String, title: String, tags: List<String>, scopes: List<SearchScope>,
-        ): GalleryQueries = RustParsers.request(95, {
-            text(author)
-            text(title)
-            flag(SearchScope.AUTHOR in scopes)
-            flag(SearchScope.TAG in scopes)
-            strings(tags)
-        }) {
-            val calls = List(count(8).also { require(it <= tags.size + 2) }) {
-                val scope = when (int()) {
-                    0 -> SearchScope.ALL
-                    1 -> SearchScope.AUTHOR
-                    2 -> SearchScope.TAG
-                    else -> throw IllegalArgumentException("Unknown discovery scope")
-                }
-                require(scope == SearchScope.ALL || scope in scopes)
-                GalleryQuery(scope, text().also { require(it.isNotEmpty()) })
+        ): GalleryQueries {
+            if (author.isBlank() && title.isBlank() && tags.all { it.isEmpty() }) {
+                return GalleryQueries(emptyList(), List(tags.size + 2) { -1 })
             }
-            val slots = List(2 + tags.size) { int().also { require(it in -1 until calls.size) } }
-            require(slots.filter { it >= 0 }.distinct() == calls.indices.toList())
-            GalleryQueries(calls, slots)
-        } ?: kotlinPlan(author, title, tags, scopes)
+            return checkNotNull(RustParsers.request(95, {
+                text(author)
+                text(title)
+                flag(SearchScope.AUTHOR in scopes)
+                flag(SearchScope.TAG in scopes)
+                strings(tags)
+            }) {
+                val calls = List(count(8).also { require(it <= tags.size + 2) }) {
+                    val scope = when (int()) {
+                        0 -> SearchScope.ALL
+                        1 -> SearchScope.AUTHOR
+                        2 -> SearchScope.TAG
+                        else -> throw IllegalArgumentException("Unknown discovery scope")
+                    }
+                    require(scope == SearchScope.ALL || scope in scopes)
+                    GalleryQuery(scope, text().also { require(it.isNotEmpty()) })
+                }
+                val slots = List(2 + tags.size) { int().also { require(it in -1 until calls.size) } }
+                require(slots.filter { it >= 0 }.distinct() == calls.indices.toList())
+                GalleryQueries(calls, slots)
+            }) { "Rust gallery query planning (op 95) unavailable" }
+        }
 
         internal fun kotlinPlan(
             author: String, title: String, tags: List<String>, scopes: List<SearchScope>,
@@ -75,13 +80,13 @@ internal class GalleryCandidates(
     private val title: List<MediaItem>,
     private val tags: List<Pair<String?, List<MediaItem>>>,
 ) {
-    fun merge(): SimilarCandidateSnapshot = nativeMerge() ?: kotlinMerge()
+    fun merge(): SimilarCandidateSnapshot = nativeMerge()
 
-    internal fun nativeMerge(): SimilarCandidateSnapshot? {
-        if (!RustParsers.available) return null
+    internal fun nativeMerge(): SimilarCandidateSnapshot {
         val groups = listOf(related, author, title) + tags.map { it.second }
         val rows = groups.flatten()
-        return RustParsers.request(94, {
+        if (rows.isEmpty()) return SimilarCandidateSnapshot(emptyList(), emptySet(), emptySet(), emptyMap())
+        return checkNotNull(RustParsers.request(94, {
             text(current)
             text(expectedId)
             int(groups.size)
@@ -100,7 +105,7 @@ internal class GalleryCandidates(
                 if (key != null) matches.forEach { hints.getOrPut(it.compositeKey, ::linkedSetOf).add(key) }
             }
             SimilarCandidateSnapshot(all, authors, titles, hints)
-        }
+        }) { "Rust gallery candidate merge (op 94) unavailable" }
     }
 
     internal fun kotlinMerge(): SimilarCandidateSnapshot {

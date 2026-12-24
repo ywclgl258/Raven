@@ -103,7 +103,7 @@ class Ipv4FirstDns(
         val cache = current.cache
         if (cache.size >= maxEntries && !cache.containsKey(key)) {
             val rows = cache.entries.toList()
-            val remove = RustParsers.request(609, {
+            val remove = checkNotNull(RustParsers.request(609, {
                 long(now)
                 long(ttlMs)
                 int(maxEntries)
@@ -111,11 +111,7 @@ class Ipv4FirstDns(
                 rows.forEach { long(it.value.cachedAtMs) }
             }) {
                 indices(rows.size).also { require(rows.size - it.distinct().size < maxEntries) }
-            } ?: run {
-                val (fresh, stale) = rows.indices.partition { now - rows[it].value.cachedAtMs in 0L until ttlMs }
-                val count = if (fresh.size < maxEntries) 0 else fresh.size - (maxEntries.toLong() * 3 / 4).toInt()
-                (stale + fresh.sortedBy { rows[it].value.cachedAtMs }.take(count)).toIntArray()
-            }
+            }) { "Rust DNS eviction (op 609) unavailable" }
             remove.forEach { cache.remove(rows[it].key) }
         }
         cache[key] = CacheEntry(addresses = addresses, cachedAtMs = now)
@@ -130,14 +126,14 @@ class Ipv4FirstDns(
         /** Stable sort placing IPv4 addresses ahead of IPv6 while preserving original relative order. */
         fun order(addresses: List<InetAddress>): List<InetAddress> {
             if (addresses.size < 2) return addresses
-            return RustParsers.request(608, {
+            return checkNotNull(RustParsers.request(608, {
                 int(addresses.size)
                 addresses.forEach { flag(it is Inet4Address) }
             }) {
                 val order = indices(addresses.size)
                 require(order.size == addresses.size && order.toSet().size == addresses.size)
                 order.map(addresses::get)
-            } ?: addresses.sortedBy { if (it is Inet4Address) 0 else 1 }
+            }) { "Rust DNS ordering (op 608) unavailable" }
         }
     }
 }
