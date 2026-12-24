@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthMode
@@ -14,7 +15,6 @@ import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.completeLogin
 import com.raven.app.core.sitespi.cookieRequestHeaders
-import org.jsoup.Jsoup
 
 private const val SESSION_MARKER_KEY: String = "r34v_logged_in"
 
@@ -59,11 +59,8 @@ internal class R34vAuthProvider(
                 siteId = SiteId.R34V,
             )
         }
-        val csrfToken = Jsoup.parse(loginHtml)
-            .selectFirst("input[name=remember_me_csrf_token]")
-            ?.attr("value")
-            ?.takeIf { it.isNotBlank() }
-            ?: throw SiteException.ParseError("无法读取登录令牌，站点可能要求浏览器验证", siteId = SiteId.R34V)
+        val csrfToken = RustParsers.request(429, { int(4); text(loginHtml) }) { text() }
+        if (csrfToken.isNullOrBlank()) throw SiteException.ParseError("无法读取登录令牌，站点可能要求浏览器验证", siteId = SiteId.R34V)
 
         val csrfCookies = LinkedHashMap(preLoginCookies)
         csrfCookies.putAll(VideoSiteSupport.extractSetCookies(getResp))
@@ -92,10 +89,9 @@ internal class R34vAuthProvider(
             )).also { freshCookies.putAll(VideoSiteSupport.extractSetCookies(it)) }
         } else postResp
         val body = VideoSiteSupport.ensureSuccess(page, SiteId.R34V, checkChallenge = true)
-        val doc = Jsoup.parse(body)
-        val errorText = HtmlUrlCleaner.cleanText(
-            doc.selectFirst(".generic-error, .alert-error")?.text().orEmpty(),
-        )
+        val errorText = checkNotNull(RustParsers.request(429, { int(5); text(body) }) {
+            HtmlUrlCleaner.cleanText(text())
+        }) { "Rust op 429 unavailable" }
         if (errorText.isNotBlank() && R34vSitePlugin.isRateLimitNotice(errorText)) {
             throw SiteException.RateLimited(
                 retryAfterSeconds = page.retryAfterSeconds,

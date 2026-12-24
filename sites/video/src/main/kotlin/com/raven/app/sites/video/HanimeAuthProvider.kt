@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
@@ -18,7 +19,6 @@ import com.raven.app.core.sitespi.completeLogin
 import com.raven.app.core.sitespi.cookieRequestHeaders
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
-import org.jsoup.Jsoup
 
 /**
  * Isolated [AuthProvider] for Hanime1 (`hanime1.me`). WebView login is primary because `/login`
@@ -54,8 +54,8 @@ internal class HanimeAuthProvider(
         val loginHtml = VideoSiteSupport.ensureSuccess(getResp, SiteId.HANIME1, checkChallenge = true)
         candidate.putAll(VideoSiteSupport.extractSetCookies(getResp))
 
-        val token = Jsoup.parse(loginHtml).selectFirst("input[name=_token]")?.attr("value")?.takeIf { it.isNotBlank() }
-            ?: throw SiteException.ParseError("无法读取登录令牌，站点可能要求浏览器验证", siteId = SiteId.HANIME1)
+        val token = RustParsers.request(429, { int(2); text(loginHtml) }) { text() }
+        if (token.isNullOrBlank()) throw SiteException.ParseError("无法读取登录令牌，站点可能要求浏览器验证", siteId = SiteId.HANIME1)
 
         val postResp = executeSafe {
             http.postForm(

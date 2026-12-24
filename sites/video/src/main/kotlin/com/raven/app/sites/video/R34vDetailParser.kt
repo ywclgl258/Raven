@@ -1,127 +1,99 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
+import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.sitespi.HtmlUrlCleaner
-import org.jsoup.Jsoup
+import com.raven.app.core.sitespi.JsExtractor
 
-/**
- * Rule34Video detail-page DOM parsing.
- */
 internal object R34vDetailParser {
-    private val durationClockRegex = Regex("\\d+:\\d{2}(:\\d{2})?")
-    private val viewsTextRegex =
-        Regex("([\\d,]+(?:\\.\\d+)?\\s*[kKmMbB]?)\\s*(?:views|次)", RegexOption.IGNORE_CASE)
-
     fun parseDetail(
         html: String,
         fallbackUrl: String,
         baseUrl: String = R34vSitePlugin.BASE_URL,
-    ): VideoDetail {
-        val doc = Jsoup.parse(html, baseUrl)
-        val fv = R34vParser.extractFlashvars(doc.select("script").map { it.data() })
-        val id = fv["video_id"].orEmpty().ifBlank {
-            R34vModels.videoIdRegex.find(fallbackUrl)?.groupValues?.get(1).orEmpty()
+    ): VideoDetail = checkNotNull(RustParsers.parseText(427, html.ifEmpty { " " }) {
+        val fallbackId = R34vModels.videoIdRegex.find(fallbackUrl)?.groupValues?.get(1).orEmpty()
+        if (!hasRemaining()) failPlayback(fallbackId)
+        val jsonLd = if (flag()) VideoJsonLdSupport.readSchema(this).metadata else null
+        val heading = text()
+        val poster = text()
+        val description = text().ifBlank { jsonLd?.description.orEmpty() }
+        val duration = int().takeIf { it > 0 }
+        val views = long().takeIf { it >= 0 } ?: jsonLd?.views
+        val likes = long().takeIf { it >= 0 }
+        val rating = Float.fromBits(int()).takeIf { it in 0f..5f }
+        val dates = List(count(4)) { text() }
+        val canonical = text()
+        val metaDuration = text()
+        val fv = buildMap<String, String> {
+            repeat(this@parseText.count(8)) { put(text(), JsExtractor.unescapeJsString(text())) }
         }
-        if (id.isBlank()) {
-            throw SiteException.ParseError("详情页无法识别：缺少视频 ID", siteId = SiteId.R34V)
-        }
+        val id = fv["video_id"].orEmpty().ifBlank { fallbackId }
+        if (id.isBlank()) failPlayback(id)
         val streams = parseR34vPlaybackStreams(fv, baseUrl)
-        if (streams.isEmpty()) {
-            throw SiteException.ParseError("详情页没有播放地址，可能触发站点限流、需要登录或站点已改版，建议切换代理路线/节点后重试", siteId = SiteId.R34V)
-        }
+        if (streams.isEmpty()) failPlayback(id)
 
-        val taxonomy = R34vTaxonomyParser.parseDetailTaxonomy(doc, baseUrl)
-        val jsonLd = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)
-        val canonical = doc.selectFirst("link[rel=canonical]")?.attr("href").orEmpty()
-            .ifBlank { doc.selectFirst("meta[property=og:url]")?.attr("content").orEmpty() }
-            .ifBlank { fallbackUrl }
-            .let { VideoSiteSupport.resolveAbsolute(baseUrl, it).ifBlank { fallbackUrl } }
-
-        val infoSpans = doc.select("span.item_info").map { it.r34vCleanText() }.filter { it.isNotBlank() }
-        val durationLabel = infoSpans.firstOrNull { durationClockRegex.matches(it) }
-            ?: fv["video_duration"].orEmpty()
-            .ifBlank { doc.selectFirst("meta[itemprop=duration]")?.attr("content").orEmpty() }
-        val durationSeconds = VideoSiteSupport.parseDurationSeconds(durationLabel) ?: jsonLd?.durationSeconds
-
-        val views = VideoSiteSupport.parseCount(
-            doc.selectFirst(".video-views-count, .views-count, meta[itemprop=interactionCount]")
-                ?.let { it.attr("content").ifBlank { it.text() } },
-        ) ?: infoSpans.firstNotNullOfOrNull { span ->
-            viewsTextRegex.find(span)?.groupValues?.get(1)?.let(VideoSiteSupport::parseCount)
-        } ?: jsonLd?.views
-
-        val rating = VideoSiteSupport.parseRatingStars(
-            doc.selectFirst(".voters, .rating, .video-card-meta__rating")?.text(),
-        )
-        val likes = VideoSiteSupport.parseCount(
-            doc.selectFirst(".btn_like .count, .likes-count, .fav-count")?.text(),
-        )
-        val dateLabel = VideoSiteSupport.extractDateLabel(
-            doc.selectFirst("meta[itemprop=uploadDate]")?.attr("content")
-                ?.takeIf { it.isNotBlank() }
-                ?: doc.selectFirst(".vp-date, time")?.text()?.takeIf { it.isNotBlank() }
-                ?: infoSpans.firstOrNull { !durationClockRegex.matches(it) && VideoSiteSupport.extractDateLabel(it) != null },
-        ) ?: jsonLd?.uploadDate
-
-        val seekPreviewVttUrl = listOf("vtt_url", "thumbnails_vtt", "timeline_vtt", "preview_vtt")
-            .firstNotNullOfOrNull { key ->
-                fv[key]?.takeIf { it.substringBefore('?').endsWith(".vtt", ignoreCase = true) }
+        val downloads = r34vDownloads(List(count(8)) { text() to text() }, baseUrl)
+        val authors = mutableListOf<AuthorRef>()
+        val taxonomy = buildList<TagRef> {
+            repeat(this@parseText.count(20)) {
+                val kind = text()
+                val slug = text()
+                val label = text()
+                val url = VideoSiteSupport.resolveAbsolute(baseUrl, text())
+                val avatar = text()
+                when (kind) {
+                    "artist" -> authors.add(AuthorRef(slug, label, kind, url, avatar))
+                    "tag", "category", "channel", "character" ->
+                        add(TagRef(slug, label, kind.takeUnless { it == "tag" }.orEmpty(), url))
+                    else -> throw IllegalArgumentException("Unknown R34v taxonomy")
+                }
             }
-            ?.let { VideoSiteSupport.resolveAbsolute(baseUrl, it) }
-            ?.ifBlank { null }
-
-        val description = doc.selectFirst(".vp-desc, .js-vp-desc")?.wholeText()?.trim().orEmpty()
-            .ifBlank { jsonLd?.description.orEmpty() }
-        val relatedContainer = doc.selectFirst("#custom_list_videos_related_videos_items")
-        val related = if (relatedContainer != null) {
-            R34vParser.parseCards(relatedContainer, baseUrl).filter { it.id != id }
-        } else {
-            emptyList()
         }
-
-        val comments = R34vTaxonomyParser.parseDetailComments(doc, baseUrl)
-        val downloadStreams = parseR34vDownloadStreams(doc, baseUrl)
-        val title = doc.selectFirst("h1").r34vCleanText()
-            .ifBlank { HtmlUrlCleaner.cleanText(fv["video_title"].orEmpty()) }
-            .ifBlank { jsonLd?.title.orEmpty() }
-            .ifBlank { "Video $id" }
-        val coverUrl = VideoSiteSupport.resolveAbsolute(
-            baseUrl,
-            fv["preview_url"]?.takeIf { it.isNotBlank() } ?: jsonLd?.thumbnailUrl,
-        )
-
+        val tags = taxonomy.filter { it.namespace.isEmpty() }
+        val comments = List(count(28)) {
+            CommentItem(
+                id = text(), author = text(), body = text(), timestampLabel = text(),
+                avatarUrl = VideoSiteSupport.resolveAbsolute(baseUrl, text()),
+                likes = long().takeIf { it >= 0 }?.toInt(),
+            )
+        }
+        val related = PublicVideoListing.R34v.readCards(this, baseUrl).filter { it.id != id }
+        val title = heading.ifBlank { HtmlUrlCleaner.cleanText(fv["video_title"].orEmpty()) }
+            .ifBlank { jsonLd?.title.orEmpty() }.ifBlank { "Video $id" }
+        val cover = poster.ifBlank { fv["preview_url"].orEmpty() }.ifBlank { jsonLd?.thumbnailUrl.orEmpty() }
         val item = MediaItem(
-            siteId = SiteId.R34V,
-            id = id,
-            url = canonical,
-            kind = MediaKind.VIDEO,
-            title = title,
-            coverUrl = coverUrl,
-            durationSeconds = durationSeconds,
-            views = views,
-            likes = likes,
-            rating = rating,
-            dateLabel = dateLabel,
-            author = taxonomy.authors.firstOrNull(),
-            tags = taxonomy.tags,
+            siteId = SiteId.R34V, id = id, kind = MediaKind.VIDEO, title = title,
+            url = VideoSiteSupport.resolveAbsolute(baseUrl, canonical.ifBlank { fallbackUrl }).ifBlank { fallbackUrl },
+            coverUrl = VideoSiteSupport.resolveAbsolute(baseUrl, cover),
+            durationSeconds = duration
+                ?: VideoSiteSupport.parseDurationSeconds(fv["video_duration"].orEmpty().ifBlank { metaDuration })
+                ?: jsonLd?.durationSeconds,
+            views = views, likes = likes, rating = rating,
+            dateLabel = dates.firstNotNullOfOrNull(VideoSiteSupport::extractDateLabel) ?: jsonLd?.uploadDate,
+            author = authors.firstOrNull(), tags = tags,
         )
+        VideoDetail(
+            item = item, description = description, streams = streams, downloadStreams = downloads,
+            tags = tags, authors = authors, characters = taxonomy.filter { it.namespace == "character" },
+            categories = taxonomy.filter { it.namespace == "category" || it.namespace == "channel" },
+            comments = comments, related = related,
+            seekPreviewVttUrl = listOf("vtt_url", "thumbnails_vtt", "timeline_vtt", "preview_vtt")
+                .firstNotNullOfOrNull { key ->
+                    fv[key]?.takeIf { it.substringBefore('?').endsWith(".vtt", ignoreCase = true) }
+                }?.let { VideoSiteSupport.resolveAbsolute(baseUrl, it) }?.ifBlank { null },
+        )
+    }) { "Rust op 427 unavailable" }
 
-        return VideoDetail(
-            item = item,
-            description = description,
-            streams = streams,
-            downloadStreams = downloadStreams,
-            tags = taxonomy.tags,
-            authors = taxonomy.authors,
-            characters = taxonomy.characters,
-            categories = taxonomy.categories,
-            comments = comments,
-            related = related,
-            seekPreviewVttUrl = seekPreviewVttUrl,
-        )
+    private fun failPlayback(id: String): Nothing {
+        val message = if (id.isBlank()) "详情页无法识别：缺少视频 ID"
+        else "详情页没有播放地址，可能触发站点限流、需要登录或站点已改版，建议切换代理路线/节点后重试"
+        throw SiteException.ParseError(message, siteId = SiteId.R34V)
     }
 }

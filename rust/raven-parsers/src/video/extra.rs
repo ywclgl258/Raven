@@ -1,0 +1,459 @@
+//! Complete-page adapters and small account/player HTML frames.
+use super::listings::{player, public_page};
+use crate::{dom, put_int, put_text, wire::Reader, MAX_BYTES};
+use reqwest::Url;
+use scraper::{ElementRef, Selector};
+use std::sync::LazyLock;
+
+macro_rules! css {
+    ($s:literal) => {{
+        static SELECTOR: LazyLock<Selector> =
+            LazyLock::new(|| Selector::parse($s).expect("constant video selector"));
+        &*SELECTOR
+    }};
+}
+
+// Reuse the player and catalog wire formats. The older fast paths decline
+// malformed optional schema scripts and documents with an explicit base.
+pub(super) fn r34v(html: &str) -> Option<Vec<u8>> {
+    if let Some(frame) = player::parse(195, html) {
+        return Some(frame);
+    }
+    let mut doc = dom::document(html)?;
+    let invalid: Vec<_> = doc
+        .select(css!(r#"script[type="application/ld+json" i]"#))
+        .filter(|s| {
+            super::metadata::parse(s.text().collect::<String>().trim().as_bytes()).is_none()
+        })
+        .map(|s| s.id())
+        .collect();
+    if !invalid.is_empty() {
+        for id in invalid {
+            doc.tree.get_mut(id)?.detach();
+        }
+        if let Some(frame) = player::parse(195, &doc.html()) {
+            return Some(frame);
+        }
+    }
+    // No usable player. The host distinguishes missing ID from missing streams.
+    Some(Vec::new())
+}
+
+pub(super) fn rouvideo(html: &str) -> Option<Vec<u8>> {
+    if let Some(frame) = public_page::parse(139, html) {
+        return Some(frame);
+    }
+    // /cat reads raw href/src and always resolves against the plugin origin.
+    let mut doc = dom::document(html)?;
+    let bases: Vec<_> = doc.select(css!("base[href]")).map(|e| e.id()).collect();
+    if bases.is_empty() {
+        return None;
+    }
+    for id in bases {
+        doc.tree.get_mut(id)?.detach();
+    }
+    public_page::parse(139, &doc.html())
+}
+
+fn single<T>(mut rows: impl Iterator<Item = T>) -> Option<T> {
+    let row = rows.next()?;
+    rows.next().is_none().then_some(row)
+}
+
+fn favorite<'a>(root: ElementRef<'a>, selector: &Selector) -> Option<(&'a str, bool)> {
+    let row = single(root.select(selector))?;
+    let link = css!("a[data-video-id]");
+    let anchor = single(
+        [row]
+            .into_iter()
+            .filter(|e| link.matches(e))
+            .chain(row.select(link)),
+    )?;
+    if anchor.attr("data-fav-type")? != "0" {
+        return None;
+    }
+    let hidden = row
+        .value()
+        .classes()
+        .any(|c| c.eq_ignore_ascii_case("hidden"));
+    Some((anchor.attr("data-video-id")?, hidden))
+}
+
+fn favorite_state<'a>(root: ElementRef<'a>) -> Option<(&'a str, bool)> {
+    let (id, saved) = favorite(root, css!("#add_fav_0"))?;
+    let (other, hidden) = favorite(root, css!("#delete_fav_0"))?;
+    (id == other && saved != hidden).then_some((id, saved))
+}
+
+fn action(form: ElementRef<'_>, base: &Url, expected: &str) -> bool {
+    form.attr("action")
+        .and_then(|s| base.join(s).ok())
+        .is_some_and(|url| url.as_str() == expected)
+}
+
+fn watch_later<'a>(root: ElementRef<'a>, base: &Url) -> Option<(&'a str, &'a str, bool)> {
+    let form = single(root.select(css!("form#video-save-form")))?;
+    let checkbox = single(root.select(css!("input.playlist-checkbox#save")))?;
+    if !action(form, base, "https://hanime1.me/save") || checkbox.attr("disabled").is_some() {
+        return None;
+    }
+    Some((
+        single(root.select(css!("input#playlist-user-id")))?.attr("value")?,
+        single(root.select(css!("input#playlist-video-id")))?.attr("value")?,
+        checkbox.attr("checked").is_some(),
+    ))
+}
+
+fn like_fields<'a>(root: ElementRef<'a>, base: &Url) -> Option<Vec<&'a str>> {
+    let form = single(root.select(css!("form")).filter(|f| {
+        action(*f, base, "https://hanime1.me/like")
+            && f.select(css!("input[name=like-foreign-id i]"))
+                .next()
+                .is_some()
+    }))?;
+    [
+        css!("input[name=like-foreign-id i][value]"),
+        css!("input[name=like-user-id i][value]"),
+        css!("input[name=like-status i][value]"),
+        css!("input[name=unlike-status i][value]"),
+        css!("input[name=likes-count i][value]"),
+        css!("input[name=unlikes-count i][value]"),
+    ]
+    .into_iter()
+    .map(|sel| single(form.select(sel))?.attr("value"))
+    .collect()
+}
+
+fn hanime(root: ElementRef<'_>, watch: bool, out: &mut Vec<u8>) -> Option<()> {
+    let origin = Url::parse("https://hanime1.me/").ok()?;
+    let base = root
+        .select(css!("base[href]"))
+        .next()
+        .and_then(|e| origin.join(e.attr("href")?).ok())
+        .unwrap_or(origin);
+    let profile = single(root.select(css!("a#user-modal-trigger[href]")))
+        .and_then(|a| base.join(a.attr("href")?).ok());
+    put_text(out, profile.as_ref().map_or("", Url::as_str));
+    if watch {
+        let csrf = single(root.select(css!("meta[name=csrf-token i]")))
+            .and_then(|e| e.attr("content"))
+            .unwrap_or_default();
+        put_text(out, csrf);
+        let later = watch_later(root, &base);
+        put_int(out, i32::from(later.is_some()));
+        if let Some((uid, id, saved)) = later {
+            put_text(out, uid);
+            put_text(out, id);
+            put_int(out, i32::from(saved));
+        }
+        let likes = like_fields(root, &base);
+        put_int(out, i32::from(likes.is_some()));
+        if let Some(fields) = likes {
+            for value in fields {
+                put_text(out, value);
+            }
+        }
+    }
+    Some(())
+}
+
+pub(super) fn snippet(mut reader: Reader<'_>) -> Option<Vec<u8>> {
+    let mode = reader.int()?;
+    let html = reader.text()?;
+    reader.finish()?;
+    let doc = dom::document(html)?;
+    let root = doc.root_element();
+    let mut out = Vec::new();
+    match mode {
+        0 => {
+            if let Some(script) = root
+                .select(css!(r#"script[type="application/json" i]:not([src])"#))
+                .next()
+            {
+                put_text(&mut out, &script.text().collect::<String>());
+            }
+        }
+        1 => put_text(&mut out, &dom::rich_text(root)?),
+        2 | 4 => {
+            let sel = if mode == 2 {
+                css!("input[name=_token i]")
+            } else {
+                css!("input[name=remember_me_csrf_token i]")
+            };
+            let token = root
+                .select(sel)
+                .next()
+                .and_then(|e| e.attr("value"))
+                .unwrap_or_default();
+            put_text(&mut out, token);
+        }
+        3 | 7 => hanime(root, mode == 7, &mut out)?,
+        5 => {
+            let error = root
+                .select(css!(".generic-error,.alert-error"))
+                .next()
+                .and_then(dom::rich_text)
+                .unwrap_or_default();
+            put_text(&mut out, &error);
+        }
+        6 => {
+            let (id, saved) = favorite_state(root).unwrap_or_default();
+            put_text(&mut out, id);
+            put_int(&mut out, i32::from(saved));
+        }
+        _ => return None,
+    }
+    (out.len() <= MAX_BYTES).then_some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::video::run;
+
+    fn frame(mode: i32, html: &str) -> Vec<u8> {
+        let mut packet = mode.to_be_bytes().to_vec();
+        put_text(&mut packet, html);
+        run(429, &packet).unwrap()
+    }
+
+    fn field(mode: i32, html: &str) -> String {
+        let bytes = frame(mode, html);
+        let mut reader = Reader(&bytes);
+        let value = reader.text().unwrap().to_owned();
+        reader.finish().unwrap();
+        value
+    }
+
+    #[test]
+    fn detail_preserves_player_metadata_groups_comments_and_related() {
+        let html = br#"<link rel="canonical" href="/video/12/">
+            <script type="application/ld+json">invalid</script>
+            <script>var flashvars={video_id:'12',video_url:'/v.mp4',preview_url:'/a.jpg'}</script>
+            <h1>A &amp; B</h1><div class="vp-desc">One<br>Two</div>
+            <span class="item_info">01:10</span><span class="item_info">2.5K views</span>
+            <div class="likes-count">42</div><time>2025-01-02</time>
+            <a href="/1080p.mp4?download=true">Download</a>
+            <div class="vp-group__title">Artists</div><a href="/models/studio/">Studio</a>
+            <div class="vp-group__title">Tags</div><a href="/tags/tag/">Tag</a>
+            <div id="tab_comments"><div class="comment"><span class="author">Me</span><p class="text">Hello</p></div></div>
+            <div id="custom_list_videos_related_videos_items"><div class="item thumb">
+            <a href="/video/13/" title="Next"></a></div></div>"#;
+        let bytes = run(427, html).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(0));
+        assert_eq!(r.text(), Some("A & B"));
+        assert_eq!(r.text(), Some(""));
+        assert_eq!(r.text(), Some("One\nTwo"));
+        assert_eq!(r.int(), Some(70));
+        assert_eq!((r.long(), r.long()), (Some(2500), Some(42)));
+        assert_eq!(r.int(), Some((-1.0f32).to_bits() as i32));
+        assert_eq!(r.strings().unwrap(), ["2025-01-02"]);
+        assert_eq!((r.text(), r.text()), (Some("/video/12/"), Some("")));
+        assert_eq!(r.int(), Some(3));
+        for value in [
+            "video_id",
+            "12",
+            "video_url",
+            "/v.mp4",
+            "preview_url",
+            "/a.jpg",
+        ] {
+            assert_eq!(r.text(), Some(value));
+        }
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(
+            (r.text(), r.text()),
+            (Some("/1080p.mp4?download=true"), Some("1080p"))
+        );
+        assert_eq!(r.int(), Some(2));
+        for value in [
+            "artist",
+            "studio",
+            "Studio",
+            "/models/studio/",
+            "",
+            "tag",
+            "tag",
+            "Tag",
+            "/tags/tag/",
+            "",
+        ] {
+            assert_eq!(r.text(), Some(value));
+        }
+        assert_eq!(r.int(), Some(1));
+        for value in ["row:0", "Me", "Hello", "", ""] {
+            assert_eq!(r.text(), Some(value));
+        }
+        assert_eq!(r.long(), Some(-1));
+        assert_eq!((r.text(), r.text()), (Some("/video/13/"), Some("Next")));
+        assert!(run(427, b"<h1>Unavailable</h1>").unwrap().is_empty());
+    }
+
+    #[test]
+    fn detail_keeps_valid_schema_after_broken_script() {
+        let html = br#"<script type="application/ld+json">{</script>
+            <script type="application/ld+json">{"@type":"VideoObject","name":"Fallback"}</script>
+            <script>var flashvars={video_url:'/v.mp4'}</script>"#;
+        let bytes = run(427, html).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(
+            (r.text(), r.text(), r.text()),
+            (Some(""), Some(""), Some("Fallback"))
+        );
+    }
+
+    #[test]
+    fn catalog_ignores_base_and_prefers_series_tags() {
+        let html = br#"<base href="https://other.invalid/"><a href="/v?tag=skip">Skip</a>
+            <a href="/series?tag=cat+one">Cat <span>2.5K</span></a>
+            <a href="/series?tag=cat%20one">Duplicate</a>
+            <a href="/s/abcdefghij1234567890"><img src="data:x" data-src="/a.jpg"><h4>Story</h4><span>5</span></a>"#;
+        let bytes = run(428, html).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(
+            (r.int(), r.text(), r.text(), r.text(), r.long()),
+            (
+                Some(0),
+                Some("cat one"),
+                Some("Cat 2.5K"),
+                Some(""),
+                Some(2500)
+            )
+        );
+        assert_eq!(
+            (r.int(), r.text(), r.text(), r.text(), r.long()),
+            (
+                Some(1),
+                Some("/s/abcdefghij1234567890"),
+                Some("Story"),
+                Some("/a.jpg"),
+                Some(5)
+            )
+        );
+        r.finish().unwrap();
+        let bytes = run(
+            428,
+            br#"<a href="/t/%2Fbad">Bad</a><a href="/t/cat+dog"></a>"#,
+        )
+        .unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(
+            (r.int(), r.text(), r.text()),
+            (Some(2), Some("cat+dog"), Some("cat+dog"))
+        );
+    }
+
+    #[test]
+    fn raw_script_and_visible_text_have_different_entity_rules() {
+        let html = r#"<script type="application/json" src="">skip</script><script type="application/json"> ["&amp;"] </script><script type="application/json">later</script>"#;
+        assert_eq!(field(0, html), r#" ["&amp;"] "#);
+        assert!(frame(0, "<script>unrelated</script>").is_empty());
+        assert_eq!(
+            field(
+                1,
+                "<style>omit</style><p>A&nbsp;&amp; B</p><p>C<br>D<script>omit</script></p>"
+            ),
+            "A & B C D"
+        );
+        assert_eq!(field(1, ""), "");
+    }
+
+    #[test]
+    fn login_uses_first_token_and_first_error_in_document_order() {
+        let html = "<input name=_token value='a&amp;b'><input name=_token value=other><input name=remember_me_csrf_token value=x>";
+        assert_eq!(field(2, html), "a&b");
+        assert_eq!(field(4, html), "x");
+        assert_eq!(
+            field(2, "<input name=_token><input name=_token value=x>"),
+            ""
+        );
+        assert_eq!(field(4, ""), "");
+        assert_eq!(
+            field(
+                5,
+                "<p class=alert-error>Too <b>many</b> requests</p><p class=generic-error>later</p>"
+            ),
+            "Too many requests"
+        );
+        assert_eq!(field(5, "<p>ok</p>"), "");
+    }
+
+    const PROFILE: &str = "<a id=user-modal-trigger href='/user/42'>Me</a>";
+
+    #[test]
+    fn profile_requires_one_link_and_preserves_foreign_origin_for_host_check() {
+        assert_eq!(field(3, PROFILE), "https://hanime1.me/user/42");
+        assert_eq!(field(3, &PROFILE.repeat(2)), "");
+        assert_eq!(field(3, "<a id=user-modal-trigger>Me</a>"), "");
+        assert_eq!(
+            field(3, &format!("<base href='https://other.invalid/'>{PROFILE}")),
+            "https://other.invalid/user/42"
+        );
+    }
+
+    #[test]
+    fn favorites_require_opposite_states_matching_ids_and_unique_links() {
+        let add =
+            "<div id=add_fav_0 class='x hidden'><a data-video-id=7 data-fav-type=0></a></div>";
+        let delete = "<a id=delete_fav_0 data-video-id=7 data-fav-type=0></a>";
+        let html = format!("{add}{delete}");
+        let bytes = frame(6, &html);
+        let mut r = Reader(&bytes);
+        assert_eq!((r.text(), r.int()), (Some("7"), Some(1)));
+        r.finish().unwrap();
+        for bad in [
+            format!("{html}{delete}"),
+            html.replace("hidden", "shown"),
+            html.replacen("id=7", "id=8", 1),
+            html.replace("type=0", "type=1"),
+            html.replace("</div>", "<a data-video-id=7></a></div>"),
+        ] {
+            assert_eq!(frame(6, &bad), vec![0; 8]);
+        }
+    }
+
+    #[test]
+    fn watch_forms_are_independent_and_duplicate_tokens_are_invalid() {
+        let token = "<meta name=csrf-token content='a&amp;b'>";
+        let html = format!("{PROFILE}{token}<form id=video-save-form action=/save>
+            <input id=playlist-user-id value=42><input id=playlist-video-id value=7>
+            <input id=save class=playlist-checkbox checked></form>
+            <form action=/like><input name=like-foreign-id value=7><input name=like-user-id value=42>
+            <input name=like-status value=1><input name=unlike-status value=''>
+            <input name=likes-count value=4><input name=unlikes-count value=0></form>");
+        let bytes = frame(7, &html);
+        let mut r = Reader(&bytes);
+        assert_eq!(
+            (r.text(), r.text()),
+            (Some("https://hanime1.me/user/42"), Some("a&b"))
+        );
+        assert_eq!(
+            (r.int(), r.text(), r.text(), r.int()),
+            (Some(1), Some("42"), Some("7"), Some(1))
+        );
+        assert_eq!(r.int(), Some(1));
+        for s in ["7", "42", "1", "", "4", "0"] {
+            assert_eq!(r.text(), Some(s));
+        }
+        r.finish().unwrap();
+        let bad = html
+            .replace("checked", "disabled")
+            .replace("action=/like", "action=https://other.invalid/like");
+        let bytes = frame(7, &format!("{PROFILE}{token}{bad}"));
+        let mut r = Reader(&bytes);
+        assert_eq!(
+            (r.text(), r.text(), r.int(), r.int()),
+            (Some(""), Some(""), Some(0), Some(0))
+        );
+        r.finish().unwrap();
+    }
+
+    #[test]
+    fn snippets_reject_bad_frames() {
+        assert!(run(429, &[0; 7]).is_none());
+        assert!(run(429, &[0; 9]).is_none());
+        assert!(run(429, &[0, 0, 0, 8, 0, 0, 0, 0]).is_none());
+    }
+}

@@ -25,7 +25,6 @@ import java.net.URI
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.jsoup.Jsoup
 
 class HuaziSitePlugin(http: HttpClientAdapter) : SitePlugin by Huazi(http)
 
@@ -182,7 +181,10 @@ internal class Huazi(http: HttpClientAdapter) : AnimeSite(
             }
         }) { episodes(key) } ?: sources.flatMap { source -> episodes(key, source) }.distinctBy { it.link }
         val intro = data.safeString("vodContent").ifBlank { data.safeString("vodBlurb") }
-        return AnimeSeries(item, Jsoup.parse(intro).text(), episodes)
+        val description = checkNotNull(RustParsers.request(429, { int(1); text(intro) }) { text() }) {
+            "Rust op 429 unavailable"
+        }
+        return AnimeSeries(item, description, episodes)
     }
 
     private fun episodes(key: String, source: JsonObject): List<Episode> {

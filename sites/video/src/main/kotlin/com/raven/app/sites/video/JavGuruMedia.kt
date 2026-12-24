@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
@@ -19,7 +20,6 @@ import kotlin.io.encoding.Base64
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import org.jsoup.Jsoup
 
 internal enum class GuruMirror(
     val key: String,
@@ -158,8 +158,11 @@ private fun packedSource(html: String, field: Regex): String? =
 
 // VO stores a JSON array of encoded player settings alongside unrelated advertising scripts.
 private fun voeSource(code: String, html: String): String? {
-    val script = Jsoup.parse(html).selectFirst("script[type=application/json]:not([src])") ?: return null
-    val settings = Json.parseToJsonElement(script.data()) as? JsonArray ?: return null
+    val script = RustParsers.request(429, { int(0); text(html) }) {
+        if (hasRemaining()) text() else ""
+    }
+    if (script.isNullOrEmpty()) return null
+    val settings = Json.parseToJsonElement(script) as? JsonArray ?: return null
     val encoded = settings.firstOrNull().safePrimitiveContent() ?: return null
     val base64 = buildString {
         encoded.forEach { c ->

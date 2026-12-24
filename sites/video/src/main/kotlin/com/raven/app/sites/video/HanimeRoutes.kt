@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
@@ -8,7 +9,6 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.SiteSessionStore
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
 internal object HanimeRoutes {
@@ -174,10 +174,13 @@ private fun sortToHanime(sort: FeedSort): String = when (sort) {
  * Hanime1 renders its signed-in header with an `/user/<uid>` link; that numeric id is what
  * the native `/user/<uid>/likes|saves|SL` sections need. Returns null on anonymous pages.
  */
-internal fun extractUserId(html: String): String? = extractUserId(Jsoup.parse(html, HanimeSitePlugin.BASE_URL))
+internal fun extractUserId(html: String): String? =
+    RustParsers.request(429, { int(3); text(html) }) { text() }?.let(::userIdFromHref)
 
-internal fun extractUserId(doc: Document): String? {
-    val href = doc.select("a#user-modal-trigger[href]").singleOrNull()?.absUrl("href") ?: return null
+internal fun extractUserId(doc: Document): String? =
+    doc.select("a#user-modal-trigger[href]").singleOrNull()?.absUrl("href")?.let(::userIdFromHref)
+
+internal fun userIdFromHref(href: String): String? {
     val uri = UrlSanitizer.parseUriOrNull(href) ?: return null
     if (!UrlSanitizer.isHttpsUrl(href) || !HanimeSitePlugin.DESCRIPTOR.matchesHost(uri.host.orEmpty())) return null
     return USER_ID_REGEX.matchEntire(uri.rawPath.trimEnd('/'))?.groupValues?.get(1)

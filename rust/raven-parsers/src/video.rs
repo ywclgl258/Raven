@@ -17,6 +17,7 @@ macro_rules! pattern {
 
 mod api;
 mod catalog;
+mod extra;
 mod http;
 mod javguru;
 mod listings;
@@ -105,6 +106,9 @@ pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
         424 => http::response(Reader(input)),
         425 => http::origins(Reader(input)),
         426 => javguru::redirect(Reader(input)),
+        427 => extra::r34v(std::str::from_utf8(input).ok()?),
+        428 => extra::rouvideo(std::str::from_utf8(input).ok()?),
+        429 => extra::snippet(Reader(input)),
         188 | 189 => api::iwara_detail(Reader(input), kind == 189),
         190 | 191 => listings::albums::cospie(std::str::from_utf8(input).ok()?, kind == 191),
         192 | 193 => listings::albums::leak(Reader(input), kind == 193),
