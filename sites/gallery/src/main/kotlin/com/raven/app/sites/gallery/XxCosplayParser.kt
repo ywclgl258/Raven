@@ -235,33 +235,24 @@ internal object XxCosplayParser {
     fun directory(page: XxArchivePage, section: String): List<DirectoryEntry> {
         val operation = if (section == XxCosplayRoutes.ARTISTS) 220 else 221
         return RustParsers.parseText(operation, page.body) {
-            buildList {
+            var base = page.location
+            buildList<DirectoryEntry> {
                 while (hasRemaining()) {
-                    val href = page.resolve(text())
+                    val raw = text()
+                    if (raw.isEmpty()) {
+                        base = page.resolve(text()).ifBlank { page.location }
+                        continue
+                    }
+                    val href = GalleryUrlUtils.resolveAbsoluteUrl(raw, base).orEmpty()
                     val label = text()
-                    val cover = mediaUrl(text(), page.location, video = false).orEmpty()
+                    val cover = imageSources(base).firstOrNull { !GalleryUrlUtils.isLikelyAdOrIconUrl(it) }
+                        ?.takeIf { isMediaUrl(it, video = false) }.orEmpty()
                     val count = int().takeIf { it >= 0 }
                     val entry = collectionEntry(href, section, label) ?: continue
                     add(entry.copy(coverUrl = cover, itemCount = count))
                 }
             }.distinctBy { it.id }
-        } ?: directory(page.document(), section)
-    }
-
-    fun directory(document: Document, section: String): List<DirectoryEntry> {
-        val selector = if (section == XxCosplayRoutes.ARTISTS) {
-            "main article a.break-inside-avoid[href]"
-        } else {
-            "main article .grid a[href]"
-        }
-        return document.select(selector).mapNotNull { link ->
-            val title = link.selectFirst("p")?.text().orEmpty()
-            val entry = collectionEntry(link.absUrl("href"), section, title) ?: return@mapNotNull null
-            entry.copy(
-                coverUrl = coverUrl(link.selectFirst("img")).orEmpty(),
-                itemCount = count(link.selectFirst("span, p + p")?.text()),
-            )
-        }.distinctBy { it.id }
+        }.orEmpty()
     }
 
     private fun videoItems(

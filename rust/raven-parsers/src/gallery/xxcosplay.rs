@@ -131,14 +131,16 @@ fn detail(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
 
 pub(super) fn parse(kind: i32, source: &str) -> Option<Vec<u8>> {
     let doc = document(source)?;
-    if doc
-        .select(&Selector::parse("base[href]").ok()?)
-        .next()
-        .is_some()
-    {
-        return None;
-    }
     let mut out = Vec::new();
+    let directory = matches!(kind, 220 | 221);
+    if let Some(base) = doc.select(&Selector::parse("base[href]").ok()?).next() {
+        if !directory {
+            return None;
+        }
+        // Empty href prefixes the optional document base. Real rows require a link.
+        put_text(&mut out, "");
+        put_text(&mut out, base.attr("href")?);
+    }
     let (row, title) = match kind {
         219 => ("main a.break-inside-avoid[href]", "h3"),
         220 => ("main article a.break-inside-avoid[href]", "p"),
@@ -177,12 +179,16 @@ pub(super) fn parse(kind: i32, source: &str) -> Option<Vec<u8>> {
         if label.is_empty() {
             continue;
         }
-        let (url, w, h) = cover(card, &img)?;
+        let href = card.attr("href")?;
+        if directory && href.trim().is_empty() {
+            continue;
+        }
         found = true;
-        put_text(&mut out, card.attr("href")?);
+        put_text(&mut out, href);
         put_text(&mut out, &label);
-        put_text(&mut out, url);
-        if matches!(kind, 219 | 224) {
+        if !directory {
+            let (url, w, h) = cover(card, &img)?;
+            put_text(&mut out, url);
             let photo_label = card
                 .select(&images)
                 .next()
@@ -208,6 +214,7 @@ pub(super) fn parse(kind: i32, source: &str) -> Option<Vec<u8>> {
                 put_int(&mut out, n);
             }
         } else {
+            image_groups(card.select(&img).next(), &mut out)?;
             let items = match card.select(&albums).next() {
                 Some(node) => count(Some(&inline(node)?)),
                 None => None,
@@ -311,6 +318,27 @@ mod tests {
             parse(219, &html.replace("Title", "<b>Title</b>")),
             Some(bytes)
         );
+    }
+
+    #[test]
+    fn directories_keep_base_lazy_priority_and_ranked_srcsets() {
+        let source = r#"<base href="/artists/"><main><article><div class="grid">
+            <a class="break-inside-avoid" href="luna"><p>Luna</p>
+            <img data-lazy-src="lazy.jpg" data-srcset="small.jpg 240w, large.jpg 2x" src="thumb.jpg">
+            <span>12 albums</span></a></div></article></main>"#;
+        for kind in [220, 221] {
+            let bytes = parse(kind, source).unwrap();
+            let mut r = Reader(&bytes);
+            for s in ["", "/artists/", "luna", "Luna"] {
+                assert_eq!(r.text(), Some(s));
+            }
+            assert_eq!(r.int(), Some(3));
+            assert_eq!(r.strings(), Some(vec!["lazy.jpg"]));
+            assert_eq!(r.strings(), Some(vec!["large.jpg", "small.jpg"]));
+            assert_eq!(r.strings(), Some(vec!["thumb.jpg"]));
+            assert_eq!(r.int(), Some(12));
+            assert_eq!(r.finish(), Some(()));
+        }
     }
 
     #[test]

@@ -73,7 +73,7 @@ fn cards(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
     Some(())
 }
 
-fn detail(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
+fn detail(doc: &Html, source: &str, out: &mut Vec<u8>) -> Option<()> {
     let root = doc.root_element();
     put_text(out, &first_text(root, "h1")?);
     for key in ["og:title", "og:image"] {
@@ -92,17 +92,14 @@ fn detail(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
     refs(root, r#"a.post-hero-tag[href*="?tag="]"#, out)?;
     refs(root, "span.chip:not(.chip-dark)", out)?;
     refs(root, "a.post-hero-tag[href^=/character/]", out)?;
-    // Scripts have precedence over strings elsewhere in the document. If a
-    // script is nonstandard, let the JS-aware compatibility reader handle it.
     let scripts = doc
         .select(&selector("script")?)
         .map(|node| node.text().collect::<String>())
         .collect::<Vec<_>>()
         .join("\n");
-    let images = images::coswives(&scripts)?;
-    if images.is_empty() {
-        return None;
-    }
+    let images = images::coswives(&scripts)
+        .filter(|frame| !frame.is_empty())
+        .or_else(|| images::coswives(source).filter(|frame| !frame.is_empty()))?;
     out.extend(images);
     put_text(out, "");
     Some(())
@@ -122,17 +119,65 @@ pub(super) fn parse(kind: i32, source: &str) -> Option<Vec<u8>> {
         }
         put_int(&mut out, total);
     } else {
-        detail(&doc, &mut out)?;
+        detail(&doc, source, &mut out)?;
     }
     let start = out.len();
     cards(&doc, &mut out)?;
-    (kind == 226 || out.len() > start).then_some(out)
+    if kind == 225 && out.len() == start {
+        let empty = doc
+            .select(&selector("h1, h2, p, .no-results, .empty-state")?)
+            .any(|node| {
+                inline(node).is_some_and(|label| {
+                    matches!(
+                        label.trim_end_matches('.').to_ascii_lowercase().as_str(),
+                        "no results" | "no results found" | "no posts found"
+                    )
+                })
+            });
+        if !empty {
+            return None;
+        }
+    }
+    Some(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::wire::Reader;
+
+    #[test]
+    fn only_explicit_empty_searches_produce_an_empty_listing() {
+        assert_eq!(
+            parse(225, "<h1>No results</h1>"),
+            Some(1_i32.to_be_bytes().to_vec())
+        );
+        assert!(parse(225, "<html><body><h1>No cards</h1></body></html>").is_none());
+        assert!(parse(226, "<html><body><h1>No images</h1></body></html>").is_none());
+        assert!(parse(226, "<script>imagesArray=[]</script>").is_none());
+    }
+
+    #[test]
+    fn detail_prefers_script_images_then_uses_document_arrays() {
+        let doc = r#"<div>imagesArray=["doc\x2ejpg"]</div>"#;
+        for (script, expected) in [
+            (r#"imagesArray=[\"js\\x2ejpg\"]"#, "js.jpg"),
+            ("imagesArray=[]", "doc.jpg"),
+            ("unrelated()", "doc.jpg"),
+        ] {
+            let data = parse(226, &format!("{doc}<script>{script}</script>")).unwrap();
+            let mut r = Reader(&data);
+            for _ in 0..3 {
+                assert_eq!(r.text(), Some(""));
+            }
+            for _ in 0..4 {
+                assert_eq!(r.int(), Some(0));
+            }
+            assert_eq!(r.text(), Some(expected));
+            assert_eq!(r.text(), Some(""));
+            assert_eq!(r.finish(), Some(()));
+        }
+    }
 
     #[test]
     fn listing_scope_and_author_and_characters() {

@@ -5,12 +5,11 @@ import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
-import com.raven.app.core.sitespi.JsExtractor
 import com.raven.app.core.sitespi.pageUriOrNull
 import org.jsoup.nodes.Document
-import org.jsoup.nodes.Element
 
 internal data class CoswivesDetailData(
     val title: String,
@@ -28,7 +27,6 @@ internal object CoswivesParsers {
     const val BASE_URL = "https://$HOST"
 
     private val POST_PATH = Regex("^/post/([^/]+)/?$")
-    private val IMAGE_STRING = Regex("\"([^\"]+)\"")
     private val NON_ALNUM = Regex("[^a-z0-9]+")
     private const val PAGER_BUTTON_SELECTOR =
         "nav button, .pager button, [class*=pager] button, [class*=pagination] button, [class*=Pagination] button"
@@ -59,15 +57,17 @@ internal object CoswivesParsers {
         }
     }.distinctBy { it.id }
 
-    fun listing(page: GalleryHttpPage, descriptor: SiteDescriptor): Pair<List<MediaItem>, Int?> =
-        RustParsers.parseText(225, page.html) {
+    fun listing(page: GalleryHttpPage, descriptor: SiteDescriptor): Pair<List<MediaItem>, Int?> {
+        val listing = RustParsers.parseText(225, page.html) {
             val total = int().takeIf { it > 1 }
-            val items = cards(descriptor)
-            if (items.isEmpty()) null else items to total
-        } ?: page.document().let { parseCards(it, descriptor) to totalPages(it) }
+            cards(descriptor) to total
+        }
+        if (listing == null) throw SiteException.ParseError("CosWives 列表结构不可识别", descriptor.id)
+        return listing
+    }
 
-    fun post(page: GalleryHttpPage, descriptor: SiteDescriptor): Pair<CoswivesDetailData, List<MediaItem>> =
-        RustParsers.parseText(226, page.html) {
+    fun post(page: GalleryHttpPage, descriptor: SiteDescriptor): Pair<CoswivesDetailData, List<MediaItem>> {
+        val post = RustParsers.parseText(226, page.html) {
             val heading = GalleryUrlUtils.cleanHtmlText(text())
             val alternate = GalleryUrlUtils.cleanHtmlText(text())
             val title = heading.ifBlank { alternate }.ifBlank { "CosWives" }
@@ -77,18 +77,21 @@ internal object CoswivesParsers {
             val tags = links().mapNotNull { (href, label) -> tag(href, label, descriptor) }.distinctBy { it.slug.lowercase() }
             val categories = links().mapNotNull { (_, label) -> category(label) }.distinctBy { it.slug.lowercase() }
             val characters = characterLinks(descriptor)
-            val images = buildList {
+            val images = buildList<String> {
                 while (true) {
                     val image = text()
                     if (image.isEmpty()) break
                     if (isCdnImage(image)) add(image)
                 }
-            }
+            }.ifEmpty { extractImagesFromSource(page.html) }
             val related = cards(descriptor)
-            if (images.isEmpty()) null else CoswivesDetailData(
-                title, images, cover ?: images.first(), authors, tags, categories, characters,
+            CoswivesDetailData(
+                title, images, cover ?: images.firstOrNull().orEmpty(), authors, tags, categories, characters,
             ) to related
-        } ?: page.document().let { parseDetail(it, descriptor) to parseCards(it, descriptor) }
+        }
+        if (post == null) throw SiteException.ParseError("CosWives 未找到可浏览的图片内容", descriptor.id)
+        return post
+    }
 
     fun postId(rawUrl: String, descriptor: SiteDescriptor): String? {
         val absolute = GalleryUrlUtils.resolveAbsoluteUrl(rawUrl, descriptor.baseUrl) ?: return null
@@ -96,26 +99,6 @@ internal object CoswivesParsers {
         val id = POST_PATH.matchEntire(uri.rawPath.orEmpty())?.groupValues?.get(1) ?: return null
         return id.takeIf { gallerySlug(HtmlUrlCleaner.decodePathSegment(it)) != null }
     }
-
-    fun parseCards(doc: Document, descriptor: SiteDescriptor): List<MediaItem> =
-        doc.select("article.post-card").mapNotNull { card ->
-            val link = card.selectFirst("a.card-title[href]")
-                ?: card.selectFirst("a[href^=/post/]")
-                ?: return@mapNotNull null
-            val id = postId(link.attr("href"), descriptor) ?: return@mapNotNull null
-            val img = card.selectFirst("a.card-thumb-link img") ?: card.selectFirst("img")
-            val title = GalleryUrlUtils.cleanHtmlText(link.text())
-                .ifBlank { GalleryUrlUtils.cleanHtmlText(img?.attr("alt").orEmpty()) }
-            if (title.isBlank()) return@mapNotNull null
-            val cover = img?.let { GalleryUrlUtils.extractImgElementUrl(it, descriptor.baseUrl) }
-                ?.takeIf(::isCdnImage).orEmpty()
-            val author = card.selectFirst("a.post-card-cosplayer[href^=/cosplayer/]")?.let { anchor ->
-                val name = GalleryUrlUtils.cleanHtmlText(anchor.attr("title").ifBlank { anchor.text() })
-                author(anchor.attr("href"), name, descriptor, requireId = true)
-            }
-            val category = GalleryUrlUtils.cleanHtmlText(card.selectFirst("span.card-tag")?.text().orEmpty())
-            albumItem(descriptor, id, title, cover, author, category, characters(card, descriptor))
-        }.distinctBy { it.id }
 
     private fun albumItem(
         descriptor: SiteDescriptor, id: String, title: String, cover: String, author: AuthorRef?,
@@ -167,28 +150,6 @@ internal object CoswivesParsers {
             .filter { it > 1 }
             .maxOrNull()
 
-    fun parseDetail(doc: Document, descriptor: SiteDescriptor): CoswivesDetailData {
-        val title = GalleryUrlUtils.cleanHtmlText(doc.selectFirst("h1")?.text().orEmpty())
-            .ifBlank { GalleryUrlUtils.cleanHtmlText(ogContent(doc, "og:title")) }
-            .ifBlank { "CosWives" }
-        val images = extractImages(doc)
-        val cover = ogContent(doc, "og:image").takeIf(::isCdnImage) ?: images.firstOrNull().orEmpty()
-        val authors = doc.select("a.post-hero-tag[href^=/cosplayer/], .post-hero-tag:not([href]), .post-hero-tag[href='']").mapNotNull { anchor ->
-            val name = GalleryUrlUtils.cleanHtmlText(anchor.text())
-            author(anchor.attr("href"), name, descriptor, requireId = false)
-        }.distinctBy { it.id.ifBlank { it.name } }
-        val tags = doc.select("a.post-hero-tag[href*=\"?tag=\"]").mapNotNull { anchor ->
-            val label = GalleryUrlUtils.cleanHtmlText(anchor.text())
-            tag(anchor.attr("href"), label, descriptor)
-        }.distinctBy { it.slug.lowercase() }
-        val categories = doc.select("span.chip:not(.chip-dark)").mapNotNull { chip ->
-            val label = GalleryUrlUtils.cleanHtmlText(chip.text())
-            category(label)
-        }.distinctBy { it.slug.lowercase() }
-        val characters = characters(doc, descriptor, "a.post-hero-tag")
-        return CoswivesDetailData(title, images, cover, authors, tags, categories, characters)
-    }
-
     fun extractImages(doc: Document): List<String> {
         val scriptText = doc.select("script").joinToString("\n") { it.data() }
         if (scriptText.isNotEmpty()) {
@@ -198,41 +159,15 @@ internal object CoswivesParsers {
         return extractImagesFromSource(doc.outerHtml())
     }
 
-    private fun extractImagesFromSource(html: String): List<String> {
+    private fun extractImagesFromSource(html: String): List<String> =
         RustParsers.parseText(209, html) {
-            buildList {
+            buildList<String> {
                 while (hasRemaining()) {
                     val image = text()
                     if (isCdnImage(image)) add(image)
                 }
             }
-        }?.let { return it }
-        val rsc = JsExtractor.extractNextRscFlightChunks(html)
-        val body = rsc.takeIf { it.isNotEmpty() }?.let(::imagesArrayBody) ?: rawImagesArrayBody(html)
-        if (body.isNullOrBlank()) return emptyList()
-        return IMAGE_STRING.findAll(body)
-            .map { JsExtractor.unescapeJsString(it.groupValues[1]) }
-            .filter(::isCdnImage)
-            .distinct()
-            .toList()
-    }
-
-    private fun imagesArrayBody(source: String): String? {
-        val key = source.indexOf("\"imagesArray\"")
-        if (key < 0) return null
-        val open = source.indexOf('[', key + "\"imagesArray\"".length)
-        if (open < 0) return null
-        return JsExtractor.extractBalanced(source, open, '[', ']')
-    }
-
-    private fun rawImagesArrayBody(html: String): String? {
-        val marker = html.indexOf("imagesArray")
-        if (marker < 0) return null
-        val open = html.indexOf('[', marker + "imagesArray".length)
-        if (open < 0) return null
-        val balanced = JsExtractor.extractBalanced(html, open, '[', ']') ?: return null
-        return JsExtractor.unescapeJsString(balanced)
-    }
+        }.orEmpty()
 
     private fun isCdnImage(url: String): Boolean {
         val uri = GalleryUrlUtils.parseUri(url) ?: return false
@@ -241,14 +176,6 @@ internal object CoswivesParsers {
             uri.rawUserInfo.isNullOrEmpty() &&
             uri.rawPath.orEmpty().startsWith("/collections/")
     }
-
-    private fun ogContent(doc: Document, property: String): String =
-        doc.selectFirst("meta[property=$property]")?.attr("content").orEmpty().trim()
-
-    private fun characters(element: Element, descriptor: SiteDescriptor, selector: String = "a"): List<TagRef> =
-        element.select("$selector[href^=/character/]").mapNotNull { link ->
-            character(link.absUrl("href"), GalleryUrlUtils.cleanHtmlText(link.text()), descriptor)
-        }.distinctBy { it.slug }
 
     private fun profileId(descriptor: SiteDescriptor, url: String, path: String): String? {
         val uri = descriptor.pageUriOrNull(url) ?: return null

@@ -51,20 +51,71 @@ pub(super) fn srcset(source: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-// Only decode the JSON-compatible flight strings. For other JS escapes the JVM
-// fallback implements the same non-JSON handling as the existing site DSL.
-fn flight(mut source: &str) -> Option<String> {
+// Match JsExtractor's JS escapes, including UTF-16 surrogate pairs. Invalid
+// hex escapes retain their backslash, unknown escapes drop it.
+fn unescape(raw: &str) -> String {
+    if !raw.contains('\\') {
+        return raw.to_owned();
+    }
+    let mut out = Vec::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(mut c) = chars.next() {
+        if c == '\\' {
+            c = match chars.next() {
+                Some(kind @ ('x' | 'u')) => {
+                    let len = if kind == 'x' { 2 } else { 4 };
+                    let mut tail = chars.as_str();
+                    if let Some(hex) = tail
+                        .get(..len)
+                        .filter(|s| s.bytes().all(|b| b.is_ascii_hexdigit()))
+                    {
+                        if let Ok(unit) = u16::from_str_radix(hex, 16) {
+                            out.push(unit);
+                            tail = &tail[len..];
+                            chars = tail.chars();
+                            continue;
+                        }
+                    }
+                    out.push(b'\\' as u16);
+                    kind
+                }
+                Some('n') => '\n',
+                Some('r') => '\r',
+                Some('t') => '\t',
+                Some('b') => '\x08',
+                Some('f') => '\x0c',
+                Some(other) => other,
+                None => '\\',
+            };
+        }
+        out.extend_from_slice(c.encode_utf16(&mut [0; 2]));
+    }
+    String::from_utf16_lossy(&out)
+}
+
+fn flight(mut source: &str) -> String {
     let mut parts = String::new();
     while let Some((_, tail)) = source.split_once("self.__next_f.push([1,") {
         source = tail.trim_start();
-        if !source.starts_with('"') {
+        let Some(body) = source.strip_prefix('"') else {
             continue;
+        };
+        let mut bytes = body.bytes().enumerate();
+        while let Some((i, b)) = bytes.next() {
+            match b {
+                b'\\' => {
+                    bytes.next();
+                }
+                b'"' => {
+                    parts.push_str(&unescape(&body[..i]));
+                    break;
+                }
+                _ => {}
+            }
         }
-        let mut chunk = serde_json::Deserializer::from_str(source).into_iter::<String>();
-        parts.push_str(&chunk.next()?.ok()?);
-        source = &source[chunk.byte_offset()..];
+        source = &body[body.len() - bytes.len()..];
     }
-    Some(parts)
+    parts
 }
 
 fn array<'a>(mut source: &'a str, key: &str) -> Option<&'a str> {
@@ -96,7 +147,7 @@ pub(super) fn epic_uuids(source: &str) -> Option<Vec<u8>> {
         ))
         .unwrap()
     });
-    let decoded = flight(source)?;
+    let decoded = flight(source);
     let images = array(&decoded, "\"images\"")
         .or_else(|| array(source, "\\\"images\\\""))
         .or_else(|| array(source, "\"images\""));
@@ -110,35 +161,40 @@ pub(super) fn epic_uuids(source: &str) -> Option<Vec<u8>> {
             seen.insert(id);
         }
     }
+    // A stray closing delimiter without an image payload is malformed Flight.
+    if images.is_none() && out.is_empty() && decoded.trim_start().starts_with(']') {
+        return None;
+    }
     Some(out)
 }
 
 pub(super) fn coswives(source: &str) -> Option<Vec<u8>> {
-    let decoded = flight(source)?;
-    let (tail, raw) = match decoded.split_once("\"imagesArray\"") {
-        Some((_, array)) => (array, false),
-        None => (source.split_once("imagesArray")?.1, true),
+    use crate::dom::balanced;
+    static IMAGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""((?:\\.|[^"\\])*)""#).unwrap());
+    let decoded = flight(source);
+    let raw;
+    let body = if let Some(array) = decoded
+        .split_once("\"imagesArray\"")
+        .and_then(|(_, tail)| balanced(tail, b'[', b']'))
+    {
+        array
+    } else {
+        let tail = source.split_once("imagesArray")?.1;
+        let tail = &tail[tail.find('[')?..];
+        // Raw HTML can contain escaped delimiters as well as escaped URL data.
+        raw = unescape(balanced(tail, b'[', b']').unwrap_or(tail));
+        balanced(&raw, b'[', b']')?
     };
-    let body = &tail[tail.find('[')?..];
-    // Non-JSON strings and raw arrays with an additional JS escaping layer
-    // require the full JS decoder in the compatibility path.
-    let mut parser = serde_json::Deserializer::from_str(body).into_iter::<Vec<String>>();
-    let images = parser.next()?.ok()?;
-    if raw && body[..parser.byte_offset()].contains('\\') {
-        return None;
-    }
     let mut seen = HashSet::new();
     let mut out = Vec::new();
-    for image in images {
-        if image.contains(['"', '\\']) || image.is_empty() {
-            return None;
-        }
-        if !seen.contains(&image) {
+    for capture in IMAGE.captures_iter(body) {
+        let image = unescape(&capture[1]);
+        if !image.is_empty() && !seen.contains(&image) {
             put_text(&mut out, &image);
             seen.insert(image);
         }
     }
-    Some(out)
+    (!out.is_empty() || body[1..body.len() - 1].trim().is_empty()).then_some(out)
 }
 
 pub(super) fn page_table(mut r: Reader<'_>) -> Option<Vec<u8>> {
@@ -285,6 +341,35 @@ mod tests {
         assert_eq!([r.int(), r.int(), r.int()], [Some(2), Some(-1), Some(-1)]);
         body.pop();
         assert!(run(218, &body).is_none());
+    }
+
+    #[test]
+    fn js_escapes_include_hex_unknown_controls_and_surrogates() {
+        assert_eq!(
+            super::unescape(r#"\\\"\'\/\n\r\t\b\f\z\x41\uD83D\uDE00"#),
+            "\\\"'/\n\r\t\x08\x0czA😀"
+        );
+        assert_eq!(super::unescape(r"\xZZ\u12"), r"\xZZ\u12");
+    }
+
+    #[test]
+    fn epic_reads_js_escaped_chunks_without_promoting_unrelated_ids() {
+        let id = "abcdabcd-1111-2222-3333-abcdabcdabcd";
+        let raw = r#"self.__next_f.push([1,"\'\x22ima"])self.__next_f.push([1,"ges\x22:\x5b\"\x61bcdabcd-1111-2222-3333-abcdabcdabcd\"\x5d"])"#;
+        assert_eq!(result(208, raw), [id]);
+        assert!(result(208, &format!(r#"self.__next_f.push([1,"\x41{id}"])"#)).is_empty());
+    }
+
+    #[test]
+    fn coswives_decodes_raw_and_flight_layers_before_deduplication() {
+        for source in [
+            r#"imagesArray=[\"a\\x2fb]\",\"a/b]\", \"c\"]"#,
+            r#"imagesArray=["a\/b]","a/b]", "c",]"#,
+            r#"self.__next_f.push([1,"\x22imagesArray\x22:[\"a\\u002fb]\",\"a/b]\",\"c\"]"])"#,
+        ] {
+            assert_eq!(result(209, source), ["a/b]", "c"]);
+        }
+        assert!(run(209, br#"imagesArray=["incomplete""#).is_none());
     }
 
     #[test]

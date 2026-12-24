@@ -159,8 +159,8 @@ private object BuonDuaRoutes : AlbumRoutes(
             buildList<Int> {
                 while (hasRemaining()) add(int().also { require(it in 1..ARTICLE_SIZE) })
             }
-        } ?: return null
-        if (sizes.isEmpty()) return null
+        }
+        if (sizes.isNullOrEmpty()) return null
         val second = appendPageQuery(canonical, 2)
         if (doc.links.none { it.substringBefore('#') == second }) return null
         return PhotoPageAddress.buildPages(sizes, { appendPageQuery(canonical, it) }, mapOf(1 to first))
