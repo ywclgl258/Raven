@@ -224,6 +224,12 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
   - P5 `:sites:video` 消除 `Cospie` / `LeakGallery` / `Rouvideo` 全部 13 处 `.document` 调用（`video/listings/albums.rs` + `video/extra.rs` + 6 个 Kotlin 文件）：升级 ops `190/191/192/193` 与 op `429` mode 9，原生覆盖年龄确认、空列表、详情与异常元数据，`:sites:video` 仅余 3 个文件触及 `.document`。
   - P5 `:sites:gallery` 消除 `Coswives` / `FourKup` / `PixiBB` / `PagedAlbumSite` / `DirectGalleryHttp` 全部 7 处 `.document()` 调用（`gallery/{coswives,article,paged,wordpress}.rs` + 6 个 Kotlin 文件）：升级 ops `209/223/234/235/260` 并删除无调用方的 `fetchGalleryDocument`，`:sites:gallery` 仅余 WordPress 引擎侧 4 组文件触及 `.document()`。
   - 实测：Rust 单测再创新高，**`--locked` 首次破 500 达 `508/508`**、**`--all-features` `538 + 6`**，`cargo fmt --check` 与 `cargo clippy --locked --all-targets --all-features -- -D warnings` 全零警告；边界扫描降至 **`175`**（`-6`，非 Room 项仅余 **44** 条；`java_network` **`24 -> 21`**、`kotlin_fallback` **`12 -> 9`**）；`check-site-coverage.ps1 -Fixtures -Strict` 通过（`Site operations=247 returned=5568 targetReturned=606`、`allMissing` **`182 -> 181`**、`Fixtures covered=19/19`）；全 21 模块 JVM 单测（3,679 项）、`:detekt`、15 模块 `nativeRegression`、`--configuration-cache` 复用、红线与 `audit-stats.ps1 -Verify` 全通过；零参数 `arm64-v8a` Debug APK 确认仅含 `lib/arm64-v8a/libraven_parsers.so`，平板 `25079RPDCC` 6 组核心 `androidTest` **19/19 全通过**（`18.276s`）。
+- 第二十批 P5/P9 四路并发实现**活跃 39 站 0 `Jsoup.parse`** 与 **5 组站点模块 0 `kotlin_fallback`**（仅本地 `main`，未推送）
+  - 16 MiB 大包白名单扩展（`rust/raven-parsers/src/lib.rs` + `RustParsers.kt`）：为 ops `31 / 33 / 36` 开放 `largeRequest`（16 MiB 上限）。
+  - P5 `:sites:video` 清零 `Jsoup.parse`（`video/{listings,extra}.rs` + `video/listings/public_page.rs` + `JavMenu` / `MxFuns` / `VideoArchiveSites` / `VideoHtmlDocument.kt` + 新增测试辅助 `VideoHtmlPageTestSupport.kt`）：补齐 JavMenu/MX/JavGuru/Xasiat 空搜索、验证拦截、详情及播放源解析（新增 7 项 Rust 单测），删除生产 `VideoHtmlPage.document` 与 `fetchVideoDocument`，`:sites:video` 达成 **0 `kotlin_preparse`**。
+  - P5 `:sites:gallery` 清零全部活跃站 `Jsoup.parse`（`gallery/{paged,article,listing,wordpress,directory}.rs` + `AlbumDocument` / `CosplayteleVideoApi` / `FoamGirlSitePlugin` / `WordPressPhotoEngine{Api,Detail,Feed,Page}.kt` + 新增测试辅助 `GalleryHttpPageTestSupport.kt`）：补齐 AlbumDocument、Cosplaytele、FoamGirl、GalleryEpic（含无 `<script>` 原始 HTML UUID 扫描）与分页空帧（新增 9 项 Rust 单测），删除生产 `GalleryHttpPage.document()` 与 `fetchDocument()`，**全仓 39 个活跃站点达成 0 `Jsoup.parse`**（`kotlin_preparse` 仅余退役 `Coserslove` 4 处与测试直调 `Linovelib.kotlinCatalog` 1 处）。
+  - P9 `:sites:audio` `Asmr100` 清零 `kotlin_fallback`（`asmr100{.rs,/catalog.rs,/works.rs}` + `Asmr100{NativeWorks,Sources,TrackParser}.kt`）：ops `31 / 33 / 36` 升 16 MiB `largeRequest` 并新增 3 项超 2 MiB Rust 回归测试，移除全部回退，**5 组站点模块 `kotlin_fallback` 全部清零**（全仓仅余 6 处容量/编码守卫，较 160 累计消除 **96.3%**）。
+  - 实测：Rust 单测增至 **`527`（`--locked`） / `557 + 6`（`--all-features`）**，`cargo fmt --check` 与 `cargo clippy --locked --all-targets --all-features -- -D warnings` 全零警告；边界扫描降至 **`170`**（`-5`，非 Room 仅余 **39** 条；`kotlin_preparse` **`7 -> 5`**、`kotlin_fallback` **`9 -> 6`**）；`check-site-coverage.ps1 -Fixtures -Strict` 通过（`Site operations=247 returned=5612 targetReturned=606`、`allMissing` **`181 -> 174`**、`Fixtures covered=19/19`）；同步 `README.md` / `docs/ONBOARDING.md` JVM 测试文件数（`687 -> 689`），全 21 模块 JVM 单测（3,679 项）、`:detekt`、15 模块 `nativeRegression`、`--configuration-cache` 复用、红线与 `audit-stats.ps1 -Verify` 全通过；零参数 `arm64-v8a` Debug APK 确认仅含 `lib/arm64-v8a/libraven_parsers.so`，平板 `25079RPDCC` 6 组核心 `androidTest` **19/19 全通过**（`26.5s`）。
 
 ---
 
@@ -244,7 +250,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 adb devices
 ```
 
-当前基线数字（用来对照你跑出来的结果）：Rust `--locked` **508** 项单测、`--all-features` **538** 项单测 + 6 项集成通过；JVM `@Test` **3,679** 处（687 个文件）、`androidTest` `@Test` **199** 处（73 个文件）；21 个模块、35 张 Room 表、39 个活跃站点、22 个领域仓储、版本 1.1.15 / versionCode 56。
+当前基线数字（用来对照你跑出来的结果）：Rust `--locked` **527** 项单测、`--all-features` **557** 项单测 + 6 项集成通过；JVM `@Test` **3,679** 处（689 个文件）、`androidTest` `@Test` **199** 处（73 个文件）；21 个模块、35 张 Room 表、39 个活跃站点、22 个领域仓储、版本 1.1.15 / versionCode 56。
 
 原生回归（需要先构建宿主原生库）：
 
