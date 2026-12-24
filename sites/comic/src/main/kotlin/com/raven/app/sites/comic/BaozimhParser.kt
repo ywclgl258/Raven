@@ -301,16 +301,21 @@ internal class BaozimhParser(
             val name = HtmlUrlCleaner.cleanText(anchor?.text() ?: el.text()).ifBlank { slot }
             parsed.putIfAbsent(slot, ChapterEntry(slot = slot, name = name))
         }
-        RustParsers.request(305, { strings(parsed.keys) }) {
-            val chapters = parsed.values.toList()
-            indices(chapters.size).also { require(it.size == chapters.size) }.map(chapters::get)
-        }?.let { return it }
-        return parsed.values.sortedWith(
-            compareBy<ChapterEntry>(
-                { it.slot.substringBefore('_').toIntOrNull() ?: Int.MAX_VALUE },
-                { it.slot.substringAfter('_', "").toIntOrNull() ?: Int.MAX_VALUE },
-            ),
-        )
+        // Op 305 accepts ASCII slots only. Kotlin also orders decimal digits in other scripts.
+        if (parsed.keys.any { slot -> slot.any { it.code > 127 } }) {
+            return parsed.values.sortedWith(
+                compareBy<ChapterEntry>(
+                    { it.slot.substringBefore('_').toIntOrNull() ?: Int.MAX_VALUE },
+                    { it.slot.substringAfter('_', "").toIntOrNull() ?: Int.MAX_VALUE },
+                ),
+            )
+        }
+        return checkNotNull(
+            RustParsers.request(305, { strings(parsed.keys) }) {
+                val chapters = parsed.values.toList()
+                indices(chapters.size).also { require(it.size == chapters.size) }.map(chapters::get)
+            }
+        ) { "Rust op 305 unavailable" }
     }
 
     data class ChapterPage(val images: List<String>, val nextHref: String?)

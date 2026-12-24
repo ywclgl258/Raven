@@ -203,12 +203,19 @@ internal class GuaziParser(
         }
         // JSON-LD owns the directory. A stray visible chapter must never silently extend a follow baseline.
         val entries = structured.ifEmpty { visible }
-        val byId = RustParsers.request(304, {
-            int(entries.size)
-            entries.forEach { text(it.id) }
-        }) {
-            indices(entries.size).map(entries::get)
-        } ?: entries.distinctBy { it.id }.sortedBy { it.id.toLongOrNull() ?: Long.MAX_VALUE }
+        // Op 304 rejects non-ASCII digits. Keep distinct IDs even when their numeric values match.
+        val byId = if (entries.any { entry -> entry.id.any { it.code > 127 } }) {
+            entries.distinctBy { it.id }.sortedBy { it.id.toLongOrNull() ?: Long.MAX_VALUE }
+        } else {
+            checkNotNull(
+                RustParsers.request(304, {
+                    int(entries.size)
+                    entries.forEach { text(it.id) }
+                }) {
+                    indices(entries.size).map(entries::get)
+                }
+            ) { "Rust op 304 unavailable" }
+        }
         val ids = byId.mapTo(hashSetOf()) { it.id }
         checkCatalog(strict, visible.any { it.id !in ids })
         val restricted = (structured + visible).filter { it.locked }.mapTo(hashSetOf()) { it.id }

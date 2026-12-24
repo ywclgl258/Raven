@@ -7,7 +7,6 @@ import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.DualLanguageMerger
@@ -108,61 +107,23 @@ internal fun NhentaiSitePlugin.resolveApiUrl(
     val languageTerm = request.language.languageKeys().firstOrNull()?.let { "language:$it" }.orEmpty()
 
     val base = ComicUrl.requireParse("${descriptor.baseUrl}/api/v2", SiteId.NHENTAI)
-    RustParsers.request(389, {
-        int(request.page)
-        text(request.query.orEmpty())
-        text(request.scope.name)
-        text(request.section.orEmpty())
-        text(categoryValue?.let { NhentaiSitePlugin.normalizeCategory(it) }.orEmpty())
-        text(request.sort.name)
-        flag(excludeChinese)
-        int(minPages)
-        int(maxPages)
-        strings(NhentaiSitePlugin.NHENTAI_NAMESPACES)
-        strings(listOf(languageTerm))
-        strings(filters.includeTags)
-        strings(excludeTags)
-    }) { feedRoute(base) }?.let { return it }
-    val primaryQuery = buildQueryTerm(request)
-    val terms = buildList {
-        if (primaryQuery.isNotEmpty()) add(primaryQuery)
-        if (categoryValue != null) {
-            val normalizedCategory = NhentaiSitePlugin.normalizeCategory(categoryValue)
-            add(formatNhentaiTag("category:$normalizedCategory", exclude = false) ?: "category:$normalizedCategory")
-        }
-        if (languageTerm.isNotEmpty()) add(languageTerm)
-        filters.includeTags.mapNotNull { formatNhentaiTag(it, exclude = false) }.forEach(::add)
-        excludeTags.mapNotNull { formatNhentaiTag(it, exclude = true) }.forEach(::add)
-        if (minPages > 0) add("pages:>=$minPages")
-        if (maxPages > 0) add("pages:<=$maxPages")
-    }.distinct().joinToString(" ")
-
-    val popularSection = isPopularSection(request)
-    val popularWeekSection = isPopularWeekSection(request)
-    return when {
-        popularSection && terms.isEmpty() -> {
-            base.addPathSegments("galleries/popular").toString()
-        }
-        terms.isNotEmpty() || popularWeekSection || request.sort == FeedSort.POPULAR || request.sort == FeedSort.TRENDING -> {
-            val sortParam = when {
-                popularWeekSection -> "popular-week"
-                popularSection || request.sort == FeedSort.TRENDING -> "popular-today"
-                request.sort == FeedSort.POPULAR -> "popular"
-                else -> "date"
-            }
-            val term = terms.ifEmpty { "pages:>0" }
-            val url = base.addPathSegment("search")
-                .addQueryParameter("query", term)
-                .addQueryParameter("sort", sortParam)
-                .addQueryParameter("page", request.page.toString())
-            if (excludeChinese) url.setQueryParameter("query", "$term -language:chinese").toString() else url.toString()
-        }
-        else -> {
-            base.addPathSegment("galleries")
-                .addQueryParameter("page", request.page.toString())
-                .toString()
-        }
-    }
+    return checkNotNull(
+        RustParsers.request(389, {
+            int(request.page)
+            text(request.query.orEmpty())
+            text(request.scope.name)
+            text(request.section.orEmpty())
+            text(categoryValue?.let { NhentaiSitePlugin.normalizeCategory(it) }.orEmpty())
+            text(request.sort.name)
+            flag(excludeChinese)
+            int(minPages)
+            int(maxPages)
+            strings(NhentaiSitePlugin.NHENTAI_NAMESPACES)
+            strings(listOf(languageTerm))
+            strings(filters.includeTags)
+            strings(excludeTags)
+        }) { feedRoute(base) }
+    ) { "Rust op 389 unavailable" }
 }
 
 internal fun NhentaiSitePlugin.formatNhentaiTag(raw: String, exclude: Boolean): String? {
@@ -183,17 +144,6 @@ internal fun NhentaiSitePlugin.formatNhentaiTag(raw: String, exclude: Boolean): 
         "$prefix$targetNs:\"$normalizedVal\""
     } else {
         "$prefix$targetNs:$normalizedVal"
-    }
-}
-
-internal fun NhentaiSitePlugin.buildQueryTerm(request: FeedRequest): String {
-    val raw = request.query?.trim().orEmpty()
-    if (raw.isEmpty()) return ""
-    return when (request.scope) {
-        SearchScope.AUTHOR -> formatScopedQuery(defaultPrefix = "artist", raw = raw)
-        SearchScope.CHARACTER -> formatScopedQuery(defaultPrefix = "character", raw = raw)
-        SearchScope.TAG -> formatScopedQuery(defaultPrefix = "tag", raw = raw)
-        SearchScope.ALL -> raw
     }
 }
 

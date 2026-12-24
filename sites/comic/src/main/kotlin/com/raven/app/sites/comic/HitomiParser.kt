@@ -10,13 +10,10 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 
@@ -71,51 +68,19 @@ internal class HitomiParser(
             verifyGalleryId(it.id, expectedId)
             return it
         }
+        // Op 368 also rejects blocked galleries. Preserve the site's access error on a miss.
         val obj = try {
             json.parseToJsonElement(rawJson) as? JsonObject
-        } catch (e: Exception) {
+        } catch (e: SerializationException) {
             throw SiteException.ParseError("Hitomi 画廊 JSON 解析失败：${e.message}", siteId = SiteId.HITOMI, cause = e)
         } ?: throw SiteException.ParseError("Hitomi 画廊信息非 JSON 对象", siteId = SiteId.HITOMI)
 
-        verifyGalleryId(obj.hitomiStringOrEmpty("id"), expectedId)
-        val blocked = (obj["blocked"] as? JsonPrimitive)?.booleanOrNull == true ||
-            (obj["blocked"] as? JsonPrimitive)?.intOrNull == 1 ||
-            obj.hitomiStringOrEmpty("blocked").equals("true", ignoreCase = true) ||
-            obj.hitomiStringOrEmpty("blocked") == "1"
-        if (blocked) {
+        verifyGalleryId((obj["id"] as? JsonPrimitive)?.contentOrNull.orEmpty(), expectedId)
+        val blocked = obj["blocked"] as? JsonPrimitive
+        if (blocked?.intOrNull == 1 || blocked?.contentOrNull.equals("true", ignoreCase = true)) {
             throw SiteException.Forbidden(message = "原站不允许访问此画廊", siteId = SiteId.HITOMI)
         }
-        val files = obj["files"]?.hitomiAsArrayOrNull()?.map { el ->
-            el.hitomiAsObjectOrNull()?.let { row ->
-                HitomiFile(row.hitomiStringOrEmpty("hash"), row.hitomiIntOrZero("width"), row.hitomiIntOrZero("height"))
-            }
-        }
-        val related = obj["related"]?.hitomiAsArrayOrNull().orEmpty().mapNotNull { el ->
-            val prim = el as? JsonPrimitive ?: return@mapNotNull null
-            (prim.intOrNull ?: prim.contentOrNull?.toIntOrNull())?.takeIf { it > 0 }
-        }.distinct()
-        val facets = FACET_SPECS.flatMap { (arrayKey, propKey, defaultField) ->
-            obj[arrayKey]?.hitomiAsArrayOrNull().orEmpty().mapNotNull { raw ->
-                val item = raw.hitomiAsObjectOrNull() ?: return@mapNotNull null
-                val namespace = when {
-                    arrayKey == "tags" && item.hitomiStringOrEmpty("female") == "1" -> "female"
-                    arrayKey == "tags" && item.hitomiStringOrEmpty("male") == "1" -> "male"
-                    else -> defaultField
-                }
-                HitomiFacet(namespace, item.hitomiStringOrEmpty(propKey))
-            }
-        }
-        return HitomiGalleryInfo(
-            id = expectedId,
-            title = obj.hitomiStringOrEmpty("title").ifBlank { obj.hitomiStringOrEmpty("japanese_title") },
-            japaneseTitle = obj.hitomiStringOrEmpty("japanese_title"),
-            language = obj.hitomiStringOrEmpty("language_localname").ifBlank { obj.hitomiStringOrEmpty("language") },
-            type = obj.hitomiStringOrEmpty("type"),
-            date = obj.hitomiStringOrEmpty("date"),
-            files = files,
-            related = related,
-            facets = facets,
-        )
+        throw SiteException.ParseError("Hitomi 画廊信息格式已变化", siteId = SiteId.HITOMI)
     }
 
     private fun verifyGalleryId(actual: String, expected: String) {
@@ -224,28 +189,8 @@ internal class HitomiParser(
     }
 
     private companion object {
-        private val FACET_SPECS = listOf(
-            Triple("artists", "artist", "artist"),
-            Triple("groups", "group", "group"),
-            Triple("parodys", "parody", "series"),
-            Triple("characters", "character", "character"),
-            Triple("tags", "tag", "tag"),
-        )
         private val GALLERY_INFO_REGEX = Regex("""^\s*var\s+galleryinfo\s*=\s*([\s\S]+?)\s*;?\s*$""")
         private val FACET_LINK_DIRS = setOf("tag", "artist", "group", "character", "series", "type")
     }
-}
-
-internal fun JsonElement.hitomiAsObjectOrNull(): JsonObject? = this as? JsonObject
-
-internal fun JsonElement.hitomiAsArrayOrNull(): JsonArray? = this as? JsonArray
-
-internal fun JsonObject.hitomiStringOrEmpty(key: String): String =
-    (this[key] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull.orEmpty()
-
-internal fun JsonObject.hitomiIntOrZero(key: String): Int {
-    val prim = this[key] as? JsonPrimitive ?: return 0
-    if (prim is JsonNull) return 0
-    return prim.intOrNull ?: prim.contentOrNull?.toIntOrNull() ?: 0
 }
 

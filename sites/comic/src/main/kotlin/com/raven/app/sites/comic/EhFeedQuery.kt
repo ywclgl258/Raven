@@ -169,21 +169,15 @@ internal class EhFeedQuery(
         }
 
         val languageTerms = EhSharedEngine.buildLanguageTerms(request.language)
-        val combinedTerms = RustParsers.request(310, {
-            text(baseQuery)
-            strings(EH_SEARCH_NAMESPACES)
-            strings(languageTerms)
-            strings(filters.includeTags)
-            strings(filters.excludeTags)
-        }) { text() } ?: run {
-            val includeTerms = filters.includeTags.mapNotNull { formatSearchTag(it, exclude = false) }
-            val excludeTerms = filters.excludeTags.mapNotNull { formatSearchTag(it, exclude = true) }
-            (tokenizeSearchTerms(baseQuery) + languageTerms + includeTerms + excludeTerms)
-                .map(String::trim)
-                .filter(String::isNotEmpty)
-                .distinct()
-                .joinToString(" ")
-        }
+        val combinedTerms = checkNotNull(
+            RustParsers.request(310, {
+                text(baseQuery)
+                strings(EH_SEARCH_NAMESPACES)
+                strings(languageTerms)
+                strings(filters.includeTags)
+                strings(filters.excludeTags)
+            }) { text() }
+        ) { "Rust op 310 unavailable" }
 
         if (combinedTerms.isNotEmpty() || url.queryParameter("f_search") != null) {
             url = url.setQueryParameter("f_search", combinedTerms)
@@ -296,13 +290,7 @@ internal class EhFeedQuery(
         }
     }
 
-    private fun tokenizeSearchTerms(query: String): List<String> {
-        if (query.isBlank()) return emptyList()
-        return SEARCH_TOKEN_REGEX.findAll(query).map { it.value.trim() }.filter { it.isNotEmpty() }.toList()
-    }
-
     private companion object {
-        private val SEARCH_TOKEN_REGEX = Regex("""-?(?:[^\s"]|"(?:[^"\\]|\\.)*")+""")
         private val TAG_SEPARATOR_REGEX = Regex("[_\\s]+")
         private val AUTHOR_PREFIXES = listOf("artist:", "group:", "uploader:")
         private val EH_SEARCH_NAMESPACES = setOf(

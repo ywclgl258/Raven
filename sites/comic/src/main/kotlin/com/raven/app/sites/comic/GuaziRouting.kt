@@ -7,7 +7,6 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.FeedTitles
-import com.raven.app.core.sitespi.HtmlUrlCleaner
 
 internal val guaziRanks = mapOf(
     "rank_today" to ("period=today" to "今日人气"),
@@ -32,35 +31,33 @@ internal class GuaziRouting(
 
     fun resolveFeedUrl(request: FeedRequest, page: Int, query: String): String {
         val section = request.section?.trim()?.lowercase().orEmpty()
-        RustParsers.request(388, {
-            int(page)
-            text(section)
-            text(request.category.orEmpty())
-            text(query)
-            text(request.sort.name)
-            val rank = guaziRanks[section]
-            flag(rank != null)
-            if (rank != null) text(rank.first)
-        }) { feedRoute(ComicUrl.requireParse(descriptor.baseUrl, descriptor.id)) }?.let { return it }
-        guaziRanks[section]?.let { (param, _) ->
-            if (page != 1 || query.isNotEmpty() || !request.category.isNullOrBlank()) {
-                throw SiteException.Unsupported("瓜子漫画榜单仅支持完整列表", descriptor.id)
+        val rank = guaziRanks[section]
+        if (rank != null && (page != 1 || query.isNotEmpty() || !request.category.isNullOrBlank())) {
+            throw SiteException.Unsupported("瓜子漫画榜单仅支持完整列表", descriptor.id)
+        }
+        if (rank == null && query.isEmpty()) {
+            val category = request.category?.trim()?.lowercase().orEmpty()
+            val token = section.takeIf { it.substringBefore('_') in dimensions } ?: category
+            val parameter = dimensions[token.substringBefore('_', "cid")]
+            val value = token.substringAfter('_', token)
+            // Op 388 refuses non-ASCII dimension values, including valid decimal digits.
+            if (parameter != null && value.any { it.code > 127 }) {
+                val dimension = if (value.all(Char::isDigit)) "$parameter=$value&" else ""
+                val sort = sorts[request.sort] ?: if (section == "popular") "hits" else "update"
+                return "${descriptor.baseUrl}/category.php?${dimension}sort=$sort&page=$page"
             }
-            return "${descriptor.baseUrl}/top.php" + if (param.isEmpty()) "" else "?$param"
         }
-        val sort = sorts[request.sort]
-            ?: if (query.isNotEmpty() || section == "popular") "hits" else "update"
-        if (query.isNotEmpty()) {
-            // Search must honour the selected sort; the site previously ignored it (fixed hits).
-            return "${descriptor.baseUrl}/category.php?keyword=${HtmlUrlCleaner.encodeQueryParam(query)}" +
-                "&sort=$sort&page=$page"
-        }
-        val rawCategory = request.category?.trim()?.lowercase().orEmpty()
-        val token = section.takeIf { it.substringBefore('_') in dimensions } ?: rawCategory
-        val parameter = dimensions[token.substringBefore('_', "cid")]
-        val value = token.substringAfter('_', token).takeIf { it.isNotBlank() && it.all(Char::isDigit) }
-        val dimension = if (parameter != null && value != null) "$parameter=$value&" else ""
-        return "${descriptor.baseUrl}/category.php?${dimension}sort=$sort&page=$page"
+        return checkNotNull(
+            RustParsers.request(388, {
+                int(page)
+                text(section)
+                text(request.category.orEmpty())
+                text(query)
+                text(request.sort.name)
+                flag(rank != null)
+                if (rank != null) text(rank.first)
+            }) { feedRoute(ComicUrl.requireParse(descriptor.baseUrl, descriptor.id)) }
+        ) { "Rust op 388 unavailable" }
     }
 
     /**

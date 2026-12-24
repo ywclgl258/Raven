@@ -9,9 +9,7 @@ import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.put
 import com.raven.app.core.sitespi.safeString
 import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeObject
@@ -27,16 +25,18 @@ internal suspend fun Manwa2SitePlugin.loadCategoryFeed(
     sort: com.raven.app.core.model.FeedSort,
     tag: String = "",
 ): FeedPage {
-    val (payload, constrained) = RustParsers.request(350, {
-        text(section)
-        int(if (sort == com.raven.app.core.model.FeedSort.POPULAR) 1 else 0)
-        int(page)
-        int(Manwa2SitePlugin.PAGE_SIZE)
-        text(tag)
-    }) {
-        val filtered = int() != 0
-        text() to filtered
-    } ?: categoryPayload(section, page, sort, tag)
+    val (payload, constrained) = checkNotNull(
+        RustParsers.request(350, {
+            text(section)
+            int(if (sort == com.raven.app.core.model.FeedSort.POPULAR) 1 else 0)
+            int(page)
+            int(Manwa2SitePlugin.PAGE_SIZE)
+            text(tag)
+        }) {
+            val filtered = int() != 0
+            text() to filtered
+        }
+    ) { "Rust op 350 unavailable" }
     val actualHost = resolveActualHost()
     val heading = tag.ifBlank { sectionTitle(section) }
     var postError: Throwable? = null
@@ -101,48 +101,6 @@ internal suspend fun Manwa2SitePlugin.loadCategoryFeed(
     )
 }
 
-private fun categoryPayload(
-    section: String,
-    page: Int,
-    sort: com.raven.app.core.model.FeedSort,
-    tag: String,
-): Pair<String, Boolean> {
-    val sortCode = if (section == "popular" || sort == com.raven.app.core.model.FeedSort.POPULAR) 1 else 2
-    val statusCode = when (section) {
-        "ongoing" -> 1
-        "completed" -> 2
-        else -> 0
-    }
-    val areaId = when (section) {
-        "area_kr" -> 1
-        "area_jp" -> 2
-        "area_cn" -> 3
-        else -> 0
-    }
-    val payload = buildJsonObject {
-        put("page", buildJsonObject {
-            put("page", page)
-            put("pageSize", Manwa2SitePlugin.PAGE_SIZE)
-        })
-        put("category", "comic")
-        put("sort", sortCode)
-        put("comic", buildJsonObject {
-            put("status", statusCode)
-            put("areaId", areaId)
-            put("tag", tag)
-            put("typeId", 1)
-            put("level", 0)
-            put("day", 0)
-        })
-        put("video", buildJsonObject {})
-        put("novel", buildJsonObject {})
-    }.toString()
-
-    val constrained = tag.isNotBlank() || statusCode != 0 || areaId != 0 || section == "popular" ||
-        sort == com.raven.app.core.model.FeedSort.POPULAR
-    return payload to constrained
-}
-
 internal suspend fun Manwa2SitePlugin.searchComics(query: String, page: Int): FeedPage {
     val actualHost = resolveActualHost()
     val url = ComicUrl.requireParse("https://$actualHost/api/search", siteId = SiteId.MANWA2)
@@ -188,7 +146,7 @@ internal suspend fun Manwa2SitePlugin.fetchChapters(
     val host = resolveActualHost()
     val body = fetchApiBody("https://$host/api/comic/$comicId/chapters", host)
     val chapters = RustParsers.parseText(353, body) {
-        buildList {
+        buildList<Manwa2Parser.ChapterEntry> {
             while (hasRemaining()) {
                 add(Manwa2Parser.ChapterEntry(
                     id = text().also { require(it.isNotEmpty()) },
@@ -198,7 +156,7 @@ internal suspend fun Manwa2SitePlugin.fetchChapters(
                 ))
             }
         }
-    } ?: parser.parseChapters(parseApiData(body))
+    } ?: throw SiteException.ParseError("漫蛙2章节列表格式异常", siteId = SiteId.MANWA2)
     if (chapters.isNotEmpty()) {
         chapterListCache.put(comicId, chapters)
     }

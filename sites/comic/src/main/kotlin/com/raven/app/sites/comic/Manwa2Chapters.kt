@@ -11,11 +11,6 @@ import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.serialization.json.JsonObject
-import com.raven.app.core.sitespi.safeString
-import com.raven.app.core.sitespi.safeInt
-import com.raven.app.core.sitespi.safeObject
-import com.raven.app.core.sitespi.safeArray
 
 internal suspend fun Manwa2SitePlugin.loadChapterFeed(comicId: String, forceRefresh: Boolean = false): FeedPage {
     val chapters = fetchChapters(comicId, forceRefresh = forceRefresh)
@@ -128,18 +123,10 @@ internal suspend fun Manwa2SitePlugin.loadChapterImages(chapterId: String, force
     return collected
 }
 
-private fun Manwa2SitePlugin.parseImagePage(body: String): Pair<Int, List<String>> {
-    RustParsers.parseText(386, body) {
+private fun parseImagePage(body: String): Pair<Int, List<String>> {
+    return RustParsers.parseText(386, body) {
         int() to buildList { while (hasRemaining()) add(text().also { require(it.isNotBlank()) }) }
-    }?.let { return it }
-    val data = parseApiData(body) as? JsonObject
-        ?: throw SiteException.ParseError("漫蛙2章节图页格式异常", siteId = SiteId.MANWA2)
-    val declaredPages = data.safeObject("pagination")?.safeInt("totalPages") ?: 1
-    val entries = data.safeArray("images").orEmpty()
-    val urls = entries.mapNotNull { entry ->
-        (entry as? JsonObject)?.safeString("url")?.takeIf { it.isNotBlank() }
-    }
-    return declaredPages to urls.takeIf { it.size == entries.size }.orEmpty()
+    } ?: throw SiteException.ParseError("漫蛙2章节图页格式异常", siteId = SiteId.MANWA2)
 }
 
 internal fun Manwa2SitePlugin.pageAddress(comicId: String, chapterId: String, pageIndex: Int, cdnIdx: Int): String {

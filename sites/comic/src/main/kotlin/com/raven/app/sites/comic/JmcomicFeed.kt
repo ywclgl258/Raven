@@ -5,7 +5,6 @@ import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
-import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import org.jsoup.nodes.Document
@@ -64,46 +63,24 @@ internal fun JmcomicSitePlugin.resolveFeedUrl(request: FeedRequest): String {
     if (request.page <= 0) {
         throw SiteException.ParseError("页码无效：${request.page}", siteId = SiteId.JMCOMIC)
     }
-    var builder = ComicUrl.requireParse(descriptor.baseUrl, SiteId.JMCOMIC)
+    val builder = ComicUrl.requireParse(descriptor.baseUrl, SiteId.JMCOMIC)
     val sortParam = JmcomicSitePlugin.sortToQueryParam(request.sort)
     val query = request.query?.trim().orEmpty()
     val sectionSort = JmcomicSitePlugin.POPULAR_SECTION.takeIf { request.section == it.id }?.defaultSort
-    RustParsers.request(314, {
-        int(request.page)
-        text(query)
-        text(request.scope.name)
-        text(sortParam.orEmpty())
-        if (query.isEmpty()) {
-            text(request.category.orEmpty())
-            text(request.section.orEmpty())
-            text(sectionSort?.let { JmcomicSitePlugin.sortToQueryParam(it) }.orEmpty())
-            strings(JmcomicSitePlugin.CATEGORY_SLUGS)
-        }
-    }) { feedRoute(builder) }?.let { return it }
-    if (query.isNotEmpty()) {
-        builder = builder.addPathSegments("search/photos")
-            .addQueryParameter("search_query", query)
-        when (request.scope) {
-            SearchScope.AUTHOR -> builder = builder.addQueryParameter("main_tag", "2")
-            SearchScope.TAG -> builder = builder.addQueryParameter("main_tag", "3")
-            SearchScope.CHARACTER -> builder = builder.addQueryParameter("main_tag", "0")
-            else -> Unit
-        }
-        if (sortParam != null) builder = builder.addQueryParameter("o", sortParam)
-        if (request.page > 1) builder = builder.addQueryParameter("page", request.page.toString())
-        return builder.toString()
-    }
-
-    val categorySlug = request.category?.trim()?.lowercase()?.takeIf { it in JmcomicSitePlugin.CATEGORY_SLUGS }
-        ?: request.section?.trim()?.lowercase()?.takeIf { it in JmcomicSitePlugin.CATEGORY_SLUGS }
-    builder = builder.addPathSegment("albums")
-    if (categorySlug != null) {
-        builder = builder.addPathSegment(categorySlug)
-    }
-    val order = sortParam ?: sectionSort?.let { JmcomicSitePlugin.sortToQueryParam(it) } ?: "mr"
-    builder = builder.addQueryParameter("o", order)
-    if (request.page > 1) builder = builder.addQueryParameter("page", request.page.toString())
-    return builder.toString()
+    return checkNotNull(
+        RustParsers.request(314, {
+            int(request.page)
+            text(query)
+            text(request.scope.name)
+            text(sortParam.orEmpty())
+            if (query.isEmpty()) {
+                text(request.category.orEmpty())
+                text(request.section.orEmpty())
+                text(sectionSort?.let { JmcomicSitePlugin.sortToQueryParam(it) }.orEmpty())
+                strings(JmcomicSitePlugin.CATEGORY_SLUGS)
+            }
+        }) { feedRoute(builder) }
+    ) { "Rust op 314 unavailable" }
 }
 
 internal fun JmcomicSitePlugin.searchRedirectAlbumId(request: FeedRequest, location: String): String? {

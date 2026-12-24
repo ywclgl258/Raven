@@ -141,27 +141,15 @@ internal fun WnacgSitePlugin.resolveFeedUrl(request: FeedRequest): String {
     }
     val base = ComicUrl.requireParse(descriptor.baseUrl, SiteId.WNACG)
     val query = request.query?.trim().orEmpty()
-    RustParsers.request(315, {
-        int(request.page)
-        text(query)
-        text(request.scope.name)
-        text(request.language.name)
-        text(if (query.isEmpty()) resolveBaseCategory(request).orEmpty() else "")
-    }) { feedRoute(base) }?.let { return it }
-    if (query.isNotEmpty()) {
-        return when (request.scope) {
-            SearchScope.TAG -> {
-                base.addPathSegment("albums-index-page-${request.page}-tag-$query.html").toString()
-            }
-            SearchScope.ALL, SearchScope.AUTHOR, SearchScope.CHARACTER -> resolveSearchFeedUrl(request)
-        }
-    }
-
-    val resolvedCategory = resolveEffectiveCategory(request)
-    if (resolvedCategory != null) {
-        return base.addPathSegment("albums-index-page-${request.page}-cate-$resolvedCategory.html").toString()
-    }
-    return base.addPathSegment("albums-index-page-${request.page}.html").toString()
+    return checkNotNull(
+        RustParsers.request(315, {
+            int(request.page)
+            text(query)
+            text(request.scope.name)
+            text(request.language.name)
+            text(if (query.isEmpty()) resolveBaseCategory(request).orEmpty() else "")
+        }) { feedRoute(base) }
+    ) { "Rust op 315 unavailable" }
 }
 
 internal fun WnacgSitePlugin.resolveBaseCategory(request: FeedRequest): String? {
