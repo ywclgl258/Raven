@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,11 +18,17 @@ class NovelImportParsersTest {
 
         val utf16 = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + "正文内容".toByteArray(Charsets.UTF_16LE)
         assertEquals("正文内容", NovelTextDecoding.decode(utf16))
+        assertFalse(NovelTextDecoding.isNativeDecodableBytes(byteArrayOf()))
+        assertFalse(NovelTextDecoding.isNativeDecodableBytes(utf16.copyOf(utf16.size - 1)))
+        assertFalse(NovelTextDecoding.isNativeDecodableBytes(byteArrayOf(-1, -2, 0, -40)))
+        assertFalse(NovelTextDecoding.isNativeDecodableBytes(byteArrayOf(-2, -1, -36, 0)))
+        assertFalse(NovelTextDecoding.isNativeDecodableBytes(utf8 + 0xFF.toByte()))
     }
 
     @Test
     fun `txt decoder falls back to GB18030 for invalid UTF-8`() {
         val gb = "第一章".toByteArray(charset("GB18030"))
+        assertFalse(NovelTextDecoding.isNativeDecodableBytes(gb))
         assertEquals("第一章", NovelTextDecoding.decode(gb))
     }
 
@@ -38,7 +45,9 @@ class NovelImportParsersTest {
         assertEquals(expected, TxtNovelParser.parse(text))
         val bom = "\uFEFF$text"
         for (encoding in listOf(Charsets.UTF_8, Charsets.UTF_16LE, Charsets.UTF_16BE)) {
-            assertEquals(expected, TxtNovelParser.parseBytes(bom.toByteArray(encoding), "备用"))
+            val bytes = bom.toByteArray(encoding)
+            assertTrue(NovelTextDecoding.isNativeDecodableBytes(bytes))
+            assertEquals(expected, TxtNovelParser.parseBytes(bytes, "备用"))
         }
         val gb = "序章\n开头\n后记\n结束".toByteArray(charset("GB18030"))
         val imported = TxtNovelParser.parseBytes(gb, "备用")
@@ -67,6 +76,9 @@ class NovelImportParsersTest {
         val lines = NovelImportLimits.MAX_CHAPTER_CHARS / full.length
         val html = "<p>${full}B</p>".repeat(lines + 1)
         assertEquals(List(lines) { full }, NovelHtmlTextExtractor.extractChapter(html.toByteArray()))
+        val legacy = "<head>书名</head>$html".toByteArray(charset("GB18030"))
+        assertFalse(NovelTextDecoding.isNativeDecodableBytes(legacy))
+        assertEquals(List(lines) { full }, NovelHtmlTextExtractor.extractChapter(legacy))
     }
 
     @Test

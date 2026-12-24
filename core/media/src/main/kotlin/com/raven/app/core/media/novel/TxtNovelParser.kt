@@ -2,7 +2,7 @@ package com.raven.app.core.media.novel
 
 import com.raven.app.core.common.RustParsers
 
-private const val MAX_NATIVE_TEXT_BYTES = 2 shl 20
+internal const val MAX_NATIVE_TEXT_BYTES = 16 shl 20
 
 internal fun String.exceedsNovelTextPacket(): Boolean =
     length > MAX_NATIVE_TEXT_BYTES ||
@@ -30,9 +30,14 @@ object TxtNovelParser {
     private val BLANK_LINE = Regex("\\n\\s*\\n")
 
     // Raw files can reach 64 MiB. JNI accepts 16 MiB and the platform supplies GB18030.
-    internal fun parseBytes(bytes: ByteArray, fallbackTitle: String): NovelImportBook =
-        RustParsers.binary(340, bytes) { readBook(fallbackTitle) }?.getOrThrow()
-            ?: parse(NovelTextDecoding.decode(bytes), fallbackTitle)
+    internal fun parseBytes(bytes: ByteArray, fallbackTitle: String): NovelImportBook {
+        require(bytes.isNotEmpty()) { "TXT 文件为空" }
+        if (NovelTextDecoding.isNativeDecodableBytes(bytes)) {
+            val result = RustParsers.binary(340, bytes) { readBook(fallbackTitle) }
+            return checkNotNull(result) { "Rust op 340 unavailable" }.getOrThrow()
+        }
+        return parse(NovelTextDecoding.decode(bytes), fallbackTitle)
+    }
 
     private fun RustParsers.Frame.readBook(fallbackTitle: String): Result<NovelImportBook> {
         // Report domain errors outside Frame.decode, which catches validation exceptions.
@@ -59,9 +64,9 @@ object TxtNovelParser {
 
     fun parse(raw: String, fallbackTitle: String = "本地小说"): NovelImportBook {
         require(raw.isNotEmpty()) { "TXT 文件为空" }
-        // Decoded text can exceed the 2 MiB text packet even when the source file fits.
+        // Transcoding to UTF-8 can expand a file beyond the JNI packet limit.
         if (!raw.exceedsNovelTextPacket()) {
-            val result = RustParsers.parseText(342, raw) { readBook(fallbackTitle) }
+            val result = RustParsers.largeText(342, raw) { readBook(fallbackTitle) }
             return checkNotNull(result) { "Rust op 342 unavailable" }.getOrThrow()
         }
         val normalized = raw.replace("\r\n", "\n").replace('\r', '\n').trim()

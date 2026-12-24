@@ -23,17 +23,20 @@ internal object NovelHtmlTextExtractor {
     fun extract(input: InputStream): List<String> =
         extract(NovelTextDecoding.decode(input.use { it.readBytes() }))
 
-    fun extractChapter(bytes: ByteArray): List<String> =
-        RustParsers.binary(341, bytes) { readParagraphs(NovelImportLimits.MAX_CHAPTER_CHARS) } ?: run {
-            var total = 0
-            // EPUB entries can reach 20 MiB. Retry decoded legacy encodings through op 343.
-            val html = NovelTextDecoding.decode(bytes)
-            val lines = if (html.exceedsNovelTextPacket()) largeParagraphs(html) else extract(html).asSequence()
-            lines.takeWhile { line ->
-                total += line.length
-                total <= NovelImportLimits.MAX_CHAPTER_CHARS
-            }.toList()
+    fun extractChapter(bytes: ByteArray): List<String> {
+        if (bytes.isEmpty()) return emptyList()
+        if (NovelTextDecoding.isNativeDecodableBytes(bytes)) {
+            val result = RustParsers.binary(341, bytes) { readParagraphs(NovelImportLimits.MAX_CHAPTER_CHARS) }
+            return checkNotNull(result) { "Rust op 341 unavailable" }
         }
+        val html = NovelTextDecoding.decode(bytes)
+        val lines = if (html.exceedsNovelTextPacket()) largeParagraphs(html) else extract(html).asSequence()
+        var total = 0
+        return lines.takeWhile { line ->
+            total += line.length
+            total <= NovelImportLimits.MAX_CHAPTER_CHARS
+        }.toList()
+    }
 
     private fun RustParsers.Frame.readParagraphs(limit: Int): List<String> = buildList<String> {
         var total = 0
@@ -48,7 +51,7 @@ internal object NovelHtmlTextExtractor {
     fun extract(html: String): List<String> {
         if (html.isEmpty()) return emptyList()
         if (html.exceedsNovelTextPacket()) return largeParagraphs(html).toList()
-        val result = RustParsers.parseText(343, html) { readParagraphs(Int.MAX_VALUE) }
+        val result = RustParsers.largeText(343, html) { readParagraphs(Int.MAX_VALUE) }
         return checkNotNull(result) { "Rust op 343 unavailable" }
     }
 

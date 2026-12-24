@@ -315,6 +315,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn decoded_novels_accept_large_packets_through_the_last_byte() {
+        for (kind, text) in [(342, "书名\n正文😀"), (343, "<p>正文😀</p>")] {
+            let expected = run(kind, text.as_bytes()).unwrap();
+            assert!(!expected.is_empty());
+            let mut input = vec![b' '; crate::MAX_BYTES - text.len()];
+            input.extend_from_slice(text.as_bytes());
+            assert_eq!(run(kind, &input), Some(expected));
+        }
+    }
+
+    #[test]
+    fn raw_boms_match_decoded_text_operations() {
+        for (raw, decoded, text) in [(340, 342, "书名\n正文😀"), (341, 343, "<p>正文😀</p>")]
+        {
+            let expected = run(decoded, text.as_bytes()).unwrap();
+            let marked = format!("\u{feff}{text}");
+            for bytes in [
+                marked.as_bytes().to_vec(),
+                marked.encode_utf16().flat_map(u16::to_le_bytes).collect(),
+                marked.encode_utf16().flat_map(u16::to_be_bytes).collect(),
+            ] {
+                assert_eq!(run(raw, &bytes).as_ref(), Some(&expected));
+            }
+            for invalid in [
+                b"\xef\xbb\xbf\xff".as_slice(),
+                b"\xff\xfe\x00",
+                b"\xfe\xff\xdc\x00",
+                b"\xff\xfe\x00\xd8",
+            ] {
+                assert_eq!(run(raw, invalid), None);
+            }
+        }
+    }
+
+    #[test]
     fn raw_chapters_decode_boms_before_removing_markup() {
         let html = "\u{feff}<p>正文&#x1f600;</p>";
         let mut expected = Vec::new();
