@@ -116,8 +116,26 @@ internal class EhHtmlParser(
         preferOriginal: Boolean,
     ): GalleryPage {
         checkAccess(body)
-        val doc = Jsoup.parse(body, pageUrl)
-        val displayUrl = doc.selectFirst("img#img")?.attr("src")?.let { ehResolveHttps(it, pageUrl) }.orEmpty()
+        data class RawPageImage(
+            val imgSrc: String,
+            val reloadToken: String,
+            val originalHref: String,
+            val originalSize: String,
+        )
+
+        val raw = RustParsers.request(307, { text(body) }) {
+            RawPageImage(text(), text(), text(), text())
+        } ?: run {
+            val doc = Jsoup.parse(body, pageUrl)
+            RawPageImage(
+                imgSrc = doc.selectFirst("img#img")?.attr("src").orEmpty(),
+                reloadToken = NL_TOKEN_REGEX.find(body)?.groupValues?.get(1).orEmpty(),
+                originalHref = doc.selectFirst("a[href*=fullimg.php]")?.attr("href").orEmpty(),
+                originalSize = ORIGINAL_SIZE_REGEX.find(doc.body().text())
+                    ?.groupValues?.get(1)?.let { HtmlUrlCleaner.cleanText(it) }.orEmpty(),
+            )
+        }
+        val displayUrl = ehResolveHttps(raw.imgSrc, pageUrl)
         if (displayUrl.contains("509.gif", ignoreCase = true) ||
             displayUrl.contains("509s.gif", ignoreCase = true)
         ) {
@@ -127,14 +145,9 @@ internal class EhHtmlParser(
             throw SiteException.ParseError("原站未返回 HTTPS 图片地址，请重试此页", siteId = siteId)
         }
 
-        val reloadToken = NL_TOKEN_REGEX.find(body)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
-        val originalUrl = doc.selectFirst("a[href*=fullimg.php]")
-            ?.absUrl("href")
-            ?.takeIf { ComicUrl.parseStrictHttps(it) != null }
-        val originalSize = ORIGINAL_SIZE_REGEX.find(doc.body().text())
-            ?.groupValues?.get(1)
-            ?.let { HtmlUrlCleaner.cleanText(it) }
-            ?.takeIf { it.isNotBlank() }
+        val reloadToken = raw.reloadToken.ifBlank { null }
+        val originalUrl = ehResolveHttps(raw.originalHref, pageUrl).takeIf { ComicUrl.parseStrictHttps(it) != null }
+        val originalSize = raw.originalSize.ifBlank { null }
 
         val chosenImageUrl = if (preferOriginal && !originalUrl.isNullOrBlank()) originalUrl else displayUrl
 

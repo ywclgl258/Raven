@@ -401,9 +401,78 @@ pub(super) fn previews(mut r: Reader<'_>) -> Option<Vec<u8>> {
     Some(out)
 }
 
+pub(super) fn page_image(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    static NL_TOKEN: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"nl\(['"]([A-Za-z0-9-]+)['"]\)"#).unwrap());
+    static ORIGINAL_SIZE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)(?:Load|Download)\s+original[^,]*,\s*size:\s*([0-9.]+\s*[KMGT]?B)")
+            .unwrap()
+    });
+
+    let body = r.text()?;
+    r.finish()?;
+    let doc = dom::document(body)?;
+    let img_src = doc
+        .select(&Selector::parse("img#img").ok()?)
+        .next()
+        .and_then(|el| el.attr("src"))
+        .unwrap_or_default();
+    let reload_token = NL_TOKEN
+        .captures(body)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str())
+        .unwrap_or_default();
+    let original_href = doc
+        .select(&Selector::parse(r#"a[href*="fullimg.php"]"#).ok()?)
+        .next()
+        .and_then(|el| el.attr("href"))
+        .unwrap_or_default();
+    let root = doc
+        .select(&Selector::parse("body").ok()?)
+        .next()
+        .unwrap_or_else(|| doc.root_element());
+    let original_size = ORIGINAL_SIZE
+        .captures(&dom::rich_text(root)?)
+        .and_then(|c| c.get(1))
+        .map(|m| catalog::clean(m.as_str()))
+        .unwrap_or_default();
+
+    let mut out = Vec::new();
+    put_text(&mut out, img_src);
+    put_text(&mut out, reload_token);
+    put_text(&mut out, original_href);
+    put_text(&mut out, &original_size);
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_image_returns_four_raw_fields_even_when_missing() {
+        let html = r#"<img src="/other.jpg"><img id="img" src="/display.jpg">
+            <a onclick="nl('1234-5')">Reload</a>
+            <a href="/fullimg.php?id=1">Download original 2000 x 3000, size: 4.25 MB</a>"#;
+        for (source, expected) in [
+            (
+                html,
+                ["/display.jpg", "1234-5", "/fullimg.php?id=1", "4.25 MB"],
+            ),
+            ("<img src='/other.jpg'>", [""; 4]),
+            ("Load original, size: ４ MB", [""; 4]),
+        ] {
+            let mut input = Vec::new();
+            put_text(&mut input, source);
+            let bytes = run(307, &input).unwrap();
+            let mut r = Reader(&bytes);
+            for value in expected {
+                assert_eq!(r.text(), Some(value));
+            }
+            assert_eq!(r.finish(), Some(()));
+        }
+    }
+
     fn strings(out: &mut Vec<u8>, values: &[&str]) {
         put_int(out, values.len() as i32);
         for value in values {

@@ -3,6 +3,7 @@ package com.raven.app.sites.comic
 import com.raven.app.core.common.RustContract
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import org.junit.Assert.assertEquals
@@ -40,6 +41,39 @@ class EhRawResponseToCompleteResultTest {
             block()
         } finally {
             RustContract.setLegacyForbidden(false)
+        }
+    }
+
+    @Test
+    fun pageImageDecodesDisplayOriginalTokenAndSizeThroughNativeParserWhenArmed() = armed {
+        val parser = parser()
+        val pageUrl = "https://e-hentai.org/s/aaaa1111/2001001-1"
+        val html = """
+            <img id="img" src="/display.jpg">
+            <a onclick="nl('1234-5')">Reload</a>
+            <a href="/fullimg.php?id=1">Download original 2000 x 3000, size: 4.25 MB</a>
+        """.trimIndent()
+        val originalUrl = "https://e-hentai.org/fullimg.php?id=1"
+        for (preferOriginal in listOf(false, true)) {
+            val page = parser.parsePageImage(html, pageUrl, 1, preferOriginal)
+            assertEquals(if (preferOriginal) originalUrl else "https://e-hentai.org/display.jpg", page.imageUrl)
+            assertEquals("1234-5", page.reloadToken)
+            assertEquals(originalUrl, page.originalImageUrl)
+            assertEquals("4.25 MB", page.originalSizeLabel)
+        }
+    }
+
+    @Test
+    fun pageImageQuotaExceededAndMissingImageWorkThroughNativeParserWhenArmed() = armed {
+        val parser = parser()
+        val pageUrl = "https://e-hentai.org/s/aaaa1111/2001001-1"
+        for (file in listOf("509.gif", "509S.GIF")) {
+            assertThrows(SiteException.QuotaExceeded::class.java) {
+                parser.parsePageImage("""<img id="img" src="/$file">""", pageUrl, 1, preferOriginal = false)
+            }
+        }
+        assertThrows(SiteException.ParseError::class.java) {
+            parser.parsePageImage("""<img src="/other.jpg">""", pageUrl, 1, preferOriginal = true)
         }
     }
 
