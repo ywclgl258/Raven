@@ -103,13 +103,17 @@ internal object HitomiProtocol {
         val lookupKey = ByteBuffer.wrap(key).order(ByteOrder.BIG_ENDIAN).int.toLong()
         val node = RustParsers.binary(319, bytes, lookupKey) {
             val offset = long()
+            // A malformed node carries only the reserved address, with no length.
+            if (offset == -1L) return@binary Result.failure<Pair<Long, Int>>(invalidNode())
             val length = int()
             require(offset >= 0 && length in 0..MAX_INDEX_BYTES)
-            offset to length
+            Result.success(offset to length)
         }
-        if (node == null) throw SiteException.ParseError("Hitomi 搜索节点无效", siteId = SiteId.HITOMI)
-        return node
+        if (node == null) throw invalidNode()
+        return node.getOrThrow()
     }
+
+    private fun invalidNode() = SiteException.ParseError("Hitomi 搜索节点无效", siteId = SiteId.HITOMI)
 
     fun parseBTreeNode(bytes: ByteArray): HitomiSitePlugin.BTreeNode {
         val buf = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)

@@ -107,13 +107,16 @@ internal suspend fun HitomiSitePlugin.searchTermIds(term: HitomiSitePlugin.Searc
         }.orEmpty()
     }
 
+private fun invalidWordLength() = SiteException.ParseError("Hitomi 搜索结果长度校验失败", siteId = SiteId.HITOMI)
+private fun invalidWordId() = SiteException.ParseError("Hitomi 搜索编号无效", siteId = SiteId.HITOMI)
+
 private fun wordMatchCount(data: ByteArray): Int {
     if (data.size !in 4..HitomiProtocol.MAX_INDEX_BYTES) {
         throw SiteException.ParseError("Hitomi 搜索结果长度无效", siteId = SiteId.HITOMI)
     }
     val count = ByteBuffer.wrap(data).order(ByteOrder.BIG_ENDIAN).int
     if (count < 0 || count * 4L + 4L != data.size.toLong()) {
-        throw SiteException.ParseError("Hitomi 搜索结果长度校验失败", siteId = SiteId.HITOMI)
+        throw invalidWordLength()
     }
     return count
 }
@@ -121,17 +124,23 @@ private fun wordMatchCount(data: ByteArray): Int {
 internal suspend fun pageWordMatches(data: ByteArray, offset: Int, oldest: Boolean): HitomiSearchPage {
     val context = currentCoroutineContext()
     context.ensureActive()
-    val page = rustWordPage(data, offset, oldest)
+    val page = nativeWordPage(data, offset, oldest)
     context.ensureActive()
-    return page ?: kotlinWordPage(data, offset, oldest)
+    if (page == null) return kotlinWordPage(data, offset, oldest)
+    return page.getOrThrow()
 }
 
 internal fun rustWordPage(data: ByteArray, offset: Int, oldest: Boolean): HitomiSearchPage? =
+    nativeWordPage(data, offset, oldest)?.getOrNull()
+
+private fun nativeWordPage(data: ByteArray, offset: Int, oldest: Boolean): Result<HitomiSearchPage>? =
     RustParsers.index(data, offset, HitomiSitePlugin.PAGE_SIZE, oldest) {
         val total = int()
+        if (total == -1) return@index Result.failure(invalidWordLength())
+        if (total == -2) return@index Result.failure(invalidWordId())
         require(total in 0..(data.size / 4 - 1))
         val size = (total - offset).coerceIn(0, HitomiSitePlugin.PAGE_SIZE)
-        HitomiSearchPage(List(size) { int().also { require(it > 0) } }, total)
+        Result.success(HitomiSearchPage(List(size) { int().also { require(it > 0) } }, total))
     }
 
 internal suspend fun kotlinWordPage(data: ByteArray, offset: Int, oldest: Boolean): HitomiSearchPage {
@@ -143,7 +152,7 @@ internal suspend fun kotlinWordPage(data: ByteArray, offset: Int, oldest: Boolea
     repeat(count) { index ->
         if ((index and 0xFFF) == 0) context.ensureActive()
         val id = buffer.int
-        if (id <= 0) throw SiteException.ParseError("Hitomi 搜索编号无效", siteId = SiteId.HITOMI)
+        if (id <= 0) throw invalidWordId()
         maxId = maxOf(maxId, id)
     }
     buffer.position(Int.SIZE_BYTES)
