@@ -13,6 +13,7 @@ import com.raven.app.core.sitespi.HtmlUrlCleaner
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.jsoup.nodes.Document
+import java.util.Optional
 import com.raven.app.core.sitespi.safeString
 import com.raven.app.core.sitespi.safeArray
 import com.raven.app.core.sitespi.safePrimitiveContent
@@ -169,6 +170,7 @@ internal class BaozimhParser(
 
     fun nativeDetail(html: String, comicId: String, host: String): ParsedComicDetail? =
         RustParsers.parseText(359, html) {
+            if (!flag()) return@parseText Optional.empty<ParsedComicDetail>()
             val heading = HtmlUrlCleaner.cleanText(text())
             val fallback = HtmlUrlCleaner.cleanText(text())
             val title = heading.ifBlank { fallback }.ifBlank { comicId }
@@ -184,8 +186,8 @@ internal class BaozimhParser(
                 }
             }
             val related = readCards(host).filterNot { it.id == comicId }
-            comicDetail(comicId, title, cover, names, labels, date, brief, chapters, related)
-        }
+            Optional.of(comicDetail(comicId, title, cover, names, labels, date, brief, chapters, related))
+        }?.orElse(null)
 
     fun parseComicDetail(html: String, comicId: String, host: String): ParsedComicDetail =
         nativeDetail(html, comicId, host)

@@ -381,38 +381,59 @@ fn legacy_reader_extracts_only_literal_page_urls() {
     }
 }
 
+enum SlideError {
+    MissingData = -1,
+    MissingArray = -2,
+    InvalidArray = -3,
+}
+
 pub(super) fn slides(input: &[u8]) -> Option<Vec<u8>> {
     let html = std::str::from_utf8(input).ok()?;
-    let (_, payload) = html.split_once("mReader.initData(")?;
+    let mut out = Vec::new();
+    match slide_pages(html) {
+        Ok(pages) => {
+            put_int(&mut out, pages.len() as i32);
+            for page in pages {
+                put_text(&mut out, &page);
+            }
+        }
+        Err(error) => put_int(&mut out, error as i32),
+    }
+    Some(out)
+}
+
+fn slide_pages(html: &str) -> Result<Vec<String>, SlideError> {
+    use SlideError::*;
+    let (_, payload) = html.split_once("mReader.initData(").ok_or(MissingData)?;
     // The surrounding initializer can contain executable expressions. Only
     // deserialize the page array, never evaluate the initializer itself.
-    let object = balanced(payload, b'{', b'}')?;
-    let (prefix, field) = object.split_once("\"page_url\"")?;
+    let object = balanced(payload, b'{', b'}').ok_or(MissingData)?;
+    let (prefix, field) = object.split_once("\"page_url\"").ok_or(MissingArray)?;
     if !prefix.trim_end().ends_with(['{', ',']) || field.contains("\"page_url\"") {
-        return None;
+        return Err(InvalidArray);
     }
-    let value = field.trim_start().strip_prefix(':')?.trim_start();
+    let value = field
+        .trim_start()
+        .strip_prefix(':')
+        .ok_or(MissingArray)?
+        .trim_start();
     if !value.starts_with('[') {
-        return None;
+        return Err(MissingArray);
     }
-    let array = balanced(value, b'[', b']')?;
+    let array = balanced(value, b'[', b']').ok_or(MissingArray)?;
     if !value[array.len()..].trim_start().starts_with([',', '}']) {
-        return None;
+        return Err(InvalidArray);
     }
     // The reader uses a JavaScript array with an optional final comma.
     // Only strip that delimiter. Preserve commas/brackets inside the URLs.
     let normalized;
-    let array = if let Some(prefix) = array.strip_suffix(']')?.trim_end().strip_suffix(',') {
+    let array = if let Some(prefix) = array[..array.len() - 1].trim_end().strip_suffix(',') {
         normalized = format!("{prefix}]");
         &normalized
     } else {
         array
     };
-    let mut out = Vec::new();
-    for page in serde_json::from_str::<Vec<String>>(array).ok()? {
-        put_text(&mut out, &page);
-    }
-    (!out.is_empty()).then_some(out)
+    serde_json::from_str(array).map_err(|_| InvalidArray)
 }
 
 #[test]
@@ -444,24 +465,38 @@ Second</p></div><div class="addtags"><a class="tagshow" href="/tags">Tags</a></d
     let bytes =
         slides(br#"<script>mReader.initData({"page_url":["\/a","//b"]});</script>"#).unwrap();
     let mut r = Reader(&bytes);
+    assert_eq!(r.int(), Some(2));
     assert_eq!(r.text(), Some("/a"));
     assert_eq!(r.text(), Some("//b"));
     assert!(r.finish().is_some());
     let script = br#"mReader.initData({"extra":f('}'),"page_url":["a]b","c", ],"more":g()})"#;
     let bytes = slides(script).unwrap();
     let mut r = Reader(&bytes);
+    assert_eq!(r.int(), Some(2));
     assert_eq!(r.text(), Some("a]b"));
     assert_eq!(r.text(), Some("c"));
     assert!(r.finish().is_some());
-    for bad in [
-        r#"mReader.initData({"page_url":f(["a"])})"#,
-        r#"mReader.initData({"page_url":["a"] + b})"#,
-        r#"mReader.initData({"page_url":["a"]"#,
-        r#"mReader.initData({"page_url":["a"],"page_url":["b"]})"#,
-        r#"mReader.initData({"page_url":[null]})"#,
+}
+
+#[test]
+fn slide_count_distinguishes_empty_data_from_reader_errors() {
+    for (body, status) in [
+        (r#"mReader.initData({"page_url":[]})"#, 0_i32),
+        ("", -1),
+        (r#"mReader.initData({"page_url":["a"]"#, -1),
+        (r#"mReader.initData({"thumb":["a"]})"#, -2),
+        (r#"mReader.initData({"page_url":f(["a"])})"#, -2),
+        (r#"mReader.initData({"page_url":["a"] + b})"#, -3),
+        (
+            r#"mReader.initData({"page_url":["a"],"page_url":["b"]})"#,
+            -3,
+        ),
+        (r#"mReader.initData({"page_url":[null]})"#, -3),
+        (r#"mReader.initData({"page_url":[false]})"#, -3),
     ] {
-        assert!(slides(bad.as_bytes()).is_none());
+        assert_eq!(slides(body.as_bytes()), Some(status.to_be_bytes().to_vec()));
     }
+    assert!(slides(&[0xff]).is_none());
 }
 
 #[cfg(test)]

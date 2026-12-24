@@ -199,7 +199,7 @@ fn slot(base: &Url, href: &str) -> Option<String> {
     Some(file.split('_').take(2).collect::<Vec<_>>().join("_"))
 }
 
-fn chapter_list(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
+fn chapter_list(doc: &Html, out: &mut Vec<u8>) -> Option<bool> {
     let primary =
         Selector::parse("#chapter-items .comics-chapters,#chapters_other_list .comics-chapters")
             .ok()?;
@@ -245,7 +245,7 @@ fn chapter_list(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
             .next()
             .is_none()
     {
-        return None;
+        return Some(false);
     }
     chapters.sort_by_key(|(key, _)| super::chapters::slot_key(key));
     put_int(out, chapters.len() as i32);
@@ -253,10 +253,10 @@ fn chapter_list(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
         put_text(out, &key);
         put_text(out, &label);
     }
-    Some(())
+    Some(true)
 }
 
-fn detail(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
+fn detail(doc: &Html, out: &mut Vec<u8>) -> Option<bool> {
     let single =
         |css: &str| -> Option<ElementRef<'_>> { doc.select(&Selector::parse(css).ok()?).next() };
     let value = |css: &str| -> Option<String> {
@@ -376,7 +376,11 @@ pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
     }
     let mut out = Vec::new();
     if kind == 359 {
-        detail(&doc, &mut out)?;
+        // A missing directory is distinct from a confirmed zero-chapter work.
+        put_int(&mut out, 1);
+        if !detail(&doc, &mut out)? {
+            return Some(vec![0; 4]);
+        }
     }
     card_list(&doc, &mut out)?;
     Some(out)
@@ -414,6 +418,7 @@ mod tests {
           <div class="comics-card"><a class="comics-card__poster" href="/comic/x"><amp-img src="/1"/></a><h2 class="comics-card__title">作品</h2></div>"#;
         let bytes = run(359, html.as_bytes()).unwrap();
         let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(1));
         for field in ["标题", "", "", ""] {
             assert_eq!(r.text(), Some(field));
         }
@@ -427,7 +432,18 @@ mod tests {
         }
         assert_eq!(r.int(), Some(0));
         assert_eq!(r.finish(), Some(()));
-        assert!(run(359, b"<html></html>").is_none());
+    }
+
+    #[test]
+    fn missing_directory_discards_metadata_and_related_cards() {
+        for html in [
+            "",
+            "<html></html>",
+            "<h1 class=comics-detail__title>Forest</h1><div class=comics-card></div>",
+        ] {
+            assert_eq!(run(359, html.as_bytes()), Some(vec![0; 4]));
+        }
+        assert!(run(359, &[0xff]).is_none());
     }
 
     #[test]
@@ -448,11 +464,12 @@ mod tests {
     #[test]
     fn unusable_rows_require_an_explicit_empty_notice() {
         let html = "<div class=comics-chapters><a href='/broken'>?</a></div>";
-        assert!(run(359, html.as_bytes()).is_none());
+        assert_eq!(run(359, html.as_bytes()), Some(vec![0; 4]));
         let html = format!("{html}<div class=empty_chapters_tips>缺少章节</div>");
         let frame = run(359, html.as_bytes()).unwrap();
         // Four metadata strings, tag count, date, description and chapter count.
-        assert_eq!(frame, vec![0; 32]);
+        assert_eq!(&frame[..4], &1_i32.to_be_bytes());
+        assert_eq!(&frame[4..], &[0; 32]);
     }
 
     #[test]
@@ -461,7 +478,10 @@ mod tests {
             <a class="comics-chapters" href="/page_direct?comic_id=x&amp;section_slot=%31&amp;chapter_slot=3">B</a>
             <a class="comics-chapters" href="/page_direct?comic_id=x&amp;section_slot=%31&amp;chapter_slot=%32">C</a>"#;
         let mut bytes = Vec::new();
-        chapter_list(&document(html).unwrap(), &mut bytes).unwrap();
+        assert_eq!(
+            chapter_list(&document(html).unwrap(), &mut bytes),
+            Some(true)
+        );
         let mut r = Reader(&bytes);
         assert_eq!(r.int(), Some(2));
         for value in ["1_2", "C", "1_3", "A"] {

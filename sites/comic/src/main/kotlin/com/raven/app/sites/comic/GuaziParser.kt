@@ -16,6 +16,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import org.jsoup.nodes.Document
+import java.util.Optional
 
 /**
  * DOM and JSON-LD parsing for the 瓜子漫画 plugin.
@@ -35,9 +36,10 @@ internal class GuaziParser(
             text(html)
             text(url)
         }) {
+            if (!flag()) return@request Optional.empty<Listing>()
             val hasRows = hasRemaining()
-            readListing(url).takeIf { !hasRows || it.items.isNotEmpty() }
-        }
+            Optional.ofNullable(readListing(url).takeIf { !hasRows || it.items.isNotEmpty() })
+        }?.orElse(null)
 
     private fun RustParsers.Frame.readListing(url: String): Listing {
         // Use Jsoup's URL resolution for query-only and scheme-relative hrefs.

@@ -4,7 +4,6 @@ import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.JsExtractor
-import kotlinx.serialization.SerializationException
 
 internal suspend fun WnacgSitePlugin.loadGalleryImageUrls(
     canonical: String,
@@ -37,25 +36,30 @@ internal suspend fun WnacgSitePlugin.loadGalleryImageUrls(
 }
 
 internal fun nativeSlideImageUrls(body: String): List<String>? =
-    RustParsers.parseText(370, body) {
-        buildList<String> { while (hasRemaining()) add(text()) }
-    }
+    slideResult(body)?.getOrNull()?.takeIf { it.isNotEmpty() }
 
-private fun WnacgSitePlugin.slideImageUrls(body: String): List<String> {
-    nativeSlideImageUrls(body)?.let { return it }
-    val payload = JsExtractor.extractBraceObject(body, "mReader.initData(")
-        ?: throw SiteException.ParseError("WNACG 未返回阅读数据", SiteId.WNACG)
-    // Other fields in initData can be JavaScript expressions. Only page_url is JSON.
-    val field = payload.substringAfter("\"page_url\"", "").trimStart()
-    val value = field.takeIf { it.startsWith(':') }?.drop(1)?.trimStart()
-    val pages = value?.let { JsExtractor.extractBalanced(it, 0, '[', ']') }
-        ?: throw SiteException.ParseError("WNACG 未提供图页数组", SiteId.WNACG)
-    return try {
-        json.decodeFromString<List<String>>(pages)
-    } catch (_: SerializationException) {
-        throw SiteException.ParseError("WNACG 图页数组格式异常", SiteId.WNACG)
-    }
+private fun slideImageUrls(body: String): List<String> {
+    val result = slideResult(body)
+    if (result == null) throw SiteException.ParseError("WNACG 未返回阅读数据", SiteId.WNACG)
+    return result.getOrThrow()
 }
+
+private fun slideResult(body: String): Result<List<String>>? =
+    RustParsers.parseText(370, body) {
+        val count = int()
+        if (count >= 0) {
+            require(count <= body.length)
+            Result.success(buildList<String> { repeat(count) { add(text()) } })
+        } else {
+            val message = when (count) {
+                -1 -> "WNACG 未返回阅读数据"
+                -2 -> "WNACG 未提供图页数组"
+                -3 -> "WNACG 图页数组格式异常"
+                else -> throw IllegalArgumentException("Unknown WNACG slide status")
+            }
+            Result.failure(SiteException.ParseError(message, SiteId.WNACG))
+        }
+    }
 
 internal fun nativeLegacyImageUrls(body: String): List<String>? =
     RustParsers.parseText(324, body) {

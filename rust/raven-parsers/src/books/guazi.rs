@@ -36,7 +36,7 @@ pub(super) fn listing(mut input: Reader<'_>) -> Option<Vec<u8>> {
         .select(&Selector::parse("[class]").ok()?)
         .any(|node| EMPTY.is_match(node.attr("class").unwrap_or_default()))
     {
-        return Some(Vec::new());
+        return Some(1_i32.to_be_bytes().to_vec());
     }
     // Match Jsoup's normalised visible text. Removing all spaces would
     // invent markers across unrelated nodes, e.g. "no" and "data".
@@ -47,7 +47,7 @@ pub(super) fn listing(mut input: Reader<'_>) -> Option<Vec<u8>> {
             .iter()
             .any(|s| !s.is_empty() && body.contains(&s.to_ascii_lowercase()))
     {
-        return Some(Vec::new());
+        return Some(1_i32.to_be_bytes().to_vec());
     }
     listing_rows(&doc, rank, true, page_base(&doc, canonical)?.as_ref())
 }
@@ -86,6 +86,10 @@ fn listing_rows(doc: &Html, rank: bool, pagination: bool, base: Option<&Url>) ->
 
     let mut seen = HashSet::new();
     let mut out = Vec::new();
+    // Only op 363 carries a status. Op 387 embeds bare related rows.
+    if pagination {
+        put_int(&mut out, 1);
+    }
     for anchor in doc.select(&link) {
         let href = anchor.attr("href")?;
         if rank {
@@ -164,7 +168,10 @@ fn listing_rows(doc: &Html, rank: bool, pagination: bool, base: Option<&Url>) ->
             return None;
         }
     }
-    (!pagination || !seen.is_empty()).then_some(out)
+    if pagination && seen.is_empty() {
+        return Some(vec![0; 4]);
+    }
+    Some(out)
 }
 
 struct Chapter {
@@ -662,9 +669,18 @@ mod tests {
         ] {
             let html =
                 format!("{marker}<a href='comic.php?id=4'>Other</a><a href='?page=2'>Next</a>");
-            assert_eq!(read(false, &html), Some(Vec::new()));
+            assert_eq!(read(false, &html), Some(vec![0, 0, 0, 1]));
         }
-        assert!(read(false, "<div>unknown</div>").is_none());
+    }
+
+    #[test]
+    fn unknown_listing_discards_pagination_but_truncated_requests_still_fail() {
+        for rank in [false, true] {
+            for html in ["", "<div>unknown</div>", "<a href='?page=2'>Next</a>"] {
+                assert_eq!(read(rank, html), Some(vec![0; 4]));
+            }
+        }
+        assert!(listing(Reader(&[0; 8])).is_none());
     }
 
     #[test]
@@ -735,6 +751,7 @@ mod tests {
         request.extend(packet);
         let bytes = listing(Reader(&request)).unwrap();
         let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(1));
         for kind in [0, 1] {
             assert_eq!(r.int(), Some(kind));
             assert_eq!(r.text(), Some("https://other.test/comic.php?id=4"));
@@ -773,6 +790,7 @@ mod tests {
         <h4>Series &amp; Co.</h4><p class="meta">Author · A · A · B</p><span class="genre">Complete</span>
         <span class="score">9.5</span></li><a href="?page=2&amp;sort=hits">Next</a>"#).unwrap();
         let mut result = Reader(&bytes);
+        assert_eq!(result.int(), Some(1));
         assert_eq!(result.int(), Some(0));
         assert_eq!(result.text(), Some("comic.php?id=1"));
         assert_eq!(result.int(), Some(1));
@@ -801,21 +819,25 @@ mod tests {
         let bytes = read(true, html).unwrap();
         let mut result = Reader(&bytes);
         assert_eq!(result.int(), Some(1));
+        assert_eq!(result.int(), Some(1));
         for field in ["/comic.php?id=22", "Ranked", "", "", "", "", "", ""] {
             assert_eq!(result.text(), Some(field));
         }
         assert_eq!(result.strings(), Some(vec!["F", "G"]));
         assert!(result.finish().is_some());
         for marker in ["暂无<span>数据</span>", "NO\nresults"] {
-            assert_eq!(read(false, &format!("{marker}{html}")), Some(Vec::new()));
+            assert_eq!(
+                read(false, &format!("{marker}{html}")),
+                Some(vec![0, 0, 0, 1])
+            );
         }
         assert!(read(false, "<base href='/other/'>").is_none());
-        assert!(read(false, "<div>暂无 数据</div>").is_none());
-        assert!(read(false, "<script>暂无数据</script><div>verify</div>").is_none());
-        assert!(read(
-            false,
-            "<div class='card'><a href='comic.php?id=2'></a></div>"
-        )
-        .is_none());
+        for html in [
+            "<div>暂无 数据</div>",
+            "<script>暂无数据</script><div>verify</div>",
+            "<div class='card'><a href='comic.php?id=2'></a></div>",
+        ] {
+            assert_eq!(read(false, html), Some(vec![0; 4]));
+        }
     }
 }
