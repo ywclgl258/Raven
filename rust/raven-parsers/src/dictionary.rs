@@ -129,7 +129,8 @@ fn key(r: &mut Reader<'_>, split_namespace: bool) -> Option<(String, String)> {
         } else if ns.is_empty() {
             (ns, clean(converted))
         } else {
-            (ns, trim_tag(clean(converted).split_once(':')?.1))
+            let value = clean(converted);
+            (ns, value.split_once(':').map_or(value, |(_, rest)| rest))
         }
     } else {
         (String::new(), converted)
@@ -144,7 +145,7 @@ fn community(r: &mut Reader<'_>) -> Option<Vec<u8>> {
     for index in 0..r.count()? {
         let updated = r.long()?;
         let valid = r.int()? != 0;
-        let explicit = r.text()?.trim();
+        let explicit = trim_tag(r.text()?);
         let (embedded, slug) = key(r, true)?;
         if !valid || slug.is_empty() {
             continue;
@@ -323,6 +324,33 @@ mod tests {
     fn pair(data: &mut Vec<u8>, raw: &str, simplified: &str) {
         put_text(data, raw);
         put_text(data, simplified);
+    }
+
+    #[test]
+    fn community_keeps_namespace_when_conversion_drops_the_colon() {
+        let mut args = 42_i64.to_be_bytes().to_vec();
+        put_int(&mut args, 5);
+        for (ns, raw, simplified, valid) in [
+            ("\u{1c}\u{3000}", "Artist: 畫__Sky", " 画 \t Sky ", 1),
+            ("\u{1f} A  B\u{a0}", "other: Blue", "", 1),
+            ("artist", "畫-Sky", "画-Sky", 1),
+            ("artist", "画 sky", "", 0),
+            ("", "Artist: 畫", " -__ ", 1),
+        ] {
+            args.extend(0_i64.to_be_bytes());
+            put_int(&mut args, valid);
+            put_text(&mut args, ns);
+            pair(&mut args, raw, simplified);
+        }
+        let data = run(70, &args).unwrap();
+        let mut r = Reader(&data);
+        for (index, ns, slug) in [(2, "artist", "画 sky"), (1, "a  b", "blue")] {
+            assert_eq!(r.int(), Some(index));
+            assert_eq!(r.text(), Some(ns));
+            assert_eq!(r.text(), Some(slug));
+            assert_eq!(r.long(), Some(42));
+        }
+        assert_eq!(r.finish(), Some(()));
     }
 
     #[test]

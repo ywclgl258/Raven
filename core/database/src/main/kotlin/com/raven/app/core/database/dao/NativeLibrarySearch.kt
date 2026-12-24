@@ -44,11 +44,11 @@ internal suspend fun nativeLibrarySearch(
     var page = Page(0, 0, Long.MAX_VALUE, null)
     var candidates = emptyList<LibrarySearchCandidate>()
     while (true) {
-        page = RustParsers.request(512, {
+        val nextPage = RustParsers.largeRequest(512, {
             text(terms)
             int(limit)
             int(hidden.size)
-            hidden.forEach { text(it) }
+            hidden.forEach { bytes(it.encodeToByteArray()) }
             int(page.pass)
             int(page.excluded)
             int(hits.size)
@@ -61,8 +61,8 @@ internal suspend fun nativeLibrarySearch(
                     row.shelfFilter == null -> int(2)
                     else -> {
                         int(1)
-                        text(row.shelfSite.orEmpty())
-                        text(row.shelfFilter)
+                        bytes(row.shelfSite.orEmpty().encodeToByteArray())
+                        bytes(row.shelfFilter.encodeToByteArray())
                     }
                 }
             }
@@ -74,7 +74,7 @@ internal suspend fun nativeLibrarySearch(
                 hits.add(candidates[position].hit)
             }
             val pass = int().also { require(it in 0..2) }
-            if (pass == 0) return@request Page(0, 0, 0, null)
+            if (pass == 0) return@largeRequest Page(0, 0, 0, null)
             val excluded = int().also { require(it in 0..hits.size) }
             val term = text()
             val ceiling = long()
@@ -92,8 +92,10 @@ internal suspend fun nativeLibrarySearch(
                 add(size)
             }
             Page(pass, excluded, ceiling, SimpleSQLiteQuery(sql, args.toTypedArray()))
-        } ?: return null // Oversized shelf filters require a fresh DAO search with the same policy.
-        val next = page.query ?: return hits
+        }
+        page = checkNotNull(nextPage) { "Rust op 512 unavailable" }
+        val next = page.query
+        if (next == null) return hits
         candidates = searchCandidates(next)
     }
 }

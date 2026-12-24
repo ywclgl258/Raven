@@ -14,8 +14,15 @@ const INFIX: i32 = 2;
 pub(super) fn next(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let fragment = r.text()?;
     let limit = r.int()?.clamp(0, 200) as usize;
-    let sites = r.strings()?;
-    let hidden = sites.iter().copied().collect::<HashSet<_>>();
+    // Four of SQLite's 999 bindings are reserved. page_query also checks
+    // the remaining budget once the prefix exclusions are known.
+    let site_count = r.count()?;
+    if site_count > 995 {
+        return None;
+    }
+    let hidden = (0..site_count)
+        .map(|_| r.text())
+        .collect::<Option<HashSet<_>>>()?;
     let pass = r.int()?;
     let excluded = r.int()?;
     let accepted = usize::try_from(r.int()?).ok()?;
@@ -78,7 +85,7 @@ pub(super) fn next(mut r: Reader<'_>) -> Option<Vec<u8>> {
     put_int(&mut output, page_size(limit - total) as i32);
     output.extend(page_query(
         if next_pass == PREFIX { -1 } else { exclude },
-        sites.len().try_into().ok()?,
+        site_count as i32,
         true,
         true,
     )?);
@@ -114,6 +121,63 @@ mod tests {
             );
         }
         next(Reader(&data)).unwrap()
+    }
+
+    #[test]
+    fn large_filters_and_missing_shelves_keep_the_visibility_policy() {
+        let mut data = Vec::new();
+        put_text(&mut data, "Orbit");
+        put_int(&mut data, 200);
+        put_int(&mut data, 1);
+        put_text(&mut data, "private");
+        for value in [INFIX, 0, 0] {
+            put_int(&mut data, value);
+        }
+        data.extend(200_i64.to_be_bytes());
+        put_int(&mut data, 200);
+        let padding = " ".repeat(12_000);
+        let filter = format!(r#"{{"siteIds":[{padding}"private"]}}"#);
+        for id in (1_i64..=200).rev() {
+            data.extend(id.to_be_bytes());
+            if id == 2 {
+                put_int(&mut data, 2);
+            } else {
+                put_int(&mut data, 1);
+                put_text(&mut data, "");
+                put_text(&mut data, if id == 1 { "{}" } else { &filter });
+            }
+        }
+        assert!(data.len() > 2 << 20);
+        let page = next(Reader(&data)).unwrap();
+        let mut output = Reader(&page);
+        assert_eq!(output.int(), Some(1));
+        assert_eq!(output.int(), Some(199));
+        assert_eq!(output.int(), Some(INFIX));
+        assert_eq!(output.int(), Some(0));
+        assert_eq!(output.text(), Some("Orbit"));
+        assert_eq!(output.long(), Some(0));
+        assert_eq!(output.int(), Some(199));
+        data.pop();
+        assert!(next(Reader(&data)).is_none());
+    }
+
+    #[test]
+    fn prefix_exclusions_share_the_sqlite_binding_budget_with_hidden_sites() {
+        for count in [994, 995, 996] {
+            let mut data = Vec::new();
+            put_text(&mut data, "Orbit");
+            put_int(&mut data, 2);
+            put_int(&mut data, count);
+            for id in 0..count {
+                put_text(&mut data, &id.to_string());
+            }
+            for value in [PREFIX, 0, 1] {
+                put_int(&mut data, value);
+            }
+            data.extend(60_i64.to_be_bytes());
+            put_int(&mut data, 0);
+            assert_eq!(next(Reader(&data)).is_some(), count == 994);
+        }
     }
 
     #[test]

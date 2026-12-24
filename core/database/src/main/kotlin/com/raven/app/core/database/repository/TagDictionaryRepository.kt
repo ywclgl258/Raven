@@ -246,41 +246,100 @@ class TagDictionaryRepository(
     }
 }
 
+private const val COMMUNITY_HEADER_BYTES = Long.SIZE_BYTES + Int.SIZE_BYTES
+private const val COMMUNITY_BATCH_BYTES = 1_500_000
+
+// Preserve distinct JVM keys even for unpaired UTF-16 units. Private-use characters
+// survive slug normalization unchanged. Double the escape itself to avoid collisions.
+private const val KEY_ESCAPE = '\uE000'
+
+private fun String.communityBytes(): ByteArray {
+    if (none { it == KEY_ESCAPE || it.isSurrogate() }) return encodeToByteArray()
+    return buildString {
+        var index = 0
+        while (index < this@communityBytes.length) {
+            val point = this@communityBytes.codePointAt(index)
+            when (point) {
+                KEY_ESCAPE.code -> append(KEY_ESCAPE).append(KEY_ESCAPE)
+                in 0xD800..0xDFFF -> append(KEY_ESCAPE).append(KEY_ESCAPE + (point - 0xD800 + 1))
+                else -> appendCodePoint(point)
+            }
+            index += Character.charCount(point)
+        }
+    }.encodeToByteArray()
+}
+
+private fun String.decodeCommunityKey(): String {
+    if (KEY_ESCAPE !in this) return this
+    return buildString {
+        val chars = this@decodeCommunityKey.iterator()
+        while (chars.hasNext()) {
+            val ch = chars.nextChar()
+            if (ch == KEY_ESCAPE) {
+                val offset = chars.nextChar() - KEY_ESCAPE
+                require(offset in 0..0x800)
+                append(if (offset == 0) KEY_ESCAPE else (0xD800 + offset - 1).toChar())
+            } else {
+                append(ch)
+            }
+        }
+    }
+}
+
+private class CommunityPacketRow(val entry: TagTranslationEntry) {
+    val namespace = entry.namespace.communityBytes()
+    val slug = entry.rawSlug.communityBytes()
+    val simplified = ChineseScriptNormalizer.toSimplified(entry.rawSlug).let {
+        if (it === entry.rawSlug) byteArrayOf() else it.communityBytes()
+    }
+
+    // Timestamp, validity flag and three length-prefixed UTF-8 strings.
+    val size = Long.SIZE_BYTES + 4 * Int.SIZE_BYTES + namespace.size.toLong() + slug.size + simplified.size
+}
+
 /** Resolve duplicate keys across JNI batches before entering the single Room transaction. */
 internal fun prepareCommunityEntries(entries: List<TagTranslationEntry>, now: Long): Collection<TagTranslationEntity> {
     val unique = LinkedHashMap<Pair<String, String>, TagTranslationEntity>(entries.size)
-    entries.asSequence().chunked(1024).forEach { batch ->
-        val rows = RustParsers.request(70, {
+    val batch = ArrayList<CommunityPacketRow>()
+    var packetBytes = COMMUNITY_HEADER_BYTES
+    fun flush() {
+        if (batch.isEmpty()) return
+        val rows = checkNotNull(RustParsers.request(70, {
             long(now)
             int(batch.size)
-            batch.forEach { entry ->
-                long(entry.updatedAt)
-                flag(entry.chineseName.isNotBlank())
-                text(entry.namespace)
-                text(entry.rawSlug)
-                val simplified = ChineseScriptNormalizer.toSimplified(entry.rawSlug)
-                text(if (simplified === entry.rawSlug) "" else simplified)
+            batch.forEach { row ->
+                long(row.entry.updatedAt)
+                flag(row.entry.chineseName.isNotBlank())
+                bytes(row.namespace)
+                bytes(row.slug)
+                bytes(row.simplified)
             }
         }) {
-            buildList {
+            buildList<TagTranslationEntity> {
                 while (hasRemaining()) {
                     val index = int().also { require(it in batch.indices) }
-                    val namespace = text()
-                    val slug = text()
+                    val namespace = text().decodeCommunityKey()
+                    val slug = text().decodeCommunityKey()
                     val updatedAt = long()
-                    require(slug.isNotEmpty() && batch[index].chineseName.isNotBlank())
-                    add(batch[index].communityRow(namespace, slug, updatedAt))
+                    val entry = batch[index].entry
+                    require(slug.isNotEmpty() && entry.chineseName.isNotBlank())
+                    add(entry.communityRow(namespace, slug, updatedAt))
                 }
             }
-        } ?: batch.mapNotNull { entry ->
-            val (embedded, bare) = TagDictionary.splitNamespace(entry.rawSlug)
-            val slug = TagDictionary.normalizeBareSlug(bare)
-            if (slug.isEmpty() || entry.chineseName.isBlank()) return@mapNotNull null
-            val namespace = TagDictionary.normalizeNamespace(entry.namespace).ifEmpty { embedded }
-            entry.communityRow(namespace, slug, entry.updatedAt.takeIf { it > 0L } ?: now)
-        }
+        }) { "Rust op 70 unavailable" }
         rows.forEach { row -> unique[row.namespace to row.rawSlug] = row }
+        batch.clear()
+        packetBytes = COMMUNITY_HEADER_BYTES
     }
+
+    for (entry in entries) {
+        val row = CommunityPacketRow(entry)
+        require(COMMUNITY_HEADER_BYTES + row.size <= 2 * 1024 * 1024) { "Community tag exceeds op 70 packet limit" }
+        if (packetBytes + row.size > COMMUNITY_BATCH_BYTES || batch.size == 1024) flush()
+        batch.add(row)
+        packetBytes += row.size.toInt()
+    }
+    flush()
     return unique.values
 }
 

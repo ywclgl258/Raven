@@ -32,12 +32,29 @@ class TagDictionaryBatchTest {
 
     @Test
     fun unrepresentableBatchRetainsJvmSemanticsWithoutAffectingNextBatch() {
+        val padding = "畫".repeat(400)
         val rows = List(1_025) { index ->
-            TagTranslationEntry(rawSlug = if (index == 0) "X\uD800" else "key-$index", chineseName = "标签")
-        }
-        val result = prepareCommunityEntries(rows, now = 1L)
-        assertEquals(1_025, result.size)
+            val slug = when (index) {
+                0 -> "X\uD800"
+                1 -> "X\uE000\uE001"
+                2 -> "X?"
+                1_024 -> "key-$index"
+                else -> "$padding-$index"
+            }
+            TagTranslationEntry(rawSlug = slug, chineseName = "标签")
+        } + listOf(
+            TagTranslationEntry(rawSlug = "x\uD800", chineseName = "更新"),
+            TagTranslationEntry(namespace = " A\uDC00 ", rawSlug = "🌙", chineseName = "月"),
+        )
+        val result = prepareCommunityEntries(rows, now = 1L).toList()
+        assertEquals(1_026, result.size)
         assertEquals("x\uD800", result.first().rawSlug)
-        assertEquals("key 1024", result.last().rawSlug)
+        assertEquals("更新", result.first().chineseName)
+        assertEquals("x\uE000\uE001", result[1].rawSlug)
+        assertEquals("x?", result[2].rawSlug)
+        assertEquals("画".repeat(400) + " 3", result[3].rawSlug)
+        assertEquals("key 1024", result[1_024].rawSlug)
+        assertEquals("a\uDC00", result.last().namespace)
+        assertEquals("🌙", result.last().rawSlug)
     }
 }
