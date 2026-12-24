@@ -2,6 +2,7 @@
 //! request authorization are checked by the Android transport at the call site.
 use crate::{put_text, wire::Reader};
 mod article;
+mod coserslove;
 mod coswives;
 mod directory;
 mod downloads;
@@ -56,6 +57,9 @@ pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
         262 => rules::photo(input),
         263 => rules::blockquote(Reader(input)),
         264 => rules::execute(Reader(input)),
+        265 => coserslove::cards(std::str::from_utf8(input).ok()?),
+        266 => coserslove::album_meta(Reader(input)),
+        267 => coserslove::album_link(std::str::from_utf8(input).ok()?),
         _ => None,
     }
 }

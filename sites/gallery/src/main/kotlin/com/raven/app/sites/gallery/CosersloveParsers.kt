@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -17,15 +18,16 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import org.jsoup.nodes.Document
-import org.jsoup.nodes.Element
 
 internal data class CosersloveSearchResults(val items: List<MediaItem>, val totalPages: Int?)
+
+internal data class CosersloveCards(val items: List<MediaItem>, val hasNextPage: Boolean, val coserTitle: String)
 
 internal data class CosersloveAlbumMeta(
     val title: String,
     val coverUrl: String,
     val lastPage: Int,
+    val locale: String,
     val tags: List<TagRef>,
     val author: AuthorRef?,
     val description: String,
@@ -48,7 +50,6 @@ internal object CosersloveParsers {
     private val LEGACY_STREAM = Regex("https://img\\.coserslove\\.com/videos/($UUID)/[A-Za-z0-9_-]+/master\\.m3u8")
     private val STREAM_SEGMENT = Regex("[A-Za-z0-9_~-][A-Za-z0-9_.~-]*")
     private val IMAGE_PATH = Regex("https://img\\.coserslove\\.com/pic/($UUID)/($UUID)/(?:md|lg|xl)\\.avif")
-    private val SUPPORTED_LOCALES = setOf("zh", "en", "ja")
     private val ALBUM_ID = Regex(UUID)
     private val FEED_PAGE_PATH = Regex("^/page/(\\d+)/?\$")
     private val VIDEO_PAGE_PATH = Regex("^/albums/with-video(?:/page/(\\d+))?/?\$")
@@ -115,23 +116,33 @@ internal object CosersloveParsers {
     fun imageUrl(albumId: String, imageId: String, variant: String): String =
         "https://" + COSERSLOVE_MEDIA_HOST + "/pic/" + albumId + "/" + imageId + "/" + variant + ".avif"
 
-    fun parseCards(doc: Document): List<MediaItem> =
-        doc.select("article.masonry-item").mapNotNull { card ->
-            val img = card.selectFirst("img[src*='" + COSERSLOVE_MEDIA_HOST + "/pic/']") ?: return@mapNotNull null
-            val cover = img.absUrl("src").ifBlank { img.attr("src") }
-            val albumId = IMAGE_PATH.matchEntire(cover)?.groupValues?.get(1) ?: return@mapNotNull null
-            val title = img.attr("alt").trim().ifBlank { card.text().trim() }
-            if (title.isBlank()) return@mapNotNull null
-            MediaItem(
-                siteId = SiteId.RETIRED_COSERSLOVE,
-                id = albumId,
-                url = canonicalAlbumUrl(albumId),
-                kind = MediaKind.PHOTO,
-                title = title,
-                coverUrl = cover,
-                author = authorOf(card),
-            )
-        }.distinctBy { it.id }
+    fun parseCards(html: String): CosersloveCards = checkNotNull(
+        RustParsers.parseText(265, html.ifEmpty { " " }) {
+            val hasNext = flag()
+            val title = text()
+            CosersloveCards(readCards(), hasNext, title)
+        },
+    )
+
+    private fun RustParsers.Frame.readCards(): List<MediaItem> = List(count(6 * Int.SIZE_BYTES)) {
+        val albumId = text()
+        MediaItem(
+            siteId = SiteId.RETIRED_COSERSLOVE,
+            id = albumId,
+            url = canonicalAlbumUrl(albumId),
+            kind = MediaKind.PHOTO,
+            title = text(),
+            coverUrl = text(),
+            author = readAuthor(),
+        )
+    }
+
+    private fun RustParsers.Frame.readAuthor(): AuthorRef? {
+        val name = text()
+        val id = text()
+        val url = text()
+        return if (id.isEmpty()) null else AuthorRef(id = id, name = name, url = url)
+    }
 
     /** `/api/search.json` payload: album cards plus the server's own page count. */
     fun parseSearchResults(body: String): CosersloveSearchResults {
@@ -171,39 +182,32 @@ internal object CosersloveParsers {
         return AuthorRef(id = id, name = name, url = COSERSLOVE_BASE_URL + "/coser/" + id)
     }
 
-    fun parseAlbum(doc: Document, albumId: String): CosersloveAlbumMeta {
-        val title = doc.selectFirst("h1")?.text()?.trim()?.takeIf { it.isNotBlank() }
-            ?: doc.title().substringBefore(" - ").trim().ifBlank { albumId }
-        val cover = doc.selectFirst("img[src*='" + COSERSLOVE_MEDIA_HOST + "/pic/" + albumId + "/']")
-            ?.let { it.absUrl("src").ifBlank { it.attr("src") } }
-            .orEmpty()
-        val last = doc.selectFirst("a[aria-label='Last page']")
-        if (last == null && doc.selectFirst("a[aria-label='Next page'], a[rel=next]") != null) {
-            throw SiteException.ParseError("CosersLove 图集缺少末页信息", SiteId.RETIRED_COSERSLOVE)
-        }
-        val lastPage = if (last == null) 1 else {
-            val link = last.absUrl("href")
-            pathOf(link)?.trimEnd('/')?.substringAfterLast('/')?.toIntOrNull()
-                ?.takeIf { it > 0 && albumId(link) == albumId }
-                ?: throw SiteException.ParseError("CosersLove 图集末页地址无效", SiteId.RETIRED_COSERSLOVE)
-        }
-        val tags = doc.select("a[href^='/tag/']").mapNotNull { link ->
-            val slug = link.attr("href").removePrefix("/tag/").trim('/')
-            val label = link.text().trim()
-            if (slug.isBlank() || label.isBlank()) null
-            else TagRef(slug = slug, label = label, url = COSERSLOVE_BASE_URL + "/tag/" + slug)
-        }.distinctBy { it.slug }
-        val description = doc.selectFirst("meta[name=description]")?.attr("content").orEmpty()
-        return CosersloveAlbumMeta(
-            title = title,
-            coverUrl = cover,
-            lastPage = lastPage,
-            tags = tags,
-            author = authorOf(doc),
-            description = description,
-            related = parseCards(doc).filterNot { it.id == albumId }.take(24),
-        )
-    }
+    fun parseAlbum(html: String, albumId: String): CosersloveAlbumMeta = checkNotNull(
+        RustParsers.request(266, {
+            text(albumId)
+            text(html)
+        }) {
+            val lastPage = int()
+            when (lastPage) {
+                0 -> throw SiteException.ParseError("CosersLove 图集缺少末页信息", SiteId.RETIRED_COSERSLOVE)
+                -1 -> throw SiteException.ParseError("CosersLove 图集末页地址无效", SiteId.RETIRED_COSERSLOVE)
+            }
+            require(lastPage > 0)
+            CosersloveAlbumMeta(
+                title = text(),
+                coverUrl = text(),
+                lastPage = lastPage,
+                locale = text(),
+                tags = List(count(2 * Int.SIZE_BYTES)) {
+                    val slug = text()
+                    TagRef(slug = slug, label = text(), url = "$COSERSLOVE_BASE_URL/tag/$slug")
+                },
+                author = readAuthor(),
+                description = text(),
+                related = readCards(),
+            )
+        },
+    )
 
     fun extractImageIds(html: String, albumId: String): List<String> =
         IMAGE_PATH.findAll(html)
@@ -214,11 +218,6 @@ internal object CosersloveParsers {
 
     fun parseImageUrl(url: String): Pair<String, String>? =
         IMAGE_PATH.matchEntire(url)?.let { it.groupValues[1] to it.groupValues[2] }
-
-    fun localeOf(doc: Document): String {
-        val lang = doc.selectFirst("html")?.attr("lang").orEmpty().substringBefore('-').lowercase()
-        return if (lang in SUPPORTED_LOCALES) lang else "zh"
-    }
 
     fun continueRequestBody(albumId: String, page: Int, locale: String): String =
         "{\"albumId\":\"" + albumId + "\",\"page\":" + page + ",\"locale\":\"" + locale + "\"}"
@@ -245,15 +244,8 @@ internal object CosersloveParsers {
         }.distinct()
     }
 
-    fun albumLink(doc: Document): String? =
-        doc.selectFirst("a[href^='/album/']")?.attr("href")?.let { albumId(COSERSLOVE_BASE_URL + it) }
-
-    private fun authorOf(scope: Element): AuthorRef? {
-        val link = scope.selectFirst("a[href^='/coser/']") ?: return null
-        val name = link.text().trim().ifBlank { return null }
-        val id = link.attr("href").removePrefix("/coser/").trim('/').ifBlank { return null }
-        return AuthorRef(id = id, name = name, url = COSERSLOVE_BASE_URL + "/coser/" + id)
-    }
+    fun albumLink(html: String): String? =
+        checkNotNull(RustParsers.parseText(267, html.ifEmpty { " " }) { text() }).ifEmpty { null }
 
     fun pathOf(url: String): String? {
         val uri = runCatching { URI(url) }.getOrNull() ?: return null

@@ -34,7 +34,6 @@ import com.raven.app.core.sitespi.VideoSource
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import org.jsoup.Jsoup
 
 /**
  * CosersLove (https://coserslove.com) Astro photo archive.
@@ -103,11 +102,9 @@ class CosersloveSitePlugin(
             }
         }
         val path = CosersloveParsers.feedPath(section, page) ?: throw SiteException.Unsupported("CosersLove 频道不可用", id)
-        val doc = Jsoup.parse(fetchText("$COSERSLOVE_BASE_URL/$path"), COSERSLOVE_BASE_URL)
+        val (items, hasMore) = CosersloveParsers.parseCards(fetchText("$COSERSLOVE_BASE_URL/$path"))
         val fallback = section == COSERSLOVE_VIDEO_SECTION
-        val items = CosersloveParsers.parseCards(doc)
         if (items.isEmpty() && (page == 1 || fallback)) throw SiteException.ParseError("CosersLove 列表结构可能已更新", id)
-        val hasMore = doc.selectFirst("a[rel=next], a[aria-label='Next page']") != null
         return FeedPage(
             items = if (fallback) items.map { it.copy(extra = it.extra + ("badge" to GALLERY_VIDEO_BADGE)) } else items,
             nextPage = if (hasMore) page + 1 else null,
@@ -158,9 +155,8 @@ class CosersloveSitePlugin(
             return detail(albumId, imageIds, unlocked.title.ifBlank { albumId })
         }
         val firstHtml = withRetry { fetchText(canonical) }
-        val firstDoc = Jsoup.parse(firstHtml, COSERSLOVE_BASE_URL)
-        val meta = CosersloveParsers.parseAlbum(firstDoc, albumId)
-        val imageIds = collectImageIds(albumId, firstHtml, CosersloveParsers.localeOf(firstDoc), meta.lastPage)
+        val meta = CosersloveParsers.parseAlbum(firstHtml, albumId)
+        val imageIds = collectImageIds(albumId, firstHtml, meta.locale, meta.lastPage)
         return detail(albumId, imageIds, meta.title, meta)
     }
 
@@ -332,24 +328,19 @@ class CosersloveSitePlugin(
 
     /** Coser pages reuse the same masonry album grid as the home feed. */
     private suspend fun loadCoserFeed(coserId: String, page: Int): FeedPage {
-        val doc = Jsoup.parse(
-            fetchText(CosersloveParsers.coserFeedUrl(coserId, page)),
-            COSERSLOVE_BASE_URL,
-        )
-        val items = CosersloveParsers.parseCards(doc)
-        val hasMore = doc.selectFirst("a[rel=next], a[aria-label='Next page']") != null
+        val html = fetchText(CosersloveParsers.coserFeedUrl(coserId, page))
+        val (items, hasMore, title) = CosersloveParsers.parseCards(html)
         return FeedPage(
             items = items,
             nextPage = if (hasMore) page + 1 else null,
             hasMore = hasMore,
-            title = "Coser",
+            title = title.ifBlank { "Coser" },
         )
     }
 
     private suspend fun resolveVideoAlbum(url: String): String? {
         val videoId = CosersloveParsers.videoId(url) ?: return null
-        val doc = Jsoup.parse(fetchText(COSERSLOVE_BASE_URL + "/video/" + videoId), COSERSLOVE_BASE_URL)
-        return CosersloveParsers.albumLink(doc)
+        return CosersloveParsers.albumLink(fetchText("$COSERSLOVE_BASE_URL/video/$videoId"))
     }
 
     private suspend fun fetchText(url: String, kind: SiteRequestKind = SiteRequestKind.PAGE): String {
