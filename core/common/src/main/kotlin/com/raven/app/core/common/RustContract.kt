@@ -76,13 +76,15 @@ object RustContract {
         if (!handshake()) {
             return Response(request.requestId, AbiMismatch)
         }
-        val frame = RustParsers.dispatchFrame(encode(request)) ?: return Response(request.requestId, AbiMismatch)
-        val decoded = RustParsers.decodeResult(frame) ?: return Response(request.requestId, Outcome.ProtocolError)
+        val frame = RustParsers.dispatchFrame(encode(request))
+        if (frame == null) return Response(request.requestId, AbiMismatch)
+        val decoded = RustParsers.decodeResult(frame)
+        if (decoded == null) return Response(request.requestId, Outcome.ProtocolError)
         return Response(decoded.requestId, toOutcome(decoded.outcome, decoded.body))
     }
 
     /** Cancel one in-flight request. Returns false when it already finished. */
-    fun cancel(requestId: Long): Boolean = RustParsers.cancelFrame(requestId) ?: false
+    fun cancel(requestId: Long): Boolean = RustParsers.cancelFrame(requestId) == true
 
     /**
      * Encode one request frame: version, ids, then the length-prefixed payload.
@@ -156,7 +158,7 @@ object RustContract {
     fun legacyViolation(): Boolean = RustParsers.legacyViolation()
 
     /** How many times Kotlin executed each operation itself. */
-    fun legacyCounts(): Map<Int, Long> = RustParsers.legacyCountsSnapshot()?.let(::decodeLegacyCounts) ?: emptyMap()
+    fun legacyCounts(): Map<Int, Long> = RustParsers.legacyCountsSnapshot()?.let(::decodeLegacyCounts).orEmpty()
 
     /** Decode a telemetry frame: version, totals, row count, then rows of ten values. */
     internal fun decodeTelemetry(frame: ByteArray): Telemetry? {

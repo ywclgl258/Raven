@@ -7,15 +7,19 @@ use std::collections::HashSet;
 /// Public configuration probes are isolated from accounts. These host names are
 /// discovery candidates only. The caller retains the credential allowlist.
 pub(super) fn configuration(input: &[u8]) -> Option<Vec<u8>> {
-    let root: Value = serde_json::from_slice(input).ok()?;
+    // An unusable probe has an empty version and no hosts. A missing frame
+    // would signal legacy execution to the host.
+    let root: Value = serde_json::from_slice(input).unwrap_or_default();
     let mut out = Vec::new();
-    if let Some(status) = root.get("code") {
-        if !status.is_null() && catalog::primitive(status).parse::<i32>().ok()? != 200 {
-            put_text(&mut out, "");
-            return Some(out);
-        }
+    // As with safeInt("code"), only an explicit integer status overrides 200.
+    let status = catalog::primitive(&root["code"])
+        .parse::<i32>()
+        .unwrap_or(200);
+    if status != 200 {
+        put_text(&mut out, "");
+        return Some(out);
     }
-    let result = root.get("results")?;
+    let result = &root["results"];
     let android = catalog::primitive(&result["android"]["version"]);
     let generic = catalog::primitive(&result["version"]);
     put_text(
@@ -38,6 +42,25 @@ pub(super) fn configuration(input: &[u8]) -> Option<Vec<u8>> {
         }
     }
     Some(out)
+}
+
+#[test]
+fn config_misses_have_an_empty_frame_and_optional_codes_preserve_results() {
+    for input in [
+        "{not-json",
+        "{}",
+        r#"{"results":null}"#,
+        r#"{"results":[]}"#,
+    ] {
+        assert_eq!(super::run(333, input.as_bytes()), Some(vec![0; 4]));
+    }
+    for code in ["null", r#""unknown""#, "200"] {
+        let input = format!(r#"{{"code":{code},"results":{{"version":"3.3"}}}}"#);
+        let bytes = super::run(333, input.as_bytes()).unwrap();
+        let mut reader = Reader(&bytes);
+        assert_eq!(reader.text(), Some("3.3"));
+        reader.finish().unwrap();
+    }
 }
 
 #[test]

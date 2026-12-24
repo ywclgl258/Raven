@@ -208,7 +208,7 @@ internal object LinovelibParsers {
     }
 
     fun chapterStep(html: String, novel: String, chapter: String, first: Boolean): ParsedPageFragment {
-        return RustParsers.request(332, {
+        val result = RustParsers.request(332, {
             text(novel)
             text(chapter)
             flag(first)
@@ -220,7 +220,9 @@ internal object LinovelibParsers {
             val continuation = text().ifEmpty { null }
             require(continuation == null || next == null)
             ParsedPageFragment(title, readBlocks(), previous, next, continuation)
-        } ?: throw SiteException.ParseError("轻小说章节解析失败", siteId = SiteId.LINOVELIB)
+        }
+        if (result == null) throw SiteException.ParseError("轻小说章节解析失败", siteId = SiteId.LINOVELIB)
+        return result
     }
 
     private fun RustParsers.Frame.readBlocks(): List<NovelContentBlock> = buildList {
@@ -236,12 +238,16 @@ internal object LinovelibParsers {
         }
     }
 
-    fun parseChapterPage(html: String): ParsedPageFragment = RustParsers.parseText(316, html) {
-        val title = text()
-        val prev = normalizePath(text())
-        val next = normalizePath(text())
-        ParsedPageFragment(title, readBlocks(), prev, next)
-    } ?: throw SiteException.ParseError("轻小说章节解析失败", siteId = SiteId.LINOVELIB)
+    fun parseChapterPage(html: String): ParsedPageFragment {
+        val result = RustParsers.parseText(316, html) {
+            val title = text()
+            val prev = normalizePath(text())
+            val next = normalizePath(text())
+            ParsedPageFragment(title, readBlocks(), prev, next)
+        }
+        if (result == null) throw SiteException.ParseError("轻小说章节解析失败", siteId = SiteId.LINOVELIB)
+        return result
+    }
 
     fun isSameChapterSubpage(novelId: String, chapterId: String, path: String?): Boolean {
         val match = path?.let { CHAPTER_SUBPAGE_REGEX.matchEntire(it) } ?: return false

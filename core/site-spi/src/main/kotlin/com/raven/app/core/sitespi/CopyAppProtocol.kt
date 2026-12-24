@@ -17,8 +17,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 
 /**
  * Shared CopyManga 3.1.1 protocol primitives, request signing, 210 risk classification,
@@ -374,7 +372,7 @@ object CopyAppProtocol {
 class CopyAppConfiguration(
     private val siteId: SiteId,
     private val httpClient: HttpClientAdapter,
-    private val json: Json,
+    @Suppress("UNUSED_PARAMETER") json: Json, // Preserve the constructor used by both site plugins.
     private val clockMs: () -> Long,
 ) {
     private val mutex = Mutex()
@@ -426,18 +424,9 @@ class CopyAppConfiguration(
             if (response.code != 200) return null
             val body = response.bodyText().removePrefix("\uFEFF")
             if (body.firstOrNull { !it.isWhitespace() } != '{') return null
-            RustParsers.parseText(333, body) {
+            return RustParsers.parseText(333, body) {
                 Config(text(), buildList { while (hasRemaining()) add(text()) })
-            }?.let { return it }
-            val root = json.parseToJsonElement(body) as? JsonObject ?: return null
-            if ((root.safeInt("code") ?: 200) != 200) return null
-            val result = root.safeObject("results") ?: return null
-            val version = result.safeObject("android")?.safeString("version").orEmpty()
-                .ifBlank { result.safeString("version") }
-            val hosts = result.safeArray("api").orEmpty().flatMap { group ->
-                (group as? JsonArray).orEmpty().mapNotNull { it.safePrimitiveContent()?.trim()?.lowercase() }
-            }.distinct()
-            return Config(version, hosts)
+            }?.takeUnless { it.version.isEmpty() && it.hosts.isEmpty() }
         } catch (ce: CancellationException) {
             throw ce
         } catch (error: Exception) {
