@@ -217,7 +217,7 @@ object RustParsers {
     }
 
     private fun isLargePayloadOperation(operation: Int): Boolean =
-        operation == 31 || operation == 33 || operation == 36 ||
+        operation == 5 || operation == 31 || operation == 33 || operation == 36 ||
             operation == 80 || operation == 82 || operation == 83 ||
             operation == 110 || operation == 127 || operation == 342 || operation == 343 ||
             operation == 366 || operation == 367 || operation == 372 || operation == 395 ||
