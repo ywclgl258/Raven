@@ -3,7 +3,8 @@ package com.raven.app
 import android.content.Context
 import android.os.Build
 import android.os.Process
-import androidx.core.content.edit
+import android.util.AtomicFile
+import android.util.Xml
 import com.raven.app.core.common.log.Diagnostics
 import com.raven.app.core.common.log.LogClock
 import com.raven.app.core.common.log.RavenLog
@@ -14,8 +15,11 @@ import com.raven.app.core.network.SiteErrorType
 import com.raven.app.feature.settings.FeedbackDiagnosticSource
 import com.raven.app.feature.settings.RavenAppInfo
 import java.io.File
+import java.io.IOException
 import java.net.URI
 import java.util.Locale
+import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserException
 
 /**
  * Android supplies the environment header and owns the lifetime of diagnostic snapshots.
@@ -44,16 +48,7 @@ object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
         installedAtElapsedMs = android.os.SystemClock.elapsedRealtime()
         val appContext = context.applicationContext
         val dir = File(appContext.filesDir, "diagnostics")
-        val preferences = appContext.getSharedPreferences("raven_diagnostics", Context.MODE_PRIVATE)
-        if (!preferences.getBoolean("redacted_logs", false)) {
-            File(dir, "raven.log").delete()
-            File(dir, "raven.log.1").delete()
-            File(dir, "crash.log").delete()
-            preferences.edit {
-                remove("install_id")
-                putBoolean("redacted_logs", true)
-            }
-        }
+        migrateRedactedLogs(appContext, dir)
         val engine = Diagnostics(
             timelineFile = File(dir, "raven.log"),
             crashFile = File(dir, "crash.log"),
@@ -64,6 +59,63 @@ object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
         this.appContext = appContext
         this.diagnostics = engine
         RavenLog.i(TAG, "diagnostics installed version=${info.versionName} (${info.versionCode})")
+    }
+
+    private fun migrateRedactedLogs(context: Context, dir: File) {
+        val marker = File(context.noBackupFilesDir, "redacted_logs")
+        val legacy = File(context.dataDir, "shared_prefs/raven_diagnostics.xml")
+        val hasLegacy = legacy.exists() || File("${legacy.path}.bak").exists()
+        if (marker.exists()) {
+            if (hasLegacy) removeLegacyDiagnostics(context)
+            return
+        }
+        val alreadyRedacted = try {
+            hasLegacy && readRedactionFlag(legacy)
+        } catch (error: IOException) {
+            RavenLog.w(TAG, "Cannot read legacy log marker", error)
+            false
+        } catch (error: XmlPullParserException) {
+            RavenLog.w(TAG, "Invalid legacy log marker", error)
+            false
+        }
+        if (!alreadyRedacted) {
+            val remaining = listOf("raven.log", "raven.log.1", "crash.log")
+                .map { File(dir, it) }
+                .filter { it.exists() && !it.delete() }
+            if (remaining.isNotEmpty()) {
+                RavenLog.w(TAG, "Could not remove all legacy logs")
+                return
+            }
+        }
+        // This dedicated legacy file also held install_id. Never copy it to the new marker.
+        try {
+            marker.createNewFile()
+            if (hasLegacy) removeLegacyDiagnostics(context)
+        } catch (error: IOException) {
+            RavenLog.w(TAG, "Cannot save log redaction marker", error)
+        }
+    }
+
+    private fun removeLegacyDiagnostics(context: Context) {
+        if (!context.deleteSharedPreferences("raven_diagnostics")) {
+            RavenLog.w(TAG, "Could not remove legacy diagnostics preferences")
+        }
+    }
+
+    private fun readRedactionFlag(file: File): Boolean {
+        return AtomicFile(file).openRead().use { input ->
+            val parser = Xml.newPullParser()
+            parser.setInput(input, "UTF-8")
+            parser.nextTag()
+            parser.require(XmlPullParser.START_TAG, null, "map")
+            var redacted = false
+            while (parser.next() != XmlPullParser.END_DOCUMENT) {
+                if (parser.eventType == XmlPullParser.START_TAG && parser.depth == 2 && parser.name == "boolean" &&
+                    parser.getAttributeValue(null, "name") == "redacted_logs"
+                ) redacted = parser.getAttributeValue(null, "value") == "true"
+            }
+            redacted
+        }
     }
 
     fun isInstalled(): Boolean = diagnostics != null

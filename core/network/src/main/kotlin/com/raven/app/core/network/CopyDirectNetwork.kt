@@ -6,9 +6,12 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
+import android.util.AtomicFile
+import android.util.Xml
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.CopyAppProtocol
+import java.io.File
 import java.io.IOException
 import java.net.Proxy
 import java.net.UnknownHostException
@@ -21,6 +24,8 @@ import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
+import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserException
 
 /**
  * Priority of a candidate network for the copy direct route. Only a validated, non-VPN network
@@ -51,8 +56,9 @@ internal fun useCopyDirect(enabled: Boolean, id: SiteId?, url: HttpUrl): Boolean
 
 /** Android's Network owns both the resolver and the sockets. No process binding or global proxy changes. */
 internal class CopyDirectNetwork(context: Context?, private val onRouteChanged: () -> Unit) {
-    private val preferences = context?.applicationContext?.getSharedPreferences("device_network", Context.MODE_PRIVATE)
-    private val active = MutableStateFlow(preferences?.getBoolean(KEY, false) == true)
+    private val app = context?.applicationContext
+    private val setting = app?.let { File(it.noBackupFilesDir, "copy_direct") }
+    private val active = MutableStateFlow(app?.let(::readEnabled) == true)
     val enabled = active.asStateFlow()
 
     private val candidates = mutableMapOf<Network, Int>()
@@ -63,7 +69,7 @@ internal class CopyDirectNetwork(context: Context?, private val onRouteChanged: 
     @Synchronized
     fun setEnabled(value: Boolean) {
         if (value == active.value) return
-        preferences?.edit()?.putBoolean(KEY, value)?.apply()
+        saveEnabled(value)
         active.value = value
         reset()
     }
@@ -152,8 +158,52 @@ internal class CopyDirectNetwork(context: Context?, private val onRouteChanged: 
         }
     }
 
-    private companion object {
-        const val KEY = "copy_direct"
+    private fun readEnabled(context: Context): Boolean {
+        val file = setting ?: return false
+        try {
+            if (file.exists()) return file.readText() == "true"
+            val legacy = File(context.dataDir, "shared_prefs/device_network.xml")
+            if (!legacy.exists() && !File("${legacy.path}.bak").exists()) return false
+            val enabled = AtomicFile(legacy).openRead().use { input ->
+                val parser = Xml.newPullParser()
+                parser.setInput(input, "UTF-8")
+                parser.nextTag()
+                parser.require(XmlPullParser.START_TAG, null, "map")
+                var direct = false
+                while (parser.next() != XmlPullParser.END_DOCUMENT) {
+                    if (parser.eventType == XmlPullParser.START_TAG && parser.depth == 2 && parser.name == "boolean" &&
+                        parser.getAttributeValue(null, "name") == "copy_direct"
+                    ) direct = parser.getAttributeValue(null, "value") == "true"
+                }
+                direct
+            }
+            if (saveEnabled(enabled) && !context.deleteSharedPreferences("device_network")) {
+                RavenLog.w("CopyDirect", "Could not remove legacy network preferences")
+            }
+            return enabled
+        } catch (error: IOException) {
+            RavenLog.w("CopyDirect", "Cannot read direct routing setting", error)
+        } catch (error: XmlPullParserException) {
+            RavenLog.w("CopyDirect", "Invalid legacy network preferences", error)
+        }
+        return false
+    }
+
+    private fun saveEnabled(value: Boolean): Boolean {
+        val file = setting ?: return false
+        val temp = File("${file.path}.tmp")
+        return try {
+            temp.outputStream().use {
+                it.write(value.toString().toByteArray())
+                it.fd.sync()
+            }
+            if (!temp.renameTo(file)) throw IOException("Could not replace direct routing setting")
+            true
+        } catch (error: IOException) {
+            temp.delete()
+            RavenLog.w("CopyDirect", "Cannot persist direct routing setting", error)
+            false
+        }
     }
 }
 

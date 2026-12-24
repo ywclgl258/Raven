@@ -2,35 +2,94 @@ package com.raven.app.feature.browse
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.PreferencesFileSerializer
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.preferencesDataStoreFile
 import com.raven.app.core.database.domain.LikeRecommendationEngine
+import com.raven.app.core.media.storage.AtomicFiles
 import com.raven.app.core.model.LibraryTagPreference
 import com.raven.app.core.model.LikedTagWeight
 import com.raven.app.core.model.TagRef
+import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
-/** 保留原 `library_taste` 存储名以延续已保存的推荐权重。 */
-private val Context.libraryTasteStore by preferencesDataStore("library_taste")
+/** Keep the original protobuf wire format and path, with one writer per process. */
+private class TasteFile(private val file: File) {
+    private val mutex = Mutex()
+    private var loaded: MutableStateFlow<Preferences>? = null
 
-/**
- * Endpoint-side tag weight adjustments.
- *
- * The store is injected so tests can supply an in-memory one; the adjustments flow then emits
- * without touching the file system, which keeps the composed recommendation state observable.
- */
-class ExploreTastePreferences(
-    private val store: DataStore<Preferences>,
+    private suspend fun state(): MutableStateFlow<Preferences> {
+        loaded?.let { return it }
+        val initial = if (file.exists()) {
+            file.inputStream().use { PreferencesFileSerializer.readFrom(it) }
+        } else {
+            emptyPreferences()
+        }
+        return MutableStateFlow(initial).also { loaded = it }
+    }
+
+    val data: Flow<Preferences> = flow {
+        val current = withContext(Dispatchers.IO) { mutex.withLock { state() } }
+        emitAll(current)
+    }
+
+    suspend fun edit(change: (MutablePreferences) -> Unit) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val current = state()
+            val next = current.value.toMutablePreferences().also(change).toPreferences()
+            if (next == current.value) return@withLock
+            val dir = requireNotNull(file.parentFile)
+            if (!dir.mkdirs() && !dir.isDirectory) throw IOException("Cannot create taste directory")
+            val temp = File(dir, "${file.name}.tmp")
+            try {
+                temp.outputStream().use { output ->
+                    PreferencesFileSerializer.writeTo(next, output)
+                    output.fd.sync()
+                }
+                AtomicFiles.publish(temp, file)
+                current.value = next
+            } finally {
+                temp.delete()
+            }
+        }
+    }
+
+    companion object {
+        private val files = mutableMapOf<File, TasteFile>()
+
+        @Synchronized
+        fun forContext(context: Context): TasteFile {
+            val file = context.applicationContext.preferencesDataStoreFile("library_taste")
+            return files.getOrPut(file) { TasteFile(file) }
+        }
+    }
+}
+
+class ExploreTastePreferences private constructor(
+    data: Flow<Preferences>,
+    private val update: suspend ((MutablePreferences) -> Unit) -> Unit,
 ) {
-    constructor(context: Context) : this(context.applicationContext.libraryTasteStore)
+    private constructor(file: TasteFile) : this(file.data, file::edit)
 
-    val adjustments: Flow<Map<String, LibraryTagPreference>> = store.data.catch { error ->
+    constructor(context: Context) : this(TasteFile.forContext(context))
+
+    constructor(store: DataStore<Preferences>) : this(store.data, { change -> store.edit { change(it) } })
+
+    val adjustments: Flow<Map<String, LibraryTagPreference>> = data.catch { error ->
         if (error is IOException) emit(emptyPreferences()) else throw error
     }.map { prefs ->
         prefs.asMap().mapNotNull { (key, value) ->
@@ -40,7 +99,7 @@ class ExploreTastePreferences(
 
     suspend fun set(tag: TagRef, adjustment: LibraryTagPreference) {
         val key = LikeRecommendationEngine.canonicalTagKey(tag)?.let(::stringPreferencesKey) ?: return
-        store.edit { prefs ->
+        update { prefs ->
             if (adjustment == LibraryTagPreference.REDUCED) prefs[key] = adjustment.name
             else prefs.remove(key)
         }

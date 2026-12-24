@@ -5,9 +5,10 @@ package com.raven.app.core.media.playback
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.core.content.edit
-import androidx.core.net.toUri
 import android.provider.OpenableColumns
+import android.util.AtomicFile
+import android.util.Xml
+import androidx.core.net.toUri
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -16,9 +17,14 @@ import androidx.media3.common.text.Cue
 import androidx.media3.extractor.text.CuesWithTiming
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.media.storage.AtomicFiles
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.util.Locale
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import org.xmlpull.v1.XmlPullParser
 
 private class SubtitleIndex(
     val cues: List<CuesWithTiming>,
@@ -125,13 +131,61 @@ internal class PlayerSubtitleDocument(
         .build()
 }
 
+@Serializable
+private data class SubtitleAssociations(
+    val byMedia: Map<String, String> = emptyMap(),
+    val owned: Set<String> = emptySet(),
+)
+
 /** All URI access and parsing run on I/O. Private associations stay on the selecting device. */
 internal class PlayerSubtitleDocuments(context: Context) {
     private val resolver = context.contentResolver
-    private val preferences by lazy { context.getSharedPreferences("raven_video_subtitles", Context.MODE_PRIVATE) }
+    private val file by lazy { File(context.filesDir, "raven_video_subtitles.json") }
+    private val app by lazy { context.applicationContext }
+
+    private fun associations(): SubtitleAssociations {
+        if (file.exists()) return Json.decodeFromString<SubtitleAssociations>(file.readText())
+        val legacy = File(app.dataDir, "shared_prefs/raven_video_subtitles.xml")
+        if (!legacy.exists() && !File("${legacy.path}.bak").exists()) return SubtitleAssociations()
+        val byMedia = mutableMapOf<String, String>()
+        val owned = mutableSetOf<String>()
+        AtomicFile(legacy).openRead().use { input ->
+            val parser = Xml.newPullParser()
+            parser.setInput(input, "UTF-8")
+            parser.nextTag()
+            parser.require(XmlPullParser.START_TAG, null, "map")
+            while (parser.nextTag() == XmlPullParser.START_TAG) {
+                val key = parser.getAttributeValue(null, "name") ?: throw IOException("Missing subtitle key")
+                when {
+                    parser.name == "string" -> byMedia[key] = parser.nextText()
+                    parser.name == "set" && key == "owned_uri_grants" -> {
+                        while (parser.nextTag() == XmlPullParser.START_TAG) {
+                            parser.require(XmlPullParser.START_TAG, null, "string")
+                            owned += parser.nextText()
+                        }
+                    }
+                    else -> throw IOException("Unexpected subtitle preference")
+                }
+            }
+        }
+        val imported = SubtitleAssociations(byMedia, owned)
+        tryMediaOperation("PlayerSubtitle", "Could not migrate subtitle associations") {
+            save(imported)
+            if (!app.deleteSharedPreferences("raven_video_subtitles")) {
+                RavenLog.w("PlayerSubtitle", "Could not remove legacy subtitle associations")
+            }
+        }
+        return imported
+    }
+
+    private fun save(state: SubtitleAssociations) {
+        AtomicFiles.writeText(file, Json.encodeToString(SubtitleAssociations.serializer(), state))
+    }
 
     fun rememberedUri(mediaKey: String): Uri? = synchronized(grantLock) {
-        preferences.getString(mediaKey, null)?.let(Uri::parse)
+        tryMediaOperation("PlayerSubtitle", "Could not read subtitle associations") {
+            associations().byMedia[mediaKey]?.let(Uri::parse)
+        }
     }
 
     fun hasReadGrant(uri: Uri): Boolean =
@@ -163,34 +217,49 @@ internal class PlayerSubtitleDocuments(context: Context) {
     }
 
     fun remember(mediaKey: String, uri: Uri): Boolean = synchronized(grantLock) {
-        val previous = preferences.getString(mediaKey, null)
-        val owned = preferences.getStringSet(OWNED_GRANTS, emptySet()).orEmpty().toMutableSet()
-        if (!hasReadGrant(uri)) {
+        val state = associations()
+        val value = uri.toString()
+        val acquired = !hasReadGrant(uri)
+        if (acquired) {
             try {
                 resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                owned += uri.toString()
             } catch (_: SecurityException) {
                 return@synchronized false
             }
         }
-        preferences.edit {
-            putString(mediaKey, uri.toString())
-            putStringSet(OWNED_GRANTS, owned)
+        val updated = state.copy(
+            byMedia = state.byMedia + (mediaKey to value),
+            owned = if (acquired) state.owned + value else state.owned,
+        )
+        try {
+            replace(updated, state.byMedia[mediaKey])
+        } catch (error: IOException) {
+            if (acquired && value !in state.byMedia.values) releaseGrant(value)
+            throw error
         }
-        if (previous != null && previous != uri.toString()) releaseUnusedGrant(previous)
         true
     }
 
     fun forget(mediaKey: String, expectedUri: Uri? = null) = synchronized(grantLock) {
-        val previous = preferences.getString(mediaKey, null) ?: return@synchronized
-        if (expectedUri != null && previous != expectedUri.toString()) return@synchronized
-        preferences.edit { remove(mediaKey) }
-        releaseUnusedGrant(previous)
+        tryMediaOperation("PlayerSubtitle", "Could not forget subtitle association") {
+            val state = associations()
+            val previous = state.byMedia[mediaKey] ?: return@tryMediaOperation
+            if (expectedUri != null && previous != expectedUri.toString()) return@tryMediaOperation
+            replace(state.copy(byMedia = state.byMedia - mediaKey), previous)
+        }
+        Unit
     }
 
-    private fun releaseUnusedGrant(uri: String) {
-        val owned = preferences.getStringSet(OWNED_GRANTS, emptySet()).orEmpty()
-        if (uri !in owned || preferences.all.values.any { it == uri }) return
+    private fun replace(state: SubtitleAssociations, previous: String?) {
+        if (previous != null && previous in state.owned && previous !in state.byMedia.values) {
+            save(state.copy(owned = state.owned - previous))
+            releaseGrant(previous)
+        } else {
+            save(state)
+        }
+    }
+
+    private fun releaseGrant(uri: String) {
         tryMediaOperation("PlayerSubtitle", "Could not release subtitle permission") {
             try {
                 resolver.releasePersistableUriPermission(uri.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -199,7 +268,6 @@ internal class PlayerSubtitleDocuments(context: Context) {
                 RavenLog.w("PlayerSubtitle", "Could not release persisted subtitle permission", error)
             }
         }
-        preferences.edit { putStringSet(OWNED_GRANTS, owned - uri) }
     }
 
     private fun queryDisplayName(uri: Uri): String? =
@@ -210,7 +278,6 @@ internal class PlayerSubtitleDocuments(context: Context) {
         }
 
     private companion object {
-        const val OWNED_GRANTS = "owned_uri_grants"
         val grantLock = Any()
     }
 }
