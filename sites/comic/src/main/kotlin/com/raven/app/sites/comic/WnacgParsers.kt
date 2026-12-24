@@ -8,7 +8,6 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.HtmlUrlCleaner
-import org.jsoup.Jsoup
 
 internal data class WnacgCards(val entries: List<MediaItem>, val nextLinks: List<String>, val lastPage: Int?)
 
@@ -21,7 +20,7 @@ internal fun WnacgSitePlugin.rustCards(body: String, base: ComicUrl): WnacgCards
     }) {
         val lastPage = int().takeIf { it > 0 }
         val count = count(Int.SIZE_BYTES)
-        val links = buildList { repeat(count) { add(text()) } }
+        val links = buildList<String> { repeat(count) { add(text()) } }
         val hasRows = hasRemaining()
         val cards = readGalleryCards(this, base)
         WnacgCards(cards, links, lastPage).takeIf { !hasRows || cards.isNotEmpty() }
@@ -51,24 +50,8 @@ internal fun WnacgSitePlugin.parseFeed(
     val base = ComicUrl.requireParse(url, SiteId.WNACG)
     val isSearchPath = isSearchFeedPath(base.encodedPath)
     val currentPage = request.page
-    val (entries, nextLinks, lastPage) = rustCards(body, base) ?: run {
-        val doc = Jsoup.parse(body, url)
-        val cards = parseGalleryCards(doc, base)
-        if (cards.isEmpty()) {
-            val hits = if (isSearchPath) doc.select("#bodywrap .result > b")
-                .firstNotNullOfOrNull { it.text().replace(",", "").trim().toLongOrNull() } else null
-            val visible = doc.body().text()
-            val isExplicitEmptySearch = hits == 0L ||
-                WnacgSitePlugin.EMPTY_STATE_MARKERS.any { visible.contains(it) } ||
-                (WnacgSitePlugin.TAG_PATH_REGEX.matches(base.encodedPath) &&
-                    doc.selectFirst("#bodywrap .paginator, #bodywrap .gallary_wrap") != null)
-            if (!isExplicitEmptySearch || (hits != null && hits != 0L) || doc.selectFirst(".gallary_item") != null) {
-                throw SiteException.ParseError("WNACG 未返回可识别的画廊列表", siteId = SiteId.WNACG)
-            }
-        }
-        val links = doc.select("span.thispage + a[href]").map { it.attr("href") }
-        WnacgCards(cards, links, extractPaginatorTotalPages(doc, currentPage, hasNext = false))
-    }
+    val (entries, nextLinks, lastPage) = rustCards(body, base)
+        ?: throw SiteException.ParseError("WNACG 未返回可识别的画廊列表", siteId = SiteId.WNACG)
 
     val nextPage = if (currentPage < Int.MAX_VALUE) currentPage + 1 else null
     val currentLink = parseFeedLink(url)
@@ -97,19 +80,6 @@ internal fun WnacgSitePlugin.parseFeed(
     )
 }
 
-internal fun WnacgSitePlugin.parseGalleryCards(doc: org.jsoup.nodes.Document, base: ComicUrl): List<MediaItem> =
-    doc.select(".gallary_item").mapNotNull { card ->
-        val link = card.selectFirst(".title > a[href]") ?: return@mapNotNull null
-        val title = link.text().ifBlank { link.attr("title") }
-        val cover = card.selectFirst("img")?.attr("src").orEmpty()
-        val infoText = card.selectFirst(".info_col")?.text().orEmpty()
-        val pageCount = WnacgSitePlugin.CARD_COUNT_REGEX.find(infoText)
-            ?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
-        val labels = card.selectFirst(".pic_box")?.select(".sr_tags")?.text().orEmpty()
-        val dateLabel = WnacgSitePlugin.CARD_DATE_REGEX.find(infoText)?.groupValues?.get(1)
-        galleryCard(base, link.attr("href"), title, cover, pageCount, dateLabel, labels)
-    }.distinctBy { it.id }
-
 private fun WnacgSitePlugin.galleryCard(
     base: ComicUrl,
     href: String,
@@ -136,16 +106,4 @@ private fun WnacgSitePlugin.galleryCard(
             if ("連載中" in labels || "连载中" in labels) put("status", "连载中")
         },
     )
-}
-
-internal fun WnacgSitePlugin.extractPaginatorTotalPages(
-    doc: org.jsoup.nodes.Document,
-    currentPage: Int,
-    hasNext: Boolean,
-): Int? {
-    val nums = doc.select(".paginator a, .paginator span.thispage")
-        .mapNotNull { it.text().trim().toIntOrNull() }
-        .filter { it > 0 }
-    val maxNum = nums.maxOrNull() ?: return null
-    return maxOf(maxNum, if (hasNext) currentPage + 1 else currentPage)
 }

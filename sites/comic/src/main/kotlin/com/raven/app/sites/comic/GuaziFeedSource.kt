@@ -19,7 +19,6 @@ import com.raven.app.core.sitespi.progressiveHomeFeed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.last
-import org.jsoup.Jsoup
 
 /**
  * Feed, search, and chapter-list sources for the 瓜子漫画 plugin.
@@ -101,25 +100,11 @@ internal class GuaziFeedSource(
         val html = api.fetchHtml(url)
         val rank = request.section in guaziRanks
         val title = query.ifEmpty { routing.sectionTitle(request.section) }
-        // 空页侧栏的推荐卡片不能被当成搜索结果。
-        if (routing.hasEmptyMarkup(html)) return FeedPage(items = emptyList(), nextPage = null, hasMore = false, title = title)
         val listing = parser.parseListing(html, url, rank)
-        val (items, hasMore) = if (listing != null) {
-            listing.items to (!rank && routing.hasNextPage(listing.links.asSequence(), url, page))
-        } else {
-            val doc = Jsoup.parse(html, url)
-            if (routing.looksLikeEmptyState(doc, html)) return FeedPage(items = emptyList(), nextPage = null, hasMore = false, title = title)
-            val cards = parser.parseComicCards(doc, rank)
-            if (cards.isEmpty()) {
-                throw SiteException.ParseError(
-                    "瓜子漫画列表结构不可识别（$url）",
-                    siteId = SiteId.GUAZIMANHUA,
-                )
-            }
-            cards to (!rank && routing.hasNextPage(doc, url, page))
-        }
+            ?: throw SiteException.ParseError("瓜子漫画列表结构不可识别（$url）", siteId = SiteId.GUAZIMANHUA)
+        val hasMore = !rank && routing.hasNextPage(listing.links.asSequence(), url, page)
         return FeedPage(
-            items = items,
+            items = listing.items,
             nextPage = if (hasMore) page + 1 else null,
             hasMore = hasMore,
             title = title,

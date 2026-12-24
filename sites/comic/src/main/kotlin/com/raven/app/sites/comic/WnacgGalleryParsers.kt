@@ -12,7 +12,6 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
-import org.jsoup.Jsoup
 
 internal class WnacgMetadata(
     val title: String,
@@ -39,64 +38,30 @@ internal fun WnacgSitePlugin.nativeMetadata(body: String, canonical: String): Wn
         val description = text()
         val declared = int().takeIf { it >= 0 }
         val anchor = org.jsoup.nodes.Element("a").apply { setBaseUri(canonical) }
-        val links = buildList {
-            repeat(int().also { require(it in 0..body.length) }) { add(text()) }
+        val header = int()
+        val linkCount = if (header == -1) {
+            anchor.attr("href", text()).absUrl("href").takeIf { it.isNotEmpty() }?.let { anchor.setBaseUri(it) }
+            int()
+        } else header
+        val links = buildList<String> {
+            repeat(linkCount.also { require(it in 0..body.length) }) { add(text()) }
         }
         val useSlides = links.any { canonicalGalleryUrl(anchor.attr("href", it).absUrl("href")) == canonical }
-        val chapters = buildList {
+        val chapters = buildList<MediaItem> {
             repeat(count(3 * Int.SIZE_BYTES)) {
                 chapterItem(canonical, text(), text(), text())?.let(::add)
             }
         }
-        val tags = buildList {
+        val tags = buildList<Pair<String, String>> {
             repeat(int().also { require(it in 0..body.length) }) { add(text() to text()) }
         }
         WnacgMetadata(title, uploader, cover, category, date, description, declared, useSlides, tags, readGalleryCards(this, base), chapters)
     }
 }
 
-internal fun WnacgSitePlugin.readMetadata(body: String, canonical: String): WnacgMetadata {
-    nativeMetadata(body, canonical)?.let { return it }
-    val base = ComicUrl.requireParse(canonical, SiteId.WNACG)
-    val doc = Jsoup.parse(body, canonical)
-    val title = HtmlUrlCleaner.cleanText(doc.selectFirst("h2")?.text().orEmpty())
-    val infoLabels = doc.select(".uwconn label").map { HtmlUrlCleaner.cleanText(it.text()) }
-    val declaredCount = infoLabels
-        .firstOrNull { it.startsWith("頁數：") || it.startsWith("页数：") }
-        ?.substringAfter('：')?.trim()
-        ?.let { WnacgSitePlugin.DETAIL_COUNT_REGEX.find(it)?.value?.replace(",", "")?.toIntOrNull() }
-
-    val categoryLabel = infoLabels
-        .firstOrNull { it.startsWith("分類：") || it.startsWith("分类：") }
-        ?.substringAfter('：')?.trim().orEmpty()
-    val detailDate = infoLabels.firstNotNullOfOrNull { label ->
-        WnacgSitePlugin.CARD_DATE_REGEX.find(label)?.groupValues?.get(1)
-    } ?: doc.select(".uwconn p").firstNotNullOfOrNull { p ->
-        WnacgSitePlugin.CARD_DATE_REGEX.find(p.text())?.groupValues?.get(1)
-    }
-    val description = doc.select(".uwconn p")
-        .firstOrNull { text ->
-            val t = text.text().trim()
-            t.startsWith("簡介：") || t.startsWith("简介：")
-        }
-        ?.wholeText()?.trim()
-        ?.removePrefix("簡介：")?.removePrefix("简介：")?.trim()
-        .orEmpty()
-    val uploader = HtmlUrlCleaner.cleanText(doc.selectFirst(".uwuinfo p")?.text().orEmpty())
-
-    val tags = doc.select(".addtags a.tagshow[href]").map { it.text() to it.attr("href") }
-    val slides = doc.select("a[href*=photos-slide-aid-]").any { canonicalGalleryUrl(it.absUrl("href")) == canonical }
-    val chapters = doc.select(".sr_compact a.tagshow[data-chid][href]").mapNotNull { anchor ->
-        val match = WN_CHAPTER.matchEntire(anchor.attr("href")) ?: return@mapNotNull null
-        val aid = match.groupValues[1]
-        if (anchor.attr("data-chid") != aid) return@mapNotNull null
-        chapterItem(canonical, aid, match.groupValues[2], anchor.text().ifBlank { anchor.attr("title") })
-    }.distinctBy { it.id }
-    return WnacgMetadata(
-        title, uploader, extractCoverUrl(base, doc.selectFirst(".uwthumb img")), categoryLabel, detailDate,
-        description, declaredCount, slides, tags, parseGalleryCards(doc, base), chapters,
-    )
-}
+internal fun WnacgSitePlugin.readMetadata(body: String, canonical: String): WnacgMetadata =
+    nativeMetadata(body, canonical)
+        ?: throw SiteException.ParseError("WNACG 未返回画廊详情", siteId = SiteId.WNACG)
 
 internal val WN_CHAPTER =
     Regex("""^(?:https://(?:www\.)?wnacg\.com)?/photos-slide-aid-([1-9][0-9]*)-sid-([1-9][0-9]*)\.html$""")

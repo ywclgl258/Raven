@@ -33,6 +33,7 @@ internal class GuaziParser(
             flag(rank)
             strings(guaziEmptyStateMarkers)
             text(html)
+            text(url)
         }) {
             val hasRows = hasRemaining()
             readListing(url).takeIf { !hasRows || it.items.isNotEmpty() }
@@ -73,15 +74,13 @@ internal class GuaziParser(
     )
 
     fun parseDetail(html: String, url: String): Detail =
-        nativeDetail(html, url) ?: org.jsoup.Jsoup.parse(html, url).let { doc ->
-            Detail(
-                doc.selectFirst("h1")?.text().orEmpty(),
-                doc.selectFirst("meta[property=og:image]")?.attr("content").orEmpty().trim(),
-                parseComicMetadata(doc), parseChapterEntries(doc), parseComicCards(doc),
-            )
-        }
+        nativeDetail(html, url)
+            ?: throw SiteException.ParseError("瓜子漫画详情结构不可识别（$url）", siteId = descriptor.id)
 
-    fun nativeDetail(html: String, url: String): Detail? = RustParsers.parseText(387, html) {
+    fun nativeDetail(html: String, url: String): Detail? = RustParsers.request(387, {
+        text(html)
+        text(url)
+    }) {
         val title = text()
         val cover = text()
         val status = text().ifEmpty { null }
@@ -105,7 +104,7 @@ internal class GuaziParser(
                 linkedCategory(label, anchor.attr("href", href).absUrl("href"))?.let { tags[label] = it }
             }
         }
-        val chapters = buildList {
+        val chapters = buildList<ChapterEntry> {
             repeat(int().also { require(it >= 0) }) {
                 add(readChapter(size + 1))
             }
@@ -163,7 +162,8 @@ internal class GuaziParser(
     }
 
     fun parseChapterEntries(html: String, canonical: String, strict: Boolean): List<ChapterEntry> =
-        nativeChapterEntries(html, strict) ?: parseChapterEntries(org.jsoup.Jsoup.parse(html, canonical), strict)
+        nativeChapterEntries(html, strict)
+            ?: throw SiteException.ParseError("瓜子漫画章节目录不可识别（$canonical）", siteId = descriptor.id)
 
     fun nativeChapterEntries(html: String, strict: Boolean): List<ChapterEntry>? =
         RustParsers.parseText(364, html) {

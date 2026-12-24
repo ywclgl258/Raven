@@ -6,6 +6,33 @@ static COUNT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"([0-9][0-9,]*)\s*[張张][圖图]片").unwrap());
 static DATE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d{4}-\d{2}-\d{2}").unwrap());
 
+// Kotlin's integer parsers accept decimal digits from other scripts.
+fn decimal(text: &str) -> Option<i64> {
+    if text.is_ascii() {
+        return text.parse().ok();
+    }
+    static DIGIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\p{Nd}$").unwrap());
+    let mut normalized = String::new();
+    for ch in text.chars() {
+        if ch.is_ascii() {
+            normalized.push(ch);
+            continue;
+        }
+        let is_digit = |c: char| DIGIT.is_match(c.encode_utf8(&mut [0; 4]));
+        if !is_digit(ch) || ch.len_utf16() != 1 {
+            return None;
+        }
+        // Unicode decimal digits are allocated in contiguous sets of ten.
+        let offset = (0..ch as u32)
+            .rev()
+            .map_while(char::from_u32)
+            .take_while(|&c| is_digit(c))
+            .count();
+        normalized.push(char::from(b'0' + (offset % 10) as u8));
+    }
+    normalized.parse().ok()
+}
+
 // Send hrefs back as untrusted strings. The site plugin validates their
 // origin and resolves them against the requested URL before building items.
 pub fn cards(input: &[u8]) -> Option<Vec<u8>> {
@@ -19,10 +46,7 @@ pub fn cards(input: &[u8]) -> Option<Vec<u8>> {
     let mut max_page = 0;
     for page in doc.select(&Selector::parse(".paginator a, .paginator span.thispage").ok()?) {
         let text = inline_text(page)?;
-        if !text.is_ascii() && text.contains(char::is_numeric) {
-            return None;
-        }
-        if let Ok(n) = text.parse::<i32>() {
+        if let Some(n) = decimal(&text).and_then(|value| i32::try_from(value).ok()) {
             max_page = max_page.max(n);
         }
     }
@@ -50,7 +74,7 @@ pub fn cards(input: &[u8]) -> Option<Vec<u8>> {
             // The first number is the hit count. The following bold number
             // is the size of the complete site catalog, even for zero hits.
             for total in doc.select(&Selector::parse("#bodywrap .result > b").ok()?) {
-                if let Ok(value) = inline_text(total)?.replace(',', "").trim().parse::<i64>() {
+                if let Some(value) = decimal(inline_text(total)?.replace(',', "").trim()) {
                     if value != 0 {
                         return None;
                     }
@@ -85,14 +109,14 @@ fn append_cards(doc: &scraper::Html, out: &mut Vec<u8>) -> Option<()> {
     let picture = Selector::parse(".pic_box").ok()?;
     let tags = Selector::parse(".sr_tags").ok()?;
     for card in doc.select(&selector) {
-        if card
-            .ancestors()
-            .filter_map(ElementRef::wrap)
-            .any(|node| selector.matches(&node))
-        {
-            return None;
-        }
-        let Some(link) = card.select(&title).next() else {
+        // A nested gallery owns its fields even if its parent is incomplete.
+        let own = |el: &ElementRef<'_>| {
+            el.ancestors()
+                .filter_map(ElementRef::wrap)
+                .find(|node| selector.matches(node))
+                == Some(card)
+        };
+        let Some(link) = card.select(&title).find(own) else {
             continue;
         };
         let text = inline_text(link)?;
@@ -103,10 +127,10 @@ fn append_cards(doc: &scraper::Html, out: &mut Vec<u8>) -> Option<()> {
         };
         let cover = card
             .select(&image)
-            .next()
+            .find(own)
             .and_then(|node| node.attr("src"))
             .unwrap_or_default();
-        let info = match card.select(&details).next() {
+        let info = match card.select(&details).find(own) {
             Some(item) => inline_text(item)?,
             None => String::new(),
         };
@@ -116,10 +140,10 @@ fn append_cards(doc: &scraper::Html, out: &mut Vec<u8>) -> Option<()> {
             .unwrap_or(-1);
         let date = DATE.find(&info).map(|m| m.as_str()).unwrap_or_default();
         let mut labels = String::new();
-        if let Some(container) = card.select(&picture).next() {
+        if let Some(container) = card.select(&picture).find(own) {
             for tag in std::iter::once(container)
                 .filter(|el| tags.matches(el))
-                .chain(container.select(&tags))
+                .chain(container.select(&tags).filter(own))
             {
                 labels.push_str(&inline_text(tag)?);
                 labels.push(' ');
@@ -129,20 +153,18 @@ fn append_cards(doc: &scraper::Html, out: &mut Vec<u8>) -> Option<()> {
             put_text(out, field);
         }
         put_int(out, pages);
+        if out.len() > crate::MAX_BYTES {
+            return None;
+        }
     }
     Some(())
 }
 
 pub(super) fn detail(input: &[u8]) -> Option<Vec<u8>> {
     let doc = document(std::str::from_utf8(input).ok()?)?;
-    if doc
-        .select(&Selector::parse("base[href]").ok()?)
-        .next()
-        .is_some()
-    {
-        return None;
-    }
-    let title = inline_text(doc.select(&Selector::parse("h2").ok()?).next()?)?;
+    let title = catalog::clean(&inline_text(
+        doc.select(&Selector::parse("h2").ok()?).next()?,
+    )?);
     if title.is_empty() {
         return None;
     }
@@ -155,31 +177,25 @@ pub(super) fn detail(input: &[u8]) -> Option<Vec<u8>> {
         .next()
         .and_then(|el| el.attr("src"))
         .unwrap_or_default();
-    let mut category = String::new();
+    let mut category = None;
     let mut count = None;
     let mut date = String::new();
     let mut description = None;
     for label in doc.select(&Selector::parse(".uwconn label").ok()?) {
-        let text = inline_text(label)?;
-        if text.contains('\u{feff}') {
-            return None;
-        }
-        if category.is_empty() && (text.starts_with("分類：") || text.starts_with("分类：")) {
-            category = text.split_once('：')?.1.trim().to_owned();
-            if category.is_empty() {
-                return None;
-            }
+        let text = catalog::clean(&inline_text(label)?);
+        if category.is_none() && (text.starts_with("分類：") || text.starts_with("分类：")) {
+            category = Some(text.split_once('：')?.1.trim().to_owned());
         }
         if count.is_none() && (text.starts_with("頁數：") || text.starts_with("页数：")) {
             let field = text.split_once('：')?.1.trim();
-            count = Some(
-                field
-                    .split(|c: char| !c.is_ascii_digit() && c != ',')
-                    .next()?
-                    .replace(',', "")
-                    .parse::<i32>()
-                    .ok()?,
-            );
+            let digits = field
+                .split(|c: char| !c.is_ascii_digit() && c != ',')
+                .next()?;
+            count = Some(if field.starts_with(|c: char| c.is_ascii_digit()) {
+                digits.replace(',', "").parse::<i32>().unwrap_or(-1)
+            } else {
+                -1
+            });
         }
         if date.is_empty() {
             date = DATE
@@ -214,7 +230,7 @@ pub(super) fn detail(input: &[u8]) -> Option<Vec<u8>> {
         &title,
         &uploader,
         cover,
-        &category,
+        category.as_deref().unwrap_or_default(),
         &date,
         description.as_deref().unwrap_or_default(),
     ] {
@@ -226,6 +242,11 @@ pub(super) fn detail(input: &[u8]) -> Option<Vec<u8>> {
         .filter_map(|node| node.attr("href"))
         .filter(|s| s.to_ascii_lowercase().contains("photos-slide-aid-"))
         .collect();
+    // Only slide hrefs used Document.absUrl in the original reader.
+    if let Some(base) = doc.select(&Selector::parse("base[href]").ok()?).next() {
+        put_int(&mut out, -1);
+        put_text(&mut out, base.attr("href")?);
+    }
     put_int(&mut out, slides.len() as i32);
     for href in slides {
         put_text(&mut out, href);
@@ -501,4 +522,60 @@ fn page_cards_keep_localized_labels_and_raw_hrefs() {
     assert_eq!(r.int(), Some(1024));
     assert_eq!(r.finish(), Some(()));
     assert_eq!(feed("<div>no results</div>", true, false), None);
+}
+
+#[test]
+fn localized_search_totals_and_pagination_keep_empty_evidence_strict() {
+    let zero = "<div id='bodywrap'><p class='result'><b>０</b><b>２３</b></p></div>";
+    assert_eq!(feed(zero, true, false), Some(vec![0; 8]));
+    assert!(feed(
+        &format!("{}沒有找到", zero.replace('０', "３")),
+        true,
+        false
+    )
+    .is_none());
+    assert!(feed("<html>not a gallery</html>", false, false).is_none());
+    let page = format!("{zero}<div class='paginator'><a>下一頁２</a><a>１２</a></div>");
+    let bytes = feed(&page, true, false).unwrap();
+    assert_eq!(Reader(&bytes).int(), Some(12));
+}
+
+#[test]
+fn nested_cards_do_not_borrow_their_childrens_fields() {
+    let html = "<div class='gallary_item'><div class='title'><a href='/first'>First</a></div>
+      <div class='gallary_item'><img src='second.jpg'><div class='title'><a href='/second'>Second</a></div></div></div>";
+    let bytes = feed(html, false, false).unwrap();
+    let mut r = Reader(&bytes);
+    assert_eq!((r.int(), r.int()), (Some(0), Some(0)));
+    for (href, title, cover) in [("/first", "First", ""), ("/second", "Second", "second.jpg")] {
+        for field in [href, title, cover, "", ""] {
+            assert_eq!(r.text(), Some(field));
+        }
+        assert_eq!(r.int(), Some(-1));
+    }
+    assert_eq!(r.finish(), Some(()));
+}
+
+#[test]
+fn base_and_optional_metadata_keep_first_labels_and_clean_bom() {
+    let html = "<base href='//other.test/'><h2>前<span>后</span></h2>
+      <div class='uwconn'><label>分類：</label><label>分類：second</label>
+      <label>&#xfeff;頁數：<b>21</b> 張</label><p>简介：甲<br>乙</p></div>
+      <a href='/photos-slide-aid-12.html'>View</a>";
+    let bytes = detail(html.as_bytes()).unwrap();
+    let mut r = Reader(&bytes);
+    for field in ["前后", "", "", "", "", "甲\n乙"] {
+        assert_eq!(r.text(), Some(field));
+    }
+    assert_eq!(r.int(), Some(21));
+    assert_eq!(r.int(), Some(-1));
+    assert_eq!(r.text(), Some("//other.test/"));
+    assert_eq!(r.strings(), Some(vec!["/photos-slide-aid-12.html"]));
+    let bytes = detail(html.replace("21", "unknown").as_bytes()).unwrap();
+    let mut r = Reader(&bytes);
+    for _ in 0..6 {
+        r.text().unwrap();
+    }
+    assert_eq!(r.int(), Some(-1));
+    assert!(detail(b"<h2> </h2>").is_none());
 }

@@ -2,6 +2,7 @@
 //! with the same site descriptor and resolves relative links with Jsoup.
 use super::*;
 use crate::dom::document;
+use reqwest::Url;
 use scraper::{ElementRef, Html, Selector};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -22,28 +23,55 @@ pub(super) fn listing(mut input: Reader<'_>) -> Option<Vec<u8>> {
     let rank = input.int()? != 0;
     let markers = input.strings()?;
     let html = input.text()?;
+    let canonical = if input.0.is_empty() {
+        None
+    } else {
+        Some(input.text()?)
+    };
     input.finish()?;
     let doc = document(html)?;
+    static EMPTY: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"empty[-_ ]?(list|state|result)").unwrap());
     if doc
-        .select(&Selector::parse("base[href]").ok()?)
-        .next()
-        .is_some()
+        .select(&Selector::parse("[class]").ok()?)
+        .any(|node| EMPTY.is_match(node.attr("class").unwrap_or_default()))
     {
-        return None;
+        return Some(Vec::new());
     }
     // Match Jsoup's normalised visible text. Removing all spaces would
     // invent markers across unrelated nodes, e.g. "no" and "data".
     let body = inline_text(doc.root_element())?.to_ascii_lowercase();
-    if markers
-        .iter()
-        .any(|s| !s.is_empty() && body.contains(&s.to_ascii_lowercase()))
+    if body.contains("未找到相关漫画")
+        || body.contains("没有找到相关结果")
+        || markers
+            .iter()
+            .any(|s| !s.is_empty() && body.contains(&s.to_ascii_lowercase()))
     {
         return Some(Vec::new());
     }
-    listing_rows(&doc, rank, true)
+    listing_rows(&doc, rank, true, page_base(&doc, canonical)?.as_ref())
 }
 
-fn listing_rows(doc: &Html, rank: bool, pagination: bool) -> Option<Vec<u8>> {
+// Raw HTML callers cannot safely resolve a document base without a request URL.
+fn page_base(doc: &Html, canonical: Option<&str>) -> Option<Option<Url>> {
+    let Some(base) = doc.select(&Selector::parse("base[href]").ok()?).next() else {
+        return Some(None);
+    };
+    let page = Url::parse(canonical?).ok()?;
+    Some(Some(page.join(base.attr("href")?.trim()).unwrap_or(page)))
+}
+
+fn put_href(out: &mut Vec<u8>, base: Option<&Url>, href: &str) -> Option<()> {
+    if let Some(base) = base.filter(|_| !href.is_empty()) {
+        let target = base.join(href.trim()).ok();
+        put_text(out, target.as_ref().map(Url::as_str).unwrap_or_default());
+    } else {
+        put_text(out, href);
+    }
+    (out.len() <= crate::MAX_BYTES).then_some(())
+}
+
+fn listing_rows(doc: &Html, rank: bool, pagination: bool, base: Option<&Url>) -> Option<Vec<u8>> {
     let link = Selector::parse("a[href]").ok()?;
     let ranked = Selector::parse(".mobile-rank-card a.mobile-rank-cover").ok()?;
     let card =
@@ -67,7 +95,7 @@ fn listing_rows(doc: &Html, rank: bool, pagination: bool) -> Option<Vec<u8>> {
         } else {
             if pagination && href.contains('?') {
                 put_int(&mut out, 0);
-                put_text(&mut out, href);
+                put_href(&mut out, base, href)?;
             }
             if !href.to_ascii_lowercase().contains("comic.php?id=") {
                 continue;
@@ -116,8 +144,8 @@ fn listing_rows(doc: &Html, rank: bool, pagination: bool) -> Option<Vec<u8>> {
             parts.filter(|s| distinct.insert(*s)).collect()
         };
         put_int(&mut out, 1);
+        put_href(&mut out, base, href)?;
         for text in [
-            href,
             &name,
             attr("data-src"),
             attr("data-original"),
@@ -150,69 +178,119 @@ fn chapter_id(href: &str) -> Option<&str> {
     (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then_some(id)
 }
 
-fn collect_structured<'a>(
-    node: &'a Value,
-    rows: &mut Vec<Chapter>,
-    works: &mut Vec<&'a Value>,
-) -> Option<()> {
-    match node {
-        Value::Object(obj) => {
-            if let Some(kind) = node["@type"].as_str() {
-                if ["ComicStory", "Book", "CreativeWork", "ComicSeries"]
-                    .iter()
-                    .any(|name| kind.trim().eq_ignore_ascii_case(name))
-                {
-                    works.push(node);
-                }
+// serde_json::Value sorts object keys. Read sibling branches in source order
+// so the first metadata value and first duplicate chapter title stay stable.
+#[derive(Default)]
+struct JsonLd {
+    fields: serde_json::Map<String, Value>,
+    children: Vec<JsonLd>,
+}
+
+impl<'de> serde::Deserialize<'de> for JsonLd {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Tree;
+        impl<'de> serde::de::Visitor<'de> for Tree {
+            type Value = JsonLd;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("JSON-LD")
             }
-            let href = node["url"].as_str().unwrap_or_default().trim();
-            if href.contains("chapter.php?id=") {
-                let locked = match obj.get("isAccessibleForFree") {
-                    None | Some(Value::Null) => false,
-                    Some(Value::Bool(value)) => !value,
-                    _ => return None,
-                };
-                let name = match obj.get("name") {
-                    None | Some(Value::Null) => "",
-                    Some(Value::String(name)) => name.trim(),
-                    _ => return None,
-                };
-                rows.push(Chapter {
-                    id: chapter_id(href)?.to_owned(),
-                    title: name.to_owned(),
-                    locked,
-                });
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<JsonLd, A::Error> {
+                let mut node = JsonLd::default();
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "@type"
+                        | "url"
+                        | "name"
+                        | "isAccessibleForFree"
+                        | "description"
+                        | "dateModified"
+                        | "datePublished"
+                        | "author"
+                        | "genre" => {
+                            node.fields.insert(key, map.next_value()?);
+                        }
+                        _ => {
+                            let child: JsonLd = map.next_value()?;
+                            if !child.fields.is_empty() || !child.children.is_empty() {
+                                node.children.push(child);
+                            }
+                        }
+                    }
+                }
+                Ok(node)
             }
-            // serde_json maps are key-ordered. Preserve JSON-LD document order
-            // on ties by delegating if separate sibling fields contain chapters.
-            let mut has_branch = false;
-            let mut has_works = false;
-            for child in obj.values() {
-                let before = rows.len();
-                let prev = works.len();
-                collect_structured(child, rows, works)?;
-                if works.len() != prev {
-                    if has_works {
-                        return None;
-                    }
-                    has_works = true;
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<JsonLd, A::Error> {
+                let mut node = JsonLd::default();
+                while let Some(child) = seq.next_element()? {
+                    node.children.push(child);
                 }
-                if rows.len() != before {
-                    if has_branch {
-                        return None;
-                    }
-                    has_branch = true;
-                }
+                Ok(node)
+            }
+            fn visit_str<E>(self, _: &str) -> Result<JsonLd, E> {
+                Ok(JsonLd::default())
+            }
+            fn visit_unit<E>(self) -> Result<JsonLd, E> {
+                Ok(JsonLd::default())
+            }
+            fn visit_bool<E>(self, _: bool) -> Result<JsonLd, E> {
+                Ok(JsonLd::default())
+            }
+            fn visit_u64<E>(self, _: u64) -> Result<JsonLd, E> {
+                Ok(JsonLd::default())
+            }
+            fn visit_i64<E>(self, _: i64) -> Result<JsonLd, E> {
+                Ok(JsonLd::default())
+            }
+            fn visit_f64<E>(self, _: f64) -> Result<JsonLd, E> {
+                Ok(JsonLd::default())
             }
         }
-        Value::Array(arr) => {
-            for child in arr {
-                collect_structured(child, rows, works)?;
-            }
-        }
-        _ => {}
+        deserializer.deserialize_any(Tree)
     }
-    Some(())
+}
+
+impl JsonLd {
+    fn collect(self, rows: &mut Vec<Chapter>, meta: &mut Option<&mut Metadata>) -> Option<()> {
+        let node = Value::Object(self.fields);
+        if let Some(kind) = node["@type"].as_str() {
+            if ["ComicStory", "Book", "CreativeWork", "ComicSeries"]
+                .iter()
+                .any(|name| kind.trim().eq_ignore_ascii_case(name))
+            {
+                if let Some(meta) = meta {
+                    meta.merge_work(&node);
+                }
+            }
+        }
+        let href = node["url"].as_str().unwrap_or_default().trim();
+        if href.contains("chapter.php?id=") {
+            let locked = match &node["isAccessibleForFree"] {
+                Value::Null => false,
+                Value::Bool(value) => !value,
+                _ => return None,
+            };
+            let name = match &node["name"] {
+                Value::Null => "",
+                Value::String(name) => name.trim(),
+                _ => return None,
+            };
+            rows.push(Chapter {
+                id: chapter_id(href)?.to_owned(),
+                title: name.to_owned(),
+                locked,
+            });
+        }
+        for child in self.children {
+            child.collect(rows, meta)?;
+        }
+        Some(())
+    }
 }
 
 pub(super) fn chapters(input: &[u8]) -> Option<Vec<u8>> {
@@ -229,14 +307,8 @@ fn read_json_ld(doc: &Html, mut meta: Option<&mut Metadata>) -> Option<Vec<Chapt
             .trim()
             .eq_ignore_ascii_case("application/ld+json")
         {
-            let value = serde_json::from_str(&script.text().collect::<String>()).ok()?;
-            let mut works = Vec::new();
-            collect_structured(&value, &mut structured, &mut works)?;
-            if let Some(meta) = meta.as_deref_mut() {
-                for work in works {
-                    meta.merge_work(work);
-                }
-            }
+            let value: JsonLd = serde_json::from_str(&script.text().collect::<String>()).ok()?;
+            value.collect(&mut structured, &mut meta)?;
         }
     }
     Some(structured)
@@ -254,14 +326,7 @@ fn chapter_rows(doc: &Html, structured: Vec<Chapter>, counted: bool) -> Option<V
             Some(s) => s.to_owned(),
             None => inline_text(anchor)?,
         };
-        if title.contains(['\u{200b}', '\u{feff}', '\u{85}']) {
-            return None;
-        }
-        let title = title
-            .replace('\u{a0}', " ")
-            .split_ascii_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
+        let title = catalog::clean(&title);
         let locked = anchor
             .value()
             .classes()
@@ -281,7 +346,18 @@ fn chapter_rows(doc: &Html, structured: Vec<Chapter>, counted: bool) -> Option<V
     } else {
         &structured
     };
-    if !counted && source.is_empty() {
+    if !counted
+        && source.is_empty()
+        && doc
+            .select(
+                &Selector::parse(
+                    "h1, .chapter-list, #chapters, script[type='application/ld+json']",
+                )
+                .ok()?,
+            )
+            .next()
+            .is_none()
+    {
         return None;
     }
     let restricted: HashSet<_> = structured
@@ -374,14 +450,16 @@ fn meta_content<'a>(doc: &'a Html, attribute: &str, key: &str) -> Option<&'a str
 }
 
 pub(super) fn detail(input: &[u8]) -> Option<Vec<u8>> {
-    let doc = document(std::str::from_utf8(input).ok()?)?;
-    if doc
-        .select(&Selector::parse("base[href]").ok()?)
-        .next()
-        .is_some()
-    {
-        return None;
-    }
+    let (html, canonical) = if input.first() == Some(&0) {
+        let mut frame = Reader(input);
+        let fields = (frame.text()?, Some(frame.text()?));
+        frame.finish()?;
+        fields
+    } else {
+        (std::str::from_utf8(input).ok()?, None)
+    };
+    let doc = document(html)?;
+    let base = page_base(&doc, canonical)?;
     let mut meta = Metadata::default();
     let structured = read_json_ld(&doc, Some(&mut meta))?;
     let title = field(doc.root_element(), &Selector::parse("h1").ok()?)?;
@@ -444,28 +522,27 @@ pub(super) fn detail(input: &[u8]) -> Option<Vec<u8>> {
     put_int(&mut out, meta.authors.len() as i32);
     for (name, href) in meta.authors {
         put_text(&mut out, &name);
-        put_text(&mut out, &href);
+        put_href(&mut out, base.as_ref(), &href)?;
     }
     put_int(&mut out, meta.genres.len() as i32);
     for (name, href) in meta.genres {
         put_text(&mut out, &name);
-        put_text(&mut out, href.as_deref().unwrap_or_default());
+        put_href(&mut out, base.as_ref(), href.as_deref().unwrap_or_default())?;
     }
     out.extend(chapter_rows(&doc, structured, true)?);
-    out.extend(listing_rows(&doc, false, false)?);
+    out.extend(listing_rows(&doc, false, false, base.as_ref())?);
     Some(out)
 }
 
 pub(super) fn chapter_page(input: &[u8]) -> Option<Vec<u8>> {
     let html = std::str::from_utf8(input).ok()?;
+    if !html.contains('<') {
+        return None;
+    }
     let doc = document(html)?;
     let stream = doc
         .select(&Selector::parse(".comic-page-stream").ok()?)
         .next();
-    // Old chapters may require the raw legacy image scan with URL filtering.
-    if stream.is_none() && html.contains("https://img.guazicdn.com/th/comics/chapters/") {
-        return None;
-    }
     let title = doc
         .select(&Selector::parse("title").ok()?)
         .next()
@@ -474,10 +551,11 @@ pub(super) fn chapter_page(input: &[u8]) -> Option<Vec<u8>> {
     for link in doc.select(&Selector::parse("a[href]").ok()?) {
         let href = link.attr("href")?;
         if href.to_ascii_lowercase().contains("comic.php?id=") {
-            comic = href.split_once("id=")?.1.split('&').next()?;
-            if !comic.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
+            comic = href
+                .split_once("id=")
+                .and_then(|(_, rest)| rest.split('&').next())
+                .filter(|id| id.bytes().all(|b| b.is_ascii_digit()))
+                .unwrap_or_default();
             break;
         }
     }
@@ -490,13 +568,26 @@ pub(super) fn chapter_page(input: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     put_text(&mut out, comic);
     put_text(&mut out, title.split("漫画在线阅读").next()?);
-    let start = out.len();
+    if stream.is_none() {
+        static LEGACY: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r#"https://img\.guazicdn\.com/th/comics/chapters/[^\s"'<>\\]+"#).unwrap()
+        });
+        let start = out.len();
+        for image in LEGACY.find_iter(html) {
+            put_text(&mut out, &image.as_str().replace("&amp;", "&"));
+            put_text(&mut out, "");
+            put_text(&mut out, "");
+        }
+        if out.len() > start {
+            return Some(out);
+        }
+    }
     for image in stream.unwrap_or_else(|| doc.root_element()).select(&images) {
         for name in ["data-src", "data-original", "src"] {
             put_text(&mut out, image.attr(name).unwrap_or_default());
         }
     }
-    (out.len() > start).then_some(out)
+    Some(out)
 }
 
 #[cfg(test)]
@@ -548,7 +639,7 @@ mod tests {
     }
 
     #[test]
-    fn chapter_stream_excludes_previews_and_defers_legacy_scan() {
+    fn chapter_stream_excludes_previews_and_rejects_bare_urls() {
         let html = r#"<title>Second 漫画在线阅读 - site</title><a href="/comic.php?id=2&amp;sort=hits">Book</a>
             <div class="reader-images"><img src="preview"></div>
             <div class="comic-page-stream"><img class="reading-image" data-src="//example.test/a" src="/placeholder"></div>"#;
@@ -559,6 +650,95 @@ mod tests {
         }
         assert!(result.finish().is_some());
         assert!(chapter_page(b"https://img.guazicdn.com/th/comics/chapters/1.jpg").is_none());
+    }
+
+    #[test]
+    fn structural_empty_state_wins_over_recommendations() {
+        for marker in [
+            "<div class='empty_list'></div>",
+            "<p class='empty state'></p>",
+            "未找到相关漫画",
+            "没有找到相关结果",
+        ] {
+            let html =
+                format!("{marker}<a href='comic.php?id=4'>Other</a><a href='?page=2'>Next</a>");
+            assert_eq!(read(false, &html), Some(Vec::new()));
+        }
+        assert!(read(false, "<div>unknown</div>").is_none());
+    }
+
+    #[test]
+    fn legacy_scan_precedes_dom_images_and_decodes_ampersands() {
+        let html = r#"<script>pages=['https://img.guazicdn.com/th/comics/chapters/1.jpg?a=1&amp;b=2']</script>
+          <div class="reader-images"><img src="//img.guazicdn.com/preview.jpg"></div>
+          <img src="https://img.guazicdn.com/th/comics/chapters/2.jpg">"#;
+        let bytes = chapter_page(html.as_bytes()).unwrap();
+        let mut r = Reader(&bytes);
+        for field in [
+            "",
+            "",
+            "https://img.guazicdn.com/th/comics/chapters/1.jpg?a=1&b=2",
+            "",
+            "",
+            "https://img.guazicdn.com/th/comics/chapters/2.jpg",
+            "",
+            "",
+        ] {
+            assert_eq!(r.text(), Some(field));
+        }
+        assert_eq!(r.finish(), Some(()));
+        let stream = format!("{html}<div class='comic-page-stream'></div>");
+        assert_eq!(chapter_page(stream.as_bytes()), Some(vec![0; 8]));
+    }
+
+    #[test]
+    fn ordered_siblings_keep_first_values_and_union_restrictions() {
+        let html = r#"<script type="application/ld+json">{
+            "z":{"@type":"Book","description":"first","url":"chapter.php?id=2","name":"Two"},
+            "a":{"@type":"Book","description":"second","url":"chapter.php?id=2","isAccessibleForFree":false}}
+            </script>"#;
+        let bytes = detail(html.as_bytes()).unwrap();
+        let mut r = Reader(&bytes);
+        for field in ["", "", "", "", "first"] {
+            assert_eq!(r.text(), Some(field));
+        }
+        assert_eq!((r.int(), r.int(), r.int()), (Some(0), Some(0), Some(1)));
+        assert_eq!(
+            (r.text(), r.text(), r.int()),
+            (Some("2"), Some("Two"), Some(1))
+        );
+        assert_eq!(r.finish(), Some(()));
+        assert_eq!(
+            chapters(b"<h1>New series</h1><div id='chapters'></div>"),
+            Some(vec![0; 4])
+        );
+        assert!(chapters(b"<div>verify</div>").is_none());
+    }
+
+    #[test]
+    fn request_url_resolves_the_first_base_for_detail_and_listing() {
+        let html = "<base href='//other.test/'><base href='/'><a href='comic.php?id=4'>Book</a>";
+        let mut packet = Vec::new();
+        put_text(&mut packet, html);
+        put_text(&mut packet, "https://site.test/path/page");
+        let bytes = detail(&packet).unwrap();
+        let mut r = Reader(&bytes);
+        for _ in 0..5 {
+            assert_eq!(r.text(), Some(""));
+        }
+        for _ in 0..3 {
+            assert_eq!(r.int(), Some(0));
+        }
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.text(), Some("https://other.test/comic.php?id=4"));
+        let mut request = vec![0; 8];
+        request.extend(packet);
+        let bytes = listing(Reader(&request)).unwrap();
+        let mut r = Reader(&bytes);
+        for kind in [0, 1] {
+            assert_eq!(r.int(), Some(kind));
+            assert_eq!(r.text(), Some("https://other.test/comic.php?id=4"));
+        }
     }
 
     #[test]
