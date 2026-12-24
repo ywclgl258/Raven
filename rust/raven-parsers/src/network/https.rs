@@ -1,4 +1,4 @@
-//! Public, uncached HTTPS reads. Android selects a direct route or an HTTP tunnel,
+//! Public reads and external HTTPS exchanges. Android selects a direct route or an HTTP tunnel,
 //! ordered addresses and its application trust roots. Redirects are never followed
 //! here: each next hop must go through the host's origin and cookie guards.
 use crate::{put_text, wire::Reader};
@@ -28,6 +28,7 @@ use tokio::{
 
 const MAX_PACKET: usize = 256 * 1024;
 const MAX_ROOTS: usize = 4 << 20;
+const MAX_BODY: usize = 32 << 20;
 /// One delivered body block; the queue bounds how far the native read runs ahead.
 const DELIVERY_BLOCK: usize = 64 * 1024;
 const STREAM_QUEUE: usize = 4;
@@ -66,6 +67,7 @@ struct Read {
     method: Method,
     url: Url,
     headers: HeaderMap,
+    body: Vec<u8>,
     route: Route,
     read_ms: u64,
     limit: usize,
@@ -104,7 +106,20 @@ fn public_header(name: &str) -> bool {
     )
 }
 
-fn parse(mut input: Reader<'_>) -> Option<Read> {
+fn parse(input: Reader<'_>) -> Option<Read> {
+    parse_request(input, None)
+}
+
+fn parse_exchange(input: Reader<'_>, body: Vec<u8>) -> Option<Read> {
+    if input.0.len() > MAX_PACKET || body.len() > MAX_BODY {
+        return None;
+    }
+    parse_request(input, Some(body))
+}
+
+fn parse_request(mut input: Reader<'_>, body: Option<Vec<u8>>) -> Option<Read> {
+    let external = body.is_some();
+    let body = body.unwrap_or_default();
     let raw = input.text()?;
     let url = Url::parse(raw).ok()?;
     if url.scheme() != "https"
@@ -118,6 +133,10 @@ fn parse(mut input: Reader<'_>) -> Option<Read> {
     let method = match input.text()? {
         "GET" => Method::GET,
         "HEAD" => Method::HEAD,
+        "POST" if external => Method::POST,
+        "PUT" if external => Method::PUT,
+        "DELETE" if external => Method::DELETE,
+        "PROPFIND" if external => Method::from_bytes(b"PROPFIND").ok()?,
         _ => return None,
     };
     let connect_ms = u64::try_from(input.int()?).ok()?;
@@ -125,6 +144,10 @@ fn parse(mut input: Reader<'_>) -> Option<Read> {
     let limit = usize::try_from(input.int()?).ok()?;
     let follow = super::flag(&mut input)?;
     let retry = super::flag(&mut input)?;
+    let is_read = method == Method::GET || method == Method::HEAD;
+    if (is_read && !body.is_empty()) || (!is_read && retry) {
+        return None;
+    }
     let generation = u64::try_from(input.long()?).ok()?;
     if connect_ms == 0 || read_ms == 0 || limit > (32 << 20) {
         return None;
@@ -150,14 +173,22 @@ fn parse(mut input: Reader<'_>) -> Option<Read> {
     let mut headers = HeaderMap::new();
     for _ in 0..input.count()? {
         let name = HeaderName::from_bytes(input.text()?.as_bytes()).ok()?;
-        let value = HeaderValue::from_str(input.text()?).ok()?;
-        if !public_header(name.as_str())
-            || (matches!(name.as_str(), "range" | "if-range" | "accept-encoding")
+        let mut value = HeaderValue::from_str(input.text()?).ok()?;
+        let exchange_header = external
+            && matches!(
+                name.as_str(),
+                "authorization" | "content-type" | "depth" | "if-match" | "if-unmodified-since"
+            );
+        if !(public_header(name.as_str()) || exchange_header)
+            || (matches!(name.as_str(), "range" | "if-range" | "accept-encoding" | "authorization" | "content-type")
                 && headers.contains_key(&name))
             // Explicit compression needs caller-controlled decoding. Media reads use identity.
             || (name == "accept-encoding" && !value.as_bytes().eq_ignore_ascii_case(b"identity"))
         {
             return None;
+        }
+        if name == "authorization" {
+            value.set_sensitive(true);
         }
         headers.try_append(name, value).ok()?;
     }
@@ -175,6 +206,7 @@ fn parse(mut input: Reader<'_>) -> Option<Read> {
         CURRENT_GENERATION.store(generation, Ordering::SeqCst);
     }
     Some(Read {
+        body,
         method,
         url,
         headers,
@@ -241,6 +273,13 @@ fn load_roots(env: &mut JNIEnv<'_>, bridge: &JObject<'_>) -> Option<&'static [Ce
             .l()
             .ok()?,
     );
+    decode_roots(env, data)
+}
+
+fn decode_roots(env: &JNIEnv<'_>, data: JByteArray<'_>) -> Option<&'static [Certificate]> {
+    if let Some(roots) = ROOTS.get() {
+        return Some(roots);
+    }
     if data.is_null() || !(1..=MAX_ROOTS as i32).contains(&env.get_array_length(&data).ok()?) {
         return None;
     }
@@ -307,6 +346,11 @@ async fn send(client: &Client, read: &Read) -> Result<reqwest::Response, Failure
     let request = client
         .request(read.method.clone(), read.url.clone())
         .headers(read.headers.clone());
+    let request = if read.body.is_empty() {
+        request
+    } else {
+        request.body(read.body.clone())
+    };
     match tokio::time::timeout(stall, request.send()).await {
         Err(_) => Err(Failure::Timeout),
         Ok(Err(error)) => Err(network_error(error)),
@@ -818,6 +862,44 @@ pub extern "system" fn Java_com_raven_app_core_network_NativePublicHttp_openV1(
     }
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_raven_app_core_network_NativePublicHttp_openExchangeV1(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    packet: JByteArray<'_>,
+    roots: JByteArray<'_>,
+    body: JByteArray<'_>,
+) -> jlong {
+    let result = catch_unwind(AssertUnwindSafe(|| -> Result<jlong, Failure> {
+        if packet.is_null()
+            || body.is_null()
+            || roots.is_null()
+            || env.exception_check().unwrap_or(true)
+        {
+            return Err(Failure::Setup);
+        }
+        let length = env.get_array_length(&packet).map_err(|_| Failure::Setup)?;
+        let size = env.get_array_length(&body).map_err(|_| Failure::Setup)?;
+        if !(1..=MAX_PACKET as i32).contains(&length) || !(0..=MAX_BODY as i32).contains(&size) {
+            return Ok(0);
+        }
+        let bytes = env.convert_byte_array(packet).map_err(|_| Failure::Setup)?;
+        let body = env.convert_byte_array(body).map_err(|_| Failure::Setup)?;
+        let Some(read) = parse_exchange(Reader(&bytes), body) else {
+            return Ok(0);
+        };
+        let roots = decode_roots(&env, roots).ok_or(Failure::Setup)?;
+        Ok(spawn_stream(runtime()?, read, roots, None) as jlong)
+    }));
+    match result.unwrap_or(Err(Failure::Setup)) {
+        Ok(id) => id,
+        Err(error) => {
+            throw_failure(&mut env, error);
+            0
+        }
+    }
+}
+
 /// Pulls the next stream event. A null without an exception means the handle is closed.
 #[no_mangle]
 pub extern "system" fn Java_com_raven_app_core_network_NativePublicHttp_nextV1(
@@ -882,10 +964,20 @@ mod tests {
     }
 
     fn read_packet(url: &str, method: &str, headers: &[(&str, &str)], generation: u64) -> Vec<u8> {
+        request_packet(url, method, headers, generation, true)
+    }
+
+    fn request_packet(
+        url: &str,
+        method: &str,
+        headers: &[(&str, &str)],
+        generation: u64,
+        retry: bool,
+    ) -> Vec<u8> {
         let mut buf = Vec::new();
         put_text(&mut buf, url);
         put_text(&mut buf, method);
-        for n in [1000, 1500, 8, 1, 1] {
+        for n in [1000, 1500, 8, 1, i32::from(retry)] {
             put_int(&mut buf, n);
         }
         buf.extend_from_slice(&generation.to_be_bytes());
@@ -899,6 +991,82 @@ mod tests {
         }
         put_int(&mut buf, 0);
         buf
+    }
+
+    #[test]
+    fn external_exchanges_preserve_explicit_headers_and_disable_write_retries() {
+        let _guard = generation_guard();
+        let headers = [
+            ("Authorization", "Basic abc"),
+            ("Content-Type", "application/xml"),
+            ("Depth", "0"),
+            ("If-Match", "\"v1\""),
+        ];
+        for method in ["POST", "PUT", "PROPFIND", "DELETE"] {
+            let packet = request_packet(
+                "https://example.org/",
+                method,
+                &headers,
+                current_generation(),
+                false,
+            );
+            assert!(parse(Reader(&packet)).is_none());
+            let read = parse_exchange(Reader(&packet), vec![0, 255]).unwrap();
+            assert_eq!(read.method.as_str(), method);
+            assert_eq!(read.body, [0, 255]);
+            assert!(!read.retry);
+            for (name, value) in headers {
+                assert_eq!(read.headers[name], value);
+            }
+            let retry = read_packet(
+                "https://example.org/",
+                method,
+                &headers,
+                current_generation(),
+            );
+            assert!(parse_exchange(Reader(&retry), Vec::new()).is_none());
+        }
+    }
+
+    #[test]
+    fn external_exchanges_reject_unsafe_metadata_and_bodies() {
+        let _guard = generation_guard();
+        let url = "https://example.org/";
+        let packet = |url: &str, method: &str, headers: &[(&str, &str)]| {
+            request_packet(url, method, headers, current_generation(), false)
+        };
+        for invalid in [
+            "http://example.org/",
+            "https://user:pwd@example.org/",
+            "https://example.org/#fragment",
+        ] {
+            assert!(parse_exchange(Reader(&packet(invalid, "POST", &[])), vec![1]).is_none());
+        }
+        for name in [
+            "Cookie",
+            "Host",
+            "Content-Length",
+            "Transfer-Encoding",
+            "Proxy-Authorization",
+        ] {
+            assert!(
+                parse_exchange(Reader(&packet(url, "POST", &[(name, "1")])), vec![1]).is_none()
+            );
+        }
+        for name in ["Authorization", "Content-Type", "Range", "Accept-Encoding"] {
+            let duplicate = packet(
+                url,
+                "POST",
+                &[(name, "identity"), (&name.to_lowercase(), "identity")],
+            );
+            assert!(parse_exchange(Reader(&duplicate), vec![1]).is_none());
+        }
+        for method in ["GET", "HEAD"] {
+            let bytes = packet(url, method, &[("Authorization", "Basic abc")]);
+            assert!(parse_exchange(Reader(&bytes), Vec::new()).is_some());
+            assert!(parse_exchange(Reader(&bytes), vec![1]).is_none());
+        }
+        assert!(parse_exchange(Reader(&packet(url, "PUT", &[])), vec![0; MAX_BODY + 1]).is_none());
     }
 
     #[test]
@@ -1100,6 +1268,7 @@ mod tests {
             method: Method::GET,
             url: Url::parse(&format!("http://{server}/")).unwrap(),
             headers: HeaderMap::new(),
+            body: Vec::new(),
             route: Route {
                 host: "example.org".to_owned(),
                 proxy: None,

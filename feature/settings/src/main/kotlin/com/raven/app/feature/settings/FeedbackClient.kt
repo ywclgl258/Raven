@@ -2,10 +2,11 @@ package com.raven.app.feature.settings
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
-import com.raven.app.core.network.awaitResponse
+import com.raven.app.core.network.executeExternalExchange
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -72,14 +73,18 @@ open class FeedbackClient(
             .post(body)
             .build()
         return withContext(dispatchers.io) {
-            httpClient.newCall(request).awaitResponse().use { response ->
+            executeExternalExchange(httpClient, request, followRedirects = true) { response ->
                 if (!response.isSuccessful) {
                     throw FeedbackException(errorMessage(response.code))
                 }
                 val text = response.body.string()
-                val accepted = runCatching {
+                val accepted = try {
                     json.decodeFromString(FeedbackAccepted.serializer(), text)
-                }.getOrElse { throw FeedbackException("反馈服务返回了无法识别的结果", it) }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (error: IllegalArgumentException) {
+                    throw FeedbackException("反馈服务返回了无法识别的结果", error)
+                }
                 if (!accepted.ok || accepted.id.isBlank()) {
                     throw FeedbackException("反馈服务没有返回编号")
                 }

@@ -2,6 +2,7 @@ package com.raven.app.core.network
 
 import com.raven.app.core.common.ResponseLimitExceeded
 import com.raven.app.core.common.RustParsers
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
@@ -31,6 +32,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody
 import okio.Buffer
 import okio.BufferedSource
+import okio.ForwardingSink
 import okio.Source
 import okio.Timeout
 import okio.buffer
@@ -65,6 +67,7 @@ internal class PublicHttpTransport(
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val tag = request.tag(SiteRequestTag::class.java)
+        val exchange = if (tag == null) request.tag(NativeExternalExchange::class.java) else null
         val site = tag?.siteId
         val call = chain.call()
         val noImageRedirects = request.tag(NoImageRedirects::class.java) != null
@@ -73,7 +76,14 @@ internal class PublicHttpTransport(
         val allowRetry: Boolean
         val followRedirects: Boolean
         val timeoutNanos: Long
-        if (tag == null) {
+        if (exchange != null) {
+            if (!request.allowsExternalExchange()) return chain.proceed(request)
+            limit = exchange.limit
+            allowRange = true
+            allowRetry = request.body == null && request.method in READ_METHODS
+            followRedirects = exchange.followRedirects && chain.followRedirects && !noImageRedirects
+            timeoutNanos = call.timeout().timeoutNanos()
+        } else if (tag == null) {
             val external = request.tag(NativeExternalRead::class.java) ?: return chain.proceed(request)
             if (request.cacheControl.onlyIfCached || !request.isPublicRead(external.allowRange)) {
                 return chain.proceed(request)
@@ -106,7 +116,13 @@ internal class PublicHttpTransport(
         }
         // The request timeout covers the whole call, including every redirect hop and the body.
         val deadlineNanos = timeoutNanos.takeIf { it > 0L }?.let { System.nanoTime() + it }
-        var current = request
+        val upload = if (exchange != null) request.bufferUpload() ?: return chain.proceed(request) else null
+        val contentType = if (exchange != null && request.header("Content-Type") == null) {
+            request.body?.contentType()
+        } else null
+        var current = if (contentType == null) request else {
+            request.newBuilder().header("Content-Type", contentType.toString()).build()
+        }
         var redirects = 0
         while (true) {
             // A session or challenge that appeared mid-call changes the credential scope, so
@@ -122,7 +138,12 @@ internal class PublicHttpTransport(
             // Every hop re-reads the system proxy and DNS: a redirect can change the route.
             val packet = packet(chain, current, limit, allowRetry, followRedirects, deadlineNanos)
                 ?: return chain.proceed(current)
-            val response = NativePublicHttp(base, call).open(packet, current) ?: return chain.proceed(current)
+            val transport = NativePublicHttp(base, call)
+            val response = if (upload == null) {
+                transport.open(packet, current)
+            } else {
+                transport.openExchange(packet, if (current.body == null) EMPTY_BODY else upload, current)
+            } ?: return chain.proceed(current)
             if (vault != null) {
                 try {
                     val cookies = Cookie.parseAll(current.url, response.headers)
@@ -143,6 +164,9 @@ internal class PublicHttpTransport(
             }
             val next = response.header("Location")?.let(current.url::resolve) ?: return response
             if (!next.isHttps || next.username.isNotEmpty() || next.password.isNotEmpty()) return response
+            if (exchange != null && (next.fragment != null ||
+                    (current.method !in READ_METHODS && response.code in 307..308))
+            ) return response
             redirects++
             if (redirects > MAX_REDIRECTS) {
                 response.close()
@@ -150,8 +174,16 @@ internal class PublicHttpTransport(
             }
             // Close before the next hop's cookie lookup can fail.
             response.close()
-            current = current.newBuilder().url(next).build()
-            if (!current.isPublicRead(allowRange)) {
+            val builder = current.newBuilder().url(next)
+            if (exchange != null) {
+                if (next.host != current.url.host || next.port != current.url.port) {
+                    builder.removeHeader("Authorization")
+                }
+                // Follow ordinary POST redirects as GET. Never replay the upload.
+                if (current.method !in READ_METHODS) builder.get().removeHeader("Content-Type")
+            }
+            current = builder.build()
+            if (exchange == null && !current.isPublicRead(allowRange)) {
                 return chain.proceed(current)
             }
         }
@@ -212,6 +244,39 @@ internal class PublicHttpTransport(
 
     private companion object {
         const val MAX_REDIRECTS: Int = 20
+        val READ_METHODS = setOf("GET", "HEAD")
+    }
+}
+
+private const val MAX_UPLOAD_BYTES = 32L shl 20
+private val EMPTY_BODY = ByteArray(0)
+private val EXCHANGE_METHODS = setOf("GET", "HEAD", "POST", "PUT", "PROPFIND", "DELETE")
+private val FORBIDDEN_HEADERS = setOf("Cookie", "Host", "Content-Length", "Proxy-Authorization", "Transfer-Encoding")
+
+private fun Request.allowsExternalExchange(): Boolean =
+    url.isHttps && url.username.isEmpty() && url.password.isEmpty() && url.fragment == null &&
+        method in EXCHANGE_METHODS && !cacheControl.onlyIfCached && FORBIDDEN_HEADERS.none { header(it) != null }
+
+private class UploadTooLarge : IOException()
+
+private fun Request.bufferUpload(): ByteArray? {
+    val upload = body ?: return EMPTY_BODY
+    if (upload.isOneShot() || upload.isDuplex() || upload.contentLength() !in 0L..MAX_UPLOAD_BYTES) return null
+    val bytes = Buffer()
+    // A file in a multipart upload can grow after contentLength() was measured.
+    val sink = object : ForwardingSink(bytes) {
+        override fun write(source: Buffer, byteCount: Long) {
+            if (byteCount > MAX_UPLOAD_BYTES - bytes.size) throw UploadTooLarge()
+            super.write(source, byteCount)
+        }
+    }.buffer()
+    return try {
+        upload.writeTo(sink)
+        sink.flush()
+        bytes.readByteArray()
+    } catch (_: UploadTooLarge) {
+        RavenLog.d("PublicHttpTransport", "Upload body exceeds $MAX_UPLOAD_BYTES bytes, using OkHttp")
+        null
     }
 }
 
@@ -369,7 +434,17 @@ internal class NativePublicHttp(private val client: OkHttpClient, private val ca
 
     fun open(packet: ByteArray, request: Request): Response? {
         if (call.isCanceled()) throw InterruptedIOException("HTTPS request cancelled")
-        val handle = openV1(packet)
+        return readHead(openV1(packet), request)
+    }
+
+    fun openExchange(packet: ByteArray, body: ByteArray, request: Request): Response? {
+        if (call.isCanceled()) throw InterruptedIOException("HTTPS request cancelled")
+        val roots = trustAnchors()
+        if (call.isCanceled()) throw InterruptedIOException("HTTPS request cancelled")
+        return readHead(openExchangeV1(packet, roots, body), request)
+    }
+
+    private fun readHead(handle: Long, request: Request): Response? {
         if (handle <= 0L) return null
         var head: Response? = null
         try {
@@ -467,6 +542,7 @@ internal class NativePublicHttp(private val client: OkHttpClient, private val ca
 
         internal fun currentGeneration(): Long = generation.get()
 
+        @JvmStatic private external fun openExchangeV1(packet: ByteArray, roots: ByteArray, body: ByteArray): Long
         @JvmStatic private external fun evictV1()
     }
 }

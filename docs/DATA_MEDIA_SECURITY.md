@@ -227,9 +227,13 @@ flowchart LR
 
 ### 2.1.1 原生传输归属现状（P3）
 
-Rust 原生 HTTPS 承接在线站点匿名、无凭据、不可缓存的 `PAGE` / `API` / `PROBE` / `IMAGE` / `MEDIA` GET 和 HEAD 请求。`Range` 仅允许用于 `IMAGE` / `MEDIA`，媒体播放与音频下载传入 `limit=0` 无上限流式读取。带凭据或 Cookie 的请求、签名源、写入（POST/PUT/DELETE）、可缓存读和仅查缓存的请求仍由 OkHttp 执行。`PublicHttpTransport` 在发送前复核请求，`NativeSiteExchangeTest.unmigratedKindsAreCaughtByTheOldClient` 用受控服务端核对实际执行路径。
+Rust 原生 HTTPS 承接在线站点匿名、无凭据、不可缓存的 `PAGE` / `API` / `PROBE` / `IMAGE` / `MEDIA` GET 和 HEAD 请求。`Range` 仅允许用于 `IMAGE` / `MEDIA`，媒体播放与音频下载传入 `limit=0` 无上限流式读取。带凭据或 Cookie 的站点请求、签名源、写入（POST/PUT/DELETE）、可缓存读和仅查缓存的请求仍由 OkHttp 执行。`PublicHttpTransport` 在发送前复核请求，`NativeSiteExchangeTest.unmigratedKindsAreCaughtByTheOldClient` 用受控服务端核对实际执行路径。
 
-外部匿名 GET / HEAD 由 `ExternalPublicHttp.kt` 的 `executeExternalPublicGet` 添加 `NativeExternalRead` 标记。`RavenOkHttpPool` 的 `externalApiClient`、`externalDownloadClient` 和 `imageClient` 共用 `PublicHttpTransport`。无站点标记、无凭据且路由受支持的 HTTPS 读取可走 Rust，逐跳复核代理与 DNS，最多跟随 20 次 HTTPS 跳转，不降级到 HTTP，不查询站点会话或读写 Cookie。明文 HTTP（含测试服务器）、GET / HEAD 以外的方法以及未标记的外部请求仍走 OkHttp。
+外部匿名 GET / HEAD 由 `ExternalPublicHttp.kt` 的 `executeExternalPublicGet` 添加 `NativeExternalRead` 标记。`RavenOkHttpPool` 的 `externalApiClient`、`externalDownloadClient` 和 `imageClient` 共用 `PublicHttpTransport`。无站点标记、无凭据且路由受支持的 HTTPS 读取可走 Rust，逐跳复核代理与 DNS，最多跟随 20 次 HTTPS 跳转，不降级到 HTTP，不查询站点会话或读写 Cookie。
+
+外部写入与认证 API 通过 `executeExternalExchange` 或 `openExternalExchangeResponse` 添加 `NativeExternalExchange` 标记。无站点标记的 HTTPS 请求可经 Rust `openExchangeV1` 执行 GET、HEAD、POST、PUT、PROPFIND、DELETE。元数据上限为 256 KiB，请求体单独传递，最多 32 MiB。原生传输只使用请求显式提供的认证头，不读写 Cookie 或站点会话，不重试写入。Rust 不跟随跳转，反馈与 TTS 允许宿主将普通 POST 跳转改为 GET，跨源时移除 Authorization，307 / 308 不自动重发写入。
+
+明文 HTTP 测试端点、未标记请求、不支持的路由和超限或不可安全缓冲的上传仍由 OkHttp 处理。局域网和带站点凭据的网络请求继续使用 OkHttp，WebView 页面沿用系统网络栈。
 
 | 业务流 | 客户端 | 执行引擎 | 状态 |
 | :--- | :--- | :--- | :--- |
@@ -248,9 +252,11 @@ Rust 原生 HTTPS 承接在线站点匿名、无凭据、不可缓存的 `PAGE` 
 | 应用更新清单与 APK（`UpdateReleaseDiscovery`、`UpdateApkFiles`） | `externalApiClient` / `externalDownloadClient` | Rust HTTPS，APK 全量流式下载，保留大小、摘要和签名校验 | 已迁（匿名公开） |
 | 超分模型与引擎（`UpscaleModelManager`、`UpscaleEngineInstaller`） | `imageClient` | Rust HTTPS，流式下载并校验 SHA-256 | 已迁（匿名公开） |
 | 站点目录与基础包签名更新通道（`SignedChannel`） | 隔离的外部客户端 | `executeExternalPublicGet` 允许匿名 HTTPS 经 `PublicHttpTransport` 读取，禁用 Cookie、认证器与自动跳转。保留同源检查和 ETag。原生层使用 `limit=0`，由通道探读上限外一个字节并按原规则拒绝超限响应 | 已迁（匿名公开） |
-| WebDAV 备份、反馈 POST 与镜像清单同步 | `externalApiClient` / `externalDownloadClient` | OkHttp | 未迁 |
+| 反馈（`FeedbackClient`） | `externalApiClient` | Rust HTTPS POST，保留 multipart 表单与可选日志 | 已迁 |
+| WebDAV 备份（`WebDavSyncClient`） | `syncClient` | Rust HTTPS PROPFIND / HEAD / GET / PUT，显式 Basic 认证。宿主手动检查同源跳转，条件请求遇跳转即报冲突，写入仅可在同源 307 / 308 后保留方法和正文 | 已迁 |
+| 镜像清单同步 | 外部客户端 | OkHttp | 未迁 |
 | 站点挑战回退 | `ChallengeFallbackHttpClient`（包装 `HttpClientAdapter`） | 随被代理的请求种类 | 未迁 |
-| 第三方 TTS 合成 | `apiClient` | OkHttp（请求不带站点标记，不进入原生读；但用的是站点 `apiClient` 而非 `externalApiClient`，迁移时须改判） | 未迁 |
+| 第三方 TTS 合成（`NovelApiTtsSynthesizer`） | `apiClient` | Rust HTTPS POST，显式 Bearer 认证，保留音频与 JSON 错误检查 | 已迁 |
 | 登录与浏览器验证页面 | 系统 WebView | WebView 自带网络栈 | 按计划单列，不纳入迁移 |
 | 挑战页同源 fetch（站点业务读走 WebView 栈） | 系统 WebView | WebView 自带网络栈（注入 `fetch(url, {credentials:"include"})`） | 未迁（计划禁止用 WebView 偷做常规业务请求） |
 

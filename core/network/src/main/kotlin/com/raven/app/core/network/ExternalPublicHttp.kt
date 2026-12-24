@@ -6,6 +6,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import okhttp3.Call
+import okhttp3.CookieJar
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -16,6 +17,49 @@ class NativeExternalRead(
     val allowRange: Boolean = false,
     val followRedirects: Boolean = true,
 )
+
+class NativeExternalExchange(val limit: Int = 0, val followRedirects: Boolean = false)
+
+private val exchangeClients = WeakHashMap<OkHttpClient, OkHttpClient>()
+
+// The injected TTS client can also serve site traffic. Isolate OkHttp fallback as well.
+private fun OkHttpClient.exchangeClient(follow: Boolean): OkHttpClient {
+    val isolated = if (cookieJar === CookieJar.NO_COOKIES && !retryOnConnectionFailure) this else {
+        synchronized(exchangeClients) {
+            exchangeClients.getOrPut(this) {
+                newBuilder().cookieJar(CookieJar.NO_COOKIES).retryOnConnectionFailure(false).build()
+            }
+        }
+    }
+    return if (follow) isolated else isolated.withoutRedirects()
+}
+
+private fun Request.forExternalExchange(limit: Int, follow: Boolean): Request =
+    newBuilder().tag(NativeExternalExchange::class.java, NativeExternalExchange(limit, follow)).build()
+
+suspend fun <T> executeExternalExchange(
+    client: OkHttpClient,
+    request: Request,
+    limit: Int = 0,
+    followRedirects: Boolean = false,
+    timeoutMs: Long? = null,
+    read: (Response) -> T,
+): T {
+    val tagged = request.forExternalExchange(limit, followRedirects)
+    return executePublicCall(client.exchangeClient(followRedirects), tagged, timeoutMs) { call ->
+        call.awaitResponse().use(read)
+    }
+}
+
+/** The caller owns the response and validates each redirect before opening another hop. */
+suspend fun openExternalExchangeResponse(
+    client: OkHttpClient,
+    request: Request,
+    followRedirects: Boolean = false,
+): Response {
+    val tagged = request.forExternalExchange(0, followRedirects)
+    return openCall(client.exchangeClient(followRedirects), tagged).awaitResponse()
+}
 
 // OkHttp fallback controls redirects on the client, including for cleartext requests.
 private val noRedirectClients = WeakHashMap<OkHttpClient, OkHttpClient>()

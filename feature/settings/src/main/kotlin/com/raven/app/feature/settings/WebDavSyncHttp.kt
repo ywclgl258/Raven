@@ -1,7 +1,7 @@
 package com.raven.app.feature.settings
 
 import com.raven.app.core.common.ResponseStreams
-import com.raven.app.core.network.awaitResponse
+import com.raven.app.core.network.openExternalExchangeResponse
 import com.raven.app.core.security.WebDavConfig
 import com.raven.app.core.security.WebDavCredentialStore
 import java.io.IOException
@@ -114,7 +114,7 @@ internal suspend fun WebDavSyncClient.executeFollowingSafeRedirects(
     var current = request
     var hops = 0
     while (true) {
-        val response = syncClient.newCall(current).awaitResponse()
+        val response = openExternalExchangeResponse(syncClient, current, followRedirects = false)
         val code = response.code
         if (code !in REDIRECT_STATUS_CODES) {
             if (!response.request.url.isSameOriginAs(origin)) {

@@ -32,7 +32,9 @@ import okhttp3.Call
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -40,6 +42,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -530,6 +533,66 @@ class NativeSiteExchangeTest {
                 val after = checkNotNull(RustParsers.operationCounts())
                 assertTrue("Expected successful native HTTPS reads", after.getValue(811).first > (before[811]?.first ?: 0))
             }
+
+            suspend fun verifyExchange(request: Request, code: Int): RecordedRequest {
+                val counts = RustParsers.operationCounts()
+                val reply = MockResponse().setResponseCode(code).setBody("reply")
+                if (code != 200) reply.setHeader("Location", target)
+                server.enqueue(reply)
+                executeExternalExchange(probe.client, request, followRedirects = false) { response ->
+                    assertEquals(code, response.code)
+                    if (RustParsers.available) assertTrue(response.body is NativePublicBody)
+                    assertEquals("reply", response.body.string())
+                }
+                val received = server.recorded()
+                assertEquals(request.method, received.method)
+                assertEquals(request.header("Authorization"), received.getHeader("Authorization"))
+                assertNull(received.getHeader("Cookie"))
+                if (counts != null) {
+                    val after = checkNotNull(RustParsers.operationCounts())
+                    assertTrue("Expected native " + request.method, after.getValue(811).first > (counts[811]?.first ?: 0))
+                }
+                return received
+            }
+
+            val json = """{"input":"hello"}"""
+            val post = start.newBuilder()
+                .header("Authorization", "Bearer example")
+                .post(json.toByteArray().toRequestBody("application/json".toMediaType()))
+                .build()
+            val posted = verifyExchange(post, 200)
+            assertEquals("application/json", posted.getHeader("Content-Type"))
+            assertEquals(json, posted.body.readUtf8())
+
+            val dav = start.newBuilder().header("Authorization", "Basic dGVzdDp0ZXN0").build()
+            val propfind = dav.newBuilder()
+                .header("Depth", "0")
+                .method("PROPFIND", ByteArray(0).toRequestBody("application/xml".toMediaType()))
+                .build()
+            assertEquals("0", verifyExchange(propfind, 307).getHeader("Depth"))
+            val binary = byteArrayOf(0, 1, -1, 127)
+            val put = dav.newBuilder()
+                .header("If-Match", "\"v1\"")
+                .put(binary.toRequestBody("application/octet-stream".toMediaType()))
+                .build()
+            val uploaded = verifyExchange(put, 302)
+            assertEquals("\"v1\"", uploaded.getHeader("If-Match"))
+            assertArrayEquals(binary, uploaded.body.readByteArray())
+            assertEquals(7, server.requestCount)
+
+            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", target))
+            server.enqueue(MockResponse().setBody("redirected"))
+            executeExternalExchange(probe.client, post, followRedirects = true) { response ->
+                assertEquals("redirected", response.body.string())
+            }
+            assertEquals("POST", server.recorded().method)
+            val redirected = server.recorded()
+            assertEquals("GET", redirected.method)
+            assertEquals("/next", redirected.path)
+            assertEquals(0L, redirected.bodySize)
+            assertNull(redirected.getHeader("Authorization"))
+            assertNull(redirected.getHeader("Cookie"))
+            assertNull(redirected.getHeader("Content-Type"))
         }
     }
 

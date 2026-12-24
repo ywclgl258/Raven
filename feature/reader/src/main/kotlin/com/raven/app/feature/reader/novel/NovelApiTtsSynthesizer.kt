@@ -1,7 +1,9 @@
 package com.raven.app.feature.reader.novel
 
+import com.raven.app.core.network.executeExternalExchange
 import com.raven.app.core.security.NovelTtsSourceConfig
 import com.raven.app.core.security.NovelTtsSourceKind
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -34,28 +36,33 @@ internal class NovelApiTtsSynthesizer(
     ): NovelTtsSynthesisResult = withContext(Dispatchers.IO) {
         val trimmed = text.trim().take(MAX_TEXT_LENGTH)
         if (trimmed.isEmpty()) return@withContext NovelTtsSynthesisResult.Failure("空文本")
-        runCatching { execute(config, apiKey, trimmed) }
-            .getOrElse { NovelTtsSynthesisResult.Failure("网络请求失败: ${it.message ?: "未知错误"}") }
+        try {
+            execute(config, apiKey, trimmed)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (error: Exception) {
+            NovelTtsSynthesisResult.Failure("网络请求失败: ${error.message ?: "未知错误"}")
+        }
     }
 
-    private fun execute(config: NovelTtsSourceConfig, apiKey: String, text: String): NovelTtsSynthesisResult {
+    private suspend fun execute(config: NovelTtsSourceConfig, apiKey: String, text: String): NovelTtsSynthesisResult {
         val request = when (config.kind) {
             NovelTtsSourceKind.OPENAI_COMPATIBLE, NovelTtsSourceKind.QWEN -> openAiRequest(config, apiKey, text)
             NovelTtsSourceKind.FISH_AUDIO -> fishRequest(config, apiKey, text)
             NovelTtsSourceKind.MINIMAX -> minimaxRequest(config, apiKey, text)
         }
-        apiClient.newCall(request).execute().use { response ->
+        return executeExternalExchange(apiClient, request, followRedirects = true) { response ->
             val body = response.body.bytes()
             if (!response.isSuccessful) {
-                return NovelTtsSynthesisResult.Failure("API 返回 ${response.code}")
+                return@executeExternalExchange NovelTtsSynthesisResult.Failure("API 返回 ${response.code}")
             }
             if (response.header("Content-Type")?.contains("application/json") == true) {
-                return NovelTtsSynthesisResult.Failure("API 返回错误: ${body.toString(Charsets.UTF_8).take(200)}")
+                return@executeExternalExchange NovelTtsSynthesisResult.Failure("API 返回错误: ${body.toString(Charsets.UTF_8).take(200)}")
             }
             if (body.size < MIN_AUDIO_BYTES) {
-                return NovelTtsSynthesisResult.Failure("音频数据过小，疑似错误响应")
+                return@executeExternalExchange NovelTtsSynthesisResult.Failure("音频数据过小，疑似错误响应")
             }
-            return NovelTtsSynthesisResult.Audio(body)
+            NovelTtsSynthesisResult.Audio(body)
         }
     }
 
