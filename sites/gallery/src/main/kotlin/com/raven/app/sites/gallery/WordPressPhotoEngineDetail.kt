@@ -13,6 +13,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.jsoup.nodes.Document
 
+private val DOCUMENT_TITLE = Regex("""(?is)<title\b[^>]*>(.*?)</title\s*>""")
+
 /** Gallery detail loading and content-page validation for [WordPressPhotoEngine]. */
 
 internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail {
@@ -22,20 +24,25 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
     }
     val source = fetchPostPage(canonical, contentPage = 1)
     val native = rustArticle(source, canonical)
-    val firstDoc by lazy(LazyThreadSafetyMode.NONE) {
-        if (native == null) source.document() else Document(source.location)
+    if (native == null) {
+        throw SiteException.ParseError("${descriptor.displayName} 未找到可浏览的图片内容", descriptor.id)
     }
-    val firstExtracted = native?.media ?: detailParser.extractImagesWithThumbs(firstDoc)
-    val title = native?.title ?: detailParser.extractDetailTitle(firstDoc)
-    val coverUrl = native?.coverUrl ?: detailParser.extractDetailCover(firstDoc, firstExtracted.images)
+    val firstExtracted = native.media
+    val title = native.title
+    val coverUrl = native.coverUrl
     val extractor = config.embeddedVideoExtractor
-    val embeds = native?.embeds
+    // Legacy label and description callbacks need only the location. Custom video
+    // extractors also receive the document title before site suffix removal.
+    val firstDoc by lazy(LazyThreadSafetyMode.NONE) { Document(source.location) }
     val embeddedVideos = when {
         extractor == null -> emptyList()
-        extractor === cosplayteleVideoExtractor && embeds != null ->
-            embeddedVideoItems(embeds, canonical, title, coverUrl)
-        // A custom extractor may use elements beyond the native iframe projection.
-        else -> extractor(if (native == null) firstDoc else source.document(), canonical, title, coverUrl)
+        extractor === cosplayteleVideoExtractor ->
+            embeddedVideoItems(native.embeds.orEmpty(), canonical, title, coverUrl)
+        else -> {
+            val rawTitle = DOCUMENT_TITLE.find(source.html)?.groupValues?.get(1).orEmpty()
+            firstDoc.title(GalleryUrlUtils.cleanHtmlText(rawTitle))
+            extractor(firstDoc, canonical, title, coverUrl)
+        }
     }.filter { it.kind == MediaKind.VIDEO && it.id.isNotBlank() && it.url.isNotBlank() }
         .distinctBy { it.id }
 
@@ -47,9 +54,8 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
         )
     }
 
-    val linkedPages = native?.pageCount ?: detailParser.extractContentPageCount(firstDoc)
-    val indexSizes = if (native == null) config.indexedPageSizes?.invoke(firstDoc, title, firstExtracted.images.size) else native.indexedSizes
-    val sizes = indexSizes?.takeIf { index ->
+    val linkedPages = native.pageCount
+    val sizes = native.indexedSizes?.takeIf { index ->
         linkedPages == index.size ||
             (linkedPages == index.size + 1 && loadRequiredPage(canonical, linkedPages).images.isEmpty())
     }
@@ -63,11 +69,7 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
         else -> loadCompleteAlbum(canonical, firstExtracted, contentPageCount)
     }
 
-    val metadata = native?.metadata ?: detailParser.extractDetailMetadata(firstDoc)
-    val dateLabel = native?.date ?: detailParser.extractDetailDate(firstDoc, canonical)
-    val aspectRatio = if (native != null) native.ratio else detailParser.extractDetailAspectRatio(firstDoc)
-    val related = native?.related ?: detailParser.extractDetailRelated(firstDoc, canonical)
-    val comments = native?.comments ?: detailParser.extractDetailComments(firstDoc)
+    val metadata = native.metadata
     val postId = extractPostId(canonical) ?: run {
         RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} unable to derive post ID url=${LogRedactor.redactUrl(canonical)}")
         throw SiteException.ParseError("无法解析 ${descriptor.displayName} 作品编号", descriptor.id)
@@ -80,20 +82,20 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
         kind = descriptor.primaryKind,
         title = title,
         coverUrl = coverUrl,
-        coverAspectRatio = aspectRatio,
+        coverAspectRatio = native.ratio,
         pageCount = totalImages,
-        dateLabel = dateLabel.ifBlank { null },
+        dateLabel = native.date.ifBlank { null },
         author = metadata.authors.firstOrNull(),
         tags = metadata.tags,
         extra = buildMap {
-            val labels = native?.aiEnhanced?.let { ai ->
+            val labels = native.aiEnhanced?.let { ai ->
                 fourKupLabels(ai, pages.size, pages.count { it.originalImageUrl != null })
             } ?: config.detailLabels?.invoke(firstDoc, pages, contentPageCount)
             labels?.let(::putAll)
             if (sizes != null) put("albumBlockSize", sizes.first().toString())
         },
     )
-    val description = native?.description?.ifBlank { "共 $totalImages 张" }
+    val description = native.description?.ifBlank { "共 $totalImages 张" }
         ?: config.metadataSpec.descriptionBuilder?.invoke(firstDoc, totalImages, contentPageCount)
         ?: detailParser.defaultDescription(totalImages, contentPageCount)
 
@@ -106,8 +108,8 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
         authors = metadata.authors,
         characters = metadata.characters,
         categories = metadata.categories,
-        comments = comments,
-        related = related,
+        comments = native.comments,
+        related = native.related,
         embeddedVideos = embeddedVideos,
         previewPageSize = firstExtracted.images.size.takeIf { it > 0 },
         fileSizeLabel = metadata.fileSizeLabel,

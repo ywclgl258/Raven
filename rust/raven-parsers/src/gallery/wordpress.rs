@@ -226,18 +226,8 @@ pub(super) fn feed(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let pager = selector(r.text()?)?;
     let doc = doc_for(r.text()?)?;
     r.finish()?;
-    if foam_search {
-        let count = doc
-            .select(&selector(".filter-tag .fl_list span")?)
-            .next()
-            .map(inline)
-            .unwrap_or(Some(String::new()))?
-            .to_ascii_lowercase();
-        static EMPTY_COUNT: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r"(?:a total of 0\b|\b0 articles\b)").unwrap());
-        if EMPTY_COUNT.is_match(&count) || looks_empty(&doc)? {
-            return Some((-1i32).to_be_bytes().to_vec());
-        }
+    if foam_search && listing::foam_empty_search(&doc)? {
+        return Some((-1i32).to_be_bytes().to_vec());
     }
     let scope = if container.is_empty() {
         doc.root_element()
@@ -413,7 +403,8 @@ pub(super) fn detail(mut r: Reader<'_>, operation: i32) -> Option<Vec<u8>> {
     if chrome.len() > 32 {
         return None;
     }
-    let doc = doc_for(r.text()?)?;
+    let html = r.text()?;
+    let doc = doc_for(html)?;
     r.finish()?;
     let tele = operation == 261;
     if tele && site != "cosplaytele" {
@@ -441,7 +432,16 @@ pub(super) fn detail(mut r: Reader<'_>, operation: i32) -> Option<Vec<u8>> {
                 .map(|s| s.text().collect::<String>())
                 .collect::<Vec<_>>()
                 .join("\n");
-            let urls = images::epic_uuids(&script_text)?;
+            let urls = if !script_text.is_empty() {
+                let from_scripts = images::epic_uuids(&script_text)?;
+                if !from_scripts.is_empty() {
+                    from_scripts
+                } else {
+                    images::epic_uuids(html)?
+                }
+            } else {
+                images::epic_uuids(html)?
+            };
             if urls.is_empty() {
                 return None;
             }
@@ -506,8 +506,9 @@ pub(super) fn detail(mut r: Reader<'_>, operation: i32) -> Option<Vec<u8>> {
             return None;
         }
     }
-    // Album continuations must carry the heading even when every image was filtered.
-    ((!whole && mode >= 2)
+    // A continuation with a recognized container can be an empty footer.
+    // Preserve its current-page marker and heading even if every image was filtered.
+    (!whole
         || out.len() > start
         || (tele
             && doc
@@ -702,6 +703,44 @@ mod tests {
             ),
             vec![0; 8]
         );
+    }
+
+    #[test]
+    fn foam_zero_count_suppresses_suggestions_only_during_search() {
+        let html = r#"<div class=filter-tag><div class=fl_list><span>Search</span>
+            <span>0 articles</span></div></div><main><article class=post>
+            <h2><a href="/123.html">Suggested</a></h2></article></main>"#;
+        assert_eq!(listing(5, html), Some((-1i32).to_be_bytes().to_vec()));
+        assert_eq!(Reader(&listing(FOAM, html).unwrap()).int(), Some(0));
+    }
+
+    #[test]
+    fn empty_wordpress_continuations_require_the_configured_container() {
+        for mode in [0, 1] {
+            let parse = |html: &str| {
+                let mut data = Vec::new();
+                put_int(&mut data, mode);
+                options(&mut data, &[".entry-content"]);
+                put_text(&mut data, "img");
+                options(&mut data, &["aside"]);
+                put_text(&mut data, "");
+                put_text(&mut data, ".pager span");
+                options(&mut data, &[]);
+                put_text(&mut data, html);
+                crate::gallery::run(223, &data)
+            };
+            let pager = "<div class=pager><span class=current>5</span></div>";
+            assert!(parse(pager).is_none());
+            assert!(parse("<div class=entry-content></div>").is_none());
+            let data = parse(&format!(
+                "{pager}<div class=entry-content><aside><img src='ad.jpg'></aside></div>"
+            ))
+            .unwrap();
+            let mut r = Reader(&data);
+            assert_eq!(r.int(), Some(5));
+            assert_eq!(r.text(), Some(""));
+            assert_eq!(r.finish(), Some(()));
+        }
     }
 
     #[test]

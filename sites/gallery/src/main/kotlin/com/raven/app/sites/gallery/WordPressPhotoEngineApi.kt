@@ -4,6 +4,7 @@ import com.raven.app.core.common.log.LogRedactor
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.filterDirectory
 import kotlinx.coroutines.async
@@ -11,8 +12,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
 
 /** HTTP document fetching and content-page caching for [WordPressPhotoEngine]. */
 
@@ -24,19 +23,7 @@ private const val CONTENT_PAGE_BATCH_SIZE = 6
 /** Concurrent in-flight content-page requests (network politeness ceiling). */
 private const val CONTENT_PAGE_CONCURRENCY = 3
 
-internal suspend fun WordPressPhotoEngine.fetchDocument(
-    url: String,
-    headers: Map<String, String> = emptyMap(),
-    allowCache: Boolean = true,
-    timeoutMs: Long? = null,
-): Pair<Document, Boolean> {
-    val page = fetchPage(url, headers, allowCache, timeoutMs)
-    return page.document() to page.fromCache
-}
-
-internal class GalleryHttpPage(val html: String, val location: String, val fromCache: Boolean) {
-    fun document(): Document = Jsoup.parse(html, location)
-}
+internal class GalleryHttpPage(val html: String, val location: String, val fromCache: Boolean)
 
 internal suspend fun WordPressPhotoEngine.fetchPage(
     url: String,
@@ -132,12 +119,11 @@ internal suspend fun WordPressPhotoEngine.loadDirectoryEntries(
         if (requestedPage > 1) return emptyList()
         throw error
     }
-    val doc by lazy(LazyThreadSafetyMode.NONE) { source.document() }
-    val parsed = source.rustDirectory(descriptor)?.entries ?: dirConfig.parser(doc, descriptor)
+    val directory = source.rustDirectory(descriptor)
     // The characters index has no server-side name filter, so its search box matches locally.
     val nameFilter = query?.trim()?.takeIf { it.isNotEmpty() && section.startsWith("characters", ignoreCase = true) }
-    val entries = parsed.filterDirectory(nameFilter, includeId = false)
-    if (entries.isEmpty() && nameFilter == null && !looksEmpty(doc)) {
+    val entries = directory?.entries.orEmpty().filterDirectory(nameFilter, includeId = false)
+    if (directory == null || (entries.isEmpty() && nameFilter == null && !directory.explicitlyEmpty)) {
         RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} directory empty section=$section url=${LogRedactor.redactUrl(url)}")
         throw SiteException.ParseError(
             message = "${descriptor.displayName} 目录未返回可识别条目",
@@ -170,7 +156,22 @@ internal suspend fun WordPressPhotoEngine.loadAndCacheContentPage(
         contentPageCache.get(key)?.let { return it }
     }
     val page = fetchPostPage(canonical, contentPage)
-    val extracted = detailParser.rustImages(page) ?: detailParser.extractImagesWithThumbs(page.document())
+    val extracted = when (val spec = config.imageSpec) {
+        is ImageExtractionSpec.NextJsRscUuidPayload -> rustArticle(page, canonical)?.media
+        is ImageExtractionSpec.DomImages -> {
+            val mode = if (descriptor.id == SiteId.FOAMGIRL) 1 else 0
+            val parsed = page.rustImageNodes(spec, mode)
+            // A recognized empty footer is valid for exact multiples of the 4KHD block size.
+            when {
+                parsed == null -> null
+                parsed.nodes.isEmpty() -> ExtractedImages(emptyList(), emptyList())
+                else -> detailParser.readImages(spec, parsed)
+            }
+        }
+    }
+    if (extracted == null) {
+        throw SiteException.ParseError("${descriptor.displayName} 第 $contentPage 分页未找到图片", descriptor.id)
+    }
     if (extracted.images.isNotEmpty()) {
         contentPageCache.put(key, extracted)
     }

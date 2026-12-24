@@ -78,8 +78,11 @@ private suspend fun WordPressPhotoEngine.loadFeedDocument(request: FeedRequest):
         if (!valid) throw SiteException.ParseError("${descriptor.displayName} 搜索结果跳转到了其他列表", descriptor.id)
     }
     val normalized = request.copy(page = page)
-    return cardParser.rustFeed(source, normalized)
-        ?: parseFeedDocument(source.document(), normalized, source.fromCache)
+    val feed = cardParser.rustFeed(source, normalized)
+    if (feed == null) {
+        throw SiteException.ParseError("${descriptor.displayName} 未返回可识别的写真列表，站点结构可能已变化", descriptor.id)
+    }
+    return feed
 }
 
 // FeedSource callers need works, while SearchSource intentionally returns a directory.
@@ -98,10 +101,8 @@ private suspend fun WordPressPhotoEngine.resolveEpicWorkFeed(request: FeedReques
     if (!sameEpicPath(lookup, source.location)) {
         throw SiteException.ParseError("GalleryEpic 目录跳转到了其他列表", descriptor.id)
     }
-    val directory = source.rustDirectory(descriptor) ?: source.document().let { doc ->
-        EpicDirectory(parseDirectoryDocument(doc, descriptor), null, looksEmpty(doc))
-    }
-    if (directory.entries.isEmpty() && !directory.explicitlyEmpty) {
+    val directory = source.rustDirectory(descriptor)
+    if (directory == null || (directory.entries.isEmpty() && !directory.explicitlyEmpty)) {
         throw SiteException.ParseError("GalleryEpic 未返回可识别的目录", descriptor.id)
     }
     val entry = directory.entries.firstOrNull {
@@ -157,7 +158,6 @@ internal suspend fun WordPressPhotoEngine.searchFeed(request: FeedRequest): Feed
                 )
         )
     if (useDirectorySearch) {
-        val activeDirConfig = requireNotNull(dirConfig)
         val url = resolveFeedUrl(normalized)
         val source = try {
             fetchPage(url)
@@ -166,11 +166,10 @@ internal suspend fun WordPressPhotoEngine.searchFeed(request: FeedRequest): Feed
             throw error
         }
         val fromCache = source.fromCache
-        val doc by lazy(LazyThreadSafetyMode.NONE) { source.document() }
         val directory = source.rustDirectory(descriptor)
-        val entries = directoryEntriesFor(directory?.entries ?: activeDirConfig.parser(doc, descriptor), normalized)
-        if (entries.isEmpty()) {
-            if (trimmedQuery.isNotEmpty() || looksEmpty(doc)) {
+        val entries = directoryEntriesFor(directory?.entries.orEmpty(), normalized)
+        if (directory == null || entries.isEmpty()) {
+            if (directory != null && (trimmedQuery.isNotEmpty() || directory.explicitlyEmpty)) {
                 return FeedPage(items = emptyList(), title = feedTitle(normalized), fromCache = fromCache)
             }
             RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} directory search returned no entries url=${LogRedactor.redactUrl(url)}")
@@ -179,7 +178,6 @@ internal suspend fun WordPressPhotoEngine.searchFeed(request: FeedRequest): Feed
                 siteId = siteId,
             )
         }
-        val parsedTotal = directory?.totalPages ?: activeDirConfig.directoryTotalPages?.invoke(doc) ?: parseTotalPages(doc)
         return numberedFeedPage(
             items = entries.map { entry ->
                 MediaItem(
@@ -197,7 +195,7 @@ internal suspend fun WordPressPhotoEngine.searchFeed(request: FeedRequest): Feed
                 )
             },
             page = page,
-            lastPage = parsedTotal,
+            lastPage = directory.totalPages,
             title = feedTitle(normalized),
             fromCache = fromCache,
         )

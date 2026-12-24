@@ -67,6 +67,11 @@ pub(super) fn route(mut r: Reader<'_>) -> Option<Vec<u8>> {
 }
 
 pub(super) fn epic(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    // Invalid links must not suppress an explicit empty marker. The plugin
+    // still checks ownership and canonical IDs after resolving each URL.
+    static ENTRY: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^/en/(?:coser/[0-9]+/[0-9]+|(?:parody|character)/[0-9]+)/?(?:[?#]|$)").unwrap()
+    });
     static SETS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(\d+)\s*Sets?\b").unwrap());
     static SUFFIX: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)\s*[·•]\s*\d+\s*Sets?\s*$").unwrap());
@@ -89,9 +94,16 @@ pub(super) fn epic(mut r: Reader<'_>) -> Option<Vec<u8>> {
     put_int(&mut out, nav.clone().count() as i32);
     for a in nav {
         put_text(&mut out, a.attr("href")?);
+        if out.len() > MAX_BYTES {
+            return None;
+        }
     }
     let start = out.len();
     for a in doc.select(&targets) {
+        let href = a.attr("href")?.trim();
+        if !ENTRY.is_match(href) {
+            continue;
+        }
         let raw = match a.select(&caption).next() {
             Some(title) => inline(title)?,
             None => String::new(),
@@ -101,7 +113,7 @@ pub(super) fn epic(mut r: Reader<'_>) -> Option<Vec<u8>> {
         if label.trim().is_empty() {
             continue;
         }
-        put_text(&mut out, a.attr("href")?);
+        put_text(&mut out, href);
         put_text(&mut out, label.trim());
         put_int(
             &mut out,
@@ -152,6 +164,43 @@ mod tests {
             put_text(&mut data, "/en/cosers/1");
             put_text(&mut data, html);
             assert_eq!(Reader(&epic(Reader(&data)).unwrap()).int(), Some(marker));
+        }
+    }
+
+    #[test]
+    fn every_directory_section_retains_navigation_on_explicit_empty_pages() {
+        for (path, target, caption) in [
+            ("/en/cosers/1", "/en/coser/12/1", "h3"),
+            ("/en/characters/2", "/en/character/12", "p"),
+            ("/en/parodies", "/en/parody/12", "p"),
+            ("/en/parody/17", "/en/character/12", "p"),
+        ] {
+            let parse = |href: &str| {
+                let mut request = Vec::new();
+                put_text(&mut request, path);
+                put_text(
+                    &mut request,
+                    &format!(
+                        "<div class=no-results></div><a href='{href}'><{caption}>Name · 2 Sets</{caption}></a>"
+                    ),
+                );
+                epic(Reader(&request)).unwrap()
+            };
+            let invalid = format!("{target}/invalid");
+            let empty = parse(&invalid);
+            let mut r = Reader(&empty);
+            assert_eq!(r.int(), Some(-2));
+            assert_eq!(r.strings().unwrap(), [invalid.as_str()]);
+            r.finish().unwrap();
+
+            let valid = parse(target);
+            let mut r = Reader(&valid);
+            assert_eq!(r.strings().unwrap(), [target]);
+            assert_eq!(r.text(), Some(target));
+            assert_eq!(r.text(), Some("Name"));
+            assert_eq!(r.int(), Some(2));
+            assert_eq!(r.int(), Some(0));
+            r.finish().unwrap();
         }
     }
 

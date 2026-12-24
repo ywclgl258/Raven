@@ -74,15 +74,11 @@ internal suspend fun WordPressPhotoEngine.resolvePageImageImpl(
         val url = pageUrl.substringBefore('#')
         val images = album.images(url, forceReload) {
             val source = fetchPostPage(identity.canonicalUrl, identity.contentPage)
-            detailParser.rustImages(source, identity.contentPage)?.let { return@images it.images }
-            val doc = source.document()
-            val spec = config.imageSpec as? ImageExtractionSpec.DomImages
-                ?: throw SiteException.ParseError("图集分页方式已变化，请刷新图集", descriptor.id)
-            val current = doc.select(spec.contentPageLinkSelector).singleOrNull { it.hasClass("current") }
-            if (current?.text()?.trim()?.toIntOrNull() != identity.contentPage) {
+            val parsed = detailParser.rustImages(source, identity.contentPage)
+            if (parsed == null) {
                 throw SiteException.ParseError("图集第 ${identity.contentPage} 页返回的页码不符，请重试", descriptor.id)
             }
-            detailParser.extractImages(doc)
+            parsed.images
         }
         val image = images.getOrNull(identity.offset)
             ?: throw SiteException.ParseError("图集分页已变化，请刷新图集", descriptor.id)

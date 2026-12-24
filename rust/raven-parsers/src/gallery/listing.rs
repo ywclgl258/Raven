@@ -2,6 +2,18 @@ use crate::{put_int, put_text, wire::Reader, MAX_BYTES};
 use regex::Regex;
 use std::{collections::HashSet, sync::LazyLock};
 
+pub(super) fn foam_empty_search(doc: &scraper::Html) -> Option<bool> {
+    use super::wordpress::{inline, looks_empty, selector};
+    static EMPTY_COUNT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)(?:\ba total of 0\b|\b0 articles\b)").unwrap());
+    for span in doc.select(&selector(".filter-tag .fl_list span")?) {
+        if EMPTY_COUNT.is_match(&inline(span)?) {
+            return Some(true);
+        }
+    }
+    looks_empty(doc)
+}
+
 pub(super) fn foam_archive(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let page = r.int()?;
     let query = r.text()?;
@@ -218,6 +230,22 @@ mod tests {
             put_text(&mut out, item);
         }
         out
+    }
+
+    #[test]
+    fn foam_empty_search_checks_each_counter_and_visible_notices() {
+        for (notice, empty) in [
+            ("A total of <b>0</b>", true),
+            ("0&nbsp;ARTICLES", true),
+            ("A total of 10 articles", false),
+            ("<script>0 articles</script>", false),
+            ("Nothing found", true),
+        ] {
+            let doc = scraper::Html::parse_document(&format!(
+                "<div class=filter-tag><div class=fl_list><span>Query</span><span>{notice}</span></div></div>"
+            ));
+            assert_eq!(foam_empty_search(&doc), Some(empty), "{notice}");
+        }
     }
 
     #[test]

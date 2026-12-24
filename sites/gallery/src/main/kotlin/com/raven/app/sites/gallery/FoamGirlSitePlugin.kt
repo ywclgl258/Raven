@@ -18,7 +18,6 @@ import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SitePlugin
-import org.jsoup.nodes.Document
 
 /** FoamGirl's photo archive and paginated WordPress galleries. */
 class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource, SearchSource, LinkResolver {
@@ -53,12 +52,9 @@ class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource
         if (foamArchive(source.location) != foamArchive(url)) {
             throw SiteException.ParseError("FoamGirl 返回了其他搜索条件或页码", id)
         }
-        engine.cardParser.rustFeed(source, request)?.let { return it }
-        val doc = source.document()
-        if (!request.query.isNullOrBlank() && foamGirlEmptyResult(doc)) {
-            return FeedPage(emptyList(), title = request.query, fromCache = source.fromCache)
-        }
-        return engine.parseFeedDocument(doc, request, source.fromCache)
+        val feed = engine.cardParser.rustFeed(source, request)
+        if (feed == null) throw SiteException.ParseError("${descriptor.displayName} 未找到可识别的图集列表", id)
+        return feed
     }
 
     override fun canHandle(url: String): Boolean = resolve(url) != null
@@ -69,16 +65,9 @@ class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource
         else -> null
     }
 
-    private fun foamGirlEmptyResult(doc: Document): Boolean {
-        val count = doc.selectFirst(".filter-tag .fl_list span")?.text().orEmpty()
-        return EMPTY_COUNT.containsMatchIn(count) || engine.looksEmpty(doc)
-    }
-
     override fun resolve(url: String): ResolvedLink? {
         val uri = descriptor.pageUriOrNull(url) ?: return null
         if (FOAMGIRL_POST_PATH.matches(uri.rawPath.orEmpty())) return engine.resolve(url)
         return foamArchive(url)?.let { ResolvedLink.Feed(it) }
     }
 }
-
-private val EMPTY_COUNT = Regex("""(?:a total of 0\b|\b0 articles\b)""", RegexOption.IGNORE_CASE)
