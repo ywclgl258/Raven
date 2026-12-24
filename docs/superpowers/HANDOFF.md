@@ -193,6 +193,9 @@ adb devices                            # 看平板是否在线
   - [P8 验收](acceptance/P8/20261224/maintenance-worker-contract.md) `cfbab81d` 新增 `RavenBackgroundMaintenanceWorkerTest`，覆盖隐身模式、异常隔离、`CancellationException` 向上传播、过期缓存清理，以及关闭订阅同步后仍执行 WebDAV 和本地清理。Robolectric 定向测试 5/5 通过，耗时 59 秒。
   - Rust 默认测试首次运行时 `network::https::tests::only_a_connection_failure_may_be_retried_once` 出现瞬时并发失败，重跑通过。Clippy、格式检查和静态红线检查均通过。
   - 真机补验（基于 `98172989`，[验收记录](acceptance/P5/20261224/tablet-regression-98172989.md)）：平板 `25079RPDCC`（API 37 `arm64-v8a`）无线 ADB 覆盖安装最新 `com.raven.app.debug`（含 `-Praven.rustPlugins=true -Praven.testInstalledBase=true -Praven.rustSqlite=true` 与 `release` `libraven_parsers.so`）后实测 18/18 通过：`RoomRustWriteComparisonAndroidTest` `OK (7 tests)`、`RustTransportAndroidTest` `OK (3 tests)`、`SiteCatalogUpdateAndroidTest` `OK (1 test)`、`RustDeviceContractTest` `OK (5 tests)`、`AudioFileDownloadSourceStreamingAndroidTest` `OK (2 tests)`；`raven.log` 确认 `Cutover: Rust owns schema, reads and writes exclusively; Room never opened`。
+- 第三批 Codex 协作轮（仅本地 `main`，未推送）
+  - [P3 验收](acceptance/P3/20261224/https-generation-test-race.md) `abf5dab4` 修复 `rust/raven-parsers/src/network/https.rs` 中 `#[cfg(test)] mod tests` 的 `CURRENT_GENERATION` 并发竞态（新增 `GENERATION_TEST_LOCK` 保护 17 个测试入口，零生产改动），默认并发压测 10/10 轮（200 项）全通过。
+  - [P5 验收](acceptance/P5/20261224/eh-previews-raw-html.md) `83c5b4d5` 将 EH 预览链接（op 375）改为 Rust 直读原始画廊 HTML（先按 `SiteDescriptor.matchesHost` 同源过滤再去重升序排序，缩略图镜像规范化留在 Kotlin），新增 1 条双站 armed 契约测试。`:sites:comic:nativeRegression` `ran=327 skipped=0 ignored=0 failed=0`，`op=375 cleanTests=8 returned=11 missing=0 rejected=0`，`Site operations=240 returned=5285 targetReturned=569`、`Fixtures covered=19/19 previous=35 allMissing=232 allRejected=15`。
 
 ### P10　独立验收与交付（未开始）
 
@@ -243,7 +246,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 .\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
 ```
 
-当前基线数字：Rust `cargo test --locked` **371** 单测；`--all-features` **401** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3666** 处（684 个文件）、`androidTest` `@Test` **199** 处（72 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
+当前基线数字：Rust `cargo test --locked` **372** 单测；`--all-features` **402** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3667** 处（684 个文件）、`androidTest` `@Test` **199** 处（72 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
 
 ## 5. 未完成清单（建议接手顺序）
 
