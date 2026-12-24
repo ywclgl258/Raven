@@ -2,6 +2,8 @@ package com.raven.app.feature.settings
 
 import androidx.datastore.preferences.core.byteArrayPreferencesKey
 import androidx.datastore.preferences.core.edit
+import com.raven.app.core.common.RustParsers
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.HostPacer
 import com.raven.app.core.sitespi.SiteRegistry
@@ -9,6 +11,7 @@ import com.raven.app.core.sitespi.SiteSource
 import java.security.KeyPairGenerator
 import java.security.Signature
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -16,6 +19,7 @@ import okio.Buffer
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -549,6 +553,86 @@ class SiteCatalogSyncerTest {
             sync(restarted).restore()
             assertEquals(7L, restarted.version(SiteId.IWARA))
             assertEquals("kotlin-dex", restarted.catalog.value.sources[SiteId.IWARA]?.engine)
+
+            verifySignedRustRules(server)
         }
+    }
+
+    private suspend fun verifySignedRustRules(server: MockWebServer) {
+        val host = "www.4khd.com"
+        val photo = stubPlugin(SiteId.FOURKHD, "Base gallery", host, MediaKind.PHOTO)
+        val registry = SiteRegistry(listOf(base, photo))
+        val codeSigner = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val loadedHosts = mutableListOf<String>()
+        val sync = SiteCatalogSyncer(
+            client, HostPacer(delayFn = {}), store, registry, { keys.public.encoded },
+            { _, _ -> error("Rust rules must never use the Kotlin loader") },
+            endpoint = server.url("/legacy/index.json").toString(),
+            endpoints = SiteCatalogEndpoints(signed = server.url("/v3/index.json").toString()),
+            codeKey = { codeSigner.public.encoded },
+            loadCode = { _, _ -> error("Disabled code must not load") },
+            inspect = { _, _ -> error("Disabled code must not be inspected") },
+            loadRustRule = { id, bytes ->
+                val rule = Json.decodeFromString<Map<String, String>>(bytes.decodeToString())
+                assertEquals("wordpress-photo-v1", rule.getValue("engine"))
+                val identity = rule.getValue("host") to rule.getValue("name")
+                val (domain, name) = if (RustParsers.available) {
+                    requireNotNull(RustParsers.request(262, { bytes(bytes) }) {
+                        val validated = text() to text()
+                        assertEquals(identity, validated)
+                        assertEquals(false, flag())
+                        for (key in listOf("item", "link", "thumb", "container", "image", "pager")) {
+                            assertEquals(rule.getValue(key), text())
+                        }
+                        validated
+                    })
+                } else {
+                    // Without JNI the syncer still enforces the built-in host against the decoded rule.
+                    identity
+                }
+                loadedHosts += domain
+                stubPlugin(id, name, domain, MediaKind.PHOTO)
+            },
+        )
+
+        fun hash(value: String) = value.encodeUtf8().sha256().hex()
+        fun publishRule(revision: Int, domain: String): String {
+            val rule = """{"engine":"wordpress-photo-v1","host":"$domain","name":"Gallery",
+                "item":"article.post","link":"a.album","thumb":"img.cover",
+                "container":"div.gallery","image":"img.page","pager":"a.next"}"""
+            val digest = hash(rule)
+            // Schema 3 requires a worker and a code entry even for a rule-only update.
+            val body = """{"schemaVersion":3,"revision":$revision,"workerSha256":"${hash("worker")}","entries":[
+                {"id":"iwara","entry":"com.raven.app.sites.video.FixtureSitePlugin","version":1,
+                 "status":"disabled","sha256":"${hash("code")}"},
+                {"id":"${photo.id.value}","engine":"rust-rules","version":$revision,
+                 "status":"active","sha256":"$digest"}]}"""
+            server.publish(body)
+            val proof = Signature.getInstance("SHA256withRSA").run {
+                initSign(codeSigner.private)
+                update(body.encodeToByteArray())
+                sign()
+            }
+            server.enqueue(MockResponse().setBody(Buffer().write(proof)))
+            server.enqueue(MockResponse().setBody(rule))
+            return digest
+        }
+
+        val source = SiteSource("update", 1L, publishRule(1, host), "rust-rules")
+        sync.refresh()
+        val active = registry.require(photo.id)
+        assertEquals("Gallery", active.descriptor.displayName)
+        assertEquals(source, registry.catalog.value.sources[photo.id])
+
+        publishRule(2, "evil.example")
+        try {
+            sync.refresh()
+            throw AssertionError("A signed rule changed the built-in gallery host")
+        } catch (expected: IllegalArgumentException) {
+            assertEquals(listOf(host, "evil.example"), loadedHosts)
+        }
+        assertSame(active, registry.get(photo.id))
+        assertEquals(source, registry.catalog.value.sources[photo.id])
+        assertEquals(1L, registry.version(photo.id))
     }
 }

@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteConstraintException
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.raven.app.core.common.RustContract
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.RavenDatabase
 import com.raven.app.core.database.RoomTransactionRunner
@@ -30,6 +31,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,6 +55,7 @@ class RustDeviceContractTest {
 
     @Test
     fun indexRebuildAndIncrementalChangesUseTheSameConnection() = inMemory { db, tx ->
+        if (BuildConfig.RUST_PLUGINS) verifyRustRuleEngineOnDevice()
         val metrics = NativeDeviceMetrics()
         val history = HistoryRepository(db.watchProgressDao(), db.readingProgressDao(), tx)
         val search = db.libraryFtsDao()
@@ -68,6 +71,68 @@ class RustDeviceContractTest {
         history.removeWatchProgress(sample.siteId, "a")
         assertEquals("b", search.search("orbi").single().mediaId)
         metrics.report(550, 551)
+    }
+
+    private fun verifyRustRuleEngineOnDevice() {
+        assertTrue(RustParsers.available)
+        assertEquals(2, RustContract.version())
+
+        data class Rule(
+            val host: String, val name: String, val searchable: Boolean,
+            val item: String, val link: String, val thumb: String,
+            val container: String, val image: String, val pager: String,
+        )
+
+        fun validate(item: String): Rule? {
+            val json = """{"engine":"wordpress-photo-v1","host":"www.4khd.com","name":"Gallery",
+                "item":"$item","link":"a.album","thumb":"img.cover",
+                "container":"div.gallery","image":"img.page","pager":"a.next"}"""
+            return RustParsers.request(262, { bytes(json.encodeToByteArray()) }) {
+                Rule(text(), text(), flag(), text(), text(), text(), text(), text(), text())
+            }
+        }
+
+        val rule = requireNotNull(validate("article.post"))
+        assertEquals(
+            Rule("www.4khd.com", "Gallery", false, "article.post", "a.album", "img.cover",
+                "div.gallery", "img.page", "a.next"),
+            rule,
+        )
+        val origin = "https://${rule.host}"
+        val feed = """<article class="post"><a class="album" href="/42.html">Night &amp; Day</a>
+            <img class="cover" data-src="/cover.jpg"></article>
+            <article class="post"><a class="album" href="https://evil.example/43.html">Foreign</a></article>
+            <a class="next" href="/page/2/">Next</a>"""
+        val (cards, pages) = requireNotNull(RustParsers.request(264, {
+            int(0)
+            text("$origin/")
+            text(feed)
+            text(rule.item)
+            text(rule.link)
+            text(rule.thumb)
+            text(rule.pager)
+        }) {
+            List(count(12)) { Triple(text(), text(), text()) } to List(count(4)) { text() }
+        })
+        assertEquals(listOf(Triple("$origin/42.html", "Night & Day", "$origin/cover.jpg")), cards)
+        assertEquals(listOf("$origin/page/2/"), pages)
+
+        val detail = """<div class="gallery">
+            <a href="/full.jpg"><img class="page" src="/small.jpg"></a>
+            <img class="page" data-src="/second.webp">
+            <img class="page" src="https://evil.example/other.jpg"></div>"""
+        val images = requireNotNull(RustParsers.request(264, {
+            int(1)
+            text(cards.single().first)
+            text(detail)
+            text(rule.container)
+            text(rule.image)
+            text(rule.host)
+        }) {
+            List(count(4)) { text() }
+        })
+        assertEquals(listOf("$origin/full.jpg", "$origin/second.webp"), images)
+        assertNull(validate("[unclosed"))
     }
 
     @Test
