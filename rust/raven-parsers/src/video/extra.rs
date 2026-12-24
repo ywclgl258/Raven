@@ -124,8 +124,7 @@ fn like_fields<'a>(root: ElementRef<'a>, base: &Url) -> Option<Vec<&'a str>> {
     .collect()
 }
 
-fn hanime(root: ElementRef<'_>, watch: bool, out: &mut Vec<u8>) -> Option<()> {
-    let origin = Url::parse("https://hanime1.me/").ok()?;
+fn profile_link(root: ElementRef<'_>, origin: Url) -> (Url, Option<Url>) {
     let base = root
         .select(css!("base[href]"))
         .next()
@@ -133,6 +132,11 @@ fn hanime(root: ElementRef<'_>, watch: bool, out: &mut Vec<u8>) -> Option<()> {
         .unwrap_or(origin);
     let profile = single(root.select(css!("a#user-modal-trigger[href]")))
         .and_then(|a| base.join(a.attr("href")?).ok());
+    (base, profile)
+}
+
+fn hanime(root: ElementRef<'_>, watch: bool, out: &mut Vec<u8>) -> Option<()> {
+    let (base, profile) = profile_link(root, Url::parse("https://hanime1.me/").ok()?);
     put_text(out, profile.as_ref().map_or("", Url::as_str));
     if watch {
         let csrf = single(root.select(css!("meta[name=csrf-token i]")))
@@ -160,7 +164,6 @@ fn hanime(root: ElementRef<'_>, watch: bool, out: &mut Vec<u8>) -> Option<()> {
 pub(super) fn snippet(mut reader: Reader<'_>) -> Option<Vec<u8>> {
     let mode = reader.int()?;
     let html = reader.text()?;
-    reader.finish()?;
     let doc = dom::document(html)?;
     let root = doc.root_element();
     let mut out = Vec::new();
@@ -188,6 +191,35 @@ pub(super) fn snippet(mut reader: Reader<'_>) -> Option<Vec<u8>> {
             put_text(&mut out, token);
         }
         3 | 7 => hanime(root, mode == 7, &mut out)?,
+        8 => {
+            let origin = Url::parse(reader.text()?).ok()?;
+            let final_path = reader.text()?;
+            let (_, profile) = profile_link(root, origin);
+            let uid = profile
+                .as_ref()
+                .filter(|url| {
+                    url.scheme() == "https"
+                        && url.username().is_empty()
+                        && url.password().is_none()
+                        && matches!(url.host_str(), Some("hanime1.me" | "www.hanime1.me"))
+                })
+                .and_then(|url| url.path().trim_end_matches('/').strip_prefix("/user/"))
+                .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+                .unwrap_or_default();
+            let auth_form = root
+                .select(css!("form[action*='/login' i] input[type=password i]"))
+                .next()
+                .is_some();
+            put_text(&mut out, uid);
+            put_int(&mut out, auth_form.into());
+            put_int(&mut out, (final_path == "/login").into());
+            put_int(&mut out, super::listings::hanime_challenge(html).into());
+            // Preserve identity evidence even when every card is damaged.
+            let status = out.len();
+            put_int(&mut out, 0);
+            let valid = super::listings::hanime_account(root, &mut out)?;
+            out[status..status + 4].copy_from_slice(&i32::from(valid).to_be_bytes());
+        }
         5 => {
             let error = root
                 .select(css!(".generic-error,.alert-error"))
@@ -203,6 +235,7 @@ pub(super) fn snippet(mut reader: Reader<'_>) -> Option<Vec<u8>> {
         }
         _ => return None,
     }
+    reader.finish()?;
     (out.len() <= MAX_BYTES).then_some(out)
 }
 
@@ -381,6 +414,67 @@ mod tests {
     }
 
     const PROFILE: &str = "<a id=user-modal-trigger href='/user/42'>Me</a>";
+
+    fn account(html: &str, path: &str) -> Vec<u8> {
+        let mut packet = 8i32.to_be_bytes().to_vec();
+        for value in [html, "https://hanime1.me/user/42/saves", path] {
+            put_text(&mut packet, value);
+        }
+        run(429, &packet).unwrap()
+    }
+
+    #[test]
+    fn account_requires_one_trusted_profile_and_separates_login_and_challenge() {
+        for header in [
+            PROFILE.repeat(2),
+            format!("<base href='https://other.invalid/'>{PROFILE}"),
+            PROFILE.replace("42", "42/likes"),
+            PROFILE.replace("user-modal-trigger", "author"),
+        ] {
+            let bytes = account(&header, "/login");
+            assert_eq!(Reader(&bytes).text(), Some(""));
+        }
+        let bytes = account(
+            "<form action=/login><input type=password></form>Just a moment",
+            "/login",
+        );
+        let mut r = Reader(&bytes);
+        assert_eq!(
+            (r.text(), r.int(), r.int(), r.int()),
+            (Some(""), Some(1), Some(1), Some(1))
+        );
+    }
+
+    #[test]
+    fn account_distinguishes_empty_ads_broken_and_mixed_lists() {
+        let valid = "<div class=video-item-container title=Card><a class=video-link href='/watch?v=7&amp;list=private'></a></div>";
+        for (body, ok, card) in [
+            ("".to_owned(), 1, false),
+            (
+                "<div class=video-item-container><a href=/ads>ad</a></div>".to_owned(),
+                1,
+                false,
+            ),
+            (valid.replace("title=Card", ""), 0, false),
+            (valid.replace("href=", "missing="), 0, false),
+            (valid.replace("/watch?v=7&amp;list=private", ""), 0, false),
+            (format!("{}{valid}", valid.replace("v=7", "v=x")), 1, true),
+        ] {
+            let html = format!("{PROFILE}<div class=horizontal-row-title><h3>Saves</h3></div>{body}<ul class=pagination><a href='?page=5'></a></ul>");
+            let bytes = account(&html, "/user/42/saves");
+            let mut r = Reader(&bytes);
+            assert_eq!(r.text(), Some("42"));
+            for n in [0, 0, 0, ok, -1, 5] {
+                assert_eq!(r.int(), Some(n));
+            }
+            assert_eq!(r.text(), Some("Saves"));
+            if card {
+                assert_eq!((r.text(), r.text()), (Some("7"), Some("Card")));
+            } else {
+                r.finish().unwrap();
+            }
+        }
+    }
 
     #[test]
     fn profile_requires_one_link_and_preserves_foreign_origin_for_host_check() {

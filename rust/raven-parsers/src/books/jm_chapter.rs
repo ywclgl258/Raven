@@ -11,6 +11,24 @@ static DECLARATION: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 pub(super) fn parse(input: &[u8]) -> Option<Vec<u8>> {
+    // A negative prefix cannot collide with the legacy UTF-8 chapter input.
+    // Return raw notice links for the host's same-origin ComicUrl policy.
+    if let Some(packet) = input.strip_prefix(&(-1i32).to_be_bytes()) {
+        let mut r = Reader(packet);
+        let doc = document(r.text()?)?;
+        r.finish()?;
+        let mut out = Vec::new();
+        if doc
+            .select(&Selector::parse(r#"img[id^="album_photo" i]"#).ok()?)
+            .next()
+            .is_none()
+        {
+            for link in doc.select(&Selector::parse(".scramble-page.thewayhome a[href]").ok()?) {
+                put_text(&mut out, link.attr("href")?);
+            }
+        }
+        return Some(out);
+    }
     let doc = document(std::str::from_utf8(input).ok()?)?;
     let title = doc
         .select(&Selector::parse(r#"h1[class~="pull-left" i]"#).ok()?)
@@ -115,6 +133,24 @@ mod tests {
         assert_eq!(r.int(), Some(1));
         assert_eq!(r.text(), Some("02.gif"));
         assert_eq!(r.finish(), Some(()));
+    }
+
+    #[test]
+    fn notice_links_require_an_empty_reader_and_preserve_origin_for_host_checks() {
+        let read = |html: &str| {
+            let mut input = (-1i32).to_be_bytes().to_vec();
+            put_text(&mut input, html);
+            parse(&input).unwrap()
+        };
+        let html = "<a href='/payment'>unrelated</a><div class='scramble-page thewayhome'>
+            <a href='https://other.invalid/payment'></a><span><a href='/payment?from=reader'></a></span></div>";
+        let bytes = read(html);
+        let mut r = Reader(&bytes);
+        assert_eq!(r.text(), Some("https://other.invalid/payment"));
+        assert_eq!(r.text(), Some("/payment?from=reader"));
+        r.finish().unwrap();
+        assert!(read(&format!("{html}<img id=album_photo_0>")).is_empty());
+        assert!(read("<a href='/payment'></a>").is_empty());
     }
 
     #[test]

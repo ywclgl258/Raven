@@ -33,7 +33,6 @@ fn cards(doc: &Html, out: &mut Vec<u8>, related: bool) -> Option<()> {
     let likes =
         Selector::parse(r#".label-loveicon span, .love-count, span[id^="albim_likes_" i]"#).ok()?;
     let image = Selector::parse("img").ok()?;
-    let start = out.len();
     for card in doc.select(&container) {
         if card
             .ancestors()
@@ -68,11 +67,8 @@ fn cards(doc: &Html, out: &mut Vec<u8>, related: bool) -> Option<()> {
         let mut labels = Vec::new();
         let mut seen = HashSet::new();
         for node in card.select(&tags) {
-            let text = inline_text(node)?;
+            let text = catalog::clean(&inline_text(node)?);
             let label = text.strip_prefix('#').unwrap_or(&text).trim();
-            if label.contains('\u{feff}') {
-                return None;
-            }
             if !label.is_empty() && seen.insert(label.to_lowercase()) {
                 labels.push(label.to_owned());
             }
@@ -82,7 +78,41 @@ fn cards(doc: &Html, out: &mut Vec<u8>, related: bool) -> Option<()> {
             put_text(out, &label);
         }
     }
-    (related || out.len() > start).then_some(())
+    Some(())
+}
+
+// Match Jsoup's getElementsContainingOwnText outside .list-col. An album
+// title or a script containing a search notice is not an empty result.
+fn empty_notice(doc: &Html, markers: &[&str]) -> Option<bool> {
+    let markers: Vec<_> = markers.iter().map(|s| s.to_lowercase()).collect();
+    let card = Selector::parse(".list-col").ok()?;
+    for node in doc.select(&Selector::parse("*").ok()?) {
+        if matches!(node.value().name(), "script" | "style") {
+            continue;
+        }
+        let mut own = String::new();
+        for child in node.children() {
+            if let Some(text) = child.value().as_text() {
+                own.push_str(text);
+            } else if child.value().as_element().is_some_and(|e| e.name() == "br") {
+                own.push(' ');
+            }
+        }
+        if own.is_empty() {
+            continue;
+        }
+        let own = own.replace(['\u{200b}', '\u{ad}'], "").to_lowercase();
+        if markers.iter().any(|m| own.contains(m))
+            && !card.matches(&node)
+            && !node
+                .ancestors()
+                .filter_map(ElementRef::wrap)
+                .any(|p| card.matches(&p))
+        {
+            return Some(true);
+        }
+    }
+    Some(false)
 }
 
 pub(super) fn listing(mut r: Reader<'_>) -> Option<Vec<u8>> {
@@ -90,18 +120,14 @@ pub(super) fn listing(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let html = r.text()?;
     r.finish()?;
     let doc = document(html)?;
-    if !markers.is_empty() {
-        // Empty notices outside the list override sidebar recommendations.
-        // Let the existing DOM parser confirm ambiguous matches.
-        let text = doc
-            .root_element()
-            .text()
-            .collect::<String>()
-            .replace(['\u{200b}', '\u{ad}'], "")
-            .to_lowercase();
-        if markers.iter().any(|s| text.contains(&s.to_lowercase())) {
-            return None;
-        }
+    let search = !markers.is_empty();
+    if search && empty_notice(&doc, &markers)? {
+        // A mixed result with recommendations must still decline the card frame.
+        return doc
+            .select(&Selector::parse(".list-col").ok()?)
+            .next()
+            .is_none()
+            .then(|| vec![0; 4]);
     }
     let pagination = Selector::parse(".pagination a[href], .pagination option[value]").ok()?;
     let pages: Vec<_> = doc.select(&pagination).collect();
@@ -115,8 +141,9 @@ pub(super) fn listing(mut r: Reader<'_>) -> Option<Vec<u8>> {
         };
         put_text(&mut out, node.attr(key)?);
     }
+    let header = out.len();
     cards(&doc, &mut out, false)?;
-    Some(out)
+    (search || out.len() > header).then_some(out)
 }
 
 // Album identity and each episode link have already been checked by the
@@ -326,6 +353,30 @@ fn album_keeps_episode_order_and_facet_specific_case_rules() {
 }
 
 #[test]
+fn search_distinguishes_empty_pages_from_titles_scripts_and_catalogue_failures() {
+    let read = |html: &str, search: bool| {
+        let mut input = Vec::new();
+        put_int(&mut input, search.into());
+        if search {
+            put_text(&mut input, "查无A漫");
+        }
+        put_text(&mut input, html);
+        listing(Reader(&input))
+    };
+    for html in ["<div class=searchtext>查无a漫</div>", "<main></main>"] {
+        assert_eq!(read(html, true), Some(vec![0; 4]));
+        assert!(read(html, false).is_none());
+    }
+    let card = "<script>查无A漫</script><div class=list-col><a class=thumb-overlay href='/album/9'></a><div class=video-title>查无A漫</div></div>";
+    let bytes = read(card, true).unwrap();
+    let mut r = Reader(&bytes);
+    assert_eq!(
+        (r.int(), r.text(), r.text()),
+        (Some(0), Some("/album/9"), Some("查无A漫"))
+    );
+}
+
+#[test]
 fn list_contains_raw_links_deduplicated_tags_and_ordered_media_candidates() {
     fn parse(html: &str) -> Option<Vec<u8>> {
         let mut req = Vec::new();
@@ -355,6 +406,21 @@ fn list_contains_raw_links_deduplicated_tags_and_ordered_media_candidates() {
     assert_eq!(r.strings(), Some(vec!["tag"]));
     assert!(r.finish().is_some());
     assert!(parse(&format!("<p>没有找到</p>{body}")).is_none());
+}
+
+#[test]
+fn album_keeps_related_cards_with_invisible_tag_characters() {
+    let html = "<h1 id=book-name>Album</h1><a class=reading href='/photo/9'></a>
+        <div id=related-block><div class=list-col><a class=thumb-overlay href='/album/2'></a>
+        <span class=video-title>Related</span><div class=tags><a>#One\u{feff}</a><a>ONE</a></div></div></div>";
+    let mut input = Vec::new();
+    put_text(&mut input, "9");
+    put_text(&mut input, html);
+    let bytes = album_page(Reader(&input)).unwrap();
+    let mut suffix = Vec::new();
+    put_int(&mut suffix, 1);
+    put_text(&mut suffix, "One");
+    assert!(bytes.ends_with(&suffix));
 }
 
 #[test]

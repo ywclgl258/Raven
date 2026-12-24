@@ -1,6 +1,7 @@
 package com.raven.app.sites.comic
 
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteHttpMethod
@@ -72,13 +73,13 @@ internal fun JmcomicSitePlugin.isRetryableMirrorFailure(error: SiteException): B
 
 internal suspend fun JmcomicSitePlugin.probeMirror(host: String): Boolean {
     return try {
-        val doc = fetchDocument(
+        val page = fetchPublicPage(
             canonicalUrl = "${descriptor.baseUrl}/albums?o=mr",
             host = host,
             kind = SiteRequestKind.PROBE,
         )
-        val finalParsed = parseSiteUrl(doc.location())
-        finalParsed != null && htmlParser.hasCards(doc)
+        parseSiteUrl(page.location) != null &&
+            htmlParser.nativeFeed(page, FeedRequest(SiteId.JMCOMIC), "") != null
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -90,12 +91,6 @@ internal suspend fun JmcomicSitePlugin.probeMirror(host: String): Boolean {
 internal class JmPublicPage(val body: String, val location: String) {
     fun document(): Document = Jsoup.parse(body, location)
 }
-
-internal suspend fun JmcomicSitePlugin.fetchDocument(
-    canonicalUrl: String,
-    host: String,
-    kind: SiteRequestKind = SiteRequestKind.PAGE,
-): Document = fetchPublicPage(canonicalUrl, host, kind).document()
 
 internal suspend fun JmcomicSitePlugin.fetchPublicPage(
     canonicalUrl: String,
@@ -133,9 +128,14 @@ internal suspend fun JmcomicSitePlugin.fetchPublicPage(
             )
         }
 
+        val body by lazy(LazyThreadSafetyMode.NONE) { response.bodyText() }
+        val markers = when {
+            response.code in JmcomicSitePlugin.CHALLENGE_STATUS_CODES -> JM_CHALLENGE_MARKERS
+            response.isSuccessful && response.body.size <= JmcomicSitePlugin.MAX_DOCUMENT_BYTES -> JM_ACTIVE_CHALLENGES
+            else -> emptyList()
+        }
         val isChallenge = response.header("cf-mitigated").equals("challenge", ignoreCase = true) ||
-            (response.code in JmcomicSitePlugin.CHALLENGE_STATUS_CODES &&
-                JM_CHALLENGE_MARKERS.any { response.bodyText().contains(it, ignoreCase = true) })
+            markers.any { body.contains(it, ignoreCase = true) }
         if (isChallenge) {
             throw SiteException.Forbidden(
                 isChallenge = true,
@@ -187,16 +187,11 @@ internal suspend fun JmcomicSitePlugin.fetchPublicPage(
             throw SiteException.Network("禁漫天堂返回空响应", siteId = SiteId.JMCOMIC)
         }
         val finalLocation = response.finalUrl.takeIf { it.isNotBlank() } ?: current.toString()
-        return JmPublicPage(response.bodyText(), finalLocation)
+        return JmPublicPage(body, finalLocation)
     }
 
     throw SiteException.Network("禁漫天堂页面跳转次数过多", siteId = SiteId.JMCOMIC)
 }
 
-private val JM_CHALLENGE_MARKERS = listOf(
-    "Just a moment",
-    "cf-challenge",
-    "challenge-platform",
-    "Checking your browser",
-    "DDoS-Guard",
-)
+private val JM_ACTIVE_CHALLENGES = listOf("Just a moment", "cf-challenge", "Checking your browser")
+private val JM_CHALLENGE_MARKERS = JM_ACTIVE_CHALLENGES + listOf("challenge-platform", "DDoS-Guard")

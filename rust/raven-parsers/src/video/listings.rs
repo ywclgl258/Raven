@@ -335,23 +335,54 @@ fn pages(root: ElementRef<'_>, kind: i32) -> (Option<i32>, Option<i32>) {
 pub(super) fn parse(kind: i32, html: &str) -> Option<Vec<u8>> {
     let doc = dom::document(html)?;
     let root = doc.root_element();
+    let mut out = Vec::new();
+    let has_cards = write_listing(kind, root, &mut out)?;
+    (has_cards || empty_listing(kind, root, html)).then_some(out)
+}
+
+pub(super) fn hanime_account(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<bool> {
+    let has_cards = write_listing(150, root, out)?;
+    Some(has_cards || !has_video_link(root))
+}
+
+fn has_video_link(root: ElementRef<'_>) -> bool {
+    root.select(css!("div.video-item-container a.video-link"))
+        .next()
+        .is_some()
+}
+
+fn write_listing(kind: i32, root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<bool> {
     let (current, last) = pages(root, kind);
     let title = match kind {
         150 => first(root, css!("h1,.horizontal-row-title h3")),
         151..=153 => first(root, css!("h1")),
         _ => String::new(),
     };
-    let mut out = Vec::new();
-    put_int(&mut out, current.unwrap_or(-1));
-    put_int(&mut out, last.unwrap_or(-1));
-    put_text(&mut out, &title);
+    put_int(out, current.unwrap_or(-1));
+    put_int(out, last.unwrap_or(-1));
+    put_text(out, &title);
     let header = out.len();
-    emit_cards(kind, root, &mut out)?;
-    (out.len() > header || empty_listing(kind, root, html)).then_some(out)
+    emit_cards(kind, root, out)?;
+    Some(out.len() > header)
 }
 
 fn empty_listing(kind: i32, root: ElementRef<'_>, html: &str) -> bool {
     let markers = match kind {
+        150 => {
+            if has_video_link(root) || hanime_challenge(html) {
+                return false;
+            }
+            if root
+                .select(css!(
+                    "div.video-item-container,form[action*='/search'] input[name=query i]"
+                ))
+                .next()
+                .is_some()
+            {
+                return true;
+            }
+            pattern!(r"(?i)沒有找到|没有找到|找不到|暫無|暂无|no results")
+        }
         151 => {
             if html.contains("window.searchQuery")
                 || html.contains("recombee.SearchItems")
@@ -398,6 +429,10 @@ fn empty_listing(kind: i32, root: ElementRef<'_>, html: &str) -> bool {
         _ => return false,
     };
     dom::rich_text(root).is_some_and(|s| markers.is_match(&s))
+}
+
+pub(super) fn hanime_challenge(html: &str) -> bool {
+    pattern!(r"(?i)just a moment|checking your browser|cf-mitigated").is_match(html)
 }
 
 fn emit_cards(kind: i32, root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
@@ -1165,6 +1200,29 @@ pub(super) fn detail(kind: i32, html: &str) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
     use crate::wire::Reader;
+
+    #[test]
+    fn hanime_empty_search_keeps_header_but_never_masks_damaged_cards() {
+        let html = "<script src='/cdn-cgi/challenge-platform/scripts/jsd/main.js'></script>
+            <form action='/search'><input name=query></form><h1>Search</h1>沒有找到相關影片
+            <ul class=pagination><li><a href='?page=4'>4</a></li></ul>";
+        let bytes = parse(150, html).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(
+            (r.int(), r.int(), r.text()),
+            (Some(-1), Some(4), Some("Search"))
+        );
+        r.finish().unwrap();
+        assert!(parse(150, "<p>No results</p>").is_some());
+        assert!(parse(150, "<script>No results</script>").is_none());
+        assert!(parse(150, &format!("Just a moment{html}")).is_none());
+        for href in ["", "href=''", "href='/watch?v=x'", "href='/watch?v=1'"] {
+            let broken = format!(
+                "{html}<div class=video-item-container><a class=video-link {href}></a></div>"
+            );
+            assert!(parse(150, &broken).is_none());
+        }
+    }
 
     #[test]
     fn missav_empty_search_and_recombee_keep_listing_header() {

@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.SearchScriptHint
@@ -15,7 +16,6 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.sitespi.FeedSource
-import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SiteHttpRequest
@@ -28,10 +28,14 @@ import com.raven.app.core.sitespi.rejectSession
 import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.last
-import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
 
-private val pageParamRegex = Regex("[?&]page=(\\d+)")
+private fun RustParsers.Frame.readHanimeListing(): VideoListingPage {
+    val current = int().takeIf { it >= 0 }
+    val last = int().takeIf { it >= 0 }
+    val heading = text().ifBlank { null }
+    val cards = PublicVideoListing.Hanime.readCards(this, HanimeSitePlugin.BASE_URL)
+    return VideoListingPage(cards, current, last, heading)
+}
 
 internal fun buildHanimeFeedSource(
     http: HttpClientAdapter,
@@ -86,31 +90,25 @@ internal fun buildHanimeFeedSource(
             rateLimitBackoffMs = rateLimitBackoffMs,
             recognizesPage = HanimeParser::recognizesPage,
         )
-        val native = if (account == null) PublicVideoListing.Hanime.parse(html, HanimeSitePlugin.BASE_URL) else null
-        val doc by lazy(LazyThreadSafetyMode.NONE) { Jsoup.parse(html, url) }
-        account?.verifyResponse(url, response, doc)
-        val cards = native?.items ?: HanimeParser.parseCards(doc, accountList = account != null)
-        // Absolute links in an account list can carry private playlist parameters.
-        val rawCards = if (account == null) cards else cards.map { it.copy(url = "${HanimeSitePlugin.BASE_URL}/watch?v=${it.id}") }
+        val listing = if (account == null) {
+            // Public lists tolerate unusable cards. Keep header-only native results.
+            RustParsers.parseText(150, html) { readHanimeListing() }
+        } else {
+            account.verifyResponse(url, response, html)
+        }
         val filtered = VideoSiteSupport.applyLocalFilters(
-            items = rawCards,
+            items = listing?.items.orEmpty(),
             filters = request.advancedFilters,
             filterDuration = true,
             filterRating = true,
         )
         val current = request.page.coerceAtLeast(1)
-        val lastPage = if (native != null) native.lastPage else doc.select("ul.pagination a[href*=page]").mapNotNull { anchor ->
-            pageParamRegex.find(anchor.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
-        }.maxOrNull()
-        val heading = if (native != null) native.heading else HtmlUrlCleaner.cleanText(
-            doc.selectFirst("h1, .horizontal-row-title h3")?.text().orEmpty(),
-        ).ifBlank { null }
         account?.requireCurrentSession()
         return numberedFeedPage(
             items = filtered,
             page = current,
-            lastPage = lastPage,
-            title = heading,
+            lastPage = listing?.lastPage,
+            title = listing?.heading,
             fromCache = response.fromCache,
         )
     }
@@ -157,16 +155,31 @@ private class HanimePrivatePage(
         }
     }
 
-    fun verifyResponse(url: String, response: SiteHttpResponse, doc: Document) {
-        // The cookie summary can outlive the actual cookie. Author links are not login evidence.
-        if (!response.fromCache && sitePath(response.finalUrl) == "/login") {
-            store.rejectSession(SiteId.HANIME1, authEpoch)
-        }
-        if (response.fromCache || sitePath(response.finalUrl) != sitePath(url) ||
-            HanimeRoutes.extractUserId(doc) != userId
-        ) {
-            authRequired()
-        }
+    fun verifyResponse(url: String, response: SiteHttpResponse, html: String): VideoListingPage {
+        if (response.fromCache) authRequired()
+        val path = sitePath(response.finalUrl) ?: authRequired()
+        return RustParsers.request(429, {
+            int(8)
+            text(html)
+            text(url)
+            text(path)
+        }) {
+            val profileId = text()
+            val hasAuthForm = flag()
+            val isLoginRedirect = flag()
+            val challenge = flag()
+            if (challenge) {
+                throw SiteException.Forbidden(isChallenge = true, message = "站点要求浏览器验证", siteId = SiteId.HANIME1)
+            }
+            if (isLoginRedirect) store.rejectSession(SiteId.HANIME1, authEpoch)
+            // A login modal can coexist with a signed-in header. Only a redirect expires the session.
+            if (hasAuthForm && profileId.isEmpty()) {
+                throw SiteException.AuthRequired("原站要求登录后访问", siteId = SiteId.HANIME1)
+            }
+            if (path != sitePath(url) || profileId != userId) authRequired()
+            if (!flag()) throw SiteException.ParseError("原站列表中的视频无法解析", siteId = SiteId.HANIME1)
+            readHanimeListing()
+        } ?: throw SiteException.ParseError("无法解析 Hanime1 账号列表", siteId = SiteId.HANIME1)
     }
 
     private fun sitePath(url: String): String? = UrlSanitizer.parseUriOrNull(url)
