@@ -14,7 +14,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -66,13 +65,13 @@ class NativeSourceAndroidTest {
             compose.waitUntil(5_000) { controller.state.value.availableStreams.any { it.sourceId == "LU" } }
             val beforeSwitch = playing("SB", 640, start)
             val quality = controller.state.value.currentStream?.quality
-            select("LU")
+            select("LU", hasSourceStatuses = true)
             val switched = playing("LU", 608, beforeSwitch)
             assertEquals(quality, controller.state.value.currentStream?.quality)
             val source = requireNotNull(provider.videoSource)
             assertTrue(runBlocking { controller.refreshExpiredStream { source.refreshStreams(page) } })
             val refreshed = playing("LU", 608, switched)
-            select("SB")
+            select("SB", hasSourceStatuses = true)
             playing("SB", 640, refreshed)
         }
     }
@@ -102,7 +101,22 @@ class NativeSourceAndroidTest {
         playing("A", 640, 0)
         showControls()
         compose.onNodeWithTag(PlayerTestTags.PLAYER_SCRUBBER).performTouchInput {
-            swipe(Offset(width * .08f, centerY), Offset(width * .50f, centerY), 500)
+            val start = Offset(width * .08f, centerY)
+            val end = Offset(width * .50f, centerY)
+            val steps = 20
+            val stepMs = 500L / steps
+            down(start)
+            for (step in 1..steps) {
+                advanceEventTime(stepMs)
+                val fraction = step.toFloat() / steps
+                moveTo(Offset(start.x + (end.x - start.x) * fraction, centerY))
+            }
+            // Settle pointer velocity past the 100 ms flick window before releasing.
+            advanceEventTime(75L)
+            moveTo(Offset(end.x - 0.5f, centerY))
+            advanceEventTime(75L)
+            moveTo(end)
+            up()
         }
         val position = playing("A", 640, 40_000)
         assertTrue("Expected a seek near 45 seconds, got $position", position in 40_000..52_000)
@@ -117,13 +131,15 @@ class NativeSourceAndroidTest {
         compose.waitUntil(5_000) { bar.isDisplayed() }
     }
 
-    private fun select(id: String) {
+    private fun select(id: String, hasSourceStatuses: Boolean = false) {
         showControls()
         compose.onNodeWithTag(PlayerTestTags.PLAYER_BOTTOM_QUALITY_PILL).performClick()
-        val row = compose.onNodeWithText(id)
+        val label = if (hasSourceStatuses) "$id · 可播放" else id
+        val row = compose.onNodeWithText(label)
         compose.waitUntil(8_000) { row.isDisplayed() }
         compose.onAllNodesWithText("360p").assertCountEquals(1)
-        compose.onAllNodesWithText("原站选源", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("原站选源", substring = true)
+            .assertCountEquals(if (hasSourceStatuses) 1 else 0)
         row.performClick()
     }
 

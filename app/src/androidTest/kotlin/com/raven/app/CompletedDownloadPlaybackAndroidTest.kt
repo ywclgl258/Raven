@@ -100,6 +100,18 @@ class CompletedDownloadPlaybackAndroidTest {
             compose.waitUntil(10_000) { !compose.onNodeWithTag("download_item_sheet").isDisplayed() }
             card.performTouchInput { click() }
             awaitTag(PlayerTestTags.PLAYER_DETAIL_PANE)
+            compose.waitUntil(15_000) {
+                val state = controller.state.value
+                check(state.errorMessage == null) { "Offline playback failed: ${state.errorMessage}" }
+                state.isInitialized && state.isOffline
+            }
+            assertFalse("Offline downloads open paused on the detail page", controller.state.value.isPlaying)
+            val playPause = compose.onNodeWithTag(PlayerTestTags.PLAYER_PLAY_PAUSE)
+            if (!playPause.isDisplayed()) {
+                compose.onNodeWithTag(PlayerTestTags.PLAYER_GESTURE_LAYER).performTouchInput { click() }
+            }
+            compose.waitUntil(5_000) { playPause.isDisplayed() }
+            playPause.performClick()
             compose.waitUntil(20_000) {
                 val state = controller.state.value
                 check(state.errorMessage == null) { "Offline playback failed: ${state.errorMessage}" }
