@@ -848,6 +848,15 @@ mod tests {
     use crate::put_int;
     use std::io::{Read as _, Write as _};
 
+    // Keep eviction from advancing the generation between request creation and parsing.
+    static GENERATION_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn generation_guard() -> std::sync::MutexGuard<'static, ()> {
+        GENERATION_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
     fn request(url: &str, method: &str, header: &str) -> Vec<u8> {
         let mut buf = Vec::new();
         put_text(&mut buf, url);
@@ -886,6 +895,7 @@ mod tests {
 
     #[test]
     fn rejects_unsafe_requests_before_network_access() {
+        let _guard = generation_guard();
         let url = "https://example.org/";
         let data = request(url, "GET", "Accept");
         assert!(parse(Reader(&data)).is_some());
@@ -950,6 +960,7 @@ mod tests {
 
     #[test]
     fn actual_socket_handles_duplicate_headers_redirects_and_truncated_reads() {
+        let _guard = generation_guard();
         let response =
             local(b"HTTP/1.1 200 OK\r\nX-A: a\r\nX-A: b\r\nContent-Length: 4\r\n\r\nread").unwrap();
         assert_eq!(response.body, b"read");
@@ -984,6 +995,7 @@ mod tests {
 
     #[test]
     fn an_http_proxy_owns_destination_dns_and_a_failed_tunnel_is_not_replayed() {
+        let _guard = generation_guard();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let endpoint = listener.local_addr().unwrap();
         let remote = std::thread::spawn(move || {
@@ -1060,6 +1072,7 @@ mod tests {
 
     #[test]
     fn a_stream_delivers_the_first_block_before_the_server_finishes() {
+        let _guard = generation_guard();
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = server.local_addr().unwrap();
         let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
@@ -1102,6 +1115,7 @@ mod tests {
 
     #[test]
     fn range_header_is_accepted_and_limit_zero_streams_unbounded() {
+        let _guard = generation_guard();
         let mut packet = Vec::new();
         put_text(&mut packet, "https://example.org/video.mp4");
         put_text(&mut packet, "GET");
@@ -1158,6 +1172,7 @@ mod tests {
 
     #[test]
     fn a_stream_stops_at_its_limit_before_the_head_or_mid_body() {
+        let _guard = generation_guard();
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = server.local_addr().unwrap();
         let worker = std::thread::spawn(move || {
@@ -1215,6 +1230,7 @@ mod tests {
 
     #[test]
     fn closing_a_stream_aborts_a_stalled_read() {
+        let _guard = generation_guard();
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = server.local_addr().unwrap();
         let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
@@ -1249,6 +1265,7 @@ mod tests {
 
     #[test]
     fn a_stream_stops_at_its_total_time_budget() {
+        let _guard = generation_guard();
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = server.local_addr().unwrap();
         let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
@@ -1284,6 +1301,7 @@ mod tests {
 
     #[test]
     fn closing_a_stream_terminates_its_background_task() {
+        let _guard = generation_guard();
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = server.local_addr().unwrap();
         let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
@@ -1318,6 +1336,7 @@ mod tests {
 
     #[test]
     fn a_paused_consumer_does_not_block_the_native_read_past_its_budget() {
+        let _guard = generation_guard();
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = server.local_addr().unwrap();
         let worker = std::thread::spawn(move || {
@@ -1371,6 +1390,7 @@ mod tests {
 
     #[test]
     fn a_redirect_head_is_delivered_without_a_body_stream() {
+        let _guard = generation_guard();
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = server.local_addr().unwrap();
         let worker = std::thread::spawn(move || {
@@ -1392,6 +1412,7 @@ mod tests {
 
     #[test]
     fn a_truncated_stream_reports_a_network_failure_after_delivered_blocks() {
+        let _guard = generation_guard();
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = server.local_addr().unwrap();
         let worker = std::thread::spawn(move || {
@@ -1438,6 +1459,7 @@ mod tests {
 
     #[test]
     fn a_route_from_an_older_generation_is_rejected() {
+        let _guard = generation_guard();
         let current = current_generation();
         let stale = request_with_generation(
             "https://example.org/",
@@ -1452,6 +1474,7 @@ mod tests {
 
     #[test]
     fn the_retry_loop_attempts_once_more_for_a_connection_failure_only() {
+        let _guard = generation_guard();
         let mut read = parse(Reader(&request("https://example.org/", "GET", "Accept"))).unwrap();
         read.retry = true;
         let runtime = Builder::new_current_thread().enable_all().build().unwrap();
@@ -1543,6 +1566,7 @@ mod tests {
 
     #[test]
     fn only_a_connection_failure_may_be_retried_once() {
+        let _guard = generation_guard();
         let mut read = parse(Reader(&request("https://example.org/", "GET", "Accept"))).unwrap();
         read.retry = true;
         assert!(should_retry(&read, 0, &Failure::Connect));
@@ -1566,6 +1590,7 @@ mod tests {
 
     #[test]
     fn gzip_encoded_bodies_are_decoded_by_the_native_read() {
+        let _guard = generation_guard();
         let raw: &'static [u8] = b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 31\r\n\r\n\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x0a\xcb\x48\xcd\xc9\xc9\xd7\x2d\xcf\x2f\xca\x49\x01\x00\x5b\x02\xd4\xb1\x0b\x00\x00\x00";
         let response = local_with_limit(raw, 1024).unwrap();
         assert_eq!(response.body, b"hello-world");
@@ -1573,6 +1598,7 @@ mod tests {
 
     #[test]
     fn eviction_drops_clients_from_older_network_generations_and_rebuilds_them() {
+        let _guard = generation_guard();
         let route = |host: &str| Route {
             host: host.to_owned(),
             proxy: None,
