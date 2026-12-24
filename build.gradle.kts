@@ -1,7 +1,10 @@
 import java.io.File
 import org.gradle.api.attributes.Usage
+import org.gradle.api.attributes.java.TargetJvmEnvironment
 import org.gradle.api.tasks.Exec
 import org.gradle.api.tasks.JavaExec
+import org.gradle.api.tasks.bundling.Jar
+import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.api.tasks.testing.Test
 import org.gradle.internal.os.OperatingSystem
 
@@ -45,6 +48,20 @@ val detektCli = configurations.create("detektCli") {
 
 dependencies {
     add(detektCli.name, libs.detekt.cli.get())
+}
+
+val robolectricConfigurerCompile = configurations.create("robolectricConfigurerCompile") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage::class.java, Usage.JAVA_API))
+    attributes.attribute(
+        TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+        objects.named(TargetJvmEnvironment::class.java, TargetJvmEnvironment.STANDARD_JVM),
+    )
+}
+
+dependencies {
+    add(robolectricConfigurerCompile.name, libs.robolectric.get())
 }
 
 val detektSourceDirectories = subprojects
@@ -127,12 +144,45 @@ val buildRustHost = tasks.register<Exec>("buildRustHost") {
     outputs.file(File(rustHostLibDir, rustHostLibName))
 }
 
+val robolectricConfigurerSrcDir = layout.projectDirectory.dir("tools/plugin-bench/robolectric")
+val robolectricConfigurerClassesDir = layout.buildDirectory.dir("generated/robolectric-rust-configurer/classes")
+val robolectricConfigurerOutDir = layout.buildDirectory.dir("generated/robolectric-rust-configurer")
+val robolectricConfigurerJarFile = robolectricConfigurerOutDir.map { it.file("robolectric-rust-configurer.jar") }
+
+val compileRobolectricRustConfigurer = tasks.register<JavaCompile>("compileRobolectricRustConfigurer") {
+    source(robolectricConfigurerSrcDir)
+    include("**/*.java")
+    classpath = robolectricConfigurerCompile
+    destinationDirectory.set(robolectricConfigurerClassesDir)
+    sourceCompatibility = "17"
+    targetCompatibility = "17"
+    options.release.set(17)
+}
+
+val jarRobolectricRustConfigurer = tasks.register<Jar>("jarRobolectricRustConfigurer") {
+    dependsOn(compileRobolectricRustConfigurer)
+    from(robolectricConfigurerClassesDir)
+    from(robolectricConfigurerSrcDir) {
+        include("META-INF/**")
+    }
+    destinationDirectory.set(robolectricConfigurerOutDir)
+    archiveFileName.set("robolectric-rust-configurer.jar")
+}
+
 subprojects {
     if (rustHostTestsEnabled) {
         tasks.withType<Test>().configureEach {
             dependsOn(buildRustHost)
             systemProperty("java.library.path", rustHostLibDir.absolutePath)
             systemProperty("raven.rustAutoLoad", "true")
+        }
+        for (androidPlugin in listOf("com.android.library", "com.android.application")) {
+            pluginManager.withPlugin(androidPlugin) {
+                dependencies.add(
+                    "testRuntimeOnly",
+                    rootProject.files(robolectricConfigurerJarFile).builtBy(jarRobolectricRustConfigurer),
+                )
+            }
         }
     }
     if (!file("src/test").isDirectory && !file("src/testDebug").isDirectory) return@subprojects
