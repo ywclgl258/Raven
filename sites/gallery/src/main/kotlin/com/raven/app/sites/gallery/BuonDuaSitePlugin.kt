@@ -156,23 +156,14 @@ private object BuonDuaRoutes : AlbumRoutes(
             int(ARTICLE_SIZE)
             int(first.size)
         }) {
-            buildList {
+            buildList<Int> {
                 while (hasRemaining()) add(int().also { require(it in 1..ARTICLE_SIZE) })
             }
-        } ?: articleSizes(heading, first.size)
-        if (sizes.isNullOrEmpty()) return null
+        } ?: return null
+        if (sizes.isEmpty()) return null
         val second = appendPageQuery(canonical, 2)
         if (doc.links.none { it.substringBefore('#') == second }) return null
         return PhotoPageAddress.buildPages(sizes, { appendPageQuery(canonical, it) }, mapOf(1 to first))
-    }
-
-    private fun articleSizes(heading: String, firstSize: Int): List<Int>? {
-        val total = photoCount.find(heading)?.groupValues?.get(1)?.toIntOrNull() ?: return null
-        val blocks = pageCount.find(heading)?.groupValues?.get(2)?.toIntOrNull() ?: return null
-        if (firstSize != ARTICLE_SIZE || total !in (ARTICLE_SIZE + 1)..10_000 ||
-            (total - 1) / ARTICLE_SIZE + 1 != blocks
-        ) return null
-        return List(blocks) { (total - it * ARTICLE_SIZE).coerceAtMost(ARTICLE_SIZE) }
     }
 
     override fun pageUrls(doc: AlbumDocument, canonical: String): List<String> {

@@ -4,13 +4,11 @@ import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
-import com.raven.app.core.sitespi.HtmlUrlCleaner
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
 /** GalleryEpic directory URL building and directory document parsing. */
 
-private val GALLERY_EPIC_POSITIVE_NUMERIC_REGEX = Regex("^[1-9]\\d*$")
 private val GALLERY_EPIC_SETS_COUNT_REGEX = Regex("(\\d+)\\s*Sets?\\b", RegexOption.IGNORE_CASE)
 private val GALLERY_EPIC_SETS_SUFFIX_REGEX = Regex("\\s*[·•]\\s*\\d+\\s*Sets?\\s*$", RegexOption.IGNORE_CASE)
 
@@ -20,55 +18,14 @@ internal fun buildDirectoryUrl(
     page: Int,
     query: String?,
 ): String? {
-    RustParsers.request(232, {
+    val path = checkNotNull(RustParsers.request(232, {
         text(section)
         int(page)
         text(query.orEmpty())
     }) {
         text().also { require(it.isEmpty() || it.startsWith("/en/")) }
-    }?.let { return it.takeIf(String::isNotEmpty)?.let { path -> baseUrl + path } }
-    val trimmedSection = section.trim()
-    val requestedPage = page.toLong().coerceAtLeast(1L)
-    if (trimmedSection.startsWith("series:") || trimmedSection.startsWith("parody:")) {
-        if (page > 1) return null
-        val id = trimmedSection.substringAfter(':').trim()
-        if (!GALLERY_EPIC_POSITIVE_NUMERIC_REGEX.matches(id)) return null
-        return "$baseUrl/en/parody/$id"
-    }
-    if (trimmedSection.equals("parodies", ignoreCase = true)) {
-        if (page > 1) return null
-        return "$baseUrl/en/parodies"
-    }
-    if (trimmedSection.equals("characters", ignoreCase = true)) {
-        return "$baseUrl/en/characters/$requestedPage"
-    }
-    if (trimmedSection.startsWith("characters:")) {
-        val basePage = trimmedSection.substringAfter(':').trim().toIntOrNull()?.takeIf { it > 0 } ?: 1
-        val effectivePage = basePage + requestedPage - 1L
-        return "$baseUrl/en/characters/$effectivePage"
-    }
-
-    // Support both clean (section="cosers", page, query) and encoded ("cosers:<page>:<query>")
-    val effectivePage: Long
-    val effectiveQuery: String
-    if (trimmedSection.equals("cosers", ignoreCase = true) || trimmedSection.isEmpty()) {
-        effectivePage = requestedPage
-        effectiveQuery = query?.trim().orEmpty()
-    } else if (trimmedSection.startsWith("cosers:")) {
-        val parts = trimmedSection.split(':', limit = 3)
-        if (parts.size != 3) return null
-        val basePage = parts[1].toIntOrNull()?.takeIf { it > 0 } ?: 1
-        effectivePage = basePage + requestedPage - 1L
-        effectiveQuery = query?.trim()?.takeIf { it.isNotEmpty() } ?: parts[2].trim()
-    } else {
-        return null
-    }
-
-    return if (effectiveQuery.isNotEmpty()) {
-        "$baseUrl/en/cosers/$effectivePage?coserName=${HtmlUrlCleaner.encodePathSegment(effectiveQuery)}"
-    } else {
-        "$baseUrl/en/cosers/$effectivePage"
-    }
+    }) { "Rust op 232 unavailable" }
+    return path.takeIf(String::isNotEmpty)?.let { baseUrl + it }
 }
 
 internal fun parseDirectoryDocument(

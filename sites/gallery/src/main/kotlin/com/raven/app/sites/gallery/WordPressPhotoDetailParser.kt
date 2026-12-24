@@ -5,7 +5,6 @@ import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import org.jsoup.nodes.Document
-import org.jsoup.nodes.Element
 
 internal data class ExtractedImages(
     val images: List<String>,
@@ -59,7 +58,7 @@ internal class WordPressPhotoDetailParser(
                 1
             } else {
                 val nodes = doc.select(spec.contentPageLinkSelector)
-                RustParsers.request(215, {
+                checkNotNull(RustParsers.request(215, {
                     int(nodes.size)
                     nodes.forEach { node ->
                         val anchor = node.selectFirst("a")
@@ -68,23 +67,10 @@ internal class WordPressPhotoDetailParser(
                         text(anchor?.attr("href").orEmpty())
                         text(node.attr("href"))
                     }
-                }) { int().also { require(it > 0) } } ?: fallbackPageCount(nodes)
+                }) { int().also { require(it > 0) } }) { "Rust op 215 unavailable" }
             }
         }
         is ImageExtractionSpec.NextJsRscUuidPayload -> 1
-    }
-
-    private fun fallbackPageCount(nodes: List<Element>): Int {
-        val maxNumeric = nodes.mapNotNull { el ->
-            el.text().trim().replace(",", "").toIntOrNull()
-                ?: el.selectFirst("a")?.text()?.trim()?.replace(",", "")?.toIntOrNull()
-        }.filter { it > 0 }.maxOrNull()
-        if (maxNumeric != null) return maxNumeric
-        return nodes.mapNotNull { el ->
-            val href = el.selectFirst("a")?.attr("href")?.trim()?.ifBlank { null }
-                ?: el.attr("href").trim().ifBlank { null }
-            href ?: el.text().trim().ifBlank { null }
-        }.toSet().size.coerceAtLeast(1)
     }
 
     fun extractImages(doc: Document): List<String> = extractImagesWithThumbs(doc).images

@@ -30,8 +30,6 @@ data class PhotoPageIdentity(
 object PhotoPageAddress {
     const val MAX_DRIFT_PAGES: Int = 4
 
-    private val fragmentRegex = Regex("^(\\d+)-(\\d+)-(\\d+)$")
-
     fun encode(
         contentPageUrl: String,
         flatIndex: Int,
@@ -61,21 +59,11 @@ object PhotoPageAddress {
 
         val canonical = canonicalizePostUrl(rawUrl) ?: return null
         val fragment = uri.rawFragment.orEmpty()
-        RustParsers.parseText(211, fragment) {
+        return RustParsers.parseText(211, fragment) {
             PhotoPageIdentity(canonical, int(), int(), int()).also {
                 require(it.flatIndex > 0 && it.contentPage > 0 && it.offset >= 0)
             }
-        }?.let { return it }
-        val match = fragmentRegex.matchEntire(fragment) ?: return null
-        val flatIndex = match.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
-        val contentPage = match.groupValues[2].toIntOrNull()?.takeIf { it > 0 } ?: return null
-        val offset = match.groupValues[3].toIntOrNull()?.takeIf { it >= 0 } ?: return null
-        return PhotoPageIdentity(
-            canonicalUrl = canonical,
-            flatIndex = flatIndex,
-            contentPage = contentPage,
-            offset = offset,
-        )
+        }
     }
 
     /**

@@ -219,8 +219,8 @@ internal object PixiBBRoutes : AlbumRoutes(
             author = info.authors.firstOrNull(), tags = info.tags,
         )
         // 第 1..N 集按页面出现位置编号；外站或无关嵌入跳号但不重编，来源与集号始终一致。
-        val episodes = RustParsers.request(217, { strings(slots) }) {
-            buildList {
+        val episodes = checkNotNull(RustParsers.request(217, { strings(slots) }) {
+            buildList<ExternalPlayerLink> {
                 while (hasRemaining()) {
                     val index = int()
                     val number = int()
@@ -228,10 +228,7 @@ internal object PixiBBRoutes : AlbumRoutes(
                     add(ExternalPlayerLink("第 $number 集", slots[index], "MyVidPlay"))
                 }
             }
-        } ?: slots.asSequence().distinct().withIndex()
-            .filter { (_, url) -> player.matches(url) }
-            .map { (position, url) -> ExternalPlayerLink("第 ${position + 1} 集", url, "MyVidPlay") }
-            .toList()
+        }) { "Rust op 217 unavailable" }
         val players = episodes.ifEmpty { listOf(ExternalPlayerLink("打开站点播放器", item.url, descriptor.displayName)) }
         return VideoDetail(
             item, externalPlayers = players, tags = info.tags, authors = info.authors,

@@ -237,7 +237,7 @@ internal class WordPressPhotoCardParser(
     private data class ListingMetadata(val photoCount: Int?, val date: String?, val tags: List<TagRef>)
 
     private fun listingMetadata(card: Element, title: String, canonical: String): ListingMetadata =
-        RustParsers.request(213, {
+        checkNotNull(RustParsers.request(213, {
             text(title)
             text(canonical)
             strings(card.classNames())
@@ -259,50 +259,7 @@ internal class WordPressPhotoCardParser(
                 }
             }
             ListingMetadata(count, date, tags)
-        } ?: ListingMetadata(extractPhotoCountFromTitle(title), extractDatedUrlDate(canonical), extractCardListingTags(card))
-
-    private fun extractCardListingTags(card: Element): List<TagRef> {
-        val result = ArrayList<TagRef>()
-        val seen = HashSet<String>()
-        fun addTag(slug: String, label: String, namespace: String) {
-            val cleanSlug = slug.trim().lowercase(Locale.ROOT)
-            val cleanLabel = GalleryUrlUtils.cleanHtmlText(label).trim()
-            if (cleanSlug.isEmpty() || cleanLabel.isEmpty()) return
-            if (seen.add("$namespace:$cleanSlug")) {
-                result.add(TagRef(slug = cleanSlug, label = cleanLabel, namespace = namespace))
-            }
-        }
-        for (className in card.classNames()) {
-            when {
-                className.startsWith("tag-") -> {
-                    val slug = className.removePrefix("tag-").trim()
-                    if (slug.isNotEmpty() && slug !in IGNORED_WP_TAG_CLASSES) {
-                        addTag(slug, slug.replace('-', ' '), "tag")
-                    }
-                }
-                className.startsWith("category-") -> {
-                    val slug = className.removePrefix("category-").trim()
-                    if (slug.isNotEmpty() && !slug.equals("uncategorized", ignoreCase = true)) {
-                        addTag(slug, slug.replace('-', ' '), "category")
-                    }
-                }
-            }
-        }
-        for (anchor in card.select("a[rel~=tag], a[href*=/tag/]")) {
-            val label = GalleryUrlUtils.cleanHtmlText(anchor.text()).removePrefix("#").trim()
-            val hrefSlug = anchor.attr("href")
-                .substringBefore('?')
-                .substringBefore('#')
-                .trimEnd('/')
-                .substringAfterLast('/')
-                .takeIf { it.isNotBlank() && !it.equals("tag", ignoreCase = true) }
-            val slug = hrefSlug ?: label
-            if (label.isNotEmpty()) {
-                addTag(slug, label, "tag")
-            }
-        }
-        return result
-    }
+        }) { "Rust op 213 unavailable" }
 
     fun parseTotalPages(doc: Document): Int? {
         config.cardSpec.totalPagesExtractor?.let { return it(doc) }
@@ -312,18 +269,15 @@ internal class WordPressPhotoCardParser(
                 anchor.absUrl("href").ifBlank { anchor.attr("href") }, current, doc.location(),
             )
         }
-        RustParsers.request(214, {
+        if (links.isEmpty()) return null
+        val lastPage = checkNotNull(RustParsers.request(214, {
             links.forEach { anchor ->
                 text(anchor.attr("data-paged"))
                 text(anchor.attr("href"))
                 text(anchor.text())
             }
-        }) { int() }?.let { return it.takeIf { page -> page > 0 } }
-        return links.mapNotNull { anchor ->
-            anchor.attr("data-paged").trim().toIntOrNull()?.takeIf { it > 0 }
-                ?: PAGE_NUMBER_ATTR_REGEX.find(anchor.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
-                ?: anchor.text().trim().replace(",", "").toIntOrNull()
-        }.filter { it > 0 }.maxOrNull()
+        }) { int() }) { "Rust op 214 unavailable" }
+        return lastPage.takeIf { it > 0 }
     }
 
     /** Rejects stray `page/` links that belong to other lists, tags, or post content pages. */
@@ -360,8 +314,6 @@ internal class WordPressPhotoCardParser(
 
     companion object {
         private const val LOG_TAG = "PhotoEngine"
-        private val IGNORED_WP_TAG_CLASSES: Set<String> = setOf("cloud", "link", "list", "links", "item")
-        private val PAGE_NUMBER_ATTR_REGEX = Regex("(?:page/|query-3-page=|paged=\"?)(\\d+)")
         private val PAGINATION_QUERY_KEYS = setOf("paged", "page", "query-3-page")
         private const val EMPTY_BLOCK_SELECTOR =
             ".wp-block-query-no-results, .no-results, .search-no-results, .nothing-found"
