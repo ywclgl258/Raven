@@ -230,6 +230,12 @@ adb devices                            # 看平板是否在线
   - `Guazi` + `Wnacg`（`books/guazi.rs` + `books/wnacg.rs` + `GuaziFeedSource.kt` / `GuaziParser.kt` / `GuaziChapterImages.kt` / `WnacgGalleryParsers.kt` / `WnacgParsers.kt`）：原生承接结构化空列表/空搜索、多分支 JSON-LD、旧版 CDN 图片扫描与元数据解析，同时保持损坏/未识别页面的 `None` 拒绝与 `ParseError`；摘除 5 个生产文件的全部 `Jsoup.parse`（新增 7 项 Rust 单测）。
   - `Hohoj` + `R34v` + `Rouvideo`（`video/listings.rs` + `HohojSitePlugin.kt` / `R34vParser.kt` / `RouvideoFeedSource.kt`）：op 152/170/171 原生识别合法空列表并保持未识别页面返回 `None`，摘除 3 处列表 `Jsoup.parse`（新增 3 项 Rust 单测）。
   - 实测：Rust 单测增至 **`399`（`--locked`） / `429 + 6`（`--all-features`）**，`cargo fmt --check` 与 `cargo clippy --locked --all-targets --all-features -- -D warnings` 全零警告；边界扫描从 `291` 降至 **`277`**（`kotlin_preparse` **`57 -> 41`**，`-16`）；`check-site-coverage.ps1 -Fixtures -Strict` 通过（`returned=5397`、`targetReturned=585`、`allMissing` `232 -> 207`、`Fixtures covered=19/19`）；全 21 模块 JVM 单测、`:detekt`、15 模块 `:nativeRegression`、`--configuration-cache` 复用、红线与 `audit-stats.ps1 -Verify` 全通过；零参数 `arm64-v8a` Debug APK 重编验证仅含 `lib/arm64-v8a/libraven_parsers.so`，平板 `25079RPDCC` 5 组核心 `androidTest` **18/18 全通过**（`26.549s`）。
+- 第十二批 P9 Rust + Kotlin 联动升级再消 15 处 `kotlin_preparse`（4 路并行 Codex 协作，仅本地 `main`，未推送）
+  - `Hanime` + `Pornhub` 播放详情页（`video/listings/player.rs` + `HanimeSources.kt` + `PornhubVideoSource.kt`）：op 194 支持 JS `source` 流回退并保持空 `<video>` 拒绝契约，op 196 支持非标准 JS 媒体定义与 M3U8 回退；移除两处详情页 `Jsoup.parse`（新增 3 项 Rust 单测）。
+  - `Missav` + `Pornhub` 列表与 `Missav` 详情（`video/listings.rs` + `video/metadata.rs` + `MissavSitePlugin.kt` + `PornhubFeedSource.kt`）：op 151/153 原生输出合法空列表帧（含 Missav Recombee 占位与 Pornhub 推荐架排除），op 169 容忍畸形 JSON-LD 并回退 HTML 元数据；移除 4 处 `Jsoup.parse`（新增 4 项 Rust 单测）。
+  - `R34v` + `Missav` + `Pornhub` 目录（`video/listings/directory.rs` + `R34vDirectoryParser.kt` + `MissavDirectorySource.kt` + `PornhubDirectorySource.kt`）：op 145 支持 Unicode 数字统计，op 142/143 复用卡片扫描并保留 op 142 `<base href>` 拒绝契约；移除 5 处目录 `Jsoup.parse`（新增 3 项 Rust 单测）。
+  - `E-Hentai` 详情与评论（`books/eh.rs` + `EhGalleryDetailParser.kt` + `EhGallerySource.kt` + `EhGalleryComments.kt`）：op 384 补全详情字段并保持非 ASCII 数字拒绝契约，op 393 直读原始 HTML 提取评论与 `hc=1` 展开链接，op 307 补齐单图反链；移除 4 处 `Jsoup.parse`（新增 4 项 Rust 单测）。
+  - 实测：Rust 单测增至 **`413`（`--locked`） / `443 + 6`（`--all-features`）**，`cargo fmt --check` 与 `cargo clippy --locked --all-targets --all-features -- -D warnings` 全零警告；边界扫描从 `277` 降至 **`263`**（`kotlin_preparse` **`41 -> 26`**，`-15`）；`check-site-coverage.ps1 -Fixtures -Strict` 通过（`returned=5405`、`targetReturned=585`、`allMissing` `207 -> 203`、`Fixtures covered=19/19`）；全 21 模块 JVM 单测、`:detekt`、15 模块 `:nativeRegression`、`--configuration-cache` 复用、红线与 `audit-stats.ps1 -Verify` 全通过；零参数 `arm64-v8a` Debug APK 重编验证仅含 `lib/arm64-v8a/libraven_parsers.so`（本批结束时平板 `25079RPDCC` 息屏离线，未复跑本批 `androidTest`）。
 
 ### P10　独立验收与交付（未开始）
 
@@ -280,7 +286,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 .\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
 ```
 
-当前基线数字：Rust `cargo test --locked` **399** 单测；`--all-features` **429** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3679** 处（687 个文件）、`androidTest` `@Test` **199** 处（73 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
+当前基线数字：Rust `cargo test --locked` **413** 单测；`--all-features` **443** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3679** 处（687 个文件）、`androidTest` `@Test` **199** 处（73 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
 
 ## 5. 未完成清单（建议接手顺序）
 
