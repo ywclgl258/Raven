@@ -164,7 +164,7 @@ fn missav(item: ElementRef<'_>) -> Option<Card> {
     if title.is_empty() {
         title = clean(&attr(item.select(css!("img[alt]")).next(), "alt"))
     }
-    if title.is_empty() || key.is_empty() {
+    if title.is_empty() || key.trim().is_empty() || key.trim_start().starts_with('#') {
         return None;
     }
     let duration = first(item, css!("span.absolute"));
@@ -338,7 +338,7 @@ pub(super) fn parse(kind: i32, html: &str) -> Option<Vec<u8>> {
     let (current, last) = pages(root, kind);
     let title = match kind {
         150 => first(root, css!("h1,.horizontal-row-title h3")),
-        152 => first(root, css!("h1")),
+        151..=153 => first(root, css!("h1")),
         _ => String::new(),
     };
     let mut out = Vec::new();
@@ -347,17 +347,38 @@ pub(super) fn parse(kind: i32, html: &str) -> Option<Vec<u8>> {
     put_text(&mut out, &title);
     let header = out.len();
     emit_cards(kind, root, &mut out)?;
-    (out.len() > header || empty_listing(kind, root)).then_some(out)
+    (out.len() > header || empty_listing(kind, root, html)).then_some(out)
 }
 
-fn empty_listing(kind: i32, root: ElementRef<'_>) -> bool {
+fn empty_listing(kind: i32, root: ElementRef<'_>, html: &str) -> bool {
     let markers = match kind {
+        151 => {
+            if html.contains("window.searchQuery")
+                || html.contains("recombee.SearchItems")
+                || html.contains("videoSearchRecommend")
+            {
+                return true;
+            }
+            pattern!(r"(?i)沒有找到|没有找到|找不到|暫無|暂无|no results")
+        }
         152 => {
             if root.select(css!(".thumbs,.empty-content")).next().is_some() {
                 return true;
             }
             pattern!(
                 r"(?i)no videos found|no results|nothing found|沒有找到|没有找到|找不到|暫無|暂无"
+            )
+        }
+        153 => {
+            if root
+                .select(css!(".noVideos,.no-videos,.no-results,.noResults"))
+                .next()
+                .is_some()
+            {
+                return true;
+            }
+            pattern!(
+                r"(?i)no results|didn't match any|no videos found|nothing found|沒有找到|没有找到|找不到|無結果|无结果|暫無|暂无|未找到|沒有符合|没有符合"
             )
         }
         170 => {
@@ -437,7 +458,9 @@ fn anchors(
             continue;
         };
         let value = if let Some(marker) = prefix {
-            let (_, suffix) = href.split_once(marker)?;
+            let Some((_, suffix)) = href.split_once(marker) else {
+                continue;
+            };
             let slug = suffix.split(['?', '#']).next()?.trim_end_matches('/');
             if slug.trim().is_empty()
                 || slug.contains('/')
@@ -465,7 +488,11 @@ pub(super) fn missav_detail(html: &str) -> Option<Vec<u8>> {
     let doc = dom::document(html)?;
     let root = doc.root_element();
     let mut out = Vec::new();
-    emit_schema(root, &mut out)?;
+    let schema = super::metadata::first_valid_video(schema_scripts(root));
+    put_int(&mut out, i32::from(schema.is_some()));
+    if let Some(schema) = schema {
+        out.extend(schema);
+    }
     put_text(&mut out, &first(root, css!("h1")));
     let mut poster = attr(root.select(css!("video.player")).next(), "data-poster");
     if poster.trim().is_empty() {
@@ -847,7 +874,7 @@ pub(super) fn browse(kind: i32, html: &str) -> Option<Vec<u8>> {
             return Some(out);
         }
     }
-    (out.len() > header || empty_listing(kind, root)).then_some(out)
+    (out.len() > header || empty_listing(kind, root, html)).then_some(out)
 }
 
 fn browse_cards(
@@ -960,9 +987,13 @@ pub(super) fn mx_series(html: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+fn schema_scripts(root: ElementRef<'_>) -> impl Iterator<Item = String> + '_ {
+    root.select(css!(r#"script[type="application/ld+json" i]"#))
+        .map(|script| script.text().collect())
+}
+
 fn emit_schema(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
-    for script in root.select(css!(r#"script[type="application/ld+json" i]"#)) {
-        let data = script.text().collect::<String>();
+    for data in schema_scripts(root) {
         if data.trim().is_empty() {
             continue;
         }
@@ -1134,6 +1165,70 @@ pub(super) fn detail(kind: i32, html: &str) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
     use crate::wire::Reader;
+
+    #[test]
+    fn missav_empty_search_and_recombee_keep_listing_header() {
+        for marker in [
+            "<p>沒有找到影片</p>",
+            "<p>NO RESULTS</p>",
+            "<script>window.searchQuery = 'a'</script>",
+            "<script>videoSearchRecommend()</script>",
+            r##"<div class="thumbnail group"><a href="#"><img alt="Loading"></a></div>
+                <template><div class="thumbnail group"><a :href="item.id"></a></div></template>
+                <script>new recombee.SearchItems()</script>"##,
+        ] {
+            let html = format!("<h1>Search</h1>{marker}<a href='?page=4'>Next</a>");
+            let bytes = parse(151, &html).unwrap();
+            let mut frame = Reader(&bytes);
+            assert_eq!((frame.int(), frame.int()), (Some(-1), Some(4)));
+            assert_eq!(frame.text(), Some("Search"));
+            assert!(frame.finish().is_some());
+        }
+        assert!(parse(151, "<div class='thumbnail group'><a href='#'></a></div>").is_none());
+        assert!(parse(151, "<h1>Broken</h1><script>No results</script>").is_none());
+    }
+
+    #[test]
+    fn pornhub_empty_results_exclude_recommendations() {
+        for marker in [
+            "<div class='noVideos'></div>",
+            "<div class='no-videos'></div>",
+            "<div class='no-results'></div>",
+            "<div class='noResults'></div>",
+            "<p>Didn't match any videos</p>",
+            "<p>没有符合</p>",
+        ] {
+            let html = format!(
+                r#"<h1>Search</h1><div id="videoSearchResult"></div>
+                <div class="recommendations"><li class="pcVideoListItem" data-video-vkey="phrec00001">
+                <a href="?viewkey=phrec00001">Recommended</a></li></div>
+                {marker}<li class="page_number"><a href="/">5</a></li>"#
+            );
+            let bytes = parse(153, &html).unwrap();
+            let mut frame = Reader(&bytes);
+            assert_eq!((frame.int(), frame.int()), (Some(-1), Some(5)));
+            assert_eq!(frame.text(), Some("Search"));
+            assert!(frame.finish().is_some());
+        }
+        assert!(parse(
+            153,
+            "<div id='videoSearchResult'></div><script>No results</script>"
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn missav_broken_schema_preserves_html_metadata_and_relations() {
+        let html = r#"<h1>Title</h1><meta property="og:image" content="/cover">
+            <meta property="og:video:duration" content="PT1M5S">
+            <meta property="og:description" content="About"><time>2026-01-01</time>
+            <a href="/actresses/person">Name</a><a href="/tags/tag">Tag</a>"#;
+        let broken = format!(r#"<script type="application/ld+json">{{bad</script>{html}"#);
+        assert_eq!(
+            missav_detail(&broken).unwrap(),
+            missav_detail(html).unwrap()
+        );
+    }
 
     #[test]
     fn r34v_empty_results_keep_heading_and_pager() {

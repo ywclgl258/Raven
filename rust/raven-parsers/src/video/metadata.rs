@@ -69,6 +69,11 @@ fn clean(s: &str) -> String {
         .join(" ")
 }
 
+// On pages with HTML fallbacks, a broken JSON-LD block must not hide later videos.
+pub(super) fn first_valid_video(mut scripts: impl Iterator<Item = String>) -> Option<Vec<u8>> {
+    scripts.find_map(|data| parse(data.trim().as_bytes()).filter(|schema| !schema.is_empty()))
+}
+
 pub(super) fn parse(input: &[u8]) -> Option<Vec<u8>> {
     // Delegate lenient JavaScript literals to the reference implementation.
     let root: Value = serde_json::from_slice(input).ok()?;
@@ -109,6 +114,15 @@ pub(super) fn parse(input: &[u8]) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
     use crate::wire::Reader;
+
+    #[test]
+    fn optional_schema_skips_invalid_and_non_video_blocks() {
+        let valid = r#"{"@type":"VideoObject","name":"Example"}"#;
+        let scripts = ["{invalid", "{}", valid].into_iter().map(str::to_owned);
+        assert_eq!(first_valid_video(scripts), parse(valid.as_bytes()));
+        assert!(first_valid_video(std::iter::once("{invalid".to_owned())).is_none());
+    }
+
     #[test]
     fn graph_and_watch_counts() {
         let input = br#"{"@graph":[{"@type":"Book"},{"@type":["Other","VideoObject"],"name":" A\n B","duration":"PT2M3S","mainEntityOfPage":"/p","thumbnailUrl":["/t"],"datePublished":"2026-12-15","interactionStatistic":[{"userInteractionCount":1},{"interactionType":{"@type":"WatchAction"},"userInteractionCount":"1.5K"}]}]}"#;

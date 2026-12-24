@@ -1,8 +1,9 @@
 package com.raven.app.sites.video
 
-import com.raven.app.core.model.AdvancedFilterField
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.SearchScriptHint
+import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -29,7 +30,6 @@ import com.raven.app.core.sitespi.progressiveHomeFeed
 import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.last
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
 /**
@@ -107,9 +107,19 @@ class MissavSitePlugin @JvmOverloads constructor(
             }
             val assetOrigin = VideoSiteSupport.hostOrigin(response.finalUrl, BASE_URL)
             val mirrors = hostRouter.candidateHosts()
-            val native = PublicVideoListing.Missav.parse(html, assetOrigin, mirrors)
-            val doc by lazy(LazyThreadSafetyMode.NONE) { Jsoup.parse(html, assetOrigin) }
-            val items = native?.items ?: parseCards(doc, assetOrigin, mirrors)
+            // PublicVideoListing.parse drops header-only frames, including Recombee searches.
+            val listing = RustParsers.parseText(151, html) {
+                val page = int().takeIf { it >= 0 }
+                val last = int().takeIf { it >= 0 }
+                val heading = text().ifBlank { null }
+                val hasCards = hasRemaining()
+                val cards = PublicVideoListing.Missav.readCards(this, assetOrigin, mirrors)
+                if (hasCards && cards.isEmpty() && !MissavRecombeeSearch.isRecombeeSearchPage(html)) {
+                    throw SiteException.ParseError("MissAV 列表没有可识别的视频链接", siteId = SiteId.MISSAV)
+                }
+                VideoListingPage(cards, page, last, heading)
+            } ?: throw SiteException.ParseError("MissAV 未返回可识别的列表，站点可能已改版", siteId = SiteId.MISSAV)
+            val items = listing.items
             val query = request.query?.trim().orEmpty()
             if (items.isEmpty() && query.isNotEmpty() && MissavRecombeeSearch.isRecombeeSearchPage(html)) {
                 val recombee = recombeeSearch.searchPage(
@@ -137,9 +147,6 @@ class MissavSitePlugin @JvmOverloads constructor(
                     fromCache = false,
                 )
             }
-            if (items.isEmpty() && !MissavParser.looksEmpty(doc, rawHtml = html, cardsAlreadyChecked = true)) {
-                throw SiteException.ParseError("MissAV 未返回可识别的列表，站点可能已改版", siteId = SiteId.MISSAV)
-            }
             val filtered = VideoSiteSupport.applyLocalFilters(
                 items = items,
                 filters = request.advancedFilters,
@@ -148,11 +155,10 @@ class MissavSitePlugin @JvmOverloads constructor(
                 filterDateRange = true,
             )
             val current = request.page.coerceAtLeast(1)
-            val total = if (native != null) native.lastPage else lastPage(doc)
             return numberedFeedPage(
                 items = filtered,
                 page = current,
-                lastPage = total,
+                lastPage = listing.lastPage,
                 title = feedTitle(request),
                 fromCache = response.fromCache,
             )
@@ -207,7 +213,7 @@ class MissavSitePlugin @JvmOverloads constructor(
                 throw SiteException.ParseError("详情页没有播放地址，可能需要登录或站点已改版", siteId = SiteId.MISSAV)
             }
             return MissavDetailParser.parseNative(html, canonicalUrl, assetOrigin, streams, vttUrl)
-                ?: parseDetail(Jsoup.parse(html, assetOrigin), canonicalUrl, assetOrigin, streams, vttUrl)
+                ?: throw SiteException.ParseError("无法解析 MissAV 详情页", siteId = SiteId.MISSAV)
         }
     }
     override val directorySource: DirectorySource = MissavDirectorySource(http, hostRouter, rateLimitBackoffMs)

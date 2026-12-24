@@ -1,8 +1,9 @@
 package com.raven.app.sites.video
 
-import com.raven.app.core.model.AdvancedFilterField
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.SearchScriptHint
+import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -23,7 +24,16 @@ import com.raven.app.core.sitespi.suspendRunCatching
 import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.last
-import org.jsoup.Jsoup
+
+// A header without cards is an explicit empty result from op 153.
+private fun parsePornhubListing(html: String): VideoListingPage? =
+    RustParsers.parseText(153, html) {
+        val page = int().takeIf { it >= 0 }
+        val last = int().takeIf { it >= 0 }
+        val heading = text().ifBlank { null }
+        val items = PublicVideoListing.Pornhub.readCards(this, PornhubSitePlugin.BASE_URL)
+        VideoListingPage(items, page, last, heading)
+    }
 
 internal fun buildPornhubFeedSource(
     http: HttpClientAdapter,
@@ -76,12 +86,12 @@ internal fun buildPornhubFeedSource(
             rateLimitBackoffMs = rateLimitBackoffMs,
             recognizesPage = PornhubParser::recognizesPage,
         )
-        val native = PublicVideoListing.Pornhub.parse(html, PornhubSitePlugin.BASE_URL)
-        val doc by lazy(LazyThreadSafetyMode.NONE) { Jsoup.parse(html, url) }
-        val items = native?.items ?: PornhubSitePlugin.parseCards(doc, PornhubSitePlugin.BASE_URL)
-        if (items.isEmpty() && !PornhubSitePlugin.looksEmpty(doc)) {
-            throw SiteException.ParseError("Pornhub 未返回可识别的列表，站点可能已改版或要求登录", siteId = SiteId.PORNHUB)
-        }
+        val listing = parsePornhubListing(html)
+            ?: throw SiteException.ParseError("Pornhub 未返回可识别的列表，站点可能已改版或要求登录", siteId = SiteId.PORNHUB)
+        return listing.toFeedPage(request, current, response.fromCache)
+    }
+
+    private fun VideoListingPage.toFeedPage(request: FeedRequest, current: Int, fromCache: Boolean): FeedPage {
         val filtered = VideoSiteSupport.applyLocalFilters(
             items = items,
             filters = request.advancedFilters,
@@ -89,13 +99,12 @@ internal fun buildPornhubFeedSource(
             filterRating = true,
             filterDateRange = true,
         )
-        val total = if (native != null) maxOf(current, native.lastPage ?: current) else PornhubSitePlugin.totalPages(doc, current)
         return numberedFeedPage(
             items = filtered,
             page = current,
-            lastPage = total,
+            lastPage = maxOf(current, lastPage ?: current),
             title = PornhubSitePlugin.feedTitle(request),
-            fromCache = response.fromCache,
+            fromCache = fromCache,
         )
     }
 
@@ -121,26 +130,10 @@ internal fun buildPornhubFeedSource(
                 }
                 throw net
             }
-            val native = PublicVideoListing.Pornhub.parse(html, PornhubSitePlugin.BASE_URL)
-            val doc by lazy(LazyThreadSafetyMode.NONE) { Jsoup.parse(html, candidateUrl) }
-            val items = native?.items ?: PornhubSitePlugin.parseCards(doc, PornhubSitePlugin.BASE_URL)
-            if (items.isNotEmpty()) {
+            val listing = parsePornhubListing(html) ?: continue
+            if (listing.items.isNotEmpty()) {
                 authorBaseCache.put(cacheKey, candidateUrl.substringBefore('?'))
-                val total = if (native != null) maxOf(current, native.lastPage ?: current) else PornhubSitePlugin.totalPages(doc, current)
-                val filtered = VideoSiteSupport.applyLocalFilters(
-                    items = items,
-                    filters = request.advancedFilters,
-                    filterDuration = true,
-                    filterRating = true,
-                    filterDateRange = true,
-                )
-                return numberedFeedPage(
-                    items = filtered,
-                    page = current,
-                    lastPage = total,
-                    title = PornhubSitePlugin.feedTitle(request),
-                    fromCache = response.fromCache,
-                )
+                return listing.toFeedPage(request, current, response.fromCache)
             }
         }
         return fallbackKeywordSearch(request)
