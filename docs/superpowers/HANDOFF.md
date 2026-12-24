@@ -191,7 +191,8 @@ adb devices                            # 看平板是否在线
 - 第二批 Codex 协作轮（仅本地 `main`，未推送）
   - [P5 验收](acceptance/P5/20261224/eh-listing-raw-html.md) `e74ae7fc` 将 EH 画廊列表（op 373）改为 Rust 直读原始 HTML，移除逐行 DOM 预切，保留 `personal` 账号链路、同源校验、空页判断和 Kotlin 回退，新增 2 项 armed 契约测试。`:sites:comic:nativeRegression` 实测 `ran=326 skipped=0 ignored=0 failed=0`，`op=373 cleanTests=19 returned=40 missing=1 rejected=0`，唯一一次 missing 为非 ASCII 页数拒帧的预期结果。严格覆盖检查得到 `Site operations=240 returned=5283 targetReturned=569`、`Fixtures covered=19/19 previous=35 allMissing=232 allRejected=15`。
   - [P8 验收](acceptance/P8/20261224/maintenance-worker-contract.md) `cfbab81d` 新增 `RavenBackgroundMaintenanceWorkerTest`，覆盖隐身模式、异常隔离、`CancellationException` 向上传播、过期缓存清理，以及关闭订阅同步后仍执行 WebDAV 和本地清理。Robolectric 定向测试 5/5 通过，耗时 59 秒。
-  - Rust 默认测试首次运行时 `network::https::tests::only_a_connection_failure_may_be_retried_once` 出现瞬时并发失败，重跑通过。Clippy、格式检查和静态红线检查均通过。平板离线，`adb devices -l` 列表为空，本轮未执行真机 instrumentation 复测。
+  - Rust 默认测试首次运行时 `network::https::tests::only_a_connection_failure_may_be_retried_once` 出现瞬时并发失败，重跑通过。Clippy、格式检查和静态红线检查均通过。
+  - 真机补验（基于 `98172989`，[验收记录](acceptance/P5/20261224/tablet-regression-98172989.md)）：平板 `25079RPDCC`（API 37 `arm64-v8a`）无线 ADB 覆盖安装最新 `com.raven.app.debug`（含 `-Praven.rustPlugins=true -Praven.testInstalledBase=true -Praven.rustSqlite=true` 与 `release` `libraven_parsers.so`）后实测 18/18 通过：`RoomRustWriteComparisonAndroidTest` `OK (7 tests)`、`RustTransportAndroidTest` `OK (3 tests)`、`SiteCatalogUpdateAndroidTest` `OK (1 test)`、`RustDeviceContractTest` `OK (5 tests)`、`AudioFileDownloadSourceStreamingAndroidTest` `OK (2 tests)`；`raven.log` 确认 `Cutover: Rust owns schema, reads and writes exclusively; Room never opened`。
 
 ### P10　独立验收与交付（未开始）
 
