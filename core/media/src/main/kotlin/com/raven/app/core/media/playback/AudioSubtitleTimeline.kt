@@ -70,23 +70,34 @@ private val lrcTime = Regex("""\[(\d{1,6}):([0-5]\d)(?:[.:](\d{1,3}))?\]""")
 private val lrcOffset = Regex("""(?im)^\s*\[offset:\s*([+-]?\d{1,9})\s*\]""")
 
 private fun parseLrc(text: String): (Long) -> String {
-    rustLyricLines(text)?.let { cues ->
-        // The last lyric stays active until an empty marker or the end of playback.
-        return { positionMs ->
-            val match = cues.binarySearchBy(positionMs, selector = AudioLyricLine::startMs)
-            val index = if (match >= 0) match else -match - 2
-            cues.getOrNull(index)?.text.orEmpty()
-        }
+    val cues = rustLyricLines(text)
+    // The last lyric stays active until an empty marker or the end of playback.
+    return { positionMs ->
+        val match = cues.binarySearchBy(positionMs, selector = AudioLyricLine::startMs)
+        val index = if (match >= 0) match else -match - 2
+        cues.getOrNull(index)?.text.orEmpty()
     }
-    val lines = parseLrcMap(text)
-    return { positionMs -> lines.floorEntry(positionMs)?.value.orEmpty().joinToString("\n") }
 }
 
 private fun parseLrcLines(text: String): List<AudioLyricLine> =
-    (rustLyricLines(text) ?: kotlinLyricLines(text)).filter { it.text.isNotEmpty() }
+    rustLyricLines(text).filter { it.text.isNotEmpty() }
+
+internal fun rustLyricLines(source: String): List<AudioLyricLine> {
+    require(source.isNotEmpty()) { "No timestamped lyrics" }
+    // Raise document errors only after the decoder has accepted the complete frame.
+    val result = RustParsers.parseText(140, source) {
+        when (int()) {
+            0 -> Result.success(readLyricLines())
+            1 -> Result.failure(IllegalArgumentException("No timestamped lyrics"))
+            2 -> Result.failure(IllegalArgumentException("Too many subtitle cues"))
+            else -> throw IllegalArgumentException("Unknown LRC status")
+        }
+    }
+    return checkNotNull(result) { "Rust LRC parser unavailable or invalid frame" }.getOrThrow()
+}
 
 /** Empty markers close the previous line even though the lyrics screen hides them. */
-internal fun rustLyricLines(source: String): List<AudioLyricLine>? = RustParsers.parseText(140, source) {
+private fun RustParsers.Frame.readLyricLines(): List<AudioLyricLine> =
     buildList<AudioLyricLine> {
         while (hasRemaining()) {
             val start = long()
@@ -99,8 +110,8 @@ internal fun rustLyricLines(source: String): List<AudioLyricLine>? = RustParsers
         }
         require(isNotEmpty())
     }
-}
 
+/** Reference implementation for AudioLyricTimelineTest only. */
 internal fun kotlinLyricLines(text: String): List<AudioLyricLine> {
     val lines = parseLrcMap(text)
     val times = lines.keys.toList()

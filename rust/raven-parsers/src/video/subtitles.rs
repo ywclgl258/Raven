@@ -7,6 +7,10 @@ use std::collections::HashMap;
 // Same document guard and final display interval as AudioSubtitleTimeline.kt.
 const MAX_CUE_GROUPS: usize = 25_000;
 const DEFAULT_LYRIC_LINE_MS: i64 = 5_000;
+// Op 140: only a successful status is followed by cue records.
+const LYRICS_OK: i32 = 0;
+const NO_LYRICS: i32 = 1;
+const TOO_MANY_CUES: i32 = 2;
 
 fn time(s: &str) -> Option<(i64, &str)> {
     // Bound the prefix scan. A malformed, unterminated timestamp must not force a
@@ -66,7 +70,7 @@ pub(super) fn lyrics(text: &str) -> Option<Vec<u8>> {
         let begin = cues.len();
         while let Some((ms, next)) = time(remaining) {
             if cues.len() >= MAX_CUE_GROUPS {
-                return None;
+                return Some(TOO_MANY_CUES.to_be_bytes().to_vec());
             }
             cues.push((ms - offset, labels.len()));
             remaining = next;
@@ -75,12 +79,12 @@ pub(super) fn lyrics(text: &str) -> Option<Vec<u8>> {
             labels.push(remaining.trim());
         }
     }
-    // Preserve the platform parser's precise validation failure for invalid documents.
     if !labels.iter().any(|s| !s.is_empty()) {
-        return None;
+        return Some(NO_LYRICS.to_be_bytes().to_vec());
     }
     cues.sort_by_key(|(start, _)| *start);
-    let mut out = Vec::with_capacity(cues.len() * 20);
+    let mut out = Vec::with_capacity(4 + cues.len() * 20);
+    put_int(&mut out, LYRICS_OK);
     // Repeated timestamps on one line should share the text. Intern groups by source
     // line index so even a long repeated chorus takes only one copy in the JNI frame.
     let mut single = vec![None; labels.len()];
@@ -179,6 +183,7 @@ mod tests {
     fn decode(input: &str) -> Vec<(i64, i64, String)> {
         let data = lyrics(input).unwrap();
         let mut r = Reader(&data);
+        assert_eq!(r.int(), Some(LYRICS_OK));
         let mut rows: Vec<(i64, i64, String)> = Vec::new();
         while !r.0.is_empty() {
             let (start, end, reference) = (
@@ -234,14 +239,33 @@ mod tests {
     }
 
     #[test]
-    fn lrc_shares_chorus_and_handles_invalid_input() {
+    fn lrc_shares_chorus() {
         let chorus = "歌".repeat(8192);
         let input = format!("[0:10][0:20][0:30]{chorus}");
         let encoded = lyrics(&input).unwrap();
-        assert_eq!(encoded.len(), 3 * 20 + 4 + chorus.len());
+        assert_eq!(encoded.len(), 4 + 3 * 20 + 4 + chorus.len());
         assert_eq!(decode(&input)[2].2, chorus);
-        assert!(lyrics("[00:01]   \n[00:02]").is_none());
-        assert!(lyrics(&"[00:02]word\n".repeat(MAX_CUE_GROUPS + 1)).is_none());
+    }
+
+    #[test]
+    fn lrc_missing_or_invalid_lyrics_return_only_the_status() {
+        for input in [
+            "",
+            " \t\n",
+            "[ar:artist]\nno timestamps",
+            "[01:60]bad",
+            "[01:01]   \n[01:02]",
+        ] {
+            assert_eq!(lyrics(input).unwrap(), NO_LYRICS.to_be_bytes(), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn lrc_cue_limit_counts_timestamps_before_grouping() {
+        let mut input = "[0:01]test\n".repeat(MAX_CUE_GROUPS);
+        assert_eq!(decode(&input).len(), 1);
+        input.push_str("[0:01]test");
+        assert_eq!(lyrics(&input).unwrap(), TOO_MANY_CUES.to_be_bytes());
     }
 
     #[test]
