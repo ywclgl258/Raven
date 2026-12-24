@@ -6,6 +6,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import java.util.Optional
 
 /**
  * Stateless multi-page gallery addressing for photo-set archives.
@@ -60,10 +61,13 @@ object PhotoPageAddress {
         val canonical = canonicalizePostUrl(rawUrl) ?: return null
         val fragment = uri.rawFragment.orEmpty()
         return RustParsers.parseText(211, fragment) {
-            PhotoPageIdentity(canonical, int(), int(), int()).also {
+            val flatIndex = int()
+            if (flatIndex == 0) return@parseText Optional.empty<PhotoPageIdentity>()
+            val identity = PhotoPageIdentity(canonical, flatIndex, int(), int()).also {
                 require(it.flatIndex > 0 && it.contentPage > 0 && it.offset >= 0)
             }
-        }
+            Optional.of(identity)
+        }?.orElse(null)
     }
 
     /**

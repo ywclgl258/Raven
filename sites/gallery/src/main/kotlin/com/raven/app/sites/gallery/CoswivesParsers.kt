@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.RustContract
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaItem
@@ -57,17 +58,26 @@ internal object CoswivesParsers {
         }
     }.distinctBy { it.id }
 
+    private fun parseError(message: String, descriptor: SiteDescriptor): Nothing {
+        check(!RustContract.legacyViolation()) { message }
+        throw SiteException.ParseError(message, descriptor.id)
+    }
+
     fun listing(page: GalleryHttpPage, descriptor: SiteDescriptor): Pair<List<MediaItem>, Int?> {
+        val error = "CosWives 列表结构不可识别"
         val listing = RustParsers.parseText(225, page.html) {
+            if (!flag()) parseError(error, descriptor)
             val total = int().takeIf { it > 1 }
             cards(descriptor) to total
         }
-        if (listing == null) throw SiteException.ParseError("CosWives 列表结构不可识别", descriptor.id)
+        if (listing == null) parseError(error, descriptor)
         return listing
     }
 
     fun post(page: GalleryHttpPage, descriptor: SiteDescriptor): Pair<CoswivesDetailData, List<MediaItem>> {
+        val error = "CosWives 未找到可浏览的图片内容"
         val post = RustParsers.parseText(226, page.html) {
+            if (!flag()) parseError(error, descriptor)
             val heading = GalleryUrlUtils.cleanHtmlText(text())
             val alternate = GalleryUrlUtils.cleanHtmlText(text())
             val title = heading.ifBlank { alternate }.ifBlank { "CosWives" }
@@ -89,7 +99,7 @@ internal object CoswivesParsers {
                 title, images, cover ?: images.firstOrNull().orEmpty(), authors, tags, categories, characters,
             ) to related
         }
-        if (post == null) throw SiteException.ParseError("CosWives 未找到可浏览的图片内容", descriptor.id)
+        if (post == null) parseError(error, descriptor)
         return post
     }
 

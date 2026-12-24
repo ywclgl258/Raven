@@ -205,8 +205,14 @@ fn pagination(doc: &Html, page: i32) -> Option<i32> {
 
 pub fn ranking(mut r: crate::wire::Reader<'_>) -> Option<Vec<u8>> {
     let page = r.int()?;
-    let doc = document(r.text()?)?;
+    let html = r.text()?;
     r.finish()?;
+    // -1 already means unknown pagination on an otherwise valid ranking.
+    Some(ranking_rows(html, page).unwrap_or_else(|| (-2_i32).to_be_bytes().to_vec()))
+}
+
+fn ranking_rows(html: &str, page: i32) -> Option<Vec<u8>> {
+    let doc = document(html)?;
     let mut out = Vec::new();
     put_int(&mut out, pagination(&doc, page)?);
     let card = Selector::parse("div.rank_d_list").ok()?;
@@ -294,6 +300,19 @@ fn chapter_content_removes_notices_and_retains_image_order() {
         fragment(html.replace("Hello", "<span>Hello</span>").as_bytes()),
         Some(bytes)
     );
+}
+
+#[test]
+fn ranking_declines_html_without_usable_cards() {
+    for html in ["", "<html>broken</html>", "<div class=rank_d_list></div>"] {
+        let mut req = Vec::new();
+        put_int(&mut req, 1);
+        put_text(&mut req, html);
+        assert_eq!(
+            ranking(crate::wire::Reader(&req)),
+            Some((-2_i32).to_be_bytes().to_vec())
+        );
+    }
 }
 
 #[test]

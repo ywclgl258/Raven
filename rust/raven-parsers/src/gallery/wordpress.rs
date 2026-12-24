@@ -11,6 +11,7 @@ const BLOCKS: i32 = 1;
 const TELE: i32 = 2;
 const FOAM: i32 = 3;
 const EPIC: i32 = 4;
+const INVALID_LISTING: i32 = -3;
 
 pub(super) fn selector(css: &str) -> Option<Selector> {
     // Jsoup permits unquoted attribute values with slashes and dots.
@@ -224,8 +225,11 @@ pub(super) fn feed(mut r: Reader<'_>) -> Option<Vec<u8>> {
         Some(selector(date_css)?)
     };
     let pager = selector(r.text()?)?;
-    let doc = doc_for(r.text()?)?;
+    let html = r.text()?;
     r.finish()?;
+    let Some(doc) = doc_for(html) else {
+        return Some(INVALID_LISTING.to_be_bytes().to_vec());
+    };
     if foam_search && listing::foam_empty_search(&doc)? {
         return Some((-1i32).to_be_bytes().to_vec());
     }
@@ -340,7 +344,7 @@ pub(super) fn feed(mut r: Reader<'_>) -> Option<Vec<u8>> {
     } else if looks_empty(&doc)? {
         empty_listing(out)
     } else {
-        None
+        Some(INVALID_LISTING.to_be_bytes().to_vec())
     }
 }
 
@@ -445,7 +449,11 @@ pub(super) fn detail(mut r: Reader<'_>, operation: i32) -> Option<Vec<u8>> {
     let img_css = selector("img")?;
     let mut out = Vec::new();
     if whole {
-        super::article::details(&doc, site, pager, &meta_excludes, operation, &mut out)?;
+        // Rule-defined sites can have a gallery without a built-in metadata layout.
+        if super::article::details(&doc, site, pager, &meta_excludes, operation, &mut out).is_none()
+        {
+            return if operation == 236 { no_article() } else { None };
+        }
         if site == "galleryepic" {
             let Some(urls) = epic_images(&doc, html) else {
                 return no_article();
@@ -572,6 +580,9 @@ mod tests {
         }
         let data = request("galleryepic", "<main></main>");
         assert_eq!(crate::gallery::run(236, &data), Some(vec![0; 4]));
+        let data = request("newphoto", "<main><img src='photo.jpg'></main>");
+        assert_eq!(crate::gallery::run(236, &data), Some(vec![0; 4]));
+        assert!(crate::gallery::run(231, &data).is_none());
     }
 
     fn listing(mode: i32, html: &str) -> Option<Vec<u8>> {
@@ -644,8 +655,18 @@ mod tests {
             assert_eq!(r.text(), Some(tag));
         }
         assert_eq!(r.finish(), Some(()));
-        assert!(listing(0, &format!("<base href='https://example.invalid'>{html}")).is_none());
-        assert!(listing(0, "<main>Unexpected layout</main>").is_none());
+    }
+
+    #[test]
+    fn invalid_listing_is_distinct_from_an_empty_search() {
+        for html in [
+            "",
+            "<base href='https://example.invalid'><main>No results</main>",
+            "<main>Unexpected layout</main>",
+            "<script>var notice = 'No results'</script>",
+        ] {
+            assert_eq!(listing(0, html), Some((-3_i32).to_be_bytes().to_vec()));
+        }
     }
 
     #[test]
@@ -668,7 +689,6 @@ mod tests {
             assert_eq!(r.int(), Some(3));
             assert!(r.finish().is_some());
         }
-        assert!(listing(0, "<script>var notice = 'No results'</script>").is_none());
         assert_eq!(
             listing(5, "<p>No <b>data</b></p>"),
             Some((-1i32).to_be_bytes().to_vec())

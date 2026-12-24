@@ -27,6 +27,7 @@ internal object CopynovelTextDecoder {
     /** Native code validates the full UTF-8 volume. Only selected chapter lines become JVM strings. */
     internal fun nativeVolumeLines(bytes: ByteArray): List<String>? = RustParsers.binary(323, bytes) {
         val n = count(2 * Int.SIZE_BYTES)
+        if (n == 0) return@binary emptyList<String>()
         require(n in 1..(bytes.size + 1))
         val bounds = IntArray(n * 2)
         var previous = -1
@@ -46,7 +47,7 @@ internal object CopynovelTextDecoder {
                 return bytes.decodeToString(bounds[2 * index], bounds[2 * index + 1])
             }
         }
-    }
+    }?.takeIf { it.isNotEmpty() }
 
     fun decode(bytes: ByteArray, encoding: String): String {
         val normalized = normalize(encoding)

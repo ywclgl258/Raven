@@ -7,7 +7,10 @@ use serde_json::Value;
 // Keep raw line bounds rather than decoding or retaining every chapter string.
 // Server [start_lines, end_lines) counts include empty lines and trailing separators.
 pub(super) fn line_index(input: &[u8]) -> Option<Vec<u8>> {
-    std::str::from_utf8(input).ok()?;
+    // Even an empty valid volume has one line, so zero denotes an unusable index.
+    if std::str::from_utf8(input).is_err() {
+        return Some(vec![0; 4]);
+    }
     let mut start = if input.starts_with(b"\xef\xbb\xbf") {
         3
     } else {
@@ -20,7 +23,7 @@ pub(super) fn line_index(input: &[u8]) -> Option<Vec<u8>> {
             i += 1;
         }
         if out.len() + 8 > crate::MAX_BYTES {
-            return None;
+            return Some(vec![0; 4]);
         }
         put_int(&mut out, start as i32);
         put_int(&mut out, i as i32);
@@ -51,7 +54,15 @@ fn lines_preserve_blank_rows_lone_cr_crlf_and_interior_bom() {
         assert_eq!(&bytes[start..end], expected.as_bytes());
     }
     assert!(r.finish().is_some());
-    assert!(super::run(323, &[0xf0, 0x9f]).is_none());
+}
+
+#[test]
+fn invalid_utf8_has_no_line_ranges() {
+    assert_eq!(super::run(323, &[0xf0, 0x9f]), Some(vec![0; 4]));
+    let bytes = super::run(323, b"").unwrap();
+    let mut r = Reader(&bytes);
+    assert_eq!((r.int(), r.int(), r.int()), (Some(1), Some(0), Some(0)));
+    r.finish().unwrap();
 }
 
 // Plan public catalog endpoints together, preserving the author's two fallbacks.
@@ -474,9 +485,15 @@ fn write_volume(out: &mut Vec<u8>, row: &Value) -> Option<bool> {
 }
 
 pub fn volume(input: &[u8]) -> Option<Vec<u8>> {
-    let entry: Value = serde_json::from_slice(input).ok()?;
+    // Only standalone volumes reserve an empty id for invalid data.
+    let Ok(entry) = serde_json::from_slice(input) else {
+        return Some(vec![0; 4]);
+    };
     let mut out = Vec::new();
-    write_volume(&mut out, &entry)?.then_some(out)
+    if !write_volume(&mut out, &entry)? {
+        put_text(&mut out, "");
+    }
+    Some(out)
 }
 
 pub fn book(mut r: Reader<'_>) -> Option<Vec<u8>> {
@@ -529,7 +546,13 @@ mod tests {
             assert_eq!(row, expected);
         }
         r.finish().unwrap();
-        assert_eq!(volume(br#"{"name":"missing id"}"#), None);
+    }
+
+    #[test]
+    fn malformed_or_unidentified_volume_returns_only_an_empty_id() {
+        for body in ["", "{", "null", r#"{"name":"missing id"}"#, r#"{"id":""}"#] {
+            assert_eq!(volume(body.as_bytes()), Some(vec![0; 4]));
+        }
     }
     #[test]
     fn books_unwrap_nested_hits_and_ignore_non_book_rows() {

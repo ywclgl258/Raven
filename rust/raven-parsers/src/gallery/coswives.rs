@@ -106,8 +106,13 @@ fn detail(doc: &Html, source: &str, out: &mut Vec<u8>) -> Option<()> {
 }
 
 pub(super) fn parse(kind: i32, source: &str) -> Option<Vec<u8>> {
+    Some(page(kind, source).unwrap_or_else(|| vec![0; 4]))
+}
+
+fn page(kind: i32, source: &str) -> Option<Vec<u8>> {
     let doc = doc_for(source)?;
     let mut out = Vec::new();
+    put_int(&mut out, 1);
     if kind == 225 {
         let mut total = 1;
         for button in doc.select(&selector(
@@ -150,11 +155,19 @@ mod tests {
     fn only_explicit_empty_searches_produce_an_empty_listing() {
         assert_eq!(
             parse(225, "<h1>No results</h1>"),
-            Some(1_i32.to_be_bytes().to_vec())
+            Some([1_i32.to_be_bytes(); 2].concat())
         );
-        assert!(parse(225, "<html><body><h1>No cards</h1></body></html>").is_none());
-        assert!(parse(226, "<html><body><h1>No images</h1></body></html>").is_none());
-        assert!(parse(226, "<script>imagesArray=[]</script>").is_none());
+    }
+
+    #[test]
+    fn malformed_pages_only_emit_the_failure_flag() {
+        for (kind, html) in [
+            (225, "<html><body><h1>No cards</h1></body></html>"),
+            (226, "<html><body><h1>No images</h1></body></html>"),
+            (226, "<script>imagesArray=[]</script>"),
+        ] {
+            assert_eq!(parse(kind, html), Some(vec![0; 4]));
+        }
     }
 
     #[test]
@@ -178,6 +191,7 @@ mod tests {
         ] {
             let data = parse(226, &format!("{doc}<script>{script}</script>")).unwrap();
             let mut r = Reader(&data);
+            assert_eq!(r.int(), Some(1));
             for _ in 0..3 {
                 assert_eq!(r.text(), Some(""));
             }
@@ -199,6 +213,7 @@ mod tests {
         <span class=card-tag>Nature</span><a href="/character/cloud">Cloud</a></article>"#;
         let data = parse(225, html).unwrap();
         let mut r = Reader(&data);
+        assert_eq!(r.int(), Some(1));
         assert_eq!(r.int(), Some(7));
         for v in ["/post/id", "Title", "Photo"] {
             assert_eq!(r.text(), Some(v));
@@ -222,6 +237,7 @@ mod tests {
         <span class="chip chip-dark">Ignore</span><span class="chip">Keep</span>"#;
         let data = parse(226, html).unwrap();
         let mut r = Reader(&data);
+        assert_eq!(r.int(), Some(1));
         for v in ["Set", "", "cover.jpg"] {
             assert_eq!(r.text(), Some(v));
         }

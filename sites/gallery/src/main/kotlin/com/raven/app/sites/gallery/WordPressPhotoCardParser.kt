@@ -12,6 +12,7 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.numberedFeedPage
 import java.net.URI
 import java.util.Locale
+import java.util.Optional
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
@@ -61,7 +62,10 @@ internal class WordPressPhotoCardParser(
             val base = page.location.ifBlank { descriptor.baseUrl }
             val current = GalleryUrlUtils.parseUri(base)
             val header = int()
-            if (header == -1 && foamSearch) return@request FeedPage(emptyList(), title = request.query, fromCache = page.fromCache)
+            if (header == -3) return@request Optional.empty<FeedPage>()
+            if (header == -1 && foamSearch) {
+                return@request Optional.of(FeedPage(emptyList(), title = request.query, fromCache = page.fromCache))
+            }
             val empty = header == EMPTY_GALLERY_LISTING
             val navCount = if (empty) int() else header
             require(navCount in 0..80_000)
@@ -108,10 +112,11 @@ internal class WordPressPhotoCardParser(
                     add(listingItem(id, canonical, title, cover, ratio, count, views, date.ifBlank { extractDatedUrlDate(canonical) }, tags, badge))
                 }
             }.distinctBy { it.id }
-            if (items.isEmpty() && !empty) null else numberedFeedPage(
+            if (items.isEmpty() && !empty) return@request Optional.empty<FeedPage>()
+            Optional.of(numberedFeedPage(
                 items, request.page.coerceAtLeast(1), total, routes.feedTitle(request), page.fromCache,
-            )
-        }
+            ))
+        }?.orElse(null)
     }
 
     fun parseFeedDocument(doc: Document, request: FeedRequest, fromCache: Boolean = false): FeedPage {

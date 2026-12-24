@@ -1,5 +1,6 @@
 package com.raven.app.sites.novel
 
+import com.raven.app.core.common.RustContract
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaItem
@@ -42,6 +43,7 @@ internal object LinovelibParsers {
             text(html)
         }) {
             val pageState = int()
+            if (pageState == -2) return@request emptyList<MediaItem>() to null
             require(pageState in -1..1)
             val items = buildList {
                 while (hasRemaining()) {
@@ -61,7 +63,10 @@ internal object LinovelibParsers {
             }
             items to pageState.takeIf { it >= 0 }?.let { it == 1 }
         }
-        if (ranking == null) throw SiteException.ParseError("轻小说排行榜解析失败", siteId = SiteId.LINOVELIB)
+        if (ranking == null || ranking.first.isEmpty()) {
+            check(!RustContract.legacyViolation()) { "轻小说排行榜解析失败" }
+            throw SiteException.ParseError("轻小说排行榜解析失败", siteId = SiteId.LINOVELIB)
+        }
         return ranking
     }
 

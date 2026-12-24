@@ -18,6 +18,7 @@ import com.raven.app.core.sitespi.offsetFeedPage
 import com.raven.app.sites.novel.CopynovelModels.CopyContentEntry
 import com.raven.app.sites.novel.CopynovelModels.CopyVolumeDetail
 import com.raven.app.sites.novel.CopynovelModels.CopyVolumeSummary
+import java.util.Optional
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import com.raven.app.core.sitespi.safeString
@@ -100,8 +101,8 @@ internal object CopynovelParsers {
         val volumes: List<CopyVolumeSummary>,
     )
 
-    private fun RustParsers.Frame.readVolume(): CopyVolumeSummary {
-        val id = text().also { require(it.isNotEmpty()) }
+    private fun RustParsers.Frame.readVolume(id: String = text()): CopyVolumeSummary {
+        require(id.isNotEmpty())
         return CopyVolumeSummary(
             id = id, name = HtmlUrlCleaner.cleanText(text()).ifBlank { "第 $id 卷" },
             prevId = text().ifEmpty { null }, nextId = text().ifEmpty { null },
@@ -175,7 +176,10 @@ internal object CopynovelParsers {
         val volObj = results.safeObject("volume")
             ?: throw SiteException.ParseError("轻小说分卷数据为空", siteId = SiteId.COPYNOVEL)
         val volumeJson = JsonObject(volObj.filterKeys { it != "txt_addr" }).toString()
-        val volume = RustParsers.parseText(322, volumeJson) { readVolume() }
+        val volume = RustParsers.parseText(322, volumeJson) {
+            val id = text()
+            if (id.isEmpty()) Optional.empty<CopyVolumeSummary>() else Optional.of(readVolume(id))
+        }?.orElse(null)
         if (volume == null) throw SiteException.ParseError("轻小说分卷编号缺失", siteId = SiteId.COPYNOVEL)
         return CopyVolumeDetail(
             bookPathWord = book?.safeString("path_word")?.takeIf { it.isNotEmpty() } ?: fallbackPathWord,

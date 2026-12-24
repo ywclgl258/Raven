@@ -248,6 +248,11 @@ pub(super) fn page_table(mut r: Reader<'_>) -> Option<Vec<u8>> {
 }
 
 pub(super) fn decode_page(fragment: &str) -> Option<Vec<u8>> {
+    // Flat indices are one-based. Zero alone declines the entire fragment.
+    Some(page_coordinates(fragment).unwrap_or_else(|| vec![0; 4]))
+}
+
+fn page_coordinates(fragment: &str) -> Option<Vec<u8>> {
     let mut parts = fragment.split('-');
     let mut out = Vec::new();
     for minimum in [1, 1, 0] {
@@ -433,8 +438,20 @@ mod tests {
         assert_eq!(frame.finish(), Some(()));
         args[4..8].copy_from_slice(&i32::MAX.to_be_bytes());
         assert!(run(210, &args).is_none());
-        for bad in ["1-1--1", "0-1-1", "+1-2-1", "1-2-1-1", "1-1-2147483648"] {
-            assert!(run(211, bad.as_bytes()).is_none());
+    }
+
+    #[test]
+    fn invalid_fragments_never_return_partial_coordinates() {
+        for bad in [
+            "",
+            "1-1",
+            "1-1--1",
+            "0-1-1",
+            "+1-2-1",
+            "1-2-1-1",
+            "1-1-2147483648",
+        ] {
+            assert_eq!(run(211, bad.as_bytes()), Some(vec![0; 4]));
         }
     }
 
