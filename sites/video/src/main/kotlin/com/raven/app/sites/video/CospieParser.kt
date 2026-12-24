@@ -40,57 +40,12 @@ internal object CospieParser {
             emptyMarkers.any { html.contains(it, ignoreCase = true) }
     }
 
-    fun isEmptyListing(document: Document): Boolean {
-        if (cards(document).isNotEmpty()) return false
-        if (document.selectFirst(".grid") != null) return true
-        val text = document.text()
-        return emptyMarkers.any { text.contains(it, ignoreCase = true) }
-    }
-
     fun siteUri(url: String): URI? = UrlSanitizer.parseUriOrNull(url)?.takeIf { uri ->
         uri.scheme.equals("https", ignoreCase = true) && uri.host.equals(HOST, ignoreCase = true) &&
             uri.rawUserInfo == null && (uri.port == -1 || uri.port == 443)
     }
 
     fun videoLink(url: String): ResolvedLink.Video? = siteUri(url)?.let(::watchLink)
-
-    /** Called after the normal access checks. Confirmation probes retain their dedicated parser. */
-    fun publicListing(document: Document): List<MediaItem> {
-        val location = document.location()
-        if (siteUri(location) == null) return emptyList()
-        val rows = document.select("div.grid > a.card[href]").mapNotNull { card ->
-            val link = resolveSiteUri(location, card.attr("href"))?.let(::watchLink) ?: return@mapNotNull null
-            link to card
-        }
-        return checkNotNull(RustParsers.request(179, {
-            int(rows.size)
-            rows.forEach { (link, card) ->
-                text(link.id)
-                text(card.selectFirst("h3")?.text().orEmpty())
-                text(card.listingDurationLabel())
-                text(card.listingQualityLabel())
-            }
-        }) {
-            buildList {
-                while (hasRemaining()) {
-                    val index = int().also { require(it in rows.indices) }
-                    val (link, card) = rows[index]
-                    val title = text()
-                    val duration = int().takeIf { it > 0 }
-                    val quality = int()
-                    val cover = card.selectFirst("img[src]")?.let { resolveSiteUri(location, it.attr("src")) }
-                    add(
-                        MediaItem(
-                            link.siteId, link.id, link.canonicalUrl, MediaKind.VIDEO, title,
-                            coverUrl = cover?.toString()?.let(HtmlUrlCleaner::stripFragment).orEmpty(),
-                            durationSeconds = duration,
-                            extra = if (quality > 0) mapOf("filter.标注画质" to "${quality}p") else emptyMap(),
-                        ),
-                    )
-                }
-            }
-        }) { "Rust op 179 unavailable" }
-    }
 
     fun cards(document: Document): List<MediaItem> {
         val location = document.location()
@@ -113,13 +68,37 @@ internal object CospieParser {
         }.distinctBy(MediaItem::id)
     }
 
-    internal fun nativeListing(page: VideoHtmlPage): Pair<List<MediaItem>, Int?>? =
-        RustParsers.parseText(190, page.html) {
+    data class Page<T>(val content: T?, val currentTerms: Boolean = false)
+    data class Listing(val items: List<MediaItem>, val next: Int?, val recognized: Boolean)
+
+    private fun <T : Any> parse(
+        page: VideoHtmlPage,
+        expectedId: String? = null,
+        read: RustParsers.Frame.() -> T,
+    ): Page<T>? {
+        val header = if (expectedId == null) page.location else "${page.location}\n$expectedId"
+        return RustParsers.parseText(if (expectedId == null) 190 else 191, "$header\n${page.html}") {
+            when (val status = int()) {
+                0 -> Page(read())
+                1, 2 -> Page<T>(null, currentTerms = status == 2)
+                3 -> throw missingPlayer()
+                4 -> throw mismatchedDetail()
+                else -> throw SiteException.ParseError("Cospie 页面解析失败", SiteId.COSPIE)
+            }
+        }
+    }
+
+    fun listing(page: VideoHtmlPage): Page<Listing>? =
+        parse(page) {
+            val recognized = flag()
             val hrefs = List(count(4)) { text() }
-            readCards(page.location) to nextPage(page.location, hrefs)
+            Listing(readCards(page.location), nextPage(page.location, hrefs), recognized)
         }
 
-    private fun RustParsers.Frame.readCards(location: String): List<MediaItem> = buildList {
+    internal fun nativeListing(page: VideoHtmlPage): Pair<List<MediaItem>, Int?>? =
+        listing(page)?.content?.let { it.items to it.next }
+
+    private fun RustParsers.Frame.readCards(location: String): List<MediaItem> = buildList<MediaItem> {
         while (hasRemaining()) {
             val link = resolveSiteUri(location, text())?.let(::watchLink)
             val title = text()
@@ -162,32 +141,39 @@ internal object CospieParser {
         return checkNotNull(next) { "Rust op 131 unavailable" }.takeIf { it > 0 }
     }
 
-    internal fun nativeDetail(page: VideoHtmlPage, link: ResolvedLink.Video): VideoDetail? {
-        val actual = videoLink(page.location)?.takeIf { it.id == link.id && it.siteId == link.siteId } ?: return null
-        return RustParsers.parseText(191, page.html) {
+    internal fun nativeDetail(page: VideoHtmlPage, link: ResolvedLink.Video): VideoDetail? =
+        detail(page, link)?.content
+
+    private fun mismatchedDetail() = SiteException.ParseError("Cospie 详情地址与所选视频不匹配", SiteId.COSPIE)
+
+    private fun missingPlayer() = SiteException.ParseError("Cospie 播放器未提供匹配的 MP4 地址", SiteId.COSPIE)
+
+    fun detail(page: VideoHtmlPage, link: ResolvedLink.Video): Page<VideoDetail>? =
+        parse(page, link.id) {
+            val actual = videoLink(page.location)?.takeIf { it.id == link.id && it.siteId == link.siteId }
+                ?: throw mismatchedDetail()
             val title = text()
             val players = List(count(8)) { text() to text() }
             val (source, poster) = players.firstNotNullOfOrNull { (raw, cover) ->
                 resolveSiteUri(page.location, raw)?.takeIf { it.rawPath == "/s/${actual.id}.mp4" }?.let { it to cover }
-            } ?: throw SiteException.ParseError("Cospie 播放器未提供匹配的 MP4 地址", SiteId.COSPIE)
+            } ?: throw missingPlayer()
             val meta = List(count(4)) { VideoJsonLdSupport.readSchema(this) }.firstOrNull {
                 (it.workUrl.isBlank() || resolveSiteUri(page.location, it.workUrl)?.let(::watchLink) == actual) &&
                     it.metadata != VideoJsonLdSupport.JsonLdVideoMetadata()
             }?.metadata
             detailResult(page.location, actual, title, source, poster, meta, readCards(page.location))
         }
-    }
 
     fun detail(document: Document, link: ResolvedLink.Video): VideoDetail {
         val location = document.location()
         val actual = videoLink(location)
         if (actual == null || actual.id != link.id || actual.siteId != link.siteId) {
-            throw SiteException.ParseError("Cospie 详情地址与所选视频不匹配", SiteId.COSPIE)
+            throw mismatchedDetail()
         }
         val expectedPath = "/s/${actual.id}.mp4"
         val (player, source) = document.select("video[controls][src]").firstNotNullOfOrNull { element ->
             resolveSiteUri(location, element.attr("src"))?.takeIf { it.rawPath == expectedPath }?.let { element to it }
-        } ?: throw SiteException.ParseError("Cospie 播放器未提供匹配的 MP4 地址", SiteId.COSPIE)
+        } ?: throw missingPlayer()
         val meta = VideoJsonLdSupport.extractJsonLdVideoMetadata(document) { url ->
             url.isBlank() || resolveSiteUri(location, url)?.let(::watchLink) == actual
         }
@@ -243,11 +229,6 @@ internal object CospieParser {
         if (!isRoot(page) && watchLink(page) == null) return false
         val target = page.rawPath.ifEmpty { "/" } + page.rawQuery?.let { "?$it" }.orEmpty()
         return query == "next=$target" || next == target
-    }
-
-    fun isCurrentAgeConfirmation(document: Document): Boolean {
-        val text = document.body().text()
-        return isAgeGate(document) && text.contains("已年满 18 周岁") && text.contains("所在地区允许浏览此类内容")
     }
 
     private fun watchLink(uri: URI): ResolvedLink.Video? {

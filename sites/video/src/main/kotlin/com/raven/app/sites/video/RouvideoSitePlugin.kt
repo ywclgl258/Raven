@@ -72,10 +72,9 @@ class RouvideoSitePlugin @JvmOverloads constructor(
                 throw SiteException.ParseError("详情页没有播放地址，站点可能已改版或该片需要会员", siteId = SiteId.ROUVIDEO)
             }
             val page = VideoHtmlPage(html, canonical, false)
-            return RouvideoParser.parseDetail(
-                { page.document }, canonical, BASE_URL, evInfo.streams, evInfo.thumbVttUrl,
-                evInfo, RouvideoParser.nativeFields(page),
-            )
+            val fields = RouvideoParser.nativeFields(page)
+                ?: throw SiteException.ParseError("rou.video 详情页解析失败", SiteId.ROUVIDEO)
+            return RouvideoParser.parseDetail(fields, canonical, BASE_URL, evInfo.streams, evInfo.thumbVttUrl, evInfo)
         }
     }
 

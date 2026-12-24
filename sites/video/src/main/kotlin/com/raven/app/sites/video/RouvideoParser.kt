@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
@@ -24,7 +25,19 @@ internal object RouvideoParser {
     fun browse(html: String, location: String): VideoBrowsePage? =
         VideoBrowse.Rouvideo.parse(html, location, ::nativeCard)
 
-    fun nativeFields(page: VideoHtmlPage) = VideoBrowse.Rouvideo.detail(page, ::nativeCard)
+    fun nativeFields(page: VideoHtmlPage): PublicVideoDetail? {
+        val html = page.html
+        val prepared = if (html.contains("<base", ignoreCase = true) ||
+            html.contains("application/ld+json", ignoreCase = true) || html.contains("_TSR.router")
+        ) {
+            val sanitized = RustParsers.request(429, { int(9); text(html) }) {
+                if (hasRemaining()) VideoHtmlPage(text(), page.location, page.fromCache) else page
+            }
+            if (sanitized == null) return null
+            sanitized
+        } else page
+        return VideoBrowse.Rouvideo.detail(prepared, ::nativeCard)
+    }
 
     private fun nativeCard(card: VideoBrowseCard): MediaItem? {
         val canonical = RouvideoRoutes.canonicalVideoUrl(card.links.first().href) ?: return null
@@ -94,24 +107,54 @@ internal object RouvideoParser {
         evInfo: EvPlaybackInfo?,
         native: PublicVideoDetail? = null,
     ): VideoDetail {
+        val fields = native ?: documentFields(document(), baseUrl, canonicalUrl.substringAfterLast('/'))
+        return parseDetail(fields, canonicalUrl, baseUrl, streams, seekPreviewVttUrl, evInfo)
+    }
+
+    private fun documentFields(doc: Document, baseUrl: String, id: String): PublicVideoDetail {
+        fun anchors(selector: String) = doc.select(selector).map { it.attr("href") to HtmlUrlCleaner.cleanText(it.text()) }
+        fun meta(property: String) = doc.selectFirst("meta[property=$property]")?.attr("content").orEmpty()
+        return PublicVideoDetail(
+            schema = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc),
+            title = HtmlUrlCleaner.cleanText(doc.selectFirst("h1")?.text().orEmpty())
+                .ifBlank { HtmlUrlCleaner.cleanText(meta("og:title")) },
+            fallback = "",
+            description = HtmlUrlCleaner.cleanText(meta("og:description")),
+            covers = listOf(meta("og:image")),
+            tags = emptyList(),
+            related = parseCards(doc, baseUrl),
+            rou = RouDetailFields(
+                duration = meta("og:video:duration"),
+                date = doc.selectFirst("meta[property=video:release_date], meta[property=article:published_time]")
+                    ?.attr("content").orEmpty().ifBlank { doc.selectFirst("time[datetime]")?.attr("datetime").orEmpty() },
+                labels = doc.select("span, time").filter { it.closest("a[href^='/v/']") == null }
+                    .map { HtmlUrlCleaner.cleanText(it.text()) }.filter(String::isNotBlank),
+                categories = anchors("a[href*=series?tag=], a[href*=/v?tag=]"),
+                series = anchors("a[href^='/s/'], a[href*='rou.video/s/']"),
+                metadata = RouvideoCatalog.detail(doc, baseUrl, id),
+            ),
+        )
+    }
+
+    fun parseDetail(
+        fields: PublicVideoDetail,
+        canonicalUrl: String,
+        baseUrl: String,
+        streams: List<VideoStream>,
+        seekPreviewVttUrl: String?,
+        evInfo: EvPlaybackInfo?,
+    ): VideoDetail {
         val id = canonicalUrl.substringAfterLast('/')
-        val doc by lazy(LazyThreadSafetyMode.NONE, document)
-        val metadata = if (native != null) native.rou?.metadata?.takeIf { it.id == id }
-            else RouvideoCatalog.detail(doc, baseUrl, id)
-        val jsonLd = if (native != null) native.schema else VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)
-        val heading = (native?.title ?: HtmlUrlCleaner.cleanText(doc.selectFirst("h1")?.text().orEmpty())
-            .ifBlank { HtmlUrlCleaner.cleanText(doc.selectFirst("meta[property=og:title]")?.attr("content").orEmpty()) })
-            .ifBlank { metadata?.title.orEmpty() }
-            .ifBlank { jsonLd?.title.orEmpty() }
-        val poster = (native?.covers?.firstOrNull() ?: doc.selectFirst("meta[property=og:image]")?.attr("content").orEmpty())
+        val rou = requireNotNull(fields.rou)
+        val metadata = rou.metadata?.takeIf { it.id == id }
+        val jsonLd = fields.schema
+        val heading = fields.title.ifBlank { metadata?.title.orEmpty() }.ifBlank { jsonLd?.title.orEmpty() }
+        val poster = fields.covers.firstOrNull().orEmpty()
             .ifBlank { evInfo?.posterUrl.orEmpty() }
             .ifBlank { metadata?.coverUrl.orEmpty() }
             .ifBlank { jsonLd?.thumbnailUrl.orEmpty() }
-        val durationRaw = native?.rou?.duration ?: doc.selectFirst("meta[property=og:video:duration]")?.attr("content").orEmpty()
-        val detailSpans = native?.rou?.labels ?: doc.select("span, time")
-            .filter { it.closest("a[href^='/v/']") == null }
-            .map { HtmlUrlCleaner.cleanText(it.text()) }
-            .filter { it.isNotBlank() }
+        val durationRaw = rou.duration
+        val detailSpans = rou.labels
         val durationSeconds = VideoSiteSupport.parseDurationSeconds(durationRaw)
             ?: evInfo?.durationSeconds
             ?: detailSpans.firstOrNull { RouvideoModels.chineseDurationCheck.containsMatchIn(it) || RouvideoModels.clockDurationCheck.containsMatchIn(it) }
@@ -124,9 +167,7 @@ internal object RouvideoParser {
             ?: metadata?.views ?: jsonLd?.views
         val dateLabel = evInfo?.dateLabel
             ?: VideoSiteSupport.extractDateLabel(
-                (native?.rou?.date ?: doc.selectFirst("meta[property=video:release_date], meta[property=article:published_time]")
-                    ?.attr("content")?.takeIf { it.isNotBlank() }
-                    ?: doc.selectFirst("time[datetime]")?.attr("datetime"))?.takeIf { it.isNotBlank() }
+                rou.date.takeIf { it.isNotBlank() }
                     ?: detailSpans.firstOrNull {
                         !RouvideoModels.chineseDurationCheck.containsMatchIn(it) &&
                             !RouvideoModels.clockDurationCheck.containsMatchIn(it) &&
@@ -134,13 +175,8 @@ internal object RouvideoParser {
                     },
             )
             ?: metadata?.dateLabel ?: jsonLd?.uploadDate
-        val description = (native?.description ?: HtmlUrlCleaner.cleanText(
-            doc.selectFirst("meta[property=og:description]")?.attr("content").orEmpty(),
-        )).ifBlank { jsonLd?.description.orEmpty() }
-
-        fun anchors(selector: String) = doc.select(selector).map { it.attr("href") to HtmlUrlCleaner.cleanText(it.text()) }
-        val categoryLinks = native?.rou?.categories ?: anchors("a[href*=series?tag=], a[href*=/v?tag=]")
-        val categories = categoryLinks.mapNotNull { (href, label) ->
+        val description = fields.description.ifBlank { jsonLd?.description.orEmpty() }
+        val categories = rou.categories.mapNotNull { (href, label) ->
             val encoded = href.substringAfter("tag=", "").substringBefore('&').substringBefore('#')
             if (encoded.isBlank()) return@mapNotNull null
             val tag = HtmlUrlCleaner.decodeUrlComponent(encoded).trim()
@@ -153,8 +189,7 @@ internal object RouvideoParser {
             )
         }.distinctBy { it.slug }
 
-        val seriesLinks = native?.rou?.series ?: anchors("a[href^='/s/'], a[href*='rou.video/s/']")
-        val seriesTags = seriesLinks.mapNotNull { (href, label) ->
+        val seriesTags = rou.series.mapNotNull { (href, label) ->
             val sid = RouvideoRoutes.extractSeriesId(href, baseUrl) ?: return@mapNotNull null
             TagRef(
                 slug = sid,
@@ -164,7 +199,7 @@ internal object RouvideoParser {
             )
         }.distinctBy { it.slug }
 
-        val related = (native?.related ?: parseCards(doc, baseUrl)).filter { it.id != id }
+        val related = fields.related.filter { it.id != id }
         val item = MediaItem(
             siteId = SiteId.ROUVIDEO,
             id = id,

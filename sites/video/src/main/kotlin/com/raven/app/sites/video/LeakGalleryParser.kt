@@ -52,30 +52,63 @@ internal object LeakGalleryParser {
     }
 
     fun feed(page: VideoHtmlPage): List<PublicCard> =
-        nativeFeed(page)?.takeIf { it.isNotEmpty() } ?: feed(page.document)
+        nativeFeed(page) ?: throw parseError("未找到视频列表")
 
     internal fun nativeFeed(page: VideoHtmlPage): List<PublicCard>? =
-        RustParsers.request(192, { text(page.html); text("") }) { readCards(page.location) }
+        RustParsers.request(192, { text(page.html); text("") }) {
+            val base = readBase(page.location)
+            when (val status = status()) {
+                1 -> {
+                    if (!isSearchOrTag(page.location)) throw parseError("未找到视频列表")
+                    emptyList<PublicCard>()
+                }
+                else -> readCards(base).also {
+                    if (status == 6 && it.isEmpty()) throw parseError("列表卡片与视频数据不匹配")
+                }
+            }
+        }
+
+    private fun isSearchOrTag(location: String): Boolean {
+        val path = siteUri(location)?.path.orEmpty()
+        return path.startsWith("/search/") || path.startsWith("/tag/")
+    }
+
+    private fun RustParsers.Frame.readBase(location: String): String =
+        VideoSiteSupport.resolveAbsolute(location, text()).ifBlank { location }
+
+    private fun RustParsers.Frame.status(): Int = when (val status = int()) {
+        0, 1, 6 -> status
+        2 -> throw parseError("页面缺少媒体数据")
+        3 -> throw parseError("媒体数据格式异常")
+        4 -> throw parseError("详情缺少匹配的视频数据")
+        5 -> throw parseError("列表缺少可识别的媒体数据")
+        else -> throw parseError("媒体数据格式异常")
+    }
+
+    fun detail(page: VideoHtmlPage, link: ResolvedLink.Video): VideoDetail =
+        nativeDetail(page, link) ?: throw parseError("媒体数据格式异常")
 
     internal fun nativeDetail(page: VideoHtmlPage, link: ResolvedLink.Video): VideoDetail? {
         if (videoLink(page.location)?.id != link.id) throw parseError("详情跳转到了其他作品")
         return RustParsers.request(193, { text(page.html); text(link.id) }) {
+            val base = readBase(page.location)
             val canonical = if (flag()) {
-                videoLink(VideoSiteSupport.resolveAbsolute(page.location, text()))?.takeIf { it.id == link.id }
+                videoLink(VideoSiteSupport.resolveAbsolute(base, text()))?.takeIf { it.id == link.id }
                     ?: throw parseError("详情地址与所选视频不匹配")
             } else link
+            require(status() == 0)
             val sources = List(count(4)) { text() }
             val fallbackTitle = text()
-            val cover = cdnUrl(text(), page.location)
+            val cover = cdnUrl(text(), base)
             val description = text()
             val record = readRecord()
             require(record.id == link.id)
-            val url = streamUrl(page.location, sources, record.path) ?: throw parseError("详情未提供有效的 MP4 地址")
+            val url = streamUrl(base, sources, record.path) ?: throw parseError("详情未提供有效的 MP4 地址")
             val title = record.caption.ifBlank { fallbackTitle }.ifBlank { "视频 ${link.id}" }
             val work = record.media(canonical, title, cover)
             VideoDetail(
                 item = work, description = description, streams = listOf(mp4(url, "原画")), tags = work.tags,
-                related = readCards(page.location).map { it.item }.filterNot { it.id == link.id },
+                related = readCards(base).map { it.item }.filterNot { it.id == link.id },
             )
         }
     }
@@ -101,13 +134,13 @@ internal object LeakGalleryParser {
     )
 
     private fun RustParsers.Frame.readCards(location: String): List<PublicCard> {
-        val byId = buildMap {
+        val byId = buildMap<String, Record> {
             repeat(count(48)) {
                 val record = readRecord()
                 put(record.id, record)
             }
         }
-        return buildList {
+        return buildList<PublicCard> {
             while (hasRemaining()) {
                 val href = text()
                 val heading = text()
@@ -123,13 +156,11 @@ internal object LeakGalleryParser {
 
     fun feed(document: Document): List<PublicCard> {
         if (document.selectFirst("app-medias-album") == null) {
-            val path = siteUri(document.location())?.path.orEmpty()
-            val searchOrTag = path.startsWith("/search/") || path.startsWith("/tag/")
             val angularShell = document.getElementById("ng-state") != null ||
                 document.selectFirst("app-search, app-tag, app-models-album") != null
             val docText = document.text()
             val explicitEmpty = emptyMarkers.any { docText.contains(it, ignoreCase = true) }
-            if (searchOrTag && (angularShell || explicitEmpty)) return emptyList()
+            if (isSearchOrTag(document.location()) && (angularShell || explicitEmpty)) return emptyList()
             throw parseError("未找到视频列表")
         }
         val transfer = state(document)
@@ -220,7 +251,7 @@ internal object LeakGalleryParser {
                 text(record.text("title"))
             }
         }) {
-            buildList {
+            buildList<PublicCard> {
                 while (hasRemaining()) add(result(int().also { require(it in rows.indices) }, text()))
             }
         }) { "Rust op 180 unavailable" }

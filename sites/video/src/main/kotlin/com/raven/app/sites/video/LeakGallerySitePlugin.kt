@@ -79,7 +79,7 @@ class LeakGallerySitePlugin(private val http: HttpClientAdapter) :
             if (!denied.isChallenge) throw denied
             return publicDetail(link, denied)
         }
-        return LeakGalleryParser.nativeDetail(page, link) ?: LeakGalleryParser.detail(page.document, link)
+        return LeakGalleryParser.detail(page, link)
     }
 
     private suspend fun publicDetail(link: ResolvedLink.Video, denied: SiteException.Forbidden): VideoDetail {

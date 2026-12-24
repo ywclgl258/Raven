@@ -164,10 +164,43 @@ fn hanime(root: ElementRef<'_>, watch: bool, out: &mut Vec<u8>) -> Option<()> {
 pub(super) fn snippet(mut reader: Reader<'_>) -> Option<Vec<u8>> {
     let mode = reader.int()?;
     let html = reader.text()?;
-    let doc = dom::document(html)?;
+    let mut doc = dom::document(html)?;
     let root = doc.root_element();
     let mut out = Vec::new();
     match mode {
+        // Op 137 reads raw links against rou.video and requires well-formed optional
+        // scripts. Return only a changed document so the shared detail decoder can
+        // still consume its usual frame, including TanStack and related cards.
+        9 => {
+            let remove: Vec<_> = root
+                .select(css!(
+                    r#"base[href],script:not([src]),script[type="application/ld+json" i]"#
+                ))
+                .filter(|node| {
+                    if node.value().name() == "base" {
+                        return true;
+                    }
+                    let data = node.text().collect::<String>();
+                    if node
+                        .attr("type")
+                        .is_some_and(|t| t.eq_ignore_ascii_case("application/ld+json"))
+                    {
+                        return super::metadata::parse(data.trim().as_bytes()).is_none();
+                    }
+                    data.contains("_TSR.router")
+                        && (super::catalog::rou_metadata(&mut Vec::new(), &data).is_none()
+                            || (super::catalog::rou_list_start(&data).is_some()
+                                && super::catalog::rou_catalog(&data, |_| Some(())).is_none()))
+                })
+                .map(|node| node.id())
+                .collect();
+            if !remove.is_empty() {
+                for id in remove {
+                    doc.tree.get_mut(id)?.detach();
+                }
+                put_text(&mut out, &doc.html());
+            }
+        }
         0 => {
             if let Some(script) = root
                 .select(css!(r#"script[type="application/json" i]:not([src])"#))
@@ -335,6 +368,39 @@ mod tests {
             (r.text(), r.text(), r.text()),
             (Some(""), Some(""), Some("Fallback"))
         );
+    }
+
+    #[test]
+    fn rou_detail_keeps_metadata_categories_series_and_related_after_cleanup() {
+        let html = r#"<base href="https://other.invalid/"><script type="application/ld+json">{</script>
+            <meta property="og:image" content="/poster.jpg"><meta property="og:description" content="Summary">
+            <h1>Title &amp; More</h1><span>2:03</span><a href="/v?tag=one">One</a>
+            <a href="/s/abcdefghijklmnop">Story</a>
+            <script>_TSR.router={video:$R[1]={id:"1234567890abcdef",name:"Selected"},
+            relatedVideos:$R[2]=[$R[3]={id:"abcdefghijklmnop",nameZh:"Next"}]}</script>"#;
+        let cleaned = field(9, html);
+        assert!(frame(9, &cleaned).is_empty());
+        let bytes = run(137, cleaned.as_bytes()).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(2));
+        assert_eq!((r.text(), r.text()), (Some("id"), Some("1234567890abcdef")));
+        assert_eq!((r.text(), r.text()), (Some("name"), Some("Selected")));
+        assert_eq!(r.int(), Some(0));
+        assert_eq!(r.text(), Some("Title & More"));
+        assert_eq!((r.text(), r.text()), (Some(""), Some("Summary")));
+        assert_eq!(r.strings(), Some(vec!["/poster.jpg"]));
+        assert_eq!(r.strings(), Some(vec![]));
+        assert_eq!((r.text(), r.text()), (Some(""), Some("")));
+        assert_eq!(r.strings(), Some(vec!["2:03"]));
+        assert_eq!(
+            (r.int(), r.text(), r.text()),
+            (Some(1), Some("/v?tag=one"), Some("One"))
+        );
+        assert_eq!(
+            (r.int(), r.text(), r.text()),
+            (Some(1), Some("/s/abcdefghijklmnop"), Some("Story"))
+        );
+        assert_eq!(r.text(), Some("Next"));
     }
 
     #[test]

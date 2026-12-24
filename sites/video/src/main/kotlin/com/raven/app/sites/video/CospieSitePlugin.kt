@@ -72,14 +72,10 @@ class CospieSitePlugin(
     }
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
-        val page = fetchPage(feedUrl(request))
-        val listing = CospieParser.nativeListing(page)
-        val document = page.document
-        val items = listing?.first ?: CospieParser.publicListing(document)
-        if (items.isEmpty() && !CospieParser.isEmptyListing(document)) {
+        val (items, next, recognized) = fetchPage(feedUrl(request), CospieParser::listing)
+        if (items.isEmpty() && !recognized) {
             throw SiteException.ParseError("Cospie 未返回可识别的视频列表", id)
         }
-        val next = if (listing == null) CospieParser.nextPage(document) else listing.second
         return FeedPage(items, nextPage = next, hasMore = next != null, title = request.query?.trim()?.takeIf { it.isNotEmpty() } ?: HOME.title)
     }
 
@@ -90,8 +86,7 @@ class CospieSitePlugin(
 
     override suspend fun loadVideoDetail(url: String): VideoDetail {
         val link = CospieParser.videoLink(url) ?: throw SiteException.ParseError("无法识别 Cospie 视频地址", id)
-        val page = fetchPage(link.canonicalUrl)
-        return CospieParser.nativeDetail(page, link) ?: CospieParser.detail(page.document, link)
+        return fetchPage(link.canonicalUrl) { CospieParser.detail(it, link) }
     }
 
     override fun canHandle(url: String): Boolean = resolve(url) != null
@@ -118,18 +113,24 @@ class CospieSitePlugin(
         return appendPageQuery(origin, request.page)
     }
 
-    private suspend fun fetchPage(url: String): VideoHtmlPage {
-        val page = requestPage(url)
-        if (!CospieParser.isAgeGate(page.document)) return page
-        if (!automaticConfirmationAllowed() || !CospieParser.isCurrentAgeConfirmation(page.document)) throw ageRequired()
+    private suspend fun <T : Any> fetchPage(
+        url: String,
+        parse: (VideoHtmlPage) -> CospieParser.Page<T>?,
+    ): T {
+        suspend fun request(): CospieParser.Page<T> = parse(requestPage(url))
+            ?: throw SiteException.ParseError("Cospie 页面解析失败", id)
+
+        val page = request()
+        page.content?.let { return it }
+        if (!automaticConfirmationAllowed() || !page.currentTerms) throw ageRequired()
 
         return ageConfirmationLock.withLock {
-            // Another request may already have restored the site session while this request waited.
-            val current = requestPage(url)
-            if (!CospieParser.isAgeGate(current.document)) return@withLock current
-            if (!automaticConfirmationAllowed() || !CospieParser.isCurrentAgeConfirmation(current.document)) throw ageRequired()
+            // Another request may already have restored the session while we waited.
+            val current = request()
+            current.content?.let { return@withLock it }
+            if (!automaticConfirmationAllowed() || !current.currentTerms) throw ageRequired()
             submitAgeConfirmation()
-            requestPage(url).also { if (CospieParser.isAgeGate(it.document)) throw ageRequired() }
+            request().content ?: throw ageRequired()
         }
     }
 
@@ -148,12 +149,14 @@ class CospieSitePlugin(
             VideoSiteSupport.ensureSuccess(response, id, recognizesPage = CospieParser::recognizesPage),
             response.finalUrl,
         )
-        if (CospieParser.isAgeGate(page.document)) throw ageRequired()
-        if (CospieParser.cards(page.document).isEmpty()) throw SiteException.ParseError("Cospie 未确认目录访问权限", id)
+        val listing = CospieParser.listing(page)
+            ?: throw SiteException.ParseError("Cospie 未确认目录访问权限", id)
+        val catalog = listing.content ?: throw ageRequired()
+        if (catalog.items.isEmpty()) throw SiteException.ParseError("Cospie 未确认目录访问权限", id)
     }
 
     private suspend fun hasConfirmedSession(): Boolean = sessions.getCookies(id).isNotEmpty() &&
-        CospieParser.cards(requestPage(HOME_URL).document).isNotEmpty()
+        !CospieParser.listing(requestPage(HOME_URL))?.content?.items.isNullOrEmpty()
 
     private fun automaticConfirmationAllowed(): Boolean =
         (sessions.getSecret(id, AUTOMATIC_CONFIRMATION_EXPIRY_KEY)?.toLongOrNull() ?: 0L) > System.currentTimeMillis()
