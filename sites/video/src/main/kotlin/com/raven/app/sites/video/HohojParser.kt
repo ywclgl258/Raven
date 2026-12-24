@@ -138,13 +138,6 @@ internal object HohojParser {
 
     fun videoId(uri: URI?): String? = idAtPath(uri, "/video")
 
-    fun embedId(doc: Document): String? {
-        val frame = "iframe.player[src]:not([srcdoc])"
-        val src = doc.select("div.player-col > $frame, div.player-col > .hh-player > $frame")
-            .singleOrNull()?.attr("src")
-        return playbackId(VideoSiteSupport.resolveAbsolute(BASE_URL, src), "/embed")
-    }
-
     fun playbackId(url: String, path: String): String? =
         idAtPath(webUri(url)?.takeIf { it.host.equals(HOST, ignoreCase = true) }, path)
 
@@ -155,7 +148,7 @@ internal object HohojParser {
 
     fun nativeStream(page: VideoHtmlPage): VideoStream? = RustParsers.parseText(198, page.html) {
         val declared = videoSources()
-        val scripts = buildList { while (hasRemaining()) add(text()) }
+        val scripts = buildList<String> { while (hasRemaining()) add(text()) }
         declared.firstNotNullOfOrNull { toHls(it.url, it.declaredType) }
             ?: scripts.firstNotNullOfOrNull { toHls(JsExtractor.unescapeJsString(it), null) }
     }

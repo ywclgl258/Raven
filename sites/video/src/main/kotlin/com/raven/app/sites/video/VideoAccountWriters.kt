@@ -36,7 +36,7 @@ internal fun r34vWriter(http: HttpClientAdapter, store: SiteSessionStore) = Acco
     val path = item.url.removePrefix(R34vSitePlugin.BASE_URL)
     val html = get(path, cookieRequestHeaders(cookies)).bodyText()
     if (!html.hasR34vLogout()) invalid()
-    val state = RustParsers.request(429, { int(6); text(html) }) { text() to flag() }
+    val state = parseR34vFavouriteState(html)
     if (state == null || state.first != item.id) invalid()
     val saved = state.second
     // The site's AJAX client mirrors this nonce in a cookie and in the POST field.
@@ -49,6 +49,9 @@ internal fun r34vWriter(http: HttpClientAdapter, store: SiteSessionStore) = Acco
     val change = AccountMutation(path, headers = headers, form = form) { it.accountObject()?.safeString("status") == "success" }
     AccountSnapshot("$username:${item.id}", listOf(accountFlag("saved", saved, "收藏", "取消收藏", change)))
 }
+
+private fun parseR34vFavouriteState(html: String): Pair<String, Boolean>? =
+    RustParsers.request(429, { int(6); text(html) }) { text() to flag() }
 
 internal fun hanimeWriter(http: HttpClientAdapter, store: SiteSessionStore) = AccountWriter(
     SiteId.HANIME1, store, http, HanimeSitePlugin.BASE_URL, cookies = true, supports = { item ->

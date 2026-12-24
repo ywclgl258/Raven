@@ -36,7 +36,6 @@ import java.io.IOException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.net.URI
-import org.jsoup.Jsoup
 
 class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
     override val descriptor: SiteDescriptor = DESCRIPTOR
@@ -100,7 +99,8 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
                 val (_, html) = VideoSiteSupport.fetchHtml(
                     http, id, "$BASE_URL/", recognizesPage = HohojParser::recognizesPage,
                 )
-                HohojParser.nativeCategories(html) ?: HohojParser.parseCategories(Jsoup.parse(html, BASE_URL))
+                HohojParser.nativeCategories(html)
+                    ?: throw SiteException.ParseError("HohoJ 分类页无法解析", siteId = id)
             }
             return entries.filterDirectory(query, includeId = false)
         }
@@ -114,17 +114,15 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
                 ?: throw SiteException.ParseError("无法识别 HohoJ 作品地址", siteId = id)
             val detail = loadPlaybackPage("/video", videoId, allowCache = true)
             val fields = HohojParser.nativeFields(detail)
-            val embedded = if (fields != null) {
-                HohojParser.playbackId(VideoSiteSupport.resolveAbsolute(BASE_URL, fields.iframe), "/embed")
-            } else HohojParser.embedId(detail.document)
-            if (embedded != videoId) {
+                ?: throw SiteException.ParseError("HohoJ 详情页无法解析", siteId = id)
+            val iframe = VideoSiteSupport.resolveAbsolute(BASE_URL, fields.iframe)
+            if (HohojParser.playbackId(iframe, "/embed") != videoId) {
                 throw SiteException.ParseError("HohoJ 播放器地址无效", siteId = id)
             }
             val embed = loadPlaybackPage("/embed", videoId, allowCache = false)
-            val stream = HohojParser.nativeStream(embed) ?: HohojParser.parseStream(embed.document)
+            val stream = HohojParser.nativeStream(embed)
                 ?: throw SiteException.ParseError("HohoJ 播放器未返回有效的 HLS 地址", siteId = id)
-            return fields?.let { HohojParser.nativeDetail(it, videoId, stream) }
-                ?: HohojParser.parseDetail(detail.document, videoId, stream)
+            return HohojParser.nativeDetail(fields, videoId, stream)
         }
     }
 

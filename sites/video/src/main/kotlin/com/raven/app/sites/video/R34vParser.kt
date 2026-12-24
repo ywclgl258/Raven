@@ -118,6 +118,20 @@ internal object R34vParser {
         baseUrl: String = R34vSitePlugin.BASE_URL,
         fromCache: Boolean = false,
     ): FeedPage {
+        val page = parseNativeFeed(html, baseUrl)
+        val current = page.page ?: request.page.coerceAtLeast(1)
+        val total = if (request.isR34vRecommendation) 1 else maxOf(current, page.lastPage ?: current)
+        return FeedPage(
+            items = page.items,
+            nextPage = (current + 1).takeIf { current < total },
+            hasMore = current < total,
+            totalPages = total,
+            title = page.heading,
+            fromCache = fromCache,
+        )
+    }
+
+    private fun parseNativeFeed(html: String, baseUrl: String): VideoListingPage {
         // The shared listing decoder discards header-only frames.
         val page = RustParsers.parseText(152, html) {
             val current = int().takeIf { it >= 0 }
@@ -134,16 +148,7 @@ internal object R34vParser {
             "列表页结构无法识别，可能触发站点限流或站点已改版，建议切换代理路线/节点后重试",
             siteId = SiteId.R34V,
         )
-        val current = page.page ?: request.page.coerceAtLeast(1)
-        val total = if (request.isR34vRecommendation) 1 else maxOf(current, page.lastPage ?: current)
-        return FeedPage(
-            items = page.items,
-            nextPage = (current + 1).takeIf { current < total },
-            hasMore = current < total,
-            totalPages = total,
-            title = page.heading,
-            fromCache = fromCache,
-        )
+        return page
     }
 
     fun extractFlashvars(scripts: List<String>): Map<String, String> {

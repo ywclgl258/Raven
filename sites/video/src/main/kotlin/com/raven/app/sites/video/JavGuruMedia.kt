@@ -158,9 +158,7 @@ private fun packedSource(html: String, field: Regex): String? =
 
 // VO stores a JSON array of encoded player settings alongside unrelated advertising scripts.
 private fun voeSource(code: String, html: String): String? {
-    val script = RustParsers.request(429, { int(0); text(html) }) {
-        if (hasRemaining()) text() else ""
-    }
+    val script = voeSettingsScript(html)
     if (script.isNullOrEmpty()) return null
     val settings = Json.parseToJsonElement(script) as? JsonArray ?: return null
     val encoded = settings.firstOrNull().safePrimitiveContent() ?: return null
@@ -178,3 +176,6 @@ private fun voeSource(code: String, html: String): String? {
     val data = Json.parseToJsonElement(Base64.decode(payload).decodeToString()) as? JsonObject
     return data?.takeIf { it.safeString("file_code") == code }?.safeString("source")
 }
+
+private fun voeSettingsScript(html: String): String? =
+    RustParsers.request(429, { int(0); text(html) }) { if (hasRemaining()) text() else "" }

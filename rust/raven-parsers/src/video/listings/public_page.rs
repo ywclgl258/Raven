@@ -76,10 +76,10 @@ pub(super) fn menu(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
 
 fn embed(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
     let mut players = root.select(css!("video#my-video"));
-    let player = players.next()?;
-    if players.next().is_some() {
-        return None;
-    }
+    let (Some(player), None) = (players.next(), players.next()) else {
+        put_int(out, 0);
+        return Some(());
+    };
     sources(player, out)?;
     for script in root.select(css!("script:not([src])")) {
         let code = script.text().collect::<String>();
@@ -375,10 +375,94 @@ mod tests {
     }
 
     #[test]
-    fn sources_are_scoped_to_one_primary_video() {
+    fn hohoj_categories_keep_relative_links_in_order_and_allow_empty_lists() {
+        let empty = parse(134, "<a href='/video?id=1'>Video</a>").unwrap();
+        assert_eq!(empty, 0_i32.to_be_bytes());
+        let html = r#"<a href="/main_ctg?id=1&amp;name=A+B">A</a>
+            <a href="./main_ctg?id=2&amp;name=C%2FD">C</a>
+            <a href="https://hohoj.tv/main_ctg?id=3&amp;name=E">E</a>"#;
+        let frame = parse(134, html).unwrap();
+        let mut r = Reader(&frame);
+        assert_eq!(r.int(), Some(3));
+        assert_eq!(r.text(), Some("/main_ctg?id=1&name=A+B"));
+        assert_eq!(r.text(), Some("./main_ctg?id=2&name=C%2FD"));
+        assert_eq!(r.text(), Some("https://hohoj.tv/main_ctg?id=3&name=E"));
+        assert!(r.finish().is_some());
+        assert!(parse(134, "<base href='https://example.org/'>").is_none());
+    }
+
+    #[test]
+    fn hohoj_detail_requires_one_primary_iframe_and_keeps_title_fallbacks() {
+        let direct = "<iframe class=player src='/embed?id=1'></iframe>";
+        let wrapped = format!("<div class=hh-player>{direct}</div>");
+        let multiple = format!("{direct}{wrapped}");
+        let srcdoc = "<iframe class=player src='/embed?id=2' srcdoc=''></iframe>";
+        for (children, expected) in [
+            ("", ""),
+            (srcdoc, ""),
+            (direct, "/embed?id=1"),
+            (wrapped.as_str(), "/embed?id=1"),
+            (multiple.as_str(), ""),
+        ] {
+            let html = format!("<title>Page</title><div class=player-col>{children}</div>");
+            let frame = detail(197, &html).unwrap();
+            let mut r = Reader(&frame);
+            assert_eq!(r.text(), Some(expected));
+            assert_eq!(r.int(), Some(0));
+            assert_eq!(r.text(), Some(""));
+            assert_eq!(r.text(), Some("Page"));
+        }
+    }
+
+    #[test]
+    fn hohoj_detail_keeps_schema_open_graph_heading_tags_and_related_cards() {
+        let html = r#"<title>Page</title>
+            <script type="application/ld+json">{"@type":"VideoObject","name":"Schema"}</script>
+            <meta property="og:title" content="A &amp; B">
+            <meta property="og:image" content="/cover.jpg">
+            <meta property="og:description" content="Summary">
+            <meta property="video:tag" content="Tag"><meta property="video:tag" content="Tag">
+            <h1 class="hh-watch__title">Heading</h1>
+            <div class="video-item"><a href="/video?id=2">
+                <span class="video-item-title">Related</span></a></div>"#;
+        let frame = detail(197, html).unwrap();
+        let mut r = Reader(&frame);
+        assert_eq!(r.text(), Some(""));
+        assert_eq!(r.int(), Some(1));
+        for field in ["", "", "Schema", "", "", ""] {
+            assert_eq!(r.text(), Some(field));
+        }
+        assert_eq!(r.int(), Some(0));
+        assert_eq!(r.long(), Some(-1));
+        for field in ["A & B", "Heading", "Summary"] {
+            assert_eq!(r.text(), Some(field));
+        }
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.text(), Some("/cover.jpg"));
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.text(), Some("Tag"));
+        assert_eq!(r.text(), Some("Related"));
+    }
+
+    #[test]
+    fn hohoj_embed_ignores_scripts_without_a_unique_primary_video() {
+        let script = r#"<script>var video=document.getElementById('my-video');
+            var videoSrc='one.m3u8'; hls.loadSource(videoSrc); hls.attachMedia(video);</script>"#;
+        let player = "<video id=my-video src='direct.m3u8'></video>";
+        for html in [
+            format!("<video src='other.m3u8'></video>{script}"),
+            format!("{player}{player}{script}"),
+        ] {
+            assert_eq!(parse(198, &html).unwrap(), 0_i32.to_be_bytes());
+        }
+    }
+
+    #[test]
+    fn hohoj_sources_are_scoped_to_one_primary_video() {
         let rows = parse(198, r#"<video id="my-video" src="direct"><source type="video/mp4" src="alt"></video>
         <video src="other"></video>
         <script>var videoSrc='unrelated';</script>
+        <script src="/ad.js">var video=document.getElementById('my-video'); var videoSrc='ad';hls.attachMedia(video);hls.loadSource(videoSrc);</script>
         <script>var video=document.getElementById('my-video'); const videoSrc="one\/two";hls.attachMedia(video);hls.loadSource(videoSrc);</script>"#).unwrap();
         let mut r = Reader(&rows);
         assert_eq!(r.int(), Some(2));
@@ -386,17 +470,10 @@ mod tests {
             assert_eq!(r.text(), Some(v));
         }
         assert!(r.finish().is_some());
-        assert!(parse(
-            198,
-            "<video id=my-video></video><video id=my-video></video>"
-        )
-        .is_none());
     }
 
     #[test]
     fn incomplete_menu_player_does_not_become_a_metadata_page() {
         assert!(detail(199, "<h1>Test</h1><div id=primary-player></div>").is_none());
-        let bytes=detail(197,"<div class=player-col><iframe class=player src='one'></iframe><iframe class=player src='two'></iframe></div>").unwrap();
-        assert_eq!(Reader(&bytes).text(), Some(""));
     }
 }
