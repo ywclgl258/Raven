@@ -39,7 +39,8 @@ fn cards(doc: &Html, out: &mut Vec<u8>, related: bool) -> Option<()> {
             .filter_map(ElementRef::wrap)
             .any(|parent| container.matches(&parent))
         {
-            return None;
+            // Avoid repeating the same subtree for nested card wrappers.
+            continue;
         }
         let Some(layer) = first(card, &overlay) else {
             continue;
@@ -122,12 +123,8 @@ pub(super) fn listing(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let doc = document(html)?;
     let search = !markers.is_empty();
     if search && empty_notice(&doc, &markers)? {
-        // A mixed result with recommendations must still decline the card frame.
-        return doc
-            .select(&Selector::parse(".list-col").ok()?)
-            .next()
-            .is_none()
-            .then(|| vec![0; 4]);
+        // Recommendations below a search notice are not search results.
+        return Some(vec![0; 4]);
     }
     let pagination = Selector::parse(".pagination a[href], .pagination option[value]").ok()?;
     let pages: Vec<_> = doc.select(&pagination).collect();
@@ -208,14 +205,14 @@ pub(super) fn album_page(mut r: Reader<'_>) -> Option<Vec<u8>> {
     if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let doc = document(r.text()?)?;
+    let html = r.text()?;
     r.finish()?;
+    // Keep the DOM expansion guard. A rejected document has no usable title
+    // and must take the same mirror retry path as an unrecognisable album.
+    let doc = document(html).unwrap_or_else(|| Html::parse_document(""));
     let root = doc.root_element();
     let value = |css: &str| field(root, &Selector::parse(css).ok()?);
     let title = catalog::clean(&value("#book-name")?);
-    if title.is_empty() {
-        return None;
-    }
     let description = doc
         .select(&Selector::parse(r#"meta[name="description" i]"#).ok()?)
         .next()
@@ -377,6 +374,28 @@ fn search_distinguishes_empty_pages_from_titles_scripts_and_catalogue_failures()
 }
 
 #[test]
+fn large_catalogue_card_is_suppressed_only_for_a_search_notice() {
+    let html = format!(
+        "<!--{}--><p>暂无</p><div class=list-col><a class=thumb-overlay href='/album/3'></a><b class=video-title>Book</b></div>",
+        " ".repeat(3 << 20)
+    );
+    let mut catalogue = Vec::new();
+    put_int(&mut catalogue, 0);
+    put_text(&mut catalogue, &html);
+    let bytes = listing(Reader(&catalogue)).unwrap();
+    let mut r = Reader(&bytes);
+    assert_eq!(r.int(), Some(0));
+    assert_eq!(r.text(), Some("/album/3"));
+    assert_eq!(r.text(), Some("Book"));
+
+    let mut search = Vec::new();
+    put_int(&mut search, 1);
+    put_text(&mut search, "暂无");
+    put_text(&mut search, &html);
+    assert_eq!(listing(Reader(&search)), Some(vec![0; 4]));
+}
+
+#[test]
 fn list_contains_raw_links_deduplicated_tags_and_ordered_media_candidates() {
     fn parse(html: &str) -> Option<Vec<u8>> {
         let mut req = Vec::new();
@@ -405,7 +424,7 @@ fn list_contains_raw_links_deduplicated_tags_and_ordered_media_candidates() {
     }
     assert_eq!(r.strings(), Some(vec!["tag"]));
     assert!(r.finish().is_some());
-    assert!(parse(&format!("<p>没有找到</p>{body}")).is_none());
+    assert_eq!(parse(&format!("<p>没有找到</p>{body}")), Some(vec![0; 4]));
 }
 
 #[test]
@@ -466,6 +485,35 @@ fn album_document_reads_all_sections_and_keeps_original_comment_positions() {
     }
     assert_eq!(r.int(), Some(0));
     assert!(r.finish().is_some());
-    assert!(read("<h1>verify</h1>").is_none());
-    assert!(read("<h1 id='book-name'>  </h1>").is_none());
+}
+
+#[test]
+fn album_preserves_missing_titles_and_untrusted_reading_links() {
+    for (html, title, links) in [
+        ("<h1>verify</h1>", "", vec![]),
+        ("<h1 id=book-name>  </h1>", "", vec![]),
+        ("<h1 id=book-name>Book</h1>", "Book", vec![]),
+        (
+            "<h1 id=book-name>Book</h1><a class=reading href='https://other.invalid/photo/9'></a>",
+            "Book",
+            vec!["https://other.invalid/photo/9"],
+        ),
+    ] {
+        let mut input = Vec::new();
+        put_text(&mut input, "9");
+        put_text(&mut input, html);
+        let bytes = album_page(Reader(&input)).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(r.text(), Some(title));
+        for _ in 0..4 {
+            assert_eq!(r.text(), Some(""));
+        }
+        assert_eq!(r.int(), Some(0)); // covers
+        assert_eq!(r.int(), Some(0)); // episodes
+        assert_eq!(r.strings(), Some(links));
+        for _ in 0..5 {
+            assert_eq!(r.int(), Some(0)); // menu, tags, authors, characters, comments
+        }
+        r.finish().unwrap();
+    }
 }

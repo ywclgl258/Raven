@@ -32,18 +32,8 @@ internal suspend fun JmcomicSitePlugin.executeFeed(request: FeedRequest): FeedPa
                 )
             }
             else -> {
-                val heading = feedHeading(request)
-                htmlParser.nativeFeed(page, request, heading) ?: run {
-                    // nativeFeed returns null for an empty op 372 frame. Only a
-                    // validated search may publish an empty list.
-                    val base = ComicUrl.requireParse(page.location, SiteId.JMCOMIC)
-                    when {
-                        page.mayExceedNativeLimit -> parseFeed(page.document(), request, heading)
-                        base.encodedPath == JmcomicSitePlugin.SEARCH_PATH && parseFeedLink(base) != null ->
-                            FeedPage(items = emptyList(), title = heading)
-                        else -> throw SiteException.Network("禁漫天堂未返回可识别的漫画列表", siteId = SiteId.JMCOMIC)
-                    }
-                }
+                htmlParser.nativeFeed(page, request, feedHeading(request))
+                    ?: throw SiteException.Network("禁漫天堂未返回可识别的漫画列表", siteId = SiteId.JMCOMIC)
             }
         }
     }
@@ -59,33 +49,8 @@ internal suspend fun JmcomicSitePlugin.loadChapter(
         chapterCache.getOrPutSuspend(cacheKey, forceReload) {
             val canonical = canonicalResourceUrl(JmcomicSitePlugin.ResourceIdentity("photo", chapterId))
             val page = fetchPublicPage(canonical, host)
-            if (page.body.contains("thewayhome", ignoreCase = true)) {
-                val base = ComicUrl.requireParse(page.location, SiteId.JMCOMIC)
-                if (parseIdentity(base) == JmcomicSitePlugin.ResourceIdentity("photo", chapterId)) {
-                    page.checkPaymentNotice(base)
-                }
-            }
-            // Op 395 declines duplicate indices before ComicUrl can canonicalize equivalent sources.
-            htmlParser.nativeChapter(page, chapterId) ?: parseChapter(page.document(), chapterId)
-        }
-    }
-}
-
-// The mirror accepts 4 MiB, while RustParsers.Packet caps all fields together at 2 MiB.
-private const val JM_NATIVE_BODY_BUDGET = (2 shl 20) - 128 // Reserve space for search markers and lengths.
-private val JmPublicPage.mayExceedNativeLimit: Boolean
-    get() = body.length > JM_NATIVE_BODY_BUDGET / 3 && body.encodeToByteArray().size > JM_NATIVE_BODY_BUDGET
-
-private fun JmPublicPage.checkPaymentNotice(base: ComicUrl) {
-    RustParsers.request(395, {
-        int(-1)
-        text(body)
-    }) {
-        while (hasRemaining()) {
-            val target = base.resolve(text())
-            if (target?.host == base.host && target.isDefaultHttpsPort && target.encodedPath == "/payment") {
-                throw SiteException.Unsupported("原站仅返回付费提示，未提供公开阅读页", SiteId.JMCOMIC)
-            }
+            htmlParser.nativeChapter(page, chapterId, strict = true)
+                ?: throw SiteException.ParseError("禁漫天堂未返回可识别的公开图页", siteId = SiteId.JMCOMIC)
         }
     }
 }
@@ -129,10 +94,9 @@ internal fun JmcomicSitePlugin.searchRedirectAlbumId(request: FeedRequest, locat
 internal fun JmcomicSitePlugin.parseFeed(doc: Document, request: FeedRequest, heading: String): FeedPage =
     htmlParser.parseFeed(doc, request, heading)
 
-// Op 396 and the host both return null for different failures. Missing title retries
-// the mirror, while an invalid reading link must stop with ParseError.
 internal fun JmcomicSitePlugin.parseAlbum(page: JmPublicPage, expectedId: String): JmcomicSitePlugin.ParsedAlbum =
-    htmlParser.nativeAlbum(page, expectedId) ?: parseAlbum(page.document(), expectedId)
+    htmlParser.nativeAlbum(page, expectedId, strict = true)
+        ?: throw SiteException.Network("禁漫天堂未返回可识别的漫画详情", siteId = SiteId.JMCOMIC)
 
 internal fun JmcomicSitePlugin.parseAlbum(doc: Document, expectedId: String): JmcomicSitePlugin.ParsedAlbum =
     htmlParser.parseAlbum(doc, expectedId)

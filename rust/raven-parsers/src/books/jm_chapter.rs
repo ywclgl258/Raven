@@ -29,17 +29,22 @@ pub(super) fn parse(input: &[u8]) -> Option<Vec<u8>> {
         }
         return Some(out);
     }
-    let doc = document(std::str::from_utf8(input).ok()?)?;
+    let packet = input.strip_prefix(&(-2i32).to_be_bytes());
+    let html = if let Some(bytes) = packet {
+        let mut r = Reader(bytes);
+        let html = r.text()?;
+        r.finish()?;
+        html
+    } else {
+        std::str::from_utf8(input).ok()?
+    };
+    let doc = document(html)?;
     let title = doc
         .select(&Selector::parse(r#"h1[class~="pull-left" i]"#).ok()?)
-        .next()?;
-    let title = catalog::clean(&inline_text(title)?);
+        .next()
+        .map_or_else(|| Some(String::new()), inline_text)?;
+    let title = catalog::clean(&title);
     let images = Selector::parse(r#"img[id^="album_photo" i]"#).ok()?;
-    let mut rows = doc.select(&images).peekable();
-    if title.is_empty() || rows.peek().is_none() {
-        // The existing parser distinguishes payment notices from layout changes.
-        return None;
-    }
 
     let mut aid = None;
     let mut speed = false;
@@ -68,34 +73,23 @@ pub(super) fn parse(input: &[u8]) -> Option<Vec<u8>> {
     }
     put_int(&mut out, speed.into());
     put_text(&mut out, display_id);
-    let mut pages = Vec::new();
-    for img in rows {
-        let index = img.attr("data-page")?.parse::<i32>().ok()?;
-        if index < 0 {
-            return None;
-        }
+    // Keep document order, including conflicting rows. The host validates each
+    // source and its display parameters before comparing canonical pages.
+    for img in doc.select(&images) {
         let parent = img.parent().and_then(ElementRef::wrap).filter(|el| {
             el.attr("class").is_some_and(|name| {
                 name.split_ascii_whitespace()
                     .any(|s| s.eq_ignore_ascii_case("scramble-page"))
             })
         });
-        pages.push((
-            index,
-            img.attr("data-original")?,
-            parent.map(|p| p.attr("id").unwrap_or_default()),
-        ));
-    }
-    // An exact duplicate is harmless. Distinct rows with the same index
-    // need host URL canonicalisation before deciding if they conflict.
-    pages.sort_by_key(|row| row.0);
-    pages.dedup();
-    for (position, (index, original, container)) in pages.into_iter().enumerate() {
-        if index as usize != position {
-            return None;
+        let index = img.attr("data-page").unwrap_or_default();
+        if packet.is_some() {
+            put_text(&mut out, index);
+        } else {
+            put_int(&mut out, index.parse().unwrap_or(-1));
         }
-        put_int(&mut out, index);
-        put_text(&mut out, original);
+        put_text(&mut out, img.attr("data-original").unwrap_or_default());
+        let container = parent.map(|p| p.attr("id").unwrap_or_default());
         put_int(&mut out, container.is_some().into());
         if let Some(id) = container {
             put_text(&mut out, id);
@@ -125,13 +119,15 @@ mod tests {
         assert_eq!(r.text(), Some("72"));
         assert_eq!(r.int(), Some(1));
         assert_eq!(r.text(), Some("123"));
-        assert_eq!(r.int(), Some(0));
-        assert_eq!(r.text(), Some("/01.jpg"));
-        assert_eq!(r.int(), Some(0));
         assert_eq!(r.int(), Some(1));
         assert_eq!(r.text(), Some("/02.gif?a=1&b=2"));
         assert_eq!(r.int(), Some(1));
         assert_eq!(r.text(), Some("02.gif"));
+        for _ in 0..2 {
+            assert_eq!(r.int(), Some(0));
+            assert_eq!(r.text(), Some("/01.jpg"));
+            assert_eq!(r.int(), Some(0));
+        }
         assert_eq!(r.finish(), Some(()));
     }
 
@@ -153,31 +149,49 @@ mod tests {
         assert!(read("<a href='/payment'></a>").is_empty());
     }
 
+    fn reader(html: &str) -> Vec<u8> {
+        let mut input = (-2i32).to_be_bytes().to_vec();
+        put_text(&mut input, html);
+        parse(&input).unwrap()
+    }
+
     #[test]
-    fn incomplete_chapters_delegate_without_emitting_partial_frames() {
-        let title = "<h1 class='pull-left'>Title</h1>";
-        let row = "<img id='album_photo_0' data-page='0' data-original='a'>";
-        assert!(parse(row.as_bytes()).is_none());
-        for suffix in [
-            "<div class='scramble-page thewayhome'><a href='/payment'>notice</a></div>",
-            "<img id='album_photo_0' data-page='0'>",
-            "<img id='album_photo_0' data-page='-1' data-original='a'>",
-        ] {
-            assert!(parse(format!("{title}{suffix}").as_bytes()).is_none());
+    fn duplicate_and_gapped_indices_keep_all_candidates_for_host_validation() {
+        let mut html = String::from("<h1 class='pull-left'>Title</h1>");
+        let rows = [("0", "a"), ("0", "a"), ("0", "b"), ("2", "c")];
+        for (index, src) in rows {
+            html.push_str(&format!(
+                "<img id=album_photo_0 data-page='{index}' data-original='{src}'>"
+            ));
         }
-        let invalid = format!("{title}{row}<img id='album_photo_1' data-page='bad'>");
-        assert!(parse(invalid.as_bytes()).is_none());
-        for index in [0, 2] {
-            let conflict = format!(
-                "{title}{row}<img id='album_photo_1' data-page='{index}' data-original='b'>"
-            );
-            assert!(parse(conflict.as_bytes()).is_none());
-        }
-        let plain = parse(format!("{title}{row}").as_bytes()).unwrap();
-        let mut r = Reader(&plain);
+        let bytes = reader(&html);
+        let mut r = Reader(&bytes);
         assert_eq!(r.text(), Some("Title"));
         assert_eq!(r.int(), Some(0));
         assert_eq!(r.int(), Some(0));
         assert_eq!(r.text(), Some(""));
+        for (index, src) in rows {
+            assert_eq!(r.text(), Some(index));
+            assert_eq!(r.text(), Some(src));
+            assert_eq!(r.int(), Some(0));
+        }
+        r.finish().unwrap();
+    }
+
+    #[test]
+    fn empty_reader_and_malformed_rows_are_distinguishable() {
+        assert_eq!(reader(""), vec![0; 16]);
+        let bytes = reader("<img id=album_photo_0><img id=album_photo_1 data-page=bad>");
+        let mut r = Reader(&bytes);
+        assert_eq!(r.text(), Some(""));
+        assert_eq!(r.int(), Some(0));
+        assert_eq!(r.int(), Some(0));
+        assert_eq!(r.text(), Some(""));
+        for index in ["", "bad"] {
+            assert_eq!(r.text(), Some(index));
+            assert_eq!(r.text(), Some(""));
+            assert_eq!(r.int(), Some(0));
+        }
+        r.finish().unwrap();
     }
 }

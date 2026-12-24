@@ -26,18 +26,40 @@ internal class JmcomicChapterParser(
         return base
     }
 
-    fun nativeChapter(page: JmPublicPage, chapterId: String): JmcomicSitePlugin.ParsedChapter? {
+    fun nativeChapter(page: JmPublicPage, chapterId: String, strict: Boolean): JmcomicSitePlugin.ParsedChapter? {
         val base = chapterBase(page.location, chapterId)
-        return RustParsers.parseText(395, page.body) {
-            val title = text().also { require(it.isNotBlank()) }
+        return RustParsers.largeRequest(395, {
+            int(-2) // Reader rows with raw data-page values, in document order.
+            text(page.body)
+        }) {
+            val title = text()
             val aid = if (flag()) text() else null
             val speed = flag()
             val displayId = text().toLongOrNull()
-            val images = buildList {
-                while (hasRemaining()) add(ChapterImage(int(), text(), if (flag()) text() else null))
+            val images = buildList<ChapterImage> {
+                while (hasRemaining()) add(ChapterImage(text().toIntOrNull(), text(), if (flag()) text() else null))
             }
-            require(images.isNotEmpty())
+            if (images.isEmpty() && strict) checkPaymentNotice(page, base)
+            if (!strict && (title.isBlank() || images.isEmpty() || images.any { (it.index ?: -1) < 0 })) {
+                return@largeRequest null
+            }
             assemble(base, chapterId, title, aid, speed, displayId, images)
+        }
+    }
+
+    private fun checkPaymentNotice(page: JmPublicPage, base: ComicUrl) {
+        RustParsers.largeRequest(395, {
+            int(-1)
+            text(page.body)
+        }) {
+            while (hasRemaining()) checkNoticeLink(base, text())
+        }
+    }
+
+    private fun checkNoticeLink(base: ComicUrl, href: String) {
+        val target = base.resolve(href)
+        if (target?.host == base.host && target.isDefaultHttpsPort && target.encodedPath == "/payment") {
+            throw SiteException.Unsupported("原站仅返回付费提示，未提供公开阅读页", SiteId.JMCOMIC)
         }
     }
 
@@ -45,15 +67,8 @@ internal class JmcomicChapterParser(
         val base = chapterBase(doc.location(), chapterId)
         val title = HtmlUrlCleaner.cleanText(doc.selectFirst("h1.pull-left")?.text().orEmpty())
         val images = doc.select("img[id^=album_photo]")
-        if (images.isEmpty() && doc.select(".scramble-page.thewayhome a[href]").any { link ->
-                val target = base.resolve(link.attr("href"))
-                target?.host == base.host && target.isDefaultHttpsPort && target.encodedPath == "/payment"
-            }
-        ) {
-            throw SiteException.Unsupported("原站仅返回付费提示，未提供公开阅读页", SiteId.JMCOMIC)
-        }
-        if (title.isBlank() || images.isEmpty()) {
-            throw SiteException.ParseError("禁漫天堂未返回可识别的公开图页", siteId = SiteId.JMCOMIC)
+        if (images.isEmpty()) {
+            doc.select(".scramble-page.thewayhome a[href]").forEach { checkNoticeLink(base, it.attr("href")) }
         }
 
         val vars = HashMap<String, String>()
@@ -78,6 +93,9 @@ internal class JmcomicChapterParser(
         displayId: Long?,
         images: List<ChapterImage>,
     ): JmcomicSitePlugin.ParsedChapter {
+        if (title.isBlank() || images.isEmpty()) {
+            throw SiteException.ParseError("禁漫天堂未返回可识别的公开图页", siteId = SiteId.JMCOMIC)
+        }
         if (aid != null && aid != chapterId) {
             throw SiteException.ParseError("禁漫天堂返回了其他章节脚本参数", siteId = SiteId.JMCOMIC)
         }

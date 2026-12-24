@@ -8,8 +8,6 @@ import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.CancellationException
-import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
 
 internal suspend fun <T> JmcomicSitePlugin.withMirror(
     preferredHost: String? = null,
@@ -88,9 +86,7 @@ internal suspend fun JmcomicSitePlugin.probeMirror(host: String): Boolean {
     }
 }
 
-internal class JmPublicPage(val body: String, val location: String) {
-    fun document(): Document = Jsoup.parse(body, location)
-}
+internal class JmPublicPage(val body: String, val location: String)
 
 internal suspend fun JmcomicSitePlugin.fetchPublicPage(
     canonicalUrl: String,

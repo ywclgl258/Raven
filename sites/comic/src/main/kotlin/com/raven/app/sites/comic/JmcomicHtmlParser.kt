@@ -14,6 +14,9 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import org.jsoup.nodes.Document
 
+/** DOM reference for JVM parity tests only. Network paths consume the raw page. */
+internal fun JmPublicPage.document(): Document = org.jsoup.parser.Parser.parse(body, location)
+
 /**
  * Pure HTML parsers for [JmcomicSitePlugin] (catalogue cards, album details, chapters,
  * scrambled reader pages, related recommendations, and comments).
@@ -43,14 +46,14 @@ internal class JmcomicHtmlParser(
 
     fun nativeFeed(page: JmPublicPage, request: FeedRequest, heading: String): FeedPage? {
         val base = ComicUrl.requireParse(page.location, SiteId.JMCOMIC)
-        return RustParsers.request(372, {
-            strings(if (base.encodedPath.trimEnd('/') == SEARCH_PATH) EMPTY_SEARCH_MARKERS else emptyList())
+        val search = base.encodedPath == SEARCH_PATH
+        return RustParsers.largeRequest(372, {
+            strings(if (search) EMPTY_SEARCH_MARKERS else emptyList())
             text(page.body)
         }) {
-            fun readCount() = int().also { require(it in 0..page.body.length) }
-            val links = buildList<String> { repeat(readCount()) { add(text()) } }
+            val links = List(count(4)) { text() }
             val cards = readCards(base)
-            if (cards.isEmpty()) null else assembleFeed(base, request, heading, cards, false, links.asSequence())
+            assembleFeed(base, request, heading, cards, search && cards.isEmpty(), links.asSequence())
         }
     }
 
@@ -102,12 +105,14 @@ internal class JmcomicHtmlParser(
             }.distinctBy { it.id }
         }
 
-        if (entries.isEmpty() && !isEmptySearch) {
+        val activeFeed = parseFeedLink(base)
+        if (entries.isEmpty() && (!isEmptySearch || activeFeed == null)) {
             throw SiteException.Network("禁漫天堂未返回可识别的漫画列表", siteId = SiteId.JMCOMIC)
         }
 
-        val activeFeed = parseFeedLink(base)
-            ?: throw SiteException.ParseError("无法识别禁漫天堂列表地址：$base", siteId = SiteId.JMCOMIC)
+        if (activeFeed == null) {
+            throw SiteException.ParseError("无法识别禁漫天堂列表地址：$base", siteId = SiteId.JMCOMIC)
+        }
         val nextPage = if (request.page < Int.MAX_VALUE) request.page + 1 else null
         val hasNext = entries.isNotEmpty() && nextPage != null &&
             links.any { href ->
@@ -205,13 +210,8 @@ internal class JmcomicHtmlParser(
     fun parseAlbum(doc: Document, expectedId: String): JmcomicSitePlugin.ParsedAlbum {
         val base = ComicUrl.requireParse(doc.location(), SiteId.JMCOMIC)
         val title = HtmlUrlCleaner.cleanText(doc.selectFirst("#book-name")?.text().orEmpty())
-        if (title.isBlank()) {
-            throw SiteException.Network("禁漫天堂未返回可识别的漫画详情", siteId = SiteId.JMCOMIC)
-        }
         val expectedIdentity = JmcomicSitePlugin.ResourceIdentity("album", expectedId)
-        if (parseIdentity(base) != expectedIdentity) {
-            throw SiteException.ParseError("禁漫天堂返回了其他漫画", siteId = SiteId.JMCOMIC)
-        }
+        validateAlbum(base, expectedIdentity, title)
 
         val episodeRows = doc.select("#episode-block .episode a[href]").mapNotNull { anchor ->
             val chapterId = extractJmChapterId(base, anchor, parseIdentity) ?: return@mapNotNull null
@@ -277,18 +277,27 @@ internal class JmcomicHtmlParser(
         )
     }
 
-    fun nativeAlbum(page: JmPublicPage, expectedId: String): JmcomicSitePlugin.ParsedAlbum? {
+    private fun validateAlbum(base: ComicUrl, identity: JmcomicSitePlugin.ResourceIdentity, title: String) {
+        if (title.isBlank()) {
+            throw SiteException.Network("禁漫天堂未返回可识别的漫画详情", siteId = SiteId.JMCOMIC)
+        }
+        if (parseIdentity(base) != identity) {
+            throw SiteException.ParseError("禁漫天堂返回了其他漫画", siteId = SiteId.JMCOMIC)
+        }
+    }
+
+    fun nativeAlbum(page: JmPublicPage, expectedId: String, strict: Boolean = false): JmcomicSitePlugin.ParsedAlbum? {
         val base = ComicUrl.requireParse(page.location, SiteId.JMCOMIC)
         val identity = JmcomicSitePlugin.ResourceIdentity("album", expectedId)
-        if (parseIdentity(base) != identity) return null
         fun chapter(href: String): String? =
             base.resolve(href)?.let(parseIdentity)?.takeIf { it.kind == "photo" }?.id
 
-        return RustParsers.request(396, {
+        return RustParsers.largeRequest(396, {
             text(expectedId)
             text(page.body)
         }) {
-            val title = text().also { require(it.isNotBlank()) }
+            val title = text()
+            if (strict) validateAlbum(base, identity, title)
             val description = text()
             val likes = parseJmCompactCount(text())
             val views = parseJmCompactCount(text())
@@ -298,7 +307,7 @@ internal class JmcomicHtmlParser(
                 val urls = listOf(text(), text(), text())
                 if (cover.isEmpty()) cover = jmCoverUrl(base, urls, validateMediaUrl)
             }
-            val episodes = buildList {
+            val episodes = buildList<JmcomicSitePlugin.Episode> {
                 val seen = hashSetOf<String>()
                 repeat(count(8)) {
                     val id = chapter(text())
@@ -318,7 +327,11 @@ internal class JmcomicHtmlParser(
             val characters = List(count(4)) { jmTag(descriptor, text(), namespace = "character", mainTag = "0") }
             val comments = List(count(16)) { CommentItem(text(), text(), text(), text()) }
             val related = readCards(base)
-            if (readingId == null) return@request null
+            if (!strict && (title.isBlank() || parseIdentity(base) != identity)) return@largeRequest null
+            if (readingId == null) {
+                if (!strict) return@largeRequest null
+                throw SiteException.ParseError("禁漫天堂未提供公开阅读入口", siteId = SiteId.JMCOMIC)
+            }
             assembleAlbum(
                 identity, title, cover, likes, views, date, readingId, description,
                 AlbumFields(episodes, tags, authors, characters), related, comments,
@@ -397,8 +410,8 @@ internal class JmcomicHtmlParser(
         )
     }
 
-    fun nativeChapter(page: JmPublicPage, chapterId: String): JmcomicSitePlugin.ParsedChapter? =
-        chapterParser.nativeChapter(page, chapterId)
+    fun nativeChapter(page: JmPublicPage, chapterId: String, strict: Boolean = false): JmcomicSitePlugin.ParsedChapter? =
+        chapterParser.nativeChapter(page, chapterId, strict)
 
     fun parseChapter(doc: Document, chapterId: String): JmcomicSitePlugin.ParsedChapter =
         chapterParser.parseChapter(doc, chapterId)
