@@ -16,9 +16,12 @@ import kotlinx.coroutines.flow.first
  * switched to the SQLite-backed store so later reads and writes go through Rust; the
  * connection stays open for the process lifetime.
  *
- * The import reads the private legacy store (never the router, whose gate is still closed). On
- * any failure the connection is closed, the router is released back to the legacy store, and
- * the exception propagates so the caller can log it.
+ * The import reads the private legacy store (never the router, whose gate is still closed) and
+ * therefore instantiates it. Two startup shapes skip the legacy store entirely and activate the
+ * Rust store directly: no legacy DataStore file (fresh install), or a `prefs_import_state`
+ * marker that already matches the file digest (the normal cutover startup after the one-time
+ * import). On any failure the connection is closed, the router is released back to the legacy
+ * store, and the exception propagates so the caller can log it.
  */
 suspend fun activateSqlitePreferenceStore(
     router: SwitchablePreferencesDataStore,
@@ -36,8 +39,14 @@ suspend fun activateSqlitePreferenceStore(
         throw failure
     }
     return try {
-        val outcome = SettingsPreferenceImport(clock = clock)
-            .importIfNeeded(connection, router.legacyStore, preferencesFile)
+        val importer = SettingsPreferenceImport(clock = clock)
+        val outcome = when {
+            // Fresh install (no legacy file) or an already-imported marker: the Rust store is
+            // authoritative and the legacy Android DataStore is never instantiated.
+            !preferencesFile.exists() || importer.isAlreadyImported(connection, preferencesFile) ->
+                PreferenceImportOutcome.UpToDate
+            else -> importer.importIfNeeded(connection, router.legacyStore, preferencesFile)
+        }
         router.activate(SqlitePreferenceDataStore(connection, clock))
         outcome
     } catch (failure: Throwable) {
@@ -49,7 +58,10 @@ suspend fun activateSqlitePreferenceStore(
 
 /** Result of [SettingsPreferenceImport.importIfNeeded]. */
 sealed interface PreferenceImportOutcome {
-    /** The DataStore file digest already matches `prefs_import_state`; nothing was written. */
+    /**
+     * Nothing was written: the DataStore file digest already matches `prefs_import_state`, or
+     * there is no legacy DataStore file at all (fresh install).
+     */
     data object UpToDate : PreferenceImportOutcome
 
     /** Rows were committed and sample-verified; the completion marker was written afterwards. */
@@ -72,6 +84,16 @@ sealed interface PreferenceImportOutcome {
 class SettingsPreferenceImport(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    /**
+     * True when the Rust store already holds exactly the legacy snapshot digested in
+     * [preferencesFile]: `prefs_import_state` stores the file digest of the last successful
+     * import, and the digest is computed from the file bytes, never from the DataStore.
+     */
+    internal fun isAlreadyImported(connection: NativeSqliteConnection, preferencesFile: File): Boolean {
+        val state = connection.readPreferences(PREFERENCES_GLOBAL_SCOPE, IMPORT_STATE_KEY).firstOrNull()
+        return state?.value == fileDigest(preferencesFile)
+    }
+
     suspend fun importIfNeeded(
         connection: NativeSqliteConnection,
         dataStore: DataStore<Preferences>,

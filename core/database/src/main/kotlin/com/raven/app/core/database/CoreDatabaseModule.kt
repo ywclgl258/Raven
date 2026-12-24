@@ -121,10 +121,15 @@ fun coreDatabaseModule(publishFile: (File, File) -> Unit): Module = module {
     }
     // Preferences DataStore (P4 step 5: switched to the Rust preference store after import).
     // Gated only when the native library was built with the `sqlite` feature: otherwise the
-    // legacy store is used immediately and the gate is never involved.
+    // legacy store is used immediately and the gate is never involved. The legacy Android
+    // DataStore itself is created strictly lazily, so normal cutover startups — where the
+    // import entry activates the Rust store directly on a missing legacy file or an
+    // already-imported marker — never instantiate it at all.
     single {
-        val legacy = SettingsDataStore.createDataStore(androidContext())
-        SwitchablePreferencesDataStore(legacy, startGated = nativeSqliteAvailable())
+        SwitchablePreferencesDataStore(
+            legacyProvider = { SettingsDataStore.createDataStore(androidContext()) },
+            startGated = nativeSqliteAvailable(),
+        )
     }
     single<DataStore<Preferences>> { get<SwitchablePreferencesDataStore>() }
     single<RavenInstallState> { RavenInstallState.detect(androidContext()) }

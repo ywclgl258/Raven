@@ -104,6 +104,31 @@ class SwitchablePreferencesDataStoreTest {
                 assertEquals("LIGHT", connection.readPreferences("global", "theme_mode").single().value)
                 assertEquals("LIGHT", router.data.first()[stringPreferencesKey("theme_mode")])
                 assertEquals("DARK", legacy.data.first()[stringPreferencesKey("theme_mode")])
+
+                // Strict laziness: a gated router activated directly (the already-imported or
+                // fresh-install startup path) never instantiates its legacy DataStore — not at
+                // construction, activation, or across reads and writes.
+                var legacyCreated = 0
+                val untouchedLegacy = InMemoryPreferencesDataStore(
+                    preferencesOf(stringPreferencesKey("theme_mode") to "DARK"),
+                )
+                val lazyRouter = SwitchablePreferencesDataStore(
+                    legacyProvider = { legacyCreated++; untouchedLegacy },
+                    startGated = true,
+                )
+                lazyRouter.activate(SqlitePreferenceDataStore(connection, clock = { 9L }))
+                assertEquals("LIGHT", lazyRouter.data.first()[stringPreferencesKey("theme_mode")])
+                lazyRouter.updateData { prefs ->
+                    val next = prefs.toMutablePreferences()
+                    next[stringPreferencesKey("theme_mode")] = "NIGHT"
+                    next.toPreferences()
+                }
+                assertEquals("NIGHT", lazyRouter.data.first()[stringPreferencesKey("theme_mode")])
+                assertEquals(
+                    "NIGHT",
+                    connection.readPreferences("global", "theme_mode").single().value,
+                )
+                assertEquals(0, legacyCreated)
             } finally {
                 file.delete()
             }
