@@ -438,6 +438,75 @@ mod tests {
     use event::*;
 
     #[test]
+    fn replacement_detaches_before_registration_and_teardown_checkpoints_once() {
+        let detach = [
+            CancelSettings,
+            CancelProgress,
+            CancelCheckpoint,
+            ClearRevoke,
+            RemoveListener,
+            Checkpoint,
+            ClearRequest,
+            RemoveSession,
+        ];
+        let attach = trace(VIDEO_ATTACH, 0, None);
+        assert_eq!(
+            attach.strip_prefix(&detach[..]).unwrap(),
+            [
+                AddSession,
+                AddListener,
+                PublishRequest,
+                TrackProgress,
+                ObserveSettings
+            ]
+        );
+        let destroy = trace(VIDEO_DESTROY, 0, Some(RemoveListener));
+        assert_eq!(
+            destroy.strip_prefix(&detach[..]).unwrap(),
+            [CancelScope, ClearListener, LostPrevious]
+        );
+        assert_eq!(trace(AUDIO_ATTACH, 0, None), [RemoveSession, AddSession]);
+        assert_eq!(
+            trace(AUDIO_DESTROY, 0, Some(RemoveSession)),
+            [CancelObserver, RemoveSession, CancelScope, ClearListener]
+        );
+        let failed = trace(VIDEO_ATTACH, 0, Some(RemoveSession));
+        assert_eq!(
+            failed.strip_prefix(&detach[..]).unwrap(),
+            [LostPending, StopService]
+        );
+    }
+
+    #[test]
+    fn background_handoff_and_return_only_change_controls_video_and_service_state() {
+        assert_eq!(
+            trace(HANDOFF, 0, None),
+            [
+                SetActivity,
+                EnableControls,
+                DisableVideo,
+                SetWake,
+                StartService,
+                PublishRequest
+            ]
+        );
+        assert_eq!(
+            trace(RESTORE, 0, None),
+            [
+                RestoreControls,
+                ClearMetadata,
+                ClearActivity,
+                RestoreVideo,
+                Restored,
+                ClearWake
+            ]
+        );
+        assert!(trace(HANDOFF, 0, Some(PublishRequest)).ends_with(&trace(RESTORE, 0, None)));
+        assert!(trace(VIDEO_PAUSED, 1, None).is_empty());
+        assert_eq!(trace(VIDEO_PAUSED, 0, None), [StopLatest]);
+    }
+
+    #[test]
     fn sensitive_or_disguised_notifications_cannot_expose_counts_or_progress() {
         for private in [0i32, 1] {
             for disguised in [0, 1] {

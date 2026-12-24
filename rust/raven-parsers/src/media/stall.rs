@@ -98,6 +98,84 @@ pub(super) fn reduce(r: &mut Reader<'_>) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Feed the exact returned state into the next request, as StallTracker does.
+    fn step(
+        state: &mut Vec<u8>,
+        event: i32,
+        now: i64,
+        position: i64,
+        buffering: bool,
+        expected: &str,
+    ) {
+        let mut data = Vec::new();
+        put_int(&mut data, event);
+        data.extend(now.to_be_bytes());
+        data.extend(position.to_be_bytes());
+        put_int(&mut data, i32::from(buffering));
+        for t in [6_000_i64, 8_000, 30_000] {
+            data.extend(t.to_be_bytes());
+        }
+        put_int(&mut data, 3);
+        data.extend(5_000_i64.to_be_bytes());
+        put_int(&mut data, 2);
+        data.extend(20_000_i64.to_be_bytes());
+        if state.is_empty() {
+            put_int(&mut data, 0);
+            data.extend(i64::MIN.to_be_bytes());
+            put_int(&mut data, 0);
+            put_int(&mut data, 0);
+        } else {
+            data.extend_from_slice(state);
+        }
+        let out = crate::media::run(716, &data).unwrap();
+        let mut r = Reader(&out);
+        assert_eq!(r.text(), Some(expected), "event {event} at {now}");
+        *state = r.0.to_vec();
+    }
+
+    #[test]
+    fn thresholds_distinguish_startup_playback_and_distinct_stalls() {
+        let mut state = Vec::new();
+        step(&mut state, 0, 0, 0, true, "");
+        step(&mut state, 0, 100, 0, true, "");
+        step(&mut state, 2, 5_999, 4_999, true, "");
+        step(&mut state, 2, 6_000, 4_999, true, "STARTUP_STALL");
+        step(&mut state, 2, 7_999, 5_000, true, "");
+        step(&mut state, 2, 8_000, 5_000, true, "MID_PLAY_STALL");
+        for (now, reason) in [(30_000, "REPEATED_STALLS"), (30_001, "")] {
+            state.clear();
+            for start in [0, 15_000] {
+                step(&mut state, 0, start, 0, true, "");
+                step(&mut state, 0, start + 1, 0, false, "");
+            }
+            step(&mut state, 2, now, 0, true, reason);
+        }
+    }
+
+    #[test]
+    fn prompt_only_cools_down_and_two_confirmations_exhaust_recovery() {
+        let mut state = Vec::new();
+        step(&mut state, 3, 0, 0, false, "");
+        for base in [0, 20_000] {
+            step(&mut state, 0, base + 1, 0, true, "");
+            step(&mut state, 2, base + 19_999, 0, true, "");
+            step(&mut state, 2, base + 20_000, 0, true, "STARTUP_STALL");
+            step(&mut state, 4, base + 20_000, 0, false, "");
+        }
+        let mut r = Reader(&state);
+        assert_eq!(
+            (r.int(), r.long(), r.int(), r.int()),
+            (Some(2), Some(40_000), Some(0), Some(0))
+        );
+        step(&mut state, 0, 40_001, 0, true, "");
+        let exhausted = state.clone();
+        for now in [60_000, 90_000, i64::MAX] {
+            step(&mut state, 2, now, 0, true, "");
+            assert_eq!(state, exhausted);
+        }
+    }
+
     #[test]
     fn waiting_for_cooldown_does_not_create_a_phantom_buffer_event() {
         let mut data = Vec::new();

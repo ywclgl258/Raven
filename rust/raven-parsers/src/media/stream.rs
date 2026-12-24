@@ -167,6 +167,45 @@ pub(super) fn run(r: &mut Reader<'_>) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refresh_preserves_available_source_then_reselects_when_it_disappears() {
+        // Source names are opaque. The host decides which rows are eligible.
+        let current = item(-1, "1080p", "local");
+        let rows = vec![item(0, "1080p", "remote"), item(1, "720p", "local")];
+        assert_eq!(select("refresh", "", &current, rows), Some(1));
+        let rows = vec![item(0, "4K", "remote"), item(1, "720p", "remote")];
+        assert_eq!(select("refresh", "", &current, rows), Some(1));
+        assert_eq!(select("refresh", "", &current, vec![]), None);
+        let rows = vec![item(0, "1080p", "a"), item(1, "480p", "b")];
+        assert_eq!(select("preferred", "", &current, rows), Some(1));
+    }
+
+    #[test]
+    fn failover_excludes_current_and_interrupted_attempts_until_exhausted() {
+        let current = item(-1, "1080p", "a");
+        let rows = |attempts: usize| {
+            let mut rows = vec![
+                item(0, "1080p", "a"),
+                item(1, "1080p", "b"),
+                item(2, "480p", "c"),
+                item(3, "720p", "d"),
+            ];
+            rows[0].same = true;
+            for index in [1, 3, 2].into_iter().take(attempts) {
+                rows[index].tried = true;
+            }
+            rows
+        };
+        assert_eq!(select("same", "", &current, rows(0)), Some(1));
+        assert_eq!(select("same", "", &current, rows(1)), None);
+        assert_eq!(select("lowerFallback", "", &current, rows(1)), Some(3));
+        assert_eq!(select("compatible", "", &current, rows(2)), Some(2));
+        for action in ["same", "lowerFallback", "compatible"] {
+            assert_eq!(select(action, "", &current, rows(3)), None);
+        }
+    }
+
     fn item(index: i32, quality: &'static str, source: &'static str) -> Stream<'static> {
         Stream {
             index,

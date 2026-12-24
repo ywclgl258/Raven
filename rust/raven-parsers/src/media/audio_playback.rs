@@ -119,6 +119,61 @@ pub(super) fn sleep(r: &mut Reader<'_>) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
+    // Media3 supplies playWhenReady/isPlaying after handling focus and noisy routes.
+    fn tick(
+        track: i32,
+        position: i64,
+        status: i32,
+        ready: bool,
+        playing: bool,
+    ) -> (i32, i64, [i32; 4]) {
+        let mut frame = Vec::new();
+        put_int(&mut frame, 2);
+        put_int(&mut frame, track);
+        frame.extend(position.to_be_bytes());
+        frame.extend(100_000_i64.to_be_bytes());
+        // Last persisted sample was track zero at 10 seconds.
+        for field in [status, i32::from(ready), i32::from(playing), 0, 1, 0] {
+            put_int(&mut frame, field);
+        }
+        frame.extend(10_000_i64.to_be_bytes());
+        frame.extend(100_000_i64.to_be_bytes());
+        let out = crate::media::run(717, &frame).unwrap();
+        let mut r = Reader(&out);
+        let index = r.int().unwrap();
+        let position = r.long().unwrap();
+        assert_eq!(r.long(), Some(100_000));
+        let flags = std::array::from_fn(|_| r.int().unwrap());
+        assert!(r.finish().is_some());
+        (index, position, flags)
+    }
+
+    #[test]
+    fn focus_and_noisy_snapshots_control_polling_and_duplicate_saves() {
+        // Permanent loss, unplug and explicit pause clear playWhenReady.
+        assert_eq!(tick(0, 10_001, BUFFERING, false, false).2, [0, 0, 0, 1]);
+        assert_eq!(tick(0, 10_000, 3, false, false).2, [0, 0, 0, 0]);
+        // Transient suppression preserves intent. Ducking and regain keep polling.
+        assert_eq!(tick(0, 10_001, 3, true, false).2, [0, 0, 0, 1]);
+        assert_eq!(tick(0, 10_001, BUFFERING, true, false).2, [1, 0, 500, 1]);
+        assert_eq!(tick(0, 10_001, 3, true, true).2, [0, 0, 500, 0]);
+        assert_eq!(tick(0, 13_000, 3, true, true).2, [0, 0, 500, 1]);
+    }
+
+    #[test]
+    fn transport_snapshots_preserve_queue_edges_seek_and_completion() {
+        assert_eq!(tick(-1, -1, 3, false, false), (0, 0, [0, 0, 0, 0]));
+        assert_eq!(tick(0, 7_000, 3, true, true), (0, 7_000, [0, 0, 500, 1]));
+        assert_eq!(tick(0, 100_000, ENDED, true, false).2, [0, 1, 0, 1]);
+        assert_eq!(tick(1, 0, 3, true, true), (1, 0, [0, 0, 500, 1]));
+        assert_eq!(tick(1, 94_999, 3, false, false).2, [0, 0, 0, 1]);
+        assert_eq!(
+            tick(2, 95_000, ENDED, true, false),
+            (1, 95_000, [0, 1, 0, 2])
+        );
+        assert!(crate::media::run(717, &0_i32.to_be_bytes()).is_none());
+    }
+
     #[test]
     fn a_late_timer_tick_preserves_the_entire_remaining_fade() {
         let mut data = Vec::new();

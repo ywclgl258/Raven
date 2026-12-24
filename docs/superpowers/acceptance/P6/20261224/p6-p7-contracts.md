@@ -41,3 +41,25 @@
 | 未校验不得完成 | Rust `media/file_download.rs::empty_or_short_units_block_even_a_valid_suffix`，`media/video_download.rs::projected_bytes_follow_the_current_snapshot_without_inferring_completion` | 文件缺口阻止推进，抓取后仍短则失败。视频仅映射 Media3 状态，字节达标不触发状态升级 |
 | 修复保留记录 | JVM `FileDownloadRecoveryContractTest.kt::restart_claims_once`，androidTest `VideoDownloadQueueAndroidTest.kt::repairingCompletedIndexEntryPreservesRecordAndRequeuesSameId` | 音频 2/5 字节失败后原 ID 恢复至 5/5，核对标题、标签、分组。视频检查原 ID 仍存在。收藏与阅读播放进度待验 |
 | 重启只认领一次 | JVM `FileDownloadRecoveryContractTest.kt::restart_claims_once`，Rust `media/video_download.rs::duplicate_waiters_release_only_one_slot_per_id` | 并发唤醒只抓取一次，视频候选去重。下载中、校验后、改名后三处杀进程及重启对账待真机验证 |
+
+## P7 确定性验收矩阵
+
+下表记录测试源码，新增断言待统一运行。Rust 路径相对 `rust/raven-parsers/src/`。JVM 开启 `raven.rustAutoLoad=true` 时要求原生库可用，`AudioPlaybackSample.native` 直接校验 717 返回值，`driveMedia` 走 JNI `executeV1`。未加载原生库时仅验证 Kotlin 路径。上方平板结果只涉及下载。
+
+| 要求 | 文件与测试 | 可确定的行为与待验项 |
+|---|---|---|
+| 旧回调隔离 | JVM `PlaybackSessionContractTest.kt::stale_player_callback_is_ignored` | 仅递增代次，旧响应返回 false，完整状态不变，未调用切源。代次由 Kotlin 持有 |
+| 换源中断与在线恢复 | JVM `PlaybackSessionContractTest.kt::stale_player_callback_is_ignored`，androidTest `NativeSourceAndroidTest.kt::dragSwitchRotateUrlsAndReturn`、`NativeSourceAndroidTest.kt::missingAddressTriggersAutomaticRecoveryOnSelectedSource` | 旧刷新不占用新请求，手动选择优先，后续有效刷新只切一次。真实拖动、旋转及失效源恢复待平板复跑 |
+| 音频焦点 | Rust `media/audio_playback.rs::focus_and_noisy_snapshots_control_polling_and_duplicate_saves`，JVM `PlaybackSessionContractTest.kt::stale_player_callback_is_ignored` | 输入永久失焦暂停、短暂抑制、压低音量时继续播放及恢复后的快照，检查轮询与写入决策。717 不接收焦点原因或音量，Media3 实际暂停、降音量、恢复待验 |
+| 耳机拔出 | Rust `media/audio_playback.rs::focus_and_noisy_snapshots_control_polling_and_duplicate_saves`，JVM `PlaybackSessionContractTest.kt::stale_player_callback_is_ignored` | 暂停后即使缓冲也停止轮询。拔线、蓝牙断连及扬声器是否漏播待验 |
+| 后台与锁屏控制 | Rust `media/audio_playback.rs::transport_snapshots_preserve_queue_edges_seek_and_completion`，JVM `RavenMediaSessionPresentationTest.kt::media session seek button specs map audio and video increments accurately` | 检查播放、暂停、前后轨边界、回退定位及末轨完成的快照和按钮步长。锁屏发送播放、暂停、上下一轨及拖动命令待验 |
+| 卡顿与切源上限 | Rust `media/stall.rs::thresholds_distinguish_startup_playback_and_distinct_stalls`、`media/stall.rs::prompt_only_cools_down_and_two_confirmations_exhaust_recovery`、`media/stream.rs::failover_excludes_current_and_interrupted_attempts_until_exhausted` | 6/8 秒阈值、30 秒窗口、20 秒冷却、两次确认上限，排除当前及已试源，耗尽后无候选。弱网下 Media3 重试次数待验 |
+| MEDIA 与 Range | JVM `PlaybackSessionContractTest.kt::media_range_uses_rust`，Rust `network/https.rs::identity_and_conditional_ranges_preserve_the_request_headers`、`network/https.rs::range_header_is_accepted_and_limit_zero_streams_unbounded` | 无 Range、单段、附 If-Range 均保留请求头并挂 NativePublicRead(0)，投屏或签名源不挂。Rust 分测请求头和 206，真机拖动实际传输路径待验 |
+| 投屏断开 | JVM `LanCastOfflineRelayTest.kt::closing a relay disconnects a renderer waiting for offline bytes`、`PlayerCollaboratorsTest.kt::stopRevokesLocalCastAndReportsWhenRendererCannotConfirm` | 覆盖关闭中继及停止未获确认。接收端意外断开后本机续播位置与会话接管待验 |
+| 离线与在线选源 | JVM `PlayerViewModelTest.kt::offlineHandleLoadsOfflineAndOfflineOnlyBlocksNetworkFallback`、`PlaybackSessionContractTest.kt::stale_player_callback_is_ignored`，Rust `media/stream.rs::refresh_preserves_available_source_then_reselects_when_it_disappears` | 宿主阻止离线和本地文件在线恢复。Rust 只按源标识和清晰度重选。断网播放缓存及拖动待验 |
+| 视频转音频与画中画 | Rust `media/lifecycle.rs::background_handoff_and_return_only_change_controls_video_and_service_state`，JVM `PlaybackCoreTest.kt::pip aspect ratio clamps extreme aspect ratios to Android PiP bounds` | 检查后台控制、视频轨、唤醒与恢复顺序，以及 PiP 比例。真实 PiP 进出、Surface 恢复和音频连续性待验 |
+| 阅读翻页 | JVM `ReaderViewModelTest.kt::volume key paging handles disabled, normal, reversed, and long-press first-last jumps` | 音量键方向、禁用与首尾跳转。真机按键和手势待验 |
+| 小说换章与恢复 | JVM `NovelReaderViewModelTest.kt::changingChaptersIgnoresAnOlderResponse`、`NovelReaderViewModelTest.kt::resume mid second chapter restores chapter and block position from persisted progress` | 换章丢弃旧响应，恢复章节及段落。上下章连续操作与杀进程恢复待验 |
+| 单会话及监听释放 | Rust `media/lifecycle.rs::replacement_detaches_before_registration_and_teardown_checkpoints_once`，androidTest `NativeMediaCommandsAndroidTest.kt::interruptedHandoffReleasesRealMediaSessionAndPlayerListener` | 先解绑再注册，清理失败仍继续释放。真实 MediaSession 中断回滚待复跑，跨服务并发唯一性待验 |
+| 进度去重 | Rust `media/audio_playback.rs::focus_and_noisy_snapshots_control_polling_and_duplicate_saves`、`media/service.rs::video_revocation_blocks_both_periodic_and_deferred_checkpoints`，JVM `AudioProgressRecorderTest.kt::slowWriteKeepsOnlyTheLatestPendingPositionForEachWork` | 相同非强制样本跳过，撤销后阻止检查点，慢写合并。真机多次退后台及强制保存的数据库写入次数待验 |
+| 自动播放不全屏 | JVM `PlayerViewModelTest.kt::autoplay_keeps_window_mode` | 自动播放不发出全屏请求。旋转和 PiP 返回时实际窗口模式待验 |
