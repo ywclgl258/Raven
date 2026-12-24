@@ -6,6 +6,7 @@ import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.safeArray
 import kotlinx.serialization.json.JsonObject
@@ -43,13 +44,22 @@ internal fun Asmr100SitePlugin.nativeWorks(
             title = if (personal != null) null else Asmr100SitePlugin.feedTitle(request), fromCache = false,
         ) to cache
     } ?: return null
-    if (unfiltered && ids.isEmpty() && result.totalCount == null) return null
-    if (personal != null) {
-        if (ids.isEmpty() && !personal.safeArray("works").isNullOrEmpty()) return null
-        personal.hasNextAccountPage(page, ids.map { it.first }.distinct().size)
-    }
+    val returned = if (personal == null) ids.size else ids.map { it.first }.distinct().size
+    validateWorkPage(page, returned, unfiltered, result.totalCount, personal)
     ids.forEach { (id, numeric) -> workNumericIdCache.put(id.uppercase(), numeric) }
     return result
+}
+
+internal fun validateWorkPage(page: Int, returned: Int, unfiltered: Boolean, total: Int?, personal: JsonObject?) {
+    if (personal != null) {
+        personal.hasNextAccountPage(page, returned)
+        if (returned == 0 && !personal.safeArray("works").isNullOrEmpty()) {
+            throw SiteException.ParseError("听单内容格式异常", siteId = Asmr100SitePlugin.SITE_ID)
+        }
+    }
+    if (unfiltered && returned == 0 && total == null) {
+        throw SiteException.ParseError("音声列表为空且无分页信息，API 可能已改版", siteId = Asmr100SitePlugin.SITE_ID)
+    }
 }
 
 private fun RustParsers.Frame.readTags(): List<TagRef> = List(count(16)) {

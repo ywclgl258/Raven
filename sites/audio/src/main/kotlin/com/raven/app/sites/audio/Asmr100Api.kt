@@ -67,24 +67,15 @@ private suspend fun Asmr100SitePlugin.executeSearchPlan(
         val root = parseJsonObject(response)
         val hasRows = root.safeArray("works")?.isEmpty() != true
         val total = root.safeObject("pagination")?.safeLong("totalCount") ?: 0L
-        return RustParsers.request(37, {
+        val decision = RustParsers.request(37, {
             int(page)
             text(stage)
             flag(hasRows)
             long(total)
-        }) { text() } ?: when {
-            hasRows || total != 0L -> when (stage) {
-                "primary" -> "rememberPrimary"
-                "circle" -> "rememberCircle"
-                else -> "keepPrimary"
-            }
-            stage == "primary" && page > 1 -> "probeFirst"
-            stage == "circle" -> "keepPrimary"
-            else -> "tryCircle"
-        }
+        }) { text() }
+        return checkNotNull(decision) { "Rust op 37 unavailable" }
     }
 
-    // Fallback applies only to a decision. An already issued POST is never repeated.
     val primary = fetch(plan.body)
     when (decide("primary", primary)) {
         "rememberPrimary" -> {
@@ -136,14 +127,9 @@ internal fun Asmr100SitePlugin.parseFeedResponse(
     val pagination = root.safeObject("pagination")
     val totalCount = pagination?.safeLong("totalCount") ?: 0L
     val pageSize = pagination?.safeInt("pageSize")?.takeIf { it > 0 } ?: Asmr100SitePlugin.PAGE_SIZE
-    if (personal) root.hasNextAccountPage(page, rawItems.size)
-    if (personal && rawItems.isEmpty() && works.isNotEmpty()) {
-        throw SiteException.ParseError("听单内容格式异常", id)
-    }
     val totalPages = ceilDiv(totalCount.toInt(), pageSize).coerceAtLeast(page)
-    if (rawItems.isEmpty() && isUnfilteredCatalog && totalCount == 0L) {
-        throw SiteException.ParseError("音声列表为空且无分页信息，API 可能已改版", siteId = Asmr100SitePlugin.SITE_ID)
-    }
+    val total = totalCount.toInt().takeIf { it > 0 }
+    validateWorkPage(page, rawItems.size, isUnfilteredCatalog, total, root.takeIf { personal })
     val hasMore = page < totalPages
     return FeedPage(
         items = items,
@@ -151,7 +137,7 @@ internal fun Asmr100SitePlugin.parseFeedResponse(
         nextCursor = if (hasMore && randomSeed != null) "$randomSeed:${page + 1}" else null,
         hasMore = hasMore,
         totalPages = totalPages,
-        totalCount = totalCount.toInt().takeIf { it > 0 },
+        totalCount = total,
         title = if (personal) null else Asmr100SitePlugin.feedTitle(request),
         fromCache = false,
     )
@@ -163,21 +149,18 @@ internal fun JsonObject.hasNextAccountPage(page: Int, returned: Int): Boolean {
     val count = pagination.safeInt("totalCount") ?: invalid()
     val size = pagination.safeInt("pageSize") ?: invalid()
     val current = pagination.safeInt("currentPage") ?: invalid()
-    RustParsers.request(38, {
+    val result = RustParsers.request(38, {
         int(page)
         int(returned)
         int(count)
         int(size)
         int(current)
-    }) { int() }?.let {
-        return when (it) {
-            0 -> false
-            1 -> true
-            else -> invalid()
-        }
+    }) { int() }
+    return when (checkNotNull(result) { "Rust op 38 unavailable" }) {
+        0 -> false
+        1 -> true
+        else -> invalid()
     }
-    if (page < 1 || count < returned || size <= 0 || current != page || (returned == 0 && count > 0)) invalid()
-    return page.toLong() * size < count
 }
 
 internal fun Asmr100SitePlugin.resolveRandomSeed(request: FeedRequest, page: Int): Int? {

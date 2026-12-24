@@ -62,6 +62,7 @@ internal object Asmr100TrackParser {
     )
 
     private fun selectTracks(tracks: List<RawAudioTrack>): TrackSelection {
+        // Repeating a long folder path for every track can push even a small tree past 2 MiB.
         RustParsers.request(31, {
             int(tracks.size)
             for (track in tracks) {

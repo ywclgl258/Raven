@@ -102,7 +102,7 @@ internal object CopynovelModels {
             throw SiteException.ParseError("该卷暂无可阅读章节", siteId = SiteId.COPYNOVEL)
 
         if (volumeJson != null) {
-            RustParsers.request(334, {
+            val selection = RustParsers.request(334, {
                 int(target ?: 0)
                 flag(openLast)
                 text(volumeJson)
@@ -111,9 +111,14 @@ internal object CopynovelModels {
                 val previous = text().ifEmpty { null }
                 val next = text().ifEmpty { null }
                 ChapterSelection(readEntry(volume), previous, next)
-            }?.let { return it }
+            }
+            // Op 322 accepts raw JSON. Op 334 also needs a target, a flag and a string length.
+            if (selection != null) return selection
+            if (volumeJson.encodeToByteArray().size <= (2 shl 20) - 3 * Int.SIZE_BYTES) {
+                error("Rust op 334 unavailable")
+            }
         }
-        val entries = kotlinGroups(volume)
+        val entries = groupVolumeEntries(volume, volumeJson)
         if (entries.isEmpty()) emptyVolume()
         val index = when {
             openLast -> entries.lastIndex
@@ -126,12 +131,11 @@ internal object CopynovelModels {
     }
 
     fun groupVolumeEntries(volume: CopyVolumeSummary, volumeJson: String? = null): List<GroupedEntry> {
-        if (volumeJson != null) {
-            RustParsers.parseText(300, volumeJson) {
-                buildList { while (hasRemaining()) add(readEntry(volume)) }
-            }?.let { return it }
+        if (volumeJson == null) return kotlinGroups(volume)
+        val entries = RustParsers.parseText(300, volumeJson) {
+            buildList { while (hasRemaining()) add(readEntry(volume)) }
         }
-        return kotlinGroups(volume)
+        return checkNotNull(entries) { "Rust op 300 unavailable" }
     }
 
     private fun kotlinGroups(volume: CopyVolumeSummary): List<GroupedEntry> {

@@ -246,6 +246,7 @@ internal fun asmrDirectorySource(plugin: Asmr100SitePlugin): DirectorySource = o
         val needle = query?.trim()?.lowercase(Locale.ROOT).orEmpty()
         val pageSize = Asmr100QueryBuilder.DIRECTORY_PAGE_SIZE
         if (needle.isNotEmpty()) {
+            // The complete directory, including localized aliases, can exceed the 2 MiB packet limit.
             RustParsers.request(36, {
                 int(page)
                 int(pageSize)

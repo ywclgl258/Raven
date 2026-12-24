@@ -27,7 +27,7 @@ internal suspend fun Asmr100SitePlugin.postApiJson(path: String, body: String, a
 
 private fun nextOrigin(preferred: Int, attempt: Int, search: Boolean, error: SiteException?): Int {
     val count = Asmr100Constants.API_BASE_CANDIDATES.size
-    return RustParsers.request(34, {
+    val origin = RustParsers.request(34, {
         int(count)
         int(preferred)
         int(attempt)
@@ -39,13 +39,8 @@ private fun nextOrigin(preferred: Int, attempt: Int, search: Boolean, error: Sit
         })
     }) {
         int().also { require(it in -2 until count) }
-    } ?: when {
-        error is SiteException.AuthRequired || (error is SiteException.NotFound && !search) -> -1
-        attempt == count -> if (error is SiteException.NotFound && search) -2 else -1
-        attempt == 0 -> preferred
-        attempt <= preferred -> attempt - 1
-        else -> attempt
     }
+    return checkNotNull(origin) { "Rust op 34 unavailable" }
 }
 
 private suspend fun Asmr100SitePlugin.requestJson(target: String, body: ByteArray?, allowCache: Boolean): String {

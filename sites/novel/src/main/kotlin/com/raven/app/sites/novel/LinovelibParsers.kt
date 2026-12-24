@@ -8,12 +8,12 @@ import com.raven.app.core.model.NovelChapterRef
 import com.raven.app.core.model.NovelContentBlock
 import com.raven.app.core.model.NovelDetail
 import com.raven.app.core.model.NovelVolume
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.pageUriOrNull
 import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.select.Selector
 
@@ -22,10 +22,6 @@ internal object LinovelibParsers {
     private val CATALOG_ID_REGEX = Regex("""^/novel/(\d+)/catalog/?$""")
     private val CHAPTER_LINK_REGEX = Regex("""^/novel/(\d+)/(\d+)\.html$""")
     private val CHAPTER_SUBPAGE_REGEX = Regex("""^/novel/(\d+)/(\d+)_(\d+)\.html$""")
-    private val PAGE_NUMBER_REGEX = Regex("""/(\d+)\.html(?:[?#].*)?$""")
-    private val PAGINATION_SELECTORS = listOf(
-        "div.pages", "div.page", "div.pagination", "ul.pagination", "div#page", "div.pagelist", "div.page_box",
-    )
     private const val PLACEHOLDER_COVER = "book-cover-no.svg"
 
     internal data class ParsedPageFragment(
@@ -45,7 +41,7 @@ internal object LinovelibParsers {
         parseTopPage(html, 1).first
 
     fun parseTopPage(html: String, currentPage: Int): Pair<List<MediaItem>, Boolean?> {
-        RustParsers.request(317, {
+        val ranking = RustParsers.request(317, {
             int(currentPage)
             text(html)
         }) {
@@ -68,31 +64,9 @@ internal object LinovelibParsers {
                 }
             }
             items to pageState.takeIf { it >= 0 }?.let { it == 1 }
-        }?.let { return it }
-        val doc = Jsoup.parse(html, LinovelibDescriptor.BASE_URL)
-        return parseTopList(doc) to hasNextPageLink(doc, currentPage, html.isBlank())
-    }
-
-    fun parseTopList(doc: Document): List<MediaItem> {
-        return doc.select("div.rank_d_list").mapNotNull { card ->
-            val nameAnchor = card.selectFirst("div.rank_d_b_name a[href]") ?: return@mapNotNull null
-            val path = normalizePath(nameAnchor.attr("href")) ?: return@mapNotNull null
-            val idMatch = NOVEL_ID_REGEX.matchEntire(path) ?: return@mapNotNull null
-            val novelId = idMatch.groupValues[1]
-            val title = nameAnchor.text().trim()
-            if (title.isEmpty()) return@mapNotNull null
-
-            val img = card.selectFirst("div.rank_d_book_img img")
-            val cover = resolveImageAttr(img)
-            val cateAnchors = card.select("div.rank_d_b_cate a")
-            val authorName = cateAnchors.firstOrNull()?.text()?.trim().orEmpty()
-            val tags = cateAnchors.drop(1).mapNotNull { el ->
-                val label = el.text().trim()
-                if (label.isEmpty()) null else TagRef(slug = label, label = label)
-            }
-            val summary = card.selectFirst("div.rank_d_b_info")?.text()?.trim().orEmpty()
-            rankingItem(novelId, title, cover, authorName, summary, tags)
         }
+        if (ranking == null) throw SiteException.ParseError("轻小说排行榜解析失败", siteId = SiteId.LINOVELIB)
+        return ranking
     }
 
     private fun rankingItem(
@@ -261,6 +235,7 @@ internal object LinovelibParsers {
             require(continuation == null || next == null)
             ParsedPageFragment(title, readBlocks(), previous, next, continuation)
         }?.let { return it }
+        // Like op 316, op 332 requires #TextContent even when the page still has navigation.
         val page = kotlinChapterPage(html)
         val continuation = page.nextHref?.takeIf { isSameChapterSubpage(novel, chapter, it) }
         return page.copy(
@@ -306,27 +281,6 @@ internal object LinovelibParsers {
         val prevHref = navLinks.firstOrNull { it.text().contains("上一") }?.attr("href")?.let(::normalizePath)
         val nextHref = navLinks.firstOrNull { it.text().contains("下一") }?.attr("href")?.let(::normalizePath)
         return ParsedPageFragment(title = title, blocks = blocks, prevHref = prevHref, nextHref = nextHref)
-    }
-
-    /** Returns true/false when the page exposes pagination markup, or null when no pagination markup exists. */
-    fun hasNextPageLink(html: String, currentPage: Int): Boolean? {
-        if (html.isBlank()) return null
-        return hasNextPageLink(Jsoup.parse(html, LinovelibDescriptor.BASE_URL), currentPage, isBlank = false)
-    }
-
-    internal fun hasNextPageLink(doc: Document, currentPage: Int, isBlank: Boolean): Boolean? {
-        if (isBlank) return null
-        val container = PAGINATION_SELECTORS.firstNotNullOfOrNull { doc.selectFirst(it) } ?: return null
-        val anchors = container.select("a[href]")
-        if (anchors.isEmpty()) return false
-        return anchors.any { anchor ->
-            val text = anchor.text().trim()
-            if (text.contains("下一页") || text.contains("下一頁") || text == ">" || text == "›" || text == "»") {
-                return@any true
-            }
-            val pageNumber = PAGE_NUMBER_REGEX.find(anchor.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
-            pageNumber != null && pageNumber > currentPage
-        }
     }
 
     fun isSameChapterSubpage(novelId: String, chapterId: String, path: String?): Boolean {

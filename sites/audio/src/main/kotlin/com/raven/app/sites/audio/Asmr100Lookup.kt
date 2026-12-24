@@ -6,7 +6,6 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.serialization.json.JsonObject
 import java.util.Locale
-import com.raven.app.core.sitespi.stringOrNull
 import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeArray
 
@@ -81,19 +80,10 @@ internal suspend fun Asmr100SitePlugin.resolveNumericWorkId(workId: String): Int
         sort = "desc",
     ).toString()
     val text = this.postApiJson("/api/search/", body, allowCache = true)
-    RustParsers.request(39, {
+    return RustParsers.request(39, {
         text(normalizedId)
         text(text)
-    }) { int() }?.let { numericId ->
-        workNumericIdCache.put(normalizedId, numericId)
-        return numericId
-    }
-    val root = this.parseJsonObject(text)
-    val works = root.safeArray("works") ?: return null
-    val match = works.mapNotNull { it as? JsonObject }.firstOrNull { node ->
-        node.stringOrNull("source_id")?.equals(normalizedId, ignoreCase = true) == true
-    }
-    return match?.safeInt("id")?.also { resolved ->
+    }) { int() }?.also { resolved ->
         workNumericIdCache.put(normalizedId, resolved)
     }
 }

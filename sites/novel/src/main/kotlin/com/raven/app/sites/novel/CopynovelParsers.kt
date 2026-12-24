@@ -170,9 +170,9 @@ internal object CopynovelParsers {
         val book = results.safeObject("book")
         val volObj = results.safeObject("volume")
             ?: throw SiteException.ParseError("轻小说分卷数据为空", siteId = SiteId.COPYNOVEL)
-        val fields = JsonObject(volObj.filterKeys { it != "txt_addr" })
-        val volume = RustParsers.parseText(322, fields.toString()) { readVolume() }
-            ?: throw SiteException.ParseError("轻小说分卷编号缺失", siteId = SiteId.COPYNOVEL)
+        val volumeJson = JsonObject(volObj.filterKeys { it != "txt_addr" }).toString()
+        val volume = RustParsers.parseText(322, volumeJson) { readVolume() }
+        if (volume == null) throw SiteException.ParseError("轻小说分卷编号缺失", siteId = SiteId.COPYNOVEL)
         return CopyVolumeDetail(
             bookPathWord = book?.safeString("path_word")?.takeIf { it.isNotEmpty() } ?: fallbackPathWord,
             bookName = book?.safeString("name").orEmpty(),
@@ -183,7 +183,7 @@ internal object CopynovelParsers {
             isLoggedIn = results.safeBool("is_login"),
             isMobileBound = results.safeBool("is_mobile_bind"),
             isVip = results.safeBool("is_vip"),
-            volumeJson = fields.toString(),
+            volumeJson = volumeJson,
         )
     }
 
