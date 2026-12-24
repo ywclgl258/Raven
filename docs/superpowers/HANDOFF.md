@@ -236,6 +236,12 @@ adb devices                            # 看平板是否在线
   - `R34v` + `Missav` + `Pornhub` 目录（`video/listings/directory.rs` + `R34vDirectoryParser.kt` + `MissavDirectorySource.kt` + `PornhubDirectorySource.kt`）：op 145 支持 Unicode 数字统计，op 142/143 复用卡片扫描并保留 op 142 `<base href>` 拒绝契约；移除 5 处目录 `Jsoup.parse`（新增 3 项 Rust 单测）。
   - `E-Hentai` 详情与评论（`books/eh.rs` + `EhGalleryDetailParser.kt` + `EhGallerySource.kt` + `EhGalleryComments.kt`）：op 384 补全详情字段并保持非 ASCII 数字拒绝契约，op 393 直读原始 HTML 提取评论与 `hc=1` 展开链接，op 307 补齐单图反链；移除 4 处 `Jsoup.parse`（新增 4 项 Rust 单测）。
   - 实测：Rust 单测增至 **`413`（`--locked`） / `443 + 6`（`--all-features`）**，`cargo fmt --check` 与 `cargo clippy --locked --all-targets --all-features -- -D warnings` 全零警告；边界扫描从 `277` 降至 **`263`**（`kotlin_preparse` **`41 -> 26`**，`-15`）；`check-site-coverage.ps1 -Fixtures -Strict` 通过（`returned=5405`、`targetReturned=585`、`allMissing` `207 -> 203`、`Fixtures covered=19/19`）；全 21 模块 JVM 单测、`:detekt`、15 模块 `:nativeRegression`、`--configuration-cache` 复用、红线与 `audit-stats.ps1 -Verify` 全通过；零参数 `arm64-v8a` Debug APK 重编验证仅含 `lib/arm64-v8a/libraven_parsers.so`（本批结束时平板 `25079RPDCC` 息屏离线，未复跑本批 `androidTest`）。
+- 第十三批 P5/P6/P9 多线并行推进（4 路并行 Codex 协作，仅本地 `main`，未推送）
+  - `:sites:video`（`video.rs` + 新增 `video/extra.rs` ops `427 / 428 / 429` + 8 个 Kotlin 文件）：下沉 `R34vDetailParser`、`RouvideoDirectorySource`、`JavGuruMedia`、`HuaziSitePlugin`、`HanimeAuthProvider`、`HanimeRoutes`、`R34vAuthProvider`、`VideoAccountWriters` 全部 **10 处** `Jsoup.parse`（新增 9 项 Rust 单测）。
+  - `:sites:comic` E-Hentai（`books.rs` + `books/eh.rs` ops `308 / 309 / 373` + `EhFavoriteWriter` / `EhFeedSource` / `EhFeedParser`）：下沉收藏表单、收藏分组、访问/账号校验与公开/个人列表解析，保持非 ASCII 页数拒绝契约，移除全部 **3 处** `Jsoup.parse`（新增 5 项 Rust 单测）。
+  - `:sites:gallery` P5 `rust-rules` 校验器与 `Cosplaytele`（`gallery.rs` + 新增 `gallery/rules.rs` ops `262 / 263` + `PhotoRulePlugin` / `CosplayteleParsers`）：将声明式规则 JSON + 主机 + `scraper::Selector` 校验与 Cosplaytele 引用块 HTML 解析下沉 Rust，移除 **2 处** `Jsoup.parse`（新增 5 项 Rust 单测）。
+  - P6 下载重试与唤醒调度策略（`media.rs` + `media/service.rs` + `media/download_failure.rs` op `727` + `DownloadErrorClassifier` / `GalleryDownloadRetry` / `GalleryRetryWakeupWorker` / `RavenBackgroundMaintenanceWorker`）：将退避延迟、自动等待上限、周期/约束与维护计划决策下沉 Rust，仅保留薄 WorkManager 平台桥接（新增 7 项 Rust 单测）。
+  - 实测：Rust 单测增至 **`439`（`--locked`） / `469 + 6`（`--all-features`）**，`cargo fmt --check` 与 `cargo clippy --locked --all-targets --all-features -- -D warnings` 全零警告；边界扫描首次跌破 250，从 `263` 降至 **`249`**（`kotlin_preparse` **`26 -> 11`**，其中 4 处为退役 `Coserslove`、1 处为测试直调 `Linovelib.kotlinCatalog`，活跃站点仅余 **6 处**；`service_retry` **`7 -> 5`**）；`check-site-coverage.ps1 -Fixtures -Strict` 通过（`Site operations=246 returned=5493 targetReturned=585`、`Fixtures covered=19/19`）；全 21 模块 JVM 单测、`:detekt`、15 模块 `:nativeRegression`、`--configuration-cache` 复用、红线与 `audit-stats.ps1 -Verify` 全通过；零参数 `arm64-v8a` Debug APK 确认仅含 `lib/arm64-v8a/libraven_parsers.so`，平板 `25079RPDCC` 5 组核心 `androidTest` **18/18 全通过**（`26.435s`）。
 
 ### P10　独立验收与交付（未开始）
 
@@ -286,7 +292,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 .\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
 ```
 
-当前基线数字：Rust `cargo test --locked` **413** 单测；`--all-features` **443** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3679** 处（687 个文件）、`androidTest` `@Test` **199** 处（73 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
+当前基线数字：Rust `cargo test --locked` **439** 单测；`--all-features` **469** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3679** 处（687 个文件）、`androidTest` `@Test` **199** 处（73 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
 
 ## 5. 未完成清单（建议接手顺序）
 
