@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -7,17 +8,11 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.pageUriOrNull
 import java.util.Locale
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
 /** Cosplaytele embedded-video, related-gallery, and metadata parsing helpers. */
 
-private val BLOCKQUOTE_KV_REGEX = Regex(
-    "^(Cosplayer|Character|Appear\\s*In|Series|File\\s*Size)\\s*[:：]\\s*(.+)$",
-    RegexOption.IGNORE_CASE,
-)
-private val BLOCKQUOTE_LINE_SPLIT_REGEX = Regex("<br\\s*/?>|</p>|</li>|\\r?\\n", RegexOption.IGNORE_CASE)
 private val COSPLAYTELE_WHITESPACE_REGEX = Regex("\\s+")
 private val COSPLAYTELE_VIDEO_COUNT_REGEX = Regex("\\b(\\d+)\\s+videos?\\b", RegexOption.IGNORE_CASE)
 
@@ -133,40 +128,26 @@ internal fun extractCosplayteleMetadata(doc: Document, baseUrl: String): Extract
         root.select(exclude).remove()
     }
 
-    // Parse Cosplaytele info blockquote lines (e.g., "Cosplayer: <a href=...>Name</a>", "Character: ...", "Appear In: ...")
     for (blockquote in root.select("blockquote")) {
-        val lines = BLOCKQUOTE_LINE_SPLIT_REGEX.split(blockquote.html())
-        for (rawLine in lines) {
-            val fragment = Jsoup.parseBodyFragment(rawLine, baseUrl)
-            val text = GalleryUrlUtils.cleanHtmlText(fragment.text())
-            val match = BLOCKQUOTE_KV_REGEX.matchEntire(text) ?: continue
-            val key = match.groupValues[1].lowercase(Locale.ROOT)
-            val value = match.groupValues[2].trim()
-            if (value.isBlank()) continue
-            val lineAnchor = fragment.selectFirst("a[href]")
-            val rawLineHref = lineAnchor?.let { a ->
-                GalleryUrlUtils.resolveAbsoluteUrl(a.absUrl("href").ifBlank { a.attr("href") }, baseUrl)
-            }.orEmpty()
-            val lineHref = rawLineHref.takeIf { COSPLAYTELE_DESCRIPTOR.pageUriOrNull(it) != null }.orEmpty()
-            val slug = rawLineHref.takeIf { it.isNotBlank() }
-                ?.let { GalleryUrlUtils.parseUri(it) }
-                ?.let { GalleryUrlUtils.pathSegments(it).lastOrNull() }
-                ?.takeIf { it.isNotBlank() }
-                ?: value.lowercase(Locale.ROOT).replace(COSPLAYTELE_WHITESPACE_REGEX, "-")
-
-            when {
-                key.startsWith("cosplayer") -> {
-                    authors += AuthorRef(id = slug, name = value, role = "cosplayer", url = lineHref)
-                }
-                key.startsWith("character") -> {
-                    characters += TagRef(slug = slug, label = value, namespace = "character", url = lineHref)
-                }
-                key.startsWith("appear") || key.startsWith("series") -> {
-                    tags += TagRef(slug = slug, label = value, namespace = "series", url = lineHref)
-                }
-                key.startsWith("file") -> {
-                    fileSize = WordPressPhotoDetailParser.FILE_SIZE_REGEX.find(value)?.value ?: value
-                }
+        val lines = RustParsers.request(263, {
+            text(blockquote.html())
+            text(baseUrl)
+        }) {
+            buildList<Triple<String, String, String>> {
+                while (hasRemaining()) add(Triple(text(), text(), text()))
+            }
+        }.orEmpty()
+        for ((role, value, href) in lines) {
+            if (role == "file") {
+                fileSize = WordPressPhotoDetailParser.FILE_SIZE_REGEX.find(value)?.value ?: value
+                continue
+            }
+            val url = href.takeIf { COSPLAYTELE_DESCRIPTOR.pageUriOrNull(it) != null }.orEmpty()
+            val slug = WordPressMetadataParsers.slugFromUrlOrText(href, value)
+            when (role) {
+                "cosplayer" -> authors += AuthorRef(id = slug, name = value, role = role, url = url)
+                "character" -> characters += TagRef(slug = slug, label = value, namespace = role, url = url)
+                "series" -> tags += TagRef(slug = slug, label = value, namespace = role, url = url)
             }
         }
     }

@@ -10,6 +10,7 @@ mod images;
 mod links;
 mod listing;
 mod paged;
+mod rules;
 mod wordpress;
 mod xxcosplay;
 
@@ -52,6 +53,8 @@ pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
         252 => downloads::reconcile(Reader(input)),
         253 => downloads::repair(Reader(input)),
         260 => article::discussion(std::str::from_utf8(input).ok()?),
+        262 => rules::photo(input),
+        263 => rules::blockquote(Reader(input)),
         _ => None,
     }
 }
