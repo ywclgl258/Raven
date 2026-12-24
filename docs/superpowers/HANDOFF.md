@@ -273,6 +273,13 @@ adb devices                            # 看平板是否在线
   - P9 `:feature:settings` + `:sites:comic` 清零 `kotlin_fallback`（`dictionary.rs` + `books/nhentai.rs` + `EhTagParsing.kt` + `NhentaiResponses.kt`）：op `73` 改动态 UTF-8 字节分包并修复孤立代理字符，ops `366/367` 升级 16 MiB `largeText` 并保留原始行数/缺页占位与页码，移除全部 3 处 `kotlin_fallback`（两模块均清零）。
   - P9 `:core:media` + `:sites:video` 清零回退（`media.rs` + `video/{streams,catalog}.rs` + `PlaybackQueueMutations.kt` / `MissavStreams.kt` / `RouvideoCatalog.kt` / `HuaziSitePlugin.kt`）：ops `701/110/127` 升级 16 MiB 与单遍结构遍历，op `129` 改为有界分片并保持绝对集数偏移与跨源去重，移除全部 4 处 `kotlin_fallback`（`:sites:video` 清零）。
   - 实测：Rust 单测增至 **`495`（`--locked`） / `525 + 6`（`--all-features`）**，`cargo fmt --check` 与 `cargo clippy --locked --all-targets --all-features -- -D warnings` 全零警告；边界扫描降至 **`181`**（`-14`，较基线 `418` 累计消除 **56.7%**；`java_network` **`30 -> 24`**、`kotlin_fallback` **`19 -> 12`** 较 160 消除 **92.5%**、`kotlin_preparse` **`8 -> 7`**）；`check-site-coverage.ps1 -Fixtures -Strict` 通过（`Site operations=247 returned=5553 targetReturned=605`、`allMissing` **`192 -> 182`**、`Fixtures covered=19/19`）；全 21 模块 JVM 单测（3,679 项）、`:detekt`、15 模块 `nativeRegression`、`--configuration-cache` 复用、红线与 `audit-stats.ps1 -Verify` 全通过；零参数 `arm64-v8a` Debug APK 确认仅含 `lib/arm64-v8a/libraven_parsers.so`，平板 `25079RPDCC` 6 组核心 `androidTest` **19/19 全通过**（`26.209s`）。
+- 第十九批 P3/P5/P9 四路并发（`kotlin_fallback` 进个位数、Rust `--locked` 破 500，仅本地 `main`，未推送）
+  - 16 MiB 大包白名单扩展（`rust/raven-parsers/src/lib.rs` + `RustParsers.kt`）：为 ops `80 / 82 / 83` 开放 `largeRequest`（16 MiB 上限）。
+  - P3 封面/图集原图/签名更新通道切入共享原生传输（`ExternalPublicHttp.kt` + `PublicHttpTransport.kt` + `RavenMediaBitmapLoader.kt` / `GalleryImageFetcher.kt` / `SignedChannel.kt` + `SiteHttpClientTest.kt` + `docs/DATA_MEDIA_SECURITY.md`）：扩展 `NativeExternalRead` 支持 `followRedirects` 与单次调用超时，移除 3 处业务模块直接 `.newCall`（`java_network` **`24 -> 21`**），并在既有受控测试中补齐重定向实证。
+  - P9 `:core:database` `ReadingPlans.kt` 清零回退（`reading.rs` + `ReadingPlans.kt`）：ops `80 / 82 / 83` 全面切至 16 MiB `largeRequest` 并新增 2 项大包/同时间戳 Rust 单测，移除全部 3 处回退，全仓 `kotlin_fallback` **首次进入个位数（`12 -> 9`，较 160 消除 94.4%）**。
+  - P5 `:sites:video` 消除 `Cospie` / `LeakGallery` / `Rouvideo` 全部 13 处 `.document` 调用（`video/listings/albums.rs` + `video/extra.rs` + 6 个 Kotlin 文件）：升级 ops `190/191/192/193` 与 op `429` mode 9，原生覆盖年龄确认、空列表、详情与异常元数据，`:sites:video` 仅余 3 个文件触及 `.document`。
+  - P5 `:sites:gallery` 消除 `Coswives` / `FourKup` / `PixiBB` / `PagedAlbumSite` / `DirectGalleryHttp` 全部 7 处 `.document()` 调用（`gallery/{coswives,article,paged,wordpress}.rs` + 6 个 Kotlin 文件）：升级 ops `209/223/234/235/260` 并删除无调用方的 `fetchGalleryDocument`，`:sites:gallery` 仅余 WordPress 引擎侧 4 组文件触及 `.document()`。
+  - 实测：Rust 单测再创新高，**`--locked` 首次破 500 达 `508/508`**、**`--all-features` `538 + 6`**，`cargo fmt --check` 与 `cargo clippy --locked --all-targets --all-features -- -D warnings` 全零警告；边界扫描降至 **`175`**（`-6`，非 Room 项仅余 **44** 条；`java_network` **`24 -> 21`**、`kotlin_fallback` **`12 -> 9`**）；`check-site-coverage.ps1 -Fixtures -Strict` 通过（`Site operations=247 returned=5568 targetReturned=606`、`allMissing` **`182 -> 181`**、`Fixtures covered=19/19`）；全 21 模块 JVM 单测（3,679 项）、`:detekt`、15 模块 `nativeRegression`、`--configuration-cache` 复用、红线与 `audit-stats.ps1 -Verify` 全通过；零参数 `arm64-v8a` Debug APK 确认仅含 `lib/arm64-v8a/libraven_parsers.so`，平板 `25079RPDCC` 6 组核心 `androidTest` **19/19 全通过**（`18.276s`）。
 
 ### P10　独立验收与交付（未开始）
 
@@ -323,7 +330,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 .\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
 ```
 
-当前基线数字：Rust `cargo test --locked` **495** 单测；`--all-features` **525** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3679** 处（687 个文件）、`androidTest` `@Test` **199** 处（73 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
+当前基线数字：Rust `cargo test --locked` **508** 单测；`--all-features` **538** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3679** 处（687 个文件）、`androidTest` `@Test` **199** 处（73 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
 
 ## 5. 未完成清单（建议接手顺序）
 
