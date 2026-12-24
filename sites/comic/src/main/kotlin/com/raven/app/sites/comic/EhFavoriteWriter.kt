@@ -37,7 +37,8 @@ internal fun EhSharedEngine.favoriteWriter(): AccountWriter {
                 while (hasRemaining()) put(text(), text())
             }
             FavoritePopup(current, note, submit, names, hidden)
-        } ?: invalid()
+        }
+        if (popup == null) invalid()
         val (current, note, submit, names, hidden) = popup
         val saved = current != "favdel"
         val headers = mapOf("Origin" to origin, "Referer" to origin + path)

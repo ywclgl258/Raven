@@ -57,6 +57,8 @@ internal fun NhentaiSitePlugin.decodeListing(body: String): NhentaiListing {
         val cards = buildList<NhentaiCard> { while (hasRemaining()) add(readCard()) }
         NhentaiListing(cards, total)
     }?.let { return it }
+    // A nonempty, entirely corrupt listing is refused by op 366. Keep the original
+    // row count so parseFeed can distinguish that failure from a genuine empty page.
     val root = parseApiJson(body)
     val rows: JsonArray
     val total: Int
@@ -84,6 +86,8 @@ internal fun NhentaiSitePlugin.decodeGallery(body: String): NhentaiGallery {
         }
         NhentaiGallery(card, pages, tags)
     }?.let { return it }
+    // Op 367 only encodes complete, sequential pages. Preserve the reported numbers
+    // here because a single-page retry can still succeed when the full gallery fails.
     val root = parseApiJson(body).asObjectOrThrow("nhentai 画廊详情格式无效")
     val pages = root["pages"]?.asArrayOrNull()?.map { el ->
         val obj = el.asObjectOrNull() ?: return@map null

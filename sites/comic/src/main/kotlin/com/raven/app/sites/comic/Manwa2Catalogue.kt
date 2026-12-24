@@ -156,7 +156,8 @@ internal suspend fun Manwa2SitePlugin.fetchChapters(
                 ))
             }
         }
-    } ?: throw SiteException.ParseError("漫蛙2章节列表格式异常", siteId = SiteId.MANWA2)
+    }
+    if (chapters == null) throw SiteException.ParseError("漫蛙2章节列表格式异常", siteId = SiteId.MANWA2)
     if (chapters.isNotEmpty()) {
         chapterListCache.put(comicId, chapters)
     }

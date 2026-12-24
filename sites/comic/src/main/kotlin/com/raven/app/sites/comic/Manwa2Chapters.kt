@@ -124,9 +124,11 @@ internal suspend fun Manwa2SitePlugin.loadChapterImages(chapterId: String, force
 }
 
 private fun parseImagePage(body: String): Pair<Int, List<String>> {
-    return RustParsers.parseText(386, body) {
+    val imagePage = RustParsers.parseText(386, body) {
         int() to buildList { while (hasRemaining()) add(text().also { require(it.isNotBlank()) }) }
-    } ?: throw SiteException.ParseError("漫蛙2章节图页格式异常", siteId = SiteId.MANWA2)
+    }
+    if (imagePage == null) throw SiteException.ParseError("漫蛙2章节图页格式异常", siteId = SiteId.MANWA2)
+    return imagePage
 }
 
 internal fun Manwa2SitePlugin.pageAddress(comicId: String, chapterId: String, pageIndex: Int, cdnIdx: Int): String {

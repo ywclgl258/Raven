@@ -17,7 +17,7 @@ internal fun parseGuaziChapter(
     // GuaziApi forwards this argument for compatibility. The raw HTML includes legacy script URLs.
     @Suppress("UNUSED_PARAMETER") preloadedDoc: Document? = null,
 ): GuaziChapter {
-    return RustParsers.parseText(365, html) {
+    val chapter = RustParsers.parseText(365, html) {
         val comicId = text().also { require(it.all(Char::isDigit)) }
         val title = HtmlUrlCleaner.cleanText(text())
         val images = buildList<String> {
@@ -31,7 +31,9 @@ internal fun parseGuaziChapter(
             GalleryPage(index = index, pageUrl = "$chapterUrl#$index", imageUrl = imageUrl)
         }
         GuaziChapter(comicId, title, pages)
-    } ?: throw SiteException.ParseError("瓜子漫画章节结构不可识别", siteId = site.id)
+    }
+    if (chapter == null) throw SiteException.ParseError("瓜子漫画章节结构不可识别", siteId = site.id)
+    return chapter
 }
 
 internal fun Element.guaziImageCandidates(): Sequence<String> =

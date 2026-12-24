@@ -21,7 +21,7 @@ internal fun NhentaiSitePlugin.galleryComments() = WorkCommentSource { url, offs
 }
 
 internal fun NhentaiSitePlugin.decodeCommentPage(body: String, gallery: Long, page: Int): WorkCommentPage {
-    return RustParsers.request(394, {
+    val result = RustParsers.request(394, {
         long(gallery)
         int(page)
         text(body)
@@ -38,5 +38,7 @@ internal fun NhentaiSitePlugin.decodeCommentPage(body: String, gallery: Long, pa
             }
         }
         WorkCommentPage(comments, next, total, CommentTargets(gallery.toString(), comments.associate { it.id to 0 }))
-    } ?: throw SiteException.ParseError("nhentai 评论响应格式异常", id)
+    }
+    if (result == null) throw SiteException.ParseError("nhentai 评论响应格式异常", id)
+    return result
 }

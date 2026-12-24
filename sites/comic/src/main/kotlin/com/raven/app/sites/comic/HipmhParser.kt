@@ -138,8 +138,8 @@ internal class HipmhParser(
         )
     }
 
-    fun parseWorkDetail(html: String, canonical: String, mid: String): ParsedWorkDetail =
-        RustParsers.request(371, {
+    fun parseWorkDetail(html: String, canonical: String, mid: String): ParsedWorkDetail {
+        val detail = RustParsers.request(371, {
             text(canonical)
             text(mid)
             text(html)
@@ -172,7 +172,10 @@ internal class HipmhParser(
             val info = textList().joinToString("\n\n")
             val related = readRelated(mid)
             workDetail(title, cover, authors, tags, aliases, status, info, configMid, related)
-        } ?: throw SiteException.ParseError("未能识别嬉皮漫畫作品详情", descriptor.id)
+        }
+        if (detail == null) throw SiteException.ParseError("未能识别嬉皮漫畫作品详情", descriptor.id)
+        return detail
+    }
 
     private fun workDetail(
         title: String, cover: String, authors: List<AuthorRef>, tags: List<TagRef>, altTitles: List<String>,

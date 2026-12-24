@@ -158,8 +158,15 @@ pub(super) fn parse(input: &[u8], detail: bool) -> Option<Vec<u8>> {
             root["result"].as_array()?
         };
         put_int(&mut out, int(&root["num_pages"]).max(1));
+        let header_len = out.len();
         for row in rows {
-            card(&mut out, row)?;
+            let start = out.len();
+            if card(&mut out, row).is_none() {
+                out.truncate(start);
+            }
+        }
+        if !rows.is_empty() && out.len() == header_len {
+            return None;
         }
         return Some(out);
     }
@@ -225,7 +232,54 @@ mod tests {
             read_card(&mut r);
             assert!(r.finish().is_some());
         }
-        assert!(parse(format!("[{},false]", ROW).as_bytes(), false).is_none());
+    }
+    #[test]
+    fn listing_skips_bad_rows_without_partial_card_fields() {
+        for bad in [
+            r#"{"id":"bad"}"#,
+            r#"{"id":1}"#,
+            r#"{"id":1,"media_id":2}"#,
+            "false",
+        ] {
+            let body = format!(r#"{{"num_pages":5,"result":[{ROW},{bad},{ROW}]}}"#);
+            let data = parse(body.as_bytes(), false).unwrap();
+            let mut r = Reader(&data);
+            assert_eq!(r.int(), Some(5));
+            read_card(&mut r);
+            read_card(&mut r);
+            assert_eq!(r.finish(), Some(()));
+        }
+        let mixed = format!("[{ROW},false]");
+        assert_eq!(
+            parse(mixed.as_bytes(), false),
+            parse(format!("[{ROW}]").as_bytes(), false)
+        );
+    }
+    #[test]
+    fn listing_distinguishes_empty_from_corrupt_responses() {
+        for body in ["[]", r#"{"result":[]}"#] {
+            assert_eq!(
+                parse(body.as_bytes(), false),
+                Some(1i32.to_be_bytes().to_vec())
+            );
+        }
+        for body in [
+            "{",
+            "{}",
+            r#"{"result":{}}"#,
+            "[false,null]",
+            r#"{"result":[{"id":1}]}"#,
+        ] {
+            assert!(parse(body.as_bytes(), false).is_none());
+        }
+    }
+    #[test]
+    fn detail_refuses_incomplete_or_malformed_responses() {
+        for body in ["{", r#"{"id":1}"#] {
+            assert!(parse(body.as_bytes(), true).is_none());
+        }
+        let mismatch = ROW.replace(r#""num_pages":"1""#, r#""num_pages":2"#);
+        assert!(parse(mismatch.as_bytes(), true).is_none());
     }
     #[test]
     fn detail_validates_order_and_extracts_pages_tags() {

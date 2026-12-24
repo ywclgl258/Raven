@@ -47,7 +47,7 @@ internal class HitomiParser(
         val match = GALLERY_INFO_REGEX.matchEntire(script)
             ?: throw SiteException.ParseError("Hitomi 画廊信息格式已变化", siteId = SiteId.HITOMI)
         val rawJson = match.groupValues[1].trim().removeSuffix(";")
-        RustParsers.parseText(368, rawJson) {
+        val info = RustParsers.parseText(368, rawJson) {
             val id = text()
             val title = text()
             val japaneseTitle = text()
@@ -64,10 +64,13 @@ internal class HitomiParser(
                 while (hasRemaining()) add(HitomiFacet(text(), text()))
             }
             HitomiGalleryInfo(id, title, japaneseTitle, language, type, date, files, related, facets)
-        }?.let {
-            verifyGalleryId(it.id, expectedId)
-            return it
         }
+        if (info == null) throwGalleryError(rawJson, expectedId)
+        verifyGalleryId(info.id, expectedId)
+        return info
+    }
+
+    private fun throwGalleryError(rawJson: String, expectedId: String): Nothing {
         // Op 368 also rejects blocked galleries. Preserve the site's access error on a miss.
         val obj = try {
             json.parseToJsonElement(rawJson) as? JsonObject

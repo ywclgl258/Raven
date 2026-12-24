@@ -25,7 +25,7 @@ internal object HitomiProtocol {
 
     /** Pure regex-only `gg.js` parser — remote JavaScript is NEVER evaluated. */
     fun parseGgRouting(script: String): HitomiSitePlugin.RoutingConfig {
-        return RustParsers.parseText(312, script) {
+        val routing = RustParsers.parseText(312, script) {
             val prefix = text()
             val defaultServer = int()
             val overrides = buildMap {
@@ -38,7 +38,9 @@ internal object HitomiProtocol {
             }
             require(defaultServer in 0..1 && overrides.isNotEmpty())
             HitomiSitePlugin.RoutingConfig(prefix, defaultServer, overrides)
-        } ?: throw SiteException.ParseError("Hitomi 图片分片规则不可识别，请更新客户端", siteId = SiteId.HITOMI)
+        }
+        if (routing == null) throw SiteException.ParseError("Hitomi 图片分片规则不可识别，请更新客户端", siteId = SiteId.HITOMI)
+        return routing
     }
 
     fun decodeNozomiIds(bytes: ByteArray): List<Int> {
@@ -50,9 +52,11 @@ internal object HitomiProtocol {
     fun sortedNozomiIds(bytes: ByteArray): IntArray {
         val count = nozomiIdCount(bytes)
         if (count == 0) return IntArray(0)
-        return RustParsers.binary(318, bytes) {
+        val ids = RustParsers.binary(318, bytes) {
             IntArray(count) { int().also { id -> require(id > 0) } }
-        } ?: throw SiteException.ParseError("Hitomi 索引编号无效", siteId = SiteId.HITOMI)
+        }
+        if (ids == null) throw SiteException.ParseError("Hitomi 索引编号无效", siteId = SiteId.HITOMI)
+        return ids
     }
 
     private fun nozomiIdCount(bytes: ByteArray): Int {
@@ -97,12 +101,14 @@ internal object HitomiProtocol {
     fun lookupNode(bytes: ByteArray, key: ByteArray): Pair<Long, Int> {
         require(key.size == Int.SIZE_BYTES)
         val lookupKey = ByteBuffer.wrap(key).order(ByteOrder.BIG_ENDIAN).int.toLong()
-        return RustParsers.binary(319, bytes, lookupKey) {
+        val node = RustParsers.binary(319, bytes, lookupKey) {
             val offset = long()
             val length = int()
             require(offset >= 0 && length in 0..MAX_INDEX_BYTES)
             offset to length
-        } ?: throw SiteException.ParseError("Hitomi 搜索节点无效", siteId = SiteId.HITOMI)
+        }
+        if (node == null) throw SiteException.ParseError("Hitomi 搜索节点无效", siteId = SiteId.HITOMI)
+        return node
     }
 
     fun parseBTreeNode(bytes: ByteArray): HitomiSitePlugin.BTreeNode {
