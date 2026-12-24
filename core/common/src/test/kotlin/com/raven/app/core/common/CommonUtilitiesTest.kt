@@ -30,6 +30,13 @@ class CommonUtilitiesTest {
             labels.sortedWith { a, b -> NaturalSortComparator.compare(a.value, b.value) },
             labels.sortedByNaturalName { it.value },
         )
+        val unicode = listOf(
+            "😀１０", "\uDC001", "😀２", "😀2", "\uD8001", "😀02", "😀２", "😀000", "\uE0001",
+        ).withIndex().toList()
+        assertEquals(
+            unicode.sortedWith { a, b -> NaturalSortComparator.compare(a.value, b.value) },
+            unicode.sortedByNaturalName { it.value },
+        )
         assertEquals(
             listOf("cover.jpg", "page1.jpg", "page2.jpg", "page003.jpg", "page10.jpg", "page100.jpg"),
             sorted,

@@ -1,5 +1,5 @@
 use crate::{put_int, wire::Reader};
-use std::cmp::Ordering;
+use std::{borrow::Cow, cmp::Ordering};
 
 // Big-endian UTF-16 code units preserve Android's String.compareTo order.
 // Both keys come from the same Android runtime so case mapping stays version-compatible.
@@ -47,18 +47,39 @@ pub(super) fn compare(mut a: &[Unit], mut b: &[Unit]) -> Ordering {
     a.len().cmp(&b.len())
 }
 
-// An empty original cannot have a 65535-unit lowercase key in the legacy
-// format. This prefix selects host-tokenized keys for JVM/ART Unicode rules.
+// An empty original always has a zero-length lowercase key in the legacy format.
 const TOKENIZED: [u8; 4] = 65535_i32.to_be_bytes();
+const TOKENIZED_UTF16: [u8; 4] = 65534_i32.to_be_bytes();
 
-fn token_order(mut r: Reader<'_>) -> Option<Vec<u8>> {
+fn token_text<'a>(r: &mut Reader<'a>, utf16: bool) -> Option<Cow<'a, [Unit]>> {
+    if !utf16 {
+        return Some(Cow::Owned(
+            r.text()?.encode_utf16().map(u16::to_be_bytes).collect(),
+        ));
+    }
+    let size = usize::try_from(r.int()?).ok()?;
+    let (bytes, rest) = r.0.split_at_checked(size)?;
+    let (units, tail) = bytes.as_chunks::<2>();
+    r.0 = rest;
+    tail.is_empty().then_some(Cow::Borrowed(units))
+}
+
+fn significant(digits: &[Unit]) -> &[Unit] {
+    let start = digits
+        .iter()
+        .position(|&c| c != ZERO)
+        .unwrap_or(digits.len());
+    &digits[start..]
+}
+
+fn token_order(mut r: Reader<'_>, utf16: bool) -> Option<Vec<u8>> {
     let count = r.count()?;
     if !(2..=65536).contains(&count) {
         return None;
     }
     let mut rows = Vec::with_capacity(count);
     for index in 0..count {
-        let original = r.text()?;
+        let original = token_text(&mut r, utf16)?;
         let mut tokens = Vec::new();
         for _ in 0..r.count()? {
             let numeric = match r.int()? {
@@ -66,7 +87,7 @@ fn token_order(mut r: Reader<'_>) -> Option<Vec<u8>> {
                 1 => true,
                 _ => return None,
             };
-            let raw = r.text()?;
+            let raw = token_text(&mut r, utf16)?;
             if raw.is_empty() {
                 return None;
             }
@@ -76,16 +97,13 @@ fn token_order(mut r: Reader<'_>) -> Option<Vec<u8>> {
     }
     r.finish()?;
     rows.sort_unstable_by(|a, b| {
-        for (&(nx, x), &(ny, y)) in a.0.iter().zip(&b.0) {
-            let order = if nx && ny {
-                let x = x.trim_start_matches('0');
-                let y = y.trim_start_matches('0');
-                x.encode_utf16()
-                    .count()
-                    .cmp(&y.encode_utf16().count())
-                    .then_with(|| x.encode_utf16().cmp(y.encode_utf16()))
+        for ((nx, x), (ny, y)) in a.0.iter().zip(&b.0) {
+            let order = if *nx && *ny {
+                let x = significant(x);
+                let y = significant(y);
+                x.len().cmp(&y.len()).then_with(|| x.cmp(y))
             } else {
-                x.encode_utf16().cmp(y.encode_utf16())
+                x.cmp(y)
             };
             if order != Ordering::Equal {
                 return order;
@@ -93,7 +111,7 @@ fn token_order(mut r: Reader<'_>) -> Option<Vec<u8>> {
         }
         a.0.len()
             .cmp(&b.0.len())
-            .then_with(|| a.1.encode_utf16().cmp(b.1.encode_utf16()))
+            .then_with(|| a.1.cmp(&b.1))
             .then_with(|| a.2.cmp(&b.2))
     });
     let mut out = Vec::with_capacity(count * 4);
@@ -105,7 +123,10 @@ fn token_order(mut r: Reader<'_>) -> Option<Vec<u8>> {
 
 pub fn order(input: &[u8]) -> Option<Vec<u8>> {
     if let Some(body) = input.strip_prefix(&TOKENIZED) {
-        return token_order(Reader(body));
+        return token_order(Reader(body), false);
+    }
+    if let Some(body) = input.strip_prefix(&TOKENIZED_UTF16) {
+        return token_order(Reader(body), true);
     }
     let (mut units, tail) = input.as_chunks::<2>();
     if !tail.is_empty() {
@@ -135,6 +156,64 @@ pub fn order(input: &[u8]) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn put_units(data: &mut Vec<u8>, units: &[u16]) {
+        put_int(data, std::mem::size_of_val(units) as i32);
+        data.extend(units.iter().copied().flat_map(u16::to_be_bytes));
+    }
+
+    #[test]
+    fn utf16_tokens_keep_lone_surrogates_numeric_ties_and_duplicate_indices() {
+        let emoji = &[0xd83d, 0xde00][..];
+        let rows = [
+            (emoji, "１０"),
+            (&[0xdc00], "1"),
+            (emoji, "２"),
+            (emoji, "2"),
+            (&[0xd800], "1"),
+            (emoji, "02"),
+            (emoji, "２"),
+            (emoji, "000"),
+        ];
+        let mut data = TOKENIZED_UTF16.to_vec();
+        put_int(&mut data, rows.len() as i32);
+        for (prefix, digits) in rows {
+            let digits: Vec<_> = digits.encode_utf16().collect();
+            put_units(&mut data, &[prefix, &digits].concat());
+            put_int(&mut data, 2);
+            put_int(&mut data, 0);
+            put_units(&mut data, prefix);
+            put_int(&mut data, 1);
+            put_units(&mut data, &digits);
+        }
+        assert_eq!(
+            order(&data),
+            Some([4_i32, 7, 5, 3, 2, 6, 0, 1].map(i32::to_be_bytes).concat())
+        );
+        data.pop();
+        assert!(order(&data).is_none());
+    }
+
+    #[test]
+    fn utf16_tokens_accept_long_keys_and_reject_odd_byte_lengths() {
+        let mut data = TOKENIZED_UTF16.to_vec();
+        put_int(&mut data, 2);
+        let long = vec![0x61; 65_536];
+        for key in [&long[..], &long[..1]] {
+            put_units(&mut data, key);
+            put_int(&mut data, 1);
+            put_int(&mut data, 0);
+            put_units(&mut data, key);
+        }
+        assert_eq!(
+            order(&data),
+            Some([1_i32, 0].map(i32::to_be_bytes).concat())
+        );
+        data.pop();
+        let last_length = data.len() - 2;
+        data[last_length] = 1;
+        assert!(order(&data).is_none());
+    }
 
     #[test]
     fn platform_tokens_preserve_unicode_boundaries_and_utf16_ties() {
