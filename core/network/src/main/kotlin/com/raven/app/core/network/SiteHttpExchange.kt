@@ -72,7 +72,7 @@ internal class NativeSiteExchange(
     }
 
     private fun publicRead(limit: Long) {
-        val allowRange = request.kind == SiteRequestKind.IMAGE || request.kind == SiteRequestKind.MEDIA
+        val allowRange = request.kind.allowsNativeRange
         check(!signed && !active && !challenge && (allowRange || !hasRange) && request.authEpoch == null)
         check(request.sessionScope == RequestSessionScope.SITE)
         check(request.method == SiteHttpMethod.GET || request.method == SiteHttpMethod.HEAD)

@@ -79,6 +79,7 @@ fn public_header(name: &str) -> bool {
         name,
         "accept"
             | "accept-language"
+            | "accept-encoding"
             | "cache-control"
             | "pragma"
             | "if-none-match"
@@ -98,6 +99,7 @@ fn public_header(name: &str) -> bool {
             | "dnt"
             | "priority"
             | "range"
+            | "if-range"
             | "sec-gpc"
     )
 }
@@ -148,12 +150,19 @@ fn parse(mut input: Reader<'_>) -> Option<Read> {
     let mut headers = HeaderMap::new();
     for _ in 0..input.count()? {
         let name = HeaderName::from_bytes(input.text()?.as_bytes()).ok()?;
-        if !public_header(name.as_str()) {
+        let value = HeaderValue::from_str(input.text()?).ok()?;
+        if !public_header(name.as_str())
+            || (matches!(name.as_str(), "range" | "if-range" | "accept-encoding")
+                && headers.contains_key(&name))
+            // Explicit compression needs caller-controlled decoding. Media reads use identity.
+            || (name == "accept-encoding" && !value.as_bytes().eq_ignore_ascii_case(b"identity"))
+        {
             return None;
         }
-        headers
-            .try_append(name, HeaderValue::from_str(input.text()?).ok()?)
-            .ok()?;
+        headers.try_append(name, value).ok()?;
+    }
+    if headers.contains_key("if-range") && !headers.contains_key("range") {
+        return None;
     }
     let total_ms = u64::try_from(input.int()?).ok()?;
     input.finish()?;
@@ -858,24 +867,14 @@ mod tests {
     }
 
     fn request(url: &str, method: &str, header: &str) -> Vec<u8> {
-        let mut buf = Vec::new();
-        put_text(&mut buf, url);
-        put_text(&mut buf, method);
-        for n in [1000, 1500, 8, 1, 1] {
-            put_int(&mut buf, n);
-        }
-        buf.extend_from_slice(&current_generation().to_be_bytes());
-        put_int(&mut buf, 0);
-        put_int(&mut buf, 1);
-        put_text(&mut buf, "127.0.0.1");
-        put_int(&mut buf, 1);
-        put_text(&mut buf, header);
-        put_text(&mut buf, "public");
-        put_int(&mut buf, 0);
-        buf
+        request_with_generation(url, method, header, current_generation())
     }
 
     fn request_with_generation(url: &str, method: &str, header: &str, generation: u64) -> Vec<u8> {
+        read_packet(url, method, &[(header, "public")], generation)
+    }
+
+    fn read_packet(url: &str, method: &str, headers: &[(&str, &str)], generation: u64) -> Vec<u8> {
         let mut buf = Vec::new();
         put_text(&mut buf, url);
         put_text(&mut buf, method);
@@ -886,11 +885,69 @@ mod tests {
         put_int(&mut buf, 0);
         put_int(&mut buf, 1);
         put_text(&mut buf, "127.0.0.1");
-        put_int(&mut buf, 1);
-        put_text(&mut buf, header);
-        put_text(&mut buf, "public");
+        put_int(&mut buf, headers.len() as i32);
+        for (name, value) in headers {
+            put_text(&mut buf, name);
+            put_text(&mut buf, value);
+        }
         put_int(&mut buf, 0);
         buf
+    }
+
+    #[test]
+    fn identity_and_conditional_ranges_preserve_the_request_headers() {
+        let _guard = generation_guard();
+        let headers = [
+            ("If-Range", "\"v1\""),
+            ("Accept-Encoding", "Identity"),
+            ("Range", "bytes=42-"),
+        ];
+        for method in ["GET", "HEAD"] {
+            let packet = read_packet(
+                "https://example.org/",
+                method,
+                &headers,
+                current_generation(),
+            );
+            let read = parse(Reader(&packet)).unwrap();
+            for (name, value) in headers {
+                assert_eq!(read.headers[name], value);
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_ambiguous_ranges_and_explicit_compression() {
+        let _guard = generation_guard();
+        let range = ("Range", "bytes=42-");
+        let validator = ("If-Range", "\"v1\"");
+        let identity = ("Accept-Encoding", "identity");
+        let cases: &[&[(&str, &str)]] = &[
+            &[validator],
+            &[range, ("RANGE", "bytes=0-")],
+            &[range, validator, ("if-range", "\"v2\"")],
+            &[identity, ("accept-encoding", "identity")],
+            &[("Accept-Encoding", "gzip")],
+            &[("Accept-Encoding", "identity, br")],
+            &[range, identity, ("CoOkIe", "s=1")],
+            &[range, identity, ("Authorization", "fixture")],
+            &[("Content-Length", "0")],
+            &[("Transfer-Encoding", "chunked")],
+        ];
+        for headers in cases {
+            let packet = read_packet("https://example.org/", "GET", headers, current_generation());
+            assert!(parse(Reader(&packet)).is_none(), "{headers:?}");
+        }
+    }
+
+    #[test]
+    fn v1_never_accepts_a_write_or_trailing_body() {
+        let _guard = generation_guard();
+        for method in ["POST", "GET", "HEAD"] {
+            let mut packet = request("https://example.org/", method, "Accept");
+            put_text(&mut packet, "body");
+            assert!(parse(Reader(&packet)).is_none());
+        }
     }
 
     #[test]

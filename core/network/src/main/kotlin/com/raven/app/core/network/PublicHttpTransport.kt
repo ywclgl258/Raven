@@ -38,6 +38,9 @@ import okio.buffer
 /** Only the native request planner or media/image adapters may opt a site read into this transport. */
 class NativePublicRead(val limit: Int)
 
+internal val SiteRequestKind.allowsNativeRange: Boolean
+    get() = this == SiteRequestKind.IMAGE || this == SiteRequestKind.MEDIA
+
 /** Runs after the site's headers and epoch scope, before the OkHttp connection interceptors. */
 internal class PublicHttpTransport(
     private val base: OkHttpClient,
@@ -51,7 +54,7 @@ internal class PublicHttpTransport(
         val policy = tag?.siteRequest
         val site = tag?.siteId
         val native = request.tag(NativePublicRead::class.java) ?: return chain.proceed(request)
-        val allowRange = policy?.kind == SiteRequestKind.IMAGE || policy?.kind == SiteRequestKind.MEDIA
+        val allowRange = policy?.kind?.allowsNativeRange == true
         if (policy == null || site == null ||
             !site.isLive || !RustParsers.available || !request.isPublicRead(allowRange = allowRange) ||
             policy.authEpoch != null || policy.sessionScope != RequestSessionScope.SITE ||
@@ -61,8 +64,7 @@ internal class PublicHttpTransport(
         val noImageRedirects = request.tag(NoImageRedirects::class.java) != null
         val followRedirects = policy.followRedirects && !noImageRedirects
 
-        val cacheable = hasCache && policy.kind != SiteRequestKind.PROBE &&
-            policy.kind != SiteRequestKind.IMAGE && policy.kind != SiteRequestKind.MEDIA &&
+        val cacheable = hasCache && (policy.kind == SiteRequestKind.PAGE || policy.kind == SiteRequestKind.API) &&
             policy.allowCache && policy.allowRetry && followRedirects && !request.cacheControl.noStore
         if (cacheable || request.cacheControl.onlyIfCached) return chain.proceed(request)
         val vault = sessions()
@@ -113,21 +115,12 @@ internal class PublicHttpTransport(
                 response.close()
                 throw ProtocolException("Too many follow-up requests: " + redirects)
             }
-            val followUp = current.newBuilder().url(next).build()
-            // A cookie set by this hop or a host guard change returns the request to OkHttp.
-            val guarded = try {
-                !followUp.isPublicRead(allowRange = allowRange) || chain.cookieJar.loadForRequest(next).isNotEmpty()
-            } catch (error: Throwable) {
-                // The native stream must not outlive an exceptional exit.
-                response.close()
-                throw error
-            }
-            if (guarded) {
-                response.close()
-                return chain.proceed(followUp)
-            }
+            // Close before the next hop's cookie lookup can fail.
             response.close()
-            current = followUp
+            current = current.newBuilder().url(next).build()
+            if (!current.isPublicRead(allowRange = allowRange) || chain.cookieJar.loadForRequest(next).isNotEmpty()) {
+                return chain.proceed(current)
+            }
         }
     }
 
@@ -200,6 +193,9 @@ internal fun Request.isPublicRead(allowRange: Boolean = false): Boolean =
     (method == "GET" || method == "HEAD") && body == null && url.isHttps &&
         url.username.isEmpty() && url.password.isEmpty() &&
         (allowRange || header("Range") == null) &&
+        (header("If-Range") == null || header("Range") != null) &&
+        header("Content-Length") == null && header("Transfer-Encoding") == null &&
+        (header("Accept-Encoding")?.equals("identity", ignoreCase = true) != false) &&
         headers.none { (name, _) -> CrossHostCredentialGuardInterceptor.isCredentialHeader(name) }
 
 private const val EVENT_PENDING: Int = 0
@@ -359,7 +355,6 @@ internal class NativePublicHttp(private val client: OkHttpClient, private val ca
                     }
                     EVENT_HEAD -> {
                         if (call.isCanceled()) {
-                            closeV1(handle)
                             throw InterruptedIOException("HTTPS request cancelled")
                         }
                         head = build(handle, request, event)
