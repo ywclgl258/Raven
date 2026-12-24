@@ -7,7 +7,7 @@ inputs:
     default: '28.2.13676358'
   targets:
     description: Space-separated Rust Android targets
-    default: 'aarch64-linux-android x86_64-linux-android'
+    default: 'aarch64-linux-android'
 
 runs:
   using: composite

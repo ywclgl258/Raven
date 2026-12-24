@@ -81,7 +81,7 @@ val installedBaseTest = providers.gradleProperty("raven.testInstalledBase").orNu
 val rustSqlite = rustPlugins && (providers.gradleProperty("raven.rustSqlite").orNull?.toBooleanStrict() ?: true)
 val supportedRustAbis = setOf("arm64-v8a", "x86_64", "armeabi-v7a", "x86")
 val rustAbis = providers.gradleProperty("raven.rustAbis").orNull
-    ?.split(',')?.map { it.trim() }?.distinct() ?: listOf("arm64-v8a", "x86_64")
+    ?.split(',')?.map { it.trim() }?.distinct() ?: listOf("arm64-v8a")
 rustAbis.forEach { abi ->
     require(abi in supportedRustAbis) { "Invalid raven.rustAbis entry '$abi'. Supported ABIs: $supportedRustAbis" }
 }

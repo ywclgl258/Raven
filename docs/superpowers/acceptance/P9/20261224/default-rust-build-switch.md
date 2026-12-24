@@ -4,7 +4,7 @@
 
 - `app/build.gradle.kts`：
   - 将 `raven.rustPlugins` 默认值从 `false` 切换为 `true`，`raven.rustSqlite` 联动默认为 `rustPlugins && (property ?: true)`（显式传 `-Praven.rustPlugins=false` 时自动联动关闭 `rustSqlite`，避免缺 `.so` 触发启动门禁失败）。
-  - 新增 `-Praven.rustAbis`（默认 `arm64-v8a,x86_64`，校验白名单 `arm64-v8a / x86_64 / armeabi-v7a / x86`）；Debug 使用 `buildRustPlugins` 输出至 `generated/rust/jniLibs`（并在 ABI 缩减时清理遗留 `.so`），Release 使用独立 `buildRustRelease` 仅编译 `arm64-v8a` 至 `generated/rust/releaseJniLibs`（与 `release.ndk.abiFilters` 保持一致）。
+  - 新增 `-Praven.rustAbis`（默认仅 `arm64-v8a`，校验白名单 `arm64-v8a / x86_64 / armeabi-v7a / x86`，仅本地或 CI `x86_64` 模拟器按需传 `-Praven.rustAbis=x86_64`）；Debug 使用 `buildRustPlugins` 输出至 `generated/rust/jniLibs`（并在 ABI 缩减时自动清理遗留 `.so`），Release 使用独立 `buildRustRelease` 仅编译 `arm64-v8a` 至 `generated/rust/releaseJniLibs`（与 `release.ndk.abiFilters` 保持一致）。
   - 移除 `preBuild` 对 `buildRustPlugins` 的挂载，改为挂载到对应变体的 `merge*JniLibFolders`、`merge*NativeLibs` 与 `lint` 任务（`stageRustDebugSites` 同步挂载到 Debug `mergeDebugAssets` 与 Debug `lint` 任务），确保纯 JVM `:app:testDebugUnitTest` 不触发 NDK 编译且消除 Gradle 9 隐式依赖校验报错。
   - 未改动 `release.properties`、`signingConfigs` 与 `validateReleaseSigning`。
 - `app/proguard-rules.pro`：
@@ -13,7 +13,7 @@
 - `tools/plugin-bench/native-tests.init.gradle`：第 5 行条件从 `!= 'true'` 改为 `== 'false'`，默认开启时无需再手动传 `-Praven.rustPlugins=true`。
 - CI 工具链同步：
   - 新增 `.github/actions/setup-rust-android/action.yml`（安装 NDK `28.2.13676358`、Rust Android target 与 `cargo-ndk`）。
-  - 接入 `.github/workflows/ci.yml`（`verify`、`r8-smoke`、`smoke-tests`、`device-tests`）与 `.github/workflows/release-verify.yml`（`verify-release`，仅 `aarch64-linux-android`）。
+  - 接入 `.github/workflows/ci.yml`（`verify` 默认仅 `aarch64-linux-android`；`r8-smoke`、`smoke-tests`、`device-tests` 三个模拟器 job 显式传 `targets: x86_64-linux-android` 与 `-Praven.rustAbis=x86_64`）与 `.github/workflows/release-verify.yml`（`verify-release`，仅 `aarch64-linux-android`）。
 
 ## 验证矩阵与实测结果
 
@@ -22,7 +22,7 @@
 | 零参数默认单元测试 | `.\gradlew.bat :app:testDebugUnitTest --no-daemon` | `BUILD SUCCESSFUL in 1m 32s`（未触发 `buildRustPlugins`） |
 | 显式回退构建 | `.\gradlew.bat :app:assembleDebug "-Praven.rustPlugins=false" --no-daemon` | `BUILD SUCCESSFUL in 34s`，APK 内 `libraven_parsers.so` 计数为 `0` |
 | R8 混淆冒烟（含 Lint Vital） | `.\gradlew.bat :app:assembleDebug "-Praven.r8Smoke=true" "-Praven.rustAbis=arm64-v8a" --no-daemon` | `BUILD SUCCESSFUL in 2m 26s`，APK 内仅含 `lib/arm64-v8a/libraven_parsers.so`（`10,752,832 B`），`minifyDebugWithR8` 与 `lintVitalAnalyzeDebug` 零报错 |
-| **零参数默认构建** | `.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon` | `BUILD SUCCESSFUL in 2m 22s`，APK 同时打入双 ABI：`lib/arm64-v8a/libraven_parsers.so`（`10,752,832 B`）与 `lib/x86_64/libraven_parsers.so`（`11,854,344 B`） |
+| **零参数默认构建（仅 arm64-v8a）** | `.\gradlew.bat :app:assembleDebug --no-daemon` | `BUILD SUCCESSFUL in 42s`，APK 仅含 `lib/arm64-v8a/libraven_parsers.so`（`10,752,832 B`，`count=1`），`generated/rust/jniLibs/x86_64/libraven_parsers.so` 已自动清理（`STALE_X86_64_EXISTS=False`） |
 | 静态红线 | `pwsh -NoProfile -File scripts/check-redlines.ps1` | `Raven static redlines passed.` |
 
 ## 零参数默认 APK 平板真机验证（`25079RPDCC`，API 37 `arm64-v8a`，`com.raven.app.debug`）

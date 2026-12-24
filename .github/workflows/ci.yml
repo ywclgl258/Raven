@@ -435,9 +435,11 @@ jobs:
 
       - name: Set up Rust Android toolchain
         uses: ./.github/actions/setup-rust-android
+        with:
+          targets: x86_64-linux-android
 
       - name: Build minified smoke APK with debug signing
-        run: ./gradlew :app:assembleDebug -Praven.r8Smoke=true --no-daemon --max-workers=2
+        run: ./gradlew :app:assembleDebug -Praven.r8Smoke=true -Praven.rustAbis=x86_64 --no-daemon --max-workers=2
 
       - name: Enable KVM access for the emulator
         run: |
@@ -507,13 +509,15 @@ jobs:
 
       - name: Set up Rust Android toolchain
         uses: ./.github/actions/setup-rust-android
+        with:
+          targets: x86_64-linux-android
 
       - name: Build instrumentation APKs before starting the emulator
         run: >-
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
           :core:database:assembleDebugAndroidTest :core:security:assembleDebugAndroidTest
           :core:media:assembleDebugAndroidTest
-          --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process
+          -Praven.rustAbis=x86_64 --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process
 
       - name: Enable KVM access for the emulator
         run: |
@@ -613,12 +617,14 @@ jobs:
 
       - name: Set up Rust Android toolchain
         uses: ./.github/actions/setup-rust-android
+        with:
+          targets: x86_64-linux-android
 
       - name: Build instrumentation APKs before starting the emulator
         run: >-
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
           ${{ matrix.core && format(':core:{0}:assembleDebugAndroidTest', matrix.core) || '' }}
-          --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process
+          -Praven.rustAbis=x86_64 --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process
 
       - name: Enable KVM access for the emulator
         run: |
