@@ -34,3 +34,8 @@
 - 重试观测：契约层不重试；重试计数属于 P3/P6 的传输与下载状态机。
 - 请求来源标签：遥测按操作号聚合，未记录调用方来源标签。
 - `RustParsers.decode` 的旧业务计数只在原生返回空结果时触发；纯 Kotlin 解析入口（边界扫描器 `kotlin_preparse` 项）仍需在 P5/P9 迁移。
+
+## 2026-12-25 遥测口径补充（Batch 29）
+
+- **聚合口径不变**：当前 V2 遥测（`telemetryV2()` / `legacyCountsV2()`，以及宿主侧 device-metrics 读取入口 `RustParsers.operationCounts()` 的 op `900`）只按 `operation` ID 做确定性聚合计数（每操作 ok/missing 两个计数，见 `rust/raven-parsers/src/device_metrics.rs`）。任何路径都不记录 URL、请求体、响应正文、凭据或个人标识；快照仅含非零 `(kind, ok, missing)` 三元组。
+- **调用方来源标签（`source`）尚未上线**：线框中刻意未加入来源标签字段，避免在来源路由验证完成前把可归因信息写入遥测帧。该项明确作为开放审计项挂在 P1/P10 清单（见 [plan-checklist-audit.md](../../P8/20261224/plan-checklist-audit.md)「P1 JNI 契约、取消与可观测性」一节），与 Batch 29 新增的设备侧 `app/src/androidTest/kotlin/com/raven/app/NativeBoundaryAndroidTest.kt`（对应此前缺口的桌面等价物 `RustContractNativeTest.kt`）一并由 P10 独立验收复核。
