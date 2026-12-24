@@ -63,6 +63,25 @@ pub(super) fn step(mut r: Reader<'_>) -> Option<Vec<u8>> {
 }
 
 #[test]
+fn missing_content_still_schedules_the_next_subpage() {
+    let mut packet = Vec::new();
+    put_text(&mut packet, "2");
+    put_text(&mut packet, "5");
+    put_int(&mut packet, 1);
+    put_text(
+        &mut packet,
+        r#"<h1>空页</h1><div class="mlfy_page"><a href="/novel/2/4.html">上一章</a>
+        <a href="/novel/2/5_2.html?q">下一页</a></div>"#,
+    );
+    let bytes = super::run(332, &packet).unwrap();
+    let mut r = Reader(&bytes);
+    for expected in ["空页", "/novel/2/4.html", "", "/novel/2/5_2.html"] {
+        assert_eq!(r.text(), Some(expected));
+    }
+    r.finish().unwrap();
+}
+
+#[test]
 fn distinguishes_subpages_next_chapters_and_foreign_urls() {
     for (link, next, continuation) in [
         (

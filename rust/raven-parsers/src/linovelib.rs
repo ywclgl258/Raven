@@ -102,14 +102,14 @@ fn first_text(doc: &Html, selector: &str) -> Option<String> {
 }
 
 pub fn fragment(input: &[u8]) -> Option<Vec<u8>> {
+    if input.is_empty() {
+        return None;
+    }
     let doc = document(std::str::from_utf8(input).ok()?)?;
     let mut title = first_text(&doc, "h1")?;
     if title.is_empty() {
         title = first_text(&doc, "div.mlfy_main_sz h1")?;
     }
-    let root = doc
-        .select(&Selector::parse("div#TextContent").ok()?)
-        .next()?;
     let mut prev = None;
     let mut next = None;
     for link in doc.select(&Selector::parse("div.mlfy_page a[href]").ok()?) {
@@ -125,6 +125,9 @@ pub fn fragment(input: &[u8]) -> Option<Vec<u8>> {
     put_text(&mut out, &title);
     put_text(&mut out, prev.unwrap_or_default());
     put_text(&mut out, next.unwrap_or_default());
+    let Some(root) = doc.select(&Selector::parse("div#TextContent").ok()?).next() else {
+        return Some(out);
+    };
     let img = Selector::parse("img").ok()?;
     fn add_image(out: &mut Vec<u8>, item: ElementRef<'_>) {
         let src = image(item);
@@ -258,6 +261,22 @@ pub fn ranking(mut r: crate::wire::Reader<'_>) -> Option<Vec<u8>> {
 }
 
 #[test]
+fn missing_content_keeps_title_and_optional_navigation_without_blocks() {
+    let html = r#"<h1></h1><div class="mlfy_main_sz"><h1>空页</h1></div>
+        <p>outside</p><img src="/outside">
+        <div class="mlfy_page"><a href="/1">上一章</a><a href="/3">下一章</a></div>"#;
+    for (page, previous, next) in [(html, "/1", "/3"), ("<h1>空页</h1>", "", "")] {
+        let bytes = fragment(page.as_bytes()).unwrap();
+        let mut r = crate::wire::Reader(&bytes);
+        for field in ["空页", previous, next] {
+            assert_eq!(r.text(), Some(field));
+        }
+        assert_eq!(r.finish(), Some(()));
+    }
+    assert!(fragment(b"").is_none());
+}
+
+#[test]
 fn chapter_content_removes_notices_and_retains_image_order() {
     use crate::wire::Reader;
     let html = r#"<h1> A &amp; B </h1><div id="TextContent"><p>内容加载失败</p><p>Hello&nbsp; world</p><p><img data-src="/img"></p><div class="index-gox"><img src="/skip"></div></div><div class="mlfy_page"><a href="/2">下一页</a></div>"#;
@@ -305,7 +324,7 @@ pub fn detail(input: &[u8]) -> Option<Vec<u8>> {
     };
     let title = first_text(&doc, "h1.book-name")?;
     let title = if title.is_empty() {
-        meta("book_name")?
+        meta("book_name").unwrap_or_default()
     } else {
         title.as_str()
     };
@@ -366,6 +385,21 @@ pub fn detail(input: &[u8]) -> Option<Vec<u8>> {
 }
 
 #[test]
+fn missing_title_keeps_detail_fields_for_the_host_placeholder() {
+    let html = r#"<meta property="og:novel:author" content=" A B ">
+        <div class="book-img"><img data-src="/cover"></div>
+        <div class="book-label"><a class="state">完结</a><a class="label">文库</a>
+        <span><a>校园</a><a>校园</a></span></div>
+        <div class="book-dec"><p>甲<br>乙</p></div>"#;
+    let bytes = detail(html.as_bytes()).unwrap();
+    let mut r = crate::wire::Reader(&bytes);
+    for field in ["", "/cover", "A B", "", "完结", "文库", "甲\n乙", "校园"] {
+        assert_eq!(r.text(), Some(field));
+    }
+    assert_eq!(r.finish(), Some(()));
+}
+
+#[test]
 fn detail_falls_back_to_metadata_and_keeps_whole_text() {
     let html = r#"<meta property="og:novel:tags" content="A B, A">
         <meta property="og:novel:book_name" content="title">
@@ -385,6 +419,9 @@ fn detail_falls_back_to_metadata_and_keeps_whole_text() {
 }
 
 pub fn catalog(input: &[u8], novel: i64) -> Option<Vec<u8>> {
+    if input.is_empty() {
+        return None;
+    }
     let html = std::str::from_utf8(input).ok()?;
     let doc = document(html)?;
     static VOLUMES: LazyLock<Selector> = LazyLock::new(|| {
@@ -440,7 +477,7 @@ pub fn catalog(input: &[u8], novel: i64) -> Option<Vec<u8>> {
             out[count_pos..count_pos + 4].copy_from_slice(&count.to_be_bytes());
         }
     }
-    (!out.is_empty()).then_some(out)
+    Some(out)
 }
 
 #[cfg(test)]
@@ -469,5 +506,6 @@ mod tests {
             .replace(" A&nbsp; B ", "<b>A</b> <i>B</i>");
         assert_eq!(catalog(rich.as_bytes(), 32), catalog(html.as_bytes(), 32));
         assert!(catalog(b"", 32).is_none());
+        assert_eq!(catalog(html.as_bytes(), 99), Some(Vec::new()));
     }
 }

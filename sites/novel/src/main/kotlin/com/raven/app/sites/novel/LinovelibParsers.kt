@@ -110,26 +110,9 @@ internal object LinovelibParsers {
             buildDetail(novelId, catalogHtml, title, cover, authorName, authorUrl, status, imprint, tags, description)
         }
 
-    fun parseNovelDetail(novelId: String, detailHtml: String, catalogHtml: String): NovelDetail {
-        rustDetail(novelId, detailHtml, catalogHtml)?.let { return it }
-        val doc = Jsoup.parse(detailHtml, LinovelibDescriptor.BASE_URL)
-        val title = doc.selectFirst("h1.book-name")?.text()?.trim()
-            ?.takeIf { it.isNotEmpty() }
-            ?: doc.selectFirst("meta[property=og:novel:book_name]")?.attr("content")?.trim()
-            ?: "轻小说 $novelId"
-        val cover = resolveImageAttr(doc.selectFirst("div.book-img img"))
-        val authorName = doc.selectFirst("meta[property=og:novel:author]")?.attr("content")?.trim().orEmpty()
-        val authorUrl = doc.selectFirst("meta[property=og:novel:author_link]")?.attr("content")?.trim().orEmpty()
-        val statusLabel = doc.selectFirst("div.book-label a.state")?.text()?.trim()
-            ?: doc.selectFirst("meta[property=og:novel:status]")?.attr("content")?.trim().orEmpty()
-        val imprint = doc.selectFirst("div.book-label a.label")?.text()?.trim().orEmpty()
-        val tagRefs = parseDetailTags(doc)
-        val description = doc.select("div.book-dec p")
-            .filterNot { it.hasClass("backupname") }
-            .joinToString("\n") { it.wholeText().trim() }
-            .trim()
-        return buildDetail(novelId, catalogHtml, title, cover, authorName, authorUrl, statusLabel, imprint, tagRefs, description)
-    }
+    fun parseNovelDetail(novelId: String, detailHtml: String, catalogHtml: String): NovelDetail =
+        rustDetail(novelId, detailHtml, catalogHtml)
+            ?: throw SiteException.ParseError("轻小说详情解析失败", siteId = SiteId.LINOVELIB)
 
     private fun buildDetail(
         novelId: String,
@@ -157,7 +140,7 @@ internal object LinovelibParsers {
             id = novelId,
             url = canonicalUrl,
             kind = MediaKind.NOVEL,
-            title = title,
+            title = title.ifBlank { "轻小说 $novelId" },
             coverUrl = cover,
             pageCount = volumes.sumOf { it.chapters.size },
             author = authorRef,
@@ -174,8 +157,11 @@ internal object LinovelibParsers {
         )
     }
 
-    fun parseCatalog(novelId: String, catalogHtml: String): List<NovelVolume> =
-        rustCatalog(novelId, catalogHtml) ?: kotlinCatalog(novelId, catalogHtml)
+    fun parseCatalog(novelId: String, catalogHtml: String): List<NovelVolume> {
+        if (catalogHtml.isBlank()) return emptyList()
+        return rustCatalog(novelId, catalogHtml)
+            ?: throw SiteException.ParseError("轻小说目录解析失败", siteId = SiteId.LINOVELIB)
+    }
 
     internal fun rustCatalog(novelId: String, html: String): List<NovelVolume>? =
         RustParsers.catalog(html, novelId) {
@@ -222,7 +208,7 @@ internal object LinovelibParsers {
     }
 
     fun chapterStep(html: String, novel: String, chapter: String, first: Boolean): ParsedPageFragment {
-        RustParsers.request(332, {
+        return RustParsers.request(332, {
             text(novel)
             text(chapter)
             flag(first)
@@ -234,15 +220,7 @@ internal object LinovelibParsers {
             val continuation = text().ifEmpty { null }
             require(continuation == null || next == null)
             ParsedPageFragment(title, readBlocks(), previous, next, continuation)
-        }?.let { return it }
-        // Like op 316, op 332 requires #TextContent even when the page still has navigation.
-        val page = kotlinChapterPage(html)
-        val continuation = page.nextHref?.takeIf { isSameChapterSubpage(novel, chapter, it) }
-        return page.copy(
-            prevHref = page.prevHref?.takeIf { first && !isSameChapterSubpage(novel, chapter, it) },
-            nextHref = page.nextHref?.takeIf { continuation == null && parseNovelPath(it)?.second != null },
-            continuation = continuation,
-        )
+        } ?: throw SiteException.ParseError("轻小说章节解析失败", siteId = SiteId.LINOVELIB)
     }
 
     private fun RustParsers.Frame.readBlocks(): List<NovelContentBlock> = buildList {
@@ -263,25 +241,7 @@ internal object LinovelibParsers {
         val prev = normalizePath(text())
         val next = normalizePath(text())
         ParsedPageFragment(title, readBlocks(), prev, next)
-    } ?: kotlinChapterPage(html)
-
-    private fun kotlinChapterPage(html: String): ParsedPageFragment {
-        val doc = Jsoup.parse(html, LinovelibDescriptor.BASE_URL)
-        val title = doc.selectFirst("h1")?.text()?.trim()
-            ?.takeIf { it.isNotEmpty() }
-            ?: doc.selectFirst("div.mlfy_main_sz h1")?.text()?.trim()
-            ?: ""
-        val container = doc.selectFirst("div#TextContent")
-        val blocks = buildList {
-            if (container != null) {
-                collectBlocks(container, this)
-            }
-        }
-        val navLinks = doc.select("div.mlfy_page a[href]")
-        val prevHref = navLinks.firstOrNull { it.text().contains("上一") }?.attr("href")?.let(::normalizePath)
-        val nextHref = navLinks.firstOrNull { it.text().contains("下一") }?.attr("href")?.let(::normalizePath)
-        return ParsedPageFragment(title = title, blocks = blocks, prevHref = prevHref, nextHref = nextHref)
-    }
+    } ?: throw SiteException.ParseError("轻小说章节解析失败", siteId = SiteId.LINOVELIB)
 
     fun isSameChapterSubpage(novelId: String, chapterId: String, path: String?): Boolean {
         val match = path?.let { CHAPTER_SUBPAGE_REGEX.matchEntire(it) } ?: return false
@@ -297,56 +257,8 @@ internal object LinovelibParsers {
         return null
     }
 
-    private fun parseDetailTags(doc: org.jsoup.nodes.Document): List<TagRef> {
-        val seen = LinkedHashSet<String>()
-        val result = mutableListOf<TagRef>()
-        doc.select("div.book-label span a").forEach { el ->
-            val label = el.text().trim()
-            if (label.isNotEmpty() && seen.add(label)) {
-                result += TagRef(slug = label, label = label)
-            }
-        }
-        if (result.isEmpty()) {
-            val raw = doc.selectFirst("meta[property=og:novel:tags]")?.attr("content").orEmpty()
-            raw.split(' ', ',').map(String::trim).filter(String::isNotEmpty).forEach { label ->
-                if (seen.add(label)) result += TagRef(slug = label, label = label)
-            }
-        }
-        return result
-    }
-
-    private fun collectBlocks(container: Element, out: MutableList<NovelContentBlock>) {
-        for (child in container.children()) {
-            when (child.tagName().lowercase()) {
-                "p" -> {
-                    val img = child.selectFirst("img")
-                    if (img != null) addImageIfValid(img, out)
-                    val text = child.text().trim()
-                    if (text.isNotEmpty() && !isBrokenNotice(text)) {
-                        out += NovelContentBlock.Paragraph(text)
-                    }
-                }
-                "img" -> addImageIfValid(child, out)
-                else -> {
-                    if (child.id() == "show-more-images" || child.hasClass("index-gox")) continue
-                    child.select("img").forEach { addImageIfValid(it, out) }
-                }
-            }
-        }
-    }
-
-    private fun addImageIfValid(img: Element, out: MutableList<NovelContentBlock>) {
-        val url = resolveImageAttr(img)
-        if (url.isNotEmpty()) {
-            out += NovelContentBlock.Image(url = url, referer = "${LinovelibDescriptor.BASE_URL}/")
-        }
-    }
-
     private fun authorProfileUrl(name: String): String =
         "${LinovelibDescriptor.BASE_URL}/authorarticle/${HtmlUrlCleaner.encodePathSegment(name)}.html"
-
-    private fun isBrokenNotice(text: String): Boolean =
-        text.contains("內容加載失敗") || text.contains("内容加载失败")
 
     private fun resolveImageAttr(img: Element?): String {
         if (img == null) return ""
