@@ -1,7 +1,7 @@
 # Raven Rust 迁移 · 交接说明
 
 > 这份文档是**自包含**的：读完它，你不需要再问任何人，就能知道现在做到哪、剩下的从哪下手、哪些坑不能踩。
-> 状态更新至 2026-12-25 第 27 批，仓库位置 `D:\Raven`，分支 `main`。
+> 状态更新至 2026-12-25 第 28–30 批，仓库位置 `D:\Raven`，分支 `main`。
 > 更细的逐批次证据在 `docs/superpowers/acceptance/`，详细索引在 `docs/superpowers/HANDOFF.md`。
 
 ---
@@ -10,20 +10,20 @@
 
 我们在把 Raven（渡鸦）Android 客户端的业务逻辑从 Kotlin 迁到 Rust：**界面和交互留在 Kotlin，站点插件、网络、存储、下载、媒体策略等业务执行迁到 Rust**。方案与验收标准在 `docs/superpowers/plans/2026-12-21-raven-rust-core.md`。
 
-截至第 27 批（第 10–20 批汇总见[验收台账](docs/superpowers/acceptance/P9/20261224/batches-10-to-20-summary.md)），P0–P2 已完成（P1 限契约层），P3–P9 进行中，P10 尚未开始。
+截至第 30 批（第 10–20 批汇总见[验收台账](docs/superpowers/acceptance/P9/20261224/batches-10-to-20-summary.md)），P0–P2 已完成（P1 限契约层），P3–P9 桌面/JVM/Rust 及 `RavenAudit34` 模拟器核心回归均已收口，仅余物理平板 `25079RPDCC` 真机补测项与 Room/OkHttp 最终退场决策，P10 独立验收尚未开始。
 
 | 批次 | 内容 | 状态 |
 |---|---|---|
 | P0 | 锁定比较对象、覆盖分母、边界扫描器 | ✅ 已完成 |
-| P1 | JNI 契约、取消、可观测性 | ✅ 已完成（契约层） |
+| P1 | JNI 契约、取消、可观测性 | ✅ 已完成（契约层）。计划点名设备测试 `NativeBoundaryAndroidTest.kt`（5 项 V2 契约）已补齐并在 `RavenAudit34` ARM64 上 `OK (5 tests)`；遥测聚合口径补充已记入 `docs/superpowers/acceptance/P1/20261221/contract.md`。 |
 | P2 | 插件独立更新与原生代码分发 | ✅ 已完成 |
-| P3 | Rust 实际联网 | 🔶 进行中。匿名公开读（`PAGE`/`API`/`PROBE`）、匿名非签名 `IMAGE`/`MEDIA`（含 `Range` 与 `limit=0` 流式）、匿名无 Cookie `ISOLATED`（含无 Cookie `Authorization`）、匿名无 Cookie 站点 `POST`（`SITE` 与 `ISOLATED`）、匿名外部公开 GET/HEAD（含 `SiteConnectionWarmer` 预连）、封面/图集原图/签名更新通道以及外部 HTTPS 写与认证交换（`FeedbackClient` multipart POST、`NovelApiTtsSynthesizer` Bearer POST、`WebDavSyncHttp` Basic `PROPFIND`/`HEAD`/`GET`/`PUT`）均已接入共享原生 `PublicHttpTransport` / `ExternalPublicHttp`（`openV1` + `openExchangeV1`，受控 TLS op `811` 回归验证通过）。`:core:media` 与 `:feature:reader` `java_network` 清零，`:feature:settings` 非 WebView `java_network` 清零，全仓 `java_network` 降至 **`12`**。站点 Cookie/账号会话、签名源、WebView、LAN 仍走 OkHttp。 |
-| P4 | Rust 独占业务数据库与偏好设置 | 🔶 进行中。全部运行时读与 Flow 已迁至 Rust `NativeSqliteConnection`。op `566` 实现原生 schema bootstrap 与 v1→v20 升级，`raven.rustSqlite` 默认开启，平板日志记录 `Room never opened`。`RavenDiagnostics`、`PlayerSubtitleDocuments`、`CopyDirectNetwork`、`ExploreTastePreferences`、`SiteBootstrap`、`AlbumCountCache`、`LocalCommentLikes` 已迁至原子文件，`prefs_store` 从 `8` 降至 `1`，仅余 `SettingsDataStore` 旧数据一次性导入。生产源集 9 个历史 Kotlin Room 迁移回退文件、`KotlinIndex` 及 `LibrarySearchIndex.migrateFrom8..11` 已移除，`:core:database` ops `500/504` 940 处 `missing` 清零，`room_write` 从 `131` 降至 **`11`**，Room 实体/兼容桥接待 P9 彻底退场。 |
-| P5 | 五组站点插件逐能力收口 | 🔶 进行中。41 站 `base` 已完成 885/885，5 组站点均有 armed `raw_response_to_complete_result` 契约，`rust-rules`（op `262/264`）已端到端接通并通过 schema v3 双签校验及平板 arm64 真机实测。**全仓 21 模块 `kotlin_preparse` 从 `65` 清零至 `0`**；站点夹具 `allMissing` 从 `199` 压降至 **`2`**（`returned=5805`、`targetReturned=635`，**19/19 追踪 op 全部 `0 Missing / 0 Rejected`**，`:sites:audio` / `:sites:novel` / `:sites:comic` 全零 `missing`，仅余与 `RustDeviceContractTest` 共享的 `262` 及历史单测兼容 `186`）。`update` 侧 CSV 回放待续。 |
-| P6 | 下载、文件与后台任务 | 🔶 进行中。P6/P7 合计已落地 5 个计划命名契约测试，并补齐确定性下载完整性/恢复验收矩阵（`docs/superpowers/acceptance/P6/20261224/p6-p7-contracts.md`，修复 `gallery_download.rs` 3 处边界缺陷）。下载重试与唤醒调度策略（op `727`）已迁至 Rust，`service_retry` 降至 `4`（仅余 4 处 WorkManager 平台桥），SAF 撤权/磁盘满/杀进程恢复待真机实测。 |
-| P7 | 播放、阅读、投屏与媒体服务 | 🔶 进行中。Unicode 字节范围（ops `708–710`）、16 MiB 播放队列去重（op `701`）与 16 MiB 本地小说解析（ops `340–343`，含 GB18030 原生路由）已迁至 Rust，并补齐 P7 确定性验收矩阵（`docs/superpowers/acceptance/P6/20261224/p6-p7-contracts.md`，32 处测试引用覆盖音频焦点、耳机拔出、锁屏/后台、旧会话与卡顿降级）；真实 Media3/PiP/锁屏行为待平板实测。 |
-| P8 | 全仓剩余业务清零 | 🔶 进行中。全仓边界违规总计首次跌破 30，仅余 **29 条**（非 Room 18 条 + `room_write` 11 条）；备份/账号恢复、更新器/后台/微件与残余边界逐项台账均已落盘（`docs/superpowers/acceptance/P8/20261224/` 与 `docs/superpowers/acceptance/P9/20261224/residual-boundary-audit.md`）。仍需处理剩余 `java_network`、P6/P7 平台态实测与 Room 彻底退场。 |
-| P9 | 普通构建切换与旧路径退出 | 🔶 进行中。`raven.rustPlugins` / `raven.rustSqlite` 默认开启，零参数 Debug APK 的原生库仅有 `lib/arm64-v8a/libraven_parsers.so`。`RustParsers.loadOrThrow()` 已接入 `RustCoreStartupVerifier` fail-closed（台账见 `docs/superpowers/acceptance/P9/20261224/{fail-closed-and-build-matrix,residual-boundary-audit}.md`）。**全仓稳守 `0 kotlin_fallback`（`160 -> 0`）与 `0 kotlin_preparse`（`65 -> 0`）双零**，总边界违规从 `418` 降至 **`29`**（累计消除 **93.1%**）。仍待彻底移除 Room 依赖与孤立缺库真机冒烟。 |
+| P3 | Rust 实际联网 | 🔶 进行中。匿名公开读（`PAGE`/`API`/`PROBE`）、匿名非签名 `IMAGE`/`MEDIA`（含 `Range` 与 `limit=0` 流式）、匿名无 Cookie `ISOLATED`（含无 Cookie `Authorization`）、匿名无 Cookie 站点 `POST`（`SITE` 与 `ISOLATED`）、匿名外部公开 GET/HEAD（含 `SiteConnectionWarmer` 预连）、封面/图集原图/签名更新通道以及外部 HTTPS 写与认证交换均已接入共享原生 `PublicHttpTransport` / `ExternalPublicHttp`（`openV1` + `openExchangeV1`，含中途断流/重置连接确定性故障注入）。`SignedOriginCalls` 已收敛至 `dispatchCallFactory`，`:feature:settings` 交互式 WebView 4 条已登记平台桥，全仓 `java_network` 降至 **`5`**（`ExternalPublicHttp` 1、`RavenOkHttpPool` 2、`CanaryHttpClient` 2）。站点 Cookie/账号会话、签名源隔离、WebView、LAN 仍走 OkHttp/WebView。 |
+| P4 | Rust 独占业务数据库与偏好设置 | 🔶 进行中。全部运行时读与 Flow 已迁至 Rust `NativeSqliteConnection`，op `566` 实现原生 schema bootstrap 与 v1→v20 升级，`raven.rustSqlite` 默认开启。`SwitchablePreferencesDataStore` 与 `SettingsPreferenceImport` 已严格懒加载旧 DataStore（全新安装或迁移后零 DataStore 实例化），并在 `RavenAudit34` 上通过 `CutoverBootstrapAndroidTest`（2/2）、`RavenDatabaseMigrationTest`（19/19）、`PersonalDataRetentionRoomTest`（12/12）与 `RoomRustWriteComparisonAndroidTest`（7/7）。`room_write` 降至 **`11`**，`prefs_store=1`（仅按需一次性导入），Room 实体/兼容桥接待 P9 彻底退场。 |
+| P5 | 五组站点插件逐能力收口 | 🔶 进行中。41 站 `base` 885/885 的 `capabilities.csv` 实测列已按真实 `:nativeRegression`（`failed=0`）诚实回填（4 行真机 + 881 行明确标为桌面夹具待真机复跑），5 组站点均有 armed `raw_response_to_complete_result` 契约，`rust-rules`（op `262/264`）已端到端接通。**全仓 21 模块 `kotlin_preparse=0`**；站点夹具 `allMissing` 压降至 **`2`**（`returned=5805`、`targetReturned=635`，**19/19 追踪 op 全部 `0 Missing / 0 Rejected`**）。`update` 侧 CSV 回放待真机/签包续跑。 |
+| P6 | 下载、文件与后台任务 | 🔶 进行中。P6 计划命名契约测试（`range_ignored_restarts_without_append`、`restart_claims_once`）全齐；WorkManager 调度（op `727`）2 处入口经 Rust+JVM 契约核实后登记平台桥，**全仓 `service_retry` 清零至 `0`**；`RavenAudit34` 上 `VideoDownloadQueueAndroidTest`（2/2）与 `AudioFileDownloadSourceStreamingAndroidTest`（2/2）全过；SAF 撤权/磁盘满/杀进程恢复待物理平板实测。 |
+| P7 | 播放、阅读、投屏与媒体服务 | 🔶 进行中。P7 计划命名契约测试全齐，`op=140` 清零 `missing`，`RavenAudit34` 上 `NativeMediaCommandsAndroidTest`（4/4）全过；真实 Media3/PiP/锁屏/带屏播放（`CompletedDownloadPlaybackAndroidTest`、`NativeSourceAndroidTest`）待物理平板实测。 |
+| P8 | 全仓剩余业务清零 | 🔶 进行中。全仓边界违规降至 **`18` 条**（较 `418` 消除 **95.7%**，非 Room 仅余 **7 条**，已登记平台桥 `25` 条；`kotlin_fallback=0`、`kotlin_preparse=0`、`service_retry=0` 三类清零）；P0–P9 全部 55 个复选框逐项对账台账已落盘（`docs/superpowers/acceptance/P8/20261224/plan-checklist-audit.md`）。 |
+| P9 | 普通构建切换与旧路径退出 | 🔶 进行中。`raven.rustPlugins` / `raven.rustSqlite` 默认开启，且 `:core:database` / `:core:media` 零参数 `androidTest` APK 也已自动打包 `arm64-v8a/libraven_parsers.so`。`RavenAudit34` 上实证 10 组零参数 `androidTest` **59/59 全通过** + `x86_64` 错 ABI 缺库实机 `logcat` fail-closed 立即抛出 `RustCoreStartupException`（`docs/superpowers/acceptance/P9/20261224/emulator-full-regression.md`）。仍待彻底移除 Room 依赖与物理平板 `25079RPDCC` 补测。 |
 | P10 | 独立验收与交付 | ❌ 未开始。四项结论全部「未验收」，严禁宣称迁移已验收或全部完成。 |
 
 **迁移尚未全部验收，全局结论仍是未验收，不允许对外宣称“业务全部 Rust”或“Kotlin 仅 UI”。**
@@ -274,6 +274,10 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
   - P5 Hitomi 二进制索引清 miss（`rust/raven-parsers/src/hitomi.rs` + `HitomiSearch.kt` + `HitomiProtocol.kt`）：`op=1`（3 次）与 `op=319`（1 次）改用显式错误状态帧，`:sites:comic` 达成 `0 missing`，全站 `allMissing` 从 **`6` 压降至 `2`**（`allRejected=29` 零新增）。
   - P7 `:core:media` `op=140` 清 miss 与 P9 残余边界台账（`rust/raven-parsers/src/video/subtitles.rs` + `AudioSubtitleTimeline.kt` + 新增 `docs/superpowers/acceptance/P9/20261224/residual-boundary-audit.md`）：`op=140` 改用显式状态帧移除生产 Kotlin 回退（`missing 3 -> 0`、`0 rejected`）；落盘全部残余边界逐项台账与平板上线补测清单。
   - 实测：Rust 单测增至 **`587`（`--locked`） / `617 + 6 = 623`（`--all-features`）**（`+5`），`cargo fmt --check` 与 `cargo clippy --locked --all-targets --all-features -- -D warnings` 全零警告；`check-site-coverage.ps1 -Fixtures -Strict`：`Site operations=249 returned=5805 targetReturned=635`，**`allMissing=2`**、`allRejected=29`、`Fixtures covered=19/19`；边界扫描降至 **`29`**（`java_network=12`、`room_write=11`、`service_retry=4`、`prefs_store=1`、`native_load_fallback=1`，`kotlin_fallback=0`、`kotlin_preparse=0`）；红线（零警告）与 `audit-stats.ps1 -Verify` 全通过；全 21 模块 JVM 单测（3,679 项 / 689 文件）、`:detekt`、15 模块 `nativeRegression`、`--configuration-cache` 复用全通过；零参数 `arm64-v8a` Debug APK（含 ARM64 交叉编译）确认仅含 `lib/arm64-v8a/libraven_parsers.so`（平板 `25079RPDCC` 当前离线，`androidTest` 诚实标注未复跑）。
+- 第二十八至三十批 OMP 并行收口与 `RavenAudit34` 本地模拟器全套回归（边界违规压至 **`18` 条 / 消除 `95.7%`**，三类清零；模拟器 10 组 **59/59 全通过** + P9 缺库实机 fail-closed 实证，仅本地 `main`，未推送）
+  - **Batch 28**：`SignedOriginCalls` 收敛至 `ExternalPublicHttp.dispatchCallFactory`（`-3 java_network`）并同步 `docs/DATA_MEDIA_SECURITY.md`；严格核验并登记 2 条 WorkManager（op `727`）与 3 个交互式 WebView 平台桥（`rust-boundary-allowlist.json` + `platform-bridges.md`），**全仓边界违规从 `29` 降至 `18`**（`service_retry=0`、`kotlin_fallback=0`、`kotlin_preparse=0`，`java_network=5`、`room_write=11`、`prefs_store=1`、`native_load_fallback=1`，已登记平台桥 `25` 条）；新增 `docs/superpowers/acceptance/P8/20261224/plan-checklist-audit.md` 逐项核对 11 个计划点名测试与 55 个 P0–P9 复选框。
+  - **Batch 29**：`SwitchablePreferencesDataStore` / `SettingsPreferenceImport` / `CoreDatabaseModule` 改为严格懒加载旧 DataStore（全新安装或已迁移后零实例化）；新增计划点名 P1 设备测试 `app/src/androidTest/kotlin/com/raven/app/NativeBoundaryAndroidTest.kt`（5 项，`androidTest` 计数同步更新为 **204 处 / 74 文件**）；`NativeSiteExchangeTest` 补齐中途断流/重置连接确定性故障注入，`NativeDownloadFailureTest` 补齐 `GalleryRetryWakeupWorker` op `727` `WAKEUP/RESUMED` JVM 断言；`2026-12-21-raven-rust-capabilities.csv` 881 行 `base` 实测列按 `:nativeRegression` 诚实回填（保留 4 行真机与 845 行 `update`），`P1/20261221/contract.md` 补齐遥测口径说明。
+  - **Batch 30（模拟器实测与 P9 库级构建修复）**：修复 `core/database/build.gradle.kts` 与 `core/media/build.gradle.kts` 使零参数库级 `androidTest` APK 默认打包 `arm64-v8a/libraven_parsers.so`，为 `RavenDatabaseMigrationTest` / `PersonalDataRetentionRoomTest` / `NativeMediaCommandsAndroidTest` 补齐 `@Before RustParsers.loadOrThrow()`，并修正 `NativeBoundaryAndroidTest` 重放写 `Outcome.Empty` 断言。在本地模拟器 `RavenAudit34`（API 34 `arm64-v8a`）上零参数实测 10 组核心 `androidTest` **59/59 全通过**，并以 `--abi x86_64` 实证缺库 fail-closed 立即抛出 `RustCoreStartupException`（详见 `docs/superpowers/acceptance/P9/20261224/emulator-full-regression.md`；物理平板 `25079RPDCC` 仍离线，诚实标为待真机补测）。
 
 ---
 
@@ -294,7 +298,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 adb devices
 ```
 
-当前基线数字（用来对照你跑出来的结果）：Rust `--locked` **587** 项单测、`--all-features` **617** 项单测 + 6 项集成通过；JVM `@Test` **3,679** 处（689 个文件）、`androidTest` `@Test` **199** 处（73 个文件）；21 个模块、35 张 Room 表、39 个活跃站点、22 个领域仓储、版本 1.1.15 / versionCode 56。
+当前基线数字（用来对照你跑出来的结果）：Rust `--locked` **587** 项单测、`--all-features` **617** 项单测 + 6 项集成通过；JVM `@Test` **3,679** 处（689 个文件）、`androidTest` `@Test` **204** 处（74 个文件）；21 个模块、35 张 Room 表、39 个活跃站点、22 个领域仓储、版本 1.1.15 / versionCode 56。
 
 原生回归（需要先构建宿主原生库）：
 
