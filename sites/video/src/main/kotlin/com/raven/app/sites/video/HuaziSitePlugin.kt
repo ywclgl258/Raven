@@ -221,8 +221,8 @@ internal class Huazi(http: HttpClientAdapter) : AnimeSite(
 
     internal fun nativePlayback(body: String): Pair<String, String>? =
         RustParsers.parseText(423, body) {
-            if (hasRemaining()) text() to text() else "" to ""
-        }
+            if (hasRemaining()) NativeVideoResult(text() to text()) else NativeVideoResult.invalid(423)
+        }?.value
 
     override suspend fun stream(link: AnimeLink): VideoStream? {
         val payload = nativePlaybackRequest(link) ?: buildJsonObject {

@@ -66,11 +66,17 @@ internal enum class VideoBrowse(private val operation: Int, private val detailOp
 
     fun parse(html: String, location: String, map: (VideoBrowseCard) -> MediaItem?): VideoBrowsePage? =
         RustParsers.parseText(operation, html) {
+            val provider = this@VideoBrowse
+            if (!hasRemaining() && (provider == Rouvideo || provider == Xasiat || provider == JavMenu)) {
+                return@parseText NativeVideoResult.invalid(operation)
+            }
             val pages = int().takeIf { it >= 0 }
             val links = strings().mapNotNull { absolute(location, it) }
-            val explicitEmpty = (this@VideoBrowse == MxFunsSearch || this@VideoBrowse == Rouvideo) && !hasRemaining()
-            VideoBrowsePage(cards(location, map), pages, links).takeIf { explicitEmpty || it.items.isNotEmpty() }
-        }
+            val explicitEmpty = (provider == MxFunsSearch || provider == Rouvideo) && !hasRemaining()
+            VideoBrowsePage(cards(location, map), pages, links)
+                .takeIf { explicitEmpty || it.items.isNotEmpty() }
+                ?.let { NativeVideoResult(it) }
+        }?.value
 
     fun detail(page: VideoHtmlPage, map: (VideoBrowseCard) -> MediaItem?): PublicVideoDetail? {
         val kind = detailOperation ?: return null

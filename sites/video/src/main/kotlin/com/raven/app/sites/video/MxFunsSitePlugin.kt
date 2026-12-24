@@ -37,7 +37,9 @@ class MxFunsSitePlugin(http: HttpClientAdapter) : SitePlugin by MxFuns(http) {
                 text(link.source)
                 int(link.episode)
                 text(html)
-            }) { text() }
+            }) {
+                if (hasRemaining()) NativeVideoResult(text()) else NativeVideoResult.invalid(138)
+            }?.value
 
         internal fun recognizesPage(html: String): Boolean {
             VideoSiteParsing.recognizesPage(121, html)?.let { return it }

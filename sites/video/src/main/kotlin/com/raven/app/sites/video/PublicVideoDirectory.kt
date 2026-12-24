@@ -27,7 +27,8 @@ internal enum class PublicVideoDirectory(private val operation: Int, private val
         text(html)
     }) {
         val provider = this@PublicVideoDirectory
-        buildList {
+        if (provider == Pornhub && !flag()) return@request NativeVideoResult.invalid(operation)
+        val entries = buildList {
             while (hasRemaining()) {
                 val href = text()
                 val key = text()
@@ -59,5 +60,6 @@ internal enum class PublicVideoDirectory(private val operation: Int, private val
                 )
             }
         }.distinctBy(DirectoryEntry::id)
-    }
+        NativeVideoResult(entries)
+    }?.value
 }

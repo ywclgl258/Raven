@@ -697,6 +697,10 @@ fn comments(kind: i32, root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
 }
 
 pub(in crate::video) fn parse(kind: i32, html: &str) -> Option<Vec<u8>> {
+    player_fields(kind, html).or_else(|| (kind == 194).then(Vec::new))
+}
+
+fn player_fields(kind: i32, html: &str) -> Option<Vec<u8>> {
     let doc = dom::document(html)?;
     let root = doc.root_element();
     let mut out = Vec::new();
@@ -742,7 +746,7 @@ mod tests {
                 r#"<video src="https://cdn.hanime.test/fallback/720.mp4"></video>"#
             )
         );
-        assert!(parse(194, script).is_some());
+        assert!(!parse(194, script).unwrap().is_empty());
         assert_eq!(
             parse(194, &format!(r#"<video src="blob:local"></video>{script}"#)),
             parse(194, script)
@@ -759,8 +763,11 @@ mod tests {
                 r#"<video src="https://cdn.test/a.m3u8?a=1&amp;b=2"></video>"#
             )
         );
-        assert!(parse(194, "<video></video>").is_none());
-        assert!(parse(194, "<script>source='javascript:bad'</script>").is_none());
+        assert_eq!(parse(194, "<video></video>"), Some(vec![]));
+        assert_eq!(
+            parse(194, "<script>source='javascript:bad'</script>"),
+            Some(vec![])
+        );
     }
 
     #[test]
@@ -804,8 +811,11 @@ mod tests {
         let b = r#"<script>let flashvars = {video_id: '1', video_url:"/a.mp4"};</script><div class="vp-group__title">Tags</div><a href="/tags/topic">Topic</a>"#;
         let c = r#"<script>var vars={"mediaDefinitions":[{"format":"mp4","videoUrl":"https://example.invalid/a.mp4"}]};</script><div class="tagsWrapper"><a href="/tags/topic">Topic</a></div>"#;
         for (kind, page) in [(194, a), (195, b), (196, c)] {
-            assert!(parse(kind, page).is_some());
-            assert!(parse(kind, "<h1>No player</h1>").is_none());
+            assert!(!parse(kind, page).unwrap().is_empty());
+            assert_eq!(
+                parse(kind, "<h1>No player</h1>"),
+                (kind == 194).then(Vec::new)
+            );
         }
     }
 

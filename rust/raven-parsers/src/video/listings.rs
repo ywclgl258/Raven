@@ -892,6 +892,11 @@ pub(super) fn mx_verification(root: ElementRef<'_>) -> bool {
 }
 
 pub(super) fn browse(kind: i32, html: &str) -> Option<Vec<u8>> {
+    // Even an explicitly empty listing has a pagination header.
+    browse_page(kind, html).or_else(|| matches!(kind, 171 | 174 | 175).then(Vec::new))
+}
+
+fn browse_page(kind: i32, html: &str) -> Option<Vec<u8>> {
     // MX category cards can have a placeholder such as "暂无". Only a
     // search may treat these words as an explicit empty-results notice.
     let mx_search = kind == 136;
@@ -1406,9 +1411,9 @@ mod tests {
             assert_eq!(frame.strings(), Some(vec!["?page=2"]));
             assert!(frame.finish().is_some());
         }
-        assert!(browse(171, nav).is_none());
-        assert!(browse(171, "<p>暂无简介</p>").is_none());
-        assert!(browse(171, "<base href='/other'>No results").is_none());
+        assert_eq!(browse(171, nav), Some(vec![]));
+        assert_eq!(browse(171, "<p>暂无简介</p>"), Some(vec![]));
+        assert_eq!(browse(171, "<base href='/other'>No results"), Some(vec![]));
         let loader = r#"<script>$_TSR.router=(videos:$R[2]=[$R[3]={id:"abcdefghijklmnop",name:"Clip"}])</script>"#;
         let bytes = browse(171, &format!("{nav}{loader}")).unwrap();
         let mut frame = Reader(&bytes);
@@ -1596,8 +1601,12 @@ mod tests {
         assert_eq!(r.int(), Some(-1));
         assert_eq!(r.strings(), Some(vec!["?page=3"]));
         r.finish().unwrap();
-        assert!(browse(175, "<p>No results</p>").is_none());
-        assert!(browse(175, "<main class='page-content'><p>Changed</p></main>").is_none());
+        assert_eq!(browse(175, "<p>No results</p>"), Some(vec![]));
+        let changed = "<main class='page-content'><p>Changed</p></main>";
+        for kind in [171, 174, 175] {
+            assert_eq!(browse(kind, changed), Some(vec![]));
+        }
+        assert_eq!(browse(173, changed), None);
     }
 
     #[test]
@@ -1656,7 +1665,7 @@ mod tests {
             assert_eq!(frame.long(), Some(if op == 171 { 1200 } else { -1 }));
             let based = browse(op, &format!("<base href='/changed/'>{html}"));
             if op < 172 {
-                assert!(based.is_none());
+                assert_eq!(based, (op == 171).then(Vec::new));
             } else {
                 assert_eq!(based.as_ref(), Some(&bytes));
             }
@@ -1703,12 +1712,14 @@ mod tests {
         assert_eq!((result.text(), result.text()), (Some(""), Some("")));
         assert!(result.finish().is_some());
         assert_eq!(browse(171, &page("")).unwrap().len(), 8);
-        assert!(browse(171, &page("broken")).is_none());
-        assert!(browse(
-            171,
-            &page(&item.replace("abcdefghij1234567890", "../invalid"))
-        )
-        .is_none());
+        assert_eq!(browse(171, &page("broken")), Some(vec![]));
+        assert_eq!(
+            browse(
+                171,
+                &page(&item.replace("abcdefghij1234567890", "../invalid"))
+            ),
+            Some(vec![])
+        );
     }
 
     #[test]

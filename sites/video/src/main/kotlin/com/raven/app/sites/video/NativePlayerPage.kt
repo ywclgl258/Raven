@@ -26,6 +26,7 @@ internal enum class NativePlayerPage(
     ;
 
     fun parse(html: String, target: String, baseUrl: String): VideoDetail? = RustParsers.parseText(operation, html) {
+        if (this@NativePlayerPage == Hanime && !hasRemaining()) return@parseText NativeVideoResult.invalid(operation)
         val base = baseUrl.trimEnd('/')
         val schema = if (flag()) VideoJsonLdSupport.readSchema(this).metadata else null
         val heading = text()
@@ -69,12 +70,13 @@ internal enum class NativePlayerPage(
             durationSeconds = length ?: playback.duration ?: schema?.durationSeconds,
             views = views, likes = likes, rating = rating, dateLabel = date, author = authors.firstOrNull(), tags = tags,
         )
-        VideoDetail(
+        val detail = VideoDetail(
             item = item, description = description, streams = playback.streams, downloadStreams = playback.downloads,
             tags = tags, authors = authors, characters = taxonomy.filter { it.namespace == "character" },
             categories = categories, comments = comments, related = related, seekPreviewVttUrl = playback.vtt,
         )
-    }
+        NativeVideoResult(detail)
+    }?.value
 
     private data class Player(
         val id: String, val canonical: String, val streams: List<VideoStream>,

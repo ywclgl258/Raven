@@ -236,6 +236,10 @@ pub(in crate::video) fn mx_player(mut r: crate::wire::Reader<'_>) -> Option<Vec<
     let episode = r.int()?;
     let html = r.text()?;
     r.finish()?;
+    Some(mx_player_fields(series, source, episode, html).unwrap_or_default())
+}
+
+fn mx_player_fields(series: &str, source: &str, episode: i32, html: &str) -> Option<Vec<u8>> {
     let doc = dom::document(html)?;
     let root = doc.root_element();
     if mx_verification(root) {
@@ -349,6 +353,10 @@ fn rou_directory(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
 }
 
 pub(in crate::video) fn parse(kind: i32, html: &str) -> Option<Vec<u8>> {
+    page_fields(kind, html).or_else(|| (kind == 134).then(Vec::new))
+}
+
+fn page_fields(kind: i32, html: &str) -> Option<Vec<u8>> {
     let doc = dom::document(html)?;
     let root = doc.root_element();
     if kind != 135 && root.select(css!("base[href]")).next().is_some() {
@@ -397,13 +405,16 @@ mod tests {
 
     #[test]
     fn mx_public_player_requires_matching_series_source_and_episode() {
-        let parse = |series: &str, source: &str, episode: i32, html: &str| {
+        let frame = |series: &str, source: &str, episode: i32, html: &str| {
             let mut data = Vec::new();
             put_text(&mut data, series);
             put_text(&mut data, source);
             put_int(&mut data, episode);
             put_text(&mut data, html);
-            let frame = mx_player(Reader(&data))?;
+            mx_player(Reader(&data))
+        };
+        let parse = |series: &str, source: &str, episode: i32, html: &str| {
+            let frame = frame(series, source, episode, html)?;
             let mut result = Reader(&frame);
             let url = result.text()?.to_owned();
             result.finish()?;
@@ -429,14 +440,13 @@ mod tests {
             .as_deref(),
             Some("")
         );
-        assert!(parse(
-            "ab12",
-            "3",
-            2,
-            &format!("<title>系统安全验证</title>{html}")
-        )
-        .is_none());
-        assert!(parse("ab12", "3", 2, "<script>player_aaaa={broken}</script>").is_none());
+        for bad in [
+            format!("<title>系统安全验证</title>{html}"),
+            "<script>player_aaaa={broken}</script>".to_owned(),
+        ] {
+            assert_eq!(frame("ab12", "3", 2, &bad), Some(vec![]));
+        }
+        assert_eq!(mx_player(Reader(&[])), None);
     }
 
     #[test]
@@ -497,7 +507,10 @@ mod tests {
         assert_eq!(r.text(), Some("./main_ctg?id=2&name=C%2FD"));
         assert_eq!(r.text(), Some("https://hohoj.tv/main_ctg?id=3&name=E"));
         assert!(r.finish().is_some());
-        assert!(parse(134, "<base href='https://example.org/'>").is_none());
+        assert_eq!(
+            parse(134, "<base href='https://example.org/'>"),
+            Some(vec![])
+        );
     }
 
     #[test]

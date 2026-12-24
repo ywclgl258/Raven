@@ -243,8 +243,18 @@ fn ranking(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
 
 pub(in crate::video) fn parse(kind: i32, mut r: Reader<'_>) -> Option<Vec<u8>> {
     let segment = r.text()?;
-    let doc = dom::document(r.text()?)?;
+    let html = r.text()?;
     r.finish()?;
+    let fields = directory_fields(kind, segment, html);
+    if kind == 142 {
+        // A valid empty directory still needs a success flag.
+        return Some(fields.unwrap_or_else(|| 0i32.to_be_bytes().to_vec()));
+    }
+    fields
+}
+
+fn directory_fields(kind: i32, segment: &str, html: &str) -> Option<Vec<u8>> {
+    let doc = dom::document(html)?;
     let root = doc.root_element();
     if kind == 142 && root.select(css!("base[href]")).next().is_some() {
         return None;
@@ -252,6 +262,7 @@ pub(in crate::video) fn parse(kind: i32, mut r: Reader<'_>) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     match kind {
         142 if matches!(segment, "/categories/" | "/pornstar/" | "/channels/") => {
+            put_int(&mut out, 1);
             cards(root, segment, false, &mut out)?
         }
         143 if matches!(segment, "/genres/" | "/actresses/" | "/makers/") => {
@@ -295,11 +306,16 @@ mod tests {
                 "<div class='empty-content'>No videos found</div>",
                 "<script src='/cdn-cgi/challenge-platform/scripts/jsd/main.js'></script>",
             ] {
-                assert_eq!(fields(kind, segment, html), Some(Vec::new()));
+                let empty = if kind == 142 {
+                    1i32.to_be_bytes().to_vec()
+                } else {
+                    vec![]
+                };
+                assert_eq!(fields(kind, segment, html), Some(empty));
             }
         }
         let html = "<base href='/'><a href='/categories/animation/'>Animation</a>";
-        assert!(fields(142, "/categories/", html).is_none());
+        assert_eq!(fields(142, "/categories/", html), Some(vec![0; 4]));
     }
 
     #[test]
@@ -366,7 +382,10 @@ mod tests {
             (Some(""), Some("/p.jpg"), Some(2500), Some(0))
         );
         assert!(r.finish().is_some());
-        assert!(fields(142, "/categories/", "<base href='/other/'>").is_none());
+        assert_eq!(
+            fields(142, "/categories/", "<base href='/other/'>"),
+            Some(vec![0; 4])
+        );
         let works = fields(
             145,
             "",

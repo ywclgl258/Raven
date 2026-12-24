@@ -180,6 +180,11 @@ pub(super) fn huazi_playback_request(mut request: crate::wire::Reader<'_>) -> Op
 }
 
 pub(super) fn huazi_playback(input: &[u8]) -> Option<Vec<u8>> {
+    // A valid but unavailable stream still carries both (empty) strings.
+    Some(playback_fields(input).unwrap_or_default())
+}
+
+fn playback_fields(input: &[u8]) -> Option<Vec<u8>> {
     let data = huazi_response(input)?;
     let success = match &data["ok"] {
         Value::Bool(ok) => *ok,
@@ -201,6 +206,9 @@ pub(super) fn huazi_playback(input: &[u8]) -> Option<Vec<u8>> {
         };
         put_text(&mut out, url);
         put_text(&mut out, hint);
+    } else {
+        put_text(&mut out, "");
+        put_text(&mut out, "");
     }
     Some(out)
 }
@@ -223,9 +231,9 @@ fn huazi_playback_preserves_payload_order_challenges_and_unavailable_status() {
     assert_eq!(r.text(), Some("/test"));
     assert_eq!(r.text(), Some("application/vnd.apple.mpegurl"));
     r.finish().unwrap();
-    assert_eq!(super::run(423, br#"{"ok":false}"#), Some(vec![]));
-    assert!(super::run(423, br#"{"code":4001,"ok":true}"#).is_none());
-    assert!(super::run(423, b"<title>challenge</title>").is_none());
+    assert_eq!(super::run(423, br#"{"ok":false}"#), Some(vec![0; 8]));
+    assert_eq!(super::run(423, br#"{"code":4001,"ok":true}"#), Some(vec![]));
+    assert_eq!(super::run(423, b"<title>challenge</title>"), Some(vec![]));
 }
 
 fn huazi_text(value: &Value) -> std::borrow::Cow<'_, str> {
@@ -357,6 +365,10 @@ fn huazi_page(input: &[u8]) -> Option<Vec<u8>> {
 }
 
 pub(super) fn iwara(input: &[u8], gallery: bool) -> Option<Vec<u8>> {
+    iwara_page(input, gallery).or_else(|| (!gallery).then(Vec::new))
+}
+
+fn iwara_page(input: &[u8], gallery: bool) -> Option<Vec<u8>> {
     let data: Value = serde_json::from_slice(input).ok()?;
     let results = data["results"].as_array()?;
     let limit = number(&data["limit"]).unwrap_or(20).max(1);
@@ -530,8 +542,13 @@ pub(super) fn iwara_comments(mut r: crate::wire::Reader<'_>) -> Option<Vec<u8>> 
     if offset < 0 || size < 1 {
         return None;
     }
-    let root: Value = serde_json::from_str(r.text()?).ok()?;
+    let body = r.text()?;
     r.finish()?;
+    Some(comment_page(body, offset, size).unwrap_or_default())
+}
+
+fn comment_page(body: &str, offset: i32, size: i32) -> Option<Vec<u8>> {
+    let root: Value = serde_json::from_str(body).ok()?;
     let comments = root.get("results")?.as_array()?;
     let start = offset - offset % size;
     let count = i32::try_from(comments.len()).ok()?;
@@ -564,7 +581,7 @@ fn iwara_discussion_uses_raw_row_offsets_and_validates_the_envelope() {
     }
     assert!(r.finish().is_some());
     for bad in ["{}", "[]", "invalid", r#"{"results":{}}"#] {
-        assert!(read(bad).is_none());
+        assert_eq!(read(bad), Some(vec![]));
     }
 }
 
@@ -671,11 +688,18 @@ fn huazi_series_preserves_missing_episode_positions_and_rejects_challenges() {
     assert_eq!(r.text(), Some("line"));
     assert_eq!(r.text(), Some("第2集"));
     assert!(r.finish().is_some());
-    assert!(huazi_series(
-        br#"{"code":4001,"data":{"vodId":3,"vodName":"Show"}}"#,
-        false
-    )
-    .is_none());
+    let challenge = br#"{"code":4001,"data":{"vodId":3,"vodName":"Show"}}"#;
+    assert_eq!(super::run(186, challenge), None);
+    assert_eq!(super::run(420, challenge), None);
+}
+
+#[test]
+fn iwara_invalid_video_page_is_distinct_from_an_empty_list() {
+    for body in ["<html>challenge</html>", "{}", r#"{"results":{}}"#] {
+        assert_eq!(super::run(177, body.as_bytes()), Some(vec![]));
+        assert_eq!(super::run(178, body.as_bytes()), None);
+    }
+    assert_eq!(super::run(177, br#"{"results":[]}"#).unwrap().len(), 12);
 }
 
 // DOM-only access checks run in the host before this batch. All identity and

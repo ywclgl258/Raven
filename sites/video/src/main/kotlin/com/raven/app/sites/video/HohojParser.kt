@@ -103,8 +103,9 @@ internal object HohojParser {
     }
 
     fun nativeCategories(html: String): List<DirectoryEntry>? = RustParsers.parseText(134, html) {
-        categories(List(count(4)) { text() })
-    }
+        if (!hasRemaining()) return@parseText NativeVideoResult.invalid(134)
+        NativeVideoResult(categories(List(count(4)) { text() }))
+    }?.value
 
     fun parseCategories(doc: Document): List<DirectoryEntry> =
         categories(doc.select("a[href*=/main_ctg?]").eachAttr("href"))

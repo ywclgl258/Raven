@@ -56,11 +56,12 @@ internal fun nativeIwaraDiscussion(body: String, target: String, offset: Int): W
         int(PAGE_SIZE)
         text(body)
     }) {
+        if (!hasRemaining()) return@request NativeVideoResult.invalid(148)
         val next = int().takeIf { it >= 0 }
         val total = int().takeIf { it >= 0 }
         require(next == null || next > offset && (total == null || next < total))
-        discussionPage(target, readIwaraComments(), next, total)
-    }
+        NativeVideoResult(discussionPage(target, readIwaraComments(), next, total))
+    }?.value
 
 internal fun iwaraDiscussion(root: JsonObject, target: String, offset: Int): WorkCommentPage {
     val rows = root.safeArray("results") ?: throw SiteException.ParseError("评论列表格式异常", SiteId.IWARA)

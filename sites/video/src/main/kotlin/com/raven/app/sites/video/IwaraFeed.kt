@@ -106,15 +106,16 @@ internal object IwaraFeed {
     fun publicPage(text: String, request: FeedRequest, gallery: Boolean, cached: Boolean): FeedPage? {
         if (isAccountFeed(request) || request.section == AccountFolders.SECTION) return null
         return RustParsers.parseText(if (gallery) 178 else 177, text) {
+            if (!gallery && !hasRemaining()) return@parseText NativeVideoResult.invalid(177)
             val current = int().takeUnless { it == -1 } ?: request.page
             val pages = int()
             val count = int()
             val items = buildList {
                 while (hasRemaining()) add(IwaraPayloadParser.publicItem(this@parseText, gallery))
             }
-            numberedFeedPage(items, current, pages, request.query?.takeIf { it.isNotBlank() }, cached)
-                .copy(totalCount = count)
-        }
+            val page = numberedFeedPage(items, current, pages, request.query?.takeIf { it.isNotBlank() }, cached)
+            NativeVideoResult(page.copy(totalCount = count))
+        }?.value
     }
 
     fun parseVideoFeed(data: JsonElement, request: FeedRequest, fromCache: Boolean): FeedPage =
