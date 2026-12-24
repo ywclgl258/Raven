@@ -60,7 +60,7 @@ suspend fun MirrorLeaseRouter.copyHostOrder(routeKey: String, candidates: List<S
     val cooling = diagnostics().coolingDownHosts
     // Only anonymous indices and cooldown flags cross the bridge. The transport
     // owns the pinned allowlist and checks it again before attaching credentials.
-    return RustParsers.request(397, {
+    return checkNotNull(RustParsers.request(397, {
         int(limit)
         int(candidates.indexOf(preferred))
         int(candidates.size)
@@ -69,5 +69,5 @@ suspend fun MirrorLeaseRouter.copyHostOrder(routeKey: String, candidates: List<S
         val order = indices(candidates.size)
         require(order.size == minOf(candidates.size, limit) && order.toSet().size == order.size)
         order.map(candidates::get)
-    } ?: candidates.sortedWith(compareBy({ it in cooling }, { it != preferred })).take(limit)
+    }) { "Rust Copy host order (op 397) unavailable" }
 }

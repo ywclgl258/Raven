@@ -18,7 +18,8 @@ internal fun <T> List<DownloadQueueEntry<T>>.orderedForDownload(): List<T> {
     if (size < 2) return map { it.task }
     val entries = this
     val tieBreak = entries.any { it.tieBreaker != null }
-    val native = RustParsers.request(if (tieBreak) 704 else 241, {
+    val operation = if (tieBreak) 704 else 241
+    return checkNotNull(RustParsers.request(operation, {
         int(entries.size)
         entries.forEach { row ->
             int(row.priority)
@@ -35,31 +36,24 @@ internal fun <T> List<DownloadQueueEntry<T>>.orderedForDownload(): List<T> {
         order.map { index ->
             require(!seen[index])
             seen[index] = true
-            entries[index]
+            entries[index].task
         }
-    }
-    if (native != null) return native.map { it.task }
-    return entries.sortedWith(
-        compareByDescending<DownloadQueueEntry<T>> { it.priority }
-            .thenBy { it.createdAt }
-            .thenBy { it.tieBreaker },
-    ).map { it.task }
+    }) { "Rust download order (op $operation) unavailable" }
 }
 
 /** Normalize the same page set for enqueue, disk reconciliation, repair and worker execution. */
 internal fun Collection<Int>.orderedDownloadPages(): List<Int> {
     if (size < 2) return toList()
-    if (!RustParsers.available) return distinct().sorted()
     val pages = if (this is List<Int> && this is RandomAccess) this else toList()
     if ((1 until pages.size).all { pages[it - 1] < pages[it] }) return pages.toList()
-    return RustParsers.request(242, {
+    return checkNotNull(RustParsers.request(242, {
         int(pages.size)
         pages.forEach(::int)
     }) {
         val result = indices(pages.size).map(pages::get)
         require(result.isNotEmpty() && (1 until result.size).all { result[it - 1] < result[it] })
         result
-    } ?: pages.distinct().sorted()
+    }) { "Rust download pages (op 242) unavailable" }
 }
 
 private fun RustParsers.Packet.pages(values: List<Int>) {
@@ -97,7 +91,7 @@ internal fun DiskSidecarRecord.rustScanProjection(existing: DownloadItem?): Gall
 /** An empty selection means the whole book. Damage outside an explicit selection is ignored. */
 internal fun GalleryAudit.repairPlan(selection: List<Int>): GalleryScanProjection {
     if (selection.isEmpty() && isComplete) return GalleryScanProjection(DownloadStatus.COMPLETED, emptyList(), 0)
-    val native = RustParsers.request(253, {
+    return checkNotNull(RustParsers.request(253, {
         flag(isComplete)
         pages(selection)
         pages(missingPages)
@@ -109,13 +103,5 @@ internal fun GalleryAudit.repairPlan(selection: List<Int>): GalleryScanProjectio
         if (selection.isNotEmpty()) require(result.selectedPages == selection)
         if (result.status == DownloadStatus.QUEUED) require(result.selectedPages.isNotEmpty())
         result
-    }
-    if (native != null) return native
-    if (selection.isEmpty() && !isComplete) {
-        val damaged = (missingPages + corruptPages).orderedDownloadPages()
-        if (damaged.isNotEmpty()) return GalleryScanProjection(DownloadStatus.QUEUED, damaged, 0)
-    }
-    val valid = validPages.toSet()
-    val state = if (selection.all { it in valid }) DownloadStatus.COMPLETED else DownloadStatus.QUEUED
-    return GalleryScanProjection(state, selection, 0)
+    }) { "Rust gallery repair plan (op 253) unavailable" }
 }

@@ -7,6 +7,8 @@ import com.raven.app.core.model.MediaItem
 internal data class PlaybackQueueRemoval(val items: List<MediaItem>, val currentIndex: Int)
 
 internal fun List<MediaItem>.uniqueQueueItems(): List<MediaItem> {
+    if (size < 2) return toList()
+    // Deduplication precedes the queue limit. Composite keys can exceed the 2 MiB packet budget.
     val entries = this
     return RustParsers.request(701, {
         int(entries.size)
@@ -18,8 +20,8 @@ internal fun List<MediaItem>.uniqueQueueItems(): List<MediaItem> {
     } ?: entries.distinctBy { it.compositeKey }
 }
 
-private fun PlaybackQueueSession.nativeEdit(from: Int, to: Int): PlaybackQueueRemoval? =
-    RustParsers.request(702, {
+private fun PlaybackQueueSession.nativeEdit(from: Int, to: Int): PlaybackQueueRemoval =
+    checkNotNull(RustParsers.request(702, {
         int(items.size)
         int(currentIndex)
         int(from)
@@ -36,31 +38,16 @@ private fun PlaybackQueueSession.nativeEdit(from: Int, to: Int): PlaybackQueueRe
             items[pos]
         }
         PlaybackQueueRemoval(reordered, index)
-    }
+    }) { "Rust playback queue edit (op 702) unavailable" }
 
 internal fun PlaybackQueueSession.reordered(from: Int, to: Int): PlaybackQueueSession? {
     if (from !in items.indices || to !in items.indices) return null
     if (from == to) return this
-    nativeEdit(from, to)?.let { return copy(items = it.items, currentIndex = it.currentIndex) }
-    val reorderedItems = items.toMutableList().apply { add(to, removeAt(from)) }
-    return copy(items = reorderedItems, currentIndex = remapQueueIndexAfterMove(currentIndex, from, to))
+    val edit = nativeEdit(from, to)
+    return copy(items = edit.items, currentIndex = edit.currentIndex)
 }
 
 internal fun PlaybackQueueSession.removedAt(index: Int): PlaybackQueueRemoval? {
     if (index !in items.indices) return null
-    nativeEdit(index, -1)?.let { return it }
-    val remaining = items.toMutableList().apply { removeAt(index) }
-    val newIndex = when {
-        index < currentIndex -> currentIndex - 1
-        index == currentIndex -> currentIndex.coerceAtMost(remaining.lastIndex)
-        else -> currentIndex
-    }
-    return PlaybackQueueRemoval(remaining, newIndex)
-}
-
-internal fun remapQueueIndexAfterMove(currentIndex: Int, from: Int, to: Int): Int = when {
-    currentIndex == from -> to
-    from < currentIndex && to >= currentIndex -> currentIndex - 1
-    from > currentIndex && to <= currentIndex -> currentIndex + 1
-    else -> currentIndex
+    return nativeEdit(index, -1)
 }

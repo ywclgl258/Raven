@@ -18,20 +18,13 @@ fun SitePlugin.directorySections(): List<SiteSectionSpec> {
 fun SitePlugin.featuredSections(): List<SiteSectionSpec> {
     val feeds = feedSections()
     val directories = directorySections()
-    RustParsers.request(14, {
+    if (feeds.isEmpty() && directories.isEmpty()) return emptyList()
+    return checkNotNull(RustParsers.request(14, {
         strings(feeds.map { it.id })
         strings(directories.map { it.id })
         strings(descriptor.featuredSectionIds)
     }) {
         val all = feeds + directories
         indices(all.size).map(all::get)
-    }?.let { return it }
-    return buildList {
-        val byId = (directories + feeds).associateBy { it.id }
-        addAll(descriptor.featuredSectionIds.mapNotNull(byId::get))
-        feeds.firstOrNull()?.let(::add)
-        directories.firstOrNull()?.let(::add)
-        addAll(feeds)
-        addAll(directories)
-    }.distinctBy { it.id to it.isDirectory }.take(5)
+    }) { "Rust featured sections (op 14) unavailable" }
 }

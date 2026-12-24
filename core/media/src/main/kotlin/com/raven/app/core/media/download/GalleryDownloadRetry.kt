@@ -51,7 +51,7 @@ internal class GalleryDownloadRetry(
     }
 
     private fun retryDelay(failure: ClassifiedDownloadFailure, now: Long, attempt: Int): Long? {
-        RustParsers.request(703, {
+        val decision = checkNotNull(RustParsers.request(703, {
             int(attempt)
             int(DownloadErrorClassifier.MAX_ATTEMPTS)
             flag(failure.retryable)
@@ -59,14 +59,9 @@ internal class GalleryDownloadRetry(
             long(DownloadErrorClassifier.MAX_AUTO_WAIT_MS)
             flag(failure.retryAtEpochMs != null)
             failure.retryAtEpochMs?.let(::long)
-        }) { long() }?.let { decision ->
-            if (decision == -2L) throw GalleryRetryWait(failure)
-            return decision.takeIf { it in 0L..DownloadErrorClassifier.MAX_AUTO_WAIT_MS }
-        }
-        if (!failure.retryable) return null
-        val autoDelay = DownloadErrorClassifier.automaticDelayMs(failure, now) ?: throw GalleryRetryWait(failure)
-        if (attempt == DownloadErrorClassifier.MAX_ATTEMPTS) return null
-        return if (failure.retryAtEpochMs != null) autoDelay else DownloadErrorClassifier.backoffMs(attempt)
+        }) { long() }) { "Rust gallery retry delay (op 703) unavailable" }
+        if (decision == -2L) throw GalleryRetryWait(failure)
+        return decision.takeIf { it in 0L..DownloadErrorClassifier.MAX_AUTO_WAIT_MS }
     }
 
     suspend fun schedule(task: DownloadItem) {

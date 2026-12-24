@@ -15,36 +15,11 @@ fun pageOffset(page: Int, pageSize: Int): Long {
  * the remaining query parameters and fragment. Page one removes stale page parameters.
  */
 fun appendPageQuery(url: String, page: Int): String {
-    RustParsers.request(15, { text(url); int(page) }) { text() }?.let { return it }
-    val fragmentIndex = url.indexOf('#')
-    val withoutFragment = if (fragmentIndex >= 0) url.substring(0, fragmentIndex) else url
-    val fragment = if (fragmentIndex >= 0) url.substring(fragmentIndex) else ""
-    val queryIndex = withoutFragment.indexOf('?')
-    val base = if (queryIndex >= 0) withoutFragment.substring(0, queryIndex) else withoutFragment
-    val query = if (queryIndex >= 0) withoutFragment.substring(queryIndex + 1) else ""
-    val segments = query.split('&').filter { it.isNotEmpty() }
-    val hasPage = segments.any { it.substringBefore('=') == "page" }
-    if (page <= 1 && !hasPage) return url
-    val updated = if (page <= 1) {
-        segments.filterNot { it.substringBefore('=') == "page" }
-    } else {
-        val result = mutableListOf<String>()
-        var replaced = false
-        segments.forEach { segment ->
-            if (segment.substringBefore('=') == "page") {
-                if (!replaced) {
-                    result += "page=$page"
-                    replaced = true
-                }
-            } else {
-                result += segment
-            }
-        }
-        if (!replaced) result += "page=$page"
-        result
-    }
-    val queryString = if (updated.isEmpty()) "" else "?" + updated.joinToString("&")
-    return base + queryString + fragment
+    if (url.isEmpty()) return if (page > 1) "?page=$page" else url
+    return checkNotNull(RustParsers.request(15, {
+        text(url)
+        int(page)
+    }) { text() }) { "Rust page query (op 15) unavailable" }
 }
 
 /** Use the upstream last page even if local filtering removed every item on this page. */

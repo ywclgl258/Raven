@@ -28,7 +28,8 @@ private class SubtitleIndex(
 
 /** Send only times, retaining the original styled Media3 cues and document metadata. */
 private fun indexSubtitles(samples: List<CuesWithTiming>): SubtitleIndex {
-    RustParsers.request(141, {
+    if (samples.isEmpty()) return SubtitleIndex(emptyList(), longArrayOf(), longArrayOf())
+    return checkNotNull(RustParsers.request(141, {
         int(samples.size)
         samples.forEach { group ->
             long(group.startTimeUs)
@@ -43,19 +44,7 @@ private fun indexSubtitles(samples: List<CuesWithTiming>): SubtitleIndex {
         require(changeCount in 0..2 * samples.size)
         val changes = LongArray(changeCount) { long() }
         SubtitleIndex(cues, prefixEnds, changes)
-    }?.let { return it }
-    val cues = samples.sortedBy(CuesWithTiming::startTimeUs)
-    val prefixEnds = LongArray(cues.size)
-    val changeTimes = buildSet {
-        var lastEnd = Long.MIN_VALUE
-        cues.forEachIndexed { index, group ->
-            prefixEnds[index] = maxOf(lastEnd, group.endTimeUs)
-            lastEnd = prefixEnds[index]
-            add(group.startTimeUs)
-            add(group.endTimeUs)
-        }
-    }.sorted().toLongArray()
-    return SubtitleIndex(cues, prefixEnds, changeTimes)
+    }) { "Rust subtitle index (op 141) unavailable" }
 }
 
 /** One document's cues on the video's position clock, independent of the video seek buffer. */

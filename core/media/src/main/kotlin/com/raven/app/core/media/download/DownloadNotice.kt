@@ -24,7 +24,7 @@ internal data class DownloadNotice(
             max: Int = 0,
             idHash: Int = 0,
         ): DownloadNotice {
-            RustParsers.request(725, {
+            return checkNotNull(RustParsers.request(725, {
                 flag(sensitive)
                 flag(disguised)
                 flag(blocked)
@@ -39,17 +39,7 @@ internal data class DownloadNotice(
                 require(!notice.redacted || (notice.visibleCount == 0 && notice.max == 0 && notice.progress == 0))
                 require(notice.progress in 0..notice.max && notice.eventId in 10_000..109_999)
                 notice
-            }?.let { return it }
-            val hidden = DownloadNotifications.isEffectiveNotificationPrivacySensitive(sensitive, disguised)
-            val limit = if (hidden || blocked || indeterminate || max <= 0) 0 else max
-            return DownloadNotice(
-                hidden,
-                DownloadNotifications.shouldAttachPauseAction(activeCount, blocked),
-                if (!hidden && activeCount > 1) activeCount else 0,
-                progress.coerceIn(0, limit),
-                limit,
-                10_000 + ((idHash and Int.MAX_VALUE) % 100_000),
-            )
+            }) { "Rust download notice (op 725) unavailable" }
         }
     }
 }

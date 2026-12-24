@@ -23,7 +23,15 @@ internal class SiteHostIndex(plugins: List<SitePlugin>) {
         plugins.groupBy({ it.id.accountId }, { it.descriptor })
 
     init {
-        val tables = RustParsers.request(13, {
+        val tables = hostTables(plugins)
+        siteHosts = tables[0]
+        requestHosts = tables[1]
+        mediaSuffixes = tables[2]
+    }
+
+    private fun hostTables(plugins: List<SitePlugin>): List<Map<String, Int>> {
+        if (plugins.isEmpty()) return List(3) { emptyMap() }
+        return checkNotNull(RustParsers.request(13, {
             int(plugins.size)
             for (plugin in plugins) {
                 val descriptor = plugin.descriptor
@@ -35,7 +43,7 @@ internal class SiteHostIndex(plugins: List<SitePlugin>) {
             List(3) {
                 val count = int()
                 require(count >= 0)
-                buildMap {
+                buildMap<String, Int> {
                     repeat(count) {
                         val host = text()
                         val index = int()
@@ -44,29 +52,7 @@ internal class SiteHostIndex(plugins: List<SitePlugin>) {
                     }
                 }
             }
-        } ?: kotlinTables(plugins)
-        siteHosts = tables[0]
-        requestHosts = tables[1]
-        mediaSuffixes = tables[2]
-    }
-
-    private fun kotlinTables(plugins: List<SitePlugin>): List<Map<String, Int>> {
-        val pages = HashMap<String, Int>()
-        val requests = HashMap<String, Int>()
-        val media = HashMap<String, Int>()
-        plugins.forEachIndexed { order, plugin ->
-            val descriptor = plugin.descriptor
-            descriptor.allHosts.forEach { known ->
-                val bare = known.removePrefix("www.")
-                for (key in arrayOf(known, bare, "www.$bare")) {
-                    pages.putIfAbsent(key, order)
-                    requests.putIfAbsent(key, order)
-                }
-            }
-            descriptor.networkProfile.apiHosts.forEach { requests.putIfAbsent(it.lowercase(Locale.ROOT), order) }
-            descriptor.networkProfile.mediaDomains.forEach { media.putIfAbsent(it.trim().lowercase(Locale.ROOT), order) }
-        }
-        return listOf(pages, requests, media)
+        }) { "Rust site host index (op 13) unavailable" }
     }
 
     fun site(hostname: String): SitePlugin? = normalize(hostname)?.let(siteHosts::get)?.let(ordered::get)
