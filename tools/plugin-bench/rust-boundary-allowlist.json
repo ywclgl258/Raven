@@ -126,10 +126,10 @@
       "path": "core/media/src/main/kotlin/com/raven/app/core/media/download/GalleryRetryWakeupWorker.kt",
       "phase": "P6",
       "input": "任务 ID、GalleryDownloadRetry 由 Rust op 727 TIMER 计算的延迟毫秒，以及 resumePending 结果",
-      "output": "一次性唤醒工作请求（延迟、CONNECTED 网络、非低电量、EXPONENTIAL/30s 退避、REPLACE 策略）与按 Rust 决策返回的 Result.retry/success",
+      "output": "一次性唤醒工作请求（延迟、CONNECTED 网络、requiresBatteryNotLow=false、EXPONENTIAL/30s 退避、REPLACE 策略）与按 Rust 决策返回的 Result.retry/success",
       "platform": "androidx.work.WorkManager（enqueueUniqueWork + OneTimeWorkRequestBuilder）",
       "reason": "延迟、约束、退避、去重策略与重试决策全部来自 Rust op 727（WAKEUP / RESUMED 命令，checkNotNull 强制 Rust 缺席即失败），JVM 侧仅调用 WorkManager.getInstance(...).enqueueUniqueWork 按任务 ID 原样提交唯一工作，无 JVM 二次决策。",
-      "test": "rust/raven-parsers/src/media/service.rs（#[cfg(test)] 单测逐字段钉死 WAKEUP/RESUMED 返回值并拒绝畸形帧）"
+      "test": "core/media/src/test/kotlin/com/raven/app/core/media/download/NativeDownloadFailureTest.kt; rust/raven-parsers/src/media/service.rs（#[cfg(test)] 单测逐字段钉死 WAKEUP/RESUMED 返回值并拒绝畸形帧）"
     },
     {
       "category": "java_network",

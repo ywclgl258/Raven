@@ -13,6 +13,7 @@ import javax.net.ssl.SSLPeerUnverifiedException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NativeDownloadFailureTest {
@@ -41,5 +42,38 @@ class NativeDownloadFailureTest {
         assertNull(original.retryAtEpochMs)
         assertEquals(DownloadErrorCategory.RATE_LIMITED, original.category)
         assertEquals(Long.MAX_VALUE, DownloadErrorClassifier.classify(SiteException.RateLimited(5), nowMs = Long.MAX_VALUE).retryAtEpochMs)
+        // GalleryRetryWakeupWorker consumes op 727 for its WAKEUP schedule and RESUMED retry decision.
+        if (RustParsers.available) {
+            data class WakeupSchedule(
+                val delayMs: Long,
+                val networkType: String,
+                val requiresBatteryNotLow: Boolean,
+                val backoffPolicy: String,
+                val backoffDelayMs: Long,
+                val existingWorkPolicy: String,
+            )
+            for (delayMs in listOf(999L, 12_345L, 60_000L, Long.MAX_VALUE)) {
+                val schedule = checkNotNull(RustParsers.request(727, {
+                    text("WAKEUP")
+                    long(delayMs)
+                }) {
+                    WakeupSchedule(long(), text(), flag(), text(), long(), text())
+                }) { "Rust op 727 WAKEUP unavailable" }
+                assertEquals(delayMs.coerceIn(1_000L, Long.MAX_VALUE / 2), schedule.delayMs)
+                assertEquals("CONNECTED", schedule.networkType)
+                assertFalse(schedule.requiresBatteryNotLow)
+                assertEquals("EXPONENTIAL", schedule.backoffPolicy)
+                assertEquals(30_000L, schedule.backoffDelayMs)
+                assertEquals("REPLACE", schedule.existingWorkPolicy)
+            }
+            assertEquals(true, RustParsers.request(727, {
+                text("RESUMED")
+                flag(false)
+            }) { flag() })
+            assertEquals(false, RustParsers.request(727, {
+                text("RESUMED")
+                flag(true)
+            }) { flag() })
+        }
     }
 }

@@ -1096,6 +1096,8 @@ class NativeSiteExchangeTest {
             server.start()
             server.enqueue(
                 MockResponse()
+                    .setHeader("Content-Type", "application/octet-stream")
+                    .setHeader("Content-Length", (2 * 1024).toString())
                     .setBody(Buffer().write(ByteArray(2 * 1024)))
                     .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),
             )
@@ -1103,10 +1105,38 @@ class NativeSiteExchangeTest {
             val error = assertThrows(IOException::class.java) {
                 runExchange(publicRead(server.port, "/truncated"), sessions, probe)
             }
-            assertFalse(error is InterruptedIOException)
+            assertFalse(
+                "a mid-body reset must fail as a transport error, not a silent truncated response",
+                error is InterruptedIOException,
+            )
             assertEquals("/truncated", server.recorded().path)
             assertEquals(1, server.requestCount)
             assertOldClientHops(probe, nativeHops = emptyList(), fallbackHops = listOf("GET /truncated"))
+        }
+        // The same rule holds when the response advertises a body larger than what arrives and
+        // the peer drops the connection (TCP reset) mid-body: the native transport must surface
+        // an IOException and the call must never replay the request after its headers arrived.
+        ControlledTls.server().use { server ->
+            server.start()
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Type", "application/octet-stream")
+                    .setHeader("Content-Length", (8 * 1024).toString())
+                    .setBody(Buffer().write(ByteArray(1024)))
+                    .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),
+            )
+            val probe = exchangeProbe(sessions, followRedirects = false)
+            val error = assertThrows(IOException::class.java) {
+                runExchange(publicRead(server.port, "/reset-mid-body"), sessions, probe)
+            }
+            assertFalse(
+                "a reset after headers must not be reported as a timeout",
+                error is InterruptedIOException,
+            )
+            assertEquals("/reset-mid-body", server.recorded().path)
+            assertEquals("a reset after headers must not replay the request", 1, server.requestCount)
+            assertOldClientHops(probe, nativeHops = emptyList(), fallbackHops = listOf("GET /reset-mid-body"))
         }
     }
 
