@@ -1,7 +1,6 @@
 package com.raven.app
 
 import android.content.Context
-import android.os.Build
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.HostPacer
@@ -90,6 +89,15 @@ internal class SiteBootstrap(
 
     fun loadRule(id: SiteId, bytes: ByteArray): SitePlugin {
         val method = bridge.getMethod("rule", String::class.java, ByteArray::class.java, HttpClientAdapter::class.java)
+        return method.invoke(null, id.value, bytes, http) as SitePlugin
+    }
+
+    fun loadRustRule(id: SiteId, bytes: ByteArray): SitePlugin {
+        val method = try {
+            bridge.getMethod("rustRule", String::class.java, ByteArray::class.java, HttpClientAdapter::class.java)
+        } catch (error: NoSuchMethodException) {
+            throw IllegalStateException("Pinned site base does not support rust-rules", error)
+        }
         return method.invoke(null, id.value, bytes, http) as SitePlugin
     }
 }

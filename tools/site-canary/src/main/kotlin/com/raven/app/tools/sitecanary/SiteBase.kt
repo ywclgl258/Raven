@@ -10,15 +10,16 @@ import com.raven.app.sites.audio.audioSitesModule
 import com.raven.app.sites.comic.comicSitesModule
 import com.raven.app.sites.gallery.frozenGallerySitePlugins
 import com.raven.app.sites.gallery.gallerySitesModule
+import com.raven.app.sites.gallery.photoRulePlugin
+import com.raven.app.sites.gallery.rustPhotoRulePlugin
 import com.raven.app.sites.novel.novelSitesModule
 import com.raven.app.sites.video.frozenVideoSitePlugins
 import com.raven.app.sites.video.videoSitesModule
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
-import com.raven.app.sites.gallery.photoRulePlugin
 
 /**
- * Entry points for the APK-pinned baseline only. Independent updates never use this loader.
+ * Entry points in the APK-pinned baseline for built-ins and signed declarative rules.
  *
  * [create] returns every plugin shipped in the base package, including the frozen implementations
  * of retired sites; the host keeps those out of the active site list.
@@ -31,6 +32,10 @@ object SiteBase {
     @JvmStatic
     fun rule(id: String, bytes: ByteArray, http: HttpClientAdapter): SitePlugin =
         photoRulePlugin(SiteId(id), bytes, http)
+
+    @JvmStatic
+    fun rustRule(id: String, bytes: ByteArray, http: HttpClientAdapter): SitePlugin =
+        rustPhotoRulePlugin(SiteId(id), bytes, http)
 }
 
 internal fun productionRegistry(

@@ -90,6 +90,7 @@ val appModule: Module = module {
             registry = get(),
             publicKey = { context.assets.siteConfigPublicKey() },
             loadRule = get<SiteBootstrap>()::loadRule,
+            loadRustRule = get<SiteBootstrap>()::loadRustRule,
             codeKey = { context.assets.siteConfigPublicKey("site-code-signing-public.der") },
             baseIndex = { context.assets.open("site-base-index.json").bufferedReader().use { it.readText() } },
             hostVersion = BuildConfig.VERSION_CODE.toLong(),
