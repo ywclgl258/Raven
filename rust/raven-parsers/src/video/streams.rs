@@ -91,17 +91,22 @@ pub(super) fn episode(mut reader: Reader<'_>) -> Option<Vec<u8>> {
 }
 
 pub(super) fn missav(mut reader: Reader<'_>) -> Option<Vec<u8>> {
-    let blocks = reader.strings()?;
-    reader.finish()?;
     let mut urls = HashSet::new();
     let mut labels = HashSet::new();
     let mut entries = Vec::new();
-    let mut vtt = None;
-    for block in blocks {
-        if vtt.is_none() {
-            vtt = pattern!(r#"(?i)https?://[^'"\s]+\.vtt(?:\?[^'"\s]*)?"#)
-                .find(block)
-                .map(|m| m.as_str());
+    let mut out = Vec::new();
+    for _ in 0..reader.count()? {
+        let block = reader.text()?;
+        // Consume the whole packet, but ignore ads after the first stream block.
+        if !entries.is_empty() {
+            continue;
+        }
+        if let Some(vtt) = pattern!(r#"(?i)https?://[^'"\s]+\.vtt(?:\?[^'"\s]*)?"#).find(block) {
+            // An empty quality marks another candidate if Android rejects an earlier URL.
+            if !out.is_empty() {
+                put_text(&mut out, "");
+            }
+            put_text(&mut out, vtt.as_str());
         }
         if let Some(m) =
             pattern!(r#"https?://[^'"\s]+?/[0-9a-f-]{32,36}/playlist\.m3u8"#).find(block)
@@ -124,15 +129,13 @@ pub(super) fn missav(mut reader: Reader<'_>) -> Option<Vec<u8>> {
                 entries.push((format!("{tier}p"), url));
             }
         }
-        // The first block with streams is authoritative; subsequent blocks can contain ads.
-        if !entries.is_empty() {
-            break;
-        }
     }
+    reader.finish()?;
     entries
         .sort_by_cached_key(|(label, _)| std::cmp::Reverse((label == "auto", height(label, true))));
-    let mut out = Vec::new();
-    put_text(&mut out, vtt.unwrap_or_default());
+    if out.is_empty() {
+        put_text(&mut out, "");
+    }
     for (label, url) in entries {
         put_text(&mut out, &label);
         put_text(&mut out, url);
@@ -310,6 +313,33 @@ mod tests {
             input.pop();
             assert!(episode(Reader(&input)).is_none());
         }
+    }
+
+    #[test]
+    fn missav_large_blocks_keep_vtt_candidates_and_empty_results() {
+        let mut input = Vec::new();
+        put_int(&mut input, 1);
+        put_text(&mut input, &" ".repeat(2 << 20));
+        assert_eq!(missav(Reader(&input)).unwrap(), [0; 4]);
+        input[..4].copy_from_slice(&3_i32.to_be_bytes());
+        put_text(&mut input, "https://bad@host/a.vtt");
+        let playlist = "https://a/0123456789abcdef0123456789abcdef/playlist.m3u8";
+        put_text(
+            &mut input,
+            &format!("https://a/B.VTT?q=1 SOURCE720='{playlist}'"),
+        );
+        let data = missav(Reader(&input)).unwrap();
+        let mut r = Reader(&data);
+        for expected in [
+            "https://bad@host/a.vtt",
+            "",
+            "https://a/B.VTT?q=1",
+            "auto",
+            playlist,
+        ] {
+            assert_eq!(r.text(), Some(expected));
+        }
+        r.finish().unwrap();
     }
 
     #[test]

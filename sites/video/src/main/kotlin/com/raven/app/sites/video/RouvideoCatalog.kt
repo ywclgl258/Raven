@@ -12,7 +12,6 @@ import org.jsoup.nodes.Document
 internal object RouvideoCatalog {
     private val listStart = Regex("""\b(?:latestVideos|videos|relatedVideos):\s*[$]R\[\d+\]=\[""")
     private val detailStart = Regex("""\bvideo:\s*[$]R\[\d+\]=\{""")
-    private val rowStart = Regex("""[$]R\[\d+\]=\{""")
     private val field = Regex("""\b(id|nameZh|name|duration|viewCount|createdAt|coverImageUrl):\s*(?:"((?:[^"\\]++|\\.)*+)"|(\d+(?:\.\d+)?))""")
     private val pageCount = Regex("""\btotalPage:\s*(\d+)""")
 
@@ -33,18 +32,13 @@ internal object RouvideoCatalog {
 
     fun cards(doc: Document, baseUrl: String): List<MediaItem> {
         val rows = list(doc) ?: return emptyList()
-        // Loader rows can exceed 2 MiB UTF-8. Nested assignments count repeatedly
-        // toward the 16 MiB scan limit, independently of the 16 MiB output limit.
-        RustParsers.parseText(127, rows) {
-            buildList {
+        return checkNotNull(RustParsers.largeText(127, rows) {
+            buildList<MediaItem> {
                 while (hasRemaining()) {
-                    readCard(this@parseText, baseUrl)?.let { add(it) }
+                    readCard(this@largeText, baseUrl)?.let { add(it) }
                 }
             }
-        }?.let { return it.distinctBy(MediaItem::id) }
-        return rowStart.findAll(rows).mapNotNull { match ->
-            JsExtractor.extractBalanced(rows, match.range.last)?.let { card(it, baseUrl) }
-        }.distinctBy { it.id }.toList()
+        }) { "Rust op 127 unavailable" }.distinctBy(MediaItem::id)
     }
 
     fun readCard(frame: RustParsers.Frame, baseUrl: String): MediaItem? {

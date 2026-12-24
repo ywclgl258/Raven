@@ -60,19 +60,50 @@ fn visit_rouvideo(
     rows: &str,
     mut visit: impl FnMut(BTreeMap<&str, &str>) -> Option<()>,
 ) -> Option<()> {
-    let mut scanned = 0;
-    for marker in pattern!(r"\$R\[[0-9]+\]=\{").find_iter(rows) {
-        let start = marker.end() - 1;
-        let row = balanced(rows.get(start..)?, b'{', b'}')?;
-        // Nested assignments are valid rows too. Avoid quadratic reprocessing on
-        // adversarial input by falling back beyond the bridge's byte budget.
-        scanned += row.len();
-        if scanned > MAX_BYTES {
-            return None;
+    // Scan each string and brace once. Keep rows in opening order, merging the
+    // last value of each child field into its parent when the child closes.
+    let tokens = pattern!(
+        r#"\$R\[[0-9]+\]=\{|[{}]|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`|["'`]"#
+    );
+    let mut depth = 0usize;
+    let mut open: Vec<(usize, usize)> = Vec::new();
+    let mut pending: Vec<BTreeMap<&str, &str>> = Vec::new();
+    let mut cursor = 0;
+    for token in tokens.find_iter(rows) {
+        match token.as_str() {
+            "{" => depth += 1,
+            "}" => {
+                if let Some(&(level, index)) = open.last() {
+                    if level == depth {
+                        pending[index].extend(rou_fields(&rows[cursor..token.start()])?);
+                        cursor = token.end();
+                        open.pop();
+                        if let Some(&(_, parent)) = open.last() {
+                            let (parents, child) = pending.split_at_mut(index);
+                            parents[parent].extend(&child[0]);
+                        } else {
+                            for fields in pending.drain(..) {
+                                visit(fields)?;
+                            }
+                        }
+                    }
+                }
+                depth = depth.checked_sub(1)?;
+            }
+            marker if marker.starts_with('$') => {
+                if let Some(&(_, parent)) = open.last() {
+                    pending[parent].extend(rou_fields(&rows[cursor..token.start()])?);
+                }
+                depth += 1;
+                open.push((depth, pending.len()));
+                pending.push(BTreeMap::new());
+                cursor = token.end();
+            }
+            quote if quote.len() == 1 => return None,
+            _ => (),
         }
-        visit(rou_fields(row)?)?;
     }
-    Some(())
+    open.is_empty().then_some(())
 }
 
 pub(super) fn archive(script: &str) -> Vec<u8> {
@@ -128,6 +159,29 @@ pub(super) fn episode(
 
 pub(super) fn huazi(mut reader: Reader<'_>) -> Option<Vec<u8>> {
     let mut out = Vec::new();
+    // A negative sentinel distinguishes a single chunk from the original source count.
+    // Named episodes reference the host's string by position, avoiding repeated metadata.
+    if reader.0.starts_with(&(-1_i32).to_be_bytes()) {
+        reader.int()?;
+        let offset = reader.int()?;
+        let count = i32::try_from(reader.count()?).ok()?;
+        if offset < 0 || offset.checked_add(count).is_none() {
+            return None;
+        }
+        for slot in 1..=count {
+            let number = offset + slot;
+            let title = match reader.int()? {
+                0 => continue,
+                1 => format!("第{number}集"),
+                2 => String::new(),
+                _ => return None,
+            };
+            put_int(&mut out, number);
+            put_text(&mut out, &title);
+        }
+        reader.finish()?;
+        return Some(out);
+    }
     let mut seen = HashMap::new();
     for _ in 0..reader.count()? {
         let code = reader.text()?;
@@ -274,6 +328,24 @@ mod tests {
     }
 
     #[test]
+    fn nested_loader_scans_large_padding_once_and_preserves_opening_order() {
+        let rows = format!(
+            r#"[{}id:1,pad:"{}$R[99]={{"{} ,id:2}},$R[3]={{id:3}}]"#,
+            "$R[1]={x:".repeat(10),
+            "x".repeat(2 << 20),
+            "}".repeat(9),
+        );
+        let data = rouvideo(&rows).unwrap();
+        let mut r = Reader(&data);
+        for id in ["2"].into_iter().chain(["1"; 9]).chain(["3"]) {
+            assert_eq!(r.int(), Some(1));
+            assert_eq!(r.text(), Some("id"));
+            assert_eq!(r.text(), Some(id));
+        }
+        r.finish().unwrap();
+    }
+
+    #[test]
     fn archive_matches_labels_after_reassignment() {
         let data = archive("video_url:'x', video_url_text:'HD',video_alt_url:'alt', video_url:'y'");
         let mut r = Reader(&data);
@@ -281,6 +353,25 @@ mod tests {
             assert_eq!(r.text(), Some(s));
         }
         assert!(r.finish().is_some());
+    }
+
+    #[test]
+    fn huazi_chunk_preserves_absolute_numbers_and_title_references() {
+        let packet = |offset| {
+            [-1, offset, 3, 0, 1, 2]
+                .into_iter()
+                .flat_map(i32::to_be_bytes)
+                .collect::<Vec<_>>()
+        };
+        let data = huazi(Reader(&packet(600_000))).unwrap();
+        let mut r = Reader(&data);
+        assert_eq!(r.int(), Some(600_002));
+        assert_eq!(r.text(), Some("第600002集"));
+        assert_eq!(r.int(), Some(600_003));
+        assert_eq!(r.text(), Some(""));
+        r.finish().unwrap();
+        assert!(huazi(Reader(&packet(i32::MAX))).is_none());
+        assert!(huazi(Reader(&packet(-1))).is_none());
     }
 
     #[test]

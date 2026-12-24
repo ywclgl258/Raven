@@ -219,6 +219,17 @@ fn manifest(raw: &str) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
     #[test]
+    fn queue_deduplicates_above_fifty_thousand_before_store_limit() {
+        let mut input = Vec::new();
+        put_int(&mut input, 50_001);
+        for i in 0..=50_000 {
+            put_text(&mut input, &format!("{:038}", i % 50_000));
+        }
+        assert!(input.len() > 2 << 20);
+        assert_eq!(run(701, &input), Some(indices(0..50_000)));
+    }
+
+    #[test]
     fn move_and_remove_keep_current_identity() {
         for (request, expected) in [
             ([4, 2, 0, 3], [1, 4, 1, 2, 3, 0]),

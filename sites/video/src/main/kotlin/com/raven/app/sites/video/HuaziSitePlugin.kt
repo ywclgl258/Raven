@@ -163,21 +163,7 @@ internal class Huazi(http: HttpClientAdapter) : AnimeSite(
         val data = response(body).safeObject("data") ?: throw SiteException.NotFound("未找到番剧", id)
         val item = card(data)?.takeIf { it.id == key } ?: throw SiteException.ParseError("番剧详情不匹配", id)
         val sources = data.safeArray("playSources").orEmpty().filterIsInstance<JsonObject>()
-        // The packet can exceed 2 MiB. Repeating code and line per episode can also
-        // exceed the 16 MiB result limit (16 bytes plus three UTF-8 strings per row).
-        val episodes = RustParsers.request(129, {
-            int(sources.size)
-            sources.forEach { source ->
-                text(source.safeString("sourceCode"))
-                text(source.safeString("sourceName"))
-                val list = source.safeArray("episodes").orEmpty()
-                int(list.size)
-                list.forEach { episode ->
-                    int(if (episode is JsonObject) 1 else 0)
-                    if (episode is JsonObject) text(episode.safeString("name"))
-                }
-            }
-        }) { episodes(key) } ?: sources.flatMap { source -> episodes(key, source) }.distinctBy { it.link }
+        val episodes = sources.flatMap { nativeEpisodes(key, it) }.distinctBy { it.link }
         val intro = data.safeString("vodContent").ifBlank { data.safeString("vodBlurb") }
         val description = checkNotNull(RustParsers.request(429, { int(1); text(intro) }) { text() }) {
             "Rust op 429 unavailable"
@@ -185,12 +171,41 @@ internal class Huazi(http: HttpClientAdapter) : AnimeSite(
         return AnimeSeries(item, description, episodes)
     }
 
-    private fun episodes(key: String, source: JsonObject): List<Episode> {
-        val code = source.safeString("sourceCode").ifBlank { return emptyList() }
-        val name = source.safeString("sourceName").ifBlank { code }
-        return source.safeArray("episodes").orEmpty().mapIndexedNotNull { index, element ->
-            val episode = element as? JsonObject ?: return@mapIndexedNotNull null
-            Episode(AnimeLink(key, code, index + 1), name, episode.safeString("name").ifBlank { "第${index + 1}集" })
+    private fun nativeEpisodes(key: String, source: JsonObject): List<Episode> {
+        val code = source.safeString("sourceCode").ifEmpty { return emptyList() }
+        val line = source.safeString("sourceName").ifEmpty { code }
+        val list = source.safeArray("episodes").orEmpty()
+        // Keep strings local. Each slot costs 4 request bytes and at most 24 result
+        // bytes (index, length and 第2147483647集), regardless of source/title size.
+        val slotsPerPacket = ((2 shl 20) / Int.SIZE_BYTES) - 3
+        return buildList<Episode> {
+            for (offset in list.indices step slotsPerPacket) {
+                val count = minOf(slotsPerPacket, list.size - offset)
+                val names = List(count) { (list[offset + it] as? JsonObject)?.safeString("name") }
+                val batch = checkNotNull(RustParsers.request(129, {
+                    int(-1) // Single source with a zero-based offset and title references.
+                    int(offset)
+                    int(count)
+                    names.forEach { name ->
+                        int(when (name) {
+                            null -> 0
+                            "" -> 1
+                            else -> 2
+                        })
+                    }
+                }) {
+                    buildList<Episode> {
+                        while (hasRemaining()) {
+                            val number = int()
+                            require(number > offset && number <= offset + count)
+                            val name = requireNotNull(names[number - offset - 1])
+                            val defaultTitle = text()
+                            add(Episode(AnimeLink(key, code, number), line, name.ifEmpty { defaultTitle }))
+                        }
+                    }
+                }) { "Rust op 129 unavailable" }
+                addAll(batch)
+            }
         }
     }
 

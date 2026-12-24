@@ -8,17 +8,15 @@ internal data class PlaybackQueueRemoval(val items: List<MediaItem>, val current
 
 internal fun List<MediaItem>.uniqueQueueItems(): List<MediaItem> {
     if (size < 2) return toList()
-    // The 50,000-item limit applies after deduplication. Even 38-byte keys
-    // plus their four-byte lengths already exceed the 2 MiB packet budget.
     val entries = if (this is RandomAccess) this else toList()
-    return RustParsers.request(701, {
+    return checkNotNull(RustParsers.largeRequest(701, {
         int(entries.size)
         entries.forEach { text(it.compositeKey) }
     }) {
         val keep = indices(entries.size)
         require((1 until keep.size).all { keep[it - 1] < keep[it] })
         keep.map(entries::get)
-    } ?: entries.distinctBy { it.compositeKey }
+    }) { "Rust op 701 unavailable" }
 }
 
 private fun PlaybackQueueSession.nativeEdit(from: Int, to: Int): PlaybackQueueRemoval =
