@@ -470,6 +470,64 @@ mod tests {
     }
 
     #[test]
+    fn catalog_and_distinct_keep_first_indices_at_the_packet_limit() {
+        const LIMIT: usize = 16 << 20;
+        const REPEATS: usize = 65_536;
+        for op in [80, 82] {
+            let mut req = Vec::with_capacity(LIMIT);
+            let mut expected = Vec::new();
+            if op == 80 {
+                strings(&mut req, &["a", "a", "b"]);
+                put_int(&mut expected, 0);
+                expected.extend(indices([0, 2]));
+            }
+            put_int(&mut req, (REPEATS + 2) as i32);
+            for _ in 0..REPEATS {
+                put_text(&mut req, "");
+            }
+            put_text(&mut req, "a");
+            let length = LIMIT - req.len() - 4;
+            put_int(&mut req, length as i32);
+            req.resize(LIMIT, b'x');
+            if op == 80 {
+                expected.extend(indices([0, REPEATS + 1]));
+            } else {
+                expected.extend(indices([0, REPEATS, REPEATS + 1]));
+            }
+            assert_eq!(run(op, &req), Some(expected));
+            assert!(run(op, &req[..LIMIT - 1]).is_none());
+        }
+    }
+
+    #[test]
+    fn large_history_inherits_metadata_and_keeps_first_exact_tie() {
+        const LAST: i32 = 100_000;
+        let mut req = Vec::new();
+        put_int(&mut req, LAST + 1);
+        for i in 0..=LAST {
+            let (site, media, time, flags) = match i {
+                0 => ("A", "w", 0_i64, 1 | 16),
+                1 => ("B", "w", 1, 1),
+                2 => ("A", "w:a", 0, 2),
+                _ => ("A", "w:b", i64::from(i >= LAST - 1), 1),
+            };
+            for s in [site, "w", media] {
+                put_text(&mut req, s);
+            }
+            req.extend_from_slice(&time.to_be_bytes());
+            put_int(&mut req, flags);
+        }
+        assert!((2 << 20..=16 << 20).contains(&req.len()));
+        let bytes = run(83, &req).unwrap();
+        let mut r = Reader(&bytes);
+        // Explicit title equal to the work ID, inherited work URL and cover.
+        for value in [LAST - 1, 1, 2, 0, 0, 1, 0, -1, -1, 1] {
+            assert_eq!(r.int(), Some(value));
+        }
+        assert_eq!(r.finish(), Some(()));
+    }
+
+    #[test]
     fn schedule_clamps_observations_and_preserves_absent_average() {
         const H: i64 = 3_600_000;
         for (last, avg, n, target, next) in [

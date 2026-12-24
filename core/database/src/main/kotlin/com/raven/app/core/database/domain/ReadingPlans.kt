@@ -4,8 +4,6 @@ import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SeriesCatalogIntegrity
-import com.raven.app.core.model.classifySeriesCatalog
-import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.model.workId
 import com.raven.app.core.model.workTitle
 
@@ -18,8 +16,8 @@ internal data class SeriesCatalogDelta(
 /** Call after re-reading the follow in the transaction. Never use the request's stale snapshot. */
 internal fun seriesCatalogDelta(stored: List<String>, chapters: List<MediaItem>): SeriesCatalogDelta {
     if (chapters.isEmpty()) return SeriesCatalogDelta(SeriesCatalogIntegrity.EMPTY, emptyList(), stored)
-    // Both snapshots share one 2 MiB packet. Splitting it would lose missing anchors.
-    return RustParsers.request(80, {
+    // Keep both snapshots together so missing anchors are assessed globally.
+    return checkNotNull(RustParsers.largeRequest(80, {
         strings(stored)
         int(chapters.size)
         chapters.forEach { text(it.id) }
@@ -32,7 +30,7 @@ internal fun seriesCatalogDelta(stored: List<String>, chapters: List<MediaItem>)
             else -> throw IllegalArgumentException("Invalid series catalog state")
         }
         if (integrity != SeriesCatalogIntegrity.COMPLETE) {
-            return@request SeriesCatalogDelta(integrity, emptyList(), stored)
+            return@largeRequest SeriesCatalogDelta(integrity, emptyList(), stored)
         }
         val known = indices(stored.size)
         val added = indices(chapters.size).map(chapters::get)
@@ -41,24 +39,16 @@ internal fun seriesCatalogDelta(stored: List<String>, chapters: List<MediaItem>)
             added.forEach { add(it.id) }
         }
         SeriesCatalogDelta(integrity, added, baseline)
-    } ?: localCatalogDelta(stored, chapters)
-}
-
-private fun localCatalogDelta(stored: List<String>, chapters: List<MediaItem>): SeriesCatalogDelta {
-    val integrity = classifySeriesCatalog(stored, chapters)
-    if (integrity != SeriesCatalogIntegrity.COMPLETE) return SeriesCatalogDelta(integrity, emptyList(), stored)
-    val ids = stored.toCollection(linkedSetOf())
-    val added = chapters.filter { ids.add(it.id) }
-    return SeriesCatalogDelta(integrity, added, ids.toList())
+    }) { "Rust op 80 unavailable" }
 }
 
 internal fun uniqueChapterIds(ids: List<String>): List<String> {
     if (ids.size < 2) return ids
     // The repository chunks SQL parameters only after global deduplication.
-    return RustParsers.request(82, { strings(ids) }) {
+    return checkNotNull(RustParsers.largeRequest(82, { strings(ids) }) {
         val positions = indices(ids.size)
         if (positions.size == ids.size) ids else positions.map(ids::get)
-    } ?: ids.distinct()
+    }) { "Rust op 82 unavailable" }
 }
 
 internal fun seriesSchedule(
@@ -82,9 +72,9 @@ internal fun seriesSchedule(
  * timestamps and presence flags. Descriptive fields are resolved from the visible rows here. */
 internal fun List<ReadingProgress>.readingHistoryByWork(): List<ReadingProgress> {
     if (isEmpty()) return emptyList()
-    // The full visible history is unbounded. Per-page merges lose inherited metadata.
+    // Merge all visible rows together to preserve inherited metadata.
     val rows = this
-    return RustParsers.request(83, {
+    return checkNotNull(RustParsers.largeRequest(83, {
         int(rows.size)
         for (row in rows) {
             val work = row.workId
@@ -124,5 +114,5 @@ internal fun List<ReadingProgress>.readingHistoryByWork(): List<ReadingProgress>
                 )
             }
         }
-    } ?: latestReadingByWork()
+    }) { "Rust op 83 unavailable" }
 }
