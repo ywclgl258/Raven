@@ -87,7 +87,7 @@ internal class CoswivesGallerySource(
         CoswivesParsers.postId(url, descriptor)?.let { "${CoswivesParsers.BASE_URL}/post/$it" }
 
     private suspend fun fetchImages(canonical: String): List<String> =
-        CoswivesParsers.extractImages(loadPost(canonical).document())
+        CoswivesParsers.extractImagesFromSource(loadPost(canonical).html)
 
     private suspend fun loadPost(canonical: String): GalleryHttpPage {
         val source = fetchGalleryPage(http, descriptor, canonical)

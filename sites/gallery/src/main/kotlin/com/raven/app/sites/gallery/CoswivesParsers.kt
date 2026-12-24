@@ -159,7 +159,7 @@ internal object CoswivesParsers {
         return extractImagesFromSource(doc.outerHtml())
     }
 
-    private fun extractImagesFromSource(html: String): List<String> =
+    fun extractImagesFromSource(html: String): List<String> =
         RustParsers.parseText(209, html) {
             buildList<String> {
                 while (hasRemaining()) {

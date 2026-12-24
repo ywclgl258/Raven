@@ -47,7 +47,7 @@ class FourKupSitePlugin(
         val post = engine.routes.extractPostId(canonical)
             ?: throw SiteException.ParseError("未取得图集编号", id)
         val page = engine.fetchPostPage(canonical, contentPage = 1)
-        val comments = page.rustComments() ?: engine.extractDetailComments(page.document())
+        val comments = page.rustComments() ?: throw SiteException.ParseError("无法解析图集评论", id)
         comments.discussionPage(post, offset) { key -> key.all(Char::isDigit) }
     }
 

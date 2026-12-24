@@ -158,6 +158,17 @@ mod tests {
     }
 
     #[test]
+    fn reload_reads_complete_html_and_joins_flight_chunks_in_order() {
+        let html = r#"<html><body><script>self.__next_f.push([1,"{\"imagesArray\":[\"a\","])</script>
+            <script>self.__next_f.push([1,"\"b\",\"a\"]}"])</script></body></html>"#;
+        let bytes = crate::gallery::run(209, html.as_bytes()).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(r.text(), Some("a"));
+        assert_eq!(r.text(), Some("b"));
+        r.finish().unwrap();
+    }
+
+    #[test]
     fn detail_prefers_script_images_then_uses_document_arrays() {
         let doc = r#"<div>imagesArray=["doc\x2ejpg"]</div>"#;
         for (script, expected) in [

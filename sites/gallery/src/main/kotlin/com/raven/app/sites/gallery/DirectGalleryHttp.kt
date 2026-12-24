@@ -4,19 +4,8 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteRequestKind
-import org.jsoup.nodes.Document
 
 /** Shared HTML fetch + status mapping for hand-written gallery plugins in this module. */
-internal suspend fun fetchGalleryDocument(
-    http: HttpClientAdapter,
-    descriptor: SiteDescriptor,
-    url: String,
-    allowCache: Boolean = true,
-): Pair<Document, Boolean> {
-    val source = fetchGalleryPage(http, descriptor, url, allowCache)
-    return source.document() to source.fromCache
-}
-
 internal suspend fun fetchGalleryPage(
     http: HttpClientAdapter,
     descriptor: SiteDescriptor,

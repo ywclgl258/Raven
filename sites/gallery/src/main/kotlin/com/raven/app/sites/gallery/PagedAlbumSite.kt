@@ -59,12 +59,15 @@ internal abstract class AlbumRoutes(descriptor: SiteDescriptor, val imageSelecto
 
     fun images(page: GalleryHttpPage): List<String> {
         val mode = if (descriptor.id == SiteId.BUONDUA) 3 else 2
-        val parsed = page.rustImageNodes(imagesOnly, mode) ?: return images(page.document())
+        val parsed = page.rustImageNodes(imagesOnly, mode)
+            ?: throw SiteException.ParseError("无法解析图集分页", descriptor.id)
         validateHeading(parsed.heading, page.location)
         return parsed.nodes.mapNotNull { node ->
             val raw = node.sources.firstOrNull { !GalleryUrlUtils.isLikelyAdOrIconUrl(it) }
             descriptor.publicMediaUrl(page.location, raw)?.takeUnless(GalleryUrlUtils::isLikelyAdOrIconUrl)
-        }.distinct().ifEmpty { images(page.document()) }
+        }.distinct().ifEmpty {
+            throw SiteException.ParseError("图集分页没有可浏览的图片", descriptor.id)
+        }
     }
 
     fun images(doc: Document): List<String> {

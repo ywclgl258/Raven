@@ -27,6 +27,11 @@ fn selectors(r: &mut Reader<'_>) -> Option<Vec<Selector>> {
     (0..count).map(|_| selector(r.text()?)).collect()
 }
 
+pub(super) fn album_selector(css: &str) -> Option<Selector> {
+    // Jsoup matches BuonDua's quoted alt substring case-insensitively too.
+    selector(&css.replace("[alt*=' photo ']", "[alt*=' photo ' i]"))
+}
+
 fn first<'a>(root: ElementRef<'a>, options: &[Selector]) -> Option<ElementRef<'a>> {
     options.iter().find_map(|s| root.select(s).next())
 }
@@ -391,7 +396,11 @@ pub(super) fn detail(mut r: Reader<'_>, operation: i32) -> Option<Vec<u8>> {
         return None;
     }
     let containers = selectors(&mut r)?;
-    let media = selector(r.text()?)?;
+    let media = if mode >= 2 {
+        album_selector(r.text()?)?
+    } else {
+        selector(r.text()?)?
+    };
     let excluded = selectors(&mut r)?;
     let original = r.text()?;
     let original = if original.is_empty() {
@@ -497,7 +506,9 @@ pub(super) fn detail(mut r: Reader<'_>, operation: i32) -> Option<Vec<u8>> {
             return None;
         }
     }
-    (out.len() > start
+    // Album continuations must carry the heading even when every image was filtered.
+    ((!whole && mode >= 2)
+        || out.len() > start
         || (tele
             && doc
                 .select(&selector(
@@ -638,6 +649,59 @@ mod tests {
             assert_eq!(r.text(), Some(value));
         }
         assert_eq!(r.int(), Some(22));
+    }
+
+    #[test]
+    fn album_continuations_keep_lazy_sources_anchors_and_empty_headings() {
+        let parse = |mode, css: &str, html: &str| {
+            let mut data = Vec::new();
+            put_int(&mut data, mode);
+            options(&mut data, &[]);
+            put_text(&mut data, css);
+            options(&mut data, &[]);
+            put_text(&mut data, "");
+            put_text(&mut data, "");
+            options(&mut data, &[]);
+            put_text(&mut data, html);
+            crate::gallery::run(223, &data).unwrap()
+        };
+        let css = "img[alt*=' photo '], .article-fulltext img, .article-content img, [itemprop=articleBody] img";
+        let bytes = parse(
+            3,
+            css,
+            r#"<h1>Page <b>2</b> / 3</h1><img src="sidebar.jpg">
+            <a href="full.jpg"><img alt="Set Photo 2" data-original="lazy.jpg"
+            data-srcset="small.jpg 1x, big.jpg 2x" src="thumb.jpg"></a>
+            <div itemprop="articleBody"><img data-lazy-src="next.jpg"></div>"#,
+        );
+        let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(0));
+        assert_eq!(r.text(), Some("Page 2 / 3"));
+        assert_eq!(r.text(), Some("full.jpg"));
+        assert_eq!(r.int(), Some(0));
+        assert_eq!(r.int(), Some(3));
+        assert_eq!(r.strings(), Some(vec!["lazy.jpg"]));
+        assert_eq!(r.strings(), Some(vec!["big.jpg", "small.jpg"]));
+        assert_eq!(r.strings(), Some(vec!["thumb.jpg"]));
+        assert_eq!(r.text(), Some(""));
+        assert_eq!(r.int(), Some(0));
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.strings(), Some(vec!["next.jpg"]));
+        r.finish().unwrap();
+
+        let empty = parse(3, css, "<h1>Page 1 / 2</h1><img src='unrelated.jpg'>");
+        let mut r = Reader(&empty);
+        assert_eq!(r.int(), Some(0));
+        assert_eq!(r.text(), Some("Page 1 / 2"));
+        r.finish().unwrap();
+        assert_eq!(
+            parse(
+                2,
+                ".entry-content figure img, .entry-content p > img",
+                "<div class=entry-content><p><img width=48 height=48 src='tiny.jpg'></p></div>"
+            ),
+            vec![0; 8]
+        );
     }
 
     #[test]

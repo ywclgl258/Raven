@@ -328,13 +328,33 @@ fn legacy_fragments(
 }
 
 pub(super) fn discussion(html: &str) -> Option<Vec<u8>> {
-    let doc = super::wordpress::doc_for(html)?;
+    let doc = crate::dom::document(html)?;
+    // A base override cannot affect an empty discussion. Keep rejecting an
+    // override without a post, or one that would change avatar resolution.
+    if doc.select(&selector("base[href]")?).next().is_some() {
+        let post = selector("main, article, #comments, .comments-area, ol.comment-list")?;
+        if doc.select(&post).next().is_none()
+            || doc
+                .select(&selector("li.comment .comment-author img")?)
+                .next()
+                .is_some()
+        {
+            return None;
+        }
+    }
     let mut out = Vec::new();
     comments(&doc, &mut out)?;
     Some(out)
 }
 
 fn comments(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
+    let query =
+        selector("ol.comment-list li.comment, #comments ol li.comment, .comments-area li.comment")?;
+    let rows = doc.select(&query).collect::<Vec<_>>();
+    if rows.is_empty() {
+        put_int(out, 0);
+        return Some(());
+    }
     let body = selector(".comment-content")?;
     let author = selector(
         ".comment-author .fn, .comment-author b, .comment-author cite, .comment-author a",
@@ -342,11 +362,6 @@ fn comments(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
     let time = selector("time")?;
     let avatar = selector(".comment-author img")?;
     let article = selector("article, .comment-body")?;
-    let rows = doc
-        .select(&selector(
-            "ol.comment-list li.comment, #comments ol li.comment, .comments-area li.comment",
-        )?)
-        .collect::<Vec<_>>();
     put_int(out, rows.len() as i32);
     for row in rows {
         let content = row
@@ -393,6 +408,18 @@ mod tests {
         put_int(&mut input, 0);
         put_text(&mut input, source);
         crate::gallery::run(231, &input)
+    }
+
+    #[test]
+    fn discussion_without_comments_returns_a_count_even_without_a_comments_container() {
+        for html in [
+            "<article><h1>Album</h1></article>",
+            "<base href='/other/'><article>Album</article>",
+            "<div id=comments><ol class=comment-list></ol></div>",
+            "<li class=comment>Outside discussion</li>",
+        ] {
+            assert_eq!(crate::gallery::run(260, html.as_bytes()), Some(vec![0; 4]));
+        }
     }
 
     #[test]
@@ -486,6 +513,11 @@ mod tests {
         assert!(article("other", html).is_none());
         assert!(article("4kup", &format!("<base href='/other/'>{html}")).is_none());
         assert!(discussion("<base href='/other/'>").is_none());
+        assert!(discussion(
+            "<base href='/other/'><ol class=comment-list><li class=comment>
+             <div class=comment-author><img src='avatar.jpg'></div></li></ol>"
+        )
+        .is_none());
         let post = format!("{html}<ol class='comment-list'><li class='comment'><div class='comment-content'>one<br>two</div></li></ol>");
         let parsed = article("4kup", &post).unwrap();
         assert!(parsed.windows(7).any(|bytes| bytes == b"one two"));

@@ -162,7 +162,7 @@ internal object PixiBBRoutes : AlbumRoutes(
 
     fun nativeVideo(page: GalleryHttpPage, work: ResolvedLink.Video): VideoDetail? = RustParsers.parseText(235, page.html) {
         val title = text()
-        require(title.isNotBlank())
+        if (title.isBlank()) throw SiteException.ParseError("未找到 PixiBB 视频标题", descriptor.id)
         val cover = descriptor.publicMediaUrl(page.location, text())
         val info = metadata(List(count(8)) { GalleryUrlUtils.resolveAbsoluteUrl(text(), page.location).orEmpty() to text() })
         val slots = List(count(4)) { text() }
@@ -219,7 +219,7 @@ internal object PixiBBRoutes : AlbumRoutes(
             author = info.authors.firstOrNull(), tags = info.tags,
         )
         // 第 1..N 集按页面出现位置编号；外站或无关嵌入跳号但不重编，来源与集号始终一致。
-        val episodes = checkNotNull(RustParsers.request(217, { strings(slots) }) {
+        val episodes = RustParsers.request(217, { strings(slots) }) {
             buildList<ExternalPlayerLink> {
                 while (hasRemaining()) {
                     val index = int()
@@ -228,7 +228,8 @@ internal object PixiBBRoutes : AlbumRoutes(
                     add(ExternalPlayerLink("第 $number 集", slots[index], "MyVidPlay"))
                 }
             }
-        }) { "Rust op 217 unavailable" }
+        }
+        if (episodes == null) throw SiteException.ParseError("无法解析 PixiBB 播放器", descriptor.id)
         val players = episodes.ifEmpty { listOf(ExternalPlayerLink("打开站点播放器", item.url, descriptor.displayName)) }
         return VideoDetail(
             item, externalPlayers = players, tags = info.tags, authors = info.authors,
@@ -262,8 +263,7 @@ private class PixiBBArchive(private val client: HttpClientAdapter) :
             }
             throw SiteException.ParseError("模特目录页码不符", id)
         }
-        return (PixiBBRoutes.nativeModels(source) ?: PixiBBRoutes.models(source.document()))
-            .ifEmpty { throw SiteException.ParseError("未找到模特目录", id) }
+        return PixiBBRoutes.nativeModels(source) ?: throw SiteException.ParseError("未找到模特目录", id)
     }
 
     private suspend fun findModel(query: String): List<DirectoryEntry> {
@@ -284,6 +284,6 @@ private class PixiBBArchive(private val client: HttpClientAdapter) :
         val work = linkResolver.resolve(url) as? ResolvedLink.Video ?: throw SiteException.Unsupported("视频地址无效", id)
         val source = fetchGalleryPage(client, descriptor, work.canonicalUrl, allowCache = false)
         if (linkResolver.resolve(source.location) != work) throw SiteException.ParseError("视频页跳转到其他作品", id)
-        return PixiBBRoutes.nativeVideo(source, work) ?: PixiBBRoutes.videoDetail(source.document(), work)
+        return PixiBBRoutes.nativeVideo(source, work) ?: throw SiteException.ParseError("无法解析 PixiBB 视频页", id)
     }
 }
