@@ -67,6 +67,33 @@ class EhRawResponseToCompleteResultTest {
     }
 
     @Test
+    fun previewLinksDecodeRawHtmlThroughNativeParserWhenArmed() = armed {
+        val html = """
+            <div id="gdt">
+                <a href="https://example.org/s/aa/42-2"></a>
+                <a href="/s/bb/42-2"><img data-src=" " src="/second.jpg"></a>
+                <a href="/s/cc/42-2"><img src="/duplicate.jpg"></a>
+                <a href="/s/dd/42-1"><img data-src="https://exhentai.org/t/first.jpg?v=1" src="/placeholder.jpg"></a>
+                <a href="/s/ee/42-3"></a>
+            </div>
+        """.trimIndent()
+        for ((siteId, host) in listOf(SiteId.EHENTAI to "e-hentai.org", SiteId.EXHENTAI to "exhentai.org")) {
+            val descriptor = EhSharedEngine.buildDescriptor(siteId, "Catalog", host)
+            val parser = EhHtmlParser(descriptor, siteId, siteId == SiteId.EXHENTAI, EhLinkResolver(descriptor, siteId))
+            val pages = parser.parsePreviewLinks(html, "https://$host/g/42/abcdef1234/")
+            assertEquals(listOf(1, 2, 3), pages.map { it.index })
+            assertEquals(
+                listOf("https://$host/s/dd/42-1", "https://$host/s/bb/42-2", "https://$host/s/ee/42-3"),
+                pages.map { it.pageUrl },
+            )
+            assertEquals(
+                listOf("https://ehgt.org/first.jpg?v=1", "https://$host/second.jpg", null),
+                pages.map { it.thumbUrl },
+            )
+        }
+    }
+
+    @Test
     fun galleryDetailFactsDecodeRawHtmlThroughNativeParserWhenArmed() = armed {
         val detail = parser().parseGalleryDetail(galleryHtml, galleryUrl)
         assertEquals("Title", detail.item.title)

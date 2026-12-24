@@ -124,7 +124,7 @@ private suspend fun EhSharedEngine.ehResolvePageLink(
             .toString()
         val html = fetchHtml(pagedUrl, allowCache = !forceReload)
         checkAccess(html)
-        parsePreviewLinks(Jsoup.parse(html, pagedUrl))
+        htmlParser.parsePreviewLinks(html, pagedUrl)
     }
 
     return bucketPages.firstOrNull { it.index == pageIndex }?.pageUrl

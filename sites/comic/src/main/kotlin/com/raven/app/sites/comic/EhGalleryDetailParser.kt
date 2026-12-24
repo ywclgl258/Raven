@@ -29,7 +29,7 @@ internal fun EhHtmlParser.ehParseGalleryDetail(body: String, canonicalUrl: Strin
     }
     val japaneseTitle = HtmlUrlCleaner.cleanText(doc.selectFirst("#gj")?.text().orEmpty())
 
-    val previewPages = parsePreviewLinks(doc)
+    val previewPages = parsePreviewLinks(body, canonical)
     val categoryLabel = HtmlUrlCleaner.cleanText(doc.selectFirst("#gdc .cn, #gdc .cs")?.text().orEmpty())
     val ratingLabel = HtmlUrlCleaner.cleanText(doc.selectFirst("#rating_label")?.text().orEmpty())
     val lastPreview = previewPages.lastOrNull()?.index ?: 0

@@ -72,7 +72,28 @@ internal class EhHtmlParser(
     fun parseGalleryDetail(body: String, canonicalUrl: String): GalleryDetail =
         ehParseGalleryDetail(body, canonicalUrl)
 
-    fun parsePreviewLinks(doc: Document): List<GalleryPage> {
+    fun parsePreviewLinks(doc: Document): List<GalleryPage> =
+        parsePreviewLinks(doc.outerHtml(), doc.location())
+
+    fun parsePreviewLinks(html: String, baseUrl: String): List<GalleryPage> =
+        RustParsers.request(375, {
+            text(baseUrl)
+            strings(descriptor.allHosts.toList())
+            text(html)
+        }) {
+            buildList {
+                while (hasRemaining()) {
+                    val index = int()
+                    val href = text()
+                    val dataSrc = text()
+                    val src = text()
+                    val thumb = ehNormalizeThumbUrl(dataSrc.ifBlank { src }, href)
+                    add(GalleryPage(index = index, pageUrl = href, thumbUrl = thumb.takeIf { it.isNotEmpty() }))
+                }
+            }
+        } ?: fallbackPreviewLinks(Jsoup.parse(html, baseUrl))
+
+    private fun fallbackPreviewLinks(doc: Document): List<GalleryPage> {
         val pages = doc.select("#gdt a[href]").mapNotNull { anchor ->
             val href = anchor.absUrl("href")
             val index = ehExtractPageIndex(href, descriptor) ?: return@mapNotNull null
@@ -85,12 +106,7 @@ internal class EhHtmlParser(
                 thumbUrl = thumb?.takeIf { it.isNotEmpty() },
             )
         }
-        return RustParsers.request(375, {
-            int(pages.size)
-            pages.forEach { int(it.index) }
-        }) {
-            indices(pages.size).map(pages::get)
-        } ?: pages.distinctBy { it.index }.sortedBy { it.index }
+        return pages.distinctBy { it.index }.sortedBy { it.index }
     }
 
     fun parsePageImage(

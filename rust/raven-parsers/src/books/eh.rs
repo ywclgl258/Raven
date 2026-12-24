@@ -336,17 +336,69 @@ pub(super) fn taxonomy(mut r: Reader<'_>) -> Option<Vec<u8>> {
 }
 
 pub(super) fn previews(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    static IMAGE_PATH_REGEX: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^/s/([a-fA-F0-9]+)/([0-9]+)-([0-9]+)/?$").unwrap());
+
+    fn matches_host(candidate: &str, allowed_hosts: &[&str]) -> bool {
+        let candidate = candidate.trim().to_ascii_lowercase();
+        !candidate.is_empty()
+            && allowed_hosts.iter().any(|known| {
+                let known = known.trim().to_ascii_lowercase();
+                let bare = known.strip_prefix("www.").unwrap_or(&known);
+                candidate == known || candidate == bare || candidate == format!("www.{bare}")
+            })
+    }
+
+    let base = reqwest::Url::parse(r.text()?).ok()?;
+    let allowed_hosts = r.strings()?;
+    let html = r.text()?;
+    r.finish()?;
+    let doc = dom::document(html)?;
+    let links = Selector::parse("#gdt a[href]").ok()?;
+    let images = Selector::parse("img").ok()?;
     let mut seen = HashSet::new();
     let mut rows = Vec::new();
-    for i in 0..r.count()? {
-        let page = r.int()?;
-        if seen.insert(page) {
-            rows.push((page, i));
+    for anchor in doc.select(&links) {
+        let Some(raw_href) = anchor.attr("href").filter(|href| !href.is_empty()) else {
+            continue;
+        };
+        let Ok(resolved) = base.join(raw_href) else {
+            continue;
+        };
+        if resolved.scheme() != "https"
+            || !resolved
+                .host_str()
+                .is_some_and(|h| matches_host(h, &allowed_hosts))
+        {
+            continue;
         }
+        let Some(page_index) = IMAGE_PATH_REGEX
+            .captures(resolved.path())
+            .and_then(|captures| captures[3].parse::<i32>().ok())
+        else {
+            continue;
+        };
+        if page_index <= 0 || !seen.insert(page_index) {
+            continue;
+        }
+        let image = anchor.select(&images).next();
+        let attr = |key: &str| image.and_then(|img| img.attr(key)).unwrap_or_default();
+        rows.push((
+            page_index,
+            resolved.as_str().to_owned(),
+            attr("data-src"),
+            attr("src"),
+        ));
     }
-    r.finish()?;
-    rows.sort_unstable();
-    Some(indices(rows.into_iter().map(|row| row.1)))
+    rows.sort_by_key(|row| row.0);
+    let mut out = Vec::new();
+    for (page_index, href, data_src, src) in rows {
+        put_int(&mut out, page_index);
+        put_text(&mut out, &href);
+        put_text(&mut out, data_src);
+        put_text(&mut out, src);
+    }
+    Some(out)
 }
 
 #[cfg(test)]
@@ -527,7 +579,7 @@ mod tests {
     }
 
     #[test]
-    fn detail_preserves_first_preview_and_one_author_per_name() {
+    fn detail_preserves_one_author_per_name() {
         let mut input = Vec::new();
         strings(
             &mut input,
@@ -546,10 +598,36 @@ mod tests {
             assert_eq!(r.text(), Some(name));
         }
         assert!(r.finish().is_some());
-        input.clear();
-        for n in [4, 5, 2, 5, 4] {
-            put_int(&mut input, n);
-        }
-        assert_eq!(previews(Reader(&input)), Some(indices([1, 3, 0])));
+    }
+
+    #[test]
+    fn previews_sort_first_allowed_links_and_preserve_raw_image_attributes() {
+        let html = r#"<a href="/s/a/42-8"></a><div id="gdt">
+            <a href="https://example.org/s/a/42-2"></a>
+            <a href="http://e-hentai.org/s/b/42-2"></a>
+            <a href="/s/c/42-2?x=1"><img data-src="../cover.jpg" src="/placeholder"><img src="other"></a>
+            <a href="/s/d/42-2"></a>
+            <a href="//www.e-hentai.org/s/EF/42-1/"></a>
+            <a href="/s/a/42-0"></a><a href="/s/a/42-2147483648"></a>
+            <a href="/s/xyz/42-3"></a></div>"#;
+        let parse = |base: &str| {
+            let mut input = Vec::new();
+            put_text(&mut input, base);
+            strings(&mut input, &[" E-HENTAI.ORG "]);
+            put_text(&mut input, html);
+            previews(Reader(&input))
+        };
+        assert!(parse("invalid").is_none());
+        let bytes = parse("https://e-hentai.org/g/42/abc/").unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.text(), Some("https://www.e-hentai.org/s/EF/42-1/"));
+        assert_eq!(r.text(), Some(""));
+        assert_eq!(r.text(), Some(""));
+        assert_eq!(r.int(), Some(2));
+        assert_eq!(r.text(), Some("https://e-hentai.org/s/c/42-2?x=1"));
+        assert_eq!(r.text(), Some("../cover.jpg"));
+        assert_eq!(r.text(), Some("/placeholder"));
+        assert!(r.finish().is_some());
     }
 }
