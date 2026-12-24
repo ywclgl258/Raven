@@ -182,11 +182,20 @@ object RustParsers {
         return decode(operation, bytes, 0, 0, false, read)
     }
 
-    fun encodePacket(write: Packet.() -> Unit): ByteArray? {
-        if (!ready) return null
+    /** Large structured request up to 16 MiB for allowlisted operations (e.g. 4 MiB HTML / 50k queue). */
+    fun <T> largeRequest(operation: Int, write: Packet.() -> Unit, read: Frame.() -> T): T? {
+        if (!isLargePayloadOperation(operation)) return null
+        val bytes = encodePacket(write, MAX_INDEX) ?: return null
+        return decode(operation, bytes, 0, 0, false, read)
+    }
+
+    fun encodePacket(write: Packet.() -> Unit): ByteArray? = encodePacket(write, MAX_TEXT)
+
+    fun encodePacket(write: Packet.() -> Unit, maxBytes: Int): ByteArray? {
+        if (!ready || maxBytes !in 1..MAX_INDEX) return null
         val bytes = try {
             val output = ByteArrayOutputStream()
-            Packet(DataOutputStream(output)).write()
+            Packet(DataOutputStream(output), maxBytes).write()
             output.toByteArray()
         } catch (_: PacketTooLarge) {
             RavenLog.d("RustParsers", "Oversize batch, using Kotlin")
@@ -199,7 +208,17 @@ object RustParsers {
     }
 
     fun <T> parseText(operation: Int, input: String, read: Frame.() -> T): T? =
-        text(operation, input, 0, read)
+        text(operation, input, 0, read, MAX_TEXT)
+
+    /** Large raw UTF-8 text request up to 16 MiB for allowlisted operations. */
+    fun <T> largeText(operation: Int, input: String, read: Frame.() -> T): T? {
+        if (!isLargePayloadOperation(operation)) return null
+        return text(operation, input, 0, read, MAX_INDEX)
+    }
+
+    private fun isLargePayloadOperation(operation: Int): Boolean =
+        operation == 110 || operation == 127 || operation == 366 || operation == 367 ||
+            operation == 372 || operation == 395 || operation == 396 || operation == 701
 
     fun <T> binary(operation: Int, data: ByteArray, argument: Long = 0L, read: Frame.() -> T): T? {
         if (!ready || data.size !in 1..MAX_INDEX) return null
@@ -209,9 +228,12 @@ object RustParsers {
 
     private class PacketTooLarge : RuntimeException()
 
-    class Packet internal constructor(private val data: DataOutputStream) {
+    class Packet internal constructor(
+        private val data: DataOutputStream,
+        private val maxBytes: Int = MAX_TEXT,
+    ) {
         private fun reserve(size: Int) {
-            if (size > MAX_TEXT - data.size()) throw PacketTooLarge()
+            if (size > maxBytes - data.size()) throw PacketTooLarge()
         }
 
         fun int(value: Int) {
@@ -280,15 +302,15 @@ object RustParsers {
         return text(4, html, id, read)
     }
 
-    private fun <T> text(kind: Int, input: String, id: Long, read: Frame.() -> T): T? {
-        if (!ready || input.length !in 1..MAX_TEXT) return null
+    private fun <T> text(kind: Int, input: String, id: Long, read: Frame.() -> T, maxBytes: Int = MAX_TEXT): T? {
+        if (!ready || input.length !in 1..maxBytes) return null
         val bytes = try {
             input.encodeToByteArray(throwOnInvalidSequence = true)
         } catch (_: CharacterCodingException) {
             RavenLog.d("RustParsers", "Invalid Unicode for operation $kind, using Kotlin")
             return null
         }
-        if (bytes.size > MAX_TEXT) return null
+        if (bytes.size > maxBytes) return null
         return decode(kind, bytes, id, 0, false, read)
     }
 
