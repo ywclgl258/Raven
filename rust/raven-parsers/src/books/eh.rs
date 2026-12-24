@@ -1,6 +1,7 @@
 //! Gallery detail and comments read HTML locally and return only display fields.
 use super::*;
 use crate::dom;
+use reqwest::Url;
 use scraper::{ElementRef, Selector};
 use std::collections::HashSet;
 
@@ -23,12 +24,51 @@ fn first_text(root: ElementRef<'_>, selector: &Selector) -> Option<String> {
     }
 }
 
+// A trailing request URL opts into link extraction. Keep the original frames
+// unchanged for callers requesting only facts, comment rows or image fields.
+fn request_url(mut r: Reader<'_>) -> Option<Option<Url>> {
+    if r.0.is_empty() {
+        return Some(None);
+    }
+    let url = Url::parse(r.text()?).ok()?;
+    r.finish()?;
+    Some(Some(url))
+}
+
+fn put_links(
+    out: &mut Vec<u8>,
+    doc: &scraper::Html,
+    url: &Url,
+    css: &str,
+    accept: impl Fn(&Url) -> bool,
+) -> Option<()> {
+    let base = doc
+        .select(&Selector::parse("base[href]").ok()?)
+        .next()
+        .and_then(|node| url.join(node.attr("href")?).ok());
+    let base = base.as_ref().unwrap_or(url);
+    let start = out.len();
+    put_int(out, 0);
+    let mut count = 0i32;
+    for anchor in doc.select(&Selector::parse(css).ok()?) {
+        let Ok(link) = base.join(anchor.attr("href")?) else {
+            continue;
+        };
+        if link.scheme() == "https" && accept(&link) {
+            put_text(out, link.as_str());
+            count += 1;
+        }
+    }
+    out[start..start + 4].copy_from_slice(&count.to_be_bytes());
+    Some(())
+}
+
 pub(super) fn comments(mut r: Reader<'_>) -> Option<Vec<u8>> {
     static TIME: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)Posted\s+on\s+(.+?)\s+by:").unwrap());
     static SCORE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[+-]?[0-9]+").unwrap());
     let html = r.text()?;
-    r.finish()?;
+    let url = request_url(r)?;
     let doc = dom::document(html)?;
     let blocks = Selector::parse("#cdiv .c1").ok()?;
     let content = Selector::parse(".c6").ok()?;
@@ -36,6 +76,13 @@ pub(super) fn comments(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let anchor = Selector::parse("a").ok()?;
     let scores = Selector::parse(".c5 span[id^=comment_score_], .c5 span").ok()?;
     let mut out = Vec::new();
+    if let Some(url) = url {
+        put_links(&mut out, &doc, &url, "#cdiv a[href]", |link| {
+            link.query_pairs()
+                .find(|(key, _)| key == "hc")
+                .is_some_and(|(_, value)| value == "1")
+        })?;
+    }
     for (idx, block) in doc.select(&blocks).enumerate() {
         let Some(element) = block.select(&content).next() else {
             continue;
@@ -109,10 +156,55 @@ fn normalized_comments_keep_source_position_and_lines() {
     assert_eq!(r.finish(), Some(()));
 }
 
+fn archive_url(doc: &scraper::Html, gallery: &Url) -> Option<String> {
+    static POPUP: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?i)\bpopup\s*\(\s*(?:'([^'"\s]+)'|"([^'"\s]+)")"#).unwrap()
+    });
+    let host = gallery.host_str()?;
+    let (gid, token) = gallery
+        .path()
+        .strip_prefix("/g/")?
+        .trim_end_matches('/')
+        .split_once('/')?;
+    let gid = format!("gid={gid}");
+    let token = format!("token={token}");
+    let matches = |raw: &str| {
+        let Ok(url) = gallery.join(raw) else {
+            return false;
+        };
+        let params = url.query().unwrap_or_default().split('&');
+        url.scheme() == "https"
+            && url.port().is_none()
+            && url.host_str().map(|h| h.strip_prefix("www.").unwrap_or(h))
+                == Some(host.strip_prefix("www.").unwrap_or(host))
+            && url.path() == "/archiver.php"
+            && params
+                .clone()
+                .filter(|p| p.starts_with("gid="))
+                .eq([gid.as_str()])
+            && params
+                .filter(|p| p.starts_with("token="))
+                .eq([token.as_str()])
+    };
+    let anchors = Selector::parse(r#"a[href*="archiver.php"], a[onclick*="archiver.php"]"#).ok()?;
+    for anchor in doc.select(&anchors) {
+        let href = anchor.attr("href").unwrap_or_default();
+        let popup = anchor
+            .attr("onclick")
+            .and_then(|s| POPUP.captures(s))
+            .or_else(|| POPUP.captures(href))
+            .and_then(|c| c.get(1).or_else(|| c.get(2)));
+        if matches(href) || popup.is_some_and(|v| matches(v.as_str())) {
+            return Some(format!("https://{host}/archiver.php?{gid}&{token}"));
+        }
+    }
+    None
+}
+
 pub(super) fn detail(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let html = r.text()?;
     let last_preview = r.int()?;
-    r.finish()?;
+    let url = request_url(r)?;
     let doc = dom::document(html)?;
     let text = |css: &str| first_text(doc.root_element(), &Selector::parse(css).ok()?);
     let title = catalog::clean(&text("#gn")?);
@@ -167,7 +259,7 @@ pub(super) fn detail(mut r: Reader<'_>) -> Option<Vec<u8>> {
     }
     let mut lines = Vec::new();
     if !alternate.is_empty() && &alternate != title {
-        lines.push(alternate);
+        lines.push(alternate.clone());
     }
     if !parts.is_empty() {
         lines.push(parts.join(" · "));
@@ -178,6 +270,20 @@ pub(super) fn detail(mut r: Reader<'_>) -> Option<Vec<u8>> {
     out.extend(likes.unwrap_or(-1).to_be_bytes());
     for text in [rating, field("Language"), posted, size, &lines.join("\n")] {
         put_text(&mut out, text);
+    }
+    if let Some(url) = url {
+        let cover = doc
+            .select(&Selector::parse("#gd1 [style]").ok()?)
+            .next()
+            .and_then(|node| node.attr("style"))
+            .unwrap_or_default();
+        for value in [title, &alternate, &category, &rating_label] {
+            put_text(&mut out, value);
+        }
+        put_text(&mut out, cover);
+        put_text(&mut out, &catalog::clean(&text("#gdn a")?));
+        put_text(&mut out, &archive_url(&doc, &url).unwrap_or_default());
+        put_links(&mut out, &doc, &url, "#taglist a[href]", |_| true)?;
     }
     Some(out)
 }
@@ -410,8 +516,15 @@ pub(super) fn page_image(mut r: Reader<'_>) -> Option<Vec<u8>> {
     });
 
     let body = r.text()?;
-    r.finish()?;
+    let url = request_url(r)?;
     let doc = dom::document(body)?;
+    if let Some(url) = url {
+        let mut out = Vec::new();
+        put_links(&mut out, &doc, &url, "a[href]", |link| {
+            link.path().starts_with("/g/")
+        })?;
+        return Some(out);
+    }
     let img_src = doc
         .select(&Selector::parse("img#img").ok()?)
         .next()
@@ -448,6 +561,122 @@ pub(super) fn page_image(mut r: Reader<'_>) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const GALLERY: &str = "https://e-hentai.org/g/42/ab12/";
+
+    #[test]
+    fn extended_detail_keeps_display_fields_and_rejects_non_ascii_counts() {
+        let parse = |length: &str| {
+            let mut input = Vec::new();
+            put_text(
+                &mut input,
+                &format!(
+                    r#"
+                <h1 id=gj>別名</h1><div id=gdc><span class=cs>Manga</span></div>
+                <div id=gd1><div style="background:url(/cover.jpg)"></div></div>
+                <div id=gdn><a>A &amp; B</a></div><div id=rating_label>Average: 4</div>
+                <table id=gdd><tr><td>Length:</td><td>{length} pages</td></tr></table>
+                <a href="/archiver.php?gid=42&amp;token=ab12&amp;dl=1">Download</a>
+                <div id=taglist><a href="/tag/artist:a+b">A B</a></div>"#
+                ),
+            );
+            put_int(&mut input, 1);
+            put_text(&mut input, GALLERY);
+            detail(Reader(&input))
+        };
+        assert!(parse("３２").is_none());
+        let bytes = parse("32").unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!((r.int(), r.int(), r.long()), (Some(32), Some(-1), Some(-1)));
+        for field in [
+            "4",
+            "",
+            "",
+            "",
+            "Manga",
+            "別名",
+            "別名",
+            "Manga",
+            "Average: 4",
+            "background:url(/cover.jpg)",
+            "A & B",
+            "https://e-hentai.org/archiver.php?gid=42&token=ab12",
+        ] {
+            assert_eq!(r.text(), Some(field));
+        }
+        assert_eq!(
+            r.strings().unwrap(),
+            ["https://e-hentai.org/tag/artist:a+b"]
+        );
+        assert_eq!(r.finish(), Some(()));
+    }
+
+    #[test]
+    fn archive_popup_requires_the_gallery_origin_and_unique_identifiers() {
+        let gallery = Url::parse(GALLERY).unwrap();
+        let parse = |raw: &str| {
+            let doc = dom::document(&format!(
+                r#"<a onclick="return popUp('{raw}', 480, 320)">Open</a>"#
+            ))
+            .unwrap();
+            archive_url(&doc, &gallery)
+        };
+        assert_eq!(
+            parse("/archiver.php?token=ab12&gid=42&dl=1").as_deref(),
+            Some("https://e-hentai.org/archiver.php?gid=42&token=ab12")
+        );
+        for raw in [
+            "//example.org/archiver.php?gid=42&token=ab12",
+            "//e-hentai.org:444/archiver.php?gid=42&token=ab12",
+            "/archiver.php?gid=42&gid=42&token=ab12",
+            "/archiver.php?gid=42&token=bad",
+        ] {
+            assert!(parse(raw).is_none());
+        }
+    }
+
+    #[test]
+    fn comment_expansion_candidates_precede_unchanged_comment_rows() {
+        let mut input = Vec::new();
+        put_text(
+            &mut input,
+            r#"<a href="?hc=1">outside</a><div id=cdiv>
+            <a href="?hc=0&amp;hc=1">first value wins</a>
+            <a href="?p=0&amp;hc=1#comments">more</a>
+            <div class=c1><div class=c6 id=comment_42>Reply</div></div></div>"#,
+        );
+        let rows = comments(Reader(&input)).unwrap();
+        put_text(&mut input, GALLERY);
+        let bytes = comments(Reader(&input)).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(
+            r.strings().unwrap(),
+            [format!("{GALLERY}?p=0&hc=1#comments")]
+        );
+        assert_eq!(r.0, rows);
+    }
+
+    #[test]
+    fn image_backlinks_keep_gallery_candidates_in_document_order() {
+        let mut input = Vec::new();
+        put_text(
+            &mut input,
+            r#"<script>'<a href="/g/42/bad/">'</script>
+            <a href=/g/43/abc/>Other</a><a href="/fullimg.php">Original</a>
+            <a href="../../g/42/ab12/?p=0">Gallery</a>"#,
+        );
+        put_text(&mut input, "https://exhentai.org/s/abcd/42-2");
+        let bytes = run(307, &input).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(
+            r.strings().unwrap(),
+            [
+                "https://exhentai.org/g/43/abc/",
+                "https://exhentai.org/g/42/ab12/?p=0"
+            ]
+        );
+        assert_eq!(r.finish(), Some(()));
+    }
 
     #[test]
     fn page_image_returns_four_raw_fields_even_when_missing() {

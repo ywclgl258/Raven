@@ -7,10 +7,7 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.TagRef
-import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.ResolvedLink
-import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
 
 /**
  * E-Hentai/ExHentai gallery-detail parser split out of [EhHtmlParser].
@@ -19,32 +16,23 @@ internal fun EhHtmlParser.ehParseGalleryDetail(body: String, canonicalUrl: Strin
     checkAccess(body)
     val canonical = ehCanonicalGalleryUrl(canonicalUrl, descriptor)
         ?: throw SiteException.ParseError("画廊地址无效：$canonicalUrl", siteId = siteId)
-    val doc = Jsoup.parse(body, canonical)
-    val title = HtmlUrlCleaner.cleanText(
-        doc.selectFirst("#gn")?.text().orEmpty()
-            .ifBlank { doc.selectFirst("#gj")?.text().orEmpty() },
-    )
+    val previewPages = parsePreviewLinks(body, canonical)
+    val facts = galleryFacts(body, previewPages.lastOrNull()?.index ?: 0, canonical)
+        ?: throw SiteException.ParseError("无法解析画廊详情", siteId = siteId)
+    val title = facts.title
     if (title.isBlank()) {
         throw SiteException.ParseError("原站未返回画廊详情，请检查会话或内容访问权限", siteId = siteId)
     }
-    val japaneseTitle = HtmlUrlCleaner.cleanText(doc.selectFirst("#gj")?.text().orEmpty())
-
-    val previewPages = parsePreviewLinks(body, canonical)
-    val categoryLabel = HtmlUrlCleaner.cleanText(doc.selectFirst("#gdc .cn, #gdc .cs")?.text().orEmpty())
-    val ratingLabel = HtmlUrlCleaner.cleanText(doc.selectFirst("#rating_label")?.text().orEmpty())
-    val lastPreview = previewPages.lastOrNull()?.index ?: 0
-    val facts = galleryFacts(body, lastPreview)
-        ?: fallbackGalleryFacts(doc, lastPreview, title, japaneseTitle, categoryLabel, ratingLabel)
+    val japaneseTitle = facts.japaneseTitle
+    val categoryLabel = facts.category
+    val ratingLabel = facts.ratingLabel
     val pageCount = facts.pages
     if (pageCount <= 0 || previewPages.isEmpty()) {
         throw SiteException.ParseError("画廊没有可读取的页码，请检查账号权限或刷新重试", siteId = siteId)
     }
 
-    val (tags, authors, characters) = parseDetailTaxonomy(doc)
-
-    val cover = doc.selectFirst("#gd1 [style]")
-        ?.let { ehExtractCssImageUrl(it.attr("style"), canonical) }
-        .orEmpty()
+    val (tags, authors, characters) = parseDetailTaxonomy(facts.tagLinks, facts.uploader)
+    val cover = ehExtractCssImageUrl(facts.coverStyle, canonical)
     val categories = if (categoryLabel.isNotEmpty()) {
         val catKey = EhSharedEngine.resolveCategoryKey(categoryLabel) ?: categoryLabel.lowercase()
         listOf(TagRef(slug = catKey, label = EhSharedEngine.CATEGORIES[catKey] ?: categoryLabel, namespace = "category"))
@@ -90,7 +78,7 @@ internal fun EhHtmlParser.ehParseGalleryDetail(body: String, canonicalUrl: Strin
         comments = comments,
         previewPageSize = previewPages.size,
         fileSizeLabel = facts.fileSize,
-        archiveDownloadUrl = parseEhArchiveDownloadUrl(doc, canonical),
+        archiveDownloadUrl = facts.archiveDownloadUrl,
     )
 }
 
@@ -103,61 +91,41 @@ private data class EhGalleryFacts(
     val posted: String?,
     val fileSize: String?,
     val description: String,
+    val title: String,
+    val japaneseTitle: String,
+    val category: String,
+    val ratingLabel: String,
+    val coverStyle: String,
+    val uploader: String,
+    val archiveDownloadUrl: String?,
+    val tagLinks: List<String>,
 )
 
-private fun galleryFacts(body: String, lastPreview: Int): EhGalleryFacts? =
+private fun galleryFacts(body: String, lastPreview: Int, canonical: String): EhGalleryFacts? =
     RustParsers.request(384, {
         text(body)
         int(lastPreview)
+        text(canonical)
     }) {
         EhGalleryFacts(
             pages = int(), votes = int().takeIf { it >= 0 }, favorites = long().takeIf { it >= 0 },
             rating = text().toFloatOrNull(), language = text().ifBlank { null }, posted = text().ifBlank { null },
             fileSize = text().ifBlank { null }, description = text(),
+            title = text(), japaneseTitle = text(), category = text(), ratingLabel = text(),
+            coverStyle = text(), uploader = text(), archiveDownloadUrl = text().ifBlank { null },
+            tagLinks = List(count(Int.SIZE_BYTES)) { text() },
         )
     }
 
-private fun fallbackGalleryFacts(
-    doc: Document, lastPreview: Int, title: String, alternate: String, category: String, rating: String,
-): EhGalleryFacts {
-    val votes = doc.selectFirst("#rating_count")?.text().orEmpty()
-    val likes = doc.selectFirst("#favcount")?.text().orEmpty()
-    val info = doc.select("#gdd tr").mapNotNull { row ->
-        val cells = row.select("td")
-        if (cells.size >= 2) {
-            cells[0].text().trim().removeSuffix(":") to HtmlUrlCleaner.cleanText(cells[1].text())
-        } else {
-            null
-        }
-    }.toMap()
-
-    fun digits(text: String) = DIGITS_REGEX.find(text)?.value?.replace(",", "")
-    val favorites = digits(likes.ifBlank { info["Favorited"].orEmpty() })?.toLongOrNull()
-    val posted = info["Posted"]?.ifBlank { null }
-    val size = info["File Size"]?.ifBlank { null }
-    val description = buildList {
-        if (alternate.isNotEmpty() && alternate != title) add(alternate)
-        val meta = listOfNotNull(
-            category.takeIf { it.isNotEmpty() }, posted, size, favorites?.let { "$it 次收藏" },
-        ).joinToString(" · ")
-        if (meta.isNotEmpty()) add(meta)
-    }.joinToString("\n")
-    return EhGalleryFacts(
-        pages = digits(info["Length"].orEmpty())?.toIntOrNull() ?: lastPreview,
-        votes = digits(votes)?.toIntOrNull(), favorites = favorites,
-        rating = FLOAT_REGEX.find(rating)?.value?.toFloatOrNull(), language = info["Language"]?.ifBlank { null },
-        posted = posted, fileSize = size, description = description,
-    )
-}
-
 private fun EhHtmlParser.parseDetailTaxonomy(
-    doc: Document,
+    tagLinks: List<String>,
+    uploader: String,
 ): Triple<List<TagRef>, List<AuthorRef>, List<TagRef>> {
     val tags = mutableListOf<TagRef>()
     val authors = mutableListOf<AuthorRef>()
     val characters = mutableListOf<TagRef>()
-    val fields = doc.select("#taglist a[href]").mapNotNull { anchor ->
-        val href = ComicUrl.parseStrictHttps(anchor.absUrl("href"))
+    val fields = tagLinks.mapNotNull { link ->
+        val href = ComicUrl.parseStrictHttps(link)
             ?.takeIf { descriptor.matchesHost(it.host) }
             ?.toString()
             ?: return@mapNotNull null
@@ -205,7 +173,6 @@ private fun EhHtmlParser.parseDetailTaxonomy(
             }
         }
     }
-    val uploader = HtmlUrlCleaner.cleanText(doc.selectFirst("#gdn a")?.text().orEmpty())
     if (uploader.isNotEmpty()) {
         val uploaderUrl = ComicUrl.requireParse(descriptor.baseUrl, siteId)
             .setQueryParameter("f_search", "uploader:\"$uploader\"")
@@ -214,6 +181,3 @@ private fun EhHtmlParser.parseDetailTaxonomy(
     }
     return Triple(tags, authors, characters)
 }
-
-private val DIGITS_REGEX = Regex("""[\d,]+""")
-private val FLOAT_REGEX = Regex("""\d+(?:\.\d+)?""")

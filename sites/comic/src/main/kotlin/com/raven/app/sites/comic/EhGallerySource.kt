@@ -1,12 +1,12 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.WorkCommentSource
 import com.raven.app.core.sitespi.discussionPage
-import org.jsoup.Jsoup
 
 /**
  * Gallery detail, preview paging, and page-image resolution for [EhSharedEngine].
@@ -23,18 +23,13 @@ internal fun EhSharedEngine.galleryComments() = WorkCommentSource { url, offset 
     val galleryId = canonical.substringAfter("/g/").substringBefore('/')
     val html = fetchHtml(canonical, allowCache = false)
     checkAccess(html)
-    val doc = Jsoup.parse(html, canonical)
-    val expandable = doc.select("#cdiv a[href]").any { link ->
-        val target = link.absUrl("href")
-        val parsed = ComicUrl.parseStrictHttps(target)
-        canonicalGalleryUrl(target) == canonical && parsed?.queryParameter("hc") == "1"
-    }
-    val comments = if (!expandable) doc else {
+    val initial = parseEhGalleryComments(html, canonical)
+    val comments = if (initial.expansionLinks.any { canonicalGalleryUrl(it) == canonical }) {
         val full = fetchHtml("${canonical}?hc=1", allowCache = false)
         checkAccess(full)
-        Jsoup.parse(full, canonical)
-    }
-    parseEhGalleryComments(comments).discussionPage(galleryId, offset) { id -> id.all(Char::isDigit) }
+        parseEhGalleryComments(full)
+    } else initial.comments
+    comments.discussionPage(galleryId, offset) { id -> id.all(Char::isDigit) }
 }
 
 internal suspend fun EhSharedEngine.ehLoadGalleryDetail(url: String): GalleryDetail {
@@ -52,8 +47,14 @@ private suspend fun EhSharedEngine.ehGalleryFromSharedPage(url: String): String?
     val html = fetchHtml(page.canonicalUrl)
     checkAccess(html)
     // A single-image link carries an image key. The gallery token is in its back link.
-    return Jsoup.parse(html, page.canonicalUrl).select("a[href]").firstNotNullOfOrNull { anchor ->
-        canonicalGalleryUrl(anchor.absUrl("href"))?.takeIf { gallery ->
+    val links = checkNotNull(RustParsers.request(307, {
+        text(html)
+        text(page.canonicalUrl)
+    }) {
+        List(count(Int.SIZE_BYTES)) { text() }
+    }) { "Rust EH backlink parser (op 307) unavailable" }
+    return links.firstNotNullOfOrNull { href ->
+        canonicalGalleryUrl(href)?.takeIf { gallery ->
             ComicUrl.parse(gallery)?.pathSegments?.getOrNull(1) == page.id
         }
     }
