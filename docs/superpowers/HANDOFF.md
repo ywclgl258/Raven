@@ -224,6 +224,12 @@ adb devices                            # 看平板是否在线
   - `:sites:gallery`（7 文件）：移除 `BuonDuaSitePlugin`（216）、`FoamGirlConfig`（212/239）、`GalleryEpicDirectory`（232）、`PhotoPageAddress`（211）、`PixiBBSitePlugin`（217）、`WordPressPhotoCardParser`（213/214）、`WordPressPhotoDetailParser`（215）回退；保留 `CoswivesParsers`、`GalleryUrlUtils`、`PhotoPageAddress`（210）、`RscUuidImageExtractor`、`WordPressPhotoDetailParser`（218）、`XxCosplayParser` 的明确 Rust 上限/语法兼容边界。
   - `:sites:video`（9 文件）：移除 `AnimeSite`（109）、`CospieParser`（131/179）、`HohojParser`（124）、`JavMenuParser`（132）、`LeakGalleryParser`（130/180）、`R34vParser`（112）、`VideoArchiveSites`（128）、`VideoSiteFilters`（106）、`VideoSiteParsing`（100–104）共 15 处回退；保留 `HuaziSitePlugin`、`MissavStreams`、`MxFunsSitePlugin`、`RouvideoCatalog` 的 16 MiB/2 MiB/非 ASCII/base-href 边界。
   - 实测：边界扫描首次跌破 300，从 `333` 降至 **`291`**（`-42`；`kotlin_fallback` **`96 -> 56`**、`kotlin_preparse` **`59 -> 57`**）；5 组 `:sites:*:test` + `:detekt`、15 模块 `:nativeRegression`、严格站点覆盖（`Site operations=242 returned=5382`、`Fixtures covered=19/19`）、21 模块全量 JVM 单测（3,679 项）、`--configuration-cache` 复用、红线与 `audit-stats.ps1 -Verify` 均全通过；零参数 Debug APK 确认仅含 `lib/arm64-v8a/libraven_parsers.so`，平板 `25079RPDCC` 5 组核心 `androidTest`（`CompletedDownloadPlaybackAndroidTest` 1/1、`NativeSourceAndroidTest` 3/3、`RoomRustWriteComparisonAndroidTest` 7/7、`RustDeviceContractTest` 5/5、`VideoDownloadQueueAndroidTest` 2/2，共 18/18）全通过（`BackgroundPlaybackAndroidTest` 熄屏阶段触发设备自动锁屏导致无线 ADB 断开与 `Restore the initially unlocked keyguard` 清理断言失败，非本次 `:sites:*` 改动引起）。
+- 第十一批 P9 Rust + Kotlin 联动升级消除 16 处 `kotlin_preparse`（4 路并行 Codex 协作，仅本地 `main`，未推送）
+  - `Linovelib`（`linovelib.rs` + `books/linovelib_nav.rs` + `LinovelibParsers.kt`）：op 316/332 支持缺失 `#TextContent` 仍返回标题与导航，op 320 支持缺标题空占位，op 4 支持过滤后空目录；移除 `parseNovelDetail` / `chapterStep` / `parseChapterPage` / `parseCatalog` 生产路径 `Jsoup.parse` 与回退（新增 3 项 Rust 单测）。
+  - `Baozimh` + `Hipmh`（`books/baozi.rs` + `books/hipmh_work.rs` + `BaozimhParser.kt` + `HipmhParser.kt`）：支持 `.empty_chapters_tips` 空章节提示、嵌套/空卡片、异常 AMP JSON 恢复、`<base href>` / `<title>` 标题兜底及首页空作者归档识别；摘除两份解析器全部 5 处 `Jsoup.parse`（新增 6 项 Rust 单测）。
+  - `Guazi` + `Wnacg`（`books/guazi.rs` + `books/wnacg.rs` + `GuaziFeedSource.kt` / `GuaziParser.kt` / `GuaziChapterImages.kt` / `WnacgGalleryParsers.kt` / `WnacgParsers.kt`）：原生承接结构化空列表/空搜索、多分支 JSON-LD、旧版 CDN 图片扫描与元数据解析，同时保持损坏/未识别页面的 `None` 拒绝与 `ParseError`；摘除 5 个生产文件的全部 `Jsoup.parse`（新增 7 项 Rust 单测）。
+  - `Hohoj` + `R34v` + `Rouvideo`（`video/listings.rs` + `HohojSitePlugin.kt` / `R34vParser.kt` / `RouvideoFeedSource.kt`）：op 152/170/171 原生识别合法空列表并保持未识别页面返回 `None`，摘除 3 处列表 `Jsoup.parse`（新增 3 项 Rust 单测）。
+  - 实测：Rust 单测增至 **`399`（`--locked`） / `429 + 6`（`--all-features`）**，`cargo fmt --check` 与 `cargo clippy --locked --all-targets --all-features -- -D warnings` 全零警告；边界扫描从 `291` 降至 **`277`**（`kotlin_preparse` **`57 -> 41`**，`-16`）；`check-site-coverage.ps1 -Fixtures -Strict` 通过（`returned=5397`、`targetReturned=585`、`allMissing` `232 -> 207`、`Fixtures covered=19/19`）；全 21 模块 JVM 单测、`:detekt`、15 模块 `:nativeRegression`、`--configuration-cache` 复用、红线与 `audit-stats.ps1 -Verify` 全通过；零参数 `arm64-v8a` Debug APK 重编验证仅含 `lib/arm64-v8a/libraven_parsers.so`，平板 `25079RPDCC` 5 组核心 `androidTest` **18/18 全通过**（`26.549s`）。
 
 ### P10　独立验收与交付（未开始）
 
@@ -274,7 +280,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 .\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
 ```
 
-当前基线数字：Rust `cargo test --locked` **380** 单测；`--all-features` **410** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3679** 处（687 个文件）、`androidTest` `@Test` **199** 处（73 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
+当前基线数字：Rust `cargo test --locked` **399** 单测；`--all-features` **429** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3679** 处（687 个文件）、`androidTest` `@Test` **199** 处（73 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
 
 ## 5. 未完成清单（建议接手顺序）
 
