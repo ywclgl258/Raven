@@ -1,6 +1,7 @@
-//! Only projected public text and numeric indices are accepted from the
-//! existing access-checked DOM. Links, cookies, and archive tokens stay local.
+//! Gallery detail and comments read HTML locally and return only display fields.
 use super::*;
+use crate::dom;
+use scraper::{ElementRef, Selector};
 use std::collections::HashSet;
 
 static WIDTH: LazyLock<Regex> =
@@ -15,19 +16,32 @@ fn number(value: &str) -> Option<i64> {
     NUMBER.find(value)?.as_str().replace(',', "").parse().ok()
 }
 
+fn first_text(root: ElementRef<'_>, selector: &Selector) -> Option<String> {
+    match root.select(selector).next() {
+        Some(element) => dom::rich_text(element),
+        None => Some(String::new()),
+    }
+}
+
 pub(super) fn comments(mut r: Reader<'_>) -> Option<Vec<u8>> {
     static TIME: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)Posted\s+on\s+(.+?)\s+by:").unwrap());
     static SCORE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[+-]?[0-9]+").unwrap());
+    let html = r.text()?;
+    r.finish()?;
+    let doc = dom::document(html)?;
+    let blocks = Selector::parse("#cdiv .c1").ok()?;
+    let content = Selector::parse(".c6").ok()?;
+    let heading = Selector::parse(".c3").ok()?;
+    let anchor = Selector::parse("a").ok()?;
+    let scores = Selector::parse(".c5 span[id^=comment_score_], .c5 span").ok()?;
     let mut out = Vec::new();
-    for _ in 0..r.count()? {
-        let position = r.int()?;
-        let id = r.text()?;
-        let raw = r.text()?;
-        let username = r.text()?;
-        let header = r.text()?;
-        let score = r.text()?;
-        let body = raw
+    for (idx, block) in doc.select(&blocks).enumerate() {
+        let Some(element) = block.select(&content).next() else {
+            continue;
+        };
+        let id = element.attr("id").unwrap_or_default();
+        let body = dom::whole_text(element)?
             .replace("\\n", "\n")
             .split(['\n', '\r'])
             .map(catalog::clean)
@@ -37,70 +51,96 @@ pub(super) fn comments(mut r: Reader<'_>) -> Option<Vec<u8>> {
         if body.is_empty() {
             continue;
         }
+        let (username, header) = match block.select(&heading).next() {
+            Some(h) => (first_text(h, &anchor)?, dom::rich_text(h)?),
+            None => (String::new(), String::new()),
+        };
+        let score = first_text(block, &scores)?;
         let author = catalog::clean(if username.trim().is_empty() {
             header.split_once("by:").map_or("", |p| p.1)
         } else {
-            username
+            &username
         });
-        let header = catalog::clean(header);
+        let header = catalog::clean(&header);
         let date = TIME
             .captures(&header)
             .and_then(|c| c.get(1))
             .map_or("", |m| m.as_str().trim());
         let id = id.strip_prefix("comment_").unwrap_or(id);
-        let fallback = format!("c{position}");
+        let fallback = format!("c{}", idx + 1);
         put_text(&mut out, if id.trim().is_empty() { &fallback } else { id });
         put_text(&mut out, if author.is_empty() { "匿名" } else { &author });
         put_text(&mut out, &body);
         put_text(&mut out, date);
-        put_text(&mut out, SCORE.find(score).map_or("", |m| m.as_str()));
+        put_text(&mut out, SCORE.find(&score).map_or("", |m| m.as_str()));
     }
-    r.finish()?;
     Some(out)
 }
 
 #[test]
 fn normalized_comments_keep_source_position_and_lines() {
     let mut data = Vec::new();
-    put_int(&mut data, 1);
-    put_int(&mut data, 3);
-    for s in [
-        "comment_",
-        r"A \n B",
-        "",
-        "Posted on June 4 by: User",
-        "score -9",
-    ] {
-        put_text(&mut data, s);
-    }
+    put_text(
+        &mut data,
+        r#"<div id="cdiv">
+        <div class="c1"></div>
+        <div class="c1"><div class="c3">Posted on 24 June by: User</div>
+        <div class="c6">Line one<br>Line two</div><div class="c5"><span>-9 points</span></div></div>
+        <div class="c1"><div class="c3">Posted on June 4 by: <a>User</a></div>
+        <div class="c6" id="comment_">A \n B</div><div class="c5"><span>score -9</span></div></div>
+    </div>"#,
+    );
     let bytes = comments(Reader(&data)).unwrap();
     let mut r = Reader(&bytes);
-    for s in ["c3", "User", "A\nB", "June 4", "-9"] {
+    for s in [
+        "c2",
+        "User",
+        "Line one\nLine two",
+        "24 June",
+        "-9",
+        "c3",
+        "User",
+        "A\nB",
+        "June 4",
+        "-9",
+    ] {
         assert_eq!(r.text(), Some(s));
     }
     assert_eq!(r.finish(), Some(()));
 }
 
 pub(super) fn detail(mut r: Reader<'_>) -> Option<Vec<u8>> {
-    let title = r.text()?;
-    let alternate = r.text()?;
-    let category = r.text()?;
-    let rating_label = r.text()?;
-    let rating_count = r.text()?;
-    let fav_label = r.text()?;
+    let html = r.text()?;
     let last_preview = r.int()?;
-    let mut info = std::collections::HashMap::new();
-    for _ in 0..r.count()? {
-        info.insert(r.text()?, r.text()?);
-    }
     r.finish()?;
-    let field = |name: &str| info.get(name).copied().unwrap_or_default();
+    let doc = dom::document(html)?;
+    let text = |css: &str| first_text(doc.root_element(), &Selector::parse(css).ok()?);
+    let title = catalog::clean(&text("#gn")?);
+    let alternate = catalog::clean(&text("#gj")?);
+    let title = if title.is_empty() { &alternate } else { &title };
+    let category = catalog::clean(&text("#gdc .cn, #gdc .cs")?);
+    let rating_label = catalog::clean(&text("#rating_label")?);
+    let rating_count = text("#rating_count")?;
+    let fav_label = text("#favcount")?;
+    let mut info = std::collections::HashMap::new();
+    let td = Selector::parse("td").ok()?;
+    for row in doc.select(&Selector::parse("#gdd tr").ok()?) {
+        let mut cells = row.select(&td);
+        if let (Some(key), Some(value)) = (cells.next(), cells.next()) {
+            let key = dom::rich_text(key)?;
+            info.insert(
+                key.trim_end_matches(':').trim().to_owned(),
+                catalog::clean(&dom::rich_text(value)?),
+            );
+        }
+    }
+    let field = |name: &str| info.get(name).map(String::as_str).unwrap_or_default();
     let favorites = if fav_label.trim().is_empty() {
         field("Favorited")
     } else {
-        fav_label
+        &fav_label
     };
-    if [favorites, rating_count, rating_label, field("Length")]
+    if [favorites, &rating_count, &rating_label, field("Length")]
         .into_iter()
         .any(|v| v.chars().any(|c| !c.is_ascii() && c.is_numeric()))
     {
@@ -109,14 +149,14 @@ pub(super) fn detail(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let pages = number(field("Length"))
         .and_then(|v| i32::try_from(v).ok())
         .unwrap_or(last_preview);
-    let rating = RATING.find(rating_label).map_or("", |v| v.as_str());
-    let votes = number(rating_count)
+    let rating = RATING.find(&rating_label).map_or("", |v| v.as_str());
+    let votes = number(&rating_count)
         .and_then(|v| i32::try_from(v).ok())
         .unwrap_or(-1);
     let likes = number(favorites);
     let posted = field("Posted");
     let size = field("File Size");
-    let mut parts: Vec<_> = [category, posted, size]
+    let mut parts: Vec<_> = [category.as_str(), posted, size]
         .into_iter()
         .filter(|v| !v.is_empty())
         .collect();
@@ -126,8 +166,8 @@ pub(super) fn detail(mut r: Reader<'_>) -> Option<Vec<u8>> {
         parts.push(&likes_label);
     }
     let mut lines = Vec::new();
-    if !alternate.is_empty() && alternate != title {
-        lines.push(alternate.to_owned());
+    if !alternate.is_empty() && &alternate != title {
+        lines.push(alternate);
     }
     if !parts.is_empty() {
         lines.push(parts.join(" · "));
@@ -275,34 +315,53 @@ mod tests {
         }
     }
     #[test]
+    fn detail_reads_raw_gallery_html_without_host_packet() {
+        let html = r#"<h1 id="gn">Title</h1><h1 id="gj">別名</h1>
+            <div id="gdc"><div class="cn">Manga</div></div>
+            <span id="rating_label">Average: 4.5</span><span id="rating_count">120</span>
+            <span id="favcount">1,234 times</span>
+            <table id="gdd"><tr><td>Ignored</td></tr>
+            <tr><td>Length:</td><td>32 pages</td></tr><tr><td>Language:</td><td>English</td></tr>
+            <tr><td>Posted:</td><td>24 June</td></tr><tr><td>File Size:</td><td>8 MB</td></tr></table>"#;
+        let parse = |source: &str| {
+            let mut input = Vec::new();
+            put_text(&mut input, source);
+            put_int(&mut input, 1);
+            detail(Reader(&input))
+        };
+        let bytes = parse(html).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(32));
+        assert_eq!(r.int(), Some(120));
+        assert_eq!(r.long(), Some(1234));
+        for value in [
+            "4.5",
+            "English",
+            "24 June",
+            "8 MB",
+            "別名\nManga · 24 June · 8 MB · 1234 次收藏",
+        ] {
+            assert_eq!(r.text(), Some(value));
+        }
+        assert_eq!(r.finish(), Some(()));
+        assert!(parse(&html.replace("32 pages", "３２ pages")).is_none());
+    }
+
+    #[test]
     fn detail_resolves_last_info_row_and_falls_back_to_preview_index() {
         let mut input = Vec::new();
-        for text in [
-            "Title",
-            "Alternative",
-            "Manga",
-            "Score 4.75",
-            "9,001 votes",
-            "",
-        ] {
-            put_text(&mut input, text);
-        }
+        put_text(
+            &mut input,
+            r#"<h1 id="gn">Title</h1><h1 id="gj">Alternative</h1>
+            <div id="gdc"><div class="cs">Manga</div></div>
+            <span id="rating_label">Score 4.75</span><span id="rating_count">9,001 votes</span>
+            <table id="gdd">
+            <tr><td>File Size:</td><td>1 GiB</td></tr>
+            <tr><td>Posted:</td><td>old</td></tr><tr><td>Posted:</td><td>new</td></tr>
+            <tr><td>Language:</td><td>EN</td></tr><tr><td>Favorited:</td><td>3,000 times</td></tr>
+            </table>"#,
+        );
         put_int(&mut input, 42);
-        put_int(&mut input, 5);
-        for text in [
-            "File Size",
-            "1 GiB",
-            "Posted",
-            "old",
-            "Posted",
-            "new",
-            "Language",
-            "EN",
-            "Favorited",
-            "3,000 times",
-        ] {
-            put_text(&mut input, text);
-        }
         let bytes = detail(Reader(&input)).unwrap();
         let mut r = Reader(&bytes);
         assert_eq!(r.int(), Some(42));

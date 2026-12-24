@@ -29,23 +29,12 @@ internal fun EhHtmlParser.ehParseGalleryDetail(body: String, canonicalUrl: Strin
     }
     val japaneseTitle = HtmlUrlCleaner.cleanText(doc.selectFirst("#gj")?.text().orEmpty())
 
-    val info = doc.select("#gdd tr").mapNotNull { row ->
-        val cells = row.select("td")
-        if (cells.size >= 2) {
-            cells[0].text().trim().removeSuffix(":") to HtmlUrlCleaner.cleanText(cells[1].text())
-        } else {
-            null
-        }
-    }.toMap()
-
     val previewPages = parsePreviewLinks(doc)
     val categoryLabel = HtmlUrlCleaner.cleanText(doc.selectFirst("#gdc .cn, #gdc .cs")?.text().orEmpty())
     val ratingLabel = HtmlUrlCleaner.cleanText(doc.selectFirst("#rating_label")?.text().orEmpty())
-    val countLabel = doc.selectFirst("#rating_count")?.text().orEmpty()
-    val favLabel = doc.selectFirst("#favcount")?.text().orEmpty()
-    val facts = galleryFacts(
-        title, japaneseTitle, categoryLabel, ratingLabel, countLabel, favLabel, previewPages.lastOrNull()?.index ?: 0, info,
-    )
+    val lastPreview = previewPages.lastOrNull()?.index ?: 0
+    val facts = galleryFacts(body, lastPreview)
+        ?: fallbackGalleryFacts(doc, lastPreview, title, japaneseTitle, categoryLabel, ratingLabel)
     val pageCount = facts.pages
     if (pageCount <= 0 || previewPages.isEmpty()) {
         throw SiteException.ParseError("画廊没有可读取的页码，请检查账号权限或刷新重试", siteId = siteId)
@@ -65,7 +54,7 @@ internal fun EhHtmlParser.ehParseGalleryDetail(body: String, canonicalUrl: Strin
     val gid = EhSharedEngine.GALLERY_PATH_REGEX.find(ComicUrl.requireParse(canonical, siteId).encodedPath)
         ?.let { it.groupValues.getOrNull(1) }
         ?: throw SiteException.ParseError("无法从画廊地址解析出画廊 ID：$canonical", siteId = siteId)
-    val comments = parseEhGalleryComments(doc)
+    val comments = parseEhGalleryComments(body)
 
     val item = MediaItem(
         siteId = siteId,
@@ -116,31 +105,31 @@ private data class EhGalleryFacts(
     val description: String,
 )
 
-// Keep all gallery links, archive tokens and user-specific controls outside the packet.
-private fun galleryFacts(
-    title: String, alternate: String, category: String, rating: String, votes: String,
-    likes: String, lastPreview: Int, info: Map<String, String>,
-): EhGalleryFacts {
+private fun galleryFacts(body: String, lastPreview: Int): EhGalleryFacts? =
     RustParsers.request(384, {
-        text(title)
-        text(alternate)
-        text(category)
-        text(rating)
-        text(votes)
-        text(likes)
+        text(body)
         int(lastPreview)
-        int(info.size)
-        info.forEach { (name, value) ->
-            text(name)
-            text(value)
-        }
     }) {
         EhGalleryFacts(
             pages = int(), votes = int().takeIf { it >= 0 }, favorites = long().takeIf { it >= 0 },
             rating = text().toFloatOrNull(), language = text().ifBlank { null }, posted = text().ifBlank { null },
             fileSize = text().ifBlank { null }, description = text(),
         )
-    }?.let { return it }
+    }
+
+private fun fallbackGalleryFacts(
+    doc: Document, lastPreview: Int, title: String, alternate: String, category: String, rating: String,
+): EhGalleryFacts {
+    val votes = doc.selectFirst("#rating_count")?.text().orEmpty()
+    val likes = doc.selectFirst("#favcount")?.text().orEmpty()
+    val info = doc.select("#gdd tr").mapNotNull { row ->
+        val cells = row.select("td")
+        if (cells.size >= 2) {
+            cells[0].text().trim().removeSuffix(":") to HtmlUrlCleaner.cleanText(cells[1].text())
+        } else {
+            null
+        }
+    }.toMap()
 
     fun digits(text: String) = DIGITS_REGEX.find(text)?.value?.replace(",", "")
     val favorites = digits(likes.ifBlank { info["Favorited"].orEmpty() })?.toLongOrNull()
