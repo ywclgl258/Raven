@@ -26,6 +26,7 @@ internal fun NhentaiSitePlugin.decodeCommentPage(body: String, gallery: Long, pa
         int(page)
         text(body)
     }) {
+        if (!hasRemaining()) return@request ComicResponse.rejected(394)
         val next = int().takeIf { it > 0 }
         val total = int().takeIf { it >= 0 }
         val comments = buildList<CommentItem> {
@@ -37,8 +38,9 @@ internal fun NhentaiSitePlugin.decodeCommentPage(body: String, gallery: Long, pa
                 add(CommentItem(key, name, message, date))
             }
         }
-        WorkCommentPage(comments, next, total, CommentTargets(gallery.toString(), comments.associate { it.id to 0 }))
-    }
+        val targets = CommentTargets(gallery.toString(), comments.associate { it.id to 0 })
+        ComicResponse(WorkCommentPage(comments, next, total, targets))
+    }?.value
     if (result == null) throw SiteException.ParseError("nhentai 评论响应格式异常", id)
     return result
 }

@@ -62,9 +62,10 @@ private fun slideResult(body: String): Result<List<String>>? =
     }
 
 internal fun nativeLegacyImageUrls(body: String): List<String>? =
-    RustParsers.parseText(324, body) {
-        buildList<String> { while (hasRemaining()) add(text()) }
-    }
+    RustParsers.parseText(324, body.ifEmpty { " " }) {
+        if (!hasRemaining()) return@parseText ComicResponse.rejected(324)
+        ComicResponse(buildList<String> { while (hasRemaining()) add(text()) })
+    }?.value
 
 private fun WnacgSitePlugin.legacyImageUrls(body: String): List<String> {
     nativeLegacyImageUrls(body)?.let { return it }

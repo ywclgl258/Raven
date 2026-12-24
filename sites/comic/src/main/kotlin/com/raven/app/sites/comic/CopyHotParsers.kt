@@ -19,6 +19,16 @@ import com.raven.app.core.sitespi.safeString
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
+/** Keep a native rejection distinct from a failed frame decode until RustParsers has consumed it. */
+internal class ComicResponse<out T>(val value: T?) {
+    companion object {
+        fun rejected(operation: Int): ComicResponse<Nothing> {
+            check(!RustContract.legacyViolation()) { "Invalid comic response for operation $operation" }
+            return ComicResponse(null)
+        }
+    }
+}
+
 /** JSON parsers shared by CopyManga and HotManga protocol surfaces. */
 internal object CopyHotParsers {
 
@@ -62,7 +72,7 @@ internal object CopyHotParsers {
         }
     }
 
-    private fun RustParsers.Frame.checkStatus(siteId: SiteId, code: Int = int()) {
+    private fun RustParsers.Frame.checkStatus(siteId: SiteId, code: Int) {
         if (code != 200) {
             CopyHotApiSupport.parseApiErrorOrNull(code, text(), siteId)?.let { throw it }
         }
@@ -70,16 +80,20 @@ internal object CopyHotParsers {
 
     fun nativeHome(body: String, descriptor: SiteDescriptor): CopyHomeRows? {
         val hot = descriptor.id == SiteId.RELAMANHUA
-        return RustParsers.parseText(if (hot) 330 else 329, body) {
-            checkStatus(descriptor.id)
+        val operation = if (hot) 330 else 329
+        return RustParsers.parseText(operation, body.ifEmpty { " " }) {
+            val code = int()
+            if (code == -1 && !hasRemaining()) return@parseText ComicResponse.rejected(operation)
+            checkStatus(descriptor.id, code)
             fun shelf() = List(count(11 * Int.SIZE_BYTES)) { publicRow(descriptor.id, descriptor.baseUrl) }
             val rows = CopyHomeRows(shelf(), shelf(), shelf(), shelf(), shelf())
-            if (!hot && hasRemaining()) {
+            val result = if (!hot && hasRemaining()) {
                 rows.copy(newestCount = int().also { require(it > rows.newest.size) })
             } else {
                 rows
             }
-        }
+            ComicResponse(result)
+        }?.value
     }
 
     private fun RustParsers.Frame.publicRow(siteId: SiteId, baseUrl: String): MediaItem {
@@ -89,14 +103,12 @@ internal object CopyHotParsers {
         return readSummary(siteId, baseUrl, prefix, text(), locked)
     }
 
-    private data class FeedResponse(val rows: CopyFeedRows?)
-
     fun nativeFeed(body: String, baseUrl: String, siteId: SiteId = SiteId.MANGACOPY): CopyFeedRows? =
         RustParsers.parseText(if (siteId == SiteId.RELAMANHUA) 328 else 398, body.ifEmpty { " " }) {
             val code = int()
             if (code == -1 && !hasRemaining()) {
                 check(!RustContract.legacyViolation()) { "Invalid comic feed response" }
-                return@parseText FeedResponse(null)
+                return@parseText ComicResponse(null)
             }
             checkStatus(siteId, code)
 
@@ -109,8 +121,8 @@ internal object CopyHotParsers {
                     add(publicRow(siteId, baseUrl))
                 }
             }
-            FeedResponse(CopyFeedRows(items, rowCount, total, offset))
-        }?.rows
+            ComicResponse(CopyFeedRows(items, rowCount, total, offset))
+        }?.value
 
     private fun RustParsers.Frame.readSummary(
         siteId: SiteId, baseUrl: String, prefix: String, cover: String, locked: Boolean,

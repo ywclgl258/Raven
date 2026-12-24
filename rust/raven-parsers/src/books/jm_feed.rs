@@ -120,9 +120,14 @@ pub(super) fn listing(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let markers = r.strings()?;
     let html = r.text()?;
     r.finish()?;
+    Some(listing_page(html, &markers).unwrap_or_default())
+}
+
+// Empty search results still include a pagination count. A rejected page has no header.
+fn listing_page(html: &str, markers: &[&str]) -> Option<Vec<u8>> {
     let doc = document(html)?;
     let search = !markers.is_empty();
-    if search && empty_notice(&doc, &markers)? {
+    if search && empty_notice(&doc, markers)? {
         // Recommendations below a search notice are not search results.
         return Some(vec![0; 4]);
     }
@@ -362,7 +367,7 @@ fn search_distinguishes_empty_pages_from_titles_scripts_and_catalogue_failures()
     };
     for html in ["<div class=searchtext>查无a漫</div>", "<main></main>"] {
         assert_eq!(read(html, true), Some(vec![0; 4]));
-        assert!(read(html, false).is_none());
+        assert_eq!(read(html, false), Some(Vec::new()));
     }
     let card = "<script>查无A漫</script><div class=list-col><a class=thumb-overlay href='/album/9'></a><div class=video-title>查无A漫</div></div>";
     let bytes = read(card, true).unwrap();

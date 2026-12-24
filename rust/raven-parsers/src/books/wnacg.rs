@@ -300,6 +300,10 @@ pub(super) fn detail(input: &[u8]) -> Option<Vec<u8>> {
 /// Legacy reader embeds literal objects in a document.writeln string. Accept
 /// only an unambiguous URL literal. Never evaluate a JavaScript expression.
 pub(super) fn legacy(input: &[u8]) -> Option<Vec<u8>> {
+    Some(legacy_pages(input).unwrap_or_default())
+}
+
+fn legacy_pages(input: &[u8]) -> Option<Vec<u8>> {
     static DECLARATION: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\b(?:var|let|const)\s+imglist\s*=\s*\[").unwrap());
     static FIELD: LazyLock<Regex> = LazyLock::new(|| {
@@ -377,13 +381,15 @@ fn legacy_reader_extracts_only_literal_page_urls() {
     assert_eq!(r.text(), Some("//a/2.jpg"));
     assert!(r.finish().is_some());
     for bad in [
+        "<html>",
+        "var imglist = []",
         "var imglist = [{url:'a',url:'b'}]",
         "var imglist = [{url:read()}]",
         "var imglist = [{url:'abc'+suffix}]",
         "var imglist = [{url:'/themes/weitu/images/bg/shoucang.jpg'}]",
         "var imglist = [{url:'a'}, {caption:'b'}]",
     ] {
-        assert!(legacy(bad.as_bytes()).is_none());
+        assert_eq!(legacy(bad.as_bytes()), Some(Vec::new()));
     }
 }
 

@@ -22,8 +22,14 @@ fn int(value: &Value) -> i32 {
 pub(super) fn comments(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let gallery = r.long()?;
     let page = r.int()?;
-    let root: Value = serde_json::from_str(r.text()?).ok()?;
+    let body = r.text()?;
     r.finish()?;
+    Some(comment_page(gallery, page, body).unwrap_or_default())
+}
+
+// A valid page always carries next-page and total, even without comments.
+fn comment_page(gallery: i64, page: i32, body: &str) -> Option<Vec<u8>> {
+    let root: Value = serde_json::from_str(body).ok()?;
     let rows = root["result"].as_array()?;
     let pages = int(&root["num_pages"]);
     let total = number(&root["total"])
@@ -68,6 +74,26 @@ pub(super) fn comments(mut r: Reader<'_>) -> Option<Vec<u8>> {
         return None;
     }
     Some(out)
+}
+
+#[test]
+fn invalid_discussions_are_distinct_from_an_empty_page() {
+    let frame = |body: &str| {
+        let mut data = 7i64.to_be_bytes().to_vec();
+        put_int(&mut data, 1);
+        put_text(&mut data, body);
+        comments(Reader(&data))
+    };
+    for body in [
+        "<html>",
+        "{}",
+        r#"{"result":[],"total":1}"#,
+        r#"{"result":[{"gallery_id":8,"id":1,"body":"x"}],"num_pages":1}"#,
+    ] {
+        assert_eq!(frame(body), Some(Vec::new()));
+    }
+    assert_eq!(frame(r#"{"result":[],"total":0}"#), Some(vec![0; 8]));
+    assert!(comments(Reader(&[])).is_none());
 }
 
 #[test]

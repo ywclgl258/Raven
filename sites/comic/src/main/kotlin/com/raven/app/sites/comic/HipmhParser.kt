@@ -46,8 +46,10 @@ internal class HipmhParser(
 
     /** Decode a complete page before committing it. Missing fields or a mismatched page
      * use the existing parser so the endpoint's precise errors stay intact. */
-    fun rustListing(body: String, page: Int, title: String, source: Listing): FeedPage? =
-        RustParsers.parseText(source.operation, body) {
+    fun rustListing(body: String, page: Int, title: String, source: Listing): FeedPage? {
+        val payload = if (source == Listing.CATALOG && body.isEmpty()) " " else body
+        return RustParsers.parseText(source.operation, payload) {
+            if (!hasRemaining()) return@parseText ComicResponse.rejected(source.operation)
             val reportedPage = int()
             val totalPages = int().takeIf { it >= 0 } ?: page.takeUnless { source == Listing.SEARCH }
             val total = int().takeIf { it >= 0 }
@@ -93,7 +95,7 @@ internal class HipmhParser(
                 if (reportedPage >= 0 && reportedPage != page) {
                     throw SiteException.ParseError("嬉皮漫畫返回的页码不符", SiteId.HIPMH)
                 }
-                if (rawCount == 0) return@parseText FeedPage(emptyList(), title = title)
+                if (rawCount == 0) return@parseText ComicResponse(FeedPage(emptyList(), title = title))
                 if (items.isEmpty()) throw SiteException.ParseError("嬉皮漫畫列表结构不可识别", SiteId.HIPMH)
             }
             val more = when {
@@ -102,7 +104,7 @@ internal class HipmhParser(
                 hasMore != null -> hasMore
                 else -> items.size >= HipmhSitePlugin.SEARCH_PAGE_SIZE
             }
-            FeedPage(
+            val result = FeedPage(
                 items = items,
                 nextPage = if (more) page + 1 else null,
                 hasMore = more,
@@ -110,7 +112,9 @@ internal class HipmhParser(
                 totalPages = totalPages,
                 title = title,
             )
-        }
+            ComicResponse(result)
+        }?.value
+    }
 
     fun parseMangaSummary(obj: JsonObject) = summary(obj, obj.safeString("mid"))
 
@@ -221,14 +225,15 @@ internal class HipmhParser(
     }
 
     fun parseArchive(html: String, url: String, kind: String, page: Int): Archive {
-        return RustParsers.request<Archive>(391, {
+        val result = RustParsers.request<ComicResponse<Archive>>(391, {
             text(kind)
             text(html)
             text(url)
             int(page)
         }) {
+            if (!hasRemaining()) return@request ComicResponse.rejected(391)
             val id = int()
-            if (id > 0) return@request Archive.Api(id, text())
+            if (id > 0) return@request ComicResponse(Archive.Api(id, text()))
             if (id == -1) throw SiteException.ParseError("嬉皮漫畫页面缺少对应的分类编号", descriptor.id)
             require(kind == "author" && id == 0)
             val links = List(int().also { require(it in 0..html.length) }) { text() }
@@ -237,8 +242,10 @@ internal class HipmhParser(
             if (items.isEmpty() && (hasCards || page != 1)) {
                 throw SiteException.ParseError("未找到作者作品列表", descriptor.id)
             }
-            Archive.Author(items, links)
-        } ?: throw SiteException.ParseError(
+            ComicResponse(Archive.Author(items, links))
+        }?.value
+        if (result != null) return result
+        throw SiteException.ParseError(
             if (kind == "author") "未找到作者作品列表" else "嬉皮漫畫页面缺少对应的分类编号",
             descriptor.id,
         )

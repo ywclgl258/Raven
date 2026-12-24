@@ -82,6 +82,10 @@ fn array(value: &Value) -> &[Value] {
 }
 
 pub(super) fn gallery(input: &[u8]) -> Option<Vec<u8>> {
+    Some(gallery_record(input).unwrap_or_default())
+}
+
+fn gallery_record(input: &[u8]) -> Option<Vec<u8>> {
     let obj: Value = serde_json::from_slice(input).ok()?;
     // Never emit records on a blocked or ambiguous access flag. The host
     // owns the exact Forbidden and mismatch error mapping.
@@ -227,8 +231,19 @@ mod tests {
 
     #[test]
     fn blocked_or_ambiguous_metadata_never_emits_a_record() {
+        for body in [
+            "<html>",
+            "{}",
+            r#"{"id":1,"files":[]}"#,
+            r#"{"id":1,"files":[{}]}"#,
+        ] {
+            assert_eq!(gallery(body.as_bytes()), Some(Vec::new()));
+        }
         for value in ["true", "1", "\"1\"", "\"True\"", "{}", "\"unknown\""] {
-            assert!(gallery(GALLERY.replace("false", value).as_bytes()).is_none());
+            assert_eq!(
+                gallery(GALLERY.replace("false", value).as_bytes()),
+                Some(Vec::new())
+            );
         }
     }
 }

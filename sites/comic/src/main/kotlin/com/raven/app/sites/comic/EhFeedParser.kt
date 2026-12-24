@@ -90,6 +90,7 @@ private fun EhHtmlParser.nativeFeed(
         flag(requiresAuthGate)
         flag(section != null)
     }) {
+        if (!hasRemaining()) return@request ComicResponse.rejected(373)
         checkFeedStatus(text())
         val primary = text()
         val fallback = text()
@@ -134,8 +135,8 @@ private fun EhHtmlParser.nativeFeed(
                 )
             }
         }
-        items to nextCursor
-    }
+        ComicResponse(items to nextCursor)
+    }?.value
 }
 
 internal fun EhHtmlParser.kotlinListings(

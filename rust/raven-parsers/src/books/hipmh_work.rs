@@ -115,19 +115,25 @@ pub(super) fn parse(input: &[u8]) -> Option<Vec<u8>> {
 }
 
 pub(super) fn archive(mut input: Reader<'_>) -> Option<Vec<u8>> {
-    let key = match input.text()? {
-        "genre" => "data-genre-id",
-        "tag" => "data-tag-id",
-        "author" => "data-author-id",
-        _ => return None,
-    };
-    let doc = document(input.text()?)?;
+    let kind = input.text()?;
+    let html = input.text()?;
     let (url, page) = if input.0.is_empty() {
         ("", 1)
     } else {
         (input.text()?, input.int()?)
     };
     input.finish()?;
+    Some(archive_page(kind, html, url, page).unwrap_or_default())
+}
+
+fn archive_page(kind: &str, html: &str, url: &str, page: i32) -> Option<Vec<u8>> {
+    let key = match kind {
+        "genre" => "data-genre-id",
+        "tag" => "data-tag-id",
+        "author" => "data-author-id",
+        _ => return None,
+    };
+    let doc = document(html)?;
     let mut out = Vec::new();
     if let Some(container) = doc
         .select(&Selector::parse("#manga-list-container").ok()?)
@@ -249,7 +255,7 @@ fn archives_select_the_requested_id_and_exclude_sidebar_cards() {
         archive(Reader(&req))
     };
     let html = r#"<div id="manga-list-container" data-genre-id="23" data-page-title="Name"></div>"#;
-    assert!(parse("tag", html).is_none());
+    assert_eq!(parse("tag", html), Some(Vec::new()));
     let bytes = parse("genre", html).unwrap();
     let mut r = Reader(&bytes);
     assert_eq!(r.int(), Some(23));
@@ -329,14 +335,16 @@ fn empty_author_requires_visible_copy_on_page_one() {
     for marker in ["暫無", "暂无", "沒有", "没有", "No   RESULTS"] {
         let html = format!("<div>{marker}</div><a href='?page=2'>Next</a>");
         assert_eq!(author(&html, 1), Some(vec![0; 8]));
-        assert!(author(&html, 2).is_none());
+        assert_eq!(author(&html, 2), Some(Vec::new()));
     }
-    assert!(author(
-        "<script>暂无</script><style>沒有</style><!-- no results -->",
-        1
-    )
-    .is_none());
-    assert!(author("<main>unknown</main>", 1).is_none());
+    assert_eq!(
+        author(
+            "<script>暂无</script><style>沒有</style><!-- no results -->",
+            1
+        ),
+        Some(Vec::new())
+    );
+    assert_eq!(author("<main>unknown</main>", 1), Some(Vec::new()));
     let bytes = author("<base href='/author/b'><a href='?page=2'>Next</a><a class=manga-card-link href='/works/x'>X</a>", 1).unwrap();
     let mut r = Reader(&bytes);
     assert_eq!(r.int(), Some(0));

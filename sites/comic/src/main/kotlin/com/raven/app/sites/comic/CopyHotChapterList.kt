@@ -86,6 +86,7 @@ internal fun nativeChapterPage(
     int(total ?: -1)
     text(rows.toString())
 }) {
+    if (!hasRemaining()) return@request ComicResponse.rejected(377)
     val expected = int().takeIf { it >= 0 }
     val next = int().also { require(it.toLong() == offset.toLong() + rows.size) }
     val complete = flag()
@@ -99,8 +100,8 @@ internal fun nativeChapterPage(
             )
         }
     }
-    CopyChapterPage(expected, next, complete, entries)
-}
+    ComicResponse(CopyChapterPage(expected, next, complete, entries))
+}?.value
 
 private fun JsonObject.toChapter(groupPath: String, groupName: String): ChapterEntry? {
     val uuid = safeString("uuid").takeIf { it.isNotBlank() } ?: return null

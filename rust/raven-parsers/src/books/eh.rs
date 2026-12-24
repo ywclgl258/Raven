@@ -201,6 +201,10 @@ pub(super) fn detail(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let html = r.text()?;
     let last_preview = r.int()?;
     let url = request_url(r)?;
+    Some(detail_facts(html, last_preview, url).unwrap_or_default())
+}
+
+fn detail_facts(html: &str, last_preview: i32, url: Option<Url>) -> Option<Vec<u8>> {
     let doc = dom::document(html)?;
     let text = |css: &str| first_text(doc.root_element(), &Selector::parse(css).ok()?);
     let title = catalog::clean(&text("#gn")?);
@@ -578,20 +582,43 @@ fn put_cursors(out: &mut Vec<u8>, doc: &scraper::Html, base: &Url, url: &Url) ->
 }
 
 pub(super) fn listing(mut r: Reader<'_>) -> Option<Vec<u8>> {
-    static GID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/g/([0-9]+)/").unwrap());
     let filter = r.strings()?;
     let html = r.text()?;
+    // The rows-only parity format can be empty on success. A negative first
+    // href length is unambiguous even when the language filter removes every row.
+    if r.0.is_empty() {
+        return Some(
+            listing_rows(html, &filter, None).unwrap_or_else(|| (-1_i32).to_be_bytes().to_vec()),
+        );
+    }
+    let request = FeedRequest {
+        url: Url::parse(r.text()?).ok()?,
+        hosts: r.strings()?,
+        gated: r.int()? != 0,
+        personal: r.int()? != 0,
+    };
+    r.finish()?;
+    Some(listing_rows(html, &filter, Some(request)).unwrap_or_default())
+}
+
+struct FeedRequest<'a> {
+    url: Url,
+    hosts: Vec<&'a str>,
+    gated: bool,
+    personal: bool,
+}
+
+fn listing_rows(html: &str, filter: &[&str], request: Option<FeedRequest<'_>>) -> Option<Vec<u8>> {
+    static GID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/g/([0-9]+)/").unwrap());
     let doc = dom::document(html)?;
     let mut out = Vec::new();
-    // The original rows-only frame is still accepted by parser parity callers.
-    let context = if r.0.is_empty() {
-        None
-    } else {
-        let url = Url::parse(r.text()?).ok()?;
-        let hosts = r.strings()?;
-        let gated = r.int()? != 0;
-        let personal = r.int()? != 0;
-        r.finish()?;
+    let context = if let Some(FeedRequest {
+        url,
+        hosts,
+        gated,
+        personal,
+    }) = request
+    {
         let status = feed_access(&doc, html, gated, personal)?;
         put_text(&mut out, status);
         if status != "ok" {
@@ -600,6 +627,8 @@ pub(super) fn listing(mut r: Reader<'_>) -> Option<Vec<u8>> {
         let base = document_base(&doc, &url)?;
         put_cursors(&mut out, &doc, &base, &url)?;
         Some((base, hosts))
+    } else {
+        None
     };
     let table = Selector::parse("table.itg tr").ok()?;
     let grid = Selector::parse(".itg .gl1t").ok()?;
@@ -905,7 +934,7 @@ mod tests {
             put_text(&mut input, GALLERY);
             detail(Reader(&input))
         };
-        assert!(parse("３２").is_none());
+        assert_eq!(parse("３２"), Some(Vec::new()));
         let bytes = parse("32").unwrap();
         let mut r = Reader(&bytes);
         assert_eq!((r.int(), r.int(), r.long()), (Some(32), Some(-1), Some(-1)));
@@ -1059,7 +1088,10 @@ mod tests {
             assert_eq!(r.text(), Some(value));
         }
         assert_eq!(r.finish(), Some(()));
-        assert!(parse(&html.replace("32 pages", "３２ pages")).is_none());
+        assert_eq!(
+            parse(&html.replace("32 pages", "３２ pages")),
+            Some(Vec::new())
+        );
     }
 
     #[test]
@@ -1247,7 +1279,10 @@ mod tests {
                 (r.int(), r.int(), r.int()),
                 (Some(100), Some(200), Some(12))
             );
-            assert!(feed(&html.replace("12 pages", "１２ pages"), personal, false).is_none());
+            assert_eq!(
+                feed(&html.replace("12 pages", "１２ pages"), personal, false),
+                Some(Vec::new())
+            );
         }
     }
 
@@ -1285,8 +1320,8 @@ mod tests {
                 assert_eq!(row.int(), Some(expected));
             }
         }
-        assert!(list("Part I １23 pages").is_none());
-        assert!(list("Part I １２ pages").is_none());
+        assert_eq!(list("Part I １23 pages").unwrap(), (-1_i32).to_be_bytes());
+        assert_eq!(list("Part I １２ pages").unwrap(), (-1_i32).to_be_bytes());
     }
 
     #[test]
@@ -1302,7 +1337,10 @@ mod tests {
                 <div class="gl1t"><a href="/g/8/a/">First</a></div>
                 <div class="gl1t"><a href="/g/8/b/">Second</a><img {attrs}></div></div>"#
             );
-            assert!(listings(&["english"], &html).is_none());
+            assert_eq!(
+                listings(&["english"], &html).unwrap(),
+                (-1_i32).to_be_bytes()
+            );
         }
     }
 

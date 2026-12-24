@@ -107,7 +107,8 @@ private fun galleryFacts(body: String, lastPreview: Int, canonical: String): EhG
         int(lastPreview)
         text(canonical)
     }) {
-        EhGalleryFacts(
+        if (!hasRemaining()) return@request ComicResponse.rejected(384)
+        val facts = EhGalleryFacts(
             pages = int(), votes = int().takeIf { it >= 0 }, favorites = long().takeIf { it >= 0 },
             rating = text().toFloatOrNull(), language = text().ifBlank { null }, posted = text().ifBlank { null },
             fileSize = text().ifBlank { null }, description = text(),
@@ -115,7 +116,8 @@ private fun galleryFacts(body: String, lastPreview: Int, canonical: String): EhG
             coverStyle = text(), uploader = text(), archiveDownloadUrl = text().ifBlank { null },
             tagLinks = List(count(Int.SIZE_BYTES)) { text() },
         )
-    }
+        ComicResponse(facts)
+    }?.value
 
 private fun EhHtmlParser.parseDetailTaxonomy(
     tagLinks: List<String>,

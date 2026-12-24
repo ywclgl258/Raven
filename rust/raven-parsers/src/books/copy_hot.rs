@@ -21,9 +21,8 @@ fn number(value: &Value) -> Option<i32> {
 /// Decode the public response in one pass without projecting every row through
 /// a second JVM JSON tree. A status from the API is a valid wire result.
 pub(super) fn feed(input: &[u8], hot: bool, home: bool) -> Option<Vec<u8>> {
-    // Only list operations 328/398 use a standalone rejection code. API
-    // errors always carry a message field, even when their code is -1.
-    let rejected = || (!home).then(|| (-1_i32).to_be_bytes().to_vec());
+    // API errors always carry a message field, even when their code is -1.
+    let rejected = || Some((-1_i32).to_be_bytes().to_vec());
     let Ok(root) = serde_json::from_slice::<Value>(input) else {
         return rejected();
     };
@@ -251,7 +250,15 @@ fn public_lists_distinguish_rejection_empty_and_negative_api_codes() {
         r.finish().unwrap();
     }
     for op in [329, 330] {
-        assert!(super::run(op, b"<html>").is_none());
+        for body in ["<html>", "{}", r#"{"code":"invalid"}"#] {
+            assert_eq!(
+                super::run(op, body.as_bytes()),
+                Some((-1_i32).to_be_bytes().to_vec())
+            );
+        }
+        let api_error = super::run(op, br#"{"code":-1,"message":"denied"}"#).unwrap();
+        let mut r = Reader(&api_error);
+        assert_eq!((r.int(), r.text()), (Some(-1), Some("denied")));
     }
 }
 
@@ -402,11 +409,18 @@ pub(super) fn chapters(input: &[u8]) -> Option<Vec<u8>> {
     let page_size = r.int()?;
     let previous_total = r.int()?;
     let reported_total = r.int()?;
-    let rows: Value = serde_json::from_str(r.text()?).ok()?;
+    let body = r.text()?;
     r.finish()?;
+    Some(
+        chapter_page(body, offset, page_size, previous_total.max(reported_total))
+            .unwrap_or_default(),
+    )
+}
+
+fn chapter_page(body: &str, offset: i32, page_size: i32, total: i32) -> Option<Vec<u8>> {
+    let rows: Value = serde_json::from_str(body).ok()?;
     let rows = rows.as_array()?;
     let count = rows.len();
-    let total = previous_total.max(reported_total);
     let next = offset.checked_add(i32::try_from(count).ok()?)?;
     let done = if total >= 0 {
         next >= total
@@ -518,6 +532,6 @@ mod tests {
             put_int(&mut missing_id, n);
         }
         put_text(&mut missing_id, r#"[{"name":"no id"}]"#);
-        assert!(chapters(&missing_id).is_none());
+        assert_eq!(chapters(&missing_id), Some(Vec::new()));
     }
 }

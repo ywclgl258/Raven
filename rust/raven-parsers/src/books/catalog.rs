@@ -1,5 +1,5 @@
 //! Parse complete, public list responses before Kotlin builds a JSON tree.
-//! Unknown envelopes return None so site-specific exceptions keep their messages.
+//! For 351, 352, 354 and 385 a zero-byte frame rejects the response. Valid results always have a header.
 use super::*;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -443,6 +443,14 @@ pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
     if kind == 350 {
         return manwa_payload(Reader(input));
     }
+    let result = parse_response(kind, input);
+    match kind {
+        351 | 352 | 354 | 385 => Some(result.unwrap_or_default()),
+        _ => result,
+    }
+}
+
+fn parse_response(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
     let root: Value = serde_json::from_slice(input).ok()?;
     if !root["code"].is_null() && int(&root["code"]) != Some(200) {
         return None;
@@ -496,7 +504,10 @@ mod tests {
             }
             assert_eq!(r.finish(), Some(()));
         }
-        assert!(run(351, br#"{"code":403,"data":{"list":[]}}"#).is_none());
+        assert_eq!(
+            run(351, br#"{"code":403,"data":{"list":[]}}"#),
+            Some(Vec::new())
+        );
     }
 
     #[test]
@@ -518,9 +529,11 @@ mod tests {
 
     #[test]
     fn manwa_detail_and_pages_reject_errors_and_never_publish_partial_lists() {
-        for op in [385, 386] {
-            assert!(run(op, br#"{"code":403,"data":{}}"#).is_none());
-            assert!(run(op, br#"{"data":[]}"#).is_none());
+        for body in ["<html>", r#"{"code":403,"data":{}}"#, r#"{"data":[]}"#] {
+            for op in [351, 352, 354, 385] {
+                assert_eq!(run(op, body.as_bytes()), Some(Vec::new()));
+            }
+            assert!(run(386, body.as_bytes()).is_none());
         }
         let rows = run(
             386,
@@ -573,6 +586,6 @@ mod tests {
             assert_eq!(r.text(), Some(s));
         }
         assert_eq!(r.finish(), Some(()));
-        assert!(run(354, br#"{"data":{"page":2}}"#).is_none());
+        assert_eq!(run(354, br#"{"data":{"page":2}}"#), Some(Vec::new()));
     }
 }

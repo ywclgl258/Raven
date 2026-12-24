@@ -51,10 +51,11 @@ internal class JmcomicHtmlParser(
             strings(if (search) EMPTY_SEARCH_MARKERS else emptyList())
             text(page.body)
         }) {
+            if (!hasRemaining()) return@largeRequest ComicResponse.rejected(372)
             val links = List(count(4)) { text() }
             val cards = readCards(base)
-            assembleFeed(base, request, heading, cards, search && cards.isEmpty(), links.asSequence())
-        }
+            ComicResponse(assembleFeed(base, request, heading, cards, search && cards.isEmpty(), links.asSequence()))
+        }?.value
     }
 
     private fun RustParsers.Frame.readCards(base: ComicUrl): List<Card> = buildList<Card> {
