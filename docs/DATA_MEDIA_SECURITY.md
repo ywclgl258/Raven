@@ -245,7 +245,7 @@ Rust 原生 HTTPS 承接在线站点匿名、无凭据、不可缓存的 `PAGE` 
 | 隔离站点请求（`ISOLATED`） | 对应种类的无 Cookie 客户端 | `allowCookies=false`、`authEpoch=null` 时，匿名读取走 Rust `openV1`，匿名 POST 和显式携带 `Authorization` 的 GET / HEAD 走 Rust `openExchangeV1`。首跳和重定向均不查询站点会话、不读写 `CookieJar`。显式 `Cookie` 头或允许 Cookie 时仍走 OkHttp | 已迁 |
 | 跳转后的后续跳 | 同上 | Rust 逐跳重新判定系统代理与 DNS | 已迁 |
 | 站点网络诊断探测（kind=PROBE） | `apiClient` / `probeClient` | Rust 流式读（带站点身份且匿名时，`NetworkDiagnostics.diagnose` 走 `SiteHttpClient`） | 已迁 |
-| 站点预热探测（favicon HEAD） | `probeClient` | OkHttp（`SiteConnectionWarmer` 直接构造请求，不带站点标记，不进入原生读） | 未迁 |
+| 站点预热探测（favicon HEAD） | `probeClient` | `SiteConnectionWarmer.preconnectHost` 经 `executeExternalPublicGet` 发送匿名、零 Cookie、不跟随跳转的 favicon `HEAD`（`limit = 0`），添加 `NativeExternalRead` 标记后由 `PublicHttpTransport` 交给 Rust `openV1`（`https.rs`），预热 Rust 共享连接池 | 已迁 |
 | 通知与锁屏封面（`RavenMediaBitmapLoader`） | `imageClient` | `ExternalPublicHttp.kt` 按站点归属为在线站点添加 `NativePublicRead`，为无站点标记的封面添加 `NativeExternalRead`。`PublicHttpTransport` 沿用封面大小上限和单次调用超时预算，跳转不重置预算 | 已迁（匿名公开） |
 | 封面与图库图片（Coil、`GalleryImageFetcher`） | `imageClient` | 图库通过 `ExternalPublicHttp.kt` 的 `executePublicCall` 保留可取消的响应读取。在线站点普通图和隔离原图地址均可经 `NativePublicRead` 读取，原图禁用 Cookie，`NoImageRedirects` 在 Rust 和 OkHttp 路径均拒绝额外跳转。整图解混淆或解密仍由 `SiteImageTransportUnwrapInterceptor` 处理 | 已迁（匿名公开） |
 | 视频与音频播放（Media3） | `mediaClient` | Rust 流式读（匿名非签名源、非投屏时经 `NativePublicRead(0)`；无编码时保留 `Content-Length` 以支持 206 `Range` 拖动；`MediaRedirectCache` 通过 `recordRedirect` 记录跨域 CDN 跳转） | 已迁（匿名公开） |

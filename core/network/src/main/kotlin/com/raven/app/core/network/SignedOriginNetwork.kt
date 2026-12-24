@@ -69,22 +69,30 @@ internal fun isPublicAddress(address: InetAddress): Boolean {
         !(first == 0x20 && second == 0x01 && (bytes[2] <= 1 || bytes[2] == 0x0d && bytes[3] == 0xb8))
 }
 
-internal class SignedOriginCalls(
-    private val legacy: Call.Factory,
-    private val isolated: Call.Factory,
-    private val registry: () -> SiteRegistry,
-) : Call.Factory {
-    override fun newCall(request: okhttp3.Request): Call {
-        val catalog = registry().catalog.value
-        val tag = request.tag(SiteRequestTag::class.java)
-        val id = tag?.siteId ?: catalog.signedOrigins.singleOrNull {
-            catalog.identities[it]?.let { site ->
-                request.url.host in (site.allHosts + site.networkProfile.apiHosts + site.networkProfile.mediaDomains)
-            } == true
-        }
-        if (id == null || id !in catalog.signedOrigins) return legacy.newCall(request)
-        return isolated.newCall(request.newBuilder()
-            .tag(SiteRequestTag::class.java, tag ?: SiteRequestTag(siteId = id))
-            .build())
+/** Sends requests outside every signed origin to [legacy]; matching ones get a site tag and [isolated]. */
+private fun routeSignedOriginRequest(
+    legacy: Call.Factory,
+    isolated: Call.Factory,
+    registry: () -> SiteRegistry,
+    request: okhttp3.Request,
+): Pair<Call.Factory, okhttp3.Request> {
+    val catalog = registry().catalog.value
+    val tag = request.tag(SiteRequestTag::class.java)
+    val id = tag?.siteId ?: catalog.signedOrigins.singleOrNull {
+        catalog.identities[it]?.let { site ->
+            request.url.host in (site.allHosts + site.networkProfile.apiHosts + site.networkProfile.mediaDomains)
+        } == true
     }
+    if (id == null || id !in catalog.signedOrigins) return legacy to request
+    return isolated to request.newBuilder()
+        .tag(SiteRequestTag::class.java, tag ?: SiteRequestTag(siteId = id))
+        .build()
 }
+
+internal class SignedOriginCalls(
+    legacy: Call.Factory,
+    isolated: Call.Factory,
+    registry: () -> SiteRegistry,
+) : Call.Factory by dispatchCallFactory({ request ->
+    routeSignedOriginRequest(legacy, isolated, registry, request)
+})

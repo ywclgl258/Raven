@@ -81,6 +81,14 @@ fun taggedMediaCallFactory(
     openCall(delegate, tagRequest(request)).also { onCall?.invoke(it) }
 }
 
+/** Opens the call on the per-request client chosen by [route]. */
+internal fun dispatchCallFactory(
+    route: (Request) -> Pair<Call.Factory, Request>,
+): Call.Factory = Call.Factory { request ->
+    val (factory, outgoing) = route(request)
+    openCall(factory, outgoing)
+}
+
 /** Keep the caller's cancellable response consumer in charge of the entire body read. */
 suspend inline fun <T> executePublicCall(
     client: Call.Factory,
