@@ -1,5 +1,6 @@
 package com.raven.app.feature.player
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.network.awaitResponse
 import com.raven.app.core.sitespi.LruCache
@@ -88,7 +89,47 @@ internal object DlsiteWorkIds {
  */
 internal object DlsiteDetailParser {
 
-    fun parse(html: String, productCode: String): DlsiteWorkDetail {
+    fun parse(html: String, productCode: String): DlsiteWorkDetail =
+        nativeParse(html, productCode) ?: fallbackParse(html, productCode)
+
+    private fun nativeParse(html: String, productCode: String): DlsiteWorkDetail? =
+        RustParsers.request(726, {
+            text(html)
+            text(productCode)
+        }) {
+            fun optionalText() = text().ifEmpty { null }
+            fun texts() = List(count(Int.SIZE_BYTES)) { text() }
+
+            DlsiteWorkDetail(
+                productCode = text(),
+                productUrl = text(),
+                title = text(),
+                circle = optionalText(),
+                circleFollowers = optionalText(),
+                seriesName = optionalText(),
+                releaseDate = optionalText(),
+                ageRating = optionalText(),
+                workFormats = optionalText(),
+                fileFormats = optionalText(),
+                fileSize = optionalText(),
+                coverUrl = optionalText(),
+                salesCount = optionalText(),
+                rating = optionalText(),
+                ratingCount = optionalText(),
+                favoritesCount = optionalText(),
+                reviewCount = optionalText(),
+                description = optionalText(),
+                languages = texts(),
+                genres = texts(),
+                sampleImages = texts(),
+                creators = List(count(8)) { DlsiteCreator(text(), text()) },
+                editions = List(count(8)) { DlsiteEdition(text(), text()) },
+                sections = List(count(8)) { DlsiteContentSection(optionalText(), texts()) },
+                tracks = List(count(8)) { DlsiteTrack(text(), optionalText()) },
+            )
+        }
+
+    private fun fallbackParse(html: String, productCode: String): DlsiteWorkDetail {
         val doc = Jsoup.parse(html)
         val normalized = productCode.uppercase()
         val infoItems = doc.select("dl .c-productInfo__item")

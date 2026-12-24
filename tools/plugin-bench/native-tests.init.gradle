@@ -48,11 +48,12 @@ gradle.projectsEvaluated {
     def suite = root.tasks.register('nativeRegression')
     def modules = [':core:common', ':core:site-spi', ':sites:video', ':sites:comic',
                    ':sites:audio', ':sites:gallery', ':sites:novel', ':core:database', ':core:media', ':core:network',
-                   ':feature:browse', ':feature:settings', ':feature:library', ':feature:reader']
+                   ':feature:browse', ':feature:settings', ':feature:library', ':feature:reader', ':feature:player']
     def filters = [
         ':core:network': '.*',
         ':core:database': '.*',
         ':core:media': '.*',
+        ':feature:player': '.*(AudioFolderAndDlsite|DlsiteRawResponseToCompleteResult)Test',
         ':feature:reader': '.*(GalleryCandidates|FrozenSiteSimilarDiscovery|GalleryDetailFastReload|ReaderWave3Upgrades)Test',
         ':feature:settings': '.*(EhTagTranslationSyncer|WebDavSyncClient|RavenUpdater|LanMediaPackageValidation|LanMediaResume)Test',
         ':feature:library': '.*(ProfileViewModel|DownloadsViewModel|DownloadsTagSnapshot)Test',

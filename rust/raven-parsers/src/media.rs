@@ -1,6 +1,7 @@
 //! Testable decisions for playback, download scheduling and HLS manifests.
 //! No opaque playback token, network callback or active player is retained.
 mod audio_playback;
+mod dlsite;
 mod download_batch;
 mod download_failure;
 mod download_filter;
@@ -57,6 +58,7 @@ pub(crate) fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
         722 => file_download::inspect(&mut r)?,
         724 => gallery_download::worker(&mut r)?,
         725 => lifecycle::notification(&mut r)?,
+        726 => dlsite::detail(&mut r)?,
         _ => return None,
     };
     r.finish()?;
