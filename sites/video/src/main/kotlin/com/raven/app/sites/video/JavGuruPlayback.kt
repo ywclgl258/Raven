@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.ExternalPlayerLink
 import com.raven.app.core.model.SiteDescriptor
@@ -151,7 +152,17 @@ internal class JavGuruPlayback(private val site: SiteDescriptor) {
         return query.keys.all { it == param || it == "bg" } && tokenPart.matches(token)
     }
 
-    private fun redirectUrl(html: String, key: String): String? {
+    private data class RedirectOutcome(val url: String?)
+
+    internal fun redirectUrl(html: String, key: String): String? {
+        RustParsers.request(426, {
+            text(search)
+            text(key)
+            text(html)
+        }) {
+            RedirectOutcome(if (flag()) text() else null)
+        }?.let { return it.url }
+
         val doc = Jsoup.parse(html)
         val cfg = doc.select("script:not([src])").firstNotNullOfOrNull {
             val script = it.data()
