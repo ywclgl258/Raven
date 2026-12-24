@@ -3,11 +3,13 @@ package com.raven.app.feature.widget
 import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.w3c.dom.Element
@@ -21,6 +23,8 @@ import org.w3c.dom.Element
 class FeatureWidgetContractTest {
     @Test
     fun titleFitsAtTheBoundaryAndShortcutsStayInOrder() {
+        assertFalse(showWidgetTitle(0.dp))
+        assertFalse(isHorizontalWidgetLayout(0.dp, 0.dp))
         assertFalse(showWidgetTitle(163.dp))
         assertTrue(showWidgetTitle(164.dp))
         assertTrue(showWidgetTitle(240.dp))
@@ -31,6 +35,10 @@ class FeatureWidgetContractTest {
                 R.string.widget_search to "raven://shortcut/search",
             ),
             widgetShortcuts,
+        )
+        assertEquals(
+            listOf(R.drawable.ic_widget_continue, R.drawable.ic_widget_downloads, R.drawable.ic_widget_search),
+            widgetShortcuts.map { (label, _) -> widgetShortcutIcons.getValue(label) },
         )
     }
 
@@ -99,6 +107,23 @@ class FeatureWidgetContractTest {
         val receiver = RavenWidgetReceiver()
         assertNotNull(receiver.glanceAppWidget)
         assertTrue(receiver.glanceAppWidget is RavenWidget)
+        val recreated = RavenWidgetReceiver().glanceAppWidget
+        assertNotSame(receiver.glanceAppWidget, recreated)
+        assertTrue(recreated is RavenWidget)
+        assertEquals(SizeMode.Exact, recreated.sizeMode)
+
+        // The widget needs only platform UI and theme imports to present local shortcuts.
+        val source = moduleFile("src/main/kotlin/com/raven/app/feature/widget/RavenWidget.kt")
+        val imports = source.readLines().map(String::trim).filter { it.startsWith("import ") }
+        val allowed = listOf(
+            "import android.content.",
+            "import androidx.compose.",
+            "import androidx.core.net.toUri",
+            "import androidx.glance.",
+            "import com.raven.app.core.designsystem.",
+        )
+        assertTrue(imports.isNotEmpty())
+        assertEquals(emptyList<String>(), imports.filterNot { line -> allowed.any(line::startsWith) })
     }
 
     @Test

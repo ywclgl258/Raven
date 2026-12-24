@@ -1,0 +1,25 @@
+# P8 updater, maintenance and widget contracts · 2026-12-24
+
+Source mapping only. Unified test execution and tablet verification remain with the coordinator.
+
+| Contract | Test file and method | Scope |
+| --- | --- | --- |
+| Stale or equal release | [RavenUpdaterTest.kt](../../../../../feature/settings/src/test/kotlin/com/raven/app/feature/settings/RavenUpdaterTest.kt) · `downloads streams verifies SHA-256 and signing cert then reuses verified cache` | Equal and older tags return `UpToDate` and prune the APK. Release metadata has no time-based expiry field. |
+| Downgrade protection | [RavenUpdaterTest.kt](../../../../../feature/settings/src/test/kotlin/com/raven/app/feature/settings/RavenUpdaterTest.kt) · `package version must match release tag and strictly advance installed code` | Rejects equal or lower APK codes and mismatched version names. |
+| Wrong package or certificate | [RavenUpdaterTest.kt](../../../../../feature/settings/src/test/kotlin/com/raven/app/feature/settings/RavenUpdaterTest.kt) · `rejects tampered APK signature or digest and cleans temporary file` | Robolectric archive fixtures isolate digest, package and release SHA-256 pin failures. Each raises a specific verification error, leaves no file and publishes no pending install. |
+| Offline check and recreation | [RavenUpdaterTest.kt](../../../../../feature/settings/src/test/kotlin/com/raven/app/feature/settings/RavenUpdaterTest.kt) · `downloads streams verifies SHA-256 and signing cert then reuses verified cache` | Injected I/O failure preserves all persisted fields. A fresh updater and file store throttle automatic checks and revalidate the cache on recovery. |
+| Repeated startup checks | [StartupUpdateCheckTest.kt](../../../../../app/src/test/kotlin/com/raven/app/StartupUpdateCheckTest.kt) · `installedOrOlderReleaseDoesNotOpenPromptOrLoadHistory` | Two HTTP 503 responses leave no prompt or install. Success throttles repeated and recreated controllers until the next interval. |
+| Install handoff | [StartupUpdateCheckTest.kt](../../../../../app/src/test/kotlin/com/raven/app/StartupUpdateCheckTest.kt) · `retriesHistoryAndOnlyHandsOffVerifiedDownloadOnce` | Repeated taps and failed verification cannot produce duplicate handoffs. |
+| Cached APK after recreation | [StartupUpdateCheckTest.kt](../../../../../app/src/test/kotlin/com/raven/app/StartupUpdateCheckTest.kt) · `mirrorHistoryCoversInstalledVersionAndCachedApkStillRequiresTap` | A recreated controller requires fresh consent. |
+| Offline worker and re-execution | [RavenBackgroundMaintenanceWorkerTest.kt](../../../../../app/src/test/kotlin/com/raven/app/RavenBackgroundMaintenanceWorkerTest.kt) · `backgroundStepFailureStillRunsRemainingStepsAndReturnsSuccess` | Subscription and WebDAV failures allow cleanup and success. A fresh worker with the same ID runs each observed step once per invocation and respects changed privacy settings. |
+| Schema v3 | [SiteCatalogSyncerTest.kt](../../../../../feature/settings/src/test/kotlin/com/raven/app/feature/settings/SiteCatalogSyncerTest.kt) · `dualSignedIdentityCanMoveDomainWithoutChangingItsId` | Signed domain migration survives restore after invalid proof. |
+| Host version | [SiteCatalogSyncerTest.kt](../../../../../feature/settings/src/test/kotlin/com/raven/app/feature/settings/SiteCatalogSyncerTest.kt) · `acceptedRollbackIsRevalidatedAgainstTheSignedManifest` | A schema v1 retired entry requiring `minHostVersion` 61 on host 60 stays retired with the base implementation. |
+| Engine selection | [SiteCatalogSyncerTest.kt](../../../../../feature/settings/src/test/kotlin/com/raven/app/feature/settings/SiteCatalogSyncerTest.kt) · `installedUpdateCannotReintroduceKotlin` | Checks Rust loader availability, legacy Kotlin selection, incompatible updates and restore. Also exercises signed schema v3 Rust rules and rejects host substitution. |
+| Empty dimensions and local shortcuts | [FeatureWidgetContractTest.kt](../../../../../feature/widget/src/test/kotlin/com/raven/app/feature/widget/FeatureWidgetContractTest.kt) · `titleFitsAtTheBoundaryAndShortcutsStayInOrder` | Zero size hides the title and selects vertical layout. Local labels, links and icons are fixed. There is no feed or offline state input. |
+| Presentation boundary | [FeatureWidgetContractTest.kt](../../../../../feature/widget/src/test/kotlin/com/raven/app/feature/widget/FeatureWidgetContractTest.kt) · `receiver is a Glance receiver that serves the Raven widget` | Recreating the receiver supplies a fresh exact-size widget. An import check limits direct dependencies in RavenWidget.kt to platform UI, URI conversion and theme code. |
+
+## Pending physical-device checks
+
+- Verify WorkManager unique periodic scheduling, network constraints, reconnect and process death. Direct worker calls cannot prove scheduler deduplication.
+- Verify Android archive parsing and installer behavior with real APKs, including rejection before handoff and one consented upgrade after restart.
+- Add and resize the widget on a launcher with an empty library and no network. Restart the process and verify rendering and all three shortcut destinations.

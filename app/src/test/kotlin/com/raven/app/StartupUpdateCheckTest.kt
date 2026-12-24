@@ -175,11 +175,32 @@ class StartupUpdateCheckTest {
     @Test
     fun installedOrOlderReleaseDoesNotOpenPromptOrLoadHistory() = runTest {
         MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(503))
+            server.enqueue(MockResponse().setResponseCode(503))
             server.enqueue(latest(tag = "v1.1.7"))
-            val controller = controller(server)
-            assertTrue(controller.check(true) is UpdateCheckOutcome.UpToDate)
-            assertNull(controller.state.value)
-            assertEquals(1, server.requestCount)
+            server.enqueue(latest(tag = "v1.1.6"))
+            val dir = tempFolder.newFolder()
+            val first = controller(server, dir)
+            repeat(2) {
+                val failure = first.check(true) as UpdateCheckOutcome.Error
+                assertTrue(failure.message, failure.message.contains("503"))
+                assertNull(first.state.value)
+                first.downloadAndInstall()
+                assertNull(first.takePendingInstall())
+            }
+            val recovered = controller(server, dir)
+            assertEquals(UpdateCheckOutcome.UpToDate("1.1.7", "v1.1.7"), recovered.check(true))
+            assertNull(recovered.state.value)
+            assertEquals(UpdateCheckOutcome.Throttled, recovered.check(true))
+            assertEquals(UpdateCheckOutcome.Throttled, controller(server, dir).check(true))
+            assertEquals(3, server.requestCount)
+
+            val next = controller(server, dir, now = 1_000L + RavenUpdater.AUTO_CHECK_INTERVAL_MS)
+            assertEquals(UpdateCheckOutcome.UpToDate("1.1.7", "v1.1.6"), next.check(true))
+            assertNull(next.state.value)
+            assertNull(next.takePendingInstall())
+            assertEquals(4, server.requestCount)
+            repeat(4) { assertEquals("/releases/latest", server.takeRequest().path) }
         }
     }
 

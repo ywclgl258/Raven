@@ -175,7 +175,7 @@ class RavenUpdaterTest {
 
         try {
             val updatesDir = tempFolder.newFolder("updates-download")
-            val checkedAt = 2_000L
+            var checkedAt = 2_000L
             val stateFile = File(updatesDir, "updater-state.json").apply {
                 writeText("""{"lastCheckedAtMs":1000,"futureField":true}""")
             }
@@ -185,9 +185,9 @@ class RavenUpdaterTest {
             var freeBytes = fakeApkBytes.size.toLong()
             val client = OkHttpClient()
 
-            val updater = RavenUpdater(
-                appInfo = RavenAppInfo("1.0.0", 1L, isDebug = false, packageName = "com.raven.app"),
-                metadataClient = client,
+            fun newUpdater(metadata: OkHttpClient, store: FileUpdateStateStore) = RavenUpdater(
+                appInfo = RavenAppInfo("1.0.0", 1L, false, "com.raven.app", mirrorReleasesApiBaseUrl = null),
+                metadataClient = metadata,
                 downloadClient = client,
                 updatesDir = updatesDir,
                 signatureVerifier = object : ApkSignatureVerifier {
@@ -195,7 +195,7 @@ class RavenUpdaterTest {
                         verifyCalls += 1
                     }
                 },
-                stateStore = stateStore,
+                stateStore = store,
                 supportedAbisProvider = { listOf("arm64-v8a") },
                 dispatchers = mainDispatcherRule.appDispatchers,
                 clockMs = { checkedAt },
@@ -203,6 +203,7 @@ class RavenUpdaterTest {
                 usableSpaceBytes = { freeBytes },
             )
 
+            val updater = newUpdater(client, stateStore)
             val checkOutcome = updater.checkForUpdate(manual = true)
             val available = checkOutcome as? UpdateCheckOutcome.UpdateAvailable
             assertNotNull(available)
@@ -231,6 +232,32 @@ class RavenUpdaterTest {
             assertEquals(verifiedApk.canonicalPath, reused.canonicalPath)
             assertEquals(2, verifyCalls)
             assertEquals(2, server.requestCount)
+
+            val pending = stateStore.read()
+            checkedAt += 1_000L
+            fun reload() = FileUpdateStateStore(stateFile, mainDispatcherRule.appDispatchers)
+            val offline = client.newBuilder().addInterceptor { throw IOException("offline") }.build()
+            val restarted = newUpdater(offline, reload())
+            assertEquals(UpdateCheckOutcome.Throttled, restarted.checkForUpdate(manual = false))
+            val failure = restarted.checkForUpdate(manual = true) as UpdateCheckOutcome.Error
+            assertTrue(failure.message, failure.message.contains("offline"))
+            assertEquals(pending, reload().read())
+
+            server.enqueue(MockResponse().setBody(releaseJson))
+            val recovered = newUpdater(client, reload()).checkForUpdate(manual = true) as UpdateCheckOutcome.UpdateAvailable
+            assertEquals(verifiedApk, recovered.release.cachedApk)
+            assertEquals(pending.copy(lastCheckedAtMs = checkedAt), reload().read())
+            assertEquals(3, verifyCalls)
+            assertEquals(3, server.requestCount)
+
+            for (tag in listOf("v1.0.0", "v0.9.9")) {
+                server.enqueue(MockResponse().setBody(releaseJson.replace("v1.3.0", tag)))
+                val result = newUpdater(client, reload()).checkForUpdate(manual = true)
+                assertEquals(UpdateCheckOutcome.UpToDate("1.0.0", tag), result)
+                assertFalse(verifiedApk.exists())
+            }
+            assertEquals(3, verifyCalls)
+            assertEquals(5, server.requestCount)
         } finally {
             server.shutdown()
         }
@@ -370,35 +397,74 @@ class RavenUpdaterTest {
                 expectedSha256 = wrongSha256,
             ),
         )
-        server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(fakeApkBytes)))
+        repeat(3) { server.enqueue(MockResponse().setBody(Buffer().write(fakeApkBytes))) }
         server.start()
 
         try {
             val updatesDir = tempFolder.newFolder("updates-reject")
+            val fingerprint = updateDigestHex(MessageDigest.getInstance("SHA-256").digest("fixture signer".encodeToByteArray()))
+            val app = RavenAppInfo("1.0.0", 1L, false, "com.raven.app", releaseCertSha256 = fingerprint)
+            val state = InMemoryUpdateStateStore()
+            val client = OkHttpClient()
+            var candidatePackage = app.packageName
+            var pinnedCert = fingerprint
             val updater = RavenUpdater(
-                appInfo = RavenAppInfo("1.0.0", 1L, isDebug = false, packageName = "com.raven.app"),
-                metadataClient = OkHttpClient(),
-                downloadClient = OkHttpClient(),
+                appInfo = app,
+                metadataClient = client,
+                downloadClient = client,
                 updatesDir = updatesDir,
                 signatureVerifier = object : ApkSignatureVerifier {
-                    override fun verify(apkFile: File, releaseTag: String) = Unit
+                    override fun verify(apkFile: File, releaseTag: String) {
+                        if (candidatePackage != app.packageName) {
+                            throw UpdateVerificationException("安装包应用 ID 不匹配：$candidatePackage")
+                        }
+                        if (!AndroidApkSignatureVerifier.isCandidateSignatureAccepted(
+                                isDebug = app.isDebug,
+                                expectedReleaseCertSha256 = pinnedCert,
+                                candidateCerts = setOf(fingerprint),
+                                installedCerts = setOf(fingerprint),
+                                exactMatchLegacy = true,
+                            )
+                        ) {
+                            throw UpdateVerificationException("安装包签名校验未通过，已取消安装")
+                        }
+                    }
                 },
-                stateStore = InMemoryUpdateStateStore(),
+                stateStore = state,
                 dispatchers = mainDispatcherRule.appDispatchers,
                 releasesApiBaseUrlOverride = server.url("/repos/ywclgl258/raven/releases").toString(),
                 usableSpaceBytes = { it.usableSpace },
             )
 
-            var caught: Throwable? = null
-            try {
-                updater.downloadAndVerify(release)
-            } catch (e: Throwable) {
-                caught = e
+            suspend fun assertRejected(candidate: RavenReleaseInfo, reason: String) {
+                try {
+                    updater.downloadAndVerify(candidate)
+                    throw AssertionError("Unexpected verified APK for $reason")
+                } catch (failure: UpdateVerificationException) {
+                    assertTrue(failure.message, failure.message.orEmpty().contains(reason))
+                }
+                assertEquals(PersistedUpdateState(), state.read())
+                assertFalse(updatesDir.walkTopDown().any(File::isFile))
             }
-            assertTrue(caught is UpdateVerificationException)
-            // Temp file cleaned up cleanly
-            val dir = release.asset.cacheDirectory(updatesDir)
-            assertTrue(dir.listFiles().orEmpty().isEmpty())
+            assertRejected(release, "SHA-256")
+            val matchingDigest = release.copy(asset = release.asset.copy(
+                expectedSha256 = updateDigestHex(MessageDigest.getInstance("SHA-256").digest(fakeApkBytes)),
+            ))
+            candidatePackage = "com.raven.app.debug"
+            assertRejected(matchingDigest, candidatePackage)
+            candidatePackage = app.packageName
+            assertTrue(
+                AndroidApkSignatureVerifier.isCandidateSignatureAccepted(
+                    isDebug = app.isDebug,
+                    expectedReleaseCertSha256 = pinnedCert,
+                    candidateCerts = setOf(fingerprint),
+                    installedCerts = setOf(fingerprint),
+                    exactMatchLegacy = true,
+                ),
+            )
+            pinnedCert = wrongSha256
+            assertRejected(matchingDigest, "签名校验未通过")
+            assertEquals(3, server.requestCount)
         } finally {
             server.shutdown()
         }

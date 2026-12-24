@@ -89,14 +89,30 @@ class RavenBackgroundMaintenanceWorkerTest {
 
     @Test
     fun backgroundStepFailureStillRunsRemainingStepsAndReturnsSuccess() = runTest(dispatcher) {
-        val worker = worker(
-            AppSettings(incognitoMode = false, backgroundSubscriptionSync = true),
-            subscriptionFailure = RuntimeException("offline"),
+        val settings = AppSettings(incognitoMode = false, backgroundSubscriptionSync = true)
+        val stale = cache.root.resolve("interrupted.tmp").createAt(System.currentTimeMillis() - staleAge)
+        val fresh = cache.root.resolve("active.tmp").createAt(System.currentTimeMillis())
+        val offline = worker(
+            settings,
+            subscriptionFailure = IOException("offline"),
             webDavFailure = IOException("timeout"),
         )
 
-        assertEquals(ListenableWorker.Result.success(), worker.doWork())
-        assertEquals(listOf("settings", "subscriptions", "series", "webdav", "prune", "cleanup"), calls)
+        val oneRun = listOf("settings", "subscriptions", "series", "webdav", "prune", "cleanup")
+        assertEquals(ListenableWorker.Result.success(), offline.doWork())
+        assertEquals(oneRun, calls)
+        assertFalse(stale.exists())
+        assertTrue(fresh.isFile)
+
+        val recovered = worker(settings)
+        assertEquals(offline.id, recovered.id)
+        assertEquals(ListenableWorker.Result.success(), recovered.doWork())
+        assertEquals(oneRun + oneRun, calls)
+        assertTrue(fresh.isFile)
+
+        val privateRun = worker(settings.copy(incognitoMode = true))
+        assertEquals(ListenableWorker.Result.success(), privateRun.doWork())
+        assertEquals(oneRun + oneRun + listOf("settings", "prune", "cleanup"), calls)
     }
 
     @Test
