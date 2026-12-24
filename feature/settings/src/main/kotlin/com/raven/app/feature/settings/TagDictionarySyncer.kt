@@ -4,7 +4,7 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
-import com.raven.app.core.network.awaitResponse
+import com.raven.app.core.network.executeExternalPublicGet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -93,7 +93,7 @@ class EhTagTranslationSyncer(
 
                 var metadataEtag = ""
                 var fallbackDirectAsset = false
-                val releaseDto: GitHubReleaseDto? = apiClient.newCall(metadataRequestBuilder.build()).awaitResponse().use { response ->
+                val releaseDto: GitHubReleaseDto? = executeExternalPublicGet(apiClient, metadataRequestBuilder.build()) { response ->
                     if (response.code == 304) {
                         preferencesRepository.sync.setTagDictUpdatedAt(nowMs)
                         return@withContext TagSyncResult.NotModified(
@@ -106,7 +106,7 @@ class EhTagTranslationSyncer(
                         releasesApiBaseUrlOverride == null
                     ) {
                         fallbackDirectAsset = true
-                        return@use null
+                        return@executeExternalPublicGet null
                     }
                     if (response.code == 403 || response.code == 429) {
                         val msg = if (body.contains("rate limit", ignoreCase = true)) {
@@ -169,7 +169,7 @@ class EhTagTranslationSyncer(
                 }
 
                 var assetEtag = ""
-                val rawBytes: ByteArray = apiClient.newCall(assetRequestBuilder.build()).awaitResponse().use { response ->
+                val rawBytes = executeExternalPublicGet(apiClient, assetRequestBuilder.build()) { response ->
                     if (response.code == 304) {
                         preferencesRepository.sync.setTagDictUpdatedAt(nowMs)
                         return@withContext TagSyncResult.NotModified(

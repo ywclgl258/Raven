@@ -1,7 +1,7 @@
 package com.raven.app.feature.settings
 
 import com.raven.app.core.common.log.RavenLog
-import com.raven.app.core.network.awaitResponse
+import com.raven.app.core.network.executeExternalPublicGet
 import com.raven.app.core.sitespi.suspendRunCatching
 import java.io.IOException
 import java.util.Locale
@@ -125,7 +125,7 @@ internal class UpdateReleaseDiscovery(
             .header("Cache-Control", "no-cache")
             .header("User-Agent", "Raven/${appInfo.versionName} (Android)")
             .build()
-        return client.newCall(request).awaitResponse().use { response ->
+        return executeExternalPublicGet(client, request) { response ->
             if (response.code == 403 || response.code == 429) {
                 throw IOException("$label 请求受限 (HTTP ${response.code})")
             }

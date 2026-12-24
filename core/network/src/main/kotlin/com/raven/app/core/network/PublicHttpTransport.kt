@@ -65,34 +65,52 @@ internal class PublicHttpTransport(
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val tag = request.tag(SiteRequestTag::class.java)
-        val policy = tag?.siteRequest
         val site = tag?.siteId
-        val native = request.tag(NativePublicRead::class.java) ?: return chain.proceed(request)
-        if (policy == null || site == null ||
-            !site.isLive || !RustParsers.available || !policy.allowsPublicRead(request) ||
-            base.proxy != null || base.proxySelector !is SystemProxySelector || base.dns !is Ipv4FirstDns
-        ) return chain.proceed(request)
+        val call = chain.call()
         val noImageRedirects = request.tag(NoImageRedirects::class.java) != null
-        val followRedirects = policy.followRedirects && !noImageRedirects
-
-        val cacheable = hasCache && (policy.kind == SiteRequestKind.PAGE || policy.kind == SiteRequestKind.API) &&
-            policy.allowCache && policy.allowRetry && followRedirects && !request.cacheControl.noStore
-        if (cacheable) return chain.proceed(request)
-        val vault = if (policy.sessionScope == RequestSessionScope.SITE) sessions() else null
-        if (vault != null && (vault.hasSession(site) || vault.getChallengeSession(site) != null)) {
+        val limit: Int
+        val allowRange: Boolean
+        val allowRetry: Boolean
+        val followRedirects: Boolean
+        val timeoutNanos: Long
+        if (tag == null) {
+            val external = request.tag(NativeExternalRead::class.java) ?: return chain.proceed(request)
+            if (request.cacheControl.onlyIfCached || !request.isPublicRead(external.allowRange)) {
+                return chain.proceed(request)
+            }
+            limit = external.limit
+            allowRange = external.allowRange
+            allowRetry = true
+            followRedirects = chain.followRedirects && !noImageRedirects
+            timeoutNanos = call.timeout().timeoutNanos()
+        } else {
+            val native = request.tag(NativePublicRead::class.java) ?: return chain.proceed(request)
+            val policy = tag.siteRequest ?: return chain.proceed(request)
+            if (site == null || !site.isLive || !policy.allowsPublicRead(request)) return chain.proceed(request)
+            followRedirects = policy.followRedirects && !noImageRedirects
+            val cacheable = hasCache && (policy.kind == SiteRequestKind.PAGE || policy.kind == SiteRequestKind.API) &&
+                policy.allowCache && policy.allowRetry && followRedirects && !request.cacheControl.noStore
+            if (cacheable) return chain.proceed(request)
+            limit = native.limit
+            allowRange = policy.kind.allowsNativeRange
+            allowRetry = policy.allowRetry
+            timeoutNanos = (policy.timeoutMs ?: 0L).coerceIn(0L, Int.MAX_VALUE.toLong()) * 1_000_000L
+        }
+        if (!RustParsers.available || base.proxy != null ||
+            base.proxySelector !is SystemProxySelector || base.dns !is Ipv4FirstDns
+        ) return chain.proceed(request)
+        val vault = if (tag?.siteRequest?.sessionScope == RequestSessionScope.SITE) sessions() else null
+        if (vault != null && site != null && (vault.hasSession(site) || vault.getChallengeSession(site) != null)) {
             return chain.proceed(request)
         }
-
-        val call = chain.call()
         // The request timeout covers the whole call, including every redirect hop and the body.
-        val timeoutMs = policy.timeoutMs?.takeIf { it > 0L }?.coerceAtMost(Int.MAX_VALUE.toLong())
-        val deadlineNanos = timeoutMs?.let { System.nanoTime() + it * 1_000_000L }
+        val deadlineNanos = timeoutNanos.takeIf { it > 0L }?.let { System.nanoTime() + it }
         var current = request
         var redirects = 0
         while (true) {
             // A session or challenge that appeared mid-call changes the credential scope, so
             // that hop returns to the guarded client instead of staying on the anonymous read.
-            if (vault != null && (chain.cookieJar.loadForRequest(current.url).isNotEmpty() ||
+            if (vault != null && site != null && (chain.cookieJar.loadForRequest(current.url).isNotEmpty() ||
                     vault.hasSession(site) || vault.getChallengeSession(site) != null)
             ) {
                 return chain.proceed(current)
@@ -101,7 +119,7 @@ internal class PublicHttpTransport(
                 throw InterruptedIOException("HTTPS request cancelled")
             }
             // Every hop re-reads the system proxy and DNS: a redirect can change the route.
-            val packet = packet(chain, current, policy, native, followRedirects, deadlineNanos)
+            val packet = packet(chain, current, limit, allowRetry, followRedirects, deadlineNanos)
                 ?: return chain.proceed(current)
             val response = NativePublicHttp(base, call).open(packet, current) ?: return chain.proceed(current)
             if (vault != null) {
@@ -132,7 +150,7 @@ internal class PublicHttpTransport(
             // Close before the next hop's cookie lookup can fail.
             response.close()
             current = current.newBuilder().url(next).build()
-            if (!current.isPublicRead(allowRange = policy.kind.allowsNativeRange)) {
+            if (!current.isPublicRead(allowRange)) {
                 return chain.proceed(current)
             }
         }
@@ -142,8 +160,8 @@ internal class PublicHttpTransport(
     private fun packet(
         chain: Interceptor.Chain,
         request: Request,
-        policy: SiteHttpRequest,
-        native: NativePublicRead,
+        limit: Int,
+        allowRetry: Boolean,
         followRedirects: Boolean,
         deadlineNanos: Long?,
     ): ByteArray? {
@@ -178,9 +196,9 @@ internal class PublicHttpTransport(
             text(request.method)
             int(chain.connectTimeoutMillis())
             int(chain.readTimeoutMillis())
-            int(native.limit)
+            int(limit)
             flag(followRedirects)
-            flag(policy.allowRetry)
+            flag(allowRetry)
             long(generation)
             text(endpoint)
             int(addresses.size)

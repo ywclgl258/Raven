@@ -229,6 +229,8 @@ flowchart LR
 
 Rust 原生 HTTPS 承接在线站点匿名、无凭据、不可缓存的 `PAGE` / `API` / `PROBE` / `IMAGE` / `MEDIA` GET 和 HEAD 请求。`Range` 仅允许用于 `IMAGE` / `MEDIA`，媒体播放与音频下载传入 `limit=0` 无上限流式读取。带凭据或 Cookie 的请求、签名源、写入（POST/PUT/DELETE）、可缓存读和仅查缓存的请求仍由 OkHttp 执行。`PublicHttpTransport` 在发送前复核请求，`NativeSiteExchangeTest.unmigratedKindsAreCaughtByTheOldClient` 用受控服务端核对实际执行路径。
 
+外部匿名 GET / HEAD 由 `ExternalPublicHttp.kt` 的 `executeExternalPublicGet` 添加 `NativeExternalRead` 标记。`RavenOkHttpPool` 的 `externalApiClient`、`externalDownloadClient` 和 `imageClient` 共用 `PublicHttpTransport`。无站点标记、无凭据且路由受支持的 HTTPS 读取可走 Rust，逐跳复核代理与 DNS，最多跟随 20 次 HTTPS 跳转，不降级到 HTTP，不查询站点会话或读写 Cookie。明文 HTTP（含测试服务器）、GET / HEAD 以外的方法以及未标记的外部请求仍走 OkHttp。
+
 | 业务流 | 客户端 | 执行引擎 | 状态 |
 | :--- | :--- | :--- | :--- |
 | 站点页面读（kind=PAGE） | `pageClient` | Rust 流式读（`openV1`/`nextV1`/`closeV1`，匿名、无凭据、无 Range、不可缓存时） | 已迁 |
@@ -241,8 +243,10 @@ Rust 原生 HTTPS 承接在线站点匿名、无凭据、不可缓存的 `PAGE` 
 | 视频与音频播放（Media3） | `mediaClient` | Rust 流式读（匿名非签名源、非投屏时经 `NativePublicRead(0)`；无编码时保留 `Content-Length` 以支持 206 `Range` 拖动；`MediaRedirectCache` 通过 `recordRedirect` 记录跨域 CDN 跳转） | 已迁（匿名公开） |
 | 媒体与音频离线下载（`VideoDownloadEngine`、`AudioFileDownloadSource`） | `mediaClient` / `externalDownloadClient` | 站点媒体流经 Rust `NativePublicRead(0)` 边读边落盘（`.part` → 原子发布，失败/取消即删）；外部大文件下载仍走 OkHttp | 部分已迁 |
 | 局域网投屏中继 | `lanClient`、`MediaTransportDataSourceFactory.lanCastClient` | OkHttp（投屏中继不挂 `NativePublicRead`） | 未迁 |
-| 应用更新与站点基础包通道 | `externalApiClient` / `externalDownloadClient` | OkHttp（签名与摘要校验在 Rust 侧完成） | 未迁 |
-| WebDAV 备份、反馈诊断、词典与镜像清单同步 | `externalApiClient` | OkHttp | 未迁 |
+| DLsite 详情（`DlsiteDetailClient`）、社区词库（`TagDictionarySyncer.kt` 中的 `EhTagTranslationSyncer`） | `externalApiClient` | Rust HTTPS，保留词库条件请求与 gzip 读取上限 | 已迁（匿名公开） |
+| 应用更新清单与 APK（`UpdateReleaseDiscovery`、`UpdateApkFiles`） | `externalApiClient` / `externalDownloadClient` | Rust HTTPS，APK 全量流式下载，保留大小、摘要和签名校验 | 已迁（匿名公开） |
+| 超分模型与引擎（`UpscaleModelManager`、`UpscaleEngineInstaller`） | `imageClient` | Rust HTTPS，流式下载并校验 SHA-256 | 已迁（匿名公开） |
+| 站点基础包等签名通道、WebDAV 备份、反馈 POST 与镜像清单同步 | `externalApiClient` / `externalDownloadClient` | OkHttp | 未迁 |
 | 站点挑战回退 | `ChallengeFallbackHttpClient`（包装 `HttpClientAdapter`） | 随被代理的请求种类 | 未迁 |
 | 第三方 TTS 合成 | `apiClient` | OkHttp（请求不带站点标记，不进入原生读；但用的是站点 `apiClient` 而非 `externalApiClient`，迁移时须改判） | 未迁 |
 | 登录与浏览器验证页面 | 系统 WebView | WebView 自带网络栈 | 按计划单列，不纳入迁移 |

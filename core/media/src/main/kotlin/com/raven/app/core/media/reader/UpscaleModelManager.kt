@@ -6,6 +6,7 @@ import com.raven.app.core.common.ResponseStreams
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.storage.AtomicFiles
 import com.raven.app.core.media.storage.toDigestHex
+import com.raven.app.core.network.executeExternalPublicGet
 import java.io.File
 import java.security.DigestOutputStream
 import java.security.MessageDigest
@@ -145,7 +146,7 @@ class UpscaleModelManager internal constructor(
 
     private suspend fun downloadAndVerify(entry: UpscaleModelEntry, tempZip: File, done: Long) {
         val request = Request.Builder().url(entry.url).build()
-        httpClient.newCall(request).execute().use { response ->
+        executeExternalPublicGet(httpClient, request) { response ->
             check(response.isSuccessful) { "HTTP ${response.code}" }
             val digest = MessageDigest.getInstance("SHA-256")
             val context = currentCoroutineContext()

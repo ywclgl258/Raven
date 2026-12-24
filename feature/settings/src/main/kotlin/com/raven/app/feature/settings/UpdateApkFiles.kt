@@ -2,7 +2,7 @@ package com.raven.app.feature.settings
 
 import com.raven.app.core.common.ResponseLimitExceeded
 import com.raven.app.core.common.ResponseStreams
-import com.raven.app.core.network.awaitResponse
+import com.raven.app.core.network.executeExternalPublicGet
 import java.io.File
 import java.io.FilterInputStream
 import java.io.IOException
@@ -21,10 +21,12 @@ import okhttp3.ResponseBody
 
 internal class UpdateDownloadUnavailable(message: String, cause: Throwable? = null) : IOException(message, cause)
 
+private fun updateSourceFailure(error: IOException) = UpdateDownloadUnavailable("更新下载连接中断", error)
+
 private inline fun <T> readFromUpdateSource(block: () -> T): T = try {
     block()
 } catch (error: IOException) {
-    throw UpdateDownloadUnavailable("更新下载连接中断", error)
+    throw updateSourceFailure(error)
 }
 
 /** Streams and verifies APKs, and manages the updater's on-disk APK cache. */
@@ -55,7 +57,7 @@ internal class UpdateApkFiles(
         if (usableSpaceBytes(targetDir) < asset.sizeBytes) {
             throw IOException("更新缓存空间不足，下载需要 ${asset.sizeBytes} 字节可用空间")
         }
-        return readFromUpdateSource { client.newCall(request).awaitResponse() }.use { response ->
+        return executeExternalPublicGet(client, request, mapOpenFailure = ::updateSourceFailure) { response ->
             if (!response.isSuccessful) throw UpdateDownloadUnavailable("更新下载失败：HTTP ${response.code}")
             val body = response.body
             writeVerified(body, targetDir, release, onProgress)

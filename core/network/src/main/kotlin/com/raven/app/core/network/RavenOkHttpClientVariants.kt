@@ -25,12 +25,15 @@ internal class RavenOkHttpClientVariants(
     sessionStoreProvider: () -> SiteSessionStore,
     imageDispatcher: okhttp3.Dispatcher = sharedBase.dispatcher,
 ) {
+    private val publicHttp = PublicHttpTransport(sharedBase, httpCache != null, sessions = sessionStoreProvider)
+
     // Update and backup requests use the same transport pool but carry no site session or decorators.
     val externalApiClient: OkHttpClient = sharedBase.newBuilder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .callTimeout(25, TimeUnit.SECONDS)
         .followSslRedirects(false)
+        .addInterceptor(publicHttp)
         .build()
 
     val externalDownloadClient: OkHttpClient = externalApiClient.newBuilder()
@@ -39,7 +42,6 @@ internal class RavenOkHttpClientVariants(
         .build()
 
     private val credentialGuard = CrossHostCredentialGuardInterceptor(siteRegistryProvider, sessionStoreProvider)
-    private val publicHttp = PublicHttpTransport(sharedBase, httpCache != null, sessions = sessionStoreProvider)
     private val mediaPublicHttp = PublicHttpTransport(sharedBase, httpCache != null, mediaRedirectCache, sessionStoreProvider)
 
     /**

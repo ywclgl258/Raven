@@ -2,7 +2,7 @@ package com.raven.app.feature.player
 
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
-import com.raven.app.core.network.awaitResponse
+import com.raven.app.core.network.executeExternalPublicGet
 import com.raven.app.core.sitespi.LruCache
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -156,7 +156,7 @@ class DlsiteDetailClient(
             .header("Accept", "text/html,application/xhtml+xml")
             .build()
         try {
-            client.newCall(request).awaitResponse().use { response ->
+            executeExternalPublicGet(client, request) { response ->
                 if (!response.isSuccessful) {
                     throw DlsiteDetailException("DLsite 返回 HTTP ${response.code}，作品页可能已下架")
                 }
