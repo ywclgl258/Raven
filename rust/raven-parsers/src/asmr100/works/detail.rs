@@ -93,16 +93,21 @@ fn write_editions(out: &mut Vec<u8>, rows: Vec<Option<Edition>>, current: &str) 
 pub fn detail(data: &[u8]) -> Option<Vec<u8>> {
     let mut r = Reader(data);
     let current = r.text()?;
-    let d: Detail = serde_json::from_str(r.text()?).ok()?;
+    let json = r.text()?;
     r.finish()?;
+    let Ok(d) = serde_json::from_str::<Detail>(json) else {
+        return Some(crate::asmr100::response(false));
+    };
+    let Some(numeric) = d.work.id else {
+        return Some(crate::asmr100::response(false));
+    };
+    let title = clean(d.work.title.as_deref().unwrap_or_default());
+    if current.trim().is_empty() || title.is_empty() {
+        return Some(crate::asmr100::response(false));
+    }
     let stats = stats(&d);
     let w = d.work;
-    let title = clean(w.title.as_deref()?);
-    if current.trim().is_empty() || title.is_empty() {
-        return None;
-    }
-    let mut out = Vec::new();
-    let numeric = w.id?;
+    let mut out = crate::asmr100::response(true);
     put_int(&mut out, numeric);
     put_text(&mut out, &normalize(w.source_id.as_deref(), numeric));
     let actors = w.actors();
@@ -256,6 +261,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn invalid_detail_has_no_item_payload() {
+        for json in ["{", "{}", r#"{"id":7,"title":" "}"#, r#"{"title":"A"}"#] {
+            let mut request = Vec::new();
+            put_text(&mut request, "RJ7");
+            put_text(&mut request, json);
+            assert_eq!(detail(&request), Some(vec![0; 4]));
+            request.pop();
+            assert_eq!(detail(&request), None);
+        }
+    }
+
+    #[test]
     fn detail_selects_main_cover_and_matches_related_editions() {
         let mut request = Vec::new();
         put_text(&mut request, "BJ9");
@@ -265,6 +282,7 @@ mod tests {
         );
         let output = detail(&request).unwrap();
         let mut r = Reader(&output);
+        assert_eq!(r.int(), Some(1));
         assert_eq!(
             (r.int(), r.text(), r.int(), r.text()),
             (Some(9), Some("BJ9"), Some(1), Some("VA"))

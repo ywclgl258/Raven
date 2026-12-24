@@ -381,11 +381,17 @@ pub fn page(data: &[u8]) -> Option<Vec<u8>> {
     let min = i64::from(r.int()?.max(0)) * 60;
     let max = i64::from(r.int()?.max(0)) * 60;
     let min_rating = r.int()?;
-    let catalog: Catalog = serde_json::from_str(r.text()?).ok()?;
+    let json = r.text()?;
     r.finish()?;
     if current <= 0 || default_size <= 0 {
         return None;
     }
+    if !json.trim_start().starts_with('{') {
+        return Some(super::response(false));
+    }
+    let Ok(catalog) = serde_json::from_str::<Catalog>(json) else {
+        return Some(super::response(false));
+    };
     let total = parse_scalar::<i64>(&catalog.pagination["totalCount"]).unwrap_or(0) as i32;
     let size = parse_scalar::<i32>(&catalog.pagination["pageSize"])
         .filter(|&v| v > 0)
@@ -395,7 +401,7 @@ pub fn page(data: &[u8]) -> Option<Vec<u8>> {
     } else {
         1 + (total - 1) / size
     };
-    let mut out = Vec::new();
+    let mut out = super::response(true);
     put_int(&mut out, total);
     put_int(&mut out, pages.max(current));
     let mut seen = HashSet::new();
@@ -447,6 +453,21 @@ mod tests {
     }
 
     #[test]
+    fn invalid_page_still_requires_a_complete_utf8_packet() {
+        let mut data = Vec::new();
+        for n in [1, 24, 0, 0, 0] {
+            put_int(&mut data, n);
+        }
+        put_text(&mut data, "{");
+        assert_eq!(page(&data), Some(vec![0; 4]));
+        data.push(0);
+        assert_eq!(page(&data), None);
+        data.pop();
+        *data.last_mut().unwrap() = 255;
+        assert_eq!(page(&data), None);
+    }
+
+    #[test]
     fn playlist_scalars_and_invalid_optional_fields_are_independent() {
         let request = |json: &str| {
             let mut data = Vec::new();
@@ -472,17 +493,25 @@ mod tests {
         .unwrap();
         assert_eq!(mixed, typed);
         let mut r = Reader(&typed);
+        assert_eq!(r.int(), Some(1));
         assert_eq!(
             (r.int(), r.int(), r.int(), r.text(), r.int()),
             (Some(13), Some(2), Some(7), Some("RJ7"), Some(1))
         );
         assert_eq!(
             request(r#"{"works":[]}"#),
-            Some([0_i32.to_be_bytes(), 1_i32.to_be_bytes()].concat())
+            Some(
+                [
+                    1_i32.to_be_bytes(),
+                    0_i32.to_be_bytes(),
+                    1_i32.to_be_bytes()
+                ]
+                .concat()
+            )
         );
-        assert_eq!(request("{}"), None);
-        assert_eq!(request("{broken"), None);
-        assert_eq!(request(r#"{"works":{}}"#), None);
+        for json in ["", "{}", "{broken", "[[]]", r#"{"works":{}}"#] {
+            assert_eq!(request(json), Some(vec![0; 4]));
+        }
     }
 
     #[test]
@@ -497,6 +526,7 @@ mod tests {
         );
         let bytes = page(&data).unwrap();
         let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(1));
         assert_eq!((r.int(), r.int(), r.int()), (Some(24), Some(1), Some(2)));
         assert_eq!((r.text(), r.int()), (Some("RJ2"), Some(1)));
         assert_eq!(
@@ -535,6 +565,7 @@ mod tests {
         );
         let bytes = page(&data).unwrap();
         let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(1));
         assert_eq!((r.int(), r.int()), (Some(75), Some(4)));
         for id in [4, 4, 5] {
             assert_eq!(r.int(), Some(id));

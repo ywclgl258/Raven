@@ -83,7 +83,7 @@ internal suspend fun Asmr100SitePlugin.resolveNumericWorkId(workId: String): Int
     return RustParsers.request(39, {
         text(normalizedId)
         text(text)
-    }) { int() }?.also { resolved ->
+    }, read = asmrResponse { int() })?.value?.also { resolved ->
         workNumericIdCache.put(normalizedId, resolved)
     }
 }

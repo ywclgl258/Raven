@@ -42,23 +42,30 @@ pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
         }
         39 => {
             let source = r.text()?;
-            let root: serde_json::Value = serde_json::from_str(r.text()?).ok()?;
-            let works = root.get("works")?.as_array()?;
-            let entry = works.iter().find(|item| {
-                item["source_id"]
-                    .as_str()
-                    .is_some_and(|id| id.eq_ignore_ascii_case(source))
-            })?;
-            let id = match &entry["id"] {
-                serde_json::Value::String(value) => value.parse::<i32>().ok()?,
-                value => i32::try_from(value.as_i64()?).ok()?,
-            };
-            id.to_be_bytes().to_vec()
+            let id = lookup(source, r.text()?);
+            let mut out = super::response(id.is_some());
+            if let Some(id) = id {
+                put_int(&mut out, id);
+            }
+            out
         }
         _ => return None,
     };
     r.finish()?;
     Some(result)
+}
+
+fn lookup(source: &str, json: &str) -> Option<i32> {
+    let root: serde_json::Value = serde_json::from_str(json).ok()?;
+    let entry = root["works"].as_array()?.iter().find(|item| {
+        item["source_id"]
+            .as_str()
+            .is_some_and(|id| id.eq_ignore_ascii_case(source))
+    })?;
+    match &entry["id"] {
+        serde_json::Value::String(value) => value.parse().ok(),
+        value => i32::try_from(value.as_i64()?).ok(),
+    }
 }
 
 // A jump to an empty later page may just mean the author has few works.
@@ -176,6 +183,31 @@ fn directory(r: &mut Reader<'_>) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn lookup_distinguishes_no_match_from_a_broken_packet() {
+        let request = |json: &str| {
+            let mut data = Vec::new();
+            put_text(&mut data, "RJ1");
+            put_text(&mut data, json);
+            data
+        };
+        for json in [
+            "{",
+            "{}",
+            r#"{"works":[]}"#,
+            r#"{"works":[{"source_id":"RJ1","id":"bad"}]}"#,
+        ] {
+            assert_eq!(run(39, &request(json)), Some(vec![0; 4]));
+        }
+        let mut data = request(r#"{"works":[{"source_id":"rj1","id":"7"}]}"#);
+        assert_eq!(
+            run(39, &data),
+            Some([1_i32.to_be_bytes(), 7_i32.to_be_bytes()].concat())
+        );
+        data.push(0);
+        assert_eq!(run(39, &data), None);
+    }
+
     #[test]
     fn empty_late_page_probes_before_changing_author() {
         assert_eq!(author(2, "primary", false), Some("probeFirst"));

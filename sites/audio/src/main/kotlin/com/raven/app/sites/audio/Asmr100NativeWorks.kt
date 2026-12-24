@@ -1,5 +1,6 @@
 package com.raven.app.sites.audio
 
+import com.raven.app.core.common.RustContract
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.FeedPage
@@ -10,6 +11,19 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.safeArray
 import kotlinx.serialization.json.JsonObject
+
+// Keep a valid absent result distinct from a frame rejected by RustParsers.decode.
+internal class Asmr100Response<T>(val value: T?)
+
+internal fun <T : Any> asmrResponse(read: RustParsers.Frame.() -> T): RustParsers.Frame.() -> Asmr100Response<T> = {
+    if (flag()) {
+        Asmr100Response(read())
+    } else {
+        require(!hasRemaining())
+        check(!RustContract.legacyViolation()) { "ASMR response has no native result" }
+        Asmr100Response<T>(null)
+    }
+}
 
 /**
  * The caller handles malformed envelopes and pages beyond the packet budget.
@@ -27,7 +41,7 @@ internal fun Asmr100SitePlugin.nativeWorks(
         int(filters.maxDurationMinutes ?: 0)
         int(filters.minRating ?: 0)
         text(json)
-    }) {
+    }, read = asmrResponse {
         val total = int()
         val pages = int().also { require(it >= page) }
         val cache = mutableListOf<Pair<String, Int>>()
@@ -46,7 +60,7 @@ internal fun Asmr100SitePlugin.nativeWorks(
             totalCount = total.takeIf { it > 0 },
             title = if (personal != null) null else Asmr100SitePlugin.feedTitle(request), fromCache = false,
         ) to cache
-    }
+    })?.value
     if (decoded == null) return null
     val (result, ids) = decoded
     val returned = if (personal == null) ids.size else ids.map { it.first }.distinct().size
@@ -117,7 +131,7 @@ internal fun nativeWorkDetail(json: String, currentWorkId: String): Asmr100Nativ
     RustParsers.request(44, {
         text(currentWorkId)
         text(json)
-    }) {
+    }, read = asmrResponse {
         val base = Asmr100Constants.BASE_URL
         val numeric = int()
         val id = text()
@@ -147,4 +161,4 @@ internal fun nativeWorkDetail(json: String, currentWorkId: String): Asmr100Nativ
             )
         }
         Asmr100NativeDetail(item, authors, tags, categories, editions, List(5) { text() })
-    }
+    })?.value

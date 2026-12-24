@@ -54,7 +54,7 @@ internal object Asmr100DirectoryParsers {
         )
     }
 
-    internal fun rustTags(json: String): List<DirectoryEntry>? = RustParsers.parseText(30, json) {
+    internal fun rustTags(json: String): List<DirectoryEntry>? = RustParsers.parseText(30, json, read = asmrResponse {
         buildList {
             while (hasRemaining()) {
                 val count = int().takeIf { it >= 0 }
@@ -68,7 +68,7 @@ internal object Asmr100DirectoryParsers {
                 ))
             }
         }
-    }
+    })?.value
 
     internal fun rustAuthors(section: String, json: String): List<DirectoryEntry>? {
         val authors = when (section) {
@@ -76,7 +76,7 @@ internal object Asmr100DirectoryParsers {
             Asmr100QueryBuilder.DIR_CIRCLES -> Authors.CIRCLE
             else -> return null
         }
-        return RustParsers.authors(json, authors == Authors.CIRCLE) {
+        return RustParsers.authors(json, authors == Authors.CIRCLE, read = asmrResponse {
             buildList {
                 while (hasRemaining()) {
                     val count = int().takeIf { it >= 0 }
@@ -85,7 +85,7 @@ internal object Asmr100DirectoryParsers {
                     add(authors.entry(name, count, url))
                 }
             }
-        }
+        })?.value
     }
 
     fun parseVasDirectory(array: JsonArray): List<DirectoryEntry> =

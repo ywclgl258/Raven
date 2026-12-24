@@ -15,7 +15,7 @@ internal fun Asmr100SitePlugin.parseTracks(json: String): Asmr100Tracks {
     return Asmr100Tracks(summary, summary.imageCount > 0 && nodes.all { it.stringOrNull("type") == "image" })
 }
 
-internal fun nativeTrackTree(json: String): Asmr100Tracks? = RustParsers.parseText(46, json) {
+internal fun nativeTrackTree(json: String): Asmr100Tracks? = RustParsers.parseText(46, json, read = asmrResponse {
     val imageOnly = flag()
     val subtitleCount = int().also { require(it >= 0) }
     val scriptCount = int().also { require(it >= 0) }
@@ -28,7 +28,7 @@ internal fun nativeTrackTree(json: String): Asmr100Tracks? = RustParsers.parseTe
         Asmr100TrackSummary(streams, downloads, subtitleCount, scriptCount, imageCount, seconds),
         imageOnly,
     )
-}
+})?.value
 
 private fun RustParsers.Frame.readTracks(): List<VideoStream> = List(count(28)) {
     val quality = text()

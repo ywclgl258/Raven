@@ -324,11 +324,14 @@ impl<'a> Tree<'a> {
 }
 
 pub fn parse(input: &[u8]) -> Option<Vec<u8>> {
-    let root: Value = serde_json::from_slice(input).ok()?;
+    let json = std::str::from_utf8(input).ok()?;
+    let Ok(root) = serde_json::from_str::<Value>(json) else {
+        return Some(super::response(false));
+    };
     let nodes = match &root {
         Value::Array(rows) => rows.as_slice(),
         Value::Object(_) => std::slice::from_ref(&root),
-        _ => return None,
+        _ => return Some(super::response(false)),
     };
     let mut tree = Tree::default();
     let mut image_only = true;
@@ -348,7 +351,7 @@ pub fn parse(input: &[u8]) -> Option<Vec<u8>> {
         .stream
         .iter()
         .try_fold(0_i32, |t, &i| t.checked_add(tree.audio[i].duration))?;
-    let mut out = Vec::new();
+    let mut out = super::response(true);
     for n in [
         i32::from(image_only && tree.images > 0),
         tree.subtitles,
@@ -393,6 +396,7 @@ mod tests {
         ]"#;
         let frame = parse(data).unwrap();
         let mut r = Reader(&frame);
+        assert_eq!(r.int(), Some(1));
         assert_eq!(
             [r.int(), r.int(), r.int(), r.int(), r.int(), r.int()],
             [Some(0), Some(1), Some(1), Some(1), Some(3), Some(1)]
@@ -435,13 +439,25 @@ mod tests {
         let frame = parse(br#"{"type":"image"}"#).unwrap();
         assert_eq!(
             frame,
-            [1_i32, 0, 0, 1, 0, 0, 0]
+            [1_i32, 1, 0, 0, 1, 0, 0, 0]
                 .into_iter()
                 .flat_map(i32::to_be_bytes)
                 .collect::<Vec<_>>()
         );
         let mixed = parse(br#"[{"type":"image"},{"type":"folder"}]"#).unwrap();
-        assert_eq!(Reader(&mixed).int(), Some(0));
-        assert!(parse(br#"null"#).is_none());
+        let mut r = Reader(&mixed);
+        assert_eq!((r.int(), r.int()), (Some(1), Some(0)));
+    }
+
+    #[test]
+    fn invalid_tree_is_distinct_from_an_empty_tree() {
+        for json in ["", "bad json", "null", "42"] {
+            assert_eq!(parse(json.as_bytes()), Some(vec![0; 4]));
+        }
+        assert_eq!(
+            parse(b"[]"),
+            Some([1_i32.to_be_bytes().as_slice(), &[0; 28]].concat())
+        );
+        assert_eq!(parse(&[255]), None);
     }
 }

@@ -81,9 +81,17 @@ struct Author {
     count: Option<i32>,
 }
 
-// Unknown wire types (including stringified numbers) use the tolerant Kotlin decoder.
+// A present response carries the operation's payload, including valid empty lists.
+// An absent response ends after the flag. None is reserved for invalid packets or limits.
+fn response(present: bool) -> Vec<u8> {
+    i32::from(present).to_be_bytes().to_vec()
+}
+
 pub fn authors(input: &[u8], prefix: &str) -> Option<Vec<u8>> {
-    let items: Vec<Option<Author>> = serde_json::from_slice(input).ok()?;
+    let json = std::str::from_utf8(input).ok()?;
+    let Ok(items) = serde_json::from_str::<Vec<Option<Author>>>(json) else {
+        return Some(response(false));
+    };
     let mut entries = Vec::with_capacity(items.len());
     for item in items.into_iter().flatten() {
         let Some(raw) = item.name else { continue };
@@ -98,7 +106,8 @@ pub fn authors(input: &[u8], prefix: &str) -> Option<Vec<u8>> {
     entries.sort_by(|a, b| b.0.max(0).cmp(&a.0.max(0)).then_with(|| a.1.cmp(&b.1)));
     let encoded_prefix: String =
         form_urlencoded::byte_serialize(format!("${prefix}").as_bytes()).collect();
-    let mut out = Vec::with_capacity(input.len());
+    let mut out = response(true);
+    out.reserve(input.len());
     for (count, _, name) in entries {
         put_int(&mut out, count);
         put_text(&mut out, &name);
@@ -169,7 +178,10 @@ fn display(keys: &[Option<String>; 5]) -> Option<usize> {
 }
 
 pub fn tags(input: &[u8]) -> Option<Vec<u8>> {
-    let rows: Vec<Option<DirectoryTag>> = serde_json::from_slice(input).ok()?;
+    let json = std::str::from_utf8(input).ok()?;
+    let Ok(rows) = serde_json::from_str::<Vec<Option<DirectoryTag>>>(json) else {
+        return Some(response(false));
+    };
     let mut entries = Vec::with_capacity(rows.len());
     for row in rows.into_iter().flatten() {
         let count = row.count.unwrap_or(-1).max(-1);
@@ -208,7 +220,7 @@ pub fn tags(input: &[u8]) -> Option<Vec<u8>> {
         ));
     }
     entries.sort_by(|a, b| b.0.max(0).cmp(&a.0.max(0)).then_with(|| a.1.cmp(&b.1)));
-    let mut out = Vec::new();
+    let mut out = response(true);
     for (count, _, slug, title, subtitle) in entries {
         put_int(&mut out, count);
         put_text(&mut out, &slug);
@@ -293,17 +305,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn directory_frames_distinguish_empty_invalid_and_non_utf8() {
+        for input in ["", "{broken", "{}", "null", r#"[{"count":"2"}]"#] {
+            assert_eq!(tags(input.as_bytes()), Some(vec![0; 4]));
+            for prefix in ["va:", "circle:"] {
+                assert_eq!(authors(input.as_bytes(), prefix), Some(vec![0; 4]));
+            }
+        }
+        assert_eq!(tags(b"[]"), Some(response(true)));
+        assert_eq!(authors(b"[]", "va:"), Some(response(true)));
+        assert_eq!(tags(&[255]), None);
+        assert_eq!(authors(&[255], "circle:"), None);
+    }
+
+    #[test]
     fn tags_keep_slug_choose_translated_label_and_remove_duplicates() {
         let data = r#"[null, {}, {"name":"ABC","count":7,"i18n":{"zh-cn":{"name":"字幕"},"ja-jp":"abc","en-us":"Demo"}}]"#;
         let result = tags(data.as_bytes()).unwrap();
         let mut frame = Reader(&result);
+        assert_eq!(frame.int(), Some(1));
         assert_eq!(frame.int(), Some(7));
         assert_eq!(frame.text(), Some("ABC"));
         assert_eq!(frame.text(), Some("字幕"));
         assert_eq!(frame.text(), Some("abc / Demo"));
         assert_eq!(frame.text(), Some("%24tag%3AABC%24"));
         assert!(frame.finish().is_some());
-        assert!(tags(br#"[{"count":"2"}]"#).is_none());
     }
 
     #[test]
@@ -368,7 +394,7 @@ mod tests {
     #[test]
     fn stable_ties_whitespace_and_form_encoding() {
         let input = r#"[null,{},{"name":"Y"},{"name":"y","count":-2},{"name":" A\u00a0 B+\u200b","count":3}]"#;
-        let mut expected = Vec::new();
+        let mut expected = response(true);
         for (count, name, token) in [
             (3, "A B+", "%24va%3AA+B%2B%24"),
             (-1, "Y", "%24va%3AY%24"),
@@ -379,7 +405,5 @@ mod tests {
             put_text(&mut expected, token);
         }
         assert_eq!(authors(input.as_bytes(), "va:"), Some(expected));
-        assert!(authors(br#"[{"count":"10","name":"Z"}]"#, "circle:").is_none());
-        assert!(authors(b"{}", "va:").is_none());
     }
 }
