@@ -132,6 +132,10 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
 - P4：全部运行时读与 Flow 迁至 `NativeSqliteConnection` 并在 bootstrap 后立即 `database.close()`；`:core:database:nativeRegression` `ran=220 failed=0`，平板 `RoomRustWriteComparisonAndroidTest` `OK (6 tests)`、`CutoverBootstrapAndroidTest` `OK (1 test)`、`RustDeviceContractTest` 独立运行 `OK (5 tests)`（注：串行连跑曾出现两次无报错卡顿，见 `docs/superpowers/acceptance/P4/20261224/rust-reads-room-closed.md`）。
 - P5：新增 6 个 armed 测试文件（13 项），op 303（`Manwa2Parser.parseChapters`）改为 Rust 直读原始 JSON（`:sites:comic:nativeRegression` `ran=321 failed=0`、`:sites:novel:nativeRegression` `ran=88 failed=0`），平板 `SiteCatalogUpdateAndroidTest` 新增 `hanime1` 并回放通过（`OK (1 test)`）；CSV **891/1730**（`base` 885/885 + `update` 6/845），详见 `docs/superpowers/acceptance/P5/20261224/p5-armed-and-update.md`。
 - Codex 协作轮（仅本地 `main`，未推送）：[P5 验收](docs/superpowers/acceptance/P5/20261224/eh-raw-html.md) `30fbb2f5` 将 EH 评论（op 393）和详情（op 384）改为 Rust 直读原始 HTML，新增 3 项 armed 契约测试。`:sites:comic:nativeRegression` 实测 `ran=324 skipped=0 ignored=0 failed=0`，op 384 的 1 次 missing 为预期的非 ASCII 数字拒帧，严格覆盖检查 `Fixtures covered=19/19`。[P8 验收](docs/superpowers/acceptance/P8/20261224/stale-search-contract.md) `d9bc03c9` 新增搜索过期分页、切站后过期分页均不得合并的 2 项契约测试，独立验证通过（1m 1s）。本轮平板离线，`adb devices -l` 为空，未执行真机 instrumentation 复测。
+- 第二批 Codex 协作轮（仅本地 `main`，未推送）
+  - [P5 验收](docs/superpowers/acceptance/P5/20261224/eh-listing-raw-html.md) `e74ae7fc` 将 EH 画廊列表（op 373）改为 Rust 直读原始 HTML，移除逐行 DOM 预切，保留 `personal` 账号链路、同源校验、空页判断和 Kotlin 回退，新增 2 项 armed 契约测试。`:sites:comic:nativeRegression` 实测 `ran=326 skipped=0 ignored=0 failed=0`，`op=373 cleanTests=19 returned=40 missing=1 rejected=0`，唯一一次 missing 为非 ASCII 页数拒帧的预期结果。严格覆盖检查得到 `Site operations=240 returned=5283 targetReturned=569`、`Fixtures covered=19/19 previous=35 allMissing=232 allRejected=15`。
+  - [P8 验收](docs/superpowers/acceptance/P8/20261224/maintenance-worker-contract.md) `cfbab81d` 新增 `RavenBackgroundMaintenanceWorkerTest`，覆盖隐身模式、异常隔离、`CancellationException` 向上传播、过期缓存清理，以及关闭订阅同步后仍执行 WebDAV 和本地清理。Robolectric 定向测试 5/5 通过，耗时 59 秒。
+  - Rust 默认测试首次运行时 `network::https::tests::only_a_connection_failure_may_be_retried_once` 出现瞬时并发失败，重跑通过。Clippy、格式检查和静态红线检查均通过。平板离线，`adb devices -l` 列表为空，本轮未执行真机 instrumentation 复测。
 
 ---
 
@@ -152,7 +156,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 adb devices
 ```
 
-当前基线数字（用来对照你跑出来的结果）：Rust `--locked` **370** 项单测、`--all-features` **400** 项单测 + 6 项集成通过；JVM `@Test` **3,659** 处（683 个文件）、`androidTest` `@Test` **199** 处（72 个文件）；21 个模块、35 张 Room 表、39 个活跃站点、22 个领域仓储、版本 1.1.15 / versionCode 56。
+当前基线数字（用来对照你跑出来的结果）：Rust `--locked` **371** 项单测、`--all-features` **401** 项单测 + 6 项集成通过；JVM `@Test` **3,666** 处（684 个文件）、`androidTest` `@Test` **199** 处（72 个文件）；21 个模块、35 张 Room 表、39 个活跃站点、22 个领域仓储、版本 1.1.15 / versionCode 56。
 
 原生回归（需要先构建宿主原生库）：
 
