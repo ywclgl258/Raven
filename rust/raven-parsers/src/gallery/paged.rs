@@ -1,6 +1,6 @@
 //! BuonDua and PixiBB expose title links separately from their cover images.
 //! References are joined by the final absolute URL on the Android side.
-use super::wordpress::{album_selector, doc_for, empty_listing, image_groups, inline, selector};
+use super::wordpress::{album_selector, doc_for, image_groups, inline, selector};
 use crate::{put_int, put_text, wire::Reader, MAX_BYTES};
 use regex::Regex;
 use scraper::{ElementRef, Selector};
@@ -191,10 +191,32 @@ pub(super) fn parse(kind: i32, mut r: Reader<'_>) -> Option<Vec<u8>> {
     let is_buondua = matches!(kind, 228 | 230);
     let detail = kind >= 229;
     let media = r.text()?;
-    let doc = doc_for(r.text()?)?;
+    let html = r.text()?;
+    // Older callers resolve against the HTTP location and cannot handle a base override.
+    let with_base = !r.0.is_empty();
+    if with_base && r.int()? != 1 {
+        return None;
+    }
     r.finish()?;
+    let doc = if with_base {
+        crate::dom::document(html)?
+    } else {
+        doc_for(html)?
+    };
     let root = doc.root_element();
     let mut out = Vec::new();
+    if with_base {
+        let base = root
+            .select(&selector("base[href]")?)
+            .next()
+            .and_then(|e| e.attr("href"))
+            .unwrap_or_default();
+        put_text(&mut out, base);
+    }
+    // Candidates can all be rejected by the host after URL validation.
+    if !detail && explicit_empty(root, is_buondua)? {
+        put_int(&mut out, -2);
+    }
     let img = selector("img")?;
     let style = selector("[style*=url], [data-bg], [data-background]")?;
     if detail {
@@ -210,14 +232,11 @@ pub(super) fn parse(kind: i32, mut r: Reader<'_>) -> Option<Vec<u8>> {
         }
         put_text(&mut out, &title);
         put_text(&mut out, &heading("h1")?);
-        let headings = if is_buondua {
-            root.select(&selector("h1,h2,title")?)
-                .map(inline)
-                .collect::<Option<Vec<_>>>()?
-                .join(" ")
-        } else {
-            String::new()
-        };
+        let headings = root
+            .select(&selector("h1,h2,title")?)
+            .map(inline)
+            .collect::<Option<Vec<_>>>()?
+            .join(" ");
         put_text(&mut out, &headings);
         let meta = if is_buondua {
             ".article-tags a[href]"
@@ -249,15 +268,15 @@ pub(super) fn parse(kind: i32, mut r: Reader<'_>) -> Option<Vec<u8>> {
             return None;
         }
     }
-    let start = out.len();
     if is_buondua {
         buondua(root, &img, &style, &mut out)?;
     } else {
         pixibb(root, &mut out)?;
     }
-    if detail || out.len() > start {
-        return Some(out);
-    }
+    (out.len() <= MAX_BYTES).then_some(out)
+}
+
+fn explicit_empty(root: ElementRef<'_>, is_buondua: bool) -> Option<bool> {
     let explicit = if is_buondua {
         let notice = root
             .select(&selector(".view-list pre, #system-message, .alert")?)
@@ -271,11 +290,7 @@ pub(super) fn parse(kind: i32, mut r: Reader<'_>) -> Option<Vec<u8>> {
     } else {
         empty_pixibb(root)?
     };
-    if explicit {
-        empty_listing(out)
-    } else {
-        None
-    }
+    Some(explicit)
 }
 
 #[cfg(test)]
@@ -357,11 +372,45 @@ mod tests {
             assert_eq!(r.int(), Some(-2));
             assert_eq!(r.int(), Some(0));
             assert!(r.finish().is_some());
-            let mut data = Vec::new();
-            put_text(&mut data, "img");
-            put_text(&mut data, "<main>Unexpected layout</main>");
-            assert!(crate::gallery::run(kind, &data).is_none());
+            assert_eq!(
+                parse_body(kind, "<main>Unexpected layout</main>"),
+                vec![0; 4]
+            );
         }
+    }
+
+    #[test]
+    fn album_details_keep_missing_titles_and_empty_media_distinct() {
+        for kind in [229, 230] {
+            assert_eq!(parse_body(kind, "<main></main>"), vec![0; 24]);
+            let bytes = parse_body(kind, "<title>Lake</title><h2>Part 2</h2>");
+            let mut r = Reader(&bytes);
+            for field in ["Lake", "", "Lake Part 2"] {
+                assert_eq!(r.text(), Some(field));
+            }
+            for _ in 0..3 {
+                assert_eq!(r.int(), Some(0));
+            }
+            r.finish().unwrap();
+        }
+    }
+
+    #[test]
+    fn base_aware_empty_archive_keeps_navigation() {
+        let mut data = Vec::new();
+        put_text(&mut data, "img");
+        put_text(
+            &mut data,
+            "<base href='/home/'><main class=no-results></main><a href='page/2/'>2</a>",
+        );
+        assert!(crate::gallery::run(227, &data).is_none());
+        put_int(&mut data, 1);
+        let bytes = crate::gallery::run(227, &data).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(r.text(), Some("/home/"));
+        assert_eq!(r.int(), Some(-2));
+        assert_eq!(r.strings(), Some(vec!["page/2/"]));
+        r.finish().unwrap();
     }
 
     #[test]
@@ -388,7 +437,7 @@ mod tests {
             <div class="page-links"><a href="/album/2/">2</a></div>"#;
         let bytes = parse_body(229, html);
         let mut r = Reader(&bytes);
-        for s in ["Name", "Name", ""] {
+        for s in ["Name", "Name", "Name"] {
             assert_eq!(r.text(), Some(s));
         }
         assert_eq!(r.int(), Some(1));

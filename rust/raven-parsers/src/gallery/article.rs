@@ -232,8 +232,10 @@ pub(super) fn details(
         )?;
     }
     put_text(out, &published.trim().chars().take(10).collect::<String>());
-    if matches!(operation, 236 | 261) {
-        super::fields::extract(doc, site, excluded, operation == 261, out)?;
+    if operation == 261 {
+        tele_fields(doc, excluded, out)?;
+    } else if operation == 236 {
+        super::fields::extract(doc, site, excluded, false, out)?;
     } else {
         legacy_fragments(doc, site, excluded, out)?;
     }
@@ -244,6 +246,35 @@ pub(super) fn details(
         return Some(());
     }
     comments(doc, out)
+}
+
+fn tele_fields(doc: &Html, excluded: &[Selector], out: &mut Vec<u8>) -> Option<()> {
+    let start = out.len();
+    if super::fields::extract(doc, "cosplaytele", excluded, true, out).is_some() {
+        return Some(());
+    }
+    // The shared extractor requires flat quotes. Normalize only the metadata
+    // view so the original gallery, comments and related links stay intact.
+    let quote = selector("blockquote")?;
+    let mut cleaned = doc.clone();
+    let mut changed = false;
+    for node in doc.select(&selector("blockquote *")?) {
+        if excluded.iter().any(|css| css.matches(&node)) {
+            cleaned.tree.get_mut(node.id())?.detach();
+            changed = true;
+        } else if quote.matches(&node) {
+            let mut target = cleaned.tree.get_mut(node.id())?;
+            if let scraper::Node::Element(element) = target.value() {
+                element.name.local = "p".into();
+                changed = true;
+            }
+        }
+    }
+    if !changed {
+        return None;
+    }
+    out.truncate(start);
+    super::fields::extract(&cleaned, "cosplaytele", excluded, true, out)
 }
 
 fn legacy_fragments(
@@ -391,6 +422,10 @@ mod tests {
     use super::*;
 
     fn article(site: &str, source: &str) -> Option<Vec<u8>> {
+        article_frame(231, site, "main", source)
+    }
+
+    fn article_frame(operation: i32, site: &str, container: &str, source: &str) -> Option<Vec<u8>> {
         let mut input = Vec::new();
         put_text(&mut input, site);
         put_text(&mut input, ".page-links .page");
@@ -398,7 +433,7 @@ mod tests {
         put_text(&mut input, "aside");
         put_int(&mut input, 0);
         put_int(&mut input, 1);
-        put_text(&mut input, "main");
+        put_text(&mut input, container);
         put_text(&mut input, "img");
         put_int(&mut input, 1);
         put_text(&mut input, "aside");
@@ -407,7 +442,79 @@ mod tests {
         }
         put_int(&mut input, 0);
         put_text(&mut input, source);
-        crate::gallery::run(231, &input)
+        crate::gallery::run(operation, &input)
+    }
+
+    #[test]
+    fn tele_empty_article_has_complete_fields_without_a_title_or_embeds() {
+        let doc = Html::parse_document("<article></article>");
+        let mut out = Vec::new();
+        details(&doc, "cosplaytele", "", &[], 261, &mut out).unwrap();
+        let mut r = Reader(&out);
+        assert_eq!(r.int(), Some(1));
+        for _ in 0..6 {
+            assert_eq!(r.text(), Some(""));
+        }
+        for _ in 0..4 {
+            assert_eq!(r.int(), Some(0));
+        }
+        r.finish().unwrap();
+    }
+
+    #[test]
+    fn tele_video_only_keeps_lazy_embeds_and_nested_metadata_without_a_title() {
+        let url = "//cossora.stream/embed/33c3b905-5871-4657-9714-6fcfa42148e3";
+        let html = format!(
+            "<article><time datetime='2026-10-02T12:00'></time>
+             <blockquote><aside>Ad</aside><blockquote>Character: Lily</blockquote></blockquote>
+             <iframe data-lazy-src='{url}'></iframe><iframe src='{url}'></iframe></article>
+             <footer><iframe src='other'></iframe><img src='unrelated.jpg'></footer>"
+        );
+        let out = article_frame(261, "cosplaytele", "div#gallery-1", &html).unwrap();
+        let mut r = Reader(&out);
+        assert_eq!(r.int(), Some(1));
+        for field in ["", "", "", "", "2026-10-02", ""] {
+            assert_eq!(r.text(), Some(field));
+        }
+        assert_eq!(r.int(), Some(1));
+        for field in ["character", "Lily", ""] {
+            assert_eq!(r.text(), Some(field));
+        }
+        assert_eq!(r.strings(), Some(vec![url]));
+        // Related, comments, dimensions, current page and heading, then no media nodes.
+        for _ in 0..5 {
+            assert_eq!(r.int(), Some(0));
+        }
+        assert_eq!(r.text(), Some(""));
+        r.finish().unwrap();
+    }
+
+    #[test]
+    fn tele_photo_only_returns_no_embed_candidates() {
+        let out = article_frame(
+            261,
+            "cosplaytele",
+            "div#gallery-1",
+            "<title>Lake</title><div id=gallery-1><img src='/lake.jpg'></div>",
+        )
+        .unwrap();
+        let mut r = Reader(&out);
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.text(), Some("Lake"));
+        for _ in 0..5 {
+            assert_eq!(r.text(), Some(""));
+        }
+        assert_eq!(r.int(), Some(0));
+        assert_eq!(r.strings(), Some(vec![]));
+        for _ in 0..5 {
+            assert_eq!(r.int(), Some(0));
+        }
+        assert_eq!(r.text(), Some(""));
+        assert_eq!(r.text(), Some(""));
+        assert_eq!(r.int(), Some(0));
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.strings(), Some(vec!["/lake.jpg"]));
+        r.finish().unwrap();
     }
 
     #[test]

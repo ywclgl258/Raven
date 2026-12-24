@@ -25,25 +25,10 @@ internal class AlbumDocument(
 
 internal fun AlbumRoutes.albumDocument(page: GalleryHttpPage, detail: Boolean): AlbumDocument {
     val native = rustAlbumDocument(page, detail)
-    if (native != null) return native
-
-    val doc = page.document()
-    val title = if (detail) doc.selectFirst("h1, .page-header h2, .article-header h2")?.text().orEmpty().ifBlank { doc.title() } else ""
-    if (detail && title.isBlank()) throw SiteException.ParseError("未找到图集标题", descriptor.id)
-    val links = if (detail && descriptor.id == SiteId.PIXIBB) "a.post-page-numbers, .page-links a" else "a[href]"
-    val cards = items(doc)
-    if (!detail && cards.isEmpty() && !isEmptySearch(doc)) throw SiteException.ParseError(
-        "未找到作品列表", descriptor.id,
-    )
-    return AlbumDocument(
-        title = title,
-        heading = if (detail) doc.selectFirst("h1")?.text().orEmpty() else "",
-        headings = if (detail) doc.select("h1, h2, title").text() else "",
-        links = doc.select(links).eachAttr("abs:href"),
-        initial = if (detail) images(doc) else emptyList(),
-        metadata = if (detail) metadata(doc) else ExtractedGalleryMetadata(),
-        cards = cards,
-    )
+    if (native == null) {
+        throw SiteException.ParseError(if (detail) "未找到图集标题" else "未找到作品列表", descriptor.id)
+    }
+    return native
 }
 
 private fun RustParsers.Frame.countRows(): Int = int().also { require(it in 0..80_000) }
@@ -57,29 +42,34 @@ internal fun AlbumRoutes.rustAlbumDocument(page: GalleryHttpPage, detail: Boolea
         buondua -> 228
         else -> 227
     }
-    val base = page.location
-    fun resolveUrl(href: String): String {
-        // URI.resolve("?page=2") drops the last segment. Jsoup retains the current document path.
-        val value = href.trim()
-        val raw = if (value.startsWith('?')) base.substringBefore('#').substringBefore('?') + value else value
-        return GalleryUrlUtils.resolveAbsoluteUrl(raw, base).orEmpty()
-    }
-    fun RustParsers.Frame.references(): List<Pair<String, String>> = List(countRows()) {
-        resolveUrl(text()) to text()
-    }
-    fun RustParsers.Frame.imageUrl(): String? {
-        val raw = imageSources(base).firstOrNull { !GalleryUrlUtils.isLikelyAdOrIconUrl(it) }
-        return descriptor.publicMediaUrl(base, raw)?.takeUnless(GalleryUrlUtils::isLikelyAdOrIconUrl)
-    }
-    fun RustParsers.Frame.cover(): String? {
-        val image = imageUrl()
-        val background = text()
-        return image ?: descriptor.publicMediaUrl(base, background)
-    }
-    return RustParsers.request(kind, {
+    val withBase = page.html.contains("<base", ignoreCase = true)
+    val parsed = RustParsers.request(kind, {
         text(imageSelector)
         text(page.html)
+        if (withBase) int(1)
     }) {
+        val base = if (withBase) {
+            GalleryUrlUtils.resolveAbsoluteUrl(text(), page.location) ?: page.location
+        } else page.location
+        fun resolveUrl(href: String): String {
+            // URI.resolve("?page=2") drops the last segment. Jsoup retains the current document path.
+            val value = href.trim()
+            val raw = if (value.startsWith('?')) base.substringBefore('#').substringBefore('?') + value else value
+            return GalleryUrlUtils.resolveAbsoluteUrl(raw, base).orEmpty()
+        }
+        fun RustParsers.Frame.references(): List<Pair<String, String>> = List(countRows()) {
+            resolveUrl(text()) to text()
+        }
+        fun RustParsers.Frame.imageUrl(): String? {
+            val raw = imageSources(base).firstOrNull { !GalleryUrlUtils.isLikelyAdOrIconUrl(it) }
+            return descriptor.publicMediaUrl(base, raw)?.takeUnless(GalleryUrlUtils::isLikelyAdOrIconUrl)
+        }
+        fun RustParsers.Frame.cover(): String? {
+            val image = imageUrl()
+            val background = text()
+            return image ?: descriptor.publicMediaUrl(base, background)
+        }
+
         val title = if (detail) text() else ""
         val heading = if (detail) text() else ""
         val headings = if (detail) text() else ""
@@ -94,8 +84,7 @@ internal fun AlbumRoutes.rustAlbumDocument(page: GalleryHttpPage, detail: Boolea
             if (buondua) cover()?.let { covers.putIfAbsent(url, it) }
             url
         }
-        require(!empty || !hasRemaining())
-        val cards = buildList {
+        val cards = buildList<MediaItem> {
             while (hasRemaining()) {
                 val url = resolveUrl(text())
                 val name = text()
@@ -115,12 +104,15 @@ internal fun AlbumRoutes.rustAlbumDocument(page: GalleryHttpPage, detail: Boolea
                 }
             }
         }
-        if (detail) {
-            if (initial.isEmpty() || title.isBlank()) return@request null
-            validateHeading(heading, base)
-        } else if (cards.isEmpty() && !empty) return@request null
-        AlbumDocument(title, heading, headings, links, initial, info, cards)
+        AlbumDocument(title, heading, headings, links, initial, info, cards) to empty
     }
+    if (parsed == null) return null
+    val (album, explicitEmpty) = parsed
+    if (!detail) return album.takeIf { explicitEmpty || it.cards.isNotEmpty() }
+    if (album.title.isBlank()) return null
+    validateHeading(album.heading, page.location)
+    if (album.initial.isEmpty()) throw SiteException.ParseError("图集分页没有可浏览的图片", descriptor.id)
+    return album
 }
 
 internal fun AlbumRoutes.tagLinks(links: List<Pair<String, String>>): List<TagRef> =

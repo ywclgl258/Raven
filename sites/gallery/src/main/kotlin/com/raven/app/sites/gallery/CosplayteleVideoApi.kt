@@ -48,9 +48,7 @@ internal suspend fun CosplayteleSitePlugin.resolveEmbeddedVideo(rawUrl: String):
 
     val page = engine.fetchPostPage(canonicalArticle, contentPage = 1)
     val article = engine.rustArticle(page, canonicalArticle)
-    val articleDoc by lazy(LazyThreadSafetyMode.NONE) { page.document() }
-    val embeds = article?.embeds ?: extractAllCossoraEmbeds(articleDoc)
-    if (embeds.isEmpty()) {
+    if (article == null || article.embeds.isNullOrEmpty()) {
         RavenLog.w(LOG_TAG, "article has no embedded videos url=${LogRedactor.redactUrl(canonicalArticle)}")
         throw SiteException.ParseError(
             message = "该文章未包含可播放的内嵌视频",
@@ -58,6 +56,7 @@ internal suspend fun CosplayteleSitePlugin.resolveEmbeddedVideo(rawUrl: String):
         )
     }
 
+    val embeds = article.embeds
     val requestedFragment = GalleryUrlUtils.parseUri(normalized)?.rawFragment?.trim().orEmpty()
     val selectedIndex: Int
     val selectedEmbed: CossoraEmbed
@@ -84,11 +83,9 @@ internal suspend fun CosplayteleSitePlugin.resolveEmbeddedVideo(rawUrl: String):
 
     val embedHtml = this.fetchEmbedHtml(selectedEmbed.embedUrl, referer = canonicalArticle)
     val media = CossoraAesProtocol.parseEmbedHtml(embedHtml, SiteId.COSPLAYTELE)
-    val articleTitle = article?.title ?: engine.extractDetailTitle(articleDoc)
-    val galleryImages = article?.media?.images ?: engine.extractImages(articleDoc)
-    val coverUrl = media.posterUrl.ifBlank { galleryImages.firstOrNull().orEmpty() }
-    val metadata = article?.metadata ?: engine.extractDetailMetadata(articleDoc)
-    val related = article?.related ?: engine.extractDetailRelated(articleDoc, canonicalArticle)
+    val articleTitle = article.title
+    val coverUrl = media.posterUrl.ifBlank { article.media.images.firstOrNull().orEmpty() }
+    val metadata = article.metadata
     val videoLabel = "文章内视频 ${selectedIndex + 1}"
     val videoUrl = "$canonicalArticle#${selectedEmbed.id}"
 
@@ -100,7 +97,7 @@ internal suspend fun CosplayteleSitePlugin.resolveEmbeddedVideo(rawUrl: String):
             kind = MediaKind.VIDEO,
             title = "$articleTitle · $videoLabel",
             coverUrl = coverUrl,
-            dateLabel = (article?.date ?: engine.extractDetailDate(articleDoc, canonicalArticle)).ifBlank { null },
+            dateLabel = article.date.ifBlank { null },
             author = metadata.authors.firstOrNull(),
             tags = metadata.tags,
         ),
@@ -110,7 +107,7 @@ internal suspend fun CosplayteleSitePlugin.resolveEmbeddedVideo(rawUrl: String):
         authors = metadata.authors,
         characters = metadata.characters,
         categories = metadata.categories,
-        related = related,
+        related = article.related,
     )
 }
 
