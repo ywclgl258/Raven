@@ -1,6 +1,5 @@
 package com.raven.app
 
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.coreDatabaseModule
 import com.raven.app.core.media.coreMediaModule
@@ -84,9 +83,7 @@ val appModule: Module = module {
         SiteCatalogSyncer(
             client = get<RavenOkHttpPool>().externalApiClient,
             pacer = get(),
-            store = PreferenceDataStoreFactory.create {
-                context.noBackupFilesDir.resolve("site_catalog.preferences_pb")
-            },
+            store = atomicPreferencesDataStore(context.noBackupFilesDir.resolve("site_catalog.preferences_pb")),
             registry = get(),
             publicKey = { context.assets.siteConfigPublicKey() },
             loadRule = get<SiteBootstrap>()::loadRule,

@@ -41,9 +41,7 @@ internal class SiteBootstrap(
         }
         SiteBaseCache(client, pacer, context.noBackupFilesDir.resolve("site-base"), digest)
     }
-    private val declarations = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create {
-        context.cacheDir.resolve("album-counts.preferences_pb")
-    }
+    private val declarations = atomicPreferencesDataStore(context.cacheDir.resolve("album-counts.preferences_pb"))
     private val startup = MutableStateFlow(SiteStartup.LOADING)
     val state = startup.asStateFlow()
     private lateinit var bridge: Class<*>
