@@ -307,6 +307,25 @@ mod tests {
     }
 
     #[test]
+    fn empty_tracks_and_equal_rank_downloads_keep_input_order() {
+        assert_eq!(tracks(&0_i32.to_be_bytes()), Some(vec![0; 12]));
+        let mut request = 3_i32.to_be_bytes().to_vec();
+        for row in [
+            ["0", "a", "", "wav"],
+            ["1", "b", "mp3", ""],
+            ["0", "a", "mp3", "wav"],
+        ] {
+            for field in row {
+                put_text(&mut request, field);
+            }
+        }
+        assert_eq!(
+            tracks(&request),
+            Some([indices([1, 2]), indices([0, 2, 1]), indices([0, 1, 2])].concat())
+        );
+    }
+
+    #[test]
     fn streams_and_downloads_prefer_different_formats_and_identify_ambiguous_stems() {
         let mut request = 4i32.to_be_bytes().to_vec();
         for row in [

@@ -1,9 +1,10 @@
 //! Public work responses. Account playlists use their own stricter pagination checks.
 mod detail;
-use super::{clean, display, DirectoryTag};
+use super::{clean, display, DirectoryTag, Translation, Translations};
 use crate::{put_int, put_text, wire::Reader};
 pub use detail::{description, detail};
 use serde::Deserialize;
+use serde_json::Value;
 use std::collections::HashSet;
 
 #[derive(Deserialize, Default)]
@@ -50,26 +51,101 @@ struct Work {
     tags: Option<Vec<Option<DirectoryTag>>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Pagination {
-    total_count: Option<i64>,
-    page_size: Option<i32>,
-}
-
 #[derive(Deserialize)]
 struct Catalog {
     #[serde(deserialize_with = "work_rows")]
-    works: Vec<Option<Work>>,
-    pagination: Option<Pagination>,
+    works: Vec<Work>,
+    #[serde(default)]
+    pagination: Value,
 }
 
-// Even "{}" expands into a full Work in a typed Vec. Enforce the same memory
-// budget as the result buffer while decoding, before allocating another row.
-fn work_rows<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Option<Work>>, D::Error> {
+// Match JsonAccess: optional fields are independent, and numbers can arrive as strings.
+fn primitive(value: &Value) -> Option<String> {
+    match value {
+        Value::String(s) => Some(s.clone()),
+        Value::Number(_) | Value::Bool(_) => Some(value.to_string()),
+        _ => None,
+    }
+}
+
+fn parse_scalar<T: std::str::FromStr>(value: &Value) -> Option<T> {
+    primitive(value)?.parse().ok()
+}
+
+fn work_tag(tag: &Value) -> Option<DirectoryTag> {
+    let labels = tag.get("i18n");
+    let label = |key: &str| {
+        let value = labels?.get(key)?;
+        if value.is_object() {
+            Some(Translation::Object {
+                name: primitive(&value["name"]),
+            })
+        } else {
+            primitive(value).map(Translation::Text)
+        }
+    };
+    let name = primitive(&tag["name"]);
+    if name.is_none() && labels.is_none() {
+        return None;
+    }
+    Some(DirectoryTag {
+        name,
+        count: parse_scalar(&tag["count"]),
+        i18n: labels.map(|_| Translations {
+            zh_cn: label("zh-cn"),
+            zh_tw: label("zh-tw"),
+            ja_jp: label("ja-jp"),
+            en_us: label("en-us"),
+        }),
+    })
+}
+
+fn page_work(row: &Value) -> Option<Work> {
+    let id = parse_scalar(&row["id"])?;
+    let title = primitive(&row["title"])?;
+    let circle = &row["circle"];
+    Some(Work {
+        id: Some(id),
+        title: Some(title),
+        source_id: primitive(&row["source_id"]),
+        name: primitive(&row["name"]),
+        circle: circle.is_object().then(|| Circle {
+            id: parse_scalar(&circle["id"]),
+            name: primitive(&circle["name"]),
+        }),
+        circle_id: parse_scalar(&row["circle_id"]),
+        thumb: primitive(&row["thumbnailCoverUrl"]),
+        cover: primitive(&row["mainCoverUrl"]),
+        release: primitive(&row["release"]),
+        rate_average_2dp: parse_scalar(&row["rate_average_2dp"]),
+        dl_count: parse_scalar(&row["dl_count"]),
+        review_count: parse_scalar(&row["review_count"]),
+        duration: parse_scalar(&row["duration"]),
+        has_subtitle: parse_scalar(&row["has_subtitle"]),
+        age_category_string: primitive(&row["age_category_string"]),
+        nsfw: parse_scalar(&row["nsfw"]),
+        translation_info: row.get("translation_info").map(|info| TranslationInfo {
+            lang: primitive(&info["lang"]),
+        }),
+        work_attributes: primitive(&row["work_attributes"]),
+        vas: row["vas"].as_array().map(|voices| {
+            voices
+                .iter()
+                .filter_map(|v| primitive(&v["name"]))
+                .map(|name| Some(Voice { name: Some(name) }))
+                .collect()
+        }),
+        tags: row["tags"]
+            .as_array()
+            .map(|tags| tags.iter().filter_map(work_tag).map(Some).collect()),
+    })
+}
+
+// Decode one row at a time and bound the accumulated typed rows by the frame budget.
+fn work_rows<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Work>, D::Error> {
     struct Rows;
     impl<'de> serde::de::Visitor<'de> for Rows {
-        type Value = Vec<Option<Work>>;
+        type Value = Vec<Work>;
 
         fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             f.write_str("an array of works")
@@ -80,11 +156,14 @@ fn work_rows<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Option<Work>>
             mut seq: A,
         ) -> Result<Self::Value, A::Error> {
             let mut rows = Vec::new();
-            while let Some(row) = seq.next_element()? {
-                if rows.len() >= crate::MAX_BYTES / size_of::<Option<Work>>() {
+            while let Some(row) = seq.next_element::<Value>()? {
+                let Some(work) = page_work(&row) else {
+                    continue;
+                };
+                if rows.len() >= crate::MAX_BYTES / size_of::<Work>() {
                     return Err(serde::de::Error::custom("oversized work array"));
                 }
-                rows.push(row);
+                rows.push(work);
             }
             Ok(rows)
         }
@@ -299,30 +378,28 @@ pub fn page(data: &[u8]) -> Option<Vec<u8>> {
     let mut r = Reader(data);
     let current = r.int()?;
     let default_size = r.int()?;
-    let min = r.int()?.max(0).checked_mul(60)?;
-    let max = r.int()?.max(0).checked_mul(60)?;
+    let min = i64::from(r.int()?.max(0)) * 60;
+    let max = i64::from(r.int()?.max(0)) * 60;
     let min_rating = r.int()?;
     let catalog: Catalog = serde_json::from_str(r.text()?).ok()?;
     r.finish()?;
     if current <= 0 || default_size <= 0 {
         return None;
     }
-    let pagination = catalog.pagination.unwrap_or_default();
-    let total = i32::try_from(pagination.total_count.unwrap_or(0)).ok()?;
-    let size = pagination
-        .page_size
+    let total = parse_scalar::<i64>(&catalog.pagination["totalCount"]).unwrap_or(0) as i32;
+    let size = parse_scalar::<i32>(&catalog.pagination["pageSize"])
         .filter(|&v| v > 0)
         .unwrap_or(default_size);
     let pages = if total <= 0 {
         1
     } else {
-        total.checked_add(size - 1)? / size
+        1 + (total - 1) / size
     };
     let mut out = Vec::new();
     put_int(&mut out, total);
     put_int(&mut out, pages.max(current));
     let mut seen = HashSet::new();
-    for w in catalog.works.into_iter().flatten() {
+    for w in catalog.works {
         let Some(numeric) = w.id else { continue };
         let title = clean(w.title.as_deref().unwrap_or(""));
         if title.is_empty() {
@@ -331,7 +408,7 @@ pub fn page(data: &[u8]) -> Option<Vec<u8>> {
         let id = normalize(w.source_id.as_deref(), numeric);
         put_int(&mut out, numeric);
         put_text(&mut out, &id);
-        let duration = w.duration.unwrap_or_default() as i32;
+        let duration = i64::from(w.duration.unwrap_or_default() as i32);
         let rating = w.rating();
         let keep = seen.insert(id)
             && (duration <= 0 || duration >= min && (max == 0 || duration <= max))
@@ -351,6 +428,45 @@ pub fn page(data: &[u8]) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn playlist_scalars_and_invalid_optional_fields_are_independent() {
+        let request = |json: &str| {
+            let mut data = Vec::new();
+            for n in [1, 24, 0, i32::MAX, 6] {
+                put_int(&mut data, n);
+            }
+            put_text(&mut data, json);
+            page(&data)
+        };
+        let mixed = request(
+            r#"{"works":[false,null,{},{"id":"x","title":"no"},
+            {"id":"7","title":"A","duration":"60","rate_average_2dp":"4.5","dl_count":"42",
+             "has_subtitle":"true","circle":{"id":"9"},"release":[],"vas":[null,1,{"name":"V"}],
+             "tags":[false,{"name":"tag","count":"3","i18n":{"en-us":[]}}]}],
+            "pagination":{"pageSize":"12","currentPage":1,"totalCount":"13"}}"#,
+        )
+        .unwrap();
+        let typed = request(
+            r#"{"works":[{"id":7,"title":"A","duration":60,"rate_average_2dp":4.5,
+            "dl_count":42,"has_subtitle":true,"circle_id":9,"vas":[{"name":"V"}],
+            "tags":[{"name":"tag","count":3}]}],"pagination":{"pageSize":12,"totalCount":13}}"#,
+        )
+        .unwrap();
+        assert_eq!(mixed, typed);
+        let mut r = Reader(&typed);
+        assert_eq!(
+            (r.int(), r.int(), r.int(), r.text(), r.int()),
+            (Some(13), Some(2), Some(7), Some("RJ7"), Some(1))
+        );
+        assert_eq!(
+            request(r#"{"works":[]}"#),
+            Some([0_i32.to_be_bytes(), 1_i32.to_be_bytes()].concat())
+        );
+        assert_eq!(request("{}"), None);
+        assert_eq!(request("{broken"), None);
+        assert_eq!(request(r#"{"works":{}}"#), None);
+    }
 
     #[test]
     fn opaque_voice_ids_do_not_discard_a_page_or_change_circle_ids() {

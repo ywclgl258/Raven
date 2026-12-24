@@ -11,7 +11,10 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.safeArray
 import kotlinx.serialization.json.JsonObject
 
-/** Only publish cache changes once the complete native result has been validated. */
+/**
+ * The caller handles malformed envelopes and pages beyond the packet budget.
+ * Validate personal pagination before publishing any cache changes.
+ */
 internal fun Asmr100SitePlugin.nativeWorks(
     json: String, request: FeedRequest, page: Int, seed: Int?, unfiltered: Boolean,
     personal: JsonObject? = null,
@@ -28,7 +31,7 @@ internal fun Asmr100SitePlugin.nativeWorks(
         val total = int()
         val pages = int().also { require(it >= page) }
         val cache = mutableListOf<Pair<String, Int>>()
-        val items = buildList {
+        val items = buildList<MediaItem> {
             while (hasRemaining()) {
                 val numeric = int()
                 val id = text()
@@ -77,7 +80,7 @@ private fun RustParsers.Frame.readWork(id: String, numeric: Int, imageType: Stri
     val rating = Float.fromBits(int()).takeIf { it > 0 && it <= 5 }
     val views = if (flag()) long() else null
     val likes = long().takeIf { it > 0 }
-    val extra = buildMap {
+    val extra = buildMap<String, String> {
         put(Asmr100WorkParsers.EXTRA_API_ID, numeric.toString())
         repeat(int().also { require(it in 0..7) }) { put(text(), text()) }
     }

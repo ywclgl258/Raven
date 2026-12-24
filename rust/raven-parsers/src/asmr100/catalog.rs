@@ -148,7 +148,13 @@ fn directory(r: &mut Reader<'_>) -> Option<Vec<u8>> {
     if size <= 0 {
         return None;
     }
-    let query = r.text()?.trim().to_lowercase();
+    // Kotlin trim includes file/group/record/unit separators and excludes NEL.
+    let query = r
+        .text()?
+        .trim_matches(|c: char| {
+            (c.is_whitespace() && c != '\u{85}') || ('\u{1c}'..='\u{1f}').contains(&c)
+        })
+        .to_lowercase();
     let offset = (page - 1) * size;
     let mut matched = 0;
     let mut hits = Vec::new();
@@ -209,6 +215,21 @@ mod tests {
         }
         r.finish().unwrap();
     }
+    #[test]
+    fn aliases_match_before_paging_and_extreme_offsets_are_empty() {
+        let mut data = vec![];
+        put_int(&mut data, 0);
+        put_int(&mut data, 50);
+        put_text(&mut data, "\u{1c}ALIAS");
+        put_int(&mut data, 2);
+        for field in ["title", "id", "Alias", "other", "alias:2", ""] {
+            put_text(&mut data, field);
+        }
+        assert_eq!(run(36, &data), Some(indices([0, 1])));
+        data[..4].copy_from_slice(&i32::MAX.to_be_bytes());
+        assert_eq!(run(36, &data), Some(indices([])));
+    }
+
     #[test]
     fn paging_filters_before_skipping_and_rejects_partial_frames() {
         let mut data = Vec::new();

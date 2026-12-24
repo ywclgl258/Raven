@@ -62,22 +62,26 @@ internal object Asmr100TrackParser {
     )
 
     private fun selectTracks(tracks: List<RawAudioTrack>): TrackSelection {
-        // Repeating a long folder path for every track can push even a small tree past 2 MiB.
-        RustParsers.request(31, {
+        // Only equality of folder groups matters. Avoid repeating long paths in every row.
+        val folders = HashMap<String, String>()
+        val writeTracks: RustParsers.Packet.() -> Unit = {
             int(tracks.size)
             for (track in tracks) {
-                text(track.folderGroup)
+                text(folders.getOrPut(track.folderGroup) { folders.size.toString() })
                 text(track.stem)
                 text(track.extension)
                 text(track.siteDownloadExtension.orEmpty())
             }
-        }) {
+        }
+        RustParsers.request(31, writeTracks) {
             val streams = indices(tracks.size).map(tracks::get)
             val downloads = indices(tracks.size).map(tracks::get)
             val unique = BooleanArray(tracks.size)
             indices(tracks.size).forEach { unique[it] = true }
             TrackSelection(streams, downloads) { unique[it.order] }
         }?.let { return it }
+        // Selection and subtitle uniqueness depend on all groups, so the batch cannot be split.
+        check(RustParsers.available && RustParsers.encodePacket(writeTracks) == null) { "Rust op 31 unavailable" }
         val grouped = tracks.groupBy { it.folderGroup to it.stem }
         val streamBest = selectBestByPriority(grouped, streamExtensionPriority)
         val downloadTracks = grouped.values.flatMap { group ->

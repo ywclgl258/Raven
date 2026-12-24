@@ -2,6 +2,19 @@ package com.raven.app.core.media.novel
 
 import com.raven.app.core.common.RustParsers
 
+private const val MAX_NATIVE_TEXT_BYTES = 2 shl 20
+
+internal fun String.exceedsNovelTextPacket(): Boolean =
+    length > MAX_NATIVE_TEXT_BYTES ||
+        (length > MAX_NATIVE_TEXT_BYTES / 3 && encodeToByteArray().size > MAX_NATIVE_TEXT_BYTES)
+
+internal fun String.takeNovelText(limit: Int): String =
+    if (limit in 1 until length && this[limit - 1].isHighSurrogate() && this[limit].isLowSurrogate()) {
+        take(limit - 1)
+    } else {
+        take(limit)
+    }
+
 /**
  * Splits decoded TXT into chapters. Recognizes common Chinese headings (`第X章/卷/回/节/集`,
  * `Chapter N`, `序章/楔子/番外/后记`). When nothing matches — or matches are too sparse — it falls
@@ -16,19 +29,22 @@ object TxtNovelParser {
     )
     private val BLANK_LINE = Regex("\\n\\s*\\n")
 
+    // Raw files can reach 64 MiB. JNI accepts 16 MiB and the platform supplies GB18030.
     internal fun parseBytes(bytes: ByteArray, fallbackTitle: String): NovelImportBook =
-        RustParsers.binary(340, bytes) { readBook(fallbackTitle) }
+        RustParsers.binary(340, bytes) { readBook(fallbackTitle) }?.getOrThrow()
             ?: parse(NovelTextDecoding.decode(bytes), fallbackTitle)
 
-    private fun RustParsers.Frame.readBook(fallbackTitle: String): NovelImportBook {
+    private fun RustParsers.Frame.readBook(fallbackTitle: String): Result<NovelImportBook> {
+        // Report domain errors outside Frame.decode, which catches validation exceptions.
+        if (!hasRemaining()) return Result.failure(IllegalArgumentException("TXT 文件为空"))
         val title = text().ifEmpty { fallbackTitle }
-        val chapters = buildList {
+        val chapters = buildList<NovelImportChapter> {
             while (hasRemaining()) {
                 require(size < NovelImportLimits.MAX_CHAPTERS)
                 val heading = text()
                 val count = int()
                 require(heading.length <= 80 && count > 0)
-                val paragraphs = buildList {
+                val paragraphs = buildList<String> {
                     repeat(count) {
                         val line = text()
                         require(line.length in 1..NovelImportLimits.MAX_PARAGRAPH_CHARS)
@@ -38,11 +54,16 @@ object TxtNovelParser {
                 add(NovelImportChapter(id = "txt-$size", title = heading, paragraphs = paragraphs))
             }
         }
-        return NovelImportBook(title = title, chapters = chapters)
+        return Result.success(NovelImportBook(title = title, chapters = chapters))
     }
 
     fun parse(raw: String, fallbackTitle: String = "本地小说"): NovelImportBook {
-        RustParsers.parseText(342, raw) { readBook(fallbackTitle) }?.let { return it }
+        require(raw.isNotEmpty()) { "TXT 文件为空" }
+        // Decoded text can exceed the 2 MiB text packet even when the source file fits.
+        if (!raw.exceedsNovelTextPacket()) {
+            val result = RustParsers.parseText(342, raw) { readBook(fallbackTitle) }
+            return checkNotNull(result) { "Rust op 342 unavailable" }.getOrThrow()
+        }
         val normalized = raw.replace("\r\n", "\n").replace('\r', '\n').trim()
         require(normalized.isNotEmpty()) { "TXT 文件为空" }
         val title = normalized.lineSequence().firstOrNull { it.isNotBlank() }
@@ -69,7 +90,7 @@ object TxtNovelParser {
         headings.forEachIndexed { index, start ->
             if (chapters.size >= NovelImportLimits.MAX_CHAPTERS) return@forEachIndexed
             val end = headings.getOrNull(index + 1) ?: lines.size
-            val heading = lines[start].trim().take(80)
+            val heading = lines[start].trim().takeNovelText(80)
             val body = lines.subList(start + 1, end).joinToString("\n")
             val paragraphs = toParagraphs(body)
             if (paragraphs.isNotEmpty()) {
@@ -89,13 +110,14 @@ object TxtNovelParser {
                 // Prefer a paragraph break so chunks do not cut mid-sentence.
                 val breakAt = text.lastIndexOf('\n', end).takeIf { it > start + chunkSize / 2 }
                 if (breakAt != null) end = breakAt
+                else if (text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()) end--
             }
             val body = text.substring(start, end)
             val paragraphs = toParagraphs(body)
             if (paragraphs.isNotEmpty()) {
                 chapters += NovelImportChapter(
                     id = "txt-${chapters.size}",
-                    title = paragraphs.first().take(40),
+                    title = paragraphs.first().takeNovelText(40),
                     paragraphs = paragraphs,
                 )
             }
@@ -110,5 +132,5 @@ object TxtNovelParser {
             .flatMap { block -> block.split('\n') }
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-            .map { it.take(NovelImportLimits.MAX_PARAGRAPH_CHARS) }
+            .map { it.takeNovelText(NovelImportLimits.MAX_PARAGRAPH_CHARS) }
 }

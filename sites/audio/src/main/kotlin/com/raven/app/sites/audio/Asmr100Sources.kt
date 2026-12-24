@@ -247,7 +247,7 @@ internal fun asmrDirectorySource(plugin: Asmr100SitePlugin): DirectorySource = o
         val pageSize = Asmr100QueryBuilder.DIRECTORY_PAGE_SIZE
         if (needle.isNotEmpty()) {
             // The complete directory, including localized aliases, can exceed the 2 MiB packet limit.
-            RustParsers.request(36, {
+            val writeDirectory: RustParsers.Packet.() -> Unit = {
                 int(page)
                 int(pageSize)
                 text(needle)
@@ -257,7 +257,12 @@ internal fun asmrDirectorySource(plugin: Asmr100SitePlugin): DirectorySource = o
                     text(it.id)
                     text(it.subtitle)
                 }
-            }) { indices(allEntries.size).map(allEntries::get) }?.let { return it }
+            }
+            RustParsers.request(36, writeDirectory) { indices(allEntries.size).map(allEntries::get) }
+                ?.let { return it }
+            check(RustParsers.available && RustParsers.encodePacket(writeDirectory) == null) {
+                "Rust op 36 unavailable"
+            }
         }
         val filtered = if (needle.isEmpty()) {
             allEntries
