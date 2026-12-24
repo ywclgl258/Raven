@@ -5,6 +5,20 @@ plugins {
 
 android {
     namespace = "com.raven.app.core.media"
+
+    sourceSets {
+        if (providers.gradleProperty("raven.rustPlugins").orNull?.toBooleanStrict() ?: true) {
+            getByName("androidTest").jniLibs.directories.add(
+                rootProject.layout.projectDirectory.dir("app/build/generated/rust/jniLibs").asFile.absolutePath,
+            )
+        }
+    }
+}
+
+if (providers.gradleProperty("raven.rustPlugins").orNull?.toBooleanStrict() ?: true) {
+    tasks.matching { it.name == "mergeDebugAndroidTestJniLibFolders" }.configureEach {
+        dependsOn(":app:buildRustPlugins")
+    }
 }
 
 dependencies {

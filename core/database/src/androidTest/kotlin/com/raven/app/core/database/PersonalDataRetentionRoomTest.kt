@@ -51,11 +51,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PersonalDataRetentionRoomTest {
+    @Before
+    fun ensureRustLoaded() {
+        RustParsers.loadOrThrow()
+    }
     @Test
     fun savedSearchMergeCommitsOnlyLiveSiteBaselinesAndNewInboxKeys() = withDatabase { room ->
         val strict = InstrumentationRegistry.getArguments().getString("ravenStrictNative").toBoolean()

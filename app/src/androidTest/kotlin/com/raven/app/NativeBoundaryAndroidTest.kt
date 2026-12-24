@@ -141,12 +141,7 @@ class NativeBoundaryAndroidTest {
                 ),
             )
             assertEquals(2_600_102L, replay.requestId)
-            val replayOutcome = replay.outcome
-            assertTrue("a replayed write must still be refused: $replayOutcome", replayOutcome is RustContract.Outcome.Ok)
-            assertTrue(
-                "a refused replay must not return a body",
-                (replayOutcome as RustContract.Outcome.Ok).body.isEmpty(),
-            )
+            assertEquals("a replayed write must still be refused", RustContract.Outcome.Empty, replay.outcome)
             val afterReplay = telemetryRow(operation)
             assertEquals("a replayed write must not apply twice", afterFirst.writeApplied, afterReplay.writeApplied)
             assertEquals("the refusal must be counted", afterFirst.writeRefused + 1L, afterReplay.writeRefused)

@@ -30,11 +30,16 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class NativeMediaCommandsAndroidTest {
+    @Before
+    fun ensureRustLoaded() {
+        RustParsers.loadOrThrow()
+    }
     @Test
     fun imageAuditRejectsTruncationEvenWhenTheAndroidDecoderFindsBounds() {
         val strict = InstrumentationRegistry.getArguments().getString("ravenStrictNative").toBoolean()

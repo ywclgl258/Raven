@@ -11,6 +11,17 @@ android {
     sourceSets {
         getByName("androidTest").assets.directories.add("$projectDir/schemas")
         getByName("test").resources.directories.add("$projectDir/schemas")
+        if (providers.gradleProperty("raven.rustPlugins").orNull?.toBooleanStrict() ?: true) {
+            getByName("androidTest").jniLibs.directories.add(
+                rootProject.layout.projectDirectory.dir("app/build/generated/rust/jniLibs").asFile.absolutePath,
+            )
+        }
+    }
+}
+
+if (providers.gradleProperty("raven.rustPlugins").orNull?.toBooleanStrict() ?: true) {
+    tasks.matching { it.name == "mergeDebugAndroidTestJniLibFolders" }.configureEach {
+        dependsOn(":app:buildRustPlugins")
     }
 }
 
