@@ -51,9 +51,9 @@ internal object JavMenuParser {
         RustParsers.parseText(135, page.html) {
             buildList<DirectoryEntry> {
                 while (hasRemaining()) {
-                    val url = VideoSiteSupport.resolveAbsolute(page.location, text())
+                    val url = VideoSiteSupport.resolveAbsolute(page.baseUrl, text())
                     val title = text()
-                    val cover = coverUrl(page.location, text(), text())
+                    val cover = coverUrl(page.baseUrl, text(), text())
                     directoryEntry(url, prefix, title, cover)?.let { add(it) }
                 }
             }.distinctBy { it.id }
@@ -96,7 +96,7 @@ internal object JavMenuParser {
     }
 
     fun nativeFields(page: VideoHtmlPage): PublicVideoDetail? =
-        VideoBrowse.JavMenu.detail(page) { nativeCard(it, page.location) }
+        VideoBrowse.JavMenu.detail(page.withResolvedBase()) { nativeCard(it, page.baseUrl) }
 
     fun legacyFields(document: Document): PublicVideoDetail {
         val player = document.selectFirst(PLAYER)
@@ -198,7 +198,7 @@ internal object JavMenuParser {
     }
 
     fun browse(page: VideoHtmlPage): VideoBrowsePage? =
-        VideoBrowse.JavMenu.parse(page.html, page.location) { nativeCard(it, page.location) }
+        VideoBrowse.JavMenu.parse(page.html, page.baseUrl) { nativeCard(it, page.baseUrl) }
 
     private fun nativeCard(card: VideoBrowseCard, location: String): MediaItem? {
         val work = card.links.firstNotNullOfOrNull { videoLink(it.href) } ?: return null

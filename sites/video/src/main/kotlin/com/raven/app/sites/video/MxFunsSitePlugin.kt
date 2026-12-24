@@ -11,18 +11,13 @@ import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
-import com.raven.app.core.sitespi.JsExtractor
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.numberedFeedPage
 import com.raven.app.core.sitespi.pageUriOrNull
 import com.raven.app.core.sitespi.publicMediaUrl
-import com.raven.app.core.sitespi.safeInt
-import com.raven.app.core.sitespi.safeString
 import java.net.URI
 import java.util.Locale
-import org.jsoup.nodes.Document
-import org.jsoup.nodes.Element
 
 class MxFunsSitePlugin(http: HttpClientAdapter) : SitePlugin by MxFuns(http) {
     companion object {
@@ -141,69 +136,32 @@ private class MxFuns(http: HttpClientAdapter) : AnimeSite(
             descriptor, url, cache,
             recognizesPage = MxFunsSitePlugin::recognizesPage,
             acceptsUrl = { actual -> acceptsUrl(url, actual) },
-        )
-
-    private fun checkedDocument(page: VideoHtmlPage): Document {
-        val document = page.document
-        if ("系统安全验证" in document.title()) throw SiteException.Forbidden(true, "MX动漫需要访问验证", id)
-        return document
-    }
+        ).also { page ->
+            if (page.html.contains("<title", ignoreCase = true) && page.snippet(15) { flag() } == true) {
+                throw SiteException.Forbidden(true, "MX动漫需要访问验证", id)
+            }
+        }
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val url = requireFeedUrl(request)
         val response = page(url)
         val cached = response.fromCache
         val query = request.query?.trim().orEmpty()
-        if ("系统安全验证" !in response.html) {
-            val parser = if (query.isEmpty()) VideoBrowse.MxFuns else VideoBrowse.MxFunsSearch
-            val native = parser.parse(response.html, response.location) { card ->
-                val uri = descriptor.pageUriOrNull(card.links.first().href) ?: return@parse null
-                val link = videoLink(uri)?.takeIf { it.source.isEmpty() } ?: return@parse null
-                val title = card.title.ifBlank { card.fallback }.ifBlank { return@parse null }
-                val raw = card.images.firstOrNull { it.isNotBlank() }.orEmpty()
-                val poster = descriptor.publicMediaUrl(base, raw.replace("//upload/", "/upload/")).orEmpty()
-                MediaItem(
-                    id, link.series, videoUrl(link), MediaKind.VIDEO, title, poster,
-                    dateLabel = card.dates.firstOrNull(),
-                )
-            }
-            if (native != null) {
-                val pages = lastPage(native.links, request)
-                return numberedFeedPage(native.items, request.page, pages, request.query ?: section(request.section)?.title, cached)
-            }
+        val parser = if (query.isEmpty()) VideoBrowse.MxFuns else VideoBrowse.MxFunsSearch
+        val native = parser.parse(response.html, response.baseUrl) { card ->
+            val uri = descriptor.pageUriOrNull(card.links.first().href) ?: return@parse null
+            val link = videoLink(uri)?.takeIf { it.source.isEmpty() } ?: return@parse null
+            val title = card.title.ifBlank { card.fallback }.ifBlank { return@parse null }
+            val raw = card.images.firstOrNull { it.isNotBlank() }.orEmpty()
+            val poster = descriptor.publicMediaUrl(base, raw.replace("//upload/", "/upload/")).orEmpty()
+            MediaItem(
+                id, link.series, videoUrl(link), MediaKind.VIDEO, title, poster,
+                dateLabel = card.dates.firstOrNull(),
+            )
         }
-        val doc = checkedDocument(response)
-        val explicitEmpty = query.isNotEmpty() && run {
-            val docText = doc.text()
-            MxFunsSitePlugin.emptyMarkers.any { docText.contains(it, ignoreCase = true) }
-        }
-        val items = if (explicitEmpty) {
-            emptyList()
-        } else {
-            val scope = doc.selectFirst(".stui-vodlist, .myui-vodlist, .vodlist, main, #content") ?: doc
-            scope.select("a[href][data-original], a[href]:has(img)").mapNotNull(::card).distinctBy { it.id }
-        }
-        if (items.isEmpty() && (query.isEmpty() || !explicitEmpty)) {
-            throw SiteException.ParseError("未找到 MX 动漫列表", id)
-        }
-        val pages = lastPage(doc.select("a[href]").eachAttr("abs:href"), request)
-        return numberedFeedPage(items, request.page, pages, request.query ?: section(request.section)?.title, cached)
-    }
-
-    private fun cover(node: Element): String {
-        val raw = node.attr("data-original").ifBlank { node.attr("src") }
-        return descriptor.publicMediaUrl(base, raw.replace("//upload/", "/upload/")).orEmpty()
-    }
-
-    private fun card(node: Element): MediaItem? {
-        val link = descriptor.pageUriOrNull(node.absUrl("href"))?.let(::videoLink) ?: return null
-        if (link.source.isNotEmpty()) return null
-        val image = node.selectFirst("img") ?: node
-        val title = node.attr("title").ifBlank { image.attr("alt") }.ifBlank { return null }
-        return MediaItem(
-            id, link.series, videoUrl(link), MediaKind.VIDEO, title, cover(image),
-            dateLabel = node.select("span b").last()?.text(),
-        )
+        if (native == null) throw SiteException.ParseError("未找到 MX 动漫列表", id)
+        val pages = lastPage(native.links, request)
+        return numberedFeedPage(native.items, request.page, pages, request.query ?: section(request.section)?.title, cached)
     }
 
     override suspend fun series(key: String): AnimeSeries {
@@ -213,7 +171,7 @@ private class MxFuns(http: HttpClientAdapter) : AnimeSite(
             val title = text()
             val poster = descriptor.publicMediaUrl(base, text()).orEmpty()
             val description = text()
-            val names = buildMap { repeat(count(8)) { put(text(), text()) } }
+            val names = buildMap<String, String> { repeat(count(8)) { put(text(), text()) } }
             val anchors = List(count(8)) { text() to text() }
             val rawBase = if (hasRemaining()) text() else ""
             val linkBase = if (rawBase.isBlank()) page.location else VideoSiteSupport.resolveAbsolute(page.location, rawBase)
@@ -225,7 +183,6 @@ private class MxFuns(http: HttpClientAdapter) : AnimeSite(
             AnimeSeries(item, description, episodeList(key, names, links), preferredLine = "优质")
         }
         if (series == null) {
-            if ("系统安全验证" in page.html) checkedDocument(page)
             throw SiteException.ParseError("未找到番剧标题", id)
         }
         return series
@@ -251,25 +208,7 @@ private class MxFuns(http: HttpClientAdapter) : AnimeSite(
 
     override suspend fun stream(link: AnimeLink): VideoStream? {
         val response = page(videoUrl(link), cache = false)
-        if ("系统安全验证" !in response.html) {
-            MxFunsSitePlugin.nativePlayerUrl(response.html, link)?.let { url ->
-                return if (url.isEmpty()) null else media(url)
-            }
-        }
-        val doc = checkedDocument(response)
-        val json = doc.select("script:not([src])").firstNotNullOfOrNull {
-            JsExtractor.extractBraceObject(it.data(), "player_aaaa=")
-        } ?: return null
-        val player = parseJson(json)
-        if (player.safeString("id") != link.series || player.safeString("sid") != link.source ||
-            player.safeInt("nid") != link.episode
-        ) return null
-        val raw = player.safeString("url")
-        val url = when (player.safeInt("encrypt")) {
-            0 -> raw
-            1 -> HtmlUrlCleaner.decodeUrlComponent(raw)
-            else -> return null
-        }
-        return media(url)
+        val url = MxFunsSitePlugin.nativePlayerUrl(response.html, link)
+        return if (url.isNullOrEmpty()) null else media(url)
     }
 }

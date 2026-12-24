@@ -523,11 +523,7 @@ pub(super) fn missav_detail(html: &str) -> Option<Vec<u8>> {
     let doc = dom::document(html)?;
     let root = doc.root_element();
     let mut out = Vec::new();
-    let schema = super::metadata::first_valid_video(schema_scripts(root));
-    put_int(&mut out, i32::from(schema.is_some()));
-    if let Some(schema) = schema {
-        out.extend(schema);
-    }
+    emit_optional_schema(root, &mut out);
     put_text(&mut out, &first(root, css!("h1")));
     let mut poster = attr(root.select(css!("video.player")).next(), "data-poster");
     if poster.trim().is_empty() {
@@ -842,6 +838,44 @@ fn rou_cards(script: &str, out: &mut Vec<u8>) -> Option<bool> {
     })
 }
 
+pub(super) fn menu_preview(root: ElementRef<'_>, out: &mut Vec<u8>) {
+    put_text(out, &first(root, css!("h1")));
+    for selector in [
+        css!(r#"meta[property="og:image" i]"#),
+        css!(r#"meta[name="twitter:image" i]"#),
+    ] {
+        put_text(out, &attr(root.select(selector).next(), "content"));
+    }
+}
+
+fn menu_empty(root: ElementRef<'_>) -> bool {
+    root.select(css!(".page-content p,.page-content .alert,.page-content .no-results,.page-content h1,.page-content h2,.page-content h3"))
+        .any(|node| pattern!(r"(?i)沒有找到|没有找到|找不到|暫無|暂无|无结果|無結果|no results|nothing found|not found").is_match(&text(node)))
+}
+
+pub(super) fn empty_page(root: ElementRef<'_>, menu: bool, out: &mut Vec<u8>) -> Option<()> {
+    let empty = if menu {
+        menu_empty(root)
+    } else {
+        pattern!(r"(?i)沒有找到|没有找到|找不到|暫無|暂无|no results|nothing found|nothing matched|no videos|there is no data in this list")
+            .is_match(&text(root))
+    };
+    put_int(out, empty.into());
+    if empty {
+        let nav = if menu {
+            css!("ul.pagination a.page-link[href]")
+        } else {
+            css!("a[href]")
+        };
+        emit_strings(out, root.select(nav).filter_map(|a| a.attr("href")))?;
+    }
+    Some(())
+}
+
+pub(super) fn mx_verification(root: ElementRef<'_>) -> bool {
+    first(root, css!("title")).contains("系统安全验证")
+}
+
 pub(super) fn browse(kind: i32, html: &str) -> Option<Vec<u8>> {
     // MX category cards can have a placeholder such as "暂无". Only a
     // search may treat these words as an explicit empty-results notice.
@@ -849,24 +883,17 @@ pub(super) fn browse(kind: i32, html: &str) -> Option<Vec<u8>> {
     let kind = if mx_search { 172 } else { kind };
     let doc = dom::document(html)?;
     let root = doc.root_element();
-    // A custom resolution base would change how the host interprets relative links.
-    if root.select(css!("base[href]")).next().is_some() {
+    // Providers 172–175 resolve raw links against the first base from op 429.
+    if kind < 172 && root.select(css!("base[href]")).next().is_some() {
         return None;
     }
-    if kind == 172 && first(root, css!("title")).contains("系统安全验证") {
+    if kind == 172 && mx_verification(root) {
         return None;
     }
     // A search may show a recommendation shelf beneath its "no results" notice.
-    // Keep Jsoup's per-provider empty-state check authoritative on those pages.
     let empty_search = mx_search
         && pattern!(r"(?i)沒有找到|没有找到|找不到|暫無|暂无|无结果|無結果|no results|nothing found|not found")
             .is_match(&text(root));
-    if matches!(kind, 173 | 174)
-        && pattern!(r"(?i)沒有找到|没有找到|找不到|暫無|暂无|无结果|無結果|no results|nothing found|not found|nothing matched|no videos|there is no data in this list")
-            .is_match(&text(root))
-    {
-        return None;
-    }
     let router = (kind == 171).then(|| rou_router(root)).flatten();
     let mut out = Vec::new();
     let pages = match kind {
@@ -909,7 +936,8 @@ pub(super) fn browse(kind: i32, html: &str) -> Option<Vec<u8>> {
             return Some(out);
         }
     }
-    (out.len() > header || empty_listing(kind, root, html)).then_some(out)
+    (out.len() > header || (kind == 175 && menu_empty(root)) || empty_listing(kind, root, html))
+        .then_some(out)
 }
 
 fn browse_cards(
@@ -970,7 +998,7 @@ pub(super) fn mx_series(html: &str) -> Option<Vec<u8>> {
     let doc = dom::document(html)?;
     let root = doc.root_element();
     let title = first(root, css!("h1"));
-    if title.is_empty() || first(root, css!("title")).contains("系统安全验证") {
+    if title.is_empty() || mx_verification(root) {
         return None;
     }
     let image = root.select(css!("img[data-original]")).next();
@@ -1027,6 +1055,14 @@ fn schema_scripts(root: ElementRef<'_>) -> impl Iterator<Item = String> + '_ {
         .map(|script| script.text().collect())
 }
 
+fn emit_optional_schema(root: ElementRef<'_>, out: &mut Vec<u8>) {
+    let schema = super::metadata::first_valid_video(schema_scripts(root));
+    put_int(out, i32::from(schema.is_some()));
+    if let Some(schema) = schema {
+        out.extend(schema);
+    }
+}
+
 fn emit_schema(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
     for data in schema_scripts(root) {
         if data.trim().is_empty() {
@@ -1048,7 +1084,7 @@ fn emit_schema(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
 pub(super) fn detail(kind: i32, html: &str) -> Option<Vec<u8>> {
     let doc = dom::document(html)?;
     let root = doc.root_element();
-    if root.select(css!("base[href]")).next().is_some() {
+    if !matches!(kind, 182..=184 | 199) && root.select(css!("base[href]")).next().is_some() {
         return None;
     }
     let mut out = Vec::new();
@@ -1068,7 +1104,11 @@ pub(super) fn detail(kind: i32, html: &str) -> Option<Vec<u8>> {
         }
         _ => kind,
     };
-    emit_schema(root, &mut out)?;
+    if matches!(kind, 182..=184) {
+        emit_optional_schema(root, &mut out);
+    } else {
+        emit_schema(root, &mut out)?;
+    }
     let property = |sel: &Selector| attr(root.select(sel).next(), "content");
     let cover = property(css!(r#"meta[property="og:image" i]"#));
     let description = property(css!(r#"meta[property="og:description" i]"#));
@@ -1395,7 +1435,10 @@ mod tests {
             assert_eq!(r.strings().unwrap().len(), 3);
             assert!(r.strings().unwrap().is_empty());
             assert_eq!(r.text(), Some("Related"));
-            assert!(detail(kind, "<base href='/other'>").is_none());
+            assert_eq!(
+                detail(kind, &format!("<base href='/other'>{html}")).unwrap(),
+                bytes
+            );
         }
     }
 
@@ -1524,6 +1567,36 @@ mod tests {
     }
 
     #[test]
+    fn javmenu_empty_requires_scoped_notice_and_keeps_only_pagination() {
+        let html = "<base href='/zh/'><main class='page-content'><p>No results</p></main>
+            <a href='/noise'>Other</a><ul class='pagination'><li><a class='page-link' href='?page=3'>3</a></li></ul>";
+        let bytes = browse(175, html).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(-1));
+        assert_eq!(r.strings(), Some(vec!["?page=3"]));
+        r.finish().unwrap();
+        assert!(browse(175, "<p>No results</p>").is_none());
+        assert!(browse(175, "<main class='page-content'><p>Changed</p></main>").is_none());
+    }
+
+    #[test]
+    fn javmenu_base_preserves_relative_fields_and_skips_bad_optional_schema() {
+        let html = "<base href='/zh/'><script type='application/ld+json'>{bad}</script>
+            <meta property='og:image' content='cover.jpg'><h1>Clip</h1>
+            <main class='page-content'><div class='card'><a href='actor/A'><h4>Name</h4></a></div></main>";
+        let bytes = detail(184, html).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(0));
+        assert_eq!(r.text(), Some("Clip"));
+        assert_eq!((r.text(), r.text()), (Some(""), Some("")));
+        assert_eq!(r.strings(), Some(vec!["cover.jpg", ""]));
+        assert!(detail(199, html).is_some());
+        let directory = public_page::parse(135, html).unwrap();
+        let mut r = Reader(&directory);
+        assert_eq!((r.text(), r.text()), (Some("actor/A"), Some("Name")));
+    }
+
+    #[test]
     fn archive_animation_and_directory_page_frames() {
         let samples = [
             (
@@ -1560,7 +1633,12 @@ mod tests {
             assert_eq!(frame.text(), Some(""));
             assert_eq!(frame.int(), Some(if op == 172 { 0 } else { 42 }));
             assert_eq!(frame.long(), Some(if op == 171 { 1200 } else { -1 }));
-            assert!(browse(op, &format!("<base href='/changed/'>{html}")).is_none());
+            let based = browse(op, &format!("<base href='/changed/'>{html}"));
+            if op < 172 {
+                assert!(based.is_none());
+            } else {
+                assert_eq!(based.as_ref(), Some(&bytes));
+            }
             if op == 172 {
                 let category = format!("<p>暂无简介</p>{html}");
                 assert_eq!(browse(172, &category).unwrap(), bytes);
@@ -1572,7 +1650,11 @@ mod tests {
                 assert!(browse(136, "<p>Broken listing</p>").is_none());
                 assert!(browse(136, "<title>系统安全验证</title>").is_none());
             } else if (173..=174).contains(&op) {
-                assert!(browse(op, &format!("<p>No results</p>{html}")).is_none());
+                // Category pages retain cards. Only searches consult the empty notice.
+                assert_eq!(
+                    browse(op, &format!("<p>No results</p>{html}")).unwrap(),
+                    bytes
+                );
             }
         }
     }

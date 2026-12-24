@@ -59,7 +59,7 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
             throw SiteException.ParseError("JavMenu 目录跳转到了其他页面", id)
         }
         val entries = JavMenuParser.nativeDirectory(source, folder.targetPrefix)
-            ?: JavMenuParser.directory(source.document, folder.targetPrefix)
+        if (entries == null) throw SiteException.ParseError("未识别 JavMenu 目录条目", id)
         if (entries.isEmpty()) {
             if (page > 1) return emptyList()
             throw SiteException.ParseError("未识别 JavMenu 目录条目", id)
@@ -94,12 +94,13 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
         val title = request.query?.trim()?.takeIf(String::isNotEmpty)
             ?: feeds[request.section ?: DEFAULT_SECTION]?.title
         val native = JavMenuParser.browse(page)
-        val items = (native?.items ?: JavMenuParser.feed(page.document)).map { item ->
+            ?: page.emptyListing(menu = true)
+            ?: throw SiteException.ParseError("JavMenu 未返回可识别的视频列表", id)
+        val items = native.items.map { item ->
             if (title == null || !request.query.isNullOrBlank()) item
             else item.copy(extra = item.extra + ("sectionTitle" to title))
         }
-        val last = if (native != null) JavMenuParser.lastPage(page.location, native.links)
-            else JavMenuParser.lastPage(page.document)
+        val last = JavMenuParser.lastPage(page.location, native.links)
         return numberedFeedPage(items, request.page, last, title, fromCache)
     }
 
@@ -112,9 +113,9 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
         val link = JavMenuParser.videoLink(url)
             ?: throw SiteException.ParseError("无法识别 JavMenu 作品地址", id)
         val page = fetchHtmlPage(link.canonicalUrl, allowCache = false)
-        val native = JavMenuParser.nativeFields(page)
-        val fields = native ?: JavMenuParser.legacyFields(page.document)
-        val baseUrl = if (native != null) page.location else page.document.baseUri()
+        val fields = JavMenuParser.nativeFields(page)
+            ?: throw SiteException.ParseError("JavMenu 详情缺少可验证的作品信息", id)
+        val baseUrl = page.baseUrl
         val detail = JavMenuParser.detail(page.location, link, fields, baseUrl)
         val tags = requireNotNull(fields.menu).codes.mapNotNull { (raw, label) ->
             val href = VideoSiteSupport.resolveAbsolute(baseUrl, raw)
@@ -190,11 +191,11 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
         link: ResolvedLink.Video,
         request: FeedRequest,
     ): FeedPage {
-        val fields = JavMenuParser.nativeFields(page)
-        val title = fields?.title ?: HtmlUrlCleaner.cleanText(page.document.selectFirst("h1")?.text().orEmpty())
-        val baseUrl = if (fields != null) page.location else page.document.baseUri()
-        val covers = fields?.covers ?: JavMenuParser.covers(page.document)
-        val cover = JavMenuParser.coverUrl(baseUrl, *covers.toTypedArray())
+        val preview = page.snippet(16) {
+            text() to JavMenuParser.coverUrl(page.baseUrl, text(), text())
+        }
+        if (preview == null) throw SiteException.ParseError("JavMenu 详情缺少可验证的作品信息", id)
+        val (title, cover) = preview
         val item = MediaItem(
             siteId = id, id = link.id, url = link.canonicalUrl, kind = MediaKind.VIDEO,
             title = title.ifBlank { link.id }, coverUrl = cover,

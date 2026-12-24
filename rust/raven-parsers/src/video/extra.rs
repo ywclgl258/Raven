@@ -168,6 +168,18 @@ pub(super) fn snippet(mut reader: Reader<'_>) -> Option<Vec<u8>> {
     let root = doc.root_element();
     let mut out = Vec::new();
     match mode {
+        10 => put_text(
+            &mut out,
+            root.select(css!("base[href]"))
+                .next()
+                .and_then(|node| node.attr("href"))
+                .unwrap_or_default(),
+        ),
+        11 | 12 => super::listings::empty_page(root, mode == 11, &mut out)?,
+        13 => public_page::archive_sources(root, &mut out)?,
+        14 => public_page::guru_picker(root, &mut out)?,
+        15 => put_int(&mut out, super::listings::mx_verification(root).into()),
+        16 => super::listings::menu_preview(root, &mut out),
         // Op 137 reads raw links against rou.video and requires well-formed optional
         // scripts. Return only a changed document so the shared detail decoder can
         // still consume its usual frame, including TanStack and related cards.
@@ -607,6 +619,83 @@ mod tests {
             (r.text(), r.text(), r.int(), r.int()),
             (Some(""), Some(""), Some(0), Some(0))
         );
+        r.finish().unwrap();
+    }
+
+    #[test]
+    fn base_and_verification_follow_the_first_element() {
+        assert_eq!(field(10, "<base href='/one/'><base href='/two/'>"), "/one/");
+        assert_eq!(
+            frame(15, "<title>系统安全验&#35777;</title>"),
+            1_i32.to_be_bytes()
+        );
+        assert_eq!(
+            frame(15, "<title>MX</title><p>系统安全验证</p>"),
+            0_i32.to_be_bytes()
+        );
+    }
+
+    #[test]
+    fn search_redirect_preview_is_independent_of_player_validity() {
+        let bytes = frame(16, "<meta name='twitter:image' content='preview.jpg'><h1>A &amp; B</h1><div id='primary-player'></div>");
+        let mut r = Reader(&bytes);
+        assert_eq!(
+            (r.text(), r.text(), r.text()),
+            (Some("A & B"), Some(""), Some("preview.jpg"))
+        );
+        r.finish().unwrap();
+    }
+
+    #[test]
+    fn search_notices_preserve_navigation_and_ignore_script_text() {
+        let html = "<aside>No videos</aside><a href='/page/2/'>Next</a>";
+        assert_eq!(frame(11, html), 0_i32.to_be_bytes());
+        assert_eq!(
+            frame(12, "<script>No results</script>"),
+            0_i32.to_be_bytes()
+        );
+        let bytes = frame(12, html);
+        let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.strings(), Some(vec!["/page/2/"]));
+        r.finish().unwrap();
+    }
+
+    #[test]
+    fn archive_keeps_typed_sources_inline_configs_and_bound_schema_pairs() {
+        let bytes = frame(
+            13,
+            r#"<video src="one.mp4"><source src="two" type="video/mp4"></video>
+            <script src="/ad">video_url:'ad'</script><script>video_url:'three'</script>
+            <script type="application/ld+json">{bad}</script>
+            <script type="application/ld+json">{"@type":"VideoObject","contentUrl":"unbound"}</script>
+            <script type="application/ld+json">{"@type":"VideoObject","url":"/42/","contentUrl":"four"}</script>"#,
+        );
+        let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.int(), Some(2));
+        for value in ["one.mp4", "", "two", "video/mp4"] {
+            assert_eq!(r.text(), Some(value));
+        }
+        assert_eq!(r.strings(), Some(vec!["video_url:'three'"]));
+        assert_eq!((r.text(), r.text()), (Some("/42/"), Some("four")));
+        r.finish().unwrap();
+    }
+
+    #[test]
+    fn mirror_declarations_require_a_visible_bound_button() {
+        let bytes = frame(
+            14,
+            r#"<a id="wp-btn-iframe" data-localize="main">Stream <b>SB</b></a>
+            <div class="ads"><a id="wp-btn-iframe" data-localize="ad">STREAM VO</a></div>
+            <a id="wp-btn-iframe" href="/file" data-localize="file">STREAM LU</a>
+            <iframe src="/ad"></iframe><script src="x">var main={"iframe_url":"ignored"};</script>
+            <script>var ad={"iframe_url":"ignored"};var main={bad};var main={"iframe_url":"YQ=="};</script>"#,
+        );
+        let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(1));
+        assert_eq!((r.text(), r.text()), (Some("main"), Some("SB")));
+        assert_eq!(r.text(), Some(r#"var main={"iframe_url":"YQ=="};"#));
         r.finish().unwrap();
     }
 

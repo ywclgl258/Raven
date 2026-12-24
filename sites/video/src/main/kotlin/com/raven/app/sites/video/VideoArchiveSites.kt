@@ -38,8 +38,8 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.last
+import org.jsoup.nodes.DataNode
 import org.jsoup.nodes.Document
-import org.jsoup.nodes.Element
 
 class JavGuruSitePlugin(http: HttpClientAdapter) : SitePlugin by VideoArchive(http, GuruRoutes)
 class XasiatSitePlugin(http: HttpClientAdapter) : SitePlugin by VideoArchive(http, XasiatRoutes)
@@ -49,7 +49,6 @@ private abstract class VideoRoutes(
     name: String,
     host: String,
     sections: List<SiteSectionSpec>,
-    val cards: String,
     mediaDomains: Set<String>,
 ) : SitePageRoutes(
     SiteDescriptor(
@@ -71,13 +70,8 @@ private abstract class VideoRoutes(
         "no results", "no videos", "nothing found", "nothing matched", "there is no data in this list",
         "沒有找到", "没有找到", "找不到", "暫無", "暂无",
     )
-    open fun resolvePlayback(http: HttpClientAdapter, doc: Document, detail: VideoDetail, sourceId: String?) = flowOf(detail)
-    open fun acceptsEmptySearch(doc: Document): Boolean {
-        val text = doc.text()
-        return emptySearchMarkers.any { text.contains(it, ignoreCase = true) }
-    }
+    open fun resolvePlayback(http: HttpClientAdapter, page: VideoHtmlPage, detail: VideoDetail, sourceId: String?) = flowOf(detail)
     open fun acceptsUrl(expected: String, actual: String): Boolean = resolve(actual) == resolve(expected)
-    open fun cardScopes(doc: Document): List<Element> = listOf(doc)
 
     protected fun isInterstitial(html: String): Boolean =
         html.contains("Just a moment", ignoreCase = true) ||
@@ -110,13 +104,24 @@ private abstract class VideoRoutes(
 
 private object GuruRoutes : VideoRoutes(
     SiteId.JAV_GURU, "JAV.GURU", "jav.guru", listOf(SiteSectionSpec("latest", "最新发布")),
-    ".grid1, article, .inside-article",
     mediaDomains = setOf("cdn.javguru.cc") + GuruMirror.entries.flatMap { it.domains },
 ) {
     private val playback = JavGuruPlayback(descriptor)
 
-    override fun resolvePlayback(http: HttpClientAdapter, doc: Document, detail: VideoDetail, sourceId: String?) =
-        playback.resolve(http, doc, detail, sourceId)
+    override fun resolvePlayback(http: HttpClientAdapter, page: VideoHtmlPage, detail: VideoDetail, sourceId: String?): Flow<VideoDetail> {
+        // JavGuruPlayback accepts nodes only. Adapt the native picker fields without parsing markup.
+        val picker = page.snippet(14) {
+            val nodes = Document(page.location)
+            repeat(count(8)) {
+                nodes.appendElement("a").attr("class", "wp-btn-iframe__shortcode")
+                    .attr("data-localize", text()).text("STREAM " + text())
+            }
+            while (hasRemaining()) nodes.appendElement("script").appendChild(DataNode(text()))
+            nodes
+        }
+        if (picker == null) throw SiteException.ParseError("未能解析 JAV.GURU 播放线路", descriptor.id)
+        return playback.resolve(http, picker, detail, sourceId)
+    }
 
     override fun feedUrl(request: FeedRequest): String? {
         if (request.section !in listOf(null, "latest") && request.query.isNullOrBlank()) return null
@@ -167,19 +172,8 @@ private object XasiatRoutes : VideoRoutes(
     SiteId.XASIAT, "Xasiat", "www.xasiat.com",
     listOf("latest-updates" to "最新更新", "most-popular" to "热门", "top-rated" to "高分")
         .map { (key, title) -> SiteSectionSpec(key, title, groupTitle = "分区") },
-    ".list-videos .item, .list-videos .video, .thumb-holder, .video-item, a[href*=/videos/]:has(img)",
     mediaDomains = setOf("pic.xascdn.li"),
 ) {
-    override fun acceptsEmptySearch(doc: Document): Boolean {
-        val text = doc.text()
-        return emptySearchMarkers.any { text.contains(it, ignoreCase = true) }
-    }
-
-    override fun cardScopes(doc: Document): List<Element> {
-        val lists = doc.select(".list-videos")
-        return if (lists.isEmpty()) listOf(doc) else lists.toList()
-    }
-
     override fun acceptsUrl(expected: String, actual: String): Boolean {
         if (super.acceptsUrl(expected, actual)) return true
         val expectedFeed = resolve(expected) as? ResolvedLink.Feed ?: return false
@@ -248,20 +242,12 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
             throw notFound
         }
         val query = request.query?.trim().orEmpty()
-        val native = parser.parse(page.html, page.location) { nativeCard(it, page.location) }
+        val empty = if (query.isNotEmpty()) page.emptyListing(menu = false) else null
+        val native = empty ?: parser.parse(page.html, page.baseUrl) { nativeCard(it, page.baseUrl) }
+        if (native == null) throw SiteException.ParseError("未找到可识别的视频列表", id)
         val section = request.section ?: descriptor.sections.first().id
         val title = request.query ?: descriptor.sections.firstOrNull { it.id == section }?.title
-        if (native != null) {
-            return numberedFeedPage(native.items, request.page, linkResolver.lastPage(native.links, request), title, page.fromCache)
-        }
-        val doc = page.document
-        val explicitEmpty = query.isNotEmpty() && linkResolver.acceptsEmptySearch(doc)
-        val items = if (explicitEmpty) emptyList() else cards(doc).toList()
-        if (items.isEmpty() && !explicitEmpty) {
-            throw SiteException.ParseError("未找到可识别的视频列表", id)
-        }
-        val links = doc.select("a[href]").eachAttr("abs:href")
-        return numberedFeedPage(items, request.page, linkResolver.lastPage(links, request), title, page.fromCache)
+        return numberedFeedPage(native.items, request.page, linkResolver.lastPage(native.links, request), title, page.fromCache)
     }
 
     override suspend fun search(request: FeedRequest): FeedPage =
@@ -282,31 +268,6 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
         )
     }
 
-    private fun cards(doc: Document, excludeId: String? = null) =
-        linkResolver.cardScopes(doc).asSequence()
-            .flatMap { it.select(linkResolver.cards).asSequence() }
-            .filterNot { excludeId != null && it.selectFirst("h1") != null }
-            .mapNotNull(::card)
-            .filterNot { it.id == excludeId }
-            .distinctBy { it.id }
-
-    private fun card(element: Element): MediaItem? {
-        val (link, work) = element.select("a[href]").firstNotNullOfOrNull { link ->
-            linkResolver.video(link.absUrl("href"))?.let { link to it }
-        } ?: return null
-        val img = element.selectFirst("img")
-        val heading = element.selectFirst("h2, h3, .title")?.text().orEmpty().ifBlank { link.attr("title") }
-        val title = VideoCardFields.title(heading, img?.attr("alt")).ifBlank { link.text() }
-        if (title.isBlank()) return null
-        val cover = listOf("data-original", "data-webp", "data-src", "data-thumb", "src")
-            .firstNotNullOfOrNull { descriptor.publicMediaUrl(element.baseUri(), img?.attr(it)) }
-        return MediaItem(
-            id, work.id, work.canonicalUrl, MediaKind.VIDEO, title, cover.orEmpty(),
-            durationSeconds = element.listingDuration(),
-            extra = element.videoLabels(),
-        )
-    }
-
     override suspend fun loadVideoDetail(url: String): VideoDetail = playbackDetails(url).last()
 
     override fun playbackDetails(url: String): Flow<VideoDetail> = discover(url, null)
@@ -323,50 +284,54 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
             recognizesPage = linkResolver::recognizesPage,
             acceptsUrl = { linkResolver.video(it)?.id == work.id },
         )
-        val doc = page.document
-        val native = parser.detail(page) { nativeCard(it, page.location) }
-        val meta = if (native != null) native.schema else VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)
-        val title = VideoCardFields.title(native?.title ?: doc.selectFirst("h1")?.text(), meta?.title)
+        val native = parser.detail(page.withResolvedBase()) { nativeCard(it, page.baseUrl) }
+        if (native == null || native.covers.size != 3) throw SiteException.ParseError("未找到视频标题", id)
+        val meta = native.schema
+        val title = VideoCardFields.title(native.title, meta?.title)
         if (title.isBlank()) throw SiteException.ParseError("未找到视频标题", id)
-        val covers = native?.covers?.takeIf { it.size == 3 }?.let { listOf(it[0], meta?.thumbnailUrl, it[1], it[2]) } ?: listOf(
-            doc.selectFirst("meta[property=og:image]")?.attr("content"), meta?.thumbnailUrl,
-            doc.selectFirst("video[poster]")?.attr("poster"), doc.selectFirst(".large-screenimg img, .entry-content img")?.attr("src"),
-        )
-        val cover = covers.firstNotNullOfOrNull { descriptor.publicMediaUrl(doc.location(), it) }
+        val (image, poster, still) = native.covers
+        val cover = listOf(image, meta?.thumbnailUrl, poster, still)
+            .firstNotNullOfOrNull { descriptor.publicMediaUrl(page.location, it) }
         val item = MediaItem(
             id, work.id, work.canonicalUrl, MediaKind.VIDEO, title, cover.orEmpty(),
             durationSeconds = meta?.durationSeconds, views = meta?.views, dateLabel = meta?.uploadDate,
         )
-        val streams = streams(doc, work.id)
+        val streams = streams(page, work.id)
         val players = if (streams.isEmpty()) listOf(ExternalPlayerLink("打开原网页", work.canonicalUrl)) else emptyList()
         val detail = VideoDetail(
             item, meta?.description.orEmpty(), streams, externalPlayers = players,
-            related = (native?.related?.asSequence()?.filter { it.id != work.id } ?: cards(doc, work.id)).take(24).toList(),
+            related = native.related.asSequence().filter { it.id != work.id }.take(24).toList(),
         )
-        emitAll(linkResolver.resolvePlayback(http, doc, detail, sourceId))
+        emitAll(linkResolver.resolvePlayback(http, page, detail, sourceId))
     }
 
-    private fun streams(doc: Document, workId: String): List<VideoStream> {
-        val sources = doc.select("video").asSequence().flatMap { it.declaredVideoSources() }
-        val config = doc.select("script:not([src])").asSequence().flatMap { script ->
-            val data = script.data()
-            if (data.isEmpty()) return@flatMap emptySequence()
-            checkNotNull(RustParsers.parseText(128, data) {
-                buildList<NativeVideoSource> {
-                    while (hasRemaining()) {
-                        val url = JsExtractor.unescapeJsString(text())
-                        val quality = JsExtractor.unescapeJsString(text())
-                        add(NativeVideoSource(url, quality = quality))
-                    }
+    private fun streams(page: VideoHtmlPage, workId: String): List<VideoStream> {
+        val sources = page.snippet(13) {
+            buildList<NativeVideoSource> {
+                repeat(count(4)) { addAll(videoSources()) }
+                repeat(count(4)) { addAll(configSources(text())) }
+                while (hasRemaining()) {
+                    val work = VideoSiteSupport.resolveAbsolute(page.location, text())
+                    val content = text()
+                    if (linkResolver.video(work)?.id == workId) add(NativeVideoSource(content))
                 }
-            }) { "Rust op 128 unavailable" }.asSequence()
+            }
         }
-        val structured = VideoJsonLdSupport.workBoundContentUrls(doc) { raw ->
-            raw.isNotBlank() && linkResolver.video(VideoSiteSupport.resolveAbsolute(doc.location(), raw))?.id == workId
-        }.map { NativeVideoSource(it) }
-        return (sources + config + structured).mapNotNull { source ->
-            val url = descriptor.publicMediaUrl(doc.location(), source.url) ?: return@mapNotNull null
+        if (sources == null) throw SiteException.ParseError("未能解析视频来源", id)
+        return sources.mapNotNull { source ->
+            val url = descriptor.publicMediaUrl(page.location, source.url) ?: return@mapNotNull null
             nativeVideoStream(url, source.declaredType, source.quality)
-        }.distinctBy { it.url }.sortedByDescending { VideoSiteSupport.parseStreamHeight(it.label) }.toList()
+        }.distinctBy { it.url }.sortedByDescending { VideoSiteSupport.parseStreamHeight(it.label) }
     }
+
+    private fun configSources(data: String): List<NativeVideoSource> =
+        checkNotNull(RustParsers.parseText(128, data) {
+            buildList<NativeVideoSource> {
+                while (hasRemaining()) {
+                    val url = JsExtractor.unescapeJsString(text())
+                    val quality = JsExtractor.unescapeJsString(text())
+                    add(NativeVideoSource(url, quality = quality))
+                }
+            }
+        }) { "Rust op 128 unavailable" }
 }

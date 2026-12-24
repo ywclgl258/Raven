@@ -74,6 +74,115 @@ pub(super) fn menu(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
     anchors(root, css!(".code a[href]"), None, out)
 }
 
+pub(in crate::video) fn archive_sources(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
+    let videos: Vec<_> = root.select(css!("video")).collect();
+    put_int(out, videos.len() as i32);
+    for video in videos {
+        sources(video, out)?;
+    }
+    // Keep labels scoped to their own script for op 128.
+    let scripts: Vec<_> = root
+        .select(css!("script:not([src])"))
+        .map(|node| node.text().collect::<String>())
+        .filter(|script| script.contains("video_"))
+        .collect();
+    emit_strings(out, scripts.iter().map(String::as_str))?;
+    for script in schema_scripts(root) {
+        let Some(bytes) = super::super::metadata::parse(script.trim().as_bytes()) else {
+            continue;
+        };
+        if bytes.is_empty() {
+            continue;
+        }
+        let mut row = crate::wire::Reader(&bytes);
+        let work = row.text()?;
+        let content = row.text()?;
+        if !work.trim().is_empty() && !content.trim().is_empty() {
+            put_text(out, work);
+            put_text(out, content);
+        }
+        if out.len() > MAX_BYTES {
+            return None;
+        }
+    }
+    Some(())
+}
+
+pub(in crate::video) fn guru_picker(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
+    let blocked =
+        css!("[download],[disabled],[aria-disabled=true i],[hidden],[aria-hidden=true i],.ad,.ads");
+    let mut ids = HashSet::new();
+    let mut count = 0_i32;
+    put_int(out, 0);
+    for a in root.select(css!(
+        "a#wp-btn-iframe[data-localize],a.wp-btn-iframe__shortcode[data-localize]"
+    )) {
+        let id = a.attr("data-localize")?.trim();
+        let href = a
+            .attr("href")
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
+        if id.is_empty()
+            || !matches!(
+                href.as_str(),
+                "" | "#" | "javascript:;" | "javascript:void(0)" | "javascript:void(0);"
+            )
+            || std::iter::once(a)
+                .chain(a.ancestors().filter_map(ElementRef::wrap))
+                .any(|e| blocked.matches(&e))
+        {
+            continue;
+        }
+        let label = text(a);
+        let Some(code) = pattern!(r"(?i)^STREAM\s*([A-Z]{2})$").captures(&label) else {
+            continue;
+        };
+        put_text(out, id);
+        put_text(out, &code[1].to_ascii_uppercase());
+        ids.insert(id);
+        count += 1;
+        if out.len() > MAX_BYTES {
+            return None;
+        }
+    }
+    out[..4].copy_from_slice(&count.to_be_bytes());
+    if ids.is_empty() {
+        return Some(());
+    }
+    // Arbitrary iframes and unbound loader declarations cannot drive requests.
+    for script in root.select(css!("script:not([src])")) {
+        let data = script.text().collect::<String>();
+        if !data.contains("iframe_url") {
+            continue;
+        }
+        for m in pattern!(r"\bvar\s+([a-zA-Z0-9_]+)\s*=\s*\{").captures_iter(&data) {
+            if !ids.contains(&m[1]) {
+                continue;
+            }
+            let start = m.get(0)?.end() - 1;
+            let Some(raw) = dom::balanced(&data[start..], b'{', b'}') else {
+                continue;
+            };
+            let Ok(obj) = serde_json::from_str::<serde_json::Value>(raw) else {
+                continue;
+            };
+            let Some(encoded) = obj["iframe_url"]
+                .as_str()
+                .filter(|s| (1..=8192).contains(&s.len()))
+            else {
+                continue;
+            };
+            let field = serde_json::to_string(encoded).ok()?;
+            put_text(out, &format!("var {}={{\"iframe_url\":{field}}};", &m[1]));
+            if out.len() > MAX_BYTES {
+                return None;
+            }
+        }
+    }
+    Some(())
+}
+
 fn embed(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
     let mut players = root.select(css!("video#my-video"));
     let (Some(player), None) = (players.next(), players.next()) else {
@@ -129,7 +238,7 @@ pub(in crate::video) fn mx_player(mut r: crate::wire::Reader<'_>) -> Option<Vec<
     r.finish()?;
     let doc = dom::document(html)?;
     let root = doc.root_element();
-    if first(root, css!("title")).contains("系统安全验证") {
+    if mx_verification(root) {
         return None;
     }
     let mut url = String::new();
@@ -242,7 +351,7 @@ fn rou_directory(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
 pub(in crate::video) fn parse(kind: i32, html: &str) -> Option<Vec<u8>> {
     let doc = dom::document(html)?;
     let root = doc.root_element();
-    if root.select(css!("base[href]")).next().is_some() {
+    if kind != 135 && root.select(css!("base[href]")).next().is_some() {
         return None;
     }
     let mut out = Vec::new();
