@@ -2,6 +2,7 @@ package com.raven.app.sites.comic
 
 import com.raven.app.core.common.RustContract
 import com.raven.app.core.common.RustParsers
+import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import org.junit.Assert.assertEquals
@@ -90,5 +91,63 @@ class EhRawResponseToCompleteResultTest {
             parser.parseGalleryDetail(galleryHtml.replace("32 pages", "３２ pages"), galleryUrl)
         }
         assertTrue(error.message.orEmpty().contains("operation 384"))
+    }
+
+    @Test
+    fun feedListingsDecodeRawHtmlThroughNativeParserWhenArmed() = armed {
+        val duplicates = """
+            <table class="itg">
+                <tr><td><a href="/g/3001/abcdef1234/">First</a><i title="language:japanese"></i></td></tr>
+                <tr><td><a href="/g/3001/abcdef1234/">Duplicate</a><i title="language:chinese"></i></td></tr>
+            </table>
+        """.trimIndent()
+        val html = duplicates + """
+            <div class="itg">
+                <div class="gl1t"><a href="https://example.org/g/3002/abcdef1234/">Foreign</a>
+                    <i class="gt" title="language:chinese"></i></div>
+                <div class="gl1t">
+                    <a href="/g/3003/abcdef1234/"><div class="glink">第１２卷</div></a>
+                    <img data-src="/cover.jpg" src="/placeholder.jpg" width="100" style="height:200px">
+                    <div class="cn">Manga</div><div id="posted_3003">24 June</div>
+                    <a href="/uploader/Alice">Alice</a>
+                    <i title="language:translated"></i><i title="language:Chinese"></i>
+                    <i class="gt" title="Artist:Demo"></i><i class="gtl" title="artist:demo"></i>
+                    <div>1,024 pages</div>
+                </div>
+            </div>
+        """.trimIndent()
+        for ((siteId, host) in listOf(SiteId.EHENTAI to "e-hentai.org", SiteId.EXHENTAI to "exhentai.org")) {
+            val descriptor = EhSharedEngine.buildDescriptor(siteId, "Catalog", host)
+            val parser = EhHtmlParser(descriptor, siteId, siteId == SiteId.EXHENTAI, EhLinkResolver(descriptor, siteId))
+            fun feed(body: String) = parser.parseFeed(body, descriptor.baseUrl, 1, ComicLanguage.CHINESE, "Catalog")
+
+            assertTrue(feed(duplicates).items.isEmpty())
+            val item = feed(html).items.single()
+            assertEquals(siteId, item.siteId)
+            assertEquals("3003", item.id)
+            assertEquals("https://$host/g/3003/abcdef1234/", item.url)
+            assertEquals("第１２卷", item.title)
+            assertEquals("https://$host/cover.jpg", item.coverUrl)
+            assertEquals(0.5f, item.coverAspectRatio)
+            assertEquals(1024, item.pageCount)
+            assertEquals("chinese", item.language)
+            assertEquals("Manga", item.extra["category"])
+            assertEquals("24 June", item.dateLabel)
+            assertEquals("Alice", item.author?.name)
+            assertEquals(listOf("artist:Demo", "manga"), item.tags.map { it.slug })
+        }
+    }
+
+    @Test
+    fun nonAsciiPageCountInFeedRefusesKotlinFallbackWhenArmed() = armed {
+        val html = """
+            <table class="itg"><tr><td>
+                <a href="/g/3001/abcdef1234/">Title</a><div>１２ pages</div>
+            </td></tr></table>
+        """.trimIndent()
+        val error = assertThrows(IllegalStateException::class.java) {
+            parser().parseFeed(html, "https://e-hentai.org/", 1, ComicLanguage.ALL, "Catalog")
+        }
+        assertTrue(error.message.orEmpty().contains("operation 373"))
     }
 }

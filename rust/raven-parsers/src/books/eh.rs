@@ -192,38 +192,80 @@ fn dimension(value: &str, style: &str, re: &Regex) -> i32 {
 }
 
 pub(super) fn listing(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    static GID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/g/([0-9]+)/").unwrap());
     let filter = r.strings()?;
+    let html = r.text()?;
+    r.finish()?;
+    let doc = dom::document(html)?;
+    let table = Selector::parse("table.itg tr").ok()?;
+    let grid = Selector::parse(".itg .gl1t").ok()?;
+    let link = Selector::parse(r#".glname a[href*="/g/"], a[href*="/g/"]"#).ok()?;
+    let name = Selector::parse(".glink").ok()?;
+    let cover = Selector::parse(".glthumb img, .gl3t img, img").ok()?;
+    let language = Selector::parse(r#"[title^="language:"]"#).ok()?;
+    let labels = Selector::parse(".gt[title], .gtl[title]").ok()?;
+    let category_selector = Selector::parse(".cn, .cs").ok()?;
+    let posted = Selector::parse(r#"div[id^="posted_"]"#).ok()?;
+    let uploader = Selector::parse(r#"a[href*="/uploader/"]"#).ok()?;
     let mut out = Vec::new();
+    let mut nodes = HashSet::new();
     let mut ids = HashSet::new();
-    for i in 0..r.count()? {
-        let id = r.text()?;
-        let (width, height, style) = (r.text()?, r.text()?, r.text()?);
-        let caption = r.text()?;
-        let category = r.text()?;
-        let languages = r.strings()?;
-        let labels = r.strings()?;
-        if !ids.insert(id) {
+    for row in doc.select(&table).chain(doc.select(&grid)) {
+        if !nodes.insert(row.id()) {
             continue;
         }
-        let languages: Vec<_> = languages
-            .iter()
-            .map(|s| s.split_once(':').map_or(*s, |p| p.1).trim().to_lowercase())
+        let Some(anchor) = row.select(&link).next() else {
+            continue;
+        };
+        let href = anchor.attr("href")?;
+        let Some(gid) = GID.captures(href).and_then(|m| m.get(1)) else {
+            continue;
+        };
+        let mut title = first_text(row, &name)?;
+        if title.trim().is_empty() {
+            title = anchor.attr("title").unwrap_or_default().to_owned();
+        }
+        if title.trim().is_empty() {
+            title = dom::rich_text(anchor)?;
+        }
+        let title = catalog::clean(&title);
+        if title.is_empty() {
+            continue;
+        }
+        let image = row.select(&cover).next();
+        let attr = |key: &str| image.and_then(|img| img.attr(key)).unwrap_or_default();
+        let (width, height, style) = (attr("width"), attr("height"), attr("style"));
+        if style.to_ascii_lowercase().contains("url")
+            || style.contains("://")
+            || !width.is_ascii()
+            || !height.is_ascii()
+        {
+            return None;
+        }
+        if !ids.insert(gid.as_str()) {
+            continue;
+        }
+        let languages: Vec<_> = row
+            .select(&language)
+            .filter_map(|el| el.attr("title")?.strip_prefix("language:"))
+            .map(|s| s.trim().to_lowercase())
             .filter(|s| !s.is_empty() && s != "translated")
             .collect();
         if !filter.is_empty() && !languages.iter().any(|s| filter.contains(&s.as_str())) {
             continue;
         }
-        if !width.is_ascii() || !height.is_ascii() {
-            return None;
-        }
         // Android and desktop JVM regexes differ on Unicode decimal digits.
         // Only the actual page count matters, never digits in the title.
-        let pages = match PAGES.captures(caption) {
+        let pages = match PAGES.captures(&dom::rich_text(row)?) {
             Some(m) if !m[1].is_ascii() => return None,
             Some(m) => m[1].replace(',', "").parse::<i32>().unwrap_or(-1),
             None => -1,
         };
-        put_int(&mut out, i as i32);
+        let category = catalog::clean(&first_text(row, &category_selector)?);
+        put_text(&mut out, href);
+        put_text(&mut out, &title);
+        put_text(&mut out, attr("data-src"));
+        put_text(&mut out, attr("src"));
         put_int(&mut out, dimension(width, style, &WIDTH));
         put_int(&mut out, dimension(height, style, &HEIGHT));
         put_int(&mut out, pages);
@@ -231,10 +273,13 @@ pub(super) fn listing(mut r: Reader<'_>) -> Option<Vec<u8>> {
             &mut out,
             languages.first().map(String::as_str).unwrap_or_default(),
         );
+        put_text(&mut out, &category);
+        put_text(&mut out, &catalog::clean(&first_text(row, &posted)?));
+        put_text(&mut out, &catalog::clean(&first_text(row, &uploader)?));
         let mut seen = HashSet::new();
         let mut tags = Vec::new();
-        for raw in labels {
-            let raw = raw.trim();
+        for el in row.select(&labels) {
+            let raw = el.attr("title")?.trim();
             let (namespace, label) = match raw.split_once(':') {
                 Some((ns, label)) if !ns.is_empty() => (ns.trim().to_lowercase(), label.trim()),
                 _ => (String::new(), raw),
@@ -263,7 +308,6 @@ pub(super) fn listing(mut r: Reader<'_>) -> Option<Vec<u8>> {
             .into(),
         );
     }
-    r.finish()?;
     Some(out)
 }
 
@@ -378,18 +422,23 @@ mod tests {
         }
         assert!(r.finish().is_some());
     }
+    fn listings(filter: &[&str], html: &str) -> Option<Vec<u8>> {
+        let mut input = Vec::new();
+        strings(&mut input, filter);
+        put_text(&mut input, html);
+        listing(Reader(&input))
+    }
+
     #[test]
     fn unicode_in_titles_does_not_discard_valid_listing_batches() {
         let list = |caption: &str| {
-            let mut input = Vec::new();
-            strings(&mut input, &[]);
-            put_int(&mut input, 1);
-            for field in ["7", "100", "200", "", caption, "Manga"] {
-                put_text(&mut input, field);
-            }
-            strings(&mut input, &[]);
-            strings(&mut input, &[]);
-            listing(Reader(&input))
+            listings(
+                &[],
+                &format!(
+                    r#"<div class="itg"><div class="gl1t"><a href="/g/7/token/">{caption}</a>
+                    <img width="100" height="200"></div></div>"#
+                ),
+            )
         };
         for (caption, count) in [
             ("卷① 第２章 Ⅲ 1,024 pages", 1024),
@@ -400,43 +449,75 @@ mod tests {
         ] {
             let bytes = list(caption).unwrap();
             let mut row = Reader(&bytes);
-            for expected in [0, 100, 200, count] {
+            for expected in ["/g/7/token/", caption, "", ""] {
+                assert_eq!(row.text(), Some(expected));
+            }
+            for expected in [100, 200, count] {
                 assert_eq!(row.int(), Some(expected));
             }
         }
-        // Never misread a mixed digit count as just its ASCII suffix.
         assert!(list("Part I １23 pages").is_none());
         assert!(list("Part I １２ pages").is_none());
     }
 
     #[test]
-    fn filtering_keeps_first_row_before_language_selection() {
-        let mut input = Vec::new();
-        strings(&mut input, &["english"]);
-        put_int(&mut input, 3);
-        for (id, lang) in [("8", "Japanese"), ("8", "English"), ("10", "English")] {
-            for field in [
-                id,
-                "100",
-                "",
-                "width:80px; height: 120px",
-                "Book ③ 第１２卷 1,024 pages",
-                "Manga",
-            ] {
-                put_text(&mut input, field);
-            }
-            strings(
-                &mut input,
-                &["language:translated", &format!("language:{lang}")],
+    fn listing_rejects_unsafe_images_even_on_filtered_duplicates() {
+        for attrs in [
+            r#"style="background:URL(x)""#,
+            r#"style="https://example.org""#,
+            r#"width="１２""#,
+            r#"height="２""#,
+        ] {
+            let html = format!(
+                r#"<div class="itg">
+                <div class="gl1t"><a href="/g/8/a/">First</a></div>
+                <div class="gl1t"><a href="/g/8/b/">Second</a><img {attrs}></div></div>"#
             );
-            strings(&mut input, &[" Artist : Alice ", "artist:ALICE", "Tag"]);
+            assert!(listings(&["english"], &html).is_none());
         }
-        let bytes = listing(Reader(&input)).unwrap();
+    }
+
+    #[test]
+    fn filtering_keeps_first_row_before_language_selection() {
+        let html = r#"
+            <div class="itg">
+              <div class="gl1t"><a href="/g/8/b/" title="Duplicate"></a>
+                <i title="language:English"></i></div>
+              <div class="gl1t"><a href="/g/10/c/" title="Fallback">Anchor</a>
+                <div class="glink">Book ③ 第１２卷</div><div>1,024 pages</div>
+                <img width="100" style="width:80px; height: 120px" data-src="cover" src="placeholder">
+                <i title="language:translated"></i><i title="language: English "></i>
+                <div class="cn">Manga</div><div id="posted_10">24 June</div>
+                <a href="/uploader/alice">Alice</a>
+                <i class="gt" title=" Artist : Alice "></i><i class="gtl" title="artist:ALICE"></i>
+                <i class="gtl" title="Tag"></i></div>
+            </div>
+            <table class="itg"><tr class="gl1t"><td><a href="/g/8/a/">First</a>
+              <i title="language:Japanese"></i></td></tr>
+              <tr><td><a href="/g/9/d/" title="Table"></a><i title="language:english"></i></td></tr>
+            </table>"#;
+        let bytes = listings(&["english"], html).unwrap();
         let mut r = Reader(&bytes);
-        for n in [2, 100, 120, 1024] {
+        for value in ["/g/9/d/", "Table", "", ""] {
+            assert_eq!(r.text(), Some(value));
+        }
+        for n in [0, 0, -1] {
             assert_eq!(r.int(), Some(n));
         }
-        assert_eq!(r.text(), Some("english"));
+        for value in ["english", "", "", ""] {
+            assert_eq!(r.text(), Some(value));
+        }
+        assert_eq!(r.int(), Some(0));
+        assert_eq!(r.int(), Some(0));
+        for value in ["/g/10/c/", "Book ③ 第１２卷", "cover", "placeholder"] {
+            assert_eq!(r.text(), Some(value));
+        }
+        for n in [100, 120, 1024] {
+            assert_eq!(r.int(), Some(n));
+        }
+        for value in ["english", "Manga", "24 June", "Alice"] {
+            assert_eq!(r.text(), Some(value));
+        }
         assert_eq!(r.int(), Some(2));
         for value in ["artist", "Alice", "", "Tag"] {
             assert_eq!(r.text(), Some(value));
@@ -444,6 +525,7 @@ mod tests {
         assert_eq!(r.int(), Some(1));
         assert!(r.finish().is_some());
     }
+
     #[test]
     fn detail_preserves_first_preview_and_one_author_per_name() {
         let mut input = Vec::new();

@@ -113,7 +113,7 @@ class PublicComicParserParityTest {
             assertEquals("Demo ① 第１２卷 Ⅲ", expected.single().title)
             assertEquals(1024, expected.single().pageCount)
             assertEquals("chinese", expected.single().language)
-            val native = parser.nativeListings(rows, languages, descriptor.baseUrl)
+            val native = parser.nativeListings(doc.outerHtml(), languages, descriptor.baseUrl)
             if (RustParsers.available) assertEquals(expected, native) else assertNull(native)
         }
     }
