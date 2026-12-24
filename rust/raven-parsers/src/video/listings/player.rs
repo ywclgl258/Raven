@@ -49,6 +49,40 @@ fn prefer(first: String, fallback: impl FnOnce() -> String) -> String {
     }
 }
 
+fn script_url(raw: &str) -> Option<String> {
+    // Normalize JavaScript-only escapes before decoding JSON escapes and surrogate pairs.
+    let mut quoted = String::with_capacity(raw.len() + 2);
+    quoted.push('"');
+    let mut chars = raw.chars();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\\' => match chars.next()? {
+                'x' => quoted.push_str("\\u00"),
+                c @ ('/' | '\\' | '"' | 'n' | 'r' | 'b' | 'f' | 't' | 'u') => {
+                    quoted.push('\\');
+                    quoted.push(c);
+                }
+                c => quoted.push(c),
+            },
+            '"' => quoted.push_str("\\\""),
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('"');
+    let decoded: String = serde_json::from_str(&quoted).ok()?;
+    let url = decoded.trim();
+    (url.starts_with("https://") || url.starts_with("http://")).then(|| url.to_owned())
+}
+
+fn hanime_script_source(root: ElementRef<'_>) -> Option<String> {
+    let assignment = pattern!(r#"\bsource\s*=\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')"#);
+    root.select(css!("script")).find_map(|script| {
+        let data = script.text().collect::<String>();
+        let m = assignment.captures(&data)?;
+        script_url(m.get(1).or_else(|| m.get(2))?.as_str())
+    })
+}
+
 fn hanime_page(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
     let player = root.select(css!("video#player")).next();
     let meta = root
@@ -105,14 +139,22 @@ fn hanime_page(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
     if sources.is_empty() {
         sources.extend(root.select(css!("video[src]")));
     }
-    // Script-only players use the compatibility parser.
+    sources.retain(|s| {
+        let url = s.attr("src").unwrap_or_default().trim();
+        !url.is_empty() && !pattern!(r"(?i)^(?:blob|data|javascript|file):").is_match(url)
+    });
     if sources.is_empty() {
-        return None;
-    }
-    put_int(out, sources.len() as i32);
-    for source in sources {
-        for key in ["src", "type", "size"] {
-            put_text(out, source.attr(key).unwrap_or_default().trim());
+        let url = hanime_script_source(root)?;
+        put_int(out, 1);
+        put_text(out, &url);
+        put_text(out, "");
+        put_text(out, "");
+    } else {
+        put_int(out, sources.len() as i32);
+        for source in sources {
+            for key in ["src", "type", "size"] {
+                put_text(out, source.attr(key).unwrap_or_default().trim());
+            }
         }
     }
     let mut links = Links::default();
@@ -389,6 +431,86 @@ fn r34v_links(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
     Some(())
 }
 
+fn hub_definitions(scripts: &[String]) -> Option<Vec<u8>> {
+    let marked = scripts.iter().any(|s| s.contains("mediaDefinitions"));
+    let mut definitions = Vec::new();
+    let mut loose = Vec::new();
+    for script in scripts
+        .iter()
+        .filter(|s| !marked || s.contains("mediaDefinitions"))
+    {
+        let mut remaining = script.as_str();
+        while let Some((_, tail)) = remaining.split_once("mediaDefinitions") {
+            let Some(section) = balanced(tail, b'[', b']') else {
+                break;
+            };
+            let start = remaining.len() - tail.len() + tail.find('[')?;
+            loose.push((&remaining[..start], false));
+            if let Some(bytes) = super::super::streams::definitions(section.as_bytes()) {
+                definitions.extend(bytes);
+                if definitions.len() > MAX_BYTES {
+                    return None;
+                }
+            } else {
+                loose.push((section, true));
+            }
+            remaining = &remaining[start + section.len()..];
+        }
+        loose.push((remaining, false));
+    }
+
+    // Keep structured entries first: the frame reader retains the first URL per label.
+    let video = pattern!(r#"\bvideoUrl\b["']?\s*:\s*(?:"((?:\\.|[^"\\])+)"|'((?:\\.|[^'\\])+)')"#);
+    let format = pattern!(r#"(?i)\bformat\b["']?\s*:\s*["']?(mp4|hls)\b"#);
+    let height = pattern!(r#"\bheight\b["']?\s*:\s*["']?(\d+)"#);
+    let quality = pattern!(r#"\bquality\b["']?\s*:\s*["']?(\d+)p?"#);
+    let mut playlist = None;
+    for (object, in_array) in loose
+        .into_iter()
+        .flat_map(|(s, in_array)| s.split(['{', '}']).map(move |part| (part, in_array)))
+    {
+        if !object.contains("videoUrl") {
+            continue;
+        }
+        let tier = height
+            .captures(object)
+            .or_else(|| quality.captures(object))
+            .and_then(|c| c[1].parse::<i32>().ok());
+        let kind = format.captures(object).map(|c| c[1].to_ascii_lowercase());
+        for m in video.captures_iter(object) {
+            let Some(url) = script_url(m.get(1).or_else(|| m.get(2))?.as_str()) else {
+                continue;
+            };
+            let hls = url
+                .split(['?', '#'])
+                .next()?
+                .to_ascii_lowercase()
+                .ends_with(".m3u8");
+            if !in_array && kind.is_none() && tier.is_none() {
+                if hls {
+                    playlist.get_or_insert(url);
+                }
+                continue;
+            }
+            put_int(&mut definitions, tier.unwrap_or_default());
+            put_text(
+                &mut definitions,
+                kind.as_deref().unwrap_or(if hls { "hls" } else { "mp4" }),
+            );
+            put_text(&mut definitions, &url);
+            if definitions.len() > MAX_BYTES {
+                return None;
+            }
+        }
+    }
+    if definitions.is_empty() {
+        put_int(&mut definitions, 0);
+        put_text(&mut definitions, "hls");
+        put_text(&mut definitions, &playlist?);
+    }
+    Some(definitions)
+}
+
 fn hub_page(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
     let scripts: Vec<_> = root
         .select(css!("script"))
@@ -441,22 +563,7 @@ fn hub_page(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
         })
         .unwrap_or_default();
     put_text(out, &vtt);
-    let mut definitions = Vec::new();
-    for script in scripts.iter().filter(|s| s.contains("mediaDefinitions")) {
-        let mut remaining = script.as_str();
-        while let Some((_, tail)) = remaining.split_once("mediaDefinitions") {
-            let section = balanced(tail, b'[', b']')?;
-            definitions.extend(super::super::streams::definitions(section.as_bytes())?);
-            remaining = tail.split_once(section)?.1;
-            if definitions.len() > MAX_BYTES {
-                return None;
-            }
-        }
-    }
-    // Unstructured JavaScript definitions need the compatibility parser.
-    if definitions.is_empty() {
-        return None;
-    }
+    let definitions = hub_definitions(&scripts)?;
     let mut r = crate::wire::Reader(&definitions);
     let mut count = 0;
     while !r.0.is_empty() {
@@ -623,6 +730,73 @@ pub(in crate::video) fn parse(kind: i32, html: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hanime_script_source_requires_a_url_and_yields_to_video() {
+        let script =
+            r#"<script>const source = 'https://cdn.hanime.test/fallback/720.mp4';</script>"#;
+        assert_eq!(
+            parse(194, script),
+            parse(
+                194,
+                r#"<video src="https://cdn.hanime.test/fallback/720.mp4"></video>"#
+            )
+        );
+        assert!(parse(194, script).is_some());
+        assert_eq!(
+            parse(194, &format!(r#"<video src="blob:local"></video>{script}"#)),
+            parse(194, script)
+        );
+        let direct = r#"<video src="/main.mp4"></video>"#;
+        assert_eq!(parse(194, &format!("{script}{direct}")), parse(194, direct));
+        assert_eq!(
+            parse(
+                194,
+                r#"<video></video><script>let source="https:\/\/cdn.test\/a.m3u8?a=1\u0026b=\x32";</script>"#
+            ),
+            parse(
+                194,
+                r#"<video src="https://cdn.test/a.m3u8?a=1&amp;b=2"></video>"#
+            )
+        );
+        assert!(parse(194, "<video></video>").is_none());
+        assert!(parse(194, "<script>source='javascript:bad'</script>").is_none());
+    }
+
+    #[test]
+    fn hub_combines_structured_and_loose_definitions_in_marker_scope() {
+        let html = r#"<script>{"height":240,"format":"mp4","videoUrl":"https://ad.test/a.mp4"}</script>
+            <script>mediaDefinitions = [{"height":720,"format":"mp4","videoUrl":"https://cdn.test/a.mp4"}];
+            mediaDefinitions.push({"height":1080,"format":"hls","videoUrl":"https:\/\/cdn.test\/b.m3u8",});</script>
+            <script>mediaDefinitions = [{videoUrl:'https://cdn.test/c.mp4',quality:'480p',format:'mp4'},
+            {videoUrl:"https://cdn.test/d.mp4"}]</script>"#;
+        let expected = r#"<script>mediaDefinitions = [
+            {"height":720,"format":"mp4","videoUrl":"https://cdn.test/a.mp4"},
+            {"height":1080,"format":"hls","videoUrl":"https://cdn.test/b.m3u8"},
+            {"height":480,"format":"mp4","videoUrl":"https://cdn.test/c.mp4"},
+            {"videoUrl":"https://cdn.test/d.mp4"}]</script>"#;
+        assert!(parse(196, html).is_some());
+        assert_eq!(parse(196, html), parse(196, expected));
+    }
+
+    #[test]
+    fn hub_without_marker_uses_playlist_only_as_last_resort() {
+        let playlist = r#"<script>{"videoUrl":"https:\/\/cdn.test\/auto.m3u8?t=1"}</script>"#;
+        let direct =
+            r#"<script>{"height":720,"format":"mp4","videoUrl":"https://cdn.test/a.mp4"}</script>"#;
+        assert!(parse(196, playlist).is_some());
+        assert!(parse(196, direct).is_some());
+        assert_eq!(
+            parse(196, &format!("{playlist}{direct}")),
+            parse(196, direct)
+        );
+        assert!(parse(
+            196,
+            r#"<script>mediaDefinitions=[{videoUrl:'file:///a.mp4',format:'mp4'}]</script>"#
+        )
+        .is_none());
+    }
+
     #[test]
     fn read_all_player_layouts() {
         let a =

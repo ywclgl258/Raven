@@ -213,6 +213,10 @@ internal fun buildHanimeVideoSource(
             recognizesPage = HanimeParser::recognizesPage,
         )
         return NativePlayerPage.Hanime.parse(html, target, HanimeSitePlugin.BASE_URL)
-            ?: HanimeSitePlugin.parseDetail(Jsoup.parse(html, target), target, HanimeSitePlugin.BASE_URL)
+            ?: throw SiteException.ParseError(
+                if (HanimeSitePlugin.videoId(target) == null) "详情页无法识别：缺少视频 ID"
+                else "详情页没有播放地址，可能需要登录或站点已改版",
+                siteId = SiteId.HANIME1,
+            )
     }
 }

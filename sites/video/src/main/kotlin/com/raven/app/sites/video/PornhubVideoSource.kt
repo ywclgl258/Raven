@@ -13,7 +13,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import org.jsoup.Jsoup
 
 internal fun buildPornhubVideoSource(
     http: HttpClientAdapter,
@@ -30,18 +29,11 @@ internal fun buildPornhubVideoSource(
             rateLimitBackoffMs = rateLimitBackoffMs,
         )
         val native = NativePlayerPage.Pornhub.parse(html, target, PornhubSitePlugin.BASE_URL)
-        val doc by lazy(LazyThreadSafetyMode.NONE) { Jsoup.parse(html, target) }
-        val rawStreams = native?.streams ?: PornhubSitePlugin.extractStreams(doc)
-        val streams = if (rawStreams.isNotEmpty() && rawStreams.all { PornhubParser.isGetMediaEndpoint(it.url) }) {
-            resolveGetMediaEndpoints(http, rateLimitBackoffMs, rawStreams, target).ifEmpty { rawStreams }
-        } else {
-            rawStreams
-        }
-        if (streams.isEmpty()) {
-            throw SiteException.ParseError("详情页没有播放地址，可能需要登录或站点已改版", siteId = SiteId.PORNHUB)
-        }
-        return native?.copy(streams = streams, downloadStreams = streams.filterNot { it.isHls })
-            ?: PornhubSitePlugin.parseDetail(doc, target, PornhubSitePlugin.BASE_URL, streams)
+            ?: throw SiteException.ParseError("详情页没有播放地址，可能需要登录或站点已改版", siteId = SiteId.PORNHUB)
+        if (native.streams.any { !PornhubParser.isGetMediaEndpoint(it.url) }) return native
+        val streams = resolveGetMediaEndpoints(http, rateLimitBackoffMs, native.streams, target)
+        if (streams.isEmpty()) return native
+        return native.copy(streams = streams, downloadStreams = streams.filterNot { it.isHls })
     }
 }
 
