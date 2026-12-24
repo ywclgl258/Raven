@@ -1,8 +1,11 @@
 use crate::{put_int, put_text, sites::clean_text, wire::Reader, MAX_BYTES};
 use regex::Regex;
 use reqwest::Url;
-use scraper::{Html, Selector};
-use std::{collections::BTreeMap, sync::LazyLock};
+use scraper::{ElementRef, Html, Selector};
+use std::{
+    collections::{BTreeMap, HashSet},
+    sync::LazyLock,
+};
 
 const SELECTORS: [&str; 6] = ["item", "link", "thumb", "container", "image", "pager"];
 
@@ -24,9 +27,16 @@ fn valid_host(host: &str) -> bool {
         })
 }
 
-pub(super) fn photo(input: &[u8]) -> Option<Vec<u8>> {
+fn valid_selector(css: &str) -> Option<Selector> {
     static SIMPLE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^[a-zA-Z0-9_.#-]+(?: [a-zA-Z0-9_.#-]+){0,4}$").unwrap());
+    if css.len() > 96 || !SIMPLE.is_match(css) {
+        return None;
+    }
+    Selector::parse(css).ok()
+}
+
+pub(super) fn photo(input: &[u8]) -> Option<Vec<u8>> {
     // Packet.bytes adds a length prefix (always below 2 MiB). Raw JSON cannot start with NUL.
     let json = if input.first() == Some(&0) {
         let mut packet = Reader(input);
@@ -57,10 +67,7 @@ pub(super) fn photo(input: &[u8]) -> Option<Vec<u8>> {
     for key in SELECTORS {
         let selector = fields.remove(key);
         if let Some(css) = &selector {
-            if css.len() > 96 || !SIMPLE.is_match(css) {
-                return None;
-            }
-            Selector::parse(css).ok()?;
+            valid_selector(css)?;
         }
         put_text(&mut out, selector.as_deref().unwrap_or_default());
     }
@@ -77,6 +84,179 @@ fn resolve(base: &Url, href: &str) -> Option<Url> {
         && url.username().is_empty()
         && url.password().is_none())
     .then_some(url)
+}
+
+fn rule_url(base: &Url, value: &str, media_host: Option<&str>) -> Option<Url> {
+    if value.contains('\\') || value.trim().chars().any(char::is_control) {
+        return None;
+    }
+    let mut url = resolve(base, value)?;
+    if url.scheme() != "https" || url.port().is_some() {
+        return None;
+    }
+    let host = url.host_str()?;
+    let allowed = match media_host {
+        None => host == base.host_str()?,
+        Some("") => true,
+        Some(domain) => {
+            host == domain
+                || host
+                    .strip_suffix(domain)
+                    .is_some_and(|prefix| prefix.ends_with('.'))
+        }
+    };
+    if !allowed || !valid_host(host) {
+        return None;
+    }
+    url.set_fragment(None);
+    Some(url)
+}
+
+fn image_src(img: ElementRef<'_>, base: &Url, host: Option<&str>) -> Option<Url> {
+    ["data-src", "data-lazy-src", "data-original", "src"]
+        .into_iter()
+        .find_map(|key| rule_url(base, img.attr(key)?, host))
+}
+
+fn album_url(node: ElementRef<'_>, base: &Url, host: &str, img: &Selector) -> Option<Url> {
+    let anchor = std::iter::once(node)
+        .chain(node.ancestors().filter_map(ElementRef::wrap))
+        .find(|el| el.value().name() == "a");
+    if let Some(url) = anchor.and_then(|a| rule_url(base, a.attr("href")?, Some(host))) {
+        let path = url.path().to_ascii_lowercase();
+        if node.value().name() == "a"
+            || path.rsplit_once('.').is_some_and(|(_, ext)| {
+                matches!(
+                    ext,
+                    "jpg" | "jpeg" | "png" | "webp" | "avif" | "gif" | "bmp"
+                )
+            })
+        {
+            return Some(url);
+        }
+    }
+    let image = if img.matches(&node) {
+        node
+    } else {
+        node.select(img).next()?
+    };
+    image_src(image, base, Some(host))
+}
+
+// Counted rows of length-prefixed strings. Bound expansion from repeated relative URLs.
+fn rows<const N: usize>(
+    out: &mut Vec<u8>,
+    values: impl Iterator<Item = [String; N]>,
+) -> Option<()> {
+    let start = out.len();
+    if start + 4 > MAX_BYTES {
+        return None;
+    }
+    put_int(out, 0);
+    let mut count = 0i32;
+    for row in values {
+        for field in row {
+            if out.len() + 4 + field.len() > MAX_BYTES {
+                return None;
+            }
+            put_text(out, &field);
+        }
+        count += 1;
+    }
+    out[start..start + 4].copy_from_slice(&count.to_be_bytes());
+    Some(())
+}
+
+/// FEED returns (href, title, cover) rows followed by pager URLs. DETAIL returns image URLs.
+pub(super) fn execute(mut input: Reader<'_>) -> Option<Vec<u8>> {
+    let mode = input.int()?;
+    let raw = input.text()?;
+    let base = Url::parse(raw).ok()?;
+    let authority = raw
+        .strip_prefix("https://")?
+        .split(['/', '?', '#'])
+        .next()?;
+    if authority.is_empty()
+        || authority.contains('@')
+        || !valid_host(base.host_str()?)
+        || base.port().is_some()
+        || !base.username().is_empty()
+        || base.password().is_some()
+        || raw.contains('\\')
+        || raw.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return None;
+    }
+    let html = input.text()?;
+    let root = valid_selector(input.text()?)?;
+    let target = valid_selector(input.text()?)?;
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    match mode {
+        0 => {
+            let thumb = valid_selector(input.text()?)?;
+            let pager = valid_selector(input.text()?)?;
+            input.finish()?;
+            let doc = super::wordpress::doc_for(html)?;
+            rows(
+                &mut out,
+                doc.select(&root).filter_map(|card| {
+                    let link = if target.matches(&card) {
+                        card
+                    } else {
+                        card.select(&target).next()?
+                    };
+                    let href = rule_url(&base, link.attr("href")?, None)?;
+                    let image = card.select(&thumb).next();
+                    let text = crate::dom::rich_text(link)?;
+                    let title = [
+                        Some(text.as_str()),
+                        link.attr("title"),
+                        link.attr("aria-label"),
+                        image.and_then(|i| i.attr("alt")),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .map(clean_text)
+                    .find(|s| !s.is_empty())?;
+                    if !seen.insert(href.clone()) {
+                        return None;
+                    }
+                    let cover = image.and_then(|i| image_src(i, &base, None));
+                    Some([
+                        href.into(),
+                        title,
+                        cover.map(String::from).unwrap_or_default(),
+                    ])
+                }),
+            )?;
+            rows(
+                &mut out,
+                doc.select(&pager)
+                    .filter_map(|a| Some([rule_url(&base, a.attr("href")?, None)?.into()])),
+            )?;
+        }
+        1 => {
+            let host = input.text()?;
+            input.finish()?;
+            if !host.is_empty() && !valid_host(host) {
+                return None;
+            }
+            let doc = super::wordpress::doc_for(html)?;
+            let img = Selector::parse("img").ok()?;
+            rows(
+                &mut out,
+                doc.select(&root)
+                    .flat_map(|el| el.select(&target))
+                    .filter_map(|node| {
+                        let url = album_url(node, &base, host, &img)?;
+                        seen.insert(url.clone()).then(|| [url.into()])
+                    }),
+            )?;
+        }
+        _ => return None,
+    }
+    Some(out)
 }
 
 pub(super) fn blockquote(mut input: Reader<'_>) -> Option<Vec<u8>> {
@@ -123,6 +303,131 @@ mod tests {
     use super::*;
 
     const RULE: &str = r#"{"engine":"wordpress-photo-v1","host":"photos.example","name":"Photo"}"#;
+
+    const BASE: &str = "https://photos.example/archive/";
+    const FEED: [&str; 4] = ["div.changed", "h2 a", "img.cover", "a.next"];
+    const DETAIL: [&str; 3] = ["section.album", "img.photo", "photos.example"];
+
+    fn request(mode: i32, base: &str, html: &str, fields: &[&str]) -> Vec<u8> {
+        let mut packet = Vec::new();
+        put_int(&mut packet, mode);
+        for value in [base, html].iter().chain(fields) {
+            put_text(&mut packet, value);
+        }
+        packet
+    }
+
+    #[test]
+    fn feed_resolves_cards_and_pagers_in_document_order() {
+        let html = r#"
+            <article><h2><a href="/ignored">Other</a></h2></article>
+            <div class=changed><h2><a href="../1.html"> One &amp; <b>Two</b></a></h2>
+              <img class=cover data-src="covers/a.jpg" src="placeholder"></div>
+            <div class=changed><h2><a href="/1.html#top">Duplicate</a></h2></div>
+            <div class=changed><h2><a href="2.html"></a></h2>
+              <img class=cover alt="Second" src="//other.example/b.jpg"></div>
+            <div class=changed><h2><a href="//other.example/">Foreign</a></h2></div>
+            <a class=next href="page/2"></a><a class=next href="/archive/page/4"></a>
+            <a class=next href="http://photos.example/page/5"></a>
+            <a class=next href="//evil.example/page/6"></a>"#;
+        let out = crate::gallery::run(264, &request(0, BASE, html, &FEED)).unwrap();
+        let mut r = Reader(&out);
+        assert_eq!(r.int(), Some(2));
+        for value in [
+            "https://photos.example/1.html",
+            "One & Two",
+            "https://photos.example/archive/covers/a.jpg",
+            "https://photos.example/archive/2.html",
+            "Second",
+            "",
+        ] {
+            assert_eq!(r.text(), Some(value));
+        }
+        assert_eq!(
+            r.strings().unwrap(),
+            [
+                "https://photos.example/archive/page/2",
+                "https://photos.example/archive/page/4"
+            ]
+        );
+        r.finish().unwrap();
+        assert_eq!(
+            crate::gallery::run(264, &request(0, BASE, "", &FEED)),
+            Some(vec![0; 8])
+        );
+    }
+
+    #[test]
+    fn detail_prefers_full_size_and_checks_domain_boundaries() {
+        let html = r#"<img class=photo src="outside.jpg"><section class=album>
+            <a href="../full.JPG?v=1"><img class=photo src="data:image/png,0"></a>
+            <img class=photo data-src="data:," data-lazy-src="//img.photos.example/b.jpg">
+            <img class=photo data-original="/full.JPG?v=1" src="thumb.jpg">
+            <img class=photo src="https://badphotos.example/c.jpg">
+            <img class=photo src="https://photos.example.evil.example/c.jpg">
+            <img class=photo src="https://user@photos.example/c.jpg">
+            <img class=photo src="http://photos.example/c.jpg">
+            <img class=photo src="data:,"><img src="ignore.jpg">
+            </section><section class=album><img class=photo data-original="c.jpg"></section>"#;
+        let out = crate::gallery::run(264, &request(1, BASE, html, &DETAIL)).unwrap();
+        let mut r = Reader(&out);
+        assert_eq!(
+            r.strings().unwrap(),
+            [
+                "https://photos.example/full.JPG?v=1",
+                "https://img.photos.example/b.jpg",
+                "https://photos.example/archive/c.jpg"
+            ]
+        );
+        r.finish().unwrap();
+        let packet = request(
+            1,
+            BASE,
+            "<main><a href='//cdn.example/full.webp'></a></main>",
+            &["main", "a", ""],
+        );
+        let out = crate::gallery::run(264, &packet).unwrap();
+        assert_eq!(
+            Reader(&out).strings().unwrap(),
+            ["https://cdn.example/full.webp"]
+        );
+    }
+
+    #[test]
+    fn execution_rejects_invalid_frames_origins_and_selectors() {
+        for base in [
+            "invalid",
+            "https:///photos.example",
+            "https://@photos.example",
+            "http://photos.example",
+            "https://user@photos.example",
+            "https://photos.example:8443",
+        ] {
+            assert!(execute(Reader(&request(0, base, "", &FEED))).is_none());
+        }
+        assert!(execute(Reader(&request(2, BASE, "", &DETAIL))).is_none());
+        for (mode, fields) in [(0, FEED.as_slice()), (1, DETAIL.as_slice())] {
+            let packet = request(mode, BASE, "", fields);
+            for len in 0..packet.len() {
+                assert!(execute(Reader(&packet[..len])).is_none());
+            }
+            let mut trailing = packet;
+            trailing.push(0);
+            assert!(execute(Reader(&trailing)).is_none());
+            assert!(execute(Reader(&request(
+                mode,
+                BASE,
+                "<base href='https://evil.example/'>",
+                fields
+            )))
+            .is_none());
+            for index in 0..fields.len() {
+                let mut bad = fields.to_vec();
+                bad[index] = ":matches(.*)";
+                assert!(execute(Reader(&request(mode, BASE, "", &bad))).is_none());
+            }
+        }
+    }
 
     #[test]
     fn photo_frame_preserves_order_and_packet_bytes() {
