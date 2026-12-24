@@ -430,6 +430,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn large_envelope_preserves_the_complete_work_page() {
+        let request = |json: &str| {
+            let mut data = Vec::new();
+            for n in [1, 24, 0, 0, 0] {
+                put_int(&mut data, n);
+            }
+            put_text(&mut data, json);
+            data
+        };
+        let json = r#"{"works":[{"id":7,"title":"A"}],"pagination":{"totalCount":25}}"#;
+        let expected = page(&request(json)).unwrap();
+        let large = request(&format!("{}{json}", " ".repeat(crate::MAX_TEXT)));
+        assert!(large.len() > crate::MAX_TEXT && large.len() <= crate::MAX_BYTES);
+        assert_eq!(page(&large), Some(expected));
+    }
+
+    #[test]
     fn playlist_scalars_and_invalid_optional_fields_are_independent() {
         let request = |json: &str| {
             let mut data = Vec::new();

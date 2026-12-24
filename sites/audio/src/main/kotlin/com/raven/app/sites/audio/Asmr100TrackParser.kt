@@ -28,8 +28,6 @@ internal object Asmr100TrackParser {
         "mp3", "wav", "flac", "m4a", "ogg", "opus", "aac", "audio", "lossless", "mp3版", "wav版",
     )
     private val scriptExtensions = setOf("txt", "pdf", "md", "rtf")
-    private val streamExtensionPriority = listOf("mp3", "m4a", "ogg", "opus", "flac", "wav", "aac")
-    private val downloadExtensionPriority = listOf("flac", "wav", "mp3", "m4a", "ogg", "opus", "aac")
 
     private data class RawAudioTrack(
         val title: String,
@@ -73,25 +71,14 @@ internal object Asmr100TrackParser {
                 text(track.siteDownloadExtension.orEmpty())
             }
         }
-        RustParsers.request(31, writeTracks) {
+        val selected = RustParsers.largeRequest(31, writeTracks) {
             val streams = indices(tracks.size).map(tracks::get)
             val downloads = indices(tracks.size).map(tracks::get)
             val unique = BooleanArray(tracks.size)
             indices(tracks.size).forEach { unique[it] = true }
             TrackSelection(streams, downloads) { unique[it.order] }
-        }?.let { return it }
-        // Selection and subtitle uniqueness depend on all groups, so the batch cannot be split.
-        check(RustParsers.available && RustParsers.encodePacket(writeTracks) == null) { "Rust op 31 unavailable" }
-        val grouped = tracks.groupBy { it.folderGroup to it.stem }
-        val streamBest = selectBestByPriority(grouped, streamExtensionPriority)
-        val downloadTracks = grouped.values.flatMap { group ->
-            group.filter { it.siteDownloadExtension != null }
-                .sortedBy { extensionRank(it.siteDownloadExtension, downloadExtensionPriority) }
-                .ifEmpty { listOf(group.minBy { extensionRank(it.extension, downloadExtensionPriority) }) }
         }
-
-        val groupCounts = grouped.keys.groupingBy { it.second.lowercase(Locale.ROOT) }.eachCount()
-        return TrackSelection(streamBest, downloadTracks) { groupCounts[it.stem.lowercase(Locale.ROOT)] == 1 }
+        return checkNotNull(selected) { "Rust op 31 unavailable" }
     }
 
     fun parseTrackTree(rootNodes: List<JsonObject>): Asmr100TrackSummary {
@@ -219,16 +206,6 @@ internal object Asmr100TrackParser {
             collector.scriptCount++
         }
     }
-
-    private fun selectBestByPriority(
-        grouped: Map<Pair<String, String>, List<RawAudioTrack>>,
-        priority: List<String>,
-    ): List<RawAudioTrack> = grouped.values.map { group ->
-        group.minBy { extensionRank(it.extension, priority) }
-    }.sortedBy { it.order }
-
-    private fun extensionRank(extension: String?, priority: List<String>): Int =
-        priority.indexOf(extension.orEmpty()).takeIf { it >= 0 } ?: priority.size
 
     private fun normalizeFolderGroup(folderPath: String): String {
         if (folderPath.isBlank()) return ""

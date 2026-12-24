@@ -307,6 +307,25 @@ mod tests {
     }
 
     #[test]
+    fn large_track_group_selects_the_last_stream_and_first_download() {
+        let count = 100_001;
+        let mut request = Vec::new();
+        put_int(&mut request, count);
+        for i in 0..count {
+            let format = if i == count - 1 { "mp3" } else { "wav" };
+            for field in ["0", "Intro", format, ""] {
+                put_text(&mut request, field);
+            }
+        }
+        assert!(request.len() > crate::MAX_TEXT && request.len() <= crate::MAX_BYTES);
+        let n = count as usize;
+        assert_eq!(
+            tracks(&request),
+            Some([indices([n - 1]), indices([0]), indices(0..n)].concat())
+        );
+    }
+
+    #[test]
     fn empty_tracks_and_equal_rank_downloads_keep_input_order() {
         assert_eq!(tracks(&0_i32.to_be_bytes()), Some(vec![0; 12]));
         let mut request = 3_i32.to_be_bytes().to_vec();

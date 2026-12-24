@@ -20,7 +20,7 @@ internal fun Asmr100SitePlugin.nativeWorks(
     personal: JsonObject? = null,
 ): FeedPage? {
     val filters = request.advancedFilters
-    val (result, ids) = RustParsers.request(33, {
+    val decoded = RustParsers.largeRequest(33, {
         int(page)
         int(Asmr100Constants.PAGE_SIZE)
         int(filters.minDurationMinutes ?: 0)
@@ -46,7 +46,9 @@ internal fun Asmr100SitePlugin.nativeWorks(
             totalCount = total.takeIf { it > 0 },
             title = if (personal != null) null else Asmr100SitePlugin.feedTitle(request), fromCache = false,
         ) to cache
-    } ?: return null
+    }
+    if (decoded == null) return null
+    val (result, ids) = decoded
     val returned = if (personal == null) ids.size else ids.map { it.first }.distinct().size
     validateWorkPage(page, returned, unfiltered, result.totalCount, personal)
     ids.forEach { (id, numeric) -> workNumericIdCache.put(id.uppercase(), numeric) }

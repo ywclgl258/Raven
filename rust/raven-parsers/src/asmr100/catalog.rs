@@ -216,6 +216,28 @@ mod tests {
         r.finish().unwrap();
     }
     #[test]
+    fn large_directory_pages_alias_matches_through_the_last_entry() {
+        let count = 100_001;
+        let mut data = Vec::new();
+        put_int(&mut data, 2);
+        put_int(&mut data, 1);
+        put_text(&mut data, "alias");
+        put_int(&mut data, count);
+        for i in 0..count {
+            put_text(&mut data, "字幕");
+            put_text(&mut data, "tag");
+            let subtitle = if i == 0 || i == count - 1 {
+                "Alias"
+            } else {
+                ""
+            };
+            put_text(&mut data, subtitle);
+        }
+        assert!(data.len() > crate::MAX_TEXT && data.len() <= crate::MAX_BYTES);
+        assert_eq!(run(36, &data), Some(indices([count as usize - 1])));
+    }
+
+    #[test]
     fn aliases_match_before_paging_and_extreme_offsets_are_empty() {
         let mut data = vec![];
         put_int(&mut data, 0);

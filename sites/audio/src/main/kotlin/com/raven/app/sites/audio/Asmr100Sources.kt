@@ -246,7 +246,6 @@ internal fun asmrDirectorySource(plugin: Asmr100SitePlugin): DirectorySource = o
         val needle = query?.trim()?.lowercase(Locale.ROOT).orEmpty()
         val pageSize = Asmr100QueryBuilder.DIRECTORY_PAGE_SIZE
         if (needle.isNotEmpty()) {
-            // The complete directory, including localized aliases, can exceed the 2 MiB packet limit.
             val writeDirectory: RustParsers.Packet.() -> Unit = {
                 int(page)
                 int(pageSize)
@@ -258,27 +257,17 @@ internal fun asmrDirectorySource(plugin: Asmr100SitePlugin): DirectorySource = o
                     text(it.subtitle)
                 }
             }
-            RustParsers.request(36, writeDirectory) { indices(allEntries.size).map(allEntries::get) }
-                ?.let { return it }
-            check(RustParsers.available && RustParsers.encodePacket(writeDirectory) == null) {
-                "Rust op 36 unavailable"
+            val selected = RustParsers.largeRequest(36, writeDirectory) {
+                indices(allEntries.size).map(allEntries::get)
             }
-        }
-        val filtered = if (needle.isEmpty()) {
-            allEntries
-        } else {
-            allEntries.filter { entry ->
-                entry.title.lowercase(Locale.ROOT).contains(needle) ||
-                    entry.id.lowercase(Locale.ROOT).contains(needle) ||
-                    entry.subtitle.lowercase(Locale.ROOT).contains(needle)
-            }
+            return checkNotNull(selected) { "Rust op 36 unavailable" }
         }
         val safePage = page.coerceAtLeast(1)
         val fromIndexLong = (safePage.toLong() - 1L) * pageSize
-        if (fromIndexLong >= filtered.size) return emptyList()
+        if (fromIndexLong >= allEntries.size) return emptyList()
         val fromIndex = fromIndexLong.toInt()
-        val toIndex = (fromIndex + pageSize).coerceAtMost(filtered.size)
-        return filtered.subList(fromIndex, toIndex)
+        val toIndex = (fromIndex + pageSize).coerceAtMost(allEntries.size)
+        return allEntries.subList(fromIndex, toIndex)
     }
 
     override fun directorySections(): List<SiteSectionSpec> =
