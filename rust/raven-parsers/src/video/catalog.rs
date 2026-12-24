@@ -171,13 +171,40 @@ pub(super) fn public_videos(mut reader: Reader<'_>) -> Option<Vec<u8>> {
     Some(indices(selected))
 }
 
+// Kotlin toIntOrNull consumes UTF-16 chars. Each BMP decimal block starts at zero.
+fn mx_number(raw: &str) -> Option<i32> {
+    if raw.is_ascii() {
+        return raw.parse().ok();
+    }
+    const ZEROS: &[u32] = &[
+        0x30, 0x660, 0x6f0, 0x7c0, 0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xbe6, 0xc66, 0xce6, 0xd66,
+        0xde6, 0xe50, 0xed0, 0xf20, 0x1040, 0x1090, 0x17e0, 0x1810, 0x1946, 0x19d0, 0x1a80, 0x1a90,
+        0x1b50, 0x1bb0, 0x1c40, 0x1c50, 0xa620, 0xa8d0, 0xa900, 0xa9d0, 0xa9f0, 0xaa50, 0xabf0,
+        0xff10,
+    ];
+    raw.strip_prefix('+')
+        .unwrap_or(raw)
+        .chars()
+        .try_fold(0_i32, |n, c| {
+            let code = u32::from(c);
+            let index = ZEROS.partition_point(|&zero| zero <= code).checked_sub(1)?;
+            let digit = code - ZEROS[index];
+            if digit >= 10 {
+                return None;
+            }
+            n.checked_mul(10)?.checked_add(digit as i32)
+        })
+}
+
 pub(super) fn mxfuns(mut reader: Reader<'_>) -> Option<Vec<u8>> {
     let key = reader.text()?;
     let mut names = HashMap::new();
     for _ in 0..reader.count()? {
         let id = reader.text()?;
         let name = reader.text()?;
-        names.insert(id, if name.trim().is_empty() { "" } else { name });
+        if let Some(track) = mx_number(id) {
+            names.insert(track, name);
+        }
     }
     let mut seen = HashSet::new();
     let mut out = Vec::new();
@@ -190,10 +217,7 @@ pub(super) fn mxfuns(mut reader: Reader<'_>) -> Option<Vec<u8>> {
         let Some(number) = file.strip_suffix(".html") else {
             continue;
         };
-        if !line.is_ascii() || !number.is_ascii() {
-            return None;
-        }
-        let (Ok(n), Ok(track)) = (number.parse::<i32>(), line.parse::<i32>()) else {
+        let (Some(n), Some(track)) = (mx_number(number), mx_number(line)) else {
             continue;
         };
         if n <= 0
@@ -208,7 +232,7 @@ pub(super) fn mxfuns(mut reader: Reader<'_>) -> Option<Vec<u8>> {
         }
         let id = track.to_string();
         let default;
-        let name = if let Some(line) = names.get(id.as_str()).filter(|s| !s.is_empty()) {
+        let name = if let Some(line) = names.get(&track).filter(|s| !s.trim().is_empty()) {
             *line
         } else {
             default = format!("线路 {id}");
@@ -278,6 +302,35 @@ mod tests {
             assert_eq!(r.text(), Some(s));
         }
         assert!(r.finish().is_some());
+    }
+
+    #[test]
+    fn mxfuns_normalizes_decimal_tracks_and_skips_invalid_numbers() {
+        let mut req = Vec::new();
+        put_text(&mut req, "AB");
+        put_int(&mut req, 1);
+        put_text(&mut req, "２");
+        put_text(&mut req, "HD");
+        put_int(&mut req, 5);
+        for (line, file) in [
+            ("²", "1.html"),
+            ("2", "２147483648.html"),
+            ("０", "1.html"),
+            ("+０٢", "१3.html"),
+            ("2", "13.html"),
+        ] {
+            put_int(&mut req, 5);
+            for field in ["anime", "AB", "play", line, file, ""] {
+                put_text(&mut req, field);
+            }
+        }
+        let data = mxfuns(Reader(&req)).unwrap();
+        let mut r = Reader(&data);
+        assert_eq!(r.int(), Some(13));
+        for field in ["2", "HD", "第13集"] {
+            assert_eq!(r.text(), Some(field));
+        }
+        r.finish().unwrap();
     }
 
     #[test]

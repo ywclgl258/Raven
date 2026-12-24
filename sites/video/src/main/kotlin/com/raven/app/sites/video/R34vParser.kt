@@ -129,7 +129,8 @@ internal object R34vParser {
                 throw SiteException.ParseError("列表结构已变化：没有可识别的视频链接", siteId = SiteId.R34V)
             }
             VideoListingPage(items, current, last, heading)
-        } ?: throw SiteException.ParseError(
+        }
+        if (page == null) throw SiteException.ParseError(
             "列表页结构无法识别，可能触发站点限流或站点已改版，建议切换代理路线/节点后重试",
             siteId = SiteId.R34V,
         )

@@ -970,10 +970,7 @@ pub(super) fn mx_series(html: &str) -> Option<Vec<u8>> {
     let doc = dom::document(html)?;
     let root = doc.root_element();
     let title = first(root, css!("h1"));
-    if title.is_empty()
-        || root.select(css!("base[href]")).next().is_some()
-        || first(root, css!("title")).contains("系统安全验证")
-    {
+    if title.is_empty() || first(root, css!("title")).contains("系统安全验证") {
         return None;
     }
     let image = root.select(css!("img[data-original]")).next();
@@ -990,23 +987,22 @@ pub(super) fn mx_series(html: &str) -> Option<Vec<u8>> {
         &mut out,
         description.strip_prefix("简介：").unwrap_or(&description),
     );
-    for selector in [
-        css!(r##"a[href^="#playlist" i]"##),
-        css!(r#"a[href*="/play/" i]"#),
+    for (selector, playlist) in [
+        (css!(r##"a[href^="#playlist" i]"##), true),
+        (css!(r#"a[href*="/play/" i]"#), false),
     ] {
         let pos = out.len();
         put_int(&mut out, 0);
         let mut total = 0_i32;
         for link in root.select(selector) {
             let href = link.attr("href")?;
-            let (key, label) = if let Some(key) = href.strip_prefix("#playlist") {
+            let (key, label) = if playlist {
+                let key = href.get("#playlist".len()..)?;
                 let own = link
                     .children()
                     .filter_map(|node| node.value().as_text().map(|v| v.text.as_ref()))
                     .collect::<String>();
                 (key, clean(&own))
-            } else if href.to_ascii_lowercase().starts_with("#playlist") {
-                return None;
             } else {
                 (href, text(link))
             };
@@ -1018,6 +1014,10 @@ pub(super) fn mx_series(html: &str) -> Option<Vec<u8>> {
             total += 1;
         }
         out[pos..pos + 4].copy_from_slice(&total.to_be_bytes());
+    }
+    // Only pages with a base need a trailer. The host knows the final response URL.
+    if let Some(base) = root.select(css!("base[href]")).next() {
+        put_text(&mut out, base.attr("href")?);
     }
     Some(out)
 }
@@ -1448,6 +1448,28 @@ mod tests {
         assert_eq!(r.int(), Some(1));
         assert_eq!(r.text(), Some("/s/story"));
         assert_eq!(r.text(), Some("Story"));
+    }
+
+    #[test]
+    fn mx_series_keeps_first_base_and_mixed_case_playlist_labels() {
+        let bytes = mx_series(
+            r##"<base href="/anime/"><base href="https://other.invalid/">
+            <h1>Show</h1><a href="#PLAYlist2">HD<span>12</span></a>
+            <a href="AB/play/2/1.html">One</a>"##,
+        )
+        .unwrap();
+        let mut r = Reader(&bytes);
+        for field in ["Show", "", ""] {
+            assert_eq!(r.text(), Some(field));
+        }
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.text(), Some("2"));
+        assert_eq!(r.text(), Some("HD"));
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.text(), Some("AB/play/2/1.html"));
+        assert_eq!(r.text(), Some("One"));
+        assert_eq!(r.text(), Some("/anime/"));
+        r.finish().unwrap();
     }
 
     #[test]

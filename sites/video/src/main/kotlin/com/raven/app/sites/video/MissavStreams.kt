@@ -22,6 +22,7 @@ internal object MissavStreams {
     ): Pair<List<VideoStream>, String?> {
         val unpackedBlocks = Base62Packer.unpackAll(html)
         val candidates = unpackedBlocks + html
+        // HTML plus unpacked blocks can exceed 2 MiB including 4 bytes per string and the count.
         RustParsers.request(110, { strings(candidates) }) {
             val vtt = text().takeIf { it.isNotEmpty() }?.let {
                 VideoSiteSupport.resolveAbsolute(assetOrigin, it).also { url -> require(url.isNotBlank()) }

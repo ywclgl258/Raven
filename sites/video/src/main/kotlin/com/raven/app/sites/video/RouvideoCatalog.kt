@@ -33,6 +33,8 @@ internal object RouvideoCatalog {
 
     fun cards(doc: Document, baseUrl: String): List<MediaItem> {
         val rows = list(doc) ?: return emptyList()
+        // Loader rows can exceed 2 MiB UTF-8. Nested assignments count repeatedly
+        // toward the 16 MiB scan limit, independently of the 16 MiB output limit.
         RustParsers.parseText(127, rows) {
             buildList {
                 while (hasRemaining()) {

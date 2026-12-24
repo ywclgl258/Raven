@@ -158,7 +158,7 @@ private class HanimePrivatePage(
     fun verifyResponse(url: String, response: SiteHttpResponse, html: String): VideoListingPage {
         if (response.fromCache) authRequired()
         val path = sitePath(response.finalUrl) ?: authRequired()
-        return RustParsers.request(429, {
+        val listing = RustParsers.request(429, {
             int(8)
             text(html)
             text(url)
@@ -179,7 +179,9 @@ private class HanimePrivatePage(
             if (path != sitePath(url) || profileId != userId) authRequired()
             if (!flag()) throw SiteException.ParseError("原站列表中的视频无法解析", siteId = SiteId.HANIME1)
             readHanimeListing()
-        } ?: throw SiteException.ParseError("无法解析 Hanime1 账号列表", siteId = SiteId.HANIME1)
+        }
+        if (listing == null) throw SiteException.ParseError("无法解析 Hanime1 账号列表", siteId = SiteId.HANIME1)
+        return listing
     }
 
     private fun sitePath(url: String): String? = UrlSanitizer.parseUriOrNull(url)

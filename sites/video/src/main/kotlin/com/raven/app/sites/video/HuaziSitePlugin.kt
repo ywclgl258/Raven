@@ -108,7 +108,7 @@ internal class Huazi(http: HttpClientAdapter) : AnimeSite(
             if (type == null) "items?" else "items?typeId=$type&"
         }
         val (body, cached) = catalog("${route}page=$page&pageSize=24")
-        RustParsers.parseText(176, body) {
+        val feed = RustParsers.parseText(176, body) {
             val pages = int()
             val items = buildList {
                 while (hasRemaining()) {
@@ -121,17 +121,13 @@ internal class Huazi(http: HttpClientAdapter) : AnimeSite(
                 }
             }
             numberedFeedPage(items, page, pages, query.ifBlank { section?.title }, cached)
-        }?.let { return it }
-        val data = response(body)
-        val rawList = data.safeArray("list")
-        val total = data.safeInt("total") ?: rawList?.size ?: 0
-        if (rawList == null && total > 0) throw SiteException.ParseError("未找到番剧列表", id)
-        val list = rawList.orEmpty()
-        val items = list.mapNotNull { (it as? JsonObject)?.let(::card) }.distinctBy { it.id }
-        if (list.isNotEmpty() && items.isEmpty()) throw SiteException.ParseError("番剧列表格式异常", id)
-        val size = data.safeInt("pageSize")?.takeIf { it > 0 } ?: 24
-        val totalPages = if (total <= 0) 1 else (total - 1) / size + 1
-        return numberedFeedPage(items, page, totalPages, query.ifBlank { section?.title }, cached)
+        }
+        if (feed == null) {
+            // Preserve HTML and JSON challenge classification on rejected frames.
+            response(body)
+            throw SiteException.ParseError("番剧列表格式异常", id)
+        }
+        return feed
     }
 
     private fun card(data: JsonObject): MediaItem? {
@@ -167,6 +163,8 @@ internal class Huazi(http: HttpClientAdapter) : AnimeSite(
         val data = response(body).safeObject("data") ?: throw SiteException.NotFound("未找到番剧", id)
         val item = card(data)?.takeIf { it.id == key } ?: throw SiteException.ParseError("番剧详情不匹配", id)
         val sources = data.safeArray("playSources").orEmpty().filterIsInstance<JsonObject>()
+        // The packet can exceed 2 MiB. Repeating code and line per episode can also
+        // exceed the 16 MiB result limit (16 bytes plus three UTF-8 strings per row).
         val episodes = RustParsers.request(129, {
             int(sources.size)
             sources.forEach { source ->

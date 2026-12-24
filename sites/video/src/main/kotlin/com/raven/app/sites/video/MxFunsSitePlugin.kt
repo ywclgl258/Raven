@@ -209,41 +209,30 @@ private class MxFuns(http: HttpClientAdapter) : AnimeSite(
     override suspend fun series(key: String): AnimeSeries {
         val url = videoUrl(AnimeLink(key))
         val page = page(url)
-        if ("系统安全验证" !in page.html) {
-            RustParsers.parseText(185, page.html) {
-                val title = text()
-                val poster = descriptor.publicMediaUrl(base, text()).orEmpty()
-                val description = text()
-                val names = buildMap { repeat(int()) { put(text(), text()) } }
-                val links = buildList {
-                    repeat(int()) {
-                        val raw = text()
-                        val label = text()
-                        val target = VideoSiteSupport.resolveAbsolute(page.location, raw)
-                        descriptor.pageUriOrNull(target)?.let { add(it to label) }
-                    }
-                }
-                val item = MediaItem(id, key, url, MediaKind.VIDEO, title, poster)
-                AnimeSeries(item, description, episodeList(key, names, links), preferredLine = "优质")
-            }?.let { return it }
+        val series = RustParsers.parseText(185, page.html) {
+            val title = text()
+            val poster = descriptor.publicMediaUrl(base, text()).orEmpty()
+            val description = text()
+            val names = buildMap { repeat(count(8)) { put(text(), text()) } }
+            val anchors = List(count(8)) { text() to text() }
+            val rawBase = if (hasRemaining()) text() else ""
+            val linkBase = if (rawBase.isBlank()) page.location else VideoSiteSupport.resolveAbsolute(page.location, rawBase)
+            val links = anchors.mapNotNull { (raw, label) ->
+                val target = VideoSiteSupport.resolveAbsolute(linkBase, raw)
+                descriptor.pageUriOrNull(target)?.let { it to label }
+            }
+            val item = MediaItem(id, key, url, MediaKind.VIDEO, title, poster)
+            AnimeSeries(item, description, episodeList(key, names, links), preferredLine = "优质")
         }
-        val doc = checkedDocument(page)
-        val title = doc.selectFirst("h1")?.text()?.takeIf(String::isNotBlank)
-            ?: throw SiteException.ParseError("未找到番剧标题", id)
-        val poster = doc.selectFirst("img[data-original]")?.let(::cover).orEmpty()
-        val item = MediaItem(id, key, url, MediaKind.VIDEO, title, poster)
-        val names = doc.select("a[href^=#playlist]").associate {
-            it.attr("href").removePrefix("#playlist") to it.ownText()
+        if (series == null) {
+            if ("系统安全验证" in page.html) checkedDocument(page)
+            throw SiteException.ParseError("未找到番剧标题", id)
         }
-        val links = doc.select("a[href*=/play/]").mapNotNull { a ->
-            descriptor.pageUriOrNull(a.absUrl("href"))?.let { it to a.text() }
-        }
-        val description = doc.selectFirst("p.desc")?.text().orEmpty().removePrefix("简介：")
-        return AnimeSeries(item, description, episodeList(key, names, links), preferredLine = "优质")
+        return series
     }
 
-    private fun episodeList(key: String, names: Map<String, String>, links: List<Pair<URI, String>>): List<Episode> =
-        RustParsers.request(133, {
+    private fun episodeList(key: String, names: Map<String, String>, links: List<Pair<URI, String>>): List<Episode> {
+        val episodes = RustParsers.request(133, {
             text(key)
             int(names.size)
             names.forEach { (number, line) ->
@@ -255,12 +244,10 @@ private class MxFuns(http: HttpClientAdapter) : AnimeSite(
                 strings(VideoSiteSupport.pathSegments(uri))
                 text(label)
             }
-        }) { episodes(key) } ?: links.mapNotNull { (uri, label) ->
-            val link = videoLink(uri) ?: return@mapNotNull null
-            if (link.series != key || link.source.isBlank() || label == "立即播放") return@mapNotNull null
-            val name = names[link.source].orEmpty().ifBlank { "线路 ${link.source}" }
-            Episode(link, name, label.ifBlank { "第${link.episode}集" })
-        }.distinctBy { it.link }
+        }) { episodes(key) }
+        if (episodes == null) throw SiteException.ParseError("番剧选集解析失败", id)
+        return episodes
+    }
 
     override suspend fun stream(link: AnimeLink): VideoStream? {
         val response = page(videoUrl(link), cache = false)

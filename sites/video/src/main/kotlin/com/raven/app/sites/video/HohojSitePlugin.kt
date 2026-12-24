@@ -61,7 +61,7 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
                     require(!hasRemaining())
                     VideoBrowsePage(emptyList(), pages, emptyList())
                 }
-                ?: throw SiteException.ParseError("HohoJ 未返回可识别的影片列表", siteId = id)
+            if (native == null) throw SiteException.ParseError("HohoJ 未返回可识别的影片列表", siteId = id)
             return numberedFeedPage(
                 items = native.items,
                 page = request.page,

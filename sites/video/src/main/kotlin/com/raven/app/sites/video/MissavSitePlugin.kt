@@ -118,7 +118,8 @@ class MissavSitePlugin @JvmOverloads constructor(
                     throw SiteException.ParseError("MissAV 列表没有可识别的视频链接", siteId = SiteId.MISSAV)
                 }
                 VideoListingPage(cards, page, last, heading)
-            } ?: throw SiteException.ParseError("MissAV 未返回可识别的列表，站点可能已改版", siteId = SiteId.MISSAV)
+            }
+            if (listing == null) throw SiteException.ParseError("MissAV 未返回可识别的列表，站点可能已改版", siteId = SiteId.MISSAV)
             val items = listing.items
             val query = request.query?.trim().orEmpty()
             if (items.isEmpty() && query.isNotEmpty() && MissavRecombeeSearch.isRecombeeSearchPage(html)) {

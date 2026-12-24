@@ -228,25 +228,28 @@ fn huazi_playback_preserves_payload_order_challenges_and_unavailable_status() {
     assert!(super::run(423, b"<title>challenge</title>").is_none());
 }
 
+fn huazi_text(value: &Value) -> std::borrow::Cow<'_, str> {
+    match value {
+        Value::String(s) => s.trim().into(),
+        Value::Number(_) | Value::Bool(_) => value.to_string().into(),
+        _ => "".into(),
+    }
+}
+
 fn huazi_item(row: &Value, id: i32, out: &mut Vec<u8>) -> Option<()> {
-    let title = string(&row["vodName"]).trim();
-    if title.is_empty()
-        || row["vodPic"].is_number()
-        || row["vodPic"].is_boolean()
-        || row["vodRemarks"].is_number()
-        || row["vodRemarks"].is_boolean()
-    {
+    let title = huazi_text(&row["vodName"]);
+    if title.is_empty() {
         return None;
     }
     put_int(out, id);
-    put_text(out, title);
-    let image = string(&row["vodPic"]).trim();
+    put_text(out, &title);
+    let image = huazi_text(&row["vodPic"]);
     if let Some(suffix) = image.strip_prefix("http://") {
         put_text(out, &format!("https://{suffix}"))
     } else {
-        put_text(out, image)
+        put_text(out, &image)
     }
-    put_text(out, string(&row["vodRemarks"]).trim());
+    put_text(out, &huazi_text(&row["vodRemarks"]));
     put_int(out, int(&row["vodBgmId"]).unwrap_or(0).max(0));
     Some(())
 }
@@ -312,8 +315,18 @@ pub(super) fn huazi_series(input: &[u8], plain_text: bool) -> Option<Vec<u8>> {
 
 pub(super) fn huazi(input: &[u8]) -> Option<Vec<u8>> {
     let data = huazi_response(input)?;
-    let rows = data["list"].as_array()?;
-    let total = int(&data["total"]).unwrap_or(rows.len() as i32);
+    let total = int(&data["total"]);
+    let rows = match data.get("list") {
+        Some(Value::Array(rows)) => rows.as_slice(),
+        Some(Value::Null) if total.unwrap_or_default() <= 0 => &[],
+        None if total.is_some_and(|n| n <= 0)
+            || (data.get("data") == Some(&Value::Null) && total.is_none()) =>
+        {
+            &[]
+        }
+        _ => return None,
+    };
+    let total = total.unwrap_or(rows.len() as i32);
     let size = int(&data["pageSize"])
         .filter(|&size| size > 0)
         .unwrap_or(24);
@@ -331,17 +344,9 @@ pub(super) fn huazi(input: &[u8]) -> Option<Vec<u8>> {
         let Some(id) = int(&row["vodId"]).filter(|id| *id > 0) else {
             continue;
         };
-        // Non-string primitives are valid on the lenient compatibility path.
-        for key in ["vodName", "vodPic", "vodRemarks"] {
-            if row[key].is_boolean() || row[key].is_number() {
-                return None;
-            }
+        if !ids.contains(&id) && huazi_item(row, id, &mut out).is_some() {
+            ids.insert(id);
         }
-        let title = string(&row["vodName"]).trim();
-        if title.is_empty() || !ids.insert(id) {
-            continue;
-        }
-        huazi_item(row, id, &mut out)?;
     }
     (rows.is_empty() || !ids.is_empty()).then_some(out)
 }
@@ -814,6 +819,50 @@ mod tests {
             }
             assert!(rows.finish().is_some());
         }
+    }
+
+    #[test]
+    fn huazi_empty_pages_and_invalid_responses() {
+        for json in [
+            r#"{"list":null,"total":0}"#,
+            r#"{"data":null}"#,
+            r#"{"total":"0","pageSize":24}"#,
+            r#"{"list":[]}"#,
+        ] {
+            assert_eq!(huazi(json.as_bytes()), Some(1_i32.to_be_bytes().to_vec()));
+        }
+        for invalid in [
+            "<title>Just a moment...</title>",
+            r#"{"message":"验证码","list":null}"#,
+            r#"{"list":null,"total":"5"}"#,
+            r#"{"data":null,"total":1}"#,
+            r#"{"data":{"vodId":1}}"#,
+            "{}",
+            r#"{"list":{}}"#,
+            r#"{"list":[null,{}]}"#,
+            r#"{"list":"#,
+        ] {
+            assert!(huazi(invalid.as_bytes()).is_none());
+        }
+    }
+
+    #[test]
+    fn huazi_scalar_fields_keep_first_valid_card() {
+        let bytes = huazi(
+            br#"{"total":"3","pageSize":2,"list":[
+            {"vodId":7,"vodName":null},
+            {"vodId":"7","vodName":42,"vodPic":false,"vodRemarks":3.5,"vodBgmId":"8"},
+            {"vodId":7,"vodName":"duplicate"}]}"#,
+        )
+        .unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(r.int(), Some(2));
+        assert_eq!(r.int(), Some(7));
+        for value in ["42", "false", "3.5"] {
+            assert_eq!(r.text(), Some(value));
+        }
+        assert_eq!(r.int(), Some(8));
+        r.finish().unwrap();
     }
 
     #[test]
