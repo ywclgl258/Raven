@@ -20,7 +20,7 @@ gradle.projectsEvaluated {
     if (root.findProject(':tools:site-canary') == null) return
     def crate = root.file('rust/raven-parsers')
     def offline = gradle.startParameter.offline
-    def build = root.tasks.register('buildRustHost', Exec) {
+    def build = root.tasks.register('buildRustNativeSuiteHost', Exec) {
         workingDir crate
         commandLine 'cargo', 'build', '--locked'
         // The host library used by nativeRegression also carries the P4 SQLite connection ops

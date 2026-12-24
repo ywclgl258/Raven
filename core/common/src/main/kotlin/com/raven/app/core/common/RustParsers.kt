@@ -20,6 +20,12 @@ object RustParsers {
     @Volatile
     private var ready = false
 
+    init {
+        if (java.lang.Boolean.getBoolean("raven.rustAutoLoad")) {
+            load()
+        }
+    }
+
     val available: Boolean get() = ready
 
     // Count rejected frames separately from native calls that returned no frame.

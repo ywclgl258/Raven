@@ -1,6 +1,9 @@
 import java.io.File
 import org.gradle.api.attributes.Usage
+import org.gradle.api.tasks.Exec
 import org.gradle.api.tasks.JavaExec
+import org.gradle.api.tasks.testing.Test
+import org.gradle.internal.os.OperatingSystem
 
 buildscript {
     repositories {
@@ -97,7 +100,41 @@ tasks.register<JavaExec>("detektBaseline") {
 
 // JVM unit-test coverage is installed only where tests exist, so test-less shells
 // (and future modules) never fail a verification task with a 0% report.
+val rustHostTestsEnabled =
+    findProperty("raven.rustPlugins")?.toString()?.toBooleanStrictOrNull() != false &&
+        findProperty("raven.rustHostTests")?.toString()?.toBooleanStrictOrNull() != false
+val rustCrateDir = layout.projectDirectory.dir("rust/raven-parsers").asFile
+val rustHostLibDir = File(rustCrateDir, "target/debug")
+val rustHostOffline = gradle.startParameter.isOffline
+val rustHostLibName = when {
+    OperatingSystem.current().isWindows -> "raven_parsers.dll"
+    OperatingSystem.current().isMacOsX -> "libraven_parsers.dylib"
+    else -> "libraven_parsers.so"
+}
+val buildRustHost = tasks.register<Exec>("buildRustHost") {
+    group = "build"
+    description = "Builds the host libraven_parsers library (with sqlite) for JVM unit tests."
+    workingDir = rustCrateDir
+    commandLine(
+        buildList {
+            addAll(listOf("cargo", "build", "--locked", "--features", "sqlite"))
+            if (rustHostOffline) add("--offline")
+        },
+    )
+    inputs.file(File(rustCrateDir, "Cargo.toml"))
+    inputs.file(File(rustCrateDir, "Cargo.lock"))
+    inputs.dir(File(rustCrateDir, "src"))
+    outputs.file(File(rustHostLibDir, rustHostLibName))
+}
+
 subprojects {
+    if (rustHostTestsEnabled) {
+        tasks.withType<Test>().configureEach {
+            dependsOn(buildRustHost)
+            systemProperty("java.library.path", rustHostLibDir.absolutePath)
+            systemProperty("raven.rustAutoLoad", "true")
+        }
+    }
     if (!file("src/test").isDirectory && !file("src/testDebug").isDirectory) return@subprojects
     for (pluginId in listOf("org.jetbrains.kotlin.jvm", "com.android.library", "com.android.application")) {
         pluginManager.withPlugin(pluginId) { pluginManager.apply("raven.coverage") }
