@@ -90,32 +90,56 @@ object PhotoPageAddress {
                 thumbUrl = thumb?.takeIf { it.isNotBlank() && it != image },
             )
         }
-        RustParsers.request(210, {
-            int(pageSizes.size)
-            pageSizes.forEachIndexed { index, count ->
-                int(count)
-                text(pageUrls[index])
-            }
-        }) {
-            buildList {
-                while (hasRemaining()) {
-                    val page = int()
-                    val offset = int()
-                    require(page in 1..pageSizes.size && offset in 0 until pageSizes[page - 1])
-                    add(pageAt(size + 1, page, offset, text()))
+        val total = pageSizes.sumOf { it.toLong() }
+        require(total <= Int.MAX_VALUE) { "Gallery exceeds the flat index range" }
+        return buildList<GalleryPage> {
+            var row = 0
+            var offset = 0
+            while (row < pageSizes.size) {
+                val first = row
+                val start = offset
+                val completed = size
+                // Bound both directions by the smaller JNI request limit. Each expanded
+                // row covers its input URL plus three integers and up to 33 suffix bytes.
+                var budget = (2 shl 20) - 16
+                val counts = buildList<Int> {
+                    while (row < pageSizes.size) {
+                        val rowBytes = pageUrls[row].encodeToByteArray().size + 45
+                        val count = minOf(pageSizes[row] - offset, budget / rowBytes)
+                        if (count == 0) break
+                        add(count)
+                        budget -= count * rowBytes
+                        offset += count
+                        if (offset < pageSizes[row]) break
+                        row++
+                        offset = 0
+                    }
                 }
-                require(size == pageSizes.sum())
-            }
-        }?.let { return it }
-        return buildList(pageSizes.sum()) {
-            pageSizes.forEachIndexed { zeroBasedPage, count ->
-                val contentPage = zeroBasedPage + 1
-                val basePageUrl = pageUrls[zeroBasedPage]
-                repeat(count) { offset ->
-                    val flatIndex = size + 1
-                    val address = encode(basePageUrl, flatIndex, contentPage, offset)
-                    add(pageAt(flatIndex, contentPage, offset, address))
-                }
+                require(counts.isNotEmpty()) { "Content page URL exceeds JNI capacity" }
+                val batch = checkNotNull(RustParsers.request(210, {
+                    if (completed > 0) {
+                        int(-(first + 1))
+                        int(completed)
+                        int(start)
+                    }
+                    int(counts.size)
+                    counts.forEachIndexed { index, count ->
+                        int(count)
+                        text(pageUrls[first + index])
+                    }
+                }) {
+                    buildList<GalleryPage> {
+                        counts.forEachIndexed { index, count ->
+                            repeat(count) { i ->
+                                val page = int()
+                                val position = int()
+                                require(page == first + index + 1 && position == i + (if (index == 0) start else 0))
+                                add(pageAt(completed + size + 1, page, position, text()))
+                            }
+                        }
+                    }
+                }) { "Rust op 210 unavailable" }
+                addAll(batch)
             }
         }
     }

@@ -17,14 +17,24 @@ fn score(descriptor: &str) -> f64 {
 
 /// Rank raw candidates, keeping equal sizes stable. The caller resolves URLs and
 /// may reject an invalid higher-ranked candidate without losing the next one.
-pub(super) fn ranked_srcset(mut source: &str) -> Option<Vec<(&str, f64)>> {
+pub(super) fn ranked_srcset(source: &str) -> Option<Vec<(&str, f64)>> {
+    // Embedded image groups are decoded by Frame.imageSources with a 65536-row limit.
+    rank(source, 65536)
+}
+
+fn whitespace(c: char) -> bool {
+    // Kotlin Char.isWhitespace combines Java isWhitespace and isSpaceChar.
+    (c.is_whitespace() && c != '\u{85}') || matches!(c, '\u{1c}'..='\u{1f}')
+}
+
+fn rank(mut source: &str, limit: usize) -> Option<Vec<(&str, f64)>> {
     let mut urls = Vec::new();
     loop {
-        source = source.trim_start_matches(|c: char| c == ',' || c.is_whitespace());
+        source = source.trim_start_matches(|c: char| c == ',' || whitespace(c));
         if source.is_empty() {
             break;
         }
-        let end = source.find(char::is_whitespace).unwrap_or(source.len());
+        let end = source.find(whitespace).unwrap_or(source.len());
         let (token, tail) = source.split_at(end);
         source = tail;
         let (url, weight) = if token.ends_with(',') {
@@ -32,9 +42,9 @@ pub(super) fn ranked_srcset(mut source: &str) -> Option<Vec<(&str, f64)>> {
         } else {
             let (descriptor, rest) = source.split_once(',').unwrap_or((source, ""));
             source = rest;
-            (token, score(descriptor.trim()))
+            (token, score(descriptor.trim_matches(whitespace)))
         };
-        if urls.len() == 65536 {
+        if urls.len() == limit {
             return None;
         }
         urls.push((url, weight));
@@ -45,7 +55,7 @@ pub(super) fn ranked_srcset(mut source: &str) -> Option<Vec<(&str, f64)>> {
 
 pub(super) fn srcset(source: &str) -> Option<Vec<u8>> {
     let mut out = Vec::new();
-    for (url, _) in ranked_srcset(source)? {
+    for (url, _) in rank(source, crate::MAX_TEXT)? {
         put_text(&mut out, url);
     }
     Some(out)
@@ -199,22 +209,37 @@ pub(super) fn coswives(source: &str) -> Option<Vec<u8>> {
 
 pub(super) fn page_table(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let mut out = Vec::new();
-    let mut index = 0;
+    // A negative header carries the starting content page of a continuation.
+    // Positive counts keep the original complete-table request format.
+    let (first, mut index, first_offset) = if r.0.first().is_some_and(|b| *b >= 128) {
+        let first = r.int()?.checked_neg()?;
+        let index = r.int()?;
+        let offset = r.int()?;
+        if index < offset || offset < 0 || index < first - 1 {
+            return None;
+        }
+        (first, index, offset)
+    } else {
+        (1, 0, 0)
+    };
     let page_count = r.count()?;
     if page_count == 0 {
         return None;
     }
-    for page in 1..=page_count {
+    for row in 0..page_count {
+        let page = first.checked_add(row as i32)?;
+        let start = if row == 0 { first_offset } else { 0 };
         let count = usize::try_from(r.int()?).ok()?;
         let url = r.text()?;
         // Validate the expansion before iterating untrusted remote page counts.
         if count == 0 || count > (MAX_BYTES - out.len()) / (url.len() + 45) {
             return None;
         }
-        for offset in 0..count {
-            index += 1;
-            put_int(&mut out, page as i32);
-            put_int(&mut out, offset as i32);
+        for i in 0..count {
+            let offset = start.checked_add(i as i32)?;
+            index = index.checked_add(1)?;
+            put_int(&mut out, page);
+            put_int(&mut out, offset);
             put_text(&mut out, &format!("{url}#{index}-{page}-{offset}"));
         }
     }
@@ -421,6 +446,66 @@ mod tests {
             items.push(frame.text().unwrap().to_owned());
         }
         items
+    }
+
+    #[test]
+    fn standalone_srcset_accepts_empty_unicode_malformed_and_large_lists() {
+        assert_eq!(run(207, b""), Some(vec![]));
+        assert_eq!(run(207, b", ,  ,"), Some(vec![]));
+        assert_eq!(
+            result(
+                207,
+                "星.webp\u{a0}1.5x, b\u{1c}1500w, c 1.2w, d .5x, e 0x, f 2x extra"
+            ),
+            ["星.webp", "b", "c", "d", "f", "e"]
+        );
+        let source = "a, ".repeat(65536) + "last 2x";
+        let ranked = result(207, &source);
+        assert_eq!(ranked.len(), 65537);
+        assert_eq!(ranked[0], "last");
+    }
+
+    #[test]
+    fn page_continuation_preserves_flat_index_and_resets_offset_on_next_page() {
+        use crate::{put_int, put_text};
+        let mut args = Vec::new();
+        for n in [-2, 50000, 49000, 2, 1] {
+            put_int(&mut args, n);
+        }
+        put_text(&mut args, "b");
+        put_int(&mut args, 1);
+        put_text(&mut args, "c");
+        let bytes = run(210, &args).unwrap();
+        let mut r = Reader(&bytes);
+        for (page, offset, url) in [(2, 49000, "b#50001-2-49000"), (3, 0, "c#50002-3-0")] {
+            assert_eq!(r.int(), Some(page));
+            assert_eq!(r.int(), Some(offset));
+            assert_eq!(r.text(), Some(url));
+        }
+        assert_eq!(r.finish(), Some(()));
+        args[4..8].copy_from_slice(&i32::MAX.to_be_bytes());
+        assert!(run(210, &args).is_none());
+    }
+
+    #[test]
+    fn selection_handles_empty_and_rejected_candidates_in_large_batches() {
+        use crate::{put_int, put_text};
+        let mut args = Vec::new();
+        for n in [0, 0, 65537] {
+            put_int(&mut args, n);
+        }
+        for _ in 0..65536 {
+            put_int(&mut args, 0);
+        }
+        put_int(&mut args, 2);
+        for text in ["", "https://cdn.example/星.jpg", "cdn.example", "/星.jpg"] {
+            put_text(&mut args, text);
+        }
+        let bytes = run(218, &args).unwrap();
+        let mut r = Reader(&bytes);
+        assert!((0..65536).all(|_| r.int() == Some(-1)));
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.finish(), Some(()));
     }
 
     #[test]

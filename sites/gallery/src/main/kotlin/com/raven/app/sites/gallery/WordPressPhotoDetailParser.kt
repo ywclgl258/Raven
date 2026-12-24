@@ -127,7 +127,36 @@ internal class WordPressPhotoDetailParser(
 
     /** Select one image per DOM node. Only previously authorized candidates can be selected. */
     private fun selectImages(groups: List<List<String>>, allowed: Set<String>): IntArray {
-        RustParsers.request(218, {
+        val blocked = GalleryImageExtraction.nonContentHosts
+        val headerBytes = 12L + (allowed.toList() + blocked).sumOf { 4L + 3L * it.length }
+        val choices = IntArray(groups.size)
+        val seen = hashSetOf<String>()
+        var first = 0
+        while (first < groups.size) {
+            var budget = (2 shl 20) - headerBytes
+            var end = first
+            while (end < groups.size) {
+                // Each authorized URL carries its host and raw path. All three strings
+                // fit within three UTF-8 bytes per UTF-16 unit each.
+                val bytes = 4L + groups[end].sumOf { 12L + 9L * it.length }
+                if (bytes > budget) break
+                budget -= bytes
+                end++
+            }
+            require(end > first) { "Image candidates exceed JNI capacity" }
+            val batch = selectBatch(groups.subList(first, end), allowed)
+            batch.forEachIndexed { index, choice ->
+                val row = first + index
+                // A duplicate across batches suppresses the node, including its thumbnails.
+                choices[row] = if (choice >= 0 && seen.add(groups[row][choice])) choice else -1
+            }
+            first = end
+        }
+        return choices
+    }
+
+    private fun selectBatch(groups: List<List<String>>, allowed: Set<String>): IntArray =
+        checkNotNull(RustParsers.request(218, {
             strings(allowed)
             strings(GalleryImageExtraction.nonContentHosts)
             int(groups.size)
@@ -150,14 +179,7 @@ internal class WordPressPhotoDetailParser(
             IntArray(groups.size) { index ->
                 int().also { require(it == -1 || it in groups[index].indices) }
             }
-        }?.let { return it }
-        val seen = hashSetOf<String>()
-        return IntArray(groups.size) { index ->
-            val candidates = groups[index]
-            val choice = candidates.indexOfFirst { isAcceptedGalleryImage(it, allowed) }
-            if (choice >= 0 && seen.add(candidates[choice])) choice else -1
-        }
-    }
+        }) { "Rust op 218 unavailable" }
 
     private fun isAcceptedGalleryImage(url: String, allowedSubstrings: Set<String>): Boolean {
         if (!GalleryUrlUtils.isSafeHttps(url) || !config.allowsMedia(url)) return false

@@ -14,7 +14,6 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.numberedFeedPage
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
@@ -23,10 +22,10 @@ internal data class XxVideoClip(val src: String, val posterUrl: String?)
 
 internal class XxAlbum(val detail: GalleryDetail, val clips: List<XxVideoClip>)
 
-internal class XxArchivePage(val body: String, val location: String, val fromCache: Boolean) {
-    fun document(): Document = Jsoup.parse(body, location)
-    fun resolve(raw: String): String = GalleryUrlUtils.resolveAbsoluteUrl(raw, location).orEmpty()
-}
+internal typealias XxArchivePage = GalleryHttpPage
+
+private fun XxArchivePage.resolve(raw: String): String =
+    GalleryUrlUtils.resolveAbsoluteUrl(raw, location).orEmpty()
 
 internal object XxCosplayParser {
     const val MEDIA_HOST = "media.xxcosplay.com"
@@ -40,16 +39,19 @@ internal object XxCosplayParser {
     private val siteId get() = SiteId.XXCOSPLAY
 
     fun feed(page: XxArchivePage, request: FeedRequest): FeedPage =
-        rustFeed(page, request) ?: feed(page.document(), request, page.fromCache)
+        rustFeed(page, request) ?: throw SiteException.ParseError("XXCosplay 未找到可识别的作品列表", siteId)
 
     internal fun rustFeed(page: XxArchivePage, request: FeedRequest): FeedPage? =
-        RustParsers.parseText(219, page.body) {
-            val heading = if (int() == 1) text() else null
-            val navCount = int().also { require(it in 0..80_000) }
-            val pager = List(navCount) { page.resolve(text()) }
-            val albums = albumRows(page)
-            val title = if (request.query.isNullOrBlank() && request.category.isNullOrBlank()) "最新作品" else heading
-            if (albums.isEmpty()) null else numberedFeedPage(
+        RustParsers.parseText(219, page.html) {
+            val base = page.resolve(text()).ifBlank { page.location }
+            val heading = if (flag()) text() else null
+            val emptyRecognized = flag()
+            val pager = List(rowCount()) { GalleryUrlUtils.resolveAbsoluteUrl(text(), base).orEmpty() }
+            val albums = albumRows(base)
+            val scoped = !request.query.isNullOrBlank() || !request.category.isNullOrBlank()
+            if (albums.isEmpty() && !(scoped && emptyRecognized)) return@parseText null
+            val title = if (scoped) heading else "最新作品"
+            numberedFeedPage(
                 albums, request.page, lastPage(page.location, pager), title, page.fromCache,
             )
         }
@@ -67,11 +69,11 @@ internal object XxCosplayParser {
         return numberedFeedPage(albums, request.page, lastPage(document), title, fromCache)
     }
 
-    private fun RustParsers.Frame.albumRows(page: XxArchivePage): List<MediaItem> = buildList {
+    private fun RustParsers.Frame.albumRows(base: String): List<MediaItem> = buildList<MediaItem> {
         while (hasRemaining()) {
-            val href = page.resolve(text())
+            val href = GalleryUrlUtils.resolveAbsoluteUrl(text(), base).orEmpty()
             val title = text()
-            val cover = mediaUrl(text(), page.location, video = false).orEmpty()
+            val cover = imageCover(base).orEmpty()
             val width = int()
             val height = int()
             val images = int().takeIf { it >= 0 }
@@ -83,49 +85,54 @@ internal object XxCosplayParser {
         }
     }.distinctBy { it.id }
 
-    fun album(page: XxArchivePage, album: ResolvedLink.Gallery): XxAlbum = rustAlbum(page, album) ?: run {
-        val doc = page.document()
-        val clips = videoClips(doc)
-        XxAlbum(detail(doc, album, clips), clips)
-    }
+    private fun RustParsers.Frame.imageCover(base: String): String? =
+        imageSources(base).firstOrNull { !GalleryUrlUtils.isLikelyAdOrIconUrl(it) }
+            ?.takeIf { isMediaUrl(it, video = false) }
+
+    fun album(page: XxArchivePage, album: ResolvedLink.Gallery): XxAlbum =
+        rustAlbum(page, album) ?: throw SiteException.ParseError("XXCosplay 未找到作品标题", siteId)
 
     internal fun rustAlbum(page: XxArchivePage, album: ResolvedLink.Gallery): XxAlbum? {
         verifyAlbum(page.location, album)
-        return RustParsers.parseText(224, page.body) {
-            val title = text()
+        return RustParsers.parseText(224, page.html) {
+            val base = page.resolve(text()).ifBlank { page.location }
+            val title = text().takeIf { it.isNotBlank() }
+                ?: throw SiteException.ParseError("XXCosplay 未找到作品标题", siteId)
             val description = text()
-            val cover = mediaUrl(text(), page.location, video = false)
-            val refs = List(rowCount()) { page.resolve(text()) to text() }
+            val cover = mediaUrl(text(), base, video = false)
+            val refs = List(rowCount()) { GalleryUrlUtils.resolveAbsoluteUrl(text(), base).orEmpty() to text() }
             val artists = refs.mapNotNull { (href, name) -> collectionEntry(href, XxCosplayRoutes.ARTISTS, name) }.distinctBy { it.id }
             val tags = refs.mapNotNull { (href, name) -> collectionEntry(href, XxCosplayRoutes.TAGS, name) }.distinctBy { it.id }
-            val pages = buildList {
+            val pages = buildList<GalleryPage> {
                 val seen = hashSetOf<String>()
                 repeat(rowCount()) {
                     val source = text()
                     val fallback = text()
                     val width = int().takeIf { it > 0 }
                     val height = int().takeIf { it > 0 }
-                    val thumb = imageSources(page.location).firstOrNull { !GalleryUrlUtils.isLikelyAdOrIconUrl(it) }
-                        ?.takeIf { isMediaUrl(it, video = false) }
-                    val image = mediaUrl(source, page.location, video = false)
-                        ?: mediaUrl(fallback, page.location, video = false) ?: return@repeat
+                    val thumb = imageCover(base)
+                    val image = mediaUrl(source, base, video = false)
+                        ?: mediaUrl(fallback, base, video = false) ?: return@repeat
                     if (!seen.add(image)) return@repeat
                     add(photo(album.canonicalUrl, size, image, thumb, width, height))
                 }
             }
-            val clips = buildList {
+            val clips = buildList<XxVideoClip> {
                 repeat(rowCount()) {
-                    val src = mediaUrl(text(), page.location, video = true)
+                    val src = mediaUrl(text(), base, video = true)
                     val poster = text()
                     val fallback = text()
                     if (src != null) add(XxVideoClip(
                         src,
-                        mediaUrl(poster, page.location, video = false) ?: mediaUrl(fallback, page.location, video = false),
+                        mediaUrl(poster, base, video = false) ?: mediaUrl(fallback, base, video = false),
                     ))
                 }
             }.distinctBy { it.src }
-            val related = albumRows(page)
-            if (pages.isEmpty() && clips.isEmpty()) null else XxAlbum(
+            val related = albumRows(base)
+            if (pages.isEmpty() && clips.isEmpty()) {
+                throw SiteException.ParseError("XXCosplay 未找到可浏览的图片或视频", siteId)
+            }
+            XxAlbum(
                 buildDetail(album, title, description, pages, clips, artists, tags, cover, related), clips,
             )
         }
@@ -234,7 +241,7 @@ internal object XxCosplayParser {
 
     fun directory(page: XxArchivePage, section: String): List<DirectoryEntry> {
         val operation = if (section == XxCosplayRoutes.ARTISTS) 220 else 221
-        return RustParsers.parseText(operation, page.body) {
+        return RustParsers.parseText(operation, page.html) {
             var base = page.location
             buildList<DirectoryEntry> {
                 while (hasRemaining()) {
@@ -245,8 +252,7 @@ internal object XxCosplayParser {
                     }
                     val href = GalleryUrlUtils.resolveAbsoluteUrl(raw, base).orEmpty()
                     val label = text()
-                    val cover = imageSources(base).firstOrNull { !GalleryUrlUtils.isLikelyAdOrIconUrl(it) }
-                        ?.takeIf { isMediaUrl(it, video = false) }.orEmpty()
+                    val cover = imageCover(base).orEmpty()
                     val count = int().takeIf { it >= 0 }
                     val entry = collectionEntry(href, section, label) ?: continue
                     add(entry.copy(coverUrl = cover, itemCount = count))

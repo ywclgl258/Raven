@@ -15,9 +15,6 @@ import java.net.URI
  * [GalleryChallengeDetector]; this object keeps the historical call surface intact.
  */
 internal object GalleryUrlUtils {
-    private val srcsetWidthRegex = Regex("(\\d+)w$", RegexOption.IGNORE_CASE)
-    private val srcsetDensityRegex = Regex("(\\d+(?:\\.\\d+)?)x$", RegexOption.IGNORE_CASE)
-
     fun parseUri(raw: String): URI? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty() || trimmed.length > UrlSanitizer.MAX_URL_LENGTH) return null
@@ -85,26 +82,10 @@ internal object GalleryUrlUtils {
      * Picks the highest-resolution candidate URL from an HTML `srcset` attribute.
      * Supports both width descriptors (`1200w`) and pixel density descriptors (`2x`).
      */
-    fun pickBestSrcsetUrl(srcset: String, baseUrl: String): String? {
+    fun pickBestSrcsetUrl(srcset: String, baseUrl: String): String? =
         RustParsers.parseText(207, srcset) {
-            buildList { while (hasRemaining()) add(text()) }
-        }?.let { ranked ->
-            return ranked.firstNotNullOfOrNull { resolveAbsoluteUrl(it, baseUrl) }
-        }
-        var bestUrl: String? = null
-        var bestScore = -1.0
-        for ((url, descriptor) in GallerySrcset.candidates(srcset)) {
-            val resolved = resolveAbsoluteUrl(url, baseUrl) ?: continue
-            val width = srcsetWidthRegex.matchEntire(descriptor)?.groupValues?.get(1)?.toDoubleOrNull()
-            val density = srcsetDensityRegex.matchEntire(descriptor)?.groupValues?.get(1)?.toDoubleOrNull()
-            val score = width ?: density?.times(1000.0) ?: 1.0
-            if (score > bestScore) {
-                bestScore = score
-                bestUrl = resolved
-            }
-        }
-        return bestUrl
-    }
+            buildList<String> { while (hasRemaining()) add(text()) }
+        }?.firstNotNullOfOrNull { resolveAbsoluteUrl(it, baseUrl) }
 
     fun extractImgElementUrl(img: Element, baseUrl: String): String? =
         GalleryImageExtraction.extractImgElementUrl(img, baseUrl)
