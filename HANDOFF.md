@@ -1,7 +1,7 @@
 # Raven Rust 迁移 · 交接说明
 
 > 这份文档是**自包含**的：读完它，你不需要再问任何人，就能知道现在做到哪、剩下的从哪下手、哪些坑不能踩。
-> 文档写于 2026-12-24（P3 媒体流式 / P4 Rust 独占读并关闭 Room / P5 armed 契约 + op 303 + 平板 update 回放），仓库位置 `D:\Raven`，分支 `main`。
+> 状态更新至 2026-12-24 第 21 批，仓库位置 `D:\Raven`，分支 `main`。
 > 更细的逐批次证据在 `docs/superpowers/acceptance/`，详细索引在 `docs/superpowers/HANDOFF.md`。
 
 ---
@@ -10,23 +10,23 @@
 
 我们在把 Raven（渡鸦）Android 客户端的业务逻辑从 Kotlin 迁到 Rust：**界面和交互留在 Kotlin，站点插件、网络、存储、下载、媒体策略等业务执行迁到 Rust**。方案与验收标准在 `docs/superpowers/plans/2026-12-21-raven-rust-core.md`。
 
-**迁移没有做完。** 当前进度：
+截至第 21 批（第 10–20 批汇总见[验收台账](docs/superpowers/acceptance/P9/20261224/batches-10-to-20-summary.md)），P0–P2 已完成（P1 限契约层），P3–P9 进行中，P10 尚未开始。
 
 | 批次 | 内容 | 状态 |
 |---|---|---|
 | P0 | 锁定比较对象、覆盖分母、边界扫描器 | ✅ 已完成 |
 | P1 | JNI 契约、取消、可观测性 | ✅ 已完成（契约层） |
 | P2 | 插件独立更新与原生代码分发 | ✅ 已完成 |
-| P3 | Rust 实际联网 | 🔶 进行中：匿名公开读（`PAGE`/`API`/`PROBE`）与匿名非签名 `IMAGE`/`MEDIA`（含 `Range` 与 `limit=0` 无上限流式消费）已由原生承担；凭据/写入/签名源/`ISOLATED` 仍走 OkHttp（见 [media-streaming.md](docs/superpowers/acceptance/P3/20261224/media-streaming.md)） |
-| P4 | Rust 独占业务数据库与偏好设置 | 🔶 进行中：连接层、34/34 A/B、偏好迁移、`DatabaseCutover` 启动接线、`seedCutoverDatabase` 均已落；**2026-12-24 运行时全部读与响应式 `Flow` 迁至 `NativeSqliteConnection`（`RustTableInvalidationBus` / `RustRowMappers` / `RustNativeQueries` / `LibrarySearchRepository` / `ReadingSessionRepository`），bootstrap 后立即 `database.close()`**；平板 `RoomRustWriteComparisonAndroidTest` `OK (6 tests)`、`CutoverBootstrapAndroidTest` `OK (1 test)`、`:core:database:nativeRegression` `ran=220 failed=0`（见 [rust-reads-room-closed.md](docs/superpowers/acceptance/P4/20261224/rust-reads-room-closed.md)）；**2026-12-24 后续：op 566 Rust 原生 schema bootstrap 与 v1→v20 升级已落（`88a7d928`），cutover 构建启动期不再打开 Room**；平板 `RoomRustWriteComparisonAndroidTest` `OK (7 tests)`、`CutoverBootstrapAndroidTest` `OK (2 tests)`、`raven.log` 实拍 `Room never opened`；详见 [rust-schema-bootstrap.md](docs/superpowers/acceptance/P4/20261224/rust-schema-bootstrap.md) |
-| P5 | 五组站点插件逐能力收口 | 🔶 进行中：全部 41 站 `base` 885/885 完成；**2026-12-24 新增 6 文件 13 项 armed `raw_response_to_complete_result` 用例、op 303（`Manwa2Parser.parseChapters`）改为 Rust 直读原始 JSON、平板 `SiteCatalogUpdateAndroidTest` 补齐 `hanime1` 并回放通过**；CSV 累计已填 **891/1730**（`base` 885/885 + `update` 6/845），余 839 行 `update` 与 `rust-rules` 解释器待续（见 [p5-armed-and-update.md](docs/superpowers/acceptance/P5/20261224/p5-armed-and-update.md)）；**全 5 组站点模块均具 armed `raw_response_to_complete_result` 覆盖（`04c62422`：audio 3 / gallery 3 / video 4，`ran=47/190/248 failed=0`）**，详见 [all-five-groups-armed.md](docs/superpowers/acceptance/P5/20261224/all-five-groups-armed.md) |
-| P6 | 下载、文件与后台任务 | 🔶 进行中：5 个计划命名契约测试已落（`range_ignored_restarts_without_append` 平板 `OK (2 tests)`、`restart_claims_once`、`stale_player_callback_is_ignored`、`media_range_uses_rust`、`autoplay_keeps_window_mode`），见 [p6-p7-contracts.md](docs/superpowers/acceptance/P6/20261224/p6-p7-contracts.md)；整体状态机待迁 |
-| P7 | 播放、阅读、投屏与媒体服务 | 🔶 进行中：5 个计划命名契约测试已落（同上，见 [p6-p7-contracts.md](docs/superpowers/acceptance/P6/20261224/p6-p7-contracts.md)）；整体状态机待迁 |
-| P8 | 全仓剩余业务清零 | ❌ 未开始 |
-| P9 | 普通构建切换与旧路径退出 | ❌ 未开始 |
-| P10 | 独立验收与交付 | ❌ 未开始 |
+| P3 | Rust 实际联网 | 🔶 进行中。匿名公开读（`PAGE`/`API`/`PROBE`）、匿名非签名 `IMAGE`/`MEDIA`（含 `Range` 与 `limit=0` 流式）、匿名无 Cookie `ISOLATED`、匿名外部公开 GET（DLsite、GitHub 词库、更新发现与 APK、超分模型与引擎）以及封面、图集原图、签名更新通道均接入共享原生 `PublicHttpTransport` / `ExternalPublicHttp`（含受控 TLS op `811` 回归验证）。`:core:media` `java_network` 已清零，全仓 `java_network` 降至 `20`。凭据、写入、签名源、WebView、Feedback POST、WebDAV、LAN 仍走 OkHttp。 |
+| P4 | Rust 独占业务数据库与偏好设置 | 🔶 进行中。全部运行时读与 Flow 已迁至 Rust `NativeSqliteConnection`。op `566` 实现原生 schema bootstrap 与 v1→v20 升级，`raven.rustSqlite` 默认开启，平板日志记录 `Room never opened`。`RavenDiagnostics`、`PlayerSubtitleDocuments`、`CopyDirectNetwork`、`ExploreTastePreferences`、`SiteBootstrap`、`AlbumCountCache`、`LocalCommentLikes` 已迁至原子文件，`prefs_store` 从 `8` 降至 `1`，仅余 `SettingsDataStore` 旧数据一次性导入。`room_write` 余 131 条（167 − 36），Room 迁移对照与回退脚本待 P9 移除。 |
+| P5 | 五组站点插件逐能力收口 | 🔶 进行中。41 站 `base` 已完成 885/885，5 组站点均有 armed `raw_response_to_complete_result` 契约，`rust-rules`（op `262/264`）已端到端接通并通过 schema v3 双签校验及平板 arm64 真机实测。**39 个活跃站点实现中 `Jsoup.parse` 为 0 处**，全仓 `kotlin_preparse` 从 `65` 降至 `4`（仅余退役 `CosersloveSitePlugin`）。`update` 侧 CSV 回放待续。 |
+| P6 | 下载、文件与后台任务 | 🔶 进行中。P6/P7 合计已落地 5 个计划命名契约测试。下载重试与唤醒调度策略（op `727`）已迁至 Rust，`service_retry` 降至 `4`（仅余 4 处 WorkManager 平台桥），下载状态机待收口。 |
+| P7 | 播放、阅读、投屏与媒体服务 | 🔶 进行中。Unicode 字节范围（ops `708–710`）、16 MiB 播放队列去重（op `701`）与本地小说解析（ops `340–343`）已迁至 Rust，长生命周期服务状态机待收口。 |
+| P8 | 全仓剩余业务清零 | 🔶 进行中。非 Room 边界违规余 36 条。仍需处理 `java_network`、P6/P7 状态机与 Room 退场。 |
+| P9 | 普通构建切换与旧路径退出 | 🔶 进行中。`raven.rustPlugins` / `raven.rustSqlite` 默认开启，零参数 Debug APK 的原生库仅有 `lib/arm64-v8a/libraven_parsers.so`。**5 组站点模块的 `kotlin_fallback` 均已清零**，全仓 `kotlin_fallback` 从 `160` 降至 `6`，总边界违规从 `418` 降至 `167`（累计消除 60.0%）。仍待彻底移除 Room，并在缺库时切换至 fail-closed。 |
+| P10 | 独立验收与交付 | ❌ 未开始。四项结论全部「未验收」，严禁宣称迁移已验收或全部完成。 |
 
-**所以：不要把当前状态当成「迁完了」。** 允许对外说的只有：匿名公开读的传输链路已经由 Rust 执行并有桌面证据；其余部分仍在 Kotlin。
+**迁移尚未全部验收，全局结论仍是未验收，不允许对外宣称“业务全部 Rust”或“Kotlin 仅 UI”。**
 
 ---
 
@@ -57,7 +57,7 @@
 
 ### 3.1 仍在 Kotlin 执行的传输类别
 
-IMAGE、MEDIA、Range、POST/写入、签名源、账号 epoch、隔离会话、凭据头请求、可缓存读、已存会话，以及更新通道、备份同步、投屏、局域网通信与登录验证页面 —— 这些**仍然由 OkHttp 执行**，是 P5/P6/P7 的目标。
+匿名公开读、符合上表条件的媒体与隔离请求以及签名更新通道已接入原生传输。凭据、写入、签名源、账号会话、可缓存读、WebView、Feedback POST、WebDAV 与 LAN 仍走 OkHttp。
 逐项归属见 `docs/DATA_MEDIA_SECURITY.md` 的「原生传输归属现状（P3）」。
 
 ### 3.2 建议接手顺序
@@ -230,6 +230,12 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
   - P5 `:sites:gallery` 清零全部活跃站 `Jsoup.parse`（`gallery/{paged,article,listing,wordpress,directory}.rs` + `AlbumDocument` / `CosplayteleVideoApi` / `FoamGirlSitePlugin` / `WordPressPhotoEngine{Api,Detail,Feed,Page}.kt` + 新增测试辅助 `GalleryHttpPageTestSupport.kt`）：补齐 AlbumDocument、Cosplaytele、FoamGirl、GalleryEpic（含无 `<script>` 原始 HTML UUID 扫描）与分页空帧（新增 9 项 Rust 单测），删除生产 `GalleryHttpPage.document()` 与 `fetchDocument()`，**全仓 39 个活跃站点达成 0 `Jsoup.parse`**（`kotlin_preparse` 仅余退役 `Coserslove` 4 处与测试直调 `Linovelib.kotlinCatalog` 1 处）。
   - P9 `:sites:audio` `Asmr100` 清零 `kotlin_fallback`（`asmr100{.rs,/catalog.rs,/works.rs}` + `Asmr100{NativeWorks,Sources,TrackParser}.kt`）：ops `31 / 33 / 36` 升 16 MiB `largeRequest` 并新增 3 项超 2 MiB Rust 回归测试，移除全部回退，**5 组站点模块 `kotlin_fallback` 全部清零**（全仓仅余 6 处容量/编码守卫，较 160 累计消除 **96.3%**）。
   - 实测：Rust 单测增至 **`527`（`--locked`） / `557 + 6`（`--all-features`）**，`cargo fmt --check` 与 `cargo clippy --locked --all-targets --all-features -- -D warnings` 全零警告；边界扫描降至 **`170`**（`-5`，非 Room 仅余 **39** 条；`kotlin_preparse` **`7 -> 5`**、`kotlin_fallback` **`9 -> 6`**）；`check-site-coverage.ps1 -Fixtures -Strict` 通过（`Site operations=247 returned=5612 targetReturned=606`、`allMissing` **`181 -> 174`**、`Fixtures covered=19/19`）；同步 `README.md` / `docs/ONBOARDING.md` JVM 测试文件数（`687 -> 689`），全 21 模块 JVM 单测（3,679 项）、`:detekt`、15 模块 `nativeRegression`、`--configuration-cache` 复用、红线与 `audit-stats.ps1 -Verify` 全通过；零参数 `arm64-v8a` Debug APK 确认仅含 `lib/arm64-v8a/libraven_parsers.so`，平板 `25079RPDCC` 6 组核心 `androidTest` **19/19 全通过**（`26.5s`）。
+- 第二十一批 P3/P5/P6/P9 边界收口、受控 TLS 与真机 `rust-rules` 实测（4 路并行 Codex 协作，仅本地 `main`，未推送）
+  - P3 `:core:media` `java_network` 清零与 `ExternalPublicHttp` 受控 TLS 验证（`ExternalPublicHttp.kt` + `MediaTransportDataSourceFactory.kt` + `NativeSiteExchangeTest.kt`）：在 `:core:network` 集中提供 `openCall` / `taggedMediaCallFactory`，消除 `:core:media` 唯一直接 `.newCall`（`java_network` **`21 -> 20`**，`:core:media` 达成 **0 `java_network`**）；在受控 HTTPS 回归中实证 `executeExternalPublicGet` 返回 `NativePublicBody`、累加原生 op `811`、处理 `If-None-Match` 304 / `followRedirects=false` 302 及跨域跳转不泄漏 `Cookie`/`Authorization`。
+  - P5/P6/P9 遗留非生产与误报边界清零（`LinovelibParsers.kt` / `LinovelibParsersTest.kt` / `tools/plugin-bench/kotlin/ParserBench.kt` + `DownloadErrorClassifier.kt` / `DownloadClassificationBenchmarkTest.kt`）：将仅用于测试对比的 `LinovelibParsers.kotlinCatalog` 与 Jsoup 导入移出生产源码（`kotlin_preparse` **`5 -> 4`**，全仓仅余退役 `CosersloveSitePlugin` 4 处）；同步基准脚本；将已完全下沉 Rust op `727` 的 `backoffMs` 更名为 `exponentialWaitMs`（`service_retry` **`5 -> 4`**，全仓仅余 4 处 Android WorkManager 平台桥）。
+  - P5 `rust-rules` Schema v3 双签校验与平板 arm64 真机契约验证（`SiteCatalogSyncerTest.kt` + `RustDeviceContractTest.kt`）：补齐真实 schema v3 签名清单经 op `262` 校验及非法跨主机规则拒收回归；在真机 `RustDeviceContractTest` 增补 `verifyRustRuleEngineOnDevice()`，于 arm64 硬件现场验证契约版本 2、op `262` 规则校验、op `264` FEED/DETAIL 解析与非法 CSS 选择器拒收。
+  - 文档交接表刷新与验收台账（`HANDOFF.md` + `docs/superpowers/HANDOFF.md` + 新增 `docs/superpowers/acceptance/P9/20261224/batches-10-to-20-summary.md`）：同步顶层 P3–P9 状态表并归档第 10–20 批指标曲线与 P10 剩余缺口。
+  - 实测：Rust `cargo fmt --check` / `cargo test --locked`（**`527/527`**）通过；边界扫描降至 **`167`**（`-3`，较基线 `418` 累计消除 **60.0%**，非 Room 仅余 **36** 条：`java_network=20`、`kotlin_fallback=6`、`kotlin_preparse=4`、`service_retry=4`、`prefs_store=1`、`native_load_fallback=1`）；`check-site-coverage.ps1 -Fixtures -Strict`（`Site operations=247 returned=5612 targetReturned=606`、`allMissing=174`、`Fixtures covered=19/19`）、红线与 `audit-stats.ps1 -Verify` 全通过；全 21 模块 JVM 单测（3,679 项 / 689 文件）、`:detekt`、15 模块 `nativeRegression`、`--configuration-cache` 复用全通过；零参数 `arm64-v8a` Debug APK 确认仅含 `lib/arm64-v8a/libraven_parsers.so`，平板 `25079RPDCC` 6 组核心 `androidTest`（含新增真机 `verifyRustRuleEngineOnDevice()`）**`OK (19 tests)`**（`26.52s`）。
 
 ---
 
