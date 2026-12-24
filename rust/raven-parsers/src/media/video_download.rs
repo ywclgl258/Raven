@@ -209,6 +209,70 @@ mod tests {
         assert!(crate::media::run(711, &request).is_none());
     }
     #[test]
+    fn duplicate_waiters_release_only_one_slot_per_id() {
+        let mut req = Vec::new();
+        put_int(&mut req, 0);
+        put_text(&mut req, "");
+        for n in [0, 2, 0, 2, 3] {
+            put_int(&mut req, n);
+        }
+        for id in ["a", "a", "b"] {
+            for n in [STOPPED, 2, 0, 0] {
+                put_int(&mut req, n);
+            }
+            req.extend(1_i64.to_be_bytes());
+            put_text(&mut req, id);
+        }
+        let out = crate::media::run(711, &req).unwrap();
+        let mut r = Reader(&out);
+        assert_eq!((r.int(), r.count()), (Some(1), Some(2)));
+        assert_eq!((r.int(), r.int()), (Some(0), Some(2)));
+        assert!(r.finish().is_some());
+    }
+
+    #[test]
+    fn projected_bytes_follow_the_current_snapshot_without_inferring_completion() {
+        for (state, bytes, length, status, active, percent, total) in [
+            (DOWNLOADING, 25_i64, 100_i64, "DOWNLOADING", 1, 25, 100),
+            (RESTARTING, 0, -1, "QUEUED", 1, -1, 200),
+            (FAILED, 25, 100, "FAILED", 0, 25, 100),
+            (DOWNLOADING, 100, 100, "DOWNLOADING", 1, 99, 100),
+            (COMPLETED, 100, 100, "COMPLETED", 0, 99, 100),
+        ] {
+            let mut req = Vec::new();
+            for n in [2, 0.75_f32.to_bits() as i32, 1] {
+                put_int(&mut req, n);
+            }
+            req.extend(200_i64.to_be_bytes());
+            for n in [1, state, 0, (-1_f32).to_bits() as i32] {
+                put_int(&mut req, n);
+            }
+            req.extend(bytes.to_be_bytes());
+            req.extend(length.to_be_bytes());
+            let out = crate::media::run(712, &req).unwrap();
+            let mut r = Reader(&out);
+            assert_eq!(
+                (r.int(), r.int(), r.text()),
+                (Some(0), Some(active), Some(status))
+            );
+            let progress = if state == COMPLETED {
+                100
+            } else {
+                percent.max(0)
+            };
+            assert_eq!(r.int(), Some((progress as f32 / 100.0).to_bits() as i32));
+            assert_eq!(
+                (r.long(), r.int(), r.long()),
+                (Some(bytes), Some(1), Some(total))
+            );
+            assert_eq!((r.int(), r.int()), (Some(percent), Some(progress)));
+            assert!(r.finish().is_some());
+            req.pop();
+            assert!(crate::media::run(712, &req).is_none());
+        }
+    }
+
+    #[test]
     fn state_and_progress_keep_manual_pause_distinct_from_queued() {
         assert_eq!(state_name(STOPPED, 1, 2), "PAUSED");
         assert_eq!(state_name(STOPPED, 2, 2), "QUEUED");

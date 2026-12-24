@@ -10,6 +10,9 @@ import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
+import com.raven.app.core.model.TagRef
+import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
@@ -19,13 +22,16 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -43,18 +49,20 @@ class FileDownloadRecoveryContractTest {
         val fetchCount = AtomicInteger(0)
         val gate = CompletableDeferred<Unit>()
         val started = CompletableDeferred<Unit>()
+        val truncateNext = AtomicBoolean(false)
         val source = object : FileDownloadSource {
             override fun supports(kind: DownloadKind): Boolean = kind == DownloadKind.AUDIO
-            override suspend fun fetch(siteId: SiteId, unit: FileUnit, target: java.io.File): Boolean {
+            override suspend fun fetch(siteId: SiteId, unit: FileUnit, target: File): Boolean {
                 fetchCount.incrementAndGet()
                 started.complete(Unit)
                 gate.await()
-                target.writeText("audio")
+                target.writeText(if (truncateNext.getAndSet(false)) "au" else "audio")
                 return true
             }
         }
+        val root = tempFolder.newFolder("private")
         val engine = FileDownloadEngine(
-            storage = storage(),
+            storage = storage(root),
             repository = repo,
             scope = scope,
             sources = listOf(source),
@@ -62,15 +70,26 @@ class FileDownloadRecoveryContractTest {
             networkAllowed = allowed::get,
         )
         try {
-            val item = engine.enqueue(
-                FileDownloadSpec(
-                    siteId = SiteId.of("asmr100"),
-                    mediaId = "recovery-claim",
-                    kind = DownloadKind.AUDIO,
-                    title = "音声",
-                    units = listOf(FileUnit("1", "01.mp3")),
-                ),
+            val spec = FileDownloadSpec(
+                siteId = SiteId.of("asmr100"),
+                mediaId = "recovery-claim",
+                kind = DownloadKind.AUDIO,
+                title = "音声",
+                units = listOf(FileUnit("1", "01.mp3", expectedBytes = 5L)),
             )
+            for (name in listOf("../escape.mp3", "sub/file.mp3", "", "   ")) {
+                try {
+                    engine.enqueue(spec.copy(units = listOf(FileUnit("1", name))))
+                    fail("Accepted invalid filename '$name'")
+                } catch (error: IllegalArgumentException) {
+                    assertEquals("下载文件名无效", error.message)
+                }
+                assertTrue(checkNotNull(root.listFiles()).isEmpty())
+                assertTrue(dao.rows.isEmpty())
+                assertTrue(dao.statusWrites.isEmpty())
+                assertEquals(0, fetchCount.get())
+            }
+            val item = engine.enqueue(spec)
             assertEquals(DownloadStatus.QUEUED, dao.rows[item.id]?.status)
             allowed.set(true)
             val triggers = List(4) { index ->
@@ -81,27 +100,58 @@ class FileDownloadRecoveryContractTest {
             triggers.awaitAll()
             withTimeout(5_000) { started.await() }
             gate.complete(Unit)
-            waitFor { dao.rows[item.id]?.status == DownloadStatus.COMPLETED }
+            scope.awaitDownloads()
             assertEquals(1, fetchCount.get())
             assertEquals(DownloadStatus.COMPLETED, dao.rows[item.id]?.status)
+
+            val repair = spec.copy(
+                mediaId = "recovery-truncated",
+                title = "修复音声",
+                tags = listOf(TagRef("ambient", "环境音")),
+                groupName = "夜间",
+            )
+            truncateNext.set(true)
+            val id = engine.enqueue(repair).id
+            scope.awaitDownloads()
+            val failed = checkNotNull(repo.getById(id))
+            assertEquals(DownloadStatus.FAILED, failed.status)
+            assertTrue((id to DownloadStatus.COMPLETED) !in dao.statusWrites)
+            assertEquals(0, failed.completedUnits)
+            assertEquals(0L, failed.downloadedBytes)
+            assertEquals(2, fetchCount.get())
+            val truncated = root.walkTopDown().single { it.name == "01.mp3" && it.length() == 2L }
+            assertEquals("au", truncated.readText())
+
+            assertTrue(engine.resume(id))
+            scope.awaitDownloads()
+            val recovered = checkNotNull(repo.getById(id))
+            assertEquals(3, fetchCount.get())
+            assertEquals("audio", truncated.readText())
+            assertEquals(DownloadStatus.COMPLETED, recovered.status)
+            assertEquals(1, recovered.completedUnits)
+            assertEquals(5L, recovered.downloadedBytes)
+            assertEquals(5L, recovered.totalBytes)
+            assertEquals(id, recovered.id)
+            assertEquals(repair.title, recovered.title)
+            assertEquals(repair.tags, recovered.tags)
+            assertEquals(repair.groupName, recovered.groupName)
         } finally {
             gate.complete(Unit)
             scope.cancel()
         }
     }
 
-    private suspend fun waitFor(condition: () -> Boolean) {
-        repeat(200) {
-            if (condition()) return
-            delay(20)
-        }
-        throw AssertionError("condition not met")
+    private suspend fun CoroutineScope.awaitDownloads() {
+        // FAILED is persisted before the job releases its claim. Join before resuming.
+        val downloads = coroutineContext.job.children.toList()
+        withTimeout(5_000) { downloads.joinAll() }
     }
 
-    private fun storage(): StorageRootManager = StorageRootManager(
+    private fun storage(root: File): StorageRootManager = StorageRootManager(
         context = null,
         settingsDataStore = null,
-        privateRootOverride = tempFolder.newFolder("private"),
+        privateRootOverride = root,
+        downloadSpaceProvider = { Long.MAX_VALUE },
         sharedRootOverride = null,
         dispatchers = DefaultAppDispatchers(),
     )
@@ -109,6 +159,7 @@ class FileDownloadRecoveryContractTest {
     private class FakeDao : DownloadItemDao {
         private val items = MutableStateFlow<Map<String, DownloadItemEntity>>(emptyMap())
         val rows: Map<String, DownloadItemEntity> get() = items.value
+        val statusWrites = CopyOnWriteArrayList<Pair<String, DownloadStatus>>()
 
         override fun observeAll(): Flow<List<DownloadItemEntity>> = items.map { it.values.toList() }
         override fun observeByStatus(status: DownloadStatus): Flow<List<DownloadItemEntity>> =
@@ -129,7 +180,10 @@ class FileDownloadRecoveryContractTest {
         override suspend fun getAll(): List<DownloadItemEntity> = items.value.values.toList()
         override suspend fun autoCleanupCandidates(cutoff: Long, hiddenSites: List<String>, downloadId: String?): List<DownloadItemEntity> = emptyList()
 
-        override suspend fun upsert(entity: DownloadItemEntity) { items.value = items.value + (entity.id to entity) }
+        override suspend fun upsert(entity: DownloadItemEntity) {
+            statusWrites.add(entity.id to entity.status)
+            items.value = items.value + (entity.id to entity)
+        }
         override suspend fun upsertAll(entities: List<DownloadItemEntity>) { items.value = items.value + entities.associateBy { it.id } }
 
         override suspend fun updateStatus(
@@ -140,8 +194,16 @@ class FileDownloadRecoveryContractTest {
             retryAtEpochMs: Long?,
             updatedAt: Long,
         ) {
+            statusWrites.add(id to status)
             val existing = items.value[id] ?: return
-            upsert(existing.copy(status = status, errorCategory = errorCategory, errorMessage = errorMessage, retryAtEpochMs = retryAtEpochMs, updatedAt = updatedAt))
+            val updated = existing.copy(
+                status = status,
+                errorCategory = errorCategory,
+                errorMessage = errorMessage,
+                retryAtEpochMs = retryAtEpochMs,
+                updatedAt = updatedAt,
+            )
+            items.value = items.value + (id to updated)
         }
 
         override suspend fun updateProgress(

@@ -70,7 +70,7 @@ pub(super) fn plan(r: &mut Reader<'_>) -> Option<Vec<u8>> {
         selection.len() as i32
     };
     let workers = configured.clamp(1, cap).min(length);
-    if 12 + selection.len() * 4 + workers as usize * 8 > MAX_BYTES {
+    if 12 + selection.len() as u64 * 4 + workers as u64 * 8 > MAX_BYTES as u64 {
         return None;
     }
     let mut out = 1i32.to_be_bytes().to_vec();
@@ -145,7 +145,9 @@ pub(super) fn transition(r: &mut Reader<'_>) -> Option<Vec<u8>> {
             } else {
                 1.0
             };
-            let saved = !requested.is_empty()
+            let saved = bytes > 0
+                && (selected || complete)
+                && !requested.is_empty()
                 && requested.iter().all(|p| valid.contains(p))
                 && valid.iter().all(|p| (1..=count).contains(p));
             (status == "DOWNLOADING" && saved).then_some("COMPLETED")
@@ -213,10 +215,24 @@ mod tests {
             assert_eq!(next("FLUSH", result).as_deref(), Some(action));
         }
         assert_eq!(next("COMMIT", "PARTIAL").as_deref(), Some("COMPLETE"));
+        assert_eq!(next("COMMIT", "ERROR").as_deref(), Some("FAIL"));
+        assert_eq!(next("COMMIT", "WAIT").as_deref(), Some("RETRY"));
+        assert_eq!(next("COMMIT", "CANCELLED").as_deref(), Some("REQUEUE"));
         assert_eq!(next("COMMIT", "OK").as_deref(), Some("RECOVERY"));
         assert_eq!(next("COMPLETE", "STALE").as_deref(), Some("DONE"));
         assert!(next("CLAIM", "PARTIAL").is_none());
         assert!(next("DONE", "OK").is_none());
+    }
+
+    #[test]
+    fn oversized_worker_lists_are_rejected_before_allocation() {
+        let mut req = Vec::new();
+        for n in [1 << 29, 1 << 29, 1 << 29] {
+            put_int(&mut req, n);
+        }
+        req.extend(0_i64.to_be_bytes());
+        put_int(&mut req, 0);
+        assert!(run(713, &req).is_none());
     }
 
     #[test]
@@ -262,6 +278,68 @@ mod tests {
         assert_eq!(run(714, &timer).unwrap(), [0; 4]);
         timer.pop();
         assert!(run(714, &timer).is_none());
+    }
+
+    #[test]
+    fn retry_pause_and_resume_preserve_verified_progress() {
+        for (code, status, next) in [
+            (4, "DOWNLOADING", "RETRY_WAIT"),
+            (10, "RETRY_WAIT", "QUEUED"),
+            (7, "RETRY_WAIT", "PAUSED"),
+            (8, "PAUSED", "QUEUED"),
+            (0, "QUEUED", "DOWNLOADING"),
+            (5, "DOWNLOADING", "FAILED"),
+            (9, "FAILED", "QUEUED"),
+        ] {
+            let mut req = event(code, status);
+            if code == 10 {
+                put_int(&mut req, 1);
+                req.extend(42_i64.to_be_bytes());
+                req.extend(42_i64.to_be_bytes());
+            }
+            let out = run(714, &req).unwrap();
+            let mut r = Reader(&out);
+            assert_eq!((r.int(), r.text()), (Some(1), Some(next)));
+            assert_eq!((r.int(), r.int()), (Some(1), Some(2)));
+            assert_eq!(r.int(), Some(0.5_f32.to_bits() as i32));
+            assert_eq!((r.long(), r.long()), (Some(500), Some(0)));
+            assert_eq!((r.int(), r.int()), (Some(0), Some(0)));
+            assert!(r.finish().is_some());
+        }
+    }
+
+    #[test]
+    fn audit_must_verify_every_requested_page_before_commit() {
+        // Only structurally verified pages enter the host's valid list.
+        let commit = |selected: bool, bytes: i64, requested: &[i32], valid: &[i32]| {
+            let mut req = event(3, "DOWNLOADING");
+            put_int(&mut req, i32::from(selected));
+            put_int(&mut req, 3);
+            req.extend(bytes.to_be_bytes());
+            for pages in [requested, valid] {
+                put_int(&mut req, pages.len() as i32);
+                for &page in pages {
+                    put_int(&mut req, page);
+                }
+            }
+            run(714, &req).unwrap()
+        };
+        let all = [1, 2, 3];
+        assert_eq!(commit(false, 500, &all, &[1, 3]), [0; 4]);
+        assert_eq!(commit(false, 500, &[1, 3], &[1, 3]), [0; 4]);
+        assert_eq!(commit(true, 500, &[2], &[1, 3]), [0; 4]);
+        assert_eq!(commit(true, 0, &[2], &[]), [0; 4]);
+        assert_eq!(commit(true, 0, &[2], &[2]), [0; 4]);
+        assert_eq!(commit(true, 500, &[2], &[1, 2, 4]), [0; 4]);
+
+        let out = commit(true, 640, &[2], &[1, 2]);
+        let mut r = Reader(&out);
+        assert_eq!((r.int(), r.text()), (Some(1), Some("COMPLETED")));
+        assert_eq!((r.int(), r.int()), (Some(1), Some(1)));
+        assert_eq!(r.int(), Some(1_f32.to_bits() as i32));
+        assert_eq!((r.long(), r.long()), (Some(640), Some(0)));
+        assert_eq!((r.int(), r.int()), (Some(0), Some(0)));
+        assert!(r.finish().is_some());
     }
 
     #[test]

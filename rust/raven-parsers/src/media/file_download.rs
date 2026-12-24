@@ -76,6 +76,36 @@ pub(super) fn inspect(r: &mut Reader<'_>) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manifest_requires_a_nonempty_update_and_consistent_counts() {
+        for (old, count) in [(-1, 1), (0, -1), (0, 0), (1, 1), (2, 1)] {
+            let mut data = Vec::new();
+            put_int(&mut data, old);
+            put_int(&mut data, count);
+            for _ in 0..count {
+                crate::put_text(&mut data, "old");
+            }
+            assert!(crate::media::run(721, &data).is_none());
+        }
+    }
+
+    #[test]
+    fn repeated_partial_refresh_keeps_neighbors_and_uses_the_last_replacement() {
+        let mut data = Vec::new();
+        put_int(&mut data, 3);
+        put_int(&mut data, 5);
+        put_texts(&mut data, &["a", "b", "c", "b"]);
+        data.extend(7_i64.to_be_bytes());
+        crate::put_text(&mut data, "b");
+        data.extend(11_i64.to_be_bytes());
+        let out = crate::media::run(721, &data).unwrap();
+        let mut r = Reader(&out);
+        assert_eq!((r.long(), r.count()), (Some(18), Some(3)));
+        assert_eq!((r.int(), r.int(), r.int()), (Some(0), Some(4), Some(2)));
+        assert!(r.finish().is_some());
+    }
+
     #[test]
     fn refresh_is_position_stable_and_totals_only_the_incoming_volume() {
         let mut data = Vec::new();
@@ -90,11 +120,44 @@ mod tests {
         assert_eq!(r.long(), Some(30));
         assert_eq!(r.count(), Some(3));
         assert_eq!((r.int(), r.int(), r.int()), (Some(2), Some(1), Some(3)));
+        assert!(r.finish().is_some());
+        data.pop();
+        assert!(crate::media::run(721, &data).is_none());
     }
 
     fn put_texts(out: &mut Vec<u8>, values: &[&str]) {
         for value in values {
             crate::put_text(out, value);
+        }
+    }
+
+    #[test]
+    fn empty_or_short_units_block_even_a_valid_suffix() {
+        for (actual, expected) in [(0_i64, None), (0, Some(0_i64)), (4, Some(5))] {
+            for (fetched, action) in [(0, 0), (1, 1)] {
+                let mut data = Vec::new();
+                put_int(&mut data, 3);
+                put_int(&mut data, 1);
+                data.extend(7_i64.to_be_bytes());
+                put_int(&mut data, fetched);
+                put_int(&mut data, 2);
+                data.extend(actual.to_be_bytes());
+                put_int(&mut data, i32::from(expected.is_some()));
+                if let Some(n) = expected {
+                    data.extend(n.to_be_bytes());
+                }
+                data.extend(9_i64.to_be_bytes());
+                put_int(&mut data, 0);
+
+                let out = crate::media::run(722, &data).unwrap();
+                let mut r = Reader(&out);
+                assert_eq!(
+                    (r.int(), r.int(), r.long()),
+                    (Some(action), Some(1), Some(7))
+                );
+                assert_eq!(r.int(), Some((1.0_f32 / 3.0).to_bits() as i32));
+                assert!(r.finish().is_some());
+            }
         }
     }
 

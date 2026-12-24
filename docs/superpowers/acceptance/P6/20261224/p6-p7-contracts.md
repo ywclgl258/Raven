@@ -23,3 +23,21 @@
 ## 边界说明
 
 - 本批完成计划点名的 P6/P7 契约护栏；下载状态机、播放会话与投屏决策整体仍按原计划分批迁至 Rust。
+
+## P6 确定性验收矩阵（补充）
+
+下表按测试源码记录覆盖范围。上方运行结果仅对应原批次，补充断言待统一验证。Rust 路径相对 `rust/raven-parsers/src/`，JVM 与 androidTest 用文件名和方法名定位。
+
+| 要求 | 文件与测试 | 已有断言与待验项 |
+|---|---|---|
+| 206 连续区间 | Rust `network/https.rs::range_header_is_accepted_and_limit_zero_streams_unbounded` | 单段 206。连续两段拼接、偏移校验及最终摘要待验 |
+| 200 忽略 Range | androidTest `AudioFileDownloadSourceStreamingAndroidTest.kt::range_ignored_restarts_without_append` | 原平板记录覆盖脏 `.part` 被完整正文替换并清理。用例未断言请求携带 Range，实际续传降级待验 |
+| 416 对账 | JVM `NativeSiteExchangeTest.kt::rangeResponsesStayWithTheOldClient` | 覆盖 416 响应。按本地长度决定完成或重建待验 |
+| ETag 变化 | Rust `network/https.rs::identity_and_conditional_ranges_preserve_the_request_headers` | 覆盖 If-Range 请求头。换标后丢弃旧内容待验 |
+| 临时文件截断 | androidTest `AudioFileDownloadSourceStreamingAndroidTest.kt::interruptedOrCancelledAudioStreamLeavesZeroPartOrTargetFiles` | 原平板记录覆盖中断与取消清理。杀进程遗留短文件后的续传待验 |
+| 非法路径 | JVM `FileDownloadRecoveryContractTest.kt::restart_claims_once` | 拒绝上级路径、子目录、空串和空白名，目录与数据库无写入 |
+| 空间不足与 SAF 撤权 | JVM `DownloadSpacePrecheckTest.kt::empty volume is rejected before any file write` | 注入零可用空间。真机写入中磁盘满、SAF 撤权待验 |
+| 部分图片损坏 | androidTest `NativeMediaCommandsAndroidTest.kt::imageAuditRejectsTruncationEvenWhenTheAndroidDecoderFindsBounds`，Rust `media/gallery_download.rs::audit_must_verify_every_requested_page_before_commit` | 分别检查图片截断与审核结果。缺少请求页、零字节或整本缺页均拒绝提交 |
+| 未校验不得完成 | Rust `media/file_download.rs::empty_or_short_units_block_even_a_valid_suffix`，`media/video_download.rs::projected_bytes_follow_the_current_snapshot_without_inferring_completion` | 文件缺口阻止推进，抓取后仍短则失败。视频仅映射 Media3 状态，字节达标不触发状态升级 |
+| 修复保留记录 | JVM `FileDownloadRecoveryContractTest.kt::restart_claims_once`，androidTest `VideoDownloadQueueAndroidTest.kt::repairingCompletedIndexEntryPreservesRecordAndRequeuesSameId` | 音频 2/5 字节失败后原 ID 恢复至 5/5，核对标题、标签、分组。视频检查原 ID 仍存在。收藏与阅读播放进度待验 |
+| 重启只认领一次 | JVM `FileDownloadRecoveryContractTest.kt::restart_claims_once`，Rust `media/video_download.rs::duplicate_waiters_release_only_one_slot_per_id` | 并发唤醒只抓取一次，视频候选去重。下载中、校验后、改名后三处杀进程及重启对账待真机验证 |
