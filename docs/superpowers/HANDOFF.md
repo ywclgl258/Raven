@@ -187,6 +187,7 @@ adb devices                            # 看平板是否在线
 - P3：`IMAGE`/`MEDIA`（含 `Range` 与 `limit=0`）接入 Rust `openV1`/`nextV1`/`closeV1` 流式交付（`NoImageRedirects`、`MediaRedirectCache.recordRedirect`、非压缩 `Content-Length` 透传）；平板 `AudioFileDownloadSourceStreamingAndroidTest` `OK (1 test)`、`RustTransportAndroidTest` `OK (3 tests)`、`publicPageOpensANativeConnection` `OK (1 test)`；见 [acceptance/P3/20261224/media-streaming.md](acceptance/P3/20261224/media-streaming.md)。
 - P4：新增 `RustTableInvalidationBus`、`RustRowMappers`（35 表 + 全投影）、`RustNativeQueries`，`LibrarySearchRepository`（FTS4）与 `ReadingSessionRepository`（op 86/87/88）全部走 `RustConnectionTransactionRunner`；`CoreDatabaseModule` 在 bootstrap 后立即 `database.close()`（日志 `Cutover: closed Room connection; Rust owns reads and writes exclusively`）。`:core:database:nativeRegression` `ran=220 failed=0`，平板 `RoomRustWriteComparisonAndroidTest` `OK (6 tests)`、`CutoverBootstrapAndroidTest` `OK (1 test)`、`RustDeviceContractTest` 独立运行 `OK (5 tests)`（串行连跑曾出现两次无报错卡顿，详见 [acceptance/P4/20261224/rust-reads-room-closed.md](acceptance/P4/20261224/rust-reads-room-closed.md)）。
 - P5：新增 6 个 armed `raw_response_to_complete_result` 测试文件（`Relamanhua`/`Wnacg`/`Jmcomic`/`Manwa2`/`Hitomi`/`Linovelib`，共 13 项）；op 303（`Manwa2Parser.parseChapters`）改为 Rust 直读原始 JSON（`:sites:comic:nativeRegression` `ran=321 failed=0`、`:sites:novel:nativeRegression` `ran=88 failed=0`）；平板 `SiteCatalogUpdateAndroidTest` 补 `hanime1` 并回放通过（`OK (1 test)`，`1.23s`），CSV 累计 **891/1730**（`base` 885/885 + `update` 6/845）；见 [acceptance/P5/20261224/p5-armed-and-update.md](acceptance/P5/20261224/p5-armed-and-update.md)。
+- Codex 协作轮（仅本地 `main`，未推送）：[P5 验收](acceptance/P5/20261224/eh-raw-html.md) `30fbb2f5` 将 EH 评论（op 393）和详情（op 384）改为 Rust 直读原始 HTML，新增 3 项 armed 契约测试。`:sites:comic:nativeRegression` 实测 `ran=324 skipped=0 ignored=0 failed=0`，op 384 的 1 次 missing 为预期的非 ASCII 数字拒帧，严格覆盖检查 `Fixtures covered=19/19`。[P8 验收](acceptance/P8/20261224/stale-search-contract.md) `d9bc03c9` 新增搜索过期分页、切站后过期分页均不得合并的 2 项契约测试，独立验证通过（1m 1s）。本轮平板离线，`adb devices -l` 为空，未执行真机 instrumentation 复测。
 
 ### P10　独立验收与交付（未开始）
 
@@ -237,7 +238,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 .\gradlew.bat -I tools/plugin-bench/native-tests.init.gradle "-Praven.nativeCoverage=true" "-Praven.rustPlugins=true" "-Praven.testInstalledBase=true" :core:network:nativeRegression --no-daemon
 ```
 
-当前基线数字：Rust `cargo test --locked` **369** 单测；`--all-features` **399** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3654** 处（681 个文件）、`androidTest` `@Test` **199** 处（72 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
+当前基线数字：Rust `cargo test --locked` **370** 单测；`--all-features` **400** 单测 + **6** 集成（含 `sqlite` 特性下的驱动/schema/连接层）；JVM `@Test` **3659** 处（683 个文件）、`androidTest` `@Test` **199** 处（72 个文件）；模块 21、Room 表 35、活跃站点 39、领域仓储 22、版本 1.1.15/56。
 
 ## 5. 未完成清单（建议接手顺序）
 

@@ -131,6 +131,7 @@ adb shell am instrument -w -r -e class com.raven.app.RustTransportAndroidTest#pu
 - P3：`IMAGE`/`MEDIA`（含 `Range` 与 `limit=0`）接入 Rust `openV1`/`nextV1`/`closeV1` 流式传输；平板 `AudioFileDownloadSourceStreamingAndroidTest` `OK (1 test)`、`RustTransportAndroidTest` `OK (3 tests)`、`publicPageOpensANativeConnection` `OK (1 test)`；详见 `docs/superpowers/acceptance/P3/20261224/media-streaming.md`。
 - P4：全部运行时读与 Flow 迁至 `NativeSqliteConnection` 并在 bootstrap 后立即 `database.close()`；`:core:database:nativeRegression` `ran=220 failed=0`，平板 `RoomRustWriteComparisonAndroidTest` `OK (6 tests)`、`CutoverBootstrapAndroidTest` `OK (1 test)`、`RustDeviceContractTest` 独立运行 `OK (5 tests)`（注：串行连跑曾出现两次无报错卡顿，见 `docs/superpowers/acceptance/P4/20261224/rust-reads-room-closed.md`）。
 - P5：新增 6 个 armed 测试文件（13 项），op 303（`Manwa2Parser.parseChapters`）改为 Rust 直读原始 JSON（`:sites:comic:nativeRegression` `ran=321 failed=0`、`:sites:novel:nativeRegression` `ran=88 failed=0`），平板 `SiteCatalogUpdateAndroidTest` 新增 `hanime1` 并回放通过（`OK (1 test)`）；CSV **891/1730**（`base` 885/885 + `update` 6/845），详见 `docs/superpowers/acceptance/P5/20261224/p5-armed-and-update.md`。
+- Codex 协作轮（仅本地 `main`，未推送）：[P5 验收](docs/superpowers/acceptance/P5/20261224/eh-raw-html.md) `30fbb2f5` 将 EH 评论（op 393）和详情（op 384）改为 Rust 直读原始 HTML，新增 3 项 armed 契约测试。`:sites:comic:nativeRegression` 实测 `ran=324 skipped=0 ignored=0 failed=0`，op 384 的 1 次 missing 为预期的非 ASCII 数字拒帧，严格覆盖检查 `Fixtures covered=19/19`。[P8 验收](docs/superpowers/acceptance/P8/20261224/stale-search-contract.md) `d9bc03c9` 新增搜索过期分页、切站后过期分页均不得合并的 2 项契约测试，独立验证通过（1m 1s）。本轮平板离线，`adb devices -l` 为空，未执行真机 instrumentation 复测。
 
 ---
 
@@ -151,7 +152,7 @@ cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --locked --all-target
 adb devices
 ```
 
-当前基线数字（用来对照你跑出来的结果）：Rust `--locked` **369** 项单测、`--all-features` **399** 项单测 + 6 项集成通过；JVM `@Test` **3,654** 处（681 个文件）、`androidTest` `@Test` **199** 处（72 个文件）；21 个模块、35 张 Room 表、39 个活跃站点、22 个领域仓储、版本 1.1.15 / versionCode 56。
+当前基线数字（用来对照你跑出来的结果）：Rust `--locked` **370** 项单测、`--all-features` **400** 项单测 + 6 项集成通过；JVM `@Test` **3,659** 处（683 个文件）、`androidTest` `@Test` **199** 处（72 个文件）；21 个模块、35 张 Room 表、39 个活跃站点、22 个领域仓储、版本 1.1.15 / versionCode 56。
 
 原生回归（需要先构建宿主原生库）：
 
