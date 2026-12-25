@@ -232,6 +232,20 @@ pub enum Failure {
     Setup,
 }
 
+impl Failure {
+    /// Wire code shared by the encoded event stream and the bulk read entry point.
+    pub fn code(&self) -> u8 {
+        match self {
+            Failure::Timeout => 0,
+            Failure::Cancelled => 1,
+            Failure::Limit => 2,
+            Failure::Network | Failure::Connect => 3,
+            Failure::Tls => 4,
+            Failure::Setup => 5,
+        }
+    }
+}
+
 pub(super) fn network_error(error: reqwest::Error) -> Failure {
     if error.is_timeout() {
         Failure::Timeout
@@ -783,17 +797,7 @@ pub fn encode_event(event: &Event) -> Vec<u8> {
             out
         }
         Event::Done => vec![3],
-        Event::Failed(failure) => {
-            let code = match failure {
-                Failure::Timeout => 0,
-                Failure::Cancelled => 1,
-                Failure::Limit => 2,
-                Failure::Network | Failure::Connect => 3,
-                Failure::Tls => 4,
-                Failure::Setup => 5,
-            };
-            vec![4, code]
-        }
+        Event::Failed(failure) => vec![4, failure.code()],
     }
 }
 

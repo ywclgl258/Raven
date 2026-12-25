@@ -76,6 +76,16 @@ object NativeHttpBridge {
 
     fun next(handle: Long, waitMs: Int): ByteArray? = nextV2(handle, waitMs)
 
+    /**
+     * Copy the next body bytes of [handle] into [dst] without allocating a chunk per read.
+     *
+     * Returns the number of bytes written (`> 0`), `0` at end of stream, `-1` while pending,
+     * `-2` for an invalid, closed or non-chunk stream state, and `<= -10` as
+     * `-(10 + failureCode)` matching [FAILURE_TIMEOUT]..[FAILURE_SETUP].
+     */
+    fun readInto(handle: Long, dst: ByteArray, offset: Int, length: Int, waitMs: Int = 50): Int =
+        readIntoV2(handle, dst, offset, length, waitMs)
+
     fun close(handle: Long) {
         if (handle > 0L) closeV2(handle)
     }
@@ -222,6 +232,9 @@ object NativeHttpBridge {
 
     @JvmStatic
     private external fun nextV2(handle: Long, waitMs: Int): ByteArray?
+
+    @JvmStatic
+    private external fun readIntoV2(handle: Long, dst: ByteArray, offset: Int, maxLen: Int, waitMs: Int): Int
 
     @JvmStatic
     private external fun closeV2(handle: Long)

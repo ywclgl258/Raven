@@ -454,11 +454,12 @@ open class RavenHttpClient(
             if (safeReferer != referer) {
                 if (safeReferer == null) builder.removeHeader("Referer") else builder.header("Referer", safeReferer)
             }
-            val managesChallenge = descriptor?.hasCapability(SiteCapability.CHALLENGE_VERIFICATION) == true
-            if (managesChallenge && siteId != null && onOriginalOrigin && !isolatedReq &&
+            val challengeSite = siteId
+            if (challengeSite != null && descriptor != null && onOriginalOrigin && !isolatedReq &&
+                descriptor.hasCapability(SiteCapability.CHALLENGE_VERIFICATION) &&
                 siteRequest?.kind != SiteRequestKind.PROBE && descriptor.matchesMediaHost(hopHost)
             ) {
-                val clearance = challengeFor(siteId, request.url)
+                val clearance = challengeFor(challengeSite, request.url)
                 if (clearance != null) {
                     applyChallengeHeaders(builder, clearance)
                     val explicitCookie = if (allowAccountHeaders) request.header("Cookie") else null
@@ -829,6 +830,9 @@ open class RavenHttpClient(
     }
 }
 
+private const val STREAM_READ_POLL_MS: Int = 50
+private const val STREAM_READ_BUFFER_BYTES: Int = 64 * 1024
+
 private fun isLanOrLoopbackAddress(raw: String): Boolean {
     val addr = runCatching { InetAddress.getByName(raw) }.getOrNull() ?: return false
     if (addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress) return true
@@ -967,8 +971,7 @@ private class RavenHttpBody(
     }
 
     private inner class RustStreamSource : Source {
-        private var pending: ByteArray? = null
-        private var offset = 0
+        private val buffer = ByteArray(STREAM_READ_BUFFER_BYTES)
         @Volatile
         var started = false
         @Volatile
@@ -987,43 +990,34 @@ private class RavenHttpBody(
                 throw InterruptedIOException("HTTPS request cancelled")
             }
             while (true) {
-                val chunk = pending
-                if (chunk != null) {
-                    if (offset < chunk.size) {
-                        val take = minOf(byteCount, (chunk.size - offset).toLong()).toInt()
-                        sink.write(chunk, offset, take)
-                        offset += take
-                        if (offset == chunk.size) {
-                            pending = null
-                            offset = 0
-                        }
-                        return take.toLong()
-                    }
-                    pending = null
-                    offset = 0
-                }
                 if (finished) return -1L
-                val event = NativeHttpBridge.next(handle, 50) ?: throw IOException("HTTPS stream closed")
-                when (event.firstOrNull()?.toInt() ?: -1) {
-                    NativeHttpBridge.EVENT_PENDING -> if (call.isCanceled()) {
-                        finishAndClose()
-                        throw InterruptedIOException("HTTPS request cancelled")
+                val want = minOf(byteCount, buffer.size.toLong()).toInt()
+                val read = NativeHttpBridge.readInto(handle, buffer, 0, want, STREAM_READ_POLL_MS)
+                when {
+                    read > 0 -> {
+                        sink.write(buffer, 0, read)
+                        return read.toLong()
                     }
-                    NativeHttpBridge.EVENT_CHUNK -> {
-                        pending = event
-                        offset = 1
-                    }
-                    NativeHttpBridge.EVENT_DONE -> {
+                    read == 0 -> {
                         finished = true
                         closeNativeHandle()
                         return -1L
                     }
-                    NativeHttpBridge.EVENT_FAILED -> {
+                    read == -1 -> if (call.isCanceled()) {
+                        finishAndClose()
+                        throw InterruptedIOException("HTTPS request cancelled")
+                    }
+                    read == -2 -> {
+                        val cancelled = call.isCanceled()
+                        finishAndClose()
+                        if (cancelled) throw InterruptedIOException("HTTPS request cancelled")
+                        throw IOException("HTTPS stream closed")
+                    }
+                    else -> {
                         finished = true
                         closeNativeHandle()
-                        throw nativeFailure(event.getOrNull(1)?.toInt() ?: NativeHttpBridge.FAILURE_SETUP)
+                        throw nativeFailure(-10 - read)
                     }
-                    else -> throw IOException("Invalid HTTPS stream event")
                 }
             }
         }
