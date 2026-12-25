@@ -8,6 +8,7 @@ mod failure;
 mod headers;
 mod http_cache;
 pub mod https;
+mod pipeline;
 mod recovery;
 mod redirect_cache;
 mod response;
@@ -211,6 +212,7 @@ pub fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
         630 => stream_file::run(Reader(data)),
         631 => sync_policy::update(Reader(data)),
         632 => sync_policy::webdav_redirect(Reader(data)),
+        635 => pipeline::run(Reader(data)),
         _ => None,
     }
 }

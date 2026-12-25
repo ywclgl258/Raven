@@ -14,6 +14,15 @@ import javax.net.ssl.X509TrustManager
 /** Outcome of a zero-copy native drain into a local file. [sha256Hex] is empty when not computed. */
 data class NativeFileDrainResult(val bytesWritten: Long, val sha256Hex: String)
 
+/** Outcome of one in-Rust fetch-and-parse call (op 635). [parsedFrame] is null for non-2xx heads. */
+data class NativeFetchParseResult(
+    val statusCode: Int,
+    val h2: Boolean,
+    val peer: String,
+    val headersRaw: ByteArray,
+    val parsedFrame: ByteArray?,
+)
+
 /**
  * Shared JNI bridge to the Rust HTTP/HTTPS streaming transport (`transport_v2.rs`).
  *
@@ -41,6 +50,9 @@ object NativeHttpBridge {
     const val FAILURE_TRANSPORT: Int = 3
     const val FAILURE_TLS: Int = 4
     const val FAILURE_SETUP: Int = 5
+
+    const val PIPELINE_BODY_RAW: Int = 0
+    const val PIPELINE_BODY_LENGTH_PREFIXED: Int = 1
 
     private val generation = java.util.concurrent.atomic.AtomicLong(1L)
 
@@ -102,6 +114,64 @@ object NativeHttpBridge {
             }
         }
         if (result == null) throw IOException("Native file drain failed")
+        return result
+    }
+
+    /**
+     * Fetch one V2 transport response and run [parseOp] over its body inside Rust (op 635).
+     * The response body never crosses JNI. Non-2xx responses return their status and headers
+     * with a null [NativeFetchParseResult.parsedFrame] without downloading the error body.
+     */
+    fun fetchAndParse(
+        packet: ByteArray,
+        parseOp: Int,
+        rootsDer: ByteArray = EMPTY_BYTES,
+        reqBody: ByteArray = EMPTY_BYTES,
+        bodyMode: Int = PIPELINE_BODY_RAW,
+        parsePrefix: ByteArray = EMPTY_BYTES,
+        parseSuffix: ByteArray = EMPTY_BYTES,
+        parseArgument: Long = 0L,
+        parseLimit: Int = 0,
+        parseAscending: Boolean = false,
+        maxBodyBytes: Long = -1L,
+        waitMs: Int = 250,
+    ): NativeFetchParseResult {
+        RustParsers.loadOrThrow()
+        val result = RustParsers.largeRequest(635, {
+            bytes(packet)
+            bytes(rootsDer)
+            bytes(reqBody)
+            int(waitMs)
+            long(maxBodyBytes)
+            int(parseOp)
+            int(bodyMode)
+            bytes(parsePrefix)
+            bytes(parseSuffix)
+            long(parseArgument)
+            int(parseLimit)
+            int(if (parseAscending) 1 else 0)
+        }) {
+            val ok = int()
+            if (ok == 1) {
+                val statusCode = int()
+                val h2 = flag()
+                val peer = text()
+                val headersRaw = bytes()
+                val parsedPresent = flag()
+                val parsedFrame = bytes()
+                NativeFetchParseResult(
+                    statusCode = statusCode,
+                    h2 = h2,
+                    peer = peer,
+                    headersRaw = headersRaw,
+                    parsedFrame = if (parsedPresent) parsedFrame else null,
+                )
+            } else {
+                val code = int()
+                throw drainFailure(code, text())
+            }
+        }
+        if (result == null) throw IOException("Native fetch-and-parse failed")
         return result
     }
 

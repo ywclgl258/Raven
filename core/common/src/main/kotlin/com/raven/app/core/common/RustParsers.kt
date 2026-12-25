@@ -229,7 +229,7 @@ object RustParsers {
             operation == 110 || operation == 127 || operation == 342 || operation == 343 ||
             operation == 366 || operation == 367 || operation == 372 || operation == 395 ||
             operation == 396 || operation == 512 || operation == 620 || operation == 621 ||
-            operation == 701 || operation == 740 || operation == 741
+            operation == 635 || operation == 701 || operation == 740 || operation == 741
 
     private fun isCryptoOperation(operation: Int): Boolean =
         operation in 760..762 || operation in 766..769

@@ -10,17 +10,17 @@ use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 
 const FAILURE_TIMEOUT: i32 = 0;
-const FAILURE_CANCELLED: i32 = 1;
-const FAILURE_LIMIT: i32 = 2;
+pub(super) const FAILURE_CANCELLED: i32 = 1;
+pub(super) const FAILURE_LIMIT: i32 = 2;
 const FAILURE_TRANSPORT: i32 = 3;
 const FAILURE_TLS: i32 = 4;
-const FAILURE_SETUP: i32 = 5;
+pub(super) const FAILURE_SETUP: i32 = 5;
 
 const WRITE_BUFFER_BYTES: usize = 64 * 1024;
 const DEFAULT_WAIT_MS: u64 = 250;
 const MAX_WAIT_MS: u64 = 5_000;
 
-fn failure_code(failure: Failure) -> i32 {
+pub(super) fn failure_code(failure: Failure) -> i32 {
     match failure {
         Failure::Timeout => FAILURE_TIMEOUT,
         Failure::Cancelled => FAILURE_CANCELLED,
@@ -31,7 +31,7 @@ fn failure_code(failure: Failure) -> i32 {
     }
 }
 
-fn failure_message(failure: Failure) -> &'static str {
+pub(super) fn failure_message(failure: Failure) -> &'static str {
     match failure {
         Failure::Timeout => "Stream timed out",
         Failure::Cancelled => "Stream cancelled",
@@ -59,7 +59,7 @@ fn success_frame(written: u64, sha256_hex: &str) -> Vec<u8> {
     out
 }
 
-fn failure_frame(code: i32, message: &str) -> Vec<u8> {
+pub(super) fn failure_frame(code: i32, message: &str) -> Vec<u8> {
     let mut out = Vec::new();
     put_int(&mut out, 0);
     put_int(&mut out, code);
