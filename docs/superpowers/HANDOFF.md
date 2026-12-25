@@ -8,7 +8,7 @@
 
 ## 0. 一句话状态
 
-截至第 30 批（第 10–20 批汇总见[验收台账](acceptance/P9/20261224/batches-10-to-20-summary.md)），P0–P2 已完成（P1 限契约层），P3–P9 桌面/JVM/Rust 及 `RavenAudit34` 模拟器核心回归均已收口，仅余物理平板 `25079RPDCC` 真机补测项与 Room/OkHttp 最终退场决策，P10 独立验收尚未开始。
+截至第 31 批（第 10–20 批汇总见[验收台账](acceptance/P9/20261224/batches-10-to-20-summary.md)），P0–P2 已完成（P1 限契约层），P3–P9 桌面/JVM/Rust、`RavenAudit34` 模拟器及**物理平板 `25079RPDCC`（API 37 `arm64-v8a`）零参数核心回归（12 组 63/63）+ Section C 专项 + Section D 3 轮性能基准（14/14 加速）**均已完成；仅余手工故障注入/VPN/独立 `samplefeed.dex` 夹具、Room/OkHttp 最终退场与 P10 独立验收（未开始）。
 **迁移尚未全部验收，全局结论仍是未验收，不允许对外宣称“业务全部 Rust”或“Kotlin 仅 UI”。**
 
 | 批次 | 状态 | 一句话说明 |
@@ -22,7 +22,7 @@
 | P6 下载、文件与后台任务 | 进行中 | P6 计划命名契约测试（`range_ignored_restarts_without_append`、`restart_claims_once`）全齐；WorkManager 调度（op `727`）2 处入口经 Rust+JVM 契约核实后登记平台桥，**全仓 `service_retry` 清零至 `0`**；`RavenAudit34` 上 `VideoDownloadQueueAndroidTest`（2/2）与 `AudioFileDownloadSourceStreamingAndroidTest`（2/2）全过；SAF 撤权/磁盘满/杀进程恢复待物理平板实测。 |
 | P7 播放、阅读、投屏与媒体服务 | 进行中 | P7 计划命名契约测试全齐，`op=140` 清零 `missing`，`RavenAudit34` 上 `NativeMediaCommandsAndroidTest`（4/4）全过；真实 Media3/PiP/锁屏/带屏播放（`CompletedDownloadPlaybackAndroidTest`、`NativeSourceAndroidTest`）待物理平板实测。 |
 | P8 全仓剩余业务清零 | 进行中 | 全仓边界违规降至 **`18` 条**（较 `418` 消除 **95.7%**，非 Room 仅余 **7 条**，已登记平台桥 `25` 条；`kotlin_fallback=0`、`kotlin_preparse=0`、`service_retry=0` 三类清零）；P0–P9 全部 55 个复选框逐项对账台账已落盘（`acceptance/P8/20261224/plan-checklist-audit.md`）。 |
-| P9 普通构建切换与旧路径退出 | 进行中 | `raven.rustPlugins` / `raven.rustSqlite` 默认开启，且 `:core:database` / `:core:media` 零参数 `androidTest` APK 也已自动打包 `arm64-v8a/libraven_parsers.so`。`RavenAudit34` 上实证 10 组零参数 `androidTest` **59/59 全通过** + `x86_64` 错 ABI 缺库实机 `logcat` fail-closed 立即抛出 `RustCoreStartupException`（`acceptance/P9/20261224/emulator-full-regression.md`）。仍待彻底移除 Room 依赖与物理平板 `25079RPDCC` 补测。 |
+| P9 普通构建切换与旧路径退出 | 进行中 | `raven.rustPlugins` / `raven.rustSqlite` 默认开启，零参数 `:app` / `:core:database` / `:core:media` 构建均自动打包 `arm64-v8a/libraven_parsers.so`。`RavenAudit34` 实证 10 组 **59/59** + `x86_64` 错 ABI fail-closed；**物理平板 `25079RPDCC`（API 37）实证 12 组零参数 `androidTest` 63/63 全通过**、Section C 公网/受控/夹具/更新通过及 Section D 3 轮 14/14 微基准加速（`acceptance/P9/20261225/tablet-final-evidence.md`）。仍待彻底移除 Room 依赖与剩余手工故障注入项。 |
 | P10 独立验收与交付 | ❌ 未开始 | 四项结论全部「未验收」，严禁宣称迁移已验收或全部完成。 |
 
 ## 0.1 怎么向别人说明（三句话版）
@@ -334,6 +334,7 @@ adb devices                            # 看平板是否在线
   - **Batch 28**：`SignedOriginCalls` 收敛至 `ExternalPublicHttp.dispatchCallFactory`（`-3 java_network`）并同步 `docs/DATA_MEDIA_SECURITY.md`；严格核验并登记 2 条 WorkManager（op `727`）与 3 个交互式 WebView 平台桥（`rust-boundary-allowlist.json` + `platform-bridges.md`），**全仓边界违规从 `29` 降至 `18`**（`service_retry=0`、`kotlin_fallback=0`、`kotlin_preparse=0`，`java_network=5`、`room_write=11`、`prefs_store=1`、`native_load_fallback=1`，已登记平台桥 `25` 条）；新增 `acceptance/P8/20261224/plan-checklist-audit.md` 逐项核对 11 个计划点名测试与 55 个 P0–P9 复选框。
   - **Batch 29**：`SwitchablePreferencesDataStore` / `SettingsPreferenceImport` / `CoreDatabaseModule` 改为严格懒加载旧 DataStore（全新安装或已迁移后零实例化）；新增计划点名 P1 设备测试 `app/src/androidTest/kotlin/com/raven/app/NativeBoundaryAndroidTest.kt`（5 项，`androidTest` 计数同步更新为 **204 处 / 74 文件**）；`NativeSiteExchangeTest` 补齐中途断流/重置连接确定性故障注入，`NativeDownloadFailureTest` 补齐 `GalleryRetryWakeupWorker` op `727` `WAKEUP/RESUMED` JVM 断言；`2026-12-21-raven-rust-capabilities.csv` 881 行 `base` 实测列按 `:nativeRegression` 诚实回填（保留 4 行真机与 845 行 `update`），`P1/20261221/contract.md` 补齐遥测口径说明。
   - **Batch 30（模拟器实测与 P9 库级构建修复）**：修复 `core/database/build.gradle.kts` 与 `core/media/build.gradle.kts` 使零参数库级 `androidTest` APK 默认打包 `arm64-v8a/libraven_parsers.so`，为 `RavenDatabaseMigrationTest` / `PersonalDataRetentionRoomTest` / `NativeMediaCommandsAndroidTest` 补齐 `@Before RustParsers.loadOrThrow()`，并修正 `NativeBoundaryAndroidTest` 重放写 `Outcome.Empty` 断言。在本地模拟器 `RavenAudit34`（API 34 `arm64-v8a`）上零参数实测 10 组核心 `androidTest` **59/59 全通过**，并以 `--abi x86_64` 实证缺库 fail-closed 立即抛出 `RustCoreStartupException`（详见 `acceptance/P9/20261224/emulator-full-regression.md`；物理平板 `25079RPDCC` 仍离线，诚实标为待真机补测）。
+  - **Batch 31（物理平板 `25079RPDCC` 最终实测与 Section B/C/D 收口，仅本地 `main`，未推送）**：无线 TLS ADB 恢复连接 `25079RPDCC`（API 37 `arm64-v8a`，`PROXY=null`）。12 组零参数核心 `androidTest` **63/63 全通过**（含带屏 `CompletedDownloadPlaybackAndroidTest` `5.932s` 与 `NativeSourceAndroidTest` 3/3 `17.942s`）；修复 `tools/site-canary/build.gradle.kts` 挂载 `:buildRustHost`、`tools/plugin-bench/kotlin/ParserBench.kt` 适配 `source.location` 与 `select().firstOrNull()`，并修复 `RustTransportAndroidTest#controlledServerCapturesUnmigratedKindsAndErrors` 与 `SiteConnectionWarmer` 启动 op `811` 预连的竞态。Section C 公网 `publicPage`、受控 `controlledServer`、拷贝双站 `controlled` + `fixture`（零 miss）与 `SiteCatalogUpdateAndroidTest` 全通过（`SiteIsolationTest`/`WorkPluginIsolationTest` 因缺外部 `samplefeed.dex` 跳过）；Section D `tools/plugin-bench/run.ps1 -Runs 3`（每项每种实现 180 样本）14/14 项 P50 全部加速（`1.31x–25.96x`，零回归）。随后恢复零参数 `arm64-v8a` Debug APK 装回平板（详见 `acceptance/P9/20261225/tablet-final-evidence.md`）。
 
 ### P10　独立验收与交付（未开始）
 
