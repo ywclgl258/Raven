@@ -1043,7 +1043,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "raven-parsers"
+name = "raven-core"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
@@ -1051,7 +1051,6 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
- "jni",
  "regex",
  "reqwest",
  "rusqlite",
@@ -1062,6 +1061,14 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-rustls",
+]
+
+[[package]]
+name = "raven-parsers"
+version = "0.1.0"
+dependencies = [
+ "jni",
+ "raven-core",
 ]
 
 [[package]]

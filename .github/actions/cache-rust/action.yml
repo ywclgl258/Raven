@@ -17,7 +17,7 @@ runs:
           ~/.cargo/registry/cache
           ~/.cargo/git/db
           rust/raven-parsers/target
-        key: rust-${{ runner.os }}-${{ inputs.profile }}-${{ hashFiles('rust/raven-parsers/Cargo.lock', 'rust/raven-parsers/Cargo.toml', 'rust/raven-parsers/src/**') }}
+        key: rust-${{ runner.os }}-${{ inputs.profile }}-${{ hashFiles('rust/raven-parsers/Cargo.lock', 'rust/raven-parsers/Cargo.toml', 'rust/raven-parsers/src/**', 'rust/raven-parsers/crates/**') }}
         restore-keys: |
           rust-${{ runner.os }}-${{ inputs.profile }}-${{ hashFiles('rust/raven-parsers/Cargo.lock') }}-
           rust-${{ runner.os }}-${{ inputs.profile }}-

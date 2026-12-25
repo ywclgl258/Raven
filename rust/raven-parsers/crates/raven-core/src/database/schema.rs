@@ -7,7 +7,7 @@ pub(super) const CURRENT_SCHEMA_VERSION: i32 = 20;
 
 #[cfg(feature = "sqlite")]
 const SCHEMA_V20_JSON: &str = include_str!(
-    "../../../../core/database/schemas/com.raven.app.core.database.RavenDatabase/20.json"
+    "../../../../../../core/database/schemas/com.raven.app.core.database.RavenDatabase/20.json"
 );
 
 #[cfg(feature = "sqlite")]

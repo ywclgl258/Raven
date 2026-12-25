@@ -559,6 +559,8 @@ mod tests {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("..")
+            .join("..")
+            .join("..")
             .join("core")
             .join("database")
             .join("schemas")

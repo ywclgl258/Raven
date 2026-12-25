@@ -134,13 +134,14 @@ val buildRustHost = tasks.register<Exec>("buildRustHost") {
     workingDir = rustCrateDir
     commandLine(
         buildList {
-            addAll(listOf("cargo", "build", "--locked", "--features", "sqlite"))
+            addAll(listOf("cargo", "build", "-p", "raven-parsers", "--locked", "--features", "sqlite"))
             if (rustHostOffline) add("--offline")
         },
     )
     inputs.file(File(rustCrateDir, "Cargo.toml"))
     inputs.file(File(rustCrateDir, "Cargo.lock"))
     inputs.dir(File(rustCrateDir, "src"))
+    inputs.dir(File(rustCrateDir, "crates"))
     outputs.file(File(rustHostLibDir, rustHostLibName))
 }
 

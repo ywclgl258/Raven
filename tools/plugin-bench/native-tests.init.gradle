@@ -22,7 +22,7 @@ gradle.projectsEvaluated {
     def offline = gradle.startParameter.offline
     def build = root.tasks.register('buildRustNativeSuiteHost', Exec) {
         workingDir crate
-        commandLine 'cargo', 'build', '--locked'
+        commandLine 'cargo', 'build', '--locked', '-p', 'raven-parsers'
         // The host library used by nativeRegression also carries the P4 SQLite connection ops
         // (550..557) so NativeSqliteConnectionTest can reach them without the Android build.
         args '--features', 'sqlite'

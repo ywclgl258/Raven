@@ -375,12 +375,36 @@ mod tests {
         assert_eq!(
             decoded,
             vec![
-                DecodedEntry { key: "auto_fullscreen".into(), kind: TYPE_BOOLEAN, value: "true".into() },
-                DecodedEntry { key: "subtitle_font_scale".into(), kind: TYPE_FLOAT, value: "1.25".into() },
-                DecodedEntry { key: "reader_prefetch_pages".into(), kind: TYPE_INT, value: "42".into() },
-                DecodedEntry { key: "webdav_last_sync_at".into(), kind: TYPE_LONG, value: "1700000000000".into() },
-                DecodedEntry { key: "theme_mode".into(), kind: TYPE_STRING, value: "DARK".into() },
-                DecodedEntry { key: "pinned_site_ids".into(), kind: TYPE_STRING_SET, value: "[\"iwara\",\"nhentai\"]".into() },
+                DecodedEntry {
+                    key: "auto_fullscreen".into(),
+                    kind: TYPE_BOOLEAN,
+                    value: "true".into()
+                },
+                DecodedEntry {
+                    key: "subtitle_font_scale".into(),
+                    kind: TYPE_FLOAT,
+                    value: "1.25".into()
+                },
+                DecodedEntry {
+                    key: "reader_prefetch_pages".into(),
+                    kind: TYPE_INT,
+                    value: "42".into()
+                },
+                DecodedEntry {
+                    key: "webdav_last_sync_at".into(),
+                    kind: TYPE_LONG,
+                    value: "1700000000000".into()
+                },
+                DecodedEntry {
+                    key: "theme_mode".into(),
+                    kind: TYPE_STRING,
+                    value: "DARK".into()
+                },
+                DecodedEntry {
+                    key: "pinned_site_ids".into(),
+                    kind: TYPE_STRING_SET,
+                    value: "[\"iwara\",\"nhentai\"]".into()
+                },
             ]
         );
     }

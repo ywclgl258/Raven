@@ -20,7 +20,7 @@ gradle.projectsEvaluated {
     def crate = gradle.rootProject.file('rust/raven-parsers')
     def desktopRust = canary.tasks.register('pluginBenchRustHost', Exec) {
         workingDir crate
-        commandLine 'cargo', 'build', '--release', '--locked'
+        commandLine 'cargo', 'build', '--release', '--locked', '-p', 'raven-parsers'
         if (gradle.startParameter.offline) args '--offline'
     }
     canary.tasks.register('pluginBenchDesktop', JavaExec) {

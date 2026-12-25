@@ -8,7 +8,7 @@ use std::{
 };
 mod cache;
 
-pub(super) fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
+pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
     let mut r = Reader(input);
     let out = match kind {
         70 => community(&mut r),

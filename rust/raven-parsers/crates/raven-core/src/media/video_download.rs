@@ -8,15 +8,15 @@ use crate::{
 use std::collections::HashSet;
 
 // Media3 Download.STATE_* values, also covered by tests using the actual constants.
-pub(super) const QUEUED: i32 = 0;
-pub(super) const STOPPED: i32 = 1;
+pub const QUEUED: i32 = 0;
+pub const STOPPED: i32 = 1;
 const DOWNLOADING: i32 = 2;
-pub(super) const COMPLETED: i32 = 3;
-pub(super) const FAILED: i32 = 4;
+pub const COMPLETED: i32 = 3;
+pub const FAILED: i32 = 4;
 const REMOVING: i32 = 5;
 const RESTARTING: i32 = 7;
 
-pub(super) fn active(state: i32) -> bool {
+pub fn active(state: i32) -> bool {
     matches!(state, DOWNLOADING | QUEUED | RESTARTING)
 }
 

@@ -241,6 +241,7 @@ if (rustPlugins) {
         workingDir(crate)
         inputs.files(crate.resolve("Cargo.toml"), crate.resolve("Cargo.lock"))
         inputs.dir(crate.resolve("src"))
+        inputs.dir(crate.resolve("crates"))
         inputs.property("ndk", ndk.asFile.absolutePath)
         inputs.property("installedBaseTest", installedBaseTest)
         inputs.property("sqliteFeature", rustSqlite)
@@ -248,7 +249,7 @@ if (rustPlugins) {
         environment("ANDROID_NDK_HOME", ndk.asFile.absolutePath)
         commandLine("cargo", "ndk")
         abis.forEach { abi -> args("-t", abi) }
-        args("--platform", "24", "-o", jniDir.absolutePath, "build", "--release", "--locked")
+        args("--platform", "24", "-o", jniDir.absolutePath, "build", "--release", "--locked", "-p", "raven-parsers")
         if (installedBaseTest) args("--features", "device-metrics")
         if (rustSqlite) args("--features", "sqlite")
         if (offline) args("--offline")

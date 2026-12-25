@@ -5,14 +5,13 @@ use jni::{
     sys::{jboolean, jbyteArray},
     JNIEnv,
 };
+use raven_core::http_body::{
+    read_body, transfer, ReadFailure, ReadSink, TransferIo, CHUNK, LIMIT_ERROR, MAX,
+};
 use std::{
     panic::{catch_unwind, AssertUnwindSafe},
     ptr::null_mut,
 };
-
-const MAX: i32 = 48 << 20;
-const LIMIT_ERROR: &str = "com/raven/app/core/common/ResponseLimitExceeded";
-const STEP: i32 = 32 << 10;
 
 fn resize<'a>(env: &mut JNIEnv<'a>, buffer: JByteArray<'a>, len: i32) -> Option<JByteArray<'a>> {
     let next = env
@@ -32,6 +31,101 @@ fn resize<'a>(env: &mut JNIEnv<'a>, buffer: JByteArray<'a>, len: i32) -> Option<
     Some(next.into())
 }
 
+struct JniRead<'a, 'local> {
+    env: &'a mut JNIEnv<'local>,
+    stream: JObject<'local>,
+    guard: JObject<'local>,
+    buffer: Option<JByteArray<'local>>,
+}
+
+impl ReadSink for JniRead<'_, '_> {
+    fn guard(&mut self) -> bool {
+        // Preserve the pending exception. Diagnostics only identify the failed phase.
+        if self
+            .env
+            .call_method(&self.guard, "run", "()V", &[])
+            .is_err()
+        {
+            #[cfg(feature = "device-metrics")]
+            crate::device_metrics::record(808, false);
+            return false;
+        }
+        true
+    }
+
+    fn allocate(&mut self, len: i32) -> bool {
+        let Ok(buffer) = self.env.new_byte_array(len) else {
+            return false;
+        };
+        if buffer.is_null() || self.env.exception_check().unwrap_or(true) {
+            return false;
+        }
+        self.buffer = Some(buffer);
+        true
+    }
+
+    fn resize(&mut self, len: i32) -> bool {
+        let Some(buffer) = self.buffer.take() else {
+            return false;
+        };
+        match resize(&mut *self.env, buffer, len) {
+            Some(next) => {
+                self.buffer = Some(next);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn set(&mut self, index: i32, byte: u8) -> bool {
+        let Some(buffer) = self.buffer.as_ref() else {
+            return false;
+        };
+        if self
+            .env
+            .set_byte_array_region(buffer, index, &[byte as i8])
+            .is_err()
+        {
+            return false;
+        }
+        !self.env.exception_check().unwrap_or(true)
+    }
+
+    fn read_byte(&mut self) -> Option<i32> {
+        let value = match self.env.call_method(&self.stream, "read", "()I", &[]) {
+            Ok(value) => value,
+            Err(_) => {
+                #[cfg(feature = "device-metrics")]
+                crate::device_metrics::record(809, false);
+                return None;
+            }
+        };
+        value.i().ok()
+    }
+
+    fn read(&mut self, offset: i32, len: i32) -> Option<i32> {
+        let buffer = self.buffer.as_ref()?;
+        let value = match self.env.call_method(
+            &self.stream,
+            "read",
+            "([BII)I",
+            &[
+                JValue::Object(buffer),
+                JValue::Int(offset),
+                JValue::Int(len),
+            ],
+        ) {
+            Ok(value) => value,
+            Err(_) => {
+                #[cfg(feature = "device-metrics")]
+                crate::device_metrics::record(809, false);
+                return None;
+            }
+        };
+        value.i().ok()
+    }
+}
+
 fn read<'a>(
     env: &mut JNIEnv<'a>,
     stream: JObject<'a>,
@@ -47,97 +141,41 @@ fn read<'a>(
         );
         return None;
     }
-    if expected > i64::from(limit) {
-        #[cfg(feature = "device-metrics")]
-        crate::device_metrics::record(807, false);
-        let _ = env.throw_new(
-            LIMIT_ERROR,
-            format!("响应体过大 ({expected} bytes)，超过上限 {limit} bytes"),
-        );
-        return None;
-    }
-    let hint = i32::try_from(expected).unwrap_or(0);
-    let mut capacity = if hint > 0 { hint.min(256 << 10) } else { 8192 }.min(limit);
-    let mut buffer = env.new_byte_array(capacity).ok()?;
-    if env.exception_check().ok()? {
-        return None;
-    }
-    let mut used = 0;
-    loop {
-        // Preserve the pending exception. Diagnostics only identify the failed phase.
-        if env.call_method(&guard, "run", "()V", &[]).is_err() {
-            #[cfg(feature = "device-metrics")]
-            crate::device_metrics::record(808, false);
-            return None;
-        }
-        if used == capacity {
-            // Probe before growing. An exact-length response returns the original array.
-            let next = env
-                .call_method(&stream, "read", "()I", &[])
-                .inspect_err(|_| {
+    let mut target = JniRead {
+        env: &mut *env,
+        stream,
+        guard,
+        buffer: None,
+    };
+    let outcome = read_body(&mut target, expected, limit, exact);
+    let buffer = target.buffer.take();
+    match outcome {
+        Ok(()) => buffer,
+        Err(error) => {
+            match error {
+                ReadFailure::LimitBefore { expected, limit } => {
                     #[cfg(feature = "device-metrics")]
-                    crate::device_metrics::record(809, false);
-                })
-                .ok()?
-                .i()
-                .ok()?;
-            if next == -1 {
-                break;
+                    crate::device_metrics::record(807, false);
+                    let _ = env.throw_new(
+                        LIMIT_ERROR,
+                        format!("响应体过大 ({expected} bytes)，超过上限 {limit} bytes"),
+                    );
+                }
+                ReadFailure::LimitDuring { limit } => {
+                    #[cfg(feature = "device-metrics")]
+                    crate::device_metrics::record(807, false);
+                    let _ =
+                        env.throw_new(LIMIT_ERROR, format!("响应体读取超过上限 ({limit} bytes)"));
+                }
+                ReadFailure::LengthMismatch => {
+                    #[cfg(feature = "device-metrics")]
+                    crate::device_metrics::record(810, false);
+                    let _ = env.throw_new("java/net/ProtocolException", "响应体长度不匹配");
+                }
+                ReadFailure::Io => {}
             }
-            if used == limit {
-                #[cfg(feature = "device-metrics")]
-                crate::device_metrics::record(807, false);
-                let _ = env.throw_new(LIMIT_ERROR, format!("响应体读取超过上限 ({limit} bytes)"));
-                return None;
-            }
-            let byte = u8::try_from(next).ok()?;
-            capacity = (capacity * 2).max(hint).max(1).min(limit);
-            buffer = resize(env, buffer, capacity)?;
-            env.set_byte_array_region(&buffer, used, &[byte as i8])
-                .ok()?;
-            if env.exception_check().ok()? {
-                return None;
-            }
-            used += 1;
-            continue;
+            None
         }
-        let requested = (capacity - used).min(STEP);
-        let n = env
-            .call_method(
-                &stream,
-                "read",
-                "([BII)I",
-                &[
-                    JValue::Object(&buffer),
-                    JValue::Int(used),
-                    JValue::Int(requested),
-                ],
-            )
-            .inspect_err(|_| {
-                #[cfg(feature = "device-metrics")]
-                crate::device_metrics::record(809, false);
-            })
-            .ok()?
-            .i()
-            .ok()?;
-        if n == -1 {
-            break;
-        }
-        if !(1..=requested).contains(&n) {
-            return None;
-        }
-        used += n;
-    }
-    if exact && i64::from(used) != expected {
-        #[cfg(feature = "device-metrics")]
-        crate::device_metrics::record(810, false);
-        let _ = env.throw_new("java/net/ProtocolException", "响应体长度不匹配");
-        return None;
-    }
-    if used == capacity {
-        Some(buffer)
-    } else {
-        resize(env, buffer, used)
     }
 }
 
@@ -165,101 +203,105 @@ pub extern "system" fn Java_com_raven_app_core_common_ResponseStreams_readV2<'a>
     null_mut()
 }
 
-// One JVM array, including for files larger than 2 GiB. On error the caller owns
-// cleanup of the staged file and the original JVM exception remains pending.
-fn transfer<'a>(
-    env: &mut JNIEnv<'a>,
-    input: JObject,
-    output: JObject,
-    limit: i64,
-    guard: JObject,
-    progress: JObject,
-    relay_buffer: Option<JByteArray<'a>>,
-) -> Option<i64> {
-    const CHUNK: i32 = 64 << 10;
-    if input.is_null() || guard.is_null() || limit < 0 {
-        return None;
+struct JniTransfer<'a, 'local> {
+    env: &'a mut JNIEnv<'local>,
+    input: JObject<'local>,
+    output: JObject<'local>,
+    buffer: JByteArray<'local>,
+    guard: JObject<'local>,
+    progress: JObject<'local>,
+}
+
+impl TransferIo for JniTransfer<'_, '_> {
+    fn guard(&mut self) -> bool {
+        self.env.call_method(&self.guard, "run", "()V", &[]).is_ok()
     }
-    let relay = relay_buffer.is_some();
-    let buffer = match relay_buffer {
-        Some(buffer) if !buffer.is_null() => buffer,
-        Some(_) => return None,
-        None => env.new_byte_array(CHUNK).ok()?,
-    };
-    let capacity = env.get_array_length(&buffer).ok()?;
-    if capacity <= 0 {
-        return None;
+
+    fn capacity(&mut self) -> Option<i32> {
+        self.env.get_array_length(&self.buffer).ok()
     }
-    let mut total = 0;
-    loop {
-        // Range responses stop exactly at their declared end. A file transfer
-        // instead checks for trailing data before accepting the file.
-        if relay && total == limit {
-            return Some(total);
-        }
-        env.call_method(&guard, "run", "()V", &[]).ok()?;
-        let requested = if relay {
-            (limit - total).min(i64::from(capacity)) as i32
-        } else {
-            capacity
-        };
-        let count = if relay {
-            env.call_method(
-                &input,
+
+    fn read(&mut self, requested: i32, relay: bool) -> Option<i32> {
+        let value = if relay {
+            self.env.call_method(
+                &self.input,
                 "read",
                 "([BII)I",
                 &[
-                    JValue::Object(&buffer),
+                    JValue::Object(&self.buffer),
                     JValue::Int(0),
                     JValue::Int(requested),
                 ],
             )
         } else {
-            env.call_method(&input, "read", "([B)I", &[JValue::Object(&buffer)])
+            self.env.call_method(
+                &self.input,
+                "read",
+                "([B)I",
+                &[JValue::Object(&self.buffer)],
+            )
+        };
+        value.ok()?.i().ok()
+    }
+
+    fn write(&mut self, count: i32) -> bool {
+        if self.output.is_null() {
+            return true;
         }
-        .ok()?
-        .i()
-        .ok()?;
-        if count == -1 || relay && count == 0 {
-            return Some(total);
-        }
-        if !(1..=requested).contains(&count) {
-            return None;
-        }
-        if i64::from(count) > limit - total {
-            let _ = env.throw_new(LIMIT_ERROR, format!("响应体读取超过上限 ({limit} bytes)"));
-            return None;
-        }
-        env.call_method(&guard, "run", "()V", &[]).ok()?;
-        if !output.is_null() {
-            env.call_method(
-                &output,
+        self.env
+            .call_method(
+                &self.output,
                 "write",
                 "([BII)V",
-                &[JValue::Object(&buffer), JValue::Int(0), JValue::Int(count)],
+                &[
+                    JValue::Object(&self.buffer),
+                    JValue::Int(0),
+                    JValue::Int(count),
+                ],
             )
-            .ok()?;
+            .is_ok()
+    }
+
+    fn progress(&mut self, total: i64) -> bool {
+        if self.progress.is_null() {
+            return true;
         }
-        total += i64::from(count);
-        if !progress.is_null() {
-            env.call_method(&progress, "accept", "(J)V", &[JValue::Long(total)])
-                .ok()?;
-        }
+        self.env
+            .call_method(&self.progress, "accept", "(J)V", &[JValue::Long(total)])
+            .is_ok()
+    }
+
+    fn throw_limit(&mut self, limit: i64) {
+        let _ = self
+            .env
+            .throw_new(LIMIT_ERROR, format!("响应体读取超过上限 ({limit} bytes)"));
     }
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_raven_app_core_common_ResponseStreams_transferV1(
-    mut env: JNIEnv,
-    _: JClass,
-    input: JObject,
-    output: JObject,
+pub extern "system" fn Java_com_raven_app_core_common_ResponseStreams_transferV1<'a>(
+    mut env: JNIEnv<'a>,
+    _: JClass<'a>,
+    input: JObject<'a>,
+    output: JObject<'a>,
     limit: i64,
-    guard: JObject,
-    progress: JObject,
+    guard: JObject<'a>,
+    progress: JObject<'a>,
 ) -> i64 {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        transfer(&mut env, input, output, limit, guard, progress, None)
+        if input.is_null() || guard.is_null() || limit < 0 {
+            return None;
+        }
+        let buffer = env.new_byte_array(CHUNK).ok()?;
+        let mut io = JniTransfer {
+            env: &mut env,
+            input,
+            output,
+            buffer,
+            guard,
+            progress,
+        };
+        transfer(&mut io, limit, false)
     }));
     #[cfg(feature = "device-metrics")]
     crate::device_metrics::record(805, matches!(result, Ok(Some(_))));
@@ -275,26 +317,27 @@ pub extern "system" fn Java_com_raven_app_core_common_ResponseStreams_transferV1
 #[no_mangle]
 pub extern "system" fn Java_com_raven_app_core_media_cast_NativeLanHttp_relayV1<'a>(
     mut env: JNIEnv<'a>,
-    _: JClass,
-    source: JObject,
-    output: JObject,
+    _: JClass<'a>,
+    source: JObject<'a>,
+    output: JObject<'a>,
     buffer: JByteArray<'a>,
     length: i64,
-    guard: JObject,
+    guard: JObject<'a>,
 ) -> i64 {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        if output.is_null() {
+        if output.is_null() || source.is_null() || guard.is_null() || buffer.is_null() || length < 0
+        {
             return None;
         }
-        transfer(
-            &mut env,
-            source,
+        let mut io = JniTransfer {
+            env: &mut env,
+            input: source,
             output,
-            length,
+            buffer,
             guard,
-            JObject::null(),
-            Some(buffer),
-        )
+            progress: JObject::null(),
+        };
+        transfer(&mut io, length, true)
     }));
     #[cfg(feature = "device-metrics")]
     crate::device_metrics::record(806, matches!(result, Ok(Some(_))));

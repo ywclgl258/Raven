@@ -1,16 +1,15 @@
 //! Drive the shared OkHttp adapter synchronously. Only opaque operations touch
 //! a URL, user-supplied headers or a request body. The async call and its
 //! cancellation handler are owned entirely by the managed continuation.
-use super::{policy, Plan};
-use crate::wire::Reader;
 use jni::{
     objects::{JByteArray, JObject, JValue},
     sys::jboolean,
     JNIEnv,
 };
+use raven_core::network::exchange::MAX_POLICY;
+use raven_core::network::{policy, Plan};
+use raven_core::wire::Reader;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-
-const MAX_POLICY: usize = 128;
 
 fn dispatch(
     env: &mut JNIEnv<'_>,
@@ -84,7 +83,7 @@ pub extern "system" fn Java_com_raven_app_core_network_NativeSiteExchange_enqueu
         }
         let mut buf = [0u8; MAX_POLICY];
         let data = &mut buf[..size];
-        env.get_byte_array_region(&packet, 0, bytemuck::cast_slice_mut(data))
+        env.get_byte_array_region(&packet, 0, crate::as_i8_mut(data))
             .ok()?;
         if env.exception_check().ok()? {
             return None;
@@ -109,44 +108,5 @@ pub extern "system" fn Java_com_raven_app_core_network_NativeSiteExchange_enqueu
     crate::device_metrics::record(801, matches!(result, Ok(Some(()))));
     if !matches!(result, Ok(Some(()))) && matches!(env.exception_check(), Ok(false)) {
         let _ = env.throw_new("java/io/IOException", "Cannot submit HTTP request");
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{put_int, put_text};
-
-    #[test]
-    fn account_writes_are_one_shot_and_never_cached() {
-        for action in ["POST", "PUT", "DELETE"] {
-            let mut data = Vec::new();
-            put_text(&mut data, "API");
-            put_text(&mut data, action);
-            for v in [1, 1, 0, 0, 1, 1, 0, 0, 1] {
-                put_int(&mut data, v);
-            }
-            data.extend(1234i64.to_be_bytes());
-            data.extend(456i64.to_be_bytes());
-            assert!(data.len() <= MAX_POLICY);
-            assert_eq!(
-                policy(Reader(&data)).unwrap(),
-                Plan {
-                    method: action,
-                    variant: "apiNoRedirect".into(),
-                    single: true,
-                    no_store: true,
-                    has_body: true,
-                    one_shot: true,
-                    limit: 1234,
-                    timeout: 456,
-                    public_read: false,
-                    allow_range: false,
-                }
-            );
-            for i in 0..data.len() {
-                assert!(policy(Reader(&data[..i])).is_none());
-            }
-        }
     }
 }
