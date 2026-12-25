@@ -65,8 +65,8 @@ private fun benchKotlinCatalog(novelId: String, catalogHtml: String): List<Novel
     val cover = Selector.evaluatorOf("a.volume-cover img")
     val links = Selector.evaluatorOf("ul.chapter-list li a[href]")
     return doc.select("div#volume-list div.volume").mapNotNull { vol ->
-        val volumeTitle = vol.selectFirst(heading)?.text()?.trim().orEmpty()
-        val img = vol.selectFirst(cover)
+        val volumeTitle = vol.select(heading).firstOrNull()?.text()?.trim().orEmpty()
+        val img = vol.select(cover).firstOrNull()
         val rawCover = img?.let { el ->
             listOf("data-original", "data-src", "src").firstNotNullOfOrNull { attr ->
                 el.attr(attr).trim().takeIf { it.isNotEmpty() }
@@ -244,9 +244,9 @@ fun main(args: Array<String>) {
         }
         val source = XxArchivePage(albums, "https://xxcosplay.com/", false)
         val request = FeedRequest(SiteId.XXCOSPLAY, section = "latest")
-        check(XxCosplayParser.feed(source.document(), request, false).items.size == 60)
+        check(XxCosplayParser.feed(Jsoup.parse(source.html, source.location), request, false).items.size == 60)
         measure("albums-60", albums.length,
-            { XxCosplayParser.feed(source.document(), request, false) },
+            { XxCosplayParser.feed(Jsoup.parse(source.html, source.location), request, false) },
             { checkNotNull(XxCosplayParser.rustFeed(source, request)) },
         )
         val cues = buildString {

@@ -50,12 +50,17 @@ tasks.test {
     inputs.file(rootProject.file("docs/SITE_PLUGIN_GUIDE.md")).withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
+val rustHostLibDir = rootProject.layout.projectDirectory.dir("rust/raven-parsers/target/debug").asFile
+
 // The distributable worker and site DEX files are never packaged into the host APK.
 tasks.register<JavaExec>("bundleSites") {
     group = "distribution"
     description = "Build a shared isolated worker and independent site DEX packages"
+    dependsOn(":buildRustHost")
     classpath(tasks.jar, configurations.runtimeClasspath)
     mainClass.set("com.raven.app.tools.sitecanary.BundleSitesKt")
+    systemProperty("java.library.path", rustHostLibDir.absolutePath)
+    systemProperty("raven.rustAutoLoad", "true")
     args(
         layout.buildDirectory.dir(if (providers.gradleProperty("siteSources").isPresent) "external-sites" else "site-plugins").get().asFile,
         providers.gradleProperty("site").orNull ?: "",
@@ -68,8 +73,11 @@ tasks.register<JavaExec>("bundleSites") {
 tasks.register<JavaExec>("fuzzyCompare") {
     group = "verification"
     description = "Compare exact search against the layer-1 rewritten search across all live sites"
+    dependsOn(":buildRustHost")
     classpath(tasks.jar, configurations.runtimeClasspath)
     mainClass.set("com.raven.app.tools.sitecanary.FuzzyCompareKt")
+    systemProperty("java.library.path", rustHostLibDir.absolutePath)
+    systemProperty("raven.rustAutoLoad", "true")
     // Slow sites otherwise count as timeouts instead of real zero-result samples.
     systemProperty("raven.canary.requestTimeoutMs", providers.gradleProperty("canaryRequestTimeoutMs").orNull ?: "25000")
 }
@@ -78,8 +86,11 @@ val baseFolder = layout.buildDirectory.dir("site-base")
 tasks.register<JavaExec>("bundleSiteBase") {
     group = "distribution"
     description = "Build the immutable API 24+ baseline DEX and trace its host ABI for R8"
+    dependsOn(":buildRustHost")
     classpath(tasks.jar, configurations.runtimeClasspath)
     mainClass.set("com.raven.app.tools.sitecanary.BundleSiteBaseKt")
+    systemProperty("java.library.path", rustHostLibDir.absolutePath)
+    systemProperty("raven.rustAutoLoad", "true")
     inputs.files(siteCompiler)
     outputs.dir(baseFolder)
     args(baseFolder.get().asFile, siteCompiler.singleFile)
