@@ -1,9 +1,8 @@
 package com.raven.app.core.security
 
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.PBEKeySpec
+import com.raven.app.core.common.RustParsers
+import java.nio.CharBuffer
 import kotlinx.serialization.Serializable
-import org.bouncycastle.jce.provider.BouncyCastleProvider
 
 /**
  * Versioned PIN KDF records. Version 1 is the original PBKDF2/SHA-1 100k verifier; version 2 uses
@@ -39,26 +38,26 @@ internal object PinKdf {
     const val SALT_BYTES: Int = 16
     const val HASH_BITS: Int = 256
 
-    private const val LEGACY_ALGORITHM: String = "PBKDF2WithHmacSHA1"
-    private const val SHA256_ALGORITHM: String = "PBKDF2WithHmacSHA256"
-    private val bcProvider = BouncyCastleProvider()
-
     fun derive(pin: String, salt: ByteArray, version: Int, iterations: Int): ByteArray {
-        val chars = pin.toCharArray()
-        val spec = PBEKeySpec(chars, salt, iterations, HASH_BITS)
+        val passwordBytes = pin.encodeToByteArray()
         return try {
-            factoryFor(version).generateSecret(spec).encoded
+            val derived = RustParsers.request(760, {
+                int(version)
+                int(iterations)
+                int(HASH_BITS / Byte.SIZE_BITS)
+                bytes(passwordBytes)
+                bytes(salt)
+            }) { bytes() }
+            if (derived == null) throw IllegalStateException("Rust PIN KDF (op 760) unavailable")
+            derived
         } finally {
-            chars.fill('\u0000')
-            spec.clearPassword()
+            passwordBytes.fill(0)
         }
     }
+}
 
-    /** The platform lacks PBKDF2-HMAC-SHA256 below API 26; pin the bundled BC provider for v2. */
-    private fun factoryFor(version: Int): SecretKeyFactory =
-        if (version >= CURRENT_VERSION) {
-            SecretKeyFactory.getInstance(SHA256_ALGORITHM, bcProvider)
-        } else {
-            SecretKeyFactory.getInstance(LEGACY_ALGORITHM)
-        }
+/** UTF-8 password bytes without creating an immutable String copy of the secret. */
+internal fun CharArray.encodeUtf8(): ByteArray {
+    val encoded = Charsets.UTF_8.newEncoder().encode(CharBuffer.wrap(this))
+    return ByteArray(encoded.remaining()).also(encoded::get)
 }

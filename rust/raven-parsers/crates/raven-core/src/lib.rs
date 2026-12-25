@@ -23,11 +23,13 @@ pub mod progress;
 pub mod reading;
 pub mod recommend;
 pub mod search;
+pub mod security;
 pub mod sites;
 pub mod video;
 pub mod wire;
 
 pub const MAX_BYTES: usize = 16 << 20;
+pub const MAX_CRYPTO_FRAME: usize = 17 << 20;
 pub const MAX_TEXT: usize = 2 << 20;
 
 pub fn put_int(out: &mut Vec<u8>, n: i32) {
@@ -87,9 +89,15 @@ pub fn run_operation(
         500..=599 => database::run(kind, data),
         600..=699 => network::run(kind, data),
         700..=759 => media::run(kind, data),
+        760..=799 => security::run(kind, data),
         #[cfg(feature = "device-metrics")]
         900 => Some(device_metrics::snapshot()),
         _ => None,
     };
-    output.filter(|bytes| bytes.len() <= MAX_BYTES)
+    let limit = if matches!(kind, 761 | 762 | 766..=769) {
+        MAX_CRYPTO_FRAME
+    } else {
+        MAX_BYTES
+    };
+    output.filter(|bytes| bytes.len() <= limit)
 }

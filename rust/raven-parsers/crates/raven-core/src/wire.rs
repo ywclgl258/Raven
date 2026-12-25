@@ -21,6 +21,13 @@ impl<'a> Reader<'a> {
         (count <= self.0.len() / 4).then_some(count)
     }
 
+    pub fn bytes(&mut self) -> Option<&'a [u8]> {
+        let size = usize::try_from(self.int()?).ok()?;
+        let (bytes, rest) = self.0.split_at_checked(size)?;
+        self.0 = rest;
+        Some(bytes)
+    }
+
     pub fn text(&mut self) -> Option<&'a str> {
         let size = usize::try_from(self.int()?).ok()?;
         let (bytes, rest) = self.0.split_at_checked(size)?;

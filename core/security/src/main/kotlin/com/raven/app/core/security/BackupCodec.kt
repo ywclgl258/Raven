@@ -1,19 +1,11 @@
 package com.raven.app.core.security
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.security.GeneralSecurityException
 import java.security.SecureRandom
-import javax.crypto.Cipher
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
-import javax.crypto.spec.SecretKeySpec
-import org.bouncycastle.crypto.PasswordConverter
-import org.bouncycastle.crypto.generators.Argon2BytesGenerator
-import org.bouncycastle.crypto.params.Argon2Parameters
 
 enum class BackupFormat {
     RAVEN_V2,
@@ -39,6 +31,7 @@ class BackupCodecException(
 /**
  * Raven exports use RVNBK02 with Argon2id and AES-256-GCM. RVNBK01 and R34VBK01 imports
  * retain PBKDF2-HMAC-SHA1. The authenticated 36-byte header contains the magic, salt and IV.
+ * Key derivation and AEAD run inside `raven-core::security` (ops 761/762).
  */
 class BackupCodec(
     private val validator: BackupValidator,
@@ -106,30 +99,35 @@ class BackupCodec(
         if (bytes.size !in minSize..maxSize) {
             throw BackupCodecException("不是受支持的 Raven / R34V 备份文件")
         }
-        val format = detectFormat(bytes)
-            ?: throw BackupCodecException("不是受支持的 Raven / R34V 备份文件")
+        if (detectFormat(bytes) == null) {
+            throw BackupCodecException("不是受支持的 Raven / R34V 备份文件")
+        }
         if (password.isEmpty()) {
             throw BackupCodecException("请输入备份密码")
         }
 
-        val salt = bytes.copyOfRange(MAGIC_BYTES, MAGIC_BYTES + SALT_BYTES)
-        val iv = bytes.copyOfRange(MAGIC_BYTES + SALT_BYTES, HEADER_BYTES)
-        val header = bytes.copyOfRange(0, HEADER_BYTES)
-        val derived = deriveKey(format, password, salt)
-        val plain = try {
-            val cipher = Cipher.getInstance(CIPHER_TRANSFORMATION)
-            cipher.init(
-                Cipher.DECRYPT_MODE,
-                SecretKeySpec(derived, "AES"),
-                GCMParameterSpec(GCM_TAG_BITS, iv),
-            )
-            cipher.updateAAD(header)
-            cipher.doFinal(bytes, HEADER_BYTES, bytes.size - HEADER_BYTES)
-        } catch (e: GeneralSecurityException) {
-            throw BackupCodecException("密码不正确或备份文件已损坏", e)
+        val wire = bytes
+        val passwordBytes = password.encodeUtf8()
+        val result = try {
+            RustParsers.cryptoRequest(762, {
+                bytes(wire)
+                int(pbkdf2Iterations)
+                bytes(passwordBytes)
+            }) {
+                val ok = int()
+                if (ok == 1) {
+                    NativeDecryptResult(int(), bytes(), 0)
+                } else {
+                    NativeDecryptResult(-1, null, int())
+                }
+            }
         } finally {
-            derived.fill(0)
+            passwordBytes.fill(0)
         }
+        if (result == null) throw BackupCodecException("密码不正确或备份文件已损坏")
+        if (result.plaintext == null) throw decryptFailure(result.errorCode)
+        val format = formatOf(result.formatId)
+        val plain = result.plaintext
 
         return try {
             if (plain.size > RavenBackupPayload.MAX_PLAINTEXT_BYTES) {
@@ -153,57 +151,53 @@ class BackupCodec(
     }
 
     internal fun encryptWireBytes(magic: ByteArray, plaintext: ByteArray, password: CharArray): ByteArray {
-        val format = requireNotNull(detectFormat(magic)) { "Unsupported backup magic" }
+        requireNotNull(detectFormat(magic)) { "Unsupported backup magic" }
         val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
         val iv = ByteArray(IV_BYTES).also(random::nextBytes)
-        val header = ByteArray(HEADER_BYTES)
-        System.arraycopy(magic, 0, header, 0, MAGIC_BYTES)
-        System.arraycopy(salt, 0, header, MAGIC_BYTES, SALT_BYTES)
-        System.arraycopy(iv, 0, header, MAGIC_BYTES + SALT_BYTES, IV_BYTES)
-
-        var derived: ByteArray? = null
+        val passwordBytes = password.encodeUtf8()
         return try {
-            val key = deriveKey(format, password, salt).also { derived = it }
-            val cipher = Cipher.getInstance(CIPHER_TRANSFORMATION)
-            cipher.init(
-                Cipher.ENCRYPT_MODE,
-                SecretKeySpec(key, "AES"),
-                GCMParameterSpec(GCM_TAG_BITS, iv),
-            )
-            cipher.updateAAD(header)
-            header + cipher.doFinal(plaintext)
+            val result = RustParsers.cryptoRequest(761, {
+                bytes(magic)
+                bytes(salt)
+                bytes(iv)
+                int(pbkdf2Iterations)
+                bytes(passwordBytes)
+                bytes(plaintext)
+            }) {
+                val ok = int()
+                if (ok == 1) NativeEncryptResult(bytes(), 0) else NativeEncryptResult(null, int())
+            }
+            if (result == null) throw BackupCodecException("备份加密失败")
+            if (result.wire == null) throw encryptFailure(result.errorCode)
+            result.wire
         } finally {
-            derived?.fill(0)
+            passwordBytes.fill(0)
             plaintext.fill(0)
         }
     }
 
-    private fun deriveKey(format: BackupFormat, password: CharArray, salt: ByteArray): ByteArray {
-        if (format == BackupFormat.RAVEN_V2) return deriveArgon2Key(password, salt)
-        val spec = PBEKeySpec(password, salt, pbkdf2Iterations, KEY_BITS)
-        return try {
-            SecretKeyFactory.getInstance(KDF_ALGORITHM).generateSecret(spec).encoded
-        } finally {
-            spec.clearPassword()
-        }
+    private fun formatOf(formatId: Int): BackupFormat = when (formatId) {
+        FORMAT_ID_RAVEN_V2 -> BackupFormat.RAVEN_V2
+        FORMAT_ID_RAVEN_V1 -> BackupFormat.RAVEN_V1
+        FORMAT_ID_LEGACY_R34V -> BackupFormat.LEGACY_R34V_V1
+        else -> throw BackupCodecException("不是受支持的 Raven / R34V 备份文件")
     }
 
-    private fun deriveArgon2Key(password: CharArray, salt: ByteArray): ByteArray {
-        val parameters = Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
-            .withVersion(Argon2Parameters.ARGON2_VERSION_13)
-            .withSalt(salt)
-            .withMemoryAsKB(32 * 1024)
-            .withIterations(3)
-            .withParallelism(1)
-            .build()
-        val passwordBytes = PasswordConverter.UTF8.convert(password)
-        return try {
-            val generator = Argon2BytesGenerator().apply { init(parameters) }
-            ByteArray(KEY_BITS / Byte.SIZE_BITS).also { generator.generateBytes(passwordBytes, it) }
-        } finally {
-            passwordBytes.fill(0)
-        }
+    private fun encryptFailure(code: Int): BackupCodecException = when (code) {
+        ERR_FORMAT -> BackupCodecException("不是受支持的 Raven / R34V 备份文件")
+        ERR_OVERSIZED -> BackupCodecException("备份数据超过 16 MiB 上限")
+        else -> BackupCodecException("备份加密失败")
     }
+
+    private fun decryptFailure(code: Int): BackupCodecException = when (code) {
+        ERR_FORMAT -> BackupCodecException("不是受支持的 Raven / R34V 备份文件")
+        ERR_OVERSIZED -> BackupCodecException("备份明文超过 16 MiB 上限")
+        else -> BackupCodecException("密码不正确或备份文件已损坏")
+    }
+
+    private class NativeEncryptResult(val wire: ByteArray?, val errorCode: Int)
+
+    private class NativeDecryptResult(val formatId: Int, val plaintext: ByteArray?, val errorCode: Int)
 
     companion object {
         const val MIN_PASSWORD_LENGTH: Int = 12
@@ -218,6 +212,12 @@ class BackupCodec(
 
         const val KDF_ALGORITHM: String = "PBKDF2WithHmacSHA1"
         const val CIPHER_TRANSFORMATION: String = "AES/GCM/NoPadding"
+
+        private const val FORMAT_ID_RAVEN_V2: Int = 0
+        private const val FORMAT_ID_RAVEN_V1: Int = 1
+        private const val FORMAT_ID_LEGACY_R34V: Int = 2
+        private const val ERR_FORMAT: Int = 1
+        private const val ERR_OVERSIZED: Int = 3
 
         val RAVEN_V2_MAGIC_BYTES: ByteArray = "RVNBK02\u0000".toByteArray(Charsets.US_ASCII)
 

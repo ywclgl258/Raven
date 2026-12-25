@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Only the APK host opts in. An isolated worker has a separate, inactive copy of this class. */
 object RustParsers {
     private const val MAX_INDEX = 16 shl 20
+    private const val MAX_CRYPTO_FRAME = 17 shl 20
     private const val MAX_TEXT = 2 shl 20
 
     /** Contract version spoken by the native core. The host refuses a mismatch outright. */
@@ -188,10 +189,17 @@ object RustParsers {
         return decode(operation, bytes, 0, 0, false, read)
     }
 
+    /** Crypto frame up to 17 MiB for allowlisted operations (backup encrypt/decrypt and LAN sync). */
+    fun <T> cryptoRequest(operation: Int, write: Packet.() -> Unit, read: Frame.() -> T): T? {
+        if (!isCryptoOperation(operation)) return null
+        val bytes = encodePacket(write, MAX_CRYPTO_FRAME) ?: return null
+        return decode(operation, bytes, 0, 0, false, read)
+    }
+
     fun encodePacket(write: Packet.() -> Unit): ByteArray? = encodePacket(write, MAX_TEXT)
 
     fun encodePacket(write: Packet.() -> Unit, maxBytes: Int): ByteArray? {
-        if (!ready || maxBytes !in 1..MAX_INDEX) return null
+        if (!ready || maxBytes !in 1..MAX_CRYPTO_FRAME) return null
         val bytes = try {
             val output = ByteArrayOutputStream()
             Packet(DataOutputStream(output), maxBytes).write()
@@ -222,6 +230,9 @@ object RustParsers {
             operation == 366 || operation == 367 || operation == 372 || operation == 395 ||
             operation == 396 || operation == 512 || operation == 620 || operation == 621 ||
             operation == 701 || operation == 740 || operation == 741
+
+    private fun isCryptoOperation(operation: Int): Boolean =
+        operation in 760..762 || operation in 766..769
 
     fun <T> binary(operation: Int, data: ByteArray, argument: Long = 0L, read: Frame.() -> T): T? {
         if (!ready || data.size !in 1..MAX_INDEX) return null

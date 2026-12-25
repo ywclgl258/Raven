@@ -9,7 +9,7 @@ mod network;
 
 #[cfg(feature = "device-metrics")]
 pub(crate) use raven_core::device_metrics;
-pub(crate) use raven_core::{as_i8_mut, MAX_BYTES, MAX_TEXT};
+pub(crate) use raven_core::{as_i8_mut, MAX_BYTES, MAX_CRYPTO_FRAME, MAX_TEXT};
 
 use jni::{
     objects::{JByteArray, JClass},
@@ -40,7 +40,9 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_parseV1(
         if env.exception_check().ok()? {
             return None;
         }
-        let max = if matches!(
+        let max = if matches!(kind, 761 | 762 | 766..=769) {
+            MAX_CRYPTO_FRAME
+        } else if matches!(
             kind,
             1 | 5
                 | 31
