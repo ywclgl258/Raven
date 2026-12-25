@@ -15,9 +15,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
+import android.content.ClipData
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -72,7 +73,7 @@ fun AudioWorkScreen(
     var activeSheet by rememberSaveable(ui.compositeKey) { mutableStateOf<AudioWorkSheet?>(null) }
     var longPressedAuthor by remember(ui.compositeKey) { mutableStateOf<AuthorRef?>(null) }
     var longPressedTag by remember(ui.compositeKey) { mutableStateOf<TagRef?>(null) }
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
     val snackbarScope = rememberCoroutineScope()
     val downloads = viewModel.downloads
     val downloadTracks = remember(downloads, ui.detail) { downloads.options(ui.detail) }
@@ -115,8 +116,10 @@ fun AudioWorkScreen(
             onDismiss = { longPressedAuthor = null },
             onCopyAuthorName = { text ->
                 longPressedAuthor = null
-                clipboard.setText(AnnotatedString(text))
-                snackbarScope.launch { snackbarHostState.showSnackbar("已复制作者名「$text」") }
+                snackbarScope.launch {
+                    clipboard.setClipEntry(ClipData.newPlainText("raven", text).toClipEntry())
+                    snackbarHostState.showSnackbar("已复制作者名「$text」")
+                }
             },
             onOpenAuthorFeed = {
                 longPressedAuthor = null
@@ -148,8 +151,10 @@ fun AudioWorkScreen(
                         enabled = copyText.isNotBlank(),
                         onClick = {
                             longPressedTag = null
-                            clipboard.setText(AnnotatedString(copyText))
-                            snackbarScope.launch { snackbarHostState.showSnackbar("已复制标签名「$copyText」") }
+                            snackbarScope.launch {
+                                clipboard.setClipEntry(ClipData.newPlainText("raven", copyText).toClipEntry())
+                                snackbarHostState.showSnackbar("已复制标签名「$copyText」")
+                            }
                         },
                     )
                     RavenGroupedDivider(insetWithIcon = true)

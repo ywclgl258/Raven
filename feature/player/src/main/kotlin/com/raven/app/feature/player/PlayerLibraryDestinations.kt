@@ -1,10 +1,13 @@
 package com.raven.app.feature.player
 
+import android.content.ClipData
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.toClipEntry
 import com.raven.app.core.designsystem.component.RavenShelfOption
 import com.raven.app.core.designsystem.component.RavenShelfPickerSheet
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun PlayerTagActionsDestination(
@@ -14,7 +17,8 @@ internal fun PlayerTagActionsDestination(
     overlay: PlayerOverlayState,
     tagActions: PlayerSheet.TagActions,
 ) {
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val clipboardScope = rememberCoroutineScope()
     val targetTag = tagActions.tag.tag
     val matchesTag: (PlayerTagDisplay) -> Boolean = { candidate ->
         candidate.tag.slug == targetTag.slug &&
@@ -32,8 +36,10 @@ internal fun PlayerTagActionsDestination(
         },
         onCopyTag = { text ->
             overlay.dismiss()
-            clipboard.setText(AnnotatedString(text))
-            actions.library.showMessage("已复制标签名「$text」")
+            clipboardScope.launch {
+                clipboard.setClipEntry(ClipData.newPlainText("raven", text).toClipEntry())
+                actions.library.showMessage("已复制标签名「$text」")
+            }
         },
         onCrossSiteSearch = {
             overlay.dismiss()
@@ -55,15 +61,18 @@ internal fun PlayerAuthorActionsDestination(
     overlay: PlayerOverlayState,
     authorActions: PlayerSheet.AuthorActions,
 ) {
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val clipboardScope = rememberCoroutineScope()
     val author = authorActions.author
     PlayerAuthorActionsSheet(
         author = author,
         onDismiss = overlay::dismiss,
         onCopyAuthorName = { text ->
             overlay.dismiss()
-            clipboard.setText(AnnotatedString(text))
-            actions.library.showMessage("已复制作者名「$text」")
+            clipboardScope.launch {
+                clipboard.setClipEntry(ClipData.newPlainText("raven", text).toClipEntry())
+                actions.library.showMessage("已复制作者名「$text」")
+            }
         },
         onOpenAuthorFeed = {
             overlay.dismiss()

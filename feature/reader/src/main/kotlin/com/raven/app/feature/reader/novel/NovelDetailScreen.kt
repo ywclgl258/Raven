@@ -1,18 +1,21 @@
 package com.raven.app.feature.reader.novel
 
+import android.content.ClipData
 import android.content.Intent
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
+import kotlinx.coroutines.launch
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -87,7 +90,8 @@ fun NovelDetailScreen(
     val work by viewModel.work.collectAsStateWithLifecycle()
     val detail = uiState.detail
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val clipboardScope = rememberCoroutineScope()
     val noBrowser = stringResource(R.string.novel_no_browser)
     var showCoverLightbox by remember { mutableStateOf(false) }
     var longPressedAuthor by remember(detail?.item?.compositeKey) { mutableStateOf<AuthorRef?>(null) }
@@ -153,8 +157,10 @@ fun NovelDetailScreen(
             onCopyAuthorName = {
                 val text = authorClipboardText(activeAuthor)
                 longPressedAuthor = null
-                clipboard.setText(AnnotatedString(text))
-                viewModel.showNotice("已复制作者名「$text」")
+                clipboardScope.launch {
+                    clipboard.setClipEntry(ClipData.newPlainText("raven", text).toClipEntry())
+                    viewModel.showNotice("已复制作者名「$text」")
+                }
             },
             onSearchAuthor = { crossSite ->
                 longPressedAuthor = null
@@ -184,8 +190,10 @@ fun NovelDetailScreen(
                     enabled = copyText.isNotBlank(),
                     onClick = {
                         longPressedTag = null
-                        clipboard.setText(AnnotatedString(copyText))
-                        viewModel.showNotice("已复制标签名「$copyText」")
+                        clipboardScope.launch {
+                            clipboard.setClipEntry(ClipData.newPlainText("raven", copyText).toClipEntry())
+                            viewModel.showNotice("已复制标签名「$copyText」")
+                        }
                     },
                 )
                 RavenGroupedDivider(insetWithIcon = true)

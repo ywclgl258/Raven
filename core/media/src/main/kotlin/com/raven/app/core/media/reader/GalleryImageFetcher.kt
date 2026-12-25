@@ -204,8 +204,7 @@ internal class GalleryImageFetcher(
         )
 
         val ctx = currentCoroutineContext()
-        val transportHook = plugin?.mediaTransportHook
-        val needsUnwrap = transportHook != null && transportHook.requiresFullResponseUnwrap(targetUrl)
+        val unwrapHook = plugin?.mediaTransportHook?.takeIf { it.requiresFullResponseUnwrap(targetUrl) }
         val request = reqBuilder.build().forPublicImageRead(MAX_GALLERY_IMAGE_BYTES.toInt())
         val result = executePublicCall(imageClient, request) { call ->
             call.consumeResponse(mapRequestFailure = { failure ->
@@ -221,7 +220,7 @@ internal class GalleryImageFetcher(
                     siteId = siteId,
                     sourceHost = parsedTarget.host,
                     rejectCrossHost = gallerySource.rejectCrossHostImageRedirect,
-                    canDrainToFile = !needsUnwrap,
+                    canDrainToFile = unwrapHook == null,
                     coroutineJob = ctx[Job],
                 ) {
                     ctx.ensureActive()
@@ -240,11 +239,7 @@ internal class GalleryImageFetcher(
             }
         }
 
-        return if (needsUnwrap && transportHook != null) {
-            transportHook.unwrapMediaBytes(targetUrl, rawBytes)?.bytes ?: rawBytes
-        } else {
-            rawBytes
-        }
+        return unwrapHook?.unwrapMediaBytes(targetUrl, rawBytes)?.bytes ?: rawBytes
     }
 }
 
