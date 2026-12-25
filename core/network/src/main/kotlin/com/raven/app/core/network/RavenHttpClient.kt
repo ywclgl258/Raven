@@ -1,5 +1,7 @@
 package com.raven.app.core.network
 
+import com.raven.app.core.common.NativeDrainableResponseBody
+import com.raven.app.core.common.NativeFileDrainResult
 import com.raven.app.core.common.NativeHttpBridge
 import com.raven.app.core.common.ResponseLimitExceeded
 import com.raven.app.core.common.log.RavenLog
@@ -19,6 +21,7 @@ import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.requireSignedUrl
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.Inet4Address
@@ -912,13 +915,52 @@ private class RavenHttpBody(
     private val handle: Long,
     private val type: MediaType?,
     private val length: Long,
-) : ResponseBody() {
+) : ResponseBody(), NativeDrainableResponseBody {
     private val stream = RustStreamSource()
     private val buffered = stream.buffer()
+    private val handleClosed = AtomicBoolean(false)
+    private val drainStarted = AtomicBoolean(false)
 
     override fun contentType(): MediaType? = type
     override fun contentLength(): Long = length
     override fun source(): BufferedSource = buffered
+
+    override val canDrainDirectly: Boolean
+        get() = !stream.started && !stream.closed && !drainStarted.get()
+
+    override fun drainToFile(
+        tempFile: File,
+        maxBytes: Long,
+        expectedBytes: Long?,
+        computeSha256: Boolean,
+        allowEmpty: Boolean,
+    ): NativeFileDrainResult {
+        check(canDrainDirectly) { "Response body has already been consumed" }
+        check(drainStarted.compareAndSet(false, true)) { "Response body drain already started" }
+        try {
+            return NativeHttpBridge.drainToFile(
+                handle = handle,
+                tempPath = tempFile.absolutePath,
+                maxBytes = maxBytes,
+                expectedBytes = expectedBytes,
+                computeSha256 = computeSha256,
+                allowEmpty = allowEmpty,
+            )
+        } finally {
+            closeNativeHandle()
+        }
+    }
+
+    override fun cancelNativeDrain() {
+        closeNativeHandle()
+    }
+
+    private fun closeNativeHandle() {
+        if (handleClosed.compareAndSet(false, true)) {
+            call.releaseHandle(handle)
+            NativeHttpBridge.close(handle)
+        }
+    }
 
     override fun close() {
         buffered.close()
@@ -927,7 +969,10 @@ private class RavenHttpBody(
     private inner class RustStreamSource : Source {
         private var pending: ByteArray? = null
         private var offset = 0
-        private var closed = false
+        @Volatile
+        var started = false
+        @Volatile
+        var closed = false
         private var finished = false
 
         override fun timeout(): Timeout = Timeout.NONE
@@ -936,6 +981,7 @@ private class RavenHttpBody(
             if (closed) throw IllegalStateException("closed")
             require(byteCount >= 0L) { "byteCount < 0: $byteCount" }
             if (byteCount == 0L) return 0L
+            started = true
             if (call.isCanceled()) {
                 finishAndClose()
                 throw InterruptedIOException("HTTPS request cancelled")
@@ -969,12 +1015,12 @@ private class RavenHttpBody(
                     }
                     NativeHttpBridge.EVENT_DONE -> {
                         finished = true
-                        call.releaseHandle(handle)
+                        closeNativeHandle()
                         return -1L
                     }
                     NativeHttpBridge.EVENT_FAILED -> {
                         finished = true
-                        call.releaseHandle(handle)
+                        closeNativeHandle()
                         throw nativeFailure(event.getOrNull(1)?.toInt() ?: NativeHttpBridge.FAILURE_SETUP)
                     }
                     else -> throw IOException("Invalid HTTPS stream event")
@@ -985,8 +1031,7 @@ private class RavenHttpBody(
         private fun finishAndClose() {
             if (!finished) {
                 finished = true
-                call.releaseHandle(handle)
-                NativeHttpBridge.close(handle)
+                closeNativeHandle()
             }
         }
 

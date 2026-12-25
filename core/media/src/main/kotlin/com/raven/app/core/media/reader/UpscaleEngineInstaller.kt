@@ -2,6 +2,7 @@ package com.raven.app.core.media.reader
 
 import android.content.Context
 import android.os.Build
+import com.raven.app.core.common.NativeDrainableResponseBody
 import com.raven.app.core.common.ResponseStreams
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.storage.AtomicFiles
@@ -160,8 +161,28 @@ class UpscaleEngineInstaller internal constructor(
             check(response.isSuccessful) { "HTTP ${response.code}" }
             val body = response.body
             val total = body.contentLength().takeIf { it > 0L } ?: artifact.sizeBytes
-            val digest = MessageDigest.getInstance("SHA-256")
             val context = currentCoroutineContext()
+            if (body is NativeDrainableResponseBody && body.canDrainDirectly) {
+                val lifetime = Job(context[Job])
+                lifetime.invokeOnCompletion { cause -> if (cause != null) body.cancelNativeDrain() }
+                val result = try {
+                    body.drainToFile(
+                        temp,
+                        maxBytes = -1L,
+                        expectedBytes = null,
+                        computeSha256 = true,
+                        allowEmpty = false,
+                    )
+                } finally {
+                    lifetime.complete()
+                }
+                _state.value = UpscaleEngineState.Downloading(result.bytesWritten, total)
+                check(result.sha256Hex.equals(artifact.sha256, ignoreCase = true)) {
+                    "SHA-256 mismatch: expected ${artifact.sha256}, got ${result.sha256Hex}"
+                }
+                return@executeExternalPublicGet
+            }
+            val digest = MessageDigest.getInstance("SHA-256")
             body.byteStream().use { input ->
                 temp.outputStream().use { output ->
                     ResponseStreams.transfer(

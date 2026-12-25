@@ -11,6 +11,7 @@ pub mod https;
 mod recovery;
 mod redirect_cache;
 mod response;
+mod stream_file;
 pub mod transport_v2;
 
 pub fn flag(r: &mut Reader<'_>) -> Option<bool> {
@@ -206,6 +207,7 @@ pub fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
         612 => response::should_read(Reader(data)),
         620..=623 => http_cache::run(kind, data),
         624..=628 => redirect_cache::run(kind, data),
+        630 => stream_file::run(Reader(data)),
         _ => None,
     }
 }

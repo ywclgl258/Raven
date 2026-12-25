@@ -35,7 +35,7 @@ const MODE_LAN_OR_LOOPBACK_HTTP: i32 = 4;
 static CURRENT_GENERATION_V2: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 static POOL_V2: Mutex<VecDeque<(RouteV2, Client)>> = Mutex::new(VecDeque::new());
 
-fn current_generation_v2() -> u64 {
+pub(super) fn current_generation_v2() -> u64 {
     CURRENT_GENERATION_V2.load(Ordering::SeqCst)
 }
 

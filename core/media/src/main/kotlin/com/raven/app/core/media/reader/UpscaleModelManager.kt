@@ -1,6 +1,7 @@
 package com.raven.app.core.media.reader
 
 import android.content.Context
+import com.raven.app.core.common.NativeDrainableResponseBody
 import com.raven.app.core.common.ResponseLimitExceeded
 import com.raven.app.core.common.ResponseStreams
 import com.raven.app.core.common.log.RavenLog
@@ -148,12 +149,37 @@ class UpscaleModelManager internal constructor(
         val request = Request.Builder().url(entry.url).build()
         executeExternalPublicGet(httpClient, request) { response ->
             check(response.isSuccessful) { "HTTP ${response.code}" }
-            val digest = MessageDigest.getInstance("SHA-256")
+            val body = response.body
             val context = currentCoroutineContext()
+            if (body is NativeDrainableResponseBody && body.canDrainDirectly) {
+                val lifetime = Job(context[Job])
+                lifetime.invokeOnCompletion { cause -> if (cause != null) body.cancelNativeDrain() }
+                val result = try {
+                    try {
+                        body.drainToFile(
+                            tempZip,
+                            maxBytes = entry.sizeBytes,
+                            expectedBytes = entry.sizeBytes,
+                            computeSha256 = true,
+                            allowEmpty = false,
+                        )
+                    } catch (error: ResponseLimitExceeded) {
+                        throw IllegalStateException("模型文件过大", error)
+                    }
+                } finally {
+                    lifetime.complete()
+                }
+                publish(UpscaleModelState.Downloading(done + result.bytesWritten, packageSizeBytes), context)
+                check(result.bytesWritten == entry.sizeBytes && result.sha256Hex.equals(entry.sha256, ignoreCase = true)) {
+                    "SHA-256 mismatch: expected ${entry.sha256}, got ${result.sha256Hex}"
+                }
+                return@executeExternalPublicGet
+            }
+            val digest = MessageDigest.getInstance("SHA-256")
             val downloaded = tempZip.outputStream().use { output ->
                 try {
                     ResponseStreams.transfer(
-                        response.body.byteStream(), DigestOutputStream(output, digest), entry.sizeBytes,
+                        body.byteStream(), DigestOutputStream(output, digest), entry.sizeBytes,
                         { context.ensureActive() },
                     ) { bytes -> publish(UpscaleModelState.Downloading(done + bytes, packageSizeBytes), context) }
                 } catch (error: ResponseLimitExceeded) {

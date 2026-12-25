@@ -3,10 +3,16 @@ package com.raven.app.core.common
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import java.security.KeyStore
 import java.security.cert.CertificateEncodingException
+import javax.net.ssl.SSLException
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
+
+/** Outcome of a zero-copy native drain into a local file. [sha256Hex] is empty when not computed. */
+data class NativeFileDrainResult(val bytesWritten: Long, val sha256Hex: String)
 
 /**
  * Shared JNI bridge to the Rust HTTP/HTTPS streaming transport (`transport_v2.rs`).
@@ -60,6 +66,51 @@ object NativeHttpBridge {
 
     fun close(handle: Long) {
         if (handle > 0L) closeV2(handle)
+    }
+
+    /**
+     * Drain the remaining body of [handle] straight into [tempPath] inside Rust (op 630).
+     * The temp file is removed on any failure. Failure codes map to the same JVM exceptions
+     * the native read path already throws.
+     */
+    fun drainToFile(
+        handle: Long,
+        tempPath: String,
+        maxBytes: Long,
+        expectedBytes: Long?,
+        computeSha256: Boolean,
+        allowEmpty: Boolean = true,
+        waitMs: Int = 250,
+    ): NativeFileDrainResult {
+        RustParsers.loadOrThrow()
+        val result = RustParsers.request(630, {
+            long(handle)
+            text(tempPath)
+            long(maxBytes)
+            int(if (expectedBytes != null) 1 else 0)
+            long(expectedBytes ?: 0L)
+            flag(computeSha256)
+            flag(allowEmpty)
+            int(waitMs)
+        }) {
+            val ok = int()
+            if (ok == 1) {
+                NativeFileDrainResult(long(), text())
+            } else {
+                val code = int()
+                throw drainFailure(code, text())
+            }
+        }
+        if (result == null) throw IOException("Native file drain failed")
+        return result
+    }
+
+    private fun drainFailure(code: Int, message: String): IOException = when (code) {
+        FAILURE_TIMEOUT -> SocketTimeoutException(message)
+        FAILURE_CANCELLED -> InterruptedIOException(message)
+        FAILURE_LIMIT -> ResponseLimitExceeded(message)
+        FAILURE_TLS -> SSLException(message)
+        else -> IOException(message)
     }
 
     fun defaultTrustAnchorsDer(): ByteArray {
