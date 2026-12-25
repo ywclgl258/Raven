@@ -7,6 +7,7 @@ use std::{
     sync::LazyLock,
 };
 mod cache;
+mod native_store;
 
 pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
     let mut r = Reader(input);
@@ -17,6 +18,10 @@ pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
         73 => markdown_entries(&mut r),
         74 => cache::merge(&mut r),
         75 => cache::decode(&mut r),
+        76 => native_store::community_index(&mut r),
+        77 => native_store::translate_batch(&mut r),
+        78 => native_store::prefix_suggestion(&mut r),
+        79 => native_store::reverse_english(&mut r),
         _ => None,
     }?;
     r.finish()?;

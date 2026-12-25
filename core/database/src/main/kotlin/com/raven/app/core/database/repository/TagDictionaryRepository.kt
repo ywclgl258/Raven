@@ -1,6 +1,7 @@
 package com.raven.app.core.database.repository
 
 import com.raven.app.core.common.ChineseScriptNormalizer
+import com.raven.app.core.common.NativeTagDictionary
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.Change
@@ -188,29 +189,38 @@ class TagDictionaryRepository(
 
     suspend fun hydrateCommunityLayer(): Int = hydrateMutex.withLock {
         val communityRows = translationsFor(TagTranslationSource.COMMUNITY_EHTAG)
-        val (communityBare, communityNamespaced) = partitionRows(communityRows)
-        runtimeDictionary.updateCommunityLayer(
-            communityBare = communityBare,
-            communityNamespaced = communityNamespaced,
-        )
+        if (!loadNativeCommunityLayer(communityRows)) {
+            val (communityBare, communityNamespaced) = partitionRows(communityRows)
+            runtimeDictionary.updateCommunityLayer(
+                communityBare = communityBare,
+                communityNamespaced = communityNamespaced,
+            )
+        }
         _revision.update { it + 1L }
         communityRows.size
     }
 
     /**
      * Loads persisted `COMMUNITY_EHTAG` and `USER_CUSTOM` rows from Room and pushes them
-     * atomically into [runtimeDictionary] via [TagDictionary.updateDynamicLayers].
+     * atomically into [runtimeDictionary].
+     *
+     * The community layer moves into the resident Rust index when the native core is
+     * available, so the JVM never holds the 40,000+ pack rows. Otherwise the pure Kotlin
+     * layer takes over.
      */
     suspend fun hydrateRuntimeDictionary(): TagDictionaryStats = hydrateMutex.withLock {
         val communityRows = translationsFor(TagTranslationSource.COMMUNITY_EHTAG)
         val customRows = translationsFor(TagTranslationSource.USER_CUSTOM)
 
-        val (communityBare, communityNamespaced) = partitionRows(communityRows)
         val (customBare, customNamespaced) = partitionRows(customRows)
-
-        runtimeDictionary.updateDynamicLayers(
-            communityBare = communityBare,
-            communityNamespaced = communityNamespaced,
+        if (!loadNativeCommunityLayer(communityRows)) {
+            val (communityBare, communityNamespaced) = partitionRows(communityRows)
+            runtimeDictionary.updateCommunityLayer(
+                communityBare = communityBare,
+                communityNamespaced = communityNamespaced,
+            )
+        }
+        runtimeDictionary.updateCustomLayer(
             customBare = customBare,
             customNamespaced = customNamespaced,
         )
@@ -221,6 +231,25 @@ class TagDictionaryRepository(
             communityCount = communityRows.size,
             customCount = customRows.size,
         )
+    }
+
+    /**
+     * Pushes the community rows into the resident Rust index in batches and hands the
+     * community layer over to it. Returns false when the native core cannot take them,
+     * so the caller keeps the pure Kotlin layer.
+     */
+    private fun loadNativeCommunityLayer(rows: List<TagTranslationEntity>): Boolean {
+        if (!RustParsers.available) return false
+        if (rows.isEmpty()) {
+            // Drop a stale pack so the resident index does not keep rows nobody can reach.
+            NativeTagDictionary.clear()
+            return false
+        }
+        val resident = NativeTagDictionary.load(
+            rows.map { Triple(it.namespace, it.rawSlug, it.chineseName) },
+        ) ?: return false
+        runtimeDictionary.markCommunityLayerNative(resident)
+        return true
     }
 
     private fun partitionRows(rows: List<TagTranslationEntity>): Pair<Map<String, String>, Map<String, String>> {

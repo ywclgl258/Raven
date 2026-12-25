@@ -21,6 +21,9 @@ data class TagSuggestion(
  * Dynamic layers live in an atomically swapped `@Volatile` immutable snapshot for lock-free O(1)
  * lookups across Compose, search, and recommendations. Layer construction lives in
  * `TagDictionaryLayers.kt`; translation/synonym logic lives in `TagDictionaryLookup.kt`.
+ *
+ * The 40,000+ row `COMMUNITY_EHTAG` layer can also live in the resident Rust index
+ * (ops 76..=79). Then the JVM copy is dropped and every community lookup goes native.
  */
 class TagDictionary(
     entries: Map<String, String>,
@@ -36,20 +39,43 @@ class TagDictionary(
     @Volatile
     internal var customLayer: TagLayer = TagLayer.EMPTY
 
+    /** Community rows held by the resident Rust index; zero while the JVM layer is used. */
+    @Volatile
+    internal var nativeCommunityCount: Int = 0
+
     val builtInSize: Int get() = builtInOriginalMap.size
 
-    val size: Int get() = builtInOriginalMap.size + communityLayer.count + customLayer.count
+    val size: Int get() =
+        builtInOriginalMap.size + communityLayer.count + customLayer.count + nativeCommunityCount
 
+    /** True when the community layer answers from the resident Rust index. */
+    internal val nativeCommunityActive: Boolean get() = nativeCommunityCount > 0
+
+    /**
+     * Snapshot of the layers that live on the JVM heap. The resident index keeps the
+     * community rows out of that heap, so they are not part of this snapshot.
+     */
     fun allEntries(): Map<String, String> = allEntriesSnapshot()
 
     /**
      * Atomically replaces only the `COMMUNITY_EHTAG` dynamic layer without touching `USER_CUSTOM`.
+     * This is the pure Kotlin fallback; it gives the community layer back to the JVM.
      */
     fun updateCommunityLayer(
         communityBare: Map<String, String> = emptyMap(),
         communityNamespaced: Map<String, String> = emptyMap(),
     ) {
+        nativeCommunityCount = 0
         communityLayer = buildCommunityLayer(communityBare, communityNamespaced)
+    }
+
+    /**
+     * Hands the `COMMUNITY_EHTAG` layer to the resident Rust index and releases the JVM
+     * copy that held 40,000+ tag rows. [count] is the number of resident rows.
+     */
+    fun markCommunityLayerNative(count: Int) {
+        nativeCommunityCount = count
+        communityLayer = TagLayer.EMPTY
     }
 
     /**
@@ -78,6 +104,7 @@ class TagDictionary(
 
     /** Clears all dynamic community & custom layers (primarily for deterministic unit tests). */
     fun resetDynamicLayers() {
+        nativeCommunityCount = 0
         communityLayer = TagLayer.EMPTY
         customLayer = TagLayer.EMPTY
     }
@@ -124,6 +151,14 @@ class TagDictionary(
         // Scan highest-priority source first so dedupe preserves Custom > Built-in > Community
         collector.consider(custom.suggestions)
         collector.consider(builtInSuggestions)
+
+        if (nativeCommunityActive) {
+            // The resident index already ranks and buckets the community rows.
+            NativeTagDictionary.suggest(rawQuery, limit * 8)?.let { resident ->
+                collector.consider(resident.map { it.toIndexEntry() })
+            }
+            return collector.drain()
+        }
 
         val primaryChar = needle.first()
         community.prefixBuckets[primaryChar]?.let { collector.consider(it) }
