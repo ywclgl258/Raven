@@ -106,33 +106,38 @@ internal class BaozimhParser(
         }.distinctBy { it.id }
 
     fun rustAmpFeed(body: String, page: Int, title: String): FeedPage? =
-        RustParsers.parseText(357, body) {
-            val next = int()
-            val items = buildList {
-                while (hasRemaining()) {
-                    val id = text()
-                    val name = text()
-                    val cover = ampCover(text())
-                    val author = text().takeIf { it.isNotBlank() }?.let { AuthorRef(it, HtmlUrlCleaner.cleanText(it)) }
-                    val date = text().ifEmpty { null }
-                    val region = text()
-                    val tags = buildList {
-                        repeat(int()) {
-                            val label = text()
-                            if (label.isNotEmpty()) add(BaozimhFilters.tag(HtmlUrlCleaner.cleanText(label), descriptor.baseUrl))
-                        }
+        RustParsers.parseText(357, body, read = ampFeedReader(page, title))
+
+    fun decodeAmpFeedFrame(frame: ByteArray, page: Int, title: String): FeedPage? =
+        RustParsers.decodeFrame(357, frame, read = ampFeedReader(page, title))
+
+    private fun ampFeedReader(page: Int, title: String): RustParsers.Frame.() -> FeedPage = {
+        val next = int()
+        val items = buildList {
+            while (hasRemaining()) {
+                val id = text()
+                val name = text()
+                val cover = ampCover(text())
+                val author = text().takeIf { it.isNotBlank() }?.let { AuthorRef(it, HtmlUrlCleaner.cleanText(it)) }
+                val date = text().ifEmpty { null }
+                val region = text()
+                val tags = buildList {
+                    repeat(int()) {
+                        val label = text()
+                        if (label.isNotEmpty()) add(BaozimhFilters.tag(HtmlUrlCleaner.cleanText(label), descriptor.baseUrl))
                     }
-                    add(MediaItem(
-                        siteId = SiteId.BAOZIMH, id = id, url = "${descriptor.baseUrl}/comic/$id",
-                        kind = MediaKind.SERIAL_COMIC, title = HtmlUrlCleaner.cleanText(name), coverUrl = cover,
-                        dateLabel = date, author = author, tags = tags,
-                        extra = if (region.isEmpty()) emptyMap() else mapOf("filter.地区" to region),
-                    ))
                 }
+                add(MediaItem(
+                    siteId = SiteId.BAOZIMH, id = id, url = "${descriptor.baseUrl}/comic/$id",
+                    kind = MediaKind.SERIAL_COMIC, title = HtmlUrlCleaner.cleanText(name), coverUrl = cover,
+                    dateLabel = date, author = author, tags = tags,
+                    extra = if (region.isEmpty()) emptyMap() else mapOf("filter.地区" to region),
+                ))
             }
-            val more = items.isNotEmpty() && (next == 1 || (next == -1 && items.size >= BaozimhSitePlugin.PAGE_SIZE))
-            FeedPage(items = items, nextPage = if (more) page + 1 else null, hasMore = more, title = title)
         }
+        val more = items.isNotEmpty() && (next == 1 || (next == -1 && items.size >= BaozimhSitePlugin.PAGE_SIZE))
+        FeedPage(items = items, nextPage = if (more) page + 1 else null, hasMore = more, title = title)
+    }
 
     private fun ampCover(topicImg: String): String = when {
         topicImg.isBlank() -> ""

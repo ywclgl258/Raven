@@ -67,11 +67,41 @@ class SiteAuthCancelledException(
 ) : java.io.IOException(message)
 
 /**
+ * Outcome of one in-Rust fetch-and-parse call (`op 635`).
+ * [parsedFrame] is null when the HTTP status is non-2xx or Rust declined to parse the body.
+ */
+class SiteParsedResponse(
+    val code: Int,
+    val headers: Map<String, List<String>>,
+    val parsedFrame: ByteArray?,
+) {
+    val isSuccessful: Boolean get() = code in 200..299
+    val retryAfterSeconds: Long?
+        get() = headers.entries.firstOrNull { it.key.equals("Retry-After", ignoreCase = true) }
+            ?.value?.firstOrNull()?.trim()?.toLongOrNull()
+}
+
+/**
  * Transport abstraction injected into site plugins.
  * Implemented by `:core:network`'s `SiteHttpClient` in production and by lightweight fakes in pure-JVM tests.
  */
 interface HttpClientAdapter {
     suspend fun execute(request: SiteHttpRequest): SiteHttpResponse
+
+    /**
+     * Optional zero-copy public GET + in-Rust parse pipeline (`op 635`).
+     * Returns `null` when unavailable or ineligible so callers transparently fall back to [execute].
+     */
+    suspend fun fetchAndParse(
+        request: SiteHttpRequest,
+        parseOp: Int,
+        bodyMode: Int = 0,
+        parsePrefix: ByteArray = ByteArray(0),
+        parseSuffix: ByteArray = ByteArray(0),
+        parseArgument: Long = 0L,
+        parseLimit: Int = 0,
+        parseAscending: Boolean = false,
+    ): SiteParsedResponse? = null
 
     /**
      * Route identity incorporating active network handle, route epoch, and proxy configuration.

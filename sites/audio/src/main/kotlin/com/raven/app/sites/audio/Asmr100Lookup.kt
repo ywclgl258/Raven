@@ -19,6 +19,29 @@ internal suspend fun Asmr100SitePlugin.loadAllDirectoryEntries(section: String):
         else -> return emptyList()
     }
     return directoryCache.getOrPutSuspend(section) {
+        val parseOp = if (section == Asmr100QueryBuilder.DIR_TAGS) 30 else Asmr100DirectoryParsers.authorOpFor(section)
+        if (parseOp != null && RustParsers.available) {
+            val piped = suspendRunCatching {
+                http.fetchAndParse(
+                    request = com.raven.app.core.sitespi.SiteHttpRequest(
+                        url = "$preferredApiBase$path",
+                        siteId = id,
+                        kind = com.raven.app.core.sitespi.SiteRequestKind.API,
+                        allowCache = false,
+                    ),
+                    parseOp = parseOp,
+                )
+            }.getOrNull()
+            val frame = piped?.takeIf { it.isSuccessful }?.parsedFrame
+            if (frame != null) {
+                val decoded = if (section == Asmr100QueryBuilder.DIR_TAGS) {
+                    Asmr100DirectoryParsers.decodeRustTagsFrame(frame)
+                } else {
+                    Asmr100DirectoryParsers.decodeRustAuthorsFrame(section, frame)
+                }
+                if (decoded != null) return@getOrPutSuspend decoded
+            }
+        }
         val text = this.getApiJson("${Asmr100SitePlugin.API_BASE}$path")
         val native = if (section == Asmr100QueryBuilder.DIR_TAGS) {
             Asmr100DirectoryParsers.rustTags(text)

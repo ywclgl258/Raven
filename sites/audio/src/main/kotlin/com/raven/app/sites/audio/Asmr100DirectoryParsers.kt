@@ -54,7 +54,13 @@ internal object Asmr100DirectoryParsers {
         )
     }
 
-    internal fun rustTags(json: String): List<DirectoryEntry>? = RustParsers.parseText(30, json, read = asmrResponse {
+    internal fun rustTags(json: String): List<DirectoryEntry>? =
+        RustParsers.parseText(30, json, read = tagsFrameReader())?.value
+
+    internal fun decodeRustTagsFrame(frame: ByteArray): List<DirectoryEntry>? =
+        RustParsers.decodeFrame(30, frame, read = tagsFrameReader())?.value
+
+    private fun tagsFrameReader(): RustParsers.Frame.() -> Asmr100Response<List<DirectoryEntry>> = asmrResponse {
         buildList {
             while (hasRemaining()) {
                 val count = int().takeIf { it >= 0 }
@@ -68,7 +74,23 @@ internal object Asmr100DirectoryParsers {
                 ))
             }
         }
-    })?.value
+    }
+
+    internal fun authorOpFor(section: String): Int? = when (section) {
+        Asmr100QueryBuilder.DIR_VAS -> 2
+        Asmr100QueryBuilder.DIR_CIRCLES -> 3
+        else -> null
+    }
+
+    internal fun decodeRustAuthorsFrame(section: String, frame: ByteArray): List<DirectoryEntry>? {
+        val authors = when (section) {
+            Asmr100QueryBuilder.DIR_VAS -> Authors.VA
+            Asmr100QueryBuilder.DIR_CIRCLES -> Authors.CIRCLE
+            else -> return null
+        }
+        val op = if (authors == Authors.CIRCLE) 3 else 2
+        return RustParsers.decodeFrame(op, frame, read = authorsFrameReader(authors))?.value
+    }
 
     internal fun rustAuthors(section: String, json: String): List<DirectoryEntry>? {
         val authors = when (section) {
@@ -76,7 +98,11 @@ internal object Asmr100DirectoryParsers {
             Asmr100QueryBuilder.DIR_CIRCLES -> Authors.CIRCLE
             else -> return null
         }
-        return RustParsers.authors(json, authors == Authors.CIRCLE, read = asmrResponse {
+        return RustParsers.authors(json, authors == Authors.CIRCLE, read = authorsFrameReader(authors))?.value
+    }
+
+    private fun authorsFrameReader(authors: Authors): RustParsers.Frame.() -> Asmr100Response<List<DirectoryEntry>> =
+        asmrResponse {
             buildList {
                 while (hasRemaining()) {
                     val count = int().takeIf { it >= 0 }
@@ -85,8 +111,7 @@ internal object Asmr100DirectoryParsers {
                     add(authors.entry(name, count, url))
                 }
             }
-        })?.value
-    }
+        }
 
     fun parseVasDirectory(array: JsonArray): List<DirectoryEntry> =
         array.authors(Authors.VA)

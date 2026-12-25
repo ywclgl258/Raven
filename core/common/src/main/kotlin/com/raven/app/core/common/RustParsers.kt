@@ -357,13 +357,8 @@ object RustParsers {
         }
     }
 
-    private fun <T> decode(
-        kind: Int, bytes: ByteArray, id: Long, limit: Int, ascending: Boolean, read: Frame.() -> T,
-    ): T? {
-        val payload = parseV1(kind, bytes, id, limit, ascending) ?: run {
-            noteLegacyExecution(kind)
-            return null
-        }
+    /** Decodes a raw frame returned by an in-Rust pipeline (such as op 635) with the shared [Frame] reader. */
+    fun <T> decodeFrame(operation: Int, payload: ByteArray, read: Frame.() -> T): T? {
         val frame = Frame(ByteBuffer.wrap(payload))
         val value = try {
             frame.read().also { require(!frame.hasRemaining()) }
@@ -373,9 +368,22 @@ object RustParsers {
         } catch (error: IllegalArgumentException) {
             RavenLog.w("RustParsers", "Invalid parser result", error)
             null
+        } catch (error: CharacterCodingException) {
+            RavenLog.w("RustParsers", "Invalid UTF-8 parser result", error)
+            null
         }
-        if (value == null && kind in 1..899) rejected.getOrPut(kind) { AtomicInteger() }.incrementAndGet()
+        if (value == null && operation in 1..899) rejected.getOrPut(operation) { AtomicInteger() }.incrementAndGet()
         return value
+    }
+
+    private fun <T> decode(
+        kind: Int, bytes: ByteArray, id: Long, limit: Int, ascending: Boolean, read: Frame.() -> T,
+    ): T? {
+        val payload = parseV1(kind, bytes, id, limit, ascending) ?: run {
+            noteLegacyExecution(kind)
+            return null
+        }
+        return decodeFrame(kind, payload, read)
     }
 
     class Frame internal constructor(private val data: ByteBuffer) {

@@ -40,6 +40,31 @@ class ChallengeFallbackHttpClient(
 
     override fun currentRouteKey(urls: List<String>): String = delegate.currentRouteKey(urls)
 
+    override suspend fun fetchAndParse(
+        request: SiteHttpRequest,
+        parseOp: Int,
+        bodyMode: Int,
+        parsePrefix: ByteArray,
+        parseSuffix: ByteArray,
+        parseArgument: Long,
+        parseLimit: Int,
+        parseAscending: Boolean,
+    ): com.raven.app.core.sitespi.SiteParsedResponse? {
+        if (request.sessionScope != RequestSessionScope.SITE || request.authEpoch != null) return null
+        val siteId = request.siteId ?: return null
+        if (sessionStore.getChallengeSession(siteId)?.isValid() == true) return null
+        return delegate.fetchAndParse(
+            request = request,
+            parseOp = parseOp,
+            bodyMode = bodyMode,
+            parsePrefix = parsePrefix,
+            parseSuffix = parseSuffix,
+            parseArgument = parseArgument,
+            parseLimit = parseLimit,
+            parseAscending = parseAscending,
+        )
+    }
+
     override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
         // Neither a login candidate nor an account-bound request can validate shared browser clearance.
         if (request.sessionScope != RequestSessionScope.SITE || request.authEpoch != null) return delegate.execute(request)

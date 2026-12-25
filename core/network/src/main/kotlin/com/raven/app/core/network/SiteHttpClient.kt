@@ -74,6 +74,100 @@ class SiteHttpClient(
 
     override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse = execute(request, checkChallenge = null)
 
+    override suspend fun fetchAndParse(
+        request: SiteHttpRequest,
+        parseOp: Int,
+        bodyMode: Int,
+        parsePrefix: ByteArray,
+        parseSuffix: ByteArray,
+        parseArgument: Long,
+        parseLimit: Int,
+        parseAscending: Boolean,
+    ): com.raven.app.core.sitespi.SiteParsedResponse? {
+        if (!RustParsers.available ||
+            request.method != SiteHttpMethod.GET ||
+            request.body != null ||
+            request.authEpoch != null ||
+            !request.rangeHeader.isNullOrBlank() ||
+            request.sessionScope != com.raven.app.core.sitespi.RequestSessionScope.SITE
+        ) return null
+        val httpUrl = request.url.toHttpUrlOrNull() ?: return null
+        val registry = siteRegistryProvider()
+        val plugin = registry.forRequest(request.siteId, httpUrl.host)
+        val effectiveSiteId = request.siteId ?: plugin?.id ?: return null
+        if (!effectiveSiteId.isLive ||
+            effectiveSiteId in registry.catalog.value.signedOrigins ||
+            sessionStore.hasSession(effectiveSiteId) ||
+            sessionStore.getChallengeSession(effectiveSiteId)?.isValid() == true
+        ) return null
+
+        val pacingPolicy = plugin?.pacingPolicy ?: SitePacingPolicy.Default
+        hostPacer.paceForRequest(
+            host = httpUrl.host,
+            encodedPath = httpUrl.encodedPath,
+            kind = request.kind,
+            descriptor = plugin?.descriptor,
+            pacingPolicy = pacingPolicy,
+            burstable = true,
+        )
+        val okRequest = okhttp3.Request.Builder().url(httpUrl).get().apply {
+            request.headers.forEach { (k, v) -> header(k, v) }
+            val ua = plugin?.descriptor?.networkProfile?.userAgent?.takeIf { it.isNotBlank() }
+            if (ua != null && request.headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                header("User-Agent", ua)
+            }
+            tag(NativePublicRead::class.java, NativePublicRead(maxResponseBytesFor(request.kind).toInt()))
+        }.build()
+        val client = okHttpPool.clientFor(request, if (request.kind == SiteRequestKind.API) "api" else "page")
+        val raw = withContext(dispatchers.io) {
+            try {
+                client.fetchAndParse(
+                    request = okRequest,
+                    parseOp = parseOp,
+                    bodyMode = bodyMode,
+                    parsePrefix = parsePrefix,
+                    parseSuffix = parseSuffix,
+                    parseArgument = parseArgument,
+                    parseLimit = parseLimit,
+                    parseAscending = parseAscending,
+                    maxBodyBytes = maxResponseBytesFor(request.kind),
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                val error = SiteHttpErrorMapper.fromThrowable(e, effectiveSiteId)
+                if (plugin != null) errorReporter?.recordSiteFailure(plugin, error, httpUrl.host)
+                throw error
+            }
+        }
+        val headersMap = decodeRawHeaders(raw.headersRaw)
+        if (raw.statusCode == 429) {
+            val retryAfter = headersMap.entries.firstOrNull { it.key.equals("Retry-After", ignoreCase = true) }
+                ?.value?.firstOrNull()?.trim()?.toLongOrNull()
+            rateLimitLog.record(httpUrl.host, "HTTP 429 (Retry-After=${retryAfter?.let { "${it}s" } ?: "default"})")
+            hostPacer.penalize(httpUrl.host, rateLimitCooldownMs(httpUrl.host, retryAfter, pacingPolicy))
+        }
+        return com.raven.app.core.sitespi.SiteParsedResponse(raw.statusCode, headersMap, raw.parsedFrame)
+    }
+
+    private fun decodeRawHeaders(raw: ByteArray): Map<String, List<String>> {
+        val map = LinkedHashMap<String, MutableList<String>>()
+        val buffer = java.nio.ByteBuffer.wrap(raw)
+        while (buffer.remaining() >= Int.SIZE_BYTES) {
+            val kLen = buffer.int
+            if (kLen !in 0..buffer.remaining()) break
+            val key = String(raw, buffer.position(), kLen, Charsets.UTF_8)
+            buffer.position(buffer.position() + kLen)
+            if (buffer.remaining() < Int.SIZE_BYTES) break
+            val vLen = buffer.int
+            if (vLen !in 0..buffer.remaining()) break
+            val value = String(raw, buffer.position(), vLen, Charsets.UTF_8)
+            buffer.position(buffer.position() + vLen)
+            map.getOrPut(key) { mutableListOf() }.add(value)
+        }
+        return map
+    }
+
     private suspend fun execute(request: SiteHttpRequest, checkChallenge: Boolean?): SiteHttpResponse {
         val logging = Log.isLoggable(NET_LOG_TAG, Log.DEBUG)
         val startedAt = SystemClock.elapsedRealtime()

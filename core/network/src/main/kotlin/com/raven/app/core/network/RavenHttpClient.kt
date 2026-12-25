@@ -484,14 +484,19 @@ open class RavenHttpClient(
         return built
     }
 
-    internal open fun dispatchSingleHop(
-        call: RavenHttpCall,
+    private data class PreparedNativePacket(
+        val packet: ByteArray,
+        val rootsDer: ByteArray,
+        val proxied: Boolean,
+    )
+
+    private fun buildNativePacket(
         request: Request,
         body: ByteArray,
         readMs: Int,
         deadlineNanos: Long?,
         allowRedirects: Boolean,
-    ): Response {
+    ): PreparedNativePacket {
         val url = request.url
         val isHttps = url.isHttps
         val selectedProxy = when {
@@ -580,7 +585,51 @@ open class RavenHttpClient(
         } else {
             NativeHttpBridge.EMPTY_BYTES
         }
-        val handle = NativeHttpBridge.open(out.toByteArray(), roots, body)
+        return PreparedNativePacket(out.toByteArray(), roots, proxyText.isNotEmpty())
+    }
+
+    /** Executes one public GET and parses its body inside Rust (`op 635`) without copying the body across JNI. */
+    internal fun fetchAndParse(
+        request: Request,
+        parseOp: Int,
+        bodyMode: Int = NativeHttpBridge.PIPELINE_BODY_RAW,
+        parsePrefix: ByteArray = NativeHttpBridge.EMPTY_BYTES,
+        parseSuffix: ByteArray = NativeHttpBridge.EMPTY_BYTES,
+        parseArgument: Long = 0L,
+        parseLimit: Int = 0,
+        parseAscending: Boolean = false,
+        maxBodyBytes: Long = -1L,
+    ): com.raven.app.core.common.NativeFetchParseResult {
+        val (preparedRequest, readMs) = prepareRequestHeaders(request)
+        val deadlineNanos = callTimeoutMillis.takeIf { it > 0 }?.let { System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(it.toLong()) }
+        val built = buildNativePacket(preparedRequest, NativeHttpBridge.EMPTY_BYTES, readMs, deadlineNanos, followRedirects)
+        val result = NativeHttpBridge.fetchAndParse(
+            packet = built.packet,
+            parseOp = parseOp,
+            rootsDer = built.rootsDer,
+            bodyMode = bodyMode,
+            parsePrefix = parsePrefix,
+            parseSuffix = parseSuffix,
+            parseArgument = parseArgument,
+            parseLimit = parseLimit,
+            parseAscending = parseAscending,
+            maxBodyBytes = maxBodyBytes,
+        )
+        if (result.peer.isNotBlank()) peerTracker?.record(result.peer, built.proxied)
+        return result
+    }
+
+    internal open fun dispatchSingleHop(
+        call: RavenHttpCall,
+        request: Request,
+        body: ByteArray,
+        readMs: Int,
+        deadlineNanos: Long?,
+        allowRedirects: Boolean,
+    ): Response {
+        val url = request.url
+        val built = buildNativePacket(request, body, readMs, deadlineNanos, allowRedirects)
+        val handle = NativeHttpBridge.open(built.packet, built.rootsDer, body)
         if (handle <= 0L) {
             throw IOException("Rust HTTPS transport rejected request for ${url.host}")
         }
@@ -591,7 +640,7 @@ open class RavenHttpClient(
                 val event = NativeHttpBridge.next(handle, STREAM_POLL_MS) ?: throw IOException("HTTPS stream closed")
                 when (event.firstOrNull()?.toInt() ?: -1) {
                     NativeHttpBridge.EVENT_PENDING -> continue
-                    NativeHttpBridge.EVENT_HEAD_V2 -> return decodeHeadV2(handle, call, request, event, proxyText.isNotEmpty())
+                    NativeHttpBridge.EVENT_HEAD_V2 -> return decodeHeadV2(handle, call, request, event, built.proxied)
                     NativeHttpBridge.EVENT_DONE -> throw IOException("HTTPS read finished without a response")
                     NativeHttpBridge.EVENT_FAILED -> throw nativeFailure(event.getOrNull(1)?.toInt() ?: NativeHttpBridge.FAILURE_SETUP)
                     else -> throw IOException("Invalid HTTPS stream event")
