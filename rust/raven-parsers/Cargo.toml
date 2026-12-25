@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/raven-core"]
+members = [".", "crates/raven-core", "crates/raven-ffi-c"]
 resolver = "2"
 
 [package]

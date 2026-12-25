@@ -23,7 +23,7 @@
 | **M1** | Rust Workspace 拆分与 `raven-core` JNI 解耦 | `crates/raven-core`（纯 `rlib`，`cargo tree` 零 `jni` 依赖）；`raven-parsers`（薄 JNI `cdylib`，导出符号 100% 不变）；同步 Gradle/CI/缓存配置；全量 Rust/JVM/红线/边界扫描与 `cargo-ndk` 验证通过 | ✅ 已完成（`ba0e93f3`） |
 | **M2** | 高吞吐内存与网络闭环 | M2.1 HTTP 磁盘缓存/重定向缓存（ops `620..=628`）；M2.2 零拷贝流式直写落盘 + SHA-256（op `630`）；M2.3 全书重复扫描与流式 CBZ 打包（ops `740..=741`） | ✅ 已完成（`1c3ff622`, `13cf7896`, `75a9b455`） |
 | **M3** | 高纯度业务协议迁入 `raven-core` | M3.1 `PinKdf` + `BackupCodec` Argon2id/PBKDF2/AES-GCM（ops `760..=762`）；M3.2 `LanSyncCrypto` + `SignedMirrorManifest` RSA 验签（ops `765..=771`）；M3.3 DLNA Cast SOAP/MIME（op `742`）、更新策略（op `631`）、WebDAV 重定向判定（op `632`） | ✅ 已完成（本地已提交） |
-| **M4** | 站点整链路闭环 + 跨平台 FFI 现代化 | 核心站点（拷贝双站 + `rust-rules` 站群）单次粗粒度调用闭环（请求 → 解压 → 解析 → 缓存）；引入 Schema 驱动 FFI 试点跨端绑定生成 | 🔄 下一步 |
+| **M4** | 站点整链路闭环 + 跨平台 FFI 现代化 | M4.1 Rust 内部 `fetch_and_parse` 闭环（`op 635`）；M4.2 `raven-core::facade` 统一高层 API + 零 `jni` C-ABI crate `crates/raven-ffi-c`（`cdylib` + `staticlib` + `include/raven_core.h` + 11 项冒烟测试） | ✅ 已完成（本地已提交） |
 
 ---
 
@@ -86,4 +86,6 @@ rust/raven-parsers/
 | M2.3 全书重复扫描 + 流式 CBZ 打包（ops `740..=741`） | `omp` | ✅ 已通过（`75a9b455`） | 复用 `crc32fast = "=1.5.6"`；668 Rust 测试 + `NativeCbzPackerTest` 3/3 + `DuplicateScannerTest` 2/2 + `DuplicateScannerViewModelTest` + Gradle 全绿 + ARM64 `.so` 10.84 MB |
 | M3.1 `PinKdf` + `BackupCodec`（ops `760..=762`） | `omp` | ✅ 已通过（`9e630208`） | 零依赖变更；RFC 9106 §5.3 Argon2id + BouncyCastle/JCE 双向互操作 + 679 Rust 测试全绿 |
 | M3.2 `LanSyncCrypto` + `SignedMirrorManifest`（ops `765..=771`） | `omp` | ✅ 已通过（`df3e0147`） | 复用 `flate2 = "=1.1.11"`；严格 DER SPKI RSA 验签 + 689 Rust 测试 + Gradle 全绿 |
-| M3.3 Cast SOAP/MIME + 更新策略 + WebDAV 重定向（ops `742`, `631`, `632`） | `omp` | ✅ 已通过 | 零依赖变更；700 Rust 测试 + 全量 8 个 Gradle 任务 + ARM64 `.so` 10.96 MB 全绿 |
+| M3.3 Cast SOAP/MIME + 更新策略 + WebDAV 重定向（ops `742`, `631`, `632`） | `omp` | ✅ 已通过（`c81c71a5`） | 零依赖变更；700 Rust 测试 + 全量 8 个 Gradle 任务 + ARM64 `.so` 10.96 MB 全绿 |
+| M4.1 Rust 内部 Fetch+Parse 零拷贝闭环（`op 635`） | `omp` | ✅ 已通过（`6cdfb71d`） | 零依赖变更；原始 HTML/JSON 0 字节进 JVM 堆；704 Rust 测试 + `NativeFetchAndParsePipelineTest` 3/3 全绿 |
+| M4.2 `raven-core::facade` + 零 `jni` C-ABI `crates/raven-ffi-c` | `omp` | ✅ 已通过 | 仅新增本地 workspace 包 `raven-ffi-c`（zero `jni`）；导出 9 个 panic-safe C ABI 符号 + `include/raven_core.h`；715 Rust 测试 + 全量 9 个 Gradle 任务 + `cdylib`/`staticlib` 全绿 |

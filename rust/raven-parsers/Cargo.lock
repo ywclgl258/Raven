@@ -1067,6 +1067,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "raven-ffi-c"
+version = "0.1.0"
+dependencies = [
+ "raven-core",
+]
+
+[[package]]
 name = "raven-parsers"
 version = "0.1.0"
 dependencies = [

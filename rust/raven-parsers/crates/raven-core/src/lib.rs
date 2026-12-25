@@ -9,6 +9,7 @@ pub mod database;
 pub mod device_metrics;
 pub mod dictionary;
 pub mod dom;
+pub mod facade;
 pub mod gallery;
 pub mod hitomi;
 pub mod http_body;
