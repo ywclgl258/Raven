@@ -249,6 +249,17 @@ private fun suggestionEntry(
     source = source,
 )
 
+/** Resident index row shaped like a community suggestion entry. */
+internal fun NativeTagSuggestion.toIndexEntry(): SuggestionIndexEntry = SuggestionIndexEntry(
+    displaySlug = slug,
+    displaySlugLower = slug.lowercase(Locale.ROOT),
+    normalizedBare = slug,
+    namespace = namespace,
+    localizedName = localizedName,
+    localizedNameLower = localizedName.lowercase(Locale.ROOT),
+    source = TagTranslationSource.COMMUNITY_EHTAG,
+)
+
 internal fun buildPrefixBuckets(
     entries: List<SuggestionIndexEntry>,
 ): Map<Char, List<SuggestionIndexEntry>> {
