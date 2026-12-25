@@ -25,6 +25,7 @@ suspend fun activateSqlitePreferenceStore(
         NativeSqliteConnection.open(it.absolutePath)
     },
 ): PreferenceImportOutcome {
+    databaseFile.parentFile?.mkdirs()
     val connection = connect(databaseFile)
     return try {
         val importer = SettingsPreferenceImport(clock = clock)

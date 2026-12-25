@@ -50,6 +50,7 @@ display_state=$(adb shell dumpsys window displays)
 if grep -E 'mCurrentFocus=.*Application Not Responding: com\.google\.android\.apps\.nexuslauncher' <<< "$display_state" >/dev/null; then
     adb shell am force-stop com.google.android.apps.nexuslauncher
 fi
+adb start-server >/dev/null 2>&1 || true
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 # The offline emulator cannot fetch the APK-pinned baseline on first launch.
@@ -98,12 +99,15 @@ run_instrumentation() {
     local report="$1" package="$2"
     shift 2
     local output="$report_dir/$report.txt"
+    local raw="$report_dir/$report.raw"
     local runner="$package/androidx.test.runner.AndroidJUnitRunner"
     local rc=0
     set +e
-    timeout --signal=TERM --kill-after=15 420 adb shell am instrument -w -r -e timeout_msec 180000 "$@" "$runner" | tr -d '\r' | tee "$output"
-    rc=${PIPESTATUS[0]}
+    timeout --signal=TERM --kill-after=15 420 adb shell am instrument -w -r -e timeout_msec 180000 "$@" "$runner" < /dev/null > "$raw" 2>&1
+    rc=$?
     set -e
+    tr -d '\r' < "$raw" | tee "$output"
+    rm -f "$raw"
     if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
         dump_hang_diagnostics "$report"
         return 1
@@ -120,11 +124,14 @@ run_instrumentation() {
     fi
     echo "Retrying failed device tests once: $retry_classes" | tee -a "$output"
     local retry_output="$report_dir/$report-retry.txt"
+    local retry_raw="$report_dir/$report-retry.raw"
     rc=0
     set +e
-    timeout --signal=TERM --kill-after=15 420 adb shell am instrument -w -r -e timeout_msec 180000 -e class "$retry_classes" "$runner" | tr -d '\r' | tee "$retry_output"
-    rc=${PIPESTATUS[0]}
+    timeout --signal=TERM --kill-after=15 420 adb shell am instrument -w -r -e timeout_msec 180000 -e class "$retry_classes" "$runner" < /dev/null > "$retry_raw" 2>&1
+    rc=$?
     set -e
+    tr -d '\r' < "$retry_raw" | tee "$retry_output"
+    rm -f "$retry_raw"
     if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
         dump_hang_diagnostics "$report-retry"
         return 1

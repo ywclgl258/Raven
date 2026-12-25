@@ -233,4 +233,37 @@ class SwitchablePreferencesDataStoreTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun activate_creates_missing_parent_directory_and_unblocks_gated_router() = runBlocking {
+        assumeTrue(RustParsers.load())
+        val root = Files.createTempDirectory("raven_fresh_install").toFile()
+        val missingDir = File(root, "databases")
+        val dbFile = File(missingDir, "raven_preferences.db")
+        val missingPrefs = File(root, "datastore/raven_settings.preferences_pb")
+        assertFalse(missingDir.exists())
+        try {
+            val router = SwitchablePreferencesDataStore(
+                legacyProvider = { error("Legacy store must never be created on fresh install") },
+                startGated = true,
+            )
+            val outcome = activateSqlitePreferenceStore(
+                router = router,
+                databaseFile = dbFile,
+                preferencesFile = missingPrefs,
+                clock = { 42L },
+            )
+            assertEquals(PreferenceImportOutcome.UpToDate, outcome)
+            assertTrue(missingDir.isDirectory)
+            assertEquals(null, router.data.first()[stringPreferencesKey("theme_mode")])
+            router.updateData { prefs ->
+                prefs.toMutablePreferences().apply {
+                    this[stringPreferencesKey("theme_mode")] = "DARK"
+                }.toPreferences()
+            }
+            assertEquals("DARK", router.data.first()[stringPreferencesKey("theme_mode")])
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

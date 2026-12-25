@@ -64,6 +64,9 @@ suspend inline fun <T> executePublicCall(
     lifetime.invokeOnCompletion { cause -> if (cause != null) call.cancel() }
     return try {
         consume(call)
+    } catch (error: IOException) {
+        currentCoroutineContext().ensureActive()
+        throw error
     } finally {
         lifetime.complete()
     }
