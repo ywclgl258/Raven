@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.asCoroutineDispatcher
 import java.util.concurrent.Executors
@@ -171,6 +172,50 @@ class CutoverDatabaseTest {
                     ).single().single().toString(),
                 )
                 assertEquals("ok", connection.integrityCheck())
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun migrated_v1_to_v20_media_tag_cache_maps_through_rust_native_queries() {
+        assumeTrue(RustParsers.load())
+        val dir = Files.createTempDirectory("raven_cutover_tag_cache_order").toFile()
+        val legacy = File(dir, "legacy_v2_tags.db")
+        try {
+            // Build a v2 database where media_tag_cache has (site_id, media_id, tags_json, updated_at).
+            // Rust's 13 -> 14 ALTER TABLE appends authors_json at the end, unlike fresh v20 DDL.
+            DriverManager.getConnection("jdbc:sqlite:${legacy.absolutePath}").use { jvm ->
+                createSchema(jvm, version = 2)
+                jvm.createStatement().use { statement ->
+                    statement.execute(
+                        "INSERT INTO media_tag_cache (site_id, media_id, tags_json, updated_at) " +
+                            "VALUES ('eh', '123', '[\"a\"]', 999)",
+                    )
+                    statement.execute("PRAGMA user_version = 2")
+                }
+            }
+            NativeSqliteConnection.openForCutover(legacy.absolutePath).use { connection ->
+                assertEquals("migrated:2->20", connection.bootstrapSchema())
+                val cols = connection.query("PRAGMA table_info(`media_tag_cache`)").map { it[1] }
+                assertEquals(listOf("site_id", "media_id", "tags_json", "updated_at", "authors_json"), cols)
+
+                val runner = RustConnectionTransactionRunner(connection)
+                val queries = runner.rustQueries
+                runBlocking {
+                    val all = queries.observeTags(RustSqlQuery(checkNotNull(Select.TagRows.sql(0)), emptyArray())).first()
+                    val bySite = queries.tags(RustSqlQuery(checkNotNull(Select.TagRowsBySite.sql(1)), arrayOf("eh")))
+                    val single = queries.tag(RustSqlQuery(checkNotNull(Select.TagRow.sql(2)), arrayOf("eh", "123")))
+                    val byIds = queries.tags(RustSqlQuery(checkNotNull(Select.TagRowsByIds.sql(2)), arrayOf("eh", "123")))
+                    for (row in listOf(all.single(), bySite.single(), checkNotNull(single), byIds.single())) {
+                        assertEquals("eh", row.siteId)
+                        assertEquals("123", row.mediaId)
+                        assertEquals("[\"a\"]", row.tagsJson)
+                        assertEquals("[]", row.authorsJson)
+                        assertEquals(999L, row.updatedAt)
+                    }
+                }
             }
         } finally {
             dir.deleteRecursively()

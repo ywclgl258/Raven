@@ -2,29 +2,122 @@
 //! hidden site identifiers and search queries, remain bound parameters in the host.
 use crate::{put_text, wire::Reader};
 
+// Explicit v20 column projections matching core/database/schemas/.../20.json and
+// RustRowMappers.kt positional decoders. Never use `SELECT *` / `alias.*`: SQLite
+// `ALTER TABLE ... ADD COLUMN` appends new columns at the end, so upgraded databases
+// can have a different physical column order than a fresh v20 table.
+const BACKUP_RESTORE_JOURNAL_COLS: &str =
+    "id,restore_id,created_at,settings_json,site_languages_json";
+const BLOCKED_TERMS_COLS: &str = "site_id,term,created_at";
+const BROWSE_POSITIONS_COLS: &str = "position_key,site_id,work_id,through_page,shelf_id,updated_at";
+const DOWNLOAD_ITEMS_COLS: &str = "id,site_id,media_id,url,title,cover_url,kind,status,quality,group_name,progress_fraction,completed_units,total_units,downloaded_bytes,total_bytes,selected_pages,error_category,error_message,retry_at_epoch_ms,priority,storage_location,local_path,created_at,updated_at,pinned_keep,is_site_download,tags_json";
+const FAVORITE_FOLDER_ITEMS_COLS: &str = "folder_id,site_id,kind,target_id,added_at";
+const FAVORITE_FOLDERS_COLS: &str = "id,name,position,created_at,updated_at";
+const FAVORITES_COLS: &str = "site_id,kind,target_id,title,url,cover_url,added_at,extra";
+const IMAGE_FAVORITES_COLS: &str =
+    "id,site_id,media_id,media_title,page_url,image_url,page_index,added_at";
+const LOCAL_MEDIA_METADATA_COLS: &str =
+    "local_id,title,author,series,language,tags_json,custom_cover_page,updated_at";
+const MEDIA_AUTHOR_OVERRIDES_COLS: &str = "site_id,media_id,authors_json,updated_at";
+const MEDIA_LIKES_COLS: &str =
+    "site_id,media_id,kind,title,url,cover_url,author_name,tags_json,liked_at";
+const MEDIA_TAG_CACHE_COLS: &str = "site_id,media_id,tags_json,authors_json,updated_at";
+const MEDIA_TAG_OVERRIDES_COLS: &str = "site_id,media_id,tags_json,updated_at";
+const NOVEL_ANNOTATIONS_COLS: &str = "id,site_id,media_id,chapter_id,chapter_title,chapter_index,block_index,start_offset,end_offset,text_excerpt,note,color,created_at,updated_at";
+const NOVEL_PREFERENCES_COLS: &str = "site_id,media_id,font_size_sp,line_height,paragraph_spacing_dp,paragraph_indent_chars,horizontal_margin_dp,reading_direction,theme_id,keep_screen_on,brightness_percent,auto_scroll_speed_dp";
+const PAGE_BOOKMARKS_COLS: &str =
+    "id,site_id,media_id,url,title,cover_url,page,total_pages,scroll_offset_px,note,created_at";
+const PLAYBACK_PREFERENCES_COLS: &str = "site_id,default_speed,long_press_speed,seek_step_seconds,gesture_sensitivity_seconds,preferred_quality,auto_fullscreen,auto_download,subtitle_offset_ms";
+const READER_PREFERENCES_COLS: &str = "site_id,media_id,mode,fit,start_position,crop_percent,combine_cover,prefer_original_images,volume_key_paging,reverse_volume_keys,keep_screen_on,brightness_percent,color_filter,color_filter_intensity,auto_trim_margins,auto_scroll_speed_dp,spread_page_offset,spread_solo_wide_pages,spread_page_shift,tap_zone_preset,strip_page_gap_dp,smart_edge_background,auto_webtoon_detect,background_palette,page_animation,tap_zone_actions";
+const READING_PROGRESS_COLS: &str = "site_id,media_id,url,title,cover_url,kind,current_page,total_pages,scroll_offset_px,updated_at,completed,series_id,series_title,series_url";
+const READING_SESSIONS_COLS: &str =
+    "id,site_id,media_id,media_title,media_kind,started_at,duration_ms,pages_read";
+const SAVED_SEARCHES_COLS: &str = "id,name,query,scope,site_ids,media_kind,sort,language,filters,created_at,last_checked_at,baseline_site_ids";
+const SEARCH_HISTORY_COLS: &str = "site_id,query,scope,searched_at";
+const SERIES_FOLLOWS_COLS: &str = "site_id,series_id,title,url,cover_url,created_at,last_checked_at,seen_chapter_ids,auto_download,avg_update_interval_ms,next_check_after_ms";
+const SERIES_SKIP_RULES_COLS: &str =
+    "site_id,series_key,intro_start_ms,intro_end_ms,outro_start_ms,auto_skip,updated_at";
+const SHELF_ITEMS_COLS: &str = "shelf_id,site_id,media_id,url,kind,title,cover_url,position,added_at,completed,duration_seconds,page_count,completion_changed_at";
+const SHELVES_COLS: &str =
+    "id,name,note,is_pinned,is_system,cover_composite_key,created_at,modified_at,is_hidden";
+const SMART_SHELVES_COLS: &str =
+    "id,name,rule,media_kind_filter,site_id_filter,is_pinned,created_at,filter_json";
+const TAG_SUBSCRIPTIONS_COLS: &str = "site_id,slug,label,url,scope,sort_order,created_at,last_checked_at,avg_update_interval_ms,next_check_after_ms";
+const TAG_TRANSLATIONS_COLS: &str = "namespace,raw_slug,source,chinese_name,intro,updated_at";
+const TIME_BOOKMARKS_COLS: &str = "id,site_id,media_id,url,title,cover_url,position_ms,duration_ms,label,group_name,created_at,end_position_ms";
+const UPDATE_INBOX_COLS: &str =
+    "id,source_kind,source_id,source_label,site_id,media_id,item_json,discovered_at,is_read";
+const WATCH_PROGRESS_COLS: &str =
+    "site_id,media_id,url,title,cover_url,position_ms,duration_ms,updated_at,completed,quality";
+
+#[cfg(test)]
+pub(super) const TABLE_COLUMNS: &[(&str, &str)] = &[
+    ("backup_restore_journal", BACKUP_RESTORE_JOURNAL_COLS),
+    ("blocked_terms", BLOCKED_TERMS_COLS),
+    ("browse_positions", BROWSE_POSITIONS_COLS),
+    ("download_items", DOWNLOAD_ITEMS_COLS),
+    ("favorite_folder_items", FAVORITE_FOLDER_ITEMS_COLS),
+    ("favorite_folders", FAVORITE_FOLDERS_COLS),
+    ("favorites", FAVORITES_COLS),
+    ("image_favorites", IMAGE_FAVORITES_COLS),
+    ("local_media_metadata", LOCAL_MEDIA_METADATA_COLS),
+    ("media_author_overrides", MEDIA_AUTHOR_OVERRIDES_COLS),
+    ("media_likes", MEDIA_LIKES_COLS),
+    ("media_tag_cache", MEDIA_TAG_CACHE_COLS),
+    ("media_tag_overrides", MEDIA_TAG_OVERRIDES_COLS),
+    ("novel_annotations", NOVEL_ANNOTATIONS_COLS),
+    ("novel_preferences", NOVEL_PREFERENCES_COLS),
+    ("page_bookmarks", PAGE_BOOKMARKS_COLS),
+    ("playback_preferences", PLAYBACK_PREFERENCES_COLS),
+    ("reader_preferences", READER_PREFERENCES_COLS),
+    ("reading_progress", READING_PROGRESS_COLS),
+    ("reading_sessions", READING_SESSIONS_COLS),
+    ("saved_searches", SAVED_SEARCHES_COLS),
+    ("search_history", SEARCH_HISTORY_COLS),
+    ("series_follows", SERIES_FOLLOWS_COLS),
+    ("series_skip_rules", SERIES_SKIP_RULES_COLS),
+    ("shelf_items", SHELF_ITEMS_COLS),
+    ("shelves", SHELVES_COLS),
+    ("smart_shelves", SMART_SHELVES_COLS),
+    ("tag_subscriptions", TAG_SUBSCRIPTIONS_COLS),
+    ("tag_translations", TAG_TRANSLATIONS_COLS),
+    ("time_bookmarks", TIME_BOOKMARKS_COLS),
+    ("update_inbox", UPDATE_INBOX_COLS),
+    ("watch_progress", WATCH_PROGRESS_COLS),
+];
+
+fn qualified_cols(alias: &str, cols: &str) -> String {
+    cols.split(',')
+        .map(|col| format!("{alias}.{col}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 fn slots(n: usize) -> String {
     std::iter::repeat_n("?", n).collect::<Vec<_>>().join(",")
 }
 
 // The visibility branch must run before ORDER BY ... LIMIT.
 fn recent(reading: bool, hidden: usize) -> String {
-    let (table, expanded) = if reading {
+    let (table, cols, expanded) = if reading {
         (
             "reading_progress",
+            READING_PROGRESS_COLS,
             " OR h.media_id=COALESCE(NULLIF(p.series_id,''),CASE
           WHEN p.kind='SERIAL_COMIC' AND instr(p.media_id,':')>1
           THEN substr(p.media_id,1,instr(p.media_id,':')-1) ELSE p.media_id END)",
         )
     } else {
-        ("watch_progress", "")
+        ("watch_progress", WATCH_PROGRESS_COLS, "")
     };
     let exclude = if hidden == 0 {
         String::new()
     } else {
         format!("p.site_id NOT IN ({}) AND ", slots(hidden))
     };
+    let projected = qualified_cols("p", cols);
     format!(
-        "SELECT p.* FROM {table} p WHERE (? OR ({exclude}
+        "SELECT {projected} FROM {table} p WHERE (? OR ({exclude}
         NOT EXISTS (SELECT 1 FROM hidden_media h WHERE h.site_id=p.site_id
             AND (h.media_id=p.media_id{expanded}))))
         ORDER BY p.updated_at DESC LIMIT ?"
@@ -56,6 +149,7 @@ fn cleanup(hidden: usize) -> String {
     } else {
         format!("AND d.site_id NOT IN ({})", slots(hidden))
     };
+    let download_cols = qualified_cols("d", DOWNLOAD_ITEMS_COLS);
     format!(
         "WITH download_works AS (
     SELECT d.id, d.site_id, d.media_id,
@@ -75,7 +169,7 @@ fn cleanup(hidden: usize) -> String {
         ) AS work_id
     FROM download_items d
 )
-SELECT d.* FROM download_items d
+SELECT {download_cols} FROM download_items d
 JOIN download_works dw ON dw.id = d.id
 WHERE (? IS NULL OR d.id = ?)
     AND d.status = 'COMPLETED' AND d.pinned_keep = 0
@@ -155,6 +249,7 @@ fn gallery_queue(excluded: usize) -> String {
     } else {
         format!(" AND id NOT IN ({})", slots(excluded))
     };
+    let download_cols = qualified_cols("d", DOWNLOAD_ITEMS_COLS);
     // Room maps a newer, unknown status to QUEUED. Keep it runnable here too.
     format!("WITH gallery AS (
         SELECT rowid AS rid, status, priority, created_at, updated_at, error_category,
@@ -169,10 +264,15 @@ fn gallery_queue(excluded: usize) -> String {
                (SELECT rid FROM gallery WHERE runnable
                 ORDER BY priority DESC,created_at,status,updated_at DESC,rid LIMIT 1) AS next_id
     )
-    SELECT d.*, r.runnable_count, (g.rid IS r.primary_id) AS is_primary, (g.rid IS r.next_id) AS is_next
+    SELECT {download_cols}, r.runnable_count, (g.rid IS r.primary_id) AS is_primary, (g.rid IS r.next_id) AS is_next
     FROM roles r JOIN gallery g ON g.rid=r.primary_id OR g.rid=r.next_id OR g.status='RETRY_WAIT'
     JOIN download_items d ON d.rowid=g.rid
     ORDER BY g.status,g.priority DESC,g.updated_at DESC,g.rid")
+}
+
+#[cfg(test)]
+pub(super) fn sql_for_test(op: i32, n: usize) -> Option<String> {
+    sql(op, n)
 }
 
 fn sql(op: i32, n: usize) -> Option<String> {
@@ -180,124 +280,124 @@ fn sql(op: i32, n: usize) -> Option<String> {
         return None;
     }
     let text = match (op, n) {
-        (500, 2) => "SELECT * FROM watch_progress WHERE site_id=? AND media_id=?",
-        (501, 2) => "SELECT * FROM reading_progress WHERE site_id=? AND media_id=?",
-        (502, 0) => "SELECT * FROM watch_progress ORDER BY updated_at DESC",
-        (503, 0) => "SELECT * FROM reading_progress ORDER BY updated_at DESC",
-        (504, 1) => "SELECT * FROM watch_progress WHERE site_id=? ORDER BY updated_at DESC",
-        (505, 1) => "SELECT * FROM reading_progress WHERE site_id=? ORDER BY updated_at DESC",
-        (506, 1) => "SELECT * FROM watch_progress ORDER BY updated_at DESC LIMIT ?",
-        (507, 1) => "SELECT * FROM reading_progress ORDER BY updated_at DESC LIMIT ?",
+        (500, 2) => format!("SELECT {WATCH_PROGRESS_COLS} FROM watch_progress WHERE site_id=? AND media_id=?"),
+        (501, 2) => format!("SELECT {READING_PROGRESS_COLS} FROM reading_progress WHERE site_id=? AND media_id=?"),
+        (502, 0) => format!("SELECT {WATCH_PROGRESS_COLS} FROM watch_progress ORDER BY updated_at DESC"),
+        (503, 0) => format!("SELECT {READING_PROGRESS_COLS} FROM reading_progress ORDER BY updated_at DESC"),
+        (504, 1) => format!("SELECT {WATCH_PROGRESS_COLS} FROM watch_progress WHERE site_id=? ORDER BY updated_at DESC"),
+        (505, 1) => format!("SELECT {READING_PROGRESS_COLS} FROM reading_progress WHERE site_id=? ORDER BY updated_at DESC"),
+        (506, 1) => format!("SELECT {WATCH_PROGRESS_COLS} FROM watch_progress ORDER BY updated_at DESC LIMIT ?"),
+        (507, 1) => format!("SELECT {READING_PROGRESS_COLS} FROM reading_progress ORDER BY updated_at DESC LIMIT ?"),
         (508 | 509, 2..) => return Some(recent(op == 509, n - 2)),
-        (510, 0) => "SELECT * FROM favorites ORDER BY added_at DESC",
-        (511, 0) => "SELECT * FROM favorites WHERE kind IN ('VIDEO','COMIC','PHOTO','AUDIO') ORDER BY added_at DESC",
-        (512, 1) => "SELECT * FROM favorites WHERE site_id=? ORDER BY added_at DESC",
-        (513, 1) => "SELECT * FROM favorites WHERE kind=? ORDER BY added_at DESC",
-        (514, 2) => "SELECT * FROM favorites WHERE site_id=? AND kind=? ORDER BY added_at DESC",
-        (515, 3) => "SELECT EXISTS(SELECT 1 FROM favorites WHERE site_id=? AND kind=? AND target_id=?)",
-        (516, 0) => "SELECT * FROM media_likes ORDER BY liked_at DESC",
-        (517, 1) => "SELECT * FROM media_likes WHERE site_id=? ORDER BY liked_at DESC",
-        (518, 2) => "SELECT EXISTS(SELECT 1 FROM media_likes WHERE site_id=? AND media_id=?)",
-        (519, 1) => "SELECT * FROM browse_positions WHERE position_key=?",
-        (520, 0) => "SELECT * FROM browse_positions ORDER BY updated_at DESC",
-        (521, 1) => "SELECT * FROM search_history ORDER BY searched_at DESC LIMIT ?",
-        (522, 2) => "SELECT * FROM search_history WHERE site_id=? ORDER BY searched_at DESC LIMIT ?",
+        (510, 0) => format!("SELECT {FAVORITES_COLS} FROM favorites ORDER BY added_at DESC"),
+        (511, 0) => format!("SELECT {FAVORITES_COLS} FROM favorites WHERE kind IN ('VIDEO','COMIC','PHOTO','AUDIO') ORDER BY added_at DESC"),
+        (512, 1) => format!("SELECT {FAVORITES_COLS} FROM favorites WHERE site_id=? ORDER BY added_at DESC"),
+        (513, 1) => format!("SELECT {FAVORITES_COLS} FROM favorites WHERE kind=? ORDER BY added_at DESC"),
+        (514, 2) => format!("SELECT {FAVORITES_COLS} FROM favorites WHERE site_id=? AND kind=? ORDER BY added_at DESC"),
+        (515, 3) => "SELECT EXISTS(SELECT 1 FROM favorites WHERE site_id=? AND kind=? AND target_id=?)".to_owned(),
+        (516, 0) => format!("SELECT {MEDIA_LIKES_COLS} FROM media_likes ORDER BY liked_at DESC"),
+        (517, 1) => format!("SELECT {MEDIA_LIKES_COLS} FROM media_likes WHERE site_id=? ORDER BY liked_at DESC"),
+        (518, 2) => "SELECT EXISTS(SELECT 1 FROM media_likes WHERE site_id=? AND media_id=?)".to_owned(),
+        (519, 1) => format!("SELECT {BROWSE_POSITIONS_COLS} FROM browse_positions WHERE position_key=?"),
+        (520, 0) => format!("SELECT {BROWSE_POSITIONS_COLS} FROM browse_positions ORDER BY updated_at DESC"),
+        (521, 1) => format!("SELECT {SEARCH_HISTORY_COLS} FROM search_history ORDER BY searched_at DESC LIMIT ?"),
+        (522, 2) => format!("SELECT {SEARCH_HISTORY_COLS} FROM search_history WHERE site_id=? ORDER BY searched_at DESC LIMIT ?"),
         (523, 3..) => return Some(format!(
-            "SELECT * FROM search_history WHERE (? OR site_id NOT IN ({})) ORDER BY searched_at DESC LIMIT ?",slots(n - 2))),
-        (524, 0) => "SELECT * FROM download_items ORDER BY status ASC, priority DESC, updated_at DESC",
-        (525, 1) => "SELECT * FROM download_items WHERE status=? ORDER BY priority DESC, updated_at DESC",
-        (526, 1..) => return Some(format!("SELECT * FROM download_items WHERE status IN ({}) ORDER BY status ASC, priority DESC, updated_at DESC",slots(n))),
-        (527, 1) => "SELECT * FROM download_items WHERE site_id=? ORDER BY status ASC, priority DESC, updated_at DESC",
-        (528, 1) => "SELECT * FROM download_items WHERE id=?",
-        (529, 2) => "SELECT * FROM download_items WHERE site_id=? AND media_id=? ORDER BY updated_at DESC",
-        (530, 0) => "SELECT COUNT(*) FROM download_items WHERE status='COMPLETED'",
-        (531, 1) => "SELECT id,pinned_keep,group_name FROM download_items WHERE id=?",
-        (532, 0) => "SELECT * FROM download_items WHERE kind IN ('COMIC','PHOTO') ORDER BY status ASC, priority DESC, updated_at DESC",
-        (533, 0) => "SELECT * FROM media_tag_cache ORDER BY updated_at DESC",
-        (534, 1) => "SELECT * FROM media_tag_cache WHERE site_id=? ORDER BY updated_at DESC",
-        (535, 2) => "SELECT * FROM media_tag_cache WHERE site_id=? AND media_id=?",
-        (536, 2..) => return Some(format!("SELECT * FROM media_tag_cache WHERE site_id=? AND media_id IN ({})",slots(n-1))),
-        (537, 2) => "SELECT DISTINCT site_id||':'||media_id FROM feed_events WHERE event_type=? AND occurred_at>=?",
-        (538, 1) => "SELECT DISTINCT site_id||':'||media_id FROM feed_events WHERE event_type=?",
-        (539, 0) => "SELECT COUNT(*) FROM feed_events",
-        (540, 0) => "SELECT * FROM shelves ORDER BY is_pinned DESC,modified_at DESC",
-        (541, 1) => "SELECT * FROM shelves WHERE id=?",
-        (542, 1) => "SELECT * FROM shelf_items WHERE shelf_id=? ORDER BY position ASC,added_at ASC",
-        (543, 0) => "SELECT * FROM shelf_items ORDER BY shelf_id ASC,position ASC,added_at ASC",
-        (544, 2) => "SELECT shelf_id FROM shelf_items WHERE site_id=? AND media_id=?",
-        (545, 0) => "SELECT * FROM smart_shelves ORDER BY is_pinned DESC,created_at DESC",
-        (546, 1) => "SELECT * FROM smart_shelves WHERE id=?",
-        (547, 0) => "SELECT id,site_id,media_id,url,title,cover_url,kind,status,created_at,CASE WHEN status='COMPLETED' THEN updated_at ELSE created_at END AS updated_at FROM download_items ORDER BY status ASC,priority DESC,created_at DESC",
-        (548, 0) => "SELECT * FROM page_bookmarks ORDER BY created_at DESC",
-        (549, 2) => "SELECT * FROM page_bookmarks WHERE site_id=? AND media_id=? ORDER BY page ASC",
-        (550, 3) => "SELECT * FROM page_bookmarks WHERE site_id=? AND media_id=? AND page=? LIMIT 1",
-        (551, 0) => "SELECT * FROM time_bookmarks ORDER BY created_at DESC",
-        (552, 2) => "SELECT * FROM time_bookmarks WHERE site_id=? AND media_id=? ORDER BY position_ms ASC",
-        (553, 1) => "SELECT * FROM time_bookmarks WHERE id=? LIMIT 1",
-        (554, 0) => "SELECT * FROM image_favorites ORDER BY added_at DESC",
-        (555, 1) => "SELECT * FROM image_favorites WHERE site_id=? ORDER BY added_at DESC",
-        (556, 2) => "SELECT * FROM image_favorites WHERE site_id=? AND media_id=? ORDER BY page_index ASC",
-        (557, 3) => "SELECT * FROM image_favorites WHERE site_id=? AND media_id=? AND page_index=? LIMIT 1",
-        (558, 3) => "SELECT EXISTS(SELECT 1 FROM image_favorites WHERE site_id=? AND media_id=? AND page_index=?)",
-        (559, 1) => "SELECT EXISTS(SELECT 1 FROM image_favorites WHERE id=?)",
-        (560, 0) => "SELECT COUNT(*) FROM image_favorites",
-        (561, 0) => "SELECT * FROM update_inbox ORDER BY discovered_at DESC",
-        (562, 0) => "SELECT * FROM update_inbox WHERE is_read=0 ORDER BY discovered_at DESC",
-        (563, 0) => "SELECT COUNT(*) FROM update_inbox WHERE is_read=0",
-        (564, 1) => "SELECT COUNT(*) FROM update_inbox WHERE is_read=0 AND source_kind=?",
+            "SELECT {SEARCH_HISTORY_COLS} FROM search_history WHERE (? OR site_id NOT IN ({})) ORDER BY searched_at DESC LIMIT ?",slots(n - 2))),
+        (524, 0) => format!("SELECT {DOWNLOAD_ITEMS_COLS} FROM download_items ORDER BY status ASC, priority DESC, updated_at DESC"),
+        (525, 1) => format!("SELECT {DOWNLOAD_ITEMS_COLS} FROM download_items WHERE status=? ORDER BY priority DESC, updated_at DESC"),
+        (526, 1..) => return Some(format!("SELECT {DOWNLOAD_ITEMS_COLS} FROM download_items WHERE status IN ({}) ORDER BY status ASC, priority DESC, updated_at DESC",slots(n))),
+        (527, 1) => format!("SELECT {DOWNLOAD_ITEMS_COLS} FROM download_items WHERE site_id=? ORDER BY status ASC, priority DESC, updated_at DESC"),
+        (528, 1) => format!("SELECT {DOWNLOAD_ITEMS_COLS} FROM download_items WHERE id=?"),
+        (529, 2) => format!("SELECT {DOWNLOAD_ITEMS_COLS} FROM download_items WHERE site_id=? AND media_id=? ORDER BY updated_at DESC"),
+        (530, 0) => "SELECT COUNT(*) FROM download_items WHERE status='COMPLETED'".to_owned(),
+        (531, 1) => "SELECT id,pinned_keep,group_name FROM download_items WHERE id=?".to_owned(),
+        (532, 0) => format!("SELECT {DOWNLOAD_ITEMS_COLS} FROM download_items WHERE kind IN ('COMIC','PHOTO') ORDER BY status ASC, priority DESC, updated_at DESC"),
+        (533, 0) => format!("SELECT {MEDIA_TAG_CACHE_COLS} FROM media_tag_cache ORDER BY updated_at DESC"),
+        (534, 1) => format!("SELECT {MEDIA_TAG_CACHE_COLS} FROM media_tag_cache WHERE site_id=? ORDER BY updated_at DESC"),
+        (535, 2) => format!("SELECT {MEDIA_TAG_CACHE_COLS} FROM media_tag_cache WHERE site_id=? AND media_id=?"),
+        (536, 2..) => return Some(format!("SELECT {MEDIA_TAG_CACHE_COLS} FROM media_tag_cache WHERE site_id=? AND media_id IN ({})",slots(n-1))),
+        (537, 2) => "SELECT DISTINCT site_id||':'||media_id FROM feed_events WHERE event_type=? AND occurred_at>=?".to_owned(),
+        (538, 1) => "SELECT DISTINCT site_id||':'||media_id FROM feed_events WHERE event_type=?".to_owned(),
+        (539, 0) => "SELECT COUNT(*) FROM feed_events".to_owned(),
+        (540, 0) => format!("SELECT {SHELVES_COLS} FROM shelves ORDER BY is_pinned DESC,modified_at DESC"),
+        (541, 1) => format!("SELECT {SHELVES_COLS} FROM shelves WHERE id=?"),
+        (542, 1) => format!("SELECT {SHELF_ITEMS_COLS} FROM shelf_items WHERE shelf_id=? ORDER BY position ASC,added_at ASC"),
+        (543, 0) => format!("SELECT {SHELF_ITEMS_COLS} FROM shelf_items ORDER BY shelf_id ASC,position ASC,added_at ASC"),
+        (544, 2) => "SELECT shelf_id FROM shelf_items WHERE site_id=? AND media_id=?".to_owned(),
+        (545, 0) => format!("SELECT {SMART_SHELVES_COLS} FROM smart_shelves ORDER BY is_pinned DESC,created_at DESC"),
+        (546, 1) => format!("SELECT {SMART_SHELVES_COLS} FROM smart_shelves WHERE id=?"),
+        (547, 0) => "SELECT id,site_id,media_id,url,title,cover_url,kind,status,created_at,CASE WHEN status='COMPLETED' THEN updated_at ELSE created_at END AS updated_at FROM download_items ORDER BY status ASC,priority DESC,created_at DESC".to_owned(),
+        (548, 0) => format!("SELECT {PAGE_BOOKMARKS_COLS} FROM page_bookmarks ORDER BY created_at DESC"),
+        (549, 2) => format!("SELECT {PAGE_BOOKMARKS_COLS} FROM page_bookmarks WHERE site_id=? AND media_id=? ORDER BY page ASC"),
+        (550, 3) => format!("SELECT {PAGE_BOOKMARKS_COLS} FROM page_bookmarks WHERE site_id=? AND media_id=? AND page=? LIMIT 1"),
+        (551, 0) => format!("SELECT {TIME_BOOKMARKS_COLS} FROM time_bookmarks ORDER BY created_at DESC"),
+        (552, 2) => format!("SELECT {TIME_BOOKMARKS_COLS} FROM time_bookmarks WHERE site_id=? AND media_id=? ORDER BY position_ms ASC"),
+        (553, 1) => format!("SELECT {TIME_BOOKMARKS_COLS} FROM time_bookmarks WHERE id=? LIMIT 1"),
+        (554, 0) => format!("SELECT {IMAGE_FAVORITES_COLS} FROM image_favorites ORDER BY added_at DESC"),
+        (555, 1) => format!("SELECT {IMAGE_FAVORITES_COLS} FROM image_favorites WHERE site_id=? ORDER BY added_at DESC"),
+        (556, 2) => format!("SELECT {IMAGE_FAVORITES_COLS} FROM image_favorites WHERE site_id=? AND media_id=? ORDER BY page_index ASC"),
+        (557, 3) => format!("SELECT {IMAGE_FAVORITES_COLS} FROM image_favorites WHERE site_id=? AND media_id=? AND page_index=? LIMIT 1"),
+        (558, 3) => "SELECT EXISTS(SELECT 1 FROM image_favorites WHERE site_id=? AND media_id=? AND page_index=?)".to_owned(),
+        (559, 1) => "SELECT EXISTS(SELECT 1 FROM image_favorites WHERE id=?)".to_owned(),
+        (560, 0) => "SELECT COUNT(*) FROM image_favorites".to_owned(),
+        (561, 0) => format!("SELECT {UPDATE_INBOX_COLS} FROM update_inbox ORDER BY discovered_at DESC"),
+        (562, 0) => format!("SELECT {UPDATE_INBOX_COLS} FROM update_inbox WHERE is_read=0 ORDER BY discovered_at DESC"),
+        (563, 0) => "SELECT COUNT(*) FROM update_inbox WHERE is_read=0".to_owned(),
+        (564, 1) => "SELECT COUNT(*) FROM update_inbox WHERE is_read=0 AND source_kind=?".to_owned(),
         (565, 1..) => return Some(unread(false,n-1)),
         (566, 2..) => return Some(unread(true,n-2)),
-        (567, 2) => "SELECT * FROM update_inbox WHERE source_kind=? AND source_id=? ORDER BY discovered_at DESC",
-        (568, 1) => "SELECT * FROM update_inbox WHERE site_id=? ORDER BY discovered_at DESC",
-        (569, 2) => "SELECT item_key FROM inbox_dismissed WHERE source_kind=? AND source_id=?",
-        (570, 0) => "SELECT * FROM tag_subscriptions ORDER BY site_id,sort_order,created_at",
-        (571, 1) => "SELECT * FROM tag_subscriptions WHERE site_id=? ORDER BY sort_order,created_at",
-        (572, 3) => "SELECT EXISTS(SELECT 1 FROM tag_subscriptions WHERE site_id=? AND slug=? AND scope=?)",
-        (573, 3) => "SELECT * FROM tag_subscriptions WHERE site_id=? AND slug=? AND scope=?",
-        (574, 1) => "SELECT MAX(sort_order) FROM tag_subscriptions WHERE site_id=?",
-        (575, 0) => "SELECT * FROM saved_searches ORDER BY created_at DESC",
-        (576, 1) => "SELECT * FROM saved_searches WHERE id=?",
-        (577, 0) => "SELECT * FROM series_follows ORDER BY created_at DESC",
-        (578, 1) => "SELECT * FROM series_follows WHERE site_id=? ORDER BY created_at DESC",
-        (579, 2) => "SELECT * FROM series_follows WHERE site_id=? AND series_id=?",
-        (580, 2) => "SELECT site_id||':'||media_id FROM update_inbox WHERE source_kind=? AND source_id=?",
-        (581, 0) => "SELECT * FROM blocked_terms ORDER BY site_id ASC,created_at DESC",
-        (582, 0) => "SELECT * FROM search_history ORDER BY site_id ASC,searched_at DESC",
-        (583, 0) => "SELECT * FROM playback_preferences",
-        (584, 1) => "SELECT * FROM playback_preferences WHERE site_id=?",
-        (585, 0) => "SELECT * FROM reader_preferences",
-        (586, 2) => "SELECT * FROM reader_preferences WHERE site_id=? AND media_id=?",
-        (587, 3) => "SELECT * FROM reader_preferences WHERE (site_id=? AND media_id IN (?,'')) OR (site_id='*' AND media_id='') ORDER BY (site_id=?) DESC, (media_id<>'') DESC LIMIT 1",
-        (588, 1) => "SELECT * FROM tag_translations WHERE source=? ORDER BY updated_at DESC,raw_slug ASC",
-        (589, 0) => "SELECT * FROM novel_annotations ORDER BY created_at DESC",
-        (590, 2) => "SELECT * FROM novel_annotations WHERE site_id=? AND media_id=? ORDER BY chapter_index ASC,block_index ASC,start_offset ASC,created_at ASC",
-        (591, 2) => "SELECT * FROM novel_annotations WHERE site_id=? AND media_id=? ORDER BY created_at DESC",
-        (592, 0) => "SELECT * FROM reading_sessions ORDER BY started_at DESC",
-        (593, 0) => "SELECT * FROM backup_restore_journal WHERE id=1",
-        (594, 0) => "SELECT * FROM novel_preferences",
-        (595, 2) => "SELECT * FROM novel_preferences WHERE site_id=? AND media_id=?",
-        (596, 3) => "SELECT * FROM novel_preferences WHERE (site_id=? AND media_id IN (?,'')) OR (site_id='*' AND media_id='') ORDER BY (site_id=?) DESC,(media_id<>'') DESC LIMIT 1",
-        (597, 0) => "SELECT * FROM favorite_folders ORDER BY position ASC,created_at ASC",
-        (598, 0) => "SELECT COALESCE(MAX(position),-1)+1 FROM favorite_folders",
-        (599, 0) => "SELECT * FROM favorite_folder_items",
-        (600, 3) => "SELECT * FROM favorite_folder_items WHERE site_id=? AND kind=? AND target_id=?",
-        (601, 0) => "SELECT * FROM media_author_overrides",
-        (602, 2) => "SELECT * FROM media_author_overrides WHERE site_id=? AND media_id=?",
-        (603, 0) => "SELECT * FROM media_tag_overrides",
-        (604, 2) => "SELECT * FROM media_tag_overrides WHERE site_id=? AND media_id=?",
-        (605, 0) => "SELECT * FROM series_skip_rules ORDER BY updated_at DESC",
-        (606, 1) => "SELECT * FROM series_skip_rules WHERE site_id=? ORDER BY updated_at DESC",
-        (607, 2) => "SELECT * FROM series_skip_rules WHERE site_id=? AND series_key=?",
-        (608, 1) => "SELECT COUNT(*) FROM tag_translations WHERE source=?",
-        (609, 3) => "SELECT * FROM tag_translations WHERE raw_slug LIKE '%'||?||'%' ESCAPE '\\' OR chinese_name LIKE '%'||?||'%' ESCAPE '\\' ORDER BY CASE WHEN source='USER_CUSTOM' THEN 0 ELSE 1 END,LENGTH(raw_slug) ASC,raw_slug ASC LIMIT ?",
-        (610, 1) => "SELECT * FROM local_media_metadata WHERE local_id=?",
-        (611, 0) => "SELECT * FROM local_media_metadata ORDER BY local_id",
-        (612, 2) => "SELECT DISTINCT shelf_id FROM shelf_items WHERE site_id=? AND media_id=?",
-        (613, 2) => "SELECT * FROM playback_preferences WHERE site_id IN (?,'*') ORDER BY (site_id=?) DESC LIMIT 1",
-        (614, 0) => "SELECT restore_id FROM backup_restore_journal WHERE id=1",
-        (615, 0) => "SELECT site_id,media_id AS target_id FROM hidden_media UNION ALL SELECT NULL AS site_id,id AS target_id FROM shelves WHERE is_hidden=1",
-        (616, 0) => "SELECT shelf_id,site_id,media_id,cover_url,completed FROM shelf_items ORDER BY shelf_id ASC,position ASC,added_at ASC",
-        (617, 1..) => return Some(format!("SELECT * FROM smart_shelves WHERE id IN ({})",slots(n))),
+        (567, 2) => format!("SELECT {UPDATE_INBOX_COLS} FROM update_inbox WHERE source_kind=? AND source_id=? ORDER BY discovered_at DESC"),
+        (568, 1) => format!("SELECT {UPDATE_INBOX_COLS} FROM update_inbox WHERE site_id=? ORDER BY discovered_at DESC"),
+        (569, 2) => "SELECT item_key FROM inbox_dismissed WHERE source_kind=? AND source_id=?".to_owned(),
+        (570, 0) => format!("SELECT {TAG_SUBSCRIPTIONS_COLS} FROM tag_subscriptions ORDER BY site_id,sort_order,created_at"),
+        (571, 1) => format!("SELECT {TAG_SUBSCRIPTIONS_COLS} FROM tag_subscriptions WHERE site_id=? ORDER BY sort_order,created_at"),
+        (572, 3) => "SELECT EXISTS(SELECT 1 FROM tag_subscriptions WHERE site_id=? AND slug=? AND scope=?)".to_owned(),
+        (573, 3) => format!("SELECT {TAG_SUBSCRIPTIONS_COLS} FROM tag_subscriptions WHERE site_id=? AND slug=? AND scope=?"),
+        (574, 1) => "SELECT MAX(sort_order) FROM tag_subscriptions WHERE site_id=?".to_owned(),
+        (575, 0) => format!("SELECT {SAVED_SEARCHES_COLS} FROM saved_searches ORDER BY created_at DESC"),
+        (576, 1) => format!("SELECT {SAVED_SEARCHES_COLS} FROM saved_searches WHERE id=?"),
+        (577, 0) => format!("SELECT {SERIES_FOLLOWS_COLS} FROM series_follows ORDER BY created_at DESC"),
+        (578, 1) => format!("SELECT {SERIES_FOLLOWS_COLS} FROM series_follows WHERE site_id=? ORDER BY created_at DESC"),
+        (579, 2) => format!("SELECT {SERIES_FOLLOWS_COLS} FROM series_follows WHERE site_id=? AND series_id=?"),
+        (580, 2) => "SELECT site_id||':'||media_id FROM update_inbox WHERE source_kind=? AND source_id=?".to_owned(),
+        (581, 0) => format!("SELECT {BLOCKED_TERMS_COLS} FROM blocked_terms ORDER BY site_id ASC,created_at DESC"),
+        (582, 0) => format!("SELECT {SEARCH_HISTORY_COLS} FROM search_history ORDER BY site_id ASC,searched_at DESC"),
+        (583, 0) => format!("SELECT {PLAYBACK_PREFERENCES_COLS} FROM playback_preferences"),
+        (584, 1) => format!("SELECT {PLAYBACK_PREFERENCES_COLS} FROM playback_preferences WHERE site_id=?"),
+        (585, 0) => format!("SELECT {READER_PREFERENCES_COLS} FROM reader_preferences"),
+        (586, 2) => format!("SELECT {READER_PREFERENCES_COLS} FROM reader_preferences WHERE site_id=? AND media_id=?"),
+        (587, 3) => format!("SELECT {READER_PREFERENCES_COLS} FROM reader_preferences WHERE (site_id=? AND media_id IN (?,'')) OR (site_id='*' AND media_id='') ORDER BY (site_id=?) DESC, (media_id<>'') DESC LIMIT 1"),
+        (588, 1) => format!("SELECT {TAG_TRANSLATIONS_COLS} FROM tag_translations WHERE source=? ORDER BY updated_at DESC,raw_slug ASC"),
+        (589, 0) => format!("SELECT {NOVEL_ANNOTATIONS_COLS} FROM novel_annotations ORDER BY created_at DESC"),
+        (590, 2) => format!("SELECT {NOVEL_ANNOTATIONS_COLS} FROM novel_annotations WHERE site_id=? AND media_id=? ORDER BY chapter_index ASC,block_index ASC,start_offset ASC,created_at ASC"),
+        (591, 2) => format!("SELECT {NOVEL_ANNOTATIONS_COLS} FROM novel_annotations WHERE site_id=? AND media_id=? ORDER BY created_at DESC"),
+        (592, 0) => format!("SELECT {READING_SESSIONS_COLS} FROM reading_sessions ORDER BY started_at DESC"),
+        (593, 0) => format!("SELECT {BACKUP_RESTORE_JOURNAL_COLS} FROM backup_restore_journal WHERE id=1"),
+        (594, 0) => format!("SELECT {NOVEL_PREFERENCES_COLS} FROM novel_preferences"),
+        (595, 2) => format!("SELECT {NOVEL_PREFERENCES_COLS} FROM novel_preferences WHERE site_id=? AND media_id=?"),
+        (596, 3) => format!("SELECT {NOVEL_PREFERENCES_COLS} FROM novel_preferences WHERE (site_id=? AND media_id IN (?,'')) OR (site_id='*' AND media_id='') ORDER BY (site_id=?) DESC,(media_id<>'') DESC LIMIT 1"),
+        (597, 0) => format!("SELECT {FAVORITE_FOLDERS_COLS} FROM favorite_folders ORDER BY position ASC,created_at ASC"),
+        (598, 0) => "SELECT COALESCE(MAX(position),-1)+1 FROM favorite_folders".to_owned(),
+        (599, 0) => format!("SELECT {FAVORITE_FOLDER_ITEMS_COLS} FROM favorite_folder_items"),
+        (600, 3) => format!("SELECT {FAVORITE_FOLDER_ITEMS_COLS} FROM favorite_folder_items WHERE site_id=? AND kind=? AND target_id=?"),
+        (601, 0) => format!("SELECT {MEDIA_AUTHOR_OVERRIDES_COLS} FROM media_author_overrides"),
+        (602, 2) => format!("SELECT {MEDIA_AUTHOR_OVERRIDES_COLS} FROM media_author_overrides WHERE site_id=? AND media_id=?"),
+        (603, 0) => format!("SELECT {MEDIA_TAG_OVERRIDES_COLS} FROM media_tag_overrides"),
+        (604, 2) => format!("SELECT {MEDIA_TAG_OVERRIDES_COLS} FROM media_tag_overrides WHERE site_id=? AND media_id=?"),
+        (605, 0) => format!("SELECT {SERIES_SKIP_RULES_COLS} FROM series_skip_rules ORDER BY updated_at DESC"),
+        (606, 1) => format!("SELECT {SERIES_SKIP_RULES_COLS} FROM series_skip_rules WHERE site_id=? ORDER BY updated_at DESC"),
+        (607, 2) => format!("SELECT {SERIES_SKIP_RULES_COLS} FROM series_skip_rules WHERE site_id=? AND series_key=?"),
+        (608, 1) => "SELECT COUNT(*) FROM tag_translations WHERE source=?".to_owned(),
+        (609, 3) => format!("SELECT {TAG_TRANSLATIONS_COLS} FROM tag_translations WHERE raw_slug LIKE '%'||?||'%' ESCAPE '\\' OR chinese_name LIKE '%'||?||'%' ESCAPE '\\' ORDER BY CASE WHEN source='USER_CUSTOM' THEN 0 ELSE 1 END,LENGTH(raw_slug) ASC,raw_slug ASC LIMIT ?"),
+        (610, 1) => format!("SELECT {LOCAL_MEDIA_METADATA_COLS} FROM local_media_metadata WHERE local_id=?"),
+        (611, 0) => format!("SELECT {LOCAL_MEDIA_METADATA_COLS} FROM local_media_metadata ORDER BY local_id"),
+        (612, 2) => "SELECT DISTINCT shelf_id FROM shelf_items WHERE site_id=? AND media_id=?".to_owned(),
+        (613, 2) => format!("SELECT {PLAYBACK_PREFERENCES_COLS} FROM playback_preferences WHERE site_id IN (?,'*') ORDER BY (site_id=?) DESC LIMIT 1"),
+        (614, 0) => "SELECT restore_id FROM backup_restore_journal WHERE id=1".to_owned(),
+        (615, 0) => "SELECT site_id,media_id AS target_id FROM hidden_media UNION ALL SELECT NULL AS site_id,id AS target_id FROM shelves WHERE is_hidden=1".to_owned(),
+        (616, 0) => "SELECT shelf_id,site_id,media_id,cover_url,completed FROM shelf_items ORDER BY shelf_id ASC,position ASC,added_at ASC".to_owned(),
+        (617, 1..) => return Some(format!("SELECT {SMART_SHELVES_COLS} FROM smart_shelves WHERE id IN ({})",slots(n))),
         (618, 8) => "SELECT EXISTS (
             SELECT 1 FROM download_items d
             LEFT JOIN reading_progress r ON r.site_id = d.site_id AND r.media_id = d.media_id
@@ -311,17 +411,17 @@ fn sql(op: i32, n: usize) -> Option<String> {
                         THEN substr(d.media_id, 1, instr(d.media_id, ':') - 1) END
                 ) = ?
             LIMIT 1 OFFSET (? - 1)
-        )",
-        (619, 0) => "SELECT site_id,kind,target_id FROM favorites",
+        )".to_owned(),
+        (619, 0) => "SELECT site_id,kind,target_id FROM favorites".to_owned(),
         (620, 5..) => return Some(cleanup(n-5)),
         (621..=624, _) => return visible_keys(op, n),
         (625, _) => return Some(gallery_queue(n)),
         (626, 0) => "SELECT id,priority FROM download_items
             WHERE kind IN ('COMIC','PHOTO') AND status NOT IN ('COMPLETED','CANCELLED')
-            ORDER BY priority DESC,created_at,status,updated_at DESC,rowid",
+            ORDER BY priority DESC,created_at,status,updated_at DESC,rowid".to_owned(),
         _ => return None,
     };
-    Some(text.to_owned())
+    Some(text)
 }
 
 pub(super) fn select(mut input: Reader<'_>, include_visibility: bool) -> Option<Vec<u8>> {
@@ -352,7 +452,7 @@ mod tests {
         let mut reader = Reader(&frame);
         assert_eq!(
             reader.text(),
-            Some("SELECT * FROM watch_progress ORDER BY updated_at DESC")
+            Some("SELECT site_id,media_id,url,title,cover_url,position_ms,duration_ms,updated_at,completed,quality FROM watch_progress ORDER BY updated_at DESC")
         );
         assert!(reader.finish().is_some());
 
@@ -418,6 +518,10 @@ mod tests {
                     }));
                     assert_eq!(s.matches('?').count(), n, "{op}");
                     assert!(!s.contains("IN ()"));
+                    assert!(
+                        !s.contains("SELECT *") && !s.contains(".*"),
+                        "wildcard projection in op {op} ({n}): {s}"
+                    );
                 }
             }
             assert!(valid, "no valid parameters for {op}");

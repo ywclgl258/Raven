@@ -466,3 +466,111 @@ fn bootstrap_schema_rejects_future_version() {
     let version = rust_conn.query("PRAGMA user_version", &[]).unwrap();
     assert_eq!(version[0][0], rusqlite::types::Value::Integer(21));
 }
+
+#[test]
+fn query_column_lists_match_v20_schema_exactly() {
+    let doc = load_schema(20);
+    let entities = doc["database"]["entities"].as_array().unwrap();
+    let schema_cols: BTreeMap<&str, Vec<&str>> = entities
+        .iter()
+        .map(|entity| {
+            let table = entity["tableName"].as_str().unwrap();
+            let fields = entity["fields"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|field| field["columnName"].as_str().unwrap())
+                .collect::<Vec<_>>();
+            (table, fields)
+        })
+        .collect();
+    for (table, cols) in super::queries::TABLE_COLUMNS {
+        let expected = schema_cols
+            .get(table)
+            .unwrap_or_else(|| panic!("missing table {table} in v20 schema"));
+        let actual: Vec<&str> = cols.split(',').collect();
+        assert_eq!(
+            &actual, expected,
+            "explicit column list mismatch for {table}"
+        );
+    }
+}
+
+#[test]
+fn migrated_v1_to_v20_media_tag_cache_queries_return_v20_column_order() {
+    let conn = create_schema(1);
+    for stmt in super::schema::step_statements(1, 2).unwrap() {
+        conn.execute_batch(&stmt).unwrap();
+    }
+    conn.execute(
+        "INSERT INTO media_tag_cache (site_id, media_id, tags_json, updated_at)
+         VALUES ('eh', '123', '[\"a\"]', 999)",
+        [],
+    )
+    .unwrap();
+    for from in 2..20 {
+        for stmt in super::schema::step_statements(from, from + 1).unwrap() {
+            conn.execute_batch(&stmt).unwrap();
+        }
+    }
+
+    let physical_cols: Vec<String> = {
+        let mut stmt = conn
+            .prepare("PRAGMA table_info(`media_tag_cache`)")
+            .unwrap();
+        stmt.query_map([], |r| r.get::<_, String>(1))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    assert_eq!(
+        physical_cols,
+        vec![
+            "site_id",
+            "media_id",
+            "tags_json",
+            "updated_at",
+            "authors_json",
+        ]
+    );
+
+    let expected_row = vec![
+        rusqlite::types::Value::Text("eh".to_owned()),
+        rusqlite::types::Value::Text("123".to_owned()),
+        rusqlite::types::Value::Text("[\"a\"]".to_owned()),
+        rusqlite::types::Value::Text("[]".to_owned()),
+        rusqlite::types::Value::Integer(999),
+    ];
+    let read_row = |sql: &str, params: &[&dyn rusqlite::ToSql]| -> Vec<rusqlite::types::Value> {
+        let mut stmt = conn.prepare(sql).unwrap();
+        let mut rows = stmt.query(params).unwrap();
+        let row = rows.next().unwrap().expect("expected one row");
+        (0..5).map(|i| row.get(i).unwrap()).collect()
+    };
+    let q533 = super::queries::sql_for_test(533, 0).unwrap();
+    let q534 = super::queries::sql_for_test(534, 1).unwrap();
+    let q535 = super::queries::sql_for_test(535, 2).unwrap();
+    let q536 = super::queries::sql_for_test(536, 2).unwrap();
+    assert_eq!(read_row(&q533, &[]), expected_row);
+    assert_eq!(read_row(&q534, &[&"eh"]), expected_row);
+    assert_eq!(read_row(&q535, &[&"eh", &"123"]), expected_row);
+    assert_eq!(read_row(&q536, &[&"eh", &"123"]), expected_row);
+
+    // Every zero-arg query template must prepare and execute cleanly on the migrated DB.
+    for op in 500..=626 {
+        if let Some(raw_sql) = super::queries::sql_for_test(op, 0) {
+            let sql = if matches!(op, 508 | 509 | 565 | 566 | 615 | 621..=624) {
+                format!("{}{raw_sql}", super::HIDDEN_LIBRARY_CTE)
+            } else {
+                raw_sql
+            };
+            let mut stmt = conn
+                .prepare(&sql)
+                .unwrap_or_else(|e| panic!("prepare op {op} failed: {e}: {sql}"));
+            let mut rows = stmt
+                .query([])
+                .unwrap_or_else(|e| panic!("query op {op} failed: {e}: {sql}"));
+            let _ = rows.next().unwrap();
+        }
+    }
+}
