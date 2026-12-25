@@ -1,6 +1,7 @@
 //! Pure Rust key derivation and encrypted backup wire format. Passwords, derived
 //! keys and intermediate blocks are wiped with volatile writes before returning.
 pub mod backup_crypto;
+pub mod jpake;
 pub mod kdf;
 pub mod lan_sync;
 pub mod manifest;
@@ -29,6 +30,10 @@ pub fn run(kind: i32, data: &mut [u8]) -> Option<Vec<u8>> {
         769 => lan_sync::gzip_decompress_bounded(Reader(data)),
         770 => lan_sync::digest(Reader(data)),
         771 => manifest::run(Reader(data)),
+        772 => jpake::start_round1(Reader(data)),
+        773 => jpake::accept_round1(Reader(data)),
+        774 => jpake::derive_keying_material(Reader(data)),
+        775 => jpake::close_session(Reader(data)),
         _ => None,
     };
     // The JNI input buffer holds passwords and plaintext; wipe it after dispatch.

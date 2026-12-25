@@ -12,7 +12,6 @@ dependencies {
     api(project(":core:site-spi"))
     implementation(project(":core:common"))
     implementation(libs.androidx.core.ktx)
-    implementation(libs.bouncycastle.provider)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(platform(libs.koin.bom))
@@ -20,6 +19,7 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.bouncycastle.provider)
 
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
