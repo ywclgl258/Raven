@@ -20,6 +20,7 @@ internal fun LazyListScope.playerDetailMetadata(
     uiState: PlayerUiState,
     onAuthorClick: (AuthorRef) -> Unit,
     colors: RavenExtendedColors,
+    onAuthorLongClick: (AuthorRef) -> Unit = {},
 ) {
     item(key = "header_meta", contentType = "header_meta") {
         Column(
@@ -40,7 +41,7 @@ internal fun LazyListScope.playerDetailMetadata(
                     color = colors.inkSecondary,
                 )
             }
-            RavenDetailAuthors(uiState.authors, onClick = onAuthorClick)
+            RavenDetailAuthors(uiState.authors, onClick = onAuthorClick, onLongClick = onAuthorLongClick)
             VideoMetadataStrip(uiState = uiState)
         }
     }

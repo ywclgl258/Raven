@@ -86,7 +86,7 @@ fun RavenDetailTag(
             )
         }
     }
-    if (onClick == null) {
+    if (onClick == null && onLongClick == null) {
         Box(modifier.heightIn(min = RavenMinTouchTargetSize), contentAlignment = Alignment.Center) { face() }
     } else {
         CompactActionTarget(modifier, selected, emphasized = false, enabled = true, onClick, onLongClick, face)

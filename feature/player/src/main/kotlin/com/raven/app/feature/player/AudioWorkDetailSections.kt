@@ -62,6 +62,7 @@ internal fun collectAudioDisplayTags(ui: AudioWorkUiState): List<TagRef> {
 internal fun ExpandableTagChips(
     tags: List<TagRef>,
     onTagClick: (TagRef) -> Unit,
+    onTagLongClick: (TagRef) -> Unit = {},
 ) {
     RavenCollapsibleTagSection(
         tags = tags,
@@ -69,7 +70,12 @@ internal fun ExpandableTagChips(
         horizontalPadding = 0.dp,
         key = { "${it.namespace}:${it.slug}:${it.label}" },
     ) { tag ->
-        RavenDetailTag(tag, label = audioTagDisplayLabel(tag)) { onTagClick(tag) }
+        RavenDetailTag(
+            tag = tag,
+            label = audioTagDisplayLabel(tag),
+            onClick = { onTagClick(tag) },
+            onLongClick = { onTagLongClick(tag) },
+        )
     }
 }
 

@@ -34,7 +34,7 @@ internal fun GalleryTagBlock(
             formatTagLabel(tag)
         }
         if (extras["tagLinksOnly"] == "true" && tag.url.isBlank()) {
-            RavenDetailTag(tag, label = label)
+            RavenDetailTag(tag, label = label, onLongClick = { onLongPressTag(tag) })
         } else {
             RavenDetailTag(
                 tag = tag,

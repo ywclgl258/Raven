@@ -75,6 +75,8 @@ internal fun AudioWorkOverview(
     onOpenAuthor: (AuthorRef) -> Unit,
     onOpenSheet: (AudioWorkSheet) -> Unit,
     canDownloadAudio: Boolean,
+    onLongPressTag: (TagRef) -> Unit = {},
+    onLongPressAuthor: (AuthorRef) -> Unit = {},
 ) {
     val item = ui.detail?.item
     val title = item?.title?.takeIf(String::isNotBlank) ?: ui.route.title.ifBlank { "音声作品" }
@@ -96,7 +98,7 @@ internal fun AudioWorkOverview(
                 onToggle = transport.playPrimaryAction.takeIf { ui.canControlPlayback },
             )
         },
-        creators = { AudioCreatorChips(ui, onOpenAuthor) },
+        creators = { AudioCreatorChips(ui, onOpenAuthor, onLongPressAuthor) },
         metadata = {
             val metadata = remember(item, ui.tracks.size) { buildAudioWorkMetadata(ui) }
             RavenMetadataRow(pills = metadata.pills, details = metadata.details)
@@ -109,29 +111,37 @@ internal fun AudioWorkOverview(
             AudioWorkDetailActionBar(ui, canDownloadAudio, onOpenSheet, transport.openLyrics, actions.library.toggleFavorite)
         },
         tags = {
-            ExpandableTagChips(tags) { tag -> onOpenTag(tag) }
+            ExpandableTagChips(tags, onTagClick = onOpenTag, onTagLongClick = onLongPressTag)
         },
     )
 }
 
 @Composable
-internal fun AudioCreatorChips(ui: AudioWorkUiState, onOpenAuthor: (AuthorRef) -> Unit) {
+internal fun AudioCreatorChips(
+    ui: AudioWorkUiState,
+    onOpenAuthor: (AuthorRef) -> Unit,
+    onLongPressAuthor: (AuthorRef) -> Unit = {},
+) {
     val creators = remember(ui.detail) { resolveCreatorNames(ui.detail) }
     val circle = creators.circle
     if (circle == null && creators.voiceActors.isEmpty()) return
     RavenDetailCreators {
         if (circle != null) {
+            val author = AuthorRef(id = circle, name = circle, role = "社团")
             RavenCompactTagPill(
                 label = "社团 · $circle",
                 leadingIcon = RavenIcons.Outlined.Groups,
-                onClick = { onOpenAuthor(AuthorRef(id = circle, name = circle)) },
+                onClick = { onOpenAuthor(author) },
+                onLongClick = { onLongPressAuthor(author) },
             )
         }
         creators.voiceActors.forEach { name ->
+            val author = AuthorRef(id = name, name = name, role = "CV")
             RavenCompactTagPill(
                 label = "CV · $name",
                 leadingIcon = RavenIcons.Outlined.Mic,
-                onClick = { onOpenAuthor(AuthorRef(id = name, name = name)) },
+                onClick = { onOpenAuthor(author) },
+                onLongClick = { onLongPressAuthor(author) },
             )
         }
     }

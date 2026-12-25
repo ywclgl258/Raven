@@ -8,14 +8,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material3.ExperimentalMaterial3Api
+import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenCompactBanner
+import com.raven.app.core.designsystem.component.RavenGroupedDivider
+import com.raven.app.core.designsystem.component.RavenGroupedRow
+import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenWorkErrorState
 import com.raven.app.core.designsystem.component.RavenInlineBanner
@@ -24,6 +32,7 @@ import com.raven.app.core.designsystem.component.RavenWorkDetailLayout
 import com.raven.app.core.designsystem.component.RavenWorkDetailList
 import com.raven.app.core.designsystem.component.RavenWorkDetailScaffold
 import com.raven.app.core.designsystem.component.RavenWorkLoading
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.NovelChapterRef
@@ -31,9 +40,12 @@ import com.raven.app.core.model.NovelDetail
 import com.raven.app.core.model.NovelVolume
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.WorkLayout
+import com.raven.app.feature.reader.AuthorActionBottomSheet
 import com.raven.app.feature.reader.R
 import com.raven.app.feature.reader.WorkCommentsAction
+import com.raven.app.feature.reader.authorClipboardText
 import com.raven.app.feature.reader.launchExternalIntent
+import com.raven.app.feature.reader.tagClipboardText
 
 @Composable
 private fun NovelDetailNotice(ui: NovelDetailUiState, onRetry: () -> Unit, onDismiss: () -> Unit) {
@@ -60,6 +72,7 @@ private fun NovelDetailNotice(ui: NovelDetailUiState, onRetry: () -> Unit, onDis
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NovelDetailScreen(
     viewModel: NovelDetailViewModel,
@@ -67,13 +80,18 @@ fun NovelDetailScreen(
     onBack: () -> Unit,
     onAuthorClick: ((AuthorRef) -> Unit)? = null,
     onTagClick: ((TagRef) -> Unit)? = null,
+    onAuthorSearch: ((AuthorRef, Boolean) -> Unit)? = null,
+    onTagSearch: ((TagRef, Boolean) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val work by viewModel.work.collectAsStateWithLifecycle()
     val detail = uiState.detail
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val noBrowser = stringResource(R.string.novel_no_browser)
     var showCoverLightbox by remember { mutableStateOf(false) }
+    var longPressedAuthor by remember(detail?.item?.compositeKey) { mutableStateOf<AuthorRef?>(null) }
+    var longPressedTag by remember(detail?.item?.compositeKey) { mutableStateOf<TagRef?>(null) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshLocalState() }
 
     RavenWorkDetailScaffold(
@@ -106,6 +124,8 @@ fun NovelDetailScreen(
                     },
                     onAuthorClick = onAuthorClick?.takeIf { uiState.supportsTagAndAuthorBrowse },
                     onTagClick = onTagClick?.takeIf { uiState.supportsTagAndAuthorBrowse },
+                    onAuthorLongClick = { longPressedAuthor = it },
+                    onTagLongClick = { longPressedTag = it },
                     onToggleFavorite = viewModel::toggleFavorite,
                     onToggleOrder = viewModel::toggleOrder,
                     onCacheAll = viewModel::cacheAll,
@@ -125,6 +145,74 @@ fun NovelDetailScreen(
             onDismiss = { showCoverLightbox = false },
         )
     }
+    val activeAuthor = longPressedAuthor
+    if (activeAuthor != null) {
+        AuthorActionBottomSheet(
+            author = activeAuthor,
+            onDismiss = { longPressedAuthor = null },
+            onCopyAuthorName = {
+                val text = authorClipboardText(activeAuthor)
+                longPressedAuthor = null
+                clipboard.setText(AnnotatedString(text))
+                viewModel.showNotice("已复制作者名「$text」")
+            },
+            onSearchAuthor = { crossSite ->
+                longPressedAuthor = null
+                if (crossSite) {
+                    onAuthorSearch?.invoke(activeAuthor, true)
+                } else {
+                    onAuthorClick?.invoke(activeAuthor)
+                }
+            },
+        )
+    }
+    val activeTag = longPressedTag
+    if (activeTag != null) {
+        val display = activeTag.label.ifBlank { activeTag.slug }
+        val copyText = tagClipboardText(display, activeTag)
+        RavenBottomSheet(
+            onDismissRequest = { longPressedTag = null },
+            title = display,
+            subtitle = activeTag.slug.takeIf { it != display && it.isNotBlank() },
+            modifier = Modifier.testTag("novel_tag_action_sheet"),
+        ) {
+            RavenGroupedSection {
+                RavenGroupedRow(
+                    title = "复制标签",
+                    subtitle = "复制「$copyText」到剪贴板",
+                    icon = RavenIcons.Outlined.ContentCopy,
+                    enabled = copyText.isNotBlank(),
+                    onClick = {
+                        longPressedTag = null
+                        clipboard.setText(AnnotatedString(copyText))
+                        viewModel.showNotice("已复制标签名「$copyText」")
+                    },
+                )
+                RavenGroupedDivider(insetWithIcon = true)
+                RavenGroupedRow(
+                    title = "本站搜索该标签",
+                    subtitle = "在当前搜索站点查找该标签作品",
+                    icon = RavenIcons.Outlined.Search,
+                    showChevron = true,
+                    onClick = {
+                        longPressedTag = null
+                        onTagClick?.invoke(activeTag)
+                    },
+                )
+                RavenGroupedDivider(insetWithIcon = true)
+                RavenGroupedRow(
+                    title = "跨站搜索该标签",
+                    subtitle = "在全部可搜索站点中查找该标签作品",
+                    icon = RavenIcons.Outlined.TravelExplore,
+                    showChevron = true,
+                    onClick = {
+                        longPressedTag = null
+                        onTagSearch?.invoke(activeTag, true)
+                    },
+                )
+            }
+        }
+    }
 }
 
 internal data class NovelDetailActions(
@@ -133,6 +221,8 @@ internal data class NovelDetailActions(
     val onOpenBrowser: () -> Unit,
     val onAuthorClick: ((AuthorRef) -> Unit)?,
     val onTagClick: ((TagRef) -> Unit)?,
+    val onAuthorLongClick: ((AuthorRef) -> Unit)? = null,
+    val onTagLongClick: ((TagRef) -> Unit)? = null,
     val onToggleFavorite: () -> Unit,
     val onToggleOrder: () -> Unit,
     val onCacheAll: () -> Unit,

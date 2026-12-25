@@ -77,6 +77,12 @@ internal fun NavGraphBuilder.mediaDestinations(
             onBack = { navController.popBackStack() },
             onOpenTag = { tag -> readerNavigator.openTagFeed(SiteId.of(route.siteId), tag) },
             onOpenAuthor = { author -> readerNavigator.openAuthorFeed(SiteId.of(route.siteId), author) },
+            onOpenTagSearch = { tag, crossSite ->
+                readerNavigator.openTagSearch(tag, crossSite = crossSite, sourceSiteId = SiteId.of(route.siteId))
+            },
+            onOpenAuthorSearch = { author, crossSite ->
+                readerNavigator.openAuthorSearch(author, crossSite = crossSite, sourceSiteId = SiteId.of(route.siteId))
+            },
             onOpenMedia = { media -> browseNavigator.openMedia(media) },
             showDownloadOptions = route.showDownloadOptions,
         )
@@ -108,6 +114,12 @@ internal fun NavGraphBuilder.mediaDestinations(
             onBack = { navController.popBackStack() },
             onAuthorClick = { author -> readerNavigator.openAuthorFeed(SiteId.of(route.siteId), author) },
             onTagClick = { tag -> readerNavigator.openTagFeed(SiteId.of(route.siteId), tag) },
+            onAuthorSearch = { author, crossSite ->
+                readerNavigator.openAuthorSearch(author, crossSite = crossSite, sourceSiteId = SiteId.of(route.siteId))
+            },
+            onTagSearch = { tag, crossSite ->
+                readerNavigator.openTagSearch(tag, crossSite = crossSite, sourceSiteId = SiteId.of(route.siteId))
+            },
         )
     }
     privateDestination<RavenRoute.NovelReader>(navController, visibilityState) { route ->

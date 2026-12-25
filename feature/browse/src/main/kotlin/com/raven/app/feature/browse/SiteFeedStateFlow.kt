@@ -107,6 +107,7 @@ internal class SiteFeedStateFlow(
             supportsLanguageFilter = supportsLanguage,
             canSubscribe = canSubscribe,
             isSubscribed = local.isSubscribed,
+            crossSiteSearchQuery = resolveSiteFeedCrossSiteQuery(scope, querySlug, route.title),
             effectiveMediaKind = requests.mediaKind ?: matchedSection?.mediaKind ?: descriptor?.primaryKind ?: MediaKind.VIDEO,
             items = items,
             watchProgressMap = local.watchProgressMap,
@@ -139,4 +140,16 @@ internal class SiteFeedStateFlow(
         val isSubscribed: Boolean = false,
         val dictRevision: Long = 0L,
     )
+}
+
+internal fun resolveSiteFeedCrossSiteQuery(
+    scope: SearchScope,
+    querySlug: String?,
+    explicitTitle: String?,
+): String? {
+    val slug = querySlug?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (scope == SearchScope.AUTHOR) {
+        return explicitTitle?.trim()?.takeIf { it.isNotEmpty() } ?: slug
+    }
+    return slug
 }

@@ -21,6 +21,7 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.model.AuthorRef
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -30,6 +31,8 @@ internal fun PlayerTagActionsSheet(
     onOpenTagFeed: () -> Unit,
     onToggleFavorite: () -> Unit,
     onSaveCustomTranslation: (String) -> Unit,
+    onCopyTag: (String) -> Unit = {},
+    onCrossSiteSearch: () -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
     val isEditingTranslationState = remember(tag.tag.slug, tag.tag.namespace) { mutableStateOf(false) }
@@ -37,6 +40,7 @@ internal fun PlayerTagActionsSheet(
     val editedChineseNameState = remember(tag.tag.slug, tag.tag.namespace, tag.translatedLabel) {
         mutableStateOf(tag.translatedLabel.orEmpty())
     }
+    val copyText = tag.displayLabel.trim().ifBlank { tag.tag.label.trim() }.ifBlank { tag.tag.slug.trim() }
 
     RavenBottomSheet(
         onDismissRequest = onDismiss,
@@ -53,6 +57,22 @@ internal fun PlayerTagActionsSheet(
                     onClick = onOpenTagFeed,
                 )
                 RavenGroupedDivider(insetWithIcon = true)
+                RavenGroupedRow(
+                    title = "跨站搜索该标签",
+                    subtitle = "在全部可搜索站点中查找该标签作品",
+                    icon = RavenIcons.Outlined.TravelExplore,
+                    showChevron = true,
+                    onClick = onCrossSiteSearch,
+                )
+                RavenGroupedDivider(insetWithIcon = true)
+                RavenGroupedRow(
+                    title = "复制标签",
+                    subtitle = "复制「$copyText」到剪贴板",
+                    icon = RavenIcons.Outlined.ContentCopy,
+                    enabled = copyText.isNotBlank(),
+                    onClick = { onCopyTag(copyText) },
+                )
+                RavenGroupedDivider(insetWithIcon = true)
                 PlayerTagSubscriptionRow(tag, onToggleFavorite)
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedRow(
@@ -64,6 +84,52 @@ internal fun PlayerTagActionsSheet(
                     modifier = Modifier.testTag("player_tag_edit_translation_row"),
                 )
                 PlayerTagTranslationEditor(onSaveCustomTranslation, isEditingTranslationState, editedChineseNameState)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PlayerAuthorActionsSheet(
+    author: AuthorRef,
+    onDismiss: () -> Unit,
+    onCopyAuthorName: (String) -> Unit,
+    onOpenAuthorFeed: () -> Unit,
+    onCrossSiteSearch: () -> Unit,
+) {
+    val displayName = author.name.trim().ifBlank { author.id.trim() }
+    RavenBottomSheet(
+        onDismissRequest = onDismiss,
+        title = displayName.ifBlank { "作者" },
+        subtitle = author.role.takeIf { it.isNotBlank() } ?: "作者操作",
+        modifier = Modifier.testTag("player_author_action_sheet"),
+    ) {
+        RavenSheetContentColumn {
+            RavenGroupedSection {
+                RavenGroupedRow(
+                    title = "复制作者名",
+                    subtitle = "复制「$displayName」到剪贴板",
+                    icon = RavenIcons.Outlined.ContentCopy,
+                    enabled = displayName.isNotBlank(),
+                    onClick = { onCopyAuthorName(displayName) },
+                )
+                RavenGroupedDivider(insetWithIcon = true)
+                RavenGroupedRow(
+                    title = "本站查看该作者作品",
+                    subtitle = "在当前站点筛选该作者作品",
+                    icon = RavenIcons.Outlined.Search,
+                    showChevron = true,
+                    onClick = onOpenAuthorFeed,
+                )
+                RavenGroupedDivider(insetWithIcon = true)
+                RavenGroupedRow(
+                    title = "跨站搜索作者",
+                    subtitle = "在全部可搜索站点中查找该作者作品",
+                    icon = RavenIcons.Outlined.TravelExplore,
+                    showChevron = true,
+                    onClick = onCrossSiteSearch,
+                )
             }
         }
     }

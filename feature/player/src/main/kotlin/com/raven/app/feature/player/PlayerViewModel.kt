@@ -120,6 +120,9 @@ class PlayerViewModel internal constructor(
     fun pause() = transport.pause()
     fun togglePlayPause() = transport.togglePlayPause()
     fun seekBy(deltaMs: Long) = transport.seekBy(deltaMs)
+    fun showMessage(message: String) {
+        session.sideEffects.tryEmit(PlayerSideEffect.ShowMessage(message))
+    }
     /** Synchronous relay teardown for Activity `onDestroy`. */
     fun releaseLanCast() = cast.release()
     fun backgroundProgressCheckpoint(): (Boolean) -> Unit = progressPolicy.backgroundCheckpoint()

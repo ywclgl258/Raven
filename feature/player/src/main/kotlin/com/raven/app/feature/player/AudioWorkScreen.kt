@@ -10,16 +10,25 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenGroupedDivider
+import com.raven.app.core.designsystem.component.RavenGroupedRow
+import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenIconButton
+import com.raven.app.core.designsystem.component.RavenSheetContentColumn
 import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.RavenWorkDetailScaffold
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -29,6 +38,7 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.TagRef
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 /**
  * 音声（ASMR）作品详情 + 播放页。
@@ -47,6 +57,8 @@ fun AudioWorkScreen(
     onOpenMedia: (MediaItem) -> Unit,
     onOpenQueueItem: (MediaItem, String) -> Unit,
     showDownloadOptions: Boolean = false,
+    onOpenTagSearch: (TagRef, Boolean) -> Unit = { tag, _ -> onOpenTag(tag) },
+    onOpenAuthorSearch: (AuthorRef, Boolean) -> Unit = { author, _ -> onOpenAuthor(author) },
 ) {
     val ui by viewModel.structuralUiState.collectAsStateWithLifecycle()
     val queue by viewModel.queue.collectAsStateWithLifecycle(initialValue = null)
@@ -58,6 +70,10 @@ fun AudioWorkScreen(
         queue = queue,
     )
     var activeSheet by rememberSaveable(ui.compositeKey) { mutableStateOf<AudioWorkSheet?>(null) }
+    var longPressedAuthor by remember(ui.compositeKey) { mutableStateOf<AuthorRef?>(null) }
+    var longPressedTag by remember(ui.compositeKey) { mutableStateOf<TagRef?>(null) }
+    val clipboard = LocalClipboardManager.current
+    val snackbarScope = rememberCoroutineScope()
     val downloads = viewModel.downloads
     val downloadTracks = remember(downloads, ui.detail) { downloads.options(ui.detail) }
     val chooseDownloadTrack = rememberAudioDownloadFolderPicker(downloads)
@@ -86,8 +102,80 @@ fun AudioWorkScreen(
             layout = layout,
             onOpenSheet = { activeSheet = it },
             canDownloadAudio = downloadTracks.isNotEmpty(),
+            onLongPressTag = { longPressedTag = it },
+            onLongPressAuthor = { longPressedAuthor = it },
         )
         RavenSnackbarHost(snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter), bottomClearance = 12.dp)
+    }
+
+    val activeAuthor = longPressedAuthor
+    if (activeAuthor != null) {
+        PlayerAuthorActionsSheet(
+            author = activeAuthor,
+            onDismiss = { longPressedAuthor = null },
+            onCopyAuthorName = { text ->
+                longPressedAuthor = null
+                clipboard.setText(AnnotatedString(text))
+                snackbarScope.launch { snackbarHostState.showSnackbar("已复制作者名「$text」") }
+            },
+            onOpenAuthorFeed = {
+                longPressedAuthor = null
+                onOpenAuthor(activeAuthor)
+            },
+            onCrossSiteSearch = {
+                longPressedAuthor = null
+                onOpenAuthorSearch(activeAuthor, true)
+            },
+        )
+    }
+
+    val activeTag = longPressedTag
+    if (activeTag != null) {
+        val display = audioTagDisplayLabel(activeTag)
+        val copyText = display.trim().ifBlank { activeTag.label.trim() }.ifBlank { activeTag.slug.trim() }
+        RavenBottomSheet(
+            onDismissRequest = { longPressedTag = null },
+            title = display.ifBlank { activeTag.slug },
+            subtitle = activeTag.slug.takeIf { it != display && it.isNotBlank() },
+            modifier = Modifier.testTag("audio_tag_action_sheet"),
+        ) {
+            RavenSheetContentColumn {
+                RavenGroupedSection {
+                    RavenGroupedRow(
+                        title = "复制标签",
+                        subtitle = "复制「$copyText」到剪贴板",
+                        icon = RavenIcons.Outlined.ContentCopy,
+                        enabled = copyText.isNotBlank(),
+                        onClick = {
+                            longPressedTag = null
+                            clipboard.setText(AnnotatedString(copyText))
+                            snackbarScope.launch { snackbarHostState.showSnackbar("已复制标签名「$copyText」") }
+                        },
+                    )
+                    RavenGroupedDivider(insetWithIcon = true)
+                    RavenGroupedRow(
+                        title = "本站查看该标签作品",
+                        icon = RavenIcons.Outlined.Tag,
+                        showChevron = true,
+                        onClick = {
+                            longPressedTag = null
+                            onOpenTag(activeTag)
+                        },
+                    )
+                    RavenGroupedDivider(insetWithIcon = true)
+                    RavenGroupedRow(
+                        title = "跨站搜索该标签",
+                        subtitle = "在全部可搜索站点中查找该标签作品",
+                        icon = RavenIcons.Outlined.TravelExplore,
+                        showChevron = true,
+                        onClick = {
+                            longPressedTag = null
+                            onOpenTagSearch(activeTag, true)
+                        },
+                    )
+                }
+            }
+        }
     }
 
     AudioWorkSheetHost(

@@ -87,6 +87,7 @@ internal class PlayerLibraryActions(
     val createShelfAndAdd: (String) -> Unit,
     val addTimeBookmark: (String, String, Long, Long?) -> Unit,
     val updateTimeBookmark: (TimeBookmark, String, String) -> Unit,
+    val showMessage: (String) -> Unit = {},
 )
 
 /** 播放暂停、快进与诊断浮层。 */
@@ -138,6 +139,7 @@ internal class PlayerDetailMetadataActions(
     val onAuthorClick: (AuthorRef) -> Unit,
     val onTagClick: (TagRef) -> Unit,
     val onTagLongClick: (PlayerTagDisplay) -> Unit,
+    val onAuthorLongClick: (AuthorRef) -> Unit = {},
 )
 
 /** 详情面板的时间书签与相关推荐。 */
@@ -222,6 +224,7 @@ internal fun playerModalActions(viewModel: PlayerViewModel) = PlayerModalActions
         createShelfAndAdd = viewModel::createShelfAndAdd,
         addTimeBookmark = viewModel::addTimeBookmark,
         updateTimeBookmark = viewModel::updateTimeBookmark,
+        showMessage = viewModel::showMessage,
     ),
     transport = PlayerTransportActions(
         seekPrecisely = { viewModel.transport.seekTo(it, exact = true) },
@@ -265,6 +268,7 @@ internal fun playerDetailActions(
         onAuthorClick = { author -> uiState.siteId?.let { navigator.openAuthorFeed(it, author) } },
         onTagClick = { tag -> uiState.siteId?.let { navigator.openTagFeed(it, tag) } },
         onTagLongClick = { tagDisplay -> overlay.activeSheet = PlayerSheet.TagActions(tagDisplay) },
+        onAuthorLongClick = { author -> overlay.activeSheet = PlayerSheet.AuthorActions(author) },
     ),
     bookmarks = PlayerDetailBookmarkActions(
         onJumpBookmark = viewModel::jumpToTimeBookmark,

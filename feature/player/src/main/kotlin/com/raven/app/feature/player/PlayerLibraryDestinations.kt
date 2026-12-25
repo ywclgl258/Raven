@@ -1,6 +1,8 @@
 package com.raven.app.feature.player
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import com.raven.app.core.designsystem.component.RavenShelfOption
 import com.raven.app.core.designsystem.component.RavenShelfPickerSheet
 
@@ -12,6 +14,7 @@ internal fun PlayerTagActionsDestination(
     overlay: PlayerOverlayState,
     tagActions: PlayerSheet.TagActions,
 ) {
+    val clipboard = LocalClipboardManager.current
     val targetTag = tagActions.tag.tag
     val matchesTag: (PlayerTagDisplay) -> Boolean = { candidate ->
         candidate.tag.slug == targetTag.slug &&
@@ -27,9 +30,49 @@ internal fun PlayerTagActionsDestination(
             overlay.dismiss()
             uiState.siteId?.let { navigator.openTagFeed(it, targetTag) }
         },
+        onCopyTag = { text ->
+            overlay.dismiss()
+            clipboard.setText(AnnotatedString(text))
+            actions.library.showMessage("已复制标签名「$text」")
+        },
+        onCrossSiteSearch = {
+            overlay.dismiss()
+            val query = targetTag.slug.trim().ifBlank { targetTag.label.trim() }
+            if (query.isNotEmpty()) uiState.siteId?.let { navigator.openCrossSiteSearch(it, query) }
+        },
         onToggleFavorite = { actions.library.toggleTagFavorite(targetTag) },
         onSaveCustomTranslation = { chineseName ->
             actions.library.saveCustomTagTranslation(targetTag, chineseName)
+        },
+    )
+}
+
+@Composable
+internal fun PlayerAuthorActionsDestination(
+    actions: PlayerModalActions,
+    navigator: PlayerNavigator,
+    uiState: PlayerUiState,
+    overlay: PlayerOverlayState,
+    authorActions: PlayerSheet.AuthorActions,
+) {
+    val clipboard = LocalClipboardManager.current
+    val author = authorActions.author
+    PlayerAuthorActionsSheet(
+        author = author,
+        onDismiss = overlay::dismiss,
+        onCopyAuthorName = { text ->
+            overlay.dismiss()
+            clipboard.setText(AnnotatedString(text))
+            actions.library.showMessage("已复制作者名「$text」")
+        },
+        onOpenAuthorFeed = {
+            overlay.dismiss()
+            uiState.siteId?.let { navigator.openAuthorFeed(it, author) }
+        },
+        onCrossSiteSearch = {
+            overlay.dismiss()
+            val query = author.name.trim().ifBlank { author.id.trim() }
+            if (query.isNotEmpty()) uiState.siteId?.let { navigator.openCrossSiteSearch(it, query) }
         },
     )
 }

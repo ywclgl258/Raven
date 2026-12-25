@@ -40,6 +40,16 @@ internal fun PlayerActivity.createPlayerNavigator(): PlayerNavigator = object : 
         )
     }
 
+    override fun openCrossSiteSearch(siteId: SiteId, query: String) {
+        openVideoLookup(
+            RavenRoute.Search(
+                initialQuery = query,
+                crossSite = true,
+                sourceSiteId = siteId.value,
+            ),
+        )
+    }
+
     override fun openExternalUrl(url: String) = openPlaybackPage(url, inBrowserTab = false)
 
     override fun openSitePlayerPage(url: String) = openPlaybackPage(url, inBrowserTab = true)

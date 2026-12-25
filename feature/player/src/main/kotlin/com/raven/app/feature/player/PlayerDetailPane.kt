@@ -129,7 +129,7 @@ internal fun PlayerDetailPane(
     PlayerDetailList(modifier, listState) {
         playerDetailQueue(uiState, actions.queue.onConfirmQueueNext, actions.queue.onEndQueue, actions.queue.onOpenQueue)
 
-        playerDetailMetadata(uiState, actions.metadata.onAuthorClick, colors)
+        playerDetailMetadata(uiState, actions.metadata.onAuthorClick, colors, actions.metadata.onAuthorLongClick)
 
         playerDetailActions(
             uiState = uiState,

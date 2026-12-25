@@ -1,6 +1,7 @@
 package com.raven.app.feature.player
 
 import androidx.compose.runtime.Immutable
+import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.TimeBookmark
 
@@ -24,6 +25,7 @@ sealed interface PlayerSheet {
         val initialEndPositionMs: Long? = null,
     ) : PlayerSheet
     data class TagActions(val tag: PlayerTagDisplay) : PlayerSheet
+    data class AuthorActions(val author: AuthorRef) : PlayerSheet
     data object Download : PlayerSheet
     data object ExternalPlayers : PlayerSheet
     data object ShelfPicker : PlayerSheet

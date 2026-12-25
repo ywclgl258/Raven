@@ -40,6 +40,8 @@ internal fun AudioWorkBody(
     layout: RavenWorkDetailLayout,
     onOpenSheet: (AudioWorkSheet) -> Unit,
     canDownloadAudio: Boolean,
+    onLongPressTag: (TagRef) -> Unit = {},
+    onLongPressAuthor: (AuthorRef) -> Unit = {},
 ) {
     when {
         ui.isLoading && ui.detail == null -> RavenWorkLoading(
@@ -59,6 +61,8 @@ internal fun AudioWorkBody(
             Column(Modifier.fillMaxSize()) {
                 AudioWorkContent(
                     ui, actions, layout, onOpenTag, onOpenAuthor, onOpenMedia, onOpenSheet, canDownloadAudio,
+                    onLongPressTag = onLongPressTag,
+                    onLongPressAuthor = onLongPressAuthor,
                     modifier = Modifier.weight(1f),
                 )
                 if (ui.canControlPlayback) AudioPlaybackPanel(
@@ -95,6 +99,8 @@ private fun AudioWorkContent(
     onOpenSheet: (AudioWorkSheet) -> Unit,
     canDownloadAudio: Boolean,
     modifier: Modifier,
+    onLongPressTag: (TagRef) -> Unit = {},
+    onLongPressAuthor: (AuthorRef) -> Unit = {},
 ) {
     val transport = actions.transport
     val isPlaying = ui.isLoadedWorkActive && ui.playback?.isPlaying == true
@@ -111,7 +117,11 @@ private fun AudioWorkContent(
         layout = layout,
         modifier = modifier,
         overview = {
-            AudioWorkOverview(ui, actions, onOpenTag, onOpenAuthor, onOpenSheet, canDownloadAudio)
+            AudioWorkOverview(
+                ui, actions, onOpenTag, onOpenAuthor, onOpenSheet, canDownloadAudio,
+                onLongPressTag = onLongPressTag,
+                onLongPressAuthor = onLongPressAuthor,
+            )
             if (layout.twoPane) {
                 supplementary.forEach { (section, content) -> key(section) { content() } }
             }

@@ -45,6 +45,7 @@ class AndroidRavenFeedbackController(
         appContext.checkSelfPermission(Manifest.permission.VIBRATE) == PackageManager.PERMISSION_GRANTED
     }.getOrDefault(false)
     private val released = AtomicBoolean(false)
+    private val soundInitScheduled = AtomicBoolean(false)
     private val poolLock = Any()
     private val soundIds = ConcurrentHashMap<RavenFeedbackEffect, Int>()
     private val loadedIds = ConcurrentHashMap.newKeySet<Int>()
@@ -66,35 +67,51 @@ class AndroidRavenFeedbackController(
         Thread(runnable, "raven-ui-sfx").apply { isDaemon = true }
     }
 
-    private val soundPool: SoundPool? = runCatching {
-        SoundPool.Builder()
-            .setMaxStreams(4)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build(),
-            )
-            .build()
-            .apply {
-                setOnLoadCompleteListener { _, sampleId, status ->
-                    if (status == 0 && !released.get()) {
-                        loadedIds.add(sampleId)
-                    }
-                }
-            }
-    }.getOrNull()
+    @Volatile
+    private var soundPool: SoundPool? = null
 
-    init {
-        if (soundPool != null) {
-            runCatching {
-                executor.execute { preloadAllSounds() }
-            }
+    private fun ensureSoundPoolInitialized() {
+        if (released.get() || !soundEnabledProvider()) return
+        if (!soundInitScheduled.compareAndSet(false, true)) return
+        runCatching {
+            executor.execute { initAndPreloadSoundPool() }
+        }.onFailure {
+            soundInitScheduled.set(false)
         }
     }
 
-    private fun preloadAllSounds() {
-        val pool = soundPool ?: return
+    private fun initAndPreloadSoundPool() {
+        if (released.get()) return
+        val created = runCatching {
+            SoundPool.Builder()
+                .setMaxStreams(4)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                )
+                .build()
+                .apply {
+                    setOnLoadCompleteListener { _, sampleId, status ->
+                        if (status == 0 && !released.get()) {
+                            loadedIds.add(sampleId)
+                        }
+                    }
+                }
+        }.getOrNull() ?: return
+        val activePool = synchronized(poolLock) {
+            if (released.get()) {
+                runCatching { created.release() }
+                return
+            }
+            soundPool = created
+            created
+        }
+        preloadAllSounds(activePool)
+    }
+
+    private fun preloadAllSounds(pool: SoundPool) {
         if (released.get()) return
         val dir = File(appContext.cacheDir, SFX_CACHE_DIR)
         if (!dir.exists() && !dir.mkdirs()) return
@@ -123,7 +140,9 @@ class AndroidRavenFeedbackController(
         if (hapticEnabledProvider() && !performComposedHaptic(effect)) {
             runCatching { hapticProvider().performHapticFeedback(effect.hapticType) }
         }
-        if (released.get() || hapticOnly || !soundEnabledProvider() || !canPlaySound()) return
+        if (released.get() || hapticOnly || !soundEnabledProvider()) return
+        ensureSoundPoolInitialized()
+        if (!canPlaySound()) return
 
         val pool = soundPool ?: return
         val soundId = soundIds[effect] ?: return
@@ -238,6 +257,7 @@ class AndroidRavenFeedbackController(
         composedEffects.clear()
         synchronized(poolLock) {
             runCatching { soundPool?.release() }
+            soundPool = null
         }
         runCatching { executor.shutdownNow() }
     }

@@ -143,6 +143,7 @@ private fun PlayerLibrarySheetHost(
         )
         is PlayerSheet.BookmarkEditor -> PlayerBookmarkEditorDestination(actions, uiState, overlay, activeSheet)
         is PlayerSheet.TagActions -> PlayerTagActionsDestination(actions, navigator, uiState, overlay, activeSheet)
+        is PlayerSheet.AuthorActions -> PlayerAuthorActionsDestination(actions, navigator, uiState, overlay, activeSheet)
         PlayerSheet.Download -> PlayerDownloadSheet(
             uiState = uiState,
             hasVideoDownloadSource = uiState.url.isNotBlank() && actions.sheets.hasVideoDownloadSource(uiState.siteId),

@@ -222,13 +222,14 @@ fun RavenDetailAuthors(
     if (credits.isEmpty()) return
     RavenDetailCreators {
         credits.forEach { author ->
-            if (onClick == null || (requireId && author.id.isBlank())) {
+            val canClick = onClick != null && (!requireId || author.id.isNotBlank())
+            if (!canClick && onLongClick == null) {
                 RavenTag(author.name)
             } else {
                 RavenCompactTagPill(
                     label = author.name,
                     leadingIcon = RavenIcons.Outlined.Person,
-                    onClick = { onClick(author) },
+                    onClick = { if (canClick) onClick(author) else onLongClick?.invoke(author) },
                     onLongClick = onLongClick?.let { callback -> { callback(author) } },
                 )
             }

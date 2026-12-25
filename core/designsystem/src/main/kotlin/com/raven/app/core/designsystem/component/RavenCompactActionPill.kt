@@ -148,7 +148,7 @@ internal fun CompactActionTarget(
     selected: Boolean?,
     emphasized: Boolean,
     enabled: Boolean,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     onLongClick: (() -> Unit)?,
     content: @Composable () -> Unit,
 ) {
@@ -168,8 +168,10 @@ internal fun CompactActionTarget(
                 role = Role.Button,
                 onLongClick = onLongClick?.let { action -> { feedback.perform(RavenFeedbackEffect.TAP); action() } },
                 onClick = {
-                    feedback.perform(if (selected == true || emphasized) RavenFeedbackEffect.TAP else RavenFeedbackEffect.TAB_SWITCH)
-                    onClick()
+                    onClick?.let { action ->
+                        feedback.perform(if (selected == true || emphasized) RavenFeedbackEffect.TAP else RavenFeedbackEffect.TAB_SWITCH)
+                        action()
+                    }
                 },
             )
             .semantics { selected?.let { this.selected = it } },

@@ -63,12 +63,18 @@ internal fun NovelDetailOverview(
             )
         },
         creators = {
-            RavenDetailAuthors(detail.authors, actions.onAuthorClick, fallback = item.author, requireId = true)
+            RavenDetailAuthors(
+                authors = detail.authors,
+                onClick = actions.onAuthorClick,
+                fallback = item.author,
+                onLongClick = actions.onAuthorLongClick,
+                requireId = true,
+            )
         },
         metadata = { NovelFacts(detail) },
         primaryAction = { NovelReadingAction(detail, state, actions, onLocate) },
         actions = { NovelDetailActionBar(detail, state, actions) },
-        tags = { NovelTags(detail.tags, actions.onTagClick) },
+        tags = { NovelTags(detail.tags, actions.onTagClick, actions.onTagLongClick) },
     )
 }
 
@@ -124,10 +130,18 @@ private fun NovelFacts(detail: NovelDetail) {
 }
 
 @Composable
-private fun NovelTags(tags: List<TagRef>, onClick: ((TagRef) -> Unit)?) {
+private fun NovelTags(
+    tags: List<TagRef>,
+    onClick: ((TagRef) -> Unit)?,
+    onLongClick: ((TagRef) -> Unit)? = null,
+) {
     RavenCollapsibleTagSection(tags = tags, horizontalPadding = 0.dp) { tag ->
         val open = if (onClick != null && tag.slug.isNotBlank()) ({ onClick(tag) }) else null
-        RavenDetailTag(tag, onClick = open)
+        RavenDetailTag(
+            tag = tag,
+            onClick = open,
+            onLongClick = onLongClick?.let { cb -> { cb(tag) } },
+        )
     }
 }
 

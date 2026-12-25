@@ -45,6 +45,7 @@ data class SiteFeedUiState(
     val supportsLanguageFilter: Boolean = false,
     val canSubscribe: Boolean = false,
     val isSubscribed: Boolean = false,
+    val crossSiteSearchQuery: String? = null,
     val effectiveMediaKind: MediaKind = MediaKind.VIDEO,
     val items: List<MediaItem> = emptyList(),
     val watchProgressMap: Map<String, Float> = emptyMap(),

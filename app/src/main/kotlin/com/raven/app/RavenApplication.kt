@@ -155,13 +155,7 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
                 }
             }
             val storageRootManager = koin.get<StorageRootManager>()
-            val downloadCoordinator = koin.get<DownloadCoordinator>()
-            val tagDictionaryRepository = koin.get<TagDictionaryRepository>()
             val audioController = koin.get<AudioPlaybackController>()
-
-            // API 30+ exit history is a binder call, so it stays off the startup main thread.
-            runCatching { RavenDiagnostics.collectProcessExitReasons(this@RavenApplication) }
-                .onFailure { RavenLog.w(TAG, "Failed to collect process exit reasons", it) }
 
             // Constructing this binding attaches the Vault account-change listener. It is resolved
             // explicitly because Koin eager singletons require AndroidContext in JVM graph tests.
@@ -209,15 +203,18 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
                 suspendRunCatching { storageRootManager.applyPendingOnColdStart() }
                     .onFailure { RavenLog.w(TAG, "Failed to apply pending storage location on cold start", it) }
                 sites.awaitNavigation()
-                suspendRunCatching { downloadCoordinator.start() }
+                firstFrame.await()
+                runCatching { RavenDiagnostics.collectProcessExitReasons(this@RavenApplication) }
+                    .onFailure { RavenLog.w(TAG, "Failed to collect process exit reasons", it) }
+                suspendRunCatching { koin.get<DownloadCoordinator>().start() }
                     .onFailure { RavenLog.w(TAG, "Failed to start DownloadCoordinator", it) }
                 suspendRunCatching { RavenBackgroundMaintenanceWorker.schedulePeriodic(this@RavenApplication) }
                     .onFailure { RavenLog.w(TAG, "Failed to schedule periodic background maintenance", it) }
             }
             launch {
-                suspendRunCatching { tagDictionaryRepository.hydrateRuntimeDictionary() }
-                    .onFailure { RavenLog.w(TAG, "Failed to hydrate TagDictionary on startup", it) }
                 firstFrame.await()
+                suspendRunCatching { koin.get<TagDictionaryRepository>().hydrateRuntimeDictionary() }
+                    .onFailure { RavenLog.w(TAG, "Failed to hydrate TagDictionary on startup", it) }
                 suspendRunCatching { koin.get<EhTagTranslationSyncer>().syncIfDue() }
                     .onFailure { RavenLog.w(TAG, "Failed to auto-sync EhTagTranslation dictionary", it) }
             }

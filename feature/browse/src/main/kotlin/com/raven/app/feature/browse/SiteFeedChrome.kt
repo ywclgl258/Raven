@@ -46,6 +46,27 @@ internal fun SiteFeedTopBar(
             )
         },
         actions = {
+            val crossSiteQuery = uiState.crossSiteSearchQuery
+            if (!crossSiteQuery.isNullOrBlank()) {
+                RavenIconButton(
+                    onClick = {
+                        navigator.openSearch(
+                            initialQuery = crossSiteQuery,
+                            crossSite = true,
+                            sourceSiteId = uiState.site?.id,
+                        )
+                    },
+                    modifier = Modifier.testTag("site_feed_cross_site_search_button"),
+                    contentDescription = "跨站搜索",
+                ) {
+                    Icon(
+                        imageVector = RavenIcons.Outlined.TravelExplore,
+                        contentDescription = null,
+                        tint = colors.inkPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
             if (uiState.items.isNotEmpty()) {
                 RavenIconButton(onClick = onFilter, contentDescription = "筛选已加载内容") {
                     Icon(RavenIcons.Outlined.Tune, contentDescription = null, tint = colors.inkPrimary, modifier = Modifier.size(22.dp))
