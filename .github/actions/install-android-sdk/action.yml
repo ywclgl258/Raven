@@ -12,6 +12,10 @@ runs:
       run: |
         set -euo pipefail
         sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+        if [ -n "$sdk_root" ] && [ -d "$sdk_root/platforms/android-37.1" ] && [ -d "$sdk_root/build-tools/36.0.0" ]; then
+          echo "Android SDK platform 37.1 and build-tools 36.0.0 already installed at $sdk_root; skipping sdkmanager."
+          exit 0
+        fi
         sdkmanager=''
         if [ -n "$sdk_root" ]; then
           for candidate in \

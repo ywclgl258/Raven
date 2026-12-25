@@ -34,6 +34,9 @@ concurrency:
   group: raven-ci-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_INCREMENTAL: 0
+
 jobs:
   changes:
     name: Detect Changed Paths
@@ -42,7 +45,6 @@ jobs:
     outputs:
       r8_sensitive: ${{ steps.detect.outputs.r8_sensitive }}
       screenshot_sensitive: ${{ steps.detect.outputs.screenshot_sensitive }}
-      database_sensitive: ${{ steps.detect.outputs.database_sensitive }}
       device_sensitive: ${{ steps.detect.outputs.device_sensitive }}
 
     steps:
@@ -67,19 +69,18 @@ jobs:
           emit_outputs() {
             echo "r8_sensitive=$1" | tee -a "$GITHUB_OUTPUT"
             echo "screenshot_sensitive=$2" >> "$GITHUB_OUTPUT"
-            echo "database_sensitive=$3" >> "$GITHUB_OUTPUT"
-            echo "device_sensitive=$4" >> "$GITHUB_OUTPUT"
+            echo "device_sensitive=$3" >> "$GITHUB_OUTPUT"
           }
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             echo "workflow_dispatch detected; heavy jobs are controlled by dispatch inputs."
-            emit_outputs "false" "false" "false" "false"
+            emit_outputs "false" "false" "false"
             exit 0
           fi
 
           if [ "$EVENT_NAME" = "schedule" ]; then
             echo "schedule detected; enabling all nightly regression gates."
-            emit_outputs "true" "true" "true" "true"
+            emit_outputs "true" "true" "true"
             exit 0
           fi
 
@@ -117,13 +118,12 @@ jobs:
 
           if [ "$FALLBACK" = "true" ]; then
             echo "Diff unavailable, enabling all verification gates."
-            emit_outputs "true" "true" "true" "true"
+            emit_outputs "true" "true" "true"
             exit 0
           fi
 
           r8_sensitive="false"
           screenshot_sensitive="false"
-          database_sensitive="false"
           device_sensitive="false"
 
           while IFS= read -r file; do
@@ -131,7 +131,7 @@ jobs:
               continue
             fi
             case "$file" in
-              proguard*|*/proguard*|*.pro|gradle/libs.versions.toml|*build.gradle.kts|settings.gradle.kts|gradle.properties|release.properties|.github/workflows/ci.yml|app/src/*|*/src/main/*.kt|*/src/main/AndroidManifest.xml|core/*/src/main/res/*|feature/*/src/main/res/*|*/src/main/assets/*|scripts/audit-apk-size.ps1|app/site-base.sha256)
+              proguard*|*/proguard*|*.pro|gradle/libs.versions.toml|*build.gradle.kts|settings.gradle.kts|gradle.properties|release.properties|build-logic/*|rust/*|.github/actions/*|.github/workflows/ci.yml|app/src/*|*/src/main/*.kt|*/src/main/AndroidManifest.xml|core/*/src/main/res/*|feature/*/src/main/res/*|*/src/main/assets/*|scripts/audit-apk-size.ps1|app/site-base.sha256)
                 r8_sensitive="true"
                 ;;
             esac
@@ -141,23 +141,18 @@ jobs:
                 ;;
             esac
             case "$file" in
-              core/database/*|core/model/*|gradle/libs.versions.toml|settings.gradle.kts|build.gradle.kts|build-logic/*|.github/workflows/ci.yml)
-                database_sensitive="true"
-                ;;
-            esac
-            case "$file" in
-              app/src/*|sites/*|core/database/*|core/model/*|core/common/*|core/site-spi/*|core/network/*|core/media/*|core/security/*|core/designsystem/*|feature/*|build-logic/*|gradle/libs.versions.toml|settings.gradle.kts|build.gradle.kts|scripts/ci-device-suite.sh|.github/workflows/ci.yml|app/site-base.sha256)
+              app/src/*|sites/*|core/database/*|core/model/*|core/common/*|core/site-spi/*|core/network/*|core/media/*|core/security/*|core/designsystem/*|feature/*|build-logic/*|rust/*|.github/actions/*|gradle/libs.versions.toml|settings.gradle.kts|build.gradle.kts|scripts/ci-device-suite.sh|.github/workflows/ci.yml|app/site-base.sha256)
                 device_sensitive="true"
                 ;;
             esac
           done <<< "$CHANGED_FILES"
 
-          emit_outputs "$r8_sensitive" "$screenshot_sensitive" "$database_sensitive" "$device_sensitive"
+          emit_outputs "$r8_sensitive" "$screenshot_sensitive" "$device_sensitive"
 
   verify:
-    name: JVM Tests, Lint & Debug Builds
+    name: JVM Unit Tests & Coverage
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     permissions:
       contents: read
 
@@ -177,19 +172,20 @@ jobs:
       - name: Install Android SDK packages
         uses: ./.github/actions/install-android-sdk
 
-      - name: Set up Rust Android toolchain
-        uses: ./.github/actions/setup-rust-android
+      - name: Cache Rust host build
+        uses: ./.github/actions/cache-rust
+        with:
+          profile: host-debug
 
-      - name: Verify Wrapper launcher and Gradle build use JDK 17
+      - name: Verify Wrapper launcher uses JDK 17
         shell: bash
         run: |
           version="$(./gradlew --version)"
           printf '%s\n' "$version"
           grep -Eq '^Launcher JVM:[[:space:]]+17([.[:space:]]|$)' <<< "$version"
-          ./gradlew :verifyGradleJvm --no-daemon
 
-      - name: Run 21-module unit tests
-        run: ./gradlew :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test :sites:novel:test :tools:site-canary:test testDebugUnitTest --no-daemon
+      - name: Verify Gradle JVM and run 21-module unit tests
+        run: ./gradlew :verifyGradleJvm :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test :sites:novel:test :tools:site-canary:test testDebugUnitTest --no-daemon
 
       # Ratchet floors live in build-logic/.../RavenCoveragePlugin.kt (raise only).
       # Latest measured overall LINE is about 51% (51.28% on 2026-12-09, after the
@@ -216,16 +212,43 @@ jobs:
       - name: Run site canary alert tests
         run: python3 -m unittest discover -s tools/site-canary/tests
 
-      - name: Run Android Lint (Debug)
-        run: ./gradlew lintDebug --no-daemon
+  lint-and-build:
+    name: Android Lint (Debug) & Debug Builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
 
-      # OPT-E3: release-variant lint catches issues the debug variant never analyses
-      # (minification, release resources, unused release-only manifest entries).
-      - name: Run Android Lint (Release)
-        run: ./gradlew lintRelease --no-daemon
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Assemble Debug APK & Compile AndroidTest Sources
-        run: ./gradlew :app:assembleDebug :core:database:compileDebugAndroidTestKotlin :core:media:compileDebugAndroidTestKotlin :core:security:compileDebugAndroidTestKotlin :app:compileDebugAndroidTestKotlin --no-daemon
+      - name: Set up JDK 17
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Install Android SDK packages
+        uses: ./.github/actions/install-android-sdk
+
+      - name: Set up Rust Android toolchain
+        uses: ./.github/actions/setup-rust-android
+
+      - name: Cache Rust Android (arm64-v8a) build
+        uses: ./.github/actions/cache-rust
+        with:
+          profile: android-arm64
+
+      - name: Run Android Lint (Debug), Assemble Debug APK & Compile AndroidTest Sources
+        run: >-
+          ./gradlew lintDebug :app:assembleDebug
+          :core:database:compileDebugAndroidTestKotlin :core:media:compileDebugAndroidTestKotlin
+          :core:security:compileDebugAndroidTestKotlin :app:compileDebugAndroidTestKotlin
+          --no-daemon
 
       - name: Upload Android Lint reports
         if: failure()
@@ -263,6 +286,11 @@ jobs:
 
       - name: Install Android SDK packages
         uses: ./.github/actions/install-android-sdk
+
+      - name: Cache Rust host build
+        uses: ./.github/actions/cache-rust
+        with:
+          profile: host-debug
 
       - name: Verify Compose screenshots
         run: ./gradlew verifyRoborazziDebug --no-daemon --max-workers=2
@@ -318,26 +346,19 @@ jobs:
         shell: pwsh
         run: ./scripts/audit-r8.ps1
 
-  database-migration:
-    name: Database Migration Gate (Android 14)
+  r8-preflight:
+    name: R8 Release Shrink & Release Lint
     needs: changes
     if: >-
       github.event_name == 'schedule' ||
-      (github.event_name == 'workflow_dispatch' && inputs.run_device_tests == true) ||
-      (github.event_name != 'workflow_dispatch' && needs.changes.outputs.database_sensitive == 'true')
+      (github.event_name == 'workflow_dispatch' && inputs.run_r8 == true) ||
+      (github.event_name != 'workflow_dispatch' && needs.changes.outputs.r8_sensitive == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    permissions:
-      contents: read
-    concurrency:
-      group: raven-db-migration-${{ github.ref }}
-      cancel-in-progress: true
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
 
       - name: Set up JDK 17
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
@@ -353,84 +374,32 @@ jobs:
 
       - name: Set up Rust Android toolchain
         uses: ./.github/actions/setup-rust-android
+
+      - name: Cache Rust Android (arm64-v8a) build
+        uses: ./.github/actions/cache-rust
         with:
-          targets: x86_64-linux-android
+          profile: android-arm64
 
-      - name: Build migration test APK
-        run: ./gradlew :core:database:assembleDebugAndroidTest -Praven.rustAbis=x86_64 --no-daemon --max-workers=2
-
-      - name: Enable KVM access for the emulator
-        run: |
-          test -c /dev/kvm
-          sudo chmod a+rw /dev/kvm
-
-      - name: Run RavenDatabaseMigrationTest on API 34
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          emulator-build: 16740729
-          disable-linux-hw-accel: false
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 4096
-          script: |
-            set -euo pipefail
-            # 模拟器在启动检测通过后仍会短暂掉线（adb: device offline），首条 adb 命令即以
-            # exit code 1 中止作业。先等设备真正上线，再执行后续命令。
-            timeout 300 adb wait-for-device
-            adb shell wm size 720x1600
-            adb shell wm density 280
-            adb shell input keyevent KEYCODE_WAKEUP
-            adb shell wm dismiss-keyguard
-            adb install -r -t core/database/build/outputs/apk/androidTest/debug/database-debug-androidTest.apk
-            adb shell am instrument -w -r -e class com.raven.app.core.database.RavenDatabaseMigrationTest com.raven.app.core.database.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/db-migration.txt"
-            grep -Eq '^OK \([1-9][0-9]* tests?\)[[:space:]]*$' "$RUNNER_TEMP/db-migration.txt"
-            grep -Eq '^INSTRUMENTATION_CODE: -1[[:space:]]*$' "$RUNNER_TEMP/db-migration.txt"
-
-      - name: Upload migration test output
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: db-migration-report
-          path: ${{ runner.temp }}/db-migration.txt
-          if-no-files-found: warn
-
-  r8-preflight:
-    name: R8 Release Shrink (No Emulator)
-    needs: changes
-    if: >-
-      github.event_name == 'schedule' ||
-      (github.event_name == 'workflow_dispatch' && inputs.run_r8 == true) ||
-      (github.event_name != 'workflow_dispatch' && needs.changes.outputs.r8_sensitive == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-
-      - name: Install Android SDK packages
-        uses: ./.github/actions/install-android-sdk
-
-      - name: Run R8 release shrink without signing
+      - name: Run R8 release shrink and app release lint without signing
         run: |
           set -euo pipefail
           export RAVEN_SIGNING_HOME="$(mktemp -d "$RUNNER_TEMP/raven-r8-signing.XXXXXX")"
-          ./gradlew :app:minifyReleaseWithR8 --no-daemon
+          ./gradlew :app:minifyReleaseWithR8 :app:lintRelease --no-daemon
 
       - name: Audit dex method headroom from the R8 output
         shell: pwsh
         run: ./scripts/audit-apk-size.ps1 -DexDirectory app/build/intermediates/dex/release/minifyReleaseWithR8
+
+      - name: Upload Android Release Lint reports
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-release-lint-reports
+          path: |
+            app/build/reports/lint-results-release.txt
+            app/build/reports/lint-results-release.html
+          if-no-files-found: warn
+          retention-days: 14
 
   r8-device-smoke:
     name: R8 Minified Device Smoke (Android 14)
@@ -460,6 +429,11 @@ jobs:
         uses: ./.github/actions/setup-rust-android
         with:
           targets: x86_64-linux-android
+
+      - name: Cache Rust Android (x86_64) build
+        uses: ./.github/actions/cache-rust
+        with:
+          profile: android-x86_64
 
       - name: Build minified smoke APK with debug signing
         run: ./gradlew :app:assembleDebug -Praven.r8Smoke=true -Praven.rustAbis=x86_64 --no-daemon --max-workers=2
@@ -538,12 +512,17 @@ jobs:
         with:
           targets: x86_64-linux-android
 
+      - name: Cache Rust Android (x86_64) build
+        uses: ./.github/actions/cache-rust
+        with:
+          profile: android-x86_64
+
       - name: Build instrumentation APKs before starting the emulator
         run: >-
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
           :core:database:assembleDebugAndroidTest :core:security:assembleDebugAndroidTest
           :core:media:assembleDebugAndroidTest
-          -Praven.rustAbis=x86_64 --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process
+          -Praven.rustAbis=x86_64 --no-daemon --max-workers=3 -Pkotlin.compiler.execution.strategy=in-process
 
       - name: Enable KVM access for the emulator
         run: |
@@ -560,7 +539,9 @@ jobs:
           emulator-build: 16740729
           disable-linux-hw-accel: false
           # OPT-E5: 4GB 客机，本地实测 3GB 在完整套件下会崩溃掉线。
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 4096
+          # 使用 -gpu software（lavapipe + swangle），规避 emulator 37.2.13 在 ubuntu-26.04 下
+          # -gpu swiftshader（vk_swiftshader）跑 Compose 冒烟测试时的 QEMU Crashpad 崩溃。
+          emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 4096
           script: |
             # 模拟器在启动检测通过后仍会短暂掉线（adb: device offline），首条 adb 命令即以
             # exit code 1 中止作业。先等设备真正上线，再执行后续命令。
@@ -582,6 +563,7 @@ jobs:
           free -h
           df -h "$RUNNER_TEMP"
           if [ -f "$RUNNER_TEMP/device-events.log" ]; then tail -n 60 "$RUNNER_TEMP/device-events.log"; fi
+          ls -la /tmp/android-runner/emu-crash-*.db/completed 2>/dev/null || true
           sudo dmesg --ctime | grep -Ei 'out of memory|oom.kill|killed process|qemu.*segfault' | tail -n 30 || true
 
       - name: Upload instrumented test reports
@@ -615,27 +597,37 @@ jobs:
             core: database
             api: 34
             arch: x86_64
-            gpu: swiftshader
+            gpu: software
+            rust_target: x86_64-linux-android
+            rust_abi: x86_64
           - suite: runtime
             core: media
             api: 34
             arch: x86_64
             gpu: software
+            rust_target: x86_64-linux-android
+            rust_abi: x86_64
           - suite: security
             core: security
             api: 34
             arch: x86_64
             gpu: software
+            rust_target: x86_64-linux-android
+            rust_abi: x86_64
           - suite: compatibility
             core: ''
             api: 27
             arch: x86
             gpu: software
+            rust_target: i686-linux-android
+            rust_abi: x86
           - suite: compatibility
             core: ''
             api: 36
             arch: x86_64
             gpu: software
+            rust_target: x86_64-linux-android
+            rust_abi: x86_64
 
     steps:
       - name: Checkout
@@ -656,13 +648,18 @@ jobs:
       - name: Set up Rust Android toolchain
         uses: ./.github/actions/setup-rust-android
         with:
-          targets: x86_64-linux-android
+          targets: ${{ matrix.rust_target }}
+
+      - name: Cache Rust Android (${{ matrix.rust_abi }}) build
+        uses: ./.github/actions/cache-rust
+        with:
+          profile: android-${{ matrix.rust_abi }}
 
       - name: Build instrumentation APKs before starting the emulator
         run: >-
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
           ${{ matrix.core && format(':core:{0}:assembleDebugAndroidTest', matrix.core) || '' }}
-          -Praven.rustAbis=x86_64 --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process
+          -Praven.rustAbis=${{ matrix.rust_abi }} --no-daemon --max-workers=3 -Pkotlin.compiler.execution.strategy=in-process
 
       - name: Enable KVM access for the emulator
         run: |
@@ -703,6 +700,7 @@ jobs:
           free -h
           df -h "$RUNNER_TEMP"
           if [ -f "$RUNNER_TEMP/device-events.log" ]; then tail -n 60 "$RUNNER_TEMP/device-events.log"; fi
+          ls -la /tmp/android-runner/emu-crash-*.db/completed 2>/dev/null || true
           sudo dmesg --ctime | grep -Ei 'out of memory|oom.kill|killed process|qemu.*segfault' | tail -n 30 || true
 
       - name: Upload instrumented test reports

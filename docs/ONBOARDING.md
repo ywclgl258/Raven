@@ -337,13 +337,13 @@ powershell -ExecutionPolicy Bypass -File .\scripts\local-gate.ps1 -Mode Quick
 | CI Job | 触发时机 | 覆盖范围 |
 |---|---|---|
 | `static-gates` | 每次 `push` / `pull_request` / `schedule` / `workflow_dispatch` | `audit-stats.ps1 -Verify`、Detekt 基线、`check-redlines.ps1`、`audit-r8.ps1` |
-| `verify` | 每次 `push` / `pull_request` / `schedule` / `workflow_dispatch` | 验证 Wrapper 启动器与构建 JVM 均为 JDK 17，运行 21 模块 JVM 单测、Kover 覆盖率门槛、`lintDebug` 与 `lintRelease`、Debug APK 与 `androidTest` 编译 |
+| `verify` | 每次 `push` / `pull_request` / `schedule` / `workflow_dispatch` | 验证 Wrapper 启动器与构建 JVM 均为 JDK 17，运行 21 模块 JVM 单测、Kover 覆盖率门槛、安全任务配置缓存校验与 `site-canary` 告警脚本单测 |
+| `lint-and-build` | 每次 `push` / `pull_request` / `schedule` / `workflow_dispatch` | 并行运行全模块 `lintDebug`、`:app:assembleDebug` 与各模块 `androidTest` Kotlin 编译 |
 | `screenshot-verify` | Push / PR 命中应用源码、设计系统、功能模块或相关构建配置（diff 失败时兜底），或每日夜间 `schedule`、手动 `workflow_dispatch`（`run_screenshots`，默认 `true`） | Ubuntu 24.04 下 `verifyRoborazziDebug` 截图回归 |
-| `r8-preflight` | 混淆规则、构建配置、生产 Kotlin 或 Manifest 等路径变更（diff 失败时兜底），或每日夜间 `schedule`、手动 `workflow_dispatch`（`run_r8`，默认 `true`） | 无模拟器运行空签名 `:app:minifyReleaseWithR8`，验证正式版 R8 混淆与裁剪规则；并对 R8 产物执行 dex `method_ids` 闸门（`audit-apk-size.ps1 -DexDirectory`，主 DEX ≤ 64,000 与单 DEX ≤ 65,536 硬失败，次级 DEX 超 64,000 仅 `[WARN]`） |
+| `r8-preflight` | 混淆规则、构建配置、生产 Kotlin、Rust、CI action 或 Manifest 等路径变更（diff 失败时兜底），或每日夜间 `schedule`、手动 `workflow_dispatch`（`run_r8`，默认 `true`） | 无模拟器单次调用运行空签名 `:app:minifyReleaseWithR8` 与 `:app:lintRelease`（复用 Release 编译产物），验证正式版 R8 混淆与裁剪规则；并对 R8 产物执行 dex `method_ids` 闸门（`audit-apk-size.ps1 -DexDirectory`，主 DEX ≤ 64,000 与单 DEX ≤ 65,536 硬失败，次级 DEX 超 64,000 仅 `[WARN]`） |
 | `r8-device-smoke` | 仅每日夜间 `schedule` 或手动 `workflow_dispatch`（`run_r8_smoke`，默认 `true`），不阻塞日常 `push` | 构建 `-Praven.r8Smoke=true` Debug 混淆包并在 Android 14 模拟器执行 `RavenR8SmokeInstrumentation` |
-| `database-migration` | 每日夜间 `schedule`、手动 `workflow_dispatch`（`run_device_tests = true`）或 `database_sensitive` 路径变更 | API 34 运行 `RavenDatabaseMigrationTest`（Schema v20 迁移链路） |
-| `device-pr-gate` | PR / push 且 `device_sensitive` 路径变更 | API 34 运行 `app`、`core:database`、`core:security`、`core:media` 仪器测试门禁 |
-| `device-tests` | 仅每日夜间 `schedule` 或手动 `workflow_dispatch`（`run_device_tests`，默认 `true`），不阻塞日常 `push` | API 34 分别运行导航与 Room、运行时与媒体用例；API 27 与 API 36 使用 Debug APK 验证系统验签路径与离线图库导入 |
+| `device-pr-gate` | PR / push 且 `device_sensitive` 路径变更 | API 34（`-gpu software`）运行 `navigation`（`RavenSmokeAndroidTest` 与 `:core:database` 全套测试，含 `RavenDatabaseMigrationTest`）、`security` 与 `media` 仪器测试门禁 |
+| `device-tests` | 仅每日夜间 `schedule` 或手动 `workflow_dispatch`（`run_device_tests`，默认 `true`），不阻塞日常 `push` | API 34（`-gpu software`）分别运行导航与 Room、运行时与媒体、安全用例；API 27（`x86` Rust ABI）与 API 36（`x86_64` Rust ABI）使用 Debug APK 验证系统验签路径与离线图库导入 |
 
 Release APK 体积闸门（≤ 9,500,000 B）与主启动 DEX 闸门（`classes.dex` ≤ 64,000，单 DEX 格式上限 65,536）挂在 `.github/workflows/release-verify.yml` 的 `:app:assembleRelease` 之后：该工作流是唯一产出正式签名 APK 的通道，PR 通道只跑 dex 闸门（次级 DEX 超 64,000 仅打印 `[WARN]`，不阻断构建）。
 

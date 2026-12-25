@@ -1,0 +1,23 @@
+name: Cache Rust build artifacts
+description: Cache Cargo registry, git db, and rust/raven-parsers/target per build profile.
+
+inputs:
+  profile:
+    description: Cache profile identifier (e.g. host-debug, android-arm64, android-x86_64, android-x86)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Restore/save Cargo and target cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+          rust/raven-parsers/target
+        key: rust-${{ runner.os }}-${{ inputs.profile }}-${{ hashFiles('rust/raven-parsers/Cargo.lock', 'rust/raven-parsers/Cargo.toml', 'rust/raven-parsers/src/**') }}
+        restore-keys: |
+          rust-${{ runner.os }}-${{ inputs.profile }}-${{ hashFiles('rust/raven-parsers/Cargo.lock') }}-
+          rust-${{ runner.os }}-${{ inputs.profile }}-

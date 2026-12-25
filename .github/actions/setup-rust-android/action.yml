@@ -8,6 +8,9 @@ inputs:
   targets:
     description: Space-separated Rust Android targets
     default: 'aarch64-linux-android'
+  cargo-ndk-version:
+    description: Pinned cargo-ndk version for caching
+    default: '4.1.2'
 
 runs:
   using: composite
@@ -19,6 +22,10 @@ runs:
       run: |
         set -euo pipefail
         sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+        if [ -n "$sdk_root" ] && [ -d "$sdk_root/ndk/$NDK_VERSION" ]; then
+          echo "Android NDK $NDK_VERSION already installed at $sdk_root/ndk/$NDK_VERSION; skipping sdkmanager."
+          exit 0
+        fi
         sdkmanager=''
         if [ -n "$sdk_root" ]; then
           for candidate in \
@@ -50,6 +57,14 @@ runs:
         read -r -a targets <<< "$RUST_TARGETS"
         rustup target add "${targets[@]}"
 
+    - name: Cache cargo-ndk binary
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cargo/bin/cargo-ndk
+        key: cargo-ndk-${{ runner.os }}-v${{ inputs.cargo-ndk-version }}
+
     - name: Install cargo-ndk
       shell: bash
-      run: command -v cargo-ndk >/dev/null 2>&1 || cargo install cargo-ndk --locked
+      env:
+        CARGO_NDK_VERSION: ${{ inputs.cargo-ndk-version }}
+      run: command -v cargo-ndk >/dev/null 2>&1 || cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
