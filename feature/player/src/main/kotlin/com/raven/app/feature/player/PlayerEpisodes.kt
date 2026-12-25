@@ -3,7 +3,7 @@ package com.raven.app.feature.player
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -78,7 +78,7 @@ internal fun animekoSubjectLink(subject: String?): String? =
 
 private fun Context.animekoIntent(subject: String?): Intent? {
     val uri = animekoSubjectLink(subject) ?: return null
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage("me.him188.ani")
+    val intent = Intent(Intent.ACTION_VIEW, uri.toUri()).setPackage("me.him188.ani")
     return intent.takeIf { it.resolveActivity(packageManager) != null }
 }
 

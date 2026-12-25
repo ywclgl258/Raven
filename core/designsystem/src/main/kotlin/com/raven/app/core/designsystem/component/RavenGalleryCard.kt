@@ -143,7 +143,7 @@ private fun RavenGalleryCardPoster(
     val darkTheme = LocalRavenDarkTheme.current
     val reduceTransparency = LocalReduceTransparency.current
     val hasProgress = progressFraction != null && progressFraction > 0f
-    val surfaceLayerMod = rememberPosterSurfaceLayer(darkTheme, reduceTransparency)
+    val surfaceLayerMod = Modifier.rememberPosterSurfaceLayer(darkTheme, reduceTransparency)
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -173,8 +173,8 @@ private fun RavenGalleryCardPoster(
 }
 
 @Composable
-internal fun rememberPosterSurfaceLayer(darkTheme: Boolean, reduceTransparency: Boolean): Modifier =
-    remember(darkTheme, reduceTransparency) {
+internal fun Modifier.rememberPosterSurfaceLayer(darkTheme: Boolean, reduceTransparency: Boolean): Modifier =
+    this.then(remember(darkTheme, reduceTransparency) {
         if (reduceTransparency) {
             Modifier.graphicsLayer {
                 shape = RavenShapes.CardShape
@@ -191,7 +191,7 @@ internal fun rememberPosterSurfaceLayer(darkTheme: Boolean, reduceTransparency: 
                 spotShadowColor = spot
             }
         }
-    }
+    })
 
 internal fun Modifier.posterForegroundFrame(
     darkTheme: Boolean,

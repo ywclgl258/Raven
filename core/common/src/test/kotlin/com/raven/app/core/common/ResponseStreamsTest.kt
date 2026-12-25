@@ -134,4 +134,28 @@ class ResponseStreamsTest {
         assertEquals(bytes.size - 65536, callback.available())
         assertEquals(65536, output.size())
     }
+
+    @Test
+    fun kotlinBytesFallbackEnforcesLimitsGuardsAndInvalidReadCounts() {
+        val payload = ByteArray(16_385) { (it % 127).toByte() }
+        assertArrayEquals(payload, ResponseStreams.kotlinBytes(payload.inputStream(), payload.size.toLong(), 20_000L) {})
+        assertArrayEquals(payload, ResponseStreams.kotlinBytes(payload.inputStream(), -1L, 20_000L) {})
+        assertThrows(ResponseLimitExceeded::class.java) {
+            ResponseStreams.kotlinBytes(payload.inputStream(), 100L, 50L) {}
+        }
+        assertThrows(ResponseLimitExceeded::class.java) {
+            ResponseStreams.kotlinBytes(payload.inputStream(), -1L, 100L) {}
+        }
+        val cancelled = CancellationException()
+        assertSame(cancelled, assertThrows(CancellationException::class.java) {
+            ResponseStreams.kotlinBytes(payload.inputStream(), -1L, 20_000L) { throw cancelled }
+        })
+        val badStream = object : java.io.InputStream() {
+            override fun read(): Int = 0
+            override fun read(b: ByteArray, off: Int, len: Int): Int = 0
+        }
+        assertThrows(IOException::class.java) {
+            ResponseStreams.kotlinBytes(badStream, -1L, 100L) {}
+        }
+    }
 }

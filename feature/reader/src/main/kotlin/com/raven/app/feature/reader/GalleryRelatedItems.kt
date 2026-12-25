@@ -30,7 +30,7 @@ internal fun LazyListScope.galleryCommentItems(
                 showAllComments = showAllComments,
                 onExpandAllComments = { showAllComments = true },
             )
-            if (work.interactions != null) WorkCommentsAction(work, "参与讨论", Modifier.fillMaxWidth())
+            if (work.interactions != null) WorkCommentsAction(work, Modifier.fillMaxWidth(), "参与讨论")
         }
     }
 }

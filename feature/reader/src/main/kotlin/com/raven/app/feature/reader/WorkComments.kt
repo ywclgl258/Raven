@@ -107,8 +107,8 @@ internal fun SitePlugin?.readerWork(
 @Composable
 internal fun WorkCommentsAction(
     work: ReaderWork,
-    label: String = stringResource(R.string.reader_comments),
     modifier: Modifier = Modifier,
+    label: String = stringResource(R.string.reader_comments),
 ) {
     val load = work.detailComments ?: return
     var visible by rememberSaveable { mutableStateOf(false) }

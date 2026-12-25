@@ -188,4 +188,14 @@ class RavenLogTest {
         assertFalse(redacted.contains("abcdefghijklmnopqrstuvwxyz"))
         assertTrue(redacted.contains("Cookie: [redacted]"))
     }
+
+    @Test
+    fun logRedactorHandlesEmptyMultilineInvalidUrlAndCookieNames() {
+        assertEquals("", LogRedactor.redactMultiline(""))
+        assertEquals("plain", LogRedactor.redactMultiline("plain", maxTailChars = 0))
+        assertEquals("[redacted]", LogRedactor.redactUrl("http://[::1"))
+        assertEquals("[redacted]", LogRedactor.redactUrl("/relative/path"))
+        assertEquals("a, b, c", LogRedactor.cookieNames("a=1; b=2\n c=3; "))
+        assertEquals("", LogRedactor.cookieNames("  ; \n "))
+    }
 }

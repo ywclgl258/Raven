@@ -89,7 +89,7 @@ private fun rememberExpansionState(
 }
 
 @Composable
-private fun rememberInitialTocScroll(
+private fun RememberInitialTocScroll(
     data: NovelTocListData,
     expandedVolumes: Set<Int>,
     currentChapterId: String?,
@@ -137,7 +137,7 @@ internal fun NovelTocBottomSheet(
     )
     val listState = rememberLazyListState()
     val expansion = rememberExpansionState(volumes, currentChapterId, data, listState, onExpandVolume)
-    rememberInitialTocScroll(data, expansion.expandedVolumes, currentChapterId, listState)
+    RememberInitialTocScroll(data, expansion.expandedVolumes, currentChapterId, listState)
 
     RavenBottomSheet(
         onDismissRequest = onDismiss,

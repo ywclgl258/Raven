@@ -173,6 +173,7 @@ private fun Media3PlayerView(
     )
 }
 
+@OptIn(UnstableApi::class)
 private fun VideoResizeMode.toAspectRatioResizeMode(): Int = when (this) {
     VideoResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
     VideoResizeMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM

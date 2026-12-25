@@ -89,7 +89,7 @@ class BrowseResumeInteractionTest {
         val state = SiteFeedUiState(site = site, items = cards, hasMore = true, currentPage = 2)
         var shown = state
         compose.setContent {
-            RavenTheme(uiSoundEffectsEnabled = false) { shown = LoadedMediaFilter(state) }
+            RavenTheme(uiSoundEffectsEnabled = false) { shown = loadedMediaFilter(state) }
         }
         cards.take(3).forEach { card ->
             compose.onNodeWithText(card.title).performClick()

@@ -127,7 +127,7 @@ private fun RavenVideoCardPoster(
     val colors = LocalRavenColors.current
     val darkTheme = LocalRavenDarkTheme.current
     val reduceTransparency = LocalReduceTransparency.current
-    val surfaceLayerMod = rememberPosterSurfaceLayer(darkTheme, reduceTransparency)
+    val surfaceLayerMod = Modifier.rememberPosterSurfaceLayer(darkTheme, reduceTransparency)
     RavenCoverFrame(
         siteId = item.siteId,
         url = item.coverUrl,

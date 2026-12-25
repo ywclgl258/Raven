@@ -1,6 +1,7 @@
 package com.raven.app.feature.player
 
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
@@ -26,7 +27,7 @@ internal class PlayerFrameBrightnessSampler(
         val view = textureView ?: return null
         if (!view.isAvailable) return null
         val target = bitmap ?: runCatching {
-            Bitmap.createBitmap(sampleWidth, sampleHeight, Bitmap.Config.ARGB_8888)
+            createBitmap(sampleWidth, sampleHeight)
         }.getOrNull()?.also { bitmap = it } ?: return null
         val copied = runCatching { view.getBitmap(target) }.getOrNull() ?: return null
         val count = sampleWidth * sampleHeight

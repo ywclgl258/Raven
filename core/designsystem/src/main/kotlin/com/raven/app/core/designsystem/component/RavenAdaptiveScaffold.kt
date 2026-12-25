@@ -182,7 +182,7 @@ fun RavenAdaptiveScaffold(
                                 content = content,
                                 floatingBottomBarVisible = navigationVisible,
                                 sharedBackdrop = if (captureBackdrop) backdropState else null,
-                                backdropModifier = Modifier.ravenGlassBackdropSource(
+                                modifier = Modifier.ravenGlassBackdropSource(
                                     state = backdropState,
                                     enabled = captureBackdrop,
                                     skipWhenDelegated = true,
@@ -219,9 +219,9 @@ private fun RavenScaffoldContent(
     onExitIncognito: (() -> Unit)?,
     bottomOverlay: (@Composable (Boolean) -> Unit)?,
     content: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
     floatingBottomBarVisible: Boolean = false,
     sharedBackdrop: RavenGlassBackdropState? = null,
-    backdropModifier: Modifier = Modifier,
 ) {
     Column(Modifier.fillMaxSize()) {
         RavenIncognitoStrip(isIncognito, motionReduced, onExitIncognito)
@@ -235,7 +235,7 @@ private fun RavenScaffoldContent(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .then(backdropModifier)
+                    .then(modifier)
                     .ravenSilkAmbientCanvas(forceForBackdropLayer = true, skipWhenDelegatedTo = sharedBackdrop),
             ) {
                 CompositionLocalProvider(

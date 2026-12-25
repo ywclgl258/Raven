@@ -66,7 +66,7 @@ private val selectionSaver = listSaver<LoadedSelection, String>(
 )
 
 @Composable
-internal fun LoadedMediaFilter(
+internal fun loadedMediaFilter(
     state: SiteFeedUiState,
     open: Boolean = false,
     onDismiss: () -> Unit = {},

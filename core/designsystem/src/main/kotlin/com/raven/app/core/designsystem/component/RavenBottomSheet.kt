@@ -212,7 +212,7 @@ private fun RavenAnchoredSheetBody(
         resolvedSheetState.targetValue == SheetValue.PartiallyExpanded
     val expanded = !isPartiallyExpanded
     val sheetTier = resolveSheetSurfaceTier(tier, expanded)
-    val backdropModifier = sheetBackdropModifier(frosted, isPartiallyExpanded && !customWidth, windowBlurActive, sheetTier)
+    val backdropModifier = Modifier.sheetBackdropModifier(frosted, isPartiallyExpanded && !customWidth, windowBlurActive, sheetTier)
     val heightCapModifier = if (shortMaxHeight != null) Modifier.heightIn(max = shortMaxHeight) else Modifier
     val toggleDetent: (() -> Unit)? = if (supportsPartialExpand && resolvedSheetState.hasPartiallyExpandedState) {
         { scope.launch { if (resolvedSheetState.currentValue == SheetValue.Expanded) resolvedSheetState.partialExpand() else resolvedSheetState.expand() } }
@@ -269,7 +269,7 @@ internal fun resolveSheetSurfaceTier(base: RavenMaterialTier, expanded: Boolean)
     if (expanded) RavenMaterialTier.ULTRA_THICK else base
 
 @Composable
-private fun sheetBackdropModifier(
+private fun Modifier.sheetBackdropModifier(
     frosted: Boolean,
     partiallyExpanded: Boolean,
     windowBlurActive: Boolean,
@@ -278,7 +278,7 @@ private fun sheetBackdropModifier(
     val colors = LocalRavenColors.current
     val darkTheme = LocalRavenDarkTheme.current
     val inset = if (partiallyExpanded && frosted) 8.dp else 0.dp
-    val base = if (inset > 0.dp) Modifier.padding(horizontal = inset) else Modifier
+    val base = if (inset > 0.dp) padding(horizontal = inset) else this
     if (!frosted) return base
     val surfaceBackdrop = if (darkTheme) {
         val topAlpha = if (windowBlurActive) 0.91f else 0.97f

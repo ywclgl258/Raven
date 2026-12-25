@@ -1,5 +1,6 @@
 package com.raven.app.core.media.storage
 
+import android.annotation.SuppressLint
 import android.os.StatFs
 import com.raven.app.core.common.log.RavenLog
 import java.io.File
@@ -17,5 +18,6 @@ fun availableStorageBytes(path: File): Long = try {
  * Free bytes for download preflight. `StatFs` needs a real Android filesystem; JVM unit tests
  * (and some odd volumes) report 0, so fall back to [File.getUsableSpace] before assuming full.
  */
+@SuppressLint("UsableSpace") // Intentional fallback when StatFs reports 0 without a Context.
 fun downloadAvailableBytes(path: File): Long =
     availableStorageBytes(path).takeIf { it > 0L } ?: path.usableSpace.coerceAtLeast(0L)

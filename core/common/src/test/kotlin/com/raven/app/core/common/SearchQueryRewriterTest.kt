@@ -123,4 +123,20 @@ class SearchQueryRewriterTest {
         assertFalse(out.any { it.label == "核心词" && (it.request.query ?: "").contains("\"") })
     }
 
+    @Test
+    fun `multi token dictionary translation and synonym expansion produce candidates`() {
+        val profile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ENGLISH_DOMINANT)
+        val multi = SearchQueryRewriter.candidates(request("触手 丝袜"), profile, dict)
+        assertTrue(multi.any { it.request.query == "tentacles stockings" && it.label == "英文标签" })
+
+        val mixed = SearchQueryRewriter.candidates(request("触手 unknownword"), profile, dict)
+        assertTrue(mixed.any { it.request.query == "tentacles unknownword" && it.label == "英文标签" })
+
+        val withSynonyms = TagDictionary(
+            mapOf("tentacles" to "触手"),
+        )
+        val syn = SearchQueryRewriter.candidates(request("tentacle"), profile, withSynonyms)
+        assertTrue(syn.any { it.request.query == "tentacles" && it.label == "标签规范词" })
+    }
+
 }

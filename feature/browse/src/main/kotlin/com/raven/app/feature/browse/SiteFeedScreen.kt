@@ -148,7 +148,7 @@ private fun ColumnScope.SiteFeedSection(
         val sectionKey = if (uiState.tabs) uiState.selectedSection.orEmpty() else "current"
         sections.SaveableStateProvider(sectionKey) {
             key(uiState.selectedSection, uiState.selectedSort, uiState.comicLanguage) {
-                val visible = LoadedMediaFilter(uiState, showFilter.value, { showFilter.value = false }, actions.onLoadNextPage)
+                val visible = loadedMediaFilter(uiState, showFilter.value, { showFilter.value = false }, actions.onLoadNextPage)
                 SiteFeedResults(visible, visible.items !== uiState.items, plugin, navigator, actions, actionTargetItem)
             }
         }

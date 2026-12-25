@@ -1,5 +1,7 @@
 package com.raven.app.feature.reader
 
+import android.annotation.SuppressLint
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -25,6 +27,7 @@ import com.raven.app.core.media.reader.toSourceBounds
  * so scrolling across already-measured pages never causes placeholder height jumping, with inline
  * per-page retry button on decode/network error.
  */
+@SuppressLint("ModifierParameter") // Secondary slot for the loading/error overlay; root already uses modifier.
 @Composable
 internal fun StripReaderPageItem(
     pageNumber: Int,

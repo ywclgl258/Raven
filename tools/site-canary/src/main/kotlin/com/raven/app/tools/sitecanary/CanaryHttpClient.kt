@@ -156,7 +156,7 @@ internal fun canaryClient(localProxyPort: Int? = null): CanaryTransport {
     }
 }
 
-private fun decodeHeadV2(event: ByteArray): Pair<Int, Map<String, List<String>>> {
+internal fun decodeHeadV2(event: ByteArray): Pair<Int, Map<String, List<String>>> {
     if (event.size < 10) throw IOException("Truncated response head")
     val buffer = ByteBuffer.wrap(event, 1, event.size - 1)
     val code = buffer.int
@@ -181,7 +181,7 @@ private fun decodeHeadV2(event: ByteArray): Pair<Int, Map<String, List<String>>>
     return code to headers
 }
 
-private fun mapNativeFailure(code: Int): IOException = when (code) {
+internal fun mapNativeFailure(code: Int): IOException = when (code) {
     NativeHttpBridge.FAILURE_TIMEOUT -> java.net.SocketTimeoutException("HTTPS read timeout")
     NativeHttpBridge.FAILURE_CANCELLED -> InterruptedIOException("HTTPS request cancelled")
     NativeHttpBridge.FAILURE_LIMIT -> IOException("Response exceeds the canary byte limit")
@@ -327,7 +327,7 @@ internal class CanaryHttpClient(
     }
 }
 
-private fun isPublicAddress(address: InetAddress): Boolean {
+internal fun isPublicAddress(address: InetAddress): Boolean {
     if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
         address.isSiteLocalAddress || address.isMulticastAddress
     ) return false

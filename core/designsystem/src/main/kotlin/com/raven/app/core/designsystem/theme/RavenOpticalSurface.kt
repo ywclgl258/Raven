@@ -265,7 +265,7 @@ fun RavenGlassSurface(
         contentAlignment = contentAlignment,
     ) {
         if (activeLiveGlass) {
-            val sampledBackdrop = rememberSampledBackdropModifier(useLiveRefraction, backdrop, surfaceOriginHolder)
+            val sampledBackdrop = Modifier.rememberSampledBackdropModifier(useLiveRefraction, backdrop, surfaceOriginHolder)
             val lensBlur = if (hasBackdrop) resolveLiveLensBlurRadius(variant, tier) else 0.dp
             Box(
                 modifier = Modifier
@@ -283,13 +283,13 @@ fun RavenGlassSurface(
     }
 }
 
-private fun rememberSampledBackdropModifier(
+private fun Modifier.rememberSampledBackdropModifier(
     frosted: Boolean,
     backdrop: RavenGlassBackdropState?,
     originHolder: OffsetHolder,
 ): Modifier {
-    if (!frosted || backdrop == null) return Modifier
-    return Modifier.drawBehind {
+    if (!frosted || backdrop == null) return this
+    return drawBehind {
         if (!backdrop.hasRecordedContent) return@drawBehind
         val origin = originHolder.value
         val dx = backdrop.originInRoot.x - origin.x

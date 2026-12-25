@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="reader_comments">Comments</string>
     <string name="reader_more_comments">View more comments</string>
     <string name="reader_show_comments">Show</string>
@@ -33,7 +33,7 @@
     <string name="novel_more_actions">More actions</string>
     <string name="novel_open_web">Open in browser</string>
     <string name="novel_no_browser">No browser available</string>
-    <string name="novel_volume_count">%1$d vol.</string>
+    <string name="novel_volume_count" tools:ignore="PluralsCandidate">%1$d vol.</string>
     <string name="novel_chapter_count">%1$d ch.</string>
     <string name="novel_dismiss_notice">Dismiss</string>
     <string name="novel_refresh_failed">Couldn’t refresh the contents. You can still browse the saved list.</string>

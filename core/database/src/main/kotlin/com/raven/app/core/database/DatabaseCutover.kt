@@ -1,6 +1,8 @@
 package com.raven.app.core.database
 
+import android.os.Build
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -76,12 +78,7 @@ class DatabaseCutover(
     }
 
     private fun switchToSnapshot() {
-        Files.move(
-            snapshotFile.toPath(),
-            databaseFile.toPath(),
-            StandardCopyOption.ATOMIC_MOVE,
-            StandardCopyOption.REPLACE_EXISTING,
-        )
+        atomicReplace(snapshotFile, databaseFile)
         // The TRUNCATE checkpoint left an empty WAL; drop stale sidecars so SQLite cannot
         // replay frames from the previous database generation.
         File("${databaseFile.absolutePath}-wal").delete()
@@ -114,11 +111,23 @@ class DatabaseCutover(
         journalFile.parentFile?.mkdirs()
         val temp = File(journalFile.parentFile, "${journalFile.name}.tmp")
         temp.writeText(phase.name, Charsets.UTF_8)
-        Files.move(
-            temp.toPath(),
-            journalFile.toPath(),
-            StandardCopyOption.ATOMIC_MOVE,
-            StandardCopyOption.REPLACE_EXISTING,
-        )
+        atomicReplace(temp, journalFile)
+    }
+
+    private fun atomicReplace(source: File, target: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Files.move(
+                source.toPath(),
+                target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+            return
+        }
+        if (source.renameTo(target)) return
+        if (target.exists()) target.delete()
+        if (!source.renameTo(target)) {
+            throw IOException("Failed to move ${source.name} to ${target.name}")
+        }
     }
 }

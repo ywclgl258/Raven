@@ -262,6 +262,10 @@ jobs:
         with:
           name: compose-screenshot-diffs
           path: |
+            app/build/reports/roborazzi/
+            app/build/outputs/roborazzi/
+            core/*/build/reports/roborazzi/
+            core/*/build/outputs/roborazzi/
             feature/*/build/reports/roborazzi/
             feature/*/build/outputs/roborazzi/
 
@@ -336,8 +340,13 @@ jobs:
       - name: Install Android SDK packages
         uses: ./.github/actions/install-android-sdk
 
+      - name: Set up Rust Android toolchain
+        uses: ./.github/actions/setup-rust-android
+        with:
+          targets: x86_64-linux-android
+
       - name: Build migration test APK
-        run: ./gradlew :core:database:assembleDebugAndroidTest --no-daemon --max-workers=2
+        run: ./gradlew :core:database:assembleDebugAndroidTest -Praven.rustAbis=x86_64 --no-daemon --max-workers=2
 
       - name: Enable KVM access for the emulator
         run: |

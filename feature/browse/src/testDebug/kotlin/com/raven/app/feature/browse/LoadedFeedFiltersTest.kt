@@ -65,7 +65,7 @@ class LoadedFeedFiltersTest {
         var requests = 0
         compose.setContent {
             RavenTheme(uiSoundEffectsEnabled = false) {
-                visible = LoadedMediaFilter(initial, open.value, { open.value = false }) { requests++ }
+                visible = loadedMediaFilter(initial, open.value, { open.value = false }) { requests++ }
             }
         }
         compose.onNodeWithText("标题、作者、标签或编号").performTextInput("Rain")

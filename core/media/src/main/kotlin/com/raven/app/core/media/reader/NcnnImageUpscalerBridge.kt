@@ -1,5 +1,6 @@
 package com.raven.app.core.media.reader
 
+import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Process
@@ -129,6 +130,7 @@ class NcnnImageUpscalerBridge(
     }
 
     /** Prefers the downloaded engine; falls back to a bundled copy on development builds. */
+    @SuppressLint("UnsafeDynamicallyLoadedCode") // verifiedPathForLoad() validates digest inside app-private storage.
     private fun loadNcnnEngine() {
         if (engineInstaller == null) {
             System.loadLibrary("ncnn")
