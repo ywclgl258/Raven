@@ -65,6 +65,8 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_parseV1(
                 | 395
                 | 396
                 | 512
+                | 620
+                | 621
                 | 701
         ) {
             MAX_BYTES

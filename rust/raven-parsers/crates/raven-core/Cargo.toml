@@ -20,6 +20,7 @@ hyper = { version = "=1.13.1", features = ["http1", "client"] }
 hyper-util = { version = "=0.1.22", features = ["tokio"] }
 regex = "=1.13.2"
 reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls-manual-roots", "gzip", "http2"] }
+ring = "=0.17.14"
 rusqlite = { version = "=0.44.0", features = ["bundled"], optional = true }
 rustls = { version = "=0.23.49", default-features = false, features = ["ring", "tls12", "std"] }
 rustls-pki-types = "=1.16.0"

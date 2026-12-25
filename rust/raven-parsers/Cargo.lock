@@ -1053,6 +1053,7 @@ dependencies = [
  "hyper-util",
  "regex",
  "reqwest",
+ "ring",
  "rusqlite",
  "rustls",
  "rustls-pki-types",

@@ -1,5 +1,6 @@
 package com.raven.app.core.network
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.RequestSessionScope
 import okhttp3.HttpUrl
@@ -49,25 +50,27 @@ class MediaRedirectCache(
         val dispatchEpoch: Long? = null,
     )
 
+    private data class LookupHit(val entry: ResolvedEntry?)
+
+    private data class CacheStats(val size: Int, val hits: Long, val misses: Long)
+
+    private val cacheId: Long
+
     init {
         require(ttlMs > 0L) { "ttlMs must be positive" }
         require(maxEntries > 0) { "maxEntries must be positive" }
+        cacheId = checkNotNull(RustParsers.request(624, {
+            long(ttlMs)
+            int(maxEntries)
+        }) { long() })
     }
-
-    private val lock = Any()
-    private val cache = object : LinkedHashMap<String, ResolvedEntry>(32, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ResolvedEntry>?): Boolean =
-            size > maxEntries
-    }
-    private var hits = 0L
-    private var misses = 0L
 
     data class LookupStats(val hits: Long, val misses: Long) {
         val hitRate: Double? get() = (hits + misses).takeIf { it > 0L }?.let { hits.toDouble() / it }
     }
 
     /** Counts eligible request lookups. A cached redirect can later be rejected by the CDN. */
-    fun lookupStats(): LookupStats = synchronized(lock) { LookupStats(hits, misses) }
+    fun lookupStats(): LookupStats = stats().let { LookupStats(it.hits, it.misses) }
 
     val interceptor: Interceptor = Interceptor { chain -> interceptApplication(chain) }
     val networkInterceptor: Interceptor = Interceptor { chain -> interceptNetwork(chain) }
@@ -80,9 +83,11 @@ class MediaRedirectCache(
     }
 
     fun invalidate(originUrl: String) {
-        synchronized(lock) {
-            cache.remove(originUrl)
-        }
+        checkNotNull(RustParsers.request(627, {
+            long(cacheId)
+            int(0)
+            text(originUrl)
+        }) { int() })
     }
 
     /**
@@ -91,26 +96,28 @@ class MediaRedirectCache(
      */
     fun invalidateForSite(siteId: SiteId) {
         val accountId = siteId.accountId
-        synchronized(lock) {
-            val iterator = cache.entries.iterator()
-            while (iterator.hasNext()) {
-                if (iterator.next().value.accountId == accountId) {
-                    iterator.remove()
-                }
-            }
-        }
+        checkNotNull(RustParsers.request(627, {
+            long(cacheId)
+            int(2)
+            text(accountId.value)
+        }) { int() })
     }
 
     fun clear() {
-        synchronized(lock) {
-            cache.clear()
-        }
+        checkNotNull(RustParsers.request(627, {
+            long(cacheId)
+            int(3)
+        }) { int() })
     }
 
-    fun size(): Int = synchronized(lock) {
-        evictExpiredLocked(clockMs())
-        cache.size
-    }
+    fun size(): Int = stats().size
+
+    private fun stats(): CacheStats = checkNotNull(RustParsers.request(628, {
+        long(cacheId)
+        long(clockMs())
+    }) {
+        CacheStats(int(), long(), long())
+    })
 
     internal fun interceptApplication(chain: Interceptor.Chain): Response {
         val original = chain.request()
@@ -207,61 +214,52 @@ class MediaRedirectCache(
 
     private fun getActive(key: String, accountId: SiteId?, epoch: Long?, countLookup: Boolean = false): ResolvedEntry? {
         val now = clockMs()
-        return synchronized(lock) {
-            val entry = cache[key]
-            if (entry != null && entry.expiresAtMs <= now) cache.remove(key)
-            val active = entry?.takeIf {
-                it.expiresAtMs > now && it.accountId == accountId &&
-                    (it.accountId == null || it.credentialEpoch == epoch)
+        val hit = checkNotNull(RustParsers.request(625, {
+            long(cacheId)
+            text(key)
+            flag(accountId != null)
+            text(accountId?.value.orEmpty())
+            flag(epoch != null)
+            long(epoch ?: 0L)
+            long(now)
+            flag(countLookup)
+        }) {
+            if (int() == 0) {
+                LookupHit(null)
+            } else {
+                val target = text().toHttpUrlOrNull()
+                val expiresAtMs = long()
+                LookupHit(target?.let { ResolvedEntry(it, expiresAtMs, accountId, epoch) })
             }
-            if (countLookup) {
-                if (active == null) misses++ else hits++
-            }
-            active
-        }
+        })
+        return hit.entry
     }
 
     private fun putIfAbsentOrExpired(key: String, targetUrl: HttpUrl, accountId: SiteId?, epoch: Long?) {
         val now = clockMs()
-        val fresh = ResolvedEntry(
-            targetUrl = targetUrl,
-            expiresAtMs = now + ttlMs,
-            accountId = accountId,
-            credentialEpoch = epoch,
-        )
-        synchronized(lock) {
-            if (cache.size >= maxEntries) {
-                evictExpiredLocked(now)
-            }
-            val existing = cache[key]
-            // Replace when absent, expired, or the entry belongs to a different account/epoch —
-            // an entry resolved under an old epoch is already unreachable, so it must not block the
-            // freshly re-resolved URL from being stored.
-            if (existing == null ||
-                existing.expiresAtMs <= now ||
-                existing.accountId != accountId ||
-                existing.credentialEpoch != epoch
-            ) {
-                cache[key] = fresh
-            }
-        }
+        checkNotNull(RustParsers.request(626, {
+            long(cacheId)
+            text(key)
+            text(targetUrl.toString())
+            flag(accountId != null)
+            text(accountId?.value.orEmpty())
+            flag(epoch != null)
+            long(epoch ?: 0L)
+            long(now)
+        }) { int() })
     }
 
     private fun removeIfMatching(key: String, expected: ResolvedEntry) {
-        synchronized(lock) {
-            if (cache[key] === expected) {
-                cache.remove(key)
-            }
-        }
-    }
-
-    private fun evictExpiredLocked(now: Long) {
-        val iterator = cache.entries.iterator()
-        while (iterator.hasNext()) {
-            if (iterator.next().value.expiresAtMs <= now) {
-                iterator.remove()
-            }
-        }
+        checkNotNull(RustParsers.request(627, {
+            long(cacheId)
+            int(1)
+            text(key)
+            text(expected.targetUrl.toString())
+            flag(expected.accountId != null)
+            text(expected.accountId?.value.orEmpty())
+            flag(expected.credentialEpoch != null)
+            long(expected.credentialEpoch ?: 0L)
+        }) { int() })
     }
 
     companion object {

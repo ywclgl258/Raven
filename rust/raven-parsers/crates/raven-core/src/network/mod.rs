@@ -6,8 +6,10 @@ mod dns;
 pub mod exchange;
 mod failure;
 mod headers;
+mod http_cache;
 pub mod https;
 mod recovery;
+mod redirect_cache;
 mod response;
 pub mod transport_v2;
 
@@ -202,6 +204,8 @@ pub fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
         609 => dns::evict(Reader(data)),
         610..=611 => headers::run(kind, data),
         612 => response::should_read(Reader(data)),
+        620..=623 => http_cache::run(kind, data),
+        624..=628 => redirect_cache::run(kind, data),
         _ => None,
     }
 }
