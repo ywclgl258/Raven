@@ -1,11 +1,13 @@
 //! Testable decisions for playback, download scheduling and HLS manifests.
 //! No opaque playback token, network callback or active player is retained.
 mod audio_playback;
+mod cbz;
 mod dlsite;
 mod download_batch;
 mod download_failure;
 mod download_filter;
 mod download_sort;
+mod duplicate_scanner;
 mod file_download;
 mod gallery_download;
 pub mod image_structure;
@@ -60,6 +62,8 @@ pub fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
         725 => lifecycle::notification(&mut r)?,
         726 => dlsite::detail(&mut r)?,
         727 => service::schedule(&mut r)?,
+        740 => return duplicate_scanner::run(Reader(data)),
+        741 => return cbz::run(Reader(data)),
         _ => return None,
     };
     r.finish()?;

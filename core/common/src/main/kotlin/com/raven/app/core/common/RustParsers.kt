@@ -221,7 +221,7 @@ object RustParsers {
             operation == 110 || operation == 127 || operation == 342 || operation == 343 ||
             operation == 366 || operation == 367 || operation == 372 || operation == 395 ||
             operation == 396 || operation == 512 || operation == 620 || operation == 621 ||
-            operation == 701
+            operation == 701 || operation == 740 || operation == 741
 
     fun <T> binary(operation: Int, data: ByteArray, argument: Long = 0L, read: Frame.() -> T): T? {
         if (!ready || data.size !in 1..MAX_INDEX) return null

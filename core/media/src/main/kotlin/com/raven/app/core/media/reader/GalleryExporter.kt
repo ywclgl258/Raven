@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.sitespi.suspendRunCatching
@@ -136,6 +137,102 @@ class GalleryExporter(
     }
 
     /**
+     * Packs existing image files straight into a Store-mode CBZ inside the native core (op 741)
+     * without staging whole-page byte arrays in the JVM heap.
+     */
+    suspend fun prepareCbzFromFiles(
+        title: String,
+        entries: List<Pair<Int, File>>,
+        validateImages: Boolean = true,
+        onProgress: (String) -> Unit = {},
+    ): PreparedExport = withContext(dispatchers.io) {
+        val ordered = entries.sortedBy { it.first }
+        val pageNumbers = ordered.map { it.first }
+        require(pageNumbers.isNotEmpty() && pageNumbers.size <= MAX_EXPORT_PAGES && pageNumbers.all { it > 0 }) {
+            "单次导出页数应在 1..$MAX_EXPORT_PAGES 之间"
+        }
+        require(pageNumbers.distinct().size == pageNumbers.size) { "导出页号不能重复" }
+
+        stagingRoot.mkdirs()
+        pruneStaleStagingFolders()
+
+        val folder = File(stagingRoot, UUID.randomUUID().toString()).apply {
+            check(mkdirs()) { "无法创建导出临时目录" }
+        }
+
+        try {
+            val safeTitle = safeFileBaseName(title)
+            val cbzFile = File(folder, "$safeTitle.cbz")
+            val namedEntries = ordered.mapIndexed { index, (pageNumber, source) ->
+                currentCoroutineContext().ensureActive()
+                onProgress("正在准备 ${index + 1} / ${ordered.size} · 第 $pageNumber 页")
+                val extension = if (validateImages) {
+                    imageExtension(source, pageNumber)
+                } else {
+                    source.extension.lowercase(Locale.ROOT).ifBlank { "bin" }
+                }
+                String.format(Locale.ROOT, "%06d.%s", pageNumber, extension) to source
+            }
+            currentCoroutineContext().ensureActive()
+            checkNotNull(RustParsers.largeRequest(741, {
+                text(cbzFile.absolutePath)
+                long(MAX_SINGLE_IMAGE_BYTES)
+                long(MAX_EXPORT_TOTAL_BYTES)
+                flag(validateImages)
+                int(namedEntries.size)
+                namedEntries.forEach { (entryName, source) ->
+                    text(entryName)
+                    text(source.absolutePath)
+                }
+            }) {
+                val ok = int()
+                if (ok == 0) error(text())
+                check(ok == 1) { "Rust op 741 returned an invalid status" }
+                val packedCount = int()
+                val totalBytes = long()
+                check(packedCount == namedEntries.size) { "Rust op 741 packed an unexpected entry count" }
+                totalBytes
+            }) { "Rust op 741 unavailable" }
+            currentCoroutineContext().ensureActive()
+            PreparedExport(
+                folder = folder,
+                files = listOf(ExportFile(cbzFile, CBZ_MIME_TYPE)),
+                mode = ExportMode.CBZ,
+            )
+        } catch (error: Throwable) {
+            discardStagingFolder(folder)
+            throw error
+        }
+    }
+
+    private fun imageExtension(file: File, pageNumber: Int): String {
+        val header = readHeaderBytes(file)
+        val mime = ImageStructureValidator.detectContainerMime(header)
+            ?: error("第 $pageNumber 页无法识别图片格式")
+        if (mime == "image/heic") {
+            check(ImageStructureValidator.detectHeifContainerMime(header) != null) {
+                "HEIF / AVIF 图页不是有效的 ISO 容器"
+            }
+        }
+        return ImageStructureValidator.extensionForMime(mime, header)
+    }
+
+    private fun readHeaderBytes(file: File): ByteArray {
+        val limit = minOf(file.length(), IMAGE_HEADER_BYTES.toLong()).toInt()
+        if (limit <= 0) return ByteArray(0)
+        val buffer = ByteArray(limit)
+        file.inputStream().use { input ->
+            var offset = 0
+            while (offset < limit) {
+                val read = input.read(buffer, offset, limit - offset)
+                if (read < 0) break
+                offset += read
+            }
+            return if (offset == limit) buffer else buffer.copyOf(offset)
+        }
+    }
+
+    /**
      * Generates `FileProvider` content URIs for system sharing (`<= 100` files).
      */
     fun prepareShareUris(
@@ -196,6 +293,7 @@ class GalleryExporter(
         const val MAX_EXPORT_TOTAL_BYTES: Long = LocalLibraryImporter.MAX_BOOK_BYTES
         const val CBZ_MIME_TYPE: String = "application/vnd.comicbook+zip"
         private const val STALE_EXPORT_RETENTION_MS: Long = 2L * 86_400_000L
+        private const val IMAGE_HEADER_BYTES: Int = 4096
 
         fun safeFileBaseName(title: String): String =
             title.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
