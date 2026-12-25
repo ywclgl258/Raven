@@ -137,9 +137,11 @@ internal val databaseRepositoriesModule: Module = module {
     }
     single {
         val settingsStore = get<SettingsDataStore>()
+        val dispatchers = getOrNull<AppDispatchers>() ?: DefaultAppDispatchers()
         MediaTagCacheRepository(
             transactionRunner = get(),
             isIncognito = { siteId: SiteId? -> settingsStore.privacy.isIncognitoForSiteAsync(siteId?.value) },
+            sharedScope = CoroutineScope(SupervisorJob() + dispatchers.default),
         )
     }
     single {

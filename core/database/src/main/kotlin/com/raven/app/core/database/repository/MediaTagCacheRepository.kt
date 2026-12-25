@@ -12,8 +12,11 @@ import com.raven.app.core.database.write
 import com.raven.app.core.database.writeBatch
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 
 /**
  * Caches detail-page tags seen for `(siteId, mediaId)` (bounded to the 5,000 most recent items)
@@ -26,7 +29,14 @@ class MediaTagCacheRepository(
     private val clock: () -> Long = System::currentTimeMillis,
     private val isIncognito: suspend (SiteId?) -> Boolean = { false },
     private val libraryQueryDao: LibraryQueryDao? = null,
+    private val sharedScope: CoroutineScope? = null,
 ) {
+    private val sharedAllRows: Flow<Pair<Map<String, List<TagRef>>, Map<String, List<TagRef>>>>? =
+        sharedScope?.let { scope ->
+            observeRows()
+                .map(::toSnapshot)
+                .shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+        }
     /**
      * Observes cached tags for [siteId], keyed by `MediaItem.compositeKey` (`"${siteId.value}:$mediaId"`).
      */
@@ -39,11 +49,11 @@ class MediaTagCacheRepository(
      * Observes all cached tags across all sites, keyed by `MediaItem.compositeKey` (`"${siteId.value}:$mediaId"`).
      */
     fun observeAllTags(): Flow<Map<String, List<TagRef>>> =
-        observeRows().map(::toCompositeKeyMap)
+        allRows().map { it.first }
 
     /** Observes site-provided author tags, keyed by `MediaItem.compositeKey`. */
     fun observeAllAuthors(): Flow<Map<String, List<TagRef>>> =
-        observeRows().map { rows -> toCompositeKeyMap(rows, MediaTagCacheEntity::authorsJson) }
+        allRows().map { it.second }
 
     suspend fun getTags(siteId: SiteId, mediaId: String): List<TagRef> {
         if (mediaId.isBlank()) return emptyList()
@@ -151,6 +161,26 @@ class MediaTagCacheRepository(
 
     private fun observeRows() = transactionRunner.read(Select.TagRows, native = { observeTags(it) }) {
         checkNotNull(mediaTagCacheDao).observeAll()
+    }
+
+    private fun allRows(): Flow<Pair<Map<String, List<TagRef>>, Map<String, List<TagRef>>>> =
+        sharedAllRows ?: observeRows().map(::toSnapshot)
+
+    private fun toSnapshot(
+        rows: List<MediaTagCacheEntity>,
+    ): Pair<Map<String, List<TagRef>>, Map<String, List<TagRef>>> {
+        val tags = HashMap<String, List<TagRef>>(rows.size)
+        val authors = HashMap<String, List<TagRef>>(rows.size)
+        rows.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
+            val decodedTags = chunk.map(MediaTagCacheEntity::tagsJson).decodedTagRows()
+            val decodedAuthors = chunk.map(MediaTagCacheEntity::authorsJson).decodedTagRows()
+            chunk.forEachIndexed { index, row ->
+                val key = "${row.siteId}:${row.mediaId}"
+                if (decodedTags[index].isNotEmpty()) tags[key] = decodedTags[index]
+                if (decodedAuthors[index].isNotEmpty()) authors[key] = decodedAuthors[index]
+            }
+        }
+        return tags to authors
     }
 
     private suspend fun getRow(siteId: String, mediaId: String) =

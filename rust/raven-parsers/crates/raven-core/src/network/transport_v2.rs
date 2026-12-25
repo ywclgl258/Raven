@@ -18,10 +18,10 @@ use reqwest::{
     Certificate, Client, Method, Url, Version,
 };
 use std::{
-    collections::{hash_map::DefaultHasher, VecDeque},
+    collections::{hash_map::DefaultHasher, HashMap, VecDeque},
     hash::{Hash, Hasher},
     net::{IpAddr, SocketAddr},
-    sync::{atomic::Ordering, Arc, Mutex},
+    sync::{atomic::Ordering, Arc, LazyLock, Mutex},
     time::Duration,
 };
 use tokio::sync::mpsc;
@@ -828,18 +828,136 @@ pub fn open_transport(packet: &[u8], roots: &[u8], body: Vec<u8>) -> Result<u64,
     spawn_v2(read)
 }
 
+#[derive(Default)]
+struct ReadState {
+    chunk: Vec<u8>,
+    offset: usize,
+    stashed: Option<Event>,
+}
+
+static READ_STATES: LazyLock<Mutex<HashMap<u64, Arc<Mutex<ReadState>>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn read_states() -> &'static Mutex<HashMap<u64, Arc<Mutex<ReadState>>>> {
+    &READ_STATES
+}
+
+fn read_state(handle: u64) -> Arc<Mutex<ReadState>> {
+    read_states()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .entry(handle)
+        .or_insert_with(|| Arc::new(Mutex::new(ReadState::default())))
+        .clone()
+}
+
+fn remove_read_state(handle: u64) {
+    read_states()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .remove(&handle);
+}
+
+fn take_stashed(handle: u64) -> Option<Event> {
+    let state = read_states()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&handle)
+        .cloned()?;
+    let mut guard = state
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.stashed.take()
+}
+
+/// Copy the next body bytes of one V2 stream into `dst` without allocating per read.
+///
+/// Returns the number of bytes written (`> 0`), `0` at end of stream, `-1` when no data
+/// arrived within `wait_ms`, `-2` for an invalid, closed or non-chunk stream state (an
+/// unconsumed HEAD, for example), and `-(10 + code)` when the producer failed with `Failure`.
+pub fn read_into_slice(handle: u64, dst: &mut [u8], wait_ms: i32) -> i32 {
+    if handle == 0 {
+        return -2;
+    }
+    if dst.is_empty() {
+        return 0;
+    }
+    let state = read_state(handle);
+    let mut guard = state
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if guard.stashed.is_some() {
+        return -2;
+    }
+    let remaining = guard.chunk.len() - guard.offset;
+    if remaining > 0 {
+        let take = remaining.min(dst.len());
+        dst[..take].copy_from_slice(&guard.chunk[guard.offset..guard.offset + take]);
+        guard.offset += take;
+        if guard.offset == guard.chunk.len() {
+            guard.chunk.clear();
+            guard.offset = 0;
+        }
+        return take as i32;
+    }
+    let wait = u64::try_from(wait_ms)
+        .unwrap_or(0)
+        .min(STREAM_WAIT_LIMIT_MS);
+    loop {
+        let Some(event) = next_event(handle, wait) else {
+            drop(guard);
+            remove_read_state(handle);
+            return -2;
+        };
+        match event {
+            Event::Pending => return -1,
+            Event::Chunk(bytes) if bytes.is_empty() => continue,
+            Event::Chunk(bytes) => {
+                let take = bytes.len().min(dst.len());
+                dst[..take].copy_from_slice(&bytes[..take]);
+                if take < bytes.len() {
+                    guard.chunk = bytes;
+                    guard.offset = take;
+                }
+                return take as i32;
+            }
+            Event::Done => {
+                drop(guard);
+                remove_read_state(handle);
+                return 0;
+            }
+            Event::Failed(failure) => {
+                drop(guard);
+                remove_read_state(handle);
+                return -(10 + i32::from(failure.code()));
+            }
+            Event::Head { .. } | Event::HeadV2 { .. } => {
+                guard.stashed = Some(event);
+                return -2;
+            }
+        }
+    }
+}
+
 /// Pull the next encoded event from one V2 stream.
 pub fn next_frame(handle: u64, wait_ms: i32) -> Option<Vec<u8>> {
+    if let Some(event) = take_stashed(handle) {
+        return Some(encode_event(&event));
+    }
     let wait = u64::try_from(wait_ms)
         .unwrap_or(0)
         .min(STREAM_WAIT_LIMIT_MS);
     let event = next_event(handle, wait)?;
+    if event.terminal() {
+        remove_read_state(handle);
+    }
     Some(encode_event(&event))
 }
 
 /// Release one V2 stream handle and abort its background read.
 pub fn close_transport(handle: u64) {
     close_stream(handle);
+    remove_read_state(handle);
 }
 
 /// Advance both transport generations and evict clients from older generations.
@@ -1011,5 +1129,98 @@ mod tests {
             i32::from_be_bytes([encoded[6], encoded[7], encoded[8], encoded[9]]) as usize;
         assert_eq!(&encoded[10..10 + peer_len], b"127.0.0.1:443");
         assert_eq!(&encoded[10 + peer_len..], &hdrs[..]);
+    }
+
+    fn test_stream() -> (u64, mpsc::Sender<Event>) {
+        let (tx, rx) = mpsc::channel::<Event>(16);
+        let task = runtime().unwrap().spawn(async {});
+        let id = NEXT_STREAM_ID.fetch_add(1, Ordering::SeqCst);
+        streams()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(
+                id,
+                Arc::new(Stream {
+                    events: Mutex::new(Some(rx)),
+                    terminal: Arc::new(Mutex::new(None)),
+                    task,
+                }),
+            );
+        (id, tx)
+    }
+
+    #[test]
+    fn read_into_slice_preserves_chunk_remainder_and_reports_eof() {
+        let (id, tx) = test_stream();
+        tx.try_send(Event::Chunk(b"hello world".to_vec())).unwrap();
+        tx.try_send(Event::Chunk(b"!".to_vec())).unwrap();
+        tx.try_send(Event::Done).unwrap();
+        let mut first = [0u8; 5];
+        assert_eq!(read_into_slice(id, &mut first, 0), 5);
+        assert_eq!(&first, b"hello");
+        let mut second = [0u8; 3];
+        assert_eq!(read_into_slice(id, &mut second, 50), 3);
+        assert_eq!(&second, b" wo");
+        let mut rest = [0u8; 16];
+        assert_eq!(read_into_slice(id, &mut rest, 50), 3);
+        assert_eq!(&rest[..3], b"rld");
+        assert_eq!(read_into_slice(id, &mut rest, 50), 1);
+        assert_eq!(&rest[..1], b"!");
+        assert_eq!(read_into_slice(id, &mut rest, 50), 0);
+        assert_eq!(read_into_slice(id, &mut rest, 50), -2);
+    }
+
+    #[test]
+    fn read_into_slice_reports_pending_until_data_arrives() {
+        let (id, tx) = test_stream();
+        let mut dst = [0u8; 8];
+        assert_eq!(read_into_slice(id, &mut dst, 10), -1);
+        tx.try_send(Event::Chunk(vec![7, 8])).unwrap();
+        tx.try_send(Event::Done).unwrap();
+        assert_eq!(read_into_slice(id, &mut dst, 10), 2);
+        assert_eq!(&dst[..2], &[7, 8]);
+        assert_eq!(read_into_slice(id, &mut dst, 10), 0);
+    }
+
+    #[test]
+    fn read_into_slice_rejects_invalid_handle() {
+        let mut dst = [0u8; 4];
+        assert_eq!(read_into_slice(0, &mut dst, 0), -2);
+        assert_eq!(read_into_slice(u64::MAX, &mut dst, 0), -2);
+    }
+
+    #[test]
+    fn read_into_slice_maps_terminal_failures() {
+        let (id, tx) = test_stream();
+        tx.try_send(Event::Failed(Failure::Timeout)).unwrap();
+        let mut dst = [0u8; 8];
+        assert_eq!(read_into_slice(id, &mut dst, 50), -10);
+        assert_eq!(read_into_slice(id, &mut dst, 50), -2);
+
+        let (setup_id, setup_tx) = test_stream();
+        setup_tx.try_send(Event::Failed(Failure::Setup)).unwrap();
+        assert_eq!(read_into_slice(setup_id, &mut dst, 50), -15);
+    }
+
+    #[test]
+    fn read_into_slice_exposes_unconsumed_head_for_next_frame() {
+        let (id, tx) = test_stream();
+        tx.try_send(Event::HeadV2 {
+            code: 200,
+            h2: false,
+            peer: "127.0.0.1:443".into(),
+            headers: Vec::new(),
+        })
+        .unwrap();
+        tx.try_send(Event::Chunk(vec![1, 2, 3])).unwrap();
+        tx.try_send(Event::Done).unwrap();
+        let mut dst = [0u8; 8];
+        assert_eq!(read_into_slice(id, &mut dst, 50), -2);
+        assert_eq!(read_into_slice(id, &mut dst, 50), -2);
+        let head = next_frame(id, 50).expect("stashed head");
+        assert_eq!(head[0], 5);
+        assert_eq!(read_into_slice(id, &mut dst, 50), 3);
+        assert_eq!(&dst[..3], &[1, 2, 3]);
+        assert_eq!(read_into_slice(id, &mut dst, 50), 0);
     }
 }
