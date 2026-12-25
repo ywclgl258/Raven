@@ -288,7 +288,7 @@
   <main id="main" class="wrap" tabindex="-1">
     <section class="hero" aria-labelledby="title">
       <div class="hero-copy">
-        <div class="version">ANDROID&nbsp; / &nbsp;v1.1.15</div>
+        <div class="version">ANDROID&nbsp; / &nbsp;v1.2.0</div>
         <h1 id="title">Raven<span>渡鸦</span></h1>
         <p class="hero-line">一个 App，浏览视频、番剧、漫画、图集、音声与轻小说</p>
         <p class="lede">跨站搜索想看的作品，接着上次的进度播放或阅读。把喜欢的内容收进鸦巢，也能下载到设备，留到离线时慢慢看。</p>
@@ -365,15 +365,15 @@
     <section id="download" class="section" aria-labelledby="download-title">
       <div class="download-panel">
         <div>
-          <div class="version">v1.1.15 · 正式版</div>
+          <div class="version">v1.2.0 · 正式版</div>
           <h2 id="download-title">下载 Raven</h2>
-          <p class="download-meta">Android 7.0+ · APK 8.51 MiB · <code>com.raven.app</code></p>
-          <p class="download-meta">首次打开需联网下载约 2.81 MiB 的站点基础包。校验通过后保存在设备上。</p>
+          <p class="download-meta">Android 7.0+ · APK 27.61 MiB · <code>com.raven.app</code></p>
+          <p class="download-meta">首次打开需联网下载约 3.25 MiB 的站点基础包。校验通过后保存在设备上。</p>
         </div>
         <div>
           <div class="actions">
-            <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.1.15/Raven-v1.1.15-release.apk">GitHub 下载</a>
-            <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v1.1.15-release.apk" download>VPS 镜像下载</a>
+            <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.2.0/Raven-v1.2.0-release.apk">GitHub 下载</a>
+            <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v1.2.0-release.apk" download>VPS 镜像下载</a>
           </div>
           <p class="download-channel-note">两个下载通道分发同一份官方签名 APK，SHA-256 摘要完全一致，可随时互相覆盖升级。</p>
         </div>
@@ -390,11 +390,11 @@
             <summary>查看 APK 文件 SHA-256</summary>
             <p>两个下载渠道的安装包摘要相同，可用下方数值核对下载文件。</p>
             <div class="hash-row">
-              <code class="hash" id="apk-sha256">2fcbf2d9d628db0eb2bf648b7aa8d432bdf3fc93a82a35e02a44df92ac8598e0</code>
+              <code class="hash" id="apk-sha256">adb189f3bee2654d5250370418a1344d40461ebeb7ebef1d64db9c6b96d14275</code>
               <button type="button" class="btn-inline" id="copy-sha256">复制 SHA-256</button>
               <span class="copy-status" id="copy-sha256-status" aria-live="polite"></span>
             </div>
-            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v1.1.15/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
+            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v1.2.0/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
           </details>
         </div>
       </div>
@@ -407,6 +407,19 @@
       </div>
       <div>
         <details class="release" open>
+          <summary><span class="version release-version">v1.2.0</span><span class="label">Rust 原生核心正式上线，HarmonyOS 视觉焕新与全链路加速</span><time datetime="2026-12-25">2026-12-25</time></summary>
+          <div class="release-content">
+            <ul>
+              <li>Rust 原生核心正式上线：统一原生 HTTPS 流式传输、连接池与重定向守卫、原生 SQLite 建库/迁移（v1–v20）与读写、独立偏好存储、全文检索，以及 39 个活跃站点的核心解析与路由迁移至 Rust，显著降低内存与解析开销。</li>
+              <li>视觉体系全面焕新：遵循 HarmonyOS 设计语言（沉浸光感、统一圆角与 8vp 间距网格），保持渡鸦暗黑曜石 #09090B × 绯红 #FF4D58 原品牌配色；统一悬浮底栏、首页轮播、瀑布流、站点切换面板及平板/折叠屏适配。</li>
+              <li>浏览与详情全链路提速：优化切站、列表与作品详情加载速度；保留作品详情失败时的上下文；统计页新增环形饼图与阅读趋势折线图。</li>
+              <li>媒体播放与下载增强：视频、封面与音频下载接入零整包流式传输，修复离线音频下载协程取消竞态，完善离线详情分卷清单合并与本地元数据展示。</li>
+              <li>标签与站点细节修复：统一标签繁简与井号规范化、修复自定义译名词典与多站（nhentai、ExHentai、Hanime1、Cospie、包子漫画等）解析细节；CosersLove 转为冻结插件（保留已有收藏与下载记录）。</li>
+            </ul>
+            <a href="https://github.com/ywclgl258/Raven/releases/tag/v1.2.0">查看 v1.2.0 发布详情</a>
+          </div>
+        </details>
+        <details class="release">
           <summary><span class="version release-version">v1.1.15</span><span class="label">跨站统一搜索：优先 TAG、模糊改写与关键词回退</span><time datetime="2026-12-17">2026-12-17</time></summary>
           <div class="release-content">
             <ul>
