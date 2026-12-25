@@ -376,6 +376,9 @@ jobs:
           emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 4096
           script: |
             set -euo pipefail
+            # 模拟器在启动检测通过后仍会短暂掉线（adb: device offline），首条 adb 命令即以
+            # exit code 1 中止作业。先等设备真正上线，再执行后续命令。
+            timeout 300 adb wait-for-device
             adb shell wm size 720x1600
             adb shell wm density 280
             adb shell input keyevent KEYCODE_WAKEUP
@@ -477,6 +480,9 @@ jobs:
           disable-linux-hw-accel: false
           emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 4096
           script: |
+            # 模拟器在启动检测通过后仍会短暂掉线（adb: device offline），首条 adb 命令即以
+            # exit code 1 中止作业。先等设备真正上线，再执行后续命令。
+            timeout 300 adb wait-for-device
             adb shell wm size 720x1600
             adb shell wm density 280
             adb shell input keyevent KEYCODE_WAKEUP
@@ -556,15 +562,27 @@ jobs:
           # OPT-E5: 4GB 客机，本地实测 3GB 在完整套件下会崩溃掉线。
           emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 4096
           script: |
+            # 模拟器在启动检测通过后仍会短暂掉线（adb: device offline），首条 adb 命令即以
+            # exit code 1 中止作业。先等设备真正上线，再执行后续命令。
+            timeout 300 adb wait-for-device
             adb shell wm size 720x1600
             adb shell wm density 280
             adb shell input keyevent KEYCODE_WAKEUP
             adb shell wm dismiss-keyguard
             adb shell settings put global anr_show_background 0
             adb shell settings put secure show_first_crash_dialog 0
+            adb logcat -b events -v threadtime -s am_crash am_anr am_kill watchdog > "$RUNNER_TEMP/device-events.log" 2>&1 < /dev/null &
             bash scripts/ci-device-suite.sh navigation
             bash scripts/ci-device-suite.sh security
             bash scripts/ci-device-suite.sh media
+
+      - name: Check runner resources after a device failure
+        if: always()
+        run: |
+          free -h
+          df -h "$RUNNER_TEMP"
+          if [ -f "$RUNNER_TEMP/device-events.log" ]; then tail -n 60 "$RUNNER_TEMP/device-events.log"; fi
+          sudo dmesg --ctime | grep -Ei 'out of memory|oom.kill|killed process|qemu.*segfault' | tail -n 30 || true
 
       - name: Upload instrumented test reports
         if: always()
@@ -667,6 +685,9 @@ jobs:
           emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 4096
           script: |
             # Keep the Pixel 6 logical viewport while reducing software renderer buffers.
+            # 模拟器在启动检测通过后仍会短暂掉线（adb: device offline），首条 adb 命令即以
+            # exit code 1 中止作业。先等设备真正上线，再执行后续命令。
+            timeout 300 adb wait-for-device
             adb shell wm size 720x1600
             adb shell wm density 280
             adb shell input keyevent KEYCODE_WAKEUP

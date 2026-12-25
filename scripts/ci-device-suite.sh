@@ -35,6 +35,10 @@ esac
 # 56th test on software-rendered images. Chunk the :app classes into small batches instead.
 APP_BATCH_SIZE="${APP_BATCH_SIZE:-11}"
 
+# The emulator can drop to "device offline" for a few seconds right after the runner's boot
+# detection; every bare adb call would then block or fail. Wait until the device is online.
+timeout 300 adb wait-for-device
+
 if [ "$suite" != "runtime" ]; then
     adb shell svc wifi disable
     adb shell svc data disable
@@ -79,20 +83,33 @@ failed_test_classes() {
     sed -nE 's/^[[:space:]]*[0-9]+\)[[:space:]]+[^()]+\((com\.raven\.app[A-Za-z0-9_.]*)\)[[:space:]]*$/\1/p' "$1" | sort -u
 }
 
+# A crashed emulator makes every bare adb call block on "waiting for device". Bound each call.
+device_alive() {
+    [ "$(timeout 10 adb get-state 2>/dev/null | tr -d '\r\n')" = "device" ]
+}
+
 dump_hang_diagnostics() {
     local report="$1"
     echo "=== Instrumentation timed out for $report; capturing device diagnostics ===" >&2
-    adb shell dumpsys window displays | grep -E 'mCurrentFocus|mFocusedApp' | tee "$report_dir/$report-window.txt" || true
+    if ! device_alive; then
+        echo "DEVICE_OFFLINE: emulator is gone, no device diagnostics available" | tee "$report_dir/$report-window.txt" >&2
+        return 0
+    fi
+    timeout 20 adb shell dumpsys window displays | grep -E 'mCurrentFocus|mFocusedApp' | tee "$report_dir/$report-window.txt" || true
     local app_pid
-    app_pid=$(adb shell pidof com.raven.app.debug 2>/dev/null | tr -d '\r\n' || true)
+    app_pid=$(timeout 10 adb shell pidof com.raven.app.debug 2>/dev/null | tr -d '\r\n' || true)
     echo "com.raven.app.debug pid=${app_pid:-none}" | tee -a "$report_dir/$report-window.txt"
     if [ -n "$app_pid" ]; then
-        adb shell debuggerd -b "$app_pid" > "$report_dir/$report-traces.txt" 2>&1 || true
+        timeout 30 adb shell debuggerd -b "$app_pid" > "$report_dir/$report-traces.txt" 2>&1 || true
         head -n 120 "$report_dir/$report-traces.txt" || true
     fi
-    adb logcat -d -t "$started" -v threadtime > "$report_dir/$report-logcat.txt" 2>&1 || true
+    if [ -n "$started" ]; then
+        timeout 30 adb logcat -d -t "$started" -v threadtime > "$report_dir/$report-logcat.txt" 2>&1 || true
+    else
+        timeout 30 adb logcat -d -v threadtime > "$report_dir/$report-logcat.txt" 2>&1 || true
+    fi
     grep -Ei 'TestRunner|RAVEN_DIAG|Raven|raven|Compose|ANR|FATAL|AndroidRuntime|ActivityManager|WindowManager|SwiftShader|OpenGL|SQLite|Room' "$report_dir/$report-logcat.txt" | tail -n 120 || true
-    adb shell am force-stop com.raven.app.debug || true
+    timeout 10 adb shell am force-stop com.raven.app.debug || true
 }
 
 run_instrumentation() {
@@ -178,10 +195,14 @@ report_dir="$RUNNER_TEMP/device-instrumentation"
 mkdir -p "$report_dir"
 # Temporary diagnostics for the failing runtime suite: keep RAVEN_DIAG logcat even when the run aborts.
 dump_raven_diagnostics() {
-    adb logcat -d -s RAVEN_DIAG:I > "$report_dir/raven-diagnostics.txt" 2>&1 || true
+    if device_alive; then
+        timeout 30 adb logcat -d -s RAVEN_DIAG:I > "$report_dir/raven-diagnostics.txt" 2>&1 || true
+    else
+        echo "DEVICE_OFFLINE" > "$report_dir/raven-diagnostics.txt"
+    fi
 }
 trap dump_raven_diagnostics EXIT
-started=$(adb shell date +%s.%3N | tr -d '\r')
+started=$(timeout 10 adb shell date +%s.%3N 2>/dev/null | tr -d '\r' || true)
 app_test_package=com.raven.app.debug.test
 if [ "$suite" = "compatibility" ]; then
     run_instrumentation apk-verification "$app_test_package" -e class com.raven.app.RavenApkVerificationAndroidTest
@@ -197,7 +218,7 @@ else
     fi
 fi
 
-adb logcat -b events -d -s am_anr:I am_crash:I > "$report_dir/app-events.txt"
+timeout 30 adb logcat -b events -d -s am_anr:I am_crash:I > "$report_dir/app-events.txt"
 if grep -E 'am_(anr|crash)[[:space:]]*:[[:space:]]*\[[0-9]+,[0-9]+,com\.raven\.app([.,:])' "$report_dir/app-events.txt"; then
     echo "Raven process crashed or stopped responding during the device suite" >&2
     exit 1
