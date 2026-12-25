@@ -96,6 +96,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -1549,9 +1550,9 @@ class RoomRustWriteComparisonAndroidTest {
             val repository = koin.get<FavoriteRepository>()
             repository.isFavorite(SiteId.R34V, FavoriteKind.COMIC, "cutover-check")
         }
-        assertFalse(
-            "cutover app must never open Room",
-            koin.get<RavenDatabase>().isOpen,
+        assertNull(
+            "cutover app must not register Room RavenDatabase in production DI",
+            koin.getOrNull<RavenDatabase>(),
         )
     }
 }
