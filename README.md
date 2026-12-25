@@ -6,7 +6,7 @@
 ![Compose](https://img.shields.io/badge/Jetpack%20Compose-BOM%202026.11.01-blue)
 
 > 原生 Android 多源媒体客户端 · 视频、漫画、连载漫画、写真、音声与轻小说 · 跨站搜索、离线下载、加密备份  
-> **包名**：`com.raven.app`（Debug: `com.raven.app.debug`）· **当前版本**：`1.2.0`（`versionCode = 57`），以 [release.properties](release.properties) 为唯一版本元数据来源。
+> **包名**：`com.raven.app`（Debug: `com.raven.app.debug`）· **当前版本**：`1.2.1`（`versionCode = 58`），以 [release.properties](release.properties) 为唯一版本元数据来源。
 
 Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原生 Android 多源媒体应用，面向 **Android 7.0+（minSdk 24）**，目标 SDK 36，编译 SDK API 37.1，JDK 17。它把视频、漫画、连载漫画、写真、音声、轻小说与本地媒体库整合进一个客户端：跨站搜索想看的作品，接着上次的进度播放或阅读，把喜欢的内容收进“鸦巢”并下载到设备，留到离线时慢慢看。
 
@@ -18,13 +18,12 @@ Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原�
 
 五个站点模块已接入默认开启的 ARM64 Rust 核心（Debug 与 Release 默认仅打包 `arm64-v8a`；本地 `x86_64` 模拟器按需传入 `"-Praven.rustAbis=x86_64"`）。39 个活跃站点均有解析或路由在 Rust 执行；Rust 已负责公共匿名 HTTPS 流式读取、局域网投屏 TCP 与文件传输、数据库 v1 到 v20 原生建库/升级与读写独占、偏好独立存储、全文检索、订阅合并及部分下载与播放调度。直接运行 `./gradlew :app:assembleDebug` 即构建带同版本地站点基础包与 Rust 核心的开发版（如需回退对照可显式传入 `"-Praven.rustPlugins=false"`）。各模块的迁移范围和 Kotlin 剩余职责见[工程架构](docs/ARCHITECTURE.md)，真机复测见[性能记录](docs/PERFORMANCE.md)。
 
-## [v1.2.0 更新说明](https://github.com/ywclgl258/Raven/releases/tag/v1.2.0)
+## [v1.2.1 更新说明](https://github.com/ywclgl258/Raven/releases/tag/v1.2.1)
 
-- Rust 原生核心正式上线：统一原生 HTTPS 流式传输、连接池与重定向守卫、原生 SQLite 建库/迁移（v1–v20）与读写、独立偏好存储、全文检索，以及 39 个活跃站点的核心解析与路由迁移至 Rust，显著降低内存与解析开销。
-- 视觉体系全面焕新：遵循 HarmonyOS 设计语言（沉浸光感、统一圆角与 8vp 间距网格），保持渡鸦暗黑曜石 `#09090B` × 绯红 `#FF4D58` 原品牌配色；统一悬浮底栏、首页轮播、瀑布流、站点切换面板及平板/折叠屏适配。
-- 浏览与详情全链路提速：优化切站、列表与作品详情加载速度；保留作品详情失败时的上下文；统计页新增环形饼图与阅读趋势折线图。
-- 媒体播放与下载增强：视频、封面与音频下载接入零整包流式传输，修复离线音频下载协程取消竞态，完善离线详情分卷清单合并与本地元数据展示。
-- 标签与站点细节修复：统一标签繁简与井号规范化、修复自定义译名词典与多站（nhentai、ExHentai、Hanime1、Cospie、包子漫画等）解析细节；CosersLove 转为冻结插件（保留已有收藏与下载记录）。
+- Rust 核心架构解耦：拆分为零 JNI 依赖的纯 Rust 核心 crate（`raven-core`）与薄 JNI 桥接层（`raven-parsers`），并新增跨平台 C-ABI 门面（`raven-ffi-c`），同时保持原有 JNI 符号契约不变。
+- 零拷贝网络与媒体引擎：HTTP 响应与重定向缓存、流式大文件直写与实时 SHA-256 校验、站内拉取直通解析流水线、重复作品扫描与流式 Store-mode CBZ 打包全部下沉至 Rust 核心，降低 JVM 堆分配与拷贝开销。
+- 安全与加密协议原生化：应用锁 PIN KDF、加密备份编解码（Argon2id + PBKDF2 + AES-256-GCM）、局域网同步加密压缩、镜像清单 RSA-SHA256 验签、DLNA 投屏 SOAP 协议、版本 SemVer 选包与 WebDAV 同源重定向校验统一迁入 Rust。
+- 真机稳定性与测试保障：修复退役 Room DI 断言与回环代理兼容问题，完成平板 ARM64 真机全量测试验证。
 
 ## 核心能力
 
