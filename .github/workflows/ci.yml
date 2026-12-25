@@ -406,7 +406,7 @@ jobs:
     if: >-
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && inputs.run_r8_smoke == true)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
 
     steps:
@@ -450,7 +450,6 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          emulator-build: 16740729
           disable-linux-hw-accel: false
           emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 4096
           script: |
@@ -481,7 +480,7 @@ jobs:
     if: >-
       (github.event_name == 'pull_request' || github.event_name == 'push') &&
       needs.changes.outputs.device_sensitive == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # 高于 scripts/ci-device-suite.sh 的 420s 守卫与其后的 debuggerd 转储，
     # 避免模拟器卡死时在 job 上限处被直接取消、诊断产物来不及生成。
     timeout-minutes: 40
@@ -536,11 +535,9 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          emulator-build: 16740729
           disable-linux-hw-accel: false
           # OPT-E5: 4GB 客机，本地实测 3GB 在完整套件下会崩溃掉线。
-          # 使用 -gpu software（lavapipe + swangle），规避 emulator 37.2.13 在 ubuntu-26.04 下
-          # -gpu swiftshader（vk_swiftshader）跑 Compose 冒烟测试时的 QEMU Crashpad 崩溃。
+          # 使用 -gpu software，避免 -gpu swiftshader 在 Linux 模拟器下不稳定。
           emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 4096
           script: |
             # 模拟器在启动检测通过后仍会短暂掉线（adb: device offline），首条 adb 命令即以
@@ -552,6 +549,8 @@ jobs:
             adb shell wm dismiss-keyguard
             adb shell settings put global anr_show_background 0
             adb shell settings put secure show_first_crash_dialog 0
+            mkdir -p "$RUNNER_TEMP/device-instrumentation"
+            adb logcat -v threadtime > "$RUNNER_TEMP/device-instrumentation/live-logcat.txt" 2>&1 < /dev/null &
             adb logcat -b events -v threadtime -s am_crash am_anr am_kill watchdog > "$RUNNER_TEMP/device-events.log" 2>&1 < /dev/null &
             bash scripts/ci-device-suite.sh navigation
             bash scripts/ci-device-suite.sh security
@@ -563,8 +562,15 @@ jobs:
           free -h
           df -h "$RUNNER_TEMP"
           if [ -f "$RUNNER_TEMP/device-events.log" ]; then tail -n 60 "$RUNNER_TEMP/device-events.log"; fi
-          ls -la /tmp/android-runner/emu-crash-*.db/completed 2>/dev/null || true
-          sudo dmesg --ctime | grep -Ei 'out of memory|oom.kill|killed process|qemu.*segfault' | tail -n 30 || true
+          find /tmp/android-runner -maxdepth 4 -ls 2>/dev/null || true
+          sudo dmesg --ctime | tail -n 50 || true
+
+      - name: Show live logcat tail on device failure
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/device-instrumentation/live-logcat.txt" ]; then
+            grep -Ei 'TestRunner|Raven|Rust|AndroidRuntime|FATAL|ANR|OpenGL|Skia|Vulkan|SurfaceFlinger|ActivityManager|Process' "$RUNNER_TEMP/device-instrumentation/live-logcat.txt" | tail -n 100 || true
+          fi
 
       - name: Upload instrumented test reports
         if: always()
@@ -585,7 +591,7 @@ jobs:
     if: >-
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && inputs.run_device_tests == true)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # 高于 scripts/ci-device-suite.sh 的 420s 守卫与其后的 debuggerd 转储，
     # 避免模拟器卡死时在 job 上限处被直接取消、诊断产物来不及生成。
     timeout-minutes: 40
@@ -673,7 +679,6 @@ jobs:
           target: google_apis
           arch: ${{ matrix.arch }}
           profile: pixel_6
-          emulator-build: 16740729 # 37.2.13, also verified locally
           disable-linux-hw-accel: false
           # F3-F12 之后应用内存占用更高，guest 2GB 在 CI 上出现过 system 崩溃掉线
           # （device offline），提到 3GB 并保留 -noaudio、显式禁用快照与遥测提示。
@@ -691,6 +696,8 @@ jobs:
             adb shell wm dismiss-keyguard
             adb shell settings put global anr_show_background 0
             adb shell settings put secure show_first_crash_dialog 0
+            mkdir -p "$RUNNER_TEMP/device-instrumentation"
+            adb logcat -v threadtime > "$RUNNER_TEMP/device-instrumentation/live-logcat.txt" 2>&1 < /dev/null &
             adb logcat -b events -v threadtime -s am_crash am_anr am_kill watchdog > "$RUNNER_TEMP/device-events.log" 2>&1 < /dev/null &
             bash scripts/ci-device-suite.sh "${{ matrix.suite }}"
 
@@ -700,8 +707,15 @@ jobs:
           free -h
           df -h "$RUNNER_TEMP"
           if [ -f "$RUNNER_TEMP/device-events.log" ]; then tail -n 60 "$RUNNER_TEMP/device-events.log"; fi
-          ls -la /tmp/android-runner/emu-crash-*.db/completed 2>/dev/null || true
-          sudo dmesg --ctime | grep -Ei 'out of memory|oom.kill|killed process|qemu.*segfault' | tail -n 30 || true
+          find /tmp/android-runner -maxdepth 4 -ls 2>/dev/null || true
+          sudo dmesg --ctime | tail -n 50 || true
+
+      - name: Show live logcat tail on device failure
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/device-instrumentation/live-logcat.txt" ]; then
+            grep -Ei 'TestRunner|Raven|Rust|AndroidRuntime|FATAL|ANR|OpenGL|Skia|Vulkan|SurfaceFlinger|ActivityManager|Process' "$RUNNER_TEMP/device-instrumentation/live-logcat.txt" | tail -n 100 || true
+          fi
 
       - name: Upload instrumented test reports
         if: always()
