@@ -1,16 +1,8 @@
 package com.raven.app.core.security
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.validatedOriginHost
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import java.security.KeyFactory
-import java.security.Signature
-import java.security.interfaces.RSAPublicKey
-import java.security.spec.X509EncodedKeySpec
 
 /** Origins become bare DNS names only after the signature over the original UTF-8 bytes verifies. */
 data class MirrorPatch(val hosts: List<String>, val apiHosts: List<String>, val disabledReason: String?)
@@ -19,70 +11,101 @@ class SignedMirrorManifest private constructor(val publishedAt: Long, val entrie
     companion object {
         const val MAX_BYTES = 64 * 1024
         const val MAX_SIGNATURE_BYTES = 512
-        private val manifestFields = setOf("schemaVersion", "publishedAt", "entries")
-        private val patchFields = setOf("hosts", "apiHosts", "disabledReason")
+        private const val MIN_ENTRY_BYTES = 20
+        private const val MIN_HOST_BYTES = 4
 
         fun verify(bytes: ByteArray, signature: ByteArray, publicKeyDer: ByteArray): SignedMirrorManifest {
-            require(bytes.size in 1..MAX_BYTES && signature.size in 256..MAX_SIGNATURE_BYTES)
             try {
-                verifyManifestSignature(bytes, signature, publicKeyDer)
-                return decode(bytes)
+                require(bytes.size in 1..MAX_BYTES && signature.size in 256..MAX_SIGNATURE_BYTES)
+                val result = RustParsers.request(771, {
+                    int(1)
+                    bytes(bytes)
+                    bytes(signature)
+                    bytes(publicKeyDer)
+                }) {
+                    val ok = int()
+                    if (ok != 1) {
+                        NativeManifest(0, 0L, emptyList(), text())
+                    } else {
+                        val publishedAt = long()
+                        val entryCount = count(MIN_ENTRY_BYTES)
+                        val entries = List(entryCount) {
+                            val name = text()
+                            val hosts = List(count(MIN_HOST_BYTES)) { text() }
+                            val apiHosts = List(count(MIN_HOST_BYTES)) { text() }
+                            val hasReason = int()
+                            require(hasReason in 0..1)
+                            val reason = if (hasReason == 1) {
+                                text()
+                            } else {
+                                text()
+                                null
+                            }
+                            NativeEntry(name, hosts, apiHosts, reason)
+                        }
+                        NativeManifest(1, publishedAt, entries, null)
+                    }
+                }
+                if (result == null) throw IllegalStateException("Rust manifest verification (op 771) unavailable")
+                if (result.ok != 1) throw IllegalArgumentException("Invalid signed mirror manifest")
+                val patches = buildMap(result.entries.size) {
+                    for (entry in result.entries) {
+                        val id = SiteId(entry.name)
+                        require(id.isLive)
+                        put(
+                            id,
+                            MirrorPatch(
+                                hosts = origins(entry.hosts),
+                                apiHosts = origins(entry.apiHosts),
+                                disabledReason = entry.reason,
+                            ),
+                        )
+                    }
+                }
+                return SignedMirrorManifest(result.publishedAt, patches)
             } catch (invalid: Exception) {
                 throw IllegalArgumentException("Invalid signed mirror manifest", invalid)
             }
         }
 
-        private fun decode(bytes: ByteArray): SignedMirrorManifest {
-            val root = Json.parseToJsonElement(bytes.decodeToString(throwOnInvalidSequence = true)) as? JsonObject
-            require(root != null && root.keys == manifestFields)
-            require(root["schemaVersion"].toString() == "1")
-            val published = root["publishedAt"].toString().toLongOrNull()
-            require(published != null && published > 0L)
-            val entries = root["entries"] as? JsonObject ?: error("Expected site map")
-            val patches = buildMap(entries.size) {
-                for ((name, value) in entries) {
-                    val id = SiteId(name)
-                    require(id.isLive)
-                    put(id, decodePatch(value as? JsonObject ?: error("Expected mirror patch")))
-                }
-            }
-            return SignedMirrorManifest(published, patches)
-        }
-
-        private fun decodePatch(patch: JsonObject): MirrorPatch {
-            require(patch.keys.all { it in patchFields })
-            val reason = patch["disabledReason"]?.takeUnless { it == JsonNull }?.let {
-                require(it is JsonPrimitive && it.isString && it.content.length in 1..256)
-                require(it.content.isNotBlank() && it.content.none(Char::isISOControl))
-                it.content
-            }
-            return MirrorPatch(origins(patch, "hosts"), origins(patch, "apiHosts"), reason)
-        }
-
-        private fun origins(patch: JsonObject, key: String): List<String> {
-            val field = patch[key] ?: return emptyList()
-            require(field is JsonArray && field.size <= 16)
-            val hosts = field.map { entry ->
-                require(entry is JsonPrimitive && entry.isString)
-                validatedOriginHost(entry.content)
-            }
+        private fun origins(entries: List<String>): List<String> {
+            val hosts = entries.map(::validatedOriginHost)
             require(hosts.distinct().size == hosts.size)
             return hosts
         }
     }
+
+    private class NativeManifest(
+        val ok: Int,
+        val publishedAt: Long,
+        val entries: List<NativeEntry>,
+        val message: String?,
+    )
+
+    private class NativeEntry(
+        val name: String,
+        val hosts: List<String>,
+        val apiHosts: List<String>,
+        val reason: String?,
+    )
 }
+
+private class NativeSignatureResult(val ok: Int, val message: String?)
 
 fun verifyManifestSignature(bytes: ByteArray, signature: ByteArray, publicKeyDer: ByteArray) {
     require(signature.size in 256..SignedMirrorManifest.MAX_SIGNATURE_BYTES)
-    try {
-        val key = KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(publicKeyDer)) as RSAPublicKey
-        require(key.modulus.bitLength() in 2048..4096)
-        require(Signature.getInstance("SHA256withRSA").run {
-            initVerify(key)
-            update(bytes)
-            verify(signature)
-        }) { "Manifest signature rejected" }
-    } catch (invalid: java.security.GeneralSecurityException) {
-        throw IllegalArgumentException("Invalid signature or public key", invalid)
+    val result = RustParsers.request(771, {
+        int(0)
+        bytes(bytes)
+        bytes(signature)
+        bytes(publicKeyDer)
+    }) {
+        val ok = int()
+        if (ok == 1) NativeSignatureResult(1, null) else NativeSignatureResult(0, text())
+    }
+    if (result == null) throw IllegalStateException("Rust manifest verification (op 771) unavailable")
+    if (result.ok != 1) {
+        val message = result.message
+        throw IllegalArgumentException(if (message != null) message else "Invalid signature or public key")
     }
 }
