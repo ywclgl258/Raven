@@ -27,6 +27,7 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
 import java.net.InetAddress
+import java.net.Proxy
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.ByteBuffer
@@ -81,7 +82,7 @@ class M2ToM4NativeCoreAndroidTest {
     @Test
     fun m2_httpAndRedirectCache_roundTripOnDevice() = withTempRoot("m2-http-cache") { root ->
         requireNative()
-        val loopbackDns = Dns { listOf(InetAddress.getLoopbackAddress()) }
+        val loopbackDns = Dns { listOf(InetAddress.getByName("127.0.0.1")) }
 
         var epoch = 1L
         val redirectCache = MediaRedirectCache(
@@ -110,6 +111,7 @@ class M2ToM4NativeCoreAndroidTest {
         try {
             val redirectClient = RavenHttpClient(
                 dns = loopbackDns,
+                proxy = Proxy.NO_PROXY,
                 mediaRedirectCache = redirectCache,
             )
             val originUrl = "http://origin.test:${origin.port}/get-file/1"
@@ -181,7 +183,7 @@ class M2ToM4NativeCoreAndroidTest {
             )
         }
         try {
-            val cachingClient = RavenHttpClient(cache = cache)
+            val cachingClient = RavenHttpClient(proxy = Proxy.NO_PROXY, cache = cache)
             val cacheUrl = "http://127.0.0.1:${cacheServer.port}/resource"
             val firstBody = cachingClient.open(Request.Builder().url(cacheUrl).build()).execute()
                 .use { it.body.string() }
@@ -223,7 +225,7 @@ class M2ToM4NativeCoreAndroidTest {
             )
         }
         try {
-            val client = RavenHttpClient()
+            val client = RavenHttpClient(proxy = Proxy.NO_PROXY)
             val url = "http://127.0.0.1:${server.port}/file"
             client.open(Request.Builder().url(url).build()).execute().use { response ->
                 val body = requireNotNull(response.body as? NativeDrainableResponseBody) {
@@ -554,7 +556,7 @@ class M2ToM4NativeCoreAndroidTest {
     private class LoopbackServer(
         private val handler: (path: String, index: Int) -> HttpResponse,
     ) : AutoCloseable {
-        private val server = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
+        private val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
         private val executor = Executors.newSingleThreadExecutor()
         private val accepted = AtomicInteger(0)
 
