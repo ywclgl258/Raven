@@ -227,6 +227,17 @@ jobs:
       - name: Assemble Debug APK & Compile AndroidTest Sources
         run: ./gradlew :app:assembleDebug :core:database:compileDebugAndroidTestKotlin :core:media:compileDebugAndroidTestKotlin :core:security:compileDebugAndroidTestKotlin :app:compileDebugAndroidTestKotlin --no-daemon
 
+      - name: Upload Android Lint reports
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-lint-reports
+          path: |
+            **/build/reports/lint-results-*.txt
+            **/build/reports/lint-results-*.html
+          if-no-files-found: warn
+          retention-days: 14
+
   screenshot-verify:
     name: Compose Screenshot Verification (JVM)
     needs: changes

@@ -381,5 +381,6 @@ Windows PowerShell 用 `$env:RAVEN_BENCHMARK="true"` 代替前缀。结果写入
 - 异步日志在进程被强杀时可能丢失最后几行时间线（崩溃路径已显式 flush，`CrashFileSink` 同步）。
 - 视口解码预算只在阅读器接线完成后生效；首帧前加载的页面仍按设备预算解码。
 - `:app:lintDebug` 已恢复绿色：`values-zh` 与 `values` 均含 `shortcut_continue_reading`（各 7 条
-  `shortcut_*` 字符串），剩余的 10 项均为 `OldTargetApi`（SDK 基线仍锁 targetSdk 36）与
-  `NewerVersionAvailable`（依赖升级建议）提示，不阻断构建。
+  `shortcut_*` 字符串）。`OldTargetApi`（SDK 基线仍锁 targetSdk 36）与版本可用性提示族
+  （`NewerVersionAvailable` / `AndroidGradlePluginVersion` / `GradleDependency`）已按工程版本固定策略
+  整体禁用：后三者会联网探测上游最新版本，上游一发布新版本就会在 CI 上随机判红。

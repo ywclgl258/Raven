@@ -212,6 +212,9 @@ flowchart TB
 
 # 全模块 Lint 检查
 .\gradlew.bat lintDebug --no-daemon
+# 注意：Lint 门禁禁用了版本可用性提示族（NewerVersionAvailable / AndroidGradlePluginVersion /
+# GradleDependency）。这些检查会联网探测上游最新版本，在本仓库「版本目录 + Wrapper 固定版本」
+# 的策略下，只要上游一发布新版本 CI 就会变红，因此与 NewerVersionAvailable 同族禁用。
 
 # PowerShell 7：架构红线和文档基线
 pwsh -File scripts/check-redlines.ps1

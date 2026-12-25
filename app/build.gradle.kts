@@ -138,12 +138,14 @@ android {
     }
 
     // OPT-E3: 显式 lint 策略，与 build-logic 的库约定插件保持同一档位。
-    // 已收紧为 warningsAsErrors = true；仅禁用与工程既定策略冲突的 3 项非代码缺陷提示
-    // （版本目录锁定依赖版本、批准的 targetSdk=36、正式包仅打包 arm64-v8a），严禁基线掩盖。
+    // 已收紧为 warningsAsErrors = true；仅禁用与工程既定策略冲突的 5 项非代码缺陷提示
+    // （版本目录锁定依赖版本、Gradle/AGP 发行版按 Wrapper 锁定、批准的 targetSdk=36、正式包仅打包 arm64-v8a），严禁基线掩盖。
+    // AndroidGradlePluginVersion / GradleDependency 会联网探测上游最新版本，上游一发布新版本就会在
+    // 固定版本策略下把构建判红（2026-12-25 CI 因此失败），故与 NewerVersionAvailable 同族禁用。
     lint {
         abortOnError = true
         warningsAsErrors = true
-        disable += setOf("NewerVersionAvailable", "OldTargetApi", "ChromeOsAbiSupport")
+        disable += setOf("NewerVersionAvailable", "AndroidGradlePluginVersion", "GradleDependency", "OldTargetApi", "ChromeOsAbiSupport")
         checkReleaseBuilds = true
         checkDependencies = false
         ignoreTestSources = true
