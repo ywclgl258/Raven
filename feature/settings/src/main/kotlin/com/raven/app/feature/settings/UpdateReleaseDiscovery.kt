@@ -1,5 +1,6 @@
 package com.raven.app.feature.settings
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.network.executeExternalPublicGet
 import com.raven.app.core.sitespi.suspendRunCatching
@@ -148,54 +149,31 @@ internal class UpdateReleaseDiscovery(
     }
 }
 
-internal fun isNewerReleaseTag(remoteTag: String, currentVersion: String): Boolean {
-    val remote = parseSemVer(remoteTag) ?: return false
-    val current = parseSemVer(currentVersion) ?: return false
-    return remote > current
-}
+internal fun isNewerReleaseTag(remoteTag: String, currentVersion: String): Boolean =
+    checkNotNull(RustParsers.request(631, {
+        int(0)
+        text(remoteTag)
+        text(currentVersion)
+    }) { flag() }) { "Rust op 631 unavailable" }
 
 internal fun chooseReleaseAsset(
     assets: List<GitHubReleaseAssetDto>,
     compatibilityMode: Boolean,
     supportedAbis: List<String>,
 ): GitHubReleaseAssetDto? {
-    val apkCandidates = assets.filter { asset ->
-        val lower = asset.name.lowercase(Locale.ROOT)
-        asset.id > 0L &&
-            asset.size in 1L..RavenUpdater.MAX_APK_BYTES &&
-            lower.endsWith(".apk") &&
-            !lower.contains("debug")
-    }
-    if (apkCandidates.isEmpty()) return null
-
-    val compatible = if (compatibilityMode) apkCandidates.filter { isCompatPackageName(it.name) } else emptyList()
-    val regular = apkCandidates.filterNot { isCompatPackageName(it.name) }
-    return bestAbiAsset(compatible, supportedAbis) ?: bestAbiAsset(regular, supportedAbis)
-}
-
-private val KNOWN_ABIS = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
-
-private fun bestAbiAsset(candidates: List<GitHubReleaseAssetDto>, supportedAbis: List<String>): GitHubReleaseAssetDto? {
-    val normalizedAbis = supportedAbis.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }
-    for (abi in normalizedAbis) {
-        candidates.firstOrNull { asset ->
-            val name = asset.name.lowercase(Locale.ROOT)
-            KNOWN_ABIS.firstOrNull { name.contains(it) } == abi
-        }?.let { return it }
-    }
-
-    candidates.firstOrNull { it.name.lowercase(Locale.ROOT).contains("universal") }?.let { return it }
-    candidates.firstOrNull { asset ->
-        val lower = asset.name.lowercase(Locale.ROOT)
-        KNOWN_ABIS.none { abi -> lower.contains(abi) }
-    }?.let { return it }
-
-    return if (normalizedAbis.isEmpty()) candidates.firstOrNull() else null
-}
-
-private fun isCompatPackageName(name: String): Boolean {
-    val lower = name.lowercase(Locale.ROOT)
-    return lower.contains("-compat") || lower.contains("_compat")
+    val index = checkNotNull(RustParsers.request(631, {
+        int(1)
+        long(RavenUpdater.MAX_APK_BYTES)
+        flag(compatibilityMode)
+        strings(supportedAbis)
+        int(assets.size)
+        for (asset in assets) {
+            long(asset.id)
+            long(asset.size)
+            text(asset.name)
+        }
+    }) { int() }) { "Rust op 631 unavailable" }
+    return assets.getOrNull(index)
 }
 
 internal data class ParsedVersion(val numbers: List<Int>, val prerelease: String?) : Comparable<ParsedVersion> {

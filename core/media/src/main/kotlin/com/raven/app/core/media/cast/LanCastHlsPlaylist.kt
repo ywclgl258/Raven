@@ -3,7 +3,6 @@ package com.raven.app.core.media.cast
 import com.raven.app.core.common.RustParsers
 import java.io.IOException
 import java.net.URI
-import java.util.Locale
 
 internal object LanCastHlsPlaylist {
     const val MIME_HLS = "application/vnd.apple.mpegurl"
@@ -85,22 +84,19 @@ internal object LanCastHlsPlaylist {
     fun isHlsUrl(uri: String): Boolean = extensionFor(uri) == "m3u8"
 
     fun extensionFor(uri: String): String? {
-        val ext = uri.substringBefore('?').substringBefore('#').substringAfterLast('/')
-            .substringAfterLast('.', "").lowercase(Locale.ROOT)
-        return ext.takeIf { it in setOf("m3u8", "ts", "m4s", "mp4", "m4v", "mkv", "webm", "mov", "aac", "vtt", "key") }
+        val (present, ext, _) = extensionAndMime(uri)
+        return ext.takeIf { present }
     }
 
-    fun mimeTypeFor(uri: String): String = when (extensionFor(uri)) {
-        "m3u8" -> MIME_HLS
-        "ts" -> "video/mp2t"
-        "m4s", "mp4", "m4v" -> "video/mp4"
-        "mkv" -> "video/x-matroska"
-        "webm" -> "video/webm"
-        "mov" -> "video/quicktime"
-        "aac" -> "audio/aac"
-        "vtt" -> "text/vtt"
-        else -> "application/octet-stream"
-    }
+    fun mimeTypeFor(uri: String): String = extensionAndMime(uri).third
+
+    private fun extensionAndMime(uri: String): Triple<Boolean, String, String> =
+        checkNotNull(RustParsers.request(742, {
+            int(6)
+            text(uri)
+        }) {
+            Triple(flag(), text(), text())
+        }) { "Rust op 742 unavailable" }
 
     private fun resolve(base: URI, reference: String): String {
         if (reference.isEmpty()) throw IOException("HLS 清单包含空地址")

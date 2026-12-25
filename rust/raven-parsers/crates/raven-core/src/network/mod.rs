@@ -12,6 +12,7 @@ mod recovery;
 mod redirect_cache;
 mod response;
 mod stream_file;
+mod sync_policy;
 pub mod transport_v2;
 
 pub fn flag(r: &mut Reader<'_>) -> Option<bool> {
@@ -208,6 +209,8 @@ pub fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
         620..=623 => http_cache::run(kind, data),
         624..=628 => redirect_cache::run(kind, data),
         630 => stream_file::run(Reader(data)),
+        631 => sync_policy::update(Reader(data)),
+        632 => sync_policy::webdav_redirect(Reader(data)),
         _ => None,
     }
 }

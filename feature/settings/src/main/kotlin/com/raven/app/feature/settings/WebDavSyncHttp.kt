@@ -1,5 +1,6 @@
 package com.raven.app.feature.settings
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.ResponseStreams
 import com.raven.app.core.network.openExternalExchangeResponse
 import com.raven.app.core.security.WebDavConfig
@@ -20,7 +21,6 @@ import okhttp3.Response
 
 private val PROPFIND_BODY = "".toRequestBody("application/xml".toMediaType())
 private const val MAX_REDIRECTS = 5
-private val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)
 
 internal suspend fun WebDavSyncClient.testConnection(rawConfig: WebDavConfig): WebDavSyncOutcome =
     withContext(dispatchers.io) {
@@ -115,39 +115,46 @@ internal suspend fun WebDavSyncClient.executeFollowingSafeRedirects(
     var hops = 0
     while (true) {
         val response = openExternalExchangeResponse(syncClient, current, followRedirects = false)
-        val code = response.code
-        if (code !in REDIRECT_STATUS_CODES) {
+        val location = response.header("Location")
+        val (action, nextUrlText, errorMessage) = checkNotNull(RustParsers.request(632, {
+            int(response.code)
+            text(current.method)
+            text(current.url.toString())
+            flag(location != null)
+            text(location.orEmpty())
+            text(origin.host)
+            int(origin.effectivePort)
+            flag(current.header("If-Match") != null || current.header("If-None-Match") != null)
+            int(hops)
+            int(MAX_REDIRECTS)
+        }) {
+            Triple(int(), text(), text())
+        }) { "Rust op 632 unavailable" }
+
+        if (action == 0) {
             if (!response.request.url.isSameOriginAs(origin)) {
                 response.close()
                 throw WebDavOriginViolationException()
             }
             return response
         }
-
-        val location = response.header("Location")
         response.close()
-        if (current.header("If-Match") != null || current.header("If-None-Match") != null) {
-            throw RemoteChangedException()
-        }
-        if (location.isNullOrBlank()) throw IOException("WebDAV 返回了缺少 Location 的重定向 (HTTP $code)")
-        if (hops >= MAX_REDIRECTS) throw IOException("WebDAV 重定向次数过多，已中止操作")
-
-        val nextUrl = current.url.resolve(location)
-            ?: throw WebDavOriginViolationException()
-        if (!nextUrl.isSameOriginAs(origin)) throw WebDavOriginViolationException()
-
-        if (code != 307 && code != 308) {
-            // Only a body-less request may be re-issued as GET; a PUT must fail loudly.
-            if (current.method != "GET" && current.method != "HEAD") {
-                throw IOException(
-                    "WebDAV 以 HTTP $code 重定向写入请求，无法在保留备份内容的前提下继续，已中止上传",
-                )
+        when (action) {
+            1, 2 -> {
+                val nextUrl = checkNotNull(nextUrlText.toHttpUrlOrNull()) { "WebDAV 重定向地址无效" }
+                current = if (action == 2) {
+                    // Only a body-less request may be re-issued as GET; a PUT must fail loudly.
+                    current.newBuilder().url(nextUrl).get().build()
+                } else {
+                    current.newBuilder().url(nextUrl).build()
+                }
+                hops++
             }
-            current = current.newBuilder().url(nextUrl).get().build()
-        } else {
-            current = current.newBuilder().url(nextUrl).build()
+            3 -> throw RemoteChangedException()
+            4 -> throw WebDavOriginViolationException()
+            5 -> throw IOException(errorMessage)
+            else -> throw IOException("WebDAV 重定向决策无效")
         }
-        hops++
     }
 }
 
