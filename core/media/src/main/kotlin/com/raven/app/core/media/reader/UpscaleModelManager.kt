@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.Request
 
 sealed interface UpscaleModelState {
@@ -46,9 +46,9 @@ class UpscaleModelManager internal constructor(
     private val modelRoot: File,
     private val cacheDir: File,
     private val catalog: UpscaleModelCatalog?,
-    private val httpClient: OkHttpClient,
+    private val httpClient: RavenHttpClient,
 ) {
-    constructor(context: Context, httpClient: OkHttpClient) : this(
+    constructor(context: Context, httpClient: RavenHttpClient) : this(
         modelRoot = File(context.applicationContext.filesDir, "raven_sr/models"),
         cacheDir = context.applicationContext.cacheDir,
         catalog = UpscaleModelCatalogLoader.load(context.applicationContext),

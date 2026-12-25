@@ -10,7 +10,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
+import okhttp3.Dns
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
@@ -102,7 +103,7 @@ class RavenUpdaterTest {
         val updatesDir = tempFolder.newFolder("updates-throttle")
         var nowMs = 1_730_000_000_000L
         val stateStore = InMemoryUpdateStateStore(PersistedUpdateState(lastCheckedAtMs = nowMs - 1_000L))
-        val client = OkHttpClient()
+        val client = RavenHttpClient()
 
         // Debug build skips immediately
         val debugUpdater = RavenUpdater(
@@ -183,9 +184,9 @@ class RavenUpdaterTest {
             assertEquals(PersistedUpdateState(lastCheckedAtMs = 1_000L), stateStore.read())
             var verifyCalls = 0
             var freeBytes = fakeApkBytes.size.toLong()
-            val client = OkHttpClient()
+            val client = RavenHttpClient()
 
-            fun newUpdater(metadata: OkHttpClient, store: FileUpdateStateStore) = RavenUpdater(
+            fun newUpdater(metadata: RavenHttpClient, store: FileUpdateStateStore) = RavenUpdater(
                 appInfo = RavenAppInfo("1.0.0", 1L, false, "com.raven.app", mirrorReleasesApiBaseUrl = null),
                 metadataClient = metadata,
                 downloadClient = client,
@@ -236,7 +237,7 @@ class RavenUpdaterTest {
             val pending = stateStore.read()
             checkedAt += 1_000L
             fun reload() = FileUpdateStateStore(stateFile, mainDispatcherRule.appDispatchers)
-            val offline = client.newBuilder().addInterceptor { throw IOException("offline") }.build()
+            val offline = client.copy(dns = Dns { throw IOException("offline") })
             val restarted = newUpdater(offline, reload())
             assertEquals(UpdateCheckOutcome.Throttled, restarted.checkForUpdate(manual = false))
             val failure = restarted.checkForUpdate(manual = true) as UpdateCheckOutcome.Error
@@ -274,17 +275,18 @@ class RavenUpdaterTest {
                 "browser_download_url":"https://github.com$releasePath","digest":"sha256:$hash"}]}"""
             val mirrorBase = server.url("/vps").toString()
             server.enqueue(MockResponse().setBody(metadata(1)))
-            server.enqueue(MockResponse().setResponseCode(503))
             server.enqueue(MockResponse().setBody(metadata(2)))
             server.enqueue(MockResponse().setBody(apk))
-            val client = OkHttpClient.Builder().addInterceptor { chain ->
-                val request = chain.request()
-                if (request.url.host == "github.com") {
-                    chain.proceed(request.newBuilder().url(server.url(request.url.encodedPath)).build())
-                } else {
-                    chain.proceed(request)
-                }
-            }.build()
+            var attemptedGithub = false
+            val client = RavenHttpClient(
+                dns = Dns { host ->
+                    if (host == "github.com") {
+                        attemptedGithub = true
+                        throw java.net.UnknownHostException("offline fixture")
+                    }
+                    Dns.SYSTEM.lookup(host)
+                },
+            )
             var verified = 0
             val state = InMemoryUpdateStateStore()
             val updater = RavenUpdater(
@@ -303,12 +305,13 @@ class RavenUpdaterTest {
             )
             val release = (updater.checkForUpdate(manual = true) as UpdateCheckOutcome.UpdateAvailable).release
             assertEquals(apk, updater.downloadAndVerify(release).readText())
+            assertTrue(attemptedGithub)
             assertEquals(1, verified)
             assertEquals(2L, state.read().pendingAssetId)
-            assertEquals(4, server.requestCount)
+            assertEquals(3, server.requestCount)
             assertEquals(
-                listOf("/github/latest", releasePath, "/vps/latest", "/vps/assets/2"),
-                List(4) { server.takeRequest().path },
+                listOf("/github/latest", "/vps/latest", "/vps/assets/2"),
+                List(3) { server.takeRequest().path },
             )
         }
     }
@@ -351,8 +354,8 @@ class RavenUpdaterTest {
                     packageName = "com.raven.app",
                     mirrorReleasesApiBaseUrl = mirrorBase,
                 ),
-                metadataClient = OkHttpClient(),
-                downloadClient = OkHttpClient(),
+                metadataClient = RavenHttpClient(),
+                downloadClient = RavenHttpClient(),
                 updatesDir = tempFolder.newFolder("updates-vps-fallback"),
                 signatureVerifier = object : ApkSignatureVerifier {
                     override fun verify(apkFile: File, releaseTag: String) = Unit
@@ -405,7 +408,7 @@ class RavenUpdaterTest {
             val fingerprint = updateDigestHex(MessageDigest.getInstance("SHA-256").digest("fixture signer".encodeToByteArray()))
             val app = RavenAppInfo("1.0.0", 1L, false, "com.raven.app", releaseCertSha256 = fingerprint)
             val state = InMemoryUpdateStateStore()
-            val client = OkHttpClient()
+            val client = RavenHttpClient()
             var candidatePackage = app.packageName
             var pinnedCert = fingerprint
             val updater = RavenUpdater(
@@ -478,7 +481,7 @@ class RavenUpdaterTest {
         assertEquals(valid, RavenUpdater.selectReleaseAsset(listOf(oversized, valid), supportedAbis = listOf("arm64-v8a")))
 
         val updatesDir = tempFolder.newFolder("download-budget")
-        val client = OkHttpClient.Builder().addInterceptor { error("unexpected APK request") }.build()
+        val client = RavenHttpClient(dns = Dns { error("unexpected APK request") })
         val updater = RavenUpdater(
             appInfo = RavenAppInfo("1.0.0", 1L, isDebug = false, packageName = "com.raven.app"),
             metadataClient = client,
@@ -508,7 +511,7 @@ class RavenUpdaterTest {
             server.enqueue(MockResponse().setChunkedBody("0123456789", 3))
             server.start()
             val updatesDir = tempFolder.newFolder("chunked-apk")
-            val client = OkHttpClient()
+            val client = RavenHttpClient()
             val updater = RavenUpdater(
                 appInfo = RavenAppInfo("1.0.0", 1L, isDebug = false, packageName = "com.raven.app"),
                 metadataClient = client,
@@ -547,7 +550,7 @@ class RavenUpdaterTest {
                     persisted.write(state)
                 }
             }
-            val client = OkHttpClient()
+            val client = RavenHttpClient()
             var verifyCalls = 0
             val updater = RavenUpdater(
                 appInfo = RavenAppInfo("1.0.0", 1L, isDebug = false, packageName = "com.raven.app", mirrorReleasesApiBaseUrl = null),
@@ -615,7 +618,7 @@ class RavenUpdaterTest {
             val oversized = " ".repeat(RavenUpdater.MAX_METADATA_BYTES.toInt() + 1)
             server.enqueue(MockResponse().setChunkedBody(oversized, 8192))
             server.start()
-            val client = OkHttpClient()
+            val client = RavenHttpClient()
             val updater = RavenUpdater(
                 appInfo = RavenAppInfo("1.0.0", 1L, isDebug = false, packageName = "com.raven.app", mirrorReleasesApiBaseUrl = null),
                 metadataClient = client, downloadClient = client, updatesDir = tempFolder.newFolder("metadata-limit"),

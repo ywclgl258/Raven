@@ -87,9 +87,9 @@ class ShelfRepository(
             createdAt = now,
             modifiedAt = now,
         )
-        transactionRunner.write(Change.EnsureShelf, *entity.arguments()) ?: daos.shelfDao.insertIgnore(entity)
+        transactionRunner.write(Change.EnsureShelf, *entity.arguments()) ?: checkNotNull(daos.shelfDao).insertIgnore(entity)
         return requireNotNull(transactionRunner.read(Select.Shelf, entity.id, native = { shelf(it) }) {
-            daos.shelfDao.getById(entity.id)
+            checkNotNull(daos.shelfDao).getById(entity.id)
         }).toDomain()
     }
 
@@ -97,7 +97,7 @@ class ShelfRepository(
 
     fun observeShelves(): Flow<List<Shelf>> =
         transactionRunner.read(Select.Shelves, native = { shelves(it) }) {
-            daos.shelfDao.observeAll()
+            checkNotNull(daos.shelfDao).observeAll()
         }
             .onStart { ensureWatchLaterShelf() }
             .withLibraryVisibility(privateLibrary) { rows, policy ->
@@ -111,7 +111,7 @@ class ShelfRepository(
 
     fun observeShelf(shelfId: String): Flow<Shelf?> =
         transactionRunner.read(Select.Shelf, shelfId, native = { observeShelf(it) }) {
-            daos.shelfDao.observeById(shelfId)
+            checkNotNull(daos.shelfDao).observeById(shelfId)
         }
             .onStart {
                 if (shelfId == Shelf.WATCH_LATER_ID) ensureWatchLaterShelf()
@@ -124,7 +124,7 @@ class ShelfRepository(
 
     fun observeShelfItems(shelfId: String): Flow<List<ShelfItem>> =
         transactionRunner.read(Select.ShelfItems, shelfId, native = { observeItems(it) }) {
-            daos.shelfItemDao.observeByShelf(shelfId)
+            checkNotNull(daos.shelfItemDao).observeByShelf(shelfId)
         }.withLibraryVisibility(privateLibrary) { rows, policy ->
             if (policy?.allowsShelf(shelfId) == false) emptyList() else {
                 rows.map { it.toDomain() }.filter { policy?.allowsMedia(it.siteId, it.mediaId) != false }
@@ -136,7 +136,7 @@ class ShelfRepository(
 
     fun observeContainingShelfIds(siteId: SiteId, mediaId: String): Flow<List<String>> =
         transactionRunner.read(Select.ContainingShelves, siteId.value, mediaId, native = { containingShelves(it) }) {
-            daos.shelfItemDao.observeContainingShelfIds(siteId.value, mediaId)
+            checkNotNull(daos.shelfItemDao).observeContainingShelfIds(siteId.value, mediaId)
         }
             .withLibraryVisibility(privateLibrary) { ids, policy ->
                 if (policy?.allowsMedia(siteId, mediaId) == false) emptyList() else {

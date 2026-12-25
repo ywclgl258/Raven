@@ -19,19 +19,19 @@ import kotlinx.coroutines.flow.map
  * fetches or pruning.
  */
 class MediaTagOverrideRepository(
-    private val dao: MediaTagOverrideDao,
+    private val dao: MediaTagOverrideDao? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     private val transactionRunner: DatabaseTransactionRunner? = null,
 ) {
     /** Map keyed by `"$siteId:$mediaId"` → overridden tags. */
     fun observeAll(): Flow<Map<String, List<TagRef>>> =
         transactionRunner.read(Select.TagOverrides, native = { tagOverrides(it) }) {
-            dao.observeAll()
+            checkNotNull(dao).observeAll()
         }.map { rows -> rows.associate { "${it.siteId}:${it.mediaId}" to decode(it) } }
 
     suspend fun get(siteId: SiteId, mediaId: String): List<TagRef> =
         transactionRunner.read(Select.TagOverride, siteId.value, mediaId, native = { tagOverride(it) }) {
-            dao.get(siteId.value, mediaId)
+            checkNotNull(dao).get(siteId.value, mediaId)
         }?.let(::decode).orEmpty()
 
     suspend fun set(siteId: SiteId, mediaId: String, tags: List<TagRef>) {
@@ -47,15 +47,15 @@ class MediaTagOverrideRepository(
             updatedAt = clock(),
         )
         transactionRunner.write(Change.SaveTagOverride, row.siteId, row.mediaId, row.tagsJson, row.updatedAt)
-            ?: dao.upsert(row)
+            ?: checkNotNull(dao).upsert(row)
     }
 
     suspend fun clear(siteId: SiteId, mediaId: String) {
-        transactionRunner.write(Change.ClearTagOverride, siteId.value, mediaId) ?: dao.delete(siteId.value, mediaId)
+        transactionRunner.write(Change.ClearTagOverride, siteId.value, mediaId) ?: checkNotNull(dao).delete(siteId.value, mediaId)
     }
 
     suspend fun clearBySite(siteId: SiteId) {
-        transactionRunner.write(Change.ClearTagOverrides, siteId.value) ?: dao.deleteBySite(siteId.value)
+        transactionRunner.write(Change.ClearTagOverrides, siteId.value) ?: checkNotNull(dao).deleteBySite(siteId.value)
     }
 
     private fun decode(entity: MediaTagOverrideEntity): List<TagRef> =

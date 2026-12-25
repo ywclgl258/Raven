@@ -165,11 +165,11 @@ internal class AudioWorkDownloads(
         downloadFactory?.let { return it }
         val client = pool.clientFor(
             SiteHttpRequest(url = url, siteId = siteId, kind = SiteRequestKind.MEDIA, followRedirects = false),
-        ).newBuilder().apply {
-            // Cached redirects can rewrite requests before OkHttp enforces its redirect settings.
-            interceptors().remove(pool.mediaRedirectCache.interceptor)
-            networkInterceptors().remove(pool.mediaRedirectCache.networkInterceptor)
-        }.build()
+        ).copy(
+            followRedirects = false,
+            followSslRedirects = false,
+            mediaRedirectCache = null,
+        )
         val factory = MediaTransportDataSourceFactory(client) { sites }.createFactory(siteId = siteId)
         downloadFactory = factory
         return factory

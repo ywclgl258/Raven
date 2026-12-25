@@ -15,7 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.Request
 import okhttp3.ResponseBody
 
@@ -31,7 +31,7 @@ private inline fun <T> readFromUpdateSource(block: () -> T): T = try {
 
 /** Streams and verifies APKs, and manages the updater's on-disk APK cache. */
 internal class UpdateApkFiles(
-    private val client: OkHttpClient,
+    private val client: RavenHttpClient,
     private val appVersion: String,
     private val updatesDir: File,
     private val signatureVerifier: ApkSignatureVerifier,

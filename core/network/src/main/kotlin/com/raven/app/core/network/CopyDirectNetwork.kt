@@ -18,12 +18,8 @@ import java.net.UnknownHostException
 import javax.net.SocketFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.HttpUrl
-import okhttp3.Interceptor
-import okhttp3.OkHttpClient
-import okhttp3.Response
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserException
 
@@ -146,13 +142,14 @@ internal class CopyDirectNetwork(context: Context?, private val onRouteChanged: 
         return if (selected == null) "拷贝直连 · 暂无可用网络" else "拷贝直连 · 不使用系统代理"
     }
 
-    fun route(client: OkHttpClient, id: SiteId?, url: HttpUrl): OkHttpClient {
+    fun route(client: RavenHttpClient, id: SiteId?, url: HttpUrl): RavenHttpClient {
         if (!useCopyDirect(active.value, id, url)) return client
         return synchronized(this) {
             if (!active.value) return client
             val network = selected ?: throw IOException("拷贝直连不可用，请检查网络或关闭站点直连")
             val bound = clients ?: NetworkBoundClients(
-                network.socketFactory, Dns { host -> network.getAllByName(host).toList() },
+                network.networkHandle,
+                Dns { host -> network.getAllByName(host).toList() },
             ).also { clients = it }
             bound.clientFor(client)
         }
@@ -207,58 +204,31 @@ internal class CopyDirectNetwork(context: Context?, private val onRouteChanged: 
     }
 }
 
-/**
- * Keeps a direct-route request inside the allow-listed hosts. A redirect that leaves the
- * allow-list stops the request instead of handing the next hop to the system route.
- */
-internal class CopyDirectRouteGuard(private val closedProvider: () -> Boolean = { false }) : Interceptor {
-    override fun intercept(chain: Interceptor.Chain): Response {
-        val request = chain.request()
-        val id = request.tag(SiteRequestTag::class.java)?.siteId
-        if (closedProvider() || !useCopyDirect(true, id, request.url)) throw IOException("拷贝直连请求范围无效")
-        val response = chain.proceed(request)
-        val next = if (response.isRedirect) response.header("Location")?.let(request.url::resolve) else null
-        if (next != null && !useCopyDirect(true, id, next)) {
-            response.close()
-            throw IOException("拷贝直连不允许跳转至其他站点")
-        }
-        return response
-    }
-}
-
-/** One client per existing variant for the lifetime of the selected physical network. */
-internal class NetworkBoundClients(private val sockets: SocketFactory, resolver: Dns) {
+/** One Rust-bound [RavenHttpClient] per existing variant for the lifetime of the selected physical network. */
+internal class NetworkBoundClients(private val networkHandle: Long, resolver: Dns) {
     private val dns = Ipv4FirstDns(Dns { host ->
         if (!CopyAppProtocol.isDirectHost(host)) throw UnknownHostException("拷贝直连不支持此域名")
         resolver.lookup(host).filter(::isPublicAddress).ifEmpty { throw UnknownHostException(host) }
     })
-    private val pool = ConnectionPool()
-    private val variants = mutableMapOf<OkHttpClient, OkHttpClient>()
+    private val variants = mutableMapOf<RavenHttpClient, RavenHttpClient>()
     @Volatile private var closed = false
 
     @Synchronized
-    fun clientFor(base: OkHttpClient): OkHttpClient = variants.getOrPut(base) {
-        base.newBuilder()
-            .proxy(Proxy.NO_PROXY)
-            .socketFactory(sockets)
-            .dns(dns)
-            .connectionPool(pool)
-            .cache(null)
-            .followSslRedirects(false)
-            .apply {
-                // NativePublicHttp opens its own sockets and cannot inherit Network.getSocketFactory().
-                interceptors().removeAll { it is PublicHttpTransport }
-                interceptors().add(0) { chain ->
-                    if (closed) throw IOException("拷贝直连网络已切换")
-                    chain.proceed(chain.request())
-                }
-            }
-            .addNetworkInterceptor(CopyDirectRouteGuard { closed })
-            .build()
+    fun clientFor(base: RavenHttpClient): RavenHttpClient = variants.getOrPut(base) {
+        base.copy(
+            proxy = Proxy.NO_PROXY,
+            dns = dns,
+            cache = null,
+            followSslRedirects = false,
+            networkHandle = networkHandle,
+            isolated = true,
+            directRouteOnly = true,
+            directRouteClosed = { closed },
+        )
     }
 
     fun close() {
         closed = true
-        pool.evictAll()
+        variants.clear()
     }
 }

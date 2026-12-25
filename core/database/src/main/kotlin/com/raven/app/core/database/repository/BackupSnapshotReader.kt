@@ -23,7 +23,7 @@ internal class BackupSnapshotReader(
         portableSettings: Map<String, String>,
     ): RavenBackupPayload {
         val shelves = transactionRunner.read(Select.Shelves, native = { loadShelf(it) }) {
-            daos.shelfDao.getAll()
+            checkNotNull(daos.shelfDao).getAll()
         }.map { it.toDomain() }.let { existing ->
             if (existing.any { it.id == Shelf.WATCH_LATER_ID }) {
                 existing
@@ -44,7 +44,7 @@ internal class BackupSnapshotReader(
         // snapshot back into the merge and permanently drop local preview paths.
         val imageFavorites =
             transactionRunner.read(Select.Images, native = { loadImageFavorite(it) }) {
-                daos.imageFavoriteDao.getAll()
+                checkNotNull(daos.imageFavoriteDao).getAll()
             }.map { it.toDomain() }
         return RavenBackupPayload(
             schemaVersion = RavenBackupPayload.CURRENT_SCHEMA_VERSION,
@@ -52,37 +52,37 @@ internal class BackupSnapshotReader(
             appVersion = appVersion,
             watchProgress =
                 transactionRunner.read(Select.Watches, native = { loadWatchProgress(it) }) {
-                    daos.watchProgressDao.getAll()
+                    checkNotNull(daos.watchProgressDao).getAll()
                 }.map { it.toDomain() },
             readingProgress =
                 transactionRunner.read(Select.Readings, native = { loadReadingProgress(it) }) {
-                    daos.readingProgressDao.getAll()
+                    checkNotNull(daos.readingProgressDao).getAll()
                 }.map { it.toDomain() },
             favorites =
                 transactionRunner.read(Select.Favorites, native = { loadFavorite(it) }) {
-                    daos.favoriteDao.getAll()
+                    checkNotNull(daos.favoriteDao).getAll()
                 }.map { it.toDomain() },
             shelves = shelves,
             shelfItems =
                 transactionRunner.read(Select.AllShelfItems, native = { loadShelfItem(it) }) {
-                    daos.shelfItemDao.getAll()
+                    checkNotNull(daos.shelfItemDao).getAll()
                 }.map { it.toDomain() },
             smartShelves =
                 transactionRunner.read(Select.SmartShelves, native = { loadSmartShelf(it) }) {
-                    daos.smartShelfDao.getAll()
+                    checkNotNull(daos.smartShelfDao).getAll()
                 }.map { it.toDomain() },
             pageBookmarks =
                 transactionRunner.read(Select.Pages, native = { loadPageBookmark(it) }) {
-                    daos.pageBookmarkDao.getAll()
+                    checkNotNull(daos.pageBookmarkDao).getAll()
                 }.map { it.toDomain() },
             timeBookmarks =
                 transactionRunner.read(Select.Times, native = { loadTimeBookmark(it) }) {
-                    daos.timeBookmarkDao.getAll()
+                    checkNotNull(daos.timeBookmarkDao).getAll()
                 }.map { it.toDomain() },
             imageFavorites = imageFavorites,
             tagSubscriptions =
                 transactionRunner.read(Select.Subscriptions, native = { loadTagSubscription(it) }) {
-                    daos.tagSubscriptionDao.getAll()
+                    checkNotNull(daos.tagSubscriptionDao).getAll()
                 }.map { it.toDomain() },
             seriesFollows = daos.seriesFollowDao?.let { dao ->
                 transactionRunner.read(Select.Series, native = { loadSeriesFollow(it) }) {
@@ -91,27 +91,27 @@ internal class BackupSnapshotReader(
             }.orEmpty(),
             savedSearches =
                 transactionRunner.read(Select.SavedSearches, native = { loadSavedSearch(it) }) {
-                    daos.savedSearchDao.getAll()
+                    checkNotNull(daos.savedSearchDao).getAll()
                 }.map { it.toDomain() },
             updateInbox =
                 transactionRunner.read(Select.Inbox, native = { loadUpdateInbox(it) }) {
-                    daos.updateInboxDao.getAll()
+                    checkNotNull(daos.updateInboxDao).getAll()
                 }.map { it.toDomain() },
             blockedTerms =
                 transactionRunner.read(Select.BlockedTerms, native = { loadBlockedTerm(it) }) {
-                    daos.blockedTermDao.getAll()
+                    checkNotNull(daos.blockedTermDao).getAll()
                 }.map { it.toDomain() },
             searchHistory =
                 transactionRunner.read(Select.BackupSearchHistory, native = { loadSearchHistory(it) }) {
-                    daos.searchHistoryDao.getAll()
+                    checkNotNull(daos.searchHistoryDao).getAll()
                 }.map { it.toDomain() },
             playbackPreferences =
                 transactionRunner.read(Select.Playbacks, native = { loadPlaybackPreferences(it) }) {
-                    daos.playbackPreferencesDao.getAll()
+                    checkNotNull(daos.playbackPreferencesDao).getAll()
                 }.map { it.toDomain() },
             readerPreferences =
                 transactionRunner.read(Select.Readers, native = { loadReaderPreferences(it) }) {
-                    daos.readerPreferencesDao.getAll()
+                    checkNotNull(daos.readerPreferencesDao).getAll()
                 }.map { it.toDomain() },
             siteLanguages = siteLanguages,
             settings = portableSettings,

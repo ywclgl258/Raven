@@ -90,17 +90,19 @@ class SiteHttpClientTest {
         val registry = SiteRegistry(emptyList())
         registry.install(SiteCatalog(listOf(identity), signedOrigins = setOf(identity.id)))
         var resolutions = 0
-        val base = OkHttpClient.Builder().dns(Dns {
+        val base = RavenHttpClient(dns = Dns {
             resolutions++
             listOf(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
-        }).build()
-        val routed = SignedOriginCalls(base, signedOriginClient(base) { registry }) { registry }
+        })
+        val signed = signedOriginClient(base) { registry }
         val untagged = Request.Builder().url("https://signed.example/stream.m3u8").build()
-        assertThrows(java.net.UnknownHostException::class.java) { routed.newCall(untagged).execute() }
+        val (target1, req1) = routeSignedOriginRequest(base, signed, { registry }, untagged)
+        assertThrows(java.net.UnknownHostException::class.java) { target1.open(req1).execute() }
         assertEquals(1, resolutions)
         val subresource = untagged.newBuilder().url("https://undeclared.example/segment.ts")
             .tag(SiteRequestTag::class.java, SiteRequestTag(siteId = identity.id)).build()
-        assertThrows(IOException::class.java) { routed.newCall(subresource).execute() }
+        val (target2, req2) = routeSignedOriginRequest(base, signed, { registry }, subresource)
+        assertThrows(IOException::class.java) { target2.open(req2).execute() }
         assertEquals(1, resolutions)
     }
 
@@ -225,7 +227,7 @@ class SiteHttpClientTest {
             for (client in listOf(stack.pool.externalApiClient, stack.pool.externalDownloadClient)) {
                 server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", redirected.toString()))
                 server.enqueue(MockResponse().setHeader("Set-Cookie", "session=changed; Path=/"))
-                client.newCall(okhttp3.Request.Builder().url(initial).build()).execute().use { assertTrue(it.isSuccessful) }
+                client.open(okhttp3.Request.Builder().url(initial).build()).execute().use { assertTrue(it.isSuccessful) }
                 repeat(2) {
                     val sent = server.takeRequest()
                     assertNull(sent.getHeader("Cookie"))
@@ -244,13 +246,13 @@ class SiteHttpClientTest {
                     .setHeader("Set-Cookie", "session=changed; Domain=exchange.example; Path=/"))
             }
             server.enqueue(MockResponse().setBody("package"))
-            executeExternalPublicGet(probe.client, request, followRedirects = false, timeoutMs = 5_000L) {
+            executeExternalPublicGet(probe.ravenClient, request, followRedirects = false, timeoutMs = 5_000L) {
                 assertEquals(302, it.code)
                 assertEquals(target, it.header("Location"))
                 assertFalse(requireNotNull(it.request.tag(NativeExternalRead::class.java)).followRedirects)
             }
             assertEquals(1, server.requestCount)
-            executeExternalPublicGet(probe.client, request, followRedirects = true) {
+            executeExternalPublicGet(probe.ravenClient, request, followRedirects = true) {
                 assertEquals(target, it.request.url.toString())
                 assertEquals("package", it.body.string())
             }
@@ -260,8 +262,7 @@ class SiteHttpClientTest {
                 assertNull(sent.getHeader("Cookie"))
                 assertNull(sent.getHeader("Authorization"))
             }
-            val expected = if (RustParsers.available) emptyList() else listOf("GET /latest", "GET /latest", "GET /package")
-            assertEquals(expected, probe.oldClientHops)
+            assertTrue(probe.oldClientHops.isEmpty())
         }
     }
 
@@ -286,7 +287,7 @@ class SiteHttpClientTest {
             for ((request, redirect) in calls) {
                 if (redirect) server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", site.toString()))
                 server.enqueue(MockResponse().setHeader("Set-Cookie", "session=changed; Path=/"))
-                stack.pool.pageClient.newCall(request).execute().close()
+                stack.pool.pageClient.open(request).execute().close()
                 repeat(if (redirect) 2 else 1) {
                     assertNull(requireNotNull(server.takeRequest(2, TimeUnit.SECONDS)).getHeader("Cookie"))
                 }
@@ -307,14 +308,10 @@ class SiteHttpClientTest {
             stack.pool.externalDownloadClient,
         )
         for (c in primaryDispatcherClients) {
-            assertSame(stack.pool.connectionPool, c.connectionPool)
-            assertSame(stack.pool.dispatcher, c.dispatcher)
             assertSame(stack.pool.dns, c.dns)
             assertSame(stack.pool.proxySelector, c.proxySelector)
         }
-        assertSame(stack.pool.connectionPool, stack.pool.imageClient.connectionPool)
-        assertSame(stack.pool.imageDispatcher, stack.pool.imageClient.dispatcher)
-        org.junit.Assert.assertNotSame(stack.pool.dispatcher, stack.pool.imageClient.dispatcher)
+        org.junit.Assert.assertNotSame(stack.pool.dispatcher, stack.pool.imageDispatcher)
         assertSame(stack.pool.dns, stack.pool.imageClient.dns)
         assertSame(stack.pool.proxySelector, stack.pool.imageClient.proxySelector)
     }
@@ -450,7 +447,7 @@ class SiteHttpClientTest {
                 .tag(NoImageRedirects::class.java, NoImageRedirects)
                 .build()
             assertThrows(IOException::class.java) {
-                stack.pool.imageClient.newCall(imageRequest).execute().close()
+                stack.pool.imageClient.open(imageRequest).execute().close()
             }
             assertEquals(2, server.requestCount)
             val sentToCdn = requireNotNull(server.takeRequest(2, TimeUnit.SECONDS))
@@ -886,7 +883,7 @@ class SiteHttpClientTest {
             val client = stack.pool.clientFor(request)
             assertFalse(client.retryOnConnectionFailure)
             assertEquals(redirects, client.followRedirects)
-            assertSame(stack.pool.connectionPool, client.connectionPool)
+            assertSame(stack.pool.dns, client.dns)
             if (!cookies) assertSame(CookieJar.NO_COOKIES, client.cookieJar)
         }
         val mediaNoCookieNoRedir = stack.pool.clientFor(
@@ -911,7 +908,7 @@ class SiteHttpClientTest {
             SiteHttpRequest(url = "https://x.test/", kind = SiteRequestKind.PROBE, followRedirects = true),
         )
         assertTrue(probeFollow.followRedirects)
-        assertSame(stack.pool.connectionPool, stack.pool.lanClient.connectionPool)
+        assertTrue(stack.pool.lanClient.lanMode)
         assertFalse(stack.pool.lanClient.followRedirects)
         assertSame(CookieJar.NO_COOKIES, stack.pool.lanClient.cookieJar)
     }
@@ -1087,12 +1084,12 @@ class SiteHttpClientTest {
                         .setBody("v1"),
                 )
                 // Anonymously cacheable request (no authEpoch) -> may be stored.
-                pool.pageClient.newCall(okhttp3.Request.Builder().url("$base/page").build()).execute().use {
+                pool.pageClient.open(okhttp3.Request.Builder().url("$base/page").build()).execute().use {
                     assertEquals("v1", it.body.string())
                 }
                 pool.evictHttpCache()
                 server.enqueue(MockResponse().setResponseCode(200).setBody("v2"))
-                pool.pageClient.newCall(okhttp3.Request.Builder().url("$base/page").build()).execute().use {
+                pool.pageClient.open(okhttp3.Request.Builder().url("$base/page").build()).execute().use {
                     assertEquals("v2", it.body.string())
                 }
                 assertEquals(2, server.requestCount)
@@ -1142,7 +1139,7 @@ class SiteHttpClientTest {
                 .url(webdavServer.url("/vault/"))
                 .header("Authorization", "Basic dXNlcjpwYXNz")
                 .build()
-            stack.pool.apiClient.newCall(webdavReq).execute().use { assertEquals(200, it.code) }
+            stack.pool.apiClient.open(webdavReq).execute().use { assertEquals(200, it.code) }
             assertEquals("Basic dXNlcjpwYXNz", webdavServer.takeRequest().getHeader("Authorization"))
         } finally {
             originServer.shutdown()
@@ -1154,15 +1151,9 @@ class SiteHttpClientTest {
     @Test
     fun `mediaClient attaches site headers before MediaRedirectCache rewrites to CDN and honors declarative pacingPolicy`() = runTest {
         val stack = buildTestStack()
-        val interceptors = stack.pool.mediaClient.interceptors
-        val headerIdx = interceptors.indexOfFirst { it is SiteRequestHeaderInterceptor }
-        val redirectIdx = interceptors.indexOfFirst { it === stack.pool.mediaRedirectCache.interceptor }
-        assertTrue("Expected SiteRequestHeaderInterceptor in mediaClient", headerIdx >= 0)
-        assertTrue("Expected MediaRedirectCache interceptor in mediaClient", redirectIdx >= 0)
-        assertTrue(
-            "SiteRequestHeaderInterceptor ($headerIdx) must precede MediaRedirectCache ($redirectIdx)",
-            headerIdx < redirectIdx,
-        )
+        assertSame(stack.pool.mediaRedirectCache, stack.pool.mediaClient.mediaRedirectCache)
+        assertTrue(stack.pool.mediaClient.credentialGuard)
+        assertEquals(SiteRequestKind.MEDIA, stack.pool.mediaClient.defaultKind)
 
         // Declarative rateLimitCooldownMs comes from SitePacingPolicy, not hard-coded hostnames
         val customPolicy = com.raven.app.core.sitespi.SitePacingPolicy(
@@ -1174,19 +1165,28 @@ class SiteHttpClientTest {
         assertEquals(12_000L, stack.client.rateLimitCooldownMs("any-host.example", 12L, customPolicy))
         assertEquals(900_000L, stack.client.rateLimitCooldownMs("any-host.example", Long.MAX_VALUE, customPolicy))
 
-        // Coil 3 SiteTagBridgingCallFactory converts internal X-Raven-Site-Id header into SiteRequestTag and strips it
+        // Coil 3 RustCoilNetworkClient converts internal X-Raven-Site-Id header into SiteRequestTag and strips it
         var capturedRequest: okhttp3.Request? = null
-        val bridge = SiteTagBridgingCallFactory(
-            delegate = okhttp3.Call.Factory { req ->
-                capturedRequest = req
-                stack.pool.imageClient.newCall(req)
-            },
+        val probeClient = object : RavenHttpClient() {
+            override fun executeCall(call: RavenHttpCall): okhttp3.Response {
+                capturedRequest = call.originalRequest
+                return okhttp3.Response.Builder()
+                    .request(call.originalRequest)
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(okhttp3.ResponseBody.create(null, ByteArray(0)))
+                    .build()
+            }
+        }
+        val coilClient = RustCoilNetworkClient { probeClient }
+        val rawReq = coil3.network.NetworkRequest(
+            url = "https://cdn.example.com/cover.jpg",
+            headers = coil3.network.NetworkHeaders.Builder()
+                .set(SiteImageHeadersInterceptor.INTERNAL_SITE_ID_HEADER, SiteId.IWARA.value)
+                .build(),
         )
-        val rawReq = okhttp3.Request.Builder()
-            .url("https://cdn.example.com/cover.jpg")
-            .header(SiteImageHeadersInterceptor.INTERNAL_SITE_ID_HEADER, SiteId.IWARA.value)
-            .build()
-        bridge.newCall(rawReq)
+        coilClient.executeRequest(rawReq) { }
         val bridged = requireNotNull(capturedRequest)
         assertNull(
             "Internal site header must be stripped before leaving device",

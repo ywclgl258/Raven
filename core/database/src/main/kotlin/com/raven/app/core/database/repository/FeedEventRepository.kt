@@ -30,7 +30,7 @@ import kotlinx.coroutines.sync.withLock
  * enter the encrypted backup payload.
  */
 class FeedEventRepository(
-    private val dao: FeedEventDao,
+    private val dao: FeedEventDao? = null,
     private val transactionRunner: DatabaseTransactionRunner,
     private val isIncognito: suspend (SiteId?) -> Boolean = { false },
     private val clock: () -> Long = System::currentTimeMillis,
@@ -105,7 +105,7 @@ class FeedEventRepository(
             val written = transactionRunner.nativeRoom?.writeBatch(
                 Change.AppendEvents, pending.map { arrayOf<Any?>(it.siteId, it.mediaId, it.eventType, it.occurredAt) },
             )
-            if (written == null) transactionRunner { dao.insertAll(pending) }
+            if (written == null) transactionRunner { checkNotNull(dao).insertAll(pending) }
         }
         pruneIfDue()
         return pending.size
@@ -119,10 +119,10 @@ class FeedEventRepository(
     suspend fun prune(): Int = transactionRunner {
         val cutoff = clock() - retentionMs
         val block = FeedEventKind.BLOCK
-        val expired = transactionRunner.write(Change.ExpireEvents, block, cutoff) ?: dao.deleteOlderThan(cutoff, block)
-        val extra = transactionRunner.write(Change.PruneEvents, block, maxRows) ?: dao.deleteBeyondKeep(maxRows, block)
+        val expired = transactionRunner.write(Change.ExpireEvents, block, cutoff) ?: checkNotNull(dao).deleteOlderThan(cutoff, block)
+        val extra = transactionRunner.write(Change.PruneEvents, block, maxRows) ?: checkNotNull(dao).deleteBeyondKeep(maxRows, block)
         val blocks = transactionRunner.write(Change.PruneBlocks, block, maxBlockedRows)
-            ?: dao.deleteBlockedBeyondKeep(maxBlockedRows, block)
+            ?: checkNotNull(dao).deleteBlockedBeyondKeep(maxBlockedRows, block)
         expired + extra + blocks
     }
 
@@ -141,22 +141,22 @@ class FeedEventRepository(
     /** Composite `siteId:mediaId` keys of every work the user blocked; these never expire. */
     suspend fun blockedKeys(): Set<String> =
         transactionRunner.read(Select.EventKeys, FeedEventKind.BLOCK, native = { eventKeys(it) }) {
-            dao.keysOfType(FeedEventKind.BLOCK)
+            checkNotNull(dao).keysOfType(FeedEventKind.BLOCK)
         }.toSet()
 
     private suspend fun keysSince(kind: String, since: Long): Set<String> =
         transactionRunner.read(Select.EventKeysSince, kind, since, native = { eventKeys(it) }) {
-            dao.keysOfTypeSince(kind, since)
+            checkNotNull(dao).keysOfTypeSince(kind, since)
         }.toSet()
 
     /** Clears every block so previously suppressed works can be recommended again. */
     suspend fun unblockAll(): Int = transactionRunner {
-        transactionRunner.write(Change.Unblock, FeedEventKind.BLOCK) ?: dao.deleteAllOfType(FeedEventKind.BLOCK)
+        transactionRunner.write(Change.Unblock, FeedEventKind.BLOCK) ?: checkNotNull(dao).deleteAllOfType(FeedEventKind.BLOCK)
     }
 
     /** Number of rows currently stored. */
     suspend fun count(): Int = transactionRunner.read(Select.EventCount, native = { eventCount(it) }) {
-        dao.count()
+        checkNotNull(dao).count()
     }
 
     private suspend fun pruneIfDue() {

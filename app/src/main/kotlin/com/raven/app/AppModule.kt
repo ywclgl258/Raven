@@ -129,7 +129,7 @@ val appModule: Module = module {
         BackgroundMaintenanceSources(
             preferencesRepository = get(),
             subscriptionSyncRunner = get(),
-            updateInboxDao = get(),
+            maintenanceInbox = get(),
             seriesFollowSyncRunner = get(),
             subscriptions = get(),
         )

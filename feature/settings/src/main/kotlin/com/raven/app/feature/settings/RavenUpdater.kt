@@ -11,15 +11,15 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 
 internal const val UPDATE_LOG_TAG = "RavenUpdater"
 
 /** Coordinates release checks, verified APK downloads and pending update state. */
 class RavenUpdater(
     private val appInfo: RavenAppInfo,
-    metadataClient: OkHttpClient,
-    downloadClient: OkHttpClient,
+    metadataClient: RavenHttpClient,
+    downloadClient: RavenHttpClient,
     updatesDir: File,
     private val signatureVerifier: ApkSignatureVerifier,
     private val stateStore: UpdateStateStore = FileUpdateStateStore(File(updatesDir, "updater-state.json")),

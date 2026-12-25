@@ -13,6 +13,7 @@ pub(crate) mod connection;
 mod live;
 mod mutations;
 mod open_counts;
+mod preferences_pb;
 mod queries;
 mod schema;
 mod search_pages;
@@ -503,6 +504,7 @@ pub fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
         513 => subscriptions::saved_search(r),
         #[cfg(feature = "sqlite")]
         550..=566 => live::run(kind, data),
+        567 => preferences_pb::run(data),
         _ => None,
     }
 }

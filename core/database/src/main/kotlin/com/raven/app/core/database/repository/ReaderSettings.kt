@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.Flow
 /** Reader behaviour: tap zones, prefetch, memory budget, typography and per-site/per-book reader overrides. */
 class ReaderSettings internal constructor(
     private val settingsDataStore: SettingsDataStore,
-    readerPreferencesDao: ReaderPreferencesDao,
+    readerPreferencesDao: ReaderPreferencesDao? = null,
     transactionRunner: DatabaseTransactionRunner? = null,
 ) {
 

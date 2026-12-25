@@ -50,13 +50,13 @@ internal class ShelfCatalogFlow(
     private fun buildCatalogFlow(): Flow<List<SmartShelfEntry>> {
         val progressAndFavs = combine(
             transactionRunner.read(Select.Watches, native = { watches(it) }) {
-                daos.watchProgressDao.observeAll()
+                checkNotNull(daos.watchProgressDao).observeAll()
             }.map { rows -> rows.map { it.toDomain() } },
             transactionRunner.read(Select.Readings, native = { readings(it) }) {
-                daos.readingProgressDao.observeAll()
+                checkNotNull(daos.readingProgressDao).observeAll()
             }.map { rows -> rows.map { it.toDomain() } },
             transactionRunner.read(Select.MediaFavorites, native = { favorites(it) }) {
-                daos.favoriteDao.observeMediaFavorites()
+                checkNotNull(daos.favoriteDao).observeMediaFavorites()
             }.map { rows -> rows.map { it.toDomain() } },
         ) { watches, readings, favs -> Triple(watches, readings, favs) }
 
@@ -64,7 +64,7 @@ internal class ShelfCatalogFlow(
             transactionRunner.read(Select.DownloadCatalog, native = { catalogDownloads(it) }) {
                 daos.libraryQueryDao?.observeDownloadCatalogRows()
             }
-                ?: daos.downloadItemDao.observeAll().map { rows ->
+                ?: checkNotNull(daos.downloadItemDao).observeAll().map { rows ->
                     rows.map { row ->
                         DownloadCatalogRow(
                             id = row.id,
@@ -85,7 +85,7 @@ internal class ShelfCatalogFlow(
 
         val shelvesAndDownloads = combine(
             transactionRunner.read(Select.AllShelfItems, native = { observeItems(it) }) {
-                daos.shelfItemDao.observeAll()
+                checkNotNull(daos.shelfItemDao).observeAll()
             }.map { rows -> rows.map { it.toDomain() } },
             catalogDownloads,
         ) { shelfItems, downloads -> shelfItems to downloads }

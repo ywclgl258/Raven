@@ -18,7 +18,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.CookieJar
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 
 sealed interface WebDavSyncOutcome {
     data class Connected(val message: String) : WebDavSyncOutcome
@@ -73,12 +73,12 @@ sealed interface WebDavSyncOutcome {
  *   `https` scheme + host + effective port of the configured endpoint **before** the request
  *   (including the PUT body) is sent, so credentials or backup ciphertext are never forwarded
  *   to a foreign origin or a downgraded scheme.
- * - Uses its own pre-built [OkHttpClient] derived once from the shared API client: `NO_COOKIES`
+ * - Uses its own pre-built [RavenHttpClient] derived once from the shared API client: `NO_COOKIES`
  *   (site session cookies never leak to a third-party DAV host) and no automatic redirects.
  * - Never exposes credentials/passphrases in logs or error messages.
  */
 class WebDavSyncClient(
-    apiClient: OkHttpClient,
+    apiClient: RavenHttpClient,
     internal val backupDataRepository: BackupDataRepository,
     internal val backupCodec: BackupCodec,
     internal val backupValidator: BackupValidator,
@@ -93,15 +93,15 @@ class WebDavSyncClient(
      * because this client talks to a user-supplied third-party host that must not receive any
      * site session; redirects are handled manually by [executeFollowingSafeRedirects].
      */
-    internal val syncClient: OkHttpClient = apiClient.newBuilder()
-        .cookieJar(CookieJar.NO_COOKIES)
-        .cache(null)
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .retryOnConnectionFailure(false)
-        .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
-        .callTimeout(0, java.util.concurrent.TimeUnit.SECONDS)
-        .build()
+    internal val syncClient: RavenHttpClient = apiClient.copy(
+        cookieJar = CookieJar.NO_COOKIES,
+        cache = null,
+        followRedirects = false,
+        followSslRedirects = false,
+        retryOnConnectionFailure = false,
+        readTimeoutMillis = 60_000,
+        callTimeoutMillis = 0,
+    )
 
     private val syncMutex = Mutex()
     internal val autoSyncWrites = WebDavAutoSyncWrites(this, autoSyncScope)

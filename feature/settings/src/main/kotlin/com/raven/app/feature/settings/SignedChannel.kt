@@ -6,10 +6,9 @@ import java.io.IOException
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.Authenticator
 import okhttp3.CookieJar
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
@@ -31,7 +30,7 @@ internal const val GITHUB_SITE_ROOT =
     "https://raw.githubusercontent.com/ywclgl258/Raven-Plugins/main/android/v1"
 internal val VPS_SITE_ROOT = RavenAppInfo.DEFAULT_MIRROR_RELEASES_API_BASE_URL.substringBeforeLast('/') + "/sites"
 
-internal class SiteSources(client: OkHttpClient, pacer: HostPacer, vararg endpoints: String?) {
+internal class SiteSources(client: RavenHttpClient, pacer: HostPacer, vararg endpoints: String?) {
     private val channels = endpoints.filterNotNull().distinct().map { SignedChannel(client, pacer, it) }
     val hosts = channels.mapTo(mutableSetOf()) { it.manifestUrl.host }
 
@@ -52,13 +51,13 @@ internal class SiteSources(client: OkHttpClient, pacer: HostPacer, vararg endpoi
 }
 
 /** Update channels never share site cookies, authorization or redirects. */
-internal class SignedChannel(client: OkHttpClient, private val pacer: HostPacer, endpoint: String) {
+internal class SignedChannel(client: RavenHttpClient, private val pacer: HostPacer, endpoint: String) {
     val manifestUrl = endpoint.toHttpUrl()
-    private val transport = client.newBuilder()
-        .cookieJar(CookieJar.NO_COOKIES)
-        .authenticator(Authenticator.NONE)
-        .followRedirects(false)
-        .build()
+    private val transport = client.copy(
+        cookieJar = CookieJar.NO_COOKIES,
+        followRedirects = false,
+        followSslRedirects = false,
+    )
 
     data class Download(val code: Int, val bytes: ByteArray, val etag: String?)
 

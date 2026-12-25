@@ -26,7 +26,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.runTest
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -253,7 +253,7 @@ class StorageHealthRepositoryTest {
         )
         val reader = GalleryPageRepository(
             context = null,
-            imageClient = OkHttpClient(),
+            imageClient = RavenHttpClient(),
             storageRootManager = storage,
             localLibraryImporter = localImporter,
             siteRegistryProvider = { registry },
@@ -410,7 +410,7 @@ class StorageHealthRepositoryTest {
         )
         val reader = GalleryPageRepository(
             context = null,
-            imageClient = OkHttpClient(),
+            imageClient = RavenHttpClient(),
             storageRootManager = storage,
             localLibraryImporter = localImporter,
             siteRegistryProvider = { registry },

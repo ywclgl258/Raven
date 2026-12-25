@@ -5,7 +5,6 @@ import com.raven.app.core.sitespi.CopyAppProtocol
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
 import java.io.IOException
-import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
@@ -16,21 +15,33 @@ import org.junit.Test
 
 /**
  * A direct-route request must stay inside the allow-listed hosts. The guard is verified with a
- * terminal interceptor, so no socket is opened and the next hop is never requested.
+ * stubbed [RavenHttpClient.dispatchSingleHop], so no socket is opened and the next hop is never requested.
  */
 class CopyDirectRouteGuardTest {
     private val siteId = SiteId.MANGACOPY
     private val allowed = CopyAppProtocol.COPY_API_HOSTS.first()
     private val foreign = "hanime1.me"
 
-    private class Terminal(
+    private class TerminalClient(
         private val code: Int,
         private val location: String?,
-    ) : okhttp3.Interceptor {
+        directRouteClosed: (() -> Boolean)? = null,
+    ) : RavenHttpClient(
+        followRedirects = false,
+        followSslRedirects = false,
+        directRouteOnly = true,
+        directRouteClosed = directRouteClosed,
+    ) {
         val requested: MutableList<String> = mutableListOf()
 
-        override fun intercept(chain: okhttp3.Interceptor.Chain): Response {
-            val request = chain.request()
+        override fun dispatchSingleHop(
+            call: RavenHttpCall,
+            request: Request,
+            body: ByteArray,
+            readMs: Int,
+            deadlineNanos: Long?,
+            allowRedirects: Boolean,
+        ): Response {
             requested += request.url.toString()
             return Response.Builder()
                 .request(request)
@@ -51,54 +62,41 @@ class CopyDirectRouteGuardTest {
         )
         .build()
 
-    private fun client(
-        terminal: Terminal,
-        guard: CopyDirectRouteGuard = CopyDirectRouteGuard(),
-    ): OkHttpClient = OkHttpClient.Builder()
-        .followRedirects(false)
-        .addInterceptor(guard)
-        .addInterceptor(terminal)
-        .build()
-
     @Test
     fun aRedirectOutsideTheAllowListStopsTheDirectRequest() {
-        val terminal = Terminal(302, "https://$foreign/watch")
-        val client = client(terminal)
+        val client = TerminalClient(302, "https://$foreign/watch")
         val error = assertThrows(IOException::class.java) {
-            client.newCall(tagged("https://$allowed/api")).execute().close()
+            client.open(tagged("https://$allowed/api")).execute().close()
         }
         assertEquals("拷贝直连不允许跳转至其他站点", error.message)
-        assertEquals(listOf("https://$allowed/api"), terminal.requested)
+        assertEquals(listOf("https://$allowed/api"), client.requested)
     }
 
     @Test
     fun aRedirectInsideTheAllowListKeepsTheDirectRoute() {
         val target = CopyAppProtocol.COPY_API_HOSTS[1]
-        val terminal = Terminal(302, "https://$target/api")
-        val client = client(terminal)
-        client.newCall(tagged("https://$allowed/api")).execute().close()
-        assertEquals(listOf("https://$allowed/api"), terminal.requested)
+        val client = TerminalClient(302, "https://$target/api")
+        client.open(tagged("https://$allowed/api")).execute().close()
+        assertEquals(listOf("https://$allowed/api"), client.requested)
     }
 
     @Test
     fun aHostOutsideTheAllowListNeverReachesTheNetwork() {
-        val terminal = Terminal(200, null)
-        val client = client(terminal)
+        val client = TerminalClient(200, null)
         val error = assertThrows(IOException::class.java) {
-            client.newCall(tagged("https://$foreign/watch")).execute().close()
+            client.open(tagged("https://$foreign/watch")).execute().close()
         }
         assertEquals("拷贝直连请求范围无效", error.message)
-        assertEquals(emptyList<String>(), terminal.requested)
+        assertEquals(emptyList<String>(), client.requested)
     }
 
     @Test
     fun aClosedDirectNetworkFailsWithARecognisableError() {
-        val terminal = Terminal(200, null)
-        val client = client(terminal, CopyDirectRouteGuard { true })
+        val client = TerminalClient(200, null, directRouteClosed = { true })
         val error = assertThrows(IOException::class.java) {
-            client.newCall(tagged("https://$allowed/api")).execute().close()
+            client.open(tagged("https://$allowed/api")).execute().close()
         }
-        assertEquals("拷贝直连请求范围无效", error.message)
-        assertEquals(emptyList<String>(), terminal.requested)
+        assertEquals("拷贝直连网络已切换", error.message)
+        assertEquals(emptyList<String>(), client.requested)
     }
 }

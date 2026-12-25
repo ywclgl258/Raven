@@ -26,28 +26,28 @@ use tokio::{
     task::JoinHandle,
 };
 
-const MAX_PACKET: usize = 256 * 1024;
-const MAX_ROOTS: usize = 4 << 20;
-const MAX_BODY: usize = 32 << 20;
+pub(super) const MAX_PACKET: usize = 256 * 1024;
+pub(super) const MAX_ROOTS: usize = 4 << 20;
+pub(super) const MAX_BODY: usize = 32 << 20;
 /// One delivered body block; the queue bounds how far the native read runs ahead.
-const DELIVERY_BLOCK: usize = 64 * 1024;
-const STREAM_QUEUE: usize = 4;
-const STREAM_WAIT_LIMIT_MS: u64 = 5_000;
+pub(super) const DELIVERY_BLOCK: usize = 64 * 1024;
+pub(super) const STREAM_QUEUE: usize = 4;
+pub(super) const STREAM_WAIT_LIMIT_MS: u64 = 5_000;
 static RUNTIME: OnceLock<Result<Runtime, std::io::Error>> = OnceLock::new();
-static ROOTS: OnceLock<Vec<Certificate>> = OnceLock::new();
+pub(super) static ROOTS: OnceLock<Vec<Certificate>> = OnceLock::new();
 static POOL: Mutex<VecDeque<(Route, Client)>> = Mutex::new(VecDeque::new());
 /// The network generation of the newest route the host resolved for us.
-static CURRENT_GENERATION: AtomicU64 = AtomicU64::new(1);
+pub(super) static CURRENT_GENERATION: AtomicU64 = AtomicU64::new(1);
 
-fn current_generation() -> u64 {
+pub(super) fn current_generation() -> u64 {
     CURRENT_GENERATION.load(Ordering::SeqCst)
 }
 
-fn next_generation() -> u64 {
+pub(super) fn next_generation() -> u64 {
     CURRENT_GENERATION.fetch_add(1, Ordering::SeqCst) + 1
 }
 
-fn evict_older_generations() {
+pub(super) fn evict_older_generations() {
     let current = current_generation();
     if let Ok(mut pool) = POOL.lock() {
         pool.retain(|(route, _)| route.generation == current);
@@ -226,7 +226,7 @@ fn parse_request(mut input: Reader<'_>, body: Option<Vec<u8>>) -> Option<Read> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Failure {
+pub(super) enum Failure {
     Timeout,
     Cancelled,
     Limit,
@@ -238,7 +238,7 @@ enum Failure {
     Setup,
 }
 
-fn network_error(error: reqwest::Error) -> Failure {
+pub(super) fn network_error(error: reqwest::Error) -> Failure {
     if error.is_timeout() {
         Failure::Timeout
     } else if mentions_tls(&error) {
@@ -502,7 +502,7 @@ async fn exchange(client: Client, read: Read) -> Result<Response, Failure> {
     })
 }
 
-fn runtime() -> Result<&'static Runtime, Failure> {
+pub(super) fn runtime() -> Result<&'static Runtime, Failure> {
     RUNTIME
         .get_or_init(|| {
             Builder::new_multi_thread()
@@ -517,11 +517,17 @@ fn runtime() -> Result<&'static Runtime, Failure> {
 
 /// An event pulled from one native read stream. The tags match the Kotlin decoder.
 #[derive(Debug, Clone)]
-enum Event {
+pub(super) enum Event {
     Pending,
     Head {
         code: u16,
         h2: bool,
+        headers: Vec<u8>,
+    },
+    HeadV2 {
+        code: u16,
+        h2: bool,
+        peer: String,
         headers: Vec<u8>,
     },
     Chunk(Vec<u8>),
@@ -530,36 +536,36 @@ enum Event {
 }
 
 impl Event {
-    fn terminal(&self) -> bool {
+    pub(super) fn terminal(&self) -> bool {
         matches!(self, Event::Done | Event::Failed(_))
     }
 }
 
-struct Stream {
-    events: Mutex<Option<mpsc::Receiver<Event>>>,
+pub(super) struct Stream {
+    pub(super) events: Mutex<Option<mpsc::Receiver<Event>>>,
     /// The terminal outcome travels outside the queue, so a paused consumer cannot hide it.
-    terminal: Arc<Mutex<Option<Event>>>,
-    task: JoinHandle<()>,
+    pub(super) terminal: Arc<Mutex<Option<Event>>>,
+    pub(super) task: JoinHandle<()>,
 }
 
 static STREAMS: OnceLock<Mutex<HashMap<u64, Arc<Stream>>>> = OnceLock::new();
-static NEXT_STREAM_ID: AtomicU64 = AtomicU64::new(1);
+pub(super) static NEXT_STREAM_ID: AtomicU64 = AtomicU64::new(1);
 
-fn streams() -> &'static Mutex<HashMap<u64, Arc<Stream>>> {
+pub(super) fn streams() -> &'static Mutex<HashMap<u64, Arc<Stream>>> {
     STREAMS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 /// Records the read outcome once. A stream aborted by its host is a cancelled read.
-struct Finish {
+pub(super) struct Finish {
     recorded: bool,
 }
 
 impl Finish {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self { recorded: false }
     }
 
-    fn record(mut self, result: Result<(), Failure>) {
+    pub(super) fn record(mut self, result: Result<(), Failure>) {
         self.recorded = true;
         record_stream(result);
     }
@@ -592,12 +598,12 @@ fn record_stream(result: Result<(), Failure>) {
     let _ = result;
 }
 
-fn blocks(chunk: &[u8]) -> impl Iterator<Item = &[u8]> {
+pub(super) fn blocks(chunk: &[u8]) -> impl Iterator<Item = &[u8]> {
     chunk.chunks(DELIVERY_BLOCK)
 }
 
 /// Sends one event, honouring the read budget even when the queue is full.
-async fn send_event(
+pub(super) async fn send_event(
     tx: &mpsc::Sender<Event>,
     event: Event,
     deadline: Option<std::time::Instant>,
@@ -735,7 +741,7 @@ fn stream_handle(id: u64) -> Option<Arc<Stream>> {
         .cloned()
 }
 
-fn next_event(id: u64, wait_ms: u64) -> Option<Event> {
+pub(super) fn next_event(id: u64, wait_ms: u64) -> Option<Event> {
     let stream = streams()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -751,7 +757,7 @@ fn next_event(id: u64, wait_ms: u64) -> Option<Event> {
     Some(event)
 }
 
-fn close_stream(id: u64) {
+pub(super) fn close_stream(id: u64) {
     let removed = streams()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -761,7 +767,7 @@ fn close_stream(id: u64) {
     }
 }
 
-fn encode_event(event: &Event) -> Vec<u8> {
+pub(super) fn encode_event(event: &Event) -> Vec<u8> {
     match event {
         Event::Pending => vec![0],
         Event::Head { code, h2, headers } => {
@@ -769,6 +775,20 @@ fn encode_event(event: &Event) -> Vec<u8> {
             out.push(1);
             out.extend_from_slice(&i32::from(*code).to_be_bytes());
             out.push(u8::from(*h2));
+            out.extend_from_slice(headers);
+            out
+        }
+        Event::HeadV2 {
+            code,
+            h2,
+            peer,
+            headers,
+        } => {
+            let mut out = Vec::with_capacity(10 + peer.len() + headers.len());
+            out.push(5);
+            out.extend_from_slice(&i32::from(*code).to_be_bytes());
+            out.push(u8::from(*h2));
+            put_text(&mut out, peer);
             out.extend_from_slice(headers);
             out
         }
@@ -804,7 +824,7 @@ pub extern "system" fn Java_com_raven_app_core_network_NativePublicHttp_evictV1(
     evict_older_generations();
 }
 
-fn throw_failure(env: &mut JNIEnv<'_>, error: Failure) {
+pub(super) fn throw_failure(env: &mut JNIEnv<'_>, error: Failure) {
     if matches!(env.exception_check(), Ok(false)) {
         let (class, message) = match error {
             Failure::Timeout => ("java/net/SocketTimeoutException", "HTTPS read timeout"),

@@ -1,27 +1,25 @@
 package com.raven.app.core.network
 
-import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.common.NativeHttpBridge
 import com.raven.app.core.sitespi.CopyAppProtocol
 import com.raven.app.core.sitespi.RequestSessionScope
+import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
 import java.io.File
-import okhttp3.Cache
-import okhttp3.Call
 import okhttp3.ConnectionPool
+import okhttp3.CookieJar
 import okhttp3.Dispatcher
 import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.OkHttpClient
+import okhttp3.Request
 
 /**
- * Pre-built pool of specialized [OkHttpClient] instances sharing ONE [ConnectionPool],
- * ONE [Dispatcher], [Ipv4FirstDns], and [SystemProxySelector].
+ * Pre-built pool of specialized [RavenHttpClient] instances sharing ONE [RavenHttpCache],
+ * [Ipv4FirstDns], [SystemProxySelector], and [PeerTracker].
  *
- * Strictly satisfies the zero per-request `OkHttpClient.newBuilder().build()` invariant:
- * every client variant (including no-redirect and no-cookie variants) is constructed once here.
- * Variant construction lives in [RavenOkHttpClientVariants]; this class is the stable public facade
- * and the single place that creates the shared base client.
+ * Zero `OkHttpClient` instances are created or used here; all sockets, TLS handshakes, and
+ * HTTP streams execute inside Rust via `NativeHttpBridge`.
  */
 class RavenOkHttpPool(
     cacheDir: File?,
@@ -38,15 +36,15 @@ class RavenOkHttpPool(
     networkMonitor: NetworkMonitor? = null,
 ) {
     private val copyNetwork = networkMonitor?.copyNetwork
-    private val httpCache: Cache? = cacheDir?.let { Cache(it, HTTP_CACHE_SIZE_BYTES) }
+    private val httpCache: RavenHttpCache? = cacheDir?.let { RavenHttpCache(it, HTTP_CACHE_SIZE_BYTES) }
 
-    private val sharedBase: OkHttpClient = OkHttpClient.Builder()
-        .connectionPool(connectionPool)
-        .dispatcher(dispatcher)
-        .dns(dns)
-        .proxySelector(proxySelector)
-        .eventListenerFactory(peerTracker.eventListenerFactory())
-        .build()
+    private val sharedBase: RavenHttpClient = RavenHttpClient(
+        dns = dns,
+        proxySelector = proxySelector,
+        peerTracker = peerTracker,
+        siteRegistryProvider = siteRegistryProvider,
+        sessionStoreProvider = sessionStoreProvider,
+    )
 
     private val variants = RavenOkHttpClientVariants(
         sharedBase = sharedBase,
@@ -55,59 +53,92 @@ class RavenOkHttpPool(
         mediaRedirectCache = mediaRedirectCache,
         siteRegistryProvider = siteRegistryProvider,
         sessionStoreProvider = sessionStoreProvider,
-        imageDispatcher = imageDispatcher,
     )
 
-    val signedSiteClient: OkHttpClient = signedOriginClient(sharedBase, siteRegistryProvider)
+    val signedSiteClient: RavenHttpClient = signedOriginClient(sharedBase, siteRegistryProvider)
 
-    fun siteOriginCalls(delegate: Call.Factory): Call.Factory {
-        val routed = if (delegate is OkHttpClient && copyNetwork != null) {
-            Call.Factory { request ->
-                val site = request.tag(SiteRequestTag::class.java)?.siteId
-                copyNetwork.route(delegate, site, request.url).newCall(request)
+    fun siteOriginCalls(delegate: RavenHttpClient): RavenHttpClient {
+        val registry = siteRegistryProvider
+        val signed = signedSiteClient
+        return object : RavenHttpClient(
+            connectTimeoutMillis = delegate.connectTimeoutMillis,
+            readTimeoutMillis = delegate.readTimeoutMillis,
+            callTimeoutMillis = delegate.callTimeoutMillis,
+            followRedirects = delegate.followRedirects,
+            followSslRedirects = delegate.followSslRedirects,
+            retryOnConnectionFailure = delegate.retryOnConnectionFailure,
+            cookieJar = delegate.cookieJar,
+            cache = delegate.cache,
+            dns = delegate.dns,
+            proxySelector = delegate.proxySelector,
+            proxy = delegate.proxy,
+            trustManager = delegate.trustManager,
+            peerTracker = delegate.peerTracker,
+            mediaRedirectCache = delegate.mediaRedirectCache,
+            siteRegistryProvider = delegate.siteRegistryProvider,
+            sessionStoreProvider = delegate.sessionStoreProvider,
+            defaultKind = delegate.defaultKind,
+            isolated = delegate.isolated,
+            networkHandle = delegate.networkHandle,
+            directRouteClosed = delegate.directRouteClosed,
+            directRouteOnly = delegate.directRouteOnly,
+            signedOriginGuard = delegate.signedOriginGuard,
+            credentialGuard = delegate.credentialGuard,
+            cookieEpochGuard = delegate.cookieEpochGuard,
+            unwrapImages = delegate.unwrapImages,
+            imageRedirectGuard = delegate.imageRedirectGuard,
+            singleExchangeGuard = delegate.singleExchangeGuard,
+            lanMode = delegate.lanMode,
+            publicOnly = delegate.publicOnly,
+        ) {
+            override fun executeCall(call: RavenHttpCall): okhttp3.Response {
+                val request = call.originalRequest
+                val (target, outgoing) = routeSignedOriginRequest(delegate, signed, registry, request)
+                val routed = if (target !== signed && copyNetwork != null) {
+                    val site = outgoing.tag(SiteRequestTag::class.java)?.siteId
+                    copyNetwork.route(target, site, outgoing.url)
+                } else {
+                    target
+                }
+                val inner = routed.open(outgoing, call.effectiveTimeoutMs(0).takeIf { it > 0L })
+                return inner.execute()
             }
-        } else delegate
-        return SignedOriginCalls(routed, signedSiteClient, siteRegistryProvider)
+        }
     }
 
-    val externalApiClient: OkHttpClient get() = variants.externalApiClient
-    val externalDownloadClient: OkHttpClient get() = variants.externalDownloadClient
-    val pageClient: OkHttpClient get() = variants.pageClient
-    val apiClient: OkHttpClient get() = variants.apiClient
-    val imageClient: OkHttpClient get() = variants.imageClient
-    val mediaClient: OkHttpClient get() = variants.mediaClient
-    val lanClient: OkHttpClient get() = variants.lanClient
-    val probeClient: OkHttpClient get() = variants.probeClient
+    val externalApiClient: RavenHttpClient get() = variants.externalApiClient
+    val externalDownloadClient: RavenHttpClient get() = variants.externalDownloadClient
+    val pageClient: RavenHttpClient get() = variants.pageClient
+    val apiClient: RavenHttpClient get() = variants.apiClient
+    val imageClient: RavenHttpClient get() = variants.imageClient
+    val mediaClient: RavenHttpClient get() = variants.mediaClient
+    val lanClient: RavenHttpClient get() = variants.lanClient
+    val probeClient: RavenHttpClient get() = variants.probeClient
 
-    /** Selects the exact pre-built [OkHttpClient] matching [request] without allocating any client. */
     private val routes = variants.routes()
 
-    fun clientFor(request: SiteHttpRequest): OkHttpClient = clientFor(request, request.plan().client)
+    fun clientFor(request: SiteHttpRequest): RavenHttpClient = clientFor(request, request.plan().client)
 
-    internal fun clientFor(request: SiteHttpRequest, route: String): OkHttpClient {
+    internal fun clientFor(request: SiteHttpRequest, route: String): RavenHttpClient {
         val client = routes.getValue(route)
         check(request.followRedirects || !client.followRedirects)
         check(request.allowRetry || !client.retryOnConnectionFailure)
-        check((request.allowCookies && request.sessionScope == RequestSessionScope.SITE) ||
-            client.cookieJar === okhttp3.CookieJar.NO_COOKIES)
-        if (copyNetwork == null || !copyNetwork.enabled.value || !CopyAppProtocol.supportsDirectRouting(request.siteId)) return client
+        check(
+            (request.allowCookies && request.sessionScope == RequestSessionScope.SITE) ||
+                client.cookieJar === CookieJar.NO_COOKIES,
+        )
+        if (copyNetwork == null || !copyNetwork.enabled.value || !CopyAppProtocol.supportsDirectRouting(request.siteId)) {
+            return client
+        }
         val url = request.url.toHttpUrlOrNull() ?: return client
         return copyNetwork.route(client, request.siteId, url)
     }
 
     fun evictIdleConnections() {
         connectionPool.evictAll()
-        NativePublicHttp.evictIdle()
+        NativeHttpBridge.evictIdle()
     }
 
-    /**
-     * Drops every cached PAGE/API response body.
-     *
-     * The OkHttp cache is keyed by URL only, so it cannot distinguish "this page rendered for
-     * account A" from "for account B". On any account change (login / logout / import) full
-     * eviction is the safe action; account-scoped requests additionally bypass the cache entirely
-     * (see `SiteHttpClient.buildOkHttpRequest`).
-     */
     fun evictHttpCache() {
         variants.httpCache?.evictAll()
     }

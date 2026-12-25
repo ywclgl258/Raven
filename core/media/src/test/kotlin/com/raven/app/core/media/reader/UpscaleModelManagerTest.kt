@@ -7,7 +7,7 @@ import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
@@ -40,7 +40,7 @@ class UpscaleModelManagerTest {
             }
             val manager = UpscaleModelManager(
                 File(temp.root, "models"), File(temp.root, "cache"),
-                UpscaleModelCatalog(defaultModelId = entries.first().id, models = entries), OkHttpClient(),
+                UpscaleModelCatalog(defaultModelId = entries.first().id, models = entries), RavenHttpClient(),
             )
             assertEquals(UpscaleModelState.NotDownloaded, manager.state.value)
             assertEquals((two.size + four.size).toLong(), manager.packageSizeBytes)

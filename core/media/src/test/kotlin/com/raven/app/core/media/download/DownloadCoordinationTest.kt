@@ -44,7 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
@@ -224,7 +224,7 @@ class DownloadCoordinationTest {
                 )
                 val pageRepo = GalleryPageRepository(
                     context = null,
-                    imageClient = OkHttpClient(),
+                    imageClient = RavenHttpClient(),
                     storageRootManager = storage,
                     localLibraryImporter = LocalLibraryImporter(null, tempFolder.newFolder("conc-dl-lib"), appDispatchers),
                     siteRegistryProvider = { SiteRegistry(listOf(plugin, strictPlugin)) },
@@ -494,7 +494,7 @@ class DownloadCoordinationTest {
                 )
                 val pageRepo = GalleryPageRepository(
                     context = null,
-                    imageClient = OkHttpClient(),
+                    imageClient = RavenHttpClient(),
                     storageRootManager = storage,
                     localLibraryImporter = localImporter,
                     siteRegistryProvider = { SiteRegistry(listOf(fakePlugin)) },
@@ -626,7 +626,7 @@ class DownloadCoordinationTest {
             )
             val repo = GalleryPageRepository(
                 context = null,
-                imageClient = OkHttpClient(),
+                imageClient = RavenHttpClient(),
                 storageRootManager = storage,
                 localLibraryImporter = localImporter,
                 siteRegistryProvider = { SiteRegistry(listOf(ehPlugin)) },
@@ -724,7 +724,7 @@ class DownloadCoordinationTest {
                 )
                 val repo = GalleryPageRepository(
                     context = null,
-                    imageClient = OkHttpClient(),
+                    imageClient = RavenHttpClient(),
                     storageRootManager = storage,
                     localLibraryImporter = localImporter,
                     siteRegistryProvider = { SiteRegistry(listOf(ehPlugin)) },
@@ -767,7 +767,7 @@ class DownloadCoordinationTest {
         )
         val repo = GalleryPageRepository(
             context = null,
-            imageClient = OkHttpClient(),
+            imageClient = RavenHttpClient(),
             storageRootManager = storage,
             localLibraryImporter = LocalLibraryImporter(context = null, rootDir = tempFolder.newFolder("imports")),
             siteRegistryProvider = { SiteRegistry(emptyList()) },
@@ -857,7 +857,7 @@ class DownloadCoordinationTest {
                 )
                 val pageRepo = GalleryPageRepository(
                     context = null,
-                    imageClient = OkHttpClient(),
+                    imageClient = RavenHttpClient(),
                     storageRootManager = storage,
                     localLibraryImporter = localImporter,
                     siteRegistryProvider = { SiteRegistry(listOf(rateLimitedPlugin)) },

@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.map
  * for library tag filters and recommendation scoring.
  */
 class MediaTagCacheRepository(
-    private val mediaTagCacheDao: MediaTagCacheDao,
+    private val mediaTagCacheDao: MediaTagCacheDao? = null,
     private val transactionRunner: DatabaseTransactionRunner,
     private val maxEntries: Int = MediaTagCacheDao.MAX_CACHED_MEDIA,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -32,7 +32,7 @@ class MediaTagCacheRepository(
      */
     fun observeTagsBySite(siteId: SiteId): Flow<Map<String, List<TagRef>>> =
         transactionRunner.read(Select.TagRowsBySite, siteId.value, native = { observeTags(it) }) {
-            mediaTagCacheDao.observeBySite(siteId.value)
+            checkNotNull(mediaTagCacheDao).observeBySite(siteId.value)
         }.map(::toCompositeKeyMap)
 
     /**
@@ -102,7 +102,7 @@ class MediaTagCacheRepository(
                 val existing = loadExistingBySite(site.value, rows.map { it.key.second }).associateBy { it.mediaId }
                 rows.chunked(UPSERT_CHUNK_SIZE).sumOf { chunk -> writeBatch(chunk, existing, now) }
             }
-            if (written > 0) transactionRunner.write(Change.PruneTags, maxEntries) ?: mediaTagCacheDao.prune(maxEntries)
+            if (written > 0) transactionRunner.write(Change.PruneTags, maxEntries) ?: checkNotNull(mediaTagCacheDao).prune(maxEntries)
         }
     }
 
@@ -123,7 +123,7 @@ class MediaTagCacheRepository(
         }
         if (changes.isNotEmpty()) {
             transactionRunner.nativeRoom?.writeBatch(Change.SaveTags, changes.map { it.arguments() })
-                ?: mediaTagCacheDao.upsertAll(changes)
+                ?: checkNotNull(mediaTagCacheDao).upsertAll(changes)
         }
         return changes.size
     }
@@ -145,17 +145,17 @@ class MediaTagCacheRepository(
                 authorsJson = encoded,
                 updatedAt = clock(),
             )
-            transactionRunner.write(Change.SaveTags, *row.arguments()) ?: mediaTagCacheDao.upsert(row)
+            transactionRunner.write(Change.SaveTags, *row.arguments()) ?: checkNotNull(mediaTagCacheDao).upsert(row)
         }
     }
 
     private fun observeRows() = transactionRunner.read(Select.TagRows, native = { observeTags(it) }) {
-        mediaTagCacheDao.observeAll()
+        checkNotNull(mediaTagCacheDao).observeAll()
     }
 
     private suspend fun getRow(siteId: String, mediaId: String) =
         transactionRunner.read(Select.TagRow, siteId, mediaId, native = { tag(it) }) {
-            mediaTagCacheDao.getOne(siteId, mediaId)
+            checkNotNull(mediaTagCacheDao).getOne(siteId, mediaId)
         }
 
     private fun MediaTagCacheEntity.arguments() = arrayOf<Any?>(siteId, mediaId, tagsJson, authorsJson, updatedAt)
@@ -177,16 +177,16 @@ class MediaTagCacheRepository(
         }
         val wanted = mediaIds.toHashSet()
         return transactionRunner.read(Select.TagRowsBySite, siteId, native = { tags(it) }) {
-            mediaTagCacheDao.getBySite(siteId)
+            checkNotNull(mediaTagCacheDao).getBySite(siteId)
         }.filter { it.mediaId in wanted }
     }
 
     suspend fun clearSite(siteId: SiteId) {
-        transactionRunner.write(Change.DeleteSiteTags, siteId.value) ?: mediaTagCacheDao.deleteBySite(siteId.value)
+        transactionRunner.write(Change.DeleteSiteTags, siteId.value) ?: checkNotNull(mediaTagCacheDao).deleteBySite(siteId.value)
     }
 
     suspend fun clearAll() {
-        transactionRunner.write(Change.DeleteAllTags) ?: mediaTagCacheDao.deleteAll()
+        transactionRunner.write(Change.DeleteAllTags) ?: checkNotNull(mediaTagCacheDao).deleteAll()
     }
 
     private fun toCompositeKeyMap(

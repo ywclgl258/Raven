@@ -44,7 +44,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
@@ -161,7 +161,7 @@ class GalleryOfflineStorageTest {
         )
         val repo = GalleryPageRepository(
             context = null,
-            imageClient = OkHttpClient(),
+            imageClient = RavenHttpClient(),
             storageRootManager = storage,
             localLibraryImporter = LocalLibraryImporter(
                 context = null,

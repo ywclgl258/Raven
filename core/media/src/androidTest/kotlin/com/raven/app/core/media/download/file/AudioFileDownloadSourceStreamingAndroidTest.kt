@@ -9,7 +9,9 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
+import java.net.InetAddress
+import java.net.ServerSocket
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
@@ -31,10 +33,24 @@ class AudioFileDownloadSourceStreamingAndroidTest {
     @get:Rule
     val temp = TemporaryFolder()
 
-    private fun stubClient(body: (Request) -> Response): OkHttpClient =
-        OkHttpClient.Builder()
-            .addInterceptor { chain -> body(chain.request()) }
-            .build()
+    private suspend fun withServer(
+        handler: (java.io.OutputStream) -> Unit,
+        block: suspend (baseUrl: String, client: RavenHttpClient) -> Unit,
+    ) {
+        val server = ServerSocket(0, 4, InetAddress.getLoopbackAddress())
+        val thread = Thread {
+            while (!server.isClosed) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                runCatching { socket.use { handler(it.getOutputStream()) } }
+            }
+        }.apply { isDaemon = true; start() }
+        try {
+            block("http://127.0.0.1:${server.localPort}", RavenHttpClient())
+        } finally {
+            runCatching { server.close() }
+            thread.join(1_000)
+        }
+    }
 
     @Test
     fun interruptedOrCancelledAudioStreamLeavesZeroPartOrTargetFiles() = runBlocking {
@@ -43,95 +59,50 @@ class AudioFileDownloadSourceStreamingAndroidTest {
         val part = File(dir, "01.mp3.part")
 
         var calls = 0
-        val failingFactory = MediaTransportDataSourceFactory(
-            mediaClient = stubClient { req ->
+        withServer(
+            handler = { out ->
                 calls++
-                val failingSource = object : Source {
-                    private var sent = false
-                    override fun read(sink: Buffer, byteCount: Long): Long {
-                        if (!sent) {
-                            sent = true
-                            val chunk = "first-audio-chunk".toByteArray()
-                            sink.write(chunk)
-                            return chunk.size.toLong()
-                        }
-                        throw IOException("stream severed mid-body")
-                    }
-                    override fun timeout(): Timeout = Timeout.NONE
-                    override fun close() = Unit
-                }
-                Response.Builder()
-                    .request(req)
-                    .protocol(Protocol.HTTP_1_1)
-                    .code(200)
-                    .message("OK")
-                    .body(
-                        object : ResponseBody() {
-                            override fun contentType() = null
-                            override fun contentLength() = -1L
-                            override fun source() = failingSource.buffer()
-                        },
-                    )
-                    .build()
+                out.write("HTTP/1.1 200 OK\r\nContent-Length: 4096\r\nConnection: close\r\n\r\nfirst-audio-chunk".toByteArray())
+                out.flush()
             },
-            siteRegistryProvider = { SiteRegistry(emptyList()) },
-        )
-
-        val ok = AudioFileDownloadSource(failingFactory).fetch(
-            SiteId.ASMR100,
-            FileUnit("t1", "01.mp3", url = "https://cdn.example.test/01.mp3"),
-            target,
-        )
-        assertFalse(ok)
-        assertEquals(1, calls)
-        assertFalse("part file must be cleaned up on failure", part.exists())
-        assertFalse("target file must not exist on failure", target.exists())
+        ) { baseUrl, client ->
+            val failingFactory = MediaTransportDataSourceFactory(client) { SiteRegistry(emptyList()) }
+            val ok = AudioFileDownloadSource(failingFactory).fetch(
+                SiteId.ASMR100,
+                FileUnit("t1", "01.mp3", url = "$baseUrl/01.mp3"),
+                target,
+            )
+            assertFalse(ok)
+            assertEquals(1, calls)
+            assertFalse("part file must be cleaned up on failure", part.exists())
+            assertFalse("target file must not exist on failure", target.exists())
+        }
 
         val cancelTarget = File(dir, "02.mp3")
         val cancelPart = File(dir, "02.mp3.part")
-        val cancellingFactory = MediaTransportDataSourceFactory(
-            mediaClient = stubClient { req ->
-                val cancelSource = object : Source {
-                    private var sent = false
-                    override fun read(sink: Buffer, byteCount: Long): Long {
-                        if (!sent) {
-                            sent = true
-                            val chunk = "first-chunk".toByteArray()
-                            sink.write(chunk)
-                            return chunk.size.toLong()
-                        }
-                        throw CancellationException("caller cancelled")
-                    }
-                    override fun timeout(): Timeout = Timeout.NONE
-                    override fun close() = Unit
-                }
-                Response.Builder()
-                    .request(req)
-                    .protocol(Protocol.HTTP_1_1)
-                    .code(200)
-                    .message("OK")
-                    .body(
-                        object : ResponseBody() {
-                            override fun contentType() = null
-                            override fun contentLength() = -1L
-                            override fun source() = cancelSource.buffer()
-                        },
-                    )
-                    .build()
+        withServer(
+            handler = { out ->
+                out.write("HTTP/1.1 200 OK\r\nContent-Length: 4096\r\nConnection: close\r\n\r\nfirst-chunk".toByteArray())
+                out.flush()
+                val latch = java.util.concurrent.CountDownLatch(1)
+                latch.await(5L, java.util.concurrent.TimeUnit.SECONDS)
             },
-            siteRegistryProvider = { SiteRegistry(emptyList()) },
-        )
-        val deferred = async {
-            AudioFileDownloadSource(cancellingFactory).fetch(
-                SiteId.ASMR100,
-                FileUnit("t2", "02.mp3", url = "https://cdn.example.test/02.mp3"),
-                cancelTarget,
-            )
+        ) { baseUrl, client ->
+            val cancellingFactory = MediaTransportDataSourceFactory(client) { SiteRegistry(emptyList()) }
+            val deferred = async {
+                AudioFileDownloadSource(cancellingFactory).fetch(
+                    SiteId.ASMR100,
+                    FileUnit("t2", "02.mp3", url = "$baseUrl/02.mp3"),
+                    cancelTarget,
+                )
+            }
+            kotlinx.coroutines.delay(150L)
+            deferred.cancel()
+            val cancelled = runCatching { deferred.await() }.exceptionOrNull()
+            assertTrue(cancelled is CancellationException)
+            assertFalse("part file must be cleaned up on cancel", cancelPart.exists())
+            assertFalse("target file must not exist on cancel", cancelTarget.exists())
         }
-        val cancelled = runCatching { deferred.await() }.exceptionOrNull()
-        assertTrue(cancelled is CancellationException)
-        assertFalse("part file must be cleaned up on cancel", cancelPart.exists())
-        assertFalse("target file must not exist on cancel", cancelTarget.exists())
     }
 
     @Test
@@ -140,34 +111,23 @@ class AudioFileDownloadSourceStreamingAndroidTest {
         val target = File(dir, "01.mp3")
         val part = File(dir, "01.mp3.part")
         part.writeText("stale-prefix-bytes")
-        val payload = "clean-full-audio-payload"
-        val factory = MediaTransportDataSourceFactory(
-            mediaClient = stubClient { req ->
-                val bytes = payload.toByteArray()
-                Response.Builder()
-                    .request(req)
-                    .protocol(Protocol.HTTP_1_1)
-                    .code(200)
-                    .message("OK")
-                    .body(
-                        object : ResponseBody() {
-                            override fun contentType() = null
-                            override fun contentLength() = bytes.size.toLong()
-                            override fun source() = Buffer().write(bytes)
-                        },
-                    )
-                    .build()
+        val payload = "clean-full-audio-payload".toByteArray()
+        withServer(
+            handler = { out ->
+                out.write("HTTP/1.1 200 OK\r\nContent-Length: ${payload.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                out.write(payload)
+                out.flush()
             },
-            siteRegistryProvider = { SiteRegistry(emptyList()) },
-        )
-
-        val ok = AudioFileDownloadSource(factory).fetch(
-            SiteId.ASMR100,
-            FileUnit("t1", "01.mp3", url = "https://cdn.example.test/01.mp3"),
-            target,
-        )
-        assertTrue(ok)
-        assertEquals(payload, target.readText())
-        assertFalse("part file must be cleaned up after publish", part.exists())
+        ) { baseUrl, client ->
+            val factory = MediaTransportDataSourceFactory(client) { SiteRegistry(emptyList()) }
+            val ok = AudioFileDownloadSource(factory).fetch(
+                SiteId.ASMR100,
+                FileUnit("t1", "01.mp3", url = "$baseUrl/01.mp3"),
+                target,
+            )
+            assertTrue(ok)
+            assertEquals(payload.decodeToString(), target.readText())
+            assertFalse("part file must be cleaned up after publish", part.exists())
+        }
     }
 }

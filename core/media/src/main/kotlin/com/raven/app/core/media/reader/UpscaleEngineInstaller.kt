@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.Request
 
 sealed interface UpscaleEngineState {
@@ -48,9 +48,9 @@ class UpscaleEngineInstaller internal constructor(
     private val cacheDir: File,
     private val supportedAbis: List<String>,
     private val catalog: UpscaleModelCatalog?,
-    private val httpClient: OkHttpClient,
+    private val httpClient: RavenHttpClient,
 ) {
-    constructor(context: Context, httpClient: OkHttpClient) : this(
+    constructor(context: Context, httpClient: RavenHttpClient) : this(
         engineRoot = File(context.applicationContext.filesDir, "raven_sr/engine"),
         cacheDir = context.applicationContext.cacheDir,
         supportedAbis = Build.SUPPORTED_ABIS.toList(),

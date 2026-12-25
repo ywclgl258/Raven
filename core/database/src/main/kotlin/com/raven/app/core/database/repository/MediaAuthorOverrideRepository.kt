@@ -18,19 +18,19 @@ import kotlinx.coroutines.flow.map
  * is consulted for grouping, display and search, and is never written by tag-cache fetches/prunes.
  */
 class MediaAuthorOverrideRepository(
-    private val dao: MediaAuthorOverrideDao,
+    private val dao: MediaAuthorOverrideDao? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     private val transactionRunner: DatabaseTransactionRunner? = null,
 ) {
     /** Map keyed by `"$siteId:$mediaId"` → overridden author tags. */
     fun observeAll(): Flow<Map<String, List<TagRef>>> =
         transactionRunner.read(Select.AuthorOverrides, native = { authorOverrides(it) }) {
-            dao.observeAll()
+            checkNotNull(dao).observeAll()
         }.map { rows -> rows.associate { "${it.siteId}:${it.mediaId}" to decode(it) } }
 
     suspend fun get(siteId: SiteId, mediaId: String): List<TagRef> =
         transactionRunner.read(Select.AuthorOverride, siteId.value, mediaId, native = { authorOverride(it) }) {
-            dao.get(siteId.value, mediaId)
+            checkNotNull(dao).get(siteId.value, mediaId)
         }?.let(::decode).orEmpty()
 
     suspend fun set(siteId: SiteId, mediaId: String, authors: List<TagRef>) {
@@ -46,15 +46,15 @@ class MediaAuthorOverrideRepository(
             updatedAt = clock(),
         )
         transactionRunner.write(Change.SaveAuthorOverride, row.siteId, row.mediaId, row.authorsJson, row.updatedAt)
-            ?: dao.upsert(row)
+            ?: checkNotNull(dao).upsert(row)
     }
 
     suspend fun clear(siteId: SiteId, mediaId: String) {
-        transactionRunner.write(Change.ClearAuthorOverride, siteId.value, mediaId) ?: dao.delete(siteId.value, mediaId)
+        transactionRunner.write(Change.ClearAuthorOverride, siteId.value, mediaId) ?: checkNotNull(dao).delete(siteId.value, mediaId)
     }
 
     suspend fun clearBySite(siteId: SiteId) {
-        transactionRunner.write(Change.ClearAuthorOverrides, siteId.value) ?: dao.deleteBySite(siteId.value)
+        transactionRunner.write(Change.ClearAuthorOverrides, siteId.value) ?: checkNotNull(dao).deleteBySite(siteId.value)
     }
 
     private fun decode(entity: MediaAuthorOverrideEntity): List<TagRef> =

@@ -7,7 +7,7 @@ import java.security.KeyPairGenerator
 import java.security.PrivateKey
 import java.security.Signature
 import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
@@ -26,7 +26,7 @@ class FrozenSiteCatalogSyncTest {
 
     private val keys = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
     private val store = InMemoryPreferencesDataStore()
-    private val client = OkHttpClient.Builder().build()
+    private val client = RavenHttpClient()
     private val frozenId = SiteId.RETIRED_COSERSLOVE
 
     private fun sign(body: String, key: PrivateKey): ByteArray =

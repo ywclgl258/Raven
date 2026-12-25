@@ -1,9 +1,7 @@
 package com.raven.app.core.network
 
-import okhttp3.OkHttpClient
-
 /** The planner can only address prebuilt clients. Unknown routes fail before a network call. */
-internal fun RavenOkHttpClientVariants.routes(): Map<String, OkHttpClient> = mapOf(
+internal fun RavenOkHttpClientVariants.routes(): Map<String, RavenHttpClient> = mapOf(
     "page" to pageClient,
     "pageNoRetry" to pageNoRetryClient,
     "pageNoRedirect" to pageNoRedirectClient,

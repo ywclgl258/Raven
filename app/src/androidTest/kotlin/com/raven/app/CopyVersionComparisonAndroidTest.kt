@@ -76,7 +76,7 @@ class CopyVersionComparisonAndroidTest {
         val pool = koin.get<RavenOkHttpPool>()
         val ordinary = registry.require(SiteId.EHENTAI).descriptor
         val standard = pool.clientFor(SiteHttpRequest(ordinary.baseUrl, ordinary.id))
-        check(standard.connectionPool === pool.connectionPool && standard.proxy == null)
+        check(!standard.directRouteOnly && standard.proxy == null)
         check(standard.proxySelector.select(URI(ordinary.baseUrl)).single().type() == Proxy.Type.HTTP)
         emit("route|other|system-proxy")
         for (id in listOf(SiteId.MANGACOPY, SiteId.COPYNOVEL)) {
@@ -85,15 +85,15 @@ class CopyVersionComparisonAndroidTest {
             val api = "https://${CopyAppProtocol.COPY_API_HOSTS.first()}/"
             val request = SiteHttpRequest(api, id, kind = SiteRequestKind.API, followRedirects = false)
             val direct = pool.clientFor(request)
-            check(direct.proxy == Proxy.NO_PROXY && direct.socketFactory !== standard.socketFactory)
-            check(direct.dns !== pool.dns && direct.connectionPool !== standard.connectionPool)
-            check(pool.clientFor(request.copy(siteId = ordinary.id)).connectionPool === pool.connectionPool)
+            check(direct.proxy == Proxy.NO_PROXY && direct.directRouteOnly && direct.networkHandle != 0L)
+            check(direct.dns !== pool.dns)
+            check(!pool.clientFor(request.copy(siteId = ordinary.id)).directRouteOnly)
             val feed = withTimeout(60_000) { checkNotNull(plugin.feedSource).loadHome() }
             val cover = feed.primaryFeedPage?.items.orEmpty().first {
                 it.coverUrl.isNotBlank() && privacy.allowsMedia(id, it.id)
             }.coverUrl
             val image = pool.clientFor(SiteHttpRequest(cover, id, kind = SiteRequestKind.IMAGE))
-            check(image.socketFactory === direct.socketFactory && image.dns === direct.dns)
+            check(image.networkHandle == direct.networkHandle && image.dns === direct.dns)
             val load = ImageRequest.Builder(instrumentation.targetContext)
                 .data(cover).ravenSiteId(id).size(160, 220)
                 .memoryCachePolicy(CachePolicy.DISABLED)

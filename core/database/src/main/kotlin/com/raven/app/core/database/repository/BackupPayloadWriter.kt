@@ -23,83 +23,83 @@ internal class BackupPayloadWriter(
 ) {
     suspend fun writePayloadToDatabase(payload: RavenBackupPayload, originalFavorites: List<FavoriteItem>) {
         daos.watchProgressDao.let { dao ->
-            transactionRunner.write(Change.DeleteAllWatch) ?: dao.deleteAll()
-            restore(payload.watchProgress, Change.RestoreWatch, dao::upsertAll, { it.toEntity() }) { it.arguments() }
+            transactionRunner.write(Change.DeleteAllWatch) ?: checkNotNull(dao).deleteAll()
+            restore(payload.watchProgress, Change.RestoreWatch, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
         daos.readingProgressDao.let { dao ->
-            transactionRunner.write(Change.DeleteAllReading) ?: dao.deleteAll()
-            restore(payload.readingProgress, Change.RestoreReading, dao::upsertAll, { it.toEntity() }) { it.arguments() }
+            transactionRunner.write(Change.DeleteAllReading) ?: checkNotNull(dao).deleteAll()
+            restore(payload.readingProgress, Change.RestoreReading, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
         daos.favoriteDao.restoreFavorites(payload.favorites, transactionRunner, originalFavorites)
         // Foreign keys require clearing the item table first and restoring the parents first.
-        transactionRunner.write(Change.ClearItems) ?: daos.shelfItemDao.deleteAll()
+        transactionRunner.write(Change.ClearItems) ?: checkNotNull(daos.shelfItemDao).deleteAll()
         daos.shelfDao.let { dao ->
-            transactionRunner.write(Change.ClearShelves) ?: dao.deleteAll()
-            restore(payload.shelves, Change.RestoreShelf, dao::upsertAll, { it.toEntity() }) { it.arguments() }
+            transactionRunner.write(Change.ClearShelves) ?: checkNotNull(dao).deleteAll()
+            restore(payload.shelves, Change.RestoreShelf, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
         daos.shelfItemDao.let { dao ->
-            restore(payload.shelfItems, Change.RestoreItem, dao::upsertAll, { it.toEntity() }) { it.arguments() }
+            restore(payload.shelfItems, Change.RestoreItem, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
         daos.smartShelfDao.let { dao ->
-            transactionRunner.write(Change.ClearSmart) ?: dao.deleteAll()
-            restore(payload.smartShelves, Change.RestoreSmart, dao::upsertAll, { it.toEntity() }) { it.arguments() }
+            transactionRunner.write(Change.ClearSmart) ?: checkNotNull(dao).deleteAll()
+            restore(payload.smartShelves, Change.RestoreSmart, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
         daos.pageBookmarkDao.let { dao ->
-            transactionRunner.write(Change.ClearPages) ?: dao.deleteAll()
-            restore(payload.pageBookmarks, Change.RestorePage, dao::upsertAll, { it.toEntity() }) { it.arguments() }
+            transactionRunner.write(Change.ClearPages) ?: checkNotNull(dao).deleteAll()
+            restore(payload.pageBookmarks, Change.RestorePage, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
         daos.timeBookmarkDao.let { dao ->
-            transactionRunner.write(Change.ClearTimes) ?: dao.deleteAll()
-            restore(payload.timeBookmarks, Change.RestoreTime, dao::upsertAll, { it.toEntity() }) { it.arguments() }
+            transactionRunner.write(Change.ClearTimes) ?: checkNotNull(dao).deleteAll()
+            restore(payload.timeBookmarks, Change.RestoreTime, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
         daos.imageFavoriteDao.let { dao ->
-            transactionRunner.write(Change.DeleteAllImages) ?: dao.deleteAll()
-            restore(payload.imageFavorites, Change.RestoreImage, dao::upsertAll, { it.toEntity() }) { it.arguments() }
+            transactionRunner.write(Change.DeleteAllImages) ?: checkNotNull(dao).deleteAll()
+            restore(payload.imageFavorites, Change.RestoreImage, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
         daos.tagSubscriptionDao.let { dao ->
-            transactionRunner.write(Change.ClearSubscriptions) ?: dao.deleteAll()
-            restore(payload.tagSubscriptions, Change.RestoreSubscription, dao::upsertAll, { it.toEntity() }) { it.arguments() }
+            transactionRunner.write(Change.ClearSubscriptions) ?: checkNotNull(dao).deleteAll()
+            restore(payload.tagSubscriptions, Change.RestoreSubscription, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
         daos.seriesFollowDao?.let { dao ->
             transactionRunner.write(Change.ClearSeries) ?: dao.deleteAll()
-            restore(payload.seriesFollows, Change.RestoreFollow, dao::upsertAll, { it.toEntity() }) { it.arguments() }
+            restore(payload.seriesFollows, Change.RestoreFollow, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
         daos.savedSearchDao.let { dao ->
-            transactionRunner.write(Change.ClearSaved) ?: dao.deleteAll()
-            restore(payload.savedSearches, Change.RestoreSavedSearch, dao::upsertAll, { it.toEntity() }) { it.arguments() }
+            transactionRunner.write(Change.ClearSaved) ?: checkNotNull(dao).deleteAll()
+            restore(payload.savedSearches, Change.RestoreSavedSearch, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
         daos.updateInboxDao.let { dao ->
-            transactionRunner.write(Change.ClearInbox) ?: dao.deleteAll()
-            restore(payload.updateInbox, Change.RestoreInbox, dao::upsertAll, { it.toEntity() }) { it.arguments() }
+            transactionRunner.write(Change.ClearInbox) ?: checkNotNull(dao).deleteAll()
+            restore(payload.updateInbox, Change.RestoreInbox, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
         daos.blockedTermDao.let { dao ->
-            transactionRunner.write(Change.ClearTerms) ?: dao.deleteAll()
-            restore(payload.blockedTerms, Change.RestoreTerm, dao::upsertAll, { it.toEntity() }) { it.arguments() }
+            transactionRunner.write(Change.ClearTerms) ?: checkNotNull(dao).deleteAll()
+            restore(payload.blockedTerms, Change.RestoreTerm, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
         daos.searchHistoryDao.let { dao ->
-            transactionRunner.write(Change.DeleteAllSearches) ?: dao.deleteAll()
-            restore(payload.searchHistory, Change.RestoreSearch, dao::upsertAll, { it.toEntity() }) { it.arguments() }
+            transactionRunner.write(Change.DeleteAllSearches) ?: checkNotNull(dao).deleteAll()
+            restore(payload.searchHistory, Change.RestoreSearch, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
         daos.playbackPreferencesDao.let { dao ->
-            transactionRunner.write(Change.ClearPlayback) ?: dao.deleteAll()
-            restore(payload.playbackPreferences, Change.RestorePlayback, dao::upsertAll, { it.toEntity() }) { it.arguments() }
+            transactionRunner.write(Change.ClearPlayback) ?: checkNotNull(dao).deleteAll()
+            restore(payload.playbackPreferences, Change.RestorePlayback, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
         daos.readerPreferencesDao.let { dao ->
-            transactionRunner.write(Change.ClearReaders) ?: dao.deleteAll()
-            restore(payload.readerPreferences, Change.RestoreReader, dao::upsertAll, { it.toEntity() }) { it.arguments() }
+            transactionRunner.write(Change.ClearReaders) ?: checkNotNull(dao).deleteAll()
+            restore(payload.readerPreferences, Change.RestoreReader, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
         daos.tagTranslationDao?.let { dao ->
             val source = TagTranslationSource.USER_CUSTOM
             transactionRunner.write(Change.RemoveTranslations, source.name) ?: dao.deleteBySource(source)
-            restore(payload.customTagTranslations, Change.RestoreTranslation, dao::upsertAll, { it.copy(source = source).toEntity() }) { it.arguments() }
+            restore(payload.customTagTranslations, Change.RestoreTranslation, { checkNotNull(dao).upsertAll(it) }, { it.copy(source = source).toEntity() }) { it.arguments() }
         }
         daos.novelAnnotationDao?.let { dao ->
             transactionRunner.write(Change.ClearAnnotations) ?: dao.deleteAll()
-            restore(payload.novelAnnotations, Change.SaveAnnotation, dao::upsertAll, { it.toEntity() }) { it.arguments() }
+            restore(payload.novelAnnotations, Change.SaveAnnotation, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
         daos.readingSessionDao?.let { dao ->
             transactionRunner.write(Change.ClearSessions) ?: dao.deleteAll()
-            restore(payload.readingSessions, Change.SaveSession, dao::upsertAll, { it.toEntity() }) { it.arguments() }
+            restore(payload.readingSessions, Change.SaveSession, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
     }
 
@@ -119,7 +119,7 @@ internal class BackupPayloadWriter(
 }
 
 // Removing a favorite cascades to its device-local folder memberships, even inside a transaction.
-internal suspend fun FavoriteDao.restoreFavorites(
+internal suspend fun FavoriteDao?.restoreFavorites(
     merged: List<FavoriteItem>,
     transactionRunner: DatabaseTransactionRunner? = null,
     original: List<FavoriteItem>? = null,
@@ -131,7 +131,7 @@ internal suspend fun FavoriteDao.restoreFavorites(
         val existing = original?.map { it.identity() } ?: transactionRunner.read(
             Select.FavoriteIdentities,
             native = { favoriteIdentities(it) },
-        ) { getAll().map { FavoriteIdentity(it.siteId, it.kind, it.targetId) } }
+        ) { checkNotNull(this).getAll().map { FavoriteIdentity(it.siteId, it.kind, it.targetId) } }
         nativeRemovedFavorites(merged, existing) ?: run {
             val retained = merged.mapTo(hashSetOf()) { it.identity() }
             existing.filterNot(retained::contains)
@@ -139,12 +139,12 @@ internal suspend fun FavoriteDao.restoreFavorites(
     }
     for (chunk in removed.asSequence().chunked(150)) {
         transactionRunner.nativeRoom?.writeBatch(Change.DeleteFavorite, chunk.map { arrayOf(it.siteId, it.kind.name, it.targetId) })
-            ?: chunk.forEach { row -> delete(row.siteId, row.kind, row.targetId) }
+            ?: chunk.forEach { row -> checkNotNull(this).delete(row.siteId, row.kind, row.targetId) }
     }
     suspend fun save(change: Change, items: List<FavoriteItem>) {
         for (chunk in items.asSequence().chunked(150)) {
             val rows = chunk.map { it.toEntity() }
-            transactionRunner.nativeRoom?.writeBatch(change, rows.map { it.arguments() }) ?: upsertAll(rows)
+            transactionRunner.nativeRoom?.writeBatch(change, rows.map { it.arguments() }) ?: checkNotNull(this).upsertAll(rows)
         }
     }
     save(Change.SaveFavorite, delta?.edited ?: merged)

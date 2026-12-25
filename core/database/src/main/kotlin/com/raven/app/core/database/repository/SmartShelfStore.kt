@@ -22,21 +22,21 @@ import kotlinx.coroutines.flow.Flow
  * Smart shelf storage and visibility logic extracted from [ShelfRepository].
  */
 internal class SmartShelfStore(
-    private val smartShelfDao: SmartShelfDao,
+    private val smartShelfDao: SmartShelfDao? = null,
     private val privateLibrary: PrivateLibraryAccess?,
     private val clock: () -> Long,
     private val transactionRunner: DatabaseTransactionRunner,
 ) {
     fun observeSmartShelves(): Flow<List<SmartShelf>> =
         transactionRunner.read(Select.SmartShelves, native = { smartShelves(it) }) {
-            smartShelfDao.observeAll()
+            checkNotNull(smartShelfDao).observeAll()
         }.withLibraryVisibility(privateLibrary) { rows, policy ->
             rows.visibleRows(policy).map { it.toDomain() }
         }
 
     fun observeSmartShelf(id: String): Flow<SmartShelf?> =
         transactionRunner.read(Select.SmartShelf, id, native = { observeSmartShelf(it) }) {
-            smartShelfDao.observeById(id)
+            checkNotNull(smartShelfDao).observeById(id)
         }.withLibraryVisibility(privateLibrary) { row, policy ->
             listOfNotNull(row).visibleRows(policy).singleOrNull()?.toDomain()
         }
@@ -64,11 +64,11 @@ internal class SmartShelfStore(
         transactionRunner.write(
             Change.SaveSmart, row.id, row.name, row.rule.name, row.mediaKindFilter?.name, row.siteIdFilter,
             row.isPinned, row.createdAt, row.filterJson,
-        ) ?: smartShelfDao.upsert(row)
+        ) ?: checkNotNull(smartShelfDao).upsert(row)
         return prepared
     }
 
     suspend fun deleteSmartShelf(id: String) {
-        transactionRunner.write(Change.DeleteSmart, id) ?: smartShelfDao.deleteById(id)
+        transactionRunner.write(Change.DeleteSmart, id) ?: checkNotNull(smartShelfDao).deleteById(id)
     }
 }

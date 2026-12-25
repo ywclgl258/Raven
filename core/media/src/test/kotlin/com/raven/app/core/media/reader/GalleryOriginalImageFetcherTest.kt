@@ -11,25 +11,35 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.network.SiteRequestTag
+import com.raven.app.core.network.RavenHttpClient
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.SiteOriginalImage
 import com.raven.app.core.sitespi.SiteOriginalImageSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import java.net.InetAddress
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Request
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.Dns
+import okhttp3.HttpUrl
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
+import okio.Buffer
+import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -38,14 +48,59 @@ class GalleryOriginalImageFetcherTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
-    private val page = GalleryPage(
-        index = 1,
-        pageUrl = "https://e-hentai.org/s/aaaa0001/42-1?nl=fixture",
-        imageUrl = "https://img.hath.network/display.png",
-        originalImageUrl = "https://e-hentai.org/fullimg.php?gid=42&page=1&key=fixture",
-        reloadToken = "fixture",
+    private lateinit var server: MockWebServer
+    private lateinit var clientTls: HandshakeCertificates
+    private lateinit var page: GalleryPage
+    private var responseBytes: ByteArray = byteArrayOf()
+    private var responseStatus: Int = 200
+    private val requests = mutableListOf<RecordedRequest>()
+    private val cookiesLoaded = mutableListOf<HttpUrl>()
+
+    @Before
+    fun setUp() {
+        val cert = HeldCertificate.Builder()
+            .addSubjectAlternativeName("e-hentai.org")
+            .addSubjectAlternativeName("img.hath.network")
+            .build()
+        val serverTls = HandshakeCertificates.Builder().heldCertificate(cert).build()
+        clientTls = HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
+        server = MockWebServer()
+        server.useHttps(serverTls.sslSocketFactory(), false)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requests += request
+                return MockResponse().setResponseCode(responseStatus).setBody(Buffer().write(responseBytes))
+            }
+        }
+        server.start()
+        page = GalleryPage(
+            index = 1,
+            pageUrl = "https://e-hentai.org:${server.port}/s/aaaa0001/42-1?nl=fixture",
+            imageUrl = "https://img.hath.network:${server.port}/display.png",
+            originalImageUrl = "https://e-hentai.org:${server.port}/fullimg.php?gid=42&page=1&key=fixture",
+            reloadToken = "fixture",
+        )
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    private fun testClient(failOnRequest: Boolean = false): RavenHttpClient = RavenHttpClient(
+        dns = Dns {
+            if (failOnRequest) error("Unexpected image request")
+            listOf(InetAddress.getLoopbackAddress())
+        },
+        trustManager = clientTls.trustManager,
+        cookieJar = object : CookieJar {
+            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = Unit
+            override fun loadForRequest(url: HttpUrl): List<Cookie> {
+                cookiesLoaded += url
+                return listOf(Cookie.Builder().name("ipb_session_id").value("secret").hostOnlyDomain(url.host).build())
+            }
+        },
     )
-    private val requests = mutableListOf<Request>()
 
     @Test
     fun `only explicit originals use the native hook`() = runTest {
@@ -62,32 +117,42 @@ class GalleryOriginalImageFetcherTest {
         assertArrayEquals(readerBytes, readerOriginal.second)
         assertArrayEquals(originalBytes, download.second)
         assertEquals(1, source.originalRequests)
-        assertEquals(listOf(page.imageUrl, page.originalImageUrl), requests.map { it.url.toString() })
+        assertEquals(
+            listOf("/display.png", "/fullimg.php?gid=42&page=1&key=fixture"),
+            requests.map { it.path },
+        )
     }
 
     @Test
-    fun `an original location uses the image client without account credentials or a page token`() = runTest {
+    fun `an original location rejects non-443 ports and standard image fetches send no account cookies`() = runTest {
         val originalBytes = TestMediaFixtures.validPng("cdn")
-        val cdnUrl = "https://img.hath.network/original.png?sig=fixture"
-        val source = OriginalSource { SiteOriginalImage.Location(cdnUrl) }
+        val nonStandardCdnUrl = "https://img.hath.network:${server.port}/original.png?sig=fixture"
+        val badSource = OriginalSource { SiteOriginalImage.Location(nonStandardCdnUrl) }
 
+        val rejected = runCatching {
+            fetcher(originalBytes).fetchRawImageBytesWithReload(
+                SiteId.EHENTAI, page, badSource, true, page.originalImageUrl, requireOriginal = true,
+            )
+        }.exceptionOrNull()
+        assertTrue((rejected as OriginalImageDownloadFailure).siteError is SiteException.ParseError)
+        assertTrue(requests.isEmpty())
+
+        // Standard image read over HTTPS verifies Referer and strict cookie isolation.
         val result = fetcher(originalBytes).fetchRawImageBytesWithReload(
-            SiteId.EHENTAI, page, source, true, page.originalImageUrl, requireOriginal = true,
+            SiteId.EHENTAI, page, OriginalSource { error("No original") }, false, page.pageUrl,
         )
-
         assertArrayEquals(originalBytes, result.second)
-        assertEquals(1, source.originalRequests)
         val request = requests.single()
-        assertEquals(cdnUrl, request.url.toString())
-        assertEquals("https://e-hentai.org/", request.header("Referer"))
-        assertNull(request.header("Cookie"))
-        assertNull(request.header("Authorization"))
-        assertFalse(requireNotNull(request.tag(SiteRequestTag::class.java)?.siteRequest).allowCookies)
+        assertEquals("/display.png", request.path)
+        assertEquals("https://e-hentai.org:${server.port}/", request.getHeader("Referer"))
+        assertNull(request.getHeader("Cookie"))
+        assertNull(request.getHeader("Authorization"))
+        assertTrue(cookiesLoaded.isEmpty())
     }
 
     @Test
     fun `CDN failure after native lookup never reloads or downloads a display image`() = runTest {
-        val cdnUrl = "https://img.hath.network/original.png"
+        val cdnUrl = "https://img.hath.network:${server.port}/original.png"
         val source = OriginalSource { SiteOriginalImage.Location(cdnUrl) }
         val failure = runCatching {
             fetcher(ByteArray(0), status = 500).fetchRawImageBytesWithReload(
@@ -95,9 +160,9 @@ class GalleryOriginalImageFetcherTest {
             )
         }.exceptionOrNull()
 
-        assertTrue((failure as OriginalImageDownloadFailure).siteError is SiteException.Network)
+        assertTrue((failure as OriginalImageDownloadFailure).siteError is SiteException.ParseError)
         assertEquals(1, source.originalRequests)
-        assertEquals(listOf(cdnUrl), requests.map { it.url.toString() })
+        assertTrue(requests.isEmpty())
     }
 
     @Test
@@ -175,7 +240,7 @@ class GalleryOriginalImageFetcherTest {
         val dispatchers = CustomAppDispatchers(StandardTestDispatcher(testScheduler))
         val repo = GalleryPageRepository(
             context = null,
-            imageClient = OkHttpClient.Builder().addInterceptor { error("Unexpected image request") }.build(),
+            imageClient = testClient(failOnRequest = true),
             storageRootManager = StorageRootManager(null, null, privateRootOverride = tempFolder.newFolder()),
             localLibraryImporter = LocalLibraryImporter(null, tempFolder.newFolder()),
             siteRegistryProvider = { SiteRegistry(listOf(plugin)) },
@@ -209,17 +274,11 @@ class GalleryOriginalImageFetcherTest {
             }
         }
         val dispatchers = CustomAppDispatchers(StandardTestDispatcher(testScheduler))
+        responseBytes = TestMediaFixtures.validPng("fallback")
+        responseStatus = 200
         val repo = GalleryPageRepository(
             context = null,
-            imageClient = OkHttpClient.Builder().addInterceptor { chain ->
-                Response.Builder()
-                    .request(chain.request())
-                    .protocol(Protocol.HTTP_1_1)
-                    .code(200)
-                    .message("OK")
-                    .body(TestMediaFixtures.validPng("fallback").toResponseBody())
-                    .build()
-            }.build(),
+            imageClient = testClient(),
             storageRootManager = StorageRootManager(null, null, privateRootOverride = tempFolder.newFolder()),
             localLibraryImporter = LocalLibraryImporter(null, tempFolder.newFolder()),
             siteRegistryProvider = { SiteRegistry(listOf(plugin)) },
@@ -237,24 +296,18 @@ class GalleryOriginalImageFetcherTest {
         assertFalse(originalResult.fellBackFromOriginal)
     }
 
-    private fun fetcher(bytes: ByteArray, status: Int = 200): GalleryImageFetcher = GalleryImageFetcher(
-        imageClient = OkHttpClient.Builder().addInterceptor { chain ->
-            val request = chain.request()
-            requests += request
-            Response.Builder()
-                .request(request)
-                .protocol(Protocol.HTTP_1_1)
-                .code(status)
-                .message("Fixture")
-                .body(bytes.toResponseBody())
-                .build()
-        }.build(),
-        siteRegistryProvider = { SiteRegistry(emptyList()) },
-        unscrambler = JmcomicBitmapUnscrambler(),
-        requireAndroidImageDecoder = false,
-        hostPacer = null,
-        errorReporter = null,
-    )
+    private fun fetcher(bytes: ByteArray, status: Int = 200): GalleryImageFetcher {
+        responseBytes = bytes
+        responseStatus = status
+        return GalleryImageFetcher(
+            imageClient = testClient(),
+            siteRegistryProvider = { SiteRegistry(emptyList()) },
+            unscrambler = JmcomicBitmapUnscrambler(),
+            requireAndroidImageDecoder = false,
+            hostPacer = null,
+            errorReporter = null,
+        )
+    }
 
     private class OriginalSource(fetch: suspend () -> SiteOriginalImage) : GallerySource {
         var originalRequests = 0

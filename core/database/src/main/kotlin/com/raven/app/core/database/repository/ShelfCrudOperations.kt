@@ -19,8 +19,8 @@ import java.util.UUID
  * so the public repository stays a thin delegate.
  */
 internal class ShelfCrudOperations(
-    private val shelfDao: ShelfDao,
-    private val shelfItemDao: ShelfItemDao,
+    private val shelfDao: ShelfDao? = null,
+    private val shelfItemDao: ShelfItemDao? = null,
     private val transactionRunner: DatabaseTransactionRunner,
     private val clock: () -> Long,
     private val privateLibrary: PrivateLibraryAccess?,
@@ -28,10 +28,10 @@ internal class ShelfCrudOperations(
     private val nextModifiedAt: (Long) -> Long,
 ) {
     private suspend fun findShelf(id: String) =
-        transactionRunner.read(Select.Shelf, id, native = { shelf(it) }) { shelfDao.getById(id) }
+        transactionRunner.read(Select.Shelf, id, native = { shelf(it) }) { checkNotNull(shelfDao).getById(id) }
 
     private suspend fun save(row: ShelfEntity) {
-        transactionRunner.write(Change.SaveShelf, *row.arguments()) ?: shelfDao.upsert(row)
+        transactionRunner.write(Change.SaveShelf, *row.arguments()) ?: checkNotNull(shelfDao).upsert(row)
     }
 
     suspend fun setShelfHidden(shelfId: String, hidden: Boolean) {
@@ -109,7 +109,7 @@ internal class ShelfCrudOperations(
         if (nextCover != null) {
             val items =
                 transactionRunner.read(Select.ShelfItems, shelfId, native = { shelfItems(it) }) {
-                    shelfItemDao.getByShelf(shelfId)
+                    checkNotNull(shelfItemDao).getByShelf(shelfId)
                 }
             require(items.any { "${it.siteId}:${it.mediaId}" == nextCover }) {
                 "Cover item $nextCover is not in shelf $shelfId"
@@ -129,6 +129,6 @@ internal class ShelfCrudOperations(
 
     suspend fun deleteShelf(shelfId: String) {
         require(shelfId != Shelf.WATCH_LATER_ID) { "Built-in watch-later shelf cannot be deleted" }
-        transactionRunner.write(Change.DeleteShelf, shelfId) ?: shelfDao.deleteById(shelfId)
+        transactionRunner.write(Change.DeleteShelf, shelfId) ?: checkNotNull(shelfDao).deleteById(shelfId)
     }
 }

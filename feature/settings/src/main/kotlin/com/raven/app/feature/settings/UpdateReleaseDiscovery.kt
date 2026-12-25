@@ -9,11 +9,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.Request
 
 internal class UpdateReleaseDiscovery(
-    private val client: OkHttpClient,
+    private val client: RavenHttpClient,
     private val appInfo: RavenAppInfo,
     val primaryBaseUrl: String,
 ) {

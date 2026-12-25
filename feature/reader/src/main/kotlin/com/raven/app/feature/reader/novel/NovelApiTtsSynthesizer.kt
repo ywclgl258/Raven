@@ -10,7 +10,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
@@ -25,7 +25,7 @@ sealed interface NovelTtsSynthesisResult {
  * 支持来源见 [NovelTtsSourceKind]；每次合成 ≤ 500 字（各 API 上限中最小值）。
  */
 internal class NovelApiTtsSynthesizer(
-    private val apiClient: OkHttpClient,
+    private val apiClient: RavenHttpClient,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 

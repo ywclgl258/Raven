@@ -26,7 +26,9 @@ import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
+import okhttp3.Dns
+import java.net.ServerSocket
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -62,13 +64,13 @@ class LanCastMediaOpenerAndroidTest {
 
     @Test
     fun cachedProgressiveFileServesSuffixRangeWithOriginUnavailable() = withFixture { _, caches, transport ->
-        val origin = "https://fixture.invalid/media/progressive.mp4"
+        val origin = "http://127.0.0.1:1/media/progressive.mp4"
         val key = "local:offline-progressive:720p"
         val bytes = ByteArray(64) { it.toByte() }
         seedDownload(
             caches,
             DownloadRequest.Builder(key, Uri.parse(origin)).setCustomCacheKey(key).build(),
-            mapOf(origin to bytes),
+            mapOf("/media/progressive.mp4" to bytes),
         )
         relay(caches, transport, LanCastSource.Cached(key)).use { session ->
             assertFalse(session.url.contains(key))
@@ -81,8 +83,7 @@ class LanCastMediaOpenerAndroidTest {
 
     @Test
     fun cachedHlsManifestAndRangedSegmentsRemainAvailableWithoutAnOrigin() = withFixture { _, caches, transport ->
-        val manifestUrl = "https://fixture.invalid/media/index.m3u8"
-        val segmentUrl = "https://fixture.invalid/media/segment.ts"
+        val manifestUrl = "http://127.0.0.1:1/media/index.m3u8"
         val segment = ByteArray(128) { it.toByte() }
         val manifest = """
             #EXTM3U
@@ -96,7 +97,7 @@ class LanCastMediaOpenerAndroidTest {
         seedDownload(
             caches,
             DownloadRequest.Builder(key, Uri.parse(manifestUrl)).setMimeType(MimeTypes.APPLICATION_M3U8).build(),
-            mapOf(manifestUrl to manifest, segmentUrl to segment),
+            mapOf("/media/index.m3u8" to manifest, "/media/segment.ts" to segment),
         )
 
         relay(caches, transport, LanCastSource.Cached(key)).use { session ->
@@ -115,15 +116,38 @@ class LanCastMediaOpenerAndroidTest {
     }
 
     private fun seedDownload(caches: DownloadCaches, download: DownloadRequest, bodies: Map<String, ByteArray>) {
-        val client = OkHttpClient.Builder().addInterceptor { chain ->
-            val request = chain.request()
-            val bytes = bodies[request.url.toString()] ?: throw IOException("Unexpected fixture URL ${request.url}")
-            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
-                .header("Content-Length", bytes.size.toString())
-                .body(bytes.toResponseBody())
-                .build()
-        }.build()
-        val fixtureTransport = MediaTransportDataSourceFactory(client) { SiteRegistry(emptyList()) }
+        val server = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
+        val serverThread = Thread {
+            while (!server.isClosed) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                runCatching {
+                    socket.use { s ->
+                        val reader = s.getInputStream().bufferedReader()
+                        val requestLine = reader.readLine() ?: return@use
+                        val path = requestLine.split(' ').getOrNull(1).orEmpty()
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (line.isEmpty()) break
+                        }
+                        val payload = bodies[path]
+                        val out = s.getOutputStream()
+                        if (payload == null) {
+                            out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                        } else {
+                            out.write("HTTP/1.1 200 OK\r\nContent-Length: ${payload.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                            out.write(payload)
+                        }
+                        out.flush()
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        val localUri = download.uri.buildUpon().encodedAuthority("127.0.0.1:${server.localPort}").build()
+        val localDownload = DownloadRequest.Builder(download.id, localUri)
+            .setCustomCacheKey(download.customCacheKey)
+            .setMimeType(download.mimeType)
+            .build()
+        val fixtureTransport = MediaTransportDataSourceFactory(RavenHttpClient()) { SiteRegistry(emptyList()) }
         val executor = Executors.newSingleThreadExecutor()
         try {
             HlsDownloadSupport.createDownloaderFactory(
@@ -131,9 +155,11 @@ class LanCastMediaOpenerAndroidTest {
                 upstreamFactoryProvider = { fixtureTransport.createFactory() },
                 hookProvider = { MediaTransportHook.None },
                 executor = executor,
-            ).createDownloader(download).download(null)
+            ).createDownloader(localDownload).download(null)
         } finally {
             executor.shutdownNow()
+            runCatching { server.close() }
+            serverThread.join(1_000)
         }
         assertTrue(caches.isCached(download.id))
     }
@@ -151,9 +177,9 @@ class LanCastMediaOpenerAndroidTest {
             override fun onCreate(db: android.database.sqlite.SQLiteDatabase) = Unit
             override fun onUpgrade(db: android.database.sqlite.SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
         }
-        val transport = MediaTransportDataSourceFactory(OkHttpClient.Builder().addInterceptor {
-            throw AssertionError("A local or offline cast attempted a network request")
-        }.build()) { SiteRegistry(emptyList()) }
+        val transport = MediaTransportDataSourceFactory(
+            RavenHttpClient(dns = Dns { throw AssertionError("A local or offline cast attempted a network request") }),
+        ) { SiteRegistry(emptyList()) }
         val storage = StorageRootManager(context = null, settingsDataStore = null, privateRootOverride = root)
         val scope = CoroutineScope(Dispatchers.IO)
         try {

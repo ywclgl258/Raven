@@ -12,13 +12,13 @@ import kotlinx.coroutines.CoroutineScope
 
 /** DAO bundle consumed by [ShelfRepository] and its [ShelfCatalogFlow] evaluation pipeline. */
 data class ShelfDaos(
-    val shelfDao: ShelfDao,
-    val shelfItemDao: ShelfItemDao,
-    val smartShelfDao: SmartShelfDao,
-    val watchProgressDao: WatchProgressDao,
-    val readingProgressDao: ReadingProgressDao,
-    val favoriteDao: FavoriteDao,
-    val downloadItemDao: DownloadItemDao,
+    val shelfDao: ShelfDao? = null,
+    val shelfItemDao: ShelfItemDao? = null,
+    val smartShelfDao: SmartShelfDao? = null,
+    val watchProgressDao: WatchProgressDao? = null,
+    val readingProgressDao: ReadingProgressDao? = null,
+    val favoriteDao: FavoriteDao? = null,
+    val downloadItemDao: DownloadItemDao? = null,
     val libraryQueryDao: LibraryQueryDao? = null,
 )
 

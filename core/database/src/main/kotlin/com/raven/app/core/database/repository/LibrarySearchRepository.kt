@@ -5,19 +5,16 @@ import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.RustConnectionTransactionRunner
 import com.raven.app.core.database.dao.LibraryFtsDao
 import com.raven.app.core.database.dao.LibrarySearchRow
-import com.raven.app.core.database.dao.RoomLibraryFtsDao
 import com.raven.app.core.database.dao.nativeLibrarySearch
-import com.raven.app.core.database.dao.nativeSearch
 import com.raven.app.core.database.domain.LibrarySearchHit
 import com.raven.app.core.database.domain.LibrarySearchSource
-import com.raven.app.core.database.nativeRoom
 import com.raven.app.core.database.normalizeSqlArgs
 import com.raven.app.core.database.toLibrarySearchCandidate
 import com.raven.app.core.model.SiteId
 
 /** Searches library records under the current private-library policy. */
 class LibrarySearchRepository(
-    private val libraryFtsDao: LibraryFtsDao,
+    private val libraryFtsDao: LibraryFtsDao? = null,
     private val privateLibrary: PrivateLibraryAccess,
     private val transactionRunner: DatabaseTransactionRunner? = null,
 ) {
@@ -41,14 +38,11 @@ class LibrarySearchRepository(
                     }
                 }
             }
-            else -> {
-                val roomRunner = runner.nativeRoom
-                if (roomRunner != null && libraryFtsDao is RoomLibraryFtsDao) {
-                    roomRunner { libraryFtsDao.nativeSearch(query, limit, hidden, policy.revealPrivate) }
-                } else null
-            }
+            else -> null
         }
-        return (native ?: libraryFtsDao.search(query, limit, hidden, policy.revealPrivate))
+        return (native ?: checkNotNull(libraryFtsDao) {
+            "Room DAO retired; RustConnectionTransactionRunner required"
+        }.search(query, limit, hidden, policy.revealPrivate))
             .map(LibrarySearchRow::toSearchHit)
     }
 }

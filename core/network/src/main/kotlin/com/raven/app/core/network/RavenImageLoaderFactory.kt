@@ -19,7 +19,6 @@ import coil3.memory.MemoryCache
 import coil3.network.DeDupeConcurrentRequestStrategy
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
-import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.ImageResult
 import coil3.request.Options
 import coil3.request.maxBitmapSize
@@ -184,11 +183,11 @@ class SiteImageHeadersInterceptor(
  */
 class RavenImageLoaderFactory(
     private val context: Context,
-    private val imageOkHttpClient: OkHttpClient,
+    private val imageHttpClient: RavenHttpClient,
     private val siteRegistryProvider: () -> SiteRegistry,
     private val memoryCacheBytes: Long = DEFAULT_MEMORY_CACHE_BYTES,
     private val diskCacheBytes: Long = DEFAULT_DISK_CACHE_BYTES,
-    private val originCalls: (okhttp3.Call.Factory) -> okhttp3.Call.Factory = { it },
+    private val originCalls: (RavenHttpClient) -> RavenHttpClient = { it },
 ) {
     @OptIn(coil3.annotation.ExperimentalCoilApi::class)
     fun create(): ImageLoader {
@@ -210,8 +209,8 @@ class RavenImageLoaderFactory(
                 add(SitePartitionedUriKeyer(siteRegistryProvider), Uri::class)
                 add(SitePartitionedStringKeyer(siteRegistryProvider), String::class)
                 add(
-                    OkHttpNetworkFetcherFactory(
-                        callFactory = { SiteTagBridgingCallFactory(originCalls(imageOkHttpClient)) },
+                    coil3.network.NetworkFetcher.Factory(
+                        networkClient = { RustCoilNetworkClient { originCalls(imageHttpClient) } },
                         concurrentRequestStrategy = ::DeDupeConcurrentRequestStrategy,
                     ),
                 )

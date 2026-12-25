@@ -3,6 +3,7 @@ package com.raven.app.core.database.repository
 import com.raven.app.core.database.Change
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.RustConnectionTransactionRunner
 import com.raven.app.core.database.Select
 import com.raven.app.core.database.converter.RavenTypeConverters
 import com.raven.app.core.database.dao.InboxDismissedDao
@@ -29,7 +30,7 @@ import kotlinx.coroutines.flow.map
 
 internal class SubscriptionSeriesFollowStore(
     private val seriesFollowDao: SeriesFollowDao?,
-    private val updateInboxDao: UpdateInboxDao,
+    private val updateInboxDao: UpdateInboxDao? = null,
     private val inboxDismissedDao: InboxDismissedDao?,
     private val transactionRunner: DatabaseTransactionRunner,
     private val clock: () -> Long,
@@ -37,33 +38,32 @@ internal class SubscriptionSeriesFollowStore(
     private val inboxStore: SubscriptionInboxStore,
 ) {
     fun observeSeriesFollows(): Flow<List<SeriesFollow>> {
-        val dao = seriesFollowDao ?: return flowOf(emptyList())
+        if (seriesFollowDao == null && transactionRunner !is RustConnectionTransactionRunner) return flowOf(emptyList())
         return transactionRunner.read(Select.Series, native = { series(it) }) {
-            dao.observeAll()
+            checkNotNull(seriesFollowDao).observeAll()
         }.map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, SeriesFollow::siteId, SeriesFollow::seriesId)
     }
 
     fun observeSeriesFollows(siteId: SiteId): Flow<List<SeriesFollow>> {
-        val dao = seriesFollowDao ?: return flowOf(emptyList())
+        if (seriesFollowDao == null && transactionRunner !is RustConnectionTransactionRunner) return flowOf(emptyList())
         return transactionRunner.read(Select.SiteSeries, siteId.value, native = { series(it) }) {
-            dao.observeBySite(siteId.value)
+            checkNotNull(seriesFollowDao).observeBySite(siteId.value)
         }.map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, SeriesFollow::siteId, SeriesFollow::seriesId)
     }
 
-    private suspend fun SeriesFollowDao.find(site: String, id: String) =
-        transactionRunner.read(Select.Follow, site, id, native = { follow(it) }) { getOne(site, id) }
+    private suspend fun findFollow(site: String, id: String) =
+        transactionRunner.read(Select.Follow, site, id, native = { follow(it) }) { checkNotNull(seriesFollowDao).getOne(site, id) }
 
-    private suspend fun SeriesFollowDao.save(row: SeriesFollowEntity) {
-        transactionRunner.write(Change.SaveFollow, *row.arguments()) ?: upsert(row)
+    private suspend fun saveFollow(row: SeriesFollowEntity) {
+        transactionRunner.write(Change.SaveFollow, *row.arguments()) ?: checkNotNull(seriesFollowDao).upsert(row)
     }
 
     suspend fun followSeries(follow: SeriesFollow, chapters: List<MediaItem>) {
         validateSeriesCatalog(follow, chapters)
-        val dao = requireNotNull(seriesFollowDao) { "seriesFollowDao is required" }
         transactionRunner {
-            if (dao.find(follow.siteId.value, follow.seriesId) != null) return@transactionRunner
+            if (findFollow(follow.siteId.value, follow.seriesId) != null) return@transactionRunner
             val checkedAt = clock()
             val prepared = follow.copy(
                 title = follow.title.trim().ifBlank { follow.seriesId },
@@ -71,7 +71,7 @@ internal class SubscriptionSeriesFollowStore(
                 lastCheckedAt = checkedAt,
                 seenChapterIds = uniqueChapterIds(chapters.map { it.id }),
             )
-            dao.save(prepared.toEntity())
+            saveFollow(prepared.toEntity())
         }
     }
 
@@ -81,13 +81,12 @@ internal class SubscriptionSeriesFollowStore(
      */
     suspend fun recordSeriesChapterRead(siteId: SiteId, seriesId: String, chapterId: String): Boolean {
         require(seriesId.isNotBlank() && chapterId.isNotBlank()) { "章节标识为空，无法记录已读" }
-        val dao = requireNotNull(seriesFollowDao) { "seriesFollowDao is required" }
         return transactionRunner {
-            val existing = dao.find(siteId.value, seriesId) ?: return@transactionRunner false
+            val existing = findFollow(siteId.value, seriesId) ?: return@transactionRunner false
             if (chapterId in existing.seenChapterIds) return@transactionRunner true
             val ids = uniqueChapterIds(existing.seenChapterIds + chapterId)
             transactionRunner.write(Change.MarkSeen, siteId.value, seriesId, RavenTypeConverters().fromStringList(ids))
-                ?: dao.updateSeen(siteId.value, seriesId, ids)
+                ?: checkNotNull(seriesFollowDao).updateSeen(siteId.value, seriesId, ids)
             true
         }
     }
@@ -103,9 +102,8 @@ internal class SubscriptionSeriesFollowStore(
     suspend fun syncSeries(follow: SeriesFollow, chapters: List<MediaItem>): SeriesSyncOutcome {
         // An empty answer is a legitimate (untrustworthy) observation, not a malformed catalogue.
         validateSeriesCatalogShape(follow, chapters)
-        val dao = requireNotNull(seriesFollowDao) { "seriesFollowDao is required" }
         return transactionRunner {
-            val existing = dao.find(follow.siteId.value, follow.seriesId)
+            val existing = findFollow(follow.siteId.value, follow.seriesId)
                 ?: return@transactionRunner SeriesSyncOutcome.Rejected
             if (existing.createdAt != follow.createdAt) return@transactionRunner SeriesSyncOutcome.Rejected
             val delta = seriesCatalogDelta(existing.seenChapterIds, chapters)
@@ -137,7 +135,7 @@ internal class SubscriptionSeriesFollowStore(
                         discoveredCount = newChapters.size,
                         nowMs = now,
                     )
-                    dao.save(
+                    saveFollow(
                         existing.copy(
                             seenChapterIds = delta.baseline,
                             lastCheckedAt = now,
@@ -162,19 +160,17 @@ internal class SubscriptionSeriesFollowStore(
     }
 
     suspend fun setSeriesAutoDownload(siteId: SiteId, seriesId: String, autoDownload: Boolean) {
-        val dao = requireNotNull(seriesFollowDao) { "seriesFollowDao is required" }
         transactionRunner.write(Change.AutoDownload, siteId.value, seriesId, autoDownload)
-            ?: dao.setAutoDownload(siteId.value, seriesId, autoDownload)
+            ?: checkNotNull(seriesFollowDao).setAutoDownload(siteId.value, seriesId, autoDownload)
     }
 
     /** Creation time of the follow that exists right now, or null when it is gone. */
     suspend fun seriesFollowCreatedAt(siteId: SiteId, seriesId: String): Long? =
-        seriesFollowDao?.find(siteId.value, seriesId)?.createdAt
+        findFollow(siteId.value, seriesId)?.createdAt
 
     suspend fun unfollowSeries(siteId: SiteId, seriesId: String) {
-        val dao = seriesFollowDao ?: return
         transactionRunner {
-            transactionRunner.write(Change.RemoveFollow, siteId.value, seriesId) ?: dao.delete(siteId.value, seriesId)
+            transactionRunner.write(Change.RemoveFollow, siteId.value, seriesId) ?: checkNotNull(seriesFollowDao).delete(siteId.value, seriesId)
             transactionRunner.removeSubscriptionInbox(
                 updateInboxDao, inboxDismissedDao, InboxSourceKind.SERIES_FOLLOW, "${siteId.value}:$seriesId",
             )

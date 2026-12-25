@@ -3,27 +3,30 @@ package com.raven.app.core.network
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
-import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.Response
 
 /**
- * Coroutine-cancellable OkHttp [Call.enqueue] bridge shared by feature modules (`RavenUpdater`,
+ * Coroutine-cancellable [RavenHttpCall.enqueue] bridge shared by feature modules (`RavenUpdater`,
  * `TagDictionarySyncer`, `WebDavSyncClient`).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-suspend fun Call.awaitResponse(): Response = suspendCancellableCoroutine { continuation ->
+suspend fun RavenHttpCall.awaitResponse(): Response = suspendCancellableCoroutine { continuation ->
     continuation.invokeOnCancellation { cancel() }
-    enqueue(object : Callback {
-        override fun onFailure(call: Call, e: IOException) {
-            if (continuation.isActive) {
-                continuation.resumeWithException(e)
+    enqueue(object : RavenHttpCallback {
+        override fun onFailure(call: RavenHttpCall, e: IOException) {
+            if (!continuation.isActive) return
+            if (call.isCanceled() && !continuation.context.isActive) {
+                continuation.cancel(CancellationException("Call cancelled", e))
+                return
             }
+            continuation.resumeWithException(e)
         }
 
-        override fun onResponse(call: Call, response: Response) {
+        override fun onResponse(call: RavenHttpCall, response: Response) {
             if (!continuation.isActive) {
                 response.close()
                 return

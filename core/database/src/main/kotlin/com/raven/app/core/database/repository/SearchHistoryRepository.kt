@@ -27,7 +27,7 @@ internal const val BACKUP_SEARCH_QUERY_MAX_LENGTH = 2_048
  * Manages per-site recent search history, automatically capped at 30 entries per site.
  */
 class SearchHistoryRepository(
-    private val searchHistoryDao: SearchHistoryDao,
+    private val searchHistoryDao: SearchHistoryDao? = null,
     private val transactionRunner: DatabaseTransactionRunner,
     private val maxEntriesPerSite: Int = SearchHistoryDao.MAX_PER_SITE,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -40,7 +40,7 @@ class SearchHistoryRepository(
         limit: Int = maxEntriesPerSite,
     ): Flow<List<SearchHistoryEntry>> =
         transactionRunner.read(Select.SearchesBySite, siteId.value, limit, native = { searches(it) }) {
-            searchHistoryDao.observeBySite(siteId.value, limit)
+            checkNotNull(searchHistoryDao).observeBySite(siteId.value, limit)
         }
             .map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, SearchHistoryEntry::siteId, { "" })
@@ -65,7 +65,7 @@ class SearchHistoryRepository(
         }
         val queryLimit = if (privateLibrary == null) limit else Int.MAX_VALUE
         return transactionRunner.read(Select.Searches, queryLimit, native = { searches(it) }) {
-            searchHistoryDao.observeAll(queryLimit)
+            checkNotNull(searchHistoryDao).observeAll(queryLimit)
         }
             .map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, SearchHistoryEntry::siteId, { "" })
@@ -84,8 +84,8 @@ class SearchHistoryRepository(
         val now = clock()
         val written = transactionRunner.write(Change.SaveSearch, siteId.value, trimmed, scope.name, now, maxEntriesPerSite)
         if (written == null) transactionRunner {
-            searchHistoryDao.upsert(SearchHistoryEntity(siteId.value, trimmed, scope, now))
-            searchHistoryDao.pruneSite(siteId.value, maxEntriesPerSite)
+            checkNotNull(searchHistoryDao).upsert(SearchHistoryEntity(siteId.value, trimmed, scope, now))
+            checkNotNull(searchHistoryDao).pruneSite(siteId.value, maxEntriesPerSite)
         }
         return true
     }
@@ -93,7 +93,7 @@ class SearchHistoryRepository(
     suspend fun removeEntry(siteId: SiteId, query: String, scope: SearchScope) {
         val trimmed = query.trim()
         transactionRunner.write(Change.DeleteSearch, siteId.value, trimmed, scope.name)
-            ?: searchHistoryDao.delete(siteId.value, trimmed, scope)
+            ?: checkNotNull(searchHistoryDao).delete(siteId.value, trimmed, scope)
     }
 
     suspend fun removeByQueryAndScope(query: String, scope: SearchScope) {
@@ -104,16 +104,16 @@ class SearchHistoryRepository(
             libraryQueryDao.deleteSearchHistoryByQueryAndScope(trimmed, scope)
         } else {
             transactionRunner {
-                searchHistoryDao.removeByQueryAndScope(trimmed, scope)
+                checkNotNull(searchHistoryDao).removeByQueryAndScope(trimmed, scope)
             }
         }
     }
 
     suspend fun clearSite(siteId: SiteId) {
-        transactionRunner.write(Change.DeleteSearchSite, siteId.value) ?: searchHistoryDao.deleteBySite(siteId.value)
+        transactionRunner.write(Change.DeleteSearchSite, siteId.value) ?: checkNotNull(searchHistoryDao).deleteBySite(siteId.value)
     }
 
     suspend fun clearAll() {
-        transactionRunner.write(Change.DeleteAllSearches) ?: searchHistoryDao.clearAll()
+        transactionRunner.write(Change.DeleteAllSearches) ?: checkNotNull(searchHistoryDao).clearAll()
     }
 }

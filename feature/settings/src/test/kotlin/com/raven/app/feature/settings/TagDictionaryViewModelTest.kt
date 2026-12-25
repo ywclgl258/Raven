@@ -8,7 +8,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
@@ -76,7 +76,7 @@ class TagDictionaryViewModelTest {
                 val dict = TagDictionary(mapOf("anime" to "动漫"))
                 val db = FakeDatabaseBundle(runtimeDictionary = dict)
                 val syncer = EhTagTranslationSyncer(
-                    apiClient = OkHttpClient(),
+                    apiClient = RavenHttpClient(),
                     tagDictionaryRepository = db.tagDictionaryRepository,
                     preferencesRepository = db.preferencesRepository,
                     dispatchers = mainDispatcherRule.appDispatchers,
@@ -167,7 +167,7 @@ class TagDictionaryViewModelTest {
         val dict = TagDictionary(mapOf("anime" to "动漫"))
         val db = FakeDatabaseBundle(runtimeDictionary = dict)
         val syncer = EhTagTranslationSyncer(
-            apiClient = OkHttpClient(),
+            apiClient = RavenHttpClient(),
             tagDictionaryRepository = db.tagDictionaryRepository,
             preferencesRepository = db.preferencesRepository,
             dispatchers = mainDispatcherRule.appDispatchers,

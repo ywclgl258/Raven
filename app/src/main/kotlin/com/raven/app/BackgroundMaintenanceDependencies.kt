@@ -1,6 +1,7 @@
 package com.raven.app
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.database.MaintenanceInbox
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.dao.UpdateInboxDao
 import com.raven.app.core.database.repository.PreferencesRepository
@@ -17,10 +18,26 @@ import com.raven.app.feature.settings.WebDavSyncClient
 data class BackgroundMaintenanceSources(
     val preferencesRepository: PreferencesRepository,
     val subscriptionSyncRunner: SubscriptionSyncRunner,
-    val updateInboxDao: UpdateInboxDao,
+    val updateInboxDao: UpdateInboxDao? = null,
     val seriesFollowSyncRunner: SeriesFollowSyncRunner,
     val subscriptions: SubscriptionRepository,
-)
+    val pruneInbox: suspend (Int) -> Unit = { limit -> checkNotNull(updateInboxDao).prune(limit) },
+) {
+    constructor(
+        preferencesRepository: PreferencesRepository,
+        subscriptionSyncRunner: SubscriptionSyncRunner,
+        maintenanceInbox: MaintenanceInbox,
+        seriesFollowSyncRunner: SeriesFollowSyncRunner,
+        subscriptions: SubscriptionRepository,
+    ) : this(
+        preferencesRepository = preferencesRepository,
+        subscriptionSyncRunner = subscriptionSyncRunner,
+        updateInboxDao = null,
+        seriesFollowSyncRunner = seriesFollowSyncRunner,
+        subscriptions = subscriptions,
+        pruneInbox = maintenanceInbox::prune,
+    )
+}
 
 /** 后台维护任务需要写入与清理的目标。 */
 data class BackgroundMaintenanceTargets(

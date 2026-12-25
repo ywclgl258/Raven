@@ -109,6 +109,7 @@ internal object ControlledTls {
 /** Records and optionally blocks every request that reaches OkHttp's network layer. */
 internal class ExchangeProbe(
     val client: OkHttpClient,
+    val ravenClient: RavenHttpClient,
     private val hops: List<String>,
     val blockedOldClient: Boolean,
 ) {
@@ -170,7 +171,18 @@ internal fun exchangeProbe(
             chain.proceed(request)
         }
         .build()
-    return ExchangeProbe(client, hops, blockOldClient)
+    val ravenClient = RavenHttpClient(
+        readTimeoutMillis = readTimeoutMs.toInt(),
+        callTimeoutMillis = callTimeoutMs.toInt(),
+        followRedirects = followRedirects,
+        followSslRedirects = followRedirects,
+        retryOnConnectionFailure = false,
+        cookieJar = cookieJar,
+        dns = dns,
+        proxySelector = selector,
+        trustManager = ControlledTls.client.trustManager,
+    )
+    return ExchangeProbe(client, ravenClient, hops, blockOldClient)
 }
 
 internal data class ExchangeSnapshot(

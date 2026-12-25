@@ -17,7 +17,6 @@ import com.raven.app.core.database.entity.TagTranslationEntity
 import com.raven.app.core.database.converter.RavenReadingTypeConverters
 import com.raven.app.core.database.converter.RavenTypeConverters
 import com.raven.app.core.database.RavenDatabase
-import com.raven.app.core.database.RoomTransactionRunner
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.BrowsePositionRepository
 import com.raven.app.core.database.repository.FavoriteFolderRepository
@@ -148,7 +147,7 @@ class RoomRustWriteComparisonAndroidTest {
             val before = runBlocking {
                 val room = Room.databaseBuilder(context, RavenDatabase::class.java, name).build()
                 try {
-                    FavoriteRepository(room.favoriteDao(), RoomTransactionRunner(room)).add(favorite)
+                    FavoriteRepository(room.favoriteDao(), TestRoomTransactionRunner(room)).add(favorite)
                     roomRows(room)
                 } finally {
                     room.close()
@@ -182,7 +181,7 @@ class RoomRustWriteComparisonAndroidTest {
             runBlocking {
                 val room = Room.databaseBuilder(context, RavenDatabase::class.java, name).build()
                 try {
-                    val favorites = FavoriteRepository(room.favoriteDao(), RoomTransactionRunner(room))
+                    val favorites = FavoriteRepository(room.favoriteDao(), TestRoomTransactionRunner(room))
                         .observeBySiteAndKind(SiteId.NHENTAI, FavoriteKind.COMIC)
                         .first()
                     assertEquals(listOf("b", "a"), favorites.map { it.targetId })
@@ -213,7 +212,7 @@ class RoomRustWriteComparisonAndroidTest {
             val before = runBlocking {
                 val room = Room.databaseBuilder(context, RavenDatabase::class.java, name).build()
                 try {
-                    HistoryRepository(room.watchProgressDao(), room.readingProgressDao(), RoomTransactionRunner(room))
+                    HistoryRepository(room.watchProgressDao(), room.readingProgressDao(), TestRoomTransactionRunner(room))
                         .saveWatchProgress(
                             WatchProgress(
                                 siteId = SiteId.R34V,
@@ -274,7 +273,7 @@ class RoomRustWriteComparisonAndroidTest {
                     val history = HistoryRepository(
                         room.watchProgressDao(),
                         room.readingProgressDao(),
-                        RoomTransactionRunner(room),
+                        TestRoomTransactionRunner(room),
                     )
                     val fromRust = history.getWatchProgress(SiteId.R34V, "m2")
                     assertEquals("From Rust", fromRust?.title)
@@ -385,7 +384,7 @@ class RoomRustWriteComparisonAndroidTest {
             runBlocking {
                 val room = Room.databaseBuilder(context, RavenDatabase::class.java, seedName).build()
                 try {
-                    val tx = RoomTransactionRunner(room)
+                    val tx = TestRoomTransactionRunner(room)
                     FavoriteRepository(room.favoriteDao(), tx).add(seedFavorite)
                     HistoryRepository(room.watchProgressDao(), room.readingProgressDao(), tx).saveWatchProgress(seedWatch)
                     // Room.databaseBuilder in this module skips RavenDatabase's seed callback; the
@@ -406,7 +405,7 @@ class RoomRustWriteComparisonAndroidTest {
             runBlocking {
                 val room = Room.databaseBuilder(context, RavenDatabase::class.java, roomName).build()
                 try {
-                    val tx = RoomTransactionRunner(room)
+                    val tx = TestRoomTransactionRunner(room)
                     val favorites = FavoriteRepository(room.favoriteDao(), tx)
                     favorites.add(newFavorite)
                     favorites.add(seedFavorite.copy(title = "Seed Orbit Renamed"))
@@ -1326,7 +1325,7 @@ class RoomRustWriteComparisonAndroidTest {
             runBlocking {
                 val room = Room.databaseBuilder(context, RavenDatabase::class.java, name).build()
                 try {
-                    FavoriteRepository(room.favoriteDao(), RoomTransactionRunner(room)).add(
+                    FavoriteRepository(room.favoriteDao(), TestRoomTransactionRunner(room)).add(
                         FavoriteItem(
                             siteId = SiteId.NHENTAI,
                             targetId = "pre-cutover",
@@ -1421,7 +1420,7 @@ class RoomRustWriteComparisonAndroidTest {
             runBlocking {
                 val restarted = Room.databaseBuilder(context, RavenDatabase::class.java, name).build()
                 try {
-                    val tx = RoomTransactionRunner(restarted)
+                    val tx = TestRoomTransactionRunner(restarted)
                     val favorites = FavoriteRepository(restarted.favoriteDao(), tx).observeAll().first()
                     assertEquals(
                         listOf("post-cutover", "pre-cutover"),
@@ -1462,7 +1461,7 @@ class RoomRustWriteComparisonAndroidTest {
             val watchDao = bootstrap.watchProgressDao()
             val readingDao = bootstrap.readingProgressDao()
             runBlocking {
-                FavoriteRepository(favoriteDao, RoomTransactionRunner(bootstrap)).add(
+                FavoriteRepository(favoriteDao, TestRoomTransactionRunner(bootstrap)).add(
                     FavoriteItem(
                         siteId = SiteId.NHENTAI,
                         targetId = "seed-closed",

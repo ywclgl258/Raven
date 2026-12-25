@@ -6,7 +6,7 @@ import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
@@ -110,7 +110,7 @@ class EhTagTranslationSyncerTest {
                 val db = FakeDatabaseBundle(runtimeDictionary = dict)
                 val now = 1_750_000_000_000L
                 val syncer = EhTagTranslationSyncer(
-                    apiClient = OkHttpClient(),
+                    apiClient = RavenHttpClient(),
                     tagDictionaryRepository = db.tagDictionaryRepository,
                     preferencesRepository = db.preferencesRepository,
                     dispatchers = mainDispatcherRule.appDispatchers,
@@ -168,7 +168,7 @@ class EhTagTranslationSyncerTest {
                 )
                 val nextNow = 1_700_900_000_000L
                 val syncer = EhTagTranslationSyncer(
-                    apiClient = OkHttpClient(),
+                    apiClient = RavenHttpClient(),
                     tagDictionaryRepository = db.tagDictionaryRepository,
                     preferencesRepository = db.preferencesRepository,
                     dispatchers = mainDispatcherRule.appDispatchers,
@@ -224,7 +224,7 @@ class EhTagTranslationSyncerTest {
             val db = FakeDatabaseBundle(runtimeDictionary = dict)
             var now = 1_750_000_000_000L
             val syncer = EhTagTranslationSyncer(
-                apiClient = OkHttpClient(),
+                apiClient = RavenHttpClient(),
                 tagDictionaryRepository = db.tagDictionaryRepository,
                 preferencesRepository = db.preferencesRepository,
                 dispatchers = mainDispatcherRule.appDispatchers,

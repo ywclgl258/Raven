@@ -25,8 +25,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 internal class SubscriptionTagStore(
-    private val tagSubscriptionDao: TagSubscriptionDao,
-    private val updateInboxDao: UpdateInboxDao,
+    private val tagSubscriptionDao: TagSubscriptionDao? = null,
+    private val updateInboxDao: UpdateInboxDao? = null,
     private val inboxDismissedDao: InboxDismissedDao?,
     private val transactionRunner: DatabaseTransactionRunner,
     private val clock: () -> Long,
@@ -35,13 +35,13 @@ internal class SubscriptionTagStore(
 ) {
     fun observeAllSubscriptions(): Flow<List<TagSubscription>> =
         transactionRunner.read(Select.Subscriptions, native = { subscriptions(it) }) {
-            tagSubscriptionDao.observeAll()
+            checkNotNull(tagSubscriptionDao).observeAll()
         }.map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, TagSubscription::siteId, { "" })
 
     fun observeSubscriptions(siteId: SiteId): Flow<List<TagSubscription>> =
         transactionRunner.read(Select.SiteSubscriptions, siteId.value, native = { subscriptions(it) }) {
-            tagSubscriptionDao.observeBySite(siteId.value)
+            checkNotNull(tagSubscriptionDao).observeBySite(siteId.value)
         }.map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, TagSubscription::siteId, { "" })
 
@@ -51,23 +51,23 @@ internal class SubscriptionTagStore(
         scope: SearchScope = SearchScope.TAG,
     ): Flow<Boolean> =
         transactionRunner.read(Select.IsSubscribed, siteId.value, slug, scope.name, native = { subscribed(it) }) {
-            tagSubscriptionDao.observeExists(siteId.value, slug, scope)
+            checkNotNull(tagSubscriptionDao).observeExists(siteId.value, slug, scope)
         }.withLibraryVisibility(privateLibrary) { exists, policy ->
             exists && policy?.allowsSite(siteId) != false
         }
 
     private suspend fun find(site: String, slug: String, scope: SearchScope) =
         transactionRunner.read(Select.Subscription, site, slug, scope.name, native = { subscription(it) }) {
-            tagSubscriptionDao.getOne(site, slug, scope)
+            checkNotNull(tagSubscriptionDao).getOne(site, slug, scope)
         }
 
     private suspend fun maxOrder(site: String) =
         transactionRunner.read(Select.MaxSubscription, site, native = { maxOrder(it) }) {
-            tagSubscriptionDao.getMaxSortOrder(site)
+            checkNotNull(tagSubscriptionDao).getMaxSortOrder(site)
         }
 
     private suspend fun save(row: TagSubscriptionEntity) {
-        transactionRunner.write(Change.SaveSubscription, *row.arguments()) ?: tagSubscriptionDao.upsert(row)
+        transactionRunner.write(Change.SaveSubscription, *row.arguments()) ?: checkNotNull(tagSubscriptionDao).upsert(row)
     }
 
     suspend fun subscribe(subscription: TagSubscription): TagSubscription {
@@ -100,7 +100,7 @@ internal class SubscriptionTagStore(
 
     private suspend fun deleteSubscription(siteId: SiteId, slug: String, scope: SearchScope) {
         transactionRunner.write(Change.DeleteSubscription, siteId.value, slug, scope.name)
-            ?: tagSubscriptionDao.delete(siteId.value, slug, scope)
+            ?: checkNotNull(tagSubscriptionDao).delete(siteId.value, slug, scope)
         transactionRunner.removeSubscriptionInbox(
             updateInboxDao, inboxDismissedDao, InboxSourceKind.TAG_SUBSCRIPTION, "${siteId.value}:${scope.name}:$slug",
         )
@@ -140,12 +140,12 @@ internal class SubscriptionTagStore(
         val cleanSlug = slug.trim()
         val label = newLabel.trim().ifBlank { cleanSlug }
         transactionRunner.write(Change.LabelSubscription, siteId.value, cleanSlug, scope.name, label)
-            ?: tagSubscriptionDao.updateLabel(siteId.value, cleanSlug, scope, label)
+            ?: checkNotNull(tagSubscriptionDao).updateLabel(siteId.value, cleanSlug, scope, label)
     }
 
     private suspend fun rows(siteId: SiteId) =
         transactionRunner.read(Select.SiteSubscriptions, siteId.value, native = { siteSubscriptions(it) }) {
-            tagSubscriptionDao.getBySite(siteId.value)
+            checkNotNull(tagSubscriptionDao).getBySite(siteId.value)
         }
 
     suspend fun moveSubscription(siteId: SiteId, fromIndex: Int, toIndex: Int): Boolean {
@@ -186,12 +186,12 @@ internal class SubscriptionTagStore(
             Change.PositionSubscription,
             changes.map { (row, index) -> arrayOf<Any?>(row.siteId, row.slug, row.scope.name, index) },
         ) ?: changes.forEach { (row, index) ->
-            tagSubscriptionDao.updateSortOrder(row.siteId, row.slug, row.scope, index)
+            checkNotNull(tagSubscriptionDao).updateSortOrder(row.siteId, row.slug, row.scope, index)
         }
     }
 
     suspend fun clearSubscriptions(siteId: SiteId) {
-        transactionRunner.write(Change.DeleteSubscriptions, siteId.value) ?: tagSubscriptionDao.deleteBySite(siteId.value)
+        transactionRunner.write(Change.DeleteSubscriptions, siteId.value) ?: checkNotNull(tagSubscriptionDao).deleteBySite(siteId.value)
     }
 
     suspend fun updateTagSubscriptionSchedule(
@@ -219,8 +219,8 @@ internal class SubscriptionTagStore(
             )
         } else {
             transactionRunner {
-                val existing = tagSubscriptionDao.getOne(siteId.value, cleanSlug, scope) ?: return@transactionRunner
-                tagSubscriptionDao.upsert(
+                val existing = checkNotNull(tagSubscriptionDao).getOne(siteId.value, cleanSlug, scope) ?: return@transactionRunner
+                checkNotNull(tagSubscriptionDao).upsert(
                     existing.copy(
                         lastCheckedAt = lastCheckedAt,
                         avgUpdateIntervalMs = avgUpdateIntervalMs,

@@ -26,7 +26,7 @@ class CutoverBootstrapAndroidTest {
         val name = "p4-cutover-bootstrap-${System.nanoTime()}.db"
         val file = context.getDatabasePath(name)
         assertFalse(file.exists())
-        val room = RavenDatabase.build(context, name, seedWithRoomCallback = false)
+        val room = buildTestRavenDatabase(context, name, seedWithRoomCallback = false)
         try {
             // Fresh install: Room only creates the schema (no Room callback write).
             room.openHelper.writableDatabase
@@ -84,7 +84,7 @@ class CutoverBootstrapAndroidTest {
                 )
             }
             // Rollback compatibility: Room opens the same file and reads the Rust-seeded shelf.
-            val room = RavenDatabase.build(context, name, seedWithRoomCallback = false)
+            val room = buildTestRavenDatabase(context, name, seedWithRoomCallback = false)
             try {
                 val shelves = room.openHelper.readableDatabase
                     .query("SELECT id FROM shelves")

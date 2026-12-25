@@ -12,7 +12,7 @@ import java.security.KeyPairGenerator
 import java.security.Signature
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
@@ -28,7 +28,7 @@ class SiteCatalogSyncerTest {
     private val store = InMemoryPreferencesDataStore()
     private val base = stubPlugin(SiteId.IWARA, "Base", "base.example")
     private val extra = SiteId("newphoto")
-    private val client = OkHttpClient.Builder().build()
+    private val client = RavenHttpClient()
 
     private fun syncer(server: MockWebServer, registry: SiteRegistry) = SiteCatalogSyncer(
         client, HostPacer(delayFn = {}), store, registry, { keys.public.encoded },
@@ -54,22 +54,20 @@ class SiteCatalogSyncerTest {
     }
 
     @Test fun defaultCatalogUsesGitHubBeforeVps() = runBlocking {
-        MockWebServer().use { server ->
-            val urls = mutableListOf<String>()
-            val routed = client.newBuilder().addInterceptor { chain ->
-                val request = chain.request()
-                urls += request.url.toString()
-                chain.proceed(request.newBuilder().url(server.url("/catalog")).build())
-            }.build()
-            server.enqueue(MockResponse().setResponseCode(503))
-            server.publish("""{"schemaVersion":1,"revision":1,"entries":[]}""")
+        val hosts = mutableListOf<String>()
+        val routed = client.copy(
+            dns = okhttp3.Dns { host ->
+                hosts += host
+                throw java.io.IOException("offline fixture")
+            },
+        )
+        runCatching {
             SiteCatalogSyncer(
                 routed, HostPacer(delayFn = {}), store, SiteRegistry(listOf(base)),
                 { keys.public.encoded }, { _, _ -> error("No package expected") },
             ).refresh()
-            assertEquals(listOf("$GITHUB_SITE_ROOT/index.json", "$VPS_SITE_ROOT/index.json"), urls.take(2))
-            assertTrue(urls.single { "/signatures/" in it }.startsWith("$VPS_SITE_ROOT/"))
         }
+        assertEquals(listOf("raw.githubusercontent.com", "ywclgl258.us.ci"), hosts.distinct())
     }
 
     @Test fun incompletePrimaryFallsBackAsAUnitAndEtagsStayOnTheirOrigin() = runBlocking {

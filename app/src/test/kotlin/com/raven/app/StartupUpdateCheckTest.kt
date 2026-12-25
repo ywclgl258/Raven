@@ -11,7 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
@@ -226,7 +226,7 @@ class StartupUpdateCheckTest {
         mirror: String? = null,
         now: Long = 1_000L,
     ): StartupUpdateController {
-        val client = OkHttpClient()
+        val client = RavenHttpClient()
         val updater = RavenUpdater(
             appInfo = RavenAppInfo("1.1.7", 1L, debug, "com.raven.app", mirrorReleasesApiBaseUrl = mirror),
             metadataClient = client,

@@ -29,14 +29,14 @@ class MediaRedirectCache(
     private val ttlMs: Long = DEFAULT_TTL_MS,
     private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
     private val clockMs: () -> Long = System::currentTimeMillis,
-    private val eligible: (HttpUrl) -> Boolean,
+    internal val eligible: (HttpUrl) -> Boolean,
     private val rateLimitLog: RateLimitLog? = null,
     /** Resolves the account identity owning [originUrl]; null = unpartitioned (tests / guests). */
     private val accountResolver: ((HttpUrl) -> SiteId?)? = null,
     /** Reads the current auth epoch for an account; used to invalidate stale signed URLs. */
     private val credentialEpochProvider: ((SiteId) -> Long)? = null,
 ) {
-    private data class ResolvedEntry(
+    internal data class ResolvedEntry(
         val targetUrl: HttpUrl,
         val expiresAtMs: Long,
         val accountId: SiteId? = null,
@@ -161,6 +161,27 @@ class MediaRedirectCache(
         val response = chain.proceed(request)
         recordRedirect(request, response)
         return response
+    }
+
+    internal data class LookupResult(
+        val targetUrl: HttpUrl?,
+        val accountId: SiteId?,
+        val epoch: Long?,
+        internal val entry: ResolvedEntry?,
+    )
+
+    internal fun lookupWithStats(originUrl: HttpUrl): LookupResult {
+        val accountId = resolveAccount(originUrl)
+        val epoch = accountId?.let { currentEpoch(it) }
+        val active = getActive(originUrl.toString(), accountId, epoch, countLookup = true)
+        return LookupResult(active?.targetUrl, accountId, epoch, active)
+    }
+
+    internal fun rejectAndInvalidate(originUrl: HttpUrl, lookup: LookupResult, rejectedCode: Int, log: Boolean) {
+        lookup.entry?.let { removeIfMatching(originUrl.toString(), it) }
+        if (log) {
+            rateLimitLog?.record(originUrl.host, "CDN HTTP $rejectedCode，重新解析媒体地址")
+        }
     }
 
     internal fun recordRedirect(request: okhttp3.Request, response: Response) {

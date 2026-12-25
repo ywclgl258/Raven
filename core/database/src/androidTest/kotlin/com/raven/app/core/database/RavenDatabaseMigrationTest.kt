@@ -100,7 +100,7 @@ class RavenDatabaseMigrationTest {
                     arrayOf(legacyId),
                 )
             }
-            val room = RavenDatabase.build(context, name)
+            val room = buildTestRavenDatabase(context, name)
             try {
                 val repository = DownloadStateRepository(room.downloadItemDao())
                 val legacy = requireNotNull(repository.getById(legacyId))
@@ -112,7 +112,7 @@ class RavenDatabaseMigrationTest {
             } finally {
                 room.close()
             }
-            val reopened = RavenDatabase.build(context, name)
+            val reopened = buildTestRavenDatabase(context, name)
             try {
                 val repository = DownloadStateRepository(reopened.downloadItemDao())
                 assertEquals(true, repository.getById(legacyId)?.isSiteDownload)
@@ -139,7 +139,7 @@ class RavenDatabaseMigrationTest {
                     )
                 }
             }
-            val room = RavenDatabase.build(context, name)
+            val room = buildTestRavenDatabase(context, name)
             try {
                 room.openHelper.writableDatabase.query(
                     "SELECT baseline_site_ids FROM saved_searches ORDER BY id",
@@ -163,7 +163,7 @@ class RavenDatabaseMigrationTest {
         val context = instrumentation.targetContext
         val name = "raven-fresh-v10.db"
         context.deleteDatabase(name)
-        val room = RavenDatabase.build(context, name)
+        val room = buildTestRavenDatabase(context, name)
         try {
             val search = room.libraryFtsDao()
             assertEquals("watch-later", search.search(RavenDatabase.DEFAULT_WATCH_LATER_NAME).single().targetId)
@@ -185,7 +185,7 @@ class RavenDatabaseMigrationTest {
         val room = Room.inMemoryDatabaseBuilder(instrumentation.targetContext, RavenDatabase::class.java).build()
         try {
             val db = room.openHelper.writableDatabase
-            LibrarySearchIndex.installTriggers(db)
+            installTestTriggers(db)
             db.execSQL(
                 """WITH RECURSIVE rows(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM rows WHERE n < 10000)
                     INSERT INTO shelves (id, name, note, is_pinned, is_system, cover_composite_key, created_at, modified_at)
@@ -303,7 +303,7 @@ class RavenDatabaseMigrationTest {
             val before = if (strict) schemaCalls() else 0
             helper.runMigrationsAndValidate(
                 name, RavenDatabase.SCHEMA_VERSION, true,
-                *RavenDatabase.ALL_MIGRATIONS,
+                *TEST_ALL_MIGRATIONS,
             ).close()
             if (strict) assertEquals(RavenDatabase.SCHEMA_VERSION - oldVersion, schemaCalls() - before)
             val room = Room.databaseBuilder(context, RavenDatabase::class.java, name).build()

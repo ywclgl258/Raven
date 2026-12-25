@@ -22,7 +22,7 @@ object RustParsers {
 
     init {
         if (java.lang.Boolean.getBoolean("raven.rustAutoLoad")) {
-            load()
+            loadOrThrow()
         }
     }
 
@@ -46,13 +46,8 @@ object RustParsers {
     }
 
     fun load(): Boolean {
-        return try {
-            loadOrThrow()
-            true
-        } catch (error: UnsatisfiedLinkError) {
-            RavenLog.w("RustParsers", "Native parsers unavailable", error)
-            false
-        }
+        loadOrThrow()
+        return true
     }
 
     @JvmStatic
@@ -229,7 +224,7 @@ object RustParsers {
 
     fun <T> binary(operation: Int, data: ByteArray, argument: Long = 0L, read: Frame.() -> T): T? {
         if (!ready || data.size !in 1..MAX_INDEX) return null
-        if (operation != 63 && operation !in 318..319 && operation != 323 && operation !in 340..341) return null
+        if (operation != 63 && operation !in 318..319 && operation != 323 && operation !in 340..341 && operation != 567) return null
         return decode(operation, data, argument, 0, false, read)
     }
 

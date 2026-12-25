@@ -20,7 +20,7 @@ import java.security.Signature
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -94,7 +94,7 @@ private class DeviceChannel(
 @RunWith(AndroidJUnit4::class)
 class SiteCatalogUpdateAndroidTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val client = OkHttpClient.Builder().build()
+    private val client = RavenHttpClient()
 
     private fun packageDir(): File {
         val path = InstrumentationRegistry.getArguments().getString("ravenUpdatePackages")

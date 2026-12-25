@@ -23,12 +23,13 @@ import java.io.File
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
-import okhttp3.Call
+import com.raven.app.core.network.RavenHttpCall
+import com.raven.app.core.network.RavenHttpClient
 
 /** Entry point for reading, downloading, and recovering gallery pages. */
 class GalleryPageRepository(
     private val context: Context?,
-    imageClient: Call.Factory,
+    imageClient: RavenHttpClient,
     private val storageRootManager: StorageRootManager,
     localLibraryImporter: LocalLibraryImporter,
     private val siteRegistryProvider: () -> SiteRegistry,

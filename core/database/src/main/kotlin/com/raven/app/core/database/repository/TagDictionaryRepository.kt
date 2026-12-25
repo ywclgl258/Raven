@@ -32,7 +32,7 @@ import kotlinx.coroutines.sync.withLock
  * (`tag_translations`) and hydrates [TagDictionary] dynamic layers atomically.
  */
 class TagDictionaryRepository(
-    private val tagTranslationDao: TagTranslationDao,
+    private val tagTranslationDao: TagTranslationDao? = null,
     private val transactionRunner: DatabaseTransactionRunner,
     private val runtimeDictionary: TagDictionary = TagDictionary.default,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -45,16 +45,16 @@ class TagDictionaryRepository(
 
     private fun countFor(source: TagTranslationSource) =
         transactionRunner.read(Select.TranslationCount, source.name, native = { translationCount(it) }) {
-            tagTranslationDao.observeCountBySource(source)
+            checkNotNull(tagTranslationDao).observeCountBySource(source)
         }
 
     private suspend fun translationsFor(source: TagTranslationSource) =
         transactionRunner.read(Select.Translations, source.name, native = { loadTagTranslation(it) }) {
-            tagTranslationDao.getBySource(source)
+            checkNotNull(tagTranslationDao).getBySource(source)
         }
 
     private suspend fun clearSource(source: TagTranslationSource) {
-        transactionRunner.write(Change.RemoveTranslations, source.name) ?: tagTranslationDao.deleteBySource(source)
+        transactionRunner.write(Change.RemoveTranslations, source.name) ?: checkNotNull(tagTranslationDao).deleteBySource(source)
     }
 
     fun observeStats(): Flow<TagDictionaryStats> = combine(
@@ -70,7 +70,7 @@ class TagDictionaryRepository(
 
     fun observeCustomEntries(): Flow<List<TagTranslationEntry>> =
         transactionRunner.read(Select.Translations, TagTranslationSource.USER_CUSTOM.name, native = { translations(it) }) {
-            tagTranslationDao.observeBySource(TagTranslationSource.USER_CUSTOM)
+            checkNotNull(tagTranslationDao).observeBySource(TagTranslationSource.USER_CUSTOM)
         }.map { rows -> rows.map { it.toDomain() } }
 
     suspend fun getCustomEntries(): List<TagTranslationEntry> =
@@ -81,7 +81,7 @@ class TagDictionaryRepository(
         if (trimmed.isEmpty() || limit <= 0) return emptyList()
         val escaped = escapeLikeQuery(trimmed)
         return transactionRunner.read(Select.FindTranslations, escaped, escaped, limit, native = { loadTagTranslation(it) }) {
-            tagTranslationDao.search(escaped, limit)
+            checkNotNull(tagTranslationDao).search(escaped, limit)
         }.map { it.toDomain() }
     }
 
@@ -111,7 +111,7 @@ class TagDictionaryRepository(
             intro = intro.trim().take(RavenBackupPayload.MAX_TAG_INTRO_LENGTH),
             updatedAt = clock(),
         )
-        transactionRunner.write(Change.SaveTranslation, *row.arguments()) ?: tagTranslationDao.upsert(row)
+        transactionRunner.write(Change.SaveTranslation, *row.arguments()) ?: checkNotNull(tagTranslationDao).upsert(row)
         hydrateCustomLayer()
         return true
     }
@@ -130,7 +130,7 @@ class TagDictionaryRepository(
         if (normalizedSlug.isEmpty()) return
         val source = TagTranslationSource.USER_CUSTOM
         transactionRunner.write(Change.DeleteTranslation, source.name, normalizedNs, normalizedSlug)
-            ?: tagTranslationDao.delete(source, normalizedNs, normalizedSlug)
+            ?: checkNotNull(tagTranslationDao).delete(source, normalizedNs, normalizedSlug)
         hydrateCustomLayer()
     }
 
@@ -158,7 +158,7 @@ class TagDictionaryRepository(
                 transactionRunner.nativeRoom?.writeBatch(
                     Change.ImportTranslations,
                     chunk.map { it.arguments() },
-                ) ?: tagTranslationDao.upsertAll(chunk)
+                ) ?: checkNotNull(tagTranslationDao).upsertAll(chunk)
             }
         }
         hydrateCommunityLayer()

@@ -33,9 +33,9 @@ class ImageFavoriteLimitReachedException(val limit: Int) :
  * (capped at 20,000 globally).
  */
 class BookmarkRepository(
-    private val pageBookmarkDao: PageBookmarkDao,
-    private val timeBookmarkDao: TimeBookmarkDao,
-    private val imageFavoriteDao: ImageFavoriteDao,
+    private val pageBookmarkDao: PageBookmarkDao? = null,
+    private val timeBookmarkDao: TimeBookmarkDao? = null,
+    private val imageFavoriteDao: ImageFavoriteDao? = null,
     private val transactionRunner: DatabaseTransactionRunner,
     private val maxImageFavorites: Int = RavenBackupPayload.MAX_IMAGE_FAVORITES,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -45,26 +45,26 @@ class BookmarkRepository(
 
     fun observePageBookmarks(): Flow<List<PageBookmark>> =
         transactionRunner.read(Select.Pages, native = { pages(it) }) {
-            pageBookmarkDao.observeAll()
+            checkNotNull(pageBookmarkDao).observeAll()
         }.map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, PageBookmark::siteId, PageBookmark::mediaId)
 
     fun observePageBookmarks(siteId: SiteId, mediaId: String): Flow<List<PageBookmark>> =
         transactionRunner.read(Select.PagesByMedia, siteId.value, mediaId, native = { pages(it) }) {
-            pageBookmarkDao.observeByMedia(siteId.value, mediaId)
+            checkNotNull(pageBookmarkDao).observeByMedia(siteId.value, mediaId)
         }.map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, PageBookmark::siteId, PageBookmark::mediaId)
 
     private suspend fun findPage(bookmark: PageBookmark) =
         transactionRunner.read(Select.Page, bookmark.siteId.value, bookmark.mediaId, bookmark.page, native = { page(it) }) {
-            pageBookmarkDao.getByMediaAndPage(bookmark.siteId.value, bookmark.mediaId, bookmark.page)
+            checkNotNull(pageBookmarkDao).getByMediaAndPage(bookmark.siteId.value, bookmark.mediaId, bookmark.page)
         }
 
     private suspend fun savePage(row: PageBookmarkEntity) {
         transactionRunner.write(
             Change.SavePage, row.id, row.siteId, row.mediaId, row.url, row.title, row.coverUrl, row.page,
             row.totalPages, row.scrollOffsetPx, row.note, row.createdAt,
-        ) ?: pageBookmarkDao.upsert(row)
+        ) ?: checkNotNull(pageBookmarkDao).upsert(row)
     }
 
     suspend fun savePageBookmark(bookmark: PageBookmark): PageBookmark {
@@ -106,24 +106,24 @@ class BookmarkRepository(
     }
 
     suspend fun deletePageBookmark(id: String) {
-        transactionRunner.write(Change.DeletePage, id) ?: pageBookmarkDao.deleteById(id)
+        transactionRunner.write(Change.DeletePage, id) ?: checkNotNull(pageBookmarkDao).deleteById(id)
     }
 
     suspend fun deletePageBookmarksForMedia(siteId: SiteId, mediaId: String) {
-        transactionRunner.write(Change.DeleteMediaPages, siteId.value, mediaId) ?: pageBookmarkDao.deleteByMedia(siteId.value, mediaId)
+        transactionRunner.write(Change.DeleteMediaPages, siteId.value, mediaId) ?: checkNotNull(pageBookmarkDao).deleteByMedia(siteId.value, mediaId)
     }
 
     // ---- Time bookmarks ----
 
     fun observeTimeBookmarks(): Flow<List<TimeBookmark>> =
         transactionRunner.read(Select.Times, native = { times(it) }) {
-            timeBookmarkDao.observeAll()
+            checkNotNull(timeBookmarkDao).observeAll()
         }.map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, TimeBookmark::siteId, TimeBookmark::mediaId)
 
     fun observeTimeBookmarks(siteId: SiteId, mediaId: String): Flow<List<TimeBookmark>> =
         transactionRunner.read(Select.TimesByMedia, siteId.value, mediaId, native = { times(it) }) {
-            timeBookmarkDao.observeByMedia(siteId.value, mediaId)
+            checkNotNull(timeBookmarkDao).observeByMedia(siteId.value, mediaId)
         }.map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, TimeBookmark::siteId, TimeBookmark::mediaId)
 
@@ -142,7 +142,7 @@ class BookmarkRepository(
         val cleanId = bookmark.id.trim()
         return transactionRunner {
             val existing = if (cleanId.isNotEmpty()) {
-                transactionRunner.read(Select.Time, cleanId, native = { time(it) }) { timeBookmarkDao.getById(cleanId) }
+                transactionRunner.read(Select.Time, cleanId, native = { time(it) }) { checkNotNull(timeBookmarkDao).getById(cleanId) }
             } else null
             // The backup merge uses `createdAt` to order edits of the same bookmark.
             val editedAt = existing?.takeIf {
@@ -157,43 +157,43 @@ class BookmarkRepository(
             transactionRunner.write(
                 Change.SaveTime, row.id, row.siteId, row.mediaId, row.url, row.title, row.coverUrl,
                 row.positionMs, row.durationMs, row.label, row.groupName, row.createdAt, row.endPositionMs,
-            ) ?: timeBookmarkDao.upsert(row)
+            ) ?: checkNotNull(timeBookmarkDao).upsert(row)
             prepared
         }
     }
 
     suspend fun deleteTimeBookmark(id: String) {
-        transactionRunner.write(Change.DeleteTime, id) ?: timeBookmarkDao.deleteById(id)
+        transactionRunner.write(Change.DeleteTime, id) ?: checkNotNull(timeBookmarkDao).deleteById(id)
     }
 
     suspend fun deleteTimeBookmarksForMedia(siteId: SiteId, mediaId: String) {
-        transactionRunner.write(Change.DeleteMediaTimes, siteId.value, mediaId) ?: timeBookmarkDao.deleteByMedia(siteId.value, mediaId)
+        transactionRunner.write(Change.DeleteMediaTimes, siteId.value, mediaId) ?: checkNotNull(timeBookmarkDao).deleteByMedia(siteId.value, mediaId)
     }
 
     // ---- Image favorites (capped at 20,000) ----
 
     fun observeImageFavorites(): Flow<List<ImageFavorite>> =
         transactionRunner.read(Select.Images, native = { images(it) }) {
-            imageFavoriteDao.observeAll()
+            checkNotNull(imageFavoriteDao).observeAll()
         }.map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, ImageFavorite::siteId, ImageFavorite::mediaId)
 
     fun observeImageFavoritesBySite(siteId: SiteId): Flow<List<ImageFavorite>> =
         transactionRunner.read(Select.ImagesBySite, siteId.value, native = { images(it) }) {
-            imageFavoriteDao.observeBySite(siteId.value)
+            checkNotNull(imageFavoriteDao).observeBySite(siteId.value)
         }.map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, ImageFavorite::siteId, ImageFavorite::mediaId)
 
     fun observeImageFavoritesForMedia(siteId: SiteId, mediaId: String): Flow<List<ImageFavorite>> =
         transactionRunner.read(Select.ImagesByMedia, siteId.value, mediaId, native = { images(it) }) {
-            imageFavoriteDao.observeByMedia(siteId.value, mediaId)
+            checkNotNull(imageFavoriteDao).observeByMedia(siteId.value, mediaId)
         }.map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, ImageFavorite::siteId, ImageFavorite::mediaId)
 
     fun observeIsImageFavorite(siteId: SiteId, mediaId: String, pageIndex: Int): Flow<Boolean> {
         val normalizedPage = pageIndex.coerceAtLeast(1)
         return transactionRunner.read(Select.ImageExists, siteId.value, mediaId, normalizedPage, native = { imageExists(it) }) {
-            imageFavoriteDao.observeExists(siteId.value, mediaId, normalizedPage)
+            checkNotNull(imageFavoriteDao).observeExists(siteId.value, mediaId, normalizedPage)
         }
             .withLibraryVisibility(privateLibrary) { exists, policy ->
                 exists && policy?.allowsMedia(siteId, mediaId) != false
@@ -234,7 +234,7 @@ class BookmarkRepository(
 
     private suspend fun findImageFavorite(favorite: ImageFavorite, pageIndex: Int) =
         transactionRunner.read(Select.Image, favorite.siteId.value, favorite.mediaId, pageIndex, native = { image(it) }) {
-            imageFavoriteDao.getByMediaAndPage(favorite.siteId.value, favorite.mediaId, pageIndex)
+            checkNotNull(imageFavoriteDao).getByMediaAndPage(favorite.siteId.value, favorite.mediaId, pageIndex)
         }
 
     private suspend fun upsertImageFavorite(
@@ -254,18 +254,18 @@ class BookmarkRepository(
         transactionRunner.write(
             Change.SaveImage, row.id, row.siteId, row.mediaId, row.mediaTitle, row.pageUrl, row.imageUrl,
             row.pageIndex, row.addedAt,
-        ) ?: imageFavoriteDao.upsert(row)
+        ) ?: checkNotNull(imageFavoriteDao).upsert(row)
         return prepared
     }
 
     private suspend fun countImages() =
-        transactionRunner.read(Select.ImageCount, native = { imageCount(it) }) { imageFavoriteDao.count() }
+        transactionRunner.read(Select.ImageCount, native = { imageCount(it) }) { checkNotNull(imageFavoriteDao).count() }
 
     private suspend fun newImageFavoriteId(id: String): String {
         val requestedId = id.trim()
         if (requestedId.isNotEmpty()) {
             val taken = transactionRunner.read(Select.ImageIdExists, requestedId, native = { exists(it) }) {
-                imageFavoriteDao.existsById(requestedId)
+                checkNotNull(imageFavoriteDao).existsById(requestedId)
             }
             if (!taken) return requestedId
         }
@@ -273,20 +273,20 @@ class BookmarkRepository(
     }
 
     suspend fun deleteImageFavorite(id: String) {
-        transactionRunner.write(Change.DeleteImage, id) ?: imageFavoriteDao.deleteById(id)
+        transactionRunner.write(Change.DeleteImage, id) ?: checkNotNull(imageFavoriteDao).deleteById(id)
     }
 
     suspend fun clearImageFavorites(): Unit = transactionRunner {
         val policy = privateLibrary?.policyForBulkMutation()
         if (policy == null || policy.revealPrivate || !policy.hasPrivateData) {
-            transactionRunner.write(Change.DeleteAllImages) ?: imageFavoriteDao.deleteAll()
+            transactionRunner.write(Change.DeleteAllImages) ?: checkNotNull(imageFavoriteDao).deleteAll()
         } else {
             val hidden = policy.hiddenSiteIds.map { it.value }.toTypedArray()
             val rows = transactionRunner.read(Select.VisibleImageKeys, *hidden, native = { imageIdentities(it) }) {
-                imageFavoriteDao.getAll().map { ImageIdentity(it.id, it.siteId, it.mediaId) }
+                checkNotNull(imageFavoriteDao).getAll().map { ImageIdentity(it.id, it.siteId, it.mediaId) }
             }.filter { policy.allowsMedia(SiteId.of(it.siteId), it.mediaId) }
             transactionRunner.writeBatch(Change.DeleteImage, rows.map { arrayOf(it.id) })
-                ?: rows.forEach { imageFavoriteDao.deleteById(it.id) }
+                ?: rows.forEach { checkNotNull(imageFavoriteDao).deleteById(it.id) }
         }
     }
 

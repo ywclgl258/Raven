@@ -166,11 +166,11 @@ class Ipv4FirstDnsTest {
             sessionStoreProvider = { store },
         )
 
-        assertSame(primaryDispatcher, pool.pageClient.dispatcher)
-        assertSame(primaryDispatcher, pool.apiClient.dispatcher)
-        assertNotSame(primaryDispatcher, pool.imageClient.dispatcher)
-        assertSame(pool.imageDispatcher, pool.imageClient.dispatcher)
-        assertSame(connectionPool, pool.pageClient.connectionPool)
-        assertSame(connectionPool, pool.imageClient.connectionPool)
+        assertNotSame(primaryDispatcher, pool.imageDispatcher)
+        assertSame(primaryDispatcher, pool.dispatcher)
+        assertSame(connectionPool, pool.connectionPool)
+        assertSame(pool.pageClient.dns, pool.imageClient.dns)
+        assertSame(pool.cookieJar, pool.pageClient.cookieJar)
+        assertSame(okhttp3.CookieJar.NO_COOKIES, pool.imageClient.cookieJar)
     }
 }

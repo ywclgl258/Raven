@@ -16,7 +16,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.Dns
-import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /**
@@ -28,7 +27,7 @@ import okhttp3.Request
  */
 class SiteConnectionWarmer(
     private val dns: Dns,
-    private val probeClient: OkHttpClient,
+    private val probeClient: RavenHttpClient,
     private val siteRegistryProvider: () -> SiteRegistry,
     private val dispatchers: AppDispatchers,
     private val networkMonitor: NetworkMonitor? = null,

@@ -2,10 +2,7 @@ package com.raven.app.core.database.datastore
 
 import android.content.Context
 import androidx.datastore.core.DataStore
-import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.model.ComicLanguage
@@ -155,15 +152,9 @@ class SettingsDataStore(
 
         val PORTABLE_BACKUP_KEYS: Set<String> = SettingsPortableBackup.keys
 
-        /** `raven_settings.preferences_pb` location (the same file [createDataStore] uses). */
+        /** `raven_settings.preferences_pb` location (read-only source for one-time Rust import). */
         fun preferencesFile(context: Context): File =
             context.applicationContext.preferencesDataStoreFile(FILE_NAME)
-
-        fun createDataStore(context: Context): DataStore<Preferences> =
-            PreferenceDataStoreFactory.create(
-                corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-                produceFile = { preferencesFile(context) },
-            )
 
         internal fun encodeSiteIdList(siteIds: List<SiteId>): String = SettingsSerialization.encodeSiteIdList(siteIds)
         internal fun decodeSiteIdList(raw: String?): List<SiteId> = SettingsSerialization.decodeSiteIdList(raw)

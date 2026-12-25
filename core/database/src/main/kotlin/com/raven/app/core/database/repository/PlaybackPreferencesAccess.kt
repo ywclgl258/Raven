@@ -18,13 +18,13 @@ import kotlinx.coroutines.flow.map
 
 /** Room-backed global `"*"` and per-site [PlaybackPreferences] access. */
 internal class PlaybackPreferencesAccess(
-    private val playbackPreferencesDao: PlaybackPreferencesDao,
+    private val playbackPreferencesDao: PlaybackPreferencesDao? = null,
     private val settingsFlow: Flow<AppSettings>,
     private val transactionRunner: DatabaseTransactionRunner? = null,
 ) {
     private fun observe(siteId: String) =
         transactionRunner.read(Select.Playback, siteId, native = { playback(it) }) {
-            playbackPreferencesDao.observeBySite(siteId)
+            checkNotNull(playbackPreferencesDao).observeBySite(siteId)
         }
 
     fun observeGlobalPlaybackPreferences(): Flow<PlaybackPreferences> =
@@ -61,10 +61,10 @@ internal class PlaybackPreferencesAccess(
 
     suspend fun savePlaybackPreferences(preferences: PlaybackPreferences) {
         val row = preferences.toEntity()
-        transactionRunner.write(Change.SavePlayback, *row.arguments()) ?: playbackPreferencesDao.upsert(row)
+        transactionRunner.write(Change.SavePlayback, *row.arguments()) ?: checkNotNull(playbackPreferencesDao).upsert(row)
     }
 
     suspend fun resetSitePlaybackPreferences(siteId: SiteId) {
-        transactionRunner.write(Change.DeletePlayback, siteId.value) ?: playbackPreferencesDao.deleteBySite(siteId.value)
+        transactionRunner.write(Change.DeletePlayback, siteId.value) ?: checkNotNull(playbackPreferencesDao).deleteBySite(siteId.value)
     }
 }

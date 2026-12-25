@@ -18,16 +18,16 @@ import com.raven.app.core.media.playback.readOnlyCacheDataSource
 import com.raven.app.core.media.playback.tryMediaOperation
 import java.io.File
 import java.io.IOException
-import okhttp3.Call
+import com.raven.app.core.network.RavenHttpCall
 
 internal class LanCastMediaOpener private constructor(
     override val rootUri: String,
     override val isHls: Boolean,
     private val key: String? = null,
     private val lengthFor: (String) -> Long = { UNKNOWN },
-    private val createSource: ((Call) -> Unit) -> DataSource,
+    private val createSource: ((RavenHttpCall) -> Unit) -> DataSource,
 ) : LanCastSourceOpener {
-    private val calls = mutableSetOf<Call>()
+    private val calls = mutableSetOf<RavenHttpCall>()
     private var closed = false
 
     override fun knownLength(uri: String): Long = lengthFor(uri)
@@ -36,7 +36,7 @@ internal class LanCastMediaOpener private constructor(
         synchronized(calls) {
             if (closed) throw IOException("投屏已断开")
         }
-        var activeCall: Call? = null
+        var activeCall: RavenHttpCall? = null
         val source = createSource { call ->
             synchronized(calls) {
                 if (closed) {

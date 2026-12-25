@@ -1,7 +1,7 @@
 # Raven Rust 迁移 · 交接说明
 
 > 这份文档是**自包含**的：读完它，你不需要再问任何人，就能知道现在做到哪、剩下的从哪下手、哪些坑不能踩。
-> 状态更新至 2026-12-25 第 31 批，仓库位置 `D:\Raven`，分支 `main`。
+> 状态更新至 2026-12-25 第 32 批（边界违规 18→0 收口），仓库位置 `D:\Raven`，分支 `main`。
 > 更细的逐批次证据在 `docs/superpowers/acceptance/`，详细索引在 `docs/superpowers/HANDOFF.md`。
 
 ---
@@ -17,12 +17,12 @@
 | P0 | 锁定比较对象、覆盖分母、边界扫描器 | ✅ 已完成 |
 | P1 | JNI 契约、取消、可观测性 | ✅ 已完成（契约层）。计划点名设备测试 `NativeBoundaryAndroidTest.kt`（5 项 V2 契约）已补齐并在 `RavenAudit34` ARM64 上 `OK (5 tests)`；遥测聚合口径补充已记入 `docs/superpowers/acceptance/P1/20261221/contract.md`。 |
 | P2 | 插件独立更新与原生代码分发 | ✅ 已完成 |
-| P3 | Rust 实际联网 | 🔶 进行中。匿名公开读（`PAGE`/`API`/`PROBE`）、匿名非签名 `IMAGE`/`MEDIA`（含 `Range` 与 `limit=0` 流式）、匿名无 Cookie `ISOLATED`（含无 Cookie `Authorization`）、匿名无 Cookie 站点 `POST`（`SITE` 与 `ISOLATED`）、匿名外部公开 GET/HEAD（含 `SiteConnectionWarmer` 预连）、封面/图集原图/签名更新通道以及外部 HTTPS 写与认证交换均已接入共享原生 `PublicHttpTransport` / `ExternalPublicHttp`（`openV1` + `openExchangeV1`，含中途断流/重置连接确定性故障注入）。`SignedOriginCalls` 已收敛至 `dispatchCallFactory`，`:feature:settings` 交互式 WebView 4 条已登记平台桥，全仓 `java_network` 降至 **`5`**（`ExternalPublicHttp` 1、`RavenOkHttpPool` 2、`CanaryHttpClient` 2）。站点 Cookie/账号会话、签名源隔离、WebView、LAN 仍走 OkHttp/WebView。 |
-| P4 | Rust 独占业务数据库与偏好设置 | 🔶 进行中。全部运行时读与 Flow 已迁至 Rust `NativeSqliteConnection`，op `566` 实现原生 schema bootstrap 与 v1→v20 升级，`raven.rustSqlite` 默认开启。`SwitchablePreferencesDataStore` 与 `SettingsPreferenceImport` 已严格懒加载旧 DataStore（全新安装或迁移后零 DataStore 实例化），并在 `RavenAudit34` 上通过 `CutoverBootstrapAndroidTest`（2/2）、`RavenDatabaseMigrationTest`（19/19）、`PersonalDataRetentionRoomTest`（12/12）与 `RoomRustWriteComparisonAndroidTest`（7/7）。`room_write` 降至 **`11`**，`prefs_store=1`（仅按需一次性导入），Room 实体/兼容桥接待 P9 彻底退场。 |
+| P3 | Rust 实际联网 | 🔶 进行中（代码已清零待独立验收）。全仓生产代码已切换至共享 Rust `transport_v2.rs` + `:core:common` `NativeHttpBridge` + `:core:network` `RavenHttpClient`（含 `RustCoilNetworkClient`、`RustMediaDataSource`、`CanaryHttpClient`、拷贝直连 `android_setsocknetwork` 与签名源隔离），**全仓 `java_network` 边界违规降至 `0`**（4 条 WebView 保留为已登记平台桥）。 |
+| P4 | Rust 独占业务数据库与偏好设置 | 🔶 进行中（代码已清零待独立验收）。生产 DI 已全切 Rust SQLite + `SettingsPreferenceImport`（op `567` proto3 解码器），移除 `native_load_fallback` 静默降级，`RavenDatabase` 与 Room 迁移仅保留在测试源集中用于对比回归；**全仓 `room_write=0`、`prefs_store=0`、`native_load_fallback=0`**。 |
 | P5 | 五组站点插件逐能力收口 | 🔶 进行中。41 站 `base` 885/885 的 `capabilities.csv` 实测列已按真实 `:nativeRegression`（`failed=0`）诚实回填（4 行真机 + 881 行明确标为桌面夹具待真机复跑），5 组站点均有 armed `raw_response_to_complete_result` 契约，`rust-rules`（op `262/264`）已端到端接通。**全仓 21 模块 `kotlin_preparse=0`**；站点夹具 `allMissing` 压降至 **`2`**（`returned=5805`、`targetReturned=635`，**19/19 追踪 op 全部 `0 Missing / 0 Rejected`**）。`update` 侧 CSV 回放待真机/签包续跑。 |
 | P6 | 下载、文件与后台任务 | 🔶 进行中。P6 计划命名契约测试（`range_ignored_restarts_without_append`、`restart_claims_once`）全齐；WorkManager 调度（op `727`）2 处入口经 Rust+JVM 契约核实后登记平台桥，**全仓 `service_retry` 清零至 `0`**；`RavenAudit34` 上 `VideoDownloadQueueAndroidTest`（2/2）与 `AudioFileDownloadSourceStreamingAndroidTest`（2/2）全过；SAF 撤权/磁盘满/杀进程恢复待物理平板实测。 |
 | P7 | 播放、阅读、投屏与媒体服务 | 🔶 进行中。P7 计划命名契约测试全齐，`op=140` 清零 `missing`，`RavenAudit34` 上 `NativeMediaCommandsAndroidTest`（4/4）全过；真实 Media3/PiP/锁屏/带屏播放（`CompletedDownloadPlaybackAndroidTest`、`NativeSourceAndroidTest`）待物理平板实测。 |
-| P8 | 全仓剩余业务清零 | 🔶 进行中。全仓边界违规降至 **`18` 条**（较 `418` 消除 **95.7%**，非 Room 仅余 **7 条**，已登记平台桥 `25` 条；`kotlin_fallback=0`、`kotlin_preparse=0`、`service_retry=0` 三类清零）；P0–P9 全部 55 个复选框逐项对账台账已落盘（`docs/superpowers/acceptance/P8/20261224/plan-checklist-audit.md`）。 |
+| P8 | 全仓剩余业务清零 | 🔶 进行中（扫描违规已清零待独立验收）。第 32 批完成剩余 18 条收口（`native_load_fallback` 1→0、`prefs_store` 1→0、`room_write` 11→0、`java_network` 5→0），**`check-rust-boundary.ps1 -Strict` 输出 `边界违规 0 条，已登记平台桥 25 条`**（较 `418` 消除 **100%**）。 |
 | P9 | 普通构建切换与旧路径退出 | 🔶 进行中。`raven.rustPlugins` / `raven.rustSqlite` 默认开启，零参数 `:app` / `:core:database` / `:core:media` 构建均自动打包 `arm64-v8a/libraven_parsers.so`。`RavenAudit34` 实证 10 组 **59/59** + `x86_64` 错 ABI fail-closed；**物理平板 `25079RPDCC`（API 37）实证 12 组零参数 `androidTest` 63/63 全通过**、Section C 公网/受控/夹具/更新通过及 Section D 3 轮 14/14 微基准加速（`docs/superpowers/acceptance/P9/20261225/tablet-final-evidence.md`）。仍待彻底移除 Room 依赖与剩余手工故障注入项。 |
 | P10 | 独立验收与交付 | ❌ 未开始。四项结论全部「未验收」，严禁宣称迁移已验收或全部完成。 |
 

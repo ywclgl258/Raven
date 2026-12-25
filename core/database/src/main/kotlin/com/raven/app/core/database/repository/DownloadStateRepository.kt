@@ -29,7 +29,7 @@ import kotlinx.coroutines.flow.map
  * Reactive projection store for unified video (Media3) and gallery/comic downloads.
  */
 class DownloadStateRepository(
-    private val downloadItemDao: DownloadItemDao,
+    private val downloadItemDao: DownloadItemDao? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     internal val privateLibrary: PrivateLibraryAccess? = null,
     private val libraryQueryDao: LibraryQueryDao? = null,
@@ -37,12 +37,12 @@ class DownloadStateRepository(
 ) {
     fun observeAll(): Flow<List<DownloadItem>> =
         transactionRunner.read(Select.Downloads, native = { observeDownloads(it) }) {
-            downloadItemDao.observeAll()
+            checkNotNull(downloadItemDao).observeAll()
         }.map { rows -> rows.map { it.toDomain() } }
 
     private suspend fun galleryRows(excluded: Set<String> = emptySet()) =
         transactionRunner.read(Select.GalleryDownloads, native = { downloads(it) }) {
-            downloadItemDao.getAll().filter { it.kind.isGallery }
+            checkNotNull(downloadItemDao).getAll().filter { it.kind.isGallery }
         }.filterNot { it.id in excluded }
 
     suspend fun galleryTasks(): List<DownloadItem> = galleryRows().map { it.toDomain() }
@@ -79,45 +79,45 @@ class DownloadStateRepository(
 
     fun observeByStatus(status: DownloadStatus): Flow<List<DownloadItem>> =
         transactionRunner.read(Select.DownloadsByStatus, status.name, native = { observeDownloads(it) }) {
-            downloadItemDao.observeByStatus(status)
+            checkNotNull(downloadItemDao).observeByStatus(status)
         }.map { rows -> rows.map { it.toDomain() } }
 
     fun observeByStatuses(statuses: Collection<DownloadStatus>): Flow<List<DownloadItem>> {
         val list = statuses.distinct()
         if (list.isEmpty()) return flowOf(emptyList())
         return transactionRunner.read(Select.DownloadsByStatuses, *list.map { it.name }.toTypedArray(), native = { observeDownloads(it) }) {
-            downloadItemDao.observeByStatuses(list)
+            checkNotNull(downloadItemDao).observeByStatuses(list)
         }.map { rows -> rows.map { it.toDomain() } }
     }
 
     fun observeBySite(siteId: SiteId): Flow<List<DownloadItem>> =
         transactionRunner.read(Select.DownloadsBySite, siteId.value, native = { observeDownloads(it) }) {
-            downloadItemDao.observeBySite(siteId.value)
+            checkNotNull(downloadItemDao).observeBySite(siteId.value)
         }.map { rows -> rows.map { it.toDomain() } }
 
     fun observeById(id: String): Flow<DownloadItem?> =
         transactionRunner.read(Select.Download, id, native = { observeDownload(it) }) {
-            downloadItemDao.observeById(id)
+            checkNotNull(downloadItemDao).observeById(id)
         }.map { it?.toDomain() }
 
     fun observeByMedia(siteId: SiteId, mediaId: String): Flow<List<DownloadItem>> =
         transactionRunner.read(Select.DownloadsByMedia, siteId.value, mediaId, native = { observeDownloads(it) }) {
-            downloadItemDao.observeByMedia(siteId.value, mediaId)
+            checkNotNull(downloadItemDao).observeByMedia(siteId.value, mediaId)
         }.map { rows -> rows.map { it.toDomain() } }
 
     fun observeCompletedCount(): Flow<Int> =
         transactionRunner.read(Select.CompletedCount, native = { completedCount(it) }) {
-            downloadItemDao.observeCompletedCount()
+            checkNotNull(downloadItemDao).observeCompletedCount()
         }
 
     suspend fun getById(id: String): DownloadItem? =
         transactionRunner.read(Select.Download, id, native = { download(it) }) {
-            downloadItemDao.getById(id)
+            checkNotNull(downloadItemDao).getById(id)
         }?.toDomain()
 
     suspend fun getByMedia(siteId: SiteId, mediaId: String): List<DownloadItem> =
         transactionRunner.read(Select.DownloadsByMedia, siteId.value, mediaId, native = { downloads(it) }) {
-            downloadItemDao.getByMedia(siteId.value, mediaId)
+            checkNotNull(downloadItemDao).getByMedia(siteId.value, mediaId)
         }.map { it.toDomain() }
 
     suspend fun upsert(item: DownloadItem, replaceGroup: Boolean = false): DownloadItem {
@@ -133,10 +133,10 @@ class DownloadStateRepository(
                 val change = if (replaceGroup) Change.RegroupDownload else Change.ProjectDownload
                 if (room.write(change, *entity.arguments()) == null) return@room null
                 room.read(Select.DownloadOrganization, item.id, native = { organization(it) }) {
-                    checkNotNull(downloadItemDao.getById(item.id)).organization()
+                    checkNotNull(checkNotNull(downloadItemDao).getById(item.id)).organization()
                 }
             }
-        } ?: downloadItemDao.upsertProjection(entity, replaceGroup).organization()
+        } ?: checkNotNull(downloadItemDao).upsertProjection(entity, replaceGroup).organization()
         return if (organization.groupName == stamped.groupName && organization.pinnedKeep == stamped.pinnedKeep) stamped
         else stamped.copy(groupName = organization.groupName, pinnedKeep = organization.pinnedKeep)
     }
@@ -156,7 +156,7 @@ class DownloadStateRepository(
         val written = transactionRunner.nativeRoom?.writeBatch(
             Change.ProjectDownload, entities.associateBy { it.id }.values.map { it.arguments() },
         )
-        if (written == null) downloadItemDao.upsertProjections(entities, libraryQueryDao)
+        if (written == null) checkNotNull(downloadItemDao).upsertProjections(entities, libraryQueryDao)
     }
 
     /** Read the current task and merge verified import data in the same write transaction. */
@@ -166,10 +166,10 @@ class DownloadStateRepository(
                 val merged = merge(getById(id))
                 require(merged.id == id)
                 val entity = merged.toEntity()
-                if (room.write(Change.MergeDownload, *entity.arguments()) == null) downloadItemDao.upsert(entity)
+                if (room.write(Change.MergeDownload, *entity.arguments()) == null) checkNotNull(downloadItemDao).upsert(entity)
             }
         }
-        downloadItemDao.mergeProjection(id) { current ->
+        checkNotNull(downloadItemDao).mergeProjection(id) { current ->
             val merged = merge(current?.toDomain())
             require(merged.id == id)
             merged.toEntity()
@@ -177,7 +177,7 @@ class DownloadStateRepository(
     }
 
     suspend fun setPinnedKeep(id: String, pinnedKeep: Boolean) {
-        transactionRunner.write(Change.PinDownload, id, pinnedKeep) ?: downloadItemDao.setPinnedKeep(id, pinnedKeep)
+        transactionRunner.write(Change.PinDownload, id, pinnedKeep) ?: checkNotNull(downloadItemDao).setPinnedKeep(id, pinnedKeep)
     }
 
     suspend fun updateStatus(
@@ -191,7 +191,7 @@ class DownloadStateRepository(
         val written = transactionRunner.write(
             Change.DownloadStatus, id, status.name, errorCategory?.name, errorMessage, retryAtEpochMs, now,
         )
-        if (written == null) downloadItemDao.updateStatus(
+        if (written == null) checkNotNull(downloadItemDao).updateStatus(
             id = id,
             status = status,
             errorCategory = errorCategory,
@@ -213,7 +213,7 @@ class DownloadStateRepository(
         val written = transactionRunner.write(
             Change.DownloadProgress, id, progressFraction, completedUnits, totalUnits, downloadedBytes, totalBytes, now,
         )
-        if (written == null) downloadItemDao.updateProgress(
+        if (written == null) checkNotNull(downloadItemDao).updateProgress(
             id = id,
             progressFraction = progressFraction.coerceIn(0f, 1f),
             completedUnits = completedUnits.coerceAtLeast(0),
@@ -227,7 +227,7 @@ class DownloadStateRepository(
     suspend fun updatePriority(id: String, priority: Int) {
         val now = clock()
         transactionRunner.write(Change.DownloadPriority, id, priority, now)
-            ?: downloadItemDao.updatePriority(id = id, priority = priority, updatedAt = now)
+            ?: checkNotNull(downloadItemDao).updatePriority(id = id, priority = priority, updatedAt = now)
     }
 
     suspend fun updatePriorities(priorities: Map<String, Int>) {
@@ -235,14 +235,14 @@ class DownloadStateRepository(
         val now = clock()
         transactionRunner.nativeRoom?.writeBatch(
             Change.DownloadPriorities, priorities.map { (id, priority) -> arrayOf<Any?>(id, priority, now) },
-        ) ?: downloadItemDao.updatePriorities(priorities, now)
+        ) ?: checkNotNull(downloadItemDao).updatePriorities(priorities, now)
     }
 
     suspend fun updateGroupName(id: String, groupName: String) {
         val now = clock()
         val name = groupName.trim()
         transactionRunner.write(Change.DownloadGroup, id, name, now)
-            ?: downloadItemDao.updateGroupName(id = id, groupName = name, updatedAt = now)
+            ?: checkNotNull(downloadItemDao).updateGroupName(id = id, groupName = name, updatedAt = now)
     }
 
     suspend fun updateGroupNames(ids: Collection<String>, groupName: String) {
@@ -250,7 +250,7 @@ class DownloadStateRepository(
         val now = clock()
         val name = groupName.trim()
         transactionRunner.nativeRoom?.writeBatch(Change.DownloadGroups, ids.distinct().map { arrayOf<Any?>(it, name, now) })
-            ?: downloadItemDao.updateGroupNames(ids = ids, groupName = name, updatedAt = now)
+            ?: checkNotNull(downloadItemDao).updateGroupNames(ids = ids, groupName = name, updatedAt = now)
     }
 
     suspend fun updateLocalPath(
@@ -260,7 +260,7 @@ class DownloadStateRepository(
     ) {
         val now = clock()
         val written = transactionRunner.write(Change.DownloadPath, id, storageLocation.name, localPath, now)
-        if (written == null) downloadItemDao.updateLocalPath(
+        if (written == null) checkNotNull(downloadItemDao).updateLocalPath(
             id = id,
             storageLocation = storageLocation,
             localPath = localPath,
@@ -270,17 +270,17 @@ class DownloadStateRepository(
 
     suspend fun delete(id: String) {
         transactionRunner.write(Change.DeleteDownload, id)
-            ?: downloadItemDao.deleteById(id)
+            ?: checkNotNull(downloadItemDao).deleteById(id)
     }
 
     suspend fun deleteByMedia(siteId: SiteId, mediaId: String) {
         transactionRunner.write(Change.DeleteDownloadMedia, siteId.value, mediaId)
-            ?: downloadItemDao.deleteByMedia(siteId.value, mediaId)
+            ?: checkNotNull(downloadItemDao).deleteByMedia(siteId.value, mediaId)
     }
 
     suspend fun deleteByStatus(status: DownloadStatus) {
         transactionRunner.write(Change.DeleteDownloadStatus, status.name)
-            ?: downloadItemDao.deleteByStatus(status)
+            ?: checkNotNull(downloadItemDao).deleteByStatus(status)
     }
 }
 

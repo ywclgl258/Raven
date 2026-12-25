@@ -40,7 +40,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
@@ -131,7 +131,7 @@ class SettingsViewModelTest {
         )
         val galleryPageRepo = GalleryPageRepository(
             context = null,
-            imageClient = OkHttpClient(),
+            imageClient = RavenHttpClient(),
             storageRootManager = storageRootManager,
             localLibraryImporter = localImporter,
             siteRegistryProvider = { siteRegistry },

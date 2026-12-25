@@ -8,7 +8,7 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.Request
 
 /** DLsite 作品详情（抓取自对应 RJ/BJ/VJ 作品页，仅用于展示）。 */
@@ -135,7 +135,7 @@ internal object DlsiteDetailParser {
  * 响应按商品编号缓存 [CACHE_TTL_MS]，避免重复打开详情面板时反复请求。
  */
 class DlsiteDetailClient(
-    private val client: OkHttpClient,
+    private val client: RavenHttpClient,
 ) {
     private val cache = LruCache<String, DlsiteWorkDetail>(maxEntries = 24, ttlMs = CACHE_TTL_MS)
 

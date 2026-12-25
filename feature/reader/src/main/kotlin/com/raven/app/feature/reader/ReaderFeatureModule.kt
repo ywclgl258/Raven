@@ -10,7 +10,7 @@ import com.raven.app.feature.reader.novel.NovelChapterCache
 import com.raven.app.feature.reader.novel.NovelDetailCachePolicy
 import com.raven.app.feature.reader.novel.NovelDetailViewModel
 import com.raven.app.feature.reader.novel.NovelReaderViewModel
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
@@ -26,7 +26,7 @@ val readerFeatureModule: Module = module {
         val storage = get<com.raven.app.core.media.storage.StorageRootManager>()
         NovelChapterCache(androidContext(), extraRoots = { storage.readableLayouts().map { it.novelDir } })
     }
-    single { NovelApiTtsSynthesizer(get<OkHttpClient>(NetworkQualifiers.API)) }
+    single { NovelApiTtsSynthesizer(get<RavenHttpClient>(NetworkQualifiers.API)) }
     single {
         NovelApiTtsPlayer(
             synthesizer = get(),

@@ -1048,14 +1048,20 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "form_urlencoded",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "jni",
  "regex",
  "reqwest",
  "rusqlite",
+ "rustls",
+ "rustls-pki-types",
  "scraper",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-rustls",
 ]
 
 [[package]]

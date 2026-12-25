@@ -10,7 +10,7 @@ import java.security.KeyPairGenerator
 import java.security.Signature
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
@@ -58,7 +58,7 @@ class RemoteMirrorConfigSyncerTest {
             val plugin = object : SitePlugin by base { override val hostRouter get() = router }
             val registry = SiteRegistry(listOf(plugin))
             var now = 100L
-            val client = OkHttpClient.Builder().build()
+            val client = RavenHttpClient()
             fun syncer() = RemoteMirrorConfigSyncer(client, HostPacer(delayFn = {}), store, registry,
                 publicKey = { keys.public.encoded }, clockMs = { now }, endpoint = server.url("/mirrors.json").toString())
             val signature = sign(body.encodeToByteArray())

@@ -16,7 +16,6 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.raven.app.core.database.RavenDatabase
-import com.raven.app.core.database.RoomTransactionRunner
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.media.download.VideoDownloadEngine
 import com.raven.app.core.media.playback.DownloadCaches
@@ -51,7 +50,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
+import java.net.InetAddress
+import java.net.ServerSocket
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -71,7 +72,7 @@ class VideoDownloadQueueAndroidTest {
             override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
         }
         val db = Room.inMemoryDatabaseBuilder(context, RavenDatabase::class.java).build()
-        val repository = DownloadStateRepository(db.downloadItemDao(), transactionRunner = RoomTransactionRunner(db))
+        val repository = DownloadStateRepository(db.downloadItemDao(), transactionRunner = TestRoomTransactionRunner(db))
         val id = "r34v:repair:test"
         val url = "https://video.example/repair.mp4"
         val nativeUrl = "https://video.example/site-file.mp4"
@@ -89,7 +90,7 @@ class VideoDownloadQueueAndroidTest {
             }
         }
         val registry = SiteRegistry(listOf(plugin))
-        val transport = MediaTransportDataSourceFactory(OkHttpClient()) { registry }
+        val transport = MediaTransportDataSourceFactory(RavenHttpClient()) { registry }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val storage = StorageRootManager(context = null, settingsDataStore = null, privateRootOverride = root)
         val caches = DownloadCaches(context, storage, transport, scope, databaseProvider = index)
@@ -161,7 +162,7 @@ class VideoDownloadQueueAndroidTest {
         val databaseName = "${root.name}.db"
         fun openDatabase() = Room.databaseBuilder(context, RavenDatabase::class.java, databaseName).build()
         var db = openDatabase()
-        var repository = DownloadStateRepository(db.downloadItemDao(), transactionRunner = RoomTransactionRunner(db))
+        var repository = DownloadStateRepository(db.downloadItemDao(), transactionRunner = TestRoomTransactionRunner(db))
         val index = object : SQLiteOpenHelper(context, root.resolve("media3.db").path, null, 1), DatabaseProvider {
             override fun onCreate(db: SQLiteDatabase) = Unit
             override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
@@ -169,19 +170,33 @@ class VideoDownloadQueueAndroidTest {
         val first = CountDownLatch(1)
         val second = CountDownLatch(1)
         val third = CountDownLatch(1)
-        val client = OkHttpClient.Builder().addInterceptor { chain ->
-            val request = chain.request()
-            val gate = when (request.url.encodedPath) {
-                "/active-1" -> first
-                "/active-2" -> second
-                "/C" -> third
-                else -> null
+        val server = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
+        val serverThread = Thread {
+            while (!server.isClosed) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                Thread {
+                    runCatching {
+                        socket.use { s ->
+                            val reader = s.getInputStream().bufferedReader()
+                            val path = reader.readLine()?.split(' ')?.getOrNull(1).orEmpty()
+                            while (reader.readLine().orEmpty().isNotEmpty()) Unit
+                            val gate = when (path) {
+                                "/active-1" -> first
+                                "/active-2" -> second
+                                "/C" -> third
+                                else -> null
+                            }
+                            check(gate == null || gate.await(25, TimeUnit.SECONDS))
+                            val out = s.getOutputStream()
+                            out.write("HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: 4096\r\nConnection: close\r\n\r\n".toByteArray())
+                            out.write(ByteArray(4096))
+                            out.flush()
+                        }
+                    }
+                }.apply { isDaemon = true; start() }
             }
-            check(gate == null || gate.await(25, TimeUnit.SECONDS))
-            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
-                .header("Content-Length", "4096")
-                .body(ByteArray(4096).toResponseBody("video/mp4".toMediaType())).build()
-        }.build()
+        }.apply { isDaemon = true; start() }
+        val client = RavenHttpClient()
         var scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val registry = SiteRegistry(emptyList())
         val transport = MediaTransportDataSourceFactory(client) { registry }
@@ -189,7 +204,7 @@ class VideoDownloadQueueAndroidTest {
         var caches = DownloadCaches(context, storage, transport, scope, databaseProvider = index)
         var engine = VideoDownloadEngine(context, caches, transport, storage, repository, { registry }, scope)
 
-        fun request(id: String) = DownloadRequest.Builder(id, Uri.parse("https://raven-queue.example/$id"))
+        fun request(id: String) = DownloadRequest.Builder(id, Uri.parse("http://127.0.0.1:${server.localPort}/$id"))
             .setCustomCacheKey(id)
             .setData("""{"siteId":"r34v","mediaId":"$id","title":"$id","url":"https://raven-queue.example/$id","quality":"test"}""".toByteArray())
             .build()
@@ -258,7 +273,7 @@ class VideoDownloadQueueAndroidTest {
             db.close()
 
             db = openDatabase()
-            repository = DownloadStateRepository(db.downloadItemDao(), transactionRunner = RoomTransactionRunner(db))
+            repository = DownloadStateRepository(db.downloadItemDao(), transactionRunner = TestRoomTransactionRunner(db))
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
             caches = DownloadCaches(context, storage, transport, scope, databaseProvider = index)
             engine = VideoDownloadEngine(context, caches, transport, storage, repository, { registry }, scope)
@@ -277,6 +292,8 @@ class VideoDownloadQueueAndroidTest {
                 runCatching { caches.close() }
                 runCatching { index.close() }
                 runCatching { db.close() }
+                runCatching { server.close() }
+                serverThread.join(1_000)
                 context.deleteDatabase(databaseName)
                 root.deleteRecursively()
             }

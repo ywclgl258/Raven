@@ -3,233 +3,142 @@ package com.raven.app.core.network
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
-import java.net.Proxy
-import java.util.concurrent.TimeUnit
-import okhttp3.Cache
 import okhttp3.CookieJar
-import okhttp3.OkHttpClient
 
 /**
- * Pre-built [OkHttpClient] variants for [RavenOkHttpPool], sharing ONE [ConnectionPool],
- * ONE [Dispatcher], [Ipv4FirstDns], and [SystemProxySelector] via the [sharedBase] client.
+ * Pre-built [RavenHttpClient] variants for [RavenOkHttpPool], sharing ONE [RavenHttpCache],
+ * [Ipv4FirstDns], [SystemProxySelector], and [PeerTracker] via the [sharedBase] client.
  *
- * Strictly satisfies the zero per-request `OkHttpClient.newBuilder().build()` invariant:
- * every client variant (including no-redirect and no-cookie variants) is constructed once here.
+ * Every client variant (including no-redirect and no-cookie variants) is constructed once here;
+ * every actual socket, TLS handshake, and HTTP stream executes in Rust via `NativeHttpBridge`.
  */
 internal class RavenOkHttpClientVariants(
-    sharedBase: OkHttpClient,
-    val httpCache: Cache?,
+    sharedBase: RavenHttpClient,
+    val httpCache: RavenHttpCache?,
     cookieJar: SiteCookieJar,
     mediaRedirectCache: MediaRedirectCache,
     siteRegistryProvider: () -> SiteRegistry,
     sessionStoreProvider: () -> SiteSessionStore,
-    imageDispatcher: okhttp3.Dispatcher = sharedBase.dispatcher,
 ) {
-    private val publicHttp = PublicHttpTransport(sharedBase, httpCache != null, sessions = sessionStoreProvider)
+    val externalApiClient: RavenHttpClient = sharedBase.copy(
+        connectTimeoutMillis = 5_000,
+        readTimeoutMillis = 15_000,
+        callTimeoutMillis = 25_000,
+        followSslRedirects = false,
+        cookieJar = CookieJar.NO_COOKIES,
+        cache = null,
+    )
 
-    // Update and backup requests use the same transport pool but carry no site session or decorators.
-    val externalApiClient: OkHttpClient = sharedBase.newBuilder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .callTimeout(25, TimeUnit.SECONDS)
-        .followSslRedirects(false)
-        .addInterceptor(publicHttp)
-        .build()
+    val externalDownloadClient: RavenHttpClient = externalApiClient.copy(
+        readTimeoutMillis = 30_000,
+        callTimeoutMillis = 0,
+    )
 
-    val externalDownloadClient: OkHttpClient = externalApiClient.newBuilder()
-        .readTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(0, TimeUnit.SECONDS)
-        .build()
+    val pageClient: RavenHttpClient = sharedBase.copy(
+        connectTimeoutMillis = 5_000,
+        readTimeoutMillis = 12_000,
+        callTimeoutMillis = 25_000,
+        cookieJar = cookieJar,
+        cache = httpCache,
+        defaultKind = SiteRequestKind.PAGE,
+        cookieEpochGuard = true,
+        credentialGuard = true,
+        siteRegistryProvider = siteRegistryProvider,
+        sessionStoreProvider = sessionStoreProvider,
+    )
 
-    private val credentialGuard = CrossHostCredentialGuardInterceptor(siteRegistryProvider, sessionStoreProvider)
-    private val mediaPublicHttp = PublicHttpTransport(sharedBase, httpCache != null, mediaRedirectCache, sessionStoreProvider)
+    val apiClient: RavenHttpClient = sharedBase.copy(
+        connectTimeoutMillis = 5_000,
+        readTimeoutMillis = 15_000,
+        callTimeoutMillis = 25_000,
+        cookieJar = cookieJar,
+        cache = httpCache,
+        defaultKind = SiteRequestKind.API,
+        cookieEpochGuard = true,
+        credentialGuard = true,
+        siteRegistryProvider = siteRegistryProvider,
+        sessionStoreProvider = sessionStoreProvider,
+    )
 
-    /**
-     * Outermost application interceptor on every cookie-bearing client: captures the account
-     * auth epoch before the call leaves so [SiteCookieJar.saveFromResponse] can reject a
-     * `Set-Cookie` that races a logout (NET-09). Must stay FIRST in the interceptor list — OkHttp's
-     * application chain (and therefore its cookie JarBridge callbacks) runs inside it.
-     */
-    private val cookieEpochGuard = SiteCookieEpochInterceptor(sessionStoreProvider, siteRegistryProvider)
+    val imageClient: RavenHttpClient = sharedBase.copy(
+        connectTimeoutMillis = 5_000,
+        readTimeoutMillis = 30_000,
+        callTimeoutMillis = 0,
+        cookieJar = CookieJar.NO_COOKIES,
+        cache = null,
+        defaultKind = SiteRequestKind.IMAGE,
+        unwrapImages = true,
+        imageRedirectGuard = true,
+        credentialGuard = true,
+        siteRegistryProvider = siteRegistryProvider,
+        sessionStoreProvider = sessionStoreProvider,
+    )
 
-    /** Standard HTML/document browsing client (5s connect, 12s read, 25s call, 32 MiB HTTP cache). */
-    val pageClient: OkHttpClient = sharedBase.newBuilder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
-        .callTimeout(25, TimeUnit.SECONDS)
-        .cookieJar(cookieJar)
-        .cache(httpCache)
-        .addInterceptor(cookieEpochGuard)
-        .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.PAGE, siteRegistryProvider))
-        .addInterceptor(publicHttp)
-        .addNetworkInterceptor(credentialGuard)
-        .build()
+    val mediaClient: RavenHttpClient = sharedBase.copy(
+        connectTimeoutMillis = 5_000,
+        readTimeoutMillis = 30_000,
+        callTimeoutMillis = 0,
+        cookieJar = cookieJar,
+        cache = null,
+        defaultKind = SiteRequestKind.MEDIA,
+        mediaRedirectCache = mediaRedirectCache,
+        cookieEpochGuard = true,
+        credentialGuard = true,
+        siteRegistryProvider = siteRegistryProvider,
+        sessionStoreProvider = sessionStoreProvider,
+    )
 
-    val apiClient: OkHttpClient = sharedBase.newBuilder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .callTimeout(25, TimeUnit.SECONDS)
-        .cookieJar(cookieJar)
-        .cache(httpCache)
-        .addInterceptor(cookieEpochGuard)
-        .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.API, siteRegistryProvider))
-        .addInterceptor(publicHttp)
-        .addNetworkInterceptor(credentialGuard)
-        .build()
+    val lanClient: RavenHttpClient = sharedBase.copy(
+        connectTimeoutMillis = 3_000,
+        readTimeoutMillis = 5_000,
+        callTimeoutMillis = 8_000,
+        cookieJar = CookieJar.NO_COOKIES,
+        cache = null,
+        followRedirects = false,
+        followSslRedirects = false,
+        retryOnConnectionFailure = false,
+        proxy = java.net.Proxy.NO_PROXY,
+        lanMode = true,
+    )
 
-    /**
-     * Gallery and cover image client with a 30s read stall timeout and no total call timeout.
-     * Image caches belong to Coil and the gallery reader. Account cookies stay out of this client.
-     */
-    val imageClient: OkHttpClient = sharedBase.newBuilder()
-        .dispatcher(imageDispatcher)
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(0, TimeUnit.SECONDS)
-        .cookieJar(CookieJar.NO_COOKIES)
-        .cache(null)
-        .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.IMAGE, siteRegistryProvider))
-        .addInterceptor(SiteImageTransportUnwrapInterceptor(siteRegistryProvider))
-        .addInterceptor(publicHttp)
-        .addNetworkInterceptor(SiteImageRedirectGuard)
-        .addNetworkInterceptor(credentialGuard)
-        .build()
+    val probeClient: RavenHttpClient = sharedBase.copy(
+        connectTimeoutMillis = 3_000,
+        readTimeoutMillis = 4_000,
+        callTimeoutMillis = 5_000,
+        cookieJar = CookieJar.NO_COOKIES,
+        cache = null,
+        followRedirects = false,
+        followSslRedirects = false,
+        retryOnConnectionFailure = false,
+        defaultKind = SiteRequestKind.PROBE,
+        siteRegistryProvider = siteRegistryProvider,
+        sessionStoreProvider = sessionStoreProvider,
+    )
 
-    /**
-     * Streaming & download media client: no call timeout, 30s read timeout, no HTTP cache,
-     * integrated [MediaRedirectCache] (application + network interceptors) and `<video>` fetch shape.
-     *
-     * [SiteRequestHeaderInterceptor] attaches origin-scoped `Referer`, `User-Agent`, and
-     * `extraMediaHeaders` before [MediaRedirectCache] can rewrite a request to a CDN URL.
-     */
-    val mediaClient: OkHttpClient = sharedBase.newBuilder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(0, TimeUnit.SECONDS)
-        .cookieJar(cookieJar)
-        .cache(null)
-        .addInterceptor(cookieEpochGuard)
-        .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.MEDIA, siteRegistryProvider))
-        .addInterceptor(mediaRedirectCache.interceptor)
-        .addInterceptor(mediaPublicHttp)
-        .addNetworkInterceptor(mediaRedirectCache.networkInterceptor)
-        .addNetworkInterceptor(credentialGuard)
-        .build()
-
-    /**
-     * Dedicated LAN DLNA/UPnP casting client: strictly no redirects, no cookies, direct LAN
-     * socket (`Proxy.NO_PROXY`), short timeouts, and zero site header decoration.
-     */
-    val lanClient: OkHttpClient = sharedBase.newBuilder()
-        .connectTimeout(3, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.SECONDS)
-        .callTimeout(8, TimeUnit.SECONDS)
-        .cookieJar(CookieJar.NO_COOKIES)
-        .cache(null)
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .retryOnConnectionFailure(false)
-        .proxy(Proxy.NO_PROXY)
-        .build()
-
-    /**
-     * Fast mirror & connectivity probe client: short timeouts (3s/4s/5s), zero cookies,
-     * no cache, no automatic redirects, no retry on connection failure.
-     */
-    val probeClient: OkHttpClient = sharedBase.newBuilder()
-        .connectTimeout(3, TimeUnit.SECONDS)
-        .readTimeout(4, TimeUnit.SECONDS)
-        .callTimeout(5, TimeUnit.SECONDS)
-        .cookieJar(CookieJar.NO_COOKIES)
-        .cache(null)
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .retryOnConnectionFailure(false)
-        .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.PROBE, siteRegistryProvider))
-        .addInterceptor(publicHttp)
-        .build()
-
-    val pageNoRetryClient: OkHttpClient = pageClient.newBuilder()
-        .retryOnConnectionFailure(false)
-        .cache(null)
-        .build()
-
-    val apiNoRetryClient: OkHttpClient = apiClient.newBuilder()
-        .retryOnConnectionFailure(false)
-        .cache(null)
-        .build()
-
-    val pageNoRedirectClient: OkHttpClient = pageNoRetryClient.newBuilder()
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .build()
-
-    val apiNoRedirectClient: OkHttpClient = apiNoRetryClient.newBuilder()
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .addNetworkInterceptor(SiteSingleExchangeGuard)
-        .build()
-
-    val pageNoCookieClient: OkHttpClient = pageClient.newBuilder()
-        .cookieJar(CookieJar.NO_COOKIES)
-        .build()
-
-    val pageNoCookieNoRedirectClient: OkHttpClient = pageNoRedirectClient.newBuilder()
-        .cookieJar(CookieJar.NO_COOKIES)
-        .build()
-
-    val apiNoCookieClient: OkHttpClient = apiClient.newBuilder()
-        .cookieJar(CookieJar.NO_COOKIES)
-        .build()
-
-    val apiNoCookieNoRedirectClient: OkHttpClient = apiNoRedirectClient.newBuilder()
-        .cookieJar(CookieJar.NO_COOKIES)
-        .build()
-
-    val imageNoRetryClient: OkHttpClient = imageClient.newBuilder()
-        .retryOnConnectionFailure(false)
-        .build()
-
-    val imageNoRedirectClient: OkHttpClient = imageNoRetryClient.newBuilder()
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .build()
-
-    val mediaNoRetryClient: OkHttpClient = mediaClient.newBuilder()
-        .retryOnConnectionFailure(false)
-        .build()
-
-    val mediaNoCookieNoRetryClient: OkHttpClient = mediaNoRetryClient.newBuilder()
-        .cookieJar(CookieJar.NO_COOKIES)
-        .build()
-
-    val mediaNoRedirectClient: OkHttpClient = mediaNoRetryClient.newBuilder()
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .build()
-
-    val mediaNoCookieClient: OkHttpClient = mediaClient.newBuilder()
-        .cookieJar(CookieJar.NO_COOKIES)
-        .build()
-
-    val mediaNoCookieNoRedirectClient: OkHttpClient = mediaNoRedirectClient.newBuilder()
-        .cookieJar(CookieJar.NO_COOKIES)
-        .build()
-
-    val pageNoCookieNoRetryClient: OkHttpClient = pageNoRetryClient.newBuilder()
-        .cookieJar(CookieJar.NO_COOKIES)
-        .build()
-
-    val apiNoCookieNoRetryClient: OkHttpClient = apiNoRetryClient.newBuilder()
-        .cookieJar(CookieJar.NO_COOKIES)
-        .build()
-
-    val probeFollowRedirectsClient: OkHttpClient = probeClient.newBuilder()
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
+    val pageNoRetryClient: RavenHttpClient = pageClient.copy(retryOnConnectionFailure = false, cache = null)
+    val apiNoRetryClient: RavenHttpClient = apiClient.copy(retryOnConnectionFailure = false, cache = null)
+    val pageNoRedirectClient: RavenHttpClient = pageNoRetryClient.copy(followRedirects = false, followSslRedirects = false)
+    val apiNoRedirectClient: RavenHttpClient = apiNoRetryClient.copy(
+        followRedirects = false,
+        followSslRedirects = false,
+        singleExchangeGuard = true,
+    )
+    val pageNoCookieClient: RavenHttpClient = pageClient.copy(cookieJar = CookieJar.NO_COOKIES)
+    val pageNoCookieNoRedirectClient: RavenHttpClient = pageNoRedirectClient.copy(cookieJar = CookieJar.NO_COOKIES)
+    val apiNoCookieClient: RavenHttpClient = apiClient.copy(cookieJar = CookieJar.NO_COOKIES)
+    val apiNoCookieNoRedirectClient: RavenHttpClient = apiNoRedirectClient.copy(cookieJar = CookieJar.NO_COOKIES)
+    val imageNoRetryClient: RavenHttpClient = imageClient.copy(retryOnConnectionFailure = false)
+    val imageNoRedirectClient: RavenHttpClient = imageNoRetryClient.copy(followRedirects = false, followSslRedirects = false)
+    val mediaNoRetryClient: RavenHttpClient = mediaClient.copy(retryOnConnectionFailure = false)
+    val mediaNoCookieNoRetryClient: RavenHttpClient = mediaNoRetryClient.copy(cookieJar = CookieJar.NO_COOKIES)
+    val mediaNoRedirectClient: RavenHttpClient = mediaNoRetryClient.copy(followRedirects = false, followSslRedirects = false)
+    val mediaNoCookieClient: RavenHttpClient = mediaClient.copy(cookieJar = CookieJar.NO_COOKIES)
+    val mediaNoCookieNoRedirectClient: RavenHttpClient = mediaNoRedirectClient.copy(cookieJar = CookieJar.NO_COOKIES)
+    val pageNoCookieNoRetryClient: RavenHttpClient = pageNoRetryClient.copy(cookieJar = CookieJar.NO_COOKIES)
+    val apiNoCookieNoRetryClient: RavenHttpClient = apiNoRetryClient.copy(cookieJar = CookieJar.NO_COOKIES)
+    val probeFollowRedirectsClient: RavenHttpClient = probeClient.copy(followRedirects = true, followSslRedirects = true)
 
     companion object {
-        const val HTTP_CACHE_SIZE_BYTES: Long = 32L * 1024 * 1024
+        const val HTTP_CACHE_SIZE_BYTES: Long = 32L * 1024L * 1024L
     }
 }

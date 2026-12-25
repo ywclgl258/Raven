@@ -20,9 +20,9 @@ import kotlinx.coroutines.flow.Flow
  * and the unified update inbox (read/unread/mark-all-read).
  */
 class SubscriptionRepository(
-    private val tagSubscriptionDao: TagSubscriptionDao,
-    private val savedSearchDao: SavedSearchDao,
-    private val updateInboxDao: UpdateInboxDao,
+    private val tagSubscriptionDao: TagSubscriptionDao? = null,
+    private val savedSearchDao: SavedSearchDao? = null,
+    private val updateInboxDao: UpdateInboxDao? = null,
     private val transactionRunner: DatabaseTransactionRunner,
     private val clock: () -> Long = System::currentTimeMillis,
     private val seriesFollowDao: SeriesFollowDao? = null,

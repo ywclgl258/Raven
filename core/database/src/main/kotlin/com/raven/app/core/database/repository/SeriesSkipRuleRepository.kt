@@ -17,30 +17,30 @@ import kotlinx.coroutines.flow.map
  * Local offline intro/outro skip rules repository (`series_skip_rules`).
  */
 class SeriesSkipRuleRepository(
-    private val seriesSkipRuleDao: SeriesSkipRuleDao,
+    private val seriesSkipRuleDao: SeriesSkipRuleDao? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     private val transactionRunner: DatabaseTransactionRunner? = null,
 ) {
     fun observeRule(siteId: SiteId, seriesKey: String): Flow<SeriesSkipRule?> =
         transactionRunner.read(Select.SkipRule, siteId.value, seriesKey.trim(), native = { observeRule(it) }) {
-            seriesSkipRuleDao.observeOne(siteId.value, seriesKey.trim())
+            checkNotNull(seriesSkipRuleDao).observeOne(siteId.value, seriesKey.trim())
         }.map { it?.toDomain() }
 
     fun observeBySite(siteId: SiteId): Flow<List<SeriesSkipRule>> =
         transactionRunner.read(Select.SkipRulesBySite, siteId.value, native = { rules(it) }) {
-            seriesSkipRuleDao.observeBySite(siteId.value)
+            checkNotNull(seriesSkipRuleDao).observeBySite(siteId.value)
         }.map { rows -> rows.map { it.toDomain() } }
 
     fun observeAll(): Flow<List<SeriesSkipRule>> =
         transactionRunner.read(Select.SkipRules, native = { rules(it) }) {
-            seriesSkipRuleDao.observeAll()
+            checkNotNull(seriesSkipRuleDao).observeAll()
         }.map { rows -> rows.map { it.toDomain() } }
 
     suspend fun getRule(siteId: SiteId, seriesKey: String): SeriesSkipRule? {
         val key = seriesKey.trim()
         if (key.isEmpty()) return null
         return transactionRunner.read(Select.SkipRule, siteId.value, key, native = { rule(it) }) {
-            seriesSkipRuleDao.getOne(siteId.value, key)
+            checkNotNull(seriesSkipRuleDao).getOne(siteId.value, key)
         }?.toDomain()
     }
 
@@ -62,21 +62,21 @@ class SeriesSkipRuleRepository(
         val row = prepared.toEntity()
         transactionRunner.write(
             Change.SaveRule, row.siteId, row.seriesKey, row.introStartMs, row.introEndMs, row.outroStartMs, row.autoSkip, row.updatedAt,
-        ) ?: seriesSkipRuleDao.upsert(row)
+        ) ?: checkNotNull(seriesSkipRuleDao).upsert(row)
         return prepared
     }
 
     suspend fun deleteRule(siteId: SiteId, seriesKey: String) {
         val cleanKey = seriesKey.trim()
         if (cleanKey.isEmpty()) return
-        transactionRunner.write(Change.DeleteRule, siteId.value, cleanKey) ?: seriesSkipRuleDao.delete(siteId.value, cleanKey)
+        transactionRunner.write(Change.DeleteRule, siteId.value, cleanKey) ?: checkNotNull(seriesSkipRuleDao).delete(siteId.value, cleanKey)
     }
 
     suspend fun clearBySite(siteId: SiteId) {
-        transactionRunner.write(Change.DeleteSiteRules, siteId.value) ?: seriesSkipRuleDao.deleteBySite(siteId.value)
+        transactionRunner.write(Change.DeleteSiteRules, siteId.value) ?: checkNotNull(seriesSkipRuleDao).deleteBySite(siteId.value)
     }
 
     suspend fun clearAll() {
-        transactionRunner.write(Change.DeleteRules) ?: seriesSkipRuleDao.deleteAll()
+        transactionRunner.write(Change.DeleteRules) ?: checkNotNull(seriesSkipRuleDao).deleteAll()
     }
 }

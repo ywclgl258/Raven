@@ -138,11 +138,12 @@ android {
     }
 
     // OPT-E3: 显式 lint 策略，与 build-logic 的库约定插件保持同一档位。
-    // 当前档位：error 阻断构建，warning 只报告不阻断；CI 已同时执行
-    // lintDebug 与 lintRelease，告警量收敛后再把 warningsAsErrors 收紧为 true。
+    // 已收紧为 warningsAsErrors = true；仅禁用与工程既定策略冲突的 3 项非代码缺陷提示
+    // （版本目录锁定依赖版本、批准的 targetSdk=36、正式包仅打包 arm64-v8a），严禁基线掩盖。
     lint {
         abortOnError = true
-        warningsAsErrors = false
+        warningsAsErrors = true
+        disable += setOf("NewerVersionAvailable", "OldTargetApi", "ChromeOsAbiSupport")
         checkReleaseBuilds = true
         checkDependencies = false
         ignoreTestSources = true

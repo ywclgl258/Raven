@@ -34,7 +34,7 @@ class NativeSchemaMigrationTest {
                 statement.execute("INSERT INTO saved_searches VALUES ('two','Two','q','ALL','a,b',NULL,'DEFAULT','ALL','{}',1,1)")
             }
         }
-        for (migration in RavenDatabase.ALL_MIGRATIONS) {
+        for (migration in TEST_ALL_MIGRATIONS) {
             if (migration.startVersion == 10) {
                 DriverManager.getConnection(url).use { db ->
                     db.autoCommit = false
@@ -88,7 +88,7 @@ class NativeSchemaMigrationTest {
 
     @Test
     fun upgradesFromVersionOneMatchEveryExportedRoomSchemaAndTheFallbackStatementOrder() {
-        val versions = RavenDatabase.ALL_MIGRATIONS
+        val versions = TEST_ALL_MIGRATIONS
         assertEquals((1 until RavenDatabase.SCHEMA_VERSION).toList(), versions.map { it.startVersion })
         database(1) { db ->
             db.autoCommit = false
@@ -132,7 +132,7 @@ class NativeSchemaMigrationTest {
 
     @Test
     fun nativeFailureInTheMiddleOfAnUpgradeDoesNotReplayTheMigration() {
-        val migration = RavenDatabase.ALL_MIGRATIONS.first()
+        val migration = TEST_ALL_MIGRATIONS.first()
         checkNotNull(nativeSchemaStatements(migration.startVersion, migration.endVersion))
         val failure = IllegalStateException("Migration interrupted")
         var calls = 0

@@ -1,13 +1,10 @@
 package com.raven.app.core.network
 
 import java.io.IOException
-import java.util.WeakHashMap
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
-import okhttp3.Call
+import kotlinx.coroutines.ensureActive
 import okhttp3.CookieJar
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
@@ -20,25 +17,19 @@ class NativeExternalRead(
 
 class NativeExternalExchange(val limit: Int = 0, val followRedirects: Boolean = false)
 
-private val exchangeClients = WeakHashMap<OkHttpClient, OkHttpClient>()
-
-// The injected TTS client can also serve site traffic. Isolate OkHttp fallback as well.
-private fun OkHttpClient.exchangeClient(follow: Boolean): OkHttpClient {
-    val isolated = if (cookieJar === CookieJar.NO_COOKIES && !retryOnConnectionFailure) this else {
-        synchronized(exchangeClients) {
-            exchangeClients.getOrPut(this) {
-                newBuilder().cookieJar(CookieJar.NO_COOKIES).retryOnConnectionFailure(false).build()
-            }
-        }
-    }
-    return if (follow) isolated else isolated.withoutRedirects()
-}
+private fun RavenHttpClient.exchangeClient(follow: Boolean): RavenHttpClient =
+    copy(
+        cookieJar = CookieJar.NO_COOKIES,
+        retryOnConnectionFailure = false,
+        followRedirects = follow,
+        followSslRedirects = false,
+    )
 
 private fun Request.forExternalExchange(limit: Int, follow: Boolean): Request =
     newBuilder().tag(NativeExternalExchange::class.java, NativeExternalExchange(limit, follow)).build()
 
 suspend fun <T> executeExternalExchange(
-    client: OkHttpClient,
+    client: RavenHttpClient,
     request: Request,
     limit: Int = 0,
     followRedirects: Boolean = false,
@@ -53,53 +44,22 @@ suspend fun <T> executeExternalExchange(
 
 /** The caller owns the response and validates each redirect before opening another hop. */
 suspend fun openExternalExchangeResponse(
-    client: OkHttpClient,
+    client: RavenHttpClient,
     request: Request,
     followRedirects: Boolean = false,
 ): Response {
     val tagged = request.forExternalExchange(0, followRedirects)
-    return openCall(client.exchangeClient(followRedirects), tagged).awaitResponse()
-}
-
-// OkHttp fallback controls redirects on the client, including for cleartext requests.
-private val noRedirectClients = WeakHashMap<OkHttpClient, OkHttpClient>()
-
-@PublishedApi
-internal fun OkHttpClient.withoutRedirects(): OkHttpClient =
-    if (!followRedirects) this else synchronized(noRedirectClients) {
-        noRedirectClients.getOrPut(this) { newBuilder().followRedirects(false).build() }
-    }
-
-@PublishedApi
-internal fun openCall(factory: Call.Factory, request: Request): Call = factory.newCall(request)
-
-fun taggedMediaCallFactory(
-    delegate: Call.Factory,
-    tagRequest: (Request) -> Request,
-    onCall: ((Call) -> Unit)? = null,
-): Call.Factory = Call.Factory { request ->
-    openCall(delegate, tagRequest(request)).also { onCall?.invoke(it) }
-}
-
-/** Opens the call on the per-request client chosen by [route]. */
-internal fun dispatchCallFactory(
-    route: (Request) -> Pair<Call.Factory, Request>,
-): Call.Factory = Call.Factory { request ->
-    val (factory, outgoing) = route(request)
-    openCall(factory, outgoing)
+    return client.exchangeClient(followRedirects).open(tagged).awaitResponse()
 }
 
 /** Keep the caller's cancellable response consumer in charge of the entire body read. */
 suspend inline fun <T> executePublicCall(
-    client: Call.Factory,
+    client: RavenHttpClient,
     request: Request,
     timeoutMs: Long? = null,
-    consume: (Call) -> T,
+    consume: (RavenHttpCall) -> T,
 ): T {
-    val call = openCall(client, request)
-    if (timeoutMs != null) call.timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS)
-    // awaitResponse stops listening for cancellation once headers arrive. A child job
-    // can still cancel a blocking body read before the caller's own job completes.
+    val call = client.open(request, timeoutMs)
     val lifetime = Job(currentCoroutineContext()[Job])
     lifetime.invokeOnCompletion { cause -> if (cause != null) call.cancel() }
     return try {
@@ -120,7 +80,7 @@ fun Request.forPublicImageRead(limit: Int): Request {
 
 /** Only opening the response uses [mapOpenFailure]. Readers retain their own stream and disk error handling. */
 suspend inline fun <T> executeExternalPublicGet(
-    client: OkHttpClient,
+    client: RavenHttpClient,
     request: Request,
     limit: Int = 0,
     allowRange: Boolean = false,
@@ -132,11 +92,12 @@ suspend inline fun <T> executeExternalPublicGet(
     val tagged = request.newBuilder()
         .tag(NativeExternalRead::class.java, NativeExternalRead(limit, allowRange, followRedirects))
         .build()
-    val transport = if (followRedirects) client else client.withoutRedirects()
+    val transport = if (followRedirects) client else client.copy(followRedirects = false, followSslRedirects = false)
     return executePublicCall(transport, tagged, timeoutMs) { call ->
         val response = try {
             call.awaitResponse()
         } catch (error: IOException) {
+            currentCoroutineContext().ensureActive()
             throw mapOpenFailure(error)
         }
         response.use(read)

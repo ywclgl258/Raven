@@ -66,7 +66,7 @@ class PersonalDataRetentionRoomTest {
         val strict = InstrumentationRegistry.getArguments().getString("ravenStrictNative").toBoolean()
         if (strict) check(RustParsers.load()) { "Expected the ARM64 database test library" }
         val before = if (strict) RustParsers.operationCounts()?.get(513) else null
-        val runner = RoomTransactionRunner(room)
+        val runner = TestRoomTransactionRunner(room)
         val repo = SubscriptionRepository(
             room.tagSubscriptionDao(), room.savedSearchDao(), room.updateInboxDao(), runner,
             inboxDismissedDao = room.inboxDismissedDao(),
@@ -98,7 +98,7 @@ class PersonalDataRetentionRoomTest {
 
     @Test
     fun pruningOlderAnchorsLeavesOtherSitesAndTheDefaultScope() = withDatabase { room ->
-        val repo = BrowsePositionRepository(room.browsePositionDao(), RoomTransactionRunner(room), maxPositions = 1)
+        val repo = BrowsePositionRepository(room.browsePositionDao(), TestRoomTransactionRunner(room), maxPositions = 1)
         val oldest = BrowsePosition("home:nhentai:ENGLISH", SiteId.NHENTAI, "42", 2, updatedAt = 3)
         val otherSite = oldest.copy(positionKey = "home:hitomi:ENGLISH", siteId = SiteId.HITOMI, updatedAt = 1)
         val default = oldest.copy(positionKey = "default:resume", siteId = null, updatedAt = 2)
@@ -115,7 +115,7 @@ class PersonalDataRetentionRoomTest {
     @Test
     fun onlyOneWriterCanFillTheLastFavoriteSlot() = withDatabase { room ->
         val repo = BookmarkRepository(
-            room.pageBookmarkDao(), room.timeBookmarkDao(), room.imageFavoriteDao(), RoomTransactionRunner(room),
+            room.pageBookmarkDao(), room.timeBookmarkDao(), room.imageFavoriteDao(), TestRoomTransactionRunner(room),
             maxImageFavorites = 2,
         )
         val existing = ImageFavorite("existing", SiteId.NHENTAI, "42", "Gallery", "", "", pageIndex = 1, addedAt = 1)
@@ -153,7 +153,7 @@ class PersonalDataRetentionRoomTest {
         folders.insertMemberships(members)
         folders.upsertFolder(FavoriteFolderEntity("empty", "empty", 2, 1L, 1L))
         repeat(2) {
-            RoomTransactionRunner(room).runWithoutFtsTriggers { dao.restoreFavorites(listOf(favorite.copy(title = "updated"))) }
+            TestRoomTransactionRunner(room).runWithoutFtsTriggers { dao.restoreFavorites(listOf(favorite.copy(title = "updated"))) }
         }
         assertEquals(setOf("a", "b", "empty"), folders.getFolders().map { it.id }.toSet())
         assertEquals(members.toSet(), folders.observeAllMemberships().first().toSet())
@@ -165,7 +165,7 @@ class PersonalDataRetentionRoomTest {
         val strict = InstrumentationRegistry.getArguments().getString("ravenStrictNative").toBoolean()
         if (strict) check(RustParsers.load()) { "Expected the ARM64 database test library" }
         val before = if (strict) checkNotNull(RustParsers.operationCounts()) else emptyMap()
-        val runner = RoomTransactionRunner(room)
+        val runner = TestRoomTransactionRunner(room)
         val dao = room.favoriteDao()
         val rows = List(149) { i ->
             FavoriteItem(SiteId.NHENTAI, "m$i", FavoriteKind.COMIC, "title", "", addedAt = i.toLong())
@@ -208,7 +208,7 @@ class PersonalDataRetentionRoomTest {
     fun sqliteConstraintFromNestedWorkKeepsItsIdentityAndRollsBackBulkDdl() = withDatabase { room ->
         val strict = InstrumentationRegistry.getArguments().getString("ravenStrictNative").toBoolean()
         if (strict) check(RustParsers.load()) { "Expected the ARM64 database test library" }
-        val runner = RoomTransactionRunner(room)
+        val runner = TestRoomTransactionRunner(room)
         val repo = FavoriteRepository(room.favoriteDao(), runner)
         val favorite = FavoriteItem(SiteId.NHENTAI, "atomic", FavoriteKind.COMIC, "Orbit", "", addedAt = 1)
         runner.runWithoutFtsTriggers { Unit }
@@ -238,7 +238,7 @@ class PersonalDataRetentionRoomTest {
     fun nestedDaoAcrossDispatchersAndCancelledBulkRestoreShareOneTransaction() = withDatabase { room ->
         val strict = InstrumentationRegistry.getArguments().getString("ravenStrictNative").toBoolean()
         if (strict) check(RustParsers.load()) { "Expected the ARM64 database test library" }
-        val runner = RoomTransactionRunner(room)
+        val runner = TestRoomTransactionRunner(room)
         val repo = FavoriteRepository(room.favoriteDao(), runner)
         val favorite = FavoriteItem(SiteId.NHENTAI, "discard", FavoriteKind.COMIC, "Orbit", "", addedAt = 1)
         val search = room.libraryFtsDao()
@@ -279,7 +279,7 @@ class PersonalDataRetentionRoomTest {
         val strict = InstrumentationRegistry.getArguments().getString("ravenStrictNative").toBoolean()
         if (strict) check(RustParsers.load()) { "Expected the ARM64 database test library" }
         val dao = room.downloadItemDao()
-        val repo = DownloadStateRepository(dao, transactionRunner = RoomTransactionRunner(room))
+        val repo = DownloadStateRepository(dao, transactionRunner = TestRoomTransactionRunner(room))
         val rows = List(240) { index ->
             val kind = when (index % 5) {
                 0 -> DownloadKind.VIDEO
@@ -322,7 +322,7 @@ class PersonalDataRetentionRoomTest {
         val strict = InstrumentationRegistry.getArguments().getString("ravenStrictNative").toBoolean()
         if (strict) check(RustParsers.load()) { "Expected the ARM64 database test library" }
         val dao = room.downloadItemDao()
-        val runner = RoomTransactionRunner(room)
+        val runner = TestRoomTransactionRunner(room)
         val repo = DownloadStateRepository(dao, clock = { 400L }, transactionRunner = runner)
         val tasks = List(301) { index ->
             DownloadItem(
@@ -381,7 +381,7 @@ class PersonalDataRetentionRoomTest {
     fun rollback_emits_no_rows() = withDatabase { room ->
         val dao = room.favoriteDao()
         val favorite = FavoriteItem(SiteId.NHENTAI, "rolled-back", FavoriteKind.COMIC, "title", "", addedAt = 1)
-        val runner = RoomTransactionRunner(room)
+        val runner = TestRoomTransactionRunner(room)
         val failure = runCatching {
             runner {
                 dao.restoreFavorites(listOf(favorite))
@@ -395,7 +395,7 @@ class PersonalDataRetentionRoomTest {
     @Test
     fun legacy_room_writer_is_detected_when_jvm_writes_are_forbidden() = withDatabase { room ->
         val dao = room.favoriteDao()
-        val repo = FavoriteRepository(dao, RoomTransactionRunner(room))
+        val repo = FavoriteRepository(dao, TestRoomTransactionRunner(room))
         val item = FavoriteItem(SiteId.NHENTAI, "writer-probe", FavoriteKind.COMIC, "Writer probe", "", addedAt = 1)
         val db = room.openHelper.writableDatabase
         db.execSQL(

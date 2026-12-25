@@ -51,6 +51,12 @@ class PeerTracker {
     var lastPeer: String = DEFAULT_STATUS
         private set
 
+    fun record(peer: String, proxied: Boolean) {
+        val mode = if (proxied) "系统代理" else "系统 DNS 直连"
+        val host = peer.substringBeforeLast(':').trim('[', ']')
+        lastPeer = if (host.isNotBlank()) "$host · $mode" else mode
+    }
+
     fun eventListenerFactory(): EventListener.Factory = EventListener.Factory {
         object : EventListener() {
             override fun connectionAcquired(call: Call, connection: Connection) {

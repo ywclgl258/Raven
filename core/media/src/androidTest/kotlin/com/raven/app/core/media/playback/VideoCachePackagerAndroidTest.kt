@@ -19,7 +19,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
+import okhttp3.Dns
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,9 +39,9 @@ class VideoCachePackagerAndroidTest {
             override fun onCreate(db: SQLiteDatabase) = Unit
             override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
         }
-        val transport = MediaTransportDataSourceFactory(OkHttpClient.Builder().addInterceptor {
-            throw AssertionError("A cache package attempted a network request")
-        }.build()) { SiteRegistry(emptyList()) }
+        val transport = MediaTransportDataSourceFactory(
+            RavenHttpClient(dns = Dns { throw AssertionError("A cache package attempted a network request") }),
+        ) { SiteRegistry(emptyList()) }
         val scope = CoroutineScope(Dispatchers.IO)
         val storage = StorageRootManager(context = null, settingsDataStore = null, privateRootOverride = root)
         try {

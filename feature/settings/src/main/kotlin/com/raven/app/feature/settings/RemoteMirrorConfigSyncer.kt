@@ -18,11 +18,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 
 /** Restores the signed DataStore overlay offline, then conditionally refreshes it after first frame. */
 class RemoteMirrorConfigSyncer internal constructor(
-    client: OkHttpClient,
+    client: RavenHttpClient,
     pacer: HostPacer,
     private val store: DataStore<Preferences>,
     private val registry: SiteRegistry,

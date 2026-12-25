@@ -90,17 +90,16 @@ class SessionCacheInvalidationBindingTest {
 
             // Populate MediaRedirectCache under current epoch.
             val mediaOriginUrl = origin.url("/get-file/1").toString()
-            val mediaClient = OkHttpClient.Builder()
-                .dns(object : Dns {
+            val mediaClient = RavenHttpClient(
+                dns = object : Dns {
                     override fun lookup(hostname: String): List<InetAddress> =
                         listOf(InetAddress.getLoopbackAddress())
-                })
-                .addInterceptor(mediaRedirectCache.interceptor)
-                .addNetworkInterceptor(mediaRedirectCache.networkInterceptor)
-                .build()
+                },
+                mediaRedirectCache = mediaRedirectCache,
+            )
             origin.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "http://cdn.example:${cdn.port}/v.mp4"))
             cdn.enqueue(MockResponse().setResponseCode(200).setBody("video-bytes"))
-            mediaClient.newCall(Request.Builder().url(mediaOriginUrl).build()).execute().use {
+            mediaClient.open(Request.Builder().url(mediaOriginUrl).build()).execute().use {
                 assertEquals("video-bytes", it.body.string())
             }
             assertNotNull(mediaRedirectCache.getCachedRedirect(mediaOriginUrl))
@@ -119,10 +118,10 @@ class SessionCacheInvalidationBindingTest {
                     .setHeader("Cache-Control", "public, max-age=3600")
                     .setBody("fresh-v2"),
             )
-            pool.pageClient.newCall(Request.Builder().url(cachedPageUrl).build()).execute().use {
+            pool.pageClient.open(Request.Builder().url(cachedPageUrl).build()).execute().use {
                 assertEquals("cached-v1", it.body.string())
             }
-            pool.pageClient.newCall(Request.Builder().url(cachedPageUrl).build()).execute().use {
+            pool.pageClient.open(Request.Builder().url(cachedPageUrl).build()).execute().use {
                 assertEquals("cached-v1", it.body.string())
                 assertNotNull("Expected HTTP cache hit before epoch change", it.cacheResponse)
             }
@@ -131,7 +130,7 @@ class SessionCacheInvalidationBindingTest {
             vault.saveBearerToken(SiteId.R34V, "token-new", "alice")
 
             assertNull(mediaRedirectCache.getCachedRedirect(mediaOriginUrl))
-            pool.pageClient.newCall(Request.Builder().url(cachedPageUrl).build()).execute().use {
+            pool.pageClient.open(Request.Builder().url(cachedPageUrl).build()).execute().use {
                 assertNull("HTTP cache must be evicted after vault epoch move", it.cacheResponse)
                 assertEquals("fresh-v2", it.body.string())
             }

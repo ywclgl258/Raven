@@ -5,7 +5,7 @@ import java.security.MessageDigest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
@@ -95,7 +95,7 @@ class UpscaleEngineInstallerTest {
             models = emptyList(),
             engines = listOf(entry.copy(url = url)),
         ),
-        httpClient = OkHttpClient(),
+        httpClient = RavenHttpClient(),
     )
 
     private fun engine(

@@ -32,8 +32,8 @@ import kotlinx.coroutines.flow.map
  * threshold resolution and 500-entry per-site cap pruning.
  */
 class HistoryRepository(
-    private val watchProgressDao: WatchProgressDao,
-    private val readingProgressDao: ReadingProgressDao,
+    private val watchProgressDao: WatchProgressDao? = null,
+    private val readingProgressDao: ReadingProgressDao? = null,
     private val transactionRunner: DatabaseTransactionRunner,
     private val maxHistoryPerSite: Int = WatchProgressDao.MAX_PER_SITE,
     private val privateLibrary: PrivateLibraryAccess? = null,
@@ -47,7 +47,7 @@ class HistoryRepository(
         when {
             privateLibrary == null ->
                 transactionRunner.read(Select.RecentWatch, limit, native = { watches(it) }) {
-                    watchProgressDao.observeRecent(limit)
+                    checkNotNull(watchProgressDao).observeRecent(limit)
                 }.map { rows -> rows.map { it.toDomain() } }
             libraryQueryDao != null && limit >= 0 ->
                 privateLibrary.observe(includeUnlocked).flatMapLatest { policy ->
@@ -74,21 +74,21 @@ class HistoryRepository(
 
     fun observeAllWatchProgress(includeUnlocked: Boolean = true): Flow<List<WatchProgress>> =
         transactionRunner.read(Select.Watches, native = { watches(it) }) {
-            watchProgressDao.observeAll()
+            checkNotNull(watchProgressDao).observeAll()
         }.withLibraryVisibility(privateLibrary, includeUnlocked) { rows, policy ->
             rows.mapNotNull { row -> row.toDomain().takeIf { policy?.allowsMedia(it.siteId, it.mediaId) != false } }
         }
 
     fun observeWatchProgressBySite(siteId: SiteId): Flow<List<WatchProgress>> =
         transactionRunner.read(Select.WatchesBySite, siteId.value, native = { watches(it) }) {
-            watchProgressDao.observeBySite(siteId.value)
+            checkNotNull(watchProgressDao).observeBySite(siteId.value)
         }.withLibraryVisibility(privateLibrary) { rows, policy ->
             rows.mapNotNull { row -> row.toDomain().takeIf { policy?.allowsMedia(siteId, it.mediaId) != false } }
         }
 
     fun observeWatchProgress(siteId: SiteId, mediaId: String): Flow<WatchProgress?> =
         transactionRunner.read(Select.Watch, siteId.value, mediaId, native = { observeWatch(it) }) {
-            watchProgressDao.observeOne(siteId.value, mediaId)
+            checkNotNull(watchProgressDao).observeOne(siteId.value, mediaId)
         }.withLibraryVisibility(privateLibrary) { row, policy ->
             row?.toDomain()?.takeIf { policy?.allowsMedia(siteId, mediaId) != false }
         }
@@ -96,7 +96,7 @@ class HistoryRepository(
     suspend fun getWatchProgress(siteId: SiteId, mediaId: String): WatchProgress? {
         if (privateLibrary?.current()?.allowsMedia(siteId, mediaId) == false) return null
         return transactionRunner.read(Select.Watch, siteId.value, mediaId, native = { watch(it) }) {
-            watchProgressDao.getOne(siteId.value, mediaId)
+            checkNotNull(watchProgressDao).getOne(siteId.value, mediaId)
         }?.toDomain()
     }
 
@@ -115,22 +115,22 @@ class HistoryRepository(
             row.positionMs, row.durationMs, row.updatedAt, row.completed, row.quality, maxHistoryPerSite,
         )
         if (written == null) transactionRunner {
-            watchProgressDao.upsert(row)
-            watchProgressDao.pruneSite(resolved.siteId.value, maxHistoryPerSite)
+            checkNotNull(watchProgressDao).upsert(row)
+            checkNotNull(watchProgressDao).pruneSite(resolved.siteId.value, maxHistoryPerSite)
         }
         return resolved
     }
 
     suspend fun removeWatchProgress(siteId: SiteId, mediaId: String) {
-        transactionRunner.write(Change.DeleteWatch, siteId.value, mediaId) ?: watchProgressDao.delete(siteId.value, mediaId)
+        transactionRunner.write(Change.DeleteWatch, siteId.value, mediaId) ?: checkNotNull(watchProgressDao).delete(siteId.value, mediaId)
     }
 
     suspend fun clearWatchProgress(siteId: SiteId) {
-        transactionRunner.write(Change.DeleteWatchSite, siteId.value) ?: watchProgressDao.deleteBySite(siteId.value)
+        transactionRunner.write(Change.DeleteWatchSite, siteId.value) ?: checkNotNull(watchProgressDao).deleteBySite(siteId.value)
     }
 
     suspend fun clearAllWatchProgress() {
-        transactionRunner.write(Change.DeleteAllWatch) ?: watchProgressDao.deleteAll()
+        transactionRunner.write(Change.DeleteAllWatch) ?: checkNotNull(watchProgressDao).deleteAll()
     }
 
     // ---- Reading progress ----
@@ -140,7 +140,7 @@ class HistoryRepository(
         when {
             privateLibrary == null ->
                 transactionRunner.read(Select.RecentReading, limit, native = { readings(it) }) {
-                    readingProgressDao.observeRecent(limit)
+                    checkNotNull(readingProgressDao).observeRecent(limit)
                 }.map { rows -> rows.map { it.toDomain() } }
             libraryQueryDao != null && limit >= 0 ->
                 privateLibrary.observe(includeUnlocked).flatMapLatest { policy ->
@@ -167,14 +167,14 @@ class HistoryRepository(
 
     fun observeAllReadingProgress(includeUnlocked: Boolean = true): Flow<List<ReadingProgress>> =
         transactionRunner.read(Select.Readings, native = { readings(it) }) {
-            readingProgressDao.observeAll()
+            checkNotNull(readingProgressDao).observeAll()
         }.withLibraryVisibility(privateLibrary, includeUnlocked) { rows, policy ->
             rows.mapNotNull { row -> row.toDomain().takeIf { policy?.allowsMedia(it.siteId, it.workId) != false } }
         }
 
     fun observeReadingProgressBySite(siteId: SiteId): Flow<List<ReadingProgress>> =
         transactionRunner.read(Select.ReadingsBySite, siteId.value, native = { readings(it) }) {
-            readingProgressDao.observeBySite(siteId.value)
+            checkNotNull(readingProgressDao).observeBySite(siteId.value)
         }.withLibraryVisibility(privateLibrary) { rows, policy ->
             rows.mapNotNull { row -> row.toDomain().takeIf { policy?.allowsMedia(siteId, it.workId) != false } }
         }
@@ -187,14 +187,14 @@ class HistoryRepository(
 
     fun observeReadingProgress(siteId: SiteId, mediaId: String): Flow<ReadingProgress?> =
         transactionRunner.read(Select.Reading, siteId.value, mediaId, native = { observeReading(it) }) {
-            readingProgressDao.observeOne(siteId.value, mediaId)
+            checkNotNull(readingProgressDao).observeOne(siteId.value, mediaId)
         }.withLibraryVisibility(privateLibrary) { row, policy ->
             row?.toDomain()?.takeIf { policy?.allowsMedia(siteId, it.workId) != false }
         }
 
     suspend fun getReadingProgress(siteId: SiteId, mediaId: String): ReadingProgress? =
         transactionRunner.read(Select.Reading, siteId.value, mediaId, native = { reading(it) }) {
-            readingProgressDao.getOne(siteId.value, mediaId)
+            checkNotNull(readingProgressDao).getOne(siteId.value, mediaId)
         }?.toDomain()?.takeIf {
             privateLibrary?.current()?.allowsMedia(siteId, it.workId) != false
         }
@@ -218,12 +218,12 @@ class HistoryRepository(
             if (changed != null) {
                 // A stale write returns the current record. Capture before pruning, even for a zero limit.
                 val current = transactionRunner.read(Select.Reading, entity.siteId, entity.mediaId, native = { reading(it) }) {
-                    readingProgressDao.getOne(entity.siteId, entity.mediaId)
+                    checkNotNull(readingProgressDao).getOne(entity.siteId, entity.mediaId)
                 }
                 if (changed > 0) checkNotNull(transactionRunner.write(Change.PruneReading, entity.siteId, maxHistoryPerSite))
                 return@transactionRunner checkNotNull(current).toDomain()
             }
-            val previous = readingProgressDao.getOne(progress.siteId.value, progress.mediaId)
+            val previous = checkNotNull(readingProgressDao).getOne(progress.siteId.value, progress.mediaId)
             if (previous != null && previous.updatedAt > resolved.updatedAt) return@transactionRunner previous.toDomain()
             val saved = if (previous?.seriesId != null && (entity.seriesId == null || entity.seriesId == previous.seriesId)) {
                 entity.copy(
@@ -232,18 +232,18 @@ class HistoryRepository(
                     seriesUrl = entity.seriesUrl ?: previous.seriesUrl,
                 )
             } else entity
-            readingProgressDao.upsert(saved)
-            readingProgressDao.pruneSite(resolved.siteId.value, maxHistoryPerSite)
+            checkNotNull(readingProgressDao).upsert(saved)
+            checkNotNull(readingProgressDao).pruneSite(resolved.siteId.value, maxHistoryPerSite)
             saved.toDomain()
         }
     }
 
     suspend fun removeReadingProgress(siteId: SiteId, mediaId: String) {
-        transactionRunner.write(Change.DeleteReading, siteId.value, mediaId) ?: readingProgressDao.delete(siteId.value, mediaId)
+        transactionRunner.write(Change.DeleteReading, siteId.value, mediaId) ?: checkNotNull(readingProgressDao).delete(siteId.value, mediaId)
     }
 
     suspend fun removeReadingHistory(siteId: SiteId, workId: String) {
-        transactionRunner.write(Change.DeleteWork, siteId.value, workId) ?: readingProgressDao.deleteWork(siteId.value, workId)
+        transactionRunner.write(Change.DeleteWork, siteId.value, workId) ?: checkNotNull(readingProgressDao).deleteWork(siteId.value, workId)
     }
 
     /** Older opaque chapter IDs can only be associated once the site's catalogue identifies their parent. */
@@ -258,17 +258,17 @@ class HistoryRepository(
             // Leave room for the other bound parameters on older Android SQLite versions.
             uniqueChapterIds(chapterIds).chunked(900).forEach { ids ->
                 transactionRunner.write(Change.LinkChapters, siteId.value, seriesId, seriesTitle, seriesUrl, *ids.toTypedArray())
-                    ?: readingProgressDao.linkChapters(siteId.value, seriesId, seriesTitle, seriesUrl, ids)
+                    ?: checkNotNull(readingProgressDao).linkChapters(siteId.value, seriesId, seriesTitle, seriesUrl, ids)
             }
         }
     }
 
     suspend fun clearReadingProgress(siteId: SiteId) {
-        transactionRunner.write(Change.DeleteReadingSite, siteId.value) ?: readingProgressDao.deleteBySite(siteId.value)
+        transactionRunner.write(Change.DeleteReadingSite, siteId.value) ?: checkNotNull(readingProgressDao).deleteBySite(siteId.value)
     }
 
     suspend fun clearAllReadingProgress() {
-        transactionRunner.write(Change.DeleteAllReading) ?: readingProgressDao.deleteAll()
+        transactionRunner.write(Change.DeleteAllReading) ?: checkNotNull(readingProgressDao).deleteAll()
     }
 
     /** Clears the library UI's scope, with watch and reading progress committed together. */
@@ -289,23 +289,23 @@ class HistoryRepository(
         val watchKeys = transactionRunner.read(
             Select.VisibleWatchKeys, siteId?.value, siteId?.value, *hidden, native = { progressIdentities(it) },
         ) {
-            watchProgressDao.getAll().map { ProgressIdentity(it.siteId, it.mediaId) }
+            checkNotNull(watchProgressDao).getAll().map { ProgressIdentity(it.siteId, it.mediaId) }
         }.filter { row ->
             val site = SiteId.of(row.siteId)
             (siteId == null || site == siteId) && policy.allowsMedia(site, row.mediaId)
         }.map { arrayOf(it.siteId, it.mediaId) }
         transactionRunner.writeBatch(Change.DeleteWatch, watchKeys)
-            ?: watchKeys.forEach { (site, media) -> watchProgressDao.delete(site, media) }
+            ?: watchKeys.forEach { (site, media) -> checkNotNull(watchProgressDao).delete(site, media) }
         val readingKeys = transactionRunner.read(
             Select.VisibleReadingKeys, siteId?.value, siteId?.value, *hidden, native = { progressIdentities(it) },
         ) {
-            readingProgressDao.getAll().map { ProgressIdentity(it.siteId, it.mediaId, it.seriesId) }
+            checkNotNull(readingProgressDao).getAll().map { ProgressIdentity(it.siteId, it.mediaId, it.seriesId) }
         }.filter { row ->
             val site = SiteId.of(row.siteId)
             (siteId == null || site == siteId) && policy.allowsMedia(site, row.mediaId) &&
                 (row.seriesId.isNullOrBlank() || policy.allowsMedia(site, row.seriesId))
         }.map { arrayOf(it.siteId, it.mediaId) }
         transactionRunner.writeBatch(Change.DeleteReading, readingKeys)
-            ?: readingKeys.forEach { (site, media) -> readingProgressDao.delete(site, media) }
+            ?: readingKeys.forEach { (site, media) -> checkNotNull(readingProgressDao).delete(site, media) }
     }
 }

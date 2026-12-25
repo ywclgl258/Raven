@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.map
  * private sessions never enter statistics or backups.
  */
 class ReadingSessionRepository(
-    private val dao: ReadingSessionDao,
+    private val dao: ReadingSessionDao? = null,
     private val transactionRunner: DatabaseTransactionRunner? = null,
     private val isIncognito: suspend (SiteId) -> Boolean = { false },
 ) {
@@ -53,7 +53,7 @@ class ReadingSessionRepository(
             pagesRead = pagesRead,
         )
         val row = listOf(session).sessionRows().single()
-        return transactionRunner.insert(Change.SaveSession, row.arguments()) ?: dao.insert(row)
+        return transactionRunner.insert(Change.SaveSession, row.arguments()) ?: checkNotNull(dao).insert(row)
     }
 
     /** Total reading time, optionally restricted to one `ReadingSessionKind` (`null` = all kinds). */
@@ -67,7 +67,7 @@ class ReadingSessionRepository(
                 (rows.firstOrNull()?.firstOrNull() as? Number)?.toLong() ?: 0L
             }
         }
-        if (dao !is RoomReadingSessionDao || sql == null) return dao.observeTotalDurationMs(kind)
+        if (dao !is RoomReadingSessionDao || sql == null) return checkNotNull(dao).observeTotalDurationMs(kind)
         return dao.observeTotal(SimpleSQLiteQuery(sql, args.toTypedArray()))
     }
 
@@ -101,7 +101,7 @@ class ReadingSessionRepository(
                 }
             }
         }
-        if (dao !is RoomReadingSessionDao || sql == null) return dao.observeTopBooks(kind, limit, since)
+        if (dao !is RoomReadingSessionDao || sql == null) return checkNotNull(dao).observeTopBooks(kind, limit, since)
         val roomArgs = if (kind == null) arrayOf<Any>(since, since, limit) else arrayOf<Any>(kind, since, kind, since, limit)
         return dao.observeTop(SimpleSQLiteQuery(sql, roomArgs))
     }
@@ -129,22 +129,22 @@ class ReadingSessionRepository(
                 }
             }
         }
-        if (dao !is RoomReadingSessionDao || sql == null) return dao.observeDailyReading(since, dayMillis)
+        if (dao !is RoomReadingSessionDao || sql == null) return checkNotNull(dao).observeDailyReading(since, dayMillis)
         return dao.observeDaily(SimpleSQLiteQuery(sql, arrayOf<Any>(dayMillis, dayMillis, since)))
     }
 
     /** Export path: all sessions for the encrypted backup. */
     suspend fun getAllRows(): List<ReadingSession> =
-        transactionRunner.read(Select.Sessions, native = { loadReadingSession(it) }) { dao.getAll() }.map { it.toDomain() }
+        transactionRunner.read(Select.Sessions, native = { loadReadingSession(it) }) { checkNotNull(dao).getAll() }.map { it.toDomain() }
 
     suspend fun replaceAllRows(rows: List<ReadingSession>) {
         val entities = rows.sessionRows()
         transactionRunner.nativeRoom?.writeBatch(Change.SaveSession, entities.map { it.arguments() })
-            ?: dao.upsertAll(entities)
+            ?: checkNotNull(dao).upsertAll(entities)
     }
 
     suspend fun deleteAll() {
-        transactionRunner.write(Change.ClearSessions) ?: dao.deleteAll()
+        transactionRunner.write(Change.ClearSessions) ?: checkNotNull(dao).deleteAll()
     }
 
     companion object {

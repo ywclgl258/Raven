@@ -34,7 +34,7 @@ import kotlin.ConsistentCopyVisibility
 /** Shared policy for private library data. No persisted value can unlock it. */
 class PrivateLibraryAccess(
     private val settings: SettingsDataStore,
-    private val dao: PrivateLibraryDao,
+    private val dao: PrivateLibraryDao? = null,
     private val scope: CoroutineScope,
     private val restoreSyncTimeoutMs: Long = DEFAULT_RESTORE_SYNC_TIMEOUT_MS,
     private val restoreJournal: BackupRestoreJournalDao? = null,
@@ -52,7 +52,7 @@ class PrivateLibraryAccess(
 
     private val observedMetadata = combine(
         settings.settings.map { it.hiddenSiteIds }.distinctUntilChanged(),
-        transactionRunner.read(Select.HiddenLibrary, native = { observeHidden(it) }) { dao.observeHiddenLibrary() },
+        transactionRunner.read(Select.HiddenLibrary, native = { observeHidden(it) }) { checkNotNull(dao).observeHiddenLibrary() },
         ::libraryVisibility,
     )
     private data class Snapshot(val epoch: Long, val policy: PrivateLibraryVisibility)
@@ -101,7 +101,7 @@ class PrivateLibraryAccess(
             if (pending != null) return RESTORING
         }
         val sites = hiddenSites ?: settings.readPersistedSettings().hiddenSiteIds
-        val rows = transactionRunner.read(Select.HiddenLibrary, native = { hidden(it) }) { dao.readHiddenLibrary() }
+        val rows = transactionRunner.read(Select.HiddenLibrary, native = { hidden(it) }) { checkNotNull(dao).readHiddenLibrary() }
         return libraryVisibility(sites, rows)
     }
 

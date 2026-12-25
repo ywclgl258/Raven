@@ -217,10 +217,6 @@ internal inline fun <T> DatabaseTransactionRunner?.read(
             }
             this.rustQueries.native(RustSqlQuery(sql, args))
         }
-        is RoomTransactionRunner -> {
-            val sql = select.sql(args.size) ?: return fallback()
-            this.database.nativeQueries().native(SimpleSQLiteQuery(sql, args))
-        }
         else -> fallback()
     }
 }

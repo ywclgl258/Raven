@@ -225,34 +225,39 @@ flowchart LR
 | `RavenOkHttpPool.externalApiClient` | `externalApiClient` | `5s / 15s / 25s` | `CookieJar.NO_COOKIES` | 无 | `followSslRedirects(false)`、零站点 Cookie/拦截器 | `RavenUpdater` 元数据、`WebDavSyncClient`、`FeedbackClient`、词典/镜像清单同步 |
 | `RavenOkHttpPool.externalDownloadClient` | `externalDownloadClient` | `5s / 30s / 无限制 (0)` | `CookieJar.NO_COOKIES` | 无 | 无总超时、零站点 Cookie/拦截器 | `RavenUpdater` APK 下载、外部大文件下载 |
 
-### 2.1.1 原生传输归属现状（P3）
+### 2.1.1 原生传输归属现状（全量 Rust 传输收口）
 
-Rust 原生 HTTPS 承接在线站点匿名、无凭据、不可缓存的 `PAGE` / `API` / `PROBE` / `IMAGE` / `MEDIA` GET 和 HEAD 请求。`Range` 仅允许用于 `IMAGE` / `MEDIA`，媒体播放与音频下载传入 `limit=0` 无上限流式读取。签名源、带 Cookie 或 `authEpoch` 的请求、站点账号请求、PUT / DELETE、可缓存读和仅查缓存的请求仍由 OkHttp 执行。`PublicHttpTransport` 在发送前复核请求，`NativeSiteExchangeTest.unmigratedKindsAreCaughtByTheOldClient` 用受控服务端核对实际执行路径。
+生产代码已全部切换至共享 Rust HTTP/HTTPS 流式传输内核（`rust/raven-parsers/src/network/transport_v2.rs` + `:core:common` 的 `NativeHttpBridge` + `:core:network` 的 `RavenHttpClient`），`tools/plugin-bench/check-rust-boundary.ps1 -Strict` 的 `java_network` 边界违规已清零至 **`0`**。
 
-在线站点禁用 Cookie 时，匿名 POST 和隔离作用域显式携带 `Authorization` 的 GET / HEAD 可经 Rust `openExchangeV1` 执行。POST 直接传递原始字节（最多 32 MiB），保留 `Content-Type`，不预读 OkHttp 的一次性请求体。Rust 在发送前拒绝请求时可回退到 OkHttp。原生 POST 不重试，允许跟随跳转时遇 301 / 302 / 303 改用无正文、无 `Content-Type` 的 GET，遇 307 / 308 停止。跨主机或端口跳转时移除 `Authorization`。
-
-外部匿名 GET / HEAD 由 `ExternalPublicHttp.kt` 的 `executeExternalPublicGet` 添加 `NativeExternalRead` 标记。`RavenOkHttpPool` 的 `externalApiClient`、`externalDownloadClient` 和 `imageClient` 共用 `PublicHttpTransport`。无站点标记、无凭据且路由受支持的 HTTPS 读取可走 Rust，逐跳复核代理与 DNS，最多跟随 20 次 HTTPS 跳转，不降级到 HTTP，不查询站点会话或读写 Cookie。
-
-外部写入与认证 API 通过 `executeExternalExchange` 或 `openExternalExchangeResponse` 添加 `NativeExternalExchange` 标记。无站点标记的 HTTPS 请求可经 Rust `openExchangeV1` 执行 GET、HEAD、POST、PUT、PROPFIND、DELETE。元数据上限为 256 KiB，请求体单独传递，最多 32 MiB。原生传输只使用请求显式提供的认证头，不读写 Cookie 或站点会话，不重试写入。Rust 不跟随跳转，反馈与 TTS 允许宿主将普通 POST 跳转改为 GET，跨源时移除 Authorization，307 / 308 不自动重发写入。
-
-明文 HTTP 测试端点、未标记请求、不支持的路由和超限或不可安全缓冲的上传仍由 OkHttp 处理。局域网和带站点凭据的网络请求继续使用 OkHttp，WebView 页面沿用系统网络栈。
+- **统一内核模式（`NativeHttpBridge.MODE_*`）**：
+  - `MODE_PUBLIC_HTTPS`（0）：匿名 GET/HEAD，公开请求头白名单，仅 HTTPS；
+  - `MODE_EXTERNAL_EXCHANGE`（1）：无 Cookie，显式 `Authorization` / 写方法头，仅 HTTPS；
+  - `MODE_SITE_AUTH_HTTPS`（2）：允许站点 `Cookie` / `Authorization`（标记 sensitive），仅 HTTPS；
+  - `MODE_SIGNED_ORIGIN_ISOLATED`（3）：禁用代理、重定向与重试，强制公网 IP 与独立连接池，仅 HTTPS；
+  - `MODE_LAN_OR_LOOPBACK_HTTP`（4）：仅允许回环与局域网/链路本地 IP 的无代理 `http://`（投屏、回环测试等）。
+- **纵深防御不变量**：
+  - `SiteHttpRequest.allowCookies == false` 或 `RequestSessionScope.ISOLATED` 强制走 `CookieJar.NO_COOKIES`；
+  - 跨源重定向自动剥离凭据头并恢复原始 `User-Agent`，同源重定向按最新 `CookieJar` 重载；
+  - `CopyDirectNetwork` 的 `directRouteOnly` 守卫在允许名单外 host、关闭直连路由或 3xx 跳往允许名单外站点时立即 fail-closed 拦截（即使 `followRedirects = false`）；
+  - `RavenHttpClient` 与 `:tools:site-canary` 的 `CanaryHttpClient` 共享同一 `NativeHttpBridge`；独立 `CURRENT_GENERATION_V2` 避免旧代次清理误伤活跃请求。
+- **生产零 `OkHttpClient` / 零 `Room` 写路径**：
+  - 全部 `:core:network`、`:core:media`（含 `RustMediaDataSource` 与 `RustCoilNetworkClient`）、`:feature:*`、`:app` 与 `:tools:site-canary` 生产路径均不再构建 `OkHttpClient`；
+  - `:core:database` 生产 DI 全切 Rust SQLite + `SettingsPreferenceImport`（op `567` proto3 解码器），Room 实体与兼容迁移仅保留用于 `src/test` / `src/androidTest` 对比与回归校验。
+  - 交互式 WebView（4 条已登记平台桥）继续沿用系统 WebView 网络栈。
 
 | 业务流 | 客户端 | 执行引擎 | 状态 |
 | :--- | :--- | :--- | :--- |
-| 站点页面读（kind=PAGE） | `pageClient` | Rust 流式读（`openV1`/`nextV1`/`closeV1`，匿名、无凭据、无 Range、不可缓存时） | 已迁 |
-| 站点接口读（kind=API） | `apiClient` | 同上 | 已迁 |
-| 匿名站点 POST（`SITE`） | 对应种类的无 Cookie 客户端 | `allowCookies=false`、`authEpoch=null` 时可走 Rust `openExchangeV1`。每跳检查站点会话、挑战会话及目标 URL 的 Cookie，任一存在即交给 OkHttp。原生路径不保存 `Set-Cookie` | 已迁 |
-| 隔离站点请求（`ISOLATED`） | 对应种类的无 Cookie 客户端 | `allowCookies=false`、`authEpoch=null` 时，匿名读取走 Rust `openV1`，匿名 POST 和显式携带 `Authorization` 的 GET / HEAD 走 Rust `openExchangeV1`。首跳和重定向均不查询站点会话、不读写 `CookieJar`。显式 `Cookie` 头或允许 Cookie 时仍走 OkHttp | 已迁 |
-| 跳转后的后续跳 | 同上 | Rust 逐跳重新判定系统代理与 DNS | 已迁 |
-| 站点网络诊断探测（kind=PROBE） | `apiClient` / `probeClient` | Rust 流式读（带站点身份且匿名时，`NetworkDiagnostics.diagnose` 走 `SiteHttpClient`） | 已迁 |
-| 站点预热探测（favicon HEAD） | `probeClient` | `SiteConnectionWarmer.preconnectHost` 经 `executeExternalPublicGet` 发送匿名、零 Cookie、不跟随跳转的 favicon `HEAD`（`limit = 0`），添加 `NativeExternalRead` 标记后由 `PublicHttpTransport` 交给 Rust `openV1`（`https.rs`），预热 Rust 共享连接池 | 已迁 |
-| 通知与锁屏封面（`RavenMediaBitmapLoader`） | `imageClient` | `ExternalPublicHttp.kt` 按站点归属为在线站点添加 `NativePublicRead`，为无站点标记的封面添加 `NativeExternalRead`。`PublicHttpTransport` 沿用封面大小上限和单次调用超时预算，跳转不重置预算 | 已迁（匿名公开） |
-| 封面与图库图片（Coil、`GalleryImageFetcher`） | `imageClient` | 图库通过 `ExternalPublicHttp.kt` 的 `executePublicCall` 保留可取消的响应读取。在线站点普通图和隔离原图地址均可经 `NativePublicRead` 读取，原图禁用 Cookie，`NoImageRedirects` 在 Rust 和 OkHttp 路径均拒绝额外跳转。整图解混淆或解密仍由 `SiteImageTransportUnwrapInterceptor` 处理 | 已迁（匿名公开） |
-| 视频与音频播放（Media3） | `mediaClient` | Rust 流式读（匿名非签名源、非投屏时经 `NativePublicRead(0)`；无编码时保留 `Content-Length` 以支持 206 `Range` 拖动；`MediaRedirectCache` 通过 `recordRedirect` 记录跨域 CDN 跳转） | 已迁（匿名公开） |
-| 媒体与音频离线下载（`VideoDownloadEngine`、`AudioFileDownloadSource`） | `mediaClient` / `externalDownloadClient` | 站点媒体流经 Rust `NativePublicRead(0)` 边读边落盘（`.part` → 原子发布，失败/取消即删）；外部大文件下载仍走 OkHttp | 部分已迁 |
-| 局域网投屏中继 | `lanClient`、`MediaTransportDataSourceFactory.lanCastClient` | OkHttp（投屏中继不挂 `NativePublicRead`） | 未迁 |
-| DLsite 详情（`DlsiteDetailClient`）、社区词库（`TagDictionarySyncer.kt` 中的 `EhTagTranslationSyncer`） | `externalApiClient` | Rust HTTPS，保留词库条件请求与 gzip 读取上限 | 已迁（匿名公开） |
-| 应用更新清单与 APK（`UpdateReleaseDiscovery`、`UpdateApkFiles`） | `externalApiClient` / `externalDownloadClient` | Rust HTTPS，APK 全量流式下载，保留大小、摘要和签名校验 | 已迁（匿名公开） |
+| 站点页面读（kind=PAGE） | `pageClient` | Rust `transport_v2` | 已全量迁入 |
+| 站点接口读（kind=API） | `apiClient` | Rust `transport_v2` | 已全量迁入 |
+| 站点写与认证请求（`SITE` / `ISOLATED`） | `RavenHttpClient` 对应变体 | Rust `transport_v2`（Sensitive 头 + 逐跳凭据/Cookie 守卫） | 已全量迁入 |
+| 签名源隔离请求 | `signedSiteClient` / `siteOriginCalls` | Rust `transport_v2` `MODE_SIGNED_ORIGIN_ISOLATED` | 已全量迁入 |
+| 拷贝直连（物理非 VPN 网卡） | `NetworkBoundClients` | Rust `transport_v2`（Android `android_setsocknetwork` + `tokio_rustls` + `hyper`） | 已全量迁入 |
+| 封面与图库图片（Coil、`GalleryImageFetcher`） | `imageClient` / `RustCoilNetworkClient` | Rust `transport_v2`（`NoImageRedirects` + 443 原图校验） | 已全量迁入 |
+| 视频与音频播放（Media3） | `mediaClient` / `RustMediaDataSource` | Rust `transport_v2`（无上限流式 206 `Range`） | 已全量迁入 |
+| 媒体与音频离线下载 | `mediaClient` / `externalDownloadClient` | Rust `transport_v2` | 已全量迁入 |
+| 局域网投屏中继 | `lanClient` / `lanCastClient` | Rust `transport_v2`（`lanMode` / `publicOnly`） | 已全量迁入 |
+| 外部公开与认证写（Updater、WebDAV、Feedback、DLsite、词库、目录同步） | `externalApiClient` / `externalDownloadClient` | Rust `transport_v2` | 已全量迁入 |
+| 站点金丝雀 CLI | `CanaryHttpClient` | Rust `transport_v2`（经 `NativeHttpBridge`） | 已全量迁入 |
 | 超分模型与引擎（`UpscaleModelManager`、`UpscaleEngineInstaller`） | `imageClient` | Rust HTTPS，流式下载并校验 SHA-256 | 已迁（匿名公开） |
 | 站点目录与基础包签名更新通道（`SignedChannel`） | 隔离的外部客户端 | `executeExternalPublicGet` 允许匿名 HTTPS 经 `PublicHttpTransport` 读取，禁用 Cookie、认证器与自动跳转。保留同源检查和 ETag。原生层使用 `limit=0`，由通道探读上限外一个字节并按原规则拒绝超限响应 | 已迁（匿名公开） |
 | 反馈（`FeedbackClient`） | `externalApiClient` | Rust HTTPS POST，保留 multipart 表单与可选日志 | 已迁 |

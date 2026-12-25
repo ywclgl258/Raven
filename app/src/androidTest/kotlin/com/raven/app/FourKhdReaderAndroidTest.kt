@@ -18,7 +18,9 @@ import com.raven.app.sites.gallery.FourKhdSitePlugin
 import com.raven.app.sites.gallery.PhotoPageAddress
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
+import java.net.InetAddress
+import java.net.ServerSocket
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -44,40 +46,60 @@ class FourKhdReaderAndroidTest {
         )
         val detail = GalleryDetail(item, pageCount = pages.size, pages = pages)
         val requests = mutableListOf<String>()
+        val server = ServerSocket(0, 4, InetAddress.getLoopbackAddress())
+        val imgBytes = ByteArrayOutputStream().apply {
+            val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+            check(bitmap.compress(Bitmap.CompressFormat.WEBP, 90, this))
+        }.toByteArray()
+        val serverThread = Thread {
+            while (!server.isClosed) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                runCatching {
+                    socket.use { s ->
+                        val reader = s.getInputStream().bufferedReader()
+                        val reqLine = reader.readLine() ?: return@use
+                        val headers = mutableListOf<String>()
+                        while (true) {
+                            val h = reader.readLine() ?: break
+                            if (h.isEmpty()) break
+                            headers += h
+                        }
+                        assertTrue(reqLine.startsWith("GET /781.webp "))
+                        assertTrue(headers.none { it.startsWith("Cookie:", ignoreCase = true) })
+                        assertTrue(headers.none { it.startsWith("Authorization:", ignoreCase = true) })
+                        val out = s.getOutputStream()
+                        out.write("HTTP/1.1 200 OK\r\nContent-Type: image/webp\r\nContent-Length: ${imgBytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                        out.write(imgBytes)
+                        out.flush()
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        val localImageUrl = "http://127.0.0.1:${server.localPort}/781.webp"
         val site = FourKhdSitePlugin(object : HttpClientAdapter {
             override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
                 requests += request.url
-                val html = """<div class="entry-content"><img src="${image(781)}"></div>
+                val html = """<div class="entry-content"><img src="$localImageUrl"></div>
                     <ul class="page-links"><li class="numpages current">40</li></ul>"""
                 return SiteHttpResponse(200, request.url, body = html.toByteArray())
             }
         })
         val registry = SiteRegistry(listOf(site))
         val repo = GalleryPageRepository(
-            context = null, imageClient = images(), storageRootManager = StorageRootManager(null, null, temp.newFolder()),
+            context = null, imageClient = RavenHttpClient(), storageRootManager = StorageRootManager(null, null, temp.newFolder()),
             localLibraryImporter = LocalLibraryImporter(null, temp.newFolder()), siteRegistryProvider = { registry },
             options = GalleryPageOptions(cacheRootOverride = temp.newFolder()),
         )
-        val rendered = repo.loadRenderedPage(detail, 781)
-        assertEquals(781, rendered.page.index)
-        assertEquals(image(781), rendered.page.imageUrl)
-        assertEquals(64, rendered.bitmap.width)
-        assertTrue(repo.loadRenderedPage(detail, 781).fromCache)
-        assertEquals(listOf("$url/40"), requests)
-    }
-
-    @Suppress("DEPRECATION")
-    private fun images(): OkHttpClient {
-        val bytes = ByteArrayOutputStream()
-        val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
-        check(bitmap.compress(Bitmap.CompressFormat.WEBP, 90, bytes))
-        return OkHttpClient.Builder().addInterceptor { chain ->
-            val request = chain.request()
-            assertEquals(image(781), request.url.toString())
-            assertNull(request.header("Cookie"))
-            assertNull(request.header("Authorization"))
-            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
-                .body(bytes.toByteArray().toResponseBody()).build()
-        }.build()
+        try {
+            val rendered = repo.loadRenderedPage(detail, 781)
+            assertEquals(781, rendered.page.index)
+            assertEquals(localImageUrl, rendered.page.imageUrl)
+            assertEquals(64, rendered.bitmap.width)
+            assertTrue(repo.loadRenderedPage(detail, 781).fromCache)
+            assertEquals(listOf("$url/40"), requests)
+        } finally {
+            runCatching { server.close() }
+            serverThread.join(1_000)
+        }
     }
 }

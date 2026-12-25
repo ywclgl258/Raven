@@ -19,7 +19,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
+import okhttp3.Dns
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -126,10 +127,12 @@ class SettingsPrivacyTest {
         val saved = vault.save(WebDavConfig("https://dav.example.invalid/raven", "test-user", "test-password", "test-backup-passphrase"))
         var requests = 0
         val client = WebDavSyncClient(
-            apiClient = OkHttpClient.Builder().addInterceptor {
-                requests += 1
-                throw IOException("No external requests in tests")
-            }.build(),
+            apiClient = RavenHttpClient(
+                dns = Dns {
+                    requests += 1
+                    throw IOException("No external requests in tests")
+                },
+            ),
             backupDataRepository = db.backupDataRepository,
             backupCodec = codec,
             backupValidator = validator,

@@ -23,8 +23,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 internal class SubscriptionSavedSearchStore(
-    private val savedSearchDao: SavedSearchDao,
-    private val updateInboxDao: UpdateInboxDao,
+    private val savedSearchDao: SavedSearchDao? = null,
+    private val updateInboxDao: UpdateInboxDao? = null,
     private val inboxDismissedDao: InboxDismissedDao?,
     private val transactionRunner: DatabaseTransactionRunner,
     private val clock: () -> Long,
@@ -33,14 +33,14 @@ internal class SubscriptionSavedSearchStore(
 ) {
     fun observeSavedSearches(): Flow<List<SavedSearch>> =
         transactionRunner.read(Select.SavedSearches, native = { savedSearches(it) }) {
-            savedSearchDao.observeAll()
+            checkNotNull(savedSearchDao).observeAll()
         }.withLibraryVisibility(privateLibrary) { rows, policy ->
             rows.map { it.toDomain() }.filter { search -> search.siteIds.none { policy?.allowsSite(it) == false } }
         }
 
     fun observeSavedSearch(id: String): Flow<SavedSearch?> =
         transactionRunner.read(Select.SavedSearch, id, native = { observeSearch(it) }) {
-            savedSearchDao.observeById(id)
+            checkNotNull(savedSearchDao).observeById(id)
         }.withLibraryVisibility(privateLibrary) { row, policy ->
             row?.toDomain()?.takeIf { search -> search.siteIds.none { policy?.allowsSite(it) == false } }
         }
@@ -63,7 +63,7 @@ internal class SubscriptionSavedSearchStore(
     }
 
     private suspend fun save(row: SavedSearchEntity) {
-        transactionRunner.write(Change.SaveSavedSearch, *row.arguments()) ?: savedSearchDao.upsert(row)
+        transactionRunner.write(Change.SaveSavedSearch, *row.arguments()) ?: checkNotNull(savedSearchDao).upsert(row)
     }
 
     suspend fun renameSavedSearch(id: String, name: String) {
@@ -71,11 +71,11 @@ internal class SubscriptionSavedSearchStore(
         require(cleanName.length in 1..SubscriptionRepository.MAX_SAVED_SEARCH_NAME_LENGTH) {
             "SavedSearch name must be 1..${SubscriptionRepository.MAX_SAVED_SEARCH_NAME_LENGTH} characters"
         }
-        transactionRunner.write(Change.NameSearch, id, cleanName) ?: savedSearchDao.updateName(id, cleanName)
+        transactionRunner.write(Change.NameSearch, id, cleanName) ?: checkNotNull(savedSearchDao).updateName(id, cleanName)
     }
 
     suspend fun updateLastCheckedAt(id: String, checkedAt: Long) {
-        transactionRunner.write(Change.CheckSearch, id, checkedAt) ?: savedSearchDao.updateLastCheckedAt(id, checkedAt)
+        transactionRunner.write(Change.CheckSearch, id, checkedAt) ?: checkNotNull(savedSearchDao).updateLastCheckedAt(id, checkedAt)
     }
 
     /** Commit each responding site's baseline with its inbox entries, including a successful empty page. */
@@ -87,11 +87,11 @@ internal class SubscriptionSavedSearchStore(
     ): Pair<Int, Boolean> = transactionRunner {
         val row =
             transactionRunner.read(Select.SavedSearch, search.id, native = { savedSearch(it) }) {
-                savedSearchDao.getById(search.id)
+                checkNotNull(savedSearchDao).getById(search.id)
             } ?: return@transactionRunner 0 to false
         val kind = InboxSourceKind.SAVED_SEARCH
         val known = transactionRunner.read(Select.InboxKeys, kind.name, row.id, native = { entryKeys(it) }) {
-            updateInboxDao.observeBySource(kind, row.id).first().map { it.siteId + ":" + it.mediaId }
+            checkNotNull(updateInboxDao).observeBySource(kind, row.id).first().map { it.siteId + ":" + it.mediaId }
         }
         val dismissed = inboxStore.dismissedInboxKeys(kind, row.id)
         val merge = row.nativeSearchMerge(succeeded, known, dismissed, items, now)
@@ -103,7 +103,7 @@ internal class SubscriptionSavedSearchStore(
 
     suspend fun deleteSavedSearch(id: String) {
         transactionRunner {
-            transactionRunner.write(Change.RemoveSearch, id) ?: savedSearchDao.deleteById(id)
+            transactionRunner.write(Change.RemoveSearch, id) ?: checkNotNull(savedSearchDao).deleteById(id)
             transactionRunner.removeSubscriptionInbox(updateInboxDao, inboxDismissedDao, InboxSourceKind.SAVED_SEARCH, id)
         }
     }

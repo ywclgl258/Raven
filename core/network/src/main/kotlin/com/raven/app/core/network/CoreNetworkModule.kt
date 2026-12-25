@@ -13,7 +13,6 @@ import okhttp3.ConnectionPool
 import okhttp3.CookieJar
 import okhttp3.Dispatcher
 import okhttp3.Dns
-import okhttp3.OkHttpClient
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
 import org.koin.dsl.bind
@@ -118,12 +117,12 @@ val coreNetworkModule: Module = module {
         )
     }
 
-    single<OkHttpClient>(NetworkQualifiers.PAGE) { get<RavenOkHttpPool>().pageClient }
-    single<OkHttpClient>(NetworkQualifiers.API) { get<RavenOkHttpPool>().apiClient }
-    single<OkHttpClient>(NetworkQualifiers.IMAGE) { get<RavenOkHttpPool>().imageClient }
-    single<OkHttpClient>(NetworkQualifiers.MEDIA) { get<RavenOkHttpPool>().mediaClient }
-    single<OkHttpClient>(NetworkQualifiers.PROBE) { get<RavenOkHttpPool>().probeClient }
-    single<OkHttpClient>(NetworkQualifiers.LAN) { get<RavenOkHttpPool>().lanClient }
+    single<RavenHttpClient>(NetworkQualifiers.PAGE) { get<RavenOkHttpPool>().pageClient }
+    single<RavenHttpClient>(NetworkQualifiers.API) { get<RavenOkHttpPool>().apiClient }
+    single<RavenHttpClient>(NetworkQualifiers.IMAGE) { get<RavenOkHttpPool>().imageClient }
+    single<RavenHttpClient>(NetworkQualifiers.MEDIA) { get<RavenOkHttpPool>().mediaClient }
+    single<RavenHttpClient>(NetworkQualifiers.PROBE) { get<RavenOkHttpPool>().probeClient }
+    single<RavenHttpClient>(NetworkQualifiers.LAN) { get<RavenOkHttpPool>().lanClient }
 
     single {
         SiteHttpClient(
@@ -153,7 +152,7 @@ val coreNetworkModule: Module = module {
     single {
         RavenImageLoaderFactory(
             context = androidContext(),
-            imageOkHttpClient = get(NetworkQualifiers.IMAGE),
+            imageHttpClient = get(NetworkQualifiers.IMAGE),
             originCalls = get<RavenOkHttpPool>()::siteOriginCalls,
             siteRegistryProvider = { get<SiteRegistry>() },
         )

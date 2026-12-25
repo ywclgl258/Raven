@@ -2,7 +2,6 @@
 
 package com.raven.app.core.media
 
-import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.media.download.ActiveReaderSessions
 import com.raven.app.core.media.download.DownloadCoordinator
@@ -216,7 +215,7 @@ val coreMediaModule: Module = module {
     single { ActiveReaderSessions() }
     single {
         OfflineAutoCleanup(
-            dao = get(),
+            downloadsStore = get(),
             preferences = get(),
             downloads = get(),
             activeMediaKeys = {
@@ -232,8 +231,8 @@ val coreMediaModule: Module = module {
                     }
                 }
             },
-            readingProgressDao = get(),
-            retentionDao = get<LibraryQueryDao>(),
+            readingStore = get(),
+            retentionStore = get(),
         )
     }
 

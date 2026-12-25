@@ -22,12 +22,12 @@ import kotlinx.coroutines.flow.map
  * mirroring the comic [ReaderPreferences] cascade.
  */
 class NovelPreferencesRepository(
-    private val dao: NovelPreferencesDao,
+    private val dao: NovelPreferencesDao? = null,
     private val transactionRunner: DatabaseTransactionRunner? = null,
 ) {
     private fun observe(siteId: String, mediaId: String) =
         transactionRunner.read(Select.NovelSetting, siteId, mediaId, native = { observeNovel(it) }) {
-            dao.observe(siteId, mediaId)
+            checkNotNull(dao).observe(siteId, mediaId)
         }
 
     fun observeGlobal(): Flow<NovelTypographySettings> =
@@ -58,10 +58,10 @@ class NovelPreferencesRepository(
     suspend fun getEffective(siteId: SiteId, mediaId: String): NovelTypographySettings =
         transactionRunner.read(
             Select.EffectiveNovel, siteId.value, mediaId, siteId.value, native = { novel(it) },
-        ) { dao.getEffective(siteId.value, mediaId) }?.toNovelTypography() ?: NovelTypographySettings()
+        ) { checkNotNull(dao).getEffective(siteId.value, mediaId) }?.toNovelTypography() ?: NovelTypographySettings()
 
     private suspend fun save(row: NovelPreferencesEntity) {
-        transactionRunner.write(Change.SaveNovel, *row.arguments()) ?: dao.upsert(row)
+        transactionRunner.write(Change.SaveNovel, *row.arguments()) ?: checkNotNull(dao).upsert(row)
     }
 
     suspend fun saveSite(siteId: SiteId, settings: NovelTypographySettings) =
@@ -77,15 +77,15 @@ class NovelPreferencesRepository(
     suspend fun seedGlobalOnce(settings: NovelTypographySettings) {
         val row = settings.toNovelEntity()
         if (transactionRunner.write(Change.SeedNovel, *row.arguments()) != null) return
-        val existing = dao.get(
+        val existing = checkNotNull(dao).get(
             NovelPreferencesEntity.GLOBAL_SITE_ID,
             NovelPreferencesEntity.SITE_DEFAULT_MEDIA_ID,
         )
-        if (existing == null) dao.upsert(row)
+        if (existing == null) checkNotNull(dao).upsert(row)
     }
 
     suspend fun resetBook(siteId: SiteId, mediaId: String) {
-        transactionRunner.write(Change.DeleteNovel, siteId.value, mediaId) ?: dao.delete(siteId.value, mediaId)
+        transactionRunner.write(Change.DeleteNovel, siteId.value, mediaId) ?: checkNotNull(dao).delete(siteId.value, mediaId)
     }
 
     suspend fun resetSite(siteId: SiteId) =
@@ -93,10 +93,10 @@ class NovelPreferencesRepository(
 
     /** Export/import passthrough for encrypted backup. */
     suspend fun getAllRows(): List<NovelPreferencesEntity> =
-        transactionRunner.read(Select.NovelSettings, native = { novels(it) }) { dao.getAll() }
+        transactionRunner.read(Select.NovelSettings, native = { novels(it) }) { checkNotNull(dao).getAll() }
 
     suspend fun replaceAllRows(rows: List<NovelPreferencesEntity>) {
-        transactionRunner.nativeRoom?.writeBatch(Change.SaveNovel, rows.map { it.arguments() }) ?: dao.upsertAll(rows)
+        transactionRunner.nativeRoom?.writeBatch(Change.SaveNovel, rows.map { it.arguments() }) ?: checkNotNull(dao).upsertAll(rows)
     }
 
     private fun NovelPreferencesEntity.arguments(): Array<Any?> = arrayOf(

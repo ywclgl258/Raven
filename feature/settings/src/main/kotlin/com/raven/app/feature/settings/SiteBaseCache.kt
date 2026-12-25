@@ -2,7 +2,7 @@ package com.raven.app.feature.settings
 
 import com.raven.app.core.network.HostPacer
 import java.io.File
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okio.HashingSink
 import okio.blackholeSink
 import okio.buffer
@@ -10,7 +10,7 @@ import okio.source
 
 /** The pin comes from the signed APK, never from a mutable index or a network response. */
 class SiteBaseCache(
-    client: OkHttpClient,
+    client: RavenHttpClient,
     pacer: HostPacer,
     private val folder: File,
     private val pin: String,

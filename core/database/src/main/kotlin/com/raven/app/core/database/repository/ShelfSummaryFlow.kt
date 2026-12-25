@@ -22,14 +22,14 @@ import kotlinx.coroutines.flow.map
 internal class ShelfSummaryFlow(
     private val transactionRunner: DatabaseTransactionRunner,
     private val observeShelves: () -> Flow<List<Shelf>>,
-    private val shelfItemDao: ShelfItemDao,
+    private val shelfItemDao: ShelfItemDao? = null,
     private val privateLibrary: PrivateLibraryAccess?,
 ) {
     fun observeShelvesWithSummary(): Flow<List<ShelfWithSummary>> =
         combine(
             observeShelves(),
             transactionRunner.read(Select.ShelfSummaryItems, native = { summaryItems(it) }) {
-                shelfItemDao.observeAll().map { rows ->
+                checkNotNull(shelfItemDao).observeAll().map { rows ->
                     rows.map { ShelfSummaryItem(it.shelfId, it.siteId, it.mediaId, it.coverUrl, it.completed) }
                 }
             }.withLibraryVisibility(privateLibrary) { rows, policy ->

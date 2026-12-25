@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.map
  * be blocked, otherwise the row could never be cleaned up.
  */
 class LikeRepository(
-    private val mediaLikeDao: MediaLikeDao,
+    private val mediaLikeDao: MediaLikeDao? = null,
     private val transactionRunner: DatabaseTransactionRunner,
     private val clock: () -> Long = System::currentTimeMillis,
     private val privateLibrary: PrivateLibraryAccess? = null,
@@ -36,19 +36,19 @@ class LikeRepository(
 ) {
     fun observeAll(): Flow<List<LikedMedia>> =
         transactionRunner.read(Select.Likes, native = { likes(it) }) {
-            mediaLikeDao.observeAll()
+            checkNotNull(mediaLikeDao).observeAll()
         }.map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, LikedMedia::siteId, LikedMedia::mediaId)
 
     fun observeBySite(siteId: SiteId): Flow<List<LikedMedia>> =
         transactionRunner.read(Select.LikesBySite, siteId.value, native = { likes(it) }) {
-            mediaLikeDao.observeBySite(siteId.value)
+            checkNotNull(mediaLikeDao).observeBySite(siteId.value)
         }.map { rows -> rows.map { it.toDomain() } }
             .filterLibraryMedia(privateLibrary, LikedMedia::siteId, LikedMedia::mediaId)
 
     fun observeIsLiked(siteId: SiteId, mediaId: String): Flow<Boolean> =
         transactionRunner.read(Select.IsLiked, siteId.value, mediaId, native = { isLiked(it) }) {
-            mediaLikeDao.observeExists(siteId.value, mediaId)
+            checkNotNull(mediaLikeDao).observeExists(siteId.value, mediaId)
         }.withLibraryVisibility(privateLibrary) { exists, policy ->
             exists && policy?.allowsMedia(siteId, mediaId) != false
         }
@@ -65,13 +65,13 @@ class LikeRepository(
     suspend fun isLiked(siteId: SiteId, mediaId: String): Boolean =
         privateLibrary?.current()?.allowsMedia(siteId, mediaId) != false &&
             transactionRunner.read(Select.IsLiked, siteId.value, mediaId, native = { exists(it) }) {
-                mediaLikeDao.exists(siteId.value, mediaId)
+                checkNotNull(mediaLikeDao).exists(siteId.value, mediaId)
             }
 
     suspend fun getAll(): List<LikedMedia> =
         privateLibrary?.current().let { policy ->
             transactionRunner.read(Select.Likes, native = { allLikes(it) }) {
-                mediaLikeDao.getAll()
+                checkNotNull(mediaLikeDao).getAll()
             }.map { it.toDomain() }.filter { policy?.allowsMedia(it.siteId, it.mediaId) != false }
         }
 
@@ -90,12 +90,12 @@ class LikeRepository(
         val row = (if (item.likedAt > 0L) item else item.copy(likedAt = clock())).toEntity()
         save(row, Change.ToggleLike)?.let { return it != 0 }
         return transactionRunner {
-            val exists = mediaLikeDao.exists(item.siteId.value, item.mediaId)
+            val exists = checkNotNull(mediaLikeDao).exists(item.siteId.value, item.mediaId)
             if (exists) {
-                mediaLikeDao.delete(item.siteId.value, item.mediaId)
+                checkNotNull(mediaLikeDao).delete(item.siteId.value, item.mediaId)
                 false
             } else {
-                mediaLikeDao.upsert(row)
+                checkNotNull(mediaLikeDao).upsert(row)
                 true
             }
         }
@@ -107,16 +107,16 @@ class LikeRepository(
         if (isIncognito(item.siteId)) return false
         val stamped = if (item.likedAt > 0L) item else item.copy(likedAt = clock())
         val row = stamped.toEntity()
-        save(row, Change.SaveLike) ?: mediaLikeDao.upsert(row)
+        save(row, Change.SaveLike) ?: checkNotNull(mediaLikeDao).upsert(row)
         return true
     }
 
     suspend fun unlike(siteId: SiteId, mediaId: String) {
-        transactionRunner.write(Change.DeleteLike, siteId.value, mediaId) ?: mediaLikeDao.delete(siteId.value, mediaId)
+        transactionRunner.write(Change.DeleteLike, siteId.value, mediaId) ?: checkNotNull(mediaLikeDao).delete(siteId.value, mediaId)
     }
 
     suspend fun clearBySite(siteId: SiteId) {
-        transactionRunner.write(Change.DeleteLikeSite, siteId.value) ?: mediaLikeDao.deleteBySite(siteId.value)
+        transactionRunner.write(Change.DeleteLikeSite, siteId.value) ?: checkNotNull(mediaLikeDao).deleteBySite(siteId.value)
     }
 
     private suspend fun save(row: MediaLikeEntity, change: Change): Int? = transactionRunner.write(

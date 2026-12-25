@@ -25,7 +25,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 internal class SubscriptionInboxStore(
-    private val updateInboxDao: UpdateInboxDao,
+    private val updateInboxDao: UpdateInboxDao? = null,
     private val inboxDismissedDao: InboxDismissedDao?,
     private val transactionRunner: DatabaseTransactionRunner,
     private val clock: () -> Long,
@@ -34,20 +34,20 @@ internal class SubscriptionInboxStore(
 ) {
     fun observeInbox(): Flow<List<UpdateInboxItem>> =
         transactionRunner.read(Select.Inbox, native = { inbox(it) }) {
-            updateInboxDao.observeAll()
+            checkNotNull(updateInboxDao).observeAll()
         }.map { rows -> rows.map { it.toDomain() } }
             .filterInboxVisibility(includeUnlocked = true)
 
     fun observeUnreadInbox(includeUnlocked: Boolean = true): Flow<List<UpdateInboxItem>> =
         transactionRunner.read(Select.Unread, native = { inbox(it) }) {
-            updateInboxDao.observeUnread()
+            checkNotNull(updateInboxDao).observeUnread()
         }.map { rows -> rows.map { it.toDomain() } }
             .filterInboxVisibility(includeUnlocked = includeUnlocked)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeUnreadCount(includeUnlocked: Boolean = true): Flow<Int> = when {
         privateLibrary == null -> transactionRunner.read(Select.UnreadCount, native = { unread(it) }) {
-            updateInboxDao.observeUnreadCount()
+            checkNotNull(updateInboxDao).observeUnreadCount()
         }
         libraryQueryDao != null -> privateLibrary.observe(includeUnlocked).flatMapLatest { policy ->
             if (policy.restoring) {
@@ -72,7 +72,7 @@ internal class SubscriptionInboxStore(
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeUnreadCountBySourceKind(sourceKind: InboxSourceKind): Flow<Int> = when {
         privateLibrary == null -> transactionRunner.read(Select.UnreadKind, sourceKind.name, native = { unread(it) }) {
-            updateInboxDao.observeUnreadCountBySourceKind(sourceKind)
+            checkNotNull(updateInboxDao).observeUnreadCountBySourceKind(sourceKind)
         }
         libraryQueryDao != null -> privateLibrary.observe(includeUnlocked = true).flatMapLatest { policy ->
             if (policy.restoring) {
@@ -100,13 +100,13 @@ internal class SubscriptionInboxStore(
         sourceId: String,
     ): Flow<List<UpdateInboxItem>> =
         transactionRunner.read(Select.InboxBySource, sourceKind.name, sourceId, native = { inbox(it) }) {
-            updateInboxDao.observeBySource(sourceKind, sourceId)
+            checkNotNull(updateInboxDao).observeBySource(sourceKind, sourceId)
         }.map { rows -> rows.map { it.toDomain() } }
             .filterInboxVisibility(includeUnlocked = true)
 
     fun observeInboxBySite(siteId: SiteId): Flow<List<UpdateInboxItem>> =
         transactionRunner.read(Select.InboxBySite, siteId.value, native = { inbox(it) }) {
-            updateInboxDao.observeBySite(siteId.value)
+            checkNotNull(updateInboxDao).observeBySite(siteId.value)
         }.map { rows -> rows.map { it.toDomain() } }
             .filterInboxVisibility(includeUnlocked = true)
 
@@ -146,7 +146,7 @@ internal class SubscriptionInboxStore(
                 .map { it.id }
                 .distinct()
                 .chunked(SubscriptionRepository.SQLITE_BIND_CHUNK_SIZE)
-                .flatMap { chunk -> updateInboxDao.getByIds(chunk) }
+                .flatMap { chunk -> checkNotNull(updateInboxDao).getByIds(chunk) }
                 .associateBy { it.id }
 
             val merged = normalized.map { entry ->
@@ -161,8 +161,8 @@ internal class SubscriptionInboxStore(
                 }
                 effective.toEntity()
             }
-            updateInboxDao.upsertAll(merged)
-            updateInboxDao.prune(UpdateInboxDao.MAX_INBOX_ITEMS)
+            checkNotNull(updateInboxDao).upsertAll(merged)
+            checkNotNull(updateInboxDao).prune(UpdateInboxDao.MAX_INBOX_ITEMS)
         }
     }
 
@@ -177,7 +177,7 @@ internal class SubscriptionInboxStore(
 
     suspend fun markRead(id: String) {
         transactionRunner.write(Change.SetRead, id, true)
-            ?: updateInboxDao.setRead(id, isRead = true)
+            ?: checkNotNull(updateInboxDao).setRead(id, isRead = true)
     }
 
     suspend fun markRead(ids: Collection<String>) {
@@ -185,34 +185,34 @@ internal class SubscriptionInboxStore(
         val written = transactionRunner.nativeRoom?.writeBatch(Change.SetRead, ids.distinct().map { arrayOf<Any?>(it, true) })
         if (written == null) transactionRunner {
             ids.distinct().chunked(SubscriptionRepository.SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
-                updateInboxDao.markReadByIds(chunk)
+                checkNotNull(updateInboxDao).markReadByIds(chunk)
             }
         }
     }
 
     suspend fun markUnread(id: String) {
         transactionRunner.write(Change.SetRead, id, false)
-            ?: updateInboxDao.setRead(id, isRead = false)
+            ?: checkNotNull(updateInboxDao).setRead(id, isRead = false)
     }
 
     suspend fun markAllRead() {
         transactionRunner.write(Change.ReadAll)
-            ?: updateInboxDao.markAllRead()
+            ?: checkNotNull(updateInboxDao).markAllRead()
     }
 
     suspend fun markAllReadBySourceKind(sourceKind: InboxSourceKind) {
         transactionRunner.write(Change.ReadKind, sourceKind.name)
-            ?: updateInboxDao.markAllReadBySourceKind(sourceKind)
+            ?: checkNotNull(updateInboxDao).markAllReadBySourceKind(sourceKind)
     }
 
     suspend fun markAllReadBySource(sourceKind: InboxSourceKind, sourceId: String) {
         transactionRunner.write(Change.ReadSource, sourceKind.name, sourceId)
-            ?: updateInboxDao.markAllReadBySource(sourceKind, sourceId)
+            ?: checkNotNull(updateInboxDao).markAllReadBySource(sourceKind, sourceId)
     }
 
     suspend fun deleteInboxItem(id: String) {
         transactionRunner.write(Change.DeleteInbox, id)
-            ?: updateInboxDao.deleteById(id)
+            ?: checkNotNull(updateInboxDao).deleteById(id)
     }
 
     /**
@@ -253,18 +253,16 @@ internal class SubscriptionInboxStore(
 
     suspend fun clearInboxBySource(sourceKind: InboxSourceKind, sourceId: String) {
         transactionRunner.write(Change.DeleteSource, sourceKind.name, sourceId)
-            ?: updateInboxDao.deleteBySource(sourceKind, sourceId)
+            ?: checkNotNull(updateInboxDao).deleteBySource(sourceKind, sourceId)
     }
 }
 
 internal suspend fun DatabaseTransactionRunner.removeSubscriptionInbox(
-    dao: UpdateInboxDao,
+    dao: UpdateInboxDao?,
     dismissed: InboxDismissedDao?,
     kind: InboxSourceKind,
     source: String,
 ) {
-    write(Change.DeleteSource, kind.name, source) ?: dao.deleteBySource(kind, source)
-    if (dismissed != null) {
-        write(Change.ClearDismissals, kind.name, source) ?: dismissed.deleteBySource(kind, source)
-    }
+    write(Change.DeleteSource, kind.name, source) ?: checkNotNull(dao).deleteBySource(kind, source)
+    write(Change.ClearDismissals, kind.name, source) ?: dismissed?.deleteBySource(kind, source)
 }

@@ -17,12 +17,12 @@ import kotlinx.coroutines.flow.map
 
 /** Room-backed global `"*"`, per-site, and per-book [ReaderPreferences] access. */
 internal class ReaderPreferencesAccess(
-    private val readerPreferencesDao: ReaderPreferencesDao,
+    private val readerPreferencesDao: ReaderPreferencesDao? = null,
     private val transactionRunner: DatabaseTransactionRunner? = null,
 ) {
     private fun observe(siteId: String, mediaId: String) =
         transactionRunner.read(Select.Reader, siteId, mediaId, native = { observeReader(it) }) {
-            readerPreferencesDao.observe(siteId, mediaId)
+            checkNotNull(readerPreferencesDao).observe(siteId, mediaId)
         }
 
     fun observeGlobalReaderPreferences(): Flow<ReaderPreferences> =
@@ -68,7 +68,7 @@ internal class ReaderPreferencesAccess(
     suspend fun getEffectiveReaderPreferences(siteId: SiteId, mediaId: String): ReaderPreferences {
         val row = transactionRunner.read(
             Select.EffectiveReader, siteId.value, mediaId, siteId.value, native = { reader(it) },
-        ) { readerPreferencesDao.getEffective(siteId.value, mediaId) }
+        ) { checkNotNull(readerPreferencesDao).getEffective(siteId.value, mediaId) }
         val preferences = row?.toDomain() ?: ReaderPreferences()
         return if (row?.siteId == siteId.value && row.mediaId == mediaId) {
             preferences
@@ -79,11 +79,11 @@ internal class ReaderPreferencesAccess(
 
     suspend fun saveReaderPreferences(preferences: ReaderPreferences) {
         val row = preferences.toEntity()
-        transactionRunner.write(Change.SaveReader, *row.arguments()) ?: readerPreferencesDao.upsert(row)
+        transactionRunner.write(Change.SaveReader, *row.arguments()) ?: checkNotNull(readerPreferencesDao).upsert(row)
     }
 
     suspend fun resetBookReaderPreferences(siteId: SiteId, mediaId: String) {
-        transactionRunner.write(Change.DeleteReader, siteId.value, mediaId) ?: readerPreferencesDao.delete(siteId.value, mediaId)
+        transactionRunner.write(Change.DeleteReader, siteId.value, mediaId) ?: checkNotNull(readerPreferencesDao).delete(siteId.value, mediaId)
     }
 
     suspend fun resetSiteReaderPreferences(siteId: SiteId) {

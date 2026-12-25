@@ -31,7 +31,6 @@ dependencies {
     api(libs.androidx.media3.exoplayer)
     api(libs.androidx.media3.exoplayer.hls)
     api(libs.androidx.media3.exoplayer.dash)
-    api(libs.androidx.media3.datasource.okhttp)
     api(libs.androidx.media3.ui)
     api(libs.androidx.media3.database)
     api(libs.androidx.media3.session)
@@ -50,6 +49,7 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation("com.squareup.okhttp3:okhttp-tls:${libs.versions.okhttp.get()}")
 
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)

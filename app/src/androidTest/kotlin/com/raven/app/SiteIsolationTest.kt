@@ -54,7 +54,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
+import java.net.InetAddress
+import java.net.ServerSocket
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -301,56 +303,73 @@ class SiteIsolationTest {
         val digest = index.toByteString().sha256().hex()
         val manifest = Json.parseToJsonElement(index.decodeToString()).jsonObject
         val v3 = manifest.getValue("schemaVersion").jsonPrimitive.content == "3"
-        val legacy = "https://fixture-updates.example/sites/index.json"
-        val signed = "https://fixture-updates.example/sites/v3/index.json"
+        val server = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
+        val baseOrigin = "http://127.0.0.1:${server.localPort}"
+        val legacy = "$baseOrigin/sites/index.json"
+        val signed = "$baseOrigin/sites/v3/index.json"
         val assets = manifest.getValue("entries").jsonArray.associate { item ->
             val row = item.jsonObject
             row.getValue("sha256").jsonPrimitive.content to row.getValue("id").jsonPrimitive.content
         } + (manifest.getValue("workerSha256").jsonPrimitive.content to "worker")
         val paths = mutableListOf<String>()
-        val client = OkHttpClient.Builder().addInterceptor { chain ->
-            val url = chain.request().url
-            val path = url.pathSegments.last()
-            val indexUrl = if (v3) signed else legacy
-            assertEquals(indexUrl.substringBeforeLast('/'), url.toString().substringBeforeLast("/signatures/")
-                .substringBeforeLast("/packages/").removeSuffix("/index.json"))
-            paths.add(path)
-            val data = when (path) {
-                "index.json" -> index
-                "$digest.sig" -> if (pinned) bytes("index.json.sig") else config.sign(index)
-                "$digest.code.sig" -> if (pinned) bytes("index.code.sig") else code.sign(index)
-                else -> bytes(assets.getValue(path.removeSuffix(".dex")) + ".dex")
-            }
-            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
-                .code(200).message("OK").body(data.toResponseBody()).build()
-        }.build()
-        val loaded = linkedMapOf<SiteId, SiteCodeBundle>()
-        repeat(2) { pass ->
-            val job = SupervisorJob()
-            val store = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + job)) { file }
-            val sync = SiteCatalogSyncer(
-                client, HostPacer(delayFn = {}), store, if (pass == 0) SiteRegistry(registry.builtIns) else registry,
-                { if (pinned) publicKeys.siteConfigPublicKey() else config.public.encoded },
-                { _, _ -> error("Unexpected rule") },
-                endpoint = legacy,
-                endpoints = SiteCatalogEndpoints(signed = signed.takeIf { v3 }),
-                codeKey = { if (pinned) publicKeys.siteConfigPublicKey("site-code-signing-public.der") else code.public.encoded },
-                loadCode = { plugin, bundle ->
-                    if (pass == 1) loaded[plugin.id] = bundle
-                    PublicSitePlugin(plugin, { false }) { operation, payload ->
-                        runner.call(plugin.descriptor, bundle, operation, payload)
+        val serverThread = Thread {
+            while (!server.isClosed) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                runCatching {
+                    socket.use { s ->
+                        val reader = s.getInputStream().bufferedReader()
+                        val reqLine = reader.readLine() ?: return@use
+                        val rawPath = reqLine.split(' ').getOrNull(1).orEmpty()
+                        while (reader.readLine().orEmpty().isNotEmpty()) Unit
+                        val path = rawPath.substringAfterLast('/')
+                        paths.add(path)
+                        val data = when (path) {
+                            "index.json" -> index
+                            "$digest.sig" -> if (pinned) bytes("index.json.sig") else config.sign(index)
+                            "$digest.code.sig" -> if (pinned) bytes("index.code.sig") else code.sign(index)
+                            else -> bytes(assets.getValue(path.removeSuffix(".dex")) + ".dex")
+                        }
+                        val out = s.getOutputStream()
+                        out.write("HTTP/1.1 200 OK\r\nContent-Length: ${data.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                        out.write(data)
+                        out.flush()
                     }
-                },
-                inspect = { descriptor, bundle ->
-                    Json.decodeFromString<SiteDescriptor>(runner.call(descriptor, bundle, "inspect", ""))
-                },
-            )
-            try {
-                if (pass == 0) sync.refresh() else sync.restore()
-                assertEquals(assets.size + 3, paths.size)
-            } finally {
-                job.cancelAndJoin()
+                }
             }
+        }.apply { isDaemon = true; start() }
+        val client = RavenHttpClient()
+        val loaded = linkedMapOf<SiteId, SiteCodeBundle>()
+        try {
+            repeat(2) { pass ->
+                val job = SupervisorJob()
+                val store = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + job)) { file }
+                val sync = SiteCatalogSyncer(
+                    client, HostPacer(delayFn = {}), store, if (pass == 0) SiteRegistry(registry.builtIns) else registry,
+                    { if (pinned) publicKeys.siteConfigPublicKey() else config.public.encoded },
+                    { _, _ -> error("Unexpected rule") },
+                    endpoint = legacy,
+                    endpoints = SiteCatalogEndpoints(signed = signed.takeIf { v3 }),
+                    codeKey = { if (pinned) publicKeys.siteConfigPublicKey("site-code-signing-public.der") else code.public.encoded },
+                    loadCode = { plugin, bundle ->
+                        if (pass == 1) loaded[plugin.id] = bundle
+                        PublicSitePlugin(plugin, { false }) { operation, payload ->
+                            runner.call(plugin.descriptor, bundle, operation, payload)
+                        }
+                    },
+                    inspect = { descriptor, bundle ->
+                        Json.decodeFromString<SiteDescriptor>(runner.call(descriptor, bundle, "inspect", ""))
+                    },
+                )
+                try {
+                    if (pass == 0) sync.refresh() else sync.restore()
+                    assertEquals(assets.size + 3, paths.size)
+                } finally {
+                    job.cancelAndJoin()
+                }
+            }
+        } finally {
+            runCatching { server.close() }
+            serverThread.join(1_000)
         }
         return loaded
     }

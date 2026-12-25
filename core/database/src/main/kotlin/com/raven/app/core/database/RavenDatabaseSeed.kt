@@ -1,30 +1,12 @@
 package com.raven.app.core.database
 
-import androidx.room.RoomDatabase
-import androidx.sqlite.db.SupportSQLiteDatabase
 import com.raven.app.core.model.Shelf
 
-internal val watchLaterSeedCallback = object : RoomDatabase.Callback() {
-    override fun onCreate(db: SupportSQLiteDatabase) {
-        super.onCreate(db)
-        LibrarySearchIndex.installTriggers(db)
-        val now = System.currentTimeMillis()
-        val seed = checkNotNull(nativeSchemaStatements(0, RavenDatabase.SCHEMA_VERSION)?.single()) {
-            "Rust default shelf seed (op 507) unavailable"
-        }
-        db.execSQL(
-            seed,
-            arrayOf<Any>(Shelf.WATCH_LATER_ID, RavenDatabase.DEFAULT_WATCH_LATER_NAME, now, now),
-        )
-    }
-}
-
 /**
- * P4 cutover bootstrap: [watchLaterSeedCallback] is a [RoomDatabase.Callback], so it is a
- * Room write entry. Cutover builds do not register that callback; they run the same native
- * FTS trigger install and default-shelf seed on the Rust-owned connection instead. Both
- * steps are idempotent (`CREATE TRIGGER IF NOT EXISTS` / `INSERT OR IGNORE`), so a partial
- * bootstrap is completed by the next startup without duplicating rows or triggers.
+ * P4 cutover bootstrap: runs the native FTS trigger install and default-shelf seed directly on
+ * the Rust-owned connection. Both steps are idempotent (`CREATE TRIGGER IF NOT EXISTS` /
+ * `INSERT OR IGNORE`), so a partial bootstrap is completed by the next startup without
+ * duplicating rows or triggers.
  */
 internal fun seedCutoverDatabase(connection: NativeSqliteConnection) {
     val triggers = checkNotNull(LibrarySearchIndex.nativeStatements(LibrarySearchIndex.Batch.INSTALL)) {

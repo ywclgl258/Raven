@@ -26,12 +26,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.Call
+import com.raven.app.core.network.RavenHttpCall
+import com.raven.app.core.network.RavenHttpClient
 import org.koin.core.context.GlobalContext
 
 /** Loads notification and lockscreen artwork through the shared image client or from a local file. */
 class RavenMediaBitmapLoader(
-    private val imageClient: Call.Factory,
+    private val imageClient: RavenHttpClient,
     private val siteRegistryProvider: () -> SiteRegistry,
     dispatchers: AppDispatchers = DefaultAppDispatchers(),
     private val maxDimensionPx: Int = DEFAULT_MAX_ARTWORK_DIMENSION_PX,

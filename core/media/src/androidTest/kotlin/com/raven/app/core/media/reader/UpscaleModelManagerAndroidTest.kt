@@ -12,7 +12,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
+import java.net.InetAddress
+import java.net.ServerSocket
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -31,9 +33,37 @@ class UpscaleModelManagerAndroidTest {
         assertEquals(setOf(2, 4), shipped.models.map { it.scale }.toSet())
         assertNotNull(shipped.defaultModel())
 
-        val payloads = shipped.models.associate { entry ->
-            val url = "https://models.raven.test/${entry.id}.zip"
+        val server = ServerSocket(0, 4, InetAddress.getLoopbackAddress())
+        val payloadsByPath = shipped.models.associate { entry ->
             val bytes = checkpoint(entry.scale)
+            val path = "/${entry.id}.zip"
+            path to bytes
+        }
+        val thread = Thread {
+            while (!server.isClosed) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                runCatching {
+                    socket.use { s ->
+                        val reader = s.getInputStream().bufferedReader()
+                        val line = reader.readLine() ?: return@use
+                        val path = line.split(' ').getOrNull(1).orEmpty()
+                        while (reader.readLine().orEmpty().isNotEmpty()) Unit
+                        val data = payloadsByPath[path]
+                        val out = s.getOutputStream()
+                        if (data == null) {
+                            out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                        } else {
+                            out.write("HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Length: ${data.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                            out.write(data)
+                        }
+                        out.flush()
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        val payloads = shipped.models.associate { entry ->
+            val bytes = payloadsByPath.getValue("/${entry.id}.zip")
+            val url = "http://127.0.0.1:${server.localPort}/${entry.id}.zip"
             url to (entry.copy(
                 url = url,
                 fallbackUrl = "",
@@ -41,20 +71,7 @@ class UpscaleModelManagerAndroidTest {
                 sha256 = sha256Hex(bytes),
             ) to bytes)
         }
-        val localClient = OkHttpClient.Builder()
-            .addInterceptor { chain ->
-                val request = chain.request()
-                val bodyBytes = payloads[request.url.toString()]?.second
-                    ?: error("Unexpected URL in offline test: ${request.url}")
-                Response.Builder()
-                    .request(request)
-                    .protocol(Protocol.HTTP_1_1)
-                    .code(200)
-                    .message("OK")
-                    .body(bodyBytes.toResponseBody("application/zip".toMediaType()))
-                    .build()
-            }
-            .build()
+        val localClient = RavenHttpClient()
 
         val manager = UpscaleModelManager(
             modelRoot = File(context.applicationContext.filesDir, "raven_sr/models"),
@@ -78,6 +95,8 @@ class UpscaleModelManagerAndroidTest {
             }
         } finally {
             manager.delete()
+            runCatching { server.close() }
+            thread.join(1_000)
         }
     }
 

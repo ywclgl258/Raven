@@ -1,18 +1,16 @@
 package com.raven.app.core.database
 
-import com.raven.app.core.database.dao.DownloadItemDao
-import com.raven.app.core.database.dao.LibraryQueryDao
-import com.raven.app.core.database.dao.ReadingProgressDao
-import com.raven.app.core.database.dao.UpdateInboxDao
 import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.database.entity.ReadingProgressEntity
 
-/** Offline cleanup and scheduled maintenance consume injected DAOs directly. */
-internal class MaintenanceLibraryQueries(
+/**
+ * Rust-backed maintenance query/mutation stores exposed to `:core:media` and `:app` so
+ * offline cleanup and scheduled maintenance never touch Room DAOs in production.
+ */
+class MaintenanceLibraryQueries(
     private val tx: DatabaseTransactionRunner,
-    private val dao: LibraryQueryDao,
-) : LibraryQueryDao by dao {
-    override suspend fun hasNewerDownloadsInSeries(
+) {
+    suspend fun hasNewerDownloadsInSeries(
         siteId: String,
         seriesId: String,
         downloadId: String,
@@ -23,48 +21,53 @@ internal class MaintenanceLibraryQueries(
         Select.NewerDownloadsInSeries,
         siteId, updatedAt, updatedAt, createdAt, createdAt, downloadId, seriesId, keepCount,
         native = { exists(it) },
-    ) {
-        dao.hasNewerDownloadsInSeries(siteId, seriesId, downloadId, updatedAt, createdAt, keepCount)
-    }
+    ) { error("Rust SQLite runner required for MaintenanceLibraryQueries") }
 }
 
-internal class MaintenanceDownloads(
+class MaintenanceDownloads(
     private val tx: DatabaseTransactionRunner,
-    private val dao: DownloadItemDao,
-) : DownloadItemDao by dao {
-    override suspend fun getById(id: String): DownloadItemEntity? =
-        tx.read(Select.Download, id, native = { download(it) }) { dao.getById(id) }
+) {
+    suspend fun getById(id: String): DownloadItemEntity? =
+        tx.read(Select.Download, id, native = { download(it) }) {
+            error("Rust SQLite runner required for MaintenanceDownloads")
+        }
 
-    override suspend fun getAll(): List<DownloadItemEntity> =
-        tx.read(Select.Downloads, native = { downloads(it) }) { dao.getAll() }
+    suspend fun getAll(): List<DownloadItemEntity> =
+        tx.read(Select.Downloads, native = { downloads(it) }) {
+            error("Rust SQLite runner required for MaintenanceDownloads")
+        }
 
-    override suspend fun autoCleanupCandidates(
+    suspend fun autoCleanupCandidates(
         cutoff: Long,
         hiddenSites: List<String>,
-        downloadId: String?,
+        downloadId: String? = null,
     ): List<DownloadItemEntity> = tx.read(
         Select.CleanupCandidates,
         downloadId, downloadId, *hiddenSites.toTypedArray(), cutoff, cutoff, cutoff,
         native = { downloads(it) },
-    ) { dao.autoCleanupCandidates(cutoff, hiddenSites, downloadId) }
+    ) { error("Rust SQLite runner required for MaintenanceDownloads") }
 }
 
-internal class MaintenanceReading(
+class MaintenanceReading(
     private val tx: DatabaseTransactionRunner,
-    private val dao: ReadingProgressDao,
-) : ReadingProgressDao by dao {
-    override suspend fun getOne(siteId: String, mediaId: String): ReadingProgressEntity? =
-        tx.read(Select.Reading, siteId, mediaId, native = { reading(it) }) { dao.getOne(siteId, mediaId) }
+) {
+    suspend fun getOne(siteId: String, mediaId: String): ReadingProgressEntity? =
+        tx.read(Select.Reading, siteId, mediaId, native = { reading(it) }) {
+            error("Rust SQLite runner required for MaintenanceReading")
+        }
 
-    override suspend fun getAll(): List<ReadingProgressEntity> =
-        tx.read(Select.Readings, native = { loadReadingProgress(it) }) { dao.getAll() }
+    suspend fun getAll(): List<ReadingProgressEntity> =
+        tx.read(Select.Readings, native = { loadReadingProgress(it) }) {
+            error("Rust SQLite runner required for MaintenanceReading")
+        }
 }
 
-internal class MaintenanceInbox(
+class MaintenanceInbox(
     private val tx: DatabaseTransactionRunner,
-    private val dao: UpdateInboxDao,
-) : UpdateInboxDao by dao {
-    override suspend fun prune(limit: Int) {
-        tx.write(Change.PruneInbox, limit) ?: dao.prune(limit)
+) {
+    suspend fun prune(limit: Int) {
+        checkNotNull(tx.write(Change.PruneInbox, limit)) {
+            "Rust SQLite runner required for MaintenanceInbox"
+        }
     }
 }

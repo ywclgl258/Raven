@@ -18,8 +18,8 @@ import kotlinx.coroutines.flow.Flow
  */
 class PreferencesRepository(
     private val settingsDataStore: SettingsDataStore,
-    playbackPreferencesDao: PlaybackPreferencesDao,
-    readerPreferencesDao: ReaderPreferencesDao,
+    playbackPreferencesDao: PlaybackPreferencesDao? = null,
+    readerPreferencesDao: ReaderPreferencesDao? = null,
     transactionRunner: DatabaseTransactionRunner? = null,
 ) {
     val settings: Flow<AppSettings> = settingsDataStore.settings

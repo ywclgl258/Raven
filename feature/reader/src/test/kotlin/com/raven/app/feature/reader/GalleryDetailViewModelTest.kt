@@ -23,7 +23,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -285,7 +285,7 @@ class GalleryDetailViewModelTest {
         val registry = SiteRegistry(emptyList())
         val realPageRepo = GalleryPageRepository(
             context = null,
-            imageClient = OkHttpClient(),
+            imageClient = RavenHttpClient(),
             storageRootManager = storageRootManager,
             localLibraryImporter = harness.localLibraryImporter,
             siteRegistryProvider = { registry },

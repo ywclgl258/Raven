@@ -18,6 +18,43 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
+private fun encodePbStringMap(entries: Map<String, String>): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    fun varint(value: Int) {
+        var v = value
+        while ((v and 0x7f.inv()) != 0) {
+            out.write((v and 0x7f) or 0x80)
+            v = v ushr 7
+        }
+        out.write(v and 0x7f)
+    }
+    fun putBytes(target: java.io.ByteArrayOutputStream, field: Int, bytes: ByteArray) {
+        fun targetVarint(value: Int) {
+            var v = value
+            while ((v and 0x7f.inv()) != 0) {
+                target.write((v and 0x7f) or 0x80)
+                v = v ushr 7
+            }
+            target.write(v and 0x7f)
+        }
+        targetVarint((field shl 3) or 2)
+        targetVarint(bytes.size)
+        target.write(bytes)
+    }
+    entries.forEach { (key, value) ->
+        val valueMsg = java.io.ByteArrayOutputStream()
+        putBytes(valueMsg, 5, value.encodeToByteArray())
+        val entryMsg = java.io.ByteArrayOutputStream()
+        putBytes(entryMsg, 1, key.encodeToByteArray())
+        putBytes(entryMsg, 2, valueMsg.toByteArray())
+        val encoded = entryMsg.toByteArray()
+        varint((1 shl 3) or 2)
+        varint(encoded.size)
+        out.write(encoded)
+    }
+    return out.toByteArray()
+}
+
 /** P4 step 5: DataStore fallback → Rust `preference_values` switch (read/write routing). */
 class SwitchablePreferencesDataStoreTest {
     @Test
@@ -86,7 +123,7 @@ class SwitchablePreferencesDataStoreTest {
 
             val file = Files.createTempFile("raven_settings", ".pb").toFile()
             try {
-                file.writeBytes("snapshot".toByteArray())
+                file.writeBytes(encodePbStringMap(mapOf("theme_mode" to "DARK")))
                 assertEquals(
                     PreferenceImportOutcome.Imported(1),
                     activateSqlitePreferenceStore(
@@ -139,7 +176,9 @@ class SwitchablePreferencesDataStoreTest {
     fun activation_imports_switches_and_reruns_as_up_to_date() {
         assumeTrue(RustParsers.load())
         val dir = Files.createTempDirectory("raven_prefs_activation").toFile()
-        val file = File(dir, "raven_settings.preferences_pb").apply { writeBytes("snapshot".toByteArray()) }
+        val file = File(dir, "raven_settings.preferences_pb").apply {
+            writeBytes(encodePbStringMap(mapOf("theme_mode" to "DARK", "site_language_nhentai" to "zh")))
+        }
         try {
             NativeSqliteConnection.openInMemory().use { connection ->
                 val fallback = InMemoryPreferencesDataStore(

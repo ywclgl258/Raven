@@ -15,7 +15,7 @@ import com.raven.app.core.sitespi.MediaTransportHook
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.UnwrappedMedia
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -161,7 +161,7 @@ class PlaybackCoreTest {
                     }
             }
         }
-        val factory = MediaTransportDataSourceFactory(OkHttpClient()) { SiteRegistry(listOf(plugin)) }
+        val factory = MediaTransportDataSourceFactory(RavenHttpClient()) { SiteRegistry(listOf(plugin)) }
 
         assertEquals(MimeTypes.APPLICATION_M3U8, factory.resolveMimeTypeHint(siteId, url))
         assertEquals(MimeTypes.APPLICATION_M3U8, factory.resolveMimeTypeHint(null, url))

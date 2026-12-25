@@ -29,7 +29,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 
 private val siteSlug = Regex("[a-z0-9][a-z0-9_-]{0,39}")
 private val sha256 = Regex("[0-9a-f]{64}")
@@ -129,7 +129,7 @@ data class SiteCatalogEndpoints(
 
 /** One DataStore transaction publishes the signed index and all locally enabled packages. */
 class SiteCatalogSyncer(
-    client: OkHttpClient,
+    client: RavenHttpClient,
     pacer: HostPacer,
     private val store: DataStore<Preferences>,
     private val registry: SiteRegistry,

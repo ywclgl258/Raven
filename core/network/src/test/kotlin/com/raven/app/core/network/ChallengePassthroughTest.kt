@@ -73,7 +73,7 @@ class ChallengePassthroughTest {
         server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", mirror.toString()))
         server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", cdn.toString()))
         server.enqueue(MockResponse().setBody("image"))
-        tls(pool.pageClient).newCall(taggedRequest(origin, SiteRequestKind.PAGE)).execute().close()
+        tls(pool.pageClient).open(taggedRequest(origin, SiteRequestKind.PAGE)).execute().close()
 
         assertEquals("account=active; cf_clearance=verified", server.recorded().getHeader("Cookie"))
         val sameOrigin = server.recorded()
@@ -102,14 +102,14 @@ class ChallengePassthroughTest {
 
         val page = SiteHttpRequest(url = origin.toString(), siteId = siteId, allowCookies = false, allowRetry = false)
         server.enqueue(MockResponse().addHeader("Set-Cookie", "visitor=discarded; Path=/"))
-        tls(pool.clientFor(page)).newCall(taggedRequest(origin, SiteRequestKind.PAGE, page)).execute().close()
+        tls(pool.clientFor(page)).open(taggedRequest(origin, SiteRequestKind.PAGE, page)).execute().close()
         assertEquals("cf_clearance=verified", server.recorded().getHeader("Cookie"))
 
         val referer = origin.newBuilder().encodedPath("/gallery/private").query("view=1").build().toString()
         server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", cdn.toString()))
         server.enqueue(MockResponse().addHeader("Set-Cookie", "visitor=discarded; Path=/"))
         val imageRequest = taggedRequest(image, SiteRequestKind.IMAGE).newBuilder().header("Referer", referer).build()
-        tls(pool.imageClient).newCall(imageRequest).execute().close()
+        tls(pool.imageClient).open(imageRequest).execute().close()
         val originalImage = server.recorded()
         assertEquals(referer, originalImage.getHeader("Referer"))
         assertEquals("cf_clearance=verified", originalImage.getHeader("Cookie"))
@@ -134,7 +134,7 @@ class ChallengePassthroughTest {
         val request = taggedRequest(origin, SiteRequestKind.PAGE, isolatedReq).newBuilder()
             .header("Cookie", "hanime1_session=s1; cf_clearance=caller-cf")
             .build()
-        tls(pool.clientFor(isolatedReq)).newCall(request).execute().close()
+        tls(pool.clientFor(isolatedReq)).open(request).execute().close()
 
         assertEquals("hanime1_session=s1; cf_clearance=caller-cf", server.recorded().getHeader("Cookie"))
     }
@@ -148,7 +148,7 @@ class ChallengePassthroughTest {
 
     private fun MockWebServer.recorded(): RecordedRequest = requireNotNull(takeRequest(2, TimeUnit.SECONDS))
 
-    private fun withServer(block: (MockWebServer, (OkHttpClient) -> OkHttpClient) -> Unit) {
+    private fun withServer(block: (MockWebServer, (RavenHttpClient) -> RavenHttpClient) -> Unit) {
         val certificate = HeldCertificate.Builder()
             .addSubjectAlternativeName(host)
             .addSubjectAlternativeName(mirrorHost)
@@ -160,7 +160,7 @@ class ChallengePassthroughTest {
             server.useHttps(serverTls.sslSocketFactory(), false)
             server.start()
             block(server) { client ->
-                client.newBuilder().sslSocketFactory(clientTls.sslSocketFactory(), clientTls.trustManager).build()
+                client.copy(trustManager = clientTls.trustManager)
             }
         }
     }

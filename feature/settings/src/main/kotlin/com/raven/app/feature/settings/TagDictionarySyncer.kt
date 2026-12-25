@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.Request
 
 sealed interface TagSyncResult {
@@ -39,14 +39,14 @@ sealed interface TagSyncResult {
  * Automatic & on-demand EhTagTranslation community Chinese tag pack synchronizer.
  *
  * Security & networking guarantees:
- * - Reuses Koin's `NetworkQualifiers.API` [OkHttpClient] (follows system proxy, never sends site
+ * - Reuses Koin's `NetworkQualifiers.API` [RavenHttpClient] (follows system proxy, never sends site
  *   cookies or Bearer tokens to GitHub).
  * - Uses `If-None-Match` conditional requests (`304 Not Modified`) and 7-day automatic throttling.
  * - Streams & bounds gzip decompression safely before bulk-saving into Room and hydrating
  *   [TagDictionary] runtime dynamic layers.
  */
 class EhTagTranslationSyncer(
-    internal val apiClient: OkHttpClient,
+    internal val apiClient: RavenHttpClient,
     internal val tagDictionaryRepository: TagDictionaryRepository,
     internal val preferencesRepository: PreferencesRepository,
     internal val appInfo: RavenAppInfo = RavenAppInfo(

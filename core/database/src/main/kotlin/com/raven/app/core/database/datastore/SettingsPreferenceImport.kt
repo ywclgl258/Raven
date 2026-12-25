@@ -2,6 +2,7 @@ package com.raven.app.core.database.datastore
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.NativePreferenceImport
 import com.raven.app.core.database.NativeSqliteConnection
 import java.io.File
@@ -9,19 +10,11 @@ import java.security.MessageDigest
 import kotlinx.coroutines.flow.first
 
 /**
- * P4 step 5 production entry: imports the DataStore snapshot into the **Rust-owned preference
- * database** (`raven_preferences.db`), never into the live Room file `raven.db` (P4 plan line
- * 135 forbids Room and a second SQLite stack writing the same database; the Rust connection
- * layer refuses files carrying Room's `room_master_table` marker). On success [router] is
- * switched to the SQLite-backed store so later reads and writes go through Rust; the
- * connection stays open for the process lifetime.
- *
- * The import reads the private legacy store (never the router, whose gate is still closed) and
- * therefore instantiates it. Two startup shapes skip the legacy store entirely and activate the
- * Rust store directly: no legacy DataStore file (fresh install), or a `prefs_import_state`
- * marker that already matches the file digest (the normal cutover startup after the one-time
- * import). On any failure the connection is closed, the router is released back to the legacy
- * store, and the exception propagates so the caller can log it.
+ * P4 step 5 production entry: imports the legacy `raven_settings.preferences_pb` snapshot into
+ * the **Rust-owned preference database** (`raven_preferences.db`) using the native proto3
+ * decoder (op 567) — never instantiating Android DataStore or touching the live Room file.
+ * On success [router] is switched to the SQLite-backed store so later reads and writes go
+ * through Rust; on any failure the connection is closed and the exception propagates (fail-closed).
  */
 suspend fun activateSqlitePreferenceStore(
     router: SwitchablePreferencesDataStore,
@@ -32,26 +25,18 @@ suspend fun activateSqlitePreferenceStore(
         NativeSqliteConnection.open(it.absolutePath)
     },
 ): PreferenceImportOutcome {
-    val connection = try {
-        connect(databaseFile)
-    } catch (failure: Throwable) {
-        router.activateFallback()
-        throw failure
-    }
+    val connection = connect(databaseFile)
     return try {
         val importer = SettingsPreferenceImport(clock = clock)
         val outcome = when {
-            // Fresh install (no legacy file) or an already-imported marker: the Rust store is
-            // authoritative and the legacy Android DataStore is never instantiated.
             !preferencesFile.exists() || importer.isAlreadyImported(connection, preferencesFile) ->
                 PreferenceImportOutcome.UpToDate
-            else -> importer.importIfNeeded(connection, router.legacyStore, preferencesFile)
+            else -> importer.importFromFileIfNeeded(connection, preferencesFile)
         }
         router.activate(SqlitePreferenceDataStore(connection, clock))
         outcome
     } catch (failure: Throwable) {
         connection.close()
-        router.activateFallback()
         throw failure
     }
 }
@@ -94,6 +79,23 @@ class SettingsPreferenceImport(
         return state?.value == fileDigest(preferencesFile)
     }
 
+    fun importFromFileIfNeeded(
+        connection: NativeSqliteConnection,
+        preferencesFile: File,
+    ): PreferenceImportOutcome {
+        val bytes = if (preferencesFile.exists()) preferencesFile.readBytes() else ByteArray(0)
+        val digest = sha256Hex(bytes)
+        val state = connection.readPreferences(PREFERENCES_GLOBAL_SCOPE, IMPORT_STATE_KEY).firstOrNull()
+        if (state?.value == digest) return PreferenceImportOutcome.UpToDate
+        val updatedAt = clock()
+        val decoded = if (bytes.isEmpty()) emptyList() else decodePreferencesPb(bytes)
+        val rows = decoded.mapNotNull { (key, type, value) ->
+            if (key in EXCLUDED_KEYS) null
+            else NativePreferenceImport(preferenceScopeFor(key), key, type, value, updatedAt)
+        }
+        return commitAndMark(connection, rows, digest, updatedAt)
+    }
+
     suspend fun importIfNeeded(
         connection: NativeSqliteConnection,
         dataStore: DataStore<Preferences>,
@@ -112,6 +114,15 @@ class SettingsPreferenceImport(
         val rows = preferences.asMap().entries.mapNotNull { (key, value) ->
             rowFor(key.name, value, updatedAt)
         }
+        return commitAndMark(connection, rows, digest, updatedAt)
+    }
+
+    private fun commitAndMark(
+        connection: NativeSqliteConnection,
+        rows: List<NativePreferenceImport>,
+        digest: String,
+        updatedAt: Long,
+    ): PreferenceImportOutcome {
         connection.importPreferences(rows)
         verificationSample(rows).forEach { row ->
             val stored = connection.readPreferences(row.scope, row.key).firstOrNull()
@@ -122,6 +133,14 @@ class SettingsPreferenceImport(
         }
         connection.writePreference(PREFERENCES_GLOBAL_SCOPE, IMPORT_STATE_KEY, PREFERENCE_TYPE_STRING, digest, updatedAt)
         return PreferenceImportOutcome.Imported(rows.size)
+    }
+
+    private fun decodePreferencesPb(bytes: ByteArray): List<Triple<String, String, String>> {
+        val decoded = RustParsers.binary(567, bytes) {
+            if (!flag()) error(text())
+            List(count(Int.SIZE_BYTES * 3)) { Triple(text(), text(), text()) }
+        }
+        return checkNotNull(decoded) { "Rust preferences_pb decoder (op 567) unavailable" }
     }
 
     private fun rowFor(name: String, value: Any, updatedAt: Long): NativePreferenceImport? {
@@ -137,12 +156,13 @@ class SettingsPreferenceImport(
             listOf(0, rows.size / 4, rows.size / 2, rows.size * 3 / 4, rows.lastIndex).map(rows::get)
         }
 
-    private fun fileDigest(file: File): String {
-        val bytes = if (file.exists()) file.readBytes() else ByteArray(0)
-        return MessageDigest.getInstance("SHA-256")
+    private fun fileDigest(file: File): String =
+        sha256Hex(if (file.exists()) file.readBytes() else ByteArray(0))
+
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256")
             .digest(bytes)
             .joinToString("") { "%02x".format(it) }
-    }
 
     companion object {
         const val IMPORT_STATE_KEY: String = "prefs_import_state"

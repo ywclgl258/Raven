@@ -9,8 +9,8 @@ import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
-import okhttp3.Call
-import okhttp3.Callback
+import com.raven.app.core.network.RavenHttpCall
+import com.raven.app.core.network.RavenHttpCallback
 import okhttp3.Response
 
 /**
@@ -20,13 +20,13 @@ import okhttp3.Response
  * and cache collaborators without dragging the repository state along.
  */
 
-internal suspend fun <T> Call.consumeResponse(
+internal suspend fun <T> RavenHttpCall.consumeResponse(
     mapRequestFailure: (IOException) -> Throwable = { it },
     read: (Response) -> T,
 ): T = suspendCancellableCoroutine { continuation ->
     continuation.invokeOnCancellation { cancel() }
-    enqueue(object : Callback {
-        override fun onFailure(call: Call, e: IOException) {
+    enqueue(object : RavenHttpCallback {
+        override fun onFailure(call: RavenHttpCall, e: IOException) {
             if (!continuation.isActive) return
             val failure = try {
                 mapRequestFailure(e)
@@ -36,7 +36,7 @@ internal suspend fun <T> Call.consumeResponse(
             continuation.resumeWithException(failure)
         }
 
-        override fun onResponse(call: Call, response: Response) {
+        override fun onResponse(call: RavenHttpCall, response: Response) {
             try {
                 val value = response.use {
                     if (!continuation.isActive) return

@@ -9,6 +9,7 @@ mod headers;
 mod https;
 mod recovery;
 mod response;
+mod transport_v2;
 
 fn flag(r: &mut Reader<'_>) -> Option<bool> {
     match r.int()? {

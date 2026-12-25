@@ -5,7 +5,6 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.raven.app.core.database.RavenDatabase
-import com.raven.app.core.database.RoomTransactionRunner
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.storage.LocalLibraryImporter
@@ -25,7 +24,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,7 +42,7 @@ class LanGalleryImportAndroidTest {
         val root = File(context.cacheDir, "lan-gallery-${UUID.randomUUID()}").apply { mkdirs() }
         val db = Room.inMemoryDatabaseBuilder(context, RavenDatabase::class.java).build()
         try {
-            val downloads = DownloadStateRepository(db.downloadItemDao(), transactionRunner = RoomTransactionRunner(db))
+            val downloads = DownloadStateRepository(db.downloadItemDao(), transactionRunner = TestRoomTransactionRunner(db))
             val item = MediaItem(SiteId.NHENTAI, "package", "https://example.test/book", MediaKind.COMIC, "Source")
             val pages = (1..5).map { GalleryPage(it, "${item.url}/$it") }
             val detail = GalleryDetail(item, pageCount = 5, pages = pages)
@@ -52,7 +51,7 @@ class LanGalleryImportAndroidTest {
             }
             val repos = storage.map {
                 GalleryPageRepository(
-                    context, OkHttpClient(), it, LocalLibraryImporter(null, File(it.privateRoot, "library")),
+                    context, RavenHttpClient(), it, LocalLibraryImporter(null, File(it.privateRoot, "library")),
                     siteRegistryProvider = { error("Import must work offline") },
                 )
             }

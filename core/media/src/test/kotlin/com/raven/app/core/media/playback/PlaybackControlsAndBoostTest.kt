@@ -260,22 +260,19 @@ class PlaybackControlsAndBoostTest {
     }
 
     @Test
-    fun `media transport lanCastClient reuses shared OkHttp connection pool and dispatcher`() {
-        val sharedMediaClient = OkHttpClient.Builder()
-            .addInterceptor { chain -> chain.proceed(chain.request()) }
-            .build()
+    fun `media transport lanCastClient isolates cookies, proxy, and redirects`() {
+        val sharedMediaClient = com.raven.app.core.network.RavenHttpClient()
         val factory = MediaTransportDataSourceFactory(
             mediaClient = sharedMediaClient,
             siteRegistryProvider = { SiteRegistry(emptyList()) },
         )
 
         val castClient = factory.lanCastClient
-        assertSame(sharedMediaClient.connectionPool, castClient.connectionPool)
-        assertSame(sharedMediaClient.dispatcher, castClient.dispatcher)
-        assertTrue(castClient.interceptors.isEmpty())
         assertEquals(CookieJar.NO_COOKIES, castClient.cookieJar)
         assertEquals(NetProxy.NO_PROXY, castClient.proxy)
         assertFalse(castClient.followSslRedirects)
+        assertTrue(castClient.isolated)
+        assertTrue(castClient.publicOnly)
     }
 
     @Test

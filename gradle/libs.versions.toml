@@ -128,6 +128,7 @@ androidx-media3-session = { module = "androidx.media3:media3-session", version.r
 
 # Coil 3
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil3" }
+coil-network-core = { module = "io.coil-kt.coil3:coil-network-core", version.ref = "coil3" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil3" }
 coil-gif = { module = "io.coil-kt.coil3:coil-gif", version.ref = "coil3" }
 libavif = { module = "org.aomedia.avif.android:avif", version.ref = "libavif" }

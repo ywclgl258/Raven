@@ -7,10 +7,8 @@ import java.io.IOException
 import java.net.InetAddress
 import java.net.Proxy
 import java.net.UnknownHostException
-import javax.net.SocketFactory
 import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,7 +45,7 @@ class CopyDirectNetworkTest {
     @Test
     fun directUnavailableDoesNotSwitchNetworkOrAffectUnrelatedRequests() {
         val routing = CopyDirectNetwork(null) {}
-        val original = OkHttpClient()
+        val original = RavenHttpClient()
         assertSame(original, routing.route(original, SiteId.MANGACOPY, api))
         routing.setEnabled(true)
         assertThrows(IOException::class.java) { routing.route(original, SiteId.MANGACOPY, api) }
@@ -87,40 +85,35 @@ class CopyDirectNetworkTest {
     @Test
     fun aSwitchedDirectNetworkStopsItsOwnRequestsWithoutTouchingTheNetwork() {
         val bound = NetworkBoundClients(
-            SocketFactory.getDefault(),
+            42L,
             Dns { listOf(InetAddress.getLoopbackAddress()) },
         )
-        val client = bound.clientFor(OkHttpClient.Builder().build())
+        val client = bound.clientFor(RavenHttpClient())
         bound.close()
         val request = Request.Builder().url("https://api.copy4000.com/api").build()
-        val error = assertThrows(IOException::class.java) { client.newCall(request).execute().close() }
+        val error = assertThrows(IOException::class.java) { client.open(request).execute().close() }
         assertTrue("the stale route must fail with a recognisable error: " + error.message, error.message.orEmpty().contains("拷贝直连"))
     }
 
     @Test
     fun physicalNetworkOwnsDnsAndSocketsUntilRouteChange() {
         val address = InetAddress.getByAddress(byteArrayOf(9, 9, 9, 9))
-        val sockets = SocketFactory.getDefault()
-        val bound = NetworkBoundClients(sockets, Dns { listOf(InetAddress.getLoopbackAddress(), address) })
-        val base = OkHttpClient.Builder().dns { error("unexpected system DNS") }.build()
-        val ordinary = base.newBuilder()
-            .followRedirects(false)
-            .addInterceptor(PublicHttpTransport(base, false) { InMemorySiteSessionStore() })
-            .build()
+        val bound = NetworkBoundClients(42L, Dns { listOf(InetAddress.getLoopbackAddress(), address) })
+        val base = RavenHttpClient(dns = Dns { error("unexpected system DNS") })
+        val ordinary = base.copy(followRedirects = false, cookieEpochGuard = true)
         val routed = bound.clientFor(ordinary)
         assertSame(routed, bound.clientFor(ordinary))
         assertNotSame(routed, bound.clientFor(base))
-        assertNotSame(ordinary.connectionPool, routed.connectionPool)
-        assertSame(ordinary.dispatcher, routed.dispatcher)
-        assertSame(sockets, routed.socketFactory)
+        assertEquals(42L, routed.networkHandle)
+        assertTrue(routed.directRouteOnly)
+        assertTrue(routed.isolated)
         assertEquals(Proxy.NO_PROXY, routed.proxy)
         assertFalse(routed.followRedirects)
-        assertFalse(routed.interceptors.any { it is PublicHttpTransport })
-        assertTrue(ordinary.interceptors.any { it is PublicHttpTransport })
+        assertNull(routed.cache)
         assertEquals(listOf(address), routed.dns.lookup(api.host))
         assertThrows(UnknownHostException::class.java) { routed.dns.lookup("example.org") }
         bound.close()
-        val call = routed.newCall(Request.Builder().url(api).build())
+        val call = routed.open(Request.Builder().url(api).build())
         assertThrows(IOException::class.java) { call.execute().close() }
     }
 }

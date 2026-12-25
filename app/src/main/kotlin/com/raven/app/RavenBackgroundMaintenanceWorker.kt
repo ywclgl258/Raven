@@ -46,7 +46,7 @@ class RavenBackgroundMaintenanceWorker(
             runStep("WebDAV auto-sync") { targets.webDavSyncClient.runAutoSync(targets.webDavCredentialStore) }
         }
         if (plan.runLocalCleanup) {
-            runStep("Update inbox prune") { sources.updateInboxDao.prune(UpdateInboxDao.MAX_INBOX_ITEMS) }
+            runStep("Update inbox prune") { sources.pruneInbox(UpdateInboxDao.MAX_INBOX_ITEMS) }
             runStep("Offline auto-cleanup") { targets.offlineCleanup.run() }
             runStep("Temp cache trim") { pruneAppTempCaches(applicationContext) }
         }

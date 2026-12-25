@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.Flow
 /** Playback behaviour: quality, speed, caching, subtitles, audio and per-site playback overrides. */
 class PlaybackSettings internal constructor(
     private val settingsDataStore: SettingsDataStore,
-    playbackPreferencesDao: PlaybackPreferencesDao,
+    playbackPreferencesDao: PlaybackPreferencesDao? = null,
     transactionRunner: DatabaseTransactionRunner? = null,
 ) {
 

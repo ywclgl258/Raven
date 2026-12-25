@@ -7,7 +7,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.raven.app.core.common.RustContract
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.RavenDatabase
-import com.raven.app.core.database.RoomTransactionRunner
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
@@ -39,14 +38,14 @@ import org.junit.runner.RunWith
 /** Use the host process' actual native library, while keeping all fixture rows off disk. */
 @RunWith(AndroidJUnit4::class)
 class RustDeviceContractTest {
-    private fun inMemory(block: suspend (RavenDatabase, RoomTransactionRunner) -> Unit) = runBlocking {
+    private fun inMemory(block: suspend (RavenDatabase, TestRoomTransactionRunner) -> Unit) = runBlocking {
         if (BuildConfig.RUST_PLUGINS) {
             withTimeout(15_000) { while (!RustParsers.available) delay(50) }
         }
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val room = Room.inMemoryDatabaseBuilder(context, RavenDatabase::class.java).build()
         try {
-            withTimeout(20_000) { block(room, RoomTransactionRunner(room)) }
+            withTimeout(20_000) { block(room, TestRoomTransactionRunner(room)) }
             assertEquals(BuildConfig.RUST_PLUGINS, RustParsers.available)
         } finally {
             room.close()

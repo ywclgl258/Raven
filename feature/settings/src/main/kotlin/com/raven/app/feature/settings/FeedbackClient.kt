@@ -5,7 +5,6 @@ import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.network.executeExternalExchange
 import java.io.File
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -13,7 +12,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 
@@ -47,7 +46,7 @@ class FeedbackException(message: String, cause: Throwable? = null) : IOException
  * Uses the shared external client so site cookies and credentials are never attached.
  */
 open class FeedbackClient(
-    private val httpClient: OkHttpClient,
+    private val httpClient: RavenHttpClient,
     private val appInfo: RavenAppInfo,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
     private val endpointOverride: String? = null,
@@ -106,10 +105,9 @@ open class FeedbackClient(
         const val DEFAULT_ENDPOINT: String = "https://ywclgl258.us.ci/api/feedback"
         private val TEXT = "text/plain; charset=utf-8".toMediaType()
 
-        fun diagnosticClient(base: OkHttpClient): OkHttpClient = base.newBuilder()
-            .callTimeout(60, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .build()
+        fun diagnosticClient(base: RavenHttpClient): RavenHttpClient = base.copy(
+            callTimeoutMillis = 60_000,
+            readTimeoutMillis = 30_000,
+        )
     }
 }

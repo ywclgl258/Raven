@@ -307,37 +307,10 @@ internal suspend fun DatabaseTransactionRunner?.writeBatch(
         if (change == Change.DownloadGroups) require(rows.all { it[1] == rows.first()[1] })
     }
     return when (this) {
-        is RoomTransactionRunner -> writeBatchThroughRoom(change, rows, width, inserted)
         is RustConnectionTransactionRunner -> writeBatchThroughConnection(change, rows, width, inserted)
         else -> null
     }
 }
-
-private suspend fun RoomTransactionRunner.writeBatchThroughRoom(
-    change: Change,
-    rows: List<Array<out Any?>>,
-    width: Int,
-    inserted: ((Long) -> Unit)?,
-): Int? = onWriter(bulk = false) { context ->
-    val db = database.openHelper.writableDatabase
-    val statements = mutableMapOf<String, SupportSQLiteStatement>()
-    try {
-        val writer = NativeWriter { sql, row, count ->
-            context.ensureActive()
-            val statement = statements.getOrPut(sql) { db.compileStatement(sql) }
-            rows.bindStatement(statement, row, count)
-            if (inserted == null) statement.executeUpdateDelete() else {
-                val id = statement.executeInsert()
-                check(id > 0) { "Insert did not return a valid row ID" }
-                inserted(id)
-                1
-            }
-        }
-        writer.run(change, width, rows.size).also { context.ensureActive() }
-    } finally {
-        statements.values.forEach { it.close() }
-    }
-}.getOrThrow()
 
 /**
  * P4 step 3 cutover: runs the Rust-selected mutation SQL on the Rust-owned SQLite connection

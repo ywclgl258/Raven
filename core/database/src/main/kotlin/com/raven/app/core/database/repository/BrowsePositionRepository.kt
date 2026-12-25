@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.map
  * Persists the last 32 scroll restoration anchors per site, including a separate default scope.
  */
 class BrowsePositionRepository(
-    private val browsePositionDao: BrowsePositionDao,
+    private val browsePositionDao: BrowsePositionDao? = null,
     private val transactionRunner: DatabaseTransactionRunner,
     private val maxPositions: Int = BrowsePositionDao.MAX_BROWSE_POSITIONS,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -25,17 +25,17 @@ class BrowsePositionRepository(
 ) {
     fun observe(positionKey: String): Flow<BrowsePosition?> =
         transactionRunner.read(Select.Position, positionKey, native = { observePosition(it) }) {
-            browsePositionDao.observeByKey(positionKey)
+            checkNotNull(browsePositionDao).observeByKey(positionKey)
         }.map { it?.toDomain() }
 
     fun observeAll(): Flow<List<BrowsePosition>> =
         transactionRunner.read(Select.Positions, native = { positions(it) }) {
-            browsePositionDao.observeAll()
+            checkNotNull(browsePositionDao).observeAll()
         }.map { rows -> rows.map { it.toDomain() } }
 
     suspend fun get(positionKey: String): BrowsePosition? =
         transactionRunner.read(Select.Position, positionKey, native = { position(it) }) {
-            browsePositionDao.getByKey(positionKey)
+            checkNotNull(browsePositionDao).getByKey(positionKey)
         }?.toDomain()
 
     suspend fun save(position: BrowsePosition, bypassIncognito: Boolean = false) {
@@ -50,20 +50,20 @@ class BrowsePositionRepository(
             entity.shelfId, entity.updatedAt, maxPositions,
         )
         if (written == null) transactionRunner {
-            browsePositionDao.upsert(entity)
-            browsePositionDao.pruneBySite(entity.siteId, maxPositions)
+            checkNotNull(browsePositionDao).upsert(entity)
+            checkNotNull(browsePositionDao).pruneBySite(entity.siteId, maxPositions)
         }
     }
 
     suspend fun remove(positionKey: String) {
-        transactionRunner.write(Change.DeletePosition, positionKey) ?: browsePositionDao.deleteByKey(positionKey)
+        transactionRunner.write(Change.DeletePosition, positionKey) ?: checkNotNull(browsePositionDao).deleteByKey(positionKey)
     }
 
     suspend fun clearBySite(siteId: SiteId) {
-        transactionRunner.write(Change.DeletePositionSite, siteId.value) ?: browsePositionDao.deleteBySite(siteId.value)
+        transactionRunner.write(Change.DeletePositionSite, siteId.value) ?: checkNotNull(browsePositionDao).deleteBySite(siteId.value)
     }
 
     suspend fun clearAll() {
-        transactionRunner.write(Change.DeleteAllPositions) ?: browsePositionDao.deleteAll()
+        transactionRunner.write(Change.DeleteAllPositions) ?: checkNotNull(browsePositionDao).deleteAll()
     }
 }

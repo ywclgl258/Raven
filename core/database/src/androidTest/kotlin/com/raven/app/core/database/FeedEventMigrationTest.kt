@@ -39,11 +39,11 @@ class FeedEventMigrationTest {
                     }
             }
 
-            val room = RavenDatabase.build(context, name)
+            val room = buildTestRavenDatabase(context, name)
             try {
                 val repository = FeedEventRepository(
                     dao = room.feedEventDao(),
-                    transactionRunner = RoomTransactionRunner(room),
+                    transactionRunner = TestRoomTransactionRunner(room),
                     clock = { 1_000L },
                 )
                 repository.record(FeedEvent(SiteId.R34V, "v1"))

@@ -1,19 +1,14 @@
 package com.raven.app.core.database
 
-import androidx.room.withTransaction
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
-import com.raven.app.core.common.RustParsers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
-import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
 
 /**
  * Atomic repository mutations and bulk restores, with an injectable runner for JVM tests.
@@ -29,50 +24,10 @@ interface DatabaseTransactionRunner {
     suspend fun <R> runWithoutFtsTriggers(block: suspend () -> R): R = invoke(block)
 }
 
-class RoomTransactionRunner(
-    internal val database: RavenDatabase,
-) : DatabaseTransactionRunner {
-    override suspend fun <R> invoke(block: suspend () -> R): R =
-        transaction(bulk = false, block)
-
-    override suspend fun <R> runWithoutFtsTriggers(block: suspend () -> R): R =
-        transaction(bulk = true, block)
-
-    private suspend fun <R> transaction(bulk: Boolean, block: suspend () -> R): R {
-        if (RustParsers.available) {
-            return onWriter(bulk) { context ->
-                // SQLite is thread-bound. Pump suspended DAO continuations on this Room
-                // worker for the lifetime of the synchronous JNI call, retaining the job.
-                runBlocking(context.minusKey(ContinuationInterceptor)) { block() }
-            }.getOrThrow()
-        }
-        if (!bulk) return database.withTransaction(block)
-        return database.withTransaction {
-            val db = database.openHelper.writableDatabase
-            LibrarySearchIndex.dropTriggers(db)
-            try {
-                val result = block()
-                LibrarySearchIndex.rebuildIndex(db)
-                result
-            } finally {
-                LibrarySearchIndex.installTriggers(db)
-            }
-        }
-    }
-
-    internal suspend fun <R> onWriter(bulk: Boolean, block: (CoroutineContext) -> R): Result<R> =
-        suspendCoroutineUninterceptedOrReturn { continuation ->
-            RoomWriterContext.run(database, { context ->
-                NativeRoomTransaction(database, context, block).run(bulk)
-            }, continuation)
-        }
-}
-
 /**
  * P4 step 3 cutover: a [DatabaseTransactionRunner] whose native mutations run on the Rust-owned
  * SQLite connection ([NativeSqliteConnection], ops 550/551/552) instead of Room — repository
- * writes through it perform zero JVM/Room write attempts. The caller must close Room's
- * connection first: P4 forbids Room and a second SQLite stack writing the same database file.
+ * writes through it perform zero JVM/Room write attempts.
  *
  * Serialization and transaction membership are tracked in the coroutine context rather than by
  * threads: a [Mutex] makes concurrent `invoke` calls (including nested ones on another

@@ -35,33 +35,28 @@ import kotlinx.coroutines.SupervisorJob
 import org.koin.core.module.Module
 import org.koin.dsl.module
 
-/** Domain repository bindings for `:core:database`, included by [coreDatabaseModule]. */
+/** Domain repository bindings for `:core:database`, backed exclusively by Rust SQLite. */
 internal val databaseRepositoriesModule: Module = module {
     single {
         val settingsStore = get<SettingsDataStore>()
         HistoryRepository(
-            watchProgressDao = get(),
-            readingProgressDao = get(),
             transactionRunner = get(),
             privateLibrary = get(),
             isIncognito = { siteId: SiteId? -> settingsStore.privacy.isIncognitoForSiteAsync(siteId?.value) },
-            libraryQueryDao = get(),
         )
     }
     single {
         FavoriteRepository(
-            favoriteDao = get(),
             transactionRunner = get(),
             privateLibrary = get(),
         )
     }
-    single { FavoriteFolderRepository(dao = get(), transactionRunner = get()) }
-    single { MediaAuthorOverrideRepository(dao = get(), transactionRunner = get()) }
-    single { MediaTagOverrideRepository(dao = get(), transactionRunner = get()) }
+    single { FavoriteFolderRepository(transactionRunner = get()) }
+    single { MediaAuthorOverrideRepository(transactionRunner = get()) }
+    single { MediaTagOverrideRepository(transactionRunner = get()) }
     single {
         val settingsStore = get<SettingsDataStore>()
         LikeRepository(
-            mediaLikeDao = get(),
             transactionRunner = get(),
             privateLibrary = get(),
             isIncognito = { siteId: SiteId? -> settingsStore.privacy.isIncognitoForSiteAsync(siteId?.value) },
@@ -70,18 +65,8 @@ internal val databaseRepositoriesModule: Module = module {
     single {
         val dispatchers = getOrNull<AppDispatchers>() ?: DefaultAppDispatchers()
         ShelfRepository(
-            daos = ShelfDaos(
-                shelfDao = get(),
-                shelfItemDao = get(),
-                smartShelfDao = get(),
-                watchProgressDao = get(),
-                readingProgressDao = get(),
-                favoriteDao = get(),
-                downloadItemDao = get(),
-                libraryQueryDao = get(),
-            ),
+            daos = ShelfDaos(),
             transactionRunner = get(),
-            mediaTagCacheRepository = get(),
             privateLibrary = get(),
             dispatchers = dispatchers,
             catalogRuntime = SmartShelfCatalogRuntime(
@@ -92,47 +77,33 @@ internal val databaseRepositoriesModule: Module = module {
     }
     single {
         BookmarkRepository(
-            pageBookmarkDao = get(),
-            timeBookmarkDao = get(),
-            imageFavoriteDao = get(),
             transactionRunner = get(),
             privateLibrary = get(),
         )
     }
     single {
         SubscriptionRepository(
-            tagSubscriptionDao = get(),
-            savedSearchDao = get(),
-            updateInboxDao = get(),
             transactionRunner = get(),
-            seriesFollowDao = get(),
-            inboxDismissedDao = get(),
             privateLibrary = get(),
-            libraryQueryDao = get(),
         )
     }
     single {
         val settingsStore = get<SettingsDataStore>()
         SearchHistoryRepository(
-            searchHistoryDao = get(),
             transactionRunner = get(),
             privateLibrary = get(),
             isIncognito = { siteId: SiteId? -> settingsStore.privacy.isIncognitoForSiteAsync(siteId?.value) },
-            libraryQueryDao = get(),
         )
     }
     single {
         DownloadStateRepository(
-            downloadItemDao = get(),
             transactionRunner = get(),
             privateLibrary = get(),
-            libraryQueryDao = get(),
         )
     }
     single {
         val settingsStore = get<SettingsDataStore>()
         BrowsePositionRepository(
-            browsePositionDao = get(),
             transactionRunner = get(),
             isIncognito = { siteId: SiteId? -> settingsStore.privacy.isIncognitoForSiteAsync(siteId?.value) },
         )
@@ -141,16 +112,13 @@ internal val databaseRepositoriesModule: Module = module {
         PreferencesRepository(
             transactionRunner = get(),
             settingsDataStore = get(),
-            playbackPreferencesDao = get(),
-            readerPreferencesDao = get(),
         )
     }
-    single { NovelPreferencesRepository(dao = get(), transactionRunner = get()) }
+    single { NovelPreferencesRepository(transactionRunner = get()) }
     single {
         val settingsStore = get<SettingsDataStore>()
         NovelAnnotationRepository(
             transactionRunner = get(),
-            dao = get(),
             isIncognito = { siteId: SiteId -> settingsStore.privacy.isIncognitoForSiteAsync(siteId.value) },
         )
     }
@@ -158,13 +126,11 @@ internal val databaseRepositoriesModule: Module = module {
         val settingsStore = get<SettingsDataStore>()
         ReadingSessionRepository(
             transactionRunner = get(),
-            dao = get(),
             isIncognito = { siteId: SiteId -> settingsStore.privacy.isIncognitoForSiteAsync(siteId.value) },
         )
     }
     single {
         TagDictionaryRepository(
-            tagTranslationDao = get(),
             transactionRunner = get(),
             runtimeDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
         )
@@ -172,15 +138,12 @@ internal val databaseRepositoriesModule: Module = module {
     single {
         val settingsStore = get<SettingsDataStore>()
         MediaTagCacheRepository(
-            mediaTagCacheDao = get(),
             transactionRunner = get(),
             isIncognito = { siteId: SiteId? -> settingsStore.privacy.isIncognitoForSiteAsync(siteId?.value) },
-            libraryQueryDao = get(),
         )
     }
     single {
         SeriesSkipRuleRepository(
-            seriesSkipRuleDao = get(),
             transactionRunner = get(),
         )
     }
@@ -188,7 +151,6 @@ internal val databaseRepositoriesModule: Module = module {
         val settingsStore = get<SettingsDataStore>()
         val dispatchers = getOrNull<AppDispatchers>() ?: DefaultAppDispatchers()
         FeedEventRepository(
-            dao = get(),
             transactionRunner = get(),
             isIncognito = { siteId: SiteId? -> settingsStore.privacy.isIncognitoForSiteAsync(siteId?.value) },
             flushScope = CoroutineScope(SupervisorJob() + dispatchers.io),
@@ -196,41 +158,16 @@ internal val databaseRepositoriesModule: Module = module {
     }
     single {
         LibrarySearchRepository(
-            libraryFtsDao = get(),
             privateLibrary = get(),
             transactionRunner = get(),
         )
     }
     single {
         BackupDataRepository(
-            daos = BackupDaos(
-                watchProgressDao = get(),
-                readingProgressDao = get(),
-                favoriteDao = get(),
-                shelfDao = get(),
-                shelfItemDao = get(),
-                smartShelfDao = get(),
-                pageBookmarkDao = get(),
-                timeBookmarkDao = get(),
-                imageFavoriteDao = get(),
-                tagSubscriptionDao = get(),
-                savedSearchDao = get(),
-                updateInboxDao = get(),
-                blockedTermDao = get(),
-                searchHistoryDao = get(),
-                playbackPreferencesDao = get(),
-                readerPreferencesDao = get(),
-                tagTranslationDao = get(),
-                seriesFollowDao = get(),
-                novelAnnotationDao = get(),
-                readingSessionDao = get(),
-            ),
+            daos = BackupDaos(),
             settingsDataStore = get(),
             transactionRunner = get(),
-            // Optional: lets applyBackup refresh the in-memory TagDictionary custom layer so
-            // restored translations take effect without a process restart.
             tagDictionaryRepository = getOrNull<TagDictionaryRepository>(),
-            backupRestoreJournalDao = get(),
             privateLibrary = get(),
         )
     }

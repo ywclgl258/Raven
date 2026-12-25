@@ -18,8 +18,6 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.CacheControl
-import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -126,27 +124,26 @@ internal suspend fun executeSiteCallCancellable(
 ): SiteHttpResponse = suspendCancellableCoroutine { continuation ->
     NativeSiteExchange(request, url, sessions, signed) { built, route, timeoutMs, limit ->
         val client = if (signed) pool.signedSiteClient else pool.clientFor(request, route)
-        val call = openCall(client, built)
-        if (timeoutMs > 0L) call.timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS)
+        val call = client.open(built, timeoutMs.takeIf { it > 0L })
         call.enqueueResponse(continuation, limit, request)
     }.enqueue()
 }
 
-internal fun Call.enqueueResponse(
+internal fun RavenHttpCall.enqueueResponse(
     continuation: CancellableContinuation<SiteHttpResponse>,
     maxResponseBytes: Long,
     request: SiteHttpRequest,
 ) {
     continuation.invokeOnCancellation { cancel() }
     if (!continuation.isActive) return
-    enqueue(object : Callback {
-        override fun onFailure(call: Call, e: IOException) {
+    enqueue(object : RavenHttpCallback {
+        override fun onFailure(call: RavenHttpCall, e: IOException) {
             if (continuation.isActive) {
                 continuation.resumeWithException(e)
             }
         }
 
-        override fun onResponse(call: Call, response: Response) {
+        override fun onResponse(call: RavenHttpCall, response: Response) {
             if (!continuation.isActive) {
                 response.close()
                 return

@@ -24,7 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
@@ -340,7 +340,7 @@ class ReaderWave2CapabilitiesTest {
             )
             val repo = GalleryPageRepository(
                 context = null,
-                imageClient = OkHttpClient(),
+                imageClient = RavenHttpClient(),
                 storageRootManager = storage,
                 localLibraryImporter = LocalLibraryImporter(null, tempFolder.newFolder("incog-local"), dispatchers, requireAndroidImageDecoder = false),
                 siteRegistryProvider = { SiteRegistry(listOf(plugin)) },
@@ -429,7 +429,7 @@ class ReaderWave2CapabilitiesTest {
             )
             val repo = GalleryPageRepository(
                 context = null,
-                imageClient = OkHttpClient(),
+                imageClient = RavenHttpClient(),
                 storageRootManager = storage,
                 localLibraryImporter = LocalLibraryImporter(null, tempFolder.newFolder("fast-local"), dispatchers, requireAndroidImageDecoder = false),
                 siteRegistryProvider = { SiteRegistry(listOf(plugin)) },
@@ -529,7 +529,7 @@ class ReaderWave2CapabilitiesTest {
             )
             val repo = GalleryPageRepository(
                 context = null,
-                imageClient = OkHttpClient(),
+                imageClient = RavenHttpClient(),
                 storageRootManager = storage,
                 localLibraryImporter = LocalLibraryImporter(null, tempFolder.newFolder("thumb-local"), dispatchers, requireAndroidImageDecoder = false),
                 siteRegistryProvider = { SiteRegistry(listOf(plugin)) },

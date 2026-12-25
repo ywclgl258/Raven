@@ -41,6 +41,7 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation("com.squareup.okhttp3:okhttp-tls:${libs.versions.okhttp.get()}")
 
     // Compose UI test for the two-step download confirmation rows (Robolectric JVM runner).
     testImplementation(libs.robolectric)

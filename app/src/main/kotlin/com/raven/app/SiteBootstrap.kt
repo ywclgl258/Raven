@@ -17,7 +17,7 @@ import dalvik.system.DexClassLoader
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import okhttp3.OkHttpClient
+import com.raven.app.core.network.RavenHttpClient
 
 internal enum class SiteStartup {
     LOADING, FAILED, READY, OFFLINE;
@@ -30,7 +30,7 @@ internal class SiteBootstrap(
     private val registry: SiteRegistry,
     private val http: HttpClientAdapter,
     private val sessions: SiteSessionStore,
-    client: OkHttpClient,
+    client: RavenHttpClient,
     pacer: HostPacer,
     private val isPrivate: suspend (SiteId) -> Boolean,
 ) {

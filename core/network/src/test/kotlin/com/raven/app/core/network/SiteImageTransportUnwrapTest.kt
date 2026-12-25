@@ -81,7 +81,7 @@ class SiteImageTransportUnwrapTest {
                 )
                 val url = server.url(path).newBuilder().host(mediaHost).build()
                 val request = Request.Builder().url(url).build()
-                pool.imageClient.newCall(request).execute().use { response ->
+                pool.imageClient.open(request).execute().use { response ->
                     assertEquals(200, response.code)
                     assertEquals(expectedType, response.header("Content-Type"))
                     assertEquals(expectedBytes.size.toLong(), response.body.contentLength())
