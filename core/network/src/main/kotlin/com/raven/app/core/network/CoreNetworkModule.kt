@@ -1,5 +1,7 @@
 package com.raven.app.core.network
 
+import android.app.ActivityManager
+import android.content.Context
 import coil3.ImageLoader
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
@@ -150,11 +152,20 @@ val coreNetworkModule: Module = module {
     }
 
     single {
+        val context = androidContext()
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val memoryCacheBytes = RavenImageLoaderFactory.resolveMemoryCacheBytes(
+            memoryClassMb = activityManager?.memoryClass ?: 0,
+            isLowRamDevice = activityManager?.isLowRamDevice ?: true,
+        )
+        val diskCacheBytes = RavenImageLoaderFactory.resolveDiskCacheBytes(context.cacheDir.usableSpace)
         RavenImageLoaderFactory(
-            context = androidContext(),
+            context = context,
             imageHttpClient = get(NetworkQualifiers.IMAGE),
             originCalls = get<RavenOkHttpPool>()::siteOriginCalls,
             siteRegistryProvider = { get<SiteRegistry>() },
+            memoryCacheBytes = memoryCacheBytes,
+            diskCacheBytes = diskCacheBytes,
         )
     }
 

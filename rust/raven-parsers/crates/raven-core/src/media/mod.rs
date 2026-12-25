@@ -11,6 +11,7 @@ mod download_sort;
 mod duplicate_scanner;
 mod file_download;
 mod gallery_download;
+mod image_probe;
 pub mod image_structure;
 pub mod lifecycle;
 mod range;
@@ -66,6 +67,7 @@ pub fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
         740 => return duplicate_scanner::run(Reader(data)),
         741 => return cbz::run(Reader(data)),
         742 => return cast_protocol::run(Reader(data)),
+        743 => return image_probe::run(Reader(data)),
         _ => return None,
     };
     r.finish()?;

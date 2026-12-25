@@ -1,6 +1,7 @@
 package com.raven.app.core.media.reader
 
 import android.graphics.BitmapFactory
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.network.AvifBitmapDecoder
 import com.raven.app.core.sitespi.suspendRunCatching
@@ -10,6 +11,9 @@ import java.io.RandomAccessFile
 import java.util.Locale
 import okio.buffer
 import okio.source
+
+/** Verdict returned by the Rust zero-copy image container probe (op 743). */
+data class ImageFileProbe(val valid: Boolean, val format: String, val sizeBytes: Long)
 
 /** Checks image containers and bounds without allocating decoded pixel buffers. */
 object ImageStructureValidator {
@@ -144,6 +148,21 @@ object ImageStructureValidator {
         bounds.outWidth > 0 && bounds.outHeight > 0 && (
             native?.complete == true || isCompleteImageFileStructure(file, maxBytes, declaredMime = bounds.outMimeType)
         )
+    }
+
+    fun probeImageFile(
+        file: File,
+        maxBytes: Long = DEFAULT_MAX_GALLERY_IMAGE_BYTES,
+    ): ImageFileProbe? {
+        if (!RustParsers.available || maxBytes <= 0L) return null
+        val path = file.absolutePath
+        if (path.isEmpty() || path.length > 4096 || '\u0000' in path) return null
+        return RustParsers.request(743, {
+            text(path)
+            long(maxBytes)
+        }) {
+            ImageFileProbe(flag(), text(), long())
+        }
     }
 
     private inline fun imageFileCheck(message: String, check: () -> Boolean): Boolean = suspendRunCatching(check)

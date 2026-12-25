@@ -263,6 +263,16 @@ impl<F: FnMut(u64, &mut [u8]) -> bool> Image<F> {
     }
 }
 
+pub(super) fn inspect_open_file(file: &mut File, len: u64, mode: i32) -> Option<i32> {
+    if len == 0 {
+        return None;
+    }
+    Image::new(len, |pos, buffer| {
+        file.seek(SeekFrom::Start(pos)).is_ok() && file.read_exact(buffer).is_ok()
+    })
+    .inspect(mode)
+}
+
 pub fn inspect_file(path: &Path, expected: i64, mode: i32) -> Option<i32> {
     if expected <= 0 || !path.is_absolute() {
         return None;
@@ -272,10 +282,7 @@ pub fn inspect_file(path: &Path, expected: i64, mode: i32) -> Option<i32> {
     if !metadata.is_file() || metadata.len() != expected as u64 {
         return Some(0);
     }
-    let result = Image::new(metadata.len(), |pos, buffer| {
-        file.seek(SeekFrom::Start(pos)).is_ok() && file.read_exact(buffer).is_ok()
-    })
-    .inspect(mode)?;
+    let result = inspect_open_file(&mut file, metadata.len(), mode)?;
     if file.metadata().ok()?.len() != metadata.len() {
         return Some(0);
     }

@@ -149,6 +149,31 @@ jobs:
 
           emit_outputs "$r8_sensitive" "$screenshot_sensitive" "$device_sensitive"
 
+  rust-checks:
+    name: Rust Workspace (fmt, clippy, test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Cache Rust host build
+        uses: ./.github/actions/cache-rust
+        with:
+          profile: host-debug
+
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path rust/raven-parsers/Cargo.toml --check
+
+      - name: Run Rust clippy
+        run: cargo clippy --manifest-path rust/raven-parsers/Cargo.toml --workspace --locked --all-targets --all-features -- -D warnings
+
+      - name: Run Rust workspace tests
+        run: cargo test --manifest-path rust/raven-parsers/Cargo.toml --workspace --locked --all-features
+
   verify:
     name: JVM Unit Tests & Coverage
     runs-on: ubuntu-latest

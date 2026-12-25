@@ -228,6 +228,22 @@ class RavenImageLoaderFactory(
         const val COVER_DISK_CACHE_DIR: String = "coil-covers"
         const val DEFAULT_MEMORY_CACHE_BYTES: Long = 48L * 1024 * 1024
         const val DEFAULT_DISK_CACHE_BYTES: Long = 64L * 1024 * 1024
+
+        private const val MIB: Long = 1024L * 1024L
+        private const val GIB: Long = 1024L * MIB
+
+        fun resolveMemoryCacheBytes(memoryClassMb: Int, isLowRamDevice: Boolean): Long = when {
+            isLowRamDevice || memoryClassMb < 256 -> 48L * MIB
+            memoryClassMb < 384 -> 64L * MIB
+            memoryClassMb < 512 -> 96L * MIB
+            else -> 128L * MIB
+        }
+
+        fun resolveDiskCacheBytes(usableSpaceBytes: Long): Long = when {
+            usableSpaceBytes < GIB -> 64L * MIB
+            usableSpaceBytes < 4L * GIB -> 128L * MIB
+            else -> 192L * MIB
+        }
     }
 }
 

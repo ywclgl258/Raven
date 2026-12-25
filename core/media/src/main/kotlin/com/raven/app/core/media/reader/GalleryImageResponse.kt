@@ -1,15 +1,19 @@
 package com.raven.app.core.media.reader
 
+import com.raven.app.core.common.NativeDrainableResponseBody
 import com.raven.app.core.common.ResponseLimitExceeded
 import com.raven.app.core.common.ResponseStreams
 import com.raven.app.core.media.download.DownloadErrorClassifier
 import com.raven.app.core.media.reader.GalleryPageRepository.Companion.MAX_GALLERY_IMAGE_BYTES
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import java.io.File
+import kotlinx.coroutines.Job
 import okhttp3.Response
 
 internal sealed interface GalleryImageResponse {
     data class Image(val bytes: ByteArray) : GalleryImageResponse
+    data object InvalidImage : GalleryImageResponse
     data class Rejected(
         val error: SiteException,
         val responseHost: String,
@@ -23,6 +27,8 @@ internal fun readGalleryImageResponse(
     siteId: SiteId,
     sourceHost: String,
     rejectCrossHost: Boolean,
+    canDrainToFile: Boolean = false,
+    coroutineJob: Job? = null,
     checkActive: () -> Unit,
 ): GalleryImageResponse {
     val responseHost = response.request.url.host
@@ -43,8 +49,42 @@ internal fun readGalleryImageResponse(
         return GalleryImageResponse.Rejected(galleryImageHttpError(response, siteId, retryAfter), responseHost, response.code, cooldownMs)
     }
 
+    val body = response.body
+    if (canDrainToFile && body is NativeDrainableResponseBody && body.canDrainDirectly) {
+        val tempFile = File.createTempFile("raven-img-", ".tmp")
+        return try {
+            val lifetime = Job(coroutineJob)
+            lifetime.invokeOnCompletion { cause -> if (cause != null) body.cancelNativeDrain() }
+            try {
+                body.drainToFile(
+                    tempFile,
+                    maxBytes = MAX_GALLERY_IMAGE_BYTES,
+                    expectedBytes = null,
+                    computeSha256 = false,
+                    allowEmpty = false,
+                )
+            } finally {
+                lifetime.complete()
+            }
+            val probe = ImageStructureValidator.probeImageFile(tempFile, MAX_GALLERY_IMAGE_BYTES)
+            if (probe != null && !probe.valid) {
+                GalleryImageResponse.InvalidImage
+            } else {
+                GalleryImageResponse.Image(tempFile.readBytes())
+            }
+        } catch (error: ResponseLimitExceeded) {
+            GalleryImageResponse.Rejected(
+                SiteException.ParseError("单张图片超过 24 MiB 限制", siteId = siteId, cause = error),
+                responseHost,
+                response.code,
+            )
+        } finally {
+            tempFile.delete()
+        }
+    }
+
     return try {
-        val bytes = ResponseStreams.read(response.body.byteStream(), -1L, MAX_GALLERY_IMAGE_BYTES, checkActive)
+        val bytes = ResponseStreams.read(body.byteStream(), -1L, MAX_GALLERY_IMAGE_BYTES, checkActive)
         GalleryImageResponse.Image(bytes)
     } catch (error: ResponseLimitExceeded) {
         GalleryImageResponse.Rejected(

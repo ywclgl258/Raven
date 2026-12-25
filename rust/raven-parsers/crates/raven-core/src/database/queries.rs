@@ -50,7 +50,7 @@ const UPDATE_INBOX_COLS: &str =
 const WATCH_PROGRESS_COLS: &str =
     "site_id,media_id,url,title,cover_url,position_ms,duration_ms,updated_at,completed,quality";
 
-#[cfg(test)]
+#[cfg(all(test, feature = "sqlite"))]
 pub(super) const TABLE_COLUMNS: &[(&str, &str)] = &[
     ("backup_restore_journal", BACKUP_RESTORE_JOURNAL_COLS),
     ("blocked_terms", BLOCKED_TERMS_COLS),
@@ -270,7 +270,7 @@ fn gallery_queue(excluded: usize) -> String {
     ORDER BY g.status,g.priority DESC,g.updated_at DESC,g.rid")
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "sqlite"))]
 pub(super) fn sql_for_test(op: i32, n: usize) -> Option<String> {
     sql(op, n)
 }

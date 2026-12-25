@@ -25,6 +25,7 @@ import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteRegistry
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -203,6 +204,8 @@ internal class GalleryImageFetcher(
         )
 
         val ctx = currentCoroutineContext()
+        val transportHook = plugin?.mediaTransportHook
+        val needsUnwrap = transportHook != null && transportHook.requiresFullResponseUnwrap(targetUrl)
         val request = reqBuilder.build().forPublicImageRead(MAX_GALLERY_IMAGE_BYTES.toInt())
         val result = executePublicCall(imageClient, request) { call ->
             call.consumeResponse(mapRequestFailure = { failure ->
@@ -213,13 +216,21 @@ internal class GalleryImageFetcher(
                 if (originalLocation && response.request.url != parsedTarget) {
                     throw SiteException.Network("原图地址发生了额外跳转", siteId = siteId)
                 }
-                readGalleryImageResponse(response, siteId, parsedTarget.host, gallerySource.rejectCrossHostImageRedirect) {
+                readGalleryImageResponse(
+                    response = response,
+                    siteId = siteId,
+                    sourceHost = parsedTarget.host,
+                    rejectCrossHost = gallerySource.rejectCrossHostImageRedirect,
+                    canDrainToFile = !needsUnwrap,
+                    coroutineJob = ctx[Job],
+                ) {
                     ctx.ensureActive()
                 }
             }
         }
         val rawBytes = when (result) {
             is GalleryImageResponse.Image -> result.bytes
+            GalleryImageResponse.InvalidImage -> ByteArray(0)
             is GalleryImageResponse.Rejected -> {
                 result.cooldownMs?.let { hostPacer?.penalize(parsedTarget.host, it) }
                 if (plugin != null) {
@@ -229,8 +240,7 @@ internal class GalleryImageFetcher(
             }
         }
 
-        val transportHook = plugin?.mediaTransportHook
-        return if (transportHook != null && transportHook.requiresFullResponseUnwrap(targetUrl)) {
+        return if (needsUnwrap && transportHook != null) {
             transportHook.unwrapMediaBytes(targetUrl, rawBytes)?.bytes ?: rawBytes
         } else {
             rawBytes
