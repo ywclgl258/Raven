@@ -36,13 +36,16 @@ class LanSyncPake(
                 null
             }
         }
-        val pair = started ?: throw IllegalArgumentException("无法初始化 J-PAKE 会话")
-        handle = pair.first
-        cachedRound1 = pair.second
+        if (started == null) throw IllegalArgumentException("无法初始化 J-PAKE 会话")
+        handle = started.first
+        cachedRound1 = started.second
     }
 
-    fun createRound1(): ByteArray =
-        cachedRound1?.copyOf() ?: throw IllegalStateException("J-PAKE 会话已关闭")
+    fun createRound1(): ByteArray {
+        val round1 = cachedRound1
+        check(round1 != null) { "J-PAKE 会话已关闭" }
+        return round1.copyOf()
+    }
 
     fun acceptRound1(peerDeviceId: String, peerNonce: ByteArray, peerRound1: ByteArray): ByteArray {
         require(peerRound1.size == ROUND1_BYTES) { "J-PAKE 载荷长度无效" }
@@ -84,7 +87,8 @@ class LanSyncPake(
             } else {
                 null
             }
-        } ?: throw IllegalArgumentException("J-PAKE 对端证明无效")
+        }
+        if (secret == null) throw IllegalArgumentException("J-PAKE 对端证明无效")
         return try {
             LanSyncCrypto.derivePairingSessionKeys(secret, transcriptHash)
         } finally {
