@@ -94,10 +94,10 @@ jobs:
           persist-credentials: false
 
       # test_feedback.py imports app/store from the service root (hence PYTHONPATH);
-      # app.py needs flask (deploy/feedback-server/requirements.txt pins 3.1.2, gunicorn
+      # app.py needs flask (deploy/feedback-server/requirements.txt pins 3.1.3, gunicorn
       # is a runtime-only server dep), and bridge.py needs qq-botpy + python-dotenv.
       - name: Install service test dependencies
-        run: python3 -m pip install --quiet 'flask==3.1.2' 'qq-botpy' 'python-dotenv'
+        run: python3 -m pip install --quiet 'flask==3.1.3' 'qq-botpy' 'python-dotenv'
 
       - name: Feedback server unit tests
         env:

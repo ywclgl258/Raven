@@ -55,8 +55,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import com.raven.app.core.network.RavenHttpClient
-import java.net.InetAddress
-import java.net.ServerSocket
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -303,7 +301,7 @@ class SiteIsolationTest {
         val digest = index.toByteString().sha256().hex()
         val manifest = Json.parseToJsonElement(index.decodeToString()).jsonObject
         val v3 = manifest.getValue("schemaVersion").jsonPrimitive.content == "3"
-        val server = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
+        val server = ControlledLoopback.socket(backlog = 8)
         val baseOrigin = "http://127.0.0.1:${server.localPort}"
         val legacy = "$baseOrigin/sites/index.json"
         val signed = "$baseOrigin/sites/v3/index.json"

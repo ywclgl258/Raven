@@ -8,6 +8,7 @@ import com.raven.app.core.media.storage.AtomicFiles
 import com.raven.app.core.model.DownloadKind
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -21,6 +22,9 @@ class AudioFileDownloadSource(
         val temp = File(target.parentFile, "${target.name}.part")
         try {
             val source = transport.createFactory(siteId = siteId, extraHeaders = unit.headers).createDataSource()
+            val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+                if (cause != null) runCatching { source.close() }
+            }
             try {
                 source.open(androidx.media3.datasource.DataSpec.Builder().setUri(unit.url).setKey(unit.url).build())
                 temp.parentFile?.mkdirs()
@@ -34,6 +38,7 @@ class AudioFileDownloadSource(
                     }
                 }
             } finally {
+                cancelHandle?.dispose()
                 runCatching { source.close() }.onFailure { RavenLog.w("FileDownload", "Audio source close failed", it) }
             }
             currentCoroutineContext().ensureActive()
@@ -42,6 +47,7 @@ class AudioFileDownloadSource(
             AtomicFiles.publish(temp, target)
             return target.isFile && target.length() > 0L
         } catch (error: IOException) {
+            currentCoroutineContext().ensureActive()
             RavenLog.w("FileDownload", "Audio unit download failed", error)
             return false
         } finally {

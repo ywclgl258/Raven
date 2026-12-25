@@ -116,7 +116,7 @@ class LanCastMediaOpenerAndroidTest {
     }
 
     private fun seedDownload(caches: DownloadCaches, download: DownloadRequest, bodies: Map<String, ByteArray>) {
-        val server = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
+        val server = ServerSocket(0, 8, loopback)
         val serverThread = Thread {
             while (!server.isClosed) {
                 val socket = runCatching { server.accept() }.getOrNull() ?: break

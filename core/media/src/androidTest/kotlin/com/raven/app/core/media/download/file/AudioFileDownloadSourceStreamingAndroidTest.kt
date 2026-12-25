@@ -7,6 +7,7 @@ import com.raven.app.core.sitespi.SiteRegistry
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import com.raven.app.core.network.RavenHttpClient
@@ -37,11 +38,17 @@ class AudioFileDownloadSourceStreamingAndroidTest {
         handler: (java.io.OutputStream) -> Unit,
         block: suspend (baseUrl: String, client: RavenHttpClient) -> Unit,
     ) {
-        val server = ServerSocket(0, 4, InetAddress.getLoopbackAddress())
+        val server = ServerSocket(0, 4, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
         val thread = Thread {
             while (!server.isClosed) {
                 val socket = runCatching { server.accept() }.getOrNull() ?: break
-                runCatching { socket.use { handler(it.getOutputStream()) } }
+                runCatching {
+                    socket.use { s ->
+                        val reader = s.getInputStream().bufferedReader()
+                        while (!reader.readLine().isNullOrEmpty()) {}
+                        handler(s.getOutputStream())
+                    }
+                }
             }
         }.apply { isDaemon = true; start() }
         try {
@@ -80,28 +87,32 @@ class AudioFileDownloadSourceStreamingAndroidTest {
 
         val cancelTarget = File(dir, "02.mp3")
         val cancelPart = File(dir, "02.mp3.part")
+        val latch = java.util.concurrent.CountDownLatch(1)
         withServer(
             handler = { out ->
                 out.write("HTTP/1.1 200 OK\r\nContent-Length: 4096\r\nConnection: close\r\n\r\nfirst-chunk".toByteArray())
                 out.flush()
-                val latch = java.util.concurrent.CountDownLatch(1)
                 latch.await(5L, java.util.concurrent.TimeUnit.SECONDS)
             },
         ) { baseUrl, client ->
             val cancellingFactory = MediaTransportDataSourceFactory(client) { SiteRegistry(emptyList()) }
-            val deferred = async {
+            val deferred = async(Dispatchers.IO) {
                 AudioFileDownloadSource(cancellingFactory).fetch(
                     SiteId.ASMR100,
                     FileUnit("t2", "02.mp3", url = "$baseUrl/02.mp3"),
                     cancelTarget,
                 )
             }
-            kotlinx.coroutines.delay(150L)
-            deferred.cancel()
-            val cancelled = runCatching { deferred.await() }.exceptionOrNull()
-            assertTrue(cancelled is CancellationException)
-            assertFalse("part file must be cleaned up on cancel", cancelPart.exists())
-            assertFalse("target file must not exist on cancel", cancelTarget.exists())
+            try {
+                kotlinx.coroutines.delay(150L)
+                deferred.cancel()
+                val cancelled = runCatching { deferred.await() }.exceptionOrNull()
+                assertTrue(cancelled is CancellationException)
+                assertFalse("part file must be cleaned up on cancel", cancelPart.exists())
+                assertFalse("target file must not exist on cancel", cancelTarget.exists())
+            } finally {
+                latch.countDown()
+            }
         }
     }
 

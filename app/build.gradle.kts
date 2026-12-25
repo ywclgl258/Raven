@@ -435,6 +435,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     // The device update test serves a locally signed channel from the device itself.
     androidTestImplementation(libs.okhttp.mockwebserver)
+    androidTestImplementation("com.squareup.okhttp3:okhttp-tls:${libs.versions.okhttp.get()}")
     androidTestImplementation(libs.androidx.test.espresso.core)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     // Compose Preview tooling: only in the debug variant, previews live in src/debug.

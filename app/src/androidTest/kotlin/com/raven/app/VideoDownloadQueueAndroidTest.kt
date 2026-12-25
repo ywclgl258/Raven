@@ -51,8 +51,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
 import com.raven.app.core.network.RavenHttpClient
-import java.net.InetAddress
-import java.net.ServerSocket
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -170,7 +168,7 @@ class VideoDownloadQueueAndroidTest {
         val first = CountDownLatch(1)
         val second = CountDownLatch(1)
         val third = CountDownLatch(1)
-        val server = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
+        val server = ControlledLoopback.socket(backlog = 8)
         val serverThread = Thread {
             while (!server.isClosed) {
                 val socket = runCatching { server.accept() }.getOrNull() ?: break

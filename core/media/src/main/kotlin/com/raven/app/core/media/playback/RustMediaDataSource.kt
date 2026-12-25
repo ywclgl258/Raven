@@ -30,8 +30,13 @@ internal class RustMediaDataSource(
     private val onCall: ((RavenHttpCall) -> Unit)? = null,
 ) : BaseDataSource(/* isNetwork = */ true) {
     private var dataSpec: DataSpec? = null
+    @Volatile
+    private var activeCall: RavenHttpCall? = null
+    @Volatile
     private var response: Response? = null
+    @Volatile
     private var responseStream: InputStream? = null
+    @Volatile
     private var opened = false
     private var bytesToRead = C.LENGTH_UNSET.toLong()
     private var bytesRead = 0L
@@ -46,6 +51,7 @@ internal class RustMediaDataSource(
 
         val request = buildRequest(dataSpec)
         val call = client.open(request)
+        activeCall = call
         onCall?.invoke(call)
 
         val res = try {
@@ -180,6 +186,8 @@ internal class RustMediaDataSource(
     }
 
     private fun closeQuietly() {
+        activeCall?.cancel()
+        activeCall = null
         responseStream?.let { runCatching { it.close() } }
         responseStream = null
         response?.let { runCatching { it.close() } }

@@ -19,13 +19,15 @@ import com.raven.app.sites.gallery.PhotoPageAddress
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.runBlocking
 import com.raven.app.core.network.RavenHttpClient
-import java.net.InetAddress
-import java.net.ServerSocket
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.Dns
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
+import okio.Buffer
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -46,36 +48,30 @@ class FourKhdReaderAndroidTest {
         )
         val detail = GalleryDetail(item, pageCount = pages.size, pages = pages)
         val requests = mutableListOf<String>()
-        val server = ServerSocket(0, 4, InetAddress.getLoopbackAddress())
         val imgBytes = ByteArrayOutputStream().apply {
             val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
             check(bitmap.compress(Bitmap.CompressFormat.WEBP, 90, this))
         }.toByteArray()
-        val serverThread = Thread {
-            while (!server.isClosed) {
-                val socket = runCatching { server.accept() }.getOrNull() ?: break
-                runCatching {
-                    socket.use { s ->
-                        val reader = s.getInputStream().bufferedReader()
-                        val reqLine = reader.readLine() ?: return@use
-                        val headers = mutableListOf<String>()
-                        while (true) {
-                            val h = reader.readLine() ?: break
-                            if (h.isEmpty()) break
-                            headers += h
-                        }
-                        assertTrue(reqLine.startsWith("GET /781.webp "))
-                        assertTrue(headers.none { it.startsWith("Cookie:", ignoreCase = true) })
-                        assertTrue(headers.none { it.startsWith("Authorization:", ignoreCase = true) })
-                        val out = s.getOutputStream()
-                        out.write("HTTP/1.1 200 OK\r\nContent-Type: image/webp\r\nContent-Length: ${imgBytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
-                        out.write(imgBytes)
-                        out.flush()
-                    }
-                }
+        val cert = HeldCertificate.Builder()
+            .addSubjectAlternativeName("i0.wp.com")
+            .build()
+        val serverTls = HandshakeCertificates.Builder().heldCertificate(cert).build()
+        val clientTls = HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
+        val server = MockWebServer()
+        server.useHttps(serverTls.sslSocketFactory(), false)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                assertEquals("/pic.4khd.com/set/781.webp", request.path)
+                assertEquals(null, request.getHeader("Cookie"))
+                assertEquals(null, request.getHeader("Authorization"))
+                return MockResponse()
+                    .setResponseCode(200)
+                    .addHeader("Content-Type", "image/webp")
+                    .setBody(Buffer().write(imgBytes))
             }
-        }.apply { isDaemon = true; start() }
-        val localImageUrl = "http://127.0.0.1:${server.localPort}/781.webp"
+        }
+        server.start(ControlledLoopback.loopback, 0)
+        val localImageUrl = "https://i0.wp.com:${server.port}/pic.4khd.com/set/781.webp"
         val site = FourKhdSitePlugin(object : HttpClientAdapter {
             override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
                 requests += request.url
@@ -85,8 +81,12 @@ class FourKhdReaderAndroidTest {
             }
         })
         val registry = SiteRegistry(listOf(site))
+        val imageClient = RavenHttpClient(
+            dns = Dns { listOf(ControlledLoopback.loopback) },
+            trustManager = clientTls.trustManager,
+        )
         val repo = GalleryPageRepository(
-            context = null, imageClient = RavenHttpClient(), storageRootManager = StorageRootManager(null, null, temp.newFolder()),
+            context = null, imageClient = imageClient, storageRootManager = StorageRootManager(null, null, temp.newFolder()),
             localLibraryImporter = LocalLibraryImporter(null, temp.newFolder()), siteRegistryProvider = { registry },
             options = GalleryPageOptions(cacheRootOverride = temp.newFolder()),
         )
@@ -98,8 +98,7 @@ class FourKhdReaderAndroidTest {
             assertTrue(repo.loadRenderedPage(detail, 781).fromCache)
             assertEquals(listOf("$url/40"), requests)
         } finally {
-            runCatching { server.close() }
-            serverThread.join(1_000)
+            server.shutdown()
         }
     }
 }

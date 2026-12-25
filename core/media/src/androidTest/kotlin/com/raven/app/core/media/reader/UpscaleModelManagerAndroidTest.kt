@@ -33,7 +33,7 @@ class UpscaleModelManagerAndroidTest {
         assertEquals(setOf(2, 4), shipped.models.map { it.scale }.toSet())
         assertNotNull(shipped.defaultModel())
 
-        val server = ServerSocket(0, 4, InetAddress.getLoopbackAddress())
+        val server = ServerSocket(0, 4, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
         val payloadsByPath = shipped.models.associate { entry ->
             val bytes = checkpoint(entry.scale)
             val path = "/${entry.id}.zip"
