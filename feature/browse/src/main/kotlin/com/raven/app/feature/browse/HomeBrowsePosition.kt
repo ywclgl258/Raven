@@ -25,6 +25,8 @@ internal class HomeBrowsePosition(
         if (cleanWorkId.isEmpty() || origin.isIncognito) return
         val key = origin.positionKey(siteId)
         val page = throughPage.coerceAtLeast(1)
+        // The first visible row can be reported before the saved multi-page anchor arrives.
+        if (page == 1 && !origin.browsePositionLoaded) return
         val existing = origin.restoredPosition
         if (page <= 1 && existing != null && existing.positionKey == key && existing.throughPage > 1) return
         pending[key]?.cancel()

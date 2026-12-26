@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class HomeFeedStateFlow(
@@ -113,9 +114,11 @@ internal class HomeFeedStateFlow(
                 LocalContext(watches, raw, grouped, watchLater, position, key, updates)
             }
         }
-        return combine(combine(settings, sites.visibility, ::Pair), local, localizedFeed, tutorial, dismissedKeys) {
-                (current, policy), localData, localized, tutorialVisible, dismissed ->
-            build(current, policy, localData, localized, tutorialVisible, dismissed)
+        // A bulk write can hold the library connection long after the site and feed are ready.
+        val selection = combine(settings, sites.visibility, siteKey, ::Triple)
+        return combine(selection, local.onStart { emit(LocalContext()) }, localizedFeed, tutorial, dismissedKeys) {
+                (current, policy, selected), localData, localized, tutorialVisible, dismissed ->
+            build(current, policy, selected, localData, localized, tutorialVisible, dismissed)
         }
     }
 
@@ -134,6 +137,7 @@ internal class HomeFeedStateFlow(
     private fun build(
         settings: AppSettings,
         policy: PrivateLibraryVisibility?,
+        selected: HomeFeedKey,
         cachedLocal: LocalContext,
         localized: LocalizedFeedSnapshot,
         tutorialVisible: Boolean,
@@ -147,10 +151,10 @@ internal class HomeFeedStateFlow(
         val supportsLanguage = descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true
         val language = if (supportsLanguage) settings.languageFor(siteId) else ComicLanguage.ALL
         val kinds = plugin.homeKinds()
-        val kind = cachedLocal.key?.takeIf { it.siteId == siteId }?.kind?.takeIf { it in kinds }
+        val kind = selected.takeIf { it.siteId == siteId }?.kind?.takeIf { it in kinds }
             ?: descriptor?.primaryKind?.takeIf { it in kinds }
         val key = HomeFeedKey(siteId, language, sessionStore.browseEpoch(plugin), registry.version(siteId), settings.isIncognitoForSite(siteId), kind)
-        val aligned = network.loadedKey == key && cachedLocal.key == key
+        val aligned = network.loadedKey == key && selected == key
         val local = cachedLocal.takeIf { it.key == key } ?: LocalContext()
         val translateTags = settings.translateTags
         val primary = if (aligned) localized.primaryItems else emptyList()
@@ -202,6 +206,7 @@ internal class HomeFeedStateFlow(
             showSiteSwitchTutorial = tutorialVisible,
             showHomeTutorial = !settings.hasSeenTutorial(FeatureTutorialIds.HOME_BROWSE),
             restoredPosition = restored,
+            browsePositionLoaded = local.key == key,
             fromCache = aligned && network.fromCache,
             featuredSections = if (aligned) network.featuredSections else emptyList(),
             channelAccess = if (aligned) network.channelAccess else ChannelAccess(),

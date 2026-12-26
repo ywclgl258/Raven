@@ -119,7 +119,7 @@ internal class SearchScreenStateFlow(
             watchLaterKeys = progress.watchLaterKeys,
             dictRevision = progress.dictRevision,
         )
-    }
+    }.onStart { emit(SearchDbContext()) }
 
     private val settingsAndPolicy = combine(preferences.settings, sites.initialCrossSiteIds, sites.browse.visibility) { settings, routeSites, policy ->
         Triple(settings, policy, routeSites)

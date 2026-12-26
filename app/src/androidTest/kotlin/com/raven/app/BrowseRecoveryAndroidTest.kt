@@ -26,6 +26,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
+import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.RustConnectionTransactionRunner
 import com.raven.app.core.database.repository.SearchHistoryRepository
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
@@ -37,6 +39,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -51,6 +54,24 @@ class BrowseRecoveryAndroidTest {
 
     @get:Rule
     val rules: RuleChain = RuleChain.outerRule(GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)).around(compose)
+
+    @Test
+    fun tabsRemainBrowsableDuringLibraryMaintenance() = withBrowseFixture {
+        await(compose.onNodeWithText("Home 1:1"))
+        val runner = GlobalContext.get().get<DatabaseTransactionRunner>() as RustConnectionTransactionRunner
+        runBlocking {
+            runner.maintenanceWindow {
+                awaitTag("nav_explore").performClick()
+                awaitTag("explore_browse_all")
+                awaitTag("nav_search").performClick()
+                awaitTag("search_query_field")
+                // Let Home's five-second subscription expire before returning to the cached feed.
+                delay(6_000)
+                awaitTag("nav_home").performClick()
+                await(compose.onNodeWithText("Home 1:1"))
+            }
+        }
+    }
 
     @Test
     fun detailKeepsItsTitleThroughFailureAndReopensWithoutRefetching() {

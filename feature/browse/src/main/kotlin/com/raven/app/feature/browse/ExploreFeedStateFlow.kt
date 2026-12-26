@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ExploreFeedStateFlow(
@@ -58,7 +59,7 @@ internal class ExploreFeedStateFlow(
                 revision,
             ) { watches, readingMap, watchLater, rev ->
                 LocalContext(siteId, watches.associate { it.mediaId to it.progressFraction }, readingMap, watchLater, rev)
-            }
+            }.onStart { emit(LocalContext(siteId)) }
         }
         return combine(settings, sites.visibility, loadKey, local, loadState, ::build)
     }
@@ -171,9 +172,9 @@ internal class ExploreFeedStateFlow(
 
     private data class LocalContext(
         val siteId: SiteId,
-        val watchProgressMap: Map<String, Float>,
-        val readingProgressMap: Map<String, Float>,
-        val watchLaterKeys: Set<String>,
+        val watchProgressMap: Map<String, Float> = emptyMap(),
+        val readingProgressMap: Map<String, Float> = emptyMap(),
+        val watchLaterKeys: Set<String> = emptySet(),
         val dictRevision: Long = 0L,
     )
 }

@@ -147,11 +147,11 @@ internal data class SearchRecentHistory(
 )
 
 internal data class SearchDbContext(
-    val history: SearchRecentHistory?,
-    val savedSearches: List<SavedSearch>,
-    val cachedTagsByKey: Map<String, List<TagRef>>,
-    val watchProgressMap: Map<String, Float>,
-    val readingProgressMap: Map<String, Float>,
-    val watchLaterKeys: Set<String>,
+    val history: SearchRecentHistory? = null,
+    val savedSearches: List<SavedSearch> = emptyList(),
+    val cachedTagsByKey: Map<String, List<TagRef>> = emptyMap(),
+    val watchProgressMap: Map<String, Float> = emptyMap(),
+    val readingProgressMap: Map<String, Float> = emptyMap(),
+    val watchLaterKeys: Set<String> = emptySet(),
     val dictRevision: Long = 0L,
 )

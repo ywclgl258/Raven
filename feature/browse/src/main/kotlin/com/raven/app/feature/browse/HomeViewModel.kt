@@ -77,6 +77,7 @@ data class HomeUiState(
     val showSiteSwitchTutorial: Boolean = false,
     val showHomeTutorial: Boolean = false,
     val restoredPosition: BrowsePosition? = null,
+    internal val browsePositionLoaded: Boolean = false,
     val fromCache: Boolean = false,
     val featuredSections: List<SiteSectionSpec> = emptyList(),
     val channelAccess: ChannelAccess = ChannelAccess(),
