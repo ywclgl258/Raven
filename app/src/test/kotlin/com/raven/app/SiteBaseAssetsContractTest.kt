@@ -35,17 +35,17 @@ class SiteBaseAssetsContractTest {
         assertTrue(index["workerSha256"]!!.jsonPrimitive.content.matches(sha256))
 
         val entries = index["entries"]!!.jsonArray.map { it.jsonObject }
-        val ids = entries.map { it["id"]!!.jsonPrimitive.content }
-        assertEquals("Duplicate site IDs in catalog", ids.size, ids.toSet().size)
-        assertEquals(
-            "Catalog must cover exactly SiteId.ALL_LIVE",
-            SiteId.ALL_LIVE.map { it.value }.toSet(),
-            ids.toSet(),
-        )
+        val statuses = entries.associate { entry ->
+            entry.getValue("id").jsonPrimitive.content to entry.getValue("status").jsonPrimitive.content
+        }
+        assertEquals("Duplicate site IDs in catalog", entries.size, statuses.size)
+        // The packaged v2 snapshot retains the last signed identity for offline records.
+        val expected = SiteId.ALL_LIVE.associate { it.value to "active" } +
+            SiteId.FROZEN.associate { it.value to "retired" }
+        assertEquals("Only live sites may be active in the baseline", expected, statuses)
 
         for (entry in entries) {
-            val id = entry["id"]!!.jsonPrimitive.content
-            assertEquals(id, "active", entry["status"]!!.jsonPrimitive.content)
+            val id = entry.getValue("id").jsonPrimitive.content
             assertTrue(id, entry["version"]!!.jsonPrimitive.long > 0)
             assertTrue(id, entry["sha256"]!!.jsonPrimitive.content.matches(sha256))
             assertTrue(id, entryName.matches(entry["entry"]!!.jsonPrimitive.content))
