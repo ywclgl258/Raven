@@ -35,6 +35,22 @@ class NativeFileDrainTest {
     val temp = TemporaryFolder()
 
     @Test
+    fun audioTransferRejectsAmbiguousHeadersBeforeConsumingTheStream() {
+        val bytes = ByteArray(8192) { it.toByte() }
+        val target = File(temp.root, "audio.part")
+        withResponseServer(bytes) { url ->
+            RavenHttpClient().open(Request.Builder().url(url).build()).execute().use { response ->
+                val duplicate = response.newBuilder().addHeader("Content-Length", "42").build()
+                val size = bytes.size.toLong()
+                assertEquals(AudioFileTransfer.INVALID, duplicate.drainAudioFile(target, url, size, 0))
+                assertFalse(target.exists())
+                assertEquals(AudioFileTransfer.COMPLETE, response.drainAudioFile(target, url, size, 0))
+                assertArrayEquals(bytes, target.readBytes())
+            }
+        }
+    }
+
+    @Test
     fun drainsJceImageWithoutReturningCiphertextToTheReader() {
         assumeTrue(RustParsers.available)
         val payload = "GIF8".toByteArray() + ByteArray(180_001) { it.toByte() }

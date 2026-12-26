@@ -190,7 +190,7 @@ class SiteHttpClient(
                 throw se
             } catch (e: Exception) {
                 if (logging) {
-                    Log.w(NET_LOG_TAG, "✗ ${SystemClock.elapsedRealtime() - startedAt}ms $safeUrl :: ${e.javaClass.simpleName}: ${LogRedactor.redact(e.message.orEmpty())}")
+                    Log.d(NET_LOG_TAG, "✗ ${SystemClock.elapsedRealtime() - startedAt}ms $safeUrl :: ${e.javaClass.simpleName}: ${LogRedactor.redact(e.message.orEmpty())}")
                 }
                 RavenLog.w(NET_LOG_TAG, "✗ ${request.kind} ${request.method} $safeUrl :: ${e.javaClass.simpleName}", e)
                 val error = SiteHttpErrorMapper.fromThrowable(e, effectiveSiteId)
@@ -223,7 +223,7 @@ class SiteHttpClient(
             val cooldownMs = rateLimitCooldownMs(host, response.retryAfterSeconds, plugin?.pacingPolicy ?: SitePacingPolicy.Default)
             hostPacer.penalize(host, cooldownMs)
             if (Log.isLoggable(NET_LOG_TAG, Log.DEBUG)) {
-                Log.w(NET_LOG_TAG, "Host $host cooling down for ${cooldownMs}ms after HTTP 429")
+                Log.d(NET_LOG_TAG, "Host $host cooling down for ${cooldownMs}ms after HTTP 429")
             }
             RavenLog.w(NET_LOG_TAG, "HTTP 429 host=$host cooldown=${cooldownMs}ms Retry-After=$retryLabel")
         }

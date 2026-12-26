@@ -33,6 +33,7 @@ class NativeHttpBridgeTest {
 
     @Test
     fun defaultTrustAnchorsAreLengthPrefixedAndCached() {
+        RustParsers.loadOrThrow()
         val first = NativeHttpBridge.defaultTrustAnchorsDer()
         val second = NativeHttpBridge.defaultTrustAnchorsDer()
         assertSame(first, second)
@@ -48,6 +49,8 @@ class NativeHttpBridgeTest {
             }
         }
         assertTrue("Expected at least one system root CA", count > 0)
+        assertTrue(NativeHttpBridge.defaultTrustAnchorsForNative().isEmpty())
+        assertTrue(NativeHttpBridge.defaultTrustAnchorsForNative().isEmpty())
     }
 
     @Test
@@ -71,10 +74,104 @@ class NativeHttpBridgeTest {
 
     @Test
     fun openNextAndCloseRoundTripAgainstLoopbackHttpServer() {
-        if (!RustParsers.available) return
         val responseBody = "hello-native-bridge"
+        withStream(responseBody) { handle ->
+            var headSeen = false
+            var doneSeen = false
+            val collected = java.io.ByteArrayOutputStream()
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (!doneSeen && System.nanoTime() < deadline) {
+                val event = NativeHttpBridge.next(handle, 50)
+                assertNotNull("Unexpected closed stream", event)
+                val kind = event?.firstOrNull()?.toInt() ?: -1
+                when (kind) {
+                    NativeHttpBridge.EVENT_PENDING -> Unit
+                    NativeHttpBridge.EVENT_HEAD_V2 -> headSeen = true
+                    NativeHttpBridge.EVENT_CHUNK -> event?.let { collected.write(it, 1, it.size - 1) }
+                    NativeHttpBridge.EVENT_DONE -> doneSeen = true
+                    NativeHttpBridge.EVENT_FAILED -> error("Native request failed with code ${event?.getOrNull(1)}")
+                    else -> error("Unexpected event kind $kind")
+                }
+            }
+            assertTrue(headSeen)
+            assertTrue(doneSeen)
+            assertEquals(responseBody, collected.toString(Charsets.UTF_8))
+        }
+    }
+
+    @Test
+    fun drainToFileChecksLengthAndCleansUpOnLimitFailure() {
+        val folder = java.nio.file.Files.createTempDirectory("raven-drain").toFile()
+        try {
+            val target = folder.resolve("body")
+            withStream("abc", consumeHead = true) { handle ->
+                val result = NativeHttpBridge.drainToFile(handle, target.path, 3, 3, true)
+                assertEquals(3L, result.bytesWritten)
+                assertEquals(64, result.sha256Hex.length)
+                assertEquals("abc", target.readText())
+            }
+            val oversized = folder.resolve("oversized")
+            withStream("abcdef", consumeHead = true) { handle ->
+                assertThrows(ResponseLimitExceeded::class.java) {
+                    NativeHttpBridge.drainToFile(handle, oversized.path, 3, null, false)
+                }
+                assertTrue(!oversized.exists())
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun nativeProjectionParsesMirrorsAndPreservesDeclinedStreamBody() {
+        val body = """[{"name":"test","count":42}]"""
+        withPacket(body) { packet ->
+            val result = NativeHttpBridge.fetchPublicMirrors(
+                listOf(NativeHttpBridge.Mirror(packet)), now = 10, lease = -1, leaseUntil = 0, parseOp = 30,
+            )
+            assertEquals(listOf(0), result.attempted)
+            assertEquals(200, result.result.statusCode)
+            assertNotNull(result.result.parsedFrame)
+        }
+        withStream("invalid", consumeHead = true) { handle ->
+            val result = NativeHttpBridge.fetchAndParse(byteArrayOf(), parseOp = 30, openedStream = handle)
+            assertArrayEquals("invalid".toByteArray(), result.fallbackBody)
+        }
+    }
+
+    @Test
+    fun cancelledMirrorDoesNotSendARequest() {
+        RustParsers.loadOrThrow()
+        NativeHttpBridge.MirrorCall().use { call ->
+            call.cancel()
+            call.cancel()
+            val packet = buildLoopbackGetPacket("http://127.0.0.1:1/cancel")
+            assertThrows(java.io.InterruptedIOException::class.java) {
+                NativeHttpBridge.fetchPublicMirrors(listOf(NativeHttpBridge.Mirror(packet)), 0, -1, 0, 30, call = call)
+            }
+        }
+    }
+
+    private fun withStream(body: String, consumeHead: Boolean = false, action: (Long) -> Unit) {
+        withPacket(body) { packet ->
+            val handle = NativeHttpBridge.open(packet)
+            assertTrue("Expected positive handle, got $handle", handle > 0L)
+            try {
+                if (consumeHead) {
+                    val head = requireNotNull(NativeHttpBridge.next(handle, 5_000))
+                    assertEquals(NativeHttpBridge.EVENT_HEAD_V2, head.first().toInt())
+                }
+                action(handle)
+            } finally {
+                NativeHttpBridge.close(handle)
+            }
+        }
+    }
+
+    private fun withPacket(responseBody: String, action: (ByteArray) -> Unit) {
+        RustParsers.loadOrThrow()
         val executor = Executors.newSingleThreadExecutor()
-        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
             server.soTimeout = 5_000
             val port = server.localPort
             val future = executor.submit {
@@ -97,32 +194,10 @@ class NativeHttpBridgeTest {
                 }
             }
             val packet = buildLoopbackGetPacket("http://127.0.0.1:$port/ping")
-            val handle = NativeHttpBridge.open(packet)
-            assertTrue("Expected positive handle, got $handle", handle > 0L)
             try {
-                var headSeen = false
-                var doneSeen = false
-                val collected = java.io.ByteArrayOutputStream()
-                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-                while (!doneSeen && System.nanoTime() < deadline) {
-                    val event = NativeHttpBridge.next(handle, 50)
-                    assertNotNull("Unexpected closed stream", event)
-                    val kind = event?.firstOrNull()?.toInt() ?: -1
-                    when (kind) {
-                        NativeHttpBridge.EVENT_PENDING -> Unit
-                        NativeHttpBridge.EVENT_HEAD_V2 -> headSeen = true
-                        NativeHttpBridge.EVENT_CHUNK -> event?.let { collected.write(it, 1, it.size - 1) }
-                        NativeHttpBridge.EVENT_DONE -> doneSeen = true
-                        NativeHttpBridge.EVENT_FAILED -> error("Native request failed with code ${event?.getOrNull(1)}")
-                        else -> error("Unexpected event kind $kind")
-                    }
-                }
-                assertTrue(headSeen)
-                assertTrue(doneSeen)
-                assertEquals(responseBody, collected.toString(Charsets.UTF_8))
-            } finally {
-                NativeHttpBridge.close(handle)
+                action(packet)
                 future.get(5, TimeUnit.SECONDS)
+            } finally {
                 executor.shutdownNow()
             }
         }

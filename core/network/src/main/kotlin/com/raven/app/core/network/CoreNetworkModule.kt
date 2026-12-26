@@ -2,9 +2,11 @@ package com.raven.app.core.network
 
 import android.app.ActivityManager
 import android.content.Context
+import android.os.StatFs
 import coil3.ImageLoader
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.security.SessionVault
 import com.raven.app.core.sitespi.ChallengeHtmlTransport
 import com.raven.app.core.sitespi.HttpClientAdapter
@@ -158,7 +160,14 @@ val coreNetworkModule: Module = module {
             memoryClassMb = activityManager?.memoryClass ?: 0,
             isLowRamDevice = activityManager?.isLowRamDevice ?: true,
         )
-        val diskCacheBytes = RavenImageLoaderFactory.resolveDiskCacheBytes(context.cacheDir.usableSpace)
+        // Size the cache from space already free, excluding reclaimable app caches.
+        val availableBytes = try {
+            StatFs(context.cacheDir.path).availableBytes
+        } catch (error: IllegalArgumentException) {
+            RavenLog.w("ImageCache", "Cannot query cache storage, using minimum budget", error)
+            0L
+        }
+        val diskCacheBytes = RavenImageLoaderFactory.resolveDiskCacheBytes(availableBytes)
         RavenImageLoaderFactory(
             context = context,
             imageHttpClient = get(NetworkQualifiers.IMAGE),
