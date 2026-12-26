@@ -224,6 +224,12 @@ def prepare(source, index):
     atomic_write_text(index, text)
 
 
+def same_package(left, right):
+    # Match the immutable fields checked by Entry::upgrades in catalog_sync.rs.
+    return all(left.get(key) == right.get(key)
+               for key in ("sha256", "entry", "descriptor", "engine", "minHostVersion"))
+
+
 def prepare_pair(source, legacy_index, signed_index, retire, min_host_version=None):
     """Stage both Android paths together from one reviewed DEX build, without signing."""
     draft = parse_index(bounded(source, 65536), draft=True)
@@ -240,12 +246,16 @@ def prepare_pair(source, legacy_index, signed_index, retire, min_host_version=No
     for row, key, _, payload in assets(source.parent, draft):
         row[key] = hashlib.sha256(payload).hexdigest()
     outputs = []
-    for offset, schema in enumerate((2, 3), start=1):
-        data = dict(schemaVersion=schema, revision=max(p["revision"] for p in previous) + offset,
+    revision = max(p["revision"] for p in previous)
+    for prior_index, prior_rows in zip(previous, old):
+        schema = prior_index["schemaVersion"]
+        revision += 1
+        data = dict(schemaVersion=schema, revision=revision,
                     entries=[], workerSha256=draft["workerSha256"])
-        for site in draft["entries"]:
+        for position, site in enumerate(draft["entries"]):
             row = site.copy()
             identity = row["id"]
+            prior = prior_rows.get(identity)
             historical = [rows[identity] for rows in old if identity in rows]
             if "entry" not in row:
                 raise ValueError("Paired build requires a full DEX draft")
@@ -253,13 +263,21 @@ def prepare_pair(source, legacy_index, signed_index, retire, min_host_version=No
                 min_host_version or 1, row.get("minHostVersion", 1),
                 *[item.get("minHostVersion", 1) for item in historical],
             )
-            if schema == 2 and identity in old[0] and "descriptor" not in old[0][identity]:
+            if schema == 2 and prior and "descriptor" not in prior:
                 row.pop("descriptor", None)
             if any(e["status"] != "active" for e in historical) and row["status"] == "active":
                 raise ValueError("Review maintenance and disabled states before restoring service")
-            row["version"] = max([site["version"] - 1] + [e.get("version", 0) for e in historical]) + 1
-            if schema == 3 and row.get("descriptor") != outputs[0]["entries"][len(data["entries"])].get("descriptor"):
-                row["version"] += 1
+            # A version-only change prevents the host from reusing its bundled DEX.
+            if (prior and prior_index["workerSha256"] == data["workerSha256"]
+                    and same_package(prior, row)):
+                row["version"] = max(site["version"], prior["version"])
+            else:
+                highest = max((e.get("version", 0) for e in historical), default=0)
+                row["version"] = max(site["version"], highest + 1)
+            if schema == 3:
+                legacy = outputs[0]["entries"][position]
+                minimum = legacy["version"] + (0 if same_package(legacy, row) else 1)
+                row["version"] = max(row["version"], minimum)
             data["entries"].append(row)
         for identity in sorted(missing):
             # Keep the last signed identity, but never rebuild or distribute frozen code.
@@ -267,7 +285,7 @@ def prepare_pair(source, legacy_index, signed_index, retire, min_host_version=No
                        key=lambda e: e.get("version", 0))
             data["entries"].append(dict(last, status="retired"))
         parse_index(json.dumps(data).encode())
-        check_upgrade(previous[offset - 1], data)
+        check_upgrade(prior_index, data)
         outputs.append(data)
     # A client may already have accepted the newly published v2 before it sees v3.
     check_upgrade(outputs[0], outputs[1])
@@ -293,8 +311,7 @@ def check_upgrade(old, new):
         if not permits_move and row.get("descriptor", {}).get("defaultHost") != previous.get("descriptor", {}).get("defaultHost"):
             raise ValueError("A standalone identity cannot move to a different origin")
         if row.get("version", 0) < previous.get("version", 0) or (
-                row.get("version") == previous.get("version") and
-                any(row.get(key) != previous.get(key) for key in ("sha256", "entry", "descriptor", "engine", "minHostVersion"))):
+                row.get("version") == previous.get("version") and not same_package(row, previous)):
             raise ValueError("A changed package requires a higher version")
 
 

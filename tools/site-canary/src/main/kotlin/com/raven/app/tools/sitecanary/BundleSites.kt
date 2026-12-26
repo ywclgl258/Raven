@@ -70,7 +70,8 @@ internal fun bundleSites(
             .filterNot { it.requiresAuth || it.accountList != null }
     }
     val moduleClass = buildSiteModuleClass(module, output, Json.encodeToString(channels))
-    dex.compile("worker", runtime + worker + moduleClass)
+    val annotations = classpath.filter { it.name.startsWith("annotations-") || it.name.startsWith("jspecify-") }
+    dex.compile("worker", runtime + worker + moduleClass, libs = annotations)
     check(output.resolve("worker.dex").length() <= SiteWire.MAX_WORKER) { "Worker exceeds the wire limit" }
     val entries = sites.map { plugin ->
         val entry = plugin.javaClass
@@ -105,26 +106,22 @@ private class DexCompiler(
     fun compile(id: String, sources: List<File>, entry: String? = null, libs: List<File> = emptyList()) {
         val scratch = Files.createTempDirectory(output.toPath(), "dex-").toFile()
         try {
-            val tool = if (entry == null) "D8" else "R8"
             val command = mutableListOf(
                 File(System.getProperty("java.home"), "bin/java").path, "-XX:ActiveProcessorCount=4",
-                "-cp", compiler.path, "com.android.tools.r8.$tool", "--release", "--min-api", "29",
+                "-cp", compiler.path, "com.android.tools.r8.R8", "--release", "--min-api", "29", "--no-data-resources",
                 "--lib", android.path, "--output", scratch.path,
             )
-            if (entry != null) {
-                val rules = scratch.resolve("keep.pro")
-                rules.writeText(
-                    """
-                    -dontobfuscate
-                    -dontoptimize
-                    -keep class $entry { *; }
-                    -keepclassmembers class ** { *; }
-                    -dontwarn org.jspecify.annotations.**
-                    """.trimIndent(),
-                )
-                command.addAll(listOf("--pg-conf", rules.path))
-                libs.forEach { command.addAll(listOf("--lib", it.path)) }
+            val rules = scratch.resolve("keep.pro")
+            // Site DEX files link against the worker at runtime. Preserve its full API even
+            // when a particular build only packages one site.
+            val keep = if (entry == null) {
+                "-dontshrink\n-keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*,Exceptions"
+            } else {
+                "-keep class $entry { *; }\n-keepclassmembers class ** { *; }"
             }
+            rules.writeText("-dontobfuscate\n-dontoptimize\n$keep\n-dontwarn org.jspecify.annotations.**\n")
+            command.addAll(listOf("--pg-conf", rules.path))
+            libs.forEach { command.addAll(listOf("--lib", it.path)) }
             command.addAll(sources.map(File::getPath))
             check(runCompiler(command) == 0) { "DEX compilation failed for $id" }
             val result = scratch.listFiles().orEmpty().single { it.extension == "dex" }

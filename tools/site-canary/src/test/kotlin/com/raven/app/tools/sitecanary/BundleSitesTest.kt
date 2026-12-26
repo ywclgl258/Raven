@@ -49,18 +49,28 @@ class BundleSitesTest {
         val classes = listOf("$prefix.class", "$prefix\$Companion.class", "${prefix}Kt.class")
         val jar = source(*classes.toTypedArray(), "${prefix}Test.class", "$prefix.txt", "Other.class")
         val common = temp.newFile("common.jar")
+        val annotations = temp.newFile("annotations-1.jar")
         val unrelated = temp.newFile("unrelated.jar")
         val commands = mutableListOf<List<String>>()
-        bundleSites(args, listOf(jar, common, unrelated), android, module) { command ->
+        bundleSites(args, listOf(jar, common, annotations, unrelated), android, module) { command ->
             commands.add(command)
             val scratch = File(command[command.indexOf("--output") + 1])
-            if ("--pg-conf" in command) assertTrue(scratch.resolve("keep.pro").readText().contains("SitePlugin"))
+            val rules = scratch.resolve("keep.pro").readText()
+            assertTrue("com.android.tools.r8.R8" in command)
+            assertTrue("--no-data-resources" in command)
+            assertTrue("-dontobfuscate" in rules && "-dontoptimize" in rules)
+            if (commands.size == 1) {
+                assertTrue("-dontshrink" in rules && "*Annotation*" in rules)
+            } else {
+                assertTrue("SitePlugin" in rules && "-dontshrink" !in rules)
+            }
             scratch.resolve("classes.dex").writeText("fixture")
             0
         }
         assertEquals(2, commands.size)
-        assertTrue("com.android.tools.r8.D8" in commands.first())
-        assertTrue(common.path in commands.first())
+        val workerCommand = commands.first()
+        assertTrue(common.path in workerCommand)
+        assertTrue(listOf("--lib", annotations.path) in workerCommand.windowed(2))
         assertFalse(unrelated.path in commands.first())
         val moduleClass = output.resolve("SiteModule.class")
         assertTrue(moduleClass.path in commands.first())
@@ -73,7 +83,6 @@ class BundleSitesTest {
         assertEquals(SiteId.ALL_LIVE.map { it.value }.toSet(), menus.keys)
         assertTrue(menus.getValue("missav").any { it.id == "new" })
         assertFalse(menus.values.flatten().any { it.requiresAuth || it.accountList != null })
-        assertTrue("com.android.tools.r8.R8" in commands.last())
         assertTrue("--pg-conf" in commands.last())
         JarFile(output.resolve("worker.jar")).use { worker ->
             assertEquals(classes, worker.entries().asSequence().map { it.name }.toList())

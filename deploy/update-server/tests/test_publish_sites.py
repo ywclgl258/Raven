@@ -126,6 +126,62 @@ class SitePublisherTests(unittest.TestCase):
             catalog = sites.parse_index((self.root / f"index-v{version}.json").read_bytes())
             self.assertEqual(62, catalog["entries"][0]["minHostVersion"])
 
+    def test_pair_preserves_unchanged_packages_across_channels(self):
+        descriptor = dict(id="iwara", displayName="Example", defaultHost="video.example",
+                          primaryKind="VIDEO", capabilities=["FEED"])
+        rows = [
+            dict(id="iwara", status="active", version=1, minHostVersion=61, descriptor=descriptor,
+                 entry="com.raven.app.sites.video.IwaraSitePlugin"),
+            dict(id="cosblay", status="active", version=1, minHostVersion=61,
+                 entry="com.raven.app.sites.gallery.CosblaySitePlugin"),
+        ]
+        for name in ("worker", "iwara", "cosblay"):
+            (self.root / f"{name}.dex").write_bytes(b"dex\n039\0" + name.encode())
+        draft = dict(schemaVersion=3, revision=1, entries=rows)
+        self.source.write_text(json.dumps(draft))
+        v3 = self.root / "previous.json"
+        sites.prepare(self.source, v3)
+        signed = json.loads(v3.read_bytes())
+        signed["revision"] = 11
+        signed["entries"][0]["version"] = 7
+        signed["entries"][1]["version"] = 6
+        v3.write_text(json.dumps(signed))
+        legacy = json.loads(v3.read_bytes())
+        legacy.update(schemaVersion=2, revision=10)
+        legacy["entries"][0].pop("descriptor")
+        legacy["entries"][0]["version"] = 6
+        self.index.write_text(json.dumps(legacy))
+
+        def build():
+            self.source.write_text(json.dumps(draft))
+            sites.prepare_pair(self.source, self.index, v3, [])
+            return [sites.parse_index((self.root / f"index-v{v}.json").read_bytes()) for v in (2, 3)]
+
+        self.assertEqual([dict(legacy, revision=12), dict(signed, revision=13)], build())
+        descriptor["defaultHost"] = "new.example"
+        v2_next, v3_next = build()
+        self.assertEqual(legacy["entries"], v2_next["entries"])
+        self.assertEqual(8, v3_next["entries"][0]["version"])
+        descriptor["defaultHost"] = "video.example"
+
+        for field, value, expected in [("minHostVersion", 62, 7), ("version", 12, 12)]:
+            with self.subTest(field=field):
+                original = rows[1][field]
+                rows[1][field] = value
+                for catalog in build():
+                    self.assertEqual(expected, catalog["entries"][1]["version"])
+                rows[1][field] = original
+
+        (self.root / "cosblay.dex").write_bytes(b"dex\n039\0changed")
+        for previous, current in zip((legacy, signed), build()):
+            self.assertEqual(previous["entries"][0], current["entries"][0])
+            self.assertEqual(7, current["entries"][1]["version"])
+
+        (self.root / "worker.dex").write_bytes(b"dex\n039\0new-worker")
+        v2_next, v3_next = build()
+        self.assertEqual([8, 7], [row["version"] for row in v2_next["entries"]])
+        self.assertEqual([9, 7], [row["version"] for row in v3_next["entries"]])
+
     def test_native_packages_are_bound_to_worker_and_entry(self):
         draft = {"schemaVersion": 2, "revision": 1, "entries": [
             {"id": "cosblay", "status": "active", "version": 1,

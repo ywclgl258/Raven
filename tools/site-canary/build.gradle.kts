@@ -90,13 +90,19 @@ tasks.register<JavaExec>("bundleSites") {
     systemProperty("raven.workerModule", workerModule.absolutePath)
     classpath(tasks.jar, configurations.runtimeClasspath)
     mainClass.set("com.raven.app.tools.sitecanary.BundleSitesKt")
-    args(
-        layout.buildDirectory.dir(if (providers.gradleProperty("siteSources").isPresent) "external-sites" else "site-plugins").get().asFile,
-        providers.gradleProperty("site").orNull ?: "",
-        siteCompiler.singleFile,
-        providers.gradleProperty("siteEntry").orNull ?: "",
-        providers.gradleProperty("signedSiteOrigins").orNull ?: "",
-    )
+    val folder = layout.buildDirectory.dir(if (providers.gradleProperty("siteSources").isPresent) "external-sites" else "site-plugins")
+    val site = providers.gradleProperty("site").orElse("")
+    val entries = providers.gradleProperty("siteEntry").orElse("")
+    val origins = providers.gradleProperty("signedSiteOrigins").orElse("")
+    inputs.property("site", site)
+    inputs.property("siteEntry", entries)
+    inputs.property("signedSiteOrigins", origins)
+    inputs.files(siteCompiler)
+    inputs.file(providers.environmentVariable("ANDROID_HOME").map { File(it, "platforms/android-37.1/android.jar") })
+    // Signed indexes and signatures beside the draft belong to the publisher.
+    outputs.file(folder.map { it.file("draft.json") })
+    outputs.files(folder.map { it.asFileTree.matching { include("*.dex") } })
+    args(folder.get().asFile, site.get(), siteCompiler.singleFile, entries.get(), origins.get())
 }
 
 tasks.register<JavaExec>("fuzzyCompare") {

@@ -270,7 +270,9 @@ python3 deploy/update-server/publish_sites.py publish \
 
 ### 构建与验证
 
-使用本仓库的 Gradle Wrapper、版本目录中的 AGP 编译器及 `ANDROID_HOME` 指向的 Android SDK。首次构建需用 `rustup target add wasm32-unknown-unknown` 安装目标。构建先运行 `workerTest`，在关闭宿主解析回退的独立 JVM 内验证可下发解析器。编译后的模块与公开频道表一并放入 `worker.dex`，不附加原生动态库。从根目录运行以下任务。
+使用本仓库的 Gradle Wrapper、版本目录中的 AGP 编译器及 `ANDROID_HOME` 指向的 Android SDK。首次构建需用 `rustup target add wasm32-unknown-unknown` 安装目标。构建先运行 `workerTest`，在关闭宿主解析回退的独立 JVM 内验证可下发解析器。编译后的模块与公开频道表分别压缩，分块写入 `worker.dex`，不附加原生动态库。共享运行库使用 R8，关闭代码裁剪、优化和混淆，保留独立站点运行时调用的接口。插件应使用公开接口与生成的序列化器，不能依赖 Kotlin 编译器元数据或调试信息。
+
+共享运行库摘要改变时，两个通道都会更新所有关联站点的包版本，客户端仍按摘要复用已有缓存。发布前应使用全量包验证各站点的加载、频道和解析结果。从根目录运行以下任务。
 
 ```powershell
 .\gradlew.bat :tools:site-canary:bundleSites
@@ -279,7 +281,7 @@ python3 -B deploy/update-server/publish_sites.py prepare "$folder/draft.json" "$
 .\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest "-Praven.siteTestAssets=$folder"
 ```
 
-输出包含 `worker.dex`、每个站点的 `<id>.dex` 及初始 `draft.json`。单站构建可加 `-Psite=cosblay`，只将新文件合并到已有的完整发布快照，不能用单站草稿覆盖已发布的清单。共享运行库变化时须重新验证所有站点。测试资源参数只用于本地 Android 测试 APK。
+输出包含 `worker.dex`、每个站点的 `<id>.dex` 及初始 `draft.json`。单站构建可加 `-Psite=cosblay`，只将新文件合并到已有的完整发布快照，不能用单站草稿覆盖已发布的清单。共享运行库变化时须重新验证所有站点。相同输入再次执行时，Gradle 可跳过 DEX 打包。需要强制重新编译时可用 `bundleSites --rerun`。测试资源参数只用于本地 Android 测试 APK。
 
 #### 同时准备常规和 v3 清单
 
@@ -291,7 +293,7 @@ $folder = (Resolve-Path tools/site-canary/build/site-plugins).Path
 python3 -B deploy/update-server/publish_sites.py prepare-pair "$folder/draft.json" previous-v2.json previous-v3.json --retire cospie --retire coserslove
 ```
 
-该命令仅在草稿旁生成 `index-v2.json` 和 `index-v3.json`。它计算本地 DEX 摘要，分别校验两条升级历史及 v2 到 v3 的过渡。两份清单使用递增且不同的修订号。保留两条历史中较高的包版本作为递增基准，签名描述不同的包额外递增。缺失站点必须逐个确认退役，冻结站只在远端清单保留退役身份，历史记录继续使用基础包。维护中和停用的站点需先复核状态。生成命令本身不验证历史签名，不签名、不发布。发布时每份清单仍须分别完成双签名与验签。
+该命令仅在草稿旁生成 `index-v2.json` 和 `index-v3.json`。它计算本地 DEX 摘要，分别校验两条升级历史及 v2 到 v3 的过渡。两份清单使用递增且不同的修订号。共享 worker 和站点包内容、入口、描述、引擎、最低宿主版本均未变化时，沿用对应通道的包版本，便于客户端复用内置包。变更的包从两条历史的最高版本向上递增。草稿可显式要求更高的包版本。v3 与本次 v2 描述不同时，v3 包版本必须更高。缺失站点必须逐个确认退役，冻结站只在远端清单保留退役身份，历史记录继续使用基础包。维护中和停用的站点需先复核状态。生成命令本身不验证历史签名，不签名、不发布。发布时每份清单仍须分别完成双签名与验签。
 
 在一次性模拟器安装两个 Debug 包后，运行 `adb shell am instrument -w -e class com.raven.app.SiteIsolationTest com.raven.app.debug.test/androidx.test.runner.AndroidJUnitRunner`。若测试资源目录中存在 `index.code.sig`，测试使用 APK 内的两把公钥和实际清单签名。否则使用临时密钥与测试签名。通过模拟响应同步全部包、重新打开磁盘缓存、逐站校验隔离进程返回的描述，并检查列表、视频详情、小说正文、7 个密码登录流程以及登录失败后原账号的状态。未注入测试资源时跳过。
 
