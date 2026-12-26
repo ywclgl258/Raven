@@ -30,17 +30,20 @@ $maskComment = [System.Text.RegularExpressions.MatchEvaluator]{
 }
 
 $settings = Get-Content -Raw -LiteralPath (Join-Path $root 'settings.gradle.kts')
+$mainSourceRoots = @('src/main', 'src/commonMain', 'src/androidMain', 'src/desktopMain', 'src/jvmSharedMain', 'src/v2')
 $files = @(foreach ($module in [regex]::Matches($settings, '"(:[^"]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique) {
     $modulePath = $module.TrimStart(':').Replace(':', '/')
-    $source = Join-Path $root "$modulePath/src/main"
-    if (!(Test-Path -LiteralPath $source -PathType Container)) { continue }
-    foreach ($file in Get-ChildItem -LiteralPath $source -Recurse -File -Filter '*.kt') {
-        $text = [System.IO.File]::ReadAllText($file.FullName)
-        [pscustomobject]@{
-            Path = Get-RelativeUnixPath $file.FullName
-            Module = $module
-            Code = $tokens.Replace($text, $mask)
-            WithLiterals = $tokens.Replace($text, $maskComment)
+    foreach ($relSource in $mainSourceRoots) {
+        $source = Join-Path $root "$modulePath/$relSource"
+        if (!(Test-Path -LiteralPath $source -PathType Container)) { continue }
+        foreach ($file in Get-ChildItem -LiteralPath $source -Recurse -File -Filter '*.kt') {
+            $text = [System.IO.File]::ReadAllText($file.FullName)
+            [pscustomobject]@{
+                Path = Get-RelativeUnixPath $file.FullName
+                Module = $module
+                Code = $tokens.Replace($text, $mask)
+                WithLiterals = $tokens.Replace($text, $maskComment)
+            }
         }
     }
 })
@@ -223,6 +226,35 @@ $findings = @(foreach ($file in $files) {
             $cappedHits.Add($hit)
         }
     }
+    if ($file.Module -eq ':app' -or (($file.Module.StartsWith(':shared:') -or $file.Module.StartsWith(':apps:')) -and $file.Module -ne ':shared:core-bridge')) {
+        foreach ($match in [regex]::Matches($file.Code, '(?m)^\s*import\s+uniffi\.')) {
+            Write-Finding $file 'uniffi-leak' $match.Index
+        }
+    }
+    if ($file.Module.StartsWith(':shared:') -or $file.Module.StartsWith(':apps:')) {
+        foreach ($match in [regex]::Matches($file.WithLiterals, '(?i)(?:0x(?:FF)?(?:FF8DB4)\b|#(?:FF)?(?:FF8DB4)\b)')) {
+            Write-Finding $file 'legacy-design-hex' $match.Index
+        }
+        foreach ($match in [regex]::Matches($file.Code, '\bandroidx\s*\.\s*compose\s*\.\s*material\s*\.\s*icons\b')) {
+            Write-Finding $file 'material-icons-forbidden' $match.Index
+        }
+        if ($file.Module -eq ':shared:designsystem') {
+            if ($file.Path -notmatch '/theme/') {
+                Find-Calls $file 'hardcoded-color' 'Color' '\s*(?:color\s*=\s*)?0[xX][0-9a-fA-F]'
+            }
+        } else {
+            Find-Calls $file 'hardcoded-color' 'Color' '\s*(?:color\s*=\s*)?0[xX][0-9a-fA-F]'
+            Find-Calls $file 'bare-alert-dialog' 'AlertDialog'
+            Find-Calls $file 'bare-m3-button' 'Button|OutlinedButton|TextButton'
+            Find-Calls $file 'bare-m3-textfield' 'OutlinedTextField|TextField'
+            foreach ($match in [regex]::Matches($file.Code, '\b(?:RavenColors|RavenLightColors)\s*\.')) {
+                Write-Finding $file 'static-raven-colors' $match.Index
+            }
+            foreach ($match in [regex]::Matches($file.Code, '\bSurface\s*\([^)]*\bcolor\s*=\s*[^,)]*\bbrand\b')) {
+                Write-Finding $file 'brand-surface-background' $match.Index
+            }
+        }
+    }
     foreach ($hit in (Find-SilentCatchBlocks $file)) {
         if ($hit.Rule -eq 'silent-catch') { $cappedHits.Add($hit) } else { $warningHits.Add($hit) }
     }
@@ -304,6 +336,40 @@ foreach ($resRoot in $resRoots) {
     }
 }
 
+# Rust production source redlines (crates + 40 WASM plugins; excludes #[cfg(test)] sections & target/).
+$rustRoots = @((Join-Path $root 'rust/crates'), (Join-Path $root 'rust/plugins')) | Where-Object { Test-Path -LiteralPath $_ -PathType Container }
+$rustFindings = @(foreach ($rustRoot in $rustRoots) {
+    $isPluginRoot = $rustRoot.Replace('\', '/').EndsWith('/rust/plugins')
+    foreach ($rsFile in Get-ChildItem -LiteralPath $rustRoot -Recurse -File -Filter '*.rs') {
+        $relRs = Get-RelativeUnixPath $rsFile.FullName
+        if ($relRs -notmatch '/src/' -or $relRs -match '/target/') { continue }
+        $lines = [System.IO.File]::ReadAllLines($rsFile.FullName)
+        $inTestModule = $false
+        $inBlockComment = $false
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            $raw = $lines[$i]
+            $trimmed = $raw.Trim()
+            if ($trimmed -match '^#\[cfg\(test\)\]') { $inTestModule = $true; continue }
+            if ($inTestModule) { continue }
+            if ($inBlockComment) {
+                if ($trimmed.Contains('*/')) { $inBlockComment = $false }
+                continue
+            }
+            if ($trimmed.StartsWith('/*')) {
+                if (-not $trimmed.Contains('*/')) { $inBlockComment = $true }
+                continue
+            }
+            if ($trimmed.StartsWith('//')) { continue }
+            $codePart = $raw -replace '//.*$', ''
+            $lineNo = $i + 1
+            if ($codePart -match '\.unwrap\s*\(') { "rust-unwrap-in-prod: ${relRs}:${lineNo}" }
+            if ($codePart -match '\bstd::thread::sleep\b') { "rust-thread-sleep: ${relRs}:${lineNo}" }
+            if ($codePart -match '(?i)#(?:FF)?(?:FF8DB4)\b') { "rust-legacy-design-hex: ${relRs}:${lineNo}" }
+            if ($isPluginRoot -and ($codePart -match '\b(?:std::net|reqwest)::')) { "rust-wasm-direct-net: ${relRs}:${lineNo}" }
+        }
+    }
+})
+$findings = @($findings + $rustFindings)
 $cappedGroups = @($cappedHits | Group-Object { "rule:$($_.Rule)::$($_.Path)" })
 
 if ($UpdateBaseline) {

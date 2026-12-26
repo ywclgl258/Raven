@@ -1,0 +1,9 @@
+[package]
+name = "raven-shared-engine"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+raven-plugin-host.workspace = true

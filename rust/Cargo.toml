@@ -1,0 +1,121 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/raven-model",
+    "crates/raven-crypto",
+    "crates/raven-db",
+    "crates/raven-net",
+    "crates/raven-media-utils",
+    "crates/raven-download",
+    "crates/raven-media-proxy",
+    "crates/raven-plugin-host",
+    "crates/raven-ffi",
+    "plugins/shared-engine",
+    "tools/plugin-pack",
+    "tools/uniffi-bindgen",
+]
+exclude = [
+    "plugins/sample-echo",
+    "plugins/shared-kit",
+    "plugins/hanime1",
+    "plugins/ehentai",
+    "plugins/jmcomic",
+    "plugins/asmr100",
+    "plugins/linovelib",
+    "plugins/fourkhd",
+    "plugins/everia",
+    "plugins/fourkup",
+    "plugins/galleryepic",
+    "plugins/cosplaytele",
+    "plugins/foamgirl",
+    "plugins/xxcosplay",
+    "plugins/coswives",
+    "plugins/cosblay",
+    "plugins/buondua",
+    "plugins/pixibb",
+    "plugins/copynovel",
+    "plugins/exhentai",
+    "plugins/nhentai",
+    "plugins/hitomi",
+    "plugins/wnacg",
+    "plugins/mangacopy",
+    "plugins/relamanhua",
+    "plugins/manwa2",
+    "plugins/baozimh",
+    "plugins/hipmh",
+    "plugins/guazimanhua",
+    "plugins/r34v",
+    "plugins/iwara",
+    "plugins/missav",
+    "plugins/rouvideo",
+    "plugins/pornhub",
+    "plugins/hohoj",
+    "plugins/leakgallery",
+    "plugins/javmenu",
+    "plugins/cospie",
+    "plugins/jav_guru",
+    "plugins/xasiat",
+    "plugins/huazidm",
+    "plugins/mxfuns",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[workspace.dependencies]
+uniffi = "0.33"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time", "net", "io-util", "fs"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+wasmtime = { version = "51", features = ["component-model", "pulley"] }
+wasmtime-wasi = "51"
+sha2 = "0.10"
+sha1 = "0.10"
+hmac = "0.12"
+pbkdf2 = "0.12"
+argon2 = "0.5"
+aes-gcm = "0.10"
+p256 = { version = "0.13", features = ["ecdh", "pkcs8"] }
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+flate2 = "1"
+num-bigint = { version = "0.4", features = ["rand"] }
+num-traits = "0.2"
+zeroize = { version = "1", features = ["derive"] }
+subtle = "2"
+rand = "0.8"
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hex = "0.4"
+thiserror = "2"
+url = "2"
+regex = "1"
+scraper = "0.23"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "gzip", "brotli", "deflate", "stream", "json", "http2"] }
+http = "1"
+bytes = "1"
+futures-util = "0.3"
+httpdate = "1"
+quick-xml = "0.37"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+md-5 = "0.10"
+crc32fast = "1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+
+raven-model = { path = "crates/raven-model" }
+raven-crypto = { path = "crates/raven-crypto" }
+raven-db = { path = "crates/raven-db" }
+raven-net = { path = "crates/raven-net" }
+raven-media-utils = { path = "crates/raven-media-utils" }
+raven-download = { path = "crates/raven-download" }
+raven-media-proxy = { path = "crates/raven-media-proxy" }
+raven-plugin-host = { path = "crates/raven-plugin-host" }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

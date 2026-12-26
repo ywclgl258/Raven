@@ -187,6 +187,16 @@ android {
         sourceSets.named("androidTest") { assets.directories.add(folder) }
     }
 
+    if (findProject(":shared:core-bridge") != null) {
+        sourceSets.named("debug") {
+            kotlin.directories.add("src/v2/kotlin")
+            jniLibs.directories.add(rootProject.file("shared/core-bridge/build/native/android/jniLibs").path)
+            assets.directories.add(rootProject.file("shared/core-bridge/build/generated/wasm-plugins").path)
+        }
+        sourceSets.named("testDebug") { kotlin.directories.add("src/v2Test/kotlin") }
+        sourceSets.named("androidTest") { kotlin.directories.add("src/v2AndroidTest/kotlin") }
+    }
+
     val r8Smoke = providers.gradleProperty("raven.r8Smoke").orNull == "true"
     if (r8Smoke) {
         sourceSets.named("debug") {
@@ -396,6 +406,12 @@ dependencies {
     implementation(project(":feature:reader"))
     implementation(project(":feature:settings"))
     implementation(project(":feature:widget"))
+    if (findProject(":shared:core-bridge") != null) {
+        debugImplementation(project(":shared:core-bridge"))
+        debugImplementation(project(":shared:designsystem"))
+        debugImplementation(project(":shared:ui-shell"))
+        debugImplementation(libs.androidx.datastore.preferences)
+    }
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

@@ -1,0 +1,642 @@
+use std::collections::HashMap;
+use std::convert::Infallible;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use bytes::Bytes;
+use http::header::{ACCEPT_RANGES, AUTHORIZATION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, COOKIE, RANGE, REFERER, USER_AGENT};
+use http::{Method, Request, Response, StatusCode};
+use http_body_util::{BodyExt, Empty, Full};
+use hyper::body::Incoming;
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper_util::rt::TokioIo;
+use raven_media_proxy::{
+    parse_single_byte_range, BoxFuture, CacheTier, LocalMediaProxyServer, MediaCacheManager,
+    PngHeaderUnwrapper, ProxyError, RefreshedStreamTarget, StreamRegistration, StreamUrlRefresher,
+    PNG_CHUNK_IEND, PNG_SIGNATURE,
+};
+use tokio::net::TcpListener;
+use tokio::sync::watch;
+
+type TestBody = http_body_util::combinators::BoxBody<Bytes, Infallible>;
+
+fn full(data: impl Into<Bytes>) -> TestBody {
+    Full::new(data.into()).boxed()
+}
+
+fn empty() -> TestBody {
+    Empty::new().boxed()
+}
+
+#[derive(Clone)]
+struct RecordedRequest {
+    method: Method,
+    path: String,
+    headers: HashMap<String, String>,
+}
+
+struct MockUpstream {
+    port: u16,
+    requests: Arc<Mutex<Vec<RecordedRequest>>>,
+    shutdown_tx: watch::Sender<bool>,
+}
+
+impl MockUpstream {
+    async fn start<F>(handler: F) -> Self
+    where
+        F: Fn(RecordedRequest) -> Response<TestBody> + Send + Sync + 'static,
+    {
+        let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let handler = Arc::new(handler);
+        let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+
+        let task_reqs = Arc::clone(&requests);
+        let task_handler = Arc::clone(&handler);
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    changed = shutdown_rx.changed() => {
+                        if changed.is_err() || *shutdown_rx.borrow() {
+                            break;
+                        }
+                    }
+                    accepted = listener.accept() => {
+                        let Ok((stream, _)) = accepted else { continue };
+                        let reqs = Arc::clone(&task_reqs);
+                        let h = Arc::clone(&task_handler);
+                        tokio::spawn(async move {
+                            let io = TokioIo::new(stream);
+                            let svc = service_fn(move |req: Request<Incoming>| {
+                                let reqs = Arc::clone(&reqs);
+                                let h = Arc::clone(&h);
+                                async move {
+                                    let mut hdrs = HashMap::new();
+                                    for (name, val) in req.headers() {
+                                        if let Ok(s) = val.to_str() {
+                                            hdrs.insert(name.as_str().to_ascii_lowercase(), s.to_owned());
+                                        }
+                                    }
+                                    let rec = RecordedRequest {
+                                        method: req.method().clone(),
+                                        path: req.uri().path().to_owned(),
+                                        headers: hdrs,
+                                    };
+                                    reqs.lock().unwrap().push(rec.clone());
+                                    Ok::<_, Infallible>(h(rec))
+                                }
+                            });
+                            let _ = http1::Builder::new().serve_connection(io, svc).await;
+                        });
+                    }
+                }
+            }
+        });
+
+        Self {
+            port,
+            requests,
+            shutdown_tx,
+        }
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("http://127.0.0.1:{}{path}", self.port)
+    }
+
+    fn recorded(&self) -> Vec<RecordedRequest> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+impl Drop for MockUpstream {
+    fn drop(&mut self) {
+        let _ = self.shutdown_tx.send(true);
+    }
+}
+
+fn build_png_with_trailing(trailing: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(PNG_SIGNATURE);
+    let push_chunk = |buf: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]| {
+        buf.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        buf.extend_from_slice(kind);
+        buf.extend_from_slice(data);
+        buf.extend_from_slice(&0u32.to_be_bytes());
+    };
+    push_chunk(&mut out, b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
+    push_chunk(&mut out, PNG_CHUNK_IEND, &[]);
+    out.extend_from_slice(trailing);
+    out
+}
+
+fn local_test_client() -> reqwest::Client {
+    reqwest::Client::builder().no_proxy().build().unwrap()
+}
+
+struct CountingRefresher {
+    calls: AtomicUsize,
+    new_url: String,
+}
+
+impl StreamUrlRefresher for CountingRefresher {
+    fn refresh(
+        &self,
+        _stream_id: &str,
+        _failed_url: &str,
+        _status: u16,
+    ) -> BoxFuture<'_, Result<RefreshedStreamTarget, ProxyError>> {
+        let new_url = self.new_url.clone();
+        Box::pin(async move {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            Ok(RefreshedStreamTarget {
+                url: new_url,
+                headers: vec![("Referer".to_owned(), "https://fresh.example/".to_owned())],
+            })
+        })
+    }
+}
+
+#[tokio::test]
+async fn loopback_auth_accepts_query_and_bearer_and_rejects_missing_or_wrong() {
+    let upstream = MockUpstream::start(|_| {
+        Response::builder()
+            .status(StatusCode::OK)
+            .header(CONTENT_TYPE, "video/mp4")
+            .header(CONTENT_LENGTH, "5")
+            .body(full("hello"))
+            .unwrap()
+    })
+    .await;
+
+    let proxy = LocalMediaProxyServer::start().await.unwrap();
+    let proxy_url = proxy.register_stream(StreamRegistration::new("ep1", upstream.url("/v.mp4")));
+    assert!(proxy_url.starts_with(&format!("http://127.0.0.1:{}/stream/ep1?token=", proxy.port())));
+    assert_eq!(proxy.token().as_str().len(), 64);
+
+    let client = local_test_client();
+
+    // Valid query token -> 200
+    let ok_query = client.get(&proxy_url).send().await.unwrap();
+    assert_eq!(ok_query.status(), StatusCode::OK);
+    assert_eq!(ok_query.text().await.unwrap(), "hello");
+
+    // Valid Bearer header -> 200
+    let bare_url = format!("http://127.0.0.1:{}/stream/ep1", proxy.port());
+    let ok_bearer = client
+        .get(&bare_url)
+        .header(AUTHORIZATION, format!("Bearer {}", proxy.token().as_str()))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ok_bearer.status(), StatusCode::OK);
+    assert_eq!(ok_bearer.text().await.unwrap(), "hello");
+
+    // Missing token -> 403
+    let missing = client.get(&bare_url).send().await.unwrap();
+    assert_eq!(missing.status(), StatusCode::FORBIDDEN);
+
+    // Wrong token -> 403
+    let wrong = client
+        .get(format!("{bare_url}?token={}", "0".repeat(64)))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(wrong.status(), StatusCode::FORBIDDEN);
+
+    // Truncated token -> 403
+    let truncated = client
+        .get(format!("{bare_url}?token={}", &proxy.token().as_str()[..32]))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(truncated.status(), StatusCode::FORBIDDEN);
+
+    proxy.shutdown();
+}
+
+#[tokio::test]
+async fn injects_allowed_headers_and_strictly_strips_cookie_and_authorization() {
+    let upstream = MockUpstream::start(|_| {
+        Response::builder()
+            .status(StatusCode::OK)
+            .header(CONTENT_TYPE, "application/octet-stream")
+            .body(full("ok"))
+            .unwrap()
+    })
+    .await;
+
+    let proxy = LocalMediaProxyServer::start().await.unwrap();
+    let mut reg = StreamRegistration::new("hdr", upstream.url("/video.mp4"));
+    reg.headers = vec![
+        ("User-Agent".to_owned(), "RavenPlayer/2.0".to_owned()),
+        ("Referer".to_owned(), "https://site.example/watch/1".to_owned()),
+        ("Origin".to_owned(), "https://site.example".to_owned()),
+        ("Cookie".to_owned(), "session=secret-from-reg".to_owned()),
+        ("Authorization".to_owned(), "Bearer secret-from-reg".to_owned()),
+    ];
+    let url = proxy.register_stream(reg);
+
+    let client = local_test_client();
+    let resp = client
+        .get(&url)
+        .header(COOKIE, "session=secret-from-client")
+        .header(AUTHORIZATION, format!("Bearer {}", proxy.token().as_str()))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let captured = upstream.recorded();
+    assert_eq!(captured.len(), 1);
+    let h = &captured[0].headers;
+    assert_eq!(h.get(USER_AGENT.as_str()).map(String::as_str), Some("RavenPlayer/2.0"));
+    assert_eq!(
+        h.get(REFERER.as_str()).map(String::as_str),
+        Some("https://site.example/watch/1")
+    );
+    assert_eq!(h.get("origin").map(String::as_str), Some("https://site.example"));
+    assert!(!h.contains_key("cookie"));
+    assert!(!h.contains_key("authorization"));
+
+    proxy.shutdown();
+}
+
+#[tokio::test]
+async fn supports_get_head_and_range_requests_including_416() {
+    let payload = Bytes::from_static(b"0123456789");
+    let p_clone = payload.clone();
+    let upstream = MockUpstream::start(move |req| {
+        if req.method == Method::HEAD {
+            return Response::builder()
+                .status(StatusCode::OK)
+                .header(CONTENT_TYPE, "video/mp4")
+                .header(CONTENT_LENGTH, p_clone.len().to_string())
+                .header(ACCEPT_RANGES, "bytes")
+                .body(empty())
+                .unwrap();
+        }
+        if let Some(range_hdr) = req.headers.get("range") {
+            match parse_single_byte_range(range_hdr, p_clone.len() as u64) {
+                Ok(r) => {
+                    let s = r.start as usize;
+                    let e = r.end as usize;
+                    return Response::builder()
+                        .status(StatusCode::PARTIAL_CONTENT)
+                        .header(CONTENT_TYPE, "video/mp4")
+                        .header(ACCEPT_RANGES, "bytes")
+                        .header(CONTENT_RANGE, r.content_range_header(p_clone.len() as u64))
+                        .header(CONTENT_LENGTH, r.len().to_string())
+                        .body(full(p_clone.slice(s..=e)))
+                        .unwrap();
+                }
+                Err(_) => {
+                    return Response::builder()
+                        .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                        .header(CONTENT_RANGE, format!("bytes */{}", p_clone.len()))
+                        .body(empty())
+                        .unwrap();
+                }
+            }
+        }
+        Response::builder()
+            .status(StatusCode::OK)
+            .header(CONTENT_TYPE, "video/mp4")
+            .header(CONTENT_LENGTH, p_clone.len().to_string())
+            .header(ACCEPT_RANGES, "bytes")
+            .body(full(p_clone.clone()))
+            .unwrap()
+    })
+    .await;
+
+    let proxy = LocalMediaProxyServer::start().await.unwrap();
+    let url = proxy.register_stream(StreamRegistration::new("r1", upstream.url("/file.mp4")));
+    let client = local_test_client();
+
+    let head = client.head(&url).send().await.unwrap();
+    assert_eq!(head.status(), StatusCode::OK);
+    assert_eq!(head.headers().get(CONTENT_LENGTH).unwrap(), "10");
+    assert!(head.bytes().await.unwrap().is_empty());
+
+    let r1 = client.get(&url).header(RANGE, "bytes=2-5").send().await.unwrap();
+    assert_eq!(r1.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(r1.headers().get(CONTENT_RANGE).unwrap(), "bytes 2-5/10");
+    assert_eq!(r1.text().await.unwrap(), "2345");
+
+    let r2 = client.get(&url).header(RANGE, "bytes=5-").send().await.unwrap();
+    assert_eq!(r2.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(r2.text().await.unwrap(), "56789");
+
+    let r3 = client.get(&url).header(RANGE, "bytes=-4").send().await.unwrap();
+    assert_eq!(r3.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(r3.text().await.unwrap(), "6789");
+
+    let r_bad = client.get(&url).header(RANGE, "bytes=20-25").send().await.unwrap();
+    assert_eq!(r_bad.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+
+    proxy.shutdown();
+}
+
+#[tokio::test]
+async fn permanent_offline_serves_cached_bytes_and_never_contacts_upstream_on_miss() {
+    let upstream = MockUpstream::start(|_| {
+        Response::builder()
+            .status(StatusCode::OK)
+            .body(full("should-not-be-called"))
+            .unwrap()
+    })
+    .await;
+
+    let proxy = LocalMediaProxyServer::start().await.unwrap();
+    proxy
+        .cache()
+        .put_permanent(
+            "offline-hit",
+            Bytes::from_static(b"offline-data"),
+            Some("video/mp4".to_owned()),
+        )
+        .unwrap();
+
+    let mut hit_reg = StreamRegistration::new("offline-hit", upstream.url("/a.mp4"));
+    hit_reg.cache_tier = CacheTier::PermanentOffline;
+    hit_reg.allow_upstream = false;
+    let hit_url = proxy.register_stream(hit_reg);
+
+    let mut miss_reg = StreamRegistration::new("offline-miss", upstream.url("/b.mp4"));
+    miss_reg.cache_tier = CacheTier::PermanentOffline;
+    miss_reg.allow_upstream = false;
+    let miss_url = proxy.register_stream(miss_reg);
+
+    let client = local_test_client();
+    let hit_resp = client.get(&hit_url).send().await.unwrap();
+    assert_eq!(hit_resp.status(), StatusCode::OK);
+    assert_eq!(hit_resp.text().await.unwrap(), "offline-data");
+
+    let miss_resp = client.get(&miss_url).send().await.unwrap();
+    assert_eq!(miss_resp.status(), StatusCode::NOT_FOUND);
+    assert_eq!(upstream.recorded().len(), 0);
+
+    proxy.shutdown();
+}
+
+#[tokio::test]
+async fn optional_stream_respects_cache_toggle_and_incognito() {
+    let upstream = MockUpstream::start(|_| {
+        Response::builder()
+            .status(StatusCode::OK)
+            .header(CONTENT_TYPE, "video/mp4")
+            .header(CONTENT_LENGTH, "4")
+            .body(full("data"))
+            .unwrap()
+    })
+    .await;
+
+    let proxy = LocalMediaProxyServer::start().await.unwrap();
+    let client = local_test_client();
+
+    // 1. Toggle disabled -> never cached (2 upstream hits).
+    let mut reg_off = StreamRegistration::new("s-off", upstream.url("/off.mp4"));
+    reg_off.cache_tier = CacheTier::OptionalStream;
+    reg_off.stream_cache_enabled = false;
+    let url_off = proxy.register_stream(reg_off);
+    assert_eq!(client.get(&url_off).send().await.unwrap().text().await.unwrap(), "data");
+    assert_eq!(client.get(&url_off).send().await.unwrap().text().await.unwrap(), "data");
+    assert_eq!(
+        proxy.cache().tier_entry_count(CacheTier::OptionalStream),
+        0
+    );
+
+    // 2. Incognito -> never cached even when toggle is enabled.
+    let mut reg_incog = StreamRegistration::new("s-incog", upstream.url("/incog.mp4"));
+    reg_incog.cache_tier = CacheTier::OptionalStream;
+    reg_incog.stream_cache_enabled = true;
+    reg_incog.incognito = true;
+    let url_incog = proxy.register_stream(reg_incog);
+    assert_eq!(client.get(&url_incog).send().await.unwrap().text().await.unwrap(), "data");
+    assert_eq!(
+        proxy.cache().tier_entry_count(CacheTier::OptionalStream),
+        0
+    );
+
+    // 3. Enabled & non-incognito -> second request hits cache.
+    let mut reg_on = StreamRegistration::new("s-on", upstream.url("/on.mp4"));
+    reg_on.cache_tier = CacheTier::OptionalStream;
+    reg_on.stream_cache_enabled = true;
+    reg_on.incognito = false;
+    let url_on = proxy.register_stream(reg_on);
+    let before = upstream.recorded().len();
+    assert_eq!(client.get(&url_on).send().await.unwrap().text().await.unwrap(), "data");
+    assert_eq!(client.get(&url_on).send().await.unwrap().text().await.unwrap(), "data");
+    assert_eq!(upstream.recorded().len() - before, 1);
+    assert_eq!(
+        proxy.cache().tier_entry_count(CacheTier::OptionalStream),
+        1
+    );
+
+    proxy.shutdown();
+}
+
+#[tokio::test]
+async fn hls_vod_seek_caches_vod_refuses_live_and_purges_on_lease_drop() {
+    let vod_m3u8 = "#EXTM3U\n#EXTINF:6.0,\nseg0.ts\n#EXT-X-ENDLIST\n";
+    let live_m3u8 = "#EXTM3U\n#EXTINF:6.0,\nseg0.ts\n";
+    let upstream = MockUpstream::start(move |req| match req.path.as_str() {
+        "/vod.m3u8" => Response::builder()
+            .status(StatusCode::OK)
+            .header(CONTENT_TYPE, "application/vnd.apple.mpegurl")
+            .body(full(vod_m3u8))
+            .unwrap(),
+        "/live.m3u8" => Response::builder()
+            .status(StatusCode::OK)
+            .header(CONTENT_TYPE, "application/vnd.apple.mpegurl")
+            .body(full(live_m3u8))
+            .unwrap(),
+        _ => Response::builder()
+            .status(StatusCode::OK)
+            .header(CONTENT_TYPE, "video/mp2t")
+            .body(full("ts-segment-bytes"))
+            .unwrap(),
+    })
+    .await;
+
+    let cache = Arc::new(MediaCacheManager::new());
+    let proxy = LocalMediaProxyServer::start_with(
+        raven_net::RavenHttpPool::new().unwrap(),
+        Arc::clone(&cache),
+        raven_media_proxy::ProxyToken::generate(),
+    )
+    .await
+    .unwrap();
+    let client = local_test_client();
+
+    // VOD session
+    let lease = cache.acquire_hls_lease("vod-1|");
+    let mut vod_pl = StreamRegistration::new("vod-pl", upstream.url("/vod.m3u8"));
+    vod_pl.cache_tier = CacheTier::HlsVodSeek;
+    vod_pl.seek_cache_enabled = true;
+    vod_pl.hls_session_prefix = Some("vod-1|".to_owned());
+    let vod_pl_url = proxy.register_stream(vod_pl);
+
+    let mut vod_seg = StreamRegistration::new("seg0.ts", upstream.url("/seg0.ts"));
+    vod_seg.cache_tier = CacheTier::HlsVodSeek;
+    vod_seg.seek_cache_enabled = true;
+    vod_seg.hls_session_prefix = Some("vod-1|".to_owned());
+    let vod_seg_url = proxy.register_stream(vod_seg);
+
+    assert_eq!(client.get(&vod_pl_url).send().await.unwrap().status(), StatusCode::OK);
+    assert_eq!(cache.is_hls_session_vod("vod-1|"), Some(true));
+    assert_eq!(client.get(&vod_seg_url).send().await.unwrap().status(), StatusCode::OK);
+    assert!(cache.get(CacheTier::HlsVodSeek, "vod-1|seg0.ts", None).is_some());
+
+    // Live session
+    let mut live_pl = StreamRegistration::new("live-pl", upstream.url("/live.m3u8"));
+    live_pl.cache_tier = CacheTier::HlsVodSeek;
+    live_pl.seek_cache_enabled = true;
+    live_pl.hls_session_prefix = Some("live-1|".to_owned());
+    let live_pl_url = proxy.register_stream(live_pl);
+
+    let mut live_seg = StreamRegistration::new("live-seg0.ts", upstream.url("/seg0.ts"));
+    live_seg.cache_tier = CacheTier::HlsVodSeek;
+    live_seg.seek_cache_enabled = true;
+    live_seg.hls_session_prefix = Some("live-1|".to_owned());
+    let live_seg_url = proxy.register_stream(live_seg);
+
+    assert_eq!(client.get(&live_pl_url).send().await.unwrap().status(), StatusCode::OK);
+    assert_eq!(cache.is_hls_session_vod("live-1|"), Some(false));
+    assert_eq!(client.get(&live_seg_url).send().await.unwrap().status(), StatusCode::OK);
+    assert!(cache.get(CacheTier::HlsVodSeek, "live-1|live-seg0.ts", None).is_none());
+
+    // Dropping lease purges VOD session prefix immediately.
+    drop(lease);
+    assert!(cache.get(CacheTier::HlsVodSeek, "vod-1|seg0.ts", None).is_none());
+    assert!(cache.get(CacheTier::HlsVodSeek, "vod-1|vod-pl", None).is_none());
+
+    proxy.shutdown();
+}
+
+#[tokio::test]
+async fn png_unwrapper_rewrites_content_type_slices_ranges_and_rejects_oversized() {
+    let mp4_payload = b"\x00\x00\x00\x18ftypisom0123456789";
+    let wrapped = Bytes::from(build_png_with_trailing(mp4_payload));
+    let w_clone = wrapped.clone();
+
+    let upstream = MockUpstream::start(move |_| {
+        Response::builder()
+            .status(StatusCode::OK)
+            .header(CONTENT_TYPE, "image/png")
+            .header(CONTENT_LENGTH, w_clone.len().to_string())
+            .body(full(w_clone.clone()))
+            .unwrap()
+    })
+    .await;
+
+    let proxy = LocalMediaProxyServer::start().await.unwrap();
+    let mut reg = StreamRegistration::new("png-vid", upstream.url("/seg.png"));
+    reg.unwrapper = Some(Arc::new(PngHeaderUnwrapper::new()));
+    let url = proxy.register_stream(reg);
+
+    let client = local_test_client();
+    let resp = client.get(&url).send().await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers().get(CONTENT_TYPE).unwrap(), "video/mp4");
+    assert_eq!(
+        resp.headers().get(CONTENT_LENGTH).unwrap(),
+        &mp4_payload.len().to_string()
+    );
+    assert_eq!(resp.bytes().await.unwrap().as_ref(), mp4_payload);
+
+    // Range applies to the UNWRAPPED payload bytes.
+    let range_resp = client
+        .get(&url)
+        .header(RANGE, "bytes=4-7")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(range_resp.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(range_resp.text().await.unwrap(), "ftyp");
+
+    // Oversized cap -> 413 Payload Too Large.
+    let mut capped_reg = StreamRegistration::new("png-big", upstream.url("/seg.png"));
+    capped_reg.unwrapper = Some(Arc::new(PngHeaderUnwrapper::with_limits(None, 16)));
+    let capped_url = proxy.register_stream(capped_reg);
+    let too_big = client.get(&capped_url).send().await.unwrap();
+    assert_eq!(too_big.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+    proxy.shutdown();
+}
+
+#[tokio::test]
+async fn upstream_403_and_410_trigger_single_refresh_retry_and_stop_after_one() {
+    let upstream = MockUpstream::start(|req| match req.path.as_str() {
+        "/expired-403" => Response::builder()
+            .status(StatusCode::FORBIDDEN)
+            .body(full("expired"))
+            .unwrap(),
+        "/expired-410" => Response::builder()
+            .status(StatusCode::GONE)
+            .body(full("gone"))
+            .unwrap(),
+        "/fresh" => Response::builder()
+            .status(StatusCode::OK)
+            .header(CONTENT_TYPE, "video/mp4")
+            .body(full("fresh-stream"))
+            .unwrap(),
+        "/still-403" => Response::builder()
+            .status(StatusCode::FORBIDDEN)
+            .body(full("still-forbidden"))
+            .unwrap(),
+        _ => Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(empty())
+            .unwrap(),
+    })
+    .await;
+
+    let proxy = LocalMediaProxyServer::start().await.unwrap();
+    let client = local_test_client();
+
+    // 403 -> refresh once -> 200
+    let r403 = Arc::new(CountingRefresher {
+        calls: AtomicUsize::new(0),
+        new_url: upstream.url("/fresh"),
+    });
+    let mut reg403 = StreamRegistration::new("s403", upstream.url("/expired-403"));
+    reg403.refresher = Some(r403.clone());
+    let u403 = proxy.register_stream(reg403);
+    let resp403 = client.get(&u403).send().await.unwrap();
+    assert_eq!(resp403.status(), StatusCode::OK);
+    assert_eq!(resp403.text().await.unwrap(), "fresh-stream");
+    assert_eq!(r403.calls.load(Ordering::SeqCst), 1);
+
+    // 410 -> refresh once -> 200
+    let r410 = Arc::new(CountingRefresher {
+        calls: AtomicUsize::new(0),
+        new_url: upstream.url("/fresh"),
+    });
+    let mut reg410 = StreamRegistration::new("s410", upstream.url("/expired-410"));
+    reg410.refresher = Some(r410.clone());
+    let u410 = proxy.register_stream(reg410);
+    let resp410 = client.get(&u410).send().await.unwrap();
+    assert_eq!(resp410.status(), StatusCode::OK);
+    assert_eq!(resp410.text().await.unwrap(), "fresh-stream");
+    assert_eq!(r410.calls.load(Ordering::SeqCst), 1);
+
+    // Refreshed URL still returns 403 -> stop after 1 retry and return 403.
+    let r_fail = Arc::new(CountingRefresher {
+        calls: AtomicUsize::new(0),
+        new_url: upstream.url("/still-403"),
+    });
+    let mut reg_fail = StreamRegistration::new("sfail", upstream.url("/expired-403"));
+    reg_fail.refresher = Some(r_fail.clone());
+    let u_fail = proxy.register_stream(reg_fail);
+    let resp_fail = client.get(&u_fail).send().await.unwrap();
+    assert_eq!(resp_fail.status(), StatusCode::FORBIDDEN);
+    assert_eq!(r_fail.calls.load(Ordering::SeqCst), 1);
+
+    proxy.shutdown();
+}

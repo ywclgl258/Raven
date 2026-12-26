@@ -61,3 +61,7 @@ deploy/models/*.zip
 .swarm/
 skills-lock.json
 
+# Rust build outputs (Cargo.lock stays tracked)
+rust/target/
+rust/plugins/*/target/
+rust/plugins/target/

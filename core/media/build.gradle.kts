@@ -7,6 +7,10 @@ android {
     namespace = "com.raven.app.core.media"
 
     sourceSets {
+        if (findProject(":shared:core-bridge") != null) {
+            named("debug") { kotlin.directories.add("src/v2/kotlin") }
+            named("testDebug") { kotlin.directories.add("src/v2Test/kotlin") }
+        }
         if (providers.gradleProperty("raven.rustPlugins").orNull?.toBooleanStrict() ?: true) {
             getByName("androidTest").jniLibs.directories.add(
                 rootProject.layout.projectDirectory.dir("app/build/generated/rust/jniLibs").asFile.absolutePath,
