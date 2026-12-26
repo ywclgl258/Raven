@@ -5,6 +5,7 @@ import com.raven.app.core.model.DiscussionLayout
 import com.raven.app.core.model.ReaderSection
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
+import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HttpClientAdapter
@@ -37,6 +38,7 @@ class FourKupSitePlugin(
     )
 
     override val descriptor: SiteDescriptor = engine.descriptor
+    override val directorySource: DirectorySource = PhotoArchiveDirectory(httpClient, descriptor)
     override val feedSource: FeedSource = engine
     override val gallerySource: GallerySource = engine
     override val searchSource: SearchSource = engine

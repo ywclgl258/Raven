@@ -3,6 +3,14 @@ use crate::put_int;
 use serde::de::{Deserialize, Deserializer, Error, MapAccess, Visitor};
 use std::collections::HashMap;
 
+pub fn flag(r: &mut Reader<'_>) -> Option<bool> {
+    match r.int()? {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}
+
 /// Reject ambiguous duplicate keys before interpreting a policy or signed rule.
 pub(crate) fn unique_object<'a, V: Deserialize<'a>>(plain: &'a [u8]) -> Option<HashMap<String, V>> {
     struct Object<T>(std::marker::PhantomData<T>);

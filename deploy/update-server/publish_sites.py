@@ -97,14 +97,14 @@ def dex(folder, site, limit):
     return body
 
 
-def assets(folder, data):
+def assets(folder, data, *, publishing=False):
     size = 0
     if data["schemaVersion"] >= 2:
         body = dex(folder, "worker", 8 << 20)
         size += len(body)
         yield data, "workerSha256", "dex", body
     for row in data["entries"]:
-        if "version" not in row:
+        if "version" not in row or (publishing and row["status"] == "retired"):
             continue
         site = row["id"]
         native = "entry" in row
@@ -224,6 +224,63 @@ def prepare(source, index):
     atomic_write_text(index, text)
 
 
+def prepare_pair(source, legacy_index, signed_index, retire, min_host_version=None):
+    """Stage both Android paths together from one reviewed DEX build, without signing."""
+    draft = parse_index(bounded(source, 65536), draft=True)
+    if min_host_version is not None and not positive(min_host_version):
+        raise ValueError("Expected a positive minimum host version")
+    previous = [parse_index(bounded(path, 65536)) for path in (legacy_index, signed_index)]
+    if [p["schemaVersion"] for p in previous] != [2, 3] or draft["schemaVersion"] < 2:
+        raise ValueError("Expected the current v2 and v3 manifests and an executable draft")
+    old = [{e["id"]: e for e in p["entries"]} for p in previous]
+    live = {e["id"] for e in draft["entries"]}
+    missing = (old[0].keys() | old[1].keys()) - live
+    if missing != set(retire):
+        raise ValueError("Every omitted identity needs explicit retirement, and must be absent from the build")
+    for row, key, _, payload in assets(source.parent, draft):
+        row[key] = hashlib.sha256(payload).hexdigest()
+    outputs = []
+    for offset, schema in enumerate((2, 3), start=1):
+        data = dict(schemaVersion=schema, revision=max(p["revision"] for p in previous) + offset,
+                    entries=[], workerSha256=draft["workerSha256"])
+        for site in draft["entries"]:
+            row = site.copy()
+            identity = row["id"]
+            historical = [rows[identity] for rows in old if identity in rows]
+            if "entry" not in row:
+                raise ValueError("Paired build requires a full DEX draft")
+            row["minHostVersion"] = max(
+                min_host_version or 1, row.get("minHostVersion", 1),
+                *[item.get("minHostVersion", 1) for item in historical],
+            )
+            if schema == 2 and identity in old[0] and "descriptor" not in old[0][identity]:
+                row.pop("descriptor", None)
+            if any(e["status"] != "active" for e in historical) and row["status"] == "active":
+                raise ValueError("Review maintenance and disabled states before restoring service")
+            row["version"] = max([site["version"] - 1] + [e.get("version", 0) for e in historical]) + 1
+            if schema == 3 and row.get("descriptor") != outputs[0]["entries"][len(data["entries"])].get("descriptor"):
+                row["version"] += 1
+            data["entries"].append(row)
+        for identity in sorted(missing):
+            # Keep the last signed identity, but never rebuild or distribute frozen code.
+            last = max((rows[identity] for rows in old if identity in rows),
+                       key=lambda e: e.get("version", 0))
+            data["entries"].append(dict(last, status="retired"))
+        parse_index(json.dumps(data).encode())
+        check_upgrade(previous[offset - 1], data)
+        outputs.append(data)
+    # A client may already have accepted the newly published v2 before it sees v3.
+    check_upgrade(outputs[0], outputs[1])
+    texts = [json.dumps(data, indent=2) + "\n" for data in outputs]
+    if any(len(text.encode()) > 65536 for text in texts):
+        raise ValueError("Index too large")
+    paths = [source.with_name(f"index-v{version}.json") for version in (2, 3)]
+    if {path.resolve() for path in paths} & {p.resolve() for p in (source, legacy_index, signed_index)}:
+        raise ValueError("Do not overwrite source manifests")
+    for path, text in zip(paths, texts):
+        atomic_write_text(path, text)
+
+
 def check_upgrade(old, new):
     if new["revision"] <= old["revision"]:
         raise ValueError("Revision must increase")
@@ -292,7 +349,7 @@ def publish(index, signature, public_key, web_root, code_signature=None, code_pu
         code_sig = bounded(code_signature, 512)
         verify(body, code_sig, code_public_key)
     packages = {}
-    for row, key, ext, payload in assets(index.parent, data):
+    for row, key, ext, payload in assets(index.parent, data, publishing=True):
         if hashlib.sha256(payload).hexdigest() != row[key]:
             raise ValueError("Unverified package contents")
         packages[f"{row[key]}.{ext}"] = payload
@@ -321,6 +378,12 @@ if __name__ == "__main__":
     build = commands.add_parser("prepare")
     build.add_argument("source", type=Path)
     build.add_argument("index", type=Path)
+    pair = commands.add_parser("prepare-pair")
+    pair.add_argument("source", type=Path)
+    pair.add_argument("legacy_index", type=Path)
+    pair.add_argument("signed_index", type=Path)
+    pair.add_argument("--min-host-version", type=int, help="Raise the plugin runtime floor only for a new ABI")
+    pair.add_argument("--retire", action="append", default=[])
     base = commands.add_parser("base")
     base.add_argument("folder", type=Path)
     base.add_argument("pin")
@@ -333,6 +396,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.mode == "prepare":
         prepare(args.source, args.index)
+    elif args.mode == "prepare-pair":
+        prepare_pair(args.source, args.legacy_index, args.signed_index, args.retire, args.min_host_version)
     elif args.mode == "base":
         print(publish_base(args.folder, args.pin, args.web_root))
     else:

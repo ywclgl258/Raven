@@ -189,6 +189,7 @@ subprojects {
     if (rustHostTestsEnabled) {
         if (path !in rustHostExemptProjects) {
             tasks.withType<Test>().configureEach {
+                if (project.path == ":tools:site-canary" && name == "workerTest") return@configureEach
                 dependsOn(buildRustHost)
                 systemProperty("java.library.path", rustHostLibDir.absolutePath)
                 systemProperty("raven.rustAutoLoad", "true")

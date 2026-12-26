@@ -64,6 +64,7 @@ pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
         265 => coserslove::cards(std::str::from_utf8(input).ok()?),
         266 => coserslove::album_meta(Reader(input)),
         267 => coserslove::album_link(std::str::from_utf8(input).ok()?),
+        268 => directory::archive_links(Reader(input)),
         _ => None,
     }
 }

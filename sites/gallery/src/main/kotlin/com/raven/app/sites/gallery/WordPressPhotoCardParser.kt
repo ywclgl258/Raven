@@ -80,9 +80,10 @@ internal class WordPressPhotoCardParser(
             val total = when (layout) {
                 Layout.EPIC -> epicFeedTotalPages(base, nav.map { it.first })
                 Layout.FOAM -> {
-                    val query = foamArchive(base)?.query
+                    val currentArchive = foamArchive(base)
                     nav.mapNotNull { (href, _) -> GalleryUrlUtils.resolveAbsoluteUrl(href, base)?.let(::foamArchive) }
-                        .filter { it.query == query }.maxOfOrNull { it.page }
+                        .filter { it.query == currentArchive?.query && it.section == currentArchive?.section }
+                        .maxOfOrNull { it.page }
                 }
                 else -> nav.mapNotNull { (href, number) ->
                     number.takeIf {

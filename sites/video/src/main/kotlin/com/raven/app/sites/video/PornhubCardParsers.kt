@@ -27,14 +27,14 @@ internal object PornhubCardParsers {
             .mapNotNull { parseDesktopCard(it, baseUrl) }
             .distinctBy { it.id }
         if (desktop.isNotEmpty()) return desktop
-        return scope.select("li[data-video-vkey], div[data-video-vkey], li.videoblock")
+        return scope.select("li[data-video-vkey], div[data-video-vkey], li.videoblock, li.playlistRedesign__video")
             .mapNotNull { parseMobileCard(it, baseUrl) }
             .distinctBy { it.id }
     }
 
     /** Keep listing cards inside the main results container so empty pages do not scrape recommendation shelves. */
     private fun resultScope(doc: Document): Element =
-        doc.selectFirst("#videoSearchResult, .searchResults, .search-result, #videoCategorySection, #mostRecentVideoSection")
+        doc.selectFirst("#videoSearchResult, .searchResults, .search-result, #videoCategorySection, #mostRecentVideoSection, #playListSection.playlistRedesign__list")
             ?: doc
 
     private fun extractCardTitle(item: Element): String {

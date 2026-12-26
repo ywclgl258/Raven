@@ -31,7 +31,8 @@ internal object CoswivesParsers {
     private val POST_PATH = Regex("^/post/([^/]+)/?$")
     private val NON_ALNUM = Regex("[^a-z0-9]+")
     private const val PAGER_BUTTON_SELECTOR =
-        "nav button, .pager button, [class*=pager] button, [class*=pagination] button, [class*=Pagination] button"
+        "nav button, .pager button, [class*=pager] button, [class*=pagination] button, [class*=Pagination] button, " +
+            "div.flex.flex-wrap.justify-center.items-center > div.flex.items-center > button"
 
     private fun RustParsers.Frame.links(): List<Pair<String, String>> =
         List(int().also { require(it in 0..80_000) }) { text() to GalleryUrlUtils.cleanHtmlText(text()) }

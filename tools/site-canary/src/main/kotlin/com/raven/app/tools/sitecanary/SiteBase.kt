@@ -42,6 +42,16 @@ internal fun productionRegistry(
     http: HttpClientAdapter,
     sessions: SiteSessionStore = InMemorySiteSessionStore(),
 ): SiteRegistry {
+    val frozen = frozenGallerySitePlugins(http) + frozenVideoSitePlugins(http, sessions)
+    check(frozen.map { it.id } == SiteId.FROZEN)
+    return SiteRegistry(productionPlugins(http, sessions) + frozen)
+}
+
+// Packaging and isolated worker checks must not construct the host-only native lookup tables.
+internal fun productionPlugins(
+    http: HttpClientAdapter,
+    sessions: SiteSessionStore = InMemorySiteSessionStore(),
+): List<SitePlugin> {
     val app = koinApplication {
         modules(
             module {
@@ -56,13 +66,12 @@ internal fun productionRegistry(
         )
     }
     try {
-        val frozen = frozenGallerySitePlugins(http) + frozenVideoSitePlugins(http, sessions)
-        check(frozen.map { it.id } == SiteId.FROZEN)
-        val registry = SiteRegistry(app.koin.getAll<SitePlugin>() + frozen)
-        check(registry.allPlugins().map { it.id }.toSet() == SiteId.ALL_LIVE.toSet()) {
+        val plugins = app.koin.getAll<SitePlugin>()
+        val byId = plugins.associateBy { it.id }
+        check(plugins.size == byId.size && byId.keys == SiteId.ALL_LIVE.toSet()) {
             "Production plugin registrations must match SiteId.ALL_LIVE"
         }
-        return SiteRegistry(SiteId.ALL_LIVE.map(registry::require) + frozen)
+        return SiteId.ALL_LIVE.map(byId::getValue)
     } finally {
         app.close()
     }

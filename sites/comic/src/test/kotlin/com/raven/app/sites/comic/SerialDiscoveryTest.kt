@@ -93,6 +93,59 @@ class SerialDiscoveryTest {
     }
 
     @Test
+    fun baozimhFollowsCanonicalChapterRedirectAndKeepsStablePageIds() = runTest {
+        val http = FakeHttpClientAdapter()
+        val redirected = CHAPTER.replace("/work/", "/work_ab12cd/")
+        val second = redirected.replace("0_1.html", "0_1_2.html")
+        val firstImage = """<amp-img class="comic-contain__item" src="https://s1.baozimh.com/1.jpg"></amp-img>"""
+        val secondImage = firstImage.replace("1.jpg", "2.jpg")
+        http.onUrlText(
+            CHAPTER, """$firstImage<div class="next_chapter"><a href="$second">下一頁</a></div>""",
+            finalUrl = redirected,
+        )
+        http.onUrlText(second, secondImage)
+        val pages = BaozimhSitePlugin(http).loadChapterPages("work", "0_1", 0)
+        assertEquals(listOf(CHAPTER, second), http.recordedRequests.map { it.url })
+        assertEquals(2, pages.size)
+        val originalSecond = CHAPTER.replace("0_1.html", "0_1_2.html")
+        assertEquals("$originalSecond?offset=0#2", pages.last().pageUrl)
+        http.onUrlText(originalSecond, secondImage, finalUrl = second)
+        val reopened = BaozimhSitePlugin(http).resolveChapterPage(pages.last().pageUrl, forceReload = true)
+        assertEquals(pages.last(), reopened)
+    }
+
+    @Test
+    fun baozimhRejectsUntrustedRedirectsAndUnrelatedChapterAliases() = runTest {
+        val image = """<amp-img class="comic-contain__item" src="https://s1.baozimh.com/1.jpg"></amp-img>"""
+        for (target in listOf(
+            CHAPTER.replace("tw.webmota.com", "example.org"),
+            CHAPTER.replace("work", "other_abc123"),
+            CHAPTER.replace("0_1.html", "0_2.html"),
+        )) {
+            val http = FakeHttpClientAdapter { FakeHttpClientAdapter.htmlResponse(target, image) }
+            val error = suspendRunCatching { BaozimhSitePlugin(http).loadChapterPages("work", "0_1", 0) }.exceptionOrNull()
+            assertTrue(error is SiteException.ParseError)
+        }
+    }
+
+    @Test
+    fun wnacgUsesCurrentCgCategoryAndKoreanTagIncludingSavedSectionIds() {
+        val plugin = WnacgSitePlugin(FakeHttpClientAdapter())
+        val cg = plugin.descriptor.sections.single { it.title == "CG画集" }
+        assertEquals("2", cg.category)
+        assertTrue(plugin.resolveFeedUrl(FeedRequest(SiteId.WNACG, section = cg.id)).endsWith("-cate-2.html"))
+        val legacyCg = FeedRequest(SiteId.WNACG, section = "16", category = "16")
+        assertEquals("CG画集", plugin.feedHeading(legacyCg))
+        assertTrue(plugin.resolveFeedUrl(legacyCg).endsWith("-cate-2.html"))
+        assertTrue(plugin.resolveFeedUrl(legacyCg.copy(section = null)).endsWith("-cate-16.html"))
+        for (section in listOf("19", "20")) {
+            val url = plugin.resolveFeedUrl(FeedRequest(SiteId.WNACG, section = section, page = 2))
+            assertEquals("韓漫", plugin.parseFeedLink(url)?.query)
+            assertEquals(2, plugin.parseFeedLink(url)?.page)
+        }
+    }
+
+    @Test
     fun baozimhDeduplicatesTheSeamAndCanReloadOnlyTheMatchingSubpage() = runTest {
         val http = baoSite(emptyLast = false)
         val detail = BaozimhSitePlugin(http).gallerySource.loadGalleryDetail(CHAPTER)

@@ -71,7 +71,8 @@ class VideoDirectoryJourneysTest {
         val second = "clip1234567890bbbb"
         val cards = listOf(first, second, first).joinToString("") { """<a href="/v/$it"><h3>Sample</h3></a>""" }
         val pager = """<a href="$series?page=2">2</a><a href="$category&amp;page=4">4</a>"""
-        http.onGet("$base/cat", body = """<a href="$series">Series</a>""")
+        http.onGet("$base/series", body = """<a href="$series">Series</a>""")
+        http.onGet("$base/series?page=2", body = """<a href="/s/series1234567890efgh">Next</a>""")
         val entry = plugin.directorySource.loadDirectory("series", 1, null).single()
         assertEquals(series, entry.url)
         for ((url, total) in mapOf(series to 2, category to 4)) {
@@ -81,9 +82,78 @@ class VideoDirectoryJourneysTest {
             assertEquals(total, page.totalPages)
             assertEquals(listOf(first, second), page.items.map { it.id })
         }
-        assertTrue(plugin.directorySource.loadDirectory("series", 2, null).isEmpty())
+        assertEquals("Next", plugin.directorySource.loadDirectory("series", 2, null).single().title)
         assertTrue(plugin.directorySource.loadDirectory("category", 2, null).isEmpty())
-        assertEquals(3, http.requests.size)
+        assertEquals(4, http.requests.size)
+    }
+
+    @Test
+    fun rouSeriesUsesEpisodeNumbersWithoutPromotingNavigation() {
+        val html = """
+            <a href="/v/clip1234567890aaaa">從第 1 集開始</a>
+            <a href="/v/clip1234567890aaaa">第 1 集<small>4 分鐘</small></a>
+            <a href="/v/clip1234567890bbbb">第 2 集<small>6 分鐘</small></a>
+        """
+        val base = RouvideoSitePlugin.BASE_URL
+        val expected = RouvideoParser.parseCards(Jsoup.parse(html, base))
+        assertEquals(listOf("第 1 集", "第 2 集"), expected.map { it.title })
+        assertEquals(expected, RouvideoParser.browse(html, base)?.items)
+    }
+
+    @Test
+    fun numericCategoriesUseCanonicalVideoFiltersAndSkipNavigation() = runTest {
+        val plugin = PornhubSitePlugin(http, rateLimitBackoffMs = 0)
+        val base = plugin.descriptor.baseUrl
+        http.onGet("$base/categories", body = """
+            <a href="/video?c=99">Menu</a>
+            <ul class="categoriesListSection"><li class="catPic"><div class="category-wrapper">
+                <a href="/video?c=23"><img src="/cover.jpg"></a>
+                <span class="categoryTitleWrapper"><a href="/video?c=23"><strong>Sample</strong></a></span>
+                <span class="categoryTitleWrapper"><a href="https://foreign.invalid/video?c=44">Other</a></span>
+            </div></li></ul>
+        """)
+        val entry = plugin.directorySource.loadDirectory("categories").single()
+        assertEquals("Sample", entry.title)
+        assertEquals("23", entry.id)
+        val request = (plugin.linkResolver.resolve(entry.url) as ResolvedLink.Feed).request
+        assertEquals("$base/video?c=23", PornhubRoutes.resolveFeedUrl(request))
+    }
+
+    @Test
+    fun playlistDirectoryKeepsOnlyPrimaryCardsAndPreservesNumericFilters() = runTest {
+        val plugin = PornhubSitePlugin(http, rateLimitBackoffMs = 0)
+        val base = plugin.descriptor.baseUrl
+        http.onGet("$base/playlists?page=2", body = """
+            <ul id="showAllPlaylistSection">
+                <li><a href="/view_video.php?viewkey=ph012345"><img src="/cover.jpg"></a>
+                    <div class="thumbCountUpdated"><span>72</span></div>
+                    <div class="title"><a href="/playlist/101">Playlist</a></div></li>
+                <li><div class="title"><a href="/playlist/invalid">Skip</a></div></li>
+            </ul>
+        """)
+        val row = plugin.directorySource.loadDirectory("playlists", 2).single()
+        assertEquals("$base/playlist/101", row.url)
+        assertEquals(72, row.itemCount)
+        val request = (plugin.linkResolver.resolve(row.url) as ResolvedLink.Feed).request
+        val body = """
+            <li data-video-vkey="ph999999"><a href="/view_video.php?viewkey=ph999999">Ad</a></li>
+            <ul id="playListSection" class="playlistRedesign__list">
+                <li class="playlistRedesign__video"><a href="/view_video.php?viewkey=ph123456">
+                    <img src="/cover.jpg"><span class="playlistRedesign__video__title">Sample</span>
+                </a></li>
+            </ul><a href="/playlists?page=3">Other</a>
+        """
+        http.onGet(row.url, body = body)
+        val result = plugin.feedSource.loadFeed(request)
+        assertEquals("ph123456", result.items.single().id)
+        assertFalse(result.hasMore)
+        assertEquals(result.items, PornhubParser.parseCards(Jsoup.parse(body, base)))
+        assertTrue(plugin.feedSource.loadFeed(request.copy(page = 2)).items.isEmpty())
+        assertEquals(2, http.requests.size)
+        for (path in listOf("/video?c=101", "/hd", "/vr", "/video/search?search=sample")) {
+            val link = (plugin.linkResolver.resolve(base + path) as ResolvedLink.Feed).request
+            assertEquals(base + path, PornhubRoutes.resolveFeedUrl(link))
+        }
     }
 
     @Test

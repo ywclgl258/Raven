@@ -3,6 +3,7 @@ package com.raven.app.sites.video
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.DirectorySource
@@ -10,6 +11,7 @@ import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.SitePageParser
+import com.raven.app.core.sitespi.appendPageQuery
 import com.raven.app.core.sitespi.filterDirectory
 
 /**
@@ -19,28 +21,43 @@ internal class RouvideoDirectorySource(
     private val http: HttpClientAdapter,
     private val rateLimitBackoffMs: Long,
 ) : DirectorySource {
-    private val catCache = LruCache<String, Pair<List<DirectoryEntry>, List<DirectoryEntry>>>(
-        maxEntries = 1,
+    private val cache = LruCache<String, List<DirectoryEntry>>(
+        maxEntries = 4,
         ttlMs = 10L * 60L * 1_000L,
     )
 
-    override fun loadedOnly(section: String) = true
+    override fun loadedOnly(section: String) = section == "category"
+    override fun filterLoadedPages(section: String) = section == "series"
 
     override suspend fun loadDirectory(
         section: String,
         page: Int,
         query: String?,
     ): List<DirectoryEntry> {
-        if (page > 1) return emptyList()
-        if (section != "category" && section != "series") return emptyList()
-        val (categories, series) = catCache.getOrPutSuspend("cat") { fetchCatalog() }
-        val entries = if (section == "series") series else categories
+        val base = RouvideoSitePlugin.BASE_URL
+        val url = when {
+            section == "category" && page == 1 -> "$base/cat"
+            section == "series" -> appendPageQuery("$base/series", page)
+            else -> return emptyList()
+        }
+        val entries = cache.getOrPutSuspend(url) {
+            val result = try {
+                fetchCatalog(url)
+            } catch (e: SiteException.NotFound) {
+                if (page > 1) return@getOrPutSuspend emptyList()
+                if (section != "series") throw e
+                fetchCatalog("$base/cat").takeIf { it.second.isNotEmpty() } ?: throw e
+            }
+            val rows = if (section == "series") result.second else result.first
+            if (rows.isEmpty() && page == 1) {
+                throw SiteException.ParseError("rou.video 未返回可识别的目录条目", SiteId.ROUVIDEO)
+            }
+            rows
+        }
         return entries.filterDirectory(query)
     }
 
-    private suspend fun fetchCatalog(): Pair<List<DirectoryEntry>, List<DirectoryEntry>> {
-        val base = RouvideoSitePlugin.BASE_URL
-        val url = "$base/cat"
+    private suspend fun fetchCatalog(url: String): Pair<List<DirectoryEntry>, List<DirectoryEntry>> {
         val (_, html, frame) = VideoSiteHttp.fetchHtml(
             http = http,
             siteId = SiteId.ROUVIDEO,

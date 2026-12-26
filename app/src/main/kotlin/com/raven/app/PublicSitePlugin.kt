@@ -93,11 +93,11 @@ internal class PublicSitePlugin(
     private val needsHost: () -> Boolean,
     override val authProvider: AuthProvider = host.authProvider,
     private val onWorkerIncompatible: () -> Unit = {},
+    private val signedOrigins: Boolean = (host as? CatalogSite)?.ownsOrigins == true,
     private val call: suspend (String, String) -> String,
 ) : SitePlugin by host {
     override val accountWriter get() = null
     private val standalone = host is CatalogSite
-    private val signedOrigins = (host as? CatalogSite)?.ownsOrigins == true
 
     private fun SiteDescriptor.checkUrl(url: String, media: Boolean = false) {
         require(url.length in 1..8192)
@@ -105,8 +105,10 @@ internal class PublicSitePlugin(
     }
     private val kinds = host.descriptor.supportedKinds
 
-    private fun <S : Any> adapt(source: S?, supported: Boolean, wrap: (S?) -> S): S? =
-        if (source != null || standalone && supported) wrap(source) else null
+    private fun <S : Any> adapt(
+        source: S?, supported: Boolean, workerOnly: Boolean = standalone, wrap: (S?) -> S,
+    ): S? =
+        if (source != null || workerOnly && supported) wrap(source) else null
 
     override val feedSource = adapt(host.feedSource, true) { source ->
         object : FeedSource {
@@ -295,11 +297,15 @@ internal class PublicSitePlugin(
         }
     }
 
-    override val directorySource = adapt(host.directorySource, descriptor.hasCapability(SiteCapability.DIRECTORY)) { source ->
+    override val directorySource = adapt(
+        host.directorySource, descriptor.hasCapability(SiteCapability.DIRECTORY),
+        workerOnly = standalone || descriptor.sections.any { it.isDirectory },
+    ) { source ->
         object : DirectorySource {
             override fun loadedOnly(section: String) = source?.loadedOnly(section) == true
             override fun filterLoadedPages(section: String) = source?.filterLoadedPages(section) == true
-            override fun directorySections() = source?.directorySections() ?: descriptor.sections.filter { it.isDirectory }
+            override fun directorySections() = (source?.directorySections().orEmpty() + descriptor.sections.filter { it.isDirectory })
+                .distinctBy { it.id }
 
             override suspend fun loadDirectory(section: String, page: Int, query: String?): List<DirectoryEntry> =
                 source.attempt({ loadDirectory(section, page, query) }) {
@@ -308,6 +314,12 @@ internal class PublicSitePlugin(
                     entries.forEach {
                         require(it.siteId == id)
                         descriptor.checkUrl(it.url)
+                        it.feedRequest?.let { destination ->
+                            require(destination.siteId == id)
+                            require(descriptor.sections.none { section ->
+                                section.id == destination.section && (section.requiresAuth || section.accountList != null)
+                            })
+                        }
                         media(it.coverUrl)
                     }
                     entries

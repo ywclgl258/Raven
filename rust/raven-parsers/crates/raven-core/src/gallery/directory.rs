@@ -7,6 +7,38 @@ use crate::{put_int, put_text, wire::Reader, MAX_BYTES};
 use regex::Regex;
 use std::sync::LazyLock;
 
+/// Extract only named links from the archive body. The plugin checks origin,
+/// path depth and decoded slug before turning each link into a feed.
+pub(super) fn archive_links(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    let section = r.text()?;
+    let doc = doc_for(r.text()?)?;
+    r.finish()?;
+    let (css, pages) = match section {
+        "cosplayer" | "character" => (
+            "article.post-card a.card-title[href]",
+            super::coswives::last_page(&doc)?,
+        ),
+        "models" => ("main li a[href]", 1),
+        "best-cosplayer" | "explore-categories" => ("main p a[href]", 1),
+        "top-search" => ("main strong a[href]", 1),
+        _ => return None,
+    };
+    let mut out = Vec::new();
+    put_int(&mut out, pages);
+    for link in doc.select(&selector(css)?) {
+        let title = inline(link)?;
+        if title.is_empty() {
+            continue;
+        }
+        put_text(&mut out, link.attr("href")?.trim());
+        put_text(&mut out, &title);
+        if out.len() > MAX_BYTES {
+            return None;
+        }
+    }
+    Some(out)
+}
+
 fn epic_path(section: &str, page: i32, query: &str) -> Option<String> {
     let requested = i64::from(page.max(1));
     let section = section.trim();

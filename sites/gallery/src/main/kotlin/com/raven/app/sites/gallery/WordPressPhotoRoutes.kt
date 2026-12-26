@@ -80,6 +80,18 @@ internal class WordPressPhotoRoutes(internal val config: PhotoSiteConfig) : Link
         val path = uri.rawPath.orEmpty()
         val segments = GalleryUrlUtils.pathSegments(uri)
         val queryParams = GalleryUrlUtils.queryParameters(uri)
+        if (segments.size == 1 && descriptor.sections.any { it.isDirectory && it.id == segments.first() }) {
+            return ResolvedLink.Directory(siteId, segments.first(), httpsUrl)
+        }
+        if (segments.firstOrNull() == "models" && descriptor.sections.any { it.isDirectory && it.id == "models" }) {
+            val page = when {
+                segments.size == 2 -> 1
+                segments.size == 4 && segments[2] == "page" -> segments[3].toIntOrNull()?.takeIf { it > 0 } ?: return null
+                else -> return null
+            }
+            if (gallerySlug(segments[1]) == null) return null
+            return ResolvedLink.Feed(FeedRequest(siteId, section = "models", category = segments[1], page = page))
+        }
 
         return nativeArchiveLink(path, segments, queryParams, httpsUrl)
     }

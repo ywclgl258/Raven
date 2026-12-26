@@ -14,6 +14,10 @@ internal fun WordPressPhotoRoutes.resolveFeedUrl(request: FeedRequest): String {
     val query = request.query?.trim().orEmpty()
     val category = request.category?.trim().orEmpty()
     val section = request.section?.trim().orEmpty()
+    if (section == "models" && descriptor.sections.any { it.id == section && it.isDirectory }) {
+        val slug = gallerySlug(category) ?: throw SiteException.Unsupported("无效的模特地址", siteId)
+        return "$base/models/$slug/" + if (page > 1) "page/$page/" else ""
+    }
     return when (val scheme = config.routeScheme) {
         is PhotoRouteScheme.WordPressPath -> request.rustGalleryUrl(200, base, section, category) {
             text(scheme.searchQueryParam)

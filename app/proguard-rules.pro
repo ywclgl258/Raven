@@ -2,6 +2,7 @@
 -keepattributes SourceFile,LineNumberTable
 
 # JNI entry points are bound by name.
+-keep class com.raven.app.core.common.WorkerInterpreter { native <methods>; }
 -keep class com.raven.app.core.common.RustParsers {
     native <methods>;
 }

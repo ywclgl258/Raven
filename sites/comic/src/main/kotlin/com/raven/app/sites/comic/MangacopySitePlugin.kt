@@ -11,9 +11,11 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.CopyCommentFeed
+import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HostRouter
@@ -58,8 +60,10 @@ class MangacopySitePlugin @JvmOverloads constructor(
     private val apiTransport = CopyApiTransport(httpClient, sessionStore, json, descriptor.displayName)
     private val copyApp = CopyAppApiStrategy(httpClient, sessionStore, json, clockMs, descriptor.displayName, apiTransport)
     private val hotFallback = CopyHotFallbackStrategy(httpClient, apiTransport, clockMs)
+    private val topics = MangacopyTopics(descriptor, httpClient)
+    override val directorySource: DirectorySource = topics
     private val catalog = CopyCatalogSource(
-        descriptor, clockMs, ::apiCopyOrHot,
+        descriptor, clockMs, ::apiCopyOrHot, topics,
         feed = { path, query -> apiDecoded(path, query) { it.feed(descriptor) } },
         legacyFeed = { path, query -> apiDecoded(path, query, maxAttempts = 1) { it.feed(descriptor) } },
         home = {
@@ -219,6 +223,7 @@ class MangacopySitePlugin @JvmOverloads constructor(
             capabilities = setOf(
                 SiteCapability.FEED,
                 SiteCapability.EXPLORE,
+                SiteCapability.DIRECTORY,
                 SiteCapability.SEARCH,
                 SiteCapability.TAGS,
                 SiteCapability.AUTHORS,
@@ -228,7 +233,7 @@ class MangacopySitePlugin @JvmOverloads constructor(
                 SiteCapability.LISTING_TAGS,
             ),
             feedSorts = listOf(FeedSort.NEWEST, FeedSort.POPULAR),
-            sections = CopyHotApiSupport.CATALOG_SECTIONS,
+            sections = CopyHotApiSupport.CATALOG_SECTIONS + SiteSectionSpec("topics", "漫画专题", isDirectory = true),
             searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR),
             supportedFilters = setOf(AdvancedFilterField.CATEGORY),
             networkProfile = SiteNetworkProfile(

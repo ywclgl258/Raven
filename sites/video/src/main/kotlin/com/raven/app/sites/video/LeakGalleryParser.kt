@@ -309,7 +309,7 @@ internal object LeakGalleryParser {
         }
     }
 
-    private fun cdnUrl(raw: String, base: String): String {
+    fun cdnUrl(raw: String, base: String): String {
         val url = VideoSiteSupport.resolveAbsolute(base, raw)
         return url.takeIf { httpsUri(it)?.host.equals(CDN_HOST, ignoreCase = true) }.orEmpty()
     }

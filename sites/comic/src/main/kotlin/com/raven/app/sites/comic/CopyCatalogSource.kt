@@ -34,6 +34,7 @@ internal class CopyCatalogSource(
     private val descriptor: SiteDescriptor,
     clockMs: () -> Long,
     apiCopyOrHot: suspend (String, List<Pair<String, String>>) -> JsonObject,
+    private val topics: MangacopyTopics,
     feed: CopyFeedRequest,
     legacyFeed: CopyFeedRequest,
     private val home: suspend () -> CopyHomeRows,
@@ -106,6 +107,7 @@ internal class CopyCatalogSource(
     }
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
+        if (request.section == "topic") return topics.loadFeed(request)
         val query = request.query?.trim().orEmpty()
         if (query.isNotEmpty()) {
             return feeds.search(request)
@@ -121,6 +123,7 @@ internal class CopyCatalogSource(
     }
 
     override fun supportedSorts(request: FeedRequest): List<FeedSort> = when {
+        request.section == "topic" -> emptyList()
         request.section.equals("chapters", ignoreCase = true) -> emptyList()
         request.section?.startsWith("rank_") == true || request.section == "recs" -> listOf(FeedSort.POPULAR)
         !request.query.isNullOrBlank() -> supportedSearchSorts(request.scope)

@@ -84,9 +84,31 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
     override val directorySource: DirectorySource = object : DirectorySource {
         private val cache = LruCache<String, List<DirectoryEntry>>(maxEntries = 2, ttlMs = 15 * 60_000L)
 
-        override fun loadedOnly(section: String) = true
+        override fun loadedOnly(section: String) = section == CATEGORIES.id
+        override fun filterLoadedPages(section: String) = section == MODELS.id
 
         override suspend fun loadDirectory(section: String, page: Int, query: String?): List<DirectoryEntry> {
+            if (section == MODELS.id) {
+                val url = modelsUrl(page)
+                val entries = cache.getOrPutSuspend(url) {
+                    val source = try {
+                        http.fetchVideoPage(
+                            descriptor, url, true, HohojParser::recognizesPage,
+                            acceptsUrl = { HohojParser.siteUri(it)?.rawPath == "/all_models" },
+                            allowCookies = false,
+                        )
+                    } catch (e: SiteException.NotFound) {
+                        if (page > 1) return@getOrPutSuspend emptyList()
+                        throw e
+                    }
+                    val rows = source.directoryCards(17, descriptor) { href, title, image, _ ->
+                        HohojParser.modelEntry(href, title, image)
+                    }
+                    if (rows.isEmpty() && page == 1) throw SiteException.ParseError("HohoJ 未识别演员目录", id)
+                    rows
+                }
+                return entries.filterDirectory(query)
+            }
             if (section != CATEGORIES.id || page > 1) return emptyList()
             val entries = cache.getOrPutSuspend(section) {
                 val (_, html, frame) = VideoSiteHttp.fetchHtml(
@@ -99,7 +121,7 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
             return entries.filterDirectory(query, includeId = false)
         }
 
-        override fun directorySections(): List<SiteSectionSpec> = listOf(CATEGORIES)
+        override fun directorySections(): List<SiteSectionSpec> = listOf(CATEGORIES, MODELS)
     }
 
     override val videoSource: VideoSource = object : VideoSource {
@@ -157,6 +179,7 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
 
         override fun canonicalize(url: String): String? = when (val link = resolve(url)) {
             is ResolvedLink.Video -> link.canonicalUrl
+            is ResolvedLink.Directory -> link.canonicalUrl
             is ResolvedLink.Feed -> feedUrl(link.request, HohojParser.categoryFromKey(link.request.category))
             else -> null
         }
@@ -165,6 +188,10 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
             val uri = HohojParser.siteUri(url) ?: return null
             HohojParser.videoId(uri)?.let { videoId ->
                 return ResolvedLink.Video(id, videoId, HohojParser.videoUrl(videoId))
+            }
+            if (uri.rawPath == "/all_models") {
+                val page = VideoSiteSupport.queryParam(uri, "p")?.toIntOrNull() ?: 1
+                return ResolvedLink.Directory(id, MODELS.id, modelsUrl(page))
             }
             return feedRequest(uri)?.let(ResolvedLink::Feed)
         }
@@ -177,6 +204,9 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
         return when (uri.rawPath.orEmpty().ifEmpty { "/" }) {
             "/" -> request.copy(section = HOME.id)
             "/main_ctg" -> HohojParser.categoryFromUri(uri)?.let { request.copy(category = it.key) }
+            "/model" -> HohojParser.categoryFromUri(uri, model = true)?.let {
+                request.copy(section = "model", category = it.key)
+            }
             "/search" -> {
                 val text = params["text"]?.singleOrNull()?.trim()?.takeIf { it.isNotEmpty() }
                 val type = params["type"]?.singleOrNull()?.takeIf { it in TYPES }
@@ -197,6 +227,8 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
         private val HOME = SiteSectionSpec("home", "为你推荐", defaultSort = FeedSort.DEFAULT)
         private val LATEST = SiteSectionSpec("latest", "最近更新")
         private val CATEGORIES = SiteSectionSpec("categories", "分类", isDirectory = true)
+        private val MODELS = SiteSectionSpec("models", "演员索引", isDirectory = true)
+        private fun modelsUrl(page: Int) = if (page > 1) "$BASE_URL/all_models?p=$page" else "$BASE_URL/all_models"
         private val TYPES = mapOf(
             "uncensored" to "日本无码",
             "chinese" to "中文字幕",
@@ -216,7 +248,7 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
             feedSorts = listOf(FeedSort.DEFAULT, FeedSort.NEWEST),
             sections = listOf(HOME, LATEST) + TYPES.map { (type, title) ->
                 SiteSectionSpec(type, title, defaultSort = FeedSort.DEFAULT, groupTitle = "类型")
-            } + CATEGORIES,
+            } + listOf(CATEGORIES, MODELS),
             networkProfile = SiteNetworkProfile(
                 mediaDomains = HohojParser.streamHosts + HohojParser.IMAGE_HOST,
             ),
@@ -237,7 +269,7 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
                 }
             }
             val url = when {
-                text.isBlank() && category != null -> category.url
+                text.isBlank() && category != null -> category.url(model = request.section == "model")
                 searchParams.isNotEmpty() -> "$BASE_URL/search?${searchParams.joinToString("&")}"
                 else -> "$BASE_URL/"
             }

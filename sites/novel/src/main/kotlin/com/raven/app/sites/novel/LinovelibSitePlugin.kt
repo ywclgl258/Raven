@@ -25,7 +25,7 @@ import com.raven.app.core.sitespi.NovelSource
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.WorkFeatures
-import com.raven.app.core.sitespi.isChallengeHtml as isSharedChallengeHtml
+import com.raven.app.core.sitespi.isChallengeResponse
 import com.raven.app.core.sitespi.suspendRunCatching
 import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.SiteHttpRequest
@@ -63,7 +63,7 @@ class LinovelibSitePlugin(
                 loadPrimary = { loadFeed(updates) },
                 loadSecondary = {
                     coroutineScope {
-                        listOf("monthvisit", "allvisit", "full").map { async { shelf(it) } }.awaitAll().filterNotNull()
+                        listOf("monthvisit", "weekvisit", "full").map { async { shelf(it) } }.awaitAll().filterNotNull()
                     }.takeIf { it.isNotEmpty() }
                 },
                 assemble = { latest, shelves ->
@@ -92,8 +92,9 @@ class LinovelibSitePlugin(
         }
 
         override suspend fun loadFeed(request: FeedRequest): FeedPage {
-            val (section, page, path) = nativeTopRequest(request) ?: topRequest(request)
-            val source = getPage("${LinovelibDescriptor.BASE_URL}$path", LinovelibParsers.rankingParser(page))
+            val ranking = normalizeRanking(request)
+            val (section, page, path) = nativeTopRequest(ranking) ?: topRequest(ranking)
+            val source = getPage("${LinovelibDescriptor.BASE_URL}$path", LinovelibParsers.rankingParser(page), RANK_MARKERS)
             val (items, next) = LinovelibParsers.parseTopPage(source.response.bodyText(), page, source.parsedFrame)
             val hasMore = next ?: (items.size >= PAGE_THRESHOLD)
             return FeedPage(
@@ -104,8 +105,10 @@ class LinovelibSitePlugin(
             )
         }
 
-        override fun supportedSorts(request: FeedRequest): List<FeedSort> =
-            descriptor.feedSorts
+        override fun supportedSorts(request: FeedRequest): List<FeedSort> {
+            val selected = descriptor.sections.firstOrNull { it.id == request.section }
+            return selected?.fixedSort()?.let { listOf(it) } ?: descriptor.feedSorts
+        }
     }
 
     override val novelSource: NovelSource = object : NovelSource {
@@ -113,10 +116,10 @@ class LinovelibSitePlugin(
             val novelId = extractNovelId(url)
                 ?: throw SiteException.ParseError("无法解析轻小说 ID：$url", siteId = SiteId.LINOVELIB)
             val base = "${LinovelibDescriptor.BASE_URL}/novel/$novelId"
-            val detailDeferred = async { getPage("$base.html", SitePageParser(320)) }
+            val detailDeferred = async { getPage("$base.html", SitePageParser(320), DETAIL_MARKERS) }
             val catalogDeferred = async {
                 val number = novelId.toLongOrNull()?.takeIf { it >= 0 && it.toString() == novelId }
-                getPage("$base/catalog", number?.let { SitePageParser(4) }, number ?: 0)
+                getPage("$base/catalog", number?.let { SitePageParser(4) }, CATALOG_MARKERS, number ?: 0)
             }
             val detail = detailDeferred.await()
             val catalog = catalogDeferred.await()
@@ -146,6 +149,7 @@ class LinovelibSitePlugin(
                 val first = visited.size == 1
                 val source = getPage(
                     "${LinovelibDescriptor.BASE_URL}$currentPath", LinovelibParsers.chapterParser(novelId, chapterId, first),
+                    CHAPTER_MARKERS,
                 )
                 val parsed = LinovelibParsers.chapterStep(
                     source.response.bodyText(), novelId, chapterId, first, source.parsedFrame,
@@ -155,6 +159,9 @@ class LinovelibSitePlugin(
                 allBlocks += parsed.blocks
                 nextUrl = parsed.nextHref?.let { "${LinovelibDescriptor.BASE_URL}$it" }
                 currentPath = parsed.continuation
+            }
+            if (currentPath != null || allBlocks.isEmpty()) {
+                throw SiteException.ParseError("轻小说章节内容不完整", siteId = SiteId.LINOVELIB)
             }
 
             return NovelChapterContent(
@@ -205,6 +212,21 @@ class LinovelibSitePlugin(
 
     internal data class TopRequest(val section: SiteSectionSpec, val page: Int, val path: String)
 
+    private fun SiteSectionSpec.fixedSort(): FeedSort? =
+        defaultSort.takeIf { it == FeedSort.DEFAULT || id.startsWith("wenku_") }
+
+    // The upstream allvisit URL now serves monthvisit. Keep saved requests on that ranking.
+    private fun normalizeRanking(request: FeedRequest): FeedRequest {
+        val selected = descriptor.sections.firstOrNull { it.id == request.section }
+        selected?.fixedSort()?.let { return request.copy(sort = it) }
+        return when {
+            request.sort == FeedSort.VIEWS || (request.section == "allvisit" && request.sort == FeedSort.DEFAULT) ->
+                request.copy(section = "monthvisit", sort = FeedSort.VIEWS_MONTH)
+            selected == null && request.sort == FeedSort.DEFAULT -> request.copy(section = "lastupdate")
+            else -> request
+        }
+    }
+
     internal fun nativeTopRequest(request: FeedRequest): TopRequest? = RustParsers.request(325, {
         text(request.section.orEmpty())
         text(request.sort.name)
@@ -217,13 +239,19 @@ class LinovelibSitePlugin(
     }) {
         val section = descriptor.sections[int().also { require(it in descriptor.sections.indices) }]
         val page = int().also { require(it > 0) }
-        val path = text().also { require(it.startsWith("/top/") || it.startsWith("/topfull/")) }
+        val path = text().also {
+            require(it.startsWith("/top/") || it.startsWith("/topfull/") || it.startsWith(IMPRINT_PATH))
+        }
         TopRequest(section, page, path)
     }
 
     private fun topRequest(request: FeedRequest): TopRequest {
         val section = resolveSection(request)
         val page = request.page.coerceAtLeast(1)
+        if (section.id.startsWith("wenku_")) {
+            val sortId = section.id.removePrefix("wenku_")
+            return TopRequest(section, page, "$IMPRINT_PATH$sortId&page=$page")
+        }
         val path = if (section.id == "full") "topfull/allvisit" else "top/${section.id}"
         return TopRequest(section, page, "/$path/$page.html")
     }
@@ -243,7 +271,12 @@ class LinovelibSitePlugin(
         return LinovelibParsers.parseNovelPath(URI(canonical).rawPath)?.first
     }
 
-    private suspend fun getPage(url: String, parser: SitePageParser?, argument: Long = 0L): SiteParsedResponse {
+    private suspend fun getPage(
+        url: String,
+        parser: SitePageParser?,
+        contentMarkers: List<String>,
+        argument: Long = 0L,
+    ): SiteParsedResponse {
         val request = SiteHttpRequest(
             url = url,
             siteId = SiteId.LINOVELIB,
@@ -256,7 +289,7 @@ class LinovelibSitePlugin(
         val result = parser?.fetch(http, request, argument) ?: SiteParsedResponse(http.execute(request), null)
         val response = result.response
         val html = response.bodyText()
-        val challenge = response.header("cf-mitigated") != null || isSharedChallengeHtml(html)
+        val challenge = response.isChallengeResponse(html, validContentMarkers = contentMarkers)
         response.throwIfNotSuccessful(
             siteId = SiteId.LINOVELIB,
             displayName = "哔哩轻小说",
@@ -293,6 +326,11 @@ class LinovelibSitePlugin(
     private companion object {
         const val PAGE_THRESHOLD = 20
         const val MAX_SUBPAGES = 20
+        const val IMPRINT_PATH = "/modules/article/toplist.php?order=lastupdate&sortid="
+        val RANK_MARKERS = listOf("rank_d_b_name")
+        val DETAIL_MARKERS = listOf("og:novel:book_name", "book-name")
+        val CATALOG_MARKERS = listOf("chapter-list")
+        val CHAPTER_MARKERS = listOf("id=\"TextContent\"", "id='TextContent'")
         val NEWEST_COMPATIBLE_SECTIONS = setOf("lastupdate", "postdate", "full")
     }
 }

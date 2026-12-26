@@ -61,7 +61,7 @@ internal class EhFeedQuery(
         nativeFeedUrl(request, builder, fromCursor = false, allowTagExclusions = allowTagExclusions)?.let { return it }
         when (request.section) {
             // Native pages that share the standard gallery-list markup.
-            "toplist" -> builder = builder.addPathSegment("toplist.php").setQueryParameter("tl", "1")
+            "toplist" -> builder = builder.addPathSegment("toplist.php").setQueryParameter("tl", "13")
             "watched" -> builder = builder.addPathSegment("watched")
             "favorites" -> builder = builder.addPathSegment("favorites.php")
             else -> if (isPopularRequest(request)) {
@@ -119,6 +119,10 @@ internal class EhFeedQuery(
         require(!fromCursor || segment.isEmpty())
         var url = if (segment.isEmpty()) base else base.addPathSegment(segment)
         while (hasRemaining()) url = url.setQueryParameter(text(), text())
+        // Previously shipped native parsers still emit the obsolete toplist index.
+        if (!fromCursor && request.section == "toplist" && url.queryParameter("tl") == "1") {
+            url = url.setQueryParameter("tl", "13")
+        }
         require(url.matchesEhFeed(descriptor, request.section) && url.matchesFavoriteGroup(request))
         url.toString()
     }

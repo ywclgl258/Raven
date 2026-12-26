@@ -137,7 +137,8 @@ internal class CopynovelCatalogSource(
 
     override suspend fun loadDirectory(section: String, page: Int, query: String?): List<DirectoryEntry> {
         if (page > 1) return emptyList()
-        return loadThemes().filterDirectory(query)
+        // Keep the full cache for saved filters and advance pages using the raw API row count.
+        return loadThemes().filter { it.itemCount != 0 }.filterDirectory(query)
     }
 
     private suspend fun fetchBooksPage(page: Int, ordering: String, theme: String?, title: String): FeedPage {

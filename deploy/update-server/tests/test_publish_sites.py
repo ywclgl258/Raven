@@ -88,6 +88,44 @@ class SitePublisherTests(unittest.TestCase):
                                 b'{"id":"iwara","status":"disabled"},'
                                 b'{"id":"newphoto","status":"active","version":1}]}')
 
+    def test_paired_build_checks_both_histories_and_does_not_reship_retired_dex(self):
+        row = dict(id="cosblay", status="active", version=1,
+                   entry="com.raven.app.sites.gallery.CosblaySitePlugin")
+        self.source.write_text(json.dumps(dict(schemaVersion=2, revision=1, entries=[row])))
+        (self.root / "worker.dex").write_bytes(b"dex\n039\0worker")
+        (self.root / "cosblay.dex").write_bytes(b"dex\n039\0site")
+        prior = dict(row, version=5, sha256="a"*64)
+        retired = dict(prior, id="archived", entry="com.raven.app.sites.gallery.ArchivedSitePlugin")
+        legacy = dict(schemaVersion=2, revision=9, entries=[prior, retired], workerSha256="b"*64)
+        signed = dict(legacy, schemaVersion=3, revision=8, entries=[dict(prior, version=4)])
+        v3 = self.root / "previous.json"
+        self.index.write_text(json.dumps(legacy))
+        v3.write_text(json.dumps(signed))
+        with self.assertRaises(ValueError):
+            sites.prepare_pair(self.source, self.index, v3, [], 61)
+        with self.assertRaises(ValueError):
+            sites.prepare_pair(self.source, self.index, v3, ["archived"], 0)
+        sites.prepare_pair(self.source, self.index, v3, ["archived"], 61)
+        pair = [sites.parse_index((self.root / f"index-v{v}.json").read_bytes()) for v in (2, 3)]
+        self.assertEqual([10, 11], [p["revision"] for p in pair])
+        sites.check_upgrade(pair[0], pair[1])
+        for catalog in pair:
+            self.assertEqual(61, catalog["entries"][0]["minHostVersion"])
+            self.assertEqual(6, catalog["entries"][0]["version"])
+            self.assertEqual("retired", catalog["entries"][1]["status"])
+            self.assertEqual(2, len(list(sites.assets(self.root, catalog, publishing=True))))
+
+        row["minHostVersion"] = 61
+        self.source.write_text(json.dumps(dict(schemaVersion=2, revision=1, entries=[row])))
+        sites.prepare_pair(self.source, self.index, v3, ["archived"])
+        self.assertEqual(pair[1], sites.parse_index((self.root / "index-v3.json").read_bytes()))
+        signed["entries"][0]["minHostVersion"] = 62
+        v3.write_text(json.dumps(signed))
+        sites.prepare_pair(self.source, self.index, v3, ["archived"], 60)
+        for version in (2, 3):
+            catalog = sites.parse_index((self.root / f"index-v{version}.json").read_bytes())
+            self.assertEqual(62, catalog["entries"][0]["minHostVersion"])
+
     def test_native_packages_are_bound_to_worker_and_entry(self):
         draft = {"schemaVersion": 2, "revision": 1, "entries": [
             {"id": "cosblay", "status": "active", "version": 1,

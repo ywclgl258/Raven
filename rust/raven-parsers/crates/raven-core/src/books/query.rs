@@ -102,7 +102,13 @@ impl<'a> Filters<'a> {
         if nh {
             push(base.to_owned());
             if !category.is_empty() {
-                let term = format!("category:{category}");
+                let term = match category {
+                    "artist cg" | "artist-cg" | "artistcg" => "tag:artistcg".to_owned(),
+                    "game cg" | "game-cg" | "gamecg" => "tag:gamecg".to_owned(),
+                    "image set" | "image-set" | "imageset" => "tag:imageset".to_owned(),
+                    "western" | "cosplay" => format!("tag:{category}"),
+                    _ => format!("category:{category}"),
+                };
                 push(tag(&term, false, true, &self.namespaces).unwrap_or(term));
             }
         } else {
@@ -315,7 +321,7 @@ pub(super) fn gallery_route(mut r: Reader<'_>) -> Option<Vec<u8>> {
     };
     if !cursor {
         if section == "toplist" {
-            set("tl", "1");
+            set("tl", "13");
         }
         if section == "favorites" && !group.is_empty() {
             set("favcat", group);
@@ -386,7 +392,7 @@ mod tests {
                 put_text(&mut req, value);
             }
         }
-        let terms = r#"tag:"blue sky" category:"game cg" language:japanese artist:"a b" -tag:sun pages:>=10 -language:chinese"#;
+        let terms = r#"tag:"blue sky" tag:gamecg language:japanese artist:"a b" -tag:sun pages:>=10 -language:chinese"#;
         assert_eq!(
             nhentai_route(Reader(&req)),
             Some(feeds::route(

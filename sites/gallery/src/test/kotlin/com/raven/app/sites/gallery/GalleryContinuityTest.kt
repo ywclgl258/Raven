@@ -65,7 +65,7 @@ class GalleryContinuityTest {
         assertEquals("$cdn/full.webp", detail.pages.first().originalImageUrl)
         assertEquals(null, detail.pages.last().originalImageUrl)
         assertTrue(detail.item.extra.getValue("galleryStatus").contains("1 张仅预览"))
-        assertEquals(setOf("风格", "地区"), plugin.descriptor.sections.drop(1).map { it.groupTitle }.toSet())
+        assertEquals(setOf("风格", "地区"), plugin.descriptor.sections.drop(1).filterNot { it.isDirectory }.map { it.groupTitle }.toSet())
     }
 
     @Test

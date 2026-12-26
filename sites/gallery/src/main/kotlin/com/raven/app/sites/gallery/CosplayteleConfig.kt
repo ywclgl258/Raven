@@ -22,6 +22,7 @@ internal val COSPLAYTELE_DESCRIPTOR: SiteDescriptor = SiteDescriptor(
         SiteCapability.FEED,
         SiteCapability.EXPLORE,
         SiteCapability.SEARCH,
+        SiteCapability.DIRECTORY,
         SiteCapability.TAGS,
         SiteCapability.AUTHORS,
         SiteCapability.CHARACTERS,
@@ -67,6 +68,9 @@ internal val COSPLAYTELE_DESCRIPTOR: SiteDescriptor = SiteDescriptor(
             defaultSort = FeedSort.NEWEST,
             mediaKind = MediaKind.PHOTO,
         ),
+        SiteSectionSpec("best-cosplayer", "Coser 排行", isDirectory = true),
+        SiteSectionSpec("explore-categories", "分类探索", isDirectory = true),
+        SiteSectionSpec("top-search", "热门搜索", isDirectory = true),
     ),
     searchScopes = listOf(SearchScope.ALL, SearchScope.TAG),
     networkProfile = SiteNetworkProfile(

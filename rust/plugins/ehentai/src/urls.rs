@@ -527,7 +527,7 @@ pub fn build_feed_url(req: &FeedRequest, allow_tag_exclusions: bool) -> Result<S
             && filter_value(&req.filters, "category").is_none());
 
     let mut url = match section.to_ascii_lowercase().as_str() {
-        "toplist" => format!("{BASE_URL}/toplist.php?tl=1"),
+        "toplist" => format!("{BASE_URL}/toplist.php?tl=13"),
         "watched" => format!("{BASE_URL}/watched"),
         "favorites" => format!("{BASE_URL}/favorites.php"),
         _ if is_popular => format!("{BASE_URL}/popular"),

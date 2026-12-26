@@ -81,7 +81,6 @@ pub fn wnacg(mut r: Reader<'_>) -> Option<Vec<u8>> {
         ("CHINESE", "" | "5") => "1",
         ("CHINESE", "6") => "9",
         ("CHINESE", "7") => "10",
-        ("CHINESE", "19") => "20",
         ("JAPANESE", "" | "5") => "12",
         ("JAPANESE", "6") => "13",
         ("JAPANESE", "7") => "14",
@@ -89,6 +88,8 @@ pub fn wnacg(mut r: Reader<'_>) -> Option<Vec<u8>> {
     };
     let suffix = if !query.is_empty() {
         format!("-tag-{query}")
+    } else if matches!(effective, "19" | "20") {
+        "-tag-韓漫".to_owned()
     } else if !effective.is_empty() {
         format!("-cate-{effective}")
     } else {
@@ -294,5 +295,11 @@ mod tests {
             wnacg(Reader(&packet(3, &["", "ALL", "JAPANESE", "6"]))),
             Some(route(&["albums-index-page-3-cate-13.html"], &[]))
         );
+        for category in ["19", "20"] {
+            assert_eq!(
+                wnacg(Reader(&packet(2, &["", "ALL", "CHINESE", category]))),
+                Some(route(&["albums-index-page-2-tag-韓漫.html"], &[]))
+            );
+        }
     }
 }

@@ -3,6 +3,7 @@ package com.raven.app.sites.gallery
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.VideoDetail
+import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HttpClientAdapter
@@ -38,6 +39,7 @@ class CosplayteleSitePlugin(
     )
 
     override val descriptor: SiteDescriptor = engine.descriptor
+    override val directorySource: DirectorySource = PhotoArchiveDirectory(httpClient, descriptor)
     override val feedSource: FeedSource = engine
     override suspend fun workFeatures() = mixedAlbumFeatures
     override val gallerySource: GallerySource = engine

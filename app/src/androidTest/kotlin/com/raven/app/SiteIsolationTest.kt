@@ -14,6 +14,7 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.network.HostPacer
@@ -67,6 +68,39 @@ import org.junit.Test
 import org.koin.core.context.GlobalContext
 
 class SiteIsolationTest {
+    @Test fun portableParserAndChannelIndexRunInTheIsolatedProcess() = runBlocking {
+        val test = InstrumentationRegistry.getInstrumentation()
+        val assets = test.context.assets
+        assumeTrue(Build.VERSION.SDK_INT >= 29 && "draft.json" in assets.list("").orEmpty())
+        fun bytes(path: String) = assets.open(path).use { it.readBytes() }
+        val rows = Json.parseToJsonElement(bytes("draft.json").decodeToString()).jsonObject.getValue("entries").jsonArray
+        val row = rows.map { it.jsonObject }.firstOrNull { it.getValue("id").jsonPrimitive.content == SiteId.MISSAV.value }
+        assumeTrue(row?.get("minHostVersion")?.jsonPrimitive?.content == "61")
+        val bundle = SiteCodeBundle(requireNotNull(row).getValue("entry").jsonPrimitive.content,
+            bytes("worker.dex"), bytes("missav.dex"))
+        val transport = object : HttpClientAdapter {
+            override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
+                assertEquals("https://missav.ws/new", request.url)
+                val body = """<div class="missav_media-thumbnail missav_media-group">
+                    <a href="/ab-112"><img alt="Demo" src="/cover.jpg"></a>
+                    <span class="missav_media-absolute">01:02:03</span>
+                    <div class="missav_media-truncate"><a href="/ab-112">Title</a></div></div>"""
+                return SiteHttpResponse(200, request.url, body = body.encodeToByteArray())
+            }
+        }
+        val runner = IsolatedSiteRunner(test.targetContext, transport)
+        val descriptor = com.raven.app.sites.video.MissavSitePlugin(transport).descriptor
+        val reply = runner.call(descriptor, bundle, "inspect", "channels-v1")
+        val channels = Json.decodeFromString<Map<String, List<SiteSectionSpec>>>(reply.removePrefix("channels-v1\n"))
+        assertTrue(channels.getValue(descriptor.id.value).any { it.id == "new" })
+        assertFalse(channels.values.flatten().any { it.requiresAuth || it.accountList != null })
+        val request = FeedRequest(descriptor.id, section = "new")
+        val feed = runner.call(descriptor, bundle, "feed", Json.encodeToString(request))
+        val item = Json.decodeFromString<FeedPage>(feed).items.single()
+        assertEquals("Title", item.title)
+        assertEquals(3723, item.durationSeconds)
+    }
+
     @Test fun allPackagesLoadAndPublicPageParsesOutsideHost() = runBlocking {
         val test = InstrumentationRegistry.getInstrumentation()
         val assets = test.context.assets
@@ -133,6 +167,9 @@ class SiteIsolationTest {
             override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
                 assertFalse(request.allowCookies)
                 assertFalse(request.followRedirects)
+                if (request.url == "https://www.manwacx.cc/cate?page=1") {
+                    return SiteHttpResponse(503, request.url)
+                }
                 if (request.url == "https://manwauu.cc/cate?page=1") {
                     return SiteHttpResponse(301, request.url, mapOf("Location" to listOf("https://www.manwacs.cc/cate?page=1")))
                 }
@@ -151,7 +188,7 @@ class SiteIsolationTest {
             val host = registry.require(id)
             val response = runner.call(host.descriptor, bundle, "inspect", "")
             val inspected = Json.decodeFromString<SiteDescriptor>(response)
-            val expected = host.descriptor
+            val expected = registry.builtIns.firstOrNull { it.id == id }?.descriptor ?: host.descriptor
             assertEquals(id.value, expected, inspected)
             registry.builtIns.firstOrNull { it.id == id }?.let { original ->
                 val actual = runner.call(host.descriptor, bundle, "inspect", WorkDeclaration.INSPECT)
@@ -210,6 +247,7 @@ class SiteIsolationTest {
         val host = registry.require(actors.siteId)
         assertTrue(requireNotNull(host.directorySource).filterLoadedPages("actors_censored"))
         val actor = requireNotNull(host.linkResolver).resolve(entry.url) as ResolvedLink.Feed
+        assertEquals(actor.request, entry.feedRequest)
         val works = parse(actors.siteId, "feed", Json.encodeToString(actor.request))
         assertEquals("DEMO-123", Json.decodeFromString<FeedPage>(works).items.single().id)
         val detail = parse(SiteId.HOHOJ, "video", video)
@@ -335,7 +373,7 @@ class SiteIsolationTest {
                 }
             }
         }.apply { isDaemon = true; start() }
-        val client = RavenHttpClient()
+        val client = RavenHttpClient(proxy = java.net.Proxy.NO_PROXY)
         val loaded = linkedMapOf<SiteId, SiteCodeBundle>()
         try {
             repeat(2) { pass ->
@@ -353,6 +391,12 @@ class SiteIsolationTest {
                         PublicSitePlugin(plugin, { false }) { operation, payload ->
                             runner.call(plugin.descriptor, bundle, operation, payload)
                         }
+                    },
+                    inspectChannels = { descriptor, bundle ->
+                        val reply = runner.call(descriptor, bundle, "inspect", "channels-v1")
+                        if (reply.startsWith("channels-v1\n")) {
+                            Json.decodeFromString<Map<String, List<SiteSectionSpec>>>(reply.substringAfter('\n'))
+                        } else emptyMap()
                     },
                     inspect = { descriptor, bundle ->
                         Json.decodeFromString<SiteDescriptor>(runner.call(descriptor, bundle, "inspect", ""))

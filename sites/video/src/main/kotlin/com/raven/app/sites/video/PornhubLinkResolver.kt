@@ -55,6 +55,13 @@ internal fun buildPornhubLinkResolver(): LinkResolver = object : LinkResolver {
         val parts = VideoSiteSupport.pathSegments(uri)
         val orderSort = PornhubRoutes.parseOrderSort(VideoSiteSupport.queryParam(uri, "o"))
         return when (val first = parts.firstOrNull()?.lowercase(Locale.ROOT)) {
+            "playlists" -> ResolvedLink.Directory(SiteId.PORNHUB, "playlists", "${PornhubSitePlugin.BASE_URL}/playlists")
+            "playlist" -> parts.getOrNull(1)?.takeIf {
+                parts.size == 2 && it.isNotEmpty() && it.all { digit -> digit in '0'..'9' }
+            }?.let { ResolvedLink.Feed(FeedRequest(SiteId.PORNHUB, section = "playlist", category = it)) }
+            in PornhubRoutes.specialCategories -> if (parts.size == 1) {
+                ResolvedLink.Feed(FeedRequest(SiteId.PORNHUB, section = "special", category = first, page = page))
+            } else null
             "channels" -> {
                 val slug = parts.getOrNull(1)?.takeIf { it.isNotBlank() }
                 if (slug == null) {

@@ -146,6 +146,21 @@ class FoamGirlSitePluginTest {
     }
 
     @Test
+    fun categoryPaginationStaysInTheSelectedArchive() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = FoamGirlSitePlugin(http)
+        val archive = "$BASE/japan"
+        http.stubHtml(archive, listing(POST).replace("/page/2", "/japan/page/2"))
+        http.stubHtml("$archive/page/2", listing(NEXT_POST))
+        val request = FeedRequest(plugin.id, section = "japan")
+        assertEquals(2, plugin.loadFeed(request).nextPage)
+        assertEquals(NEXT_POST, plugin.loadFeed(request.copy(page = 2)).items.single().id)
+        assertEquals("$archive/page/2", plugin.canonicalize("$archive/page/2/"))
+        assertNull(plugin.canonicalize("$archive?post_type=post&s=word"))
+        assertNull(plugin.canonicalize("$archive/other"))
+    }
+
+    @Test
     fun keywordPagingRetainsPostTypeAndIgnoresUnrelatedArchiveLinks() = runTest {
         val http = FakeHttpClientAdapter()
         val plugin = FoamGirlSitePlugin(http)

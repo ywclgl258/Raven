@@ -85,6 +85,7 @@ class PornhubSitePlugin @JvmOverloads constructor(
                 SiteSectionSpec("categories", "分类索引", isDirectory = true),
                 SiteSectionSpec("pornstars", "演员列表", isDirectory = true),
                 SiteSectionSpec("channels", "频道列表", isDirectory = true),
+                SiteSectionSpec("playlists", "公开播放列表", "每个列表展示原站首批公开视频", isDirectory = true),
             ),
             searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR),
             supportedFilters = setOf(

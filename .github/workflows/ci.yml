@@ -209,8 +209,11 @@ jobs:
           printf '%s\n' "$version"
           grep -Eq '^Launcher JVM:[[:space:]]+17([.[:space:]]|$)' <<< "$version"
 
+      - name: Install portable site parser target
+        run: rustup target add wasm32-unknown-unknown
+
       - name: Verify Gradle JVM and run 21-module unit tests
-        run: ./gradlew :verifyGradleJvm :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test :sites:novel:test :tools:site-canary:test testDebugUnitTest --no-daemon
+        run: ./gradlew :verifyGradleJvm :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test :sites:novel:test :tools:site-canary:test :tools:site-canary:workerTest testDebugUnitTest --no-daemon
 
       # Ratchet floors live in build-logic/.../RavenCoveragePlugin.kt (raise only).
       # Latest measured overall LINE is about 51% (51.28% on 2026-12-09, after the

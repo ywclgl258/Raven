@@ -47,20 +47,49 @@ dependencies {
 
 // The plugin contract test checks the guide against the registry installed by SiteBase.
 tasks.test {
+    filter.excludeTestsMatching("*PortableWorkerTest")
     inputs.file(rootProject.file("docs/SITE_PLUGIN_GUIDE.md")).withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 val rustHostLibDir = rootProject.layout.projectDirectory.dir("rust/raven-parsers/target/debug").asFile
 
+val workerCrate = rootProject.file("rust/raven-parsers/crates/site-worker")
+val workerTarget = rootProject.file("rust/raven-parsers/target/site-worker")
+val workerModule = workerTarget.resolve("wasm32-unknown-unknown/release/raven_site_worker.wasm")
+val buildSiteModule by tasks.registering(Exec::class) {
+    workingDir(workerCrate)
+    environment("CARGO_TARGET_DIR", workerTarget)
+    commandLine("cargo", "build", "--locked", "--release", "--target", "wasm32-unknown-unknown")
+    if (gradle.startParameter.isOffline) args("--offline")
+    inputs.dir(workerCrate)
+    inputs.dir(rootProject.file("rust/raven-parsers/crates/raven-core/src"))
+    outputs.file(workerModule)
+}
+
+val workerTest by tasks.registering(Test::class) {
+    dependsOn(buildSiteModule, ":buildRustHost")
+    inputs.file(workerModule)
+    systemProperty("raven.workerModule", workerModule.absolutePath)
+    group = "verification"
+    description = "Exercise the isolated site protocol without the APK or its native library"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    filter.includeTestsMatching("*PortableWorkerTest")
+    systemProperty("raven.rustAutoLoad", "false")
+    systemProperty("java.library.path", rustHostLibDir.absolutePath)
+}
+
+tasks.check { dependsOn(workerTest) }
+
 // The distributable worker and site DEX files are never packaged into the host APK.
 tasks.register<JavaExec>("bundleSites") {
     group = "distribution"
     description = "Build a shared isolated worker and independent site DEX packages"
-    dependsOn(":buildRustHost")
+    dependsOn(workerTest)
+    inputs.file(workerModule)
+    systemProperty("raven.workerModule", workerModule.absolutePath)
     classpath(tasks.jar, configurations.runtimeClasspath)
     mainClass.set("com.raven.app.tools.sitecanary.BundleSitesKt")
-    systemProperty("java.library.path", rustHostLibDir.absolutePath)
-    systemProperty("raven.rustAutoLoad", "true")
     args(
         layout.buildDirectory.dir(if (providers.gradleProperty("siteSources").isPresent) "external-sites" else "site-plugins").get().asFile,
         providers.gradleProperty("site").orNull ?: "",

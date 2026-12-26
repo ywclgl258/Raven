@@ -34,6 +34,7 @@ internal object HanimeParser {
             html.contains("cf-mitigated", ignoreCase = true)
         ) return false
         return html.contains("video-item-container", ignoreCase = true) ||
+            html.contains("home-rows-videos-wrapper", ignoreCase = true) ||
             html.contains("name=\"query\"", ignoreCase = true) ||
             html.contains("name='query'", ignoreCase = true) ||
             html.contains("/search?", ignoreCase = true) ||
@@ -44,9 +45,9 @@ internal object HanimeParser {
     }
 
     fun parseCards(doc: Document, baseUrl: String = HanimeSitePlugin.BASE_URL, accountList: Boolean = false): List<MediaItem> {
-        val containers = doc.select("div.video-item-container")
+        val containers = doc.select("div.video-item-container, .home-rows-videos-wrapper > a[href*=/watch?]")
         val items = containers.mapNotNull { parseCard(it, baseUrl) }.distinctBy { it.id }
-        if (accountList && items.isEmpty() && containers.any { it.selectFirst(VIDEO_LINK) != null }) {
+        if (accountList && items.isEmpty() && containers.any { it.normalName() == "a" || it.selectFirst(VIDEO_LINK) != null }) {
             throw SiteException.ParseError("原站列表中的视频无法解析", siteId = SiteId.HANIME1)
         }
         return items
@@ -54,11 +55,11 @@ internal object HanimeParser {
 
     fun parseCard(card: Element, baseUrl: String): MediaItem? {
         // Filter out ad containers by requiring a `watch?v=` link.
-        val link = card.selectFirst(WATCH_LINK) ?: return null
+        val link = if (card.normalName() == "a") card else card.selectFirst(WATCH_LINK) ?: return null
         val rawHref = link.attr("href").ifBlank { link.absUrl("href") }
         val id = HanimeSitePlugin.videoId(rawHref) ?: return null
         val title = HtmlUrlCleaner.cleanText(
-            card.selectFirst(".title")?.text().orEmpty().ifBlank { card.attr("title") },
+            card.selectFirst(".title, .home-rows-videos-title")?.text().orEmpty().ifBlank { card.attr("title") },
         )
         if (title.isBlank()) return null
         val thumbEl = card.selectFirst("img.main-thumb, img")

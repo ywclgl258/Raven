@@ -610,7 +610,10 @@ class EhSitesPluginTest {
         // The engine appends its inline-view parameter, so assert on path + native params.
         val toplist = engine.resolveFeedUrl(FeedRequest(SiteId.EHENTAI, section = "toplist"))
         assertTrue(toplist.startsWith("https://e-hentai.org/toplist.php?"))
-        assertTrue(toplist.contains("tl=1"))
+        assertEquals("13", ComicUrl.requireParse(toplist).queryParameter("tl"))
+        val nextToplist = "https://e-hentai.org/toplist.php?tl=13&p=1"
+        val next = engine.resolveFeedUrl(FeedRequest(SiteId.EHENTAI, section = "toplist", page = 2, cursor = nextToplist))
+        assertEquals("$nextToplist&inline_set=dm_l", next)
         assertTrue(engine.resolveFeedUrl(FeedRequest(SiteId.EHENTAI, section = "watched"))
             .startsWith("https://e-hentai.org/watched"))
         assertTrue(runCatching {

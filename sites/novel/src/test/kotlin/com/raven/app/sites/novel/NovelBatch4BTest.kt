@@ -224,6 +224,17 @@ class NovelBatch4BTest {
         val plugin = LinovelibSitePlugin(http)
         val request = FeedRequest(SiteId.LINOVELIB, section = "lastupdate", sort = FeedSort.NEWEST)
 
+        for (html in listOf(
+            "<script src='/cdn-cgi/challenge-platform/scripts/jsd/main.js'></script>",
+            "<title>Just a moment...</title>" + linovelibCard(1),
+            "<div class='cf-challenge'></div>" + linovelibCard(1),
+            "<div class='chapter-list'>challenge-platform</div>",
+        )) {
+            http.response = SiteHttpResponse(200, "", body = html.toByteArray())
+            val failure = runCatching { plugin.feedSource.loadFeed(request) }.exceptionOrNull()
+            assertTrue(failure is SiteException.Forbidden && failure.isChallenge)
+        }
+
         http.response = SiteHttpResponse(403, "", body = "<html>Just a moment...</html>".toByteArray())
         var error = runCatching { plugin.feedSource.loadFeed(request) }.exceptionOrNull()
         assertTrue(error is SiteException.Forbidden && error.isChallenge)
@@ -305,6 +316,9 @@ class NovelBatch4BTest {
 
         val fallbackCount = load((1..20).joinToString("") { linovelibCard(it) })
         assertTrue(fallbackCount.hasMore)
+        val pager = """<div class="rank_d_pagesize pagebar pages"></div>"""
+        assertEquals(2, load((1..30).joinToString("") { linovelibCard(it) } + pager).nextPage)
+        assertNull(load(linovelibCard(1) + pager).nextPage)
     }
 
     @Test

@@ -461,17 +461,22 @@ class WaveABatch3AFixesTest {
         val artistCg = ComicUrl.requireParse(
             plugin.resolveApiUrl(FeedRequest(SiteId.NHENTAI, category = "artistcg")),
         )
-        assertEquals("category:\"artist cg\"", artistCg.queryParameter("query"))
+        assertEquals("tag:artistcg", artistCg.queryParameter("query"))
 
         val gameCg = ComicUrl.requireParse(
             plugin.resolveApiUrl(FeedRequest(SiteId.NHENTAI, category = "game-cg")),
         )
-        assertEquals("category:\"game cg\"", gameCg.queryParameter("query"))
+        assertEquals("tag:gamecg", gameCg.queryParameter("query"))
 
         val imageSet = ComicUrl.requireParse(
             plugin.resolveApiUrl(FeedRequest(SiteId.NHENTAI, section = "imageset")),
         )
-        assertEquals("category:\"image set\"", imageSet.queryParameter("query"))
+        assertEquals("tag:imageset", imageSet.queryParameter("query"))
+        for (section in listOf("western", "cosplay", "doujinshi", "manga", "misc")) {
+            val route = plugin.resolveApiUrl(FeedRequest(SiteId.NHENTAI, section = section, category = section))
+            val namespace = if (section == "western" || section == "cosplay") "tag" else "category"
+            assertEquals("$namespace:$section", ComicUrl.requireParse(route).queryParameter("query"))
+        }
 
         assertEquals("tag:x-ray", plugin.formatNhentaiTag("x-ray", exclude = false))
         assertEquals("-tag:full-color", plugin.formatNhentaiTag("full-color", exclude = true))

@@ -28,7 +28,7 @@ internal object MissavDetailParser {
         val jsonLd = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)
         val heading = HtmlUrlCleaner.cleanText(doc.selectFirst("h1")?.text().orEmpty())
             .ifBlank { jsonLd?.title.orEmpty() }
-        val posterRaw = doc.selectFirst("video.player")?.attr("data-poster").orEmpty()
+        val posterRaw = doc.selectFirst("video.player, video.missav_media-player")?.attr("data-poster").orEmpty()
             .ifBlank { doc.selectFirst("meta[property=og:image]")?.attr("content").orEmpty() }
             .ifBlank { jsonLd?.thumbnailUrl.orEmpty() }
         val durationRaw = doc.selectFirst("meta[property=og:video:duration]")?.attr("content").orEmpty()
@@ -39,7 +39,7 @@ internal object MissavDetailParser {
         val dateLabel = VideoSiteSupport.extractDateLabel(
             doc.selectFirst("time[datetime]")?.attr("datetime")?.takeIf { it.isNotBlank() }
                 ?: doc.selectFirst("time")?.text()?.takeIf { it.isNotBlank() }
-                ?: doc.select("div.text-secondary, span.font-medium")
+                ?: doc.select("div.text-secondary, span.font-medium, div.missav_media-text-secondary, span.missav_media-font-medium")
                     .firstNotNullOfOrNull { VideoSiteSupport.extractDateLabel(it.text()) },
         ) ?: jsonLd?.uploadDate
 

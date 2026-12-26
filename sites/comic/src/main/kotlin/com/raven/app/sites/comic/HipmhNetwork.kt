@@ -102,10 +102,11 @@ internal suspend fun HipmhSitePlugin.fetchApiPage(url: String, operation: SitePa
 }
 
 internal suspend fun HipmhSitePlugin.fetchHtml(
-    url: String, operation: SitePageParser, verifyArchive: Boolean = false,
+    url: String, operation: SitePageParser? = null, verifyArchive: Boolean = false,
 ): SiteParsedResponse {
     val result = try {
-        operation.fetch(httpClient, htmlPageRequest(url, descriptor, acceptLanguage = "zh-TW,zh;q=0.9,en;q=0.8"))
+        val request = htmlPageRequest(url, descriptor, acceptLanguage = "zh-TW,zh;q=0.9,en;q=0.8")
+        operation?.fetch(httpClient, request) ?: SiteParsedResponse(httpClient.execute(request), null)
     } catch (e: CancellationException) {
         throw e
     } catch (e: SiteException) {

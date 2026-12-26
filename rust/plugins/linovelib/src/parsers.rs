@@ -462,7 +462,11 @@ pub fn has_next_page_link<K: KitOps>(kit: &K, html: &str, current_page: u32) -> 
         .find_map(|sel| kit.html_select_html(html, sel).into_iter().next())?;
     let anchors = kit.html_select_html(&container, "a[href]");
     if anchors.is_empty() {
-        return Some(false);
+        return if container.contains("rank_d_pagesize") {
+            None
+        } else {
+            Some(false)
+        };
     }
     let has_next = anchors.into_iter().any(|a_html| {
         let text = kit

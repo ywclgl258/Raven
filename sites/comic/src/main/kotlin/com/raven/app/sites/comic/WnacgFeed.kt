@@ -62,8 +62,9 @@ internal suspend fun WnacgSitePlugin.executeFeed(request: FeedRequest): FeedPage
 }
 
 private fun categoryLanguage(category: String?): String? = when (category) {
-    "1", "9", "10", "20" -> "中文"
+    "1", "9", "10" -> "中文"
     "12", "13", "14" -> "日语"
+    "16", "17", "18" -> "英语"
     else -> null
 }
 
@@ -145,18 +146,23 @@ internal fun WnacgSitePlugin.resolveFeedUrl(request: FeedRequest): String {
     }
     val base = ComicUrl.requireParse(descriptor.baseUrl, SiteId.WNACG)
     val query = request.query?.trim().orEmpty()
+    val category = if (query.isEmpty()) resolveBaseCategory(request) else null
+    // Keep saved section IDs usable after the site retired both Korean categories.
+    val koreanTag = category == "19" || category == "20"
     return checkNotNull(
         RustParsers.request(315, {
             int(request.page)
-            text(query)
-            text(request.scope.name)
+            text(if (koreanTag) "韓漫" else query)
+            text(if (koreanTag) SearchScope.TAG.name else request.scope.name)
             text(request.language.name)
-            text(if (query.isEmpty()) resolveBaseCategory(request).orEmpty() else "")
+            text(category.orEmpty())
         }) { feedRoute(base) }
     ) { "Rust op 315 unavailable" }
 }
 
 internal fun WnacgSitePlugin.resolveBaseCategory(request: FeedRequest): String? {
+    // Section 16 was Raven's CG shortcut. Direct category links retain the site's numeric meaning.
+    if (request.section == "16" && (request.category.isNullOrBlank() || request.category == "16")) return "2"
     val raw = request.category?.trim()?.takeIf { it.isNotEmpty() }
         ?: request.section?.takeIf { it in WnacgSitePlugin.ALL_VALID_CATEGORY_IDS }
         ?: request.advancedFilters.category?.trim()?.takeIf { it.isNotEmpty() }
@@ -174,7 +180,6 @@ internal fun WnacgSitePlugin.resolveEffectiveCategory(request: FeedRequest): Str
             null, "5" -> "1"
             "6" -> "9"
             "7" -> "10"
-            "19" -> "20"
             else -> baseCat
         }
         ComicLanguage.JAPANESE -> when (baseCat) {
@@ -218,7 +223,7 @@ internal suspend fun WnacgSitePlugin.fetchDesktopHtml(
 }
 
 internal fun WnacgSitePlugin.feedHeading(request: FeedRequest): String {
-    val category = request.category
+    val category = resolveBaseCategory(request) ?: request.category
     return request.query?.takeIf { it.isNotBlank() }
         ?: category?.takeIf { it.isNotBlank() }?.let {
             WnacgSitePlugin.CATEGORIES[it] ?: WnacgSitePlugin.ALL_CATEGORY_NAMES[it] ?: it

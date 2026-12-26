@@ -8,7 +8,9 @@ import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import androidx.annotation.RequiresApi
+import com.raven.app.core.common.WorkerInterpreter
 import com.raven.app.core.sitespi.SiteWire
+import java.util.function.BiFunction
 import dalvik.system.InMemoryDexClassLoader
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -60,6 +62,7 @@ class SiteWorkerService : Service() {
                 val loader = InMemoryDexClassLoader(buffers, ClassLoader.getSystemClassLoader().parent)
                 val worker = loader.loadClass("com.raven.app.tools.sitecanary.SiteWorker")
                 check(worker.classLoader === loader)
+                installParser(loader)
                 worker.getMethod("run", DataInputStream::class.java, DataOutputStream::class.java)
                     .also { loadedRunMethod = it }
             }
@@ -68,6 +71,21 @@ class SiteWorkerService : Service() {
             // Disconnect the caller on malformed input. Never log URLs, payload or plugin messages.
             android.util.Log.w("SiteWorker", "Worker failed (${(failure.cause ?: failure).javaClass.simpleName})")
         }
+    }
+
+    private fun installParser(loader: ClassLoader) {
+        val module = try {
+            loader.loadClass("com.raven.app.tools.sitecanary.SiteModule")
+        } catch (_: ClassNotFoundException) {
+            // Older dual-signed snapshots contain a plain DEX with no portable parser.
+            return
+        }
+        check(module.classLoader === loader)
+        val parser by lazy { WorkerInterpreter.open(module.getMethod("bytes").invoke(null) as ByteArray) }
+        val callback = BiFunction<ByteArray, LongArray, ByteArray?> { input, args -> parser.apply(input, args) }
+        val bridge = loader.loadClass("com.raven.app.core.common.RustParsers")
+        check(bridge.classLoader === loader)
+        bridge.getMethod("bindWorkerParser", BiFunction::class.java).invoke(null, callback)
     }
 
     internal companion object {

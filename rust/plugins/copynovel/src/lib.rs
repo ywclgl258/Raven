@@ -503,7 +503,10 @@ impl SourcesGuest for CopynovelPlugin {
                     .map(|s| host_kit::clean_text(&s))
                     .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| slug.clone());
-                let count = host_kit::json_get_i64(el, "count").map(|c| c.max(0) as u32);
+                let count = host_kit::json_get_i64(el, "count").and_then(|c| u32::try_from(c).ok());
+                if count == Some(0) {
+                    return None;
+                }
                 Some(DirectoryEntry {
                     id: slug.clone(),
                     name,

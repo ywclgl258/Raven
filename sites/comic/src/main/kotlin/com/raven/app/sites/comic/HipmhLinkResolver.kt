@@ -36,6 +36,7 @@ internal class HipmhLinkResolver(
             return ResolvedLink.Gallery(SiteId.HIPMH, hid, "${HipmhSitePlugin.READER_BASE}/chapter/$hid")
         }
         val path = parsed.pathSegments
+        if (path == listOf("random")) return ResolvedLink.Feed(FeedRequest(site.id, section = "random"))
         val state = path.lastOrNull()?.takeIf { it == "ongoing" || it == "completed" }
         if (state != null && (path.size == 1 || path == listOf("status", state))) {
             return ResolvedLink.Feed(FeedRequest(site.id, section = state))
@@ -70,6 +71,7 @@ internal fun validHipSlug(raw: String) =
 
 internal fun HipmhSitePlugin.archiveUrl(request: FeedRequest): String? {
     val section = request.section ?: return null
+    if (section == "random") return "${descriptor.baseUrl}/random"
     if (section == "completed" || section == "ongoing") return "${descriptor.baseUrl}/status/$section"
     if (section !in hipArchives) return null
     val slug = request.query?.takeIf(::validHipSlug) ?: return null

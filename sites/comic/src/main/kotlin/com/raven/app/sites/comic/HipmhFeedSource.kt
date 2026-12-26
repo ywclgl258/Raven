@@ -3,19 +3,24 @@ package com.raven.app.sites.comic
 import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSection
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
+import com.raven.app.core.sitespi.SitePageParser
+import com.raven.app.core.sitespi.filterDirectory
 import com.raven.app.core.sitespi.numberedFeedPage
 import com.raven.app.core.sitespi.progressiveHomeFeed
 import com.raven.app.core.sitespi.safeArray
@@ -32,12 +37,35 @@ import kotlinx.serialization.json.jsonObject
  */
 internal class HipmhFeedSource(
     private val site: HipmhSitePlugin,
-) : FeedSource, SearchSource, SeriesSource {
+) : FeedSource, SearchSource, SeriesSource, DirectorySource {
     override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ZH_HANT)
 
 
     override suspend fun loadChapters(seriesId: String): List<MediaItem> =
         site.loadChapterFeed(seriesId.trim()).items
+
+    override fun loadedOnly(section: String) = section == "explore"
+
+    override suspend fun loadDirectory(section: String, page: Int, query: String?): List<DirectoryEntry> {
+        if (section != "explore" || page != 1) return emptyList()
+        val parser = SitePageParser(338)
+        val base = ComicUrl.requireParse("${site.descriptor.baseUrl}/explore", site.id)
+        val result = site.fetchHtml(base.toString(), parser)
+        val entries = parser.decode(result.response.bodyText(), result.parsedFrame) {
+            buildList {
+                while (hasRemaining()) {
+                    val href = text()
+                    val title = text()
+                    val url = base.resolve(href)?.toString() ?: continue
+                    val request = (site.linkResolver.resolve(url) as? ResolvedLink.Feed)?.request ?: continue
+                    if (request.section !in setOf("genre", "tag") || title.isBlank()) continue
+                    add(DirectoryEntry(site.id, "${request.section}:${request.query}", title, url))
+                }
+            }.distinctBy { it.id }
+        }
+        if (entries.isNullOrEmpty()) throw SiteException.ParseError("嬉皮漫畫探索目录为空", site.id)
+        return entries.filterDirectory(query)
+    }
 
     override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
 
@@ -88,8 +116,33 @@ internal class HipmhFeedSource(
             return site.loadChapterFeed(mid)
         }
         val effectiveSection = request.section?.takeIf { it.isNotBlank() } ?: request.category
+        if (effectiveSection == "random") return loadRandom()
         val url = buildListUrl(effectiveSection, page, query = "", sort = request.sort)
         return loadList(url, page, sectionTitle(effectiveSection))
+    }
+
+    private suspend fun loadRandom(): FeedPage {
+        val base = site.descriptor.baseUrl
+        val parser = SitePageParser(336)
+        val bounds = site.fetchHtml("$base/random", parser)
+        val count = parser.decode(bounds.response.bodyText(), bounds.parsedFrame) { int() }?.takeIf { it > 0 }
+            ?: throw SiteException.ParseError("嬉皮漫畫随机作品数量无效", site.id)
+        val work = site.fetchHtml("$base/works/go?m=${(1..count).random()}").response
+        val target = ComicUrl.parseStrictHttps(work.finalUrl)
+        val mid = target?.takeIf { site.descriptor.matchesHost(it.host) }?.pathSegments
+            ?.takeIf { it.size == 2 && it.first() == "works" }?.last()
+            ?.takeIf { it != "go" && validHipSlug(it) }
+            ?: throw SiteException.ParseError("嬉皮漫畫随机跳转未返回作品", site.id)
+        val canonical = "$base/works/$mid"
+        val detail = site.parser.parseWorkDetail(work.bodyText(), canonical, mid)
+        if (detail.title == "作品 $mid" || detail.title.isBlank()) {
+            throw SiteException.ParseError("嬉皮漫畫随机作品页缺少标题", site.id)
+        }
+        val item = MediaItem(
+            siteId = site.id, id = mid, url = canonical, kind = MediaKind.SERIAL_COMIC,
+            title = detail.title, coverUrl = detail.coverUrl, author = detail.authors.firstOrNull(), tags = detail.tags,
+        )
+        return FeedPage(items = listOf(item), title = sectionTitle("random"))
     }
 
     private suspend fun loadArchive(request: FeedRequest): FeedPage {
@@ -143,6 +196,7 @@ internal class HipmhFeedSource(
     }
 
     override fun supportedSorts(request: FeedRequest): List<FeedSort> = when {
+        request.section == "random" -> emptyList()
         request.section in hipArchives || request.section.equals("chapters", ignoreCase = true) -> emptyList()
         // `/v1/search` and `/v1/mangas?keyword=` accept no sort parameter: relevance only.
         !request.query.isNullOrBlank() -> listOf(FeedSort.RELEVANCE)

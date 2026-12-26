@@ -372,6 +372,21 @@ fn pornhub(r: &Request<'_>) -> Option<String> {
             url.push_str(&format!("&max_duration={max}"))
         }
         url
+    } else if r.section == "playlist" && numbers_only(category) {
+        format!("/playlist/{category}")
+    } else if r.section == "special"
+        && matches!(
+            category,
+            "described-video"
+                | "hd"
+                | "interactive"
+                | "popularwithwomen"
+                | "sfw"
+                | "transgender"
+                | "vr"
+        )
+    {
+        format!("/{category}")
     } else if !category.is_empty() {
         if !category.is_ascii() && category.chars().all(char::is_numeric) {
             return None;
@@ -492,7 +507,12 @@ fn hohoj(r: &Request<'_>, category: &str, name: &str) -> Option<String> {
         if !numbers_only(category) {
             return None;
         }
-        format!("/main_ctg?id={category}&name={}", encode(name))
+        let path = if r.section == "model" {
+            "model"
+        } else {
+            "main_ctg"
+        };
+        format!("/{path}?id={category}&name={}", encode(name))
     } else {
         let mut pairs = Vec::new();
         if matches!(r.section, "uncensored" | "chinese" | "censored" | "europe") {

@@ -5,6 +5,82 @@ use super::*;
 use serde_json::Value;
 use std::collections::HashSet;
 
+/// The public directory and its topic pages share the same card projection.
+pub(super) fn topics(input: &[u8], directory: bool) -> Option<Vec<u8>> {
+    use crate::dom::{css, document};
+    let doc = document(std::str::from_utf8(input).ok()?)?;
+    let (cards, label, link, prefix) = if directory {
+        (
+            css!(".specialContent.comic .specialContentImage"),
+            css!(".specialContentImageSpan"),
+            css!("a[href]"),
+            "/topic/",
+        )
+    } else {
+        (
+            css!(".specialDetailItemHeader"),
+            css!(".specialDetailItemHeaderContentName a[href]"),
+            css!(".specialDetailItemHeaderContentName a[href]"),
+            "/comic/",
+        )
+    };
+    let mut out = Vec::new();
+    let title = doc
+        .select(css!("title"))
+        .next()
+        .and_then(inline_text)
+        .unwrap_or_default();
+    put_text(&mut out, title.split(" - ").next().unwrap_or_default());
+    let mut seen = HashSet::new();
+    for card in doc.select(cards) {
+        let Some(slug) = card
+            .select(link)
+            .next()
+            .and_then(|a| a.attr("href"))
+            .and_then(|href| href.strip_prefix(prefix))
+        else {
+            continue;
+        };
+        if slug.is_empty()
+            || !slug
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        {
+            continue;
+        }
+        let Some(name) = card.select(label).next().and_then(inline_text) else {
+            continue;
+        };
+        if name.is_empty() || !seen.insert(slug) {
+            continue;
+        }
+        let cover = card
+            .select(css!("img"))
+            .next()
+            .and_then(|img| img.attr("data-src").or_else(|| img.attr("src")))
+            .unwrap_or_default();
+        put_text(&mut out, slug);
+        put_text(&mut out, &name);
+        put_text(&mut out, cover);
+    }
+    Some(out)
+}
+
+#[test]
+fn topic_excludes_unrelated_and_offsite_links() {
+    let html = br#"<title>Series - Copy</title><a href="/comic/outside">Other</a>
+        <div class="specialDetailItemHeader"><img data-src="pic">
+        <p class="specialDetailItemHeaderContentName"><a href="/comic/book">Book</a></p></div>
+        <div class="specialDetailItemHeader"><p class="specialDetailItemHeaderContentName">
+        <a href="https://other.invalid/comic/hidden">Hidden</a></p></div>"#;
+    let bytes = topics(html, false).unwrap();
+    let mut r = Reader(&bytes);
+    for value in ["Series", "book", "Book", "pic"] {
+        assert_eq!(r.text(), Some(value));
+    }
+    assert_eq!(r.finish(), Some(()));
+}
+
 fn credited(entry: &Value) -> Option<(String, String)> {
     let name = primitive(&entry["name"]);
     if name.is_empty() {

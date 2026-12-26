@@ -168,7 +168,7 @@ class Asmr100FeaturesTest {
         assertTrue(desc.sections.any { it.isDirectory && it.id == "circles" })
         assertTrue(desc.sections.any { !it.isDirectory && it.id == "subtitled" })
         assertTrue(desc.sections.any { !it.isDirectory && it.id == "recommender" && it.title == "热门作品" })
-        assertTrue(desc.sections.any { !it.isDirectory && it.id == "recommend" && it.title == "推荐作品" })
+        assertTrue(desc.sections.any { !it.isDirectory && it.id == "recommend" && it.requiresAuth && it.title == "推荐作品" })
     }
 
     // ---- rich home & explore sections ----
@@ -195,7 +195,8 @@ class Asmr100FeaturesTest {
             body = worksPayload(richWorkNode(4001, title = "高分1")),
         )
 
-        val home = pluginFor(http).feedSource.loadHome()
+        val session = InMemorySiteSessionStore().apply { saveBearerToken(SiteId.ASMR100, "test") }
+        val home = pluginFor(http, sessionStore = session).feedSource.loadHome()
         assertEquals(
             listOf("top-popular", "recommended", "subtitled", "top-rated", "latest"),
             home.sections.map { it.id },
@@ -230,10 +231,13 @@ class Asmr100FeaturesTest {
 
         val sessionStore = InMemorySiteSessionStore()
         val plugin = pluginFor(http, sessionStore = sessionStore)
+        val anonymous = plugin.feedSource.loadHome()
+        assertEquals(listOf("top-popular", "latest"), anonymous.sections.map { it.id })
+        assertTrue(http.requests.none { it.url.endsWith("/recommend-for-user") })
+        sessionStore.saveBearerToken(SiteId.ASMR100, "test")
         val home = plugin.feedSource.loadHome()
         assertEquals(listOf("top-popular", "latest"), home.sections.map { it.id })
 
-        // Dedicated recommend feed still returns all items and reuses the same anonymous UUID without creating a vault session.
         val page1 = plugin.feedSource.loadFeed(FeedRequest(SiteId.ASMR100, section = "recommend", page = 1))
         val page2 = plugin.feedSource.loadFeed(FeedRequest(SiteId.ASMR100, section = "recommend", page = 2))
         assertEquals("推荐作品", page1.title)
@@ -241,7 +245,7 @@ class Asmr100FeaturesTest {
         assertTrue(page1.hasMore)
         assertEquals(2, page1.nextPage)
         assertEquals(3, page2.items.size)
-        assertFalse(sessionStore.hasSession(SiteId.ASMR100))
+        assertTrue(sessionStore.hasSession(SiteId.ASMR100))
 
         val recommendPayloads = http.requests
             .filter { it.url.endsWith("/api/recommender/recommend-for-user") }

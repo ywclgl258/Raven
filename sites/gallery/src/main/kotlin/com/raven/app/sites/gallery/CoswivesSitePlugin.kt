@@ -16,6 +16,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HtmlUrlCleaner
@@ -40,6 +41,7 @@ class CoswivesSitePlugin(
 
     override val descriptor: SiteDescriptor = DESCRIPTOR
     override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ENGLISH_DOMINANT)
+    override val directorySource: DirectorySource = PhotoArchiveDirectory(http, descriptor)
     override val feedSource: FeedSource = this
     override suspend fun workFeatures() = slideshowFeatures
     override val gallerySource: GallerySource = CoswivesGallerySource(http, DESCRIPTOR)
@@ -110,6 +112,7 @@ class CoswivesSitePlugin(
     override fun canonicalize(url: String): String? = when (val link = resolve(url)) {
         is ResolvedLink.Gallery -> link.canonicalUrl
         is ResolvedLink.Feed -> resolveFeedUrl(link.request)
+        is ResolvedLink.Directory -> "$BASE_URL/${link.section}"
         else -> null
     }
 
@@ -121,6 +124,9 @@ class CoswivesSitePlugin(
         val params = GalleryUrlUtils.queryParameters(uri)
         val page = (params["page"] ?: "1").toIntOrNull()?.takeIf { it > 0 } ?: return null
         val path = uri.rawPath.trim('/')
+        if (path in profiles.values && params.keys.all { it == "page" }) {
+            return ResolvedLink.Directory(id, path, "$BASE_URL/$path")
+        }
         val filters = searchKeys.filterValues { it in params }
         if (filters.size > 1 || (path.isNotEmpty() && filters.isNotEmpty())) return null
         filters.entries.singleOrNull()?.let { (scope, key) ->
@@ -205,12 +211,17 @@ class CoswivesSitePlugin(
                 SiteCapability.FEED,
                 SiteCapability.EXPLORE,
                 SiteCapability.SEARCH,
+                SiteCapability.DIRECTORY,
                 SiteCapability.TAGS, SiteCapability.RELATED,
                 SiteCapability.AUTHORS,
                 SiteCapability.CHARACTERS,
             ),
             feedSorts = listOf(FeedSort.NEWEST, FeedSort.POPULAR),
-            sections = listOf(LATEST_SECTION, POPULAR_SECTION),
+            sections = listOf(
+                LATEST_SECTION, POPULAR_SECTION,
+                SiteSectionSpec("cosplayer", "Coser 目录", isDirectory = true),
+                SiteSectionSpec("character", "角色目录", isDirectory = true),
+            ),
             searchScopes = searchKeys.keys.toList() + profiles.keys,
             networkProfile = SiteNetworkProfile(
                 userAgent = SiteNetworkProfile.DESKTOP_WINDOWS_UA,

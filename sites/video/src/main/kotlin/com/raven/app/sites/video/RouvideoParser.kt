@@ -16,6 +16,8 @@ import org.jsoup.nodes.Element
  * rou.video card and detail-page DOM parsing.
  */
 internal object RouvideoParser {
+    private val episodeTitle = Regex("""第\s*[0-9]+\s*集""")
+
     fun parseCards(doc: Document, baseUrl: String = RouvideoSitePlugin.BASE_URL): List<MediaItem> =
         doc.select("a[href^='/v/']")
             .mapNotNull { parseCard(it, baseUrl) }
@@ -56,7 +58,9 @@ internal object RouvideoParser {
         val canonical = RouvideoRoutes.canonicalVideoUrl(anchor.attr("href"), baseUrl) ?: return null
         val id = canonical.substringAfterLast('/')
         val img = anchor.selectFirst("img")
-        val title = VideoCardFields.title(anchor.selectFirst("h3")?.text(), img?.attr("alt"))
+        val title = VideoCardFields.title(anchor.selectFirst("h3")?.text(), img?.attr("alt")).ifBlank {
+            anchor.ownText().takeIf { anchor.selectFirst("small") != null && episodeTitle.matches(it) }.orEmpty()
+        }
         if (title.isBlank()) return null
         val thumbRaw = VideoCardFields.thumbnail(listOf(img?.attr("src"), img?.attr("data-src")))
         val labels = anchor.select("span")

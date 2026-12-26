@@ -10,6 +10,8 @@ import java.util.Locale
 
 internal object PornhubRoutes {
 
+val specialCategories = setOf("described-video", "hd", "interactive", "popularwithwomen", "sfw", "transgender", "vr")
+
 private val viewKeyRegex = Regex("^[0-9a-z]{8,24}$", RegexOption.IGNORE_CASE)
 private val slugCleanupRegex = Regex("[^a-z0-9_-]+")
 
@@ -44,6 +46,8 @@ internal fun resolveFeedUrl(request: FeedRequest, baseUrl: String = PornhubSiteP
         return appendPageQuery("$searchUrl$searchOrder$durationParams", page)
     }
     if (category.isNotEmpty()) {
+        if (section == "playlist" && category.all { it in '0'..'9' }) return appendPageQuery("$base/playlist/$category", page)
+        if (section == "special" && category in specialCategories) return appendPageQuery("$base/$category", page)
         val categoryOrder = sortToOrderCode(request.sort)
         return if (category.all(Char::isDigit)) {
             val orderPart = if (categoryOrder != null) "&o=$categoryOrder" else ""
@@ -156,6 +160,7 @@ internal fun feedTitle(request: FeedRequest): String {
             else -> query
         }
     }
+    if (request.section == "playlist") return "播放列表 · 当前公开结果"
     if (!request.category.isNullOrBlank()) return "分类"
     val sec = request.section?.trim().orEmpty()
     return PornhubSitePlugin.DESCRIPTOR.sections.firstOrNull { it.id == sec }?.title ?: when (request.sort) {

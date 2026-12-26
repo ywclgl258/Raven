@@ -128,7 +128,7 @@ class CanaryRunnerTest {
     fun `challenge-capable sites skip challenge-protected search and detail while running public home`() = runTest {
         val registry = productionRegistry(FixtureHttp { request ->
             val path = URI(request.url).path
-            if (path == "/censored/filter") {
+            if (path == "/censored/online") {
                 SiteHttpResponse(200, request.url, body = JAVMENU_HOME.toByteArray())
             } else {
                 SiteHttpResponse(

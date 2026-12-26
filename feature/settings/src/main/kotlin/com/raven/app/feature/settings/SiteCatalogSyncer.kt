@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthProvider
@@ -99,6 +101,31 @@ class SiteCodeBundle(
     val ownsOrigins: Boolean = false,
 )
 
+internal fun SitePlugin.withPublicChannels(channels: List<SiteSectionSpec>): SitePlugin {
+    val locked = (descriptor.sections + directorySource?.directorySections().orEmpty())
+        .filter { it.requiresAuth || it.accountList != null }.distinctBy { it.id }
+    val sections = channels + locked
+    require(channels.size <= 256 && sections.distinctBy { it.id }.size == sections.size)
+    require(channels.all {
+        !it.requiresAuth && it.accountList == null && it.id.isNotBlank() && it.id.length <= 256 &&
+            it.title.isNotBlank() && it.title.length <= 256 &&
+            (it.mediaKind == null || it.mediaKind in descriptor.supportedKinds)
+    })
+    val updated = descriptor.copy(
+        sections = sections,
+        capabilities = if (sections.any { it.isDirectory }) descriptor.capabilities + SiteCapability.DIRECTORY
+            else descriptor.capabilities,
+    )
+    return object : SitePlugin by this {
+        override val descriptor = updated
+        override val directorySource = this@withPublicChannels.directorySource?.let { original ->
+            object : DirectorySource by original {
+                override fun directorySections() = sections.filter { it.isDirectory }
+            }
+        }
+    }
+}
+
 data class SiteCatalogEndpoints(
     val legacyFallback: String? = null,
     val signed: String? = null,
@@ -133,6 +160,7 @@ class SiteCatalogSyncer(
     private val supportedEngines: Set<String> = ENGINES,
     /** Loader for rules interpreted by the Rust core. Absent until that interpreter lands. */
     private val loadRustRule: ((SiteId, ByteArray) -> SitePlugin)? = null,
+    private val inspectChannels: (suspend (SiteDescriptor, SiteCodeBundle) -> Map<String, List<SiteSectionSpec>>)? = null,
 ) {
     // Compare only after signature checks. A changed worker invalidates all baseline matches.
     private val baseline by lazy { baseIndex?.invoke()?.let { Json.decodeFromString<Index>(it) } }
@@ -394,6 +422,7 @@ class SiteCatalogSyncer(
         val statuses = mutableMapOf<SiteId, SiteStatus>()
         val signedOrigins = mutableSetOf<SiteId>()
         val checkOrigins = mutableSetOf<SiteId>()
+        val menus = mutableMapOf<String, Map<String, List<SiteSectionSpec>>>()
         for ((row, action) in plan.actions) {
             if (action == Action.IGNORE) continue
             val id = SiteId(row.id)
@@ -425,7 +454,17 @@ class SiteCatalogSyncer(
                     val actual = requireNotNull(inspect)(original.descriptor, bundle)
                     require(actual == original.descriptor) { "Package descriptor differs from signed identity" }
                 }
-                requireNotNull(loadCode)(original, bundle).also { require(it.descriptor == original.descriptor) }
+                // A signed origin change must never inherit an adapter for another host.
+                val adapter = existing?.takeIf { ownsOrigins && it.descriptor == original.descriptor } ?: original
+                val channels = if (row.descriptor == null && inspectChannels != null &&
+                    (selected.minHostVersion ?: 0) >= 61 && !adapter.requiresHostAdapter
+                ) {
+                    menus.getOrPut(requireNotNull(selected.workerSha256)) {
+                        inspectChannels(original.descriptor, bundle)
+                    }[id.value]
+                } else null
+                val host = channels?.let(adapter::withPublicChannels) ?: adapter
+                requireNotNull(loadCode)(host, bundle).also { require(it.descriptor == host.descriptor) }
             }
             require(plugin.id == id)
             versions[id] = selected.version

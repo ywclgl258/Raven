@@ -6,6 +6,9 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import java.io.File
 import java.nio.file.Files
 import java.util.jar.JarEntry
+import com.raven.app.core.sitespi.SiteWire
+import com.raven.app.core.sitespi.directorySections
+import com.raven.app.core.sitespi.feedSections
 import java.util.jar.JarFile
 import java.util.jar.JarOutputStream
 import kotlinx.serialization.json.Json
@@ -18,6 +21,7 @@ private val offline = object : HttpClientAdapter {
 }
 
 fun main(args: Array<String>) {
+    checkNotNull(System.getProperty("raven.workerModule")) { "Use :tools:site-canary:bundleSites" }
     val sdk = File(requireNotNull(System.getenv("ANDROID_HOME")))
     val classpath = System.getProperty("java.class.path").split(File.pathSeparator).map(::File)
     bundleSites(args, classpath, sdk.resolve("platforms/android-37.1/android.jar")) { command ->
@@ -31,7 +35,7 @@ internal fun bundleSites(
     android: File,
     runCompiler: (List<String>) -> Int,
 ) {
-        require(args.size in 4..5) { "Expected output directory, site ID, compiler, extra plugins and optional signed-origin IDs" }
+    require(args.size in 4..5) { "Expected output directory, site ID, compiler, extra plugins and optional signed-origin IDs" }
     val signed = args.getOrNull(4).orEmpty().split(',').filter(String::isNotBlank).toSet()
     val compiler = File(args[2])
     require(compiler.isFile && android.isFile) { "Missing Android SDK compiler or platform" }
@@ -41,13 +45,13 @@ internal fun bundleSites(
     val output = File(args.first())
     val additions = args[3].split(',').filter(String::isNotBlank).map { name ->
         require(name.matches(Regex("""com\.raven\.app\.sites\.[a-z]+\.[A-Za-z0-9]+SitePlugin""")))
-                openSite(name, offline).also { plugin ->
+        openSite(name, offline).also { plugin ->
             val identity = if (plugin.id.value in signed) CatalogSite.withSignedOrigins(plugin.descriptor)
             else CatalogSite(plugin.descriptor)
             identity.verifyImplementation(plugin)
         }
     }
-    val all = productionRegistry(offline).allPlugins() + additions
+    val all = productionPlugins(offline) + additions
     require(all.distinctBy { it.id }.size == all.size) { "Duplicate site ID" }
     val sites = all.filter { args[1].isBlank() || args[1] == it.id.value }
     require(sites.isNotEmpty() && signed.all { id -> sites.any { it.id.value == id } }) { "Unknown site" }
@@ -60,7 +64,15 @@ internal fun bundleSites(
     val worker = output.resolve("worker.jar")
     extractEntry(source, worker, "SiteWorker")
     val dex = DexCompiler(compiler, android, output, runCompiler)
-    dex.compile("worker", runtime + worker)
+    val module = System.getProperty("raven.workerModule")?.let { path ->
+        val channels = all.associate { plugin ->
+            plugin.id.value to (plugin.feedSections() + plugin.directorySections())
+                .filterNot { it.requiresAuth || it.accountList != null }
+        }
+        buildSiteModuleClass(File(path), output, Json.encodeToString(channels))
+    }
+    dex.compile("worker", runtime + worker + listOfNotNull(module))
+    check(output.resolve("worker.dex").length() <= SiteWire.MAX_WORKER) { "Worker exceeds the wire limit" }
     val entries = sites.map { plugin ->
         val entry = plugin.javaClass
         val jar = File(entry.protectionDomain.codeSource.location.toURI())
@@ -72,6 +84,7 @@ internal fun bundleSites(
             put("id", id)
             put("status", "active")
             put("version", 1)
+            if (module != null) put("minHostVersion", 61)
             put("entry", entry.name)
             if (!plugin.id.isKnown || id in signed) put("descriptor", Json.encodeToJsonElement(plugin.descriptor))
         }

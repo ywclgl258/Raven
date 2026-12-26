@@ -10,7 +10,7 @@
 |---|---|
 | **应用形态** | 21 模块 Clean Architecture 原生 Android 客户端。目标架构中 Kotlin + Jetpack Compose 负责 UI，Rust 负责业务逻辑、共享计算与站点插件。现有 Kotlin 业务代码及 Android 平台桥接分阶段迁移，见 [架构说明](docs/ARCHITECTURE.md)。批准的 SDK 基线为 `minSdk = 24`、`targetSdk = 36`、`compileSdk` 使用 API 37.1，JDK 与 JVM 字节码基线为 17。 |
 | **包名边界** | 正式版 `applicationId = com.raven.app`；开发版 Debug `applicationId = com.raven.app.debug`（可并存，禁止混发） |
-| **版本元数据唯一源** | 根目录 [release.properties](release.properties) 统一提供 `versionName`、`versionCode`、`releaseCertificate`；当前源码为 `1.2.3` / `versionCode = 60`（以 `release.properties` 为准）。**每次正式发布必须严格递增 `versionCode` 并更新 `versionName`** |
+| **版本元数据唯一源** | 根目录 [release.properties](release.properties) 统一提供 `versionName`、`versionCode`、`releaseCertificate`；当前源码为 `1.2.4` / `versionCode = 61`（以 `release.properties` 为准）。**每次正式发布必须严格递增 `versionCode` 并更新 `versionName`** |
 | **工具链红线** | 插件与依赖版本以 [版本目录](gradle/libs.versions.toml) 为准，Gradle 发行版以 [Wrapper 配置](gradle/wrapper/gradle-wrapper.properties) 为准。优先采用与批准 SDK 基线兼容的最新稳定版本，在目录中固定版本并核对上游兼容矩阵、AAR 元数据、Kotlin 元数据及传递依赖。Android 模块使用 AGP 内置 Kotlin，严禁启用 `org.jetbrains.kotlin.android` 与 `kotlin-kapt`。仅 `:core:database` 使用 KSP。升级核对项见 [接手指南](docs/ONBOARDING.md#13-四大环境与工具链避坑红线)。 |
 | **视觉与交互不变量** | 严格遵循 **HarmonyOS 设计语言**（One · Harmonious · Universe，沉浸光感 Immersive Light，HarmonyOS Sans 鸿蒙黑体，圆角 `4/8/16/20/32dp`，间隔 `8vp` 网格）并保持 **Raven 原品牌配色**（深色 Dark Obsidian `#09090B` / `#16151A` / `#23232B` / `#33333E` + 渡鸦绯红 `#FF4D58`，浅色 `#F8F7FA` + `#A31C30`）；严禁硬编码 `Color(0x...)` 或引入旧版粉红 `#FF8DB4`；严禁套娃 `AlertDialog`。完整规范见 [DESIGN_GUIDE.md](DESIGN_GUIDE.md) |
 | **运行时代码红线** | 严禁全局可变 `SiteRegistry.current` 与 `:sites:*` 外跨模块 `when (siteId)`；严禁 `Thread.sleep` 与每请求新建 `OkHttpClient`；`Regex(...)` 中字面量 `}` / `]` 必须显式转义为 `\}` / `\]`（规避 Android ART ICU `PatternNative` 崩溃）；**视频自动播放绝不自动全屏**；凭据统一由 `SessionVault` 加密，严禁外泄至 CDN/更新器/备份 |
@@ -27,6 +27,7 @@ Kotlin、Jetpack Compose、Gradle 脚本及前端落地页按职责、可读性�
 - 新增非 UI 业务逻辑优先在 Rust 实现。平台 API 通过薄桥接调用，Kotlin 兼容路径与 Rust 共用行为契约，迁移时验证完整结果、回退行为和真机性能。插件下发包不得携带原生动态库。
 - 全项目取消文件和函数行数、圈复杂度、嵌套深度、分支数、参数数量和函数数量的硬性限制。此规则同样适用于构造器和 `@Composable`。不要为满足数字指标机械拆分代码、压行或打包参数。
 - 根据语义选择直接分支、数据映射或共享组件。相关的状态、页面和私有组件可以放在同一文件，是否抽取公共逻辑由维护需要决定。
+- **站点维护独立交付**：站点改版、解析、分页、公开频道和目录跳转优先随插件发布。纯站点修复不得修改 APP 版本、基础包固定摘要或抬高最低宿主版本。按[站点手册](docs/SITE_PLUGIN_GUIDE.md#站点改版的独立交付)验证可下发解析器和双清单。确需新增宿主权限或接口时，单独列出宿主需求和具体原因。
 - **站点插件零拷贝接入**：在 `:sites:*` 新增或修改站点解析逻辑时，公共 HTTP 请求头、分页构造、正则安全转义（`\}` / `\]`）与解析工具必须复用 `:core:*` 已有基建，严禁跨站点复制粘贴大段解析模板。
 
 ### 2.2 禁止过度设计与假修复（Anti-Overengineering & No Fake Fix）

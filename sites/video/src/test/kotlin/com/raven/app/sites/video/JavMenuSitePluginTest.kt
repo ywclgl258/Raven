@@ -120,7 +120,7 @@ class JavMenuSitePluginTest {
         """.trimIndent())
         http.onGet("$ORIGIN/censored/filter?page=2", body = listing("/DEMO-456"))
         val plugin = JavMenuSitePlugin(http)
-        val first = requireNotNull(plugin.feedSource.loadHome().primaryFeedPage)
+        val first = plugin.feedSource.loadFeed(FeedRequest(plugin.id, section = "censored"))
 
         assertEquals("DEMO-123", first.items.single().id)
         assertEquals("$ORIGIN/cover.jpg", first.items.single().coverUrl)
@@ -255,7 +255,7 @@ class JavMenuSitePluginTest {
     fun challengeIsReportedAndOffsitePlayersAreRejected() = runTest {
         val http = FakeHttpClientAdapter()
         val plugin = JavMenuSitePlugin(http)
-        http.onGet("$ORIGIN/censored/filter", code = 403, body = "<title>Just a moment</title>",
+        http.onGet("$ORIGIN/censored/online", code = 403, body = "<title>Just a moment</title>",
             headers = mapOf("cf-mitigated" to listOf("challenge")))
         val challenge = suspendRunCatching { plugin.feedSource.loadHome() }.exceptionOrNull()
         assertTrue(challenge is SiteException.Forbidden && challenge.isChallenge)
@@ -282,6 +282,27 @@ class JavMenuSitePluginTest {
 
         http.onGet(DETAIL, body = detail(stream))
         assertEquals(stream, JavMenuSitePlugin(http).videoSource.loadVideoDetail(DETAIL).streams.single().url)
+    }
+
+    @Test
+    fun homeUsesOnlineCatalogAndAdditionalSectionsResolveAsFeeds() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = JavMenuSitePlugin(http)
+        http.onGet("$ORIGIN/censored/online", body = listing("/DEMO-123"))
+        assertEquals("DEMO-123", plugin.loadHome().heroItems.single().id)
+        for ((section, host) in mapOf(
+            "chinese" to "v.xbcdn12.com", "hanime" to "picc.sex8sex855.com", "ai-short-dramas" to "hsm3.hwzcfz.com",
+        )) {
+            val url = "$ORIGIN/$section?page=2"
+            val request = (plugin.resolve(url) as ResolvedLink.Feed).request
+            assertEquals(section, request.section)
+            http.onGet(url, body = listing("/DEMO-123"))
+            val item = plugin.loadFeed(request).items.single()
+            val hls = "https://$host/main/master.m3u8"
+            http.onGet(item.url, body = detail(hls))
+            assertEquals(hls, plugin.loadVideoDetail(item.url).streams.single().url)
+            assertFalse(plugin.descriptor.matchesRequestHost(host))
+        }
     }
 
     @Test

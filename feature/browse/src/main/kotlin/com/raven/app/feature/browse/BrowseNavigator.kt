@@ -183,14 +183,16 @@ fun BrowseNavigator.openResolvedLink(
 }
 
 /**
- * Navigates to a [DirectoryEntry], preferring [SitePlugin.linkResolver] when available and
+ * Navigates to a [DirectoryEntry] through its worker destination or [SitePlugin.linkResolver],
  * falling back to a scoped [RavenRoute.SiteFeed].
  */
 fun BrowseNavigator.openDirectoryEntry(
     plugin: SitePlugin?,
     entry: DirectoryEntry,
 ) {
-    val resolved = plugin?.linkResolver?.takeIf { it.canHandle(entry.url) }?.resolve(entry.url)
+    val resolved = entry.feedRequest?.takeIf { it.siteId == entry.siteId && it.siteId == plugin?.id }
+        ?.let(ResolvedLink::Feed)
+        ?: plugin?.linkResolver?.takeIf { it.canHandle(entry.url) }?.resolve(entry.url)
     if (resolved != null) {
         openResolvedLink(resolved, fallbackTitle = entry.title)
         return

@@ -145,6 +145,13 @@ fn build_feed_url(req: &FeedRequest) -> String {
         );
     }
     let section = req.section_id.trim();
+    let section = if section == "16" { "2" } else { section };
+    if matches!(section, "19" | "20") {
+        return format!(
+            "{BASE_URL}/albums-index-page-{page}-tag-{}.html",
+            url_encode_component("韓漫")
+        );
+    }
     if !section.is_empty() && section.bytes().all(|b| b.is_ascii_digit()) {
         return format!("{BASE_URL}/albums-index-page-{page}-cate-{section}.html");
     }

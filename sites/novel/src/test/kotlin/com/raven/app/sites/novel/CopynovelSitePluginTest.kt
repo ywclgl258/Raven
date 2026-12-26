@@ -477,6 +477,30 @@ class CopynovelSitePluginTest {
     }
 
     @Test
+    fun themeDirectoryKeepsUnknownCountsAndContinuesPastEmptyCategories() = runTest {
+        val http = RecordingHttp { req ->
+            when {
+                URI(req.url).path != "/api/v3/theme/book/count" -> jsonResp(req.url, """{"api":[]}""")
+                req.url.contains("offset=0") -> jsonResp(
+                    req.url,
+                    """{"list":[{"name":"生活","path_word":"shenghuo","count":0}],"total":3,"offset":0}""",
+                )
+                else -> {
+                    check(req.url.contains("offset=1"))
+                    jsonResp(
+                        req.url,
+                        """{"list":[{"name":"青春","path_word":"qingchun","count":3},{"name":"魔法","path_word":"mofa"}],"total":3,"offset":1}""",
+                    )
+                }
+            }
+        }
+        val plugin = CopynovelSitePlugin(http)
+        val entries = plugin.directorySource.loadDirectory("themes", page = 1)
+        assertEquals(listOf("qingchun", "mofa"), entries.map { it.id })
+        assertEquals(listOf(3, null), entries.map { it.itemCount })
+    }
+
+    @Test
     fun `theme directory is cached within the ttl and refetched after expiry`() = runTest {
         var now = 1_000L
         val http = RecordingHttp { req ->

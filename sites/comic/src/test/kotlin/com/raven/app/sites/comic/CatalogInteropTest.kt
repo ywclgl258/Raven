@@ -83,7 +83,7 @@ class CatalogInteropTest {
         assertEquals("/api/v2/search", route.encodedPath)
         assertEquals(listOf("sort", "page", "query"), route.queryParams.map { it.first })
         assertEquals("popular-week", route.queryParameter("sort"))
-        assertEquals("""tag:"blue sky" category:"game cg" language:japanese artist:"a b" -tag:sun pages:>=10 -language:chinese""", route.queryParameter("query"))
+        assertEquals("""tag:"blue sky" language:japanese tag:gamecg artist:"a b" -tag:sun pages:>=10 -language:chinese""", route.queryParameter("query"))
     }
 
     @Test

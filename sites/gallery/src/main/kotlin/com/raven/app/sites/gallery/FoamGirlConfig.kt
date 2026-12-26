@@ -21,6 +21,14 @@ private const val POSITIVE_NUMBER = "[1-9][0-9]*"
 internal val FOAMGIRL_POST_PATH = Regex("""/($POSITIVE_NUMBER)(?:_($POSITIVE_NUMBER))?\.html""")
 internal val FOAMGIRL_LATEST_SECTION = SiteSectionSpec("latest", "最新写真", mediaKind = MediaKind.PHOTO)
 
+private val archives = listOf(
+    SiteSectionSpec("chinese", "中国写真"),
+    SiteSectionSpec("japan", "日本写真"),
+    SiteSectionSpec("korea", "韩国写真"),
+    SiteSectionSpec("thailand", "泰国写真"),
+    SiteSectionSpec("cosplay", "Cosplay"),
+)
+
 private val DESCRIPTOR = SiteDescriptor(
     id = SiteId.FOAMGIRL,
     displayName = "FoamGirl",
@@ -32,7 +40,7 @@ private val DESCRIPTOR = SiteDescriptor(
         SiteCapability.SEARCH,
         SiteCapability.CHALLENGE_VERIFICATION,
     ),
-    sections = listOf(FOAMGIRL_LATEST_SECTION),
+    sections = listOf(FOAMGIRL_LATEST_SECTION) + archives,
     searchScopes = listOf(SearchScope.ALL),
     networkProfile = SiteNetworkProfile(
         referer = "$BASE_URL/",
@@ -43,20 +51,27 @@ private val DESCRIPTOR = SiteDescriptor(
     ),
 )
 
-internal fun foamGirlArchiveUrl(page: Int, query: String? = null): String {
+internal fun foamGirlArchiveUrl(page: Int, query: String? = null, section: String? = null): String {
+    val archive = section?.takeUnless { it.isBlank() || it == FOAMGIRL_LATEST_SECTION.id }
+    if (archive != null && (archives.none { it.id == archive } || !query.isNullOrBlank())) {
+        throw com.raven.app.core.model.SiteException.Unsupported("不支持的写真分类或搜索条件", DESCRIPTOR.id)
+    }
     return checkNotNull(RustParsers.request(212, {
         int(page)
         text(query?.trim().orEmpty())
     }) {
         val path = text()
         require(path.startsWith('/') && !path.startsWith("//"))
-        BASE_URL + path
+        if (archive == null) BASE_URL + path else "$BASE_URL/$archive" + path.removeSuffix("/")
     }) { "Rust op 212 unavailable" }
 }
 
 internal fun foamArchive(url: String): FeedRequest? {
     val uri = DESCRIPTOR.pageUriOrNull(url) ?: return null
-    val path = uri.rawPath.orEmpty()
+    val rawPath = uri.rawPath.orEmpty()
+    val archive = archives.find { rawPath == "/${it.id}" || rawPath.startsWith("/${it.id}/") }
+    if (archive != null && !uri.rawQuery.isNullOrBlank()) return null
+    val path = if (archive == null) rawPath else rawPath.removePrefix("/${archive.id}")
     val params = GalleryUrlUtils.queryParameters(uri)
     return checkNotNull(RustParsers.request(239, {
         text(path)
@@ -67,7 +82,7 @@ internal fun foamArchive(url: String): FeedRequest? {
         val page = int().also { require(it >= 0) }
         if (page == 0) return@request Optional.empty<FeedRequest>()
         Optional.of(FeedRequest(
-            DESCRIPTOR.id, section = FOAMGIRL_LATEST_SECTION.id,
+            DESCRIPTOR.id, section = archive?.id ?: FOAMGIRL_LATEST_SECTION.id,
             page = page, query = text().ifBlank { null },
         ))
     }) { "Rust op 239 unavailable" }.orElse(null)
@@ -102,7 +117,7 @@ internal fun buildFoamGirlConfig() = PhotoSiteConfig(
             val current = foamArchive(doc.location())
             doc.select("nav.navigation.pagination .nav-links a.page-numbers[href]").asSequence()
                 .mapNotNull { foamArchive(it.absUrl("href")) }
-                .filter { it.query == current?.query }
+                .filter { it.query == current?.query && it.section == current?.section }
                 .maxOfOrNull { it.page }
         },
     ),

@@ -21,16 +21,24 @@ pub fn top_request(mut r: crate::wire::Reader<'_>) -> Option<Vec<u8>> {
                     || sort == default
                     || (sort == "NEWEST" && matches!(id, "lastupdate" | "postdate" | "full")))
         })
-        .or_else(|| sections.iter().position(|&(_, default)| default == sort))
+        .or_else(|| {
+            sections
+                .iter()
+                .position(|&(_, default)| sort != "DEFAULT" && default == sort)
+        })
         .unwrap_or(0);
     let id = sections.get(selected)?.0;
-    if id.is_empty() || !id.bytes().all(|c| c.is_ascii_alphanumeric()) {
-        return None;
-    }
     let path = if id == "full" {
         format!("/topfull/allvisit/{page}.html")
-    } else {
+    } else if let Some(imprint) = id.strip_prefix("wenku_") {
+        if imprint.is_empty() || !imprint.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        format!("/modules/article/toplist.php?order=lastupdate&sortid={imprint}&page={page}")
+    } else if !id.is_empty() && id.bytes().all(|c| c.is_ascii_alphanumeric()) {
         format!("/top/{id}/{page}.html")
+    } else {
+        return None;
     };
     let mut out = Vec::new();
     put_int(&mut out, selected as i32);
@@ -47,12 +55,19 @@ fn top_request_keeps_compatible_sections_and_replaces_stale_sorts() {
         ("full", "NEWEST", 2, "/topfull/allvisit/1.html"),
         ("postdate", "POPULAR", 2, "/topfull/allvisit/1.html"),
         ("other", "DEFAULT", 0, "/top/lastupdate/1.html"),
+        ("weekvote", "DEFAULT", 3, "/top/weekvote/1.html"),
+        (
+            "wenku_17",
+            "NEWEST",
+            4,
+            "/modules/article/toplist.php?order=lastupdate&sortid=17&page=1",
+        ),
     ] {
         let mut data = Vec::new();
         put_text(&mut data, section);
         put_text(&mut data, sort);
         put_int(&mut data, -1);
-        put_int(&mut data, 3);
+        put_int(&mut data, 5);
         for s in [
             "lastupdate",
             "NEWEST",
@@ -60,6 +75,10 @@ fn top_request_keeps_compatible_sections_and_replaces_stale_sorts() {
             "NEWEST",
             "full",
             "POPULAR",
+            "weekvote",
+            "DEFAULT",
+            "wenku_17",
+            "NEWEST",
         ] {
             put_text(&mut data, s);
         }
@@ -185,6 +204,12 @@ fn pagination(doc: &Html, page: i32) -> Option<i32> {
         let Some(container) = doc.select(selector).next() else {
             continue;
         };
+        // Ranked pages ship an empty JavaScript pager even when page 2 exists.
+        if container.value().classes().any(|c| c == "rank_d_pagesize")
+            && container.select(anchor_selector).next().is_none()
+        {
+            return Some(-1);
+        }
         for anchor in container.select(anchor_selector) {
             let text = rich_text(anchor)?;
             let current = PAGE
@@ -313,6 +338,15 @@ fn ranking_declines_html_without_usable_cards() {
             Some((-2_i32).to_be_bytes().to_vec())
         );
     }
+}
+
+#[test]
+fn empty_rank_pager_defers_to_row_count_but_a_last_page_link_is_conclusive() {
+    let empty = r#"<div class="rank_d_pagesize pagebar pages"></div>"#;
+    let last =
+        r#"<div class="rank_d_pagesize pagebar pages"><a href="/top/weekvote/1.html">1</a></div>"#;
+    assert_eq!(pagination(&document(empty).unwrap(), 1), Some(-1));
+    assert_eq!(pagination(&document(last).unwrap(), 1), Some(0));
 }
 
 #[test]

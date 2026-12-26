@@ -8,6 +8,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HttpClientAdapter
@@ -52,6 +53,7 @@ class HipmhSitePlugin @JvmOverloads constructor(
     override val seriesSource: SeriesSource = feeds
 
     override val feedSource: FeedSource = feeds
+    override val directorySource: DirectorySource = feeds
 
     override val searchSource: SearchSource = feeds
 
@@ -81,6 +83,8 @@ class HipmhSitePlugin @JvmOverloads constructor(
         internal val SECTIONS: List<SiteSectionSpec> = listOf(
             SiteSectionSpec("latest", "最近更新", defaultSort = FeedSort.NEWEST),
             SiteSectionSpec("popular", "人氣", defaultSort = FeedSort.POPULAR),
+            SiteSectionSpec("random", "隨機漫畫"),
+            SiteSectionSpec("explore", "探索題材與標籤", isDirectory = true),
             SiteSectionSpec("new", "最新上架", defaultSort = FeedSort.NEWEST),
             SiteSectionSpec("ongoing", "連載中"),
             SiteSectionSpec("completed", "已完結"),
@@ -117,6 +121,7 @@ class HipmhSitePlugin @JvmOverloads constructor(
             capabilities = setOf(
                 SiteCapability.FEED,
                 SiteCapability.EXPLORE,
+                SiteCapability.DIRECTORY,
                 SiteCapability.SEARCH,
                 SiteCapability.TAGS,
                 SiteCapability.AUTHORS,

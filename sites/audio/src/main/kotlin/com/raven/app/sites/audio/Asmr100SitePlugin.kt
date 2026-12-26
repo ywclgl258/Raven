@@ -40,7 +40,7 @@ import kotlinx.serialization.json.JsonObject
  * 全部数据来自 Kikoeru 公开 REST API（`api.asmr-200.com`，故障自动切 `api.asmr-300.com` / `api.asmr.one`）：
  * - 目录列表：`GET /api/works?order=...&sort=...&page=N&pageSize=24[&subtitle=1][&seed=...]`
  * - 热门作品：`POST /api/recommender/popular`（免登录，支持 `keyword` DSL 与 `subtitle=1`）
- * - 推荐作品：`POST /api/recommender/recommend-for-user`（免登录匿名 `recommenderUuid` 可用，登录 `/api/auth/me` 后同步账号偏好）
+ * - 推荐作品：`POST /api/recommender/recommend-for-user`（登录 `/api/auth/me` 后同步账号偏好）
  * - 检索与高级筛选：`POST /api/search/`（支持 `$tag:`、`$-tag:`、`$va:`、`$circle:`、`$lang:`、`$age:`、`$rate:`、`$duration:`、`$-duration:` 与 `subtitle=1`）
  * - 索引目录：`GET /api/tags/`、`GET /api/vas/`、`GET /api/circles/`
  * - 作品详情与音轨树：`GET /api/work/{numericId}`、`GET /api/tracks/{numericId}?v=2`

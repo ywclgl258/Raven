@@ -16,6 +16,25 @@ import org.junit.Test
 
 class LeakGallerySitePluginTest {
     @Test
+    fun tagDirectoryValidatesOriginsAndUsesExistingTagFeeds() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = LeakGallerySitePlugin(http)
+        http.onGet("$SITE/tags", body = """
+            <app-tags>
+                <a class="tag-card" href="/tag/sample"><img src="https://cdn.leakgallery.com/cover.jpg">
+                    <span class="tag-card__name">Sample</span><span class="tag-card__count">123</span></a>
+                <a class="tag-card" href="https://other.invalid/tag/bad"><span class="tag-card__name">Bad</span></a>
+            </app-tags><script id="ng-state" type="application/json">{}</script>
+        """)
+        val entry = plugin.loadDirectory("tags").single()
+        assertEquals(123, entry.itemCount)
+        assertEquals("https://cdn.leakgallery.com/cover.jpg", entry.coverUrl)
+        val request = (plugin.resolve(entry.url) as ResolvedLink.Feed).request
+        assertEquals(SearchScope.TAG, request.scope)
+        assertEquals("sample", request.query)
+    }
+
+    @Test
     fun creatorOnlySearchHasNoVideoHitsAndAChallengeHeaderStillWins() = runTest {
         val http = FakeHttpClientAdapter()
         val body = """<!-- DDoS-Guard --><app-search><app-models-album></app-models-album></app-search>

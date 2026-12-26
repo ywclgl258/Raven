@@ -38,6 +38,7 @@ pub(super) fn recognize(kind: i32, html: &str) -> Option<bool> {
         114 => {
             any(&[
                 "video-item-container",
+                "home-rows-videos-wrapper",
                 "name=\"query\"",
                 "name='query'",
                 "/search?",
@@ -51,6 +52,7 @@ pub(super) fn recognize(kind: i32, html: &str) -> Option<bool> {
                 "video-item",
                 "video-list",
                 "main_ctg",
+                "hh-person",
                 "pagination",
                 "video?id=",
                 "changepage(",
@@ -119,8 +121,13 @@ pub(super) fn recognize(kind: i32, html: &str) -> Option<bool> {
             ]) || empty()
         }
         120 => {
-            any(&["thumbnail group", "window.searchquery", "/genres/", "<h1"])
-                || exact(&["recombee.SearchItems", "videoSearchRecommend"])
+            any(&[
+                "thumbnail group",
+                "missav_media-thumbnail",
+                "window.searchquery",
+                "/genres/",
+                "<h1",
+            ]) || exact(&["recombee.SearchItems", "videoSearchRecommend"])
                 || empty()
         }
         121 => {

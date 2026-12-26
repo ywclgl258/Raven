@@ -77,19 +77,8 @@ class NhentaiSitePlugin @JvmOverloads constructor(
         internal const val DUAL_MERGE_PAGE_SIZE = 24
         internal const val MAX_CDN_ROTATION_ATTEMPTS = 3
         internal val TAG_SEPARATOR_REGEX = Regex("[_\\s]+")
-        internal val CATEGORY_ALIASES: Map<String, String> = mapOf(
-            "artistcg" to "artist cg",
-            "artist-cg" to "artist cg",
-            "gamecg" to "game cg",
-            "game-cg" to "game cg",
-            "imageset" to "image set",
-            "image-set" to "image set",
-        )
-
-        internal fun normalizeCategory(raw: String): String {
-            val lower = raw.trim().lowercase()
-            return CATEGORY_ALIASES[lower] ?: lower
-        }
+        // /api/v2/tags/category only contains doujinshi, manga and misc.
+        internal val TAG_CHANNELS = setOf("artistcg", "gamecg", "imageset", "western", "cosplay")
         internal val NHENTAI_NAMESPACES = setOf(
             "tag", "artist", "character", "parody", "group", "language", "category", "pages", "uploaded",
         )
@@ -108,6 +97,7 @@ class NhentaiSitePlugin @JvmOverloads constructor(
         val CATEGORIES: LinkedHashMap<String, String> = linkedMapOf(
             "doujinshi" to "同人志",
             "manga" to "漫画",
+            "misc" to "杂项",
             "artistcg" to "画师 CG",
             "gamecg" to "游戏 CG",
             "western" to "西方",

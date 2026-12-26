@@ -189,22 +189,33 @@ internal class GuaziParser(
     }
 
     fun parseChapterEntries(doc: Document, strict: Boolean = false): List<ChapterEntry> {
-        val structured = doc.select("script[type=application/ld+json]").flatMap { script ->
+        val nodes = doc.select("script[type=application/ld+json]").flatMap { script ->
             val root = runCatching { json.parseToJsonElement(script.data()) }.getOrNull()
             root?.let(::collectChapterNodes).orEmpty()
-        }.mapNotNull { node ->
+        }
+        val total = nodes.filter { it.safeString("@type") == "ItemList" }
+            .mapNotNull { it.safeString("numberOfItems").toIntOrNull() }.maxOrNull()
+        val structured = nodes.mapNotNull { node ->
+            if (!node.safeString("url").contains("chapter.php?id=")) return@mapNotNull null
             val id = chapterId(node.safeString("url")) ?: return@mapNotNull null
             ChapterEntry(id, node.safeString("name"), node.safeBoolOrNull("isAccessibleForFree") == false)
         }
-        val visible = doc.select("a[href*='chapter.php?id=']").mapNotNull { anchor ->
-            val id = chapterId(anchor.attr("href")) ?: return@mapNotNull null
+        fun entry(anchor: org.jsoup.nodes.Element): ChapterEntry? {
+            val id = chapterId(anchor.attr("href")) ?: return null
             val name = HtmlUrlCleaner.cleanText(anchor.attr("title").ifBlank { anchor.text() })
             val locked = anchor.hasClass("locked") || anchor.attr("data-locked") in setOf("1", "true") ||
                 name.contains("已锁定") || name.contains("已鎖定")
-            ChapterEntry(id, name, locked)
+            return ChapterEntry(id, name, locked)
         }
-        // JSON-LD owns the directory. A stray visible chapter must never silently extend a follow baseline.
-        val entries = structured.ifEmpty { visible }
+        val visible = doc.select("a[href*='chapter.php?id=']").mapNotNull(::entry)
+        val grid = doc.select("[data-chapter-list] > a[href], [data-mobile-chapter-list] > a[href]")
+            .filter { it.attr("href").startsWith("/chapter.php?id=") }.mapNotNull(::entry).distinctBy { it.id }
+        val gridIds = grid.mapTo(hashSetOf()) { it.id }
+        val entries = when {
+            structured.isEmpty() -> visible
+            total == grid.size && structured.all { it.id in gridIds } -> structured + grid
+            else -> structured
+        }
         // Op 304 rejects non-ASCII digits. Keep distinct IDs even when their numeric values match.
         val byId = if (entries.any { entry -> entry.id.any { it.code > 127 } }) {
             entries.distinctBy { it.id }.sortedBy { it.id.toLongOrNull() ?: Long.MAX_VALUE }
@@ -219,7 +230,7 @@ internal class GuaziParser(
             ) { "Rust op 304 unavailable" }
         }
         val ids = byId.mapTo(hashSetOf()) { it.id }
-        checkCatalog(strict, visible.any { it.id !in ids })
+        checkCatalog(strict, (total != null && ids.size != total) || visible.any { it.id !in ids })
         val restricted = (structured + visible).filter { it.locked }.mapTo(hashSetOf()) { it.id }
         return byId.mapIndexed { index, chapter ->
             chapter.copy(title = chapter.title.ifBlank { "第 ${index + 1} 话" }, locked = chapter.id in restricted)
@@ -343,21 +354,18 @@ internal class GuaziParser(
         return out
     }
 
-    private fun collectChapterNodes(element: kotlinx.serialization.json.JsonElement): List<JsonObject> {
-        val out = mutableListOf<JsonObject>()
+    private fun collectChapterNodes(element: kotlinx.serialization.json.JsonElement): List<JsonObject> =
         when (element) {
-            is JsonArray -> element.forEach { out += collectChapterNodes(it) }
-            is JsonObject -> {
-                if (element.safeString("url").contains("chapter.php?id=")) {
-                    out += element
-                }
-                // JSON-LD 允许任意嵌套（@graph / itemListElement / mainEntity 等），统一递归。
-                element.values.forEach { out += collectChapterNodes(it) }
+            is JsonArray -> element.flatMap(::collectChapterNodes)
+            is JsonObject -> buildList {
+                val children = element.values.flatMap(::collectChapterNodes)
+                if (element.safeString("url").contains("chapter.php?id=") ||
+                    (element.safeString("@type") == "ItemList" && children.isNotEmpty())
+                ) add(element)
+                addAll(children)
             }
-            else -> Unit
+            else -> emptyList()
         }
-        return out
-    }
 
     data class ChapterEntry(val id: String, val title: String, val locked: Boolean)
 

@@ -20,6 +20,7 @@ internal class MangacopyLinkResolver(
 
     override fun canonicalize(url: String): String? {
         val parsed = ComicUrl.parse(url)?.takeIf { descriptor.matchesHost(it.host) } ?: return null
+        parsed.topicSlug()?.let { return "${descriptor.baseUrl}/topic/$it" }
         val id = extractPathWord(parsed.toString()) ?: return null
         val uuid = parseChapterUuid(parsed.toString())
         val base = "${descriptor.baseUrl}/comic/$id"
@@ -32,6 +33,9 @@ internal class MangacopyLinkResolver(
 
     override fun resolve(url: String): ResolvedLink? {
         val parsed = ComicUrl.parse(url)?.takeIf { descriptor.matchesHost(it.host) } ?: return null
+        parsed.topicSlug()?.let { slug ->
+            return ResolvedLink.Feed(FeedRequest(SiteId.MANGACOPY, section = "topic", category = slug))
+        }
         val id = extractPathWord(parsed.toString()) ?: return null
         if (parsed.fragment.equals("chapters", ignoreCase = true)) {
             return ResolvedLink.Feed(

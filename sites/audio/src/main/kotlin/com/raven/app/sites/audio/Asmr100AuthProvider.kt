@@ -28,9 +28,8 @@ import kotlinx.serialization.json.put
 /**
  * Optional JWT authentication and recommender UUID provider for ASMR Online (`api.asmr-200.com`).
  *
- * - Unauthenticated browsing (`popular`, `recommend-for-user`, `works`, `search`, playback) works
- *   out of the box using an in-memory per-session anonymous `recommenderUuid`, without polluting
- *   `SiteSessionStore` or disabling shared HTTP caching.
+ * - Popular, works, search and playback remain public. The personalized shelf
+ *   requires a session. A missing recommender UUID is generated in memory only.
  * - Signing in via `POST /api/auth/me` persists the Bearer JWT and account `recommenderUuid`
  *   (excluding the shared `guest` account, matching official web client behavior) inside the
  *   encrypted [SiteSessionStore], and isolates `Authorization` strictly to `apiHosts`.

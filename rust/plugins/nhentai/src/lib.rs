@@ -245,17 +245,12 @@ fn build_feed_url(req: &FeedRequest) -> String {
         "en" | "english" => terms.push("language:english".to_string()),
         _ => {}
     }
-    if matches!(
-        section.as_str(),
-        "doujinshi" | "manga" | "artistcg" | "gamecg" | "western" | "imageset" | "cosplay"
-    ) {
-        let cat = match section.as_str() {
-            "artistcg" => "\"artist cg\"",
-            "gamecg" => "\"game cg\"",
-            "imageset" => "\"image set\"",
-            other => other,
-        };
-        terms.push(format!("category:{cat}"));
+    match section.as_str() {
+        "doujinshi" | "manga" | "misc" => terms.push(format!("category:{section}")),
+        "artistcg" | "gamecg" | "western" | "imageset" | "cosplay" => {
+            terms.push(format!("tag:{section}"));
+        }
+        _ => {}
     }
     if section == "popular" && terms.is_empty() {
         return format!("{BASE_URL}/api/v2/galleries/popular");

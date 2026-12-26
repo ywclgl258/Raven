@@ -24,6 +24,22 @@ class PublicVideoListingTest {
                 <div class="thumbnail group"><a href="https://invalid.example/no-1"></a><img alt="skip"></div>
                 <a href="?page=3">3</a>
             """,
+            PublicVideoListing.Hanime to """
+                <div class="home-rows-videos-wrapper">
+                    <a href="/watch?v=42"><div class="search-videos">
+                        <img src="/cover.jpg"><div class="home-rows-videos-title">Episode 1</div>
+                    </div></a>
+                    <a href="/advert?v=41"><div class="home-rows-videos-title">Ad</div></a>
+                </div><ul class="pagination"><a href="?page=3">3</a></ul>
+            """,
+            PublicVideoListing.Missav to """
+                <div class="missav_media-thumbnail missav_media-group">
+                    <a href="https://missav.media/ab-112"><img data-src="/new.jpg" alt="Fallback"></a>
+                    <span class="missav_media-absolute missav_media-bg-red-800">HD</span>
+                    <span class="missav_media-absolute">01:02:03</span>
+                    <div class="missav_media-truncate"><a href="/ab-112">Full title</a></div>
+                </div><a href="?page=3">3</a>
+            """,
             PublicVideoListing.R34v to """
                 <div class="thumbs"><div class="item thumb"><a class="th" href="/video/14/">
                 <img alt="example" src="x"></a><span class="futa">HD</span></div></div>
@@ -45,6 +61,10 @@ class PublicVideoListingTest {
                 PublicVideoListing.Pornhub -> PornhubSitePlugin.BASE_URL to PornhubCardParsers.parseCards(doc)
             }
             assertEquals(1, expected.size)
+            if ("missav_media-thumbnail" in html) {
+                assertEquals("Full title", expected.single().title)
+                assertEquals(3723, expected.single().durationSeconds)
+            }
             if (RustParsers.available) {
                 val page = provider.parse(html, base)
                 assertNotNull(page)

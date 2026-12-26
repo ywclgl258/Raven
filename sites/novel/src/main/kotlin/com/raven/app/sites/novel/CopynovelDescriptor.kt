@@ -26,16 +26,21 @@ internal object CopynovelDescriptor {
         "huanlexiang" to "欢乐向",
         "baihe" to "百合",
         "kehuan" to "科幻",
-        "shenghuo" to "生活",
+        "qingchun" to "青春",
         "xuanyi" to "悬疑",
         "zhiyu" to "治愈",
-        "mengxi" to "萌系",
+        "chuanyue" to "穿越",
         "danmei" to "耽美",
-        "shengui" to "神鬼",
-        "gedou" to "格斗",
-        "dongfang" to "东方",
+        "mofa" to "魔法",
+        "zhandou" to "战斗",
+        "yishijie" to "异世界",
         "zhichang" to "职场",
         "qita" to "其他",
+    )
+
+    // Older saved filters may contain a Chinese label instead of a section slug.
+    private val legacyLabels = mapOf(
+        "生活" to "shenghuo", "萌系" to "mengxi", "神鬼" to "shengui", "格斗" to "gedou", "东方" to "dongfang",
     )
 
     private val ASCII_SLUG_REGEX = Regex("""^[a-z0-9_-]{2,40}$""")
@@ -127,6 +132,7 @@ internal object CopynovelDescriptor {
         (THEMES + dynamicThemes).firstOrNull {
             it.first.equals(cleaned, ignoreCase = true) || it.second.equals(cleaned, ignoreCase = true)
         }?.let { return it.first }
+        legacyLabels[cleaned]?.let { return it }
         val lower = cleaned.lowercase(Locale.ROOT)
         return if (ASCII_SLUG_REGEX.matches(lower)) lower else null
     }

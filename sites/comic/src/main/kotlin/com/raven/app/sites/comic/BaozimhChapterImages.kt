@@ -42,8 +42,8 @@ internal suspend fun BaozimhSitePlugin.resolveChapterPage(pageUrl: String, force
     }
     // The local offset includes a repeated seam image even though the continuous index skips it.
     val image = withChapterMirror(comicId, file) { url, host ->
-        val result = fetchParsedPage(url, host, 360)
-        parser.parseChapterPage(result.response.bodyText(), url, result.parsedFrame).images.getOrNull(offset) ?: throw IncompleteChapter("子页图片缺失")
+        val (_, page) = readChapterPart(url, host, comicId, file)
+        page.images.getOrNull(offset) ?: throw IncompleteChapter("子页图片缺失")
     }
     return GalleryPage(index = index, pageUrl = pageUrl, imageUrl = applyImageCdn(image, cdn))
 }
@@ -75,6 +75,28 @@ private class IncompleteChapter(reason: String) :
 private fun String.isSubpageOf(slot: String): Boolean =
     startsWith("${slot}_") && removePrefix("${slot}_").toIntOrNull()?.let { it >= 2 } == true
 
+private suspend fun BaozimhSitePlugin.readChapterPart(
+    url: String,
+    host: String,
+    comicId: String,
+    file: String,
+): Pair<ComicUrl, BaozimhParser.ChapterPage> {
+    val result = fetchParsedPage(url, host, 360)
+    val response = result.response
+    // Some works redirect to a canonical slug with a short suffix. Only a trusted
+    // chapter response may establish that alias, never a link in the page body.
+    val finalUrl = ComicUrl.parseStrictHttps(response.finalUrl)?.takeIf { matchesContentHost(it.host) }
+        ?: throw IncompleteChapter("章节跳转地址无效")
+    val path = finalUrl.encodedPath.removePrefix("/baozimhapp")
+    val slug = path.substringBeforeLast('/').substringAfterLast('/')
+    val alias = slug.startsWith("${comicId}_") && slug.length == comicId.length + 7 &&
+        slug.takeLast(6).all { it in 'a'..'z' || it in '0'..'9' }
+    if (path != "/comic/chapter/$slug/$file.html" || (slug != comicId && !alias)) {
+        throw IncompleteChapter("章节跳转与请求不符")
+    }
+    return finalUrl to parser.parseChapterPage(response.bodyText(), response.finalUrl, result.parsedFrame)
+}
+
 private suspend fun BaozimhSitePlugin.fetchAllChapterSubPages(
     firstUrl: String,
     host: String,
@@ -87,8 +109,8 @@ private suspend fun BaozimhSitePlugin.fetchAllChapterSubPages(
     repeat(BaozimhSitePlugin.MAX_SUB_PAGES) {
         val file = currentUrl.substringBefore('?').substringBefore('#').substringAfterLast('/').removeSuffix(".html")
         if (!visited.add(file)) throw IncompleteChapter("分页出现循环")
-        val result = fetchParsedPage(currentUrl, host, 360)
-        val (images, nextHref) = parser.parseChapterPage(result.response.bodyText(), currentUrl, result.parsedFrame)
+        val (finalUrl, page) = readChapterPart(currentUrl, host, comicId, file)
+        val (images, nextHref) = page
         if (images.isEmpty()) throw IncompleteChapter("第 ${visited.size} 段图片缺失")
         parts.add(BaoziChapterPart(file, images))
         if (nextHref == null) {
@@ -102,10 +124,12 @@ private suspend fun BaozimhSitePlugin.fetchAllChapterSubPages(
                 }
             }
         }
-        val resolved = ComicUrl.parse(currentUrl)?.resolve(nextHref)
+        val resolved = finalUrl.resolve(nextHref)
         val nextFile = resolved?.encodedPath?.substringAfterLast('/')?.removeSuffix(".html")
-        if (resolved == null || !resolved.isHttps || !matchesContentHost(resolved.host) ||
-            !resolved.encodedPath.endsWith("/comic/chapter/$comicId/$nextFile.html") ||
+        if (resolved == null || !resolved.isDefaultHttpsPort || !matchesContentHost(resolved.host) ||
+            resolved.encodedPath.removePrefix("/baozimhapp").substringBeforeLast('/') !=
+                finalUrl.encodedPath.removePrefix("/baozimhapp").substringBeforeLast('/') ||
+            !resolved.encodedPath.endsWith(".html") ||
             nextFile == null || (nextFile != slot && !nextFile.isSubpageOf(slot))
         ) throw IncompleteChapter("下一页地址无效")
         currentUrl = resolved.toString()

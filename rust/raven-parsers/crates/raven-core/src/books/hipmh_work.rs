@@ -116,6 +116,48 @@ pub(super) fn parse(input: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+pub(super) fn random_count(input: &[u8]) -> Option<Vec<u8>> {
+    let doc = document(std::str::from_utf8(input).ok()?)?;
+    let count = doc
+        .select(css!("body[data-total-count]"))
+        .next()
+        .and_then(|body| body.attr("data-total-count"))
+        .and_then(|count| count.parse::<i32>().ok())
+        .filter(|count| *count > 0)
+        .unwrap_or(0);
+    Some(count.to_be_bytes().to_vec())
+}
+
+pub(super) fn explore(input: &[u8]) -> Option<Vec<u8>> {
+    let doc = document(std::str::from_utf8(input).ok()?)?;
+    let mut out = Vec::new();
+    for entry in doc.select(css!(".explore-items a.explore-item[href]")) {
+        let Some(label) = entry.select(css!(".explore-item-text")).next() else {
+            continue;
+        };
+        put_text(&mut out, entry.attr("href")?);
+        put_text(&mut out, &inline_text(label)?);
+    }
+    Some(out)
+}
+
+#[test]
+fn discovery_reads_only_explore_links_and_positive_random_bounds() {
+    let body = br#"<body data-total-count="330"><a href="/genre/sidebar">Hidden</a>
+        <div class="explore-items"><a class="explore-item" href="/genre/test">
+        <span class="explore-item-text">Test</span></a></div></body>"#;
+    let bytes = explore(body).unwrap();
+    let mut r = Reader(&bytes);
+    assert_eq!(r.text(), Some("/genre/test"));
+    assert_eq!(r.text(), Some("Test"));
+    assert_eq!(r.finish(), Some(()));
+    assert_eq!(random_count(body), Some(330_i32.to_be_bytes().to_vec()));
+    assert_eq!(
+        random_count(b"<body data-total-count=-1>"),
+        Some(vec![0; 4])
+    );
+}
+
 pub(super) fn archive(mut input: Reader<'_>) -> Option<Vec<u8>> {
     let kind = input.text()?;
     let html = input.text()?;

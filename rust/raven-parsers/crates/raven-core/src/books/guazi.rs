@@ -178,6 +178,12 @@ struct Chapter {
     locked: bool,
 }
 
+#[derive(Default)]
+struct ChapterList {
+    rows: Vec<Chapter>,
+    total: Option<usize>,
+}
+
 fn chapter_id(href: &str) -> Option<&str> {
     let id = href.split_once("id=")?.1.split(['&', '#']).next()?;
     (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then_some(id)
@@ -207,6 +213,7 @@ impl<'de> serde::Deserialize<'de> for JsonLd {
                 while let Some(key) = map.next_key::<String>()? {
                     match key.as_str() {
                         "@type"
+                        | "numberOfItems"
                         | "url"
                         | "name"
                         | "isAccessibleForFree"
@@ -261,8 +268,9 @@ impl<'de> serde::Deserialize<'de> for JsonLd {
 }
 
 impl JsonLd {
-    fn collect(self, rows: &mut Vec<Chapter>, meta: &mut Option<&mut Metadata>) -> Option<()> {
+    fn collect(self, list: &mut ChapterList, meta: &mut Option<&mut Metadata>) -> Option<()> {
         let node = Value::Object(self.fields);
+        let start = list.rows.len();
         if let Some(kind) = node["@type"].as_str() {
             if ["ComicStory", "Book", "CreativeWork", "ComicSeries"]
                 .iter()
@@ -285,14 +293,20 @@ impl JsonLd {
                 Value::String(name) => name.trim(),
                 _ => return None,
             };
-            rows.push(Chapter {
+            list.rows.push(Chapter {
                 id: chapter_id(href)?.to_owned(),
                 title: name.to_owned(),
                 locked,
             });
         }
         for child in self.children {
-            child.collect(rows, meta)?;
+            child.collect(list, meta)?;
+        }
+        if node["@type"] == "ItemList" && list.rows.len() > start {
+            let total = catalog::primitive(&node["numberOfItems"])
+                .parse::<usize>()
+                .ok();
+            list.total = list.total.max(total);
         }
         Some(())
     }
@@ -304,8 +318,8 @@ pub(super) fn chapters(input: &[u8]) -> Option<Vec<u8>> {
     chapter_rows(&doc, structured, false)
 }
 
-fn read_json_ld(doc: &Html, mut meta: Option<&mut Metadata>) -> Option<Vec<Chapter>> {
-    let mut structured = Vec::new();
+fn read_json_ld(doc: &Html, mut meta: Option<&mut Metadata>) -> Option<ChapterList> {
+    let mut structured = ChapterList::default();
     for script in doc.select(css!("script[type]")) {
         if script
             .attr("type")?
@@ -319,8 +333,14 @@ fn read_json_ld(doc: &Html, mut meta: Option<&mut Metadata>) -> Option<Vec<Chapt
     Some(structured)
 }
 
-fn chapter_rows(doc: &Html, structured: Vec<Chapter>, counted: bool) -> Option<Vec<u8>> {
+fn chapter_rows(doc: &Html, list: ChapterList, counted: bool) -> Option<Vec<u8>> {
+    let ChapterList {
+        rows: structured,
+        total,
+    } = list;
     let mut visible = Vec::new();
+    let mut catalog_rows = Vec::new();
+    let grid = css!("[data-chapter-list] > a[href], [data-mobile-chapter-list] > a[href]");
     for anchor in doc.select(css!("a[href]")) {
         let href = anchor.attr("href")?;
         if !href.to_ascii_lowercase().contains("chapter.php?id=") {
@@ -339,6 +359,9 @@ fn chapter_rows(doc: &Html, structured: Vec<Chapter>, counted: bool) -> Option<V
             || matches!(anchor.attr("data-locked"), Some("1" | "true"))
             || title.contains("已锁定")
             || title.contains("已鎖定");
+        if grid.matches(&anchor) && href.starts_with("/chapter.php?id=") {
+            catalog_rows.push(visible.len());
+        }
         visible.push(Chapter {
             id: id.to_owned(),
             title,
@@ -370,12 +393,30 @@ fn chapter_rows(doc: &Html, structured: Vec<Chapter>, counted: bool) -> Option<V
         .collect();
     let mut ids = HashSet::new();
     let mut rows: Vec<_> = source.iter().filter(|c| ids.insert(&c.id)).collect();
+    // The JSON-LD ItemList is only a preview on long works. Extend it only
+    // with an explicitly marked directory matching both its IDs and total.
+    if total.is_some_and(|count| count > ids.len()) {
+        let grid_ids: HashSet<_> = catalog_rows
+            .iter()
+            .map(|&index| &visible[index].id)
+            .collect();
+        if Some(grid_ids.len()) == total && ids.is_subset(&grid_ids) {
+            rows.extend(
+                catalog_rows
+                    .into_iter()
+                    .map(|i| &visible[i])
+                    .filter(|row| ids.insert(&row.id)),
+            );
+        }
+    }
     rows.sort_by_key(|c| c.id.parse::<i64>().unwrap_or(i64::MAX));
     let mut out = Vec::new();
     let header = if counted {
         rows.len() as i32
     } else {
-        visible.iter().any(|c| !ids.contains(&c.id)).into()
+        (total.is_some_and(|count| count != ids.len())
+            || visible.iter().any(|c| !ids.contains(&c.id)))
+        .into()
     };
     put_int(&mut out, header);
     for chapter in rows {
@@ -744,6 +785,33 @@ mod tests {
         for kind in [0, 1] {
             assert_eq!(r.int(), Some(kind));
             assert_eq!(r.text(), Some("https://other.test/comic.php?id=4"));
+        }
+    }
+
+    #[test]
+    fn strict_catalog_extends_an_item_list_only_with_a_complete_matching_grid() {
+        let html = r#"<script type="application/ld+json">
+            {"@type":"ItemList","numberOfItems":2,"itemListElement":[
+                {"url":"/chapter.php?id=10","name":"First"}]}
+            </script><div data-chapter-list>
+            <a href="/chapter.php?id=11" class="locked">Second</a>
+            <a href="/chapter.php?id=10">Duplicate</a></div>"#;
+        let bytes = chapters(html.as_bytes()).unwrap();
+        let mut result = Reader(&bytes);
+        assert_eq!(result.int(), Some(0));
+        for (id, title, lock) in [("10", "First", 0), ("11", "Second", 1)] {
+            assert_eq!(result.text(), Some(id));
+            assert_eq!(result.text(), Some(title));
+            assert_eq!(result.int(), Some(lock));
+        }
+        assert!(result.finish().is_some());
+        for conflict in [
+            html.replace("data-chapter-list", "class=related"),
+            html.replace("id=10\">", "id=12\">"),
+            html.replace("Items\":2", "Items\":3"),
+        ] {
+            let bytes = chapters(conflict.as_bytes()).unwrap();
+            assert_eq!(Reader(&bytes).int(), Some(1));
         }
     }
 

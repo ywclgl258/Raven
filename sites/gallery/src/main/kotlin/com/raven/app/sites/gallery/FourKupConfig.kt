@@ -14,6 +14,7 @@ import org.jsoup.nodes.Document
 private val POST_PATH_REGEX = Regex("^/([^/]+?)(?:/(\\d+))?/?$")
 private val TITLE_SUFFIX_REGEX = Regex("\\s*[-|–—]\\s*4kUp(?:\\.net)?\\s*$", RegexOption.IGNORE_CASE)
 private val RESERVED_SEGMENTS: Set<String> = PostUrlRule.DEFAULT_RESERVED_SEGMENTS + setOf(
+    "models",
     "hot-of-week",
     "hot-of-month",
 )
@@ -29,6 +30,7 @@ private val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
         SiteCapability.FEED,
         SiteCapability.EXPLORE,
         SiteCapability.SEARCH,
+        SiteCapability.DIRECTORY,
         SiteCapability.TAGS,
         SiteCapability.RELATED,
         SiteCapability.COMMENTS,
@@ -103,7 +105,7 @@ private val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
         if (section.id == "latest") section else section.copy(
             groupTitle = if (section.id in setOf("asian", "european", "vietnamese")) "地区" else "风格",
         )
-    },
+    } + SiteSectionSpec("models", "模特目录", isDirectory = true),
     searchScopes = listOf(SearchScope.ALL, SearchScope.TAG),
     networkProfile = SiteNetworkProfile(
         referer = "https://4kup.net/",

@@ -151,6 +151,7 @@ class Asmr100SitePluginTest {
         http.onGet("$api/api/tracks/30001?v=2", body = """[{"type":"image","title":"cover.jpg"}]""")
         val detail = pluginFor(http).videoSource.loadVideoDetail("https://www.asmr-100.com/work/RJ30001")
         assertEquals("RJ30001", detail.item.id)
+        assertTrue(detail.description.contains("暂无可播放音轨"))
         assertTrue(detail.streams.isEmpty())
         assertTrue(detail.downloadStreams.isEmpty())
     }

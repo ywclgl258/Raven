@@ -20,8 +20,11 @@ internal object JavMenuParser {
     const val HOST = "javmenu.com"
     const val BASE_URL = "https://$HOST"
     private const val LEGACY_CDN_DOMAIN = "cdn2020.com"
-    const val CURRENT_MEDIA_HOST = "2608.xbv2608.com"
-    val coverHosts = setOf("c0.jdbstatic.com", "pp2.xbp261111.top", "666.9989641.xyz", "pic.sex8sex844.com", "fmtu.sl2025p.com")
+    val playerHosts = setOf("2608.xbv2608.com", "v.xbcdn12.com", "picc.sex8sex855.com", "hsm3.hwzcfz.com")
+    val coverHosts = setOf(
+        "c0.jdbstatic.com", "pp2.xbp261111.top", "666.9989641.xyz", "pic.sex8sex844.com", "fmtu.sl2025p.com",
+        "pp2.xbp261216.top", "kumjnmajn.com", "98jpg1.vip", "img.omutf.com",
+    )
     private const val CARD = ".video-list-item .card"
     private const val PLAYER = "#primary-player video#seo-main-video"
     private val emptyResultMarkers = listOf(
@@ -197,6 +200,7 @@ internal object JavMenuParser {
     fun videoLink(url: String): ResolvedLink.Video? {
         val uri = siteUri(url) ?: return null
         val code = HtmlUrlCleaner.decodePathSegments(sitePath(uri)).singleOrNull()?.takeIf(workCode::matches) ?: return null
+        if (code == "ai-short-dramas") return null
         return ResolvedLink.Video(siteId, code.uppercase(Locale.ROOT), "$BASE_URL/$code")
     }
 
@@ -246,7 +250,7 @@ internal object JavMenuParser {
         val uri = httpsUri(url) ?: return ""
         val host = uri.host.orEmpty().lowercase(Locale.ROOT)
         if (isCover && uri.path.orEmpty().startsWith("/theme/javmenu/")) return ""
-        val allowed = isSiteHost(host) || host == CURRENT_MEDIA_HOST ||
+        val allowed = isSiteHost(host) || host in playerHosts ||
             host == LEGACY_CDN_DOMAIN || host.endsWith(".$LEGACY_CDN_DOMAIN")
         if (!allowed && !(isCover && host in coverHosts)) return ""
         return HtmlUrlCleaner.stripFragment(url)

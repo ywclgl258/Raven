@@ -117,6 +117,34 @@ class HohojSitePluginTest {
     }
 
     @Test
+    fun newPagerAndModelIndexPreserveTheArchive() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = HohojSitePlugin(http)
+        val pager = """
+            <nav class="hh-pager">
+                <a class="hh-pg hh-pg--next" href="javascript:changePage(2);">Next</a>
+                <a class="hh-pg" href="javascript:changePage(42);">Last</a>
+                <a class="hh-pg" href="javascript:changePage(77);other()">Skip</a>
+            </nav>
+        """
+        http.onGet("$SITE/search?order=latest", body = CARD + pager)
+        val page = plugin.feedSource.loadFeed(FeedRequest(plugin.id, section = "latest"))
+        assertEquals(42, page.totalPages)
+        assertEquals(2, page.nextPage)
+        http.onGet("$SITE/all_models?p=2", body = """
+            <a class="hh-person model" href="/model?id=42&amp;name=Sample+Actor">
+                <img src="/pic.jpg"><div class="model-name">Sample Actor</div>
+            </a>
+            <a class="hh-person" href="https://other.invalid/model?id=7&amp;name=Skip"><div class="model-name">Skip</div></a>
+        """)
+        val entry = plugin.directorySource.loadDirectory("models", 2).single()
+        assertEquals("$SITE/model?id=42&name=Sample+Actor", entry.url)
+        val model = (plugin.linkResolver.resolve(entry.url) as ResolvedLink.Feed).request
+        http.onGet("${entry.url}&p=2", body = RELATED_CARD)
+        assertEquals("202", plugin.feedSource.loadFeed(model.copy(page = 2)).items.single().id)
+    }
+
+    @Test
     fun directoryPreservesBothCategoryParameters() = runTest {
         val http = FakeHttpClientAdapter()
         val categoryUrl = "$SITE/main_ctg?id=12&name=Samples+%2F+Extras"
@@ -129,7 +157,7 @@ class HohojSitePluginTest {
         )
         http.onGet("$categoryUrl&p=2", body = CARD)
         val plugin = HohojSitePlugin(http)
-        val section = plugin.directorySource.directorySections().single()
+        val section = plugin.directorySource.directorySections().single { it.id == "categories" }
         val entry = plugin.directorySource.loadDirectory(section.id, query = "extras").single()
         assertEquals("Samples / Extras", entry.title)
         assertEquals(categoryUrl, entry.url)

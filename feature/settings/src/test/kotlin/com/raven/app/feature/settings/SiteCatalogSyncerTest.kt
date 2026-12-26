@@ -8,6 +8,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.network.HostPacer
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSource
@@ -217,13 +219,29 @@ class SiteCatalogSyncerTest {
         }
     }
 
+    @Test fun publicMenusReplaceRemovedChannelsButCannotClaimAccountSections() {
+        val privateSection = SiteSectionSpec("saved", "Saved", requiresAuth = true)
+        val original = object : SitePlugin by base {
+            override val descriptor = base.descriptor.copy(sections = listOf(SiteSectionSpec("old", "Old"), privateSection))
+        }
+        val directory = SiteSectionSpec("artists", "Artists", isDirectory = true)
+        val updated = original.withPublicChannels(listOf(directory))
+        assertEquals(listOf(directory, privateSection), updated.descriptor.sections)
+        assertEquals(original.descriptor.defaultHost, updated.descriptor.defaultHost)
+        assertEquals(listOf(privateSection), updated.withPublicChannels(emptyList()).descriptor.sections)
+        for (invalid in listOf(listOf(privateSection), listOf(privateSection.copy(requiresAuth = false)),
+            listOf(directory, directory), listOf(directory.copy(mediaKind = MediaKind.PHOTO)))) {
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { original.withPublicChannels(invalid) }
+        }
+    }
+
     @Test fun executableCatalogRequiresSecondSignatureAndVerifiesCachedCode() = runBlocking {
         val signer = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
         val worker = "worker"
         var code = "code"
         val index = """{"schemaVersion":2,"revision":1,"workerSha256":"${worker.encodeUtf8().sha256().hex()}",
             "entries":[{"id":"iwara","entry":"com.raven.app.sites.video.IwaraSitePlugin",
-            "version":5,"status":"active","sha256":"${code.encodeUtf8().sha256().hex()}"}]}"""
+            "version":5,"status":"active","minHostVersion":61,"sha256":"${code.encodeUtf8().sha256().hex()}"}]}"""
         MockWebServer().use { server ->
             val registry = SiteRegistry(listOf(base))
             var opened = 0
@@ -232,8 +250,12 @@ class SiteCatalogSyncerTest {
                 { _, _ -> error("Not a rule") }, server.url("/sites/index.json").toString(),
                 baseIndex = if (baseline) ({ index }) else null,
                 codeKey = { signer.public.encoded },
+                inspectChannels = { _, bundle ->
+                    mapOf(base.id.value to listOf(SiteSectionSpec("latest", bundle.site.decodeToString())))
+                },
                 loadCode = { original, bundle ->
-                    assertEquals(base, original)
+                    assertEquals(base.id, original.id)
+                    assertEquals(code, original.descriptor.sections.single().title)
                     assertEquals(worker, bundle.worker.decodeToString())
                     assertEquals(code, bundle.site.decodeToString())
                     opened++
@@ -280,6 +302,7 @@ class SiteCatalogSyncerTest {
             assertEquals(listOf("/sites/packages/${code.encodeUtf8().sha256().hex()}.dex"),
                 changed.filter { it?.endsWith(".dex") == true })
             assertEquals(6L, registry.version(base.id))
+            assertEquals("updated", registry.require(base.id).descriptor.sections.single().title)
             assertEquals(3, opened)
             store.edit { it[byteArrayPreferencesKey(code.encodeUtf8().sha256().hex())] = "modified".encodeToByteArray() }
             assertTrue(runCatching { sync().restore() }.isFailure)
@@ -438,11 +461,13 @@ class SiteCatalogSyncerTest {
         val workerHash = worker.encodeUtf8().sha256().hex()
         fun manifest(revision: Int, host: String, code: String): String {
             val hash = code.encodeUtf8().sha256().hex()
+            val identity = if (host == base.descriptor.defaultHost) Json.encodeToString(base.descriptor)
+            else """{"id":"iwara","displayName":"Fixture",
+                 "defaultHost":"$host","mirrorHosts":["mirror.example"],"primaryKind":"VIDEO",
+                 "capabilities":["FEED"],"networkProfile":{"apiHosts":["data.example"],"mediaDomains":["cdn.example"]}}"""
             return """{"schemaVersion":3,"revision":$revision,"workerSha256":"$workerHash","entries":[
                 {"id":"iwara","entry":"com.raven.app.sites.video.FixtureSitePlugin","version":$revision,
-                 "status":"active","sha256":"$hash","descriptor":{"id":"iwara","displayName":"Fixture",
-                 "defaultHost":"$host","mirrorHosts":["mirror.example"],"primaryKind":"VIDEO",
-                 "capabilities":["FEED"],"networkProfile":{"apiHosts":["data.example"],"mediaDomains":["cdn.example"]}}}]}"""
+                 "status":"active","sha256":"$hash","descriptor":$identity}]}"""
         }
         MockWebServer().use { server ->
             val registry = SiteRegistry(listOf(base))
@@ -476,10 +501,14 @@ class SiteCatalogSyncerTest {
             assertEquals(setOf(base.id), registry.catalog.value.signedOrigins)
             assertNull(registry.findForHost("old.example"))
             assertEquals("new.example", registry.require(base.id).descriptor.defaultHost)
-            enqueue(3, "ignored.example", false)
+            enqueue(3, base.descriptor.defaultHost, true)
+            sync.refresh()
+            assertSame(base, registry.require(base.id))
+            assertEquals(setOf(base.id), registry.catalog.value.signedOrigins)
+            enqueue(4, "ignored.example", false)
             assertTrue(runCatching { sync.refresh() }.isFailure)
             sync.restore()
-            assertEquals("new.example", registry.require(base.id).descriptor.defaultHost)
+            assertSame(base, registry.require(base.id))
         }
     }
 

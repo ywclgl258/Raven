@@ -49,6 +49,8 @@ internal class RouvideoLinkResolver : LinkResolver {
                     ResolvedLink.Feed(FeedRequest(SiteId.ROUVIDEO, category = tag, page = page))
                 } else if (parts.first().equals("v", ignoreCase = true)) {
                     ResolvedLink.Feed(FeedRequest(SiteId.ROUVIDEO, section = "v", page = page))
+                } else if (parts.size == 1) {
+                    ResolvedLink.Directory(SiteId.ROUVIDEO, "series", "${RouvideoSitePlugin.BASE_URL}/series")
                 } else {
                     null
                 }

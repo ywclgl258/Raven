@@ -11,6 +11,7 @@ import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.SiteWire
 import com.raven.app.core.sitespi.SiteWireOutcome
@@ -95,6 +96,10 @@ object SiteWorker {
     private suspend fun SitePlugin.inspect(payload: String, signed: Boolean): String {
         if (signed) CatalogSite.withSignedOrigins(descriptor).verifyImplementation(this)
         else if (!id.isKnown) CatalogSite(descriptor).verifyImplementation(this)
+        if (payload == "channels-v1") {
+            val module = Class.forName("com.raven.app.tools.sitecanary.SiteModule")
+            return "channels-v1\n" + (module.getMethod("channels").invoke(null) as String)
+        }
         val legacy = payload == WorkDeclaration.LEGACY_INSPECT
         val extended = payload == WorkDeclaration.INSPECT
         if (!legacy && !extended && payload != WorkDeclaration.INSPECT_V2) return Json.encodeToString(descriptor)
@@ -134,7 +139,12 @@ object SiteWorker {
         },
         "directory" to operation {
             val query = request(it)
-            requireNotNull(directorySource).loadDirectory(requireNotNull(query.section), query.page, query.query)
+            requireNotNull(directorySource).loadDirectory(requireNotNull(query.section), query.page, query.query).map { entry ->
+                val feed = linkResolver?.let { resolver ->
+                    if (resolver.canHandle(entry.url)) resolver.resolve(entry.url) as? ResolvedLink.Feed else null
+                }
+                entry.copy(feedRequest = feed?.request?.takeIf { it.siteId == id })
+            }
         },
         "gallery" to operation { requireNotNull(gallerySource).loadGalleryDetail(it) },
         "image" to operation { requireNotNull(gallerySource).resolvePageImage(it) },

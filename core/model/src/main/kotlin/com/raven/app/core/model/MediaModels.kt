@@ -47,6 +47,8 @@ data class DirectoryEntry(
     val subtitle: String = "",
     val coverUrl: String = "",
     val itemCount: Int? = null,
+    /** Optional same-site destination resolved by the updated worker. */
+    val feedRequest: FeedRequest? = null,
 )
 
 @Serializable

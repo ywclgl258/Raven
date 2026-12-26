@@ -6,6 +6,7 @@ mod http_body;
 mod lan_http;
 mod media;
 mod network;
+mod site_worker;
 
 #[cfg(feature = "device-metrics")]
 pub(crate) use raven_core::device_metrics;

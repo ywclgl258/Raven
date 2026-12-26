@@ -39,7 +39,7 @@ fn title_or_link(a: ElementRef<'_>, selector: &Selector) -> Option<String> {
 
 fn cards(root: ElementRef<'_>, segment: &str, missav: bool, out: &mut Vec<u8>) -> Option<()> {
     let wrapper = if missav {
-        css!("div.space-y-2,div.text-center,li")
+        css!("div.space-y-2,div.text-center,div.missav_media-space-y-2,div.missav_media-text-center,li")
     } else {
         css!("li,div.category-wrapper,div.performerCard,div.channelCard")
     };
@@ -53,9 +53,22 @@ fn cards(root: ElementRef<'_>, segment: &str, missav: bool, out: &mut Vec<u8>) -
     let mut last_card = None;
     let mut card_image = None;
     let mut card_count = None;
-    for a in root.select(css!("a[href]")) {
+    let category = !missav && segment == "/categories/";
+    let category_links = css!(".categoriesListSection .categoryTitleWrapper a[href]");
+    let has_category_grid = category && root.select(category_links).next().is_some();
+    let selector = if segment == "/playlist/" {
+        css!("#showAllPlaylistSection .title a[href],#playListSection .title a[href]")
+    } else if has_category_grid {
+        category_links
+    } else {
+        css!("a[href]")
+    };
+    for a in root.select(selector) {
         let href = a.attr("href")?;
-        if !href.to_ascii_lowercase().contains(segment) {
+        if !(has_category_grid
+            || href.to_ascii_lowercase().contains(segment)
+            || (category && href.contains("/video?")))
+        {
             continue;
         }
         let id = if missav {
@@ -90,6 +103,11 @@ fn cards(root: ElementRef<'_>, segment: &str, missav: bool, out: &mut Vec<u8>) -
                     .map(text)
                     .find(|s| s.bytes().any(|b| b.is_ascii_digit()))
                     .and_then(|s| count(&s))
+            } else if segment == "/playlist/" {
+                count(&first(
+                    card,
+                    css!(".thumbCountUpdated span,.playlist-videos .number"),
+                ))
             } else {
                 count(&first(card, css!(".videoCount,.videosNumber,.videos,var")))
             };
@@ -114,6 +132,37 @@ fn cards(root: ElementRef<'_>, segment: &str, missav: bool, out: &mut Vec<u8>) -
     Some(())
 }
 
+pub(in crate::video) fn index_cards(
+    root: ElementRef<'_>,
+    mode: i32,
+    out: &mut Vec<u8>,
+) -> Option<()> {
+    let (links, heading) = match mode {
+        17 => (css!("a.hh-person[href*='/model?']"), css!(".model-name")),
+        18 => (
+            css!("app-tags a.tag-card[href*='/tag/']"),
+            css!(".tag-card__name"),
+        ),
+        _ => return None,
+    };
+    for a in root.select(links) {
+        let title = first(a, heading);
+        if title.is_empty() {
+            continue;
+        }
+        let image = thumbnail(a.select(css!("img")).next(), &["data-src", "src"]);
+        put_text(out, a.attr("href")?);
+        put_text(out, &title);
+        put_text(out, &image);
+        let total = count(&first(a, css!(".tag-card__count"))).unwrap_or(-1);
+        out.extend(total.to_be_bytes());
+        if out.len() > MAX_BYTES {
+            return None;
+        }
+    }
+    Some(())
+}
+
 fn r34v_image(root: ElementRef<'_>) -> String {
     thumbnail(
         root.select(css!("img")).next(),
@@ -125,7 +174,7 @@ fn standard(root: ElementRef<'_>, segment: &str, works: bool, out: &mut Vec<u8>)
     let root = if works {
         root
     } else {
-        root.select(css!("#list_categories_categories_list_items,#list_tags_tags_list_items,#list_models_models_list_items,#list_channels_channels_list_items,.thumbs")).next().unwrap_or(root)
+        root.select(css!("#list_categories_categories_list_items,#list_tags_tags_list_items,#list_models_models_list_items,#list_channels_channels_list_items,#list_dvds_channels_list_items,.thumbs")).next().unwrap_or(root)
     };
     for a in root.select(css!("a[href]")) {
         let href = a.attr("href")?;
@@ -261,7 +310,11 @@ fn directory_fields(kind: i32, segment: &str, html: &str) -> Option<Vec<u8>> {
     }
     let mut out = Vec::new();
     match kind {
-        142 if matches!(segment, "/categories/" | "/pornstar/" | "/channels/") => {
+        142 if matches!(
+            segment,
+            "/categories/" | "/pornstar/" | "/channels/" | "/playlist/"
+        ) =>
+        {
             put_int(&mut out, 1);
             cards(root, segment, false, &mut out)?
         }

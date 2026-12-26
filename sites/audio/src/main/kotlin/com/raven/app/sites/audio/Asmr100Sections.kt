@@ -37,7 +37,7 @@ internal val asmr100Sections: List<SiteSectionSpec> = listOf(
     SiteSectionSpec(SECTION_LATEST, "最新发售", subtitle = "按发售日期倒序", defaultSort = FeedSort.NEWEST),
     SiteSectionSpec(SECTION_RECENT, "最近收录", subtitle = "按站内收录时间", defaultSort = FeedSort.NEWEST),
     SiteSectionSpec(SECTION_RECOMMENDER, "热门作品", subtitle = "全站近期热门音声", defaultSort = FeedSort.TRENDING, groupTitle = RANKING_GROUP),
-    SiteSectionSpec(SECTION_RECOMMEND, "推荐作品", subtitle = "个性化推荐音声", defaultSort = FeedSort.TRENDING),
+    SiteSectionSpec(SECTION_RECOMMEND, "推荐作品", subtitle = "登录后查看个性化推荐", defaultSort = FeedSort.TRENDING, requiresAuth = true),
     SiteSectionSpec(SECTION_POPULAR, "销量排行", subtitle = "按 DLsite 销量排序", defaultSort = FeedSort.POPULAR, groupTitle = RANKING_GROUP),
     SiteSectionSpec(
         SECTION_SUBTITLED, "带字幕音声", subtitle = "含 LRC / VTT 字幕",

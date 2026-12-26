@@ -78,6 +78,9 @@ internal fun buildPornhubFeedSource(
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         VideoSiteSupport.validateFilters(request.advancedFilters, SiteId.PORNHUB)
         val current = request.page.coerceAtLeast(1)
+        if (request.section == "playlist" && request.query.isNullOrBlank() && current > 1) {
+            return FeedPage(items = emptyList(), totalPages = 1, title = PornhubSitePlugin.feedTitle(request))
+        }
         if (request.scope == SearchScope.AUTHOR && !request.query.isNullOrBlank()) {
             return loadAuthorFeed(request, current)
         }
@@ -104,7 +107,7 @@ internal fun buildPornhubFeedSource(
         return numberedFeedPage(
             items = filtered,
             page = current,
-            lastPage = maxOf(current, lastPage ?: current),
+            lastPage = if (request.section == "playlist" && request.query.isNullOrBlank()) 1 else maxOf(current, lastPage ?: current),
             title = PornhubSitePlugin.feedTitle(request),
             fromCache = fromCache,
         )
@@ -155,6 +158,7 @@ internal fun buildPornhubFeedSource(
         } else {
             PornhubSitePlugin.SEARCH_SORTS
         }
+        request.section == "playlist" || request.section == "special" -> listOf(FeedSort.DEFAULT)
         !request.category.isNullOrBlank() -> descriptor.feedSorts
         request.section == "featured" -> listOf(FeedSort.TRENDING)
         request.section == "mostviewed" -> listOf(FeedSort.VIEWS)

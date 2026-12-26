@@ -123,20 +123,25 @@ pub(super) fn complete_post(mut packet: crate::wire::Reader<'_>) -> Option<Vec<u
     page(226, source, true)
 }
 
+pub(super) fn last_page(doc: &Html) -> Option<i32> {
+    let mut total = 1;
+    for button in doc.select(&selector(
+        "nav button, .pager button, [class*=pager] button, [class*=pagination] button, \
+         div.flex.flex-wrap.justify-center.items-center > div.flex.items-center > button",
+    )?) {
+        if let Ok(page) = inline(button)?.parse::<i32>() {
+            total = total.max(page);
+        }
+    }
+    Some(total)
+}
+
 fn page(kind: i32, source: &str, require_complete: bool) -> Option<Vec<u8>> {
     let doc = doc_for(source)?;
     let mut out = Vec::new();
     put_int(&mut out, 1);
     if kind == 225 {
-        let mut total = 1;
-        for button in doc.select(&selector(
-            "nav button, .pager button, [class*=pager] button, [class*=pagination] button",
-        )?) {
-            if let Ok(page) = inline(button)?.parse::<i32>() {
-                total = total.max(page);
-            }
-        }
-        put_int(&mut out, total);
+        put_int(&mut out, last_page(&doc)?);
     } else {
         detail(&doc, source, require_complete, &mut out)?;
     }
@@ -164,6 +169,18 @@ fn page(kind: i32, source: &str, require_complete: bool) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
     use crate::wire::Reader;
+
+    #[test]
+    fn utility_pager_does_not_count_buttons_outside_the_page_controls() {
+        let html = r#"<p>No results</p><button>998</button>
+          <div class="flex flex-wrap justify-center items-center">
+            <div class="flex gap-1.5 items-center"><button>1</button><button>157</button></div>
+          </div>"#;
+        let bytes = parse(225, html).unwrap();
+        let mut frame = Reader(&bytes);
+        assert_eq!(frame.int(), Some(1));
+        assert_eq!(frame.int(), Some(157));
+    }
 
     #[test]
     fn only_explicit_empty_searches_produce_an_empty_listing() {

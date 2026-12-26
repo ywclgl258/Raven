@@ -40,14 +40,13 @@ class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val section = request.section?.trim().orEmpty()
-        if ((section.isNotEmpty() && section != FOAMGIRL_LATEST_SECTION.id) ||
-            !request.category.isNullOrBlank() ||
+        if (!request.category.isNullOrBlank() ||
             request.scope != SearchScope.ALL ||
             (request.sort != FeedSort.DEFAULT && request.sort !in descriptor.feedSorts)
         ) {
-            throw SiteException.Unsupported("FoamGirl 仅支持最新写真和关键词搜索", id)
+            throw SiteException.Unsupported("FoamGirl 仅支持写真分类和关键词搜索", id)
         }
-        val url = foamGirlArchiveUrl(request.page, request.query)
+        val url = foamGirlArchiveUrl(request.page, request.query, section)
         val source = engine.fetchPage(url, parser = engine.cardParser.feedParser(request))
         if (foamArchive(source.location) != foamArchive(url)) {
             throw SiteException.ParseError("FoamGirl 返回了其他搜索条件或页码", id)
@@ -61,7 +60,7 @@ class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource
 
     override fun canonicalize(url: String): String? = when (val link = resolve(url)) {
         is ResolvedLink.Gallery -> link.canonicalUrl
-        is ResolvedLink.Feed -> foamGirlArchiveUrl(link.request.page, link.request.query)
+        is ResolvedLink.Feed -> foamGirlArchiveUrl(link.request.page, link.request.query, link.request.section)
         else -> null
     }
 

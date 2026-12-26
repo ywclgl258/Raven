@@ -88,7 +88,9 @@ internal fun asmrFeedSource(plugin: Asmr100SitePlugin): FeedSource = object : Fe
                             ?.let { it to recommenderRequest }
                             ?: loadOptionalShelf(popularRequest)?.let { it to popularRequest }
                     }
-                    val recommendDeferred = async { loadOptionalShelf(recommendRequest) }
+                    val recommendDeferred = async {
+                        if (plugin.asmrAuthProvider.hasBearerToken()) loadOptionalShelf(recommendRequest) else null
+                    }
                     val subtitledDeferred = async { loadOptionalShelf(subtitledRequest) }
                     val topRatedDeferred = async { loadOptionalShelf(topRatedRequest) }
                     AsmrOptionalShelves(

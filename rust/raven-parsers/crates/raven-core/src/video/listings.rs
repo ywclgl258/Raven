@@ -130,11 +130,14 @@ impl Card {
 }
 
 fn hanime(item: ElementRef<'_>) -> Option<Card> {
-    let link = item
-        .select(css!(r#"a.video-link[href*="watch" i]"#))
-        .next()?;
+    let link = if item.value().name() == "a" {
+        item
+    } else {
+        item.select(css!(r#"a.video-link[href*="watch" i]"#))
+            .next()?
+    };
     let key = pattern!(r"[?&]v=([0-9]+)").captures(link.attr("href")?)?[1].to_owned();
-    let mut title = first(item, css!(".title"));
+    let mut title = first(item, css!(".title,.home-rows-videos-title"));
     if title.is_empty() {
         title = clean(item.attr("title").unwrap_or_default())
     }
@@ -158,19 +161,27 @@ fn hanime(item: ElementRef<'_>) -> Option<Card> {
     })
 }
 
+fn missav_cards() -> &'static Selector {
+    css!("div.thumbnail.group,div.missav_media-thumbnail.missav_media-group")
+}
+
 fn missav(item: ElementRef<'_>) -> Option<Card> {
     let key = attr(item.select(css!("a[href]")).next(), "href");
-    let mut title = first(item, css!("div.truncate a"));
+    let mut title = first(item, css!("div.truncate a,div.missav_media-truncate a"));
     if title.is_empty() {
         title = clean(&attr(item.select(css!("img[alt]")).next(), "alt"))
     }
     if title.is_empty() || key.trim().is_empty() || key.trim_start().starts_with('#') {
         return None;
     }
-    let duration = first(item, css!("span.absolute"));
+    let duration = item
+        .select(css!("span.absolute,span.missav_media-absolute"))
+        .map(text)
+        .find(|label| duration(label).is_some())
+        .unwrap_or_default();
     let badge = item
         .select(css!(
-            "a.bg-blue-800,span.bg-blue-800,a.bg-red-800,span.bg-red-800"
+            "a.bg-blue-800,span.bg-blue-800,a.bg-red-800,span.bg-red-800,.missav_media-bg-blue-800,.missav_media-bg-red-800"
         ))
         .map(text)
         .find(|s| !s.is_empty() && s != &duration)
@@ -361,9 +372,11 @@ pub(super) fn hanime_account(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<
 }
 
 fn has_video_link(root: ElementRef<'_>) -> bool {
-    root.select(css!("div.video-item-container a.video-link"))
-        .next()
-        .is_some()
+    root.select(css!(
+        "div.video-item-container a.video-link,.home-rows-videos-wrapper > a[href*='/watch?']"
+    ))
+    .next()
+    .is_some()
 }
 
 fn write_listing(kind: i32, root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<bool> {
@@ -453,18 +466,24 @@ pub(super) fn hanime_challenge(html: &str) -> bool {
 fn emit_cards(kind: i32, root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
     let header = out.len();
     let mut seen = HashSet::new();
-    let scope=match kind{
-        152=>root.select(css!("#custom_list_videos_latest_videos_list_items,.thumbs")).next().unwrap_or(root),
-        153=>root.select(css!("#videoSearchResult,.searchResults,.search-result,#videoCategorySection,#mostRecentVideoSection")).next().unwrap_or(root),
-        _=>root
-    };
+    let scope = match kind {
+        152 => root.select(css!("#custom_list_videos_latest_videos_list_items,.thumbs")).next(),
+        153 => root.select(css!(
+            "#videoSearchResult,.searchResults,.search-result,#videoCategorySection,#mostRecentVideoSection,#playListSection.playlistRedesign__list"
+        )).next(),
+        _ => None,
+    }.unwrap_or(root);
     let selectors: &[&Selector] = match kind {
-        150 => &[css!("div.video-item-container")],
-        151 => &[css!("div.thumbnail.group")],
+        150 => &[css!(
+            "div.video-item-container,.home-rows-videos-wrapper > a[href*='/watch?']"
+        )],
+        151 => &[missav_cards()],
         152 => &[css!("div[data-video-card-id]"), css!("div.item.thumb")],
         153 => &[
             css!("li.pcVideoListItem,div.pcVideoListItem"),
-            css!("li[data-video-vkey],div[data-video-vkey],li.videoblock"),
+            css!(
+                "li[data-video-vkey],div[data-video-vkey],li.videoblock,li.playlistRedesign__video"
+            ),
         ],
         _ => return None,
     };
@@ -540,7 +559,11 @@ pub(super) fn missav_detail(html: &str) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     emit_optional_schema(root, &mut out);
     put_text(&mut out, &first(root, css!("h1")));
-    let mut poster = attr(root.select(css!("video.player")).next(), "data-poster");
+    let mut poster = attr(
+        root.select(css!("video.player,video.missav_media-player"))
+            .next(),
+        "data-poster",
+    );
     if poster.trim().is_empty() {
         poster = attr(
             root.select(css!(r#"meta[property="og:image" i]"#)).next(),
@@ -568,7 +591,10 @@ pub(super) fn missav_detail(html: &str) -> Option<Vec<u8>> {
         let offset = out.len();
         put_int(&mut out, 0);
         let mut n = 0i32;
-        for candidate in root.select(css!("div.text-secondary,span.font-medium")) {
+        let labels = css!(
+            "div.text-secondary,span.font-medium,div.missav_media-text-secondary,span.missav_media-font-medium"
+        );
+        for candidate in root.select(labels) {
             let value = text(candidate);
             if out.len() + 4 + value.len() > MAX_BYTES {
                 return None;
@@ -606,7 +632,7 @@ pub(super) fn missav_detail(html: &str) -> Option<Vec<u8>> {
         &mut out,
     )?;
     let mut seen = HashSet::new();
-    for item in root.select(css!("div.thumbnail.group")) {
+    for item in root.select(missav_cards()) {
         if let Some(card) = missav(item) {
             if seen.insert(card.key.clone()) {
                 card.emit(&mut out, quality(item))?
@@ -692,8 +718,27 @@ fn browse_card(kind: i32, item: ElementRef<'_>, detail: bool, out: &mut Vec<u8>)
             &["src"]
         }
         171 => {
-            title = first(item, css!("h3"));
+            let heading = first(item, css!("h3"));
             fallback = clean(&attr(image, "alt"));
+            title = if heading.is_empty()
+                && fallback.is_empty()
+                && item.select(css!("small")).next().is_some()
+            {
+                let label = clean(
+                    &item
+                        .children()
+                        .filter_map(|n| n.value().as_text())
+                        .map(|t| &**t)
+                        .collect::<String>(),
+                );
+                if pattern!(r"^第\s*[0-9]+\s*集$").is_match(&label) {
+                    label
+                } else {
+                    String::new()
+                }
+            } else {
+                heading
+            };
             // Navigation links must not hide loader cards or an explicit empty state.
             if !detail
                 && ((title.is_empty() && fallback.is_empty())
@@ -918,7 +963,7 @@ fn browse_page(kind: i32, html: &str) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let pages = match kind {
         170 => root
-            .select(css!("ul.pagination a.page-link"))
+            .select(css!("ul.pagination a.page-link,nav.hh-pager a.hh-pg"))
             .filter_map(|link| {
                 super::pages::change_page(
                     link.attr("onclick").unwrap_or_default(),
@@ -935,7 +980,7 @@ fn browse_page(kind: i32, html: &str) -> Option<Vec<u8>> {
     };
     put_int(&mut out, pages.unwrap_or(-1));
     let nav = match kind {
-        170 => css!("ul.pagination a.page-link[href]"),
+        170 => css!("ul.pagination a.page-link[href],nav.hh-pager a.hh-pg[href]"),
         171 => css!(r#"a[href*="page=" i]"#),
         175 => css!("ul.pagination a.page-link[href]"),
         _ => css!("a[href]"),
@@ -1723,6 +1768,29 @@ mod tests {
     }
 
     #[test]
+    fn prefixed_missav_badge_is_not_the_duration() {
+        let html = r#"<div class="missav_media-thumbnail missav_media-group">
+            <a href="/demo-1"><img alt="fallback" data-src="/one"></a>
+            <span class="missav_media-absolute missav_media-bg-red-800">HD</span>
+            <span class="missav_media-absolute">1:02:03</span>
+            <div class="missav_media-truncate"><a href="/demo-1">Title</a></div></div>"#;
+        let data = parse(151, html).unwrap();
+        let mut r = Reader(&data);
+        assert_eq!((r.int(), r.int(), r.text()), (Some(-1), Some(-1), Some("")));
+        assert_eq!(
+            (r.text(), r.text(), r.text()),
+            (Some("/demo-1"), Some("Title"), Some("/one"))
+        );
+        for _ in 0..4 {
+            assert_eq!(r.text(), Some(""));
+        }
+        assert_eq!(
+            (r.text(), r.text(), r.int()),
+            (Some("HD"), Some(""), Some(3723))
+        );
+    }
+
+    #[test]
     fn public_cards_and_navigation() {
         let rows = [
             (
@@ -1732,6 +1800,22 @@ mod tests {
                 "A & B",
                 "cover",
                 3,
+            ),
+            (
+                150,
+                r#"<div class="home-rows-videos-wrapper"><a href="/watch?v=42"><img src="/art"><div class="home-rows-videos-title">Series</div></a></div>"#,
+                "42",
+                "Series",
+                "/art",
+                -1,
+            ),
+            (
+                153,
+                r#"<ul id="playListSection" class="playlistRedesign__list"><li class="playlistRedesign__video"><a href="/view_video.php?viewkey=ph123456"><img src="/art"><span>Episode</span></a></li></ul>"#,
+                "ph123456",
+                "Episode",
+                "/art",
+                -1,
             ),
             (
                 151,

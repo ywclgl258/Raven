@@ -70,7 +70,7 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
 
     override suspend fun loadHome(language: ComicLanguage): HomeFeed {
         val request = FeedRequest(id, section = DEFAULT_SECTION, language = language)
-        return VideoSiteSupport.buildHomeFeed(id, SECTIONS.getValue(DEFAULT_SECTION), loadFeed(request), request)
+        return VideoSiteSupport.buildHomeFeed(id, feeds.getValue(DEFAULT_SECTION).title, loadFeed(request), request)
     }
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
@@ -211,14 +211,21 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
 
     companion object {
         private val whitespaceRegex = Regex("\\s+")
-        private const val DEFAULT_SECTION = "censored"
+        private const val DEFAULT_SECTION = "online_censored"
         private const val SEARCH = "/search"
         private val SECTIONS = linkedMapOf("censored" to "有码", "uncensored" to "无码", "western" to "欧美", "fc2" to "FC2")
 
         private data class Channel(val title: String, val path: String, val targetPrefix: String = "")
 
         private val periods = mapOf("day" to "日榜", "week" to "周榜", "month" to "月榜")
-        private val feeds = SECTIONS.mapValues { (key, title) -> Channel(title, "/$key/filter") } +
+        private val online = SECTIONS.entries.associate { (key, title) ->
+            "online_$key" to Channel("$title · 在线看", "/$key/online")
+        } + mapOf(
+            "chinese" to Channel("华语", "/chinese"),
+            "hanime" to Channel("动画", "/hanime"),
+            "ai-short-dramas" to Channel("AI 短剧", "/ai-short-dramas"),
+        )
+        private val feeds = online + SECTIONS.mapValues { (key, title) -> Channel(title, "/$key/filter") } +
             SECTIONS.flatMap { (group, label) ->
                 periods.map { (period, title) ->
                     "rank_${group}_$period" to Channel("$label · $title", "/rank/$group/$period")
@@ -246,12 +253,15 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
             feedSorts = listOf(FeedSort.DEFAULT),
             sections = (feeds + directories).map { (key, channel) ->
                 val group = when (key) {
+                    in online -> "在线看"
                     in SECTIONS -> "分区"
                     in directories -> "目录"
                     else -> "排行榜"
                 }
                 SiteSectionSpec(
-                    key, channel.title, defaultSort = FeedSort.DEFAULT, mediaKind = MediaKind.VIDEO,
+                    key, channel.title,
+                    subtitle = if (key in SECTIONS) "含仅提供作品资料的条目" else "",
+                    defaultSort = FeedSort.DEFAULT, mediaKind = MediaKind.VIDEO,
                     groupTitle = group, isDirectory = key in directories,
                 )
             },
@@ -259,7 +269,7 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
             networkProfile = SiteNetworkProfile(
                 referer = "${JavMenuParser.BASE_URL}/",
                 mediaReferer = "${JavMenuParser.BASE_URL}/",
-                mediaDomains = JavMenuParser.coverHosts + JavMenuParser.CURRENT_MEDIA_HOST,
+                mediaDomains = JavMenuParser.coverHosts + JavMenuParser.playerHosts,
                 useBrowserChallengeHtml = true,
             ),
         )

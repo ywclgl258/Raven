@@ -12,6 +12,7 @@ mod copy_feed;
 mod copy_hot;
 mod copy_novel;
 mod eh;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod epub;
 mod feeds;
 mod guazi;
@@ -56,6 +57,10 @@ pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
         333 => copy_feed::configuration(input),
         334 => copy_novel::selected_chapter(Reader(input)),
         335 => copy_feed::next_offset(Reader(input)),
+        336 => hipmh_work::random_count(input),
+        337 => copy_hot::topics(input, false),
+        338 => hipmh_work::explore(input),
+        339 => copy_hot::topics(input, true),
         340 | 342 => local::txt(input, kind == 340),
         341 | 343 => local::html(input, kind == 341),
         350..=356 => catalog::run(kind, input),

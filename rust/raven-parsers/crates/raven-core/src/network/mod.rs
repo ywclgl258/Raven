@@ -11,6 +11,7 @@ mod headers;
 mod host_router;
 mod http_cache;
 pub mod https;
+mod lease;
 mod pipeline;
 mod recovery;
 mod redirect_cache;
@@ -20,13 +21,7 @@ mod sync_policy;
 pub mod transport_v2;
 mod webdav;
 
-pub fn flag(r: &mut Reader<'_>) -> Option<bool> {
-    match r.int()? {
-        0 => Some(false),
-        1 => Some(true),
-        _ => None,
-    }
-}
+pub use crate::wire::flag;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Plan<'a> {

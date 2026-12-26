@@ -1,3 +1,4 @@
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod catalog_sync;
 
 use crate::{

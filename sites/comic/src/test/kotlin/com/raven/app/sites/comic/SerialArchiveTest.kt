@@ -19,6 +19,86 @@ class SerialArchiveTest {
     private val api = HipmhSitePlugin.API_BASE
 
     @Test
+    fun hipmhRandomFollowsWorkRedirectWithoutDownloadingChapters() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onUrlText("$hip/random", """<body data-total-count="1"></body>""")
+        http.onUrlText("$hip/works/go?m=1", "<h1>Forest</h1>", finalUrl = "$hip/works/book-a")
+        val site = HipmhSitePlugin(http)
+        val request = (site.linkResolver.resolve("$hip/random") as ResolvedLink.Feed).request
+        assertTrue(site.feedSource.supportedSorts(request).isEmpty())
+        val page = site.feedSource.loadFeed(request)
+        assertEquals("Forest", page.items.single().title)
+        assertEquals("$hip/works/book-a", page.items.single().url)
+        assertFalse(page.hasMore)
+        assertEquals(2, http.recordedRequests.size)
+        http.onUrlText("$hip/works/go?m=1", "<h1>Other</h1>", finalUrl = "https://other.invalid/works/test")
+        assertTrue(suspendRunCatching { site.feedSource.loadFeed(request) }.exceptionOrNull() is SiteException.ParseError)
+        http.onUrlText("$hip/random", "<body data-total-count=0></body>")
+        assertTrue(suspendRunCatching { site.feedSource.loadFeed(request) }.exceptionOrNull() is SiteException.ParseError)
+    }
+
+    @Test
+    fun hipmhExploreRoutesOnlySupportedGenresAndTags() = runTest {
+        val http = FakeHttpClientAdapter()
+        val links = listOf("/genre/test", "/tag/book", "https://example.org/tag/fake", "/weekly")
+        http.onUrlText("$hip/explore", links.joinToString("", "<div class=explore-items>", "</div>") {
+            """<a class="explore-item" href="$it"><span class="explore-item-text">Label</span></a>"""
+        })
+        val site = HipmhSitePlugin(http)
+        val entries = site.directorySource.loadDirectory("explore")
+        assertEquals(listOf("genre:test", "tag:book"), entries.map { it.id })
+        assertTrue(entries.all { site.linkResolver.resolve(it.url) is ResolvedLink.Feed })
+        assertTrue(site.directorySource.loadedOnly("explore"))
+    }
+
+    @Test
+    fun copyTopicDirectoryRoutesToCompleteSinglePageOfComics() = runTest {
+        val http = FakeHttpClientAdapter()
+        val base = MangacopySitePlugin.BASE_URL
+        http.onUrlText("$base/topic?offset=6&limit=6", """
+            <div class="specialContent comic"><div class="specialContentImage">
+                <a href="/topic/new-works"><img data-src="https://s3.mangafunb.fun/cover.jpg"></a>
+                <span class="specialContentImageSpan">New works</span></div></div>
+        """)
+        http.onUrlText("$base/topic/new-works", """
+            <title>New works - Copy</title>
+            <div class="specialDetailItemHeader"><img data-src="https://ss.mangafunb.fun/cover.jpg">
+              <p class="specialDetailItemHeaderContentName"><a href="/comic/book">Book</a></p>
+            </div>
+        """)
+        val site = MangacopySitePlugin(http)
+        val topic = site.directorySource.loadDirectory("topics", 2, "new").single()
+        assertEquals("$base/topic/new-works", topic.url)
+        assertEquals("New works", topic.title)
+        val request = (site.linkResolver.resolve(topic.url) as ResolvedLink.Feed).request
+        val feed = site.feedSource.loadFeed(request)
+        assertEquals("New works", feed.title)
+        assertEquals("$base/comic/book", feed.items.single().url)
+        assertEquals("Book", feed.items.single().title)
+        assertFalse(feed.hasMore)
+        assertNull(site.linkResolver.resolve("$base/topic/..%2Fother"))
+    }
+
+    @Test
+    fun guaziDeclaredCountAllowsAnExactGridToExtendJsonLdPreview() = runTest {
+        val html = """
+            <script type="application/ld+json">
+             {"@type":"ItemList","numberOfItems":2,"itemListElement":[{"url":"/chapter.php?id=11","name":"First"}]}
+            </script>
+            <div data-mobile-chapter-list><a class="locked" href="/chapter.php?id=12">Second</a>
+              <a href="/chapter.php?id=11">Duplicate</a></div>
+        """
+        val http = FakeHttpClientAdapter()
+        http.onUrlText("$guazi/comic.php?id=42", html)
+        val site = GuazimanhuaSitePlugin(http)
+        val chapters = site.seriesSource.loadChapters("42")
+        assertEquals(listOf("First", "Second"), chapters.map { it.title })
+        assertEquals("true", chapters.last().extra["chapterRestricted"])
+        val parser = GuaziParser(site.descriptor)
+        assertEquals(parser.parseChapterEntries(Jsoup.parse(html), true), parser.nativeChapterEntries(html, true))
+    }
+
+    @Test
     fun baoziClassificationRetainsAllDimensionsWhileOldHotBloodBookmarksUseCurrentSlug() = runTest {
         val http = FakeHttpClientAdapter { request ->
             val json = """{"items":[{"comic_id":"forest","name":"Forest","region_name":"國漫","type_names":["熱血","冒險"]}]}"""

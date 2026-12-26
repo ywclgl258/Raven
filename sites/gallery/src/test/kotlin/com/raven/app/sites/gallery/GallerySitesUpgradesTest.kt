@@ -403,9 +403,10 @@ class GallerySitesUpgradesTest {
 
         val plugin = CosplayteleSitePlugin(fakeHttp)
         assertTrue(plugin.descriptor.hasCapability(SiteCapability.RELATED))
-        assertEquals(listOf("latest", "cosplay", "cosplay-ero", "cosplay-nudee", "video-cosplayyy"), plugin.descriptor.sections.map { it.id })
+        assertEquals(listOf("latest", "cosplay", "cosplay-ero", "cosplay-nudee", "video-cosplayyy"), plugin.descriptor.sections.filterNot { it.isDirectory }.map { it.id })
         assertNull(plugin.linkResolver.resolve("https://cosplaytele.com/24-hours/"))
-        assertNull(plugin.linkResolver.resolve("https://cosplaytele.com/explore-categories/"))
+        val directory = plugin.linkResolver.resolve("https://cosplaytele.com/explore-categories/")
+        assertEquals("explore-categories", (directory as ResolvedLink.Directory).section)
 
         val categoryFeed = plugin.feedSource.loadFeed(FeedRequest(SiteId.COSPLAYTELE, section = "video-cosplayyy"))
         assertEquals(listOf("real-video-post"), categoryFeed.items.map { it.id })

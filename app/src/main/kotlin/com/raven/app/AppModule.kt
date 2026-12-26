@@ -6,6 +6,7 @@ import com.raven.app.core.database.datastore.atomicPreferencesDataStore
 import com.raven.app.core.media.coreMediaModule
 import com.raven.app.core.media.storage.AtomicFiles
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.RavenOkHttpPool
 import com.raven.app.core.network.SiteErrorReporter
@@ -99,6 +100,12 @@ val appModule: Module = module {
             inspect = if (android.os.Build.VERSION.SDK_INT >= 29 && runner != null) { descriptor, bundle ->
                 Json.decodeFromString<SiteDescriptor>(runner.call(descriptor, bundle, "inspect", ""))
             } else null,
+            inspectChannels = if (android.os.Build.VERSION.SDK_INT >= 29 && runner != null) { descriptor, bundle ->
+                val reply = runner.call(descriptor, bundle, "inspect", "channels-v1")
+                if (reply.startsWith("channels-v1\n")) {
+                    Json.decodeFromString<Map<String, List<SiteSectionSpec>>>(reply.substringAfter('\n'))
+                } else emptyMap()
+            } else null,
             loadCode = if (android.os.Build.VERSION.SDK_INT >= 29 && runner != null) { original, bundle ->
                 val auth = original.authProvider
                 val provider = if (original.id.isLive && auth.credentialEndpoints.isNotEmpty()) {
@@ -109,6 +116,7 @@ val appModule: Module = module {
                 val workerIncompatible = AtomicBoolean(false)
                 PublicSitePlugin(
                     host = original,
+                    signedOrigins = bundle.ownsOrigins,
                     needsHost = { workerIncompatible.get() || sessions.getChallengeSession(original.id) != null },
                     authProvider = provider,
                     onWorkerIncompatible = { workerIncompatible.set(true) },

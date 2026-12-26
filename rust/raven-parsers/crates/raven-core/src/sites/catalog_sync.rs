@@ -242,6 +242,14 @@ pub(crate) fn run(kind: i32, mut r: Reader<'_>) -> Option<Vec<u8>> {
             return Some(reject("Incomplete catalog or package downgrade"));
         }
     }
+    // The APK embeds the reviewed index. A stale source must not shadow the
+    // next channel, even on first install with no DataStore history.
+    let superseded = baseline
+        .as_ref()
+        .is_some_and(|base| next.revision < base.revision);
+    if superseded && !same_digest {
+        return Some(reject("Catalog predates the installed base"));
+    }
     let mut out = 1_i32.to_be_bytes().to_vec();
     let mut selected = BTreeMap::new();
     for row in &next.entries {
@@ -253,8 +261,21 @@ pub(crate) fn run(kind: i32, mut r: Reader<'_>) -> Option<Vec<u8>> {
             || (!host.code_enabled && row.descriptor.is_some())
         {
             "IGNORE"
+        } else if superseded {
+            // Restore signed restrictions and history, never the older executable.
+            "BASE"
         } else if !host.supports(row.engine.as_deref().unwrap_or(DEX), row.min_host_version) {
-            if prior.is_some_and(|old| host.rollback(row, old)) {
+            let base_version = baseline
+                .as_ref()
+                .and_then(|index| {
+                    index
+                        .entries
+                        .iter()
+                        .find(|entry| entry.id == row.id)
+                        .map(|entry| entry.version)
+                })
+                .unwrap_or_default();
+            if prior.is_some_and(|old| old.version >= base_version && host.rollback(row, old)) {
                 "ROLLBACK"
             } else {
                 "BASE"
@@ -493,8 +514,18 @@ mod tests {
     use serde_json::json;
 
     fn packet(index: &Value, prior: Value, accepted: Value) -> Vec<u8> {
+        packet_with_base(index, prior, accepted, &Value::Null, false)
+    }
+
+    fn packet_with_base(
+        index: &Value,
+        prior: Value,
+        accepted: Value,
+        base: &Value,
+        same: bool,
+    ) -> Vec<u8> {
         let mut input = vec![];
-        for value in [index, &prior, &Value::Null, &accepted] {
+        for value in [index, &prior, base, &accepted] {
             put_text(&mut input, &value.to_string());
         }
         input.extend(50_i64.to_be_bytes());
@@ -506,7 +537,7 @@ mod tests {
             put_int(&mut input, n);
         }
         input.extend(1_i64.to_be_bytes());
-        put_int(&mut input, 0);
+        put_int(&mut input, i32::from(same));
         input
     }
 
@@ -523,6 +554,28 @@ mod tests {
 
     fn dispatch(kind: i32, mut request: Vec<u8>) -> Vec<u8> {
         crate::run_operation(kind, &mut request, 0, 0, false).unwrap()
+    }
+
+    #[test]
+    fn apk_revision_blocks_stale_network_code_and_restores_only_status_from_old_cache() {
+        let old = json!({"schemaVersion":3,"revision":1,"workerSha256":"d".repeat(64),
+            "entries":[{"id":"example","version":1,"status":"maintenance",
+            "entry":"com.raven.app.sites.video.ExampleSitePlugin","sha256":"e".repeat(64)}]});
+        let mut base = old.clone();
+        base["revision"] = json!(2);
+        base["schemaVersion"] = json!(2);
+        let fresh = packet_with_base(&old, Value::Null, json!({}), &base, false);
+        let bytes = dispatch(650, fresh);
+        assert_eq!(Reader(&bytes).int(), Some(0));
+        let cached = packet_with_base(&old, old.clone(), json!({}), &base, true);
+        let bytes = dispatch(650, cached);
+        let mut response = Reader(&bytes);
+        assert_eq!(response.int(), Some(1));
+        assert_eq!(response.text(), Some("BASE"));
+        let mut current = old.clone();
+        current["revision"] = json!(3);
+        let updated = packet_with_base(&current, old, json!({}), &base, false);
+        assert_eq!(Reader(&dispatch(650, updated)).int(), Some(1));
     }
 
     #[test]
@@ -568,6 +621,19 @@ mod tests {
         let next = json!({"schemaVersion":1,"revision":2,"entries":[future]});
         let legacy = json!({"x":{"hash":"f".repeat(64),"version":1,"engine":DEX,"host":"x.example",
             "capabilities":["FEED"],"status":"active"}});
+        let base = json!({"schemaVersion":1,"revision":2,"entries":[row("x")]});
+        let mut receipt = legacy.clone();
+        receipt["x"]["manifest"] = json!("a".repeat(64));
+        let input = packet(&next, prior.clone(), receipt.clone());
+        let bytes = dispatch(650, input);
+        let mut plan = Reader(&bytes);
+        assert_eq!(plan.int(), Some(1));
+        assert_eq!(plan.text(), Some("ROLLBACK"));
+        let input = packet_with_base(&next, prior.clone(), receipt, &base, false);
+        let bytes = dispatch(650, input);
+        let mut plan = Reader(&bytes);
+        assert_eq!(plan.int(), Some(1));
+        assert_eq!(plan.text(), Some("BASE"));
         let out = dispatch(653, stage(&next, prior.clone(), legacy));
         let mut r = Reader(&out);
         assert_eq!(r.int(), Some(1));

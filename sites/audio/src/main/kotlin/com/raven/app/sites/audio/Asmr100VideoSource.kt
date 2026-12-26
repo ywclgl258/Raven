@@ -91,7 +91,7 @@ internal fun asmrVideoSource(plugin: Asmr100SitePlugin): VideoSource = object : 
 
         VideoDetail(
             item = item,
-            description = description,
+            description = if (imageOnly) "原站当前仅提供图片，暂无可播放音轨。\n$description" else description,
             streams = trackSummary.streams,
             downloadStreams = trackSummary.downloadStreams,
             tags = displayTags.ifEmpty { item.tags },

@@ -64,7 +64,7 @@ class WnacgSitePlugin(
             "5" to "同人志",
             "6" to "单行本",
             "7" to "杂志短篇",
-            "16" to "CG画集",
+            "2" to "CG画集",
             "19" to "韩漫",
             "3" to "Cosplay",
         )
@@ -76,7 +76,10 @@ class WnacgSitePlugin(
             "13" to "单行本·日语",
             "10" to "杂志短篇·汉化",
             "14" to "杂志短篇·日语",
-            "20" to "韩漫·汉化",
+            "16" to "同人志·英语",
+            "17" to "单行本·英语",
+            "18" to "杂志短篇·英语",
+            "20" to "韩漫",
         )
 
         internal val ALL_VALID_CATEGORY_IDS: Set<String> = ALL_CATEGORY_NAMES.keys

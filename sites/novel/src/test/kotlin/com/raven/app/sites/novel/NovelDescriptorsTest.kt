@@ -49,6 +49,11 @@ class NovelDescriptorsTest {
     fun `copynovel theme sections mirror the theme table exactly`() {
         val themeSections = CopynovelDescriptor.SECTIONS.filter { it.id.startsWith("theme_") }
 
+        val shortcuts = CopynovelDescriptor.THEMES.map { it.first }
+        assertTrue(shortcuts.containsAll(listOf("qingchun", "chuanyue", "mofa", "zhandou", "yishijie")))
+        assertTrue(shortcuts.intersect(setOf("shenghuo", "mengxi", "shengui", "gedou", "dongfang")).isEmpty())
+        assertEquals("shenghuo", CopynovelDescriptor.resolveThemeSlug("theme_shenghuo"))
+        assertEquals("dongfang", CopynovelDescriptor.resolveThemeSlug("东方"))
         assertEquals(CopynovelDescriptor.THEMES.size, themeSections.size)
         CopynovelDescriptor.THEMES.forEach { (slug, label) ->
             val section = themeSections.single { it.id == "theme_$slug" }
@@ -84,9 +89,14 @@ class NovelDescriptorsTest {
         assertTrue(SiteCapability.AUTHORS in descriptor.capabilities)
         assertEquals(LinovelibDescriptor.SECTIONS.size, descriptor.sections.size)
         assertEquals(descriptor.sections.map { it.id }.size, descriptor.sections.map { it.id }.toSet().size)
-        assertEquals(listOf("lastupdate", "postdate", "allvisit", "monthvisit", "goodnum", "full"), descriptor.sections.map { it.id })
-        assertEquals(listOf("lastupdate", "allvisit", "monthvisit", "goodnum", "full"), descriptor.featuredSectionIds)
-        assertEquals(listOf("找新书", "找新书", "看榜", "看榜", "看榜", "读完结"), descriptor.sections.map { it.groupTitle })
+        assertEquals(
+            listOf("lastupdate", "postdate", "newhot", "weekvisit", "monthvisit", "goodnum",
+                "weekvote", "monthvote", "weekflower", "monthflower", "weekegg", "monthegg", "full"),
+            descriptor.sections.filterNot { it.groupTitle == "文库" }.map { it.id },
+        )
+        val imprints = descriptor.sections.filter { it.groupTitle == "文库" }
+        assertEquals((1..15).toList() + listOf(17, 18), imprints.map { it.id.removePrefix("wenku_").toInt() })
+        assertEquals(listOf("lastupdate", "weekvisit", "monthvisit", "goodnum", "full"), descriptor.featuredSectionIds)
         assertEquals("https://www.linovelib.com/", descriptor.networkProfile.referer)
         assertTrue("linovelib.com" in descriptor.networkProfile.mediaDomains)
         assertTrue("img3.readpai.com" in descriptor.networkProfile.mediaDomains)

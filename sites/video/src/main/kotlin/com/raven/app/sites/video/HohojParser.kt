@@ -5,6 +5,7 @@ import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
@@ -40,6 +41,7 @@ internal object HohojParser {
         return html.contains("video-item", ignoreCase = true) ||
             html.contains("video-list", ignoreCase = true) ||
             html.contains("main_ctg", ignoreCase = true) ||
+            html.contains("hh-person", ignoreCase = true) ||
             html.contains("pagination", ignoreCase = true) ||
             html.contains("video?id=", ignoreCase = true) ||
             html.contains("changePage(", ignoreCase = true) ||
@@ -86,7 +88,7 @@ internal object HohojParser {
     }
 
     fun lastPage(doc: Document): Int? {
-        val links = doc.select("ul.pagination a.page-link")
+        val links = doc.select("ul.pagination a.page-link, nav.hh-pager a.hh-pg")
         val last = RustParsers.request(124, {
             int(links.size)
             links.forEach { link ->
@@ -100,7 +102,10 @@ internal object HohojParser {
     data class Category(val id: String, val name: String) {
         // Directory navigation must preserve the name the site expects alongside the numeric ID.
         val key: String get() = "$id/$name"
-        val url: String get() = "$BASE_URL/main_ctg?id=$id&name=${HtmlUrlCleaner.encodeQueryParam(name)}"
+        fun url(model: Boolean = false): String {
+            val path = if (model) "model" else "main_ctg"
+            return "$BASE_URL/$path?id=$id&name=${HtmlUrlCleaner.encodeQueryParam(name)}"
+        }
     }
 
     val categoriesParser = SitePageParser(134)
@@ -116,20 +121,30 @@ internal object HohojParser {
 
     private fun categories(hrefs: List<String>): List<DirectoryEntry> =
         hrefs.mapNotNull { href ->
-            val category = resolvedSiteUri(href)?.let(::categoryFromUri) ?: return@mapNotNull null
+            val category = resolvedSiteUri(href)?.let { categoryFromUri(it) } ?: return@mapNotNull null
             DirectoryEntry(
                 siteId = SiteId.HOHOJ,
                 id = category.key,
                 title = HtmlUrlCleaner.cleanText(category.name),
-                url = category.url,
+                url = category.url(),
             )
         }.distinctBy { it.id.substringBefore('/') }
 
     fun categoryFromKey(key: String?): Category? =
         category(key?.substringBefore('/'), key?.substringAfter('/', ""))
 
-    fun categoryFromUri(uri: URI): Category? {
-        if (uri.rawPath != "/main_ctg") return null
+    fun modelEntry(href: String, title: String, image: String): DirectoryEntry? {
+        val uri = resolvedSiteUri(href.replace(" ", "%20")) ?: return null
+        val model = categoryFromUri(uri, model = true) ?: return null
+        return DirectoryEntry(
+            SiteId.HOHOJ, model.id, title, model.url(model = true),
+            kind = SearchScope.AUTHOR, coverUrl = coverUrl(image),
+        )
+    }
+
+    fun categoryFromUri(uri: URI, model: Boolean = false): Category? {
+        val path = if (model) "/model" else "/main_ctg"
+        if (uri.rawPath != path) return null
         val params = VideoSiteSupport.parseQueryParams(uri)
         return category(params["id"]?.singleOrNull(), params["name"]?.singleOrNull())
     }

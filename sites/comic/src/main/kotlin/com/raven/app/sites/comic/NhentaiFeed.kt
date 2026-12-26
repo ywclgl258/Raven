@@ -104,6 +104,8 @@ internal fun NhentaiSitePlugin.resolveApiUrl(
     val categoryValue = request.category?.trim()?.takeIf { it.isNotEmpty() }
         ?: request.section?.takeIf { it in NhentaiSitePlugin.CATEGORIES }
         ?: filters.category?.trim()?.takeIf { it.isNotEmpty() }
+    val category = categoryValue.orEmpty().lowercase()
+    val channelTag = category.replace("-", "").replace(" ", "").takeIf { it in NhentaiSitePlugin.TAG_CHANNELS }
     val languageTerm = request.language.languageKeys().firstOrNull()?.let { "language:$it" }.orEmpty()
 
     val base = ComicUrl.requireParse("${descriptor.baseUrl}/api/v2", SiteId.NHENTAI)
@@ -113,14 +115,14 @@ internal fun NhentaiSitePlugin.resolveApiUrl(
             text(request.query.orEmpty())
             text(request.scope.name)
             text(request.section.orEmpty())
-            text(categoryValue?.let { NhentaiSitePlugin.normalizeCategory(it) }.orEmpty())
+            text(if (channelTag == null) category else "")
             text(request.sort.name)
             flag(excludeChinese)
             int(minPages)
             int(maxPages)
             strings(NhentaiSitePlugin.NHENTAI_NAMESPACES)
             strings(listOf(languageTerm))
-            strings(filters.includeTags)
+            strings(if (channelTag == null) filters.includeTags else listOf("tag:$channelTag") + filters.includeTags)
             strings(excludeTags)
         }) { feedRoute(base) }
     ) { "Rust op 389 unavailable" }

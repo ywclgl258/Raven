@@ -180,6 +180,8 @@ pub(super) fn snippet(mut reader: Reader<'_>) -> Option<Vec<u8>> {
         14 => public_page::guru_picker(root, &mut out)?,
         15 => put_int(&mut out, super::listings::mx_verification(root).into()),
         16 => super::listings::menu_preview(root, &mut out),
+        17 | 18 => super::listings::directory::index_cards(root, mode, &mut out)?,
+
         // Op 137 reads raw links against rou.video and requires well-formed optional
         // scripts. Return only a changed document so the shared detail decoder can
         // still consume its usual frame, including TanStack and related cards.

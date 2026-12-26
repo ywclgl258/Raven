@@ -7,10 +7,11 @@ import java.io.DataOutputStream
 import java.nio.BufferUnderflowException
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
+import java.util.function.BiFunction
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Only the APK host opts in. An isolated worker has a separate, inactive copy of this class. */
+/** Only the APK host opts in. An isolated worker binds a separate copy to the portable parser. */
 object RustParsers {
     private const val MAX_INDEX = 16 shl 20
     private const val MAX_CRYPTO_FRAME = 17 shl 20
@@ -30,7 +31,17 @@ object RustParsers {
         }
     }
 
-    val available: Boolean get() = ready
+    @Volatile private var workerParser: BiFunction<ByteArray, LongArray, ByteArray?>? = null
+
+    /** Bound once on the isolated class loader. The APK instance keeps its own native backend. */
+    @JvmStatic
+    @Synchronized
+    fun bindWorkerParser(parser: BiFunction<ByteArray, LongArray, ByteArray?>) {
+        check(!ready && workerParser == null)
+        workerParser = parser
+    }
+
+    val available: Boolean get() = ready || workerParser != null
 
     // Count rejected frames separately from native calls that returned no frame.
     // A plugin cannot allocate an unbounded set of counters by sending unknown opcodes.
@@ -45,6 +56,7 @@ object RustParsers {
 
     fun loadOrThrow() {
         if (ready) return
+        check(workerParser == null)
         System.loadLibrary("raven_parsers")
         ready = true
     }
@@ -146,6 +158,7 @@ object RustParsers {
     }
 
     internal fun legacyViolation(): Boolean {
+        if (workerParser != null) return false
         if (!ready && !load()) return false
         return legacyViolationV2()
     }
@@ -157,6 +170,7 @@ object RustParsers {
 
     /** A native call that produced nothing means Kotlin takes over: count it as legacy work. */
     private fun noteLegacyExecution(operation: Int) {
+        if (workerParser != null) return
         val violated = legacyObserved(operation)
         if (violated) {
             throw IllegalStateException("Legacy Kotlin execution of operation $operation while forbidden")
@@ -172,7 +186,7 @@ object RustParsers {
     }
 
     fun <T> index(data: ByteArray, offset: Int, limit: Int, ascending: Boolean, read: Frame.() -> T): T? {
-        if (!ready || data.size !in 4..MAX_INDEX || offset < 0 || limit !in 1..256) return null
+        if (!available || data.size !in 4..MAX_INDEX || offset < 0 || limit !in 1..256) return null
         return decode(1, data, offset.toLong(), limit, ascending, read)
     }
 
@@ -220,7 +234,7 @@ object RustParsers {
     fun encodePacket(write: Packet.() -> Unit): ByteArray? = encodePacket(write, MAX_TEXT)
 
     fun encodePacket(write: Packet.() -> Unit, maxBytes: Int): ByteArray? {
-        if (!ready || maxBytes !in 1..MAX_LAN_PACKET) return null
+        if (!available || maxBytes !in 1..MAX_LAN_PACKET) return null
         val bytes = try {
             val output = ByteArrayOutputStream()
             Packet(DataOutputStream(output), maxBytes).write()
@@ -258,7 +272,7 @@ object RustParsers {
             operation == 804 || operation in 810..812 || operation in 814..815 || operation == 817
 
     fun <T> binary(operation: Int, data: ByteArray, argument: Long = 0L, read: Frame.() -> T): T? {
-        if (!ready || data.size !in 1..MAX_INDEX) return null
+        if (!available || data.size !in 1..MAX_INDEX) return null
         if (operation != 63 && operation !in 318..319 && operation != 323 &&
             operation !in 340..341 && operation != 567 && operation != 651
         ) return null
@@ -338,7 +352,7 @@ object RustParsers {
     }
 
     internal fun naturalOrder(names: List<String>): IntArray? {
-        if (!ready || names.size !in 2..65536) return null
+        if (!available || names.size !in 2..65536) return null
         if (names.sumOf { it.length.toLong() } > MAX_TEXT / 2) return null
         // ART and desktop JVMs differ on Unicode digit classes. Keep the platform
         // comparator for those labels, surrogate pairs and unpaired surrogates.
@@ -366,13 +380,13 @@ object RustParsers {
     }
 
     fun <T> catalog(html: String, book: String, read: Frame.() -> T): T? {
-        if (!ready) return null
+        if (!available) return null
         val id = book.toLongOrNull()?.takeIf { it >= 0 && it.toString() == book } ?: return null
         return text(4, html, id, read)
     }
 
     private fun <T> text(kind: Int, input: String, id: Long, read: Frame.() -> T, maxBytes: Int = MAX_TEXT): T? {
-        if (!ready || input.length !in 1..maxBytes) return null
+        if (!available || input.length !in 1..maxBytes) return null
         val bytes = try {
             input.encodeToByteArray(throwOnInvalidSequence = true)
         } catch (_: CharacterCodingException) {
@@ -435,7 +449,9 @@ object RustParsers {
         kind: Int, bytes: ByteArray, id: Long, limit: Int, ascending: Boolean, read: Frame.() -> T,
     ): T? {
         val payload = try {
-            parseV1(kind, bytes, id, limit, ascending)
+            val worker = workerParser
+            if (worker == null) parseV1(kind, bytes, id, limit, ascending)
+            else worker.apply(bytes, longArrayOf(kind.toLong(), id, limit.toLong(), if (ascending) 1L else 0L))
         } finally {
             if (kind == 636 || kind == 779 || kind in 867..869) bytes.fill(0)
         } ?: run {
