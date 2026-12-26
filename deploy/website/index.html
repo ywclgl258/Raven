@@ -503,7 +503,7 @@
   <main id="main" class="wrap" tabindex="-1">
     <section class="hero" aria-labelledby="title">
       <div class="hero-copy">
-        <div class="version">ANDROID&nbsp; / &nbsp;v1.2.2</div>
+        <div class="version">ANDROID&nbsp; / &nbsp;v1.2.3</div>
         <h1 id="title"><span class="wordmark">Raven</span><span class="zh">渡鸦</span></h1>
         <p class="hero-line">一个 App，浏览视频、番剧、漫画、图集、音声与轻小说</p>
         <p class="lede">跨站搜索想看的作品，接着上次的进度播放或阅读。把喜欢的内容收进鸦巢，也能下载到设备，留到离线时慢慢看。</p>
@@ -639,15 +639,15 @@
     <section id="download" class="section" aria-labelledby="download-title">
       <div class="download-panel" data-reveal>
         <div>
-          <div class="version">v1.2.2 · 正式版</div>
+          <div class="version">v1.2.3 · 正式版</div>
           <h2 id="download-title">下载 Raven</h2>
-          <p class="download-meta">Android 7.0+ · APK 27.43 MiB · <code>com.raven.app</code></p>
-          <p class="download-meta">首次打开需联网下载约 3.25 MiB 的站点基础包。校验通过后保存在设备上。</p>
+          <p class="download-meta">Android 7.0+ · ARM64 · APK 26.55 MiB · <code>com.raven.app</code></p>
+          <p class="download-meta">首次打开需联网下载约 3.31 MiB 的站点基础包。校验通过后保存在设备上。</p>
         </div>
         <div>
           <div class="actions">
-            <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.2.2/Raven-v1.2.2-release.apk">GitHub 下载</a>
-            <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v1.2.2-release.apk" download>VPS 镜像下载</a>
+            <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.2.3/Raven-v1.2.3-release.apk">GitHub 下载</a>
+            <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v1.2.3-release.apk" download>VPS 镜像下载</a>
           </div>
           <p class="download-channel-note">两个下载通道分发同一份官方签名 APK，SHA-256 摘要完全一致，可随时互相覆盖升级。</p>
         </div>
@@ -664,11 +664,11 @@
             <summary>查看 APK 文件 SHA-256</summary>
             <p>两个下载渠道的安装包摘要相同，可用下方数值核对下载文件。</p>
             <div class="hash-row">
-              <code class="hash" id="apk-sha256">8cce0376dc0a1e85d36ca46cf479ef62566eaed2d7d887909752c18ae5d2002d</code>
+              <code class="hash" id="apk-sha256">b1945533b6adf80b104628d232680584e6c8cb1f73dc5944308de11ead3272fb</code>
               <button type="button" class="btn-inline" id="copy-sha256">复制 SHA-256</button>
               <span class="copy-status" id="copy-sha256-status" aria-live="polite"></span>
             </div>
-            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v1.2.2/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
+            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v1.2.3/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
           </details>
         </div>
       </div>
@@ -683,8 +683,19 @@
         <p>近期版本的更新摘要。更早的记录在 <a href="https://github.com/ywclgl258/Raven/releases">GitHub 完整发布记录</a>里。</p>
       </div>
       <div class="releases">
-<details class="release" data-reveal open>
-          <summary><span class="release-head"><span class="version release-version">v1.2.2</span><span class="badge">最新</span></span><span class="label">修复旧版本升级进入鸦巢闪退，Rust 查询全面显式列投影</span><time datetime="2026-12-25">2026-12-25</time></summary>
+        <details class="release" data-reveal open>
+          <summary><span class="release-head"><span class="version release-version">v1.2.3</span><span class="badge">最新</span></span><span class="label">修复首页和发现偶发黑屏，优化音频续传</span><time datetime="2026-12-26">2026-12-26</time></summary>
+          <div class="release-content">
+            <ul>
+              <li>修复首页、发现偶发黑屏。即使本地浏览记录读取较慢，也会先显示已加载的内容，记录就绪后再恢复浏览位置。</li>
+              <li>搜索结果不再等待本地记录读取完成，减少页面空白等待。</li>
+              <li>优化音频下载续传。服务器忽略续传请求时会用完整响应替换旧片段，避免重复拼接。</li>
+            </ul>
+            <a href="https://github.com/ywclgl258/Raven/releases/tag/v1.2.3">查看 v1.2.3 发布详情</a>
+          </div>
+        </details>
+        <details class="release" data-reveal>
+          <summary><span class="version release-version">v1.2.2</span><span class="label">修复旧版本升级进入鸦巢闪退，Rust 查询全面显式列投影</span><time datetime="2026-12-25">2026-12-25</time></summary>
           <div class="release-content">
             <ul>
               <li>修复旧版本升级进入「鸦巢」闪退：老库经 <code>13 → 14</code> 历史迁移后，<code>media_tag_cache</code> 物理列序变为 <code>(site_id, media_id, tags_json, updated_at, authors_json)</code>，消除此前 <code>SELECT *</code> 按下标取值触发的 <code>ClassCastException</code>。</li>
