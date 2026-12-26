@@ -107,7 +107,7 @@ flowchart TB
     subgraph SITES["Site Plugin 层（39 个在线站点，以独立解析包分发，由 SiteBootstrap 运行时加载）"]
         SV[":sites:video (13)"]
         SC[":sites:comic (12 = 6 + 6)"]
-        SG[":sites:gallery (12)"]
+        SG[":sites:gallery (11)"]
         SA[":sites:audio (1)"]
         SN[":sites:novel (2)"]
     end
@@ -143,7 +143,7 @@ flowchart TB
 
 ### 2.2 全部 21 模块清册
 
-> 源码静态计数为 **3,715 处 JVM `@Test`**（700 个文件）和 **204 处 `androidTest` `@Test`**（76 个文件）（`:app` 136 处、`:core:database` 41 处、`:core:media` 21 处、`:core:security` 6 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 18 个 Koin 模块（宿主 `allRavenKoinModules` 装配 `10` 个）。
+> 源码静态计数为 **3,798 处 JVM `@Test`**（719 个文件）和 **210 处 `androidTest` `@Test`**（77 个文件）（`:app` 142 处、`:core:database` 41 处、`:core:media` 21 处、`:core:security` 6 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 17 个 Koin 模块（宿主 `allRavenKoinModules` 装配 `10` 个）。
 
 | # | 模块 | 类型 | 包名 / Namespace | Koin 模块 | 核心源码入口文件 | 单模块测试命令 |
 |---|---|---|---|---|---|---|
@@ -172,7 +172,7 @@ flowchart TB
 ### 2.3 应用启动装配顺序（`RavenApplication.kt`）
 
 `RavenApplication.onCreate()` 严格保证**零主线程阻塞 I/O**：
-1. 初始化 Koin，挂载 `workManagerFactory()` 与 `allRavenKoinModules`（宿主 `10` 个 Koin 模块；全仓共 `18` 个）。`41` 个站点由 `SiteBootstrap` 运行时加载基础包解析，`AppModule.kt` 的 `createOrderedSiteRegistry` 将多绑定 `SitePlugin` 按 `SiteId.ALL_LIVE` 顺序组装为不可变 `SiteRegistry`。
+1. 初始化 Koin，挂载 `workManagerFactory()` 与 `allRavenKoinModules`（宿主 `10` 个 Koin 模块；全仓共 `17` 个）。`39` 个活跃站点（+ `2` 个退役冻结站点 `CosersLove`、`Cospie`）由 `SiteBootstrap` 运行时加载基础包解析，`AppModule.kt` 的 `createOrderedSiteRegistry` 将多绑定 `SitePlugin` 按 `SiteId.ALL_LIVE` 顺序组装为不可变 `SiteRegistry`。
 2. 通过 `SingletonImageLoader.setSafe(this)` 挂载 Koin 管理的单例分站 Coil 3 `ImageLoader`。
 3. 启动 `NetworkMonitor.start()` 监听网络切换、计费网络状态与代理变化（触发 `routeEpoch` 递增与连接池刷新）。
 4. 在 `ApplicationScope` 的 `dispatchers.io` 协程中，**严格按序**先执行 `StorageRootManager.applyPendingOnColdStart()`（应用冷启动待切换存储根与重装接管），再执行 `DownloadCoordinator.start()`，确保 Media3 缓存与离线侧车在正确存储根上打开。
@@ -257,7 +257,7 @@ try {
 - `:detekt` 使用 CLI 默认的 `light` 模式，报告保存在 `build/reports/detekt/`。`config/detekt/detekt.yml` 关闭了 `complexity` 规则组，保留禁用注释、全局协程和显式垃圾回收检查。项目不按文件或函数行数、圈复杂度、嵌套深度、分支数、参数数量或函数数量拦截提交，构造器和 Compose 组件也遵循这一约定。
 - `check-redlines.ps1` 在 `src/main` 检查设计规范、异常处理、空安全、Android 正则兼容性、线程阻塞、HTTP 客户端复用和站点边界。新增违规会使 CI 失败。`config/redlines-baseline.json` 只记录按文件统计的存量规则命中（当前 0 条）。
 - Kover 覆盖率按模块设 ratchet 门槛（行覆盖，排除 Android/KSP 生成类，Room `_Impl` 已排除）：当前 ratchet 为 `:core:security` ≥ 82%、`:core:database` ≥ 74%、`:core:common` ≥ 90%、`:core:network` ≥ 73%、`:core:model` ≥ 66%、`:core:site-spi` ≥ 57%、`:core:designsystem` ≥ 49%、`:core:media` ≥ 43%；`:sites:*` ≥ 82%；`:feature:browse` ≥ 33%、`:feature:library` ≥ 31%、`:feature:player` ≥ 45%、`:feature:reader` ≥ 37%、`:feature:settings` ≥ 31%、`:feature:widget` ≥ 11%；`:app` ≥ 40%、`:tools:site-canary` ≥ 72%。最终目标：整体行覆盖 ≥ 55%、`:core:database`/`:core:security`/`:core:network` ≥ 70%、`:feature:*` ≥ 45%、`:app` ≥ 50%。2026-12-09 实测整体行覆盖 **51.28%**（此前 48.96%），缺口主要在 Compose/UI、Robolectric 与 instrumentation 未覆盖行；不得为达标伪造覆盖。当前数值取实测基线向下取整并只升不降；补测后请同步上调 `build-logic/src/main/kotlin/RavenCoveragePlugin.kt` 与本段。仅有 `src/test`/`src/testDebug` 的模块参与校验；Android 模块校验 `debug` 变体，Kotlin/JVM 模块校验 total 报告。
-- `audit-apk-size.ps1` 有两种模式：默认模式解析 `app/build/outputs/apk/release/app-release.apk`，断言 Release APK ≤ 9,500,000 B（9.06 MB）；`-DexDirectory <dir>` 模式只审该目录下的 `classes*.dex` 方法引用余量。硬门禁为 Release APK 体积（≤ 9,500,000 B）、主启动 DEX（`classes.dex` 的 `method_ids` ≤ 64,000）以及单 DEX 格式上限（任一 dex 的 `method_ids` ≤ 65,536，文件头损坏同样硬失败）；`classes2.dex` 等次级 DEX 超出 64,000 仅打印黄色 `[WARN]` 提示而不阻断构建（`minSdk 24` 原生支持多 DEX，R8 将按需切分下一个 DEX）。**输入缺失即失败，不静默跳过**——闸门不能因为找不到产物而假装通过。CI 挂载位置：dex 模式在 `ci.yml` 的 `r8-preflight`（每次 PR 触发，用 R8 中间产物，实测与 APK 内 dex 同为 63,304 方法引用），APK 模式在 `release-verify.yml` 的 `:app:assembleRelease` 之后（PR 通道无法产出正式签名包，`:app:validateReleaseSigning` 不允许绕过）。
+- `audit-apk-size.ps1` 有两种模式：默认模式解析 `app/build/outputs/apk/release/app-release.apk`，按双体积口径与 DEX 预算校验；`-DexDirectory <dir>` 模式只审该目录下的 `classes*.dex` 方法引用余量。硬门禁包括：总 Release APK ≤ 32,000,000 B（含完整未子集化 `harmonyos_sans_sc.ttf` 字体）、非字体载荷（APK 减去 `*.ttf` 压缩体积）≤ 15,500,000 B、总 DEX 压缩体积 ≤ 8,000,000 B、总 DEX `method_ids` ≤ 75,000、主启动 DEX（`classes.dex` 的 `method_ids` ≤ 64,000）以及单 DEX 格式上限（任一 dex 的 `method_ids` ≤ 65,536，文件头损坏同样硬失败）；`classes2.dex` 等次级 DEX 超出 64,000 仅打印黄色 `[WARN]` 提示而不阻断构建（`minSdk 24` 原生支持多 DEX，R8 将按需切分下一个 DEX）。**输入缺失即失败，不静默跳过**——闸门不能因为找不到产物而假装通过。CI 挂载位置：dex 模式在 `ci.yml` 的 `r8-preflight`（每次 PR 触发，用 R8 中间产物），APK 模式在 `release-verify.yml` 的 `:app:assembleRelease` 之后（PR 通道无法产出正式签名包，`:app:validateReleaseSigning` 不允许绕过）。
 - `audit-r8.ps1` 校验 Release 仍启用 `isMinifyEnabled`/`isShrinkResources`，并拒绝 `-dontshrink`、`-dontoptimize`、`-dontobfuscate`、通配 `-keep class *` 等会架空 R8 的规则。`libncnn.so`（约 10.5 MB）不再随 APK 分发：仓库副本位于 `deploy/models/engine/libncnn-arm64-v8a.so`，由 `deploy/upload-upscale-models.ps1` 上传到模型通道，客户端首次启用 AI 超分时按 `model_catalog.json` 的 `engines` 条目下载、校验 SHA-256 后 `System.load`；替换该库必须同步更新 `core/media/src/main/assets/raven_sr/model_catalog.json` 与 `deploy/models/manifest.json` 的 `sizeBytes`/`sha256`。Release 变体通过 `abiFilters` 只打包 `arm64-v8a`（32 位 `armeabi-v7a` 与 `x86`/`x86_64` 仅供调试与模拟器；`jniLibs` 里的其余 ABI 文件保留不删）。
 
 ### 3.3 真机 / 模拟器安装、冒烟测试与 Logcat 排错
@@ -345,7 +345,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\local-gate.ps1 -Mode Quick
 | `device-pr-gate` | PR / push 且 `device_sensitive` 路径变更 | API 34（`-gpu software`）运行 `navigation`（`RavenSmokeAndroidTest` 与 `:core:database` 全套测试，含 `RavenDatabaseMigrationTest`）、`security` 与 `media` 仪器测试门禁 |
 | `device-tests` | 仅每日夜间 `schedule` 或手动 `workflow_dispatch`（`run_device_tests`，默认 `true`），不阻塞日常 `push` | API 34（`-gpu software`）分别运行导航与 Room、运行时与媒体、安全用例；API 27（`x86` Rust ABI）与 API 36（`x86_64` Rust ABI）使用 Debug APK 验证系统验签路径与离线图库导入 |
 
-Release APK 体积闸门（≤ 9,500,000 B）与主启动 DEX 闸门（`classes.dex` ≤ 64,000，单 DEX 格式上限 65,536）挂在 `.github/workflows/release-verify.yml` 的 `:app:assembleRelease` 之后：该工作流是唯一产出正式签名 APK 的通道，PR 通道只跑 dex 闸门（次级 DEX 超 64,000 仅打印 `[WARN]`，不阻断构建）。
+Release APK 双体积闸门（总包 ≤ 32,000,000 B 含完整字体、非字体载荷 ≤ 15,500,000 B）、总 DEX 压缩体积闸门（≤ 8,000,000 B）与 DEX `method_ids` 闸门（总量 ≤ 75,000、主启动 `classes.dex` ≤ 64,000，单 DEX 格式上限 65,536）挂在 `.github/workflows/release-verify.yml` 的 `:app:assembleRelease` 之后：该工作流是唯一产出正式签名 APK 的通道，PR 通道只跑 dex 闸门（次级 DEX 超 64,000 仅打印 `[WARN]`，不阻断构建）。
 
 ---
 

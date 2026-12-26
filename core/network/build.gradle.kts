@@ -21,7 +21,7 @@ dependencies {
     implementation(project(":core:security"))
 
     api(libs.okhttp)
-    implementation(libs.coil.compose)
+    implementation(libs.coil)
     implementation(libs.coil.network.core)
     implementation(libs.coil.gif)
     implementation(libs.libavif)

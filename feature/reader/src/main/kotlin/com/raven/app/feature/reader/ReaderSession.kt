@@ -98,7 +98,12 @@ internal class ReaderSession(
         return true
     }
 
-    fun notice(message: String) = update { it.copy(snackbarMessage = message) }
+    fun notice(message: String) = update {
+        it.copy(
+            snackbarMessage = message,
+            snackbarEventId = it.snackbarEventId + 1L,
+        )
+    }
 
     fun protectOpenDownloads(activeReaderSessions: ActiveReaderSessions?): () -> Unit = activeReaderSessions?.register {
         val state = uiState.value

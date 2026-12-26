@@ -1,6 +1,6 @@
 //! Historical CosersLove HTML. Album identity comes from the cover, not the video link.
 use crate::{
-    dom::{document, plain_text, rich_text},
+    dom::{css, document, plain_text, rich_text},
     put_int, put_text,
     wire::Reader,
     MAX_BYTES,
@@ -21,22 +21,24 @@ static IMAGE: LazyLock<Regex> = LazyLock::new(|| {
 static ALBUM: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&format!(r"^/album/({UUID})(?:/([0-9]+))?/?$")).unwrap());
 
-fn first<'a>(doc: &'a Html, css: &str) -> Option<ElementRef<'a>> {
-    doc.select(&Selector::parse(css).ok()?).next()
+fn first<'a>(doc: &'a Html, selector: &Selector) -> Option<ElementRef<'a>> {
+    doc.select(selector).next()
 }
 
 fn next_page(doc: &Html) -> bool {
-    first(doc, "a[rel=next i], a[aria-label='Next page' i]").is_some()
+    first(doc, css!("a[rel=next i], a[aria-label='Next page' i]")).is_some()
 }
 
 fn heading(doc: &Html) -> String {
-    first(doc, "h1").and_then(rich_text).unwrap_or_default()
+    first(doc, css!("h1"))
+        .and_then(rich_text)
+        .unwrap_or_default()
 }
 
 fn base_url(doc: &Html) -> Option<Url> {
     let base = Url::parse(BASE).ok()?;
     Some(
-        first(doc, "base[href]")
+        first(doc, css!("base[href]"))
             .and_then(|el| base.join(el.attr("href")?).ok())
             .unwrap_or(base),
     )
@@ -80,13 +82,13 @@ fn put_author(out: &mut Vec<u8>, scope: ElementRef<'_>, css: &Selector) {
 }
 
 fn put_cards(out: &mut Vec<u8>, doc: &Html, base: &Url, current: Option<&str>) -> Option<()> {
-    let image = Selector::parse("img[src*='img.coserslove.com/pic/' i]").ok()?;
-    let author = Selector::parse("a[href^='/coser/' i]").ok()?;
+    let image = css!("img[src*='img.coserslove.com/pic/' i]");
+    let author = css!("a[href^='/coser/' i]");
     let mut seen = HashSet::new();
     let offset = out.len();
     put_int(out, 0);
-    for card in doc.select(&Selector::parse("article.masonry-item").ok()?) {
-        let Some(img) = card.select(&image).next() else {
+    for card in doc.select(css!("article.masonry-item")) {
+        let Some(img) = card.select(image).next() else {
             continue;
         };
         let cover = absolute(base, img.attr("src")?);
@@ -108,7 +110,7 @@ fn put_cards(out: &mut Vec<u8>, doc: &Html, base: &Url, current: Option<&str>) -
         for field in [id, &title, &cover] {
             put_text(out, field);
         }
-        put_author(out, card, &author);
+        put_author(out, card, author);
         if out.len() > MAX_BYTES {
             return None;
         }
@@ -140,7 +142,7 @@ fn album_path(path: &str) -> Option<(&str, Option<&str>)> {
 
 fn last_page(doc: &Html, base: &Url, album: &str) -> i32 {
     // Nonpositive values distinguish missing and malformed pagination on Android.
-    let Some(last) = first(doc, "a[aria-label='Last page' i]") else {
+    let Some(last) = first(doc, css!("a[aria-label='Last page' i]")) else {
         return i32::from(!next_page(doc));
     };
     let Some(href) = last.attr("href").filter(|href| !href.is_empty()) else {
@@ -174,14 +176,19 @@ pub(super) fn album_meta(mut input: Reader<'_>) -> Option<Vec<u8>> {
     }
     let mut title = heading(&doc);
     if title.is_empty() {
-        let fallback = first(&doc, "title")
+        let fallback = first(&doc, css!("title"))
             .and_then(plain_text)
             .unwrap_or_default();
         title = fallback.split(" - ").next()?.trim().to_owned();
     }
     put_text(&mut out, if title.is_empty() { album } else { &title });
-    let css = format!("img[src*='img.coserslove.com/pic/{album}/' i]");
-    let cover = first(&doc, &css)
+    let needle = format!("img.coserslove.com/pic/{album}/");
+    let cover = doc
+        .select(css!("img[src*='img.coserslove.com/pic/' i]"))
+        .find(|img| {
+            img.attr("src")
+                .is_some_and(|src| src.to_ascii_lowercase().contains(&needle))
+        })
         .and_then(|img| img.attr("src"))
         .map(|src| absolute(&base, src));
     put_text(&mut out, cover.as_deref().unwrap_or_default());
@@ -201,7 +208,7 @@ pub(super) fn album_meta(mut input: Reader<'_>) -> Option<Vec<u8>> {
     );
     let mut seen = HashSet::new();
     let tags = doc
-        .select(&Selector::parse("a[href^='/tag/' i]").ok()?)
+        .select(css!("a[href^='/tag/' i]"))
         .filter_map(|link| reference(link, "/tag/"))
         .filter(|(slug, _)| seen.insert(*slug))
         .collect::<Vec<_>>();
@@ -210,12 +217,9 @@ pub(super) fn album_meta(mut input: Reader<'_>) -> Option<Vec<u8>> {
         put_text(&mut out, slug);
         put_text(&mut out, &label);
     }
-    put_author(
-        &mut out,
-        doc.root_element(),
-        &Selector::parse("a[href^='/coser/' i]").ok()?,
-    );
-    let description = first(&doc, "meta[name=description i]").and_then(|el| el.attr("content"));
+    put_author(&mut out, doc.root_element(), css!("a[href^='/coser/' i]"));
+    let description =
+        first(&doc, css!("meta[name=description i]")).and_then(|el| el.attr("content"));
     put_text(&mut out, description.unwrap_or_default());
     put_cards(&mut out, &doc, &base, Some(album))?;
     Some(out)
@@ -223,7 +227,7 @@ pub(super) fn album_meta(mut input: Reader<'_>) -> Option<Vec<u8>> {
 
 pub(super) fn album_link(html: &str) -> Option<Vec<u8>> {
     let doc = document(html)?;
-    let id = first(&doc, "a[href^='/album/' i]").and_then(|a| album_path(a.attr("href")?));
+    let id = first(&doc, css!("a[href^='/album/' i]")).and_then(|a| album_path(a.attr("href")?));
     let mut out = Vec::new();
     put_text(&mut out, id.map_or("", |(id, _)| id));
     Some(out)

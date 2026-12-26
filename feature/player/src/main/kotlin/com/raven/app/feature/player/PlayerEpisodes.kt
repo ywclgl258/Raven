@@ -49,11 +49,12 @@ private fun EpisodePicker(detail: VideoDetail, onPlay: (MediaItem) -> Unit) {
         onActionClick = animeko?.let { { context.openAnimeko(it) } },
     )
     if (lines.size > 1) {
-        val names = lines.keys.toList()
+        val names = remember(lines) { lines.keys.toList() }
         EpisodeChoices(names, names.indexOf(selected)) { selected = names[it] }
     }
     key(current.compositeKey, selected) {
-        EpisodeChoices(episodes.map { it.extra[VideoEpisode.LABEL] ?: it.title }, active) {
+        val labels = remember(episodes) { episodes.map { it.extra[VideoEpisode.LABEL] ?: it.title } }
+        EpisodeChoices(labels, active) {
             if (it != active) onPlay(episodes[it])
         }
     }
@@ -66,7 +67,11 @@ private fun EpisodeChoices(labels: List<String>, selected: Int, onSelect: (Int) 
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        itemsIndexed(labels) { index, label ->
+        itemsIndexed(
+            items = labels,
+            key = { index, label -> "$index:$label" },
+            contentType = { _, _ -> "episode_choice_chip" },
+        ) { index, label ->
             RavenFilterChip(label = label, selected = selected == index, onClick = { onSelect(index) })
         }
     }

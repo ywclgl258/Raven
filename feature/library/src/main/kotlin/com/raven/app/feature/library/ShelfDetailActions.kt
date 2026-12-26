@@ -51,7 +51,6 @@ internal data class ShelfDetailScrollState(
     val effectiveSearchExpanded: Boolean,
     val listState: LazyListState,
     val listTopPadding: Dp,
-    val scrollFraction: Float,
-    val topBarFrostedFraction: Float,
+    val topBarFrostedFractionProvider: () -> Float,
     val topBarHeightPx: MutableIntState,
 )

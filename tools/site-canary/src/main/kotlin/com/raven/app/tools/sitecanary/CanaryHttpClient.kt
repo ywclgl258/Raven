@@ -100,7 +100,7 @@ internal fun canaryClient(localProxyPort: Int? = null): CanaryTransport {
                 }
                 data.writeInt(req.timeoutMs.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt())
             }
-            val roots = NativeHttpBridge.defaultTrustAnchorsDer()
+            val roots = NativeHttpBridge.defaultTrustAnchorsForNative()
             val handle = NativeHttpBridge.open(out.toByteArray(), roots, req.body)
             if (handle <= 0L) throw IOException("Native canary transport rejected request")
             try {

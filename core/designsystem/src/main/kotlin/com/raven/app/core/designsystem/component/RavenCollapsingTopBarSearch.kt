@@ -202,9 +202,14 @@ fun RavenExpandableSearchTopBar(
         titleAlpha = style.titleAlpha,
     )
     RavenTopBarContainer(
-        modifier = modifier, frosted = style.frosted, frostedFraction = style.frostedFraction,
-        showBottomHairline = style.showBottomHairline, applyStatusBarsPadding = style.applyStatusBarsPadding,
-        ambientTint = style.ambientTint, ambientGlowAlpha = style.ambientGlowAlpha,
+        modifier = modifier,
+        frosted = style.frosted,
+        frostedFraction = style.frostedFraction,
+        frostedFractionProvider = style.frostedFractionProvider,
+        showBottomHairline = style.showBottomHairline,
+        applyStatusBarsPadding = style.applyStatusBarsPadding,
+        ambientTint = style.ambientTint,
+        ambientGlowAlpha = style.ambientGlowAlpha,
     ) {
         ExpandableSearchContent(
             ui = ui,

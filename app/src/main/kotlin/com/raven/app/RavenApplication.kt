@@ -3,6 +3,7 @@ package com.raven.app
 import android.app.Application
 import android.view.View
 import androidx.core.view.doOnPreDraw
+import androidx.work.Configuration
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -18,6 +19,7 @@ import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.playback.AudioPlaybackController
+import com.raven.app.core.media.reader.SrBitmapCache
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.network.ApplicationScope
 import com.raven.app.core.network.NetworkMonitor
@@ -38,7 +40,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.getKoin
 import org.koin.android.ext.koin.androidContext
-import org.koin.androidx.workmanager.koin.workManagerFactory
+import org.koin.androidx.workmanager.factory.KoinWorkerFactory
 import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
 
@@ -54,8 +56,14 @@ import org.koin.core.context.startKoin
  *    [DownloadCoordinator], ensuring deferred storage switches and reinstall adoption complete
  *    before Media3 caches or disk sidecars open.
  */
-class RavenApplication : Application(), SingletonImageLoader.Factory {
+class RavenApplication : Application(), SingletonImageLoader.Factory, Configuration.Provider {
     private val firstFrame = CompletableDeferred<Unit>()
+    @Volatile private var privateSpaceRef: PrivateSpaceCoordinator? = null
+
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder()
+            .setWorkerFactory(KoinWorkerFactory())
+            .build()
 
     /** Rust-owned preference store, separate from Room's [RavenDatabase.DATABASE_NAME]. */
     private val preferencesDatabaseName: String
@@ -87,7 +95,6 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
         if (GlobalContext.getOrNull() == null) {
             startKoin {
                 androidContext(this@RavenApplication)
-                workManagerFactory()
                 modules(allRavenKoinModules)
             }
         }
@@ -97,10 +104,9 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
 
         val koin = getKoin()
         val lockCoordinator = koin.get<AppLockSessionCoordinator>()
-        val privateSpace = koin.get<PrivateSpaceCoordinator>()
         val foreground = MutableStateFlow(false)
         lockCoordinator.attach(this) { visible ->
-            privateSpace.onForegroundChanged(visible)
+            privateSpaceRef?.onForegroundChanged(visible)
             foreground.value = visible
         }
         val applicationScope = koin.get<ApplicationScope>()
@@ -113,21 +119,35 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
         // Runs first on IO: the gated preference router blocks settings reads/writes until this
         // selects the backend, so nothing can observe the legacy store before the switch.
         applicationScope.launch(dispatchers.io) {
+            val router = koin.get<SwitchablePreferencesDataStore>()
             if (BuildConfig.RUST_SQLITE) {
                 suspendRunCatching {
                     // Dedicated Rust-owned preference database. Never the live Room file:
                     // P4 forbids Room and a second SQLite stack writing the same database.
                     val outcome = activateSqlitePreferenceStore(
-                        router = koin.get<SwitchablePreferencesDataStore>(),
+                        router = router,
                         databaseFile = getDatabasePath(preferencesDatabaseName),
                         preferencesFile = SettingsDataStore.preferencesFile(this@RavenApplication),
                     )
                     RavenLog.i(TAG, "Preference import: $outcome; using Rust preference store")
-                }.onFailure { RavenLog.w(TAG, "Preference import skipped", it) }
+                }.onFailure {
+                    RavenLog.w(TAG, "Preference import failed; activating emergency in-memory store", it)
+                    router.activateEmergencyInMemory()
+                }
+            } else {
+                RavenLog.w(TAG, "RUST_SQLITE disabled; activating emergency in-memory preference store")
+                router.activateEmergencyInMemory()
             }
         }
 
         applicationScope.launch(dispatchers.io) {
+            // Resolve PrivateSpaceCoordinator off the main thread so database/storage setup never
+            // delays the first frame, then bind and sync foreground state on Main.
+            val privateSpace = koin.get<PrivateSpaceCoordinator>()
+            launch(dispatchers.main) {
+                privateSpaceRef = privateSpace
+                privateSpace.onForegroundChanged(foreground.value)
+            }
             // DB-backed and media singletons are resolved on IO so constructing Room, the site
             // registry, DownloadCoordinator, and TagDictionary never delays the first frame.
             val preferencesRepository = koin.get<PreferencesRepository>()
@@ -167,7 +187,7 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
             suspendRunCatching { koin.get<BackupDataRepository>().recoverPendingSettings() }
                 .onFailure { RavenLog.w(TAG, "Failed to recover pending backup restore settings", it) }
 
-            launch(dispatchers.main) {
+            launch(dispatchers.io) {
                 preferencesRepository.settings.collect(lockCoordinator::onSettingsLoaded)
             }
             launch(dispatchers.main) {
@@ -219,6 +239,11 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
                     .onFailure { RavenLog.w(TAG, "Failed to auto-sync EhTagTranslation dictionary", it) }
             }
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        SrBitmapCache.trimActiveMemory(level)
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

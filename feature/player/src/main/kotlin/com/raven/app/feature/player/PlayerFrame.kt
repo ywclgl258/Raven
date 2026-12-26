@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,11 +37,19 @@ internal fun PlayerFrame(
         snackbarHostState = surface.snackbarHostState,
         scope = media.scope,
     )
-    val hudNeedsBrightnessSample = !media.isInPipMode &&
-        !surface.uiState.local.isLocked &&
-        (surface.overlay.controlsVisible ||
-            surface.overlay.isScrubbing ||
-            surface.overlay.gestureHudState !is PlayerGestureHudState.Hidden)
+    val hudNeedsBrightnessSample by remember(
+        media.isInPipMode,
+        surface.uiState.local.isLocked,
+        surface.overlay,
+    ) {
+        derivedStateOf {
+            !media.isInPipMode &&
+                !surface.uiState.local.isLocked &&
+                (surface.overlay.controlsVisible ||
+                    surface.overlay.isScrubbing ||
+                    surface.overlay.gestureHudState !is PlayerGestureHudState.Hidden)
+        }
+    }
     val movableMediaSurface = rememberPlayerMediaSurface(
         currentPlayer = media.currentPlayer,
         uiState = surface.uiState,

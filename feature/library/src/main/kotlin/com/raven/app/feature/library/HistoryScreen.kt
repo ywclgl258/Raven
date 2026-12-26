@@ -47,12 +47,11 @@ fun HistoryScreen(
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     val effectiveSearchExpanded = searchExpanded || uiState.searchQuery.isNotEmpty()
     val listState = rememberLazyListState()
-    val scrollFraction by rememberRavenTopBarScrollFraction(listState)
+    val scrollFractionState = rememberRavenTopBarScrollFraction(listState)
     val density = LocalDensity.current
     var topBarHeightPx by remember { mutableIntStateOf(0) }
     val fallbackTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
     val listTopPadding = historyListTopPadding(density, topBarHeightPx, fallbackTopPadding)
-    val topBarFrostedFraction = if (effectiveSearchExpanded) maxOf(scrollFraction, 1f) else scrollFraction
 
     val onPickShelf: (List<HistoryEntryUi>) -> Unit = { shelfPickerTargets = it }
     val onExpand: (Boolean) -> Unit = { searchExpanded = it }
@@ -82,16 +81,19 @@ fun HistoryScreen(
             )
         }
         HistorySelectionToolbar(actions, uiState, onPickShelf, { confirmBulkRemove = true })
+        val scrollFractionProvider: () -> Float = remember(scrollFractionState) {
+            { scrollFractionState.value }
+        }
         HistoryToolbar(
-            colors,
-            navigator,
-            actions,
-            uiState,
-            effectiveSearchExpanded,
-            topBarFrostedFraction, scrollFraction,
-            onExpand,
-            onMeasure,
-            onClear,
+            colors = colors,
+            navigator = navigator,
+            actions = actions,
+            uiState = uiState,
+            effectiveSearchExpanded = effectiveSearchExpanded,
+            scrollFractionProvider = scrollFractionProvider,
+            onExpand = onExpand,
+            onMeasure = onMeasure,
+            onClear = onClear,
         )
     }
 

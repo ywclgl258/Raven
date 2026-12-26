@@ -36,6 +36,8 @@ class MediaTransportDataSourceFactory(
     private val originCalls: (RavenHttpClient) -> RavenHttpClient = { it },
     private val siteRegistryProvider: () -> SiteRegistry,
 ) {
+    private val resolvedMediaClient: RavenHttpClient by lazy { originCalls(mediaClient) }
+    private val resolvedLanCastClient: RavenHttpClient by lazy { originCalls(lanCastClient) }
     fun resolvePlugin(siteId: SiteId?, url: String, cacheKey: String? = null): SitePlugin? {
         val registry = siteRegistryProvider()
         siteId?.let { registry.record(it) }?.let { return it }
@@ -66,7 +68,7 @@ class MediaTransportDataSourceFactory(
         extraHeaders: Map<String, String> = emptyMap(),
     ): DataSource.Factory = DataSource.Factory {
         RoutedMediaDataSource(
-            mediaClient = originCalls(mediaClient),
+            mediaClient = resolvedMediaClient,
             siteId = siteId,
             extraHeaders = extraHeaders,
             pluginResolver = ::resolvePlugin,
@@ -81,7 +83,7 @@ class MediaTransportDataSourceFactory(
         onCall: (RavenHttpCall) -> Unit,
     ): DataSource.Factory = DataSource.Factory {
         RoutedMediaDataSource(
-            mediaClient = originCalls(lanCastClient),
+            mediaClient = resolvedLanCastClient,
             siteId = siteId,
             extraHeaders = extraHeaders,
             pluginResolver = ::resolvePlugin,

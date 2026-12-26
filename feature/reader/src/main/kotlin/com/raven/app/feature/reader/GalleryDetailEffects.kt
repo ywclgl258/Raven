@@ -55,11 +55,12 @@ internal fun GalleryDetailEffects(
         }
     }
 
-    LaunchedEffect(uiState.snackbarMessage) {
+    LaunchedEffect(uiState.snackbarEventId) {
+        val eventId = uiState.snackbarEventId
         val msg = uiState.snackbarMessage
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
-            actions.loadActions.clearSnackbar()
+            actions.loadActions.clearSnackbar(eventId)
         }
     }
 

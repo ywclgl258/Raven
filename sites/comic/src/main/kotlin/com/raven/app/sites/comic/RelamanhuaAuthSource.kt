@@ -13,7 +13,6 @@ import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeObject
 import com.raven.app.core.sitespi.safeString
 import java.security.SecureRandom
-import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.jsonObject
 
 internal fun relamanhuaAuthProvider(plugin: RelamanhuaSitePlugin): AuthProvider = object : AuthProvider {
@@ -41,45 +40,23 @@ internal fun relamanhuaAuthProvider(plugin: RelamanhuaSitePlugin): AuthProvider 
             if (preferredHost in CopyHotApiSupport.HOTMANGA_API_HOSTS) add(preferredHost)
             CopyHotApiSupport.HOTMANGA_API_HOSTS.forEach { if (it !in this) add(it) }
         }
-        var response: com.raven.app.core.sitespi.SiteHttpResponse? = null
-        var lastFailure: SiteException? = null
-        for (host in hosts) {
-            val attempt = try {
-                plugin.httpClient.postForm(
-                    url = "https://$host/api/v3/login",
-                    fields = mapOf(
-                        "username" to cleanUser,
-                        "password" to encodedPassword,
-                        "salt" to salt.toString(),
-                        "source" to "Official",
-                        "version" to "2.2.0",
-                        "platform" to "3",
-                    ),
-                    siteId = SiteId.RELAMANHUA,
-                    headers = CopyHotApiSupport.buildHotmangaHeaders(),
-                    followRedirects = false,
-                )
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (se: SiteException) {
-                lastFailure = se
-                if (se is SiteException.Network || se is SiteException.TlsError || se is SiteException.RateLimited) {
-                    continue
-                }
-                throw se
-            } catch (e: Exception) {
-                lastFailure = SiteException.Network(
-                    message = "热辣漫画登录请求失败：${e.message ?: "未知错误"}",
-                    siteId = SiteId.RELAMANHUA,
-                    cause = e,
-                )
-                continue
-            }
-            response = attempt
-            break
-        }
-        val finalResponse = response
-            ?: throw (lastFailure ?: SiteException.Network("热辣漫画登录请求失败", siteId = SiteId.RELAMANHUA))
+        val finalResponse = CopyAppProtocol.postAcrossHosts(
+            httpClient = plugin.httpClient,
+            hosts = hosts,
+            path = "/api/v3/login",
+            fields = mapOf(
+                "username" to cleanUser,
+                "password" to encodedPassword,
+                "salt" to salt.toString(),
+                "source" to "Official",
+                "version" to "2.2.0",
+                "platform" to "3",
+            ),
+            siteId = SiteId.RELAMANHUA,
+            displayName = "热辣漫画",
+            headers = CopyHotApiSupport.buildHotmangaHeaders(),
+            pinnedHosts = CopyHotApiSupport.HOTMANGA_API_HOSTS,
+        )
         finalResponse.throwIfNotSuccessful(SiteId.RELAMANHUA, plugin.descriptor.displayName)
         val root = runCatching { plugin.json.parseToJsonElement(finalResponse.bodyText()).jsonObject }.getOrNull()
             ?: throw SiteException.ParseError("热辣漫画登录响应格式异常", siteId = SiteId.RELAMANHUA)

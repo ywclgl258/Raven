@@ -21,6 +21,7 @@ data class RavenSearchTopBarState(
 data class RavenSearchTopBarStyle(
     val frosted: Boolean = false,
     val frostedFraction: Float? = null,
+    val frostedFractionProvider: (() -> Float)? = null,
     val showBottomHairline: Boolean = true,
     val applyStatusBarsPadding: Boolean = true,
     val collapseFraction: Float = 0f,

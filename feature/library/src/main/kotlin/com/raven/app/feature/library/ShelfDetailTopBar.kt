@@ -24,8 +24,7 @@ internal fun BoxScope.ShelfDetailTopBar(
     onSearchQueryChange: (String) -> Unit,
     onToggleSelectionMode: () -> Unit,
     effectiveSearchExpanded: Boolean,
-    scrollFraction: Float,
-    topBarFrostedFraction: Float,
+    topBarFrostedFractionProvider: () -> Float,
     topBarHeightPx: MutableIntState,
     controls: ShelfDetailControls,
 ) {
@@ -42,9 +41,8 @@ internal fun BoxScope.ShelfDetailTopBar(
             searchButtonTestTag = "shelf_search_button",
         ),
         style = RavenSearchTopBarStyle(
-            frostedFraction = topBarFrostedFraction,
-            showBottomHairline = topBarFrostedFraction > 0.05f,
-            collapseFraction = scrollFraction,
+            frostedFractionProvider = topBarFrostedFractionProvider,
+            showBottomHairline = true,
             ambientTint = colors.crimson,
             ambientGlowAlpha = 0.08f,
             navigationIcon = {

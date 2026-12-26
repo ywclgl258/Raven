@@ -10,6 +10,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.SiteRequestKind
+import com.raven.app.core.sitespi.throwIfNotSuccessful
 
 /** Embedded Cossora HLS video resolution for [CosplayteleSitePlugin]. */
 
@@ -121,44 +122,53 @@ private suspend fun CosplayteleSitePlugin.fetchEmbedHtml(embedUrl: String, refer
     )
     val body = response.bodyText()
     val safeUrl = LogRedactor.redactUrl(embedUrl)
-    return when (response.code) {
-        in 200..299 -> {
-            if (GalleryUrlUtils.isChallengeHtml(body, response.header("cf-mitigated"))) {
-                RavenLog.w(LOG_TAG, "Cossora embed challenge url=$safeUrl")
-                throw SiteException.Forbidden(
-                    isChallenge = true,
-                    message = "内嵌视频源触发浏览器验证，请稍后重试",
-                    siteId = SiteId.COSPLAYTELE,
-                )
-            }
-            body
-        }
-        404 -> {
-            RavenLog.w(LOG_TAG, "Cossora embed 404 url=$safeUrl")
-            throw SiteException.NotFound("内嵌视频不存在或已失效 (HTTP 404)", SiteId.COSPLAYTELE)
-        }
-        429 -> {
-            RavenLog.w(LOG_TAG, "Cossora embed 429 url=$safeUrl")
-            throw SiteException.RateLimited(
-                retryAfterSeconds = response.retryAfterSeconds,
-                message = "内嵌视频源请求过于频繁，请稍后重试 (HTTP 429)",
-                siteId = SiteId.COSPLAYTELE,
-            )
-        }
-        403 -> {
-            val challenged = GalleryUrlUtils.isChallengeHtml(body, response.header("cf-mitigated"))
-            RavenLog.w(LOG_TAG, "Cossora embed 403 challenge=$challenged url=$safeUrl")
+    if (response.isSuccessful) {
+        if (GalleryUrlUtils.isChallengeHtml(body, response.header("cf-mitigated"))) {
+            RavenLog.w(LOG_TAG, "Cossora embed challenge url=$safeUrl")
             throw SiteException.Forbidden(
-                isChallenge = challenged,
-                message = if (challenged) "内嵌视频源触发浏览器验证 (HTTP 403)" else "内嵌视频源拒绝访问 (HTTP 403)",
+                isChallenge = true,
+                message = "内嵌视频源触发浏览器验证，请稍后重试",
                 siteId = SiteId.COSPLAYTELE,
             )
         }
-        else -> {
-            RavenLog.w(LOG_TAG, "Cossora embed HTTP ${response.code} url=$safeUrl")
-            throw SiteException.Network("获取内嵌视频失败 (HTTP ${response.code})", SiteId.COSPLAYTELE)
-        }
+        return body
     }
+    response.throwIfNotSuccessful(
+        siteId = SiteId.COSPLAYTELE,
+        displayName = "内嵌视频源",
+        bodyText = body,
+        challengeDetector = { resp, text -> GalleryUrlUtils.isChallengeHtml(text, resp.header("cf-mitigated")) },
+        customError = { code, resp, text ->
+            when (code) {
+                404 -> {
+                    RavenLog.w(LOG_TAG, "Cossora embed 404 url=$safeUrl")
+                    SiteException.NotFound("内嵌视频不存在或已失效 (HTTP 404)", SiteId.COSPLAYTELE)
+                }
+                429 -> {
+                    RavenLog.w(LOG_TAG, "Cossora embed 429 url=$safeUrl")
+                    SiteException.RateLimited(
+                        retryAfterSeconds = resp.retryAfterSeconds,
+                        message = "内嵌视频源请求过于频繁，请稍后重试 (HTTP 429)",
+                        siteId = SiteId.COSPLAYTELE,
+                    )
+                }
+                403 -> {
+                    val challenged = GalleryUrlUtils.isChallengeHtml(text, resp.header("cf-mitigated"))
+                    RavenLog.w(LOG_TAG, "Cossora embed 403 challenge=$challenged url=$safeUrl")
+                    SiteException.Forbidden(
+                        isChallenge = challenged,
+                        message = if (challenged) "内嵌视频源触发浏览器验证 (HTTP 403)" else "内嵌视频源拒绝访问 (HTTP 403)",
+                        siteId = SiteId.COSPLAYTELE,
+                    )
+                }
+                else -> {
+                    RavenLog.w(LOG_TAG, "Cossora embed HTTP $code url=$safeUrl")
+                    SiteException.Network("获取内嵌视频失败 (HTTP $code)", SiteId.COSPLAYTELE)
+                }
+            }
+        },
+    )
+    return body
 }
 
 private fun toHlsStream(streamUrl: String, qualityLabel: String): VideoStream = VideoStream(

@@ -98,11 +98,30 @@ pub(super) fn run(mut r: Reader<'_>) -> Option<Vec<u8>> {
     };
     let _guard = StreamGuard(handle);
 
+    let prefix_len = parse_prefix.len();
+    let length_bytes = if body_mode == BODY_LENGTH_PREFIXED {
+        4usize
+    } else {
+        0usize
+    };
+    let Some(base_len) = prefix_len
+        .checked_add(length_bytes)
+        .and_then(|n| n.checked_add(parse_suffix.len()))
+        .filter(|&n| n <= MAX_BYTES)
+    else {
+        return Some(failure_frame(
+            FAILURE_LIMIT,
+            "Parser input exceeded size limit",
+        ));
+    };
+
     let mut status = 0u16;
     let mut h2 = false;
     let mut peer = String::new();
     let mut headers = Vec::new();
-    let mut body = Vec::new();
+    let mut parse_input = Vec::new();
+    let mut header_written = false;
+    let mut body_len = 0usize;
     let wait = u64::try_from(wait_ms).unwrap_or(DEFAULT_WAIT_MS as u64);
     loop {
         match https::next_event(handle, wait) {
@@ -140,17 +159,31 @@ pub(super) fn run(mut r: Reader<'_>) -> Option<Vec<u8>> {
                 }
             }
             Some(Event::Chunk(bytes)) => {
-                let fits = body
-                    .len()
+                let Some(next_body) = body_len
                     .checked_add(bytes.len())
-                    .is_some_and(|total| total <= max_body);
-                if !fits {
+                    .filter(|&n| n <= max_body)
+                else {
                     return Some(failure_frame(
                         failure_code(Failure::Limit),
                         failure_message(Failure::Limit),
                     ));
+                };
+                if !base_len.checked_add(next_body).is_some_and(|n| n <= MAX_BYTES) {
+                    return Some(failure_frame(
+                        FAILURE_LIMIT,
+                        "Parser input exceeded size limit",
+                    ));
                 }
-                body.extend_from_slice(&bytes);
+                if !header_written {
+                    parse_input.reserve(prefix_len + length_bytes + bytes.len());
+                    parse_input.extend_from_slice(parse_prefix);
+                    if body_mode == BODY_LENGTH_PREFIXED {
+                        parse_input.extend_from_slice(&0i32.to_be_bytes());
+                    }
+                    header_written = true;
+                }
+                body_len = next_body;
+                parse_input.extend_from_slice(&bytes);
             }
             Some(Event::Failed(failure)) => {
                 return Some(failure_frame(
@@ -162,28 +195,16 @@ pub(super) fn run(mut r: Reader<'_>) -> Option<Vec<u8>> {
         }
     }
 
-    let length_bytes = if body_mode == BODY_LENGTH_PREFIXED {
-        4usize
-    } else {
-        0usize
-    };
-    let total = parse_prefix
-        .len()
-        .checked_add(length_bytes)
-        .and_then(|n| n.checked_add(body.len()))
-        .and_then(|n| n.checked_add(parse_suffix.len()));
-    let Some(total) = total.filter(|&total| total <= MAX_BYTES) else {
-        return Some(failure_frame(
-            FAILURE_LIMIT,
-            "Parser input exceeded size limit",
-        ));
-    };
-    let mut parse_input = Vec::with_capacity(total);
-    parse_input.extend_from_slice(parse_prefix);
-    if body_mode == BODY_LENGTH_PREFIXED {
-        put_int(&mut parse_input, body.len() as i32);
+    if !header_written {
+        parse_input.reserve(base_len);
+        parse_input.extend_from_slice(parse_prefix);
+        if body_mode == BODY_LENGTH_PREFIXED {
+            parse_input.extend_from_slice(&0i32.to_be_bytes());
+        }
     }
-    parse_input.extend_from_slice(&body);
+    if body_mode == BODY_LENGTH_PREFIXED {
+        parse_input[prefix_len..prefix_len + 4].copy_from_slice(&(body_len as i32).to_be_bytes());
+    }
     parse_input.extend_from_slice(parse_suffix);
 
     let parsed = crate::run_operation(

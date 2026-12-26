@@ -14,6 +14,8 @@ import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.media.download.PlaybackQueueStore
 import com.raven.app.core.media.playback.AudioPlaybackController
+import com.raven.app.core.media.playback.AudioPlaybackState
+import com.raven.app.core.media.playback.AudioSleepTimerState
 import com.raven.app.core.media.playback.decodeAudioEqualizerBands
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
@@ -134,11 +136,33 @@ class AudioWorkViewModel internal constructor(
         combine(favFlow, shelvesFlow, containingFlow, ::AudioPersonalSlice)
     }
 
-    private val runtimeSliceFlow: Flow<AudioRuntimeSlice> = combine(
-        playbackPort.state,
+    private val structuralPlaybackFlow: Flow<AudioPlaybackState?> =
+        playbackPort.state
+            .map { playback ->
+                if (playback == null || playback.positionMs == 0L) {
+                    playback
+                } else {
+                    playback.copy(positionMs = 0L)
+                }
+            }
+            .distinctUntilChanged()
+
+    private val structuralSleepTimerFlow: Flow<AudioSleepTimerState> =
+        playbackPort.sleepTimer
+            .map { timer ->
+                if (timer.remainingMs == 0L) {
+                    timer
+                } else {
+                    timer.copy(remainingMs = 0L)
+                }
+            }
+            .distinctUntilChanged()
+
+    private val structuralRuntimeSliceFlow: Flow<AudioRuntimeSlice> = combine(
+        structuralPlaybackFlow,
         playbackPort.repeatMode,
         playbackPort.shuffleMode,
-        playbackPort.sleepTimer,
+        structuralSleepTimerFlow,
     ) { playback, repeatMode, shuffleMode, sleepTimer ->
         AudioRuntimeSlice(
             playback = playback,
@@ -146,12 +170,13 @@ class AudioWorkViewModel internal constructor(
             shuffleMode = shuffleMode,
             sleepTimer = sleepTimer,
         )
-    }
+    }.distinctUntilChanged()
 
-    val uiState: StateFlow<AudioWorkUiState> =
+    /** 仅暴露结构性与元数据变更（位置与睡眠倒计时字段归零），防止播放进度与倒计时 tick 驱动重算与整页重组。 */
+    val structuralUiState: StateFlow<AudioWorkUiState> =
         combine(
             contentState,
-            runtimeSliceFlow,
+            structuralRuntimeSliceFlow,
             personalSliceFlow,
             preferencesRepository?.settings ?: flowOf(AppSettings()),
         ) { content, runtime, personal, appSettings ->
@@ -179,15 +204,7 @@ class AudioWorkViewModel internal constructor(
                 trackFolders = playlist.folders,
                 playbackStreams = streams,
             )
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), contentState.value)
-
-    /** 仅暴露结构性与元数据变更（位置字段归零），防止播放进度 tick 驱动整页重组。 */
-    val structuralUiState: StateFlow<AudioWorkUiState> =
-        uiState
-            .map { state ->
-                val playback = state.playback ?: return@map state
-                if (playback.positionMs == 0L) state else state.copy(playback = playback.copy(positionMs = 0L))
-            }
+        }
             .distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), contentState.value)
 
@@ -202,6 +219,47 @@ class AudioWorkViewModel internal constructor(
         }
             .distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AudioProgressSnapshot())
+
+    /** 实时睡眠定时状态流，仅由定时弹窗与状态行局部订阅。 */
+    val sleepTimerState: StateFlow<AudioSleepTimerState> = playbackPort.sleepTimer
+
+    private fun mergeAudioUiState(
+        structural: AudioWorkUiState,
+        livePlayback: AudioPlaybackState?,
+        sleepTimer: AudioSleepTimerState,
+    ): AudioWorkUiState {
+        val currentPlayback = structural.playback
+        val mergedPlayback = if (
+            currentPlayback != null &&
+            livePlayback != null &&
+            structural.matchesPlayback(currentPlayback) &&
+            structural.matchesPlayback(livePlayback)
+        ) {
+            currentPlayback.copy(positionMs = livePlayback.positionMs)
+        } else {
+            currentPlayback
+        }
+        return structural.copy(
+            playback = mergedPlayback,
+            sleepTimer = sleepTimer,
+        )
+    }
+
+    val uiState: StateFlow<AudioWorkUiState> = DerivedStateFlow(
+        getValue = {
+            mergeAudioUiState(
+                structural = structuralUiState.value,
+                livePlayback = playbackPort.state.value,
+                sleepTimer = playbackPort.sleepTimer.value,
+            )
+        },
+        flow = combine(
+            structuralUiState,
+            playbackPort.state,
+            playbackPort.sleepTimer,
+            ::mergeAudioUiState,
+        ),
+    )
 
     init {
         loadContent()

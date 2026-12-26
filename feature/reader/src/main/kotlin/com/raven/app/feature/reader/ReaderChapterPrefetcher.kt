@@ -292,6 +292,7 @@ internal class ReaderChapterPrefetcher(
                         appendNextChapterError = error.message?.takeIf(String::isNotBlank) ?: "下一话加载失败",
                         smoothStripScroll = false,
                         snackbarMessage = if (it.smoothStripScroll) "下一话加载失败，连续滚动已暂停" else it.snackbarMessage,
+                        snackbarEventId = if (it.smoothStripScroll) it.snackbarEventId + 1L else it.snackbarEventId,
                     )
                 }
             } finally {

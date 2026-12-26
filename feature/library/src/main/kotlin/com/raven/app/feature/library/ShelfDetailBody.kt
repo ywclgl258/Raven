@@ -76,7 +76,7 @@ internal fun ShelfDetailContent(
                 uiState = uiState, navigator = navigator, onSearchQueryChange = onSearchQueryChange,
                 onToggleSelectionMode = entryActions.onToggleSelectionMode,
                 effectiveSearchExpanded = scrollState.effectiveSearchExpanded,
-                scrollFraction = scrollState.scrollFraction, topBarFrostedFraction = scrollState.topBarFrostedFraction,
+                topBarFrostedFractionProvider = scrollState.topBarFrostedFractionProvider,
                 topBarHeightPx = scrollState.topBarHeightPx, controls = controls,
             )
 

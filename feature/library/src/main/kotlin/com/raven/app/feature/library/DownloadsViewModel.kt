@@ -29,6 +29,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Lightweight top-bar projection isolated from per-byte download progress updates. */
+data class DownloadsTopBarSummary(
+    val isSyncingDisk: Boolean = false,
+    val selectionMode: Boolean = false,
+    val hasItems: Boolean = false,
+)
+
 class DownloadsViewModel(
     internal val downloadGateway: LibraryDownloadGateway,
     siteRegistry: SiteRegistry,
@@ -84,6 +91,22 @@ class DownloadsViewModel(
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = DownloadsUiState(isLoading = true),
     )
+
+    /** Lightweight top-bar summary derived from structural [baseState], isolated from live transfer progress. */
+    val topBarSummary: StateFlow<DownloadsTopBarSummary> = baseState
+        .map { state ->
+            DownloadsTopBarSummary(
+                isSyncingDisk = state.isSyncingDisk,
+                selectionMode = state.selectionMode,
+                hasItems = state.items.isNotEmpty(),
+            )
+        }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = DownloadsTopBarSummary(),
+        )
 
     /** Structural list state plus a cheap per-item progress overlay; see [withLiveProgress]. */
     val uiState: StateFlow<DownloadsUiState> = combine(

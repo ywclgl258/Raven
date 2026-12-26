@@ -12,6 +12,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -157,13 +158,14 @@ private fun FeedRefinements(
     onSelectSort: (FeedSort) -> Unit,
 ) {
     val current = state.refinements.firstOrNull { it.id == state.selectedSection }
+    val ordered = remember(state.refinements, current) { state.refinements.sortedByDescending { it == current } }
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (state.sortIndependent) {
             val newest = state.selectedSort == FeedSort.NEWEST
-            item {
+            item(key = "refine_sort_newest", contentType = "feed_refinement_chip") {
                 RavenFilterChip(
                     label = if (newest) "最新 ×" else "最新",
                     selected = newest,
@@ -171,8 +173,7 @@ private fun FeedRefinements(
                 )
             }
         }
-        val ordered = state.refinements.sortedByDescending { it == current }
-        items(ordered, key = { it.id }) { option ->
+        items(ordered, key = { it.id }, contentType = { "feed_refinement_chip" }) { option ->
             val selected = option == current
             val hint = if (selected) " ×" else if (current == null) "" else " · 替换"
             RavenFilterChip(

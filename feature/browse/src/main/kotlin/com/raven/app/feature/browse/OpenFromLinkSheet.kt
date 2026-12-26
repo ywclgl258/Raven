@@ -14,9 +14,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import com.raven.app.core.designsystem.component.RavenLinkOpenSheet
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.model.SiteId
-import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.SiteLinkPreview
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.resolveLinkPreview
 
 @Composable
 internal fun OpenLinkStatus(
@@ -40,31 +40,11 @@ internal fun OpenLinkStatus(
 }
 
 /** 搜索页「从链接打开」的识别预览：站点 + 链接类型 + 原始解析结果。 */
-data class OpenLinkPreview(
-    val siteId: SiteId,
-    val siteLabel: String,
-    val kindLabel: String,
-    val link: ResolvedLink,
-)
+typealias OpenLinkPreview = SiteLinkPreview
 
 /** 供搜索页使用的纯解析函数（公开浏览请求，绝不携带任何账号凭据）。 */
-fun SiteRegistry.resolveOpenLinkPreview(rawText: String): OpenLinkPreview? {
-    val (plugin, link) = resolveLinkFromText(rawText) ?: return null
-    val kindLabel = when (link) {
-        is ResolvedLink.Video -> "视频"
-        is ResolvedLink.Audio -> "音声"
-        is ResolvedLink.Gallery -> if (link.pageIndex != null) "图集 · 第 ${link.pageIndex} 页" else "漫画 / 图集"
-        is ResolvedLink.Feed -> "站点列表 / 标签"
-        is ResolvedLink.Directory -> "站点目录"
-        is ResolvedLink.Novel -> if (link.chapterId != null) "轻小说 · 章节" else "轻小说"
-    }
-    return OpenLinkPreview(
-        siteId = plugin.id,
-        siteLabel = plugin.descriptor.displayName,
-        kindLabel = kindLabel,
-        link = link,
-    )
-}
+fun SiteRegistry.resolveOpenLinkPreview(rawText: String): OpenLinkPreview? =
+    resolveLinkPreview(rawText)
 
 internal fun BrowseNavigator.openResolvedLink(preview: OpenLinkPreview) =
     openResolvedLink(preview.link, fallbackTitle = preview.siteLabel)

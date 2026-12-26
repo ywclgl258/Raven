@@ -33,8 +33,11 @@ import com.raven.app.core.designsystem.theme.ravenFrostedSurface
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.media.download.PlaybackQueueSession
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.ReaderFit
 import com.raven.app.core.model.ReaderMode
+import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.displayKindLabel
 
 @Composable
 internal fun ReaderQueueHeading(session: PlaybackQueueSession, onDismiss: () -> Unit) {
@@ -151,11 +154,13 @@ internal fun QueueNextConfirmationCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val kindLabel = when {
-                    next.kind.isVideo -> "视频"
-                    next.kind.isAudio -> "音声"
-                    else -> "图集"
-                }
+                val kindLabel = when (next.kind) {
+                    MediaKind.VIDEO -> ResolvedLink.Video(next.siteId, next.id, next.url)
+                    MediaKind.AUDIO -> ResolvedLink.Audio(next.siteId, next.id, next.url)
+                    MediaKind.COMIC, MediaKind.SERIAL_COMIC, MediaKind.PHOTO ->
+                        ResolvedLink.Gallery(next.siteId, next.id, next.url)
+                    MediaKind.NOVEL -> ResolvedLink.Novel(next.siteId, next.id, next.url)
+                }.displayKindLabel(detailed = false)
                 Text(
                     text = if (session.offlineOnly) "$kindLabel · 离线队列" else kindLabel,
                     style = MaterialTheme.typography.bodySmall,

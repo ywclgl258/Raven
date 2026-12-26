@@ -1,5 +1,5 @@
 use super::*;
-use crate::dom::document;
+use crate::dom::{css, document};
 use reqwest::Url;
 use scraper::{ElementRef, Html, Selector};
 use serde_json::Value;
@@ -104,21 +104,21 @@ fn amp(input: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn card_list(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
-    let card = Selector::parse("div.comics-card").ok()?;
-    let title = Selector::parse(".comics-card__title").ok()?;
-    let poster = Selector::parse(".comics-card__poster").ok()?;
-    let image = Selector::parse("amp-img,img").ok()?;
-    let tag = Selector::parse("small.tags,.tags span").ok()?;
+    let card = css!("div.comics-card");
+    let title = css!(".comics-card__title");
+    let poster = css!(".comics-card__poster");
+    let image = css!("amp-img,img");
+    let tag = css!("small.tags,.tags span");
     let mut posters = HashSet::new();
-    for row in doc.select(&card) {
-        let Some(heading) = row.select(&title).next() else {
+    for row in doc.select(card) {
+        let Some(heading) = row.select(title).next() else {
             continue;
         };
         let name = inline_text(heading)?;
         if name.is_empty() || name.contains("{{") {
             continue;
         }
-        let Some(link) = row.select(&poster).next() else {
+        let Some(link) = row.select(poster).next() else {
             continue;
         };
         if !posters.insert(link.id()) {
@@ -132,7 +132,7 @@ fn card_list(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
             },
         };
         let cover = row
-            .select(&image)
+            .select(image)
             .next()
             .and_then(|img| {
                 img.attr("data-src")
@@ -144,7 +144,7 @@ fn card_list(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
         put_text(out, &name);
         put_text(out, cover);
         let tags = row
-            .select(&tag)
+            .select(tag)
             .map(inline_text)
             .collect::<Option<Vec<_>>>()?;
         put_int(out, tags.len() as i32);
@@ -200,24 +200,22 @@ fn slot(base: &Url, href: &str) -> Option<String> {
 }
 
 fn chapter_list(doc: &Html, out: &mut Vec<u8>) -> Option<bool> {
-    let primary =
-        Selector::parse("#chapter-items .comics-chapters,#chapters_other_list .comics-chapters")
-            .ok()?;
-    let selector = if doc.select(&primary).next().is_some() {
+    let primary = css!("#chapter-items .comics-chapters,#chapters_other_list .comics-chapters");
+    let selector = if doc.select(primary).next().is_some() {
         primary
     } else {
-        Selector::parse(".comics-chapters").ok()?
+        css!(".comics-chapters")
     };
-    let link = Selector::parse("a[href]").ok()?;
-    let clicked = Selector::parse("[onclick]").ok()?;
+    let link = css!("a[href]");
+    let clicked = css!("[onclick]");
     let mut chapters = Vec::new();
     let mut seen = HashSet::new();
     let base = Url::parse("https://tw.webmota.com/").ok()?;
-    for item in doc.select(&selector) {
+    for item in doc.select(selector) {
         let anchor = if link.matches(&item) {
             Some(item)
         } else {
-            item.select(&link).next()
+            item.select(link).next()
         };
         let href = anchor
             .and_then(|a| a.attr("href"))
@@ -226,7 +224,7 @@ fn chapter_list(doc: &Html, out: &mut Vec<u8>) -> Option<bool> {
             slot(&base, value)
         } else {
             let onclick = item.attr("onclick").or_else(|| {
-                item.select(&clicked)
+                item.select(clicked)
                     .next()
                     .and_then(|el| el.attr("onclick"))
             });
@@ -239,12 +237,7 @@ fn chapter_list(doc: &Html, out: &mut Vec<u8>) -> Option<bool> {
             chapters.push((key, inline_text(anchor.unwrap_or(item))?));
         }
     }
-    if chapters.is_empty()
-        && doc
-            .select(&Selector::parse(".empty_chapters_tips").ok()?)
-            .next()
-            .is_none()
-    {
+    if chapters.is_empty() && doc.select(css!(".empty_chapters_tips")).next().is_none() {
         return Some(false);
     }
     chapters.sort_by_key(|(key, _)| super::chapters::slot_key(key));
@@ -257,32 +250,33 @@ fn chapter_list(doc: &Html, out: &mut Vec<u8>) -> Option<bool> {
 }
 
 fn detail(doc: &Html, out: &mut Vec<u8>) -> Option<bool> {
-    let single =
-        |css: &str| -> Option<ElementRef<'_>> { doc.select(&Selector::parse(css).ok()?).next() };
-    let value = |css: &str| -> Option<String> {
-        match single(css) {
+    let single = |selector: &Selector| -> Option<ElementRef<'_>> { doc.select(selector).next() };
+    let value = |selector: &Selector| -> Option<String> {
+        match single(selector) {
             Some(el) => inline_text(el),
             None => Some(String::new()),
         }
     };
-    let meta = |css: &str| {
-        single(css)
+    let meta = |selector: &Selector| {
+        single(selector)
             .and_then(|el| el.attr("content"))
             .unwrap_or_default()
     };
-    let cover = single(
-        "div.pure-g div > amp-img[src],.comics-detail__info amp-img[src],.comics-detail__info img[src]",
-    ).and_then(|el| el.attr("src")).unwrap_or_else(|| meta(r#"meta[property="og:image"]"#));
-    put_text(out, &value("h1.comics-detail__title")?);
-    put_text(out, meta(r#"meta[property="og:title"]"#));
+    let cover = single(css!(
+        "div.pure-g div > amp-img[src],.comics-detail__info amp-img[src],.comics-detail__info img[src]"
+    ))
+    .and_then(|el| el.attr("src"))
+    .unwrap_or_else(|| meta(css!(r#"meta[property="og:image"]"#)));
+    put_text(out, &value(css!("h1.comics-detail__title"))?);
+    put_text(out, meta(css!(r#"meta[property="og:title"]"#)));
     put_text(out, cover);
     let authors = doc
-        .select(&Selector::parse("h2.comics-detail__author").ok()?)
+        .select(css!("h2.comics-detail__author"))
         .map(inline_text)
         .collect::<Option<Vec<_>>>()?;
     put_text(out, &authors.join(" "));
     let labels = doc
-        .select(&Selector::parse("div.tag-list > span.tag").ok()?)
+        .select(css!("div.tag-list > span.tag"))
         .map(inline_text)
         .collect::<Option<Vec<_>>>()?;
     put_int(out, labels.len() as i32);
@@ -290,24 +284,23 @@ fn detail(doc: &Html, out: &mut Vec<u8>) -> Option<bool> {
         put_text(out, &label);
     }
     let mut date = String::new();
-    for el in doc.select(
-        &Selector::parse(".comics-detail__info em,.comics-detail__info span,.supporting-text em")
-            .ok()?,
-    ) {
+    for el in doc.select(css!(
+        ".comics-detail__info em,.comics-detail__info span,.supporting-text em"
+    )) {
         if let Some(m) = DATE.find(&inline_text(el)?) {
             date = m.as_str().to_owned();
             break;
         }
     }
     put_text(out, &date);
-    put_text(out, &value("p.comics-detail__desc")?);
+    put_text(out, &value(css!("p.comics-detail__desc"))?);
     chapter_list(doc, out)
 }
 
 fn images(doc: &Html) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut next = None;
-    for anchor in doc.select(&Selector::parse("div.next_chapter a").ok()?) {
+    for anchor in doc.select(css!("div.next_chapter a")) {
         let title = inline_text(anchor)?;
         if title.contains("下一頁") || title.contains("下一页") {
             next = Some(anchor.attr("href").unwrap_or_default());
@@ -341,22 +334,18 @@ fn images(doc: &Html) -> Option<Vec<u8>> {
             put_text(&mut out, &url);
         }
     };
-    for script in doc.select(
-        &Selector::parse(
-            r#"amp-state[id^="chapter" i][id$="src" i] > script[type="application/json" i]"#,
-        )
-        .ok()?,
-    ) {
+    for script in doc.select(css!(
+        r#"amp-state[id^="chapter" i][id$="src" i] > script[type="application/json" i]"#
+    )) {
         let content = script.text().collect::<String>();
         if let Ok(config) = serde_json::from_str::<Value>(&content) {
             add(&super::catalog::primitive(&config["url"]));
         }
     }
-    let images = Selector::parse(
-        "div.chapter-img img.comic-contain__item,.comic-contain img,amp-img.comic-contain__item",
-    )
-    .ok()?;
-    for el in doc.select(&images) {
+    let images = css!(
+        "div.chapter-img img.comic-contain__item,.comic-contain img,amp-img.comic-contain__item"
+    );
+    for el in doc.select(images) {
         add(el
             .attr("data-src")
             .filter(|s| !s.trim().is_empty())

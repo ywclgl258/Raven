@@ -25,7 +25,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -109,6 +111,34 @@ class NativeLibraryDatabaseTest {
         assertThrows(IllegalArgumentException::class.java) {
             NativeWriter { _, _, _ -> error("Unexpected execution") }.run(Change.DeleteAllWatch, 1, 1)
         }
+    }
+
+    @Test
+    fun selectSqlCachesValidatedTemplatesPerQueryAndArgCount() {
+        if (!RustParsers.available) {
+            assertNull(Select.Watches.sql(0))
+            assertNull(Select.Watches.sql(0))
+            assertNull(Select.TagRowsByIds.sql(2))
+            return
+        }
+        val firstWatches = checkNotNull(Select.Watches.sql(0))
+        val secondWatches = checkNotNull(Select.Watches.sql(0))
+        assertEquals(firstWatches, secondWatches)
+        assertSame(firstWatches, secondWatches)
+
+        val readings = checkNotNull(Select.Readings.sql(0))
+        assertNotEquals(firstWatches, readings)
+
+        val twoTags = checkNotNull(Select.TagRowsByIds.sql(2))
+        val threeTags = checkNotNull(Select.TagRowsByIds.sql(3))
+        assertNotEquals(twoTags, threeTags)
+        assertEquals(2, twoTags.count { it == '?' })
+        assertEquals(3, threeTags.count { it == '?' })
+        assertSame(twoTags, checkNotNull(Select.TagRowsByIds.sql(2)))
+        assertSame(threeTags, checkNotNull(Select.TagRowsByIds.sql(3)))
+
+        assertNull(Select.Watches.sql(1))
+        assertNull(Select.Watches.sql(1))
     }
 
     @Test

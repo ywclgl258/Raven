@@ -13,10 +13,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -63,6 +67,18 @@ fun DownloadsScreen(
     )
     BackHandler(enabled = uiState.selectionMode, onBack = viewModel::clearSelection)
 
+    val scrollFractionProvider: () -> Float = remember(activeLayout, scroll.listScrollFractionState, scroll.gridScrollFractionState) {
+        {
+            if (activeLayout == LibraryCollectionLayout.WATERFALL) {
+                scroll.gridScrollFractionState.value
+            } else {
+                scroll.listScrollFractionState.value
+            }
+        }
+    }
+    val topBarFrostedFractionProvider: () -> Float = remember(scroll.effectiveSearchExpanded, scrollFractionProvider) {
+        { if (scroll.effectiveSearchExpanded) 1f else scrollFractionProvider() }
+    }
     DownloadsContent(
         navigator, modifier.ravenDismissImeOnScroll(), embedded, actions, viewModel.actionFeedback, uiState, activeLayout,
         scrollState = DownloadsScrollState(
@@ -70,8 +86,8 @@ fun DownloadsScreen(
             gridState = scroll.gridState,
             contentTopPadding = scroll.contentTopPadding,
             effectiveSearchExpanded = scroll.effectiveSearchExpanded,
-            scrollFraction = scroll.scrollFraction,
-            topBarFrostedFraction = scroll.topBarFrostedFraction,
+            scrollFractionProvider = scrollFractionProvider,
+            topBarFrostedFractionProvider = topBarFrostedFractionProvider,
             topBarHeightPx = scroll.topBarHeightPx,
         ),
         controls = controls,
@@ -97,8 +113,8 @@ private data class DownloadsScrollHolders(
     val gridState: LazyStaggeredGridState,
     val contentTopPadding: Dp,
     val effectiveSearchExpanded: Boolean,
-    val scrollFraction: Float,
-    val topBarFrostedFraction: Float,
+    val listScrollFractionState: State<Float>,
+    val gridScrollFractionState: State<Float>,
     val topBarHeightPx: MutableIntState,
 )
 
@@ -115,17 +131,19 @@ private fun rememberDownloadsScrollHolders(
 ): DownloadsScrollHolders {
     val listState = rememberLazyListState()
     val gridState = rememberLazyStaggeredGridState()
-    val listScrollFraction by rememberRavenTopBarScrollFraction(listState)
-    val gridScrollFraction by rememberRavenTopBarScrollFraction(gridState)
-    val scrollFraction = if (activeLayout == LibraryCollectionLayout.WATERFALL) {
-        gridScrollFraction
-    } else {
-        listScrollFraction
-    }
-    LaunchedEffect(embedded, scrollFraction, onScrollFractionChange) {
-        if (embedded) {
-            onScrollFractionChange?.invoke(scrollFraction)
-        }
+    val listScrollFractionState = rememberRavenTopBarScrollFraction(listState)
+    val gridScrollFractionState = rememberRavenTopBarScrollFraction(gridState)
+    val latestOnScrollFractionChange by rememberUpdatedState(onScrollFractionChange)
+    val hasScrollCallback = onScrollFractionChange != null
+    LaunchedEffect(embedded, activeLayout, listScrollFractionState, gridScrollFractionState, hasScrollCallback) {
+        if (!embedded || !hasScrollCallback) return@LaunchedEffect
+        snapshotFlow {
+            if (activeLayout == LibraryCollectionLayout.WATERFALL) {
+                gridScrollFractionState.value
+            } else {
+                listScrollFractionState.value
+            }
+        }.distinctUntilChanged().collect { latestOnScrollFractionChange?.invoke(it) }
     }
     LibraryReselectScrollEffect(listState, enabled = embedded && activeLayout == LibraryCollectionLayout.LIST)
     LibraryReselectScrollEffect(gridState, enabled = embedded && activeLayout == LibraryCollectionLayout.WATERFALL)
@@ -143,8 +161,8 @@ private fun rememberDownloadsScrollHolders(
         gridState = gridState,
         contentTopPadding = contentTopPadding,
         effectiveSearchExpanded = effectiveSearchExpanded,
-        scrollFraction = scrollFraction,
-        topBarFrostedFraction = if (effectiveSearchExpanded) maxOf(scrollFraction, 1f) else scrollFraction,
+        listScrollFractionState = listScrollFractionState,
+        gridScrollFractionState = gridScrollFractionState,
         topBarHeightPx = topBarHeightPx,
     )
 }

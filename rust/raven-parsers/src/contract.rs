@@ -6,12 +6,23 @@ use jni::{
     JNIEnv,
 };
 use raven_core::contract::{
-    cancel_frame, dispatch_global, legacy_counts_frame, legacy_forbidden, legacy_observed,
+    cancel_frame, dispatch_global_mut, legacy_counts_frame, legacy_forbidden, legacy_observed,
     legacy_violation, open_journal, reset_telemetry, set_epochs, telemetry_frame, MAX_PAYLOAD,
     VERSION,
 };
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr::null_mut;
+
+fn to_jbyte_array(env: &JNIEnv<'_>, bytes: &[u8]) -> jbyteArray {
+    if env.exception_check().unwrap_or(true) {
+        return null_mut();
+    }
+    env.byte_array_from_slice(bytes)
+        .ok()
+        .filter(|_| !env.exception_check().unwrap_or(true))
+        .map(|array| array.into_raw())
+        .unwrap_or(null_mut())
+}
 
 /// Handshake: the host asks which contract version this library speaks.
 #[no_mangle]
@@ -19,7 +30,7 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_contractVersio
     _env: JNIEnv,
     _class: JClass,
 ) -> jint {
-    VERSION
+    catch_unwind(AssertUnwindSafe(|| VERSION)).unwrap_or(0)
 }
 
 /// Open a durable write journal. The path arrives as UTF-8 bytes so the bridge does
@@ -30,24 +41,36 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_openJournalV2(
     _class: JClass,
     path: JByteArray,
 ) -> jboolean {
-    if path.is_null() {
-        return jboolean::from(false);
-    }
-    let size = env.get_array_length(&path).unwrap_or(0) as usize;
-    if size == 0 || size > 4096 {
-        return jboolean::from(false);
-    }
-    let mut bytes = vec![0u8; size];
-    if env
-        .get_byte_array_region(&path, 0, crate::as_i8_mut(&mut bytes))
-        .is_err()
-    {
-        return jboolean::from(false);
-    }
-    let Ok(path) = String::from_utf8(bytes) else {
-        return jboolean::from(false);
-    };
-    jboolean::from(open_journal(std::path::Path::new(&path)))
+    let ok = catch_unwind(AssertUnwindSafe(|| -> bool {
+        if path.is_null() || env.exception_check().unwrap_or(true) {
+            return false;
+        }
+        let Ok(len) = env.get_array_length(&path) else {
+            return false;
+        };
+        if env.exception_check().unwrap_or(true) || !(1..=4096).contains(&len) {
+            return false;
+        }
+        let size = len as usize;
+        let mut bytes = Vec::new();
+        if bytes.try_reserve_exact(size).is_err() {
+            return false;
+        }
+        bytes.resize(size, 0u8);
+        if env
+            .get_byte_array_region(&path, 0, crate::as_i8_mut(&mut bytes))
+            .is_err()
+            || env.exception_check().unwrap_or(true)
+        {
+            return false;
+        }
+        let Ok(path) = String::from_utf8(bytes) else {
+            return false;
+        };
+        open_journal(std::path::Path::new(&path))
+    }))
+    .unwrap_or(false);
+    jboolean::from(ok)
 }
 
 /// Move the host to a new session and route generation. Results still in flight from an
@@ -59,7 +82,9 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_setEpochsV2(
     session_epoch: jlong,
     route_epoch: jlong,
 ) -> jboolean {
-    jboolean::from(set_epochs(session_epoch, route_epoch))
+    let ok = catch_unwind(AssertUnwindSafe(|| set_epochs(session_epoch, route_epoch)))
+        .unwrap_or(false);
+    jboolean::from(ok)
 }
 
 /// V2 native entry: dispatch one versioned request frame and return a result frame.
@@ -71,39 +96,51 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_dispatchV2<'a>
     _class: JClass<'a>,
     frame: JByteArray<'a>,
 ) -> jbyteArray {
-    if frame.is_null() {
-        let _ = env.throw_new(
-            "java/lang/IllegalArgumentException",
-            "Missing dispatch frame",
-        );
-        return null_mut();
-    }
-    let size = env.get_array_length(&frame).unwrap_or(0) as usize;
-    if size > MAX_PAYLOAD {
-        let _ = env.throw_new(
-            "java/lang/IllegalArgumentException",
-            "Dispatch frame too large",
-        );
-        return null_mut();
-    }
-    // The region must be filled, so the buffer starts at full length.
-    let mut data = vec![0u8; size];
-    if env
-        .get_byte_array_region(&frame, 0, crate::as_i8_mut(&mut data))
-        .is_err()
-    {
-        return null_mut();
-    }
-    let result = catch_unwind(AssertUnwindSafe(|| dispatch_global(&data)));
-    match result {
-        Ok(bytes) => env
-            .byte_array_from_slice(&bytes)
-            .ok()
-            .filter(|_| !env.exception_check().unwrap_or(true))
-            .map(|array| array.into_raw())
-            .unwrap_or(null_mut()),
-        _ => null_mut(),
-    }
+    catch_unwind(AssertUnwindSafe(|| -> jbyteArray {
+        if frame.is_null() {
+            if matches!(env.exception_check(), Ok(false)) {
+                let _ = env.throw_new(
+                    "java/lang/IllegalArgumentException",
+                    "Missing dispatch frame",
+                );
+            }
+            return null_mut();
+        }
+        if env.exception_check().unwrap_or(true) {
+            return null_mut();
+        }
+        let Ok(len) = env.get_array_length(&frame) else {
+            return null_mut();
+        };
+        if env.exception_check().unwrap_or(true) {
+            return null_mut();
+        }
+        if len < 0 || len as usize > MAX_PAYLOAD {
+            let _ = env.throw_new(
+                "java/lang/IllegalArgumentException",
+                "Dispatch frame too large",
+            );
+            return null_mut();
+        }
+        let size = len as usize;
+        // Fallible reserve prevents aborting the process if an oversized frame hits OOM.
+        let mut data = Vec::new();
+        if data.try_reserve_exact(size).is_err() {
+            return null_mut();
+        }
+        data.resize(size, 0u8);
+        if size > 0
+            && (env
+                .get_byte_array_region(&frame, 0, crate::as_i8_mut(&mut data))
+                .is_err()
+                || env.exception_check().unwrap_or(true))
+        {
+            return null_mut();
+        }
+        let bytes = dispatch_global_mut(&mut data);
+        to_jbyte_array(&env, &bytes)
+    }))
+    .unwrap_or(null_mut())
 }
 
 /// V2 cancel: return whether the request was still in flight.
@@ -113,14 +150,13 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_cancelV2<'a>(
     _class: JClass<'a>,
     request_id: jlong,
 ) -> jbyteArray {
-    let Some(bytes) = cancel_frame(request_id) else {
-        return null_mut();
-    };
-    env.byte_array_from_slice(&bytes)
-        .ok()
-        .filter(|_| !env.exception_check().unwrap_or(true))
-        .map(|array| array.into_raw())
-        .unwrap_or(null_mut())
+    catch_unwind(AssertUnwindSafe(|| -> jbyteArray {
+        let Some(bytes) = cancel_frame(request_id) else {
+            return null_mut();
+        };
+        to_jbyte_array(&env, &bytes)
+    }))
+    .unwrap_or(null_mut())
 }
 
 /// V2 telemetry snapshot. Frame layout: i32 version, i64 totalDispatched,
@@ -131,14 +167,13 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_telemetryV2<'a
     env: JNIEnv<'a>,
     _class: JClass<'a>,
 ) -> jbyteArray {
-    let Some(out) = telemetry_frame() else {
-        return null_mut();
-    };
-    env.byte_array_from_slice(&out)
-        .ok()
-        .filter(|_| !env.exception_check().unwrap_or(true))
-        .map(|array| array.into_raw())
-        .unwrap_or(null_mut())
+    catch_unwind(AssertUnwindSafe(|| -> jbyteArray {
+        let Some(out) = telemetry_frame() else {
+            return null_mut();
+        };
+        to_jbyte_array(&env, &out)
+    }))
+    .unwrap_or(null_mut())
 }
 
 /// Reset the telemetry counters. Used by tests between cases.
@@ -147,7 +182,7 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_resetTelemetry
     _env: JNIEnv,
     _class: JClass,
 ) {
-    reset_telemetry();
+    let _ = catch_unwind(AssertUnwindSafe(reset_telemetry));
 }
 
 /// Record one legacy (Kotlin) execution of an operation. Returns the sticky violation flag:
@@ -158,8 +193,12 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_legacyObserved
     _class: JClass,
     operation: jint,
 ) -> jboolean {
-    legacy_observed(operation);
-    jboolean::from(legacy_violation())
+    let violated = catch_unwind(AssertUnwindSafe(|| {
+        legacy_observed(operation);
+        legacy_violation()
+    }))
+    .unwrap_or(false);
+    jboolean::from(violated)
 }
 
 /// Arm or disarm the forbid-legacy test mode. While armed every legacy execution is a violation.
@@ -169,7 +208,7 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_setLegacyForbi
     _class: JClass,
     enabled: jboolean,
 ) {
-    legacy_forbidden(enabled != 0);
+    let _ = catch_unwind(AssertUnwindSafe(|| legacy_forbidden(enabled != 0)));
 }
 
 /// True while the forbid-legacy test mode is armed.
@@ -178,7 +217,8 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_legacyViolatio
     _env: JNIEnv,
     _class: JClass,
 ) -> jboolean {
-    jboolean::from(legacy_violation())
+    let violated = catch_unwind(AssertUnwindSafe(legacy_violation)).unwrap_or(false);
+    jboolean::from(violated)
 }
 
 /// Legacy execution counts per operation, for the negative control that proves the meter works.
@@ -188,10 +228,9 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_legacyCountsV2
     env: JNIEnv<'a>,
     _class: JClass<'a>,
 ) -> jbyteArray {
-    let out = legacy_counts_frame();
-    env.byte_array_from_slice(&out)
-        .ok()
-        .filter(|_| !env.exception_check().unwrap_or(true))
-        .map(|array| array.into_raw())
-        .unwrap_or(null_mut())
+    catch_unwind(AssertUnwindSafe(|| -> jbyteArray {
+        let out = legacy_counts_frame();
+        to_jbyte_array(&env, &out)
+    }))
+    .unwrap_or(null_mut())
 }

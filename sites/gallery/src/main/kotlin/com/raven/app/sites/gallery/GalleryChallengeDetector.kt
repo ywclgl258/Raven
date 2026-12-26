@@ -1,5 +1,7 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.sitespi.isChallengeHtml as isSharedChallengeHtml
+
 /**
  * Detects genuine Cloudflare / DDoS-Guard interstitial challenges while NOT false-positiving
  * on sites like 4KHD that include passive `/cdn-cgi/challenge-platform/scripts/jsd/main.js`
@@ -38,15 +40,6 @@ internal object GalleryChallengeDetector {
         "找不到",
     )
 
-    private val challengeMarkers = listOf(
-        "just a moment",
-        "checking your browser",
-        "challenge-platform",
-        "cf-mitigated",
-        "cf-chl",
-        "ddos-guard",
-    )
-
     fun isChallengeHtml(body: String, cfMitigatedHeader: String? = null): Boolean {
         if (cfMitigatedHeader.equals("challenge", ignoreCase = true)) return true
         if (hasContentMarker(body)) return false
@@ -54,7 +47,7 @@ internal object GalleryChallengeDetector {
         if (body.contains("DDoS-Guard", ignoreCase = true) && body.contains("class=\"thumbs", ignoreCase = true)) {
             return false
         }
-        return challengeMarkers.any { body.contains(it, ignoreCase = true) }
+        return isSharedChallengeHtml(body)
     }
 
     private fun hasContentMarker(body: String): Boolean =

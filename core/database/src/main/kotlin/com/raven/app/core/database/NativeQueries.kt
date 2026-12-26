@@ -43,6 +43,7 @@ import com.raven.app.core.database.entity.TimeBookmarkEntity
 import com.raven.app.core.database.entity.UpdateInboxEntity
 import com.raven.app.core.database.entity.WatchProgressEntity
 import com.raven.app.core.model.FavoriteKind
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.Flow
 
 // Unsupported shapes are valid frames. A null decoder result would count as a rejection.
@@ -179,12 +180,17 @@ internal enum class Select(val operation: Int) {
     GalleryPriorityOrder(626);
 
     fun sql(count: Int): String? {
+        val cacheAvailable = RustParsers.available
+        val key = (ordinal.toLong() shl 32) or (count.toLong() and 0xffffffffL)
+        if (cacheAvailable) {
+            sqlCache[key]?.let { return it }
+        }
         val visibility = when (this) {
             VisibleWatch, VisibleReading, VisibleUnread, VisibleUnreadKind, HiddenLibrary,
             VisibleWatchKeys, VisibleReadingKeys, VisibleImageKeys, VisibleFavoriteKeys -> true
             else -> false
         }
-        return RustParsers.request(if (visibility) 504 else 500, {
+        val resolved = RustParsers.request(if (visibility) 504 else 500, {
             int(operation)
             int(count)
         }) {
@@ -200,6 +206,15 @@ internal enum class Select(val operation: Int) {
             require(sql.count { it == '?' } == count)
             NativeSql(sql)
         }?.sql
+        if (cacheAvailable && resolved != null && sqlCache.size < SQL_CACHE_LIMIT) {
+            sqlCache.putIfAbsent(key, resolved)
+        }
+        return resolved
+    }
+
+    companion object {
+        private const val SQL_CACHE_LIMIT = 256
+        private val sqlCache = ConcurrentHashMap<Long, String>()
     }
 }
 

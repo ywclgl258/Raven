@@ -1,6 +1,6 @@
 use super::{LazyLock, Reader, Regex};
 use crate::{dom, put_int, put_text};
-use scraper::{Html, Selector};
+use scraper::Html;
 use serde_json::Value;
 
 pub(super) fn redirect(mut r: Reader<'_>) -> Option<Vec<u8>> {
@@ -37,16 +37,16 @@ fn config(script: &str) -> Option<Value> {
 }
 
 fn target(doc: &Html, search: &str, key: &str) -> Option<String> {
-    let scripts = Selector::parse("script:not([src])").ok()?;
+    let scripts = dom::css!("script:not([src])");
     let cfg = doc
-        .select(&scripts)
+        .select(scripts)
         .find_map(|el| config(&el.text().collect::<String>()))?;
     if cfg["base"].as_str() != Some(search) || cfg["rtype"].as_str() != Some(key) {
         return None;
     }
     let cid = cfg["cid"].as_str().filter(|id| !id.is_empty())?;
     let carrier = doc
-        .select(&Selector::parse("[id]").ok()?)
+        .select(dom::css!("[id]"))
         .find(|el| el.attr("id") == Some(cid))?;
     let [a, b, c] = cfg["keys"].as_array()?.as_slice() else {
         return None;

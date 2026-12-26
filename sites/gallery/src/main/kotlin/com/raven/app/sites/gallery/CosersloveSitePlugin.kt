@@ -31,6 +31,8 @@ import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.VideoSource
+import com.raven.app.core.sitespi.isChallengeHtml as isSharedChallengeHtml
+import com.raven.app.core.sitespi.throwIfNotSuccessful
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -369,15 +371,27 @@ internal fun SiteHttpResponse.cosersloveText(optional: Boolean = false): String 
     val text = bodyText()
     val jsonBody = header("Content-Type")?.contains("json", ignoreCase = true) == true ||
         text.trimStart().let { it.startsWith("{") || it.startsWith("[") }
-    val challenge = header("cf-mitigated").equals("challenge", ignoreCase = true) ||
-        (!jsonBody && text.take(4096).contains("Just a moment", ignoreCase = true))
-    if (challenge || code == 403) throw SiteException.Forbidden(challenge, "CosersLove 访问受限", id)
+    val challenge = isSharedChallengeHtml(
+        body = if (jsonBody) "" else text.take(4096),
+        cfMitigatedHeader = header("cf-mitigated"),
+    )
+    if (challenge) throw SiteException.Forbidden(true, "CosersLove 访问受限", id)
     if (isSuccessful) return text
     if (optional && code == 404) return ""
-    throw when (code) {
-        404 -> SiteException.NotFound("CosersLove 资源不存在或已删除", id)
-        429 -> SiteException.RateLimited(siteId = id)
-        in 400..499 -> SiteException.ParseError("CosersLove 请求被拒绝（HTTP $code）", id)
-        else -> SiteException.Network("CosersLove 请求失败（HTTP $code）", id)
-    }
+    throwIfNotSuccessful(
+        siteId = id,
+        displayName = "CosersLove",
+        bodyText = text,
+        challengeDetector = { _, _ -> false },
+        customError = { code, _, _ ->
+            when (code) {
+                403 -> SiteException.Forbidden(false, "CosersLove 访问受限", id)
+                404 -> SiteException.NotFound("CosersLove 资源不存在或已删除", id)
+                429 -> SiteException.RateLimited(siteId = id)
+                in 400..499 -> SiteException.ParseError("CosersLove 请求被拒绝（HTTP $code）", id)
+                else -> SiteException.Network("CosersLove 请求失败（HTTP $code）", id)
+            }
+        },
+    )
+    return text
 }

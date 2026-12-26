@@ -41,13 +41,22 @@ fun BackupRestoreScreen(
     LaunchedEffect(route.showWebDav) {
         if (route.showWebDav) viewModel.selectTab(BackupRestoreTab.WEBDAV)
     }
-    val documents = rememberBackupDocumentActions(viewModel, uiState.ownerSessionRevision)
+    val documents = rememberBackupDocumentActions(
+        revision = uiState.ownerSessionRevision,
+        canStartExport = { viewModel.uiState.value.canStartExport },
+        allowsOwnerAccess = { viewModel.allowsOwnerAccess },
+        onExportToUri = viewModel::exportToUri,
+        onSelectImportUri = viewModel::selectImportUri,
+        onExportPasswordRequired = viewModel::onExportPasswordRequired,
+        onDocumentPickerUnavailable = viewModel::onDocumentPickerUnavailable,
+    )
+    val actions = remember(viewModel, documents) { backupRestoreActions(viewModel, documents) }
 
     BackupRestoreScreenContent(
         uiState = uiState,
         navigator = navigator,
         modifier = modifier,
-        actions = backupRestoreActions(viewModel, documents),
+        actions = actions,
     )
 }
 
@@ -93,7 +102,15 @@ private fun backupRestoreActions(
 private class BackupDocumentActions(val startExport: () -> Unit, val startImport: () -> Unit)
 
 @Composable
-private fun rememberBackupDocumentActions(viewModel: BackupRestoreViewModel, revision: Long?): BackupDocumentActions {
+private fun rememberBackupDocumentActions(
+    revision: Long?,
+    canStartExport: () -> Boolean,
+    allowsOwnerAccess: () -> Boolean,
+    onExportToUri: (Uri?) -> Unit,
+    onSelectImportUri: (Uri?) -> Unit,
+    onExportPasswordRequired: () -> Unit,
+    onDocumentPickerUnavailable: (BackupRestoreTab) -> Unit,
+): BackupDocumentActions {
     // A document picker can cause a relock. Keep the URI in the owner's saved screen state and
     // wait for owner access before reading it or asking for a new export password.
     var pendingExportUri by rememberSaveable { mutableStateOf<Uri?>(null) }
@@ -101,36 +118,36 @@ private fun rememberBackupDocumentActions(viewModel: BackupRestoreViewModel, rev
     val createDocument = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(SettingsExportDefaults.BACKUP_MIME_TYPE),
     ) { uri ->
-        if (uri != null && (!viewModel.allowsOwnerAccess || !viewModel.uiState.value.canStartExport)) {
+        if (uri != null && (!allowsOwnerAccess() || !canStartExport())) {
             pendingExportUri = uri
         } else {
-            viewModel.exportToUri(uri)
+            onExportToUri(uri)
         }
     }
     val openDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (viewModel.allowsOwnerAccess) viewModel.selectImportUri(uri) else pendingImportUri = uri
+        if (allowsOwnerAccess()) onSelectImportUri(uri) else pendingImportUri = uri
     }
     LaunchedEffect(revision, pendingImportUri) {
         val uri = pendingImportUri
-        if (uri != null && viewModel.allowsOwnerAccess) {
+        if (uri != null && allowsOwnerAccess()) {
             pendingImportUri = null
-            viewModel.selectImportUri(uri)
+            onSelectImportUri(uri)
         }
     }
     LaunchedEffect(revision, pendingExportUri) {
-        if (pendingExportUri != null) viewModel.onExportPasswordRequired()
+        if (pendingExportUri != null) onExportPasswordRequired()
     }
     return BackupDocumentActions(
         startExport = {
             val destination = pendingExportUri
             if (destination != null) {
                 pendingExportUri = null
-                viewModel.exportToUri(destination)
+                onExportToUri(destination)
             } else {
                 try {
                     createDocument.launch(SettingsExportDefaults.defaultBackupFileName())
                 } catch (_: ActivityNotFoundException) {
-                    viewModel.onDocumentPickerUnavailable(BackupRestoreTab.EXPORT)
+                    onDocumentPickerUnavailable(BackupRestoreTab.EXPORT)
                 }
             }
         },
@@ -138,7 +155,7 @@ private fun rememberBackupDocumentActions(viewModel: BackupRestoreViewModel, rev
             try {
                 openDocument.launch(arrayOf("*/*"))
             } catch (_: ActivityNotFoundException) {
-                viewModel.onDocumentPickerUnavailable(BackupRestoreTab.IMPORT)
+                onDocumentPickerUnavailable(BackupRestoreTab.IMPORT)
             }
         },
     )

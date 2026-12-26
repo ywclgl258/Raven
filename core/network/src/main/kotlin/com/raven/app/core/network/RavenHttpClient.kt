@@ -32,11 +32,18 @@ import java.net.ProxySelector
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.nio.ByteBuffer
+import java.util.ArrayDeque
+import java.util.HashMap
 import java.util.Locale
+import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.SSLException
 import javax.net.ssl.X509TrustManager
@@ -355,6 +362,10 @@ open class RavenHttpClient(
             }
             if (!isRedirect || !allowRedirects) {
                 if (cacheStore != null && cacheStore.isCacheable(outgoing, response.code, response.headers)) {
+                    val contentLength = response.header("Content-Length")?.trim()?.toLongOrNull()
+                    if (contentLength != null && contentLength > cacheStore.maxEntryBytes) {
+                        return response
+                    }
                     val bodyBytes = response.body.bytes()
                     cacheStore.put(outgoing, response.code, response.protocol, response.headers, sentAtMs, receivedAtMs, bodyBytes)
                     return response.newBuilder()
@@ -581,7 +592,7 @@ open class RavenHttpClient(
             data.writeInt(remainingMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt())
         }
         val roots = if (isHttps) {
-            trustManager?.let { NativeHttpBridge.encodeTrustAnchors(it) } ?: NativeHttpBridge.defaultTrustAnchorsDer()
+            trustManager?.let(::cachedTrustAnchors) ?: NativeHttpBridge.defaultTrustAnchorsForNative()
         } else {
             NativeHttpBridge.EMPTY_BYTES
         }
@@ -859,8 +870,119 @@ open class RavenHttpClient(
             override fun connectFailed(uri: java.net.URI?, sa: java.net.SocketAddress?, ioe: IOException?) = Unit
         }
 
-        internal val dispatchExecutor = Executors.newCachedThreadPool { task ->
-            Thread(task, "raven-http-dispatch").apply { isDaemon = true }
+        internal const val CORE_DISPATCH_THREADS: Int = 8
+        internal const val MAX_DISPATCH_THREADS: Int = 64
+        internal const val MAX_DISPATCH_PER_HOST: Int = 8
+        private const val DISPATCH_KEEP_ALIVE_SECONDS: Long = 60L
+
+        private val customTrustAnchorCache = WeakHashMap<X509TrustManager, ByteArray>()
+
+        private fun cachedTrustAnchors(trustManager: X509TrustManager): ByteArray {
+            synchronized(customTrustAnchorCache) {
+                customTrustAnchorCache[trustManager]?.let { return it }
+            }
+            val encoded = NativeHttpBridge.encodeTrustAnchors(trustManager)
+            synchronized(customTrustAnchorCache) {
+                return customTrustAnchorCache.getOrPut(trustManager) { encoded }
+            }
+        }
+
+        private class ElasticDispatchQueue : LinkedBlockingQueue<Runnable>() {
+            @Volatile
+            var executor: ThreadPoolExecutor? = null
+
+            override fun offer(e: Runnable): Boolean {
+                val pool = executor ?: return super.offer(e)
+                if (pool.poolSize < pool.maximumPoolSize && pool.activeCount >= pool.poolSize) {
+                    return false
+                }
+                return super.offer(e)
+            }
+
+            fun forceEnqueue(e: Runnable): Boolean = super.offer(e)
+        }
+
+        private class QueuedDispatch(
+            val host: String,
+            val task: () -> Unit,
+        )
+
+        private val dispatchThreadSeq = AtomicInteger(0)
+
+        internal val dispatchExecutor: ThreadPoolExecutor = ElasticDispatchQueue().let { queue ->
+            ThreadPoolExecutor(
+                CORE_DISPATCH_THREADS,
+                MAX_DISPATCH_THREADS,
+                DISPATCH_KEEP_ALIVE_SECONDS,
+                TimeUnit.SECONDS,
+                queue,
+                ThreadFactory { task ->
+                    Thread(task, "raven-http-dispatch-${dispatchThreadSeq.incrementAndGet()}").apply {
+                        isDaemon = true
+                    }
+                },
+                { task, _ ->
+                    if (!queue.forceEnqueue(task)) {
+                        throw RejectedExecutionException("HTTP dispatch queue rejected task")
+                    }
+                },
+            ).apply {
+                allowCoreThreadTimeOut(true)
+                queue.executor = this
+            }
+        }
+
+        private val dispatchLock = Any()
+        private val readyDispatches = ArrayDeque<QueuedDispatch>()
+        private val runningByHost = HashMap<String, Int>()
+        private var runningDispatches: Int = 0
+
+        internal fun submitDispatch(host: String, task: () -> Unit) {
+            val normalizedHost = host.lowercase(Locale.ROOT)
+            val toStart = synchronized(dispatchLock) {
+                readyDispatches.addLast(QueuedDispatch(normalizedHost, task))
+                pollNextEligibleLocked()
+            }
+            if (toStart != null) {
+                dispatchExecutor.execute { drainDispatchWorker(toStart) }
+            }
+        }
+
+        private fun drainDispatchWorker(initial: QueuedDispatch) {
+            var current: QueuedDispatch? = initial
+            while (current != null) {
+                val item = current
+                try {
+                    item.task()
+                } finally {
+                    current = synchronized(dispatchLock) {
+                        finishHostLocked(item.host)
+                        pollNextEligibleLocked()
+                    }
+                }
+            }
+        }
+
+        private fun pollNextEligibleLocked(): QueuedDispatch? {
+            if (runningDispatches >= MAX_DISPATCH_THREADS || readyDispatches.isEmpty()) return null
+            val iterator = readyDispatches.iterator()
+            while (iterator.hasNext()) {
+                val candidate = iterator.next()
+                val hostRunning = runningByHost[candidate.host] ?: 0
+                if (hostRunning < MAX_DISPATCH_PER_HOST) {
+                    iterator.remove()
+                    runningDispatches++
+                    runningByHost[candidate.host] = hostRunning + 1
+                    return candidate
+                }
+            }
+            return null
+        }
+
+        private fun finishHostLocked(host: String) {
+            runningDispatches = (runningDispatches - 1).coerceAtLeast(0)
+            val count = runningByHost[host] ?: return
+            if (count <= 1) runningByHost.remove(host) else runningByHost[host] = count - 1
         }
 
         private val activeCalls = ConcurrentHashMap.newKeySet<RavenHttpCall>()
@@ -944,11 +1066,11 @@ class RavenHttpCall internal constructor(
     fun enqueue(callback: RavenHttpCallback) {
         check(executed.compareAndSet(false, true)) { "Already Executed" }
         RavenHttpClient.register(this)
-        RavenHttpClient.dispatchExecutor.execute {
+        RavenHttpClient.submitDispatch(originalRequest.url.host) {
             try {
                 if (canceled.get()) {
                     callback.onFailure(this, InterruptedIOException("HTTPS request cancelled"))
-                    return@execute
+                    return@submitDispatch
                 }
                 val response = client.executeCall(this)
                 callback.onResponse(this, response)

@@ -132,12 +132,7 @@ internal class SessionCredentialStore(
         epochs.mutate {
             val current = records.read(accountKey)
             val nextSecrets = LinkedHashMap(current.secrets)
-            val changed = if (value == null) {
-                nextSecrets.remove(key) != null
-            } else {
-                nextSecrets[key] = value
-                true
-            }
+            val changed = if (value == null) nextSecrets.remove(key) != null else nextSecrets.put(key, value) != value
             if (changed) {
                 records.write(accountKey, current.copy(secrets = nextSecrets))
                 epochs.bumpLocked(accountKey)

@@ -39,14 +39,14 @@ fn put_links(
     out: &mut Vec<u8>,
     doc: &scraper::Html,
     url: &Url,
-    css: &str,
+    selector: &Selector,
     accept: impl Fn(&Url) -> bool,
 ) -> Option<()> {
     let base = document_base(doc, url)?;
     let start = out.len();
     put_int(out, 0);
     let mut count = 0i32;
-    for anchor in doc.select(&Selector::parse(css).ok()?) {
+    for anchor in doc.select(selector) {
         let Ok(link) = base.join(anchor.attr("href")?) else {
             continue;
         };
@@ -66,21 +66,21 @@ pub(super) fn comments(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let html = r.text()?;
     let url = request_url(r)?;
     let doc = dom::document(html)?;
-    let blocks = Selector::parse("#cdiv .c1").ok()?;
-    let content = Selector::parse(".c6").ok()?;
-    let heading = Selector::parse(".c3").ok()?;
-    let anchor = Selector::parse("a").ok()?;
-    let scores = Selector::parse(".c5 span[id^=comment_score_], .c5 span").ok()?;
+    let blocks = dom::css!("#cdiv .c1");
+    let content = dom::css!(".c6");
+    let heading = dom::css!(".c3");
+    let anchor = dom::css!("a");
+    let scores = dom::css!(".c5 span[id^=comment_score_], .c5 span");
     let mut out = Vec::new();
     if let Some(url) = url {
-        put_links(&mut out, &doc, &url, "#cdiv a[href]", |link| {
+        put_links(&mut out, &doc, &url, dom::css!("#cdiv a[href]"), |link| {
             link.query_pairs()
                 .find(|(key, _)| key == "hc")
                 .is_some_and(|(_, value)| value == "1")
         })?;
     }
-    for (idx, block) in doc.select(&blocks).enumerate() {
-        let Some(element) = block.select(&content).next() else {
+    for (idx, block) in doc.select(blocks).enumerate() {
+        let Some(element) = block.select(content).next() else {
             continue;
         };
         let id = element.attr("id").unwrap_or_default();
@@ -94,11 +94,11 @@ pub(super) fn comments(mut r: Reader<'_>) -> Option<Vec<u8>> {
         if body.is_empty() {
             continue;
         }
-        let (username, header) = match block.select(&heading).next() {
-            Some(h) => (first_text(h, &anchor)?, dom::rich_text(h)?),
+        let (username, header) = match block.select(heading).next() {
+            Some(h) => (first_text(h, anchor)?, dom::rich_text(h)?),
             None => (String::new(), String::new()),
         };
-        let score = first_text(block, &scores)?;
+        let score = first_text(block, scores)?;
         let author = catalog::clean(if username.trim().is_empty() {
             header.split_once("by:").map_or("", |p| p.1)
         } else {
@@ -182,8 +182,8 @@ fn archive_url(doc: &scraper::Html, gallery: &Url) -> Option<String> {
                 .filter(|p| p.starts_with("token="))
                 .eq([token.as_str()])
     };
-    let anchors = Selector::parse(r#"a[href*="archiver.php"], a[onclick*="archiver.php"]"#).ok()?;
-    for anchor in doc.select(&anchors) {
+    let anchors = dom::css!(r#"a[href*="archiver.php"], a[onclick*="archiver.php"]"#);
+    for anchor in doc.select(anchors) {
         let href = anchor.attr("href").unwrap_or_default();
         let popup = anchor
             .attr("onclick")
@@ -206,18 +206,18 @@ pub(super) fn detail(mut r: Reader<'_>) -> Option<Vec<u8>> {
 
 fn detail_facts(html: &str, last_preview: i32, url: Option<Url>) -> Option<Vec<u8>> {
     let doc = dom::document(html)?;
-    let text = |css: &str| first_text(doc.root_element(), &Selector::parse(css).ok()?);
-    let title = catalog::clean(&text("#gn")?);
-    let alternate = catalog::clean(&text("#gj")?);
+    let text = |selector: &Selector| first_text(doc.root_element(), selector);
+    let title = catalog::clean(&text(dom::css!("#gn"))?);
+    let alternate = catalog::clean(&text(dom::css!("#gj"))?);
     let title = if title.is_empty() { &alternate } else { &title };
-    let category = catalog::clean(&text("#gdc .cn, #gdc .cs")?);
-    let rating_label = catalog::clean(&text("#rating_label")?);
-    let rating_count = text("#rating_count")?;
-    let fav_label = text("#favcount")?;
+    let category = catalog::clean(&text(dom::css!("#gdc .cn, #gdc .cs"))?);
+    let rating_label = catalog::clean(&text(dom::css!("#rating_label"))?);
+    let rating_count = text(dom::css!("#rating_count"))?;
+    let fav_label = text(dom::css!("#favcount"))?;
     let mut info = std::collections::HashMap::new();
-    let td = Selector::parse("td").ok()?;
-    for row in doc.select(&Selector::parse("#gdd tr").ok()?) {
-        let mut cells = row.select(&td);
+    let td = dom::css!("td");
+    for row in doc.select(dom::css!("#gdd tr")) {
+        let mut cells = row.select(td);
         if let (Some(key), Some(value)) = (cells.next(), cells.next()) {
             let key = dom::rich_text(key)?;
             info.insert(
@@ -273,7 +273,7 @@ fn detail_facts(html: &str, last_preview: i32, url: Option<Url>) -> Option<Vec<u
     }
     if let Some(url) = url {
         let cover = doc
-            .select(&Selector::parse("#gd1 [style]").ok()?)
+            .select(dom::css!("#gd1 [style]"))
             .next()
             .and_then(|node| node.attr("style"))
             .unwrap_or_default();
@@ -281,9 +281,9 @@ fn detail_facts(html: &str, last_preview: i32, url: Option<Url>) -> Option<Vec<u
             put_text(&mut out, value);
         }
         put_text(&mut out, cover);
-        put_text(&mut out, &catalog::clean(&text("#gdn a")?));
+        put_text(&mut out, &catalog::clean(&text(dom::css!("#gdn a"))?));
         put_text(&mut out, &archive_url(&doc, &url).unwrap_or_default());
-        put_links(&mut out, &doc, &url, "#taglist a[href]", |_| true)?;
+        put_links(&mut out, &doc, &url, dom::css!("#taglist a[href]"), |_| true)?;
     }
     Some(out)
 }
@@ -299,7 +299,7 @@ fn dimension(value: &str, style: &str, re: &Regex) -> i32 {
 
 fn document_base(doc: &scraper::Html, url: &Url) -> Option<Url> {
     Some(
-        doc.select(&Selector::parse("base[href]").ok()?)
+        doc.select(dom::css!("base[href]"))
             .next()
             .and_then(|node| url.join(node.attr("href")?).ok())
             .unwrap_or_else(|| url.clone()),
@@ -334,7 +334,7 @@ pub(super) fn favorite_form(mut r: Reader<'_>) -> Option<Vec<u8>> {
 }
 
 fn parse_favorite_form(doc: &scraper::Html, url: &Url) -> Option<Vec<u8>> {
-    let note = single(doc.select(&Selector::parse("form textarea[name=favnote i]").ok()?))?;
+    let note = single(doc.select(dom::css!("form textarea[name=favnote i]")))?;
     let form = note
         .ancestors()
         .filter_map(ElementRef::wrap)
@@ -344,12 +344,11 @@ fn parse_favorite_form(doc: &scraper::Html, url: &Url) -> Option<Vec<u8>> {
             return None;
         }
     }
-    let submit =
-        single(form.select(&Selector::parse("input[name=submit i]").ok()?))?.attr("value")?;
+    let submit = single(form.select(dom::css!("input[name=submit i]")))?.attr("value")?;
     let mut groups = Vec::new();
     let mut checked = Vec::new();
     let mut saved = false;
-    for radio in form.select(&Selector::parse("input[name=favcat i][type=radio i]").ok()?) {
+    for radio in form.select(dom::css!("input[name=favcat i][type=radio i]")) {
         let value = radio.attr("value").unwrap_or_default();
         saved |= value == "favdel";
         if !group_number(value) || radio.attr("disabled").is_some() {
@@ -389,7 +388,7 @@ fn parse_favorite_form(doc: &scraper::Html, url: &Url) -> Option<Vec<u8>> {
         put_text(&mut out, id);
         put_text(&mut out, &label);
     }
-    for input in form.select(&Selector::parse("input[type=hidden i][name]").ok()?) {
+    for input in form.select(dom::css!("input[type=hidden i][name]")) {
         let key = input.attr("name")?;
         if matches!(key, "csrf_token" | "token" | "formkey") {
             put_text(&mut out, key);
@@ -404,37 +403,68 @@ fn group_number(value: &str) -> bool {
 }
 
 fn own_warning(doc: &scraper::Html, body_only: bool, messages: &[&str]) -> Option<bool> {
-    let elements = Selector::parse(if body_only { "body, body *" } else { "*" }).ok()?;
-    Some(doc.select(&elements).any(|el| {
+    let mut own = String::new();
+    for node in doc.tree.nodes() {
+        let Some(el) = ElementRef::wrap(node) else {
+            continue;
+        };
         if matches!(el.value().name(), "script" | "style") {
-            return false;
+            continue;
         }
-        let mut own = String::new();
+        if !el.children().any(|child| {
+            child
+                .value()
+                .as_text()
+                .is_some_and(|t| t.chars().any(|ch| !ch.is_whitespace()))
+        }) {
+            continue;
+        }
+        own.clear();
+        let mut need_space = false;
         for child in el.children() {
             if let Some(text) = child.value().as_text() {
-                own.push_str(text);
-            } else if ElementRef::wrap(child).is_some_and(|e| e.value().name() == "br") {
-                own.push(' ');
+                for ch in text.chars() {
+                    if ch.is_whitespace() {
+                        if !own.is_empty() {
+                            need_space = true;
+                        }
+                    } else {
+                        if need_space {
+                            own.push(' ');
+                            need_space = false;
+                        }
+                        own.push(ch.to_ascii_lowercase());
+                    }
+                }
+            } else if ElementRef::wrap(child).is_some_and(|e| e.value().name() == "br")
+                && !own.is_empty()
+            {
+                need_space = true;
             }
         }
-        if own.is_empty() {
-            return false;
+        if own.is_empty() || !messages.iter().any(|marker| own.contains(*marker)) {
+            continue;
         }
-        let text = own
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_ascii_lowercase();
-        messages.iter().any(|marker| text.contains(*marker))
-            && std::iter::once(el)
-                .chain(el.ancestors().filter_map(ElementRef::wrap))
-                .all(|node| {
-                    !node
-                        .value()
-                        .classes()
-                        .any(|class| class.eq_ignore_ascii_case("itg"))
-                })
-    }))
+        let mut in_body = !body_only;
+        let mut in_itg = false;
+        for ancestor in std::iter::once(el).chain(el.ancestors().filter_map(ElementRef::wrap)) {
+            if body_only && ancestor.value().name() == "body" {
+                in_body = true;
+            }
+            if ancestor
+                .value()
+                .classes()
+                .any(|class| class.eq_ignore_ascii_case("itg"))
+            {
+                in_itg = true;
+                break;
+            }
+        }
+        if in_body && !in_itg {
+            return Some(true);
+        }
+    }
+    Some(false)
 }
 
 fn feed_access(
@@ -468,16 +498,19 @@ fn feed_access(
         }
     }
     if personal {
-        let has = |css: &str| Some(doc.select(&Selector::parse(css).ok()?).next().is_some());
-        if has(r#"#cf-challenge, #challenge-form, script[src*="/cdn-cgi/challenge-platform/" i]"#)?
-            || first_text(doc.root_element(), &Selector::parse("title").ok()?)?
-                .to_ascii_lowercase()
-                .starts_with("just a moment")
+        let has = |selector: &Selector| doc.select(selector).next().is_some();
+        if has(dom::css!(
+            r#"#cf-challenge, #challenge-form, script[src*="/cdn-cgi/challenge-platform/" i]"#
+        )) || first_text(doc.root_element(), dom::css!("title"))?
+            .to_ascii_lowercase()
+            .starts_with("just a moment")
             || own_warning(doc, true, &["checking your browser", "ddos-guard"])?
         {
             return Some("challenge");
         }
-        if has(r#"form[action*="act=Login" i], input[type=password i], a[href*="act=Login" i]"#)? {
+        if has(dom::css!(
+            r#"form[action*="act=Login" i], input[type=password i], a[href*="act=Login" i]"#
+        )) {
             return Some("login");
         }
     }
@@ -507,7 +540,7 @@ pub(super) fn favorite_folders(mut r: Reader<'_>) -> Option<Vec<u8>> {
     }
     let base = document_base(&doc, &url)?;
     static ONCLICK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d+").unwrap());
-    for el in doc.select(&Selector::parse("a[href*=favcat i], .fp[onclick*=favcat i]").ok()?) {
+    for el in doc.select(dom::css!("a[href*=favcat i], .fp[onclick*=favcat i]")) {
         let value = if let Some(href) = el.attr("href") {
             base.join(href)
                 .ok()
@@ -544,7 +577,7 @@ pub(super) fn favorite_folders(mut r: Reader<'_>) -> Option<Vec<u8>> {
 }
 
 fn empty_feed(doc: &scraper::Html) -> Option<bool> {
-    for el in doc.select(&Selector::parse("body, .searchtext").ok()?) {
+    for el in doc.select(dom::css!("body, .searchtext")) {
         let text = dom::rich_text(el)?.to_ascii_lowercase();
         if (text.is_empty() && el.value().name() != "body")
             || [
@@ -565,10 +598,8 @@ fn empty_feed(doc: &scraper::Html) -> Option<bool> {
 }
 
 fn put_cursors(out: &mut Vec<u8>, doc: &scraper::Html, base: &Url, url: &Url) -> Option<()> {
-    let next = doc.select(&Selector::parse("a#unext[href]").ok()?).next();
-    let last = doc
-        .select(&Selector::parse(".ptt a[href]").ok()?)
-        .next_back();
+    let next = doc.select(dom::css!("a#unext[href]")).next();
+    let last = doc.select(dom::css!(".ptt a[href]")).next_back();
     let resolve = |el: ElementRef<'_>| base.join(el.attr("href")?).ok();
     let primary = next.and_then(resolve);
     let fallback = last
@@ -630,23 +661,23 @@ fn listing_rows(html: &str, filter: &[&str], request: Option<FeedRequest<'_>>) -
     } else {
         None
     };
-    let table = Selector::parse("table.itg tr").ok()?;
-    let grid = Selector::parse(".itg .gl1t").ok()?;
-    let link = Selector::parse(r#".glname a[href*="/g/"], a[href*="/g/"]"#).ok()?;
-    let name = Selector::parse(".glink").ok()?;
-    let cover = Selector::parse(".glthumb img, .gl3t img, img").ok()?;
-    let language = Selector::parse(r#"[title^="language:"]"#).ok()?;
-    let labels = Selector::parse(".gt[title], .gtl[title]").ok()?;
-    let category_selector = Selector::parse(".cn, .cs").ok()?;
-    let posted = Selector::parse(r#"div[id^="posted_"]"#).ok()?;
-    let uploader = Selector::parse(r#"a[href*="/uploader/"]"#).ok()?;
+    let table = dom::css!("table.itg tr");
+    let grid = dom::css!(".itg .gl1t");
+    let link = dom::css!(r#".glname a[href*="/g/"], a[href*="/g/"]"#);
+    let name = dom::css!(".glink");
+    let cover = dom::css!(".glthumb img, .gl3t img, img");
+    let language = dom::css!(r#"[title^="language:"]"#);
+    let labels = dom::css!(".gt[title], .gtl[title]");
+    let category_selector = dom::css!(".cn, .cs");
+    let posted = dom::css!(r#"div[id^="posted_"]"#);
+    let uploader = dom::css!(r#"a[href*="/uploader/"]"#);
     let mut nodes = HashSet::new();
     let mut ids = HashSet::new();
-    for row in doc.select(&table).chain(doc.select(&grid)) {
+    for row in doc.select(table).chain(doc.select(grid)) {
         if !nodes.insert(row.id()) {
             continue;
         }
-        let Some(anchor) = row.select(&link).next() else {
+        let Some(anchor) = row.select(link).next() else {
             continue;
         };
         let href = anchor.attr("href")?;
@@ -673,7 +704,7 @@ fn listing_rows(html: &str, filter: &[&str], request: Option<FeedRequest<'_>>) -
         let Some(gid) = GID.captures(href).and_then(|m| m.get(1)) else {
             continue;
         };
-        let mut title = first_text(row, &name)?;
+        let mut title = first_text(row, name)?;
         if title.trim().is_empty() {
             title = anchor.attr("title").unwrap_or_default().to_owned();
         }
@@ -684,7 +715,7 @@ fn listing_rows(html: &str, filter: &[&str], request: Option<FeedRequest<'_>>) -
         if title.is_empty() {
             continue;
         }
-        let image = row.select(&cover).next();
+        let image = row.select(cover).next();
         let attr = |key: &str| image.and_then(|img| img.attr(key)).unwrap_or_default();
         let (width, height, style) = (attr("width"), attr("height"), attr("style"));
         if style.to_ascii_lowercase().contains("url")
@@ -698,7 +729,7 @@ fn listing_rows(html: &str, filter: &[&str], request: Option<FeedRequest<'_>>) -
             continue;
         }
         let languages: Vec<_> = row
-            .select(&language)
+            .select(language)
             .filter_map(|el| el.attr("title")?.strip_prefix("language:"))
             .map(|s| s.trim().to_lowercase())
             .filter(|s| !s.is_empty() && s != "translated")
@@ -713,7 +744,7 @@ fn listing_rows(html: &str, filter: &[&str], request: Option<FeedRequest<'_>>) -
             Some(m) => m[1].replace(',', "").parse::<i32>().unwrap_or(-1),
             None => -1,
         };
-        let category = catalog::clean(&first_text(row, &category_selector)?);
+        let category = catalog::clean(&first_text(row, category_selector)?);
         put_text(&mut out, href);
         put_text(&mut out, &title);
         put_text(&mut out, attr("data-src"));
@@ -726,11 +757,11 @@ fn listing_rows(html: &str, filter: &[&str], request: Option<FeedRequest<'_>>) -
             languages.first().map(String::as_str).unwrap_or_default(),
         );
         put_text(&mut out, &category);
-        put_text(&mut out, &catalog::clean(&first_text(row, &posted)?));
-        put_text(&mut out, &catalog::clean(&first_text(row, &uploader)?));
+        put_text(&mut out, &catalog::clean(&first_text(row, posted)?));
+        put_text(&mut out, &catalog::clean(&first_text(row, uploader)?));
         let mut seen = HashSet::new();
         let mut tags = Vec::new();
-        for el in row.select(&labels) {
+        for el in row.select(labels) {
             let raw = el.attr("title")?.trim();
             let (namespace, label) = match raw.split_once(':') {
                 Some((ns, label)) if !ns.is_empty() => (ns.trim().to_lowercase(), label.trim()),
@@ -810,11 +841,11 @@ pub(super) fn previews(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let html = r.text()?;
     r.finish()?;
     let doc = dom::document(html)?;
-    let links = Selector::parse("#gdt a[href]").ok()?;
-    let images = Selector::parse("img").ok()?;
+    let links = dom::css!("#gdt a[href]");
+    let images = dom::css!("img");
     let mut seen = HashSet::new();
     let mut rows = Vec::new();
-    for anchor in doc.select(&links) {
+    for anchor in doc.select(links) {
         let Some(raw_href) = anchor.attr("href").filter(|href| !href.is_empty()) else {
             continue;
         };
@@ -837,7 +868,7 @@ pub(super) fn previews(mut r: Reader<'_>) -> Option<Vec<u8>> {
         if page_index <= 0 || !seen.insert(page_index) {
             continue;
         }
-        let image = anchor.select(&images).next();
+        let image = anchor.select(images).next();
         let attr = |key: &str| image.and_then(|img| img.attr(key)).unwrap_or_default();
         rows.push((
             page_index,
@@ -870,13 +901,13 @@ pub(super) fn page_image(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let doc = dom::document(body)?;
     if let Some(url) = url {
         let mut out = Vec::new();
-        put_links(&mut out, &doc, &url, "a[href]", |link| {
+        put_links(&mut out, &doc, &url, dom::css!("a[href]"), |link| {
             link.path().starts_with("/g/")
         })?;
         return Some(out);
     }
     let img_src = doc
-        .select(&Selector::parse("img#img").ok()?)
+        .select(dom::css!("img#img"))
         .next()
         .and_then(|el| el.attr("src"))
         .unwrap_or_default();
@@ -886,12 +917,12 @@ pub(super) fn page_image(mut r: Reader<'_>) -> Option<Vec<u8>> {
         .map(|m| m.as_str())
         .unwrap_or_default();
     let original_href = doc
-        .select(&Selector::parse(r#"a[href*="fullimg.php"]"#).ok()?)
+        .select(dom::css!(r#"a[href*="fullimg.php"]"#))
         .next()
         .and_then(|el| el.attr("href"))
         .unwrap_or_default();
     let root = doc
-        .select(&Selector::parse("body").ok()?)
+        .select(dom::css!("body"))
         .next()
         .unwrap_or_else(|| doc.root_element());
     let original_size = ORIGINAL_SIZE

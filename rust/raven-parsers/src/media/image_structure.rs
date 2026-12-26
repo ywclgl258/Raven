@@ -41,10 +41,18 @@ pub extern "system" fn Java_com_raven_app_core_media_reader_NativeImageStructure
     mode: jint,
 ) -> jint {
     checked(727, || {
-        let len = env.get_array_length(&bytes).ok()? as u64;
+        if bytes.is_null() || env.exception_check().unwrap_or(true) {
+            return None;
+        }
+        let len = env.get_array_length(&bytes).ok()?;
+        if env.exception_check().unwrap_or(true) {
+            return None;
+        }
+        let len = u64::try_from(len).ok()?;
         Image::new(len, |pos, buffer| {
             env.get_byte_array_region(&bytes, pos as jint, crate::as_i8_mut(buffer))
                 .is_ok()
+                && !env.exception_check().unwrap_or(true)
         })
         .inspect(mode)
     })

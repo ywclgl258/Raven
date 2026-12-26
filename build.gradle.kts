@@ -3,6 +3,7 @@ import org.gradle.api.attributes.Usage
 import org.gradle.api.attributes.java.TargetJvmEnvironment
 import org.gradle.api.tasks.Exec
 import org.gradle.api.tasks.JavaExec
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.bundling.Jar
 import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.api.tasks.testing.Test
@@ -94,7 +95,9 @@ tasks.register<JavaExec>("detekt") {
     args(detektArguments)
     args("--report", "sarif:${detektReportDirectory.get().file("detekt.sarif").asFile.absolutePath}")
     args("--report", "html:${detektReportDirectory.get().file("detekt.html").asFile.absolutePath}")
-    inputs.files(detektSourceDirectories).withPropertyName("detektSources")
+    inputs.files(detektSourceDirectories)
+        .withPropertyName("detektSources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(detektConfigFile)
     inputs.file(detektBaselineFile)
     outputs.file(detektReportDirectory.map { it.file("detekt.sarif") })
@@ -134,7 +137,7 @@ val buildRustHost = tasks.register<Exec>("buildRustHost") {
     workingDir = rustCrateDir
     commandLine(
         buildList {
-            addAll(listOf("cargo", "build", "-p", "raven-parsers", "--locked", "--features", "sqlite"))
+            addAll(listOf("cargo", "build", "-p", "raven-parsers", "--locked", "--features", "sqlite,device-metrics"))
             if (rustHostOffline) add("--offline")
         },
     )
@@ -170,19 +173,32 @@ val jarRobolectricRustConfigurer = tasks.register<Jar>("jarRobolectricRustConfig
     archiveFileName.set("robolectric-rust-configurer.jar")
 }
 
+val rustHostExemptProjects = setOf(":core:model", ":core:designsystem", ":feature:widget")
+val robolectricExemptProjects = setOf(
+    ":core:database",
+    ":core:media",
+    ":core:network",
+    ":core:security",
+    ":feature:widget",
+)
+
 subprojects {
     if (rustHostTestsEnabled) {
-        tasks.withType<Test>().configureEach {
-            dependsOn(buildRustHost)
-            systemProperty("java.library.path", rustHostLibDir.absolutePath)
-            systemProperty("raven.rustAutoLoad", "true")
+        if (path !in rustHostExemptProjects) {
+            tasks.withType<Test>().configureEach {
+                dependsOn(buildRustHost)
+                systemProperty("java.library.path", rustHostLibDir.absolutePath)
+                systemProperty("raven.rustAutoLoad", "true")
+            }
         }
-        for (androidPlugin in listOf("com.android.library", "com.android.application")) {
-            pluginManager.withPlugin(androidPlugin) {
-                dependencies.add(
-                    "testRuntimeOnly",
-                    rootProject.files(robolectricConfigurerJarFile).builtBy(jarRobolectricRustConfigurer),
-                )
+        if (path !in robolectricExemptProjects) {
+            for (androidPlugin in listOf("com.android.library", "com.android.application")) {
+                pluginManager.withPlugin(androidPlugin) {
+                    dependencies.add(
+                        "testRuntimeOnly",
+                        rootProject.files(robolectricConfigurerJarFile).builtBy(jarRobolectricRustConfigurer),
+                    )
+                }
             }
         }
     }

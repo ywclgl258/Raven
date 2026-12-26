@@ -20,7 +20,13 @@ internal fun ReaderViewModel.dismissSheet() = presentation.dismissSheet()
 
 internal fun ReaderViewModel.toggleQuickPanel(panel: ReaderQuickPanel) = presentation.toggleQuickPanel(panel)
 
-internal fun ReaderViewModel.clearSnackbar() = session.update { it.copy(snackbarMessage = null) }
+internal fun ReaderViewModel.clearSnackbar(eventId: Long? = null) = session.update {
+    if (eventId == null || it.snackbarEventId == eventId) {
+        it.copy(snackbarMessage = null)
+    } else {
+        it
+    }
+}
 
 internal fun ReaderViewModel.completeReaderTutorial() = preferences.completeReaderTutorial()
 

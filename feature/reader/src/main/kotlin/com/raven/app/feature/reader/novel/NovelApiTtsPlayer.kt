@@ -6,6 +6,7 @@ import com.raven.app.core.security.NovelTtsSourceConfig
 import com.raven.app.core.security.NovelTtsSourceStore
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,10 +24,12 @@ internal class NovelApiTtsPlayer(
 ) {
     private val fileSeq = AtomicInteger(0)
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val playerLock = Any()
 
     private var player: MediaPlayer? = null
     private var currentFile: File? = null
-    private var prefetchJob: Job? = null
+    @Volatile private var speakJob: Job? = null
+    @Volatile private var prefetchJob: Job? = null
     /** 递增后旧的一次播放（含尚未落盘的缓存段）即作废，避免 stop 后仍起播。 */
     private val playbackToken = AtomicInteger(0)
     @Volatile private var prefetchedBytes: ByteArray? = null
@@ -47,19 +50,19 @@ internal class NovelApiTtsPlayer(
      * 命中预取缓存时直接播放；否则现场合成。失败回调 onFailed 并返回 false。
      */
     fun speak(text: String, onDone: () -> Unit, onFailed: (String) -> Unit): Boolean {
-        if (!isActive) return false
+        val active = config?.takeIf(NovelTtsSourceConfig::isConfigured) ?: return false
         val cached = prefetchedBytes?.takeIf { prefetchedText == text }
+        speakJob?.cancel()
         prefetchJob?.cancel()
         prefetchedBytes = null
         prefetchedText = null
         val token = playbackToken.incrementAndGet()
         if (cached != null) {
             // 缓存命中同样要写盘并启动解码器，不能在调用方（阅读页主线程）同步执行。
-            scope.launch { playBytes(cached, token, onDone, onFailed) }
+            speakJob = scope.launch { playBytes(cached, token, onDone, onFailed) }
             return true
         }
-        val active = config ?: return false
-        scope.launch {
+        speakJob = scope.launch {
             // AndroidKeyStore 解密不能在主线程做：缓存未命中时每段朗读都会走到这里。
             val apiKey = sourceStore.apiKey() ?: run {
                 if (token == playbackToken.get()) onFailed("API Key 读取失败")
@@ -97,57 +100,99 @@ internal class NovelApiTtsPlayer(
         onFailed: (String) -> Unit,
     ) {
         if (token != playbackToken.get()) return
-        val file = File(cacheDir, "novel_tts_${fileSeq.incrementAndGet()}.mp3").also { it.writeBytes(bytes) }
-        val mediaPlayer = MediaPlayer()
+        val file = File(cacheDir, "novel_tts_${fileSeq.incrementAndGet()}.mp3")
+        var mediaPlayer: MediaPlayer? = null
+        var attached = false
         try {
-            mediaPlayer.setAudioAttributes(
+            file.writeBytes(bytes)
+            if (token != playbackToken.get()) {
+                file.delete()
+                return
+            }
+            val mp = MediaPlayer()
+            mediaPlayer = mp
+            mp.setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build(),
             )
-            mediaPlayer.setDataSource(file.absolutePath)
-            mediaPlayer.setOnCompletionListener {
-                cleanup()
-                onDone()
+            mp.setDataSource(file.absolutePath)
+            mp.setOnCompletionListener {
+                cleanup(mp, file)
+                if (token == playbackToken.get()) onDone()
             }
-            mediaPlayer.setOnErrorListener { _, _, _ ->
-                cleanup()
-                onFailed("音频播放失败")
+            mp.setOnErrorListener { _, _, _ ->
+                cleanup(mp, file)
+                if (token == playbackToken.get()) onFailed("音频播放失败")
                 true
             }
-            mediaPlayer.prepare()
-            currentFile = file
-            player = mediaPlayer
-            // 落盘与 prepare 期间可能已被 stop 或新一段作废；赋值后再校验，避免 stop 后仍起播。
-            if (token != playbackToken.get()) {
-                cleanup()
-                return
+            mp.prepare()
+            val started = synchronized(playerLock) {
+                // 落盘与 prepare 期间可能已被 stop 或新一段作废；在同一锁内校验并起播，消除与 stop 的竞态。
+                if (token != playbackToken.get()) {
+                    false
+                } else {
+                    releaseCurrentLocked(stopFirst = true)
+                    currentFile = file
+                    player = mp
+                    attached = true
+                    mp.start()
+                    true
+                }
             }
-            mediaPlayer.start()
+            if (!started) {
+                cleanupLocal(mp, file)
+            }
+        } catch (ce: CancellationException) {
+            if (attached) cleanup(mediaPlayer, file) else cleanupLocal(mediaPlayer, file)
+            throw ce
         } catch (e: Exception) {
-            mediaPlayer.release()
-            file.delete()
+            if (attached) cleanup(mediaPlayer, file) else cleanupLocal(mediaPlayer, file)
             if (token == playbackToken.get()) onFailed("音频播放失败: ${e.message ?: "未知错误"}")
         }
     }
 
     fun stop() {
         playbackToken.incrementAndGet()
+        speakJob?.cancel()
+        speakJob = null
         prefetchJob?.cancel()
         prefetchJob = null
-        player?.let { p ->
-            runCatching { p.stop() }
-            p.release()
+        synchronized(playerLock) {
+            releaseCurrentLocked(stopFirst = true)
         }
-        player = null
-        cleanup()
     }
 
-    private fun cleanup() {
-        player?.release()
+    fun close() {
+        stop()
+    }
+
+    private fun releaseCurrentLocked(stopFirst: Boolean) {
+        player?.let { p ->
+            if (stopFirst) runCatching { p.stop() }
+            runCatching { p.release() }
+        }
         player = null
         currentFile?.delete()
         currentFile = null
+    }
+
+    private fun cleanup(targetPlayer: MediaPlayer?, targetFile: File?) {
+        synchronized(playerLock) {
+            if (targetPlayer != null && player === targetPlayer) {
+                runCatching { targetPlayer.release() }
+                player = null
+            }
+            if (targetFile != null && currentFile === targetFile) {
+                targetFile.delete()
+                currentFile = null
+            }
+        }
+    }
+
+    private fun cleanupLocal(targetPlayer: MediaPlayer?, targetFile: File) {
+        targetPlayer?.let { runCatching { it.release() } }
+        targetFile.delete()
     }
 }

@@ -106,6 +106,7 @@ data class GalleryDetailUiState(
     val challengeRequired: Boolean = false,
     val errorMessage: String? = null,
     val snackbarMessage: String? = null,
+    val snackbarEventId: Long = 0L,
     val offlineOnly: Boolean = false,
     val readerMode: ReaderMode? = null,
     val placeholderTitle: String = "",

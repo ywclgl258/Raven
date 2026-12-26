@@ -29,8 +29,8 @@ internal fun BoxScope.DownloadsTopBar(
     uiState: DownloadsUiState,
     activeLayout: LibraryCollectionLayout,
     effectiveSearchExpanded: Boolean,
-    scrollFraction: Float,
-    topBarFrostedFraction: Float,
+    scrollFractionProvider: () -> Float = { 0f },
+    topBarFrostedFractionProvider: () -> Float = scrollFractionProvider,
     topBarHeightPx: MutableIntState,
     controls: DownloadsScreenControls,
 ) {
@@ -48,9 +48,8 @@ internal fun BoxScope.DownloadsTopBar(
                 searchButtonTestTag = "downloads_search_button",
             ),
             style = RavenSearchTopBarStyle(
-                frostedFraction = topBarFrostedFraction,
-                showBottomHairline = topBarFrostedFraction > 0.05f,
-                collapseFraction = scrollFraction,
+                frostedFractionProvider = topBarFrostedFractionProvider,
+                showBottomHairline = true,
                 ambientTint = colors.crimson,
                 ambientGlowAlpha = 0.08f,
                 navigationIcon = {

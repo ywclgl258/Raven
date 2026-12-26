@@ -67,21 +67,23 @@ internal fun StatsDonutChart(
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
-    val total = slices.sumOf { it.value.toDouble() }.toFloat()
-    val animatedSweep by animateFloatAsState(
+    val total = remember(slices) { slices.sumOf { it.value.toDouble() }.toFloat() }
+    val animatedSweepState = animateFloatAsState(
         targetValue = if (total > 0f) 1f else 0f,
         animationSpec = if (motionReduced) snap() else tween(640, easing = RavenMotion.HarmonyDecelerationEasing),
         label = "statsDonutSweep",
     )
+    val chartDescription = remember(slices, total) {
+        slices.joinToString("，") { slice ->
+            "${slice.label} ${(slice.fractionOf(total) * 100f).roundToInt()}%"
+        }
+    }
     Canvas(
         modifier = modifier
             .size(diameter)
-            .semantics {
-                contentDescription = slices.joinToString("，") { slice ->
-                    "${slice.label} ${(slice.fractionOf(total) * 100f).roundToInt()}%"
-                }
-            },
+            .semantics { contentDescription = chartDescription },
     ) {
+        val animatedSweep = animatedSweepState.value
         val strokePx = strokeWidth.toPx().coerceIn(2f, size.minDimension * 0.3f)
         val arcSize = Size(size.minDimension - strokePx, size.minDimension - strokePx)
         val topLeft = Offset((size.width - arcSize.width) / 2f, (size.height - arcSize.height) / 2f)

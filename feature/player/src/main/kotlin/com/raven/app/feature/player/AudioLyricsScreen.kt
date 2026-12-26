@@ -50,6 +50,8 @@ import com.raven.app.core.model.StreamSubtitle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 
@@ -168,14 +170,51 @@ private fun AudioLyricsListWrapper(
     playbackProgress: StateFlow<AudioProgressSnapshot>,
     onSeek: (Long) -> Unit,
 ) {
-    val progress by playbackProgress.collectAsStateWithLifecycle()
-    AudioLyricsList(lines, progress.positionMs, onSeek)
+    val formattedTimestamps = remember(lines) {
+        lines.map { RavenFormatters.formatDurationMs(it.startMs) }
+    }
+    val activeIndexFlow = remember(lines, playbackProgress) {
+        playbackProgress
+            .map { findActiveLyricIndex(lines, it.positionMs) }
+            .distinctUntilChanged()
+    }
+    val initialActiveIndex = remember(lines, playbackProgress) {
+        findActiveLyricIndex(lines, playbackProgress.value.positionMs)
+    }
+    val activeIndex by activeIndexFlow.collectAsStateWithLifecycle(initialValue = initialActiveIndex)
+    AudioLyricsList(
+        lines = lines,
+        formattedTimestamps = formattedTimestamps,
+        activeIndex = activeIndex,
+        onSeek = onSeek,
+    )
+}
+
+private fun findActiveLyricIndex(lines: List<AudioLyricLine>, positionMs: Long): Int {
+    if (lines.isEmpty()) return 0
+    var low = 0
+    var high = lines.lastIndex
+    var result = 0
+    while (low <= high) {
+        val mid = (low + high) ushr 1
+        if (lines[mid].startMs <= positionMs) {
+            result = mid
+            low = mid + 1
+        } else {
+            high = mid - 1
+        }
+    }
+    return result
 }
 
 @Composable
-private fun AudioLyricsList(lines: List<AudioLyricLine>, positionMs: Long, onSeek: (Long) -> Unit) {
+private fun AudioLyricsList(
+    lines: List<AudioLyricLine>,
+    formattedTimestamps: List<String>,
+    activeIndex: Int,
+    onSeek: (Long) -> Unit,
+) {
     val colors = LocalRavenColors.current
-    val activeIndex = lines.indexOfLast { it.startMs <= positionMs }.coerceAtLeast(0)
     val state = rememberLazyListState()
     LaunchedEffect(activeIndex) { state.animateScrollToItem(activeIndex) }
     LazyColumn(
@@ -184,22 +223,27 @@ private fun AudioLyricsList(lines: List<AudioLyricLine>, positionMs: Long, onSee
         verticalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 20.dp),
     ) {
-        itemsIndexed(lines) { index, line ->
+        itemsIndexed(
+            items = lines,
+            key = { idx, line -> "${idx}_${line.startMs}" },
+            contentType = { _, _ -> "lyric_line" },
+        ) { index, line ->
             val active = index == activeIndex
+            val timestamp = formattedTimestamps[index]
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 44.dp)
                     .clip(RavenShapes.ControlShape)
                     .background(if (active) colors.surface2 else Color.Transparent)
-                    .clickable(onClickLabel = "跳转到 ${RavenFormatters.formatDurationMs(line.startMs)}") {
+                    .clickable(onClickLabel = "跳转到 $timestamp") {
                         onSeek(line.startMs)
                     }
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.Top,
             ) {
                 Text(
-                    text = RavenFormatters.formatDurationMs(line.startMs),
+                    text = timestamp,
                     style = MaterialTheme.typography.labelSmall.tabular(),
                     color = if (active) colors.crimsonText else colors.inkTertiary,
                     modifier = Modifier.padding(end = 12.dp, top = 3.dp),

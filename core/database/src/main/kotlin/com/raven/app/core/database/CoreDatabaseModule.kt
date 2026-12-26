@@ -12,6 +12,7 @@ import com.raven.app.core.database.datastore.RavenInstallState
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.datastore.SwitchablePreferencesDataStore
 import com.raven.app.core.database.datastore.atomicPreferencesDataStore
+import com.raven.app.core.model.Shelf
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -34,20 +35,48 @@ fun coreDatabaseModule(publishFile: (File, File) -> Unit): Module = module {
         val databaseFile = androidContext().getDatabasePath(RavenDatabase.DATABASE_NAME)
         databaseFile.parentFile?.mkdirs()
         val existed = databaseFile.exists()
-        val schemaStatus = NativeSqliteConnection.openForCutover(databaseFile.absolutePath).use { connection ->
-            val status = connection.bootstrapSchema()
-            seedCutoverDatabase(connection)
-            status
-        }
-        RavenLog.i("CoreDatabaseModule", "Cutover schema bootstrap: $schemaStatus")
-        if (existed) {
-            val outcome = DatabaseCutover(databaseFile).run()
+        val cutover = DatabaseCutover(databaseFile)
+        val alreadySwitched = existed && cutover.journalFile.isFile &&
+            runCatching { cutover.journalFile.readText(Charsets.UTF_8).trim() }
+                .getOrNull() == DatabaseCutover.Phase.SWITCHED.name
+        val connection = if (alreadySwitched) {
+            val outcome = cutover.run()
             RavenLog.i(
                 "CoreDatabaseModule",
                 "Cutover maintenance: ${outcome.phase} resumed=${outcome.resumed}",
             )
+            val reused = NativeSqliteConnection.openForCutover(databaseFile.absolutePath)
+            try {
+                val schemaStatus = reused.bootstrapSchema()
+                RavenLog.i("CoreDatabaseModule", "Cutover schema bootstrap: $schemaStatus")
+                if (schemaStatus != "up_to_date" || needsCutoverSeed(reused)) {
+                    seedCutoverDatabase(reused)
+                }
+            } catch (failure: Throwable) {
+                try {
+                    reused.close()
+                } catch (closeFailure: Throwable) {
+                    failure.addSuppressed(closeFailure)
+                }
+                throw failure
+            }
+            reused
+        } else {
+            val schemaStatus = NativeSqliteConnection.openForCutover(databaseFile.absolutePath).use { bootstrap ->
+                val status = bootstrap.bootstrapSchema()
+                seedCutoverDatabase(bootstrap)
+                status
+            }
+            RavenLog.i("CoreDatabaseModule", "Cutover schema bootstrap: $schemaStatus")
+            if (existed) {
+                val outcome = cutover.run()
+                RavenLog.i(
+                    "CoreDatabaseModule",
+                    "Cutover maintenance: ${outcome.phase} resumed=${outcome.resumed}",
+                )
+            }
+            NativeSqliteConnection.openForCutover(databaseFile.absolutePath)
         }
-        val connection = NativeSqliteConnection.openForCutover(databaseFile.absolutePath)
         RavenLog.i("CoreDatabaseModule", "Cutover: Rust owns schema, reads and writes exclusively; Room retired")
         val dispatchers = getOrNull<AppDispatchers>() ?: DefaultAppDispatchers()
         RustConnectionTransactionRunner(connection, dispatchers = dispatchers)
@@ -83,4 +112,16 @@ fun coreDatabaseModule(publishFile: (File, File) -> Unit): Module = module {
             transactionRunner = get(),
         )
     }
+}
+
+private fun needsCutoverSeed(connection: NativeSqliteConnection): Boolean {
+    val row = connection.query(
+        "SELECT " +
+            "(SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'library_search_sync_%'), " +
+            "(SELECT COUNT(*) FROM shelves WHERE id = ?)",
+        listOf(Shelf.WATCH_LATER_ID),
+    ).firstOrNull() ?: return true
+    val triggerCount = row.getOrNull(0) as? Long ?: return true
+    val watchLaterCount = row.getOrNull(1) as? Long ?: return true
+    return triggerCount < LibrarySearchIndex.Batch.INSTALL.statements || watchLaterCount == 0L
 }

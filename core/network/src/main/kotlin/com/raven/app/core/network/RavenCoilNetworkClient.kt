@@ -8,8 +8,6 @@ import coil3.network.NetworkResponseBody
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -30,7 +28,7 @@ internal class RustCoilNetworkClient(
     ): T {
         val built = request.toOkHttpRequest()
         val call = clientProvider().open(built)
-        val response = withContext(Dispatchers.IO) { call.execute() }
+        val response = call.awaitResponse()
         return response.use { res ->
             val networkResponse = NetworkResponse(
                 code = res.code,
@@ -47,7 +45,7 @@ internal class RustCoilNetworkClient(
 
 private const val MAX_COVER_BYTES: Int = 32 * 1024 * 1024
 
-private fun NetworkRequest.toOkHttpRequest(): Request {
+private suspend fun NetworkRequest.toOkHttpRequest(): Request {
     val builder = Request.Builder().url(url)
     var rawSiteId: String? = null
     headers.asMap().forEach { (name, values) ->
@@ -59,7 +57,7 @@ private fun NetworkRequest.toOkHttpRequest(): Request {
     }
     val reqBody = body?.let { body ->
         val buffer = Buffer()
-        kotlinx.coroutines.runBlocking { body.writeTo(buffer) }
+        body.writeTo(buffer)
         buffer.readByteArray().toRequestBody(headers["Content-Type"]?.toMediaTypeOrNull())
     }
     builder.method(method, reqBody)

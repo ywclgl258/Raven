@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -60,7 +61,7 @@ class ExploreRecommendationsViewModel(
     private val blockedCount = MutableStateFlow(0)
 
     private val likesFlow = likeRepository.observeAll()
-        .stateIn<List<LikedMedia>?>(viewModelScope, SharingStarted.Lazily, null)
+        .stateIn<List<LikedMedia>?>(viewModelScope, SharingStarted.WhileSubscribed(5_000L), null)
         .filterNotNull()
     private val visibilityFlow = privateLibrary?.observe() ?: flowOf<PrivateLibraryVisibility?>(null)
 
@@ -84,7 +85,7 @@ class ExploreRecommendationsViewModel(
             nowMs = clockMs(),
             blockedCount = extra.third,
         )
-    }.stateIn(
+    }.flowOn(dispatchers.default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = ExploreRecommendationsUiState(),

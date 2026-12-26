@@ -9,6 +9,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Proxy as AndroidProxy
 import android.os.Build
+import com.raven.app.core.common.NativeHttpBridge
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -178,6 +179,7 @@ class NetworkMonitor(
             _routeEpoch.value += 1L
         }
         connectionPool.evictAll()
+        NativeHttpBridge.evictIdle()
         NativePublicHttp.evictIdle()
         invalidationListeners.forEach { listener -> runCatching { listener() } }
     }

@@ -36,10 +36,14 @@ internal class CopyApiTransport(
         val builder = ComicUrl.parse("https://$host/api/v3")?.addPathSegments(path)
             ?: throw SiteException.ParseError("${displayName}接口地址无效", siteId = siteId)
         val url = query.fold(builder) { acc, (k, v) -> acc.addQueryParameter(k, v) }.toString()
-        val pinned = if (siteId == SiteId.RELAMANHUA) {
-            CopyAppProtocol.isPinnedApiHost(host, CopyHotApiSupport.HOTMANGA_API_HOSTS)
-        } else CopyAppProtocol.isPinnedApiHost(host)
-        require(pinned || authEpoch == null && headers.keys.none { it.equals("Authorization", true) || it.equals("Cookie", true) })
+        val pinnedHosts = if (siteId == SiteId.RELAMANHUA) {
+            CopyHotApiSupport.HOTMANGA_API_HOSTS
+        } else {
+            CopyAppProtocol.COPY_API_HOSTS
+        }
+        val pinned = CopyAppProtocol.isPinnedApiHost(host, pinnedHosts)
+        CopyAppProtocol.assertPinnedCredentialHost(host, headers, pinnedHosts)
+        require(pinned || authEpoch == null)
         val response = try {
             CopyAppProtocol.getApiObject(
                 httpClient,

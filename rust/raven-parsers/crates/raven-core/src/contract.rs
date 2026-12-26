@@ -199,6 +199,7 @@ impl WriteJournal for MemoryJournal {
 /// Append-only journal: one key per line, synced before the caller reports success.
 pub struct FileJournal {
     path: PathBuf,
+    file: Option<std::fs::File>,
     keys: BTreeSet<String>,
 }
 
@@ -220,6 +221,7 @@ impl FileJournal {
         }
         Ok(Self {
             path: path.to_path_buf(),
+            file: None,
             keys,
         })
     }
@@ -234,13 +236,21 @@ impl WriteJournal for FileJournal {
         if self.keys.contains(key) {
             return Ok(());
         }
-        if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let mut file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)?;
+        let file = match self.file.as_mut() {
+            Some(file) => file,
+            None => {
+                if let Some(parent) = self.path.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                }
+                let opened = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&self.path)?;
+                self.file.insert(opened)
+            }
+        };
         writeln!(file, "{key}")?;
         file.sync_data()?;
         self.keys.insert(key.to_owned());
@@ -277,13 +287,14 @@ impl Telemetry {
     }
 }
 
-/// Global telemetry for one process. Test builds read it to prove which engine ran.
+/// Global telemetry for one process. Test and metrics builds read it to prove which engine ran.
+#[cfg(any(test, feature = "device-metrics"))]
 static TELEMETRY: std::sync::RwLock<Telemetry> = std::sync::RwLock::new(Telemetry::new());
 
 /// Count one legacy (Kotlin) execution. When the forbid-legacy test mode is armed, the
 /// violation is sticky so the next check fails immediately instead of counting silently.
 static LEGACY: std::sync::RwLock<BTreeMap<i32, i64>> = std::sync::RwLock::new(BTreeMap::new());
-static LEGACY_FORBIDDEN: std::sync::RwLock<bool> = std::sync::RwLock::new(false);
+static LEGACY_FORBIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn legacy_observed(operation: i32) {
     if let Ok(mut guard) = LEGACY.write() {
@@ -296,15 +307,14 @@ pub fn legacy_counts() -> BTreeMap<i32, i64> {
 }
 
 pub fn legacy_forbidden(enabled: bool) {
-    if let Ok(mut guard) = LEGACY_FORBIDDEN.write() {
-        *guard = enabled;
-    }
+    LEGACY_FORBIDDEN.store(enabled, std::sync::atomic::Ordering::Release);
 }
 
 pub fn legacy_violation() -> bool {
-    LEGACY_FORBIDDEN.read().map(|guard| *guard).unwrap_or(false)
+    LEGACY_FORBIDDEN.load(std::sync::atomic::Ordering::Acquire)
 }
 
+#[cfg(any(test, feature = "device-metrics"))]
 fn record(operation: i32, delta: [i64; 9]) {
     if let Ok(mut guard) = TELEMETRY.write() {
         let row = guard
@@ -321,33 +331,49 @@ fn record(operation: i32, delta: [i64; 9]) {
     }
 }
 
+#[cfg(not(any(test, feature = "device-metrics")))]
+#[inline]
+fn record(_operation: i32, _delta: [i64; 9]) {}
+
 struct Pending {
     session_epoch: i64,
     route_epoch: i64,
 }
+
+type SharedJournal = std::sync::Arc<std::sync::Mutex<Box<dyn WriteJournal + Send>>>;
 
 pub struct Dispatcher {
     session_epoch: i64,
     route_epoch: i64,
     inflight: BTreeMap<i64, Pending>,
     cancelled: BTreeSet<i64>,
-    journal: Box<dyn WriteJournal + Send>,
+    journal: SharedJournal,
 }
 
 impl Dispatcher {
     /// Replace the write journal, for example with a durable one opened by the host.
     pub fn set_journal(&mut self, journal: Box<dyn WriteJournal>) {
-        self.journal = journal;
+        self.journal = std::sync::Arc::new(std::sync::Mutex::new(journal));
+    }
+
+    fn journal_handle(&self) -> SharedJournal {
+        std::sync::Arc::clone(&self.journal)
     }
 
     /// True when the write key was already applied, in this process or an earlier one.
     pub fn is_applied(&self, key: &str) -> bool {
-        self.journal.contains(key)
+        self.journal
+            .lock()
+            .map(|journal| journal.contains(key))
+            .unwrap_or(false)
     }
 
     /// Record an applied write key. A failure means the commit state is unknown.
     pub fn record_applied(&mut self, key: &str) -> io::Result<()> {
-        self.journal.record(key)
+        self.journal
+            .lock()
+            .map_err(|_| io::Error::other("journal lock poisoned"))?
+            .record(key)
     }
 
     pub fn session_epoch(&self) -> i64 {
@@ -366,7 +392,7 @@ impl Dispatcher {
             route_epoch,
             inflight: BTreeMap::new(),
             cancelled: BTreeSet::new(),
-            journal,
+            journal: std::sync::Arc::new(std::sync::Mutex::new(journal)),
         }
     }
 
@@ -458,14 +484,18 @@ impl Dispatcher {
             self.inflight.remove(&request_id);
             return WriteResult::NotInflight;
         }
-        if self.journal.contains(key) {
+        let mut journal = match self.journal.lock() {
+            Ok(journal) => journal,
+            Err(_) => return WriteResult::NotInflight,
+        };
+        if journal.contains(key) {
             self.inflight.remove(&request_id);
             return WriteResult::AlreadyApplied;
         }
         if !apply() {
             return WriteResult::NotInflight;
         }
-        let _ = self.journal.record(key);
+        let _ = journal.record(key);
         self.inflight.remove(&request_id);
         WriteResult::Applied
     }
@@ -518,8 +548,16 @@ pub struct Payload<'a> {
     pub data: &'a [u8],
 }
 
-fn decode_payload(payload: &[u8]) -> Option<Payload<'_>> {
-    let mut rest = payload;
+struct PayloadMeta {
+    argument: i64,
+    limit: i32,
+    ascending: bool,
+    idempotency: Option<String>,
+    data_range: std::ops::Range<usize>,
+}
+
+fn decode_payload_meta(frame: &[u8], payload_offset: usize) -> Option<PayloadMeta> {
+    let mut rest = frame.get(payload_offset..)?;
     let argument = take_long(&mut rest)?;
     let limit = take_int(&mut rest)?;
     let flags = take_int(&mut rest)?;
@@ -528,109 +566,145 @@ fn decode_payload(payload: &[u8]) -> Option<Payload<'_>> {
     if key_length > rest.len() {
         return None;
     }
-    let (key_bytes, rest) = rest.split_at(key_length);
+    let (key_bytes, data) = rest.split_at(key_length);
     let idempotency = if flags & 2 != 0 {
-        Some(std::str::from_utf8(key_bytes).ok()?)
+        Some(std::str::from_utf8(key_bytes).ok()?.to_owned())
     } else {
         None
     };
-    Some(Payload {
+    let data_start = frame.len() - data.len();
+    Some(PayloadMeta {
         argument,
         limit,
         ascending: flags & 1 != 0,
         idempotency,
-        data: rest,
+        data_range: data_start..frame.len(),
     })
 }
 
-/// Run one request frame against the shared dispatcher and return the result frame.
+/// Run one request frame in place against the shared dispatcher and return the result frame.
 ///
 /// The dispatcher lock is only held while the request is registered and while the result is
-/// delivered, so a cancellation or a new session generation is never blocked by a running
-/// operation. A cancelled or stale result never carries a body.
-pub fn dispatch_frame(dispatcher: &std::sync::Mutex<Dispatcher>, frame: &[u8]) -> Vec<u8> {
+/// delivered; both the operation and durable journal writes run outside the dispatcher lock
+/// so cancellation and epoch updates never stall on disk sync.
+pub fn dispatch_frame_mut(dispatcher: &std::sync::Mutex<Dispatcher>, frame: &mut [u8]) -> Vec<u8> {
+    #[cfg(any(test, feature = "device-metrics"))]
     let started = std::time::Instant::now();
-    let request = match decode_request(frame) {
-        Ok(request) => request,
-        Err(outcome) => {
-            record(
-                0,
-                [0, 0, 0, 0, 0, 0, 0, 1, started.elapsed().as_nanos() as i64],
-            );
-            return encode_result(-1, outcome, &[]);
-        }
-    };
-    let operation = request.operation;
-    let Some(payload) = decode_payload(request.payload) else {
-        record(
-            operation,
-            [0, 0, 0, 0, 0, 0, 0, 1, started.elapsed().as_nanos() as i64],
-        );
-        return encode_result(request.request_id, Outcome::ProtocolError, &[]);
-    };
-    {
-        let Ok(mut guard) = dispatcher.lock() else {
-            return encode_result(request.request_id, Outcome::ProtocolError, &[]);
+    #[cfg(any(test, feature = "device-metrics"))]
+    let elapsed_nanos = || started.elapsed().as_nanos() as i64;
+    #[cfg(not(any(test, feature = "device-metrics")))]
+    let elapsed_nanos = || 0i64;
+
+    let (version, request_id, operation, session_epoch, route_epoch, payload_offset) =
+        match decode_request(frame) {
+            Ok(request) => (
+                request.version,
+                request.request_id,
+                request.operation,
+                request.session_epoch,
+                request.route_epoch,
+                frame.len() - request.payload.len(),
+            ),
+            Err(outcome) => {
+                record(0, [0, 0, 0, 0, 0, 0, 0, 1, elapsed_nanos()]);
+                return encode_result(-1, outcome, &[]);
+            }
         };
-        if let Err(outcome) = guard.begin(&request, payload.idempotency.map(str::to_owned)) {
+    let Some(meta) = decode_payload_meta(frame, payload_offset) else {
+        record(operation, [0, 0, 0, 0, 0, 0, 0, 1, elapsed_nanos()]);
+        return encode_result(request_id, Outcome::ProtocolError, &[]);
+    };
+    let initial_journal = {
+        let header = Request {
+            version,
+            request_id,
+            operation,
+            session_epoch,
+            route_epoch,
+            payload: &[],
+        };
+        let Ok(mut guard) = dispatcher.lock() else {
+            return encode_result(request_id, Outcome::ProtocolError, &[]);
+        };
+        if let Err(outcome) = guard.begin(&header, meta.idempotency.clone()) {
             let mut delta = [0i64; 9];
-            delta[8] = started.elapsed().as_nanos() as i64;
+            delta[8] = elapsed_nanos();
             if outcome == Outcome::Cancelled {
                 delta[3] = 1;
             } else {
                 delta[7] = 1;
             }
             record(operation, delta);
-            return encode_result(request.request_id, outcome, &[]);
+            return encode_result(request_id, outcome, &[]);
         }
-        // A write whose key was already applied must not run again.
-        if let Some(key) = payload.idempotency {
-            if guard.is_applied(key) {
-                let _ = guard.complete(request.request_id, Outcome::Ok);
-                let mut delta = [0i64; 9];
-                delta[1] = 1;
-                delta[5] = 1;
-                delta[8] = started.elapsed().as_nanos() as i64;
-                record(operation, delta);
-                return encode_result(request.request_id, Outcome::Ok, &[]);
+        meta.idempotency.as_ref().map(|_| guard.journal_handle())
+    };
+    // A write whose key was already applied must not run again; check outside DISPATCHER lock.
+    if let (Some(key), Some(journal)) = (meta.idempotency.as_deref(), initial_journal.as_ref()) {
+        let already_applied = journal
+            .lock()
+            .map(|j| j.contains(key))
+            .unwrap_or(false);
+        if already_applied {
+            if let Ok(mut guard) = dispatcher.lock() {
+                let _ = guard.complete(request_id, Outcome::Ok);
             }
+            let mut delta = [0i64; 9];
+            delta[1] = 1;
+            delta[5] = 1;
+            delta[8] = elapsed_nanos();
+            record(operation, delta);
+            return encode_result(request_id, Outcome::Ok, &[]);
         }
     }
-    let mut operation_data = payload.data.to_vec();
     let output = crate::run_operation(
         operation,
-        &mut operation_data,
-        payload.argument,
-        payload.limit,
-        payload.ascending,
+        &mut frame[meta.data_range],
+        meta.argument,
+        meta.limit,
+        meta.ascending,
     );
-    let Ok(mut guard) = dispatcher.lock() else {
-        return encode_result(request.request_id, Outcome::ProtocolError, &[]);
+    let (mut outcome, body, commit_journal) = {
+        let Ok(mut guard) = dispatcher.lock() else {
+            return encode_result(request_id, Outcome::ProtocolError, &[]);
+        };
+        // Cooperative interruption: the request may have been cancelled while the operation ran.
+        // A cancelled request never reaches the write and never delivers a body.
+        if guard.state_of(request_id) == RequestState::Cancelled {
+            let _ = guard.complete(request_id, Outcome::Cancelled);
+            let mut delta = [0i64; 9];
+            delta[2] = 1;
+            delta[8] = elapsed_nanos();
+            record(operation, delta);
+            return encode_result(request_id, Outcome::Cancelled, &[]);
+        }
+        let (outcome, body) = match output {
+            Some(bytes) => (Outcome::Ok, bytes),
+            None => (Outcome::Unsupported, Vec::new()),
+        };
+        let commit_journal = if meta.idempotency.is_some() && outcome == Outcome::Ok {
+            Some(guard.journal_handle())
+        } else {
+            None
+        };
+        (outcome, body, commit_journal)
     };
-    // Cooperative interruption: the request may have been cancelled while the operation ran.
-    // A cancelled request never reaches the write and never delivers a body.
-    if guard.state_of(request.request_id) == RequestState::Cancelled {
-        let _ = guard.complete(request.request_id, Outcome::Cancelled);
-        let mut delta = [0i64; 9];
-        delta[2] = 1;
-        delta[8] = started.elapsed().as_nanos() as i64;
-        record(operation, delta);
-        return encode_result(request.request_id, Outcome::Cancelled, &[]);
-    }
-    let (mut outcome, body) = match output {
-        Some(bytes) => (Outcome::Ok, bytes),
-        None => (Outcome::Unsupported, Vec::new()),
-    };
-    // A write is only reported as applied once its key is durably recorded.
-    if let Some(key) = payload.idempotency {
-        if outcome == Outcome::Ok {
-            match guard.record_applied(key) {
-                Ok(()) => {}
-                Err(_) => outcome = Outcome::StorageError,
-            }
+    // Persist the write key under the journal's own lock so DISPATCHER is not blocked on fsync.
+    if let (Some(key), Some(journal)) = (meta.idempotency.as_deref(), commit_journal) {
+        let persisted = journal
+            .lock()
+            .map_err(|_| io::Error::other("journal lock poisoned"))
+            .and_then(|mut j| j.record(key));
+        if persisted.is_err() {
+            outcome = Outcome::StorageError;
         }
     }
-    let completion = guard.complete(request.request_id, outcome);
+    let completion = {
+        let Ok(mut guard) = dispatcher.lock() else {
+            return encode_result(request_id, Outcome::ProtocolError, &[]);
+        };
+        guard.complete(request_id, outcome)
+    };
     let delivered = completion == Completion::Delivered;
     let outcome = match completion {
         Completion::Delivered => outcome,
@@ -646,7 +720,7 @@ pub fn dispatch_frame(dispatcher: &std::sync::Mutex<Dispatcher>, frame: &[u8]) -
     match outcome {
         Outcome::Ok => {
             delta[1] = 1;
-            if payload.idempotency.is_some() {
+            if meta.idempotency.is_some() {
                 delta[4] = 1;
             }
         }
@@ -658,9 +732,15 @@ pub fn dispatch_frame(dispatcher: &std::sync::Mutex<Dispatcher>, frame: &[u8]) -
     if !delivered && outcome == Outcome::Cancelled {
         delta[3] = 1;
     }
-    delta[8] = started.elapsed().as_nanos() as i64;
+    delta[8] = elapsed_nanos();
     record(operation, delta);
-    encode_result(request.request_id, outcome, &body)
+    encode_result(request_id, outcome, &body)
+}
+
+/// Run one immutable request frame against the shared dispatcher and return the result frame.
+pub fn dispatch_frame(dispatcher: &std::sync::Mutex<Dispatcher>, frame: &[u8]) -> Vec<u8> {
+    let mut owned = frame.to_vec();
+    dispatch_frame_mut(dispatcher, &mut owned)
 }
 
 /// Cancel one in-flight request and return the encoded result frame.
@@ -674,6 +754,11 @@ pub fn cancel_frame(request_id: i64) -> Option<Vec<u8>> {
     Some(encode_result(request_id, outcome, &[]))
 }
 
+/// Run one mutable request frame in place against the process dispatcher.
+pub fn dispatch_global_mut(frame: &mut [u8]) -> Vec<u8> {
+    dispatch_frame_mut(dispatcher(), frame)
+}
+
 /// Run one request frame against the process dispatcher.
 pub fn dispatch_global(frame: &[u8]) -> Vec<u8> {
     dispatch_frame(dispatcher(), frame)
@@ -683,24 +768,37 @@ pub fn dispatch_global(frame: &[u8]) -> Vec<u8> {
 /// i64 totalElapsedMicros, i32 rowCount, then per row i32 operation and 9 i64 counters.
 /// Only aggregate counters leave the core: no payload, URL, credential or identifier.
 pub fn telemetry_frame() -> Option<Vec<u8>> {
-    let telemetry = TELEMETRY.read().ok()?;
-    let (dispatched, elapsed) = telemetry.totals();
-    let mut out = Vec::new();
-    out.extend_from_slice(&VERSION.to_be_bytes());
-    out.extend_from_slice(&dispatched.to_be_bytes());
-    out.extend_from_slice(&elapsed.to_be_bytes());
-    out.extend_from_slice(&(telemetry.rows().len() as i32).to_be_bytes());
-    for (operation, row) in telemetry.rows() {
-        out.extend_from_slice(&operation.to_be_bytes());
-        for value in row {
-            out.extend_from_slice(&value.to_be_bytes());
+    #[cfg(any(test, feature = "device-metrics"))]
+    {
+        let telemetry = TELEMETRY.read().ok()?;
+        let (dispatched, elapsed) = telemetry.totals();
+        let mut out = Vec::new();
+        out.extend_from_slice(&VERSION.to_be_bytes());
+        out.extend_from_slice(&dispatched.to_be_bytes());
+        out.extend_from_slice(&elapsed.to_be_bytes());
+        out.extend_from_slice(&(telemetry.rows().len() as i32).to_be_bytes());
+        for (operation, row) in telemetry.rows() {
+            out.extend_from_slice(&operation.to_be_bytes());
+            for value in row {
+                out.extend_from_slice(&value.to_be_bytes());
+            }
         }
+        Some(out)
     }
-    Some(out)
+    #[cfg(not(any(test, feature = "device-metrics")))]
+    {
+        let mut out = Vec::with_capacity(24);
+        out.extend_from_slice(&VERSION.to_be_bytes());
+        out.extend_from_slice(&0i64.to_be_bytes());
+        out.extend_from_slice(&0i64.to_be_bytes());
+        out.extend_from_slice(&0i32.to_be_bytes());
+        Some(out)
+    }
 }
 
 /// Reset the telemetry counters. Used by tests between cases.
 pub fn reset_telemetry() {
+    #[cfg(any(test, feature = "device-metrics"))]
     if let Ok(mut guard) = TELEMETRY.write() {
         *guard = Telemetry::default();
     }

@@ -1,5 +1,6 @@
 package com.raven.app.feature.player
 
+import com.raven.app.core.common.log.RavenLog
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
@@ -43,7 +44,10 @@ internal class PlayerLifecycle(
                 delay(PlayerViewModel.PROGRESS_SAVE_INTERVAL_MS)
                 val target = session.activeTarget.value
                 if (target != null && playback.state.value.isPlaying) {
-                    runCatching { progressPolicy.persist(target, force = false) }
+                    runCatchingCancellable { progressPolicy.persist(target, force = false) }
+                        .onFailure {
+                            RavenLog.w("Player", "Unable to persist periodic playback progress (${it.javaClass.simpleName})", it)
+                        }
                 }
             }
         }

@@ -1,8 +1,8 @@
 //! Project the public chapter document in one pass. All image URLs are still
 //! untrusted: the host validates the origin and chapter before using them.
 use super::*;
-use crate::dom::document;
-use scraper::{ElementRef, Selector};
+use crate::dom::{css, document};
+use scraper::ElementRef;
 
 static DECLARATION: LazyLock<Regex> = LazyLock::new(|| {
     // Each candidate ends at its own semicolon. A declaration must start at
@@ -18,12 +18,8 @@ pub(super) fn parse(input: &[u8]) -> Option<Vec<u8>> {
         let doc = document(r.text()?)?;
         r.finish()?;
         let mut out = Vec::new();
-        if doc
-            .select(&Selector::parse(r#"img[id^="album_photo" i]"#).ok()?)
-            .next()
-            .is_none()
-        {
-            for link in doc.select(&Selector::parse(".scramble-page.thewayhome a[href]").ok()?) {
+        if doc.select(css!(r#"img[id^="album_photo" i]"#)).next().is_none() {
+            for link in doc.select(css!(".scramble-page.thewayhome a[href]")) {
                 put_text(&mut out, link.attr("href")?);
             }
         }
@@ -40,16 +36,16 @@ pub(super) fn parse(input: &[u8]) -> Option<Vec<u8>> {
     };
     let doc = document(html)?;
     let title = doc
-        .select(&Selector::parse(r#"h1[class~="pull-left" i]"#).ok()?)
+        .select(css!(r#"h1[class~="pull-left" i]"#))
         .next()
         .map_or_else(|| Some(String::new()), inline_text)?;
     let title = catalog::clean(&title);
-    let images = Selector::parse(r#"img[id^="album_photo" i]"#).ok()?;
+    let images = css!(r#"img[id^="album_photo" i]"#);
 
     let mut aid = None;
     let mut speed = false;
     let mut display_id = "";
-    for script in doc.select(&Selector::parse("script:not([src])").ok()?) {
+    for script in doc.select(css!("script:not([src])")) {
         for text in script.text() {
             for statement in text.split_inclusive(';') {
                 let Some(m) = DECLARATION.captures(statement) else {
@@ -75,7 +71,7 @@ pub(super) fn parse(input: &[u8]) -> Option<Vec<u8>> {
     put_text(&mut out, display_id);
     // Keep document order, including conflicting rows. The host validates each
     // source and its display parameters before comparing canonical pages.
-    for img in doc.select(&images) {
+    for img in doc.select(images) {
         let parent = img.parent().and_then(ElementRef::wrap).filter(|el| {
             el.attr("class").is_some_and(|name| {
                 name.split_ascii_whitespace()

@@ -14,4 +14,10 @@ internal fun GalleryDetailViewModel.exportCbz(selectedPages: List<Int>? = null) 
 internal fun GalleryDetailViewModel.completeSafExport(prepared: PreparedExport, targetUri: Uri?, contentResolver: ContentResolver) =
         exporter.completeSafExport(prepared, targetUri, contentResolver)
 
-internal fun GalleryDetailViewModel.clearSnackbar() = update { it.copy(snackbarMessage = null) }
+internal fun GalleryDetailViewModel.clearSnackbar(eventId: Long? = null) = update {
+    if (eventId == null || it.snackbarEventId == eventId) {
+        it.copy(snackbarMessage = null)
+    } else {
+        it
+    }
+}

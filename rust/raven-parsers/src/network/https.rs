@@ -17,10 +17,17 @@ fn decode_roots_array(env: &JNIEnv<'_>, data: JByteArray<'_>) -> Option<Roots> {
     if let Some(roots) = cached_roots() {
         return Some(roots);
     }
-    if data.is_null() || !(1..=MAX_ROOTS as i32).contains(&env.get_array_length(&data).ok()?) {
+    if data.is_null() || env.exception_check().unwrap_or(true) {
+        return None;
+    }
+    let len = env.get_array_length(&data).ok()?;
+    if env.exception_check().unwrap_or(true) || !(1..=MAX_ROOTS as i32).contains(&len) {
         return None;
     }
     let encoded = env.convert_byte_array(data).ok()?;
+    if env.exception_check().unwrap_or(true) {
+        return None;
+    }
     decode_roots(&encoded)
 }
 
@@ -28,12 +35,18 @@ fn load_roots(env: &mut JNIEnv<'_>, bridge: &JObject<'_>) -> Option<Roots> {
     if let Some(roots) = cached_roots() {
         return Some(roots);
     }
+    if env.exception_check().unwrap_or(true) {
+        return None;
+    }
     let data = JByteArray::from(
         env.call_method(bridge, "trustAnchors", "()[B", &[])
             .ok()?
             .l()
             .ok()?,
     );
+    if env.exception_check().unwrap_or(true) {
+        return None;
+    }
     decode_roots_array(env, data)
 }
 
@@ -61,7 +74,7 @@ pub extern "system" fn Java_com_raven_app_core_network_NativePublicHttp_evictV1(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) {
-    evict_generations();
+    let _ = catch_unwind(AssertUnwindSafe(evict_generations));
 }
 
 /// Opens one native read stream and returns its handle. Zero means ineligible before dispatch.
@@ -76,12 +89,18 @@ pub extern "system" fn Java_com_raven_app_core_network_NativePublicHttp_openV1(
             return Err(Failure::Setup);
         }
         let length = env.get_array_length(&packet).map_err(|_| Failure::Setup)?;
+        if env.exception_check().unwrap_or(true) {
+            return Err(Failure::Setup);
+        }
         if !(1..=MAX_PACKET as i32).contains(&length) {
             return Ok(None);
         }
         let bytes = env
             .convert_byte_array(&packet)
             .map_err(|_| Failure::Setup)?;
+        if env.exception_check().unwrap_or(true) {
+            return Err(Failure::Setup);
+        }
         let Some(read) = parse_public(&bytes) else {
             return Ok(None);
         };
@@ -119,12 +138,24 @@ pub extern "system" fn Java_com_raven_app_core_network_NativePublicHttp_openExch
             return Err(Failure::Setup);
         }
         let length = env.get_array_length(&packet).map_err(|_| Failure::Setup)?;
+        if env.exception_check().unwrap_or(true) {
+            return Err(Failure::Setup);
+        }
         let size = env.get_array_length(&body).map_err(|_| Failure::Setup)?;
+        if env.exception_check().unwrap_or(true) {
+            return Err(Failure::Setup);
+        }
         if !(1..=MAX_PACKET as i32).contains(&length) || !(0..=MAX_BODY as i32).contains(&size) {
             return Ok(0);
         }
         let bytes = env.convert_byte_array(packet).map_err(|_| Failure::Setup)?;
+        if env.exception_check().unwrap_or(true) {
+            return Err(Failure::Setup);
+        }
         let body = env.convert_byte_array(body).map_err(|_| Failure::Setup)?;
+        if env.exception_check().unwrap_or(true) {
+            return Err(Failure::Setup);
+        }
         let Some(read) = parse_exchange_public(&bytes, body) else {
             return Ok(0);
         };
@@ -148,24 +179,27 @@ pub extern "system" fn Java_com_raven_app_core_network_NativePublicHttp_nextV1(
     handle: jlong,
     wait_ms: jint,
 ) -> jbyteArray {
-    let encoded = catch_unwind(AssertUnwindSafe(|| -> Option<Vec<u8>> {
-        if handle <= 0 {
-            return None;
+    catch_unwind(AssertUnwindSafe(|| -> jbyteArray {
+        if handle <= 0 || env.exception_check().unwrap_or(true) {
+            return null_mut();
         }
         let wait = u64::try_from(wait_ms)
             .unwrap_or(0)
             .min(STREAM_WAIT_LIMIT_MS);
-        let event = next_event(handle as u64, wait)?;
-        Some(encode_event(&event))
+        let Some(event) = next_event(handle as u64, wait) else {
+            return null_mut();
+        };
+        let encoded = encode_event(&event);
+        if env.exception_check().unwrap_or(true) {
+            return null_mut();
+        }
+        env.byte_array_from_slice(&encoded)
+            .ok()
+            .filter(|_| !env.exception_check().unwrap_or(true))
+            .map(|array| array.into_raw())
+            .unwrap_or(null_mut())
     }))
-    .ok()
-    .flatten();
-    let Some(encoded) = encoded else {
-        return null_mut();
-    };
-    env.byte_array_from_slice(&encoded)
-        .map(|array| array.into_raw())
-        .unwrap_or(null_mut())
+    .unwrap_or(null_mut())
 }
 
 /// Releases a stream handle and aborts its background read.
@@ -175,7 +209,9 @@ pub extern "system" fn Java_com_raven_app_core_network_NativePublicHttp_closeV1(
     _bridge: JObject<'_>,
     handle: jlong,
 ) {
-    if handle > 0 {
-        close_stream(handle as u64);
-    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if handle > 0 {
+            close_stream(handle as u64);
+        }
+    }));
 }

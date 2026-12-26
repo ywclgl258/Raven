@@ -91,11 +91,12 @@ internal fun ReaderNotices(
         }
     }
     // Snackbar messages
-    LaunchedEffect(uiState.snackbarMessage) {
+    LaunchedEffect(uiState.snackbarEventId) {
+        val eventId = uiState.snackbarEventId
         val msg = uiState.snackbarMessage
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
-            actions.panelActions.clearSnackbar()
+            actions.panelActions.clearSnackbar(eventId)
         }
     }
 }

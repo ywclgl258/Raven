@@ -3,7 +3,7 @@ use super::{
     listing,
     wordpress::{hidden, inline, selector},
 };
-use crate::{put_int, put_text, MAX_BYTES};
+use crate::{dom::css, put_int, put_text, MAX_BYTES};
 use regex::Regex;
 use scraper::{ElementRef, Html, Selector};
 use std::sync::LazyLock;
@@ -157,10 +157,7 @@ fn tele(doc: &Html, excluded: &[Selector], structured: bool, out: &mut Vec<u8>) 
     }
     fields.emit(out);
     let section = article
-        .or_else(|| {
-            doc.select(&Selector::parse("div.entry-content").ok()?)
-                .next()
-        })
+        .or_else(|| doc.select(css!("div.entry-content")).next())
         .unwrap_or(root);
     // The host still normalizes URLs and checks the exact host and embed path.
     if structured {

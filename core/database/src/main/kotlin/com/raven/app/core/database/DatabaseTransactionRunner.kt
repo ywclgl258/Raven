@@ -53,32 +53,85 @@ class RustConnectionTransactionRunner(
 
     override suspend fun <R> invoke(block: suspend () -> R): R {
         // A nested call from the transaction's own coroutine context joins the active transaction.
-        val inTransaction = currentCoroutineContext()[IN_TRANSACTION]
-        if (inTransaction?.owner === this) return block()
-        return mutex.withLock {
-            connection.execute("BEGIN IMMEDIATE")
-            try {
-                val result = withContext(coroutineContext + TransactionElement(IN_TRANSACTION, this)) { block() }
-                connection.execute("COMMIT")
-                val dirty = connection.takeCommittedChanges()
-                invalidationBus.notifyCommitted(dirty)
-                notifier?.invoke(dirty)
-                result
-            } catch (failure: Throwable) {
-                connection.execute("ROLLBACK")
-                throw failure
+        if (currentCoroutineContext()[IN_TRANSACTION]?.owner === this) return block()
+        return withContext(dispatchers.io) {
+            executeTransaction(block = block)
+        }
+    }
+
+    override suspend fun <R> runWithoutFtsTriggers(block: suspend () -> R): R {
+        if (currentCoroutineContext()[IN_TRANSACTION]?.owner === this) return block()
+        return withContext(dispatchers.io) {
+            // Decode all batches before BEGIN IMMEDIATE so an unavailable bridge never starts a write txn.
+            val drop = checkNotNull(LibrarySearchIndex.nativeStatements(LibrarySearchIndex.Batch.DROP)) {
+                "Rust FTS batch DROP (op 50) unavailable"
             }
+            val rebuild = checkNotNull(LibrarySearchIndex.nativeStatements(LibrarySearchIndex.Batch.REBUILD)) {
+                "Rust FTS batch REBUILD (op 50) unavailable"
+            }
+            val install = checkNotNull(LibrarySearchIndex.nativeStatements(LibrarySearchIndex.Batch.INSTALL)) {
+                "Rust FTS batch INSTALL (op 50) unavailable"
+            }
+            executeTransaction(
+                beforeBlock = { drop.forEach { connection.execute(it) } },
+                afterBlock = {
+                    rebuild.forEach { connection.execute(it) }
+                    install.forEach { connection.execute(it) }
+                },
+                block = block,
+            )
+        }
+    }
+
+    private suspend fun <R> executeTransaction(
+        beforeBlock: () -> Unit = {},
+        afterBlock: () -> Unit = {},
+        block: suspend () -> R,
+    ): R = mutex.withLock {
+        connection.execute("BEGIN IMMEDIATE")
+        var committed = false
+        try {
+            beforeBlock()
+            val result = withContext(coroutineContext + TransactionElement(IN_TRANSACTION, this)) { block() }
+            afterBlock()
+            connection.execute("COMMIT")
+            committed = true
+            val dirty = connection.takeCommittedChanges()
+            invalidationBus.notifyCommitted(dirty)
+            notifier?.invoke(dirty)
+            result
+        } catch (failure: Throwable) {
+            if (!committed) {
+                try {
+                    connection.execute("ROLLBACK")
+                } catch (rollbackFailure: Throwable) {
+                    failure.addSuppressed(rollbackFailure)
+                }
+            }
+            throw failure
         }
     }
 
     /**
      * Runs a read against [connection]: re-entrant inside an active transaction of this runner
-     * (sees uncommitted writes), otherwise serialized under [mutex] for linearizability.
+     * (sees uncommitted writes), otherwise serialized under [mutex] on [AppDispatchers.io].
      */
     internal suspend fun <R> readLocked(block: (NativeSqliteConnection) -> R): R {
-        val inTransaction = currentCoroutineContext()[IN_TRANSACTION]
-        if (inTransaction?.owner === this) return block(connection)
-        return mutex.withLock { block(connection) }
+        if (currentCoroutineContext()[IN_TRANSACTION]?.owner === this) return block(connection)
+        return withContext(dispatchers.io) {
+            mutex.withLock { block(connection) }
+        }
+    }
+
+    /**
+     * Suspending variant of [readLocked] for reads that suspend between statements on
+     * [connection] (such as paged native search).
+     */
+    internal suspend fun <R> readLockedSuspend(block: suspend (NativeSqliteConnection) -> R): R {
+        if (currentCoroutineContext()[IN_TRANSACTION]?.owner === this) return block(connection)
+        return withContext(dispatchers.io) {
+            mutex.withLock { block(connection) }
+        }
     }
 
     /** Observes committed mutations on [tables] and re-runs [query] outside [mutex]. */

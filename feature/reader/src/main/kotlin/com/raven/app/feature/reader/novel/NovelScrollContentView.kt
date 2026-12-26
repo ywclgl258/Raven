@@ -25,9 +25,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.RAVEN_LONGFORM_MAX_WIDTH
@@ -37,6 +41,7 @@ import com.raven.app.core.designsystem.theme.NovelReaderPalette
 import com.raven.app.core.model.NovelChapterContent
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -75,7 +80,7 @@ internal fun NovelScrollContentView(
         ),
         verticalArrangement = Arrangement.spacedBy(typography.paragraphSpacingDp.dp),
     ) {
-        item(key = "title_${content.chapterId}") {
+        item(key = "title_${content.chapterId}", contentType = "title") {
             Text(
                 text = content.title,
                 style = MaterialTheme.typography.headlineSmall,
@@ -84,7 +89,11 @@ internal fun NovelScrollContentView(
                 modifier = Modifier.padding(bottom = 8.dp),
             )
         }
-        itemsIndexed(content.blocks, key = { idx, _ -> "${content.chapterId}_$idx" }) { idx, block ->
+        itemsIndexed(
+            content.blocks,
+            key = { idx, _ -> "${content.chapterId}_$idx" },
+            contentType = { _, block -> block::class },
+        ) { idx, block ->
             NovelContentBlockView(
                 block, null, typography, palette,
                 isTtsActive = idx == scroll.ttsBlockIndex,
@@ -97,7 +106,7 @@ internal fun NovelScrollContentView(
                 blockIndex = idx,
             )
         }
-        item(key = "footer_${content.chapterId}") {
+        item(key = "footer_${content.chapterId}", contentType = "footer") {
             NovelChapterFooterNav(onPrevChapter = actions.onPrevChapter, onNextChapter = actions.onNextChapter)
         }
     }
@@ -123,28 +132,32 @@ private fun NovelScrollEffects(
     scrollDeltaEvents: SharedFlow<Int>,
     onProgressChanged: (Int, Int) -> Unit,
 ) {
+    val blockCount by rememberUpdatedState(content.blocks.size)
     LaunchedEffect(content.chapterId) {
-        listState.scrollToItem(initialBlockIndex.coerceIn(0, content.blocks.size))
+        listState.scrollToItem(initialBlockIndex.coerceIn(0, blockCount))
     }
     LaunchedEffect(seekPercentEvents, content.chapterId) {
         seekPercentEvents.collectLatest { pct ->
-            val maxIdx = content.blocks.size.coerceAtLeast(1)
+            val maxIdx = blockCount.coerceAtLeast(1)
             listState.scrollToItem(((pct / 100f) * maxIdx).roundToInt().coerceIn(0, maxIdx))
         }
     }
-    LaunchedEffect(scrollDeltaEvents) {
+    LaunchedEffect(scrollDeltaEvents, content.chapterId) {
         scrollDeltaEvents.collectLatest { delta ->
-            val next = (listState.firstVisibleItemIndex + delta * 3).coerceIn(0, content.blocks.size)
+            val next = (listState.firstVisibleItemIndex + delta * 3).coerceIn(0, blockCount)
             listState.animateScrollToItem(next)
         }
     }
     LaunchedEffect(listState, content.chapterId) {
-        snapshotFlow { listState.firstVisibleItemIndex to listState.layoutInfo }.collectLatest { (firstIdx, info) ->
-            val total = info.totalItemsCount.coerceAtLeast(1)
+        snapshotFlow {
+            val firstIdx = listState.firstVisibleItemIndex
+            val total = listState.layoutInfo.totalItemsCount.coerceAtLeast(1)
             val pct = if (!listState.canScrollForward && total > 0) 100 else {
                 ((firstIdx.toFloat() / total.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
             }
-            onProgressChanged((firstIdx - 1).coerceAtLeast(0), pct)
+            (firstIdx - 1).coerceAtLeast(0) to pct
+        }.distinctUntilChanged().collectLatest { (blockIndex, pct) ->
+            onProgressChanged(blockIndex, pct)
         }
     }
 }
@@ -160,12 +173,17 @@ private fun NovelChapterFooterNav(onPrevChapter: () -> Unit, onNextChapter: () -
 @Composable
 private fun NovelAutoScrollEffect(listState: LazyListState, enabled: Boolean, speedDp: Int) {
     if (!enabled || speedDp <= 0) return
-    LaunchedEffect(enabled, speedDp) {
+    val density = LocalDensity.current
+    val pxPerSecond = with(density) { speedDp.dp.toPx() }
+    LaunchedEffect(listState, enabled, pxPerSecond) {
+        var lastFrameNanos = withFrameNanos { it }
         var carry = 0f
         while (true) {
-            kotlinx.coroutines.delay(AUTO_SCROLL_FRAME_MS)
+            val frameNanos = withFrameNanos { it }
+            val dtSec = ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.1f)
+            lastFrameNanos = frameNanos
             if (!listState.canScrollForward) break
-            carry += speedDp / (1_000f / AUTO_SCROLL_FRAME_MS)
+            carry += pxPerSecond * dtSec
             val whole = carry.toInt()
             if (whole <= 0) continue
             carry -= whole
@@ -174,5 +192,3 @@ private fun NovelAutoScrollEffect(listState: LazyListState, enabled: Boolean, sp
         }
     }
 }
-
-private const val AUTO_SCROLL_FRAME_MS: Long = 16L

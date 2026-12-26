@@ -809,4 +809,59 @@ class GalleryDetailViewModelTest {
         vm.dismissShelfPicker()
         assertFalse(vm.uiState.value.showShelfPicker)
     }
+
+    @Test
+    fun `repeated identical snackbar increments event id and ignores stale clear`() = runTest(mainDispatcherRule.dispatcher) {
+        val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+        val detail = sampleGalleryDetail(SiteId.NHENTAI, mediaId = "nh-empty-export", pageCount = 0)
+        val registry = SiteRegistry(
+            listOf(FakeGallerySitePlugin(sampleSiteDescriptor(SiteId.NHENTAI), detailHandler = { detail })),
+        )
+        val vm = GalleryDetailViewModel(
+            route = RavenRoute.GalleryDetail(SiteId.NHENTAI.value, "nh-empty-export", detail.item.url),
+            dependencies = GalleryDetailViewModelDependencies(
+                siteRegistry = registry,
+                pageLoader = FakeReaderPageLoader(
+                    detailLoader = { _, _, _, _ -> OfflineGallerySnapshot(detail, emptyList(), emptyList(), "", false) },
+                ),
+                localLibraryImporter = harness.localLibraryImporter,
+                downloadGateway = FakeGalleryDownloadGateway(),
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                favoriteRepository = harness.favoriteRepository,
+                shelfRepository = harness.shelfRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                subscriptionRepository = harness.subscriptionRepository,
+                preferencesRepository = harness.preferencesRepository,
+                dispatchers = harness.dispatchers,
+            ),
+            options = GalleryDetailViewModelOptions(
+                tagDictionary = harness.runtimeDictionary,
+                clock = harness.clock,
+            ),
+        )
+        advanceUntilIdle()
+
+        vm.exportCbz()
+        val firstEventId = vm.uiState.value.snackbarEventId
+        assertEquals("没有可导出的图页", vm.uiState.value.snackbarMessage)
+        assertTrue(firstEventId > 0L)
+
+        vm.exportCbz()
+        val secondEventId = vm.uiState.value.snackbarEventId
+        assertEquals("没有可导出的图页", vm.uiState.value.snackbarMessage)
+        assertTrue(secondEventId > firstEventId)
+
+        vm.clearSnackbar(firstEventId)
+        assertEquals("没有可导出的图页", vm.uiState.value.snackbarMessage)
+        assertEquals(secondEventId, vm.uiState.value.snackbarEventId)
+
+        vm.clearSnackbar(secondEventId)
+        assertNull(vm.uiState.value.snackbarMessage)
+        assertEquals(secondEventId, vm.uiState.value.snackbarEventId)
+
+        vm.exportCbz()
+        assertEquals("没有可导出的图页", vm.uiState.value.snackbarMessage)
+        assertTrue(vm.uiState.value.snackbarEventId > secondEventId)
+    }
 }

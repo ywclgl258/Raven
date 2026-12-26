@@ -1589,6 +1589,49 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun `structuralUiState ignores position and sleep timer countdown ticks while live flows update`() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val (registry, _) = buildRegistry()
+        val vm = harness.createViewModel(
+            registry,
+            initialArgs = PlayerLaunchArgs(SiteId.R34V, "v-struct", "https://r34v.example/video/v-struct"),
+        )
+        val structuralEmissions = mutableListOf<PlayerUiState>()
+        val collectStructural = launch { vm.structuralUiState.collect { structuralEmissions += it } }
+        advanceUntilIdle()
+
+        assertTrue(vm.setSleepTimerMinutes(2))
+        advanceUntilIdle()
+        val baselineStructuralCount = structuralEmissions.size
+
+        harness.playbackPort.simulatePosition(10_000L)
+        harness.elapsedMs += 500L
+        assertFalse(vm.evaluateSleepTimerTick())
+        advanceUntilIdle()
+
+        harness.playbackPort.simulatePosition(10_150L)
+        harness.elapsedMs += 500L
+        assertFalse(vm.evaluateSleepTimerTick())
+        advanceUntilIdle()
+
+        assertEquals(baselineStructuralCount, structuralEmissions.size)
+        assertEquals(0L, vm.structuralUiState.value.positionMs)
+        assertEquals(0L, vm.structuralUiState.value.bufferedPositionMs)
+        assertEquals(0L, vm.structuralUiState.value.sleepTimer.remainingMs)
+        assertTrue(vm.structuralUiState.value.sleepTimer.isActive)
+        // uiState.value stays live via DerivedStateFlow even when only structuralUiState is collected.
+        assertEquals(10_150L, vm.uiState.value.positionMs)
+        assertEquals(119_000L, vm.uiState.value.sleepTimer.remainingMs)
+
+        val collectSleep = launch { vm.sleepTimerState.collect {} }
+        advanceUntilIdle()
+        assertEquals(119_000L, vm.sleepTimerState.value.remainingMs)
+
+        collectStructural.cancel()
+        collectSleep.cancel()
+    }
+
+    @Test
     fun `rate limited detail fetch keeps requiresAuth false and suggests switching route`() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
         val (registry, _) = buildRegistry(

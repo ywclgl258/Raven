@@ -1,7 +1,7 @@
 //! Extract public catalog rows in a single pass. Kotlin validates every URL
 //! with the same site descriptor and resolves relative links with Jsoup.
 use super::*;
-use crate::dom::document;
+use crate::dom::{css, document};
 use reqwest::Url;
 use scraper::{ElementRef, Html, Selector};
 use serde_json::Value;
@@ -33,7 +33,7 @@ pub(super) fn listing(mut input: Reader<'_>) -> Option<Vec<u8>> {
     static EMPTY: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"empty[-_ ]?(list|state|result)").unwrap());
     if doc
-        .select(&Selector::parse("[class]").ok()?)
+        .select(css!("[class]"))
         .any(|node| EMPTY.is_match(node.attr("class").unwrap_or_default()))
     {
         return Some(1_i32.to_be_bytes().to_vec());
@@ -54,7 +54,7 @@ pub(super) fn listing(mut input: Reader<'_>) -> Option<Vec<u8>> {
 
 // Raw HTML callers cannot safely resolve a document base without a request URL.
 fn page_base(doc: &Html, canonical: Option<&str>) -> Option<Option<Url>> {
-    let Some(base) = doc.select(&Selector::parse("base[href]").ok()?).next() else {
+    let Some(base) = doc.select(css!("base[href]")).next() else {
         return Some(None);
     };
     let page = Url::parse(canonical?).ok()?;
@@ -72,17 +72,15 @@ fn put_href(out: &mut Vec<u8>, base: Option<&Url>, href: &str) -> Option<()> {
 }
 
 fn listing_rows(doc: &Html, rank: bool, pagination: bool, base: Option<&Url>) -> Option<Vec<u8>> {
-    let link = Selector::parse("a[href]").ok()?;
-    let ranked = Selector::parse(".mobile-rank-card a.mobile-rank-cover").ok()?;
-    let card =
-        Selector::parse(".mobile-rank-card, .card, li, .comic-card, .item, article, .book-item")
-            .ok()?;
-    let title = Selector::parse(".title, .comic-title, h2, h3, h4").ok()?;
-    let image = Selector::parse("img").ok()?;
-    let meta = Selector::parse(".meta").ok()?;
-    let labels = Selector::parse(".mobile-rank-card p").ok()?;
-    let status = Selector::parse(".genre").ok()?;
-    let score = Selector::parse(".score").ok()?;
+    let link = css!("a[href]");
+    let ranked = css!(".mobile-rank-card a.mobile-rank-cover");
+    let card = css!(".mobile-rank-card, .card, li, .comic-card, .item, article, .book-item");
+    let title = css!(".title, .comic-title, h2, h3, h4");
+    let image = css!("img");
+    let meta = css!(".meta");
+    let labels = css!(".mobile-rank-card p");
+    let status = css!(".genre");
+    let score = css!(".score");
 
     let mut seen = HashSet::new();
     let mut out = Vec::new();
@@ -90,7 +88,7 @@ fn listing_rows(doc: &Html, rank: bool, pagination: bool, base: Option<&Url>) ->
     if pagination {
         put_int(&mut out, 1);
     }
-    for anchor in doc.select(&link) {
+    for anchor in doc.select(link) {
         let href = anchor.attr("href")?;
         if rank {
             if !ranked.matches(&anchor) {
@@ -114,9 +112,9 @@ fn listing_rows(doc: &Html, rank: bool, pagination: bool, base: Option<&Url>) ->
         if seen.contains(&(row.id(), href)) {
             continue;
         }
-        let img = first(row, &image);
+        let img = first(row, image);
         let attr = |key| img.and_then(|e| e.attr(key)).unwrap_or_default();
-        let mut name = field(row, &title)?;
+        let mut name = field(row, title)?;
         if name.is_empty() {
             name = match [anchor.attr("title").unwrap_or_default(), attr("alt")]
                 .into_iter()
@@ -130,11 +128,11 @@ fn listing_rows(doc: &Html, rank: bool, pagination: bool, base: Option<&Url>) ->
             continue;
         }
         seen.insert((row.id(), href));
-        let info = field(row, &meta)?;
+        let info = field(row, meta)?;
         let mut parts = info.split('·').map(str::trim).filter(|s| !s.is_empty());
         let author = parts.next().unwrap_or_default();
         let tags = if rank {
-            field(row, &labels)?
+            field(row, labels)?
         } else {
             String::new()
         };
@@ -155,8 +153,8 @@ fn listing_rows(doc: &Html, rank: bool, pagination: bool, base: Option<&Url>) ->
             attr("data-original"),
             attr("src"),
             author,
-            &field(row, &status)?,
-            &field(row, &score)?,
+            &field(row, status)?,
+            &field(row, score)?,
         ] {
             put_text(&mut out, text);
         }
@@ -308,7 +306,7 @@ pub(super) fn chapters(input: &[u8]) -> Option<Vec<u8>> {
 
 fn read_json_ld(doc: &Html, mut meta: Option<&mut Metadata>) -> Option<Vec<Chapter>> {
     let mut structured = Vec::new();
-    for script in doc.select(&Selector::parse("script[type]").ok()?) {
+    for script in doc.select(css!("script[type]")) {
         if script
             .attr("type")?
             .trim()
@@ -323,7 +321,7 @@ fn read_json_ld(doc: &Html, mut meta: Option<&mut Metadata>) -> Option<Vec<Chapt
 
 fn chapter_rows(doc: &Html, structured: Vec<Chapter>, counted: bool) -> Option<Vec<u8>> {
     let mut visible = Vec::new();
-    for anchor in doc.select(&Selector::parse("a[href]").ok()?) {
+    for anchor in doc.select(css!("a[href]")) {
         let href = anchor.attr("href")?;
         if !href.to_ascii_lowercase().contains("chapter.php?id=") {
             continue;
@@ -356,12 +354,9 @@ fn chapter_rows(doc: &Html, structured: Vec<Chapter>, counted: bool) -> Option<V
     if !counted
         && source.is_empty()
         && doc
-            .select(
-                &Selector::parse(
-                    "h1, .chapter-list, #chapters, script[type='application/ld+json']",
-                )
-                .ok()?,
-            )
+            .select(css!(
+                "h1, .chapter-list, #chapters, script[type='application/ld+json']"
+            ))
             .next()
             .is_none()
     {
@@ -443,9 +438,8 @@ impl Metadata {
 }
 
 fn meta_content<'a>(doc: &'a Html, attribute: &str, key: &str) -> Option<&'a str> {
-    let selector = Selector::parse("meta").ok()?;
     Some(
-        doc.select(&selector)
+        doc.select(css!("meta"))
             .find(|node| {
                 node.attr(attribute)
                     .is_some_and(|s| s.trim().eq_ignore_ascii_case(key))
@@ -469,12 +463,12 @@ pub(super) fn detail(input: &[u8]) -> Option<Vec<u8>> {
     let base = page_base(&doc, canonical)?;
     let mut meta = Metadata::default();
     let structured = read_json_ld(&doc, Some(&mut meta))?;
-    let title = field(doc.root_element(), &Selector::parse("h1").ok()?)?;
+    let title = field(doc.root_element(), css!("h1"))?;
     let cover = meta_content(&doc, "property", "og:image")?;
     if meta.description.is_empty() {
         let intro = field(
             doc.root_element(),
-            &Selector::parse(".comic-intro, .intro, .comic-desc, .summary, p.description").ok()?,
+            css!(".comic-intro, .intro, .comic-desc, .summary, p.description"),
         )?;
         meta.description = catalog::clean(if intro.trim().is_empty() {
             meta_content(&doc, "name", "description")?
@@ -483,11 +477,10 @@ pub(super) fn detail(input: &[u8]) -> Option<Vec<u8>> {
         });
     }
     let mut status = "";
-    let info = Selector::parse(
-        ".comic-info, .detail-info, .comic-meta, .cinema-info .meta, .mobile-comic-hero-info",
-    )
-    .ok()?;
-    for node in doc.select(&info) {
+    let info = css!(
+        ".comic-info, .detail-info, .comic-meta, .cinema-info .meta, .mobile-comic-hero-info"
+    );
+    for node in doc.select(info) {
         for text in node.text() {
             if text.contains("已完结") || text.contains("已完結") {
                 status = "已完结";
@@ -497,7 +490,7 @@ pub(super) fn detail(input: &[u8]) -> Option<Vec<u8>> {
             }
         }
     }
-    for node in doc.select(&Selector::parse(".mobile-comic-tags").ok()?) {
+    for node in doc.select(css!(".mobile-comic-tags")) {
         if let Some(name) = inline_text(node)?.strip_prefix("作者：") {
             if !name.trim().is_empty() {
                 meta.authors.push((name.trim().to_owned(), String::new()));
@@ -505,8 +498,8 @@ pub(super) fn detail(input: &[u8]) -> Option<Vec<u8>> {
             break;
         }
     }
-    let author_link = Selector::parse(".comic-author a, .author a").ok()?;
-    for anchor in doc.select(&Selector::parse("a").ok()?) {
+    let author_link = css!(".comic-author a, .author a");
+    for anchor in doc.select(css!("a")) {
         let href = anchor.attr("href").unwrap_or_default();
         let lower = href.to_ascii_lowercase();
         if lower.contains("category.php?cid=") || lower.contains("category.php?tid=") {
@@ -547,15 +540,13 @@ pub(super) fn chapter_page(input: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let doc = document(html)?;
-    let stream = doc
-        .select(&Selector::parse(".comic-page-stream").ok()?)
-        .next();
+    let stream = doc.select(css!(".comic-page-stream")).next();
     let title = doc
-        .select(&Selector::parse("title").ok()?)
+        .select(css!("title"))
         .next()
         .map_or_else(|| Some(String::new()), inline_text)?;
     let mut comic = "";
-    for link in doc.select(&Selector::parse("a[href]").ok()?) {
+    for link in doc.select(css!("a[href]")) {
         let href = link.attr("href")?;
         if href.to_ascii_lowercase().contains("comic.php?id=") {
             comic = href
@@ -566,12 +557,11 @@ pub(super) fn chapter_page(input: &[u8]) -> Option<Vec<u8>> {
             break;
         }
     }
-    let images = Selector::parse(if stream.is_some() {
-        "img.reading-image"
+    let images = if stream.is_some() {
+        css!("img.reading-image")
     } else {
-        ".reader-images img, .chapter-images img"
-    })
-    .ok()?;
+        css!(".reader-images img, .chapter-images img")
+    };
     let mut out = Vec::new();
     put_text(&mut out, comic);
     put_text(&mut out, title.split("漫画在线阅读").next()?);
@@ -589,7 +579,7 @@ pub(super) fn chapter_page(input: &[u8]) -> Option<Vec<u8>> {
             return Some(out);
         }
     }
-    for image in stream.unwrap_or_else(|| doc.root_element()).select(&images) {
+    for image in stream.unwrap_or_else(|| doc.root_element()).select(images) {
         for name in ["data-src", "data-original", "src"] {
             put_text(&mut out, image.attr(name).unwrap_or_default());
         }

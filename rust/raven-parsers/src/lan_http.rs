@@ -2,7 +2,8 @@
 //! streams, never follow redirects, replay a POST or retain handles.
 mod socket;
 use jni::{
-    objects::{JByteArray, JClass, JObject, JValue},
+    objects::{JByteArray, JClass, JMethodID, JObject, JValue},
+    signature::{Primitive, ReturnType},
     sys::jbyteArray,
     JNIEnv,
 };
@@ -13,11 +14,31 @@ use std::{
     ptr::null_mut,
 };
 
+fn resolve_method<'a>(
+    env: &mut JNIEnv<'a>,
+    obj: &JObject<'a>,
+    name: &str,
+    sig: &str,
+) -> Option<JMethodID> {
+    if obj.is_null() || env.exception_check().unwrap_or(true) {
+        return None;
+    }
+    let class = env.get_object_class(obj).ok()?;
+    let id = env.get_method_id(&class, name, sig).ok();
+    let _ = env.delete_local_ref(class);
+    if env.exception_check().unwrap_or(true) {
+        return None;
+    }
+    id
+}
+
 struct Incoming<'a, 'local> {
     env: &'a mut JNIEnv<'local>,
     input: JObject<'local>,
     scratch: JByteArray<'local>,
     guard: JObject<'local>,
+    guard_run: JMethodID,
+    input_read: JMethodID,
 }
 impl Read for Incoming<'_, '_> {
     fn read(&mut self, bytes: &mut [u8]) -> Result<usize> {
@@ -25,23 +46,38 @@ impl Read for Incoming<'_, '_> {
             return Ok(0);
         }
         let len = bytes.len().min(LINE) as i32;
-        self.env
-            .call_method(&self.guard, "run", "()V", &[])
-            .map_err(|_| invalid())?;
-        let n = self
-            .env
-            .call_method(
-                &self.input,
-                "read",
-                "([BII)I",
-                &[
-                    JValue::Object(&self.scratch),
-                    JValue::Int(0),
-                    JValue::Int(len),
-                ],
+        // SAFETY: guard_run was resolved from guard's runtime class with signature ()V.
+        unsafe {
+            self.env.call_method_unchecked(
+                &self.guard,
+                self.guard_run,
+                ReturnType::Primitive(Primitive::Void),
+                &[],
             )
-            .and_then(|v| v.i())
-            .map_err(|_| invalid())?;
+        }
+        .map_err(|_| invalid())?;
+        if self.env.exception_check().unwrap_or(true) {
+            return Err(invalid());
+        }
+        let args = [
+            JValue::Object(&self.scratch).as_jni(),
+            JValue::Int(0).as_jni(),
+            JValue::Int(len).as_jni(),
+        ];
+        // SAFETY: input_read was resolved from input's runtime class with signature ([BII)I.
+        let n = unsafe {
+            self.env.call_method_unchecked(
+                &self.input,
+                self.input_read,
+                ReturnType::Primitive(Primitive::Int),
+                &args,
+            )
+        }
+        .and_then(|v| v.i())
+        .map_err(|_| invalid())?;
+        if self.env.exception_check().unwrap_or(true) {
+            return Err(invalid());
+        }
         if n == -1 {
             return Ok(0);
         }
@@ -71,6 +107,9 @@ pub extern "system" fn Java_com_raven_app_core_media_cast_NativeLanHttp_exchange
     let result = catch_unwind(AssertUnwindSafe(|| {
         if packet.is_null() || input.is_null() || output.is_null() || guard.is_null() {
             let _ = env.throw_new("java/lang/IllegalArgumentException", "Missing HTTP input");
+            return None;
+        }
+        if env.exception_check().unwrap_or(true) {
             return None;
         }
         let n = env.get_array_length(&packet).ok()? as usize;
@@ -107,7 +146,21 @@ pub extern "system" fn Java_com_raven_app_core_media_cast_NativeLanHttp_exchange
         if env.exception_check().ok()? {
             return None;
         }
-        env.call_method(&guard, "run", "()V", &[]).ok()?;
+        let guard_run = resolve_method(&mut env, &guard, "run", "()V")?;
+        let input_read = resolve_method(&mut env, &input, "read", "([BII)I")?;
+        // SAFETY: guard_run was resolved from guard's runtime class with signature ()V.
+        unsafe {
+            env.call_method_unchecked(
+                &guard,
+                guard_run,
+                ReturnType::Primitive(Primitive::Void),
+                &[],
+            )
+        }
+        .ok()?;
+        if env.exception_check().unwrap_or(true) {
+            return None;
+        }
         env.call_method(&output, "write", "([B)V", &[JValue::Object(&encoded)])
             .ok()?;
         // SOAP payloads can contain relay URLs. Forward the JVM array without copying to Rust.
@@ -121,6 +174,8 @@ pub extern "system" fn Java_com_raven_app_core_media_cast_NativeLanHttp_exchange
             input,
             scratch,
             guard,
+            guard_run,
+            input_read,
         };
         let payload = response(&mut BufReader::with_capacity(LINE, incoming)).ok()?;
         let bytes = env.byte_array_from_slice(&payload).ok()?;

@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -37,7 +38,8 @@ fun StatsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalRavenColors.current
     val listState = rememberLazyListState()
-    val collapseFraction by rememberRavenLargeTitleCollapseFraction(listState)
+    val collapseFractionState = rememberRavenLargeTitleCollapseFraction(listState)
+    val collapseFractionProvider = remember(collapseFractionState) { { collapseFractionState.value } }
 
     Box(
         modifier = modifier
@@ -55,7 +57,7 @@ fun StatsScreen(
                 RavenLargeTitleHeader(
                     title = "观看与阅读统计",
                     subtitle = "本地数据实时汇总",
-                    collapseFraction = collapseFraction,
+                    collapseFractionProvider = collapseFractionProvider,
                 )
             }
 
@@ -92,7 +94,7 @@ fun StatsScreen(
         RavenCollapsingLargeTitleTopBar(
             title = "观看与阅读统计",
             subtitle = "本地数据实时汇总",
-            collapseFraction = collapseFraction,
+            collapseFractionProvider = collapseFractionProvider,
             ambientTint = colors.crimson,
             ambientGlowAlpha = 0.10f,
             navigationIcon = { RavenBackAction(onClick = navigator::navigateBack) },

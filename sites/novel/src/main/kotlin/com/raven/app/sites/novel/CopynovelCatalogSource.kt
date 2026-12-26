@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.last
 import kotlinx.serialization.json.JsonObject
 import com.raven.app.core.sitespi.safeString
 import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.filterDirectory
 
 /** CopyManga light novel feed, search, and theme directory source. */

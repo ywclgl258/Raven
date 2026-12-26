@@ -7,6 +7,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.filterDirectory
+import com.raven.app.core.sitespi.throwIfNotSuccessful
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -47,40 +48,31 @@ internal suspend fun WordPressPhotoEngine.fetchPage(
             siteId = siteId,
         )
     }
-    when (response.code) {
-        in 200..299 -> {
-            val effectiveBase = response.finalUrl.ifBlank { url }
-            return GalleryHttpPage(body, effectiveBase, response.fromCache)
-        }
-        404 -> {
-            RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} HTTP 404 url=$safeUrl")
-            throw SiteException.NotFound("目标内容不存在 (HTTP 404)", siteId)
-        }
-        401 -> {
-            RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} HTTP 401 url=$safeUrl")
-            throw SiteException.AuthRequired("需要登录验证 (HTTP 401)", siteId)
-        }
-        403 -> {
-            RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} HTTP 403 url=$safeUrl")
-            throw SiteException.Forbidden(
-                isChallenge = false,
-                message = "访问被拒绝 (HTTP 403)",
-                siteId = siteId,
-            )
-        }
-        429 -> {
-            RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} HTTP 429 url=$safeUrl")
-            throw SiteException.RateLimited(
-                retryAfterSeconds = response.retryAfterSeconds,
-                message = "请求过于频繁，请稍后重试 (HTTP 429)",
-                siteId = siteId,
-            )
-        }
-        else -> {
-            RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} HTTP ${response.code} url=$safeUrl")
-            throw SiteException.Network("${descriptor.displayName} 请求失败 (HTTP ${response.code})", siteId)
-        }
-    }
+    response.throwIfNotSuccessful(
+        siteId = siteId,
+        displayName = descriptor.displayName,
+        bodyText = body,
+        challengeDetector = { _, _ -> false },
+        customError = { code, resp, _ ->
+            RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} HTTP $code url=$safeUrl")
+            when (code) {
+                404 -> SiteException.NotFound("目标内容不存在 (HTTP 404)", siteId)
+                401 -> SiteException.AuthRequired("需要登录验证 (HTTP 401)", siteId)
+                403 -> SiteException.Forbidden(
+                    isChallenge = false,
+                    message = "访问被拒绝 (HTTP 403)",
+                    siteId = siteId,
+                )
+                429 -> SiteException.RateLimited(
+                    retryAfterSeconds = resp.retryAfterSeconds,
+                    message = "请求过于频繁，请稍后重试 (HTTP 429)",
+                    siteId = siteId,
+                )
+                else -> SiteException.Network("${descriptor.displayName} 请求失败 (HTTP $code)", siteId)
+            }
+        },
+    )
+    return GalleryHttpPage(body, response.finalUrl.ifBlank { url }, response.fromCache)
 }
 
 internal suspend fun <T> fetchAlbumPages(contentPageCount: Int, load: suspend (Int) -> T): Map<Int, T> {

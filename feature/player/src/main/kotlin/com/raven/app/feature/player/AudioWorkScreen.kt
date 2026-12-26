@@ -6,6 +6,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import android.content.ClipData
@@ -34,12 +36,17 @@ import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.RavenWorkDetailScaffold
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.media.download.PlaybackQueueSession
+import com.raven.app.core.media.playback.AudioSleepTimerState
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.TagRef
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+
+internal val LocalAudioSleepTimerState = staticCompositionLocalOf<StateFlow<AudioSleepTimerState>?> { null }
 
 /**
  * 音声（ASMR）作品详情 + 播放页。
@@ -84,7 +91,7 @@ fun AudioWorkScreen(
         onOpen = { activeSheet = AudioWorkSheet.Downloads },
     )
     val snackbarHostState = remember { SnackbarHostState() }
-    AudioWorkMessageEffect(viewModel, snackbarHostState)
+    AudioWorkMessageEffect(viewModel.messages, snackbarHostState)
 
     RavenWorkDetailScaffold(
         item = ui.detail?.item ?: ui.placeholderItem,
@@ -93,19 +100,21 @@ fun AudioWorkScreen(
             AudioQueueNextAction(queue?.hasNext == true) { actions.transport.advanceQueue(onOpenQueueItem) }
         },
     ) { layout ->
-        AudioWorkBody(
-            actions = actions,
-            onOpenTag = onOpenTag,
-            onOpenAuthor = onOpenAuthor,
-            onOpenMedia = onOpenMedia,
-            ui = ui,
-            playbackProgress = viewModel.playbackProgress,
-            layout = layout,
-            onOpenSheet = { activeSheet = it },
-            canDownloadAudio = downloadTracks.isNotEmpty(),
-            onLongPressTag = { longPressedTag = it },
-            onLongPressAuthor = { longPressedAuthor = it },
-        )
+        CompositionLocalProvider(LocalAudioSleepTimerState provides viewModel.sleepTimerState) {
+            AudioWorkBody(
+                actions = actions,
+                onOpenTag = onOpenTag,
+                onOpenAuthor = onOpenAuthor,
+                onOpenMedia = onOpenMedia,
+                ui = ui,
+                playbackProgress = viewModel.playbackProgress,
+                layout = layout,
+                onOpenSheet = { activeSheet = it },
+                canDownloadAudio = downloadTracks.isNotEmpty(),
+                onLongPressTag = { longPressedTag = it },
+                onLongPressAuthor = { longPressedAuthor = it },
+            )
+        }
         RavenSnackbarHost(snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter), bottomClearance = 12.dp)
     }
 
@@ -194,6 +203,7 @@ fun AudioWorkScreen(
         onChooseDownloadTrack = chooseDownloadTrack,
         onOpenSheet = { activeSheet = it },
         onDismiss = { activeSheet = null },
+        sleepTimerState = viewModel.sleepTimerState,
     )
 
     if (ui.lyricsOpen) {
@@ -217,9 +227,9 @@ private fun AudioQueueNextAction(hasNext: Boolean, onAdvance: () -> Unit) {
 
 /** 把 ViewModel 的一次性提示转成 Snackbar，离开页面即随组合销毁。 */
 @Composable
-private fun AudioWorkMessageEffect(viewModel: AudioWorkViewModel, snackbarHostState: SnackbarHostState) {
-    LaunchedEffect(viewModel) {
-        viewModel.messages.collectLatest { message ->
+private fun AudioWorkMessageEffect(messages: Flow<String>, snackbarHostState: SnackbarHostState) {
+    LaunchedEffect(messages, snackbarHostState) {
+        messages.collectLatest { message ->
             snackbarHostState.showSnackbar(message = message, duration = SnackbarDuration.Short)
         }
     }

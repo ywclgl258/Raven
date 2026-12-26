@@ -4,6 +4,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.MirrorLeaseRouter
 import com.raven.app.core.sitespi.SiteRequestKind
+import com.raven.app.core.sitespi.retryWithLease
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
@@ -67,8 +68,13 @@ internal suspend fun Manwa2SitePlugin.resolveActualHost(): String {
             mirrors.forEach { if (it !in this) add(it) }
         }.take(4)
 
-        for (candidate in ordered) {
-            try {
+        val resolved = runCatching {
+            mirrorRouter.retryWithLease(
+                routeKey = routeKey,
+                hosts = ordered,
+                accept = { it != null },
+                fallbackError = { SiteException.Network("漫蛙2镜像探测失败", siteId = SiteId.MANWA2) },
+            ) { candidate ->
                 val resp = httpClient.execute(
                     com.raven.app.core.sitespi.SiteHttpRequest(
                         url = "https://$candidate/cate?page=1",
@@ -77,19 +83,17 @@ internal suspend fun Manwa2SitePlugin.resolveActualHost(): String {
                         timeoutMs = 5_000L,
                     ),
                 )
-                if (resp.isSuccessful) {
-                    val parsedFinal = ComicUrl.parseStrictHttps(resp.finalUrl)
-                        ?.takeIf { descriptor.matchesHost(it.host) || it.host in mirrors }
-                    val finalHost = parsedFinal?.host ?: continue
-                    mirrorRouter.reportHostSuccess(candidate, routeKey)
-                    resolvedHost = Manwa2SitePlugin.ResolvedHost(finalHost, routeKey, mirrors, clockMs() + MirrorLeaseRouter.DEFAULT_LEASE_DURATION_MS)
-                    return@withLock finalHost
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (err: Throwable) {
-                mirrorRouter.reportHostFailure(candidate, routeKey, err)
+                if (!resp.isSuccessful) return@retryWithLease null
+                ComicUrl.parseStrictHttps(resp.finalUrl)
+                    ?.takeIf { descriptor.matchesHost(it.host) || it.host in mirrors }
+                    ?.host
             }
+        }.onFailure { if (it is CancellationException || it is SiteException.Cancelled) throw it }.getOrNull()
+        if (resolved != null) {
+            resolvedHost = Manwa2SitePlugin.ResolvedHost(
+                resolved, routeKey, mirrors, clockMs() + MirrorLeaseRouter.DEFAULT_LEASE_DURATION_MS,
+            )
+            return@withLock resolved
         }
         val fallback = preferred.ifBlank { Manwa2SitePlugin.ALL_SITE_HOSTS.first() }
         resolvedHost = Manwa2SitePlugin.ResolvedHost(fallback, routeKey, mirrors, clockMs() + 60_000L)
@@ -112,7 +116,7 @@ internal suspend fun Manwa2SitePlugin.refreshAesKeyIfNeeded() {
                 kind = SiteRequestKind.PAGE,
                 headers = mapOf("Referer" to "https://$host/"),
             )
-        }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: return
+        }.onFailure { if (it is CancellationException || it is SiteException.Cancelled) throw it }.getOrNull() ?: return
         if (resp.isSuccessful) {
             ManwaImageAesProtocol.extractAesKeyFromJs(resp.bodyText())?.let { extracted ->
                 currentAesKey = extracted

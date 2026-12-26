@@ -75,23 +75,25 @@ internal fun rememberRavenGlassRefractionState(
             touchStrength.animateTo(target, tween(RavenDuration.Micro, easing = RavenMotion.FluidEaseOut))
         }
     }
-    val observer = if (shader != null) {
-        Modifier.pointerInput(Unit) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                touchPosition = down.position
-                touchPressed = true
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!change.pressed) break
-                    touchPosition = change.position
+    val observer = remember(shader) {
+        if (shader != null) {
+            Modifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    touchPosition = down.position
+                    touchPressed = true
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        touchPosition = change.position
+                    }
+                    touchPressed = false
                 }
-                touchPressed = false
             }
+        } else {
+            Modifier
         }
-    } else {
-        Modifier
     }
     val allowNativeBlur = liveGlass && frosted && RavenMotion.supportsNativeBlur(reduceTransparency = reduceTransparency)
     return remember(shader, blurCache, observer, allowNativeBlur) {

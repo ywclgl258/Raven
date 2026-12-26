@@ -21,6 +21,7 @@ import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageResult
 import coil3.request.Options
+import coil3.request.allowHardware
 import coil3.request.maxBitmapSize
 import coil3.util.component1
 import coil3.util.component2
@@ -35,6 +36,7 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteRequestKind
 import okhttp3.OkHttpClient
+import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 import java.io.File
 import java.io.IOException
@@ -192,6 +194,7 @@ class RavenImageLoaderFactory(
     @OptIn(coil3.annotation.ExperimentalCoilApi::class)
     fun create(): ImageLoader {
         val appContext = context.applicationContext
+        val imageOriginCalls = originCalls(imageHttpClient)
         return ImageLoader.Builder(appContext)
             .memoryCache {
                 MemoryCache.Builder()
@@ -210,7 +213,7 @@ class RavenImageLoaderFactory(
                 add(SitePartitionedStringKeyer(siteRegistryProvider), String::class)
                 add(
                     coil3.network.NetworkFetcher.Factory(
-                        networkClient = { RustCoilNetworkClient { originCalls(imageHttpClient) } },
+                        networkClient = { RustCoilNetworkClient { imageOriginCalls } },
                         concurrentRequestStrategy = ::DeDupeConcurrentRequestStrategy,
                     ),
                 )
@@ -252,15 +255,40 @@ private class AvifCoilDecoderFactory : Decoder.Factory {
     override fun create(result: SourceFetchResult, options: Options, imageLoader: ImageLoader): Decoder? {
         if (!AvifBitmapDecoder.matches(result.source.source())) return null
         return Decoder {
+            val requestedSize: (Int, Int) -> Size = { width, height ->
+                val (dstWidth, dstHeight) = DecodeUtils.computeDstSize(
+                    width, height, options.size, options.scale, options.maxBitmapSize,
+                )
+                val scale = DecodeUtils.computeSizeMultiplier(
+                    width, height, dstWidth, dstHeight, options.scale, options.maxBitmapSize,
+                ).coerceIn(0.0, 1.0)
+                Size((width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1))
+            }
+            val allowHardware = options.allowHardware
             val decoded = result.source.use { imageSource ->
-                AvifBitmapDecoder.decode(imageSource.source(), MAX_ENCODED_BYTES, MAX_COVER_PIXELS) { width, height ->
-                    val (dstWidth, dstHeight) = DecodeUtils.computeDstSize(
-                        width, height, options.size, options.scale, options.maxBitmapSize,
+                val diskFile = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    imageSource.fileSystem == FileSystem.SYSTEM
+                ) {
+                    imageSource.fileOrNull()?.toFile()
+                } else {
+                    null
+                }
+                if (diskFile != null) {
+                    AvifBitmapDecoder.decode(
+                        file = diskFile,
+                        maxBytes = MAX_ENCODED_BYTES,
+                        maxPixels = MAX_COVER_PIXELS,
+                        allowHardware = allowHardware,
+                        requestedSize = requestedSize,
                     )
-                    val scale = DecodeUtils.computeSizeMultiplier(
-                        width, height, dstWidth, dstHeight, options.scale, options.maxBitmapSize,
-                    ).coerceIn(0.0, 1.0)
-                    Size((width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1))
+                } else {
+                    AvifBitmapDecoder.decode(
+                        source = imageSource.source(),
+                        maxBytes = MAX_ENCODED_BYTES,
+                        maxPixels = MAX_COVER_PIXELS,
+                        allowHardware = allowHardware,
+                        requestedSize = requestedSize,
+                    )
                 }
             } ?: throw IOException("AVIF cover is invalid or exceeds the decode limits")
             DecodeResult(decoded.bitmap.asImage(), decoded.isSampled)

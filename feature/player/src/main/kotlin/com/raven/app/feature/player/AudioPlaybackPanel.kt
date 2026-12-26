@@ -39,6 +39,7 @@ import com.raven.app.core.designsystem.theme.RavenFrostedBox
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.media.playback.AudioRepeatMode
 import kotlinx.coroutines.flow.StateFlow
 
@@ -211,9 +212,15 @@ private fun AudioExpandedControls(
             onPrev = panelActions.onPrevTrack, onNext = panelActions.onNextTrack,
         )
         Spacer(modifier = Modifier.height(8.dp))
+        val liveSleepTimerFlow = LocalAudioSleepTimerState.current
+        val liveSleepTimer = if (liveSleepTimerFlow != null) {
+            liveSleepTimerFlow.collectAsStateWithLifecycle().value
+        } else {
+            ui.sleepTimer
+        }
         AudioPanelFooterRow(
             repeatMode = ui.repeatMode, shuffleMode = ui.shuffleMode,
-            speed = ui.effectiveSpeed, sleepTimer = ui.sleepTimer, trackCount = panel.trackCount,
+            speed = ui.effectiveSpeed, sleepTimer = liveSleepTimer, trackCount = panel.trackCount,
             onCycleRepeatMode = panelActions.onCycleRepeatMode, onToggleShuffle = panelActions.onToggleShuffle,
             onOpenSpeedSheet = panelActions.onOpenSpeedSheet,
             onOpenSleepTimerSheet = panelActions.onOpenSleepTimerSheet,

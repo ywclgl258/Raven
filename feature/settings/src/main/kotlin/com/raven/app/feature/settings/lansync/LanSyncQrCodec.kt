@@ -4,9 +4,9 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.EncodeHintType
-import com.google.zxing.MultiFormatReader
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.raven.app.core.security.LanSyncCrypto
@@ -152,6 +152,6 @@ object LanSyncQrCodec {
             put(DecodeHintType.TRY_HARDER, true)
             put(DecodeHintType.CHARACTER_SET, "UTF-8")
         }
-        MultiFormatReader().decode(bitmap, hints).text
+        QRCodeReader().decode(bitmap, hints).text
     }.getOrNull()
 }

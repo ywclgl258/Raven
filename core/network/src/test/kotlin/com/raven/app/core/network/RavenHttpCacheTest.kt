@@ -5,10 +5,18 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import okhttp3.Headers
+import okhttp3.MediaType
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.ResponseBody
+import okio.BufferedSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -231,5 +239,97 @@ class RavenHttpCacheTest {
         assertNull(cache.get(request))
         assertFalse(meta.exists())
         assertFalse(body.exists())
+    }
+
+    @Test
+    fun maxEntryBytesRespectsHalfMaxAndHardCap() {
+        val small = RavenHttpCache(temp.newFolder("small"), 1L shl 20)
+        assertEquals(1L shl 19, small.maxEntryBytes)
+
+        val defaultSize = RavenHttpCache(temp.newFolder("default"))
+        assertEquals(15L * 1024L * 1024L, defaultSize.maxEntryBytes)
+    }
+
+    @Test
+    fun concurrentGetPutAndEvictRemainConsistent() {
+        val dir = temp.newFolder("concurrent")
+        val cache = RavenHttpCache(dir, 8L shl 20)
+        val workers = 8
+        val iterations = 16
+        val pool = Executors.newFixedThreadPool(workers)
+        val start = CountDownLatch(1)
+        val done = CountDownLatch(workers)
+        val failure = AtomicReference<Throwable?>()
+        try {
+            repeat(workers) { worker ->
+                pool.execute {
+                    try {
+                        start.await(5, TimeUnit.SECONDS)
+                        val request = getRequest("https://example.com/stripe/$worker")
+                        repeat(iterations) { iter ->
+                            val payload = "worker-$worker-iter-$iter"
+                            cache.put(
+                                request,
+                                200,
+                                Protocol.HTTP_2,
+                                cacheableHeaders("\"$worker-$iter\"", "max-age=60"),
+                                iter.toLong(),
+                                iter.toLong() + 1L,
+                                payload.toByteArray(),
+                            )
+                            val hit = checkNotNull(cache.get(request)) { "Missing entry for worker $worker iter $iter" }
+                            assertEquals(payload, hit.body.toString(Charsets.UTF_8))
+                            assertEquals("\"$worker-$iter\"", hit.headers["ETag"])
+                        }
+                    } catch (error: Throwable) {
+                        failure.compareAndSet(null, error)
+                    } finally {
+                        done.countDown()
+                    }
+                }
+            }
+            start.countDown()
+            assertTrue(done.await(15, TimeUnit.SECONDS))
+            failure.get()?.let { throw it }
+
+            cache.evictAll()
+            assertEquals(0, dir.listFiles().orEmpty().count { it.isFile })
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun oversizedContentLengthSkipsCacheWithoutReadingBody() {
+        val cache = RavenHttpCache(temp.newFolder("oversized"), RavenHttpCache.DEFAULT_MAX_SIZE_BYTES)
+        val unreadBody = object : ResponseBody() {
+            override fun contentType(): MediaType? = null
+            override fun contentLength(): Long = 16L * 1024L * 1024L
+            override fun source(): BufferedSource {
+                throw AssertionError("Response body must not be buffered when Content-Length exceeds cache entry limit")
+            }
+        }
+        val client = object : RavenHttpClient(cache = cache) {
+            override fun dispatchSingleHop(
+                call: RavenHttpCall,
+                request: Request,
+                body: ByteArray,
+                readMs: Int,
+                deadlineNanos: Long?,
+                allowRedirects: Boolean,
+            ): Response = Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .header("ETag", "\"big\"")
+                .header("Content-Length", (16L * 1024L * 1024L).toString())
+                .body(unreadBody)
+                .build()
+        }
+        val request = getRequest("https://example.com/large.bin")
+        val response = client.open(request).execute()
+        assertEquals(200, response.code)
+        assertNull(cache.get(request))
     }
 }

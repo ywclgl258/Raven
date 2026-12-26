@@ -2,6 +2,8 @@ package com.raven.app.core.network
 
 import com.raven.app.core.common.RustParsers
 import java.io.File
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.write
 import okhttp3.Headers
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Protocol
@@ -22,10 +24,26 @@ class RavenHttpCache(
     private val maxSizeBytes: Long = DEFAULT_MAX_SIZE_BYTES,
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
-    private val lock = Any()
+    private val rwLock = ReentrantReadWriteLock()
+    private val stripeLocks = Array(LOCK_STRIPES) { Any() }
+
+    internal val maxEntryBytes: Long
+        get() = minOf(maxSizeBytes / 2L, MAX_CACHE_BODY_BYTES)
 
     init {
         directory.mkdirs()
+    }
+
+    private inline fun <T> withKeyLock(url: String, block: () -> T): T {
+        val readLock = rwLock.readLock()
+        readLock.lock()
+        try {
+            synchronized(stripeLocks[url.hashCode() and (LOCK_STRIPES - 1)]) {
+                return block()
+            }
+        } finally {
+            readLock.unlock()
+        }
     }
 
     private data class LookupHit(val entry: CachedEntry?)
@@ -74,10 +92,11 @@ class RavenHttpCache(
 
     internal fun get(request: Request): CachedEntry? {
         if (request.method != "GET") return null
-        return synchronized(lock) {
+        val url = request.url.toString()
+        return withKeyLock(url) {
             checkNotNull(RustParsers.largeRequest(620, {
                 text(directory.path)
-                text(request.url.toString())
+                text(url)
             }) {
                 if (int() == 0) {
                     LookupHit(null)
@@ -104,14 +123,15 @@ class RavenHttpCache(
         }) { flag() })
 
     internal fun put(request: Request, code: Int, protocol: Protocol, headers: Headers, sentAtMs: Long, receivedAtMs: Long, body: ByteArray) {
-        if (body.size.toLong() > minOf(maxSizeBytes / 2L, MAX_CACHE_BODY_BYTES)) return
-        synchronized(lock) {
+        if (body.size.toLong() > maxEntryBytes) return
+        val url = request.url.toString()
+        withKeyLock(url) {
             checkNotNull(RustParsers.largeRequest(621, {
                 text(directory.path)
                 long(maxSizeBytes)
                 text(request.method)
                 flag(request.cacheControl.noStore)
-                text(request.url.toString())
+                text(url)
                 int(code)
                 text(if (protocol == Protocol.HTTP_2) "h2" else "h1")
                 long(sentAtMs)
@@ -130,7 +150,7 @@ class RavenHttpCache(
         }) { readHeaders() })
 
     fun evictAll() {
-        synchronized(lock) {
+        rwLock.write {
             checkNotNull(RustParsers.request(622, {
                 text(directory.path)
             }) { int() })
@@ -139,7 +159,8 @@ class RavenHttpCache(
 
     companion object {
         const val DEFAULT_MAX_SIZE_BYTES: Long = 32L * 1024L * 1024L
-        private const val MAX_CACHE_BODY_BYTES: Long = 15L * 1024L * 1024L
+        internal const val MAX_CACHE_BODY_BYTES: Long = 15L * 1024L * 1024L
+        private const val LOCK_STRIPES: Int = 16
     }
 }
 

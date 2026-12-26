@@ -109,7 +109,7 @@ internal fun ShelfDetailScreenBody(
     val controls = rememberShelfDetailControls()
     val effectiveSearchExpanded = controls.searchExpanded || uiState.filterState.searchQuery.isNotEmpty()
     val listState = rememberLazyListState()
-    val scrollFraction by rememberRavenTopBarScrollFraction(listState)
+    val scrollFractionState = rememberRavenTopBarScrollFraction(listState)
     val density = LocalDensity.current
     val topBarHeightPx = remember { mutableIntStateOf(0) }
     val fallbackTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
@@ -118,10 +118,12 @@ internal fun ShelfDetailScreenBody(
     } else {
         fallbackTopPadding
     }
-    val topBarFrostedFraction = if (effectiveSearchExpanded) maxOf(scrollFraction, 1f) else scrollFraction
+    val topBarFrostedFractionProvider: () -> Float = remember(effectiveSearchExpanded, scrollFractionState) {
+        { if (effectiveSearchExpanded) 1f else scrollFractionState.value }
+    }
     val scrollState = ShelfDetailScrollState(
         effectiveSearchExpanded = effectiveSearchExpanded, listState = listState, listTopPadding = listTopPadding,
-        scrollFraction = scrollFraction, topBarFrostedFraction = topBarFrostedFraction,
+        topBarFrostedFractionProvider = topBarFrostedFractionProvider,
         topBarHeightPx = topBarHeightPx,
     )
 

@@ -22,6 +22,7 @@ jni = { version = "=0.21.1", default-features = false }
 raven-core = { path = "crates/raven-core" }
 
 [profile.release]
-strip = "symbols"
+opt-level = "s"
+lto = "fat"
 codegen-units = 1
-lto = "thin"
+strip = "symbols"

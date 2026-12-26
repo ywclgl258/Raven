@@ -51,7 +51,14 @@ internal class PlaybackTemporaryCaches(
                 cache.keys.toList().filter { it != sessionKey }
             }
         }
-        removeStaleKeys(cache, staleKeys)
+        if (staleKeys.isNotEmpty()) {
+            applicationScope.launch(dispatchers.io) {
+                staleKeys.forEach { key ->
+                    val isActive = synchronized(seekSessionLock) { activeSeekSessionKey == key }
+                    if (!isActive) removeStaleKey(cache, key)
+                }
+            }
+        }
         return cache
     }
 
@@ -113,8 +120,10 @@ internal class PlaybackTemporaryCaches(
         else 0L
 
     private fun removeStaleKeys(cache: SimpleCache, keys: Collection<String>) {
-        keys.forEach { key ->
-            tryMediaOperation("PlaybackCache", "Could not remove temporary cache resource") { cache.removeResource(key) }
-        }
+        keys.forEach { key -> removeStaleKey(cache, key) }
+    }
+
+    private fun removeStaleKey(cache: SimpleCache, key: String) {
+        tryMediaOperation("PlaybackCache", "Could not remove temporary cache resource") { cache.removeResource(key) }
     }
 }

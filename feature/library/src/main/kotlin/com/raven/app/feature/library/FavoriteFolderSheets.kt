@@ -124,7 +124,12 @@ internal fun FavoritesOverlays(
     onDismissFolderManager: () -> Unit,
     onOpenFolderManager: () -> Unit,
 ) {
-    val visibleTargets = shelfPickerTargets?.filter { favorite -> uiState.items.any { it.compositeKey == favorite.compositeKey } }
+    val itemKeys = remember(uiState.items) {
+        uiState.items.mapTo(HashSet(uiState.items.size)) { it.compositeKey }
+    }
+    val visibleTargets = remember(shelfPickerTargets, itemKeys) {
+        shelfPickerTargets?.filter { favorite -> favorite.compositeKey in itemKeys }
+    }
     FavoriteConfirmationDialogs(
         uiState, actions, showBulkRemoveConfirm, visibleTargets?.takeIf { it.isNotEmpty() }, showClearConfirm,
         onDismissBulkRemove, onDismissShelfPicker, onDismissClear,

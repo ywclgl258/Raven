@@ -7,9 +7,10 @@
 //! - `3`: `SIGNED_ORIGIN_ISOLATED` (no proxy, no redirect, no retry, public IPs only, isolated pool, HTTPS only)
 //! - `4`: `LAN_OR_LOOPBACK_HTTP` (allows `http://` only to loopback or LAN/link-local IPs without proxy; HTTPS allowed too)
 
+use super::header_policy::{forbidden_hop_header, public_header};
 use super::https::{
     blocks, close_stream, encode_event, network_error, next_event, runtime, send_event, streams,
-    Event, Failure, Finish, Stream, MAX_BODY, MAX_PACKET, NEXT_STREAM_ID, ROOTS, STREAM_QUEUE,
+    Event, Failure, Finish, Stream, MAX_BODY, MAX_PACKET, MAX_ROOTS, NEXT_STREAM_ID, ROOTS, STREAM_QUEUE,
     STREAM_WAIT_LIMIT_MS,
 };
 use crate::{put_text, wire::Reader};
@@ -21,7 +22,7 @@ use std::{
     collections::{hash_map::DefaultHasher, HashMap, VecDeque},
     hash::{Hash, Hasher},
     net::{IpAddr, SocketAddr},
-    sync::{atomic::Ordering, Arc, LazyLock, Mutex},
+    sync::{atomic::Ordering, Arc, LazyLock, Mutex, RwLock},
     time::Duration,
 };
 use tokio::sync::mpsc;
@@ -34,6 +35,42 @@ const MODE_LAN_OR_LOOPBACK_HTTP: i32 = 4;
 
 static CURRENT_GENERATION_V2: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 static POOL_V2: Mutex<VecDeque<(RouteV2, Client)>> = Mutex::new(VecDeque::new());
+static DEFAULT_ROOTS: RwLock<Option<(u64, Arc<Vec<Vec<u8>>>)>> = RwLock::new(None);
+
+/// Register the platform's default DER root certificates once so callers can omit
+/// re-sending the root bundle on every request.
+pub fn install_default_roots(der_list: &[u8]) -> bool {
+    if !(1..=MAX_ROOTS).contains(&der_list.len()) {
+        return false;
+    }
+    let hash = hash_bytes(der_list);
+    if DEFAULT_ROOTS
+        .read()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+        .is_some_and(|(existing_hash, _)| *existing_hash == hash)
+    {
+        return true;
+    }
+    let Some(decoded) = decode_der_list(der_list) else {
+        return false;
+    };
+    for der in &decoded {
+        if Certificate::from_der(der).is_err() {
+            return false;
+        }
+    }
+    let mut guard = DEFAULT_ROOTS.write().unwrap_or_else(|p| p.into_inner());
+    *guard = Some((hash, Arc::new(decoded)));
+    true
+}
+
+fn default_roots() -> Option<(u64, Arc<Vec<Vec<u8>>>)> {
+    DEFAULT_ROOTS
+        .read()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone()
+}
 
 pub(super) fn current_generation_v2() -> u64 {
     CURRENT_GENERATION_V2.load(Ordering::SeqCst)
@@ -74,7 +111,8 @@ struct ReadV2 {
     follow: bool,
     retry: bool,
     total_ms: u64,
-    raw_roots: Option<Vec<Vec<u8>>>,
+    raw_roots: Option<Arc<Vec<Vec<u8>>>>,
+    cached_client: Option<Client>,
 }
 
 fn is_public_ip(addr: IpAddr) -> bool {
@@ -135,57 +173,10 @@ fn is_local_or_lan_ip(addr: IpAddr) -> bool {
     }
 }
 
-fn public_header(name: &str) -> bool {
-    matches!(
-        name,
-        "accept"
-            | "accept-language"
-            | "accept-encoding"
-            | "cache-control"
-            | "pragma"
-            | "if-none-match"
-            | "if-modified-since"
-            | "referer"
-            | "origin"
-            | "user-agent"
-            | "sec-fetch-dest"
-            | "sec-fetch-mode"
-            | "sec-fetch-site"
-            | "sec-fetch-user"
-            | "sec-ch-ua"
-            | "sec-ch-ua-mobile"
-            | "sec-ch-ua-platform"
-            | "upgrade-insecure-requests"
-            | "x-requested-with"
-            | "dnt"
-            | "priority"
-            | "range"
-            | "if-range"
-            | "sec-gpc"
-    )
-}
-
 fn signed_header(name: &str) -> bool {
     matches!(
         name,
         "accept" | "accept-language" | "user-agent" | "referer" | "origin" | "range"
-    )
-}
-
-fn forbidden_hop_header(name: &str) -> bool {
-    matches!(
-        name,
-        "host"
-            | "connection"
-            | "keep-alive"
-            | "proxy-authenticate"
-            | "proxy-authorization"
-            | "proxy-connection"
-            | "te"
-            | "trailer"
-            | "transfer-encoding"
-            | "upgrade"
-            | "content-length"
     )
 }
 
@@ -221,7 +212,7 @@ fn parse_v2(
     mut input: Reader<'_>,
     body: Vec<u8>,
     roots_hash: u64,
-    raw_roots: Option<Vec<Vec<u8>>>,
+    raw_roots: Option<Arc<Vec<Vec<u8>>>>,
 ) -> Option<ReadV2> {
     if input.0.len() > MAX_PACKET || body.len() > MAX_BODY {
         return None;
@@ -408,17 +399,24 @@ fn parse_v2(
         retry,
         total_ms,
         raw_roots,
+        cached_client: None,
     })
 }
 
-fn client_v2_for(route: &RouteV2, raw_roots: Option<&[Vec<u8>]>) -> Result<Client, Failure> {
+fn pool_get(route: &RouteV2) -> Option<Client> {
     let mut pool = POOL_V2.lock().unwrap_or_else(|p| p.into_inner());
-    if let Some(i) = pool.iter().position(|(k, _)| k == route) {
-        let item = pool.remove(i).ok_or(Failure::Setup)?;
-        let client = item.1.clone();
-        pool.push_front(item);
+    let i = pool.iter().position(|(k, _)| k == route)?;
+    let item = pool.remove(i)?;
+    let client = item.1.clone();
+    pool.push_front(item);
+    Some(client)
+}
+
+fn client_v2_for(route: &RouteV2, raw_roots: Option<&[Vec<u8>]>) -> Result<Client, Failure> {
+    if let Some(client) = pool_get(route) {
         return Ok(client);
     }
+    // Build TLS roots and reqwest::Client outside POOL_V2 so concurrent requests never block.
     let mut builder = Client::builder()
         .no_proxy()
         .tls_built_in_root_certs(false)
@@ -447,6 +445,14 @@ fn client_v2_for(route: &RouteV2, raw_roots: Option<&[Vec<u8>]>) -> Result<Clien
         }
     }
     let client = builder.build().map_err(|_| Failure::Setup)?;
+    let mut pool = POOL_V2.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(i) = pool.iter().position(|(k, _)| k == route) {
+        if let Some(item) = pool.remove(i) {
+            let existing = item.1.clone();
+            pool.push_front(item);
+            return Ok(existing);
+        }
+    }
     pool.push_front((route.clone(), client.clone()));
     pool.truncate(32);
     Ok(client)
@@ -465,8 +471,14 @@ fn encode_response_headers(headers: &HeaderMap) -> Result<Vec<u8>, Failure> {
     Ok(out)
 }
 
-async fn produce_reqwest(read: ReadV2, tx: &mpsc::Sender<Event>) -> Result<(), Failure> {
-    let client = client_v2_for(&read.route, read.raw_roots.as_deref())?;
+async fn produce_reqwest(mut read: ReadV2, tx: &mpsc::Sender<Event>) -> Result<(), Failure> {
+    let client = match read.cached_client.take() {
+        Some(client) => client,
+        None => client_v2_for(
+            &read.route,
+            read.raw_roots.as_deref().map(Vec::as_slice),
+        )?,
+    };
     let total_ms = read.total_ms;
     let read_ms = read.read_ms;
     let deadline =
@@ -689,7 +701,7 @@ mod android_bound {
             .map_err(|_| Failure::Setup)?;
 
         let resp = if is_https {
-            let connector = build_tls_connector(read.raw_roots.as_deref())?;
+            let connector = build_tls_connector(read.raw_roots.as_deref().map(Vec::as_slice))?;
             let server_name = ServerName::try_from(host).map_err(|_| Failure::Setup)?;
             let tls = tokio::time::timeout(stall, connector.connect(server_name, tcp))
                 .await
@@ -812,14 +824,34 @@ fn spawn_v2(read: ReadV2) -> Result<u64, Failure> {
 /// Parse one V2 transport packet and start its streaming read. Zero means ineligible.
 pub fn open_transport(packet: &[u8], roots: &[u8], body: Vec<u8>) -> Result<u64, Failure> {
     let (roots_hash, raw_roots) = if roots.is_empty() {
-        (0, None)
+        if let Some((hash, certs)) = default_roots() {
+            (hash, Some(certs))
+        } else {
+            (0, None)
+        }
     } else {
-        let parsed = decode_der_list(roots).ok_or(Failure::Setup)?;
-        (hash_bytes(roots), Some(parsed))
+        let hash = hash_bytes(roots);
+        let certs = default_roots()
+            .filter(|(default_hash, _)| *default_hash == hash)
+            .map(|(_, certs)| certs);
+        (hash, certs)
     };
-    let Some(read) = parse_v2(Reader(packet), body, roots_hash, raw_roots) else {
+    let Some(mut read) = parse_v2(Reader(packet), body, roots_hash, raw_roots) else {
         return Ok(0);
     };
+    if !roots.is_empty() && read.raw_roots.is_none() {
+        if read.route.network_handle == 0 {
+            if let Some(client) = pool_get(&read.route) {
+                read.cached_client = Some(client);
+            } else {
+                let parsed = decode_der_list(roots).ok_or(Failure::Setup)?;
+                read.raw_roots = Some(Arc::new(parsed));
+            }
+        } else {
+            let parsed = decode_der_list(roots).ok_or(Failure::Setup)?;
+            read.raw_roots = Some(Arc::new(parsed));
+        }
+    }
     #[cfg(target_os = "android")]
     if read.route.network_handle != 0 && read.url.scheme() == "https" && read.raw_roots.is_none() {
         // Host must pass DER trust anchors for bound direct TLS sockets.

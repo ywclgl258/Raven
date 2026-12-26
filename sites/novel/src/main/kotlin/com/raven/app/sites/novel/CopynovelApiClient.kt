@@ -25,8 +25,11 @@ import com.raven.app.core.sitespi.completeLogin
 import com.raven.app.core.sitespi.copyCommentInteractions
 import com.raven.app.core.sitespi.copyShelfWriter
 import com.raven.app.core.sitespi.readCopyAccountList
+import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeObject
 import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.throwIfNotSuccessful
+import com.raven.app.core.sitespi.toSiteException
 import java.net.URI
 import java.security.SecureRandom
 import kotlinx.coroutines.CancellationException
@@ -69,7 +72,15 @@ internal class CopynovelApiClient(
         val encodedPassword = CopyAppProtocol.encodeLoginPassword(password, salt)
         val headers = buildCopyHeaders(token = null)
         val epoch = store.authEpoch(SiteId.COPYNOVEL)
-        val finalResponse = postLoginAcrossHosts(cleanUser, encodedPassword, salt, headers)
+        val finalResponse = CopyAppProtocol.postAcrossHosts(
+            httpClient = httpClient,
+            hosts = CopyAppProtocol.COPY_API_HOSTS,
+            path = "/api/v3/login",
+            fields = mapOf("username" to cleanUser, "password" to encodedPassword, "salt" to salt.toString()),
+            siteId = SiteId.COPYNOVEL,
+            displayName = "拷贝",
+            headers = headers,
+        )
         val results = parseEnvelope(finalResponse).safeObject("results")
             ?: throw SiteException.ParseError("拷贝登录结果为空", siteId = SiteId.COPYNOVEL)
         val token = results.safeString("token").takeIf { it.isNotBlank() }
@@ -130,28 +141,21 @@ internal class CopynovelApiClient(
             dynamicConfig.dynamicHosts,
             includeRemoteCandidates = token == null,
         )
-        var lastError: Throwable? = null
-        var previous: Throwable? = null
-        for (host in ordered) {
+        return CopyAppProtocol.requestAcrossHosts(
+            selector = hostSelector,
+            routeKey = routeKey,
+            hosts = ordered,
+            siteId = SiteId.COPYNOVEL,
+            unavailableMessage = "拷贝轻小说接口节点均不可用",
+            isTerminalError = { it.isTerminalApiError() },
+        ) { host ->
             val headers = buildCopyHeaders(token.takeIf { CopyAppProtocol.isPinnedApiHost(host) })
+            CopyAppProtocol.assertPinnedCredentialHost(host, headers)
             val requestEpoch = if (token != null) sessionStore.authEpoch(SiteId.COPYNOVEL) else null
-            try {
-                val results = decode(executeSingleApi(host, path, query, headers, requestEpoch))
-                hostRouter.reportHostSuccess(host, routeKey)
-                if (allowDynamicRefresh) dynamicConfig.maybeRefresh(host, headers, requestEpoch)
-                return results
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (error: Exception) {
-                if (error is SiteException.Cancelled) throw error
-                if (error.isTerminalApiError()) throw error
-                val stop = CopyAppProtocol.repeatedInvalidResponse(previous, error)
-                previous = error
-                lastError = hostSelector.recordFailure(host, routeKey, lastError, error)
-                if (stop) break
-            }
+            val results = decode(executeSingleApi(host, path, query, headers, requestEpoch))
+            if (allowDynamicRefresh) dynamicConfig.maybeRefresh(host, headers, requestEpoch)
+            results
         }
-        throw lastError ?: SiteException.Network("拷贝轻小说接口节点均不可用", siteId = SiteId.COPYNOVEL)
     }
 
     private fun Throwable.isTerminalApiError(): Boolean = when (this) {
@@ -184,45 +188,24 @@ internal class CopynovelApiClient(
         } catch (e: Exception) {
             throw SiteException.Network("轻小说正文下载失败：${e.message ?: "未知错误"}", SiteId.COPYNOVEL, e)
         }
-        if (!response.isSuccessful) {
-            if (response.code == 404) throw SiteException.NotFound("轻小说正文不存在 (HTTP 404)", siteId = SiteId.COPYNOVEL)
-            throw SiteException.Network("轻小说正文获取失败（HTTP ${response.code}）", siteId = SiteId.COPYNOVEL)
-        }
+        response.throwIfNotSuccessful(
+            siteId = SiteId.COPYNOVEL,
+            displayName = "轻小说正文",
+            challengeDetector = { _, _ -> false },
+            customError = { code, _, _ ->
+                if (code == 404) {
+                    SiteException.NotFound("轻小说正文不存在 (HTTP 404)", siteId = SiteId.COPYNOVEL)
+                } else {
+                    SiteException.Network("轻小说正文获取失败（HTTP $code）", siteId = SiteId.COPYNOVEL)
+                }
+            },
+        )
         return response.body
     }
 
     fun detailQueryParams(): List<Pair<String, String>> {
         val id = buildString(10) { repeat(10) { append(BASE36[random.nextInt(BASE36.length)]) } }
         return listOf("in_mainland" to "true", "request_id" to id)
-    }
-
-    private suspend fun postLoginAcrossHosts(
-        username: String,
-        encodedPassword: String,
-        salt: Int,
-        headers: Map<String, String>,
-    ): SiteHttpResponse {
-        var lastFailure: SiteException? = null
-        for (host in CopyAppProtocol.COPY_API_HOSTS) {
-            try {
-                return httpClient.postForm(
-                    url = "https://$host/api/v3/login",
-                    fields = mapOf("username" to username, "password" to encodedPassword, "salt" to salt.toString()),
-                    siteId = SiteId.COPYNOVEL,
-                    headers = headers,
-                    followRedirects = false,
-                )
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (se: SiteException) {
-                lastFailure = se
-                if (se is SiteException.Network || se is SiteException.TlsError || se is SiteException.RateLimited) continue
-                throw se
-            } catch (e: Exception) {
-                lastFailure = SiteException.Network("拷贝登录请求失败：${e.message ?: "未知错误"}", SiteId.COPYNOVEL, e)
-            }
-        }
-        throw lastFailure ?: SiteException.Network("拷贝登录请求失败", SiteId.COPYNOVEL)
     }
 
     private suspend fun executeSingleApi(
@@ -233,6 +216,7 @@ internal class CopynovelApiClient(
         authEpoch: Long?,
     ): SiteHttpResponse {
         val pinned = CopyAppProtocol.isPinnedApiHost(host)
+        CopyAppProtocol.assertPinnedCredentialHost(host, headers)
         val encodedPath = path.split('/').filter { it.isNotEmpty() }.joinToString("/") { HtmlUrlCleaner.encodePathSegment(it) }
         val allQuery = query.filter { it.first != "platform" } + ("platform" to "3")
         val queryString = allQuery.joinToString("&") { (k, v) ->
@@ -285,12 +269,24 @@ internal class CopynovelApiClient(
 
     private fun mapApiError(code: Int, message: String, response: SiteHttpResponse): SiteException {
         val detail = message.ifBlank { "HTTP $code" }
-        return when (code) {
-            401 -> SiteException.AuthRequired("登录已过期，请重新登录：$detail", siteId = SiteId.COPYNOVEL)
-            403 -> SiteException.Forbidden(isChallenge = false, message = "访问被拒绝：$detail", siteId = SiteId.COPYNOVEL)
-            404 -> SiteException.NotFound("目标轻小说或分卷不存在 (HTTP 404)", siteId = SiteId.COPYNOVEL)
-            429 -> SiteException.RateLimited(response.retryAfterSeconds, siteId = SiteId.COPYNOVEL)
-            else -> CopyAppProtocol.parseApiErrorOrNull(code, message, SiteId.COPYNOVEL)
+        return if (code in setOf(401, 403, 404, 429)) {
+            response.copy(code = code).toSiteException(
+                siteId = SiteId.COPYNOVEL,
+                displayName = "拷贝轻小说",
+                bodyText = message,
+                challengeDetector = { _, _ -> false },
+                customError = { status, resp, _ ->
+                    when (status) {
+                        401 -> SiteException.AuthRequired("登录已过期，请重新登录：$detail", siteId = SiteId.COPYNOVEL)
+                        403 -> SiteException.Forbidden(isChallenge = false, message = "访问被拒绝：$detail", siteId = SiteId.COPYNOVEL)
+                        404 -> SiteException.NotFound("目标轻小说或分卷不存在 (HTTP 404)", siteId = SiteId.COPYNOVEL)
+                        429 -> SiteException.RateLimited(resp.retryAfterSeconds, siteId = SiteId.COPYNOVEL)
+                        else -> null
+                    }
+                },
+            )
+        } else {
+            CopyAppProtocol.parseApiErrorOrNull(code, message, SiteId.COPYNOVEL)
                 ?: SiteException.ParseError("接口返回 $code：$detail", siteId = SiteId.COPYNOVEL)
         }
     }

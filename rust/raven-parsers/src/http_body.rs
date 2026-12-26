@@ -1,7 +1,8 @@
 //! Read a decoded response into a JVM byte[] without copying its contents into Rust.
 //! OkHttp retains TLS, transparent compression and ownership of the input stream.
 use jni::{
-    objects::{JByteArray, JClass, JObject, JValue},
+    objects::{JByteArray, JClass, JMethodID, JObject, JValue},
+    signature::{Primitive, ReturnType},
     sys::{jboolean, jbyteArray},
     JNIEnv,
 };
@@ -31,21 +32,47 @@ fn resize<'a>(env: &mut JNIEnv<'a>, buffer: JByteArray<'a>, len: i32) -> Option<
     Some(next.into())
 }
 
+fn resolve_method<'a>(
+    env: &mut JNIEnv<'a>,
+    obj: &JObject<'a>,
+    name: &str,
+    sig: &str,
+) -> Option<JMethodID> {
+    if obj.is_null() || env.exception_check().unwrap_or(true) {
+        return None;
+    }
+    let class = env.get_object_class(obj).ok()?;
+    let id = env.get_method_id(&class, name, sig).ok();
+    let _ = env.delete_local_ref(class);
+    if env.exception_check().unwrap_or(true) {
+        return None;
+    }
+    id
+}
+
 struct JniRead<'a, 'local> {
     env: &'a mut JNIEnv<'local>,
     stream: JObject<'local>,
     guard: JObject<'local>,
     buffer: Option<JByteArray<'local>>,
+    guard_run: JMethodID,
+    stream_read_byte: JMethodID,
+    stream_read_buf: JMethodID,
 }
 
 impl ReadSink for JniRead<'_, '_> {
     fn guard(&mut self) -> bool {
         // Preserve the pending exception. Diagnostics only identify the failed phase.
-        if self
-            .env
-            .call_method(&self.guard, "run", "()V", &[])
-            .is_err()
-        {
+        // SAFETY: guard_run was resolved from guard's runtime class with signature ()V.
+        let call = unsafe {
+            self.env.call_method_unchecked(
+                &self.guard,
+                self.guard_run,
+                ReturnType::Primitive(Primitive::Void),
+                &[],
+            )
+        };
+        if call.is_err() || self.env.exception_check().unwrap_or(true) {
             #[cfg(feature = "device-metrics")]
             crate::device_metrics::record(808, false);
             return false;
@@ -92,9 +119,17 @@ impl ReadSink for JniRead<'_, '_> {
     }
 
     fn read_byte(&mut self) -> Option<i32> {
-        let value = match self.env.call_method(&self.stream, "read", "()I", &[]) {
-            Ok(value) => value,
-            Err(_) => {
+        // SAFETY: stream_read_byte was resolved from stream's runtime class with signature ()I.
+        let value = match unsafe {
+            self.env.call_method_unchecked(
+                &self.stream,
+                self.stream_read_byte,
+                ReturnType::Primitive(Primitive::Int),
+                &[],
+            )
+        } {
+            Ok(value) if !self.env.exception_check().unwrap_or(true) => value,
+            _ => {
                 #[cfg(feature = "device-metrics")]
                 crate::device_metrics::record(809, false);
                 return None;
@@ -105,18 +140,22 @@ impl ReadSink for JniRead<'_, '_> {
 
     fn read(&mut self, offset: i32, len: i32) -> Option<i32> {
         let buffer = self.buffer.as_ref()?;
-        let value = match self.env.call_method(
-            &self.stream,
-            "read",
-            "([BII)I",
-            &[
-                JValue::Object(buffer),
-                JValue::Int(offset),
-                JValue::Int(len),
-            ],
-        ) {
-            Ok(value) => value,
-            Err(_) => {
+        let args = [
+            JValue::Object(buffer).as_jni(),
+            JValue::Int(offset).as_jni(),
+            JValue::Int(len).as_jni(),
+        ];
+        // SAFETY: stream_read_buf was resolved from stream's runtime class with signature ([BII)I.
+        let value = match unsafe {
+            self.env.call_method_unchecked(
+                &self.stream,
+                self.stream_read_buf,
+                ReturnType::Primitive(Primitive::Int),
+                &args,
+            )
+        } {
+            Ok(value) if !self.env.exception_check().unwrap_or(true) => value,
+            _ => {
                 #[cfg(feature = "device-metrics")]
                 crate::device_metrics::record(809, false);
                 return None;
@@ -141,11 +180,17 @@ fn read<'a>(
         );
         return None;
     }
+    let guard_run = resolve_method(env, &guard, "run", "()V")?;
+    let stream_read_byte = resolve_method(env, &stream, "read", "()I")?;
+    let stream_read_buf = resolve_method(env, &stream, "read", "([BII)I")?;
     let mut target = JniRead {
         env: &mut *env,
         stream,
         guard,
         buffer: None,
+        guard_run,
+        stream_read_byte,
+        stream_read_buf,
     };
     let outcome = read_body(&mut target, expected, limit, exact);
     let buffer = target.buffer.take();
@@ -210,65 +255,114 @@ struct JniTransfer<'a, 'local> {
     buffer: JByteArray<'local>,
     guard: JObject<'local>,
     progress: JObject<'local>,
+    guard_run: JMethodID,
+    input_read_buf: Option<JMethodID>,
+    input_read_range: Option<JMethodID>,
+    output_write: Option<JMethodID>,
+    progress_accept: Option<JMethodID>,
 }
 
 impl TransferIo for JniTransfer<'_, '_> {
     fn guard(&mut self) -> bool {
-        self.env.call_method(&self.guard, "run", "()V", &[]).is_ok()
+        // SAFETY: guard_run was resolved from guard's runtime class with signature ()V.
+        unsafe {
+            self.env.call_method_unchecked(
+                &self.guard,
+                self.guard_run,
+                ReturnType::Primitive(Primitive::Void),
+                &[],
+            )
+        }
+        .is_ok()
+            && !self.env.exception_check().unwrap_or(true)
     }
 
     fn capacity(&mut self) -> Option<i32> {
-        self.env.get_array_length(&self.buffer).ok()
+        let len = self.env.get_array_length(&self.buffer).ok()?;
+        (!self.env.exception_check().unwrap_or(true)).then_some(len)
     }
 
     fn read(&mut self, requested: i32, relay: bool) -> Option<i32> {
         let value = if relay {
-            self.env.call_method(
-                &self.input,
-                "read",
-                "([BII)I",
-                &[
-                    JValue::Object(&self.buffer),
-                    JValue::Int(0),
-                    JValue::Int(requested),
-                ],
-            )
+            let method_id = self.input_read_range?;
+            let args = [
+                JValue::Object(&self.buffer).as_jni(),
+                JValue::Int(0).as_jni(),
+                JValue::Int(requested).as_jni(),
+            ];
+            // SAFETY: input_read_range was resolved from input's runtime class with signature ([BII)I.
+            unsafe {
+                self.env.call_method_unchecked(
+                    &self.input,
+                    method_id,
+                    ReturnType::Primitive(Primitive::Int),
+                    &args,
+                )
+            }
         } else {
-            self.env.call_method(
-                &self.input,
-                "read",
-                "([B)I",
-                &[JValue::Object(&self.buffer)],
-            )
+            let method_id = self.input_read_buf?;
+            let args = [JValue::Object(&self.buffer).as_jni()];
+            // SAFETY: input_read_buf was resolved from input's runtime class with signature ([B)I.
+            unsafe {
+                self.env.call_method_unchecked(
+                    &self.input,
+                    method_id,
+                    ReturnType::Primitive(Primitive::Int),
+                    &args,
+                )
+            }
         };
-        value.ok()?.i().ok()
+        let value = value.ok()?;
+        if self.env.exception_check().unwrap_or(true) {
+            return None;
+        }
+        value.i().ok()
     }
 
     fn write(&mut self, count: i32) -> bool {
         if self.output.is_null() {
             return true;
         }
-        self.env
-            .call_method(
+        let Some(method_id) = self.output_write else {
+            return false;
+        };
+        let args = [
+            JValue::Object(&self.buffer).as_jni(),
+            JValue::Int(0).as_jni(),
+            JValue::Int(count).as_jni(),
+        ];
+        // SAFETY: output_write was resolved from output's runtime class with signature ([BII)V.
+        unsafe {
+            self.env.call_method_unchecked(
                 &self.output,
-                "write",
-                "([BII)V",
-                &[
-                    JValue::Object(&self.buffer),
-                    JValue::Int(0),
-                    JValue::Int(count),
-                ],
+                method_id,
+                ReturnType::Primitive(Primitive::Void),
+                &args,
             )
-            .is_ok()
+        }
+        .is_ok()
+            && !self.env.exception_check().unwrap_or(true)
     }
 
     fn progress(&mut self, total: i64) -> bool {
         if self.progress.is_null() {
             return true;
         }
-        self.env
-            .call_method(&self.progress, "accept", "(J)V", &[JValue::Long(total)])
-            .is_ok()
+        let Some(method_id) = self.progress_accept else {
+            return false;
+        };
+        let args = [JValue::Long(total).as_jni()];
+        // SAFETY: progress_accept was resolved from progress's runtime class with signature (J)V.
+        unsafe {
+            self.env.call_method_unchecked(
+                &self.progress,
+                method_id,
+                ReturnType::Primitive(Primitive::Void),
+                &args,
+            )
+        }
+        .is_ok()
+            && !self.env.exception_check().unwrap_or(true)
     }
 
     fn throw_limit(&mut self, limit: i64) {
@@ -292,7 +386,22 @@ pub extern "system" fn Java_com_raven_app_core_common_ResponseStreams_transferV1
         if input.is_null() || guard.is_null() || limit < 0 {
             return None;
         }
+        let guard_run = resolve_method(&mut env, &guard, "run", "()V")?;
+        let input_read_buf = Some(resolve_method(&mut env, &input, "read", "([B)I")?);
+        let output_write = if output.is_null() {
+            None
+        } else {
+            Some(resolve_method(&mut env, &output, "write", "([BII)V")?)
+        };
+        let progress_accept = if progress.is_null() {
+            None
+        } else {
+            Some(resolve_method(&mut env, &progress, "accept", "(J)V")?)
+        };
         let buffer = env.new_byte_array(CHUNK).ok()?;
+        if buffer.is_null() || env.exception_check().unwrap_or(true) {
+            return None;
+        }
         let mut io = JniTransfer {
             env: &mut env,
             input,
@@ -300,6 +409,11 @@ pub extern "system" fn Java_com_raven_app_core_common_ResponseStreams_transferV1
             buffer,
             guard,
             progress,
+            guard_run,
+            input_read_buf,
+            input_read_range: None,
+            output_write,
+            progress_accept,
         };
         transfer(&mut io, limit, false)
     }));
@@ -329,6 +443,9 @@ pub extern "system" fn Java_com_raven_app_core_media_cast_NativeLanHttp_relayV1<
         {
             return None;
         }
+        let guard_run = resolve_method(&mut env, &guard, "run", "()V")?;
+        let input_read_range = Some(resolve_method(&mut env, &source, "read", "([BII)I")?);
+        let output_write = Some(resolve_method(&mut env, &output, "write", "([BII)V")?);
         let mut io = JniTransfer {
             env: &mut env,
             input: source,
@@ -336,6 +453,11 @@ pub extern "system" fn Java_com_raven_app_core_media_cast_NativeLanHttp_relayV1<
             buffer,
             guard,
             progress: JObject::null(),
+            guard_run,
+            input_read_buf: None,
+            input_read_range,
+            output_write,
+            progress_accept: None,
         };
         transfer(&mut io, length, true)
     }));

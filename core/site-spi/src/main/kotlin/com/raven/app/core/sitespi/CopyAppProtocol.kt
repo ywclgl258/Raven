@@ -172,6 +172,104 @@ object CopyAppProtocol {
         return pinnedHosts.any { it.equals(normalized, ignoreCase = true) }
     }
 
+    /**
+     * Hard safety invariant shared across CopyManga, Relamanhua, and CopyNovel:
+     * non-pinned hosts (e.g. runtime-discovered mirrors) must never receive `Authorization` or `Cookie`.
+     */
+    fun assertPinnedCredentialHost(
+        host: String,
+        headers: Map<String, String>,
+        pinnedHosts: List<String> = COPY_API_HOSTS,
+    ) {
+        if (isPinnedApiHost(host, pinnedHosts)) return
+        require(
+            headers.keys.none { it.equals("Authorization", ignoreCase = true) || it.equals("Cookie", ignoreCase = true) },
+        ) {
+            "Refusing to send credentials to non-pinned host: $host"
+        }
+    }
+
+    /**
+     * Posts a credential form (e.g. `/api/v3/login`) across ordered pinned hosts, failing over only on
+     * retryable transport/rate-limit errors while strictly rejecting non-pinned hosts.
+     */
+    suspend fun postAcrossHosts(
+        httpClient: HttpClientAdapter,
+        hosts: List<String>,
+        path: String,
+        fields: Map<String, String>,
+        siteId: SiteId,
+        displayName: String,
+        headers: Map<String, String>,
+        pinnedHosts: List<String> = COPY_API_HOSTS,
+    ): SiteHttpResponse {
+        var lastFailure: SiteException? = null
+        for (host in hosts) {
+            require(isPinnedApiHost(host, pinnedHosts)) {
+                "Refusing to post credentials to non-pinned host: $host"
+            }
+            assertPinnedCredentialHost(host, headers, pinnedHosts)
+            try {
+                return httpClient.postForm(
+                    url = "https://$host$path",
+                    fields = fields,
+                    siteId = siteId,
+                    headers = headers,
+                    followRedirects = false,
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (se: SiteException) {
+                lastFailure = se
+                if (se is SiteException.Network || se is SiteException.TlsError || se is SiteException.RateLimited) {
+                    continue
+                }
+                throw se
+            } catch (e: Exception) {
+                lastFailure = SiteException.Network(
+                    message = "${displayName}登录请求失败：${e.message ?: "未知错误"}",
+                    siteId = siteId,
+                    cause = e,
+                )
+            }
+        }
+        throw lastFailure ?: SiteException.Network("${displayName}登录请求失败", siteId = siteId)
+    }
+
+    /**
+     * Shared mirror failover loop for Copy API reads with cooldown accounting and repeated non-object
+     * payload short-circuiting.
+     */
+    suspend fun <T> requestAcrossHosts(
+        selector: CopyAppHostSelector,
+        routeKey: String,
+        hosts: List<String>,
+        siteId: SiteId,
+        unavailableMessage: String,
+        isTerminalError: ((Throwable) -> Boolean)? = null,
+        execute: suspend (host: String) -> T,
+    ): T {
+        var lastError: Throwable? = null
+        var previous: Throwable? = null
+        for (host in hosts) {
+            try {
+                val result = execute(host)
+                selector.router.reportHostSuccess(host, routeKey)
+                return result
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (error: Exception) {
+                if (error is SiteException.Cancelled) throw error
+                if (isTerminalError?.invoke(error) == true) throw error
+                val stop = repeatedInvalidResponse(previous, error)
+                previous = error
+                lastError = selector.recordFailure(host, routeKey, lastError, error)
+                if (stop) break
+            }
+        }
+        throw lastError ?: SiteException.Network(unavailableMessage, siteId = siteId)
+    }
+
     fun supportsDirectRouting(id: SiteId?): Boolean = id == SiteId.MANGACOPY || id == SiteId.COPYNOVEL
 
     // Never expand this device preference to dynamically discovered or third-party fallback hosts.

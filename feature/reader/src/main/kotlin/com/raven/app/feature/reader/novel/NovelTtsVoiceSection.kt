@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 private data class TtsEngineVoice(val name: String, val display: String)
 
@@ -39,22 +40,30 @@ internal fun NovelTtsVoiceSection(
     var engineOk by remember { mutableStateOf<Boolean?>(null) }
 
     DisposableEffect(context) {
+        val disposed = AtomicBoolean(false)
         var tts: TextToSpeech? = null
         tts = TextToSpeech(context) { status ->
-            if (status != TextToSpeech.SUCCESS) {
-                engineOk = false
+            val engine = tts
+            if (disposed.get() || status != TextToSpeech.SUCCESS) {
+                if (!disposed.get()) engineOk = false
+                runCatching { engine?.shutdown() }
                 return@TextToSpeech
             }
-            engineOk = true
-            val list = tts?.voices.orEmpty()
+            val list = engine?.voices.orEmpty()
                 .filter { it.locale.language == Locale.SIMPLIFIED_CHINESE.language || Locale.getDefault().language == it.locale.language }
                 .sortedBy { it.name }
                 .distinctBy { it.name }
                 .map { TtsEngineVoice(it.name, "${it.locale.displayName} · ${it.name}") }
-            voices = list
-            tts?.shutdown()
+            if (!disposed.get()) {
+                voices = list
+                engineOk = true
+            }
+            runCatching { engine?.shutdown() }
         }
-        onDispose { runCatching { tts.stop(); tts.shutdown() } }
+        onDispose {
+            disposed.set(true)
+            runCatching { tts.stop(); tts.shutdown() }
+        }
     }
 
     RavenGroupedSection(title = "听书音色") {

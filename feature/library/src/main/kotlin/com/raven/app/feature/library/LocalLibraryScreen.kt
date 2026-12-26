@@ -10,7 +10,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
@@ -34,17 +37,23 @@ fun LocalLibraryScreen(
     var showShelfPicker by remember { mutableStateOf(false) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
     val gridState = rememberLazyStaggeredGridState()
-    val scrollFraction by rememberRavenTopBarScrollFraction(gridState)
+    val scrollFractionState = rememberRavenTopBarScrollFraction(gridState)
     val effectiveScrollSink = onScrollFractionChange ?: LocalLibraryHubScrollSink.current
-    LaunchedEffect(embedded, scrollFraction, effectiveScrollSink) {
-        if (embedded) {
-            effectiveScrollSink?.invoke(scrollFraction)
-        }
+    val latestScrollSink by rememberUpdatedState(effectiveScrollSink)
+    val hasScrollSink = effectiveScrollSink != null
+    LaunchedEffect(embedded, scrollFractionState, hasScrollSink) {
+        if (!embedded || !hasScrollSink) return@LaunchedEffect
+        snapshotFlow { scrollFractionState.value }
+            .distinctUntilChanged()
+            .collect { latestScrollSink?.invoke(it) }
     }
     LibraryReselectScrollEffect(gridState, enabled = embedded)
     BackHandler(enabled = uiState.selectionMode, onBack = actions.selection.clearSelection)
     val pickers = rememberImportPickers(actions)
-    LocalLibraryLayout(uiState, actions, navigator, embedded, scrollFraction, modifier) { topPadding, gridModifier ->
+    val scrollFractionProvider: () -> Float = remember(embedded, scrollFractionState) {
+        { if (embedded) 0f else scrollFractionState.value }
+    }
+    LocalLibraryLayout(uiState, actions, navigator, embedded, scrollFractionProvider, modifier) { topPadding, gridModifier ->
         LocalLibraryContents(
             uiState, actions, navigator, gridState, topPadding, pickers,
             onBookActions = { bookActions = it },

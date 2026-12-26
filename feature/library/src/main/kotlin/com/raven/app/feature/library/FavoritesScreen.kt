@@ -11,13 +11,16 @@ import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridS
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -33,6 +36,7 @@ import com.raven.app.core.designsystem.theme.ravenSilkAmbientCanvas
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.SiteId
+import kotlinx.coroutines.flow.distinctUntilChanged
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -65,11 +69,29 @@ fun FavoritesScreen(
     val activeLayout = if (embedded) collectionLayout else standaloneLayout
     val listState = rememberLazyListState()
     val gridState = rememberLazyStaggeredGridState()
-    val listScrollFraction by rememberRavenTopBarScrollFraction(listState)
-    val gridScrollFraction by rememberRavenTopBarScrollFraction(gridState)
-    val scrollFraction = if (activeLayout == LibraryCollectionLayout.WATERFALL) gridScrollFraction else listScrollFraction
-    LaunchedEffect(embedded, scrollFraction, onScrollFractionChange) {
-        if (embedded) onScrollFractionChange?.invoke(scrollFraction)
+    val listScrollFractionState = rememberRavenTopBarScrollFraction(listState)
+    val gridScrollFractionState = rememberRavenTopBarScrollFraction(gridState)
+    val latestOnScrollFractionChange by rememberUpdatedState(onScrollFractionChange)
+    val hasScrollCallback = onScrollFractionChange != null
+    LaunchedEffect(embedded, activeLayout, listScrollFractionState, gridScrollFractionState, hasScrollCallback) {
+        if (!embedded || !hasScrollCallback) return@LaunchedEffect
+        snapshotFlow {
+            if (activeLayout == LibraryCollectionLayout.WATERFALL) {
+                gridScrollFractionState.value
+            } else {
+                listScrollFractionState.value
+            }
+        }.distinctUntilChanged().collect { latestOnScrollFractionChange?.invoke(it) }
+    }
+    val isScrolled by remember(activeLayout, listScrollFractionState, gridScrollFractionState) {
+        derivedStateOf {
+            val fraction = if (activeLayout == LibraryCollectionLayout.WATERFALL) {
+                gridScrollFractionState.value
+            } else {
+                listScrollFractionState.value
+            }
+            fraction > 0f
+        }
     }
     LibraryReselectScrollEffect(listState, enabled = embedded && activeLayout == LibraryCollectionLayout.LIST)
     LibraryReselectScrollEffect(gridState, enabled = embedded && activeLayout == LibraryCollectionLayout.WATERFALL)
@@ -98,16 +120,34 @@ fun FavoritesScreen(
                 embedded, effectiveSearchExpanded, onSearchExpandedChange, onAddToShelf, onOrganize, onOpenSearch)
         }
         if (!embedded) {
-            FavoritesTopBar(uiState, actions, effectiveSearchExpanded, scrollFraction, activeLayout,
-                onSearchExpandedChange, navigator::navigateBack, { standaloneLayout = activeLayout.toggled() },
-                { showClearConfirm = true }, { topBarHeightPx.intValue = it.height })
+            val scrollFractionProvider: () -> Float = remember(activeLayout, listScrollFractionState, gridScrollFractionState) {
+                {
+                    if (activeLayout == LibraryCollectionLayout.WATERFALL) {
+                        gridScrollFractionState.value
+                    } else {
+                        listScrollFractionState.value
+                    }
+                }
+            }
+            FavoritesTopBar(
+                uiState = uiState,
+                actions = actions,
+                effectiveSearchExpanded = effectiveSearchExpanded,
+                scrollFractionProvider = scrollFractionProvider,
+                activeLayout = activeLayout,
+                onSearchExpandedChange = onSearchExpandedChange,
+                onBack = navigator::navigateBack,
+                onToggleLayout = { standaloneLayout = activeLayout.toggled() },
+                onClearSite = { showClearConfirm = true },
+                onSizeChanged = { topBarHeightPx.intValue = it.height },
+            )
         }
         if (uiState.selectionMode) {
             FavoritesSelectionToolbar(uiState, actions, onOrganize = { organizeTargets = it },
                 onAddToShelf = { shelfPickerTargets = it }, onRemove = { showBulkRemoveConfirm = true })
         }
         key(uiState.visibility) {
-            LibraryActionFeedbackEventHost(viewModel.feedbackEvents, uiState.selectionMode, scrollFraction > 0f)
+            LibraryActionFeedbackEventHost(viewModel.feedbackEvents, uiState.selectionMode, isScrolled)
         }
     }
     FavoritesOverlays(uiState, actions, shelfPickerTargets, showBulkRemoveConfirm, showClearConfirm, organizeTargets, showFolderManager,

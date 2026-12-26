@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 internal class GalleryLoadActions(
     val pendingCommands: StateFlow<List<ReaderPendingCommand<GalleryDetailEvent.RequestSaveDocument>>>,
     val loadDetail: () -> Unit,
-    val clearSnackbar: () -> Unit,
+    val clearSnackbar: (Long?) -> Unit,
     val completeSafExport: (PreparedExport, Uri?, Context) -> Unit,
     val handleCommand: suspend (Long, suspend (GalleryDetailEvent.RequestSaveDocument) -> Unit) -> Unit,
     val refreshChapters: () -> Unit,

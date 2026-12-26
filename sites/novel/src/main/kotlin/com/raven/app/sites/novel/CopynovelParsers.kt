@@ -25,6 +25,7 @@ import com.raven.app.core.sitespi.safeString
 import com.raven.app.core.sitespi.safeObject
 import com.raven.app.core.sitespi.safeArray
 import com.raven.app.core.sitespi.safeBool
+import com.raven.app.core.sitespi.safeLong
 
 internal object CopynovelParsers {
 

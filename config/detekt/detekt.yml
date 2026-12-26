@@ -25,5 +25,15 @@ coroutines:
 potential-bugs:
   active: true
   severity: error
+  EqualsAlwaysReturnsTrueOrFalse:
+    active: true
+  EqualsWithHashCodeExist:
+    active: true
   ExplicitGarbageCollectionCall:
+    active: true
+  InvalidRange:
+    active: true
+  UselessPostfixExpression:
+    active: true
+  WrongEqualsTypeParameter:
     active: true

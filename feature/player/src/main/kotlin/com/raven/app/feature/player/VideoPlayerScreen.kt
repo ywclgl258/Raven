@@ -6,6 +6,7 @@ import android.view.KeyEvent
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -13,10 +14,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
+
+/** Live sleep-timer countdown scoped to [VideoPlayerScreen] so 500ms ticks only recompose timer leaves. */
+internal val LocalPlayerSleepTimerState = staticCompositionLocalOf<StateFlow<PlayerSleepTimerState>?> { null }
 
 /**
  * Full-featured HarmonyOS Dark × Apple HIG × Netflix Cinema video player screen.
@@ -58,7 +64,8 @@ fun VideoPlayerScreen(
     val gestureActions = remember(viewModel) { playerGestureActions(viewModel) }
     val tabletopActions = remember(viewModel) { playerTabletopActions(viewModel) }
     val modalActions = remember(viewModel) { playerModalActions(viewModel) }
-    val detailActions = remember(viewModel, navigator, uiState) {
+    // playerDetailActions only captures uiState.siteId inside click lambdas.
+    val detailActions = remember(viewModel, navigator, overlay, uiState.siteId) {
         playerDetailActions(viewModel, navigator, uiState, overlay)
     }
     val navigation = rememberPlayerNavigationWithEffects(
@@ -85,12 +92,14 @@ fun VideoPlayerScreen(
         flushWatchProgress = viewModel::flushWatchProgress, effectiveFullscreen = effectiveFullscreen,
         scope = scope,
     )
-    PlayerFrame(
-        media = playerFrameMedia(viewModel, isInPipMode, onVideoBoundsChanged, resizeMode, brightness, scope),
-        surface = playerFrameSurface(uiState, overlay, zoom, snackbarHostState, effectiveFullscreen, audioManager, isTabletopPosture, navigator),
-        actions = playerFrameActions(navigation, viewportActions, gestureActions, tabletopActions, modalActions, detailActions),
-        modifier = modifier,
-    )
+    CompositionLocalProvider(LocalPlayerSleepTimerState provides viewModel.sleepTimerState) {
+        PlayerFrame(
+            media = playerFrameMedia(viewModel, isInPipMode, onVideoBoundsChanged, resizeMode, brightness, scope),
+            surface = playerFrameSurface(uiState, overlay, zoom, snackbarHostState, effectiveFullscreen, audioManager, isTabletopPosture, navigator),
+            actions = playerFrameActions(navigation, viewportActions, gestureActions, tabletopActions, modalActions, detailActions),
+            modifier = modifier,
+        )
+    }
 }
 
 private fun playerFrameMedia(

@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.database.NativePreferenceDelete
 import com.raven.app.core.database.NativePreferenceImport
 import com.raven.app.core.database.NativeSqliteConnection
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * P4 step 5: a [DataStore] backed by the Rust-owned `preference_values` table (ops 560/561/563),
@@ -30,6 +33,7 @@ import kotlinx.coroutines.sync.withLock
 class SqlitePreferenceDataStore(
     private val connection: NativeSqliteConnection,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
 ) : DataStore<Preferences> {
     private val mutex = Mutex()
     private val state = MutableStateFlow(readAll())
@@ -37,26 +41,28 @@ class SqlitePreferenceDataStore(
     override val data: Flow<Preferences> = state
 
     override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
-        mutex.withLock {
-            val current = state.value
-            val updated = transform(current).toPreferences()
-            val before = current.asMap()
-            val after = updated.asMap()
-            val updatedAt = clock()
-            val upserts = after.entries
-                .filter { (key, value) -> before[key] != value }
-                .map { (key, value) ->
-                    val (type, text) = encodePreferenceValue(key.name, value)
-                    NativePreferenceImport(preferenceScopeFor(key.name), key.name, type, text, updatedAt)
+        withContext(dispatchers.io) {
+            mutex.withLock {
+                val current = state.value
+                val updated = transform(current).toPreferences()
+                val before = current.asMap()
+                val after = updated.asMap()
+                val updatedAt = clock()
+                val upserts = after.entries
+                    .filter { (key, value) -> before[key] != value }
+                    .map { (key, value) ->
+                        val (type, text) = encodePreferenceValue(key.name, value)
+                        NativePreferenceImport(preferenceScopeFor(key.name), key.name, type, text, updatedAt)
+                    }
+                val deletes = before.keys
+                    .filter { it !in after }
+                    .map { NativePreferenceDelete(preferenceScopeFor(it.name), it.name) }
+                if (upserts.isNotEmpty() || deletes.isNotEmpty()) {
+                    connection.applyPreferences(upserts, deletes)
                 }
-            val deletes = before.keys
-                .filter { it !in after }
-                .map { NativePreferenceDelete(preferenceScopeFor(it.name), it.name) }
-            if (upserts.isNotEmpty() || deletes.isNotEmpty()) {
-                connection.applyPreferences(upserts, deletes)
+                state.value = updated
+                updated
             }
-            state.value = updated
-            updated
         }
 
     private fun readAll(): Preferences {

@@ -5,6 +5,7 @@ mod cookies;
 mod dns;
 pub mod exchange;
 mod failure;
+mod header_policy;
 mod headers;
 mod http_cache;
 pub mod https;

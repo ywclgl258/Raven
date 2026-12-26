@@ -1,4 +1,4 @@
-use crate::{put_int, put_text, sites::clean_text, wire::Reader, MAX_BYTES};
+use crate::{dom::css, put_int, put_text, sites::clean_text, wire::Reader, MAX_BYTES};
 use regex::Regex;
 use reqwest::Url;
 use scraper::{ElementRef, Html, Selector};
@@ -243,13 +243,13 @@ pub(super) fn execute(mut input: Reader<'_>) -> Option<Vec<u8>> {
                 return None;
             }
             let doc = super::wordpress::doc_for(html)?;
-            let img = Selector::parse("img").ok()?;
+            let img = css!("img");
             rows(
                 &mut out,
                 doc.select(&root)
                     .flat_map(|el| el.select(&target))
                     .filter_map(|node| {
-                        let url = album_url(node, &base, host, &img)?;
+                        let url = album_url(node, &base, host, img)?;
                         seen.insert(url.clone()).then(|| [url.into()])
                     }),
             )?;
@@ -265,7 +265,7 @@ pub(super) fn blockquote(mut input: Reader<'_>) -> Option<Vec<u8>> {
     let html = input.text()?;
     let base = Url::parse(input.text()?).ok()?;
     input.finish()?;
-    let anchor = Selector::parse("a[href]").ok()?;
+    let anchor = css!("a[href]");
     let mut out = Vec::new();
     for line in SEP.split(html).filter(|line| !line.trim().is_empty()) {
         let fragment = Html::parse_fragment(line);
@@ -285,7 +285,7 @@ pub(super) fn blockquote(mut input: Reader<'_>) -> Option<Vec<u8>> {
             _ => continue,
         };
         let url = fragment
-            .select(&anchor)
+            .select(anchor)
             .next()
             .and_then(|a| resolve(&base, a.attr("href")?));
         for field in [role, value, url.as_ref().map_or("", Url::as_str)] {

@@ -3,11 +3,12 @@ package com.raven.app.feature.reader
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -16,10 +17,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 @Composable
@@ -37,13 +37,20 @@ internal fun ReaderViewportLayout(
     motionReduced: Boolean,
 ) {
     val colors = LocalRavenColors.current
-    BoxWithConstraints(
+    val currentViewportActions by rememberUpdatedState(actions.viewportActions)
+    Box(
         modifier = (scrollTouch?.run {
             modifier.observeTouches({ actions.viewportActions.resumeStripScrollAfterTouch() }) {
                 actions.automationPreferences.setSmoothStripScroll(false)
             }
         } ?: modifier)
             .fillMaxSize()
+            .onSizeChanged { size ->
+                currentViewportActions.onViewportSizeChanged(size.width, size.height)
+                if (size.width > 0 && size.height > 0) {
+                    currentViewportActions.onViewportOrientationChanged(size.width > size.height)
+                }
+            }
             .background(colors.canvas)
             .focusRequester(focusRequester)
             .onPreviewKeyEvent { keyEvent ->
@@ -69,17 +76,6 @@ internal fun ReaderViewportLayout(
             .focusable()
             .testTag(ReaderTestTags.READER_SCREEN),
     ) {
-        val density = LocalDensity.current
-        val viewportWidthPx = (maxWidth.value * density.density).roundToInt()
-        val viewportHeightPx = (maxHeight.value * density.density).roundToInt()
-        LaunchedEffect(viewportWidthPx, viewportHeightPx) {
-            actions.viewportActions.onViewportSizeChanged(viewportWidthPx, viewportHeightPx)
-        }
-        val isLandscape = maxWidth > maxHeight
-        LaunchedEffect(isLandscape) {
-            actions.viewportActions.onViewportOrientationChanged(isLandscape)
-        }
-
         ReaderContentStage(uiState, navigator, actions, scrollTouch, keyboardZoomSteps)
         ReaderStatusOverlays(uiState, motionReduced)
         ReaderAutoWebtoonNotice(uiState, actions.panelActions.undoAutoWebtoonSwitch, motionReduced)

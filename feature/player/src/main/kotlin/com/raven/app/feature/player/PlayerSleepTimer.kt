@@ -1,6 +1,7 @@
 package com.raven.app.feature.player
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.log.RavenLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -118,7 +119,10 @@ internal class PlayerSleepTimer(
             val target = activeTarget()
             if (target != null) {
                 scope.launch {
-                    runCatching { persistProgress(target, true) }
+                    runCatchingCancellable { persistProgress(target, true) }
+                        .onFailure {
+                            RavenLog.w("Player", "Unable to persist playback progress on sleep timer (${it.javaClass.simpleName})", it)
+                        }
                 }
             }
             val msg = "睡眠定时已到，已暂停播放"

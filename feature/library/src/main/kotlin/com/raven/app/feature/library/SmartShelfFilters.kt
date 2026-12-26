@@ -71,25 +71,47 @@ internal fun CombinedSmartShelfFilters(
     var daysText by rememberSaveable(shelfKey) {
         mutableStateOf(filter.updatedWithinDays.takeIf { it > 0 }?.toString().orEmpty())
     }
+    var lastEmittedInclude by remember(shelfKey) { mutableStateOf(filter.includeTags) }
+    var lastEmittedExclude by remember(shelfKey) { mutableStateOf(filter.excludeTags) }
     LaunchedEffect(filter.includeTags) {
-        if (parseTagList(includeText) != filter.includeTags) {
+        if (filter.includeTags != lastEmittedInclude) {
+            lastEmittedInclude = filter.includeTags
             includeText = filter.includeTags.joinToString(", ")
         }
     }
     LaunchedEffect(filter.excludeTags) {
-        if (parseTagList(excludeText) != filter.excludeTags) {
+        if (filter.excludeTags != lastEmittedExclude) {
+            lastEmittedExclude = filter.excludeTags
             excludeText = filter.excludeTags.joinToString(", ")
         }
     }
 
     RavenGroupedSection(title = "标签与时间") {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            FrequentTagFilters(filter, onChange, frequentTags)
+            FrequentTagFilters(
+                filter = filter,
+                onChange = { next ->
+                    if (next.includeTags != filter.includeTags) {
+                        lastEmittedInclude = next.includeTags
+                        includeText = next.includeTags.joinToString(", ")
+                    }
+                    if (next.excludeTags != filter.excludeTags) {
+                        lastEmittedExclude = next.excludeTags
+                        excludeText = next.excludeTags.joinToString(", ")
+                    }
+                    onChange(next)
+                },
+                frequentTags = frequentTags,
+            )
             LibraryTextInputField(
                 value = includeText,
                 onValueChange = {
                     includeText = it
-                    onChange(filter.copy(includeTags = parseTagList(it)))
+                    val parsed = parseTagList(it)
+                    if (parsed != filter.includeTags) {
+                        lastEmittedInclude = parsed
+                        onChange(filter.copy(includeTags = parsed))
+                    }
                 },
                 label = "包含全部标签",
                 placeholder = "多个标签用逗号分隔，也可点选上方高频标签",
@@ -98,7 +120,11 @@ internal fun CombinedSmartShelfFilters(
                 value = excludeText,
                 onValueChange = {
                     excludeText = it
-                    onChange(filter.copy(excludeTags = parseTagList(it)))
+                    val parsed = parseTagList(it)
+                    if (parsed != filter.excludeTags) {
+                        lastEmittedExclude = parsed
+                        onChange(filter.copy(excludeTags = parsed))
+                    }
                 },
                 label = "排除任意标签",
                 placeholder = "多个标签用逗号分隔，也可连点两下上方标签",

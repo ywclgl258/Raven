@@ -8,6 +8,7 @@ import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRequestKind
+import com.raven.app.core.sitespi.retryWithLease
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import java.io.IOException
@@ -52,24 +53,21 @@ internal object VideoSiteHttp {
             return fetchHtml(http, siteId, url, headers, allowCache, rateLimitBackoffMs, recognizesPage)
         }
 
-        var firstError: SiteException? = null
-        for (host in orderedHosts) {
+        return router.retryWithLease(
+            routeKey = routeKey,
+            hosts = orderedHosts,
+            shouldReportFailure = { error ->
+                error is SiteException.Forbidden || error is SiteException.Network || error is SiteException.TlsError
+            },
+            shouldContinue = { error ->
+                error is SiteException.Forbidden || error is SiteException.Network || error is SiteException.TlsError
+            },
+            preferFirstError = true,
+            fallbackError = { SiteException.Network("所有镜像节点均不可用", siteId = siteId) },
+        ) { host ->
             val targetUrl = router.rewriteUrl(url, host)
-            try {
-                val result = fetchHtml(http, siteId, targetUrl, headers, allowCache, rateLimitBackoffMs, recognizesPage)
-                router.reportHostSuccess(host, routeKey)
-                return result
-            } catch (error: SiteException) {
-                when (error) {
-                    is SiteException.Forbidden,
-                    is SiteException.Network,
-                    is SiteException.TlsError -> router.reportHostFailure(host, routeKey, error)
-                    else -> throw error
-                }
-                if (firstError == null) firstError = error
-            }
+            fetchHtml(http, siteId, targetUrl, headers, allowCache, rateLimitBackoffMs, recognizesPage)
         }
-        throw firstError ?: SiteException.Network("所有镜像节点均不可用", siteId = siteId)
     }
 
     suspend fun fetchApiText(

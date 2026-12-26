@@ -46,7 +46,7 @@ internal fun SettingsSearchList(
     val colors = LocalRavenColors.current
     val density = LocalDensity.current
     val listState = rememberLazyListState()
-    val scrollFraction by rememberRavenTopBarScrollFraction(listState = listState)
+    val scrollFractionState = rememberRavenTopBarScrollFraction(listState = listState)
     val defaultTopInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 60.dp
     var measuredBar by remember { mutableStateOf(0.dp) }
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -74,7 +74,9 @@ internal fun SettingsSearchList(
                 searchPlaceholder = state.placeholder,
             ),
             style = RavenSearchTopBarStyle(
-                frostedFraction = if (effectiveExpanded) 1f else scrollFraction,
+                frostedFractionProvider = remember(effectiveExpanded, scrollFractionState) {
+                    { if (effectiveExpanded) 1f else scrollFractionState.value }
+                },
                 navigationIcon = {
                     RavenBackAction(
                         onClick = onBack,

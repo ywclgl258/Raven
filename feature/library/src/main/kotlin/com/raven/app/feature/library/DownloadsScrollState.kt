@@ -11,7 +11,7 @@ internal data class DownloadsScrollState(
     val gridState: LazyStaggeredGridState,
     val contentTopPadding: Dp,
     val effectiveSearchExpanded: Boolean,
-    val scrollFraction: Float,
-    val topBarFrostedFraction: Float,
+    val scrollFractionProvider: () -> Float,
+    val topBarFrostedFractionProvider: () -> Float,
     val topBarHeightPx: MutableIntState,
 )

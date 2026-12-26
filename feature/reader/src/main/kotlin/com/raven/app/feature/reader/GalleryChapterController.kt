@@ -230,6 +230,7 @@ internal class GalleryChapterController(
                     it.copy(
                         seriesFollowInProgress = false,
                         snackbarMessage = error.message?.takeIf(String::isNotBlank) ?: "作品追更失败",
+                        snackbarEventId = it.snackbarEventId + 1L,
                     )
                 }
             }

@@ -136,7 +136,12 @@ class GalleryDetailViewModel(
     internal val pendingCommands = commands.state
     internal fun state() = _uiState.value
     internal fun update(transform: (GalleryDetailUiState) -> GalleryDetailUiState) = _uiState.update(transform)
-    private fun emitSnackbar(message: String) = update { it.copy(snackbarMessage = message) }
+    private fun emitSnackbar(message: String) = update {
+        it.copy(
+            snackbarMessage = message,
+            snackbarEventId = it.snackbarEventId + 1L,
+        )
+    }
 
     private val similar = GallerySimilarController(
         preferences = preferencesRepository,

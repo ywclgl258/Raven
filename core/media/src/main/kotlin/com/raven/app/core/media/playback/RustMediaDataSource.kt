@@ -10,8 +10,10 @@ import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.HttpUtil
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.network.RavenHttpCall
 import com.raven.app.core.network.RavenHttpClient
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
@@ -66,7 +68,12 @@ internal class RustMediaDataSource(
         response = res
         val responseCode = res.code
         if (responseCode !in 200..299) {
-            val errorBody = runCatching { res.body.bytes() }.getOrDefault(ByteArray(0))
+            val errorBody = try {
+                res.body.byteStream().use(::readBoundedErrorBody)
+            } catch (error: IOException) {
+                RavenLog.w("RustMediaDataSource", "Unable to read HTTP error body", error)
+                ByteArray(0)
+            }
             val headers = res.headers.toMultimap()
             closeQuietly()
             if (responseCode == 416 && dataSpec.position >= HttpUtil.getDocumentSize(res.headers["Content-Range"])) {
@@ -192,5 +199,22 @@ internal class RustMediaDataSource(
         responseStream = null
         response?.let { runCatching { it.close() } }
         response = null
+    }
+
+    internal companion object {
+        const val MAX_ERROR_BODY_BYTES: Int = 64 * 1024
+
+        fun readBoundedErrorBody(stream: InputStream, maxBytes: Int = MAX_ERROR_BODY_BYTES): ByteArray {
+            val buffer = ByteArray(minOf(maxBytes, 8 * 1024).coerceAtLeast(1))
+            val out = ByteArrayOutputStream(minOf(maxBytes, 4 * 1024).coerceAtLeast(0))
+            var remaining = maxBytes.coerceAtLeast(0)
+            while (remaining > 0) {
+                val read = stream.read(buffer, 0, minOf(buffer.size, remaining))
+                if (read < 0) break
+                out.write(buffer, 0, read)
+                remaining -= read
+            }
+            return out.toByteArray()
+        }
     }
 }

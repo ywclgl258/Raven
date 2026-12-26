@@ -2,6 +2,7 @@ package com.raven.app.core.media.storage
 
 import com.raven.app.core.common.CustomAppDispatchers
 import com.raven.app.core.media.TestMediaFixtures
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.StorageLocation
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -348,4 +349,65 @@ class LocalImporterAndStorageTest {
         assertEquals("old-valid-content", target.readText())
         assertTrue(target.parentFile?.listFiles().orEmpty().none { it.extension == "part" })
     }
+
+    @Test
+    fun `local library catalog caches parsed manifests by id, mtime, and length and invalidates on write or remove`() =
+        runTest {
+            val root = tempFolder.newFolder("catalog-cache")
+            val catalog = LocalLibraryCatalog(
+                rootDir = root,
+                clockMs = { 1_000L },
+                requireAndroidImageDecoder = false,
+                metadataDao = null,
+            )
+            val id = StorageRootManager.sha256Hex("catalog-cache-book")
+            val bookDir = catalog.bookFolder(id).apply { check(mkdirs()) }
+            val pageBytes = TestMediaFixtures.validPng("cover")
+            File(bookDir, "0.image").writeBytes(pageBytes)
+            val initial = LocalBook(
+                id = id,
+                title = "Title A",
+                files = listOf("0.image"),
+                bytes = pageBytes.size.toLong(),
+                importedAt = 1_000L,
+                kind = MediaKind.COMIC,
+            )
+            catalog.writeManifest(bookDir, initial)
+            val manifest = File(bookDir, "book.json")
+            val fixedStamp = 1_700_000_000_000L
+            assertTrue(manifest.setLastModified(fixedStamp))
+
+            // Populate cache.
+            assertEquals("Title A", catalog.getBook(id)?.title)
+            val originalText = manifest.readText()
+            val sameLengthText = originalText.replace("Title A", "Title B")
+            assertEquals(originalText.length, sameLengthText.length)
+
+            // Same length + same mtime hits cached manifest without re-reading disk.
+            manifest.writeText(sameLengthText)
+            assertTrue(manifest.setLastModified(fixedStamp))
+            assertEquals("Title A", catalog.getBook(id)?.title)
+
+            // Advancing mtime invalidates the cache entry.
+            assertTrue(manifest.setLastModified(fixedStamp + 2_000L))
+            assertEquals("Title B", catalog.getBook(id)?.title)
+
+            // Changing length invalidates the cache entry even with an identical mtime.
+            val longerText = originalText.replace("Title A", "Title Longer")
+            manifest.writeText(longerText)
+            assertTrue(manifest.setLastModified(fixedStamp + 2_000L))
+            assertEquals("Title Longer", catalog.getBook(id)?.title)
+
+            // writeManifest actively invalidates even if mtime and length match the cached entry.
+            catalog.writeManifest(bookDir, initial.copy(title = "Title C"))
+            assertTrue(manifest.setLastModified(fixedStamp + 2_000L))
+            assertEquals("Title C", catalog.getBook(id)?.title)
+            catalog.writeManifest(bookDir, initial.copy(title = "Title D"))
+            assertTrue(manifest.setLastModified(fixedStamp + 2_000L))
+            assertEquals("Title D", catalog.getBook(id)?.title)
+
+            // removeBook removes files and invalidates cached manifest.
+            catalog.removeBook(id)
+            assertNull(catalog.getBook(id))
+        }
 }

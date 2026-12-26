@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
@@ -26,7 +27,7 @@ internal fun BoxScope.FavoritesTopBar(
     uiState: FavoritesUiState,
     actions: FavoritesScreenActions,
     effectiveSearchExpanded: Boolean,
-    scrollFraction: Float,
+    scrollFractionProvider: () -> Float,
     activeLayout: LibraryCollectionLayout,
     onSearchExpandedChange: (Boolean) -> Unit,
     onBack: () -> Unit,
@@ -35,7 +36,9 @@ internal fun BoxScope.FavoritesTopBar(
     onSizeChanged: (IntSize) -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    val topBarFrostedFraction = if (effectiveSearchExpanded) maxOf(scrollFraction, 1f) else scrollFraction
+    val topBarFrostedFractionProvider: () -> Float = remember(effectiveSearchExpanded, scrollFractionProvider) {
+        { if (effectiveSearchExpanded) 1f else scrollFractionProvider() }
+    }
     RavenExpandableSearchTopBar(
         state = RavenSearchTopBarState(
             title = "我的收藏",
@@ -48,9 +51,8 @@ internal fun BoxScope.FavoritesTopBar(
             searchButtonTestTag = "favorites_search_button",
         ),
         style = RavenSearchTopBarStyle(
-            frostedFraction = topBarFrostedFraction,
-            showBottomHairline = topBarFrostedFraction > 0.05f,
-            collapseFraction = scrollFraction,
+            frostedFractionProvider = topBarFrostedFractionProvider,
+            showBottomHairline = true,
             ambientTint = colors.crimson,
             ambientGlowAlpha = 0.08f,
             navigationIcon = {

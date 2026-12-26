@@ -2,8 +2,10 @@ package com.raven.app.core.database
 
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.dao.FavoriteDao
+import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.entity.FavoriteEntity
 import com.raven.app.core.database.repository.FavoriteRepository
+import com.raven.app.core.database.repository.LibrarySearchRepository
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.Shelf
@@ -13,8 +15,11 @@ import java.nio.file.Files
 import java.sql.Connection
 import java.sql.DriverManager
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -872,6 +877,195 @@ class CutoverDatabaseTest {
                 )
             }
         } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun run_without_fts_triggers_drops_rebuilds_reinstalls_and_syncs_subsequent_writes() {
+        assumeTrue(RustParsers.load())
+        val dir = Files.createTempDirectory("raven_cutover_fts_bulk").toFile()
+        val file = File(dir, "raven.db")
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { jvm ->
+                createSchema(jvm)
+                jvm.createStatement().use { statement ->
+                    checkNotNull(LibrarySearchIndex.nativeStatements(LibrarySearchIndex.Batch.INSTALL))
+                        .forEach(statement::execute)
+                }
+            }
+            NativeSqliteConnection.openForCutover(file.absolutePath).use { connection ->
+                val notified = mutableListOf<List<String>>()
+                val runner = RustConnectionTransactionRunner(connection, notifier = { notified += it })
+                fun triggerCount(): Long = (connection.query(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'library_search_sync_%'",
+                ).single().single() as Number).toLong()
+                fun ftsHits(match: String): Long = (connection.query(
+                    "SELECT COUNT(*) FROM library_search_fts WHERE library_search_fts MATCH ?1",
+                    listOf(match),
+                ).single().single() as Number).toLong()
+
+                runBlocking {
+                    runner {
+                        runner.write(
+                            Change.SaveFavorite, "r34v", "COMIC", "pre", "Alpha Preexisting", "", "", 1L, "{}",
+                        )
+                    }
+                    assertEquals(42L, triggerCount())
+                    assertEquals(1L, ftsHits("search_text:alpha*"))
+
+                    val triggersDuringBlock = runner.runWithoutFtsTriggers {
+                        val during = triggerCount()
+                        runner.write(
+                            Change.SaveFavorite, "r34v", "COMIC", "bulk-1", "Bravo Bulk", "", "", 2L, "{}",
+                        )
+                        // Re-entrant call joins the suspended-trigger transaction cleanly.
+                        runner.runWithoutFtsTriggers {
+                            runner.write(
+                                Change.SaveFavorite, "r34v", "COMIC", "bulk-2", "Charlie Bulk", "", "", 3L, "{}",
+                            )
+                        }
+                        assertEquals(0L, ftsHits("search_text:bravo*"))
+                        during
+                    }
+
+                    assertEquals(0L, triggersDuringBlock)
+                    assertEquals(42L, triggerCount())
+                    assertEquals(1L, ftsHits("search_text:alpha*"))
+                    assertEquals(1L, ftsHits("search_text:bravo*"))
+                    assertEquals(1L, ftsHits("search_text:charlie*"))
+                    assertTrue(notified.size == 2 && "favorites" in notified[1])
+
+                    // Subsequent normal write updates FTS automatically, proving triggers were reinstalled.
+                    runner {
+                        runner.write(
+                            Change.SaveFavorite, "r34v", "COMIC", "post", "Delta Followup", "", "", 4L, "{}",
+                        )
+                    }
+                    assertEquals(1L, ftsHits("search_text:delta*"))
+                }
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun run_without_fts_triggers_rollback_restores_data_index_and_triggers() {
+        assumeTrue(RustParsers.load())
+        val dir = Files.createTempDirectory("raven_cutover_fts_rollback").toFile()
+        val file = File(dir, "raven.db")
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { jvm ->
+                createSchema(jvm)
+                jvm.createStatement().use { statement ->
+                    checkNotNull(LibrarySearchIndex.nativeStatements(LibrarySearchIndex.Batch.INSTALL))
+                        .forEach(statement::execute)
+                }
+            }
+            NativeSqliteConnection.openForCutover(file.absolutePath).use { connection ->
+                val notified = mutableListOf<List<String>>()
+                val runner = RustConnectionTransactionRunner(connection, notifier = { notified += it })
+                fun triggerCount(): Long = (connection.query(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'library_search_sync_%'",
+                ).single().single() as Number).toLong()
+                fun ftsHits(match: String): Long = (connection.query(
+                    "SELECT COUNT(*) FROM library_search_fts WHERE library_search_fts MATCH ?1",
+                    listOf(match),
+                ).single().single() as Number).toLong()
+
+                runBlocking {
+                    runner {
+                        runner.write(
+                            Change.SaveFavorite, "r34v", "COMIC", "kept", "Keepsake Original", "", "", 1L, "{}",
+                        )
+                    }
+                    val beforeNotifyCount = notified.size
+
+                    val failure = assertThrows(IllegalStateException::class.java) {
+                        runBlocking {
+                            runner.runWithoutFtsTriggers {
+                                assertEquals(0L, triggerCount())
+                                runner.write(
+                                    Change.SaveFavorite, "r34v", "COMIC", "ghost", "Ghost Uncommitted", "", "", 2L, "{}",
+                                )
+                                connection.execute("DELETE FROM favorites WHERE target_id = 'kept'")
+                                error("abort bulk restore")
+                            }
+                        }
+                    }
+                    assertEquals("abort bulk restore", failure.message)
+                    assertTrue(failure.suppressedExceptions.isEmpty())
+                    assertEquals("rollback must not notify", beforeNotifyCount, notified.size)
+                    assertEquals(42L, triggerCount())
+                    assertEquals(
+                        listOf(listOf("kept")),
+                        connection.query("SELECT target_id FROM favorites ORDER BY target_id"),
+                    )
+                    assertEquals(1L, ftsHits("search_text:keepsake*"))
+                    assertEquals(0L, ftsHits("search_text:ghost*"))
+
+                    // Restored triggers continue synchronizing subsequent normal writes.
+                    runner {
+                        runner.write(
+                            Change.SaveFavorite, "r34v", "COMIC", "after", "Echo Restored", "", "", 3L, "{}",
+                        )
+                    }
+                    assertEquals(1L, ftsHits("search_text:echo*"))
+                }
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun library_search_repository_rust_path_searches_without_room_dao() {
+        assumeTrue(RustParsers.load())
+        val dir = Files.createTempDirectory("raven_cutover_search_repo").toFile()
+        val file = File(dir, "raven.db")
+        val accessScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { jvm ->
+                createSchema(jvm)
+                jvm.createStatement().use { statement ->
+                    checkNotNull(LibrarySearchIndex.nativeStatements(LibrarySearchIndex.Batch.INSTALL))
+                        .forEach(statement::execute)
+                }
+            }
+            NativeSqliteConnection.openForCutover(file.absolutePath).use { connection ->
+                val runner = RustConnectionTransactionRunner(connection)
+                val settings = SettingsDataStore(InMemoryPreferencesDataStore())
+                runBlocking {
+                    settings.sites.setSiteHidden(SiteId.NHENTAI, true)
+                    val access = PrivateLibraryAccess(
+                        settings = settings,
+                        scope = accessScope,
+                        transactionRunner = runner,
+                    )
+                    val repository = LibrarySearchRepository(
+                        libraryFtsDao = null,
+                        privateLibrary = access,
+                        transactionRunner = runner,
+                    )
+                    runner {
+                        runner.write(
+                            Change.SaveFavorite, "r34v", "COMIC", "pub-1", "Starlight Public", "", "", 1L, "{}",
+                        )
+                        runner.write(
+                            Change.SaveFavorite, "nhentai", "COMIC", "priv-1", "Starlight Private", "", "", 2L, "{}",
+                        )
+                    }
+                    assertEquals(listOf("pub-1"), repository.search("Starlight").map { it.targetId })
+                    access.unlock()
+                    assertEquals(
+                        setOf("pub-1", "priv-1"),
+                        repository.search("Starlight").map { it.targetId }.toSet(),
+                    )
+                }
+            }
+        } finally {
+            accessScope.cancel()
             dir.deleteRecursively()
         }
     }

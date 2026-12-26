@@ -2,16 +2,45 @@ package com.raven.app.feature.player
 
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.media.download.PlaybackQueueStore
+import com.raven.app.core.media.playback.PlayerEngineState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.SharingCommand
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+
+@OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+internal class DerivedStateFlow<T>(
+    private val getValue: () -> T,
+    private val flow: Flow<T>,
+) : StateFlow<T> {
+    override val replayCache: List<T> get() = listOf(value)
+    override val value: T get() = getValue()
+    override suspend fun collect(collector: FlowCollector<T>): Nothing {
+        flow.distinctUntilChanged().collect(collector)
+        awaitCancellation()
+    }
+}
+
+private fun mergePlayerUiState(
+    structural: PlayerUiState,
+    progress: PlayerProgressSnapshot,
+    sleepTimer: PlayerSleepTimerState,
+): PlayerUiState = structural.copy(
+    positionMs = if (structural.isInitialized) progress.positionMs else 0L,
+    bufferedPositionMs = if (structural.isInitialized) progress.bufferedPositionMs else 0L,
+    sleepTimer = sleepTimer,
+)
 
 internal class PlayerStateFlows(
     scope: CoroutineScope,
@@ -36,12 +65,32 @@ internal class PlayerStateFlows(
         }
     }
 
-    val uiState = combine(
+    private val structuralPlaybackState = playback.state
+        .map { engine ->
+            if (engine.positionMs == 0L && engine.bufferedPositionMs == 0L) {
+                engine
+            } else {
+                engine.copy(positionMs = 0L, bufferedPositionMs = 0L)
+            }
+        }
+        .distinctUntilChanged()
+
+    private val structuralLocalState = session.localState
+        .map { local ->
+            if (local.sleepTimerRemainingMs == 0L) {
+                local
+            } else {
+                local.copy(sleepTimerRemainingMs = 0L)
+            }
+        }
+        .distinctUntilChanged()
+
+    val structuralUiState: StateFlow<PlayerUiState> = combine(
         session.activeTarget,
-        session.localState,
+        structuralLocalState,
         library.bindings,
         preferences.settings,
-        combine(playback.state, queueStore.currentSession) { engine, queue -> engine to queue },
+        combine(structuralPlaybackState, queueStore.currentSession) { engine, queue -> engine to queue },
     ) { target, local, personal, appSettings, (engine, queueSession) ->
         buildPlayerUiState(
             target = target,
@@ -52,12 +101,14 @@ internal class PlayerStateFlows(
             queueSession = queueSession,
             tagDictionary = library.tagDictionary,
         )
-    }.stateIn(scope, sharing, PlayerUiState())
+    }
+        .distinctUntilChanged()
+        .stateIn(scope, sharing, PlayerUiState())
 
-    val progressState = combine(session.activeTarget, playback.state) { target, engine ->
+    private fun progressSnapshot(target: PlayerLaunchArgs?, engine: PlayerEngineState): PlayerProgressSnapshot {
         val matches = engine.isInitialized && target != null &&
             engine.siteId == target.siteId && engine.mediaId == target.mediaId
-        if (matches) {
+        return if (matches) {
             PlayerProgressSnapshot(
                 positionMs = engine.positionMs,
                 bufferedPositionMs = engine.bufferedPositionMs,
@@ -67,11 +118,36 @@ internal class PlayerStateFlows(
             PlayerProgressSnapshot()
         }
     }
-        .distinctUntilChanged()
-        .stateIn(scope, SharingStarted.WhileSubscribed(5_000L), PlayerProgressSnapshot())
 
-    val structuralUiState = uiState
-        .map { it.copy(positionMs = 0L, bufferedPositionMs = 0L) }
+    private fun sleepTimerSnapshot(local: PlayerLocalState): PlayerSleepTimerState = PlayerSleepTimerState(
+        isActive = local.sleepTimerDeadlineElapsedMs != null,
+        durationMinutes = local.sleepTimerDurationMinutes ?: 0,
+        remainingMs = local.sleepTimerRemainingMs,
+    )
+
+    val progressState: StateFlow<PlayerProgressSnapshot> =
+        combine(session.activeTarget, playback.state, ::progressSnapshot)
+            .distinctUntilChanged()
+            .stateIn(scope, SharingStarted.WhileSubscribed(5_000L), PlayerProgressSnapshot())
+
+    val sleepTimerState: StateFlow<PlayerSleepTimerState> = session.localState
+        .map(::sleepTimerSnapshot)
         .distinctUntilChanged()
-        .stateIn(scope, sharing, PlayerUiState())
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000L), PlayerSleepTimerState())
+
+    val uiState: StateFlow<PlayerUiState> = DerivedStateFlow(
+        getValue = {
+            mergePlayerUiState(
+                structural = structuralUiState.value,
+                progress = progressSnapshot(session.activeTarget.value, playback.state.value),
+                sleepTimer = sleepTimerSnapshot(session.localState.value),
+            )
+        },
+        flow = combine(
+            structuralUiState,
+            progressState,
+            sleepTimerState,
+            ::mergePlayerUiState,
+        ),
+    )
 }

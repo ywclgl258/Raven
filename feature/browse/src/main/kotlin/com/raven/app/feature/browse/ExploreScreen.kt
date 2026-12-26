@@ -2,6 +2,7 @@ package com.raven.app.feature.browse
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.database.model.ShelfWithSummary
@@ -33,15 +34,21 @@ fun ExploreScreen(
     val downloadStates by viewModel.downloadStates.collectAsStateWithLifecycle()
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
     val recommendations by recommendationsViewModel.uiState.collectAsStateWithLifecycle()
+    val channelAccess by viewModel.channelAccess.collectAsStateWithLifecycle(initialValue = ChannelAccess())
     val state = if (!uiState.isBrowsing && uiState.availableSections.any { it.accountList != null }) {
-        uiState.copy(channelAccess = viewModel.channelAccess.collectAsStateWithLifecycle(initialValue = ChannelAccess()).value)
+        uiState.copy(channelAccess = channelAccess)
     } else uiState
-
-    ExploreScreenContent(
-        uiState = state,
-        navigator = navigator,
-        modifier = modifier,
-        actions = exploreScreenActions(
+    val actions = remember(
+        viewModel,
+        recommendationsViewModel,
+        navigator,
+        uiState,
+        shelves,
+        inspectedShelfIds,
+        favoriteKeys,
+        downloadStates,
+    ) {
+        exploreScreenActions(
             viewModel = viewModel,
             recommendationsViewModel = recommendationsViewModel,
             navigator = navigator,
@@ -50,7 +57,14 @@ fun ExploreScreen(
             selectedShelfIds = inspectedShelfIds,
             favoriteKeys = favoriteKeys,
             downloadStates = downloadStates,
-        ),
+        )
+    }
+
+    ExploreScreenContent(
+        uiState = state,
+        navigator = navigator,
+        modifier = modifier,
+        actions = actions,
         recommendations = recommendations,
         actionMessage = actionMessage,
         onDismissActionMessage = viewModel::clearActionMessage,

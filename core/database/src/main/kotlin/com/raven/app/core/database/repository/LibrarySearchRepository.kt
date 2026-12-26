@@ -27,15 +27,13 @@ class LibrarySearchRepository(
         if (policy.restoring) return emptyList()
         val hidden = policy.hiddenSiteIds.map { it.value }
         val native = when (val runner = transactionRunner) {
-            is RustConnectionTransactionRunner -> runner.readLocked { connection ->
-                kotlinx.coroutines.runBlocking {
-                    nativeLibrarySearch(query, limit, hidden, policy.revealPrivate) { sqlQuery ->
-                        val rawArgs = arrayOfNulls<Any?>(sqlQuery.argCount)
-                        val collector = ArgCollectingProgram(rawArgs)
-                        sqlQuery.bindTo(collector)
-                        connection.query(sqlQuery.sql, normalizeSqlArgs(rawArgs))
-                            .map { it.toLibrarySearchCandidate() }
-                    }
+            is RustConnectionTransactionRunner -> runner.readLockedSuspend { connection ->
+                nativeLibrarySearch(query, limit, hidden, policy.revealPrivate) { sqlQuery ->
+                    val rawArgs = arrayOfNulls<Any?>(sqlQuery.argCount)
+                    val collector = ArgCollectingProgram(rawArgs)
+                    sqlQuery.bindTo(collector)
+                    connection.query(sqlQuery.sql, normalizeSqlArgs(rawArgs))
+                        .map { it.toLibrarySearchCandidate() }
                 }
             }
             else -> null

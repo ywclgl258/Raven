@@ -31,10 +31,12 @@ internal class SessionVaultRecords(
         encodeDefaults = false
     }
     private val cache = HashMap<SiteId, SiteVaultRecord>()
+    private val emptyAccounts = HashSet<SiteId>()
 
     fun read(siteId: SiteId): SiteVaultRecord {
         val accountId = siteId.accountId
         cache[accountId]?.let { return it }
+        if (accountId in emptyAccounts) return SiteVaultRecord()
         // Legacy migration: older builds keyed ExHentai under its own id (and sealed it with that
         // id's AAD) while EH/EX share one login. Probe every hostname id of the account, decrypting
         // with the AAD each record was written under.
@@ -46,9 +48,11 @@ internal class SessionVaultRecords(
             } catch (e: Exception) {
                 throw SessionVaultException("Corrupted vault record for site '${accountId.value}'", e)
             }
+            emptyAccounts.remove(accountId)
             cache[accountId] = decoded
             return decoded
         }
+        emptyAccounts.add(accountId)
         return SiteVaultRecord()
     }
 
@@ -57,11 +61,13 @@ internal class SessionVaultRecords(
         if (record.isEmpty) {
             cache.remove(accountId)
             removeAll(accountId)
+            emptyAccounts.add(accountId)
             return
         }
         val payload = json.encodeToString(record)
         val sealed = seal(payload, VaultKeys.aadFor(accountId))
         storage.putString(VaultKeys.storageKey(accountId), sealed)
+        emptyAccounts.remove(accountId)
         cache[accountId] = record
         // Drop legacy per-host duplicates (sealed under their own AAD) so a later clearance cannot
         // leave a stale record behind that a future read would resurrect.
@@ -72,10 +78,12 @@ internal class SessionVaultRecords(
 
     /** Durable removal used by logout/clear-site: the wipe must survive an immediate process kill. */
     fun removeAllDurably(siteId: SiteId) {
-        cache.remove(siteId.accountId)
-        for (owner in siteId.accountId.accountStorageOwners()) {
+        val accountId = siteId.accountId
+        cache.remove(accountId)
+        for (owner in accountId.accountStorageOwners()) {
             storage.removeDurably(VaultKeys.storageKey(owner))
         }
+        emptyAccounts.add(accountId)
     }
 
     private fun removeAll(accountId: SiteId) {
@@ -84,7 +92,10 @@ internal class SessionVaultRecords(
         }
     }
 
-    fun evict() = cache.clear()
+    fun evict() {
+        cache.clear()
+        emptyAccounts.clear()
+    }
 
     fun hasAny(siteId: SiteId): Boolean = !read(siteId).isEmpty
 

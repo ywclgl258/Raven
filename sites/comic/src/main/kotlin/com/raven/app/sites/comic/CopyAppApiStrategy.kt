@@ -13,7 +13,6 @@ import com.raven.app.core.sitespi.CopyAppConfiguration
 import com.raven.app.core.sitespi.CopyAppHostSelector
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteHttpRequest
-import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.WorkReplySource
 import com.raven.app.core.sitespi.completeLogin
@@ -24,7 +23,6 @@ import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeObject
 import com.raven.app.core.sitespi.safeString
 import java.security.SecureRandom
-import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -74,42 +72,20 @@ internal class CopyAppApiStrategy(
             epochMillis = clockMs(),
         )
         val epoch = store.authEpoch(SiteId.MANGACOPY)
-        val credentialHosts = CopyHotApiSupport.COPY_API_HOSTS
-        var response: SiteHttpResponse? = null
-        var lastFailure: SiteException? = null
-        for (host in credentialHosts) {
-            val attempt = try {
-                httpClient.postForm(
-                    url = "https://$host/api/v3/login",
-                    fields = mapOf(
-                        "username" to cleanUser,
-                        "password" to encodedPassword,
-                        "salt" to salt.toString(),
-                    ),
-                    siteId = SiteId.MANGACOPY,
-                    headers = headers,
-                    followRedirects = false,
-                )
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (se: SiteException) {
-                lastFailure = se
-                if (se is SiteException.Network || se is SiteException.TlsError || se is SiteException.RateLimited) {
-                    continue
-                }
-                throw se
-            } catch (e: Exception) {
-                lastFailure = SiteException.Network(
-                    message = "拷贝漫画登录请求失败：${e.message ?: "未知错误"}",
-                    siteId = SiteId.MANGACOPY,
-                    cause = e,
-                )
-                continue
-            }
-            response = attempt
-            break
-        }
-        val finalResponse = response ?: throw (lastFailure ?: SiteException.Network("拷贝漫画登录请求失败", siteId = SiteId.MANGACOPY))
+        val finalResponse = CopyAppProtocol.postAcrossHosts(
+            httpClient = httpClient,
+            hosts = CopyHotApiSupport.COPY_API_HOSTS,
+            path = "/api/v3/login",
+            fields = mapOf(
+                "username" to cleanUser,
+                "password" to encodedPassword,
+                "salt" to salt.toString(),
+            ),
+            siteId = SiteId.MANGACOPY,
+            displayName = "拷贝漫画",
+            headers = headers,
+            pinnedHosts = CopyHotApiSupport.COPY_API_HOSTS,
+        )
         finalResponse.throwIfNotSuccessful(SiteId.MANGACOPY, displayName)
         val root = runCatching { json.parseToJsonElement(finalResponse.bodyText()).jsonObject }.getOrNull()
             ?: throw SiteException.ParseError("拷贝漫画登录响应格式异常", siteId = SiteId.MANGACOPY)
@@ -166,41 +142,35 @@ internal class CopyAppApiStrategy(
             config.dynamicHosts,
             includeRemoteCandidates = token == null,
         )
-        var lastError: Throwable? = null
-        var previous: Throwable? = null
-        for (host in if (maxAttempts >= ordered.size) ordered else ordered.take(maxAttempts)) {
+        val hosts = if (maxAttempts >= ordered.size) ordered else ordered.take(maxAttempts)
+        return CopyAppProtocol.requestAcrossHosts(
+            selector = cooldown,
+            routeKey = routeKey,
+            hosts = hosts,
+            siteId = SiteId.MANGACOPY,
+            unavailableMessage = "拷贝漫画接口节点均不可用",
+        ) { host ->
             // Token confinement: only pinned official API hosts receive `Authorization: Token …`.
             // Runtime-discovered hosts still get the app signature headers (they need those), but
             // never the account credential.
             val headers = buildCopyHeaders(token.takeIf { isCredentialHost(host) })
+            CopyAppProtocol.assertPinnedCredentialHost(host, headers, CopyHotApiSupport.COPY_API_HOSTS)
             // `buildCopyHeaders` may persist the stable device identity on first use; capture the
             // epoch after that write so it cannot look like an account switch.
             val requestEpoch = if (token != null) sessionStore.authEpoch(SiteId.MANGACOPY) else null
-            try {
-                val results = transport.request(
-                    host = host,
-                    path = path,
-                    query = query,
-                    headers = headers,
-                    authEpoch = requestEpoch,
-                    decode = decode,
-                )
-                hostRouter.reportHostSuccess(host, routeKey)
-                if (allowDynamicRefresh) {
-                    config.maybeRefresh(host, headers, requestEpoch)
-                }
-                return results
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (error: Exception) {
-                if (error is SiteException.Cancelled) throw error
-                val stop = CopyAppProtocol.repeatedInvalidResponse(previous, error)
-                previous = error
-                lastError = cooldown.recordFailure(host, routeKey, lastError, error)
-                if (stop) break
+            val results = transport.request(
+                host = host,
+                path = path,
+                query = query,
+                headers = headers,
+                authEpoch = requestEpoch,
+                decode = decode,
+            )
+            if (allowDynamicRefresh) {
+                config.maybeRefresh(host, headers, requestEpoch)
             }
+            results
         }
-        throw lastError ?: SiteException.Network("拷贝漫画接口节点均不可用", siteId = SiteId.MANGACOPY)
     }
 
     val accountWriter = copyShelfWriter(

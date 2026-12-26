@@ -83,7 +83,7 @@ internal class ReaderPanelActions(
     val toggleCurrentPageImageFavorite: ((Boolean) -> Unit) -> Unit,
     val undoAutoWebtoonSwitch: () -> Unit,
     val dismissAutoWebtoonBanner: () -> Unit,
-    val clearSnackbar: () -> Unit,
+    val clearSnackbar: (Long?) -> Unit,
     val completeReaderTutorial: () -> Unit,
     val skipAllTutorials: () -> Unit,
 )

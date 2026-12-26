@@ -51,7 +51,7 @@ class AppLockSessionCoordinator(
     val state: StateFlow<AppLockSessionState> = _state.asStateFlow()
 
     private val verifyMutex = Mutex()
-    private var latestSettings: AppSettings? = null
+    @Volatile private var latestSettings: AppSettings? = null
     private var lastBackgroundElapsedMs: Long = 0L
     private var startedActivityCount: Int = 0
     private var lifecycleAttached: Boolean = false

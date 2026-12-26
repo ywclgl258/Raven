@@ -266,4 +266,74 @@ class SwitchablePreferencesDataStoreTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun emergency_in_memory_unblocks_after_failure_without_invoking_retired_legacy_provider() = runBlocking {
+        val key = stringPreferencesKey("theme_mode")
+        val router = SwitchablePreferencesDataStore(
+            legacyProvider = { error("Legacy store must never be instantiated on emergency degradation") },
+            startGated = true,
+        )
+        val root = Files.createTempDirectory("raven_prefs_fail").toFile()
+        try {
+            val failed = runCatching {
+                activateSqlitePreferenceStore(
+                    router = router,
+                    databaseFile = File(root, "unused.db"),
+                    preferencesFile = File(root, "missing.preferences_pb"),
+                    connect = { throw IllegalStateException("sqlite unavailable") },
+                )
+            }
+            assertTrue(failed.isFailure)
+
+            router.activateEmergencyInMemory()
+            assertEquals(null, router.data.first()[key])
+            router.updateData { prefs ->
+                prefs.toMutablePreferences().apply { this[key] = "DARK" }.toPreferences()
+            }
+            assertEquals("DARK", router.data.first()[key])
+
+            // Repeated emergency or late activate calls do not overwrite the active emergency store.
+            router.activateEmergencyInMemory()
+            assertEquals("DARK", router.data.first()[key])
+            val lateStore = InMemoryPreferencesDataStore(preferencesOf(key to "LATE"))
+            router.activate(lateStore)
+            assertEquals("DARK", router.data.first()[key])
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun gated_router_times_out_to_emergency_in_memory_store_without_hanging() = runBlocking {
+        val key = stringPreferencesKey("theme_mode")
+        val router = SwitchablePreferencesDataStore(
+            legacyProvider = { error("Legacy store must never be instantiated on gate timeout") },
+            startGated = true,
+            gateTimeoutMs = 50L,
+        )
+        assertEquals(null, router.data.first()[key])
+        router.updateData { prefs ->
+            prefs.toMutablePreferences().apply { this[key] = "LIGHT" }.toPreferences()
+        }
+        assertEquals("LIGHT", router.data.first()[key])
+
+        // Once the gate timed out, a late activate call does not clobber the active store.
+        val lateStore = InMemoryPreferencesDataStore(preferencesOf(key to "LATE"))
+        router.activate(lateStore)
+        assertEquals("LIGHT", router.data.first()[key])
+    }
+
+    @Test
+    fun activate_emergency_in_memory_does_not_overwrite_already_activated_store() = runBlocking {
+        val key = stringPreferencesKey("theme_mode")
+        val router = SwitchablePreferencesDataStore(
+            legacyProvider = { error("Legacy store must never be instantiated") },
+            startGated = true,
+        )
+        val active = InMemoryPreferencesDataStore(preferencesOf(key to "DARK"))
+        router.activate(active)
+        router.activateEmergencyInMemory()
+        assertEquals("DARK", router.data.first()[key])
+    }
 }

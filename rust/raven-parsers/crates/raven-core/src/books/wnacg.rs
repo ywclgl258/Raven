@@ -1,6 +1,6 @@
 use super::*;
-use crate::dom::{balanced, document, whole_text};
-use scraper::{ElementRef, Selector};
+use crate::dom::{balanced, css, document, whole_text};
+use scraper::ElementRef;
 
 static COUNT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"([0-9][0-9,]*)\s*[張张][圖图]片").unwrap());
@@ -50,7 +50,7 @@ pub fn cards(input: &[u8]) -> Option<Vec<u8>> {
 fn card_page(html: &str, search: bool, tag: bool, markers: &[&str]) -> Option<Vec<u8>> {
     let doc = document(html)?;
     let mut max_page = 0;
-    for page in doc.select(&Selector::parse(".paginator a, .paginator span.thispage").ok()?) {
+    for page in doc.select(css!(".paginator a, .paginator span.thispage")) {
         let text = inline_text(page)?;
         if let Some(n) = decimal(&text).and_then(|value| i32::try_from(value).ok()) {
             max_page = max_page.max(n);
@@ -58,8 +58,7 @@ fn card_page(html: &str, search: bool, tag: bool, markers: &[&str]) -> Option<Ve
     }
     let mut out = Vec::new();
     put_int(&mut out, max_page);
-    let next = Selector::parse("span.thispage + a[href]").ok()?;
-    let links: Vec<_> = doc.select(&next).collect();
+    let links: Vec<_> = doc.select(css!("span.thispage + a[href]")).collect();
     put_int(&mut out, links.len() as i32);
     for link in links {
         put_text(&mut out, link.attr("href")?);
@@ -68,18 +67,14 @@ fn card_page(html: &str, search: bool, tag: bool, markers: &[&str]) -> Option<Ve
     append_cards(&doc, &mut out)?;
     if out.len() == start {
         // An unrecognised or broken gallery isn't evidence of a zero-result search.
-        if doc
-            .select(&Selector::parse(".gallary_item").ok()?)
-            .next()
-            .is_some()
-        {
+        if doc.select(css!(".gallary_item")).next().is_some() {
             return None;
         }
         let mut zero = false;
         if search {
             // The first number is the hit count. The following bold number
             // is the size of the complete site catalog, even for zero hits.
-            for total in doc.select(&Selector::parse("#bodywrap .result > b").ok()?) {
+            for total in doc.select(css!("#bodywrap .result > b")) {
                 if let Some(value) = decimal(inline_text(total)?.replace(',', "").trim()) {
                     if value != 0 {
                         return None;
@@ -91,11 +86,11 @@ fn card_page(html: &str, search: bool, tag: bool, markers: &[&str]) -> Option<Ve
         }
         let tag_shell = tag
             && doc
-                .select(&Selector::parse("#bodywrap .paginator, #bodywrap .gallary_wrap").ok()?)
+                .select(css!("#bodywrap .paginator, #bodywrap .gallary_wrap"))
                 .next()
                 .is_some();
         if !zero && !tag_shell {
-            let body = inline_text(doc.select(&Selector::parse("body").ok()?).next()?)?;
+            let body = inline_text(doc.select(css!("body")).next()?)?;
             if !markers
                 .iter()
                 .any(|marker| !marker.is_empty() && body.contains(marker))
@@ -108,13 +103,13 @@ fn card_page(html: &str, search: bool, tag: bool, markers: &[&str]) -> Option<Ve
 }
 
 fn append_cards(doc: &scraper::Html, out: &mut Vec<u8>) -> Option<()> {
-    let selector = Selector::parse(".gallary_item").ok()?;
-    let title = Selector::parse(".title > a[href]").ok()?;
-    let image = Selector::parse("img").ok()?;
-    let details = Selector::parse(".info_col").ok()?;
-    let picture = Selector::parse(".pic_box").ok()?;
-    let tags = Selector::parse(".sr_tags").ok()?;
-    for card in doc.select(&selector) {
+    let selector = css!(".gallary_item");
+    let title = css!(".title > a[href]");
+    let image = css!("img");
+    let details = css!(".info_col");
+    let picture = css!(".pic_box");
+    let tags = css!(".sr_tags");
+    for card in doc.select(selector) {
         // A nested gallery owns its fields even if its parent is incomplete.
         let own = |el: &ElementRef<'_>| {
             el.ancestors()
@@ -122,7 +117,7 @@ fn append_cards(doc: &scraper::Html, out: &mut Vec<u8>) -> Option<()> {
                 .find(|node| selector.matches(node))
                 == Some(card)
         };
-        let Some(link) = card.select(&title).find(own) else {
+        let Some(link) = card.select(title).find(own) else {
             continue;
         };
         let text = inline_text(link)?;
@@ -132,11 +127,11 @@ fn append_cards(doc: &scraper::Html, out: &mut Vec<u8>) -> Option<()> {
             &text
         };
         let cover = card
-            .select(&image)
+            .select(image)
             .find(own)
             .and_then(|node| node.attr("src"))
             .unwrap_or_default();
-        let info = match card.select(&details).find(own) {
+        let info = match card.select(details).find(own) {
             Some(item) => inline_text(item)?,
             None => String::new(),
         };
@@ -146,10 +141,10 @@ fn append_cards(doc: &scraper::Html, out: &mut Vec<u8>) -> Option<()> {
             .unwrap_or(-1);
         let date = DATE.find(&info).map(|m| m.as_str()).unwrap_or_default();
         let mut labels = String::new();
-        if let Some(container) = card.select(&picture).find(own) {
+        if let Some(container) = card.select(picture).find(own) {
             for tag in std::iter::once(container)
                 .filter(|el| tags.matches(el))
-                .chain(container.select(&tags).filter(own))
+                .chain(container.select(tags).filter(own))
             {
                 labels.push_str(&inline_text(tag)?);
                 labels.push(' ');
@@ -168,18 +163,16 @@ fn append_cards(doc: &scraper::Html, out: &mut Vec<u8>) -> Option<()> {
 
 pub(super) fn detail(input: &[u8]) -> Option<Vec<u8>> {
     let doc = document(std::str::from_utf8(input).ok()?)?;
-    let title = catalog::clean(&inline_text(
-        doc.select(&Selector::parse("h2").ok()?).next()?,
-    )?);
+    let title = catalog::clean(&inline_text(doc.select(css!("h2")).next()?)?);
     if title.is_empty() {
         return None;
     }
     let uploader = doc
-        .select(&Selector::parse(".uwuinfo p").ok()?)
+        .select(css!(".uwuinfo p"))
         .next()
         .map_or_else(|| Some(String::new()), inline_text)?;
     let cover = doc
-        .select(&Selector::parse(".uwthumb img").ok()?)
+        .select(css!(".uwthumb img"))
         .next()
         .and_then(|el| el.attr("src"))
         .unwrap_or_default();
@@ -187,7 +180,7 @@ pub(super) fn detail(input: &[u8]) -> Option<Vec<u8>> {
     let mut count = None;
     let mut date = String::new();
     let mut description = None;
-    for label in doc.select(&Selector::parse(".uwconn label").ok()?) {
+    for label in doc.select(css!(".uwconn label")) {
         let text = catalog::clean(&inline_text(label)?);
         if category.is_none() && (text.starts_with("分類：") || text.starts_with("分类：")) {
             category = Some(text.split_once('：')?.1.trim().to_owned());
@@ -210,7 +203,7 @@ pub(super) fn detail(input: &[u8]) -> Option<Vec<u8>> {
                 .unwrap_or_default();
         }
     }
-    for p in doc.select(&Selector::parse(".uwconn p").ok()?) {
+    for p in doc.select(css!(".uwconn p")) {
         let text = inline_text(p)?;
         if date.is_empty() {
             date = DATE
@@ -244,12 +237,12 @@ pub(super) fn detail(input: &[u8]) -> Option<Vec<u8>> {
     }
     put_int(&mut out, count.unwrap_or(-1));
     let slides: Vec<_> = doc
-        .select(&Selector::parse("a[href]").ok()?)
+        .select(css!("a[href]"))
         .filter_map(|node| node.attr("href"))
         .filter(|s| s.to_ascii_lowercase().contains("photos-slide-aid-"))
         .collect();
     // Only slide hrefs used Document.absUrl in the original reader.
-    if let Some(base) = doc.select(&Selector::parse("base[href]").ok()?).next() {
+    if let Some(base) = doc.select(css!("base[href]")).next() {
         put_int(&mut out, -1);
         put_text(&mut out, base.attr("href")?);
     }
@@ -264,7 +257,7 @@ pub(super) fn detail(input: &[u8]) -> Option<Vec<u8>> {
     });
     let mut chapters = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    for link in doc.select(&Selector::parse(".sr_compact a.tagshow[data-chid][href]").ok()?) {
+    for link in doc.select(css!(".sr_compact a.tagshow[data-chid][href]")) {
         let Some(caps) = CHAPTER.captures(link.attr("href")?) else {
             continue;
         };
@@ -285,9 +278,7 @@ pub(super) fn detail(input: &[u8]) -> Option<Vec<u8>> {
         put_text(&mut out, sid);
         put_text(&mut out, &label);
     }
-    let tags: Vec<_> = doc
-        .select(&Selector::parse(".addtags a.tagshow[href]").ok()?)
-        .collect();
+    let tags: Vec<_> = doc.select(css!(".addtags a.tagshow[href]")).collect();
     put_int(&mut out, tags.len() as i32);
     for node in tags {
         put_text(&mut out, &inline_text(node)?);

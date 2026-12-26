@@ -21,19 +21,23 @@ import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.model.NovelReadingDirection
 import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.NovelReaderPalette
 import com.raven.app.core.designsystem.theme.NovelReaderTheme
 import com.raven.app.core.model.NovelContentBlock
+import com.raven.app.core.sitespi.suspendRunCatching
 import com.raven.app.feature.reader.ReaderNavigator
 import com.raven.app.feature.reader.ReaderWindowSession
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.koin.compose.koinInject
 
 internal class NovelReaderEvents {
     val seekPercent = MutableSharedFlow<Int>(extraBufferCapacity = 4)
@@ -55,8 +59,8 @@ fun NovelReaderScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val palette = NovelReaderTheme.fromId(uiState.typography.themeId).resolvePalette(LocalRavenColors.current)
-    val apiPlayer = remember(context) { org.koin.java.KoinJavaComponent.get<NovelApiTtsPlayer>(NovelApiTtsPlayer::class.java) }
-    val ttsController = remember(context) { NovelTtsController(context, apiPlayer) }
+    val apiPlayer = koinInject<NovelApiTtsPlayer>()
+    val ttsController = remember(context, apiPlayer) { NovelTtsController(context, apiPlayer) }
     val ttsState by ttsController.state.collectAsStateWithLifecycle()
     val events = remember { NovelReaderEvents() }
     var pagedInfo by remember { mutableStateOf(0 to 1) }
@@ -80,9 +84,16 @@ fun NovelReaderScreen(
         if (uri != null) {
             coroutineScope.launch {
                 val text = actions.buildTxtExport() ?: return@launch
-                runCatching {
+                suspendRunCatching {
                     withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+                        val stream = context.contentResolver.openOutputStream(uri)
+                            ?: error("无法打开导出文件")
+                        stream.use { it.write(text.toByteArray()) }
+                    }
+                }.onFailure { error ->
+                    RavenLog.w("NovelReader", "Failed to export novel txt (${error.javaClass.simpleName})", error)
+                    viewModel._uiState.update {
+                        it.copy(actionMessage = "导出失败：${error.message?.takeIf(String::isNotBlank) ?: "写入文件失败"}")
                     }
                 }
             }

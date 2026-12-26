@@ -10,7 +10,7 @@
 
 Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原生 Android 多源媒体应用，面向 **Android 7.0+（minSdk 24）**，目标 SDK 36，编译 SDK API 37.1，JDK 17。它把视频、漫画、连载漫画、写真、音声、轻小说与本地媒体库整合进一个客户端：跨站搜索想看的作品，接着上次的进度播放或阅读，把喜欢的内容收进“鸦巢”并下载到设备，留到离线时慢慢看。
 
-界面遵循 **Dark Obsidian（纯黑曜石 OLED，#09090B）× Apple HIG Precision × Netflix Cinema** 设计系统，品牌色为 **Raven Crimson #FF4D58**；支持深色/浅色/跟随系统主题、减弱动效、降低透明度与动态取色，全面适配手机、平板与折叠屏。
+界面遵循 **HarmonyOS 设计语言 v5.0（One · Harmonious · Universe，沉浸光感 Immersive Light）** 与 Raven 原品牌配色（深色 **Dark Obsidian `#09090B`** + 渡鸦绯红 **`#FF4D58`**，浅色 `#F8F7FA` + `#A31C30`）；支持深色/浅色/跟随系统主题、减弱动效、降低透明度与动态取色，全面适配手机、平板与折叠屏。
 
 ---
 
@@ -101,12 +101,12 @@ Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原�
 | 分组 | 模块 | 职责 |
 |---|---|---|
 | 应用 | :app | 主入口、3-Activity 壳承载 34 个类型安全的 Compose 导航目的地、资源与清单 |
-| 站点插件 | :sites:video（13 个视频站点插件）/ :sites:comic（12 个漫画站点插件）/ :sites:gallery（11 个写真和图集站点插件）/ :sites:audio（1 个音声站点插件）/ :sites:novel（2 个轻小说站点插件） | 合计 40 个 SitePlugin SPI 实现，由 VPS 分发，跨站公共协议与解析工具复用 :core:site-spi；基础包另带 1 个退役冻结插件（CosersLove），只服务历史记录渲染 |
+| 站点插件 | :sites:video（13 个视频站点插件）/ :sites:comic（12 个漫画站点插件）/ :sites:gallery（11 个写真和图集站点插件）/ :sites:audio（1 个音声站点插件）/ :sites:novel（2 个轻小说站点插件） | 合计 39 个活跃 SitePlugin SPI 实现，由 VPS 分发，跨站公共协议与解析工具复用 :core:site-spi；基础包另带 2 个退役冻结插件（CosersLove、Cospie），只服务历史记录渲染 |
 | 功能模块 | :feature:browse / :feature:library / :feature:player / :feature:reader / :feature:settings / :feature:widget | 发现、鸦巢下载、播放、阅读、设置与 Glance 桌面小组件 |
 | 核心 | :core:model / :core:common / :core:site-spi / :core:security / :core:network / :core:database / :core:designsystem / :core:media | 领域模型、站点 SPI、加密会话库、OkHttp 连接池、Room 35 表（Schema v20）、设计系统令牌、Media3 播放与下载引擎 |
 | 工具 | :tools:site-canary | 无登录态站点首页、搜索与详情可用性探测 |
 
-核心依赖包括 Kotlin `2.4.21`、AGP `9.5.3`、Compose BOM `2026.11.01`、Room `2.8.5`、Media3 `1.11.1`、Koin `4.2.2`、Coil 3 `3.6.3`、Glance `1.2.0`、DataStore `1.3.0`。源码含 3,715 处 JVM `@Test`（700 个文件）与 204 处 `androidTest` `@Test`（76 个文件）。JVM 注解统计涵盖各模块的 src/test 与 src/testDebug。Roborazzi 截图基线由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。
+核心依赖包括 Kotlin `2.4.21`、AGP `9.5.3`、Compose BOM `2026.11.01`、Room `2.8.5`、Media3 `1.11.1`、Koin `4.2.2`、Coil 3 `3.6.3`、Glance `1.2.0`、DataStore `1.3.0`。源码含 3,798 处 JVM `@Test`（719 个文件）与 210 处 `androidTest` `@Test`（77 个文件）。JVM 注解统计涵盖各模块的 src/test 与 src/testDebug。Roborazzi 截图基线由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。
 
 ---
 

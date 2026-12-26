@@ -3,6 +3,7 @@ package com.raven.app.feature.library
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -55,10 +56,40 @@ fun LibraryHubScreen(
 
     val initialRequestKey = initialTab?.let { "${it.lowercase()}|${siteId?.value.orEmpty()}" }
     var tabChangedByUser by rememberSaveable(initialRequestKey) { mutableStateOf(false) }
+    val downloadsTopBarSummary = if (uiState.selectedTab == LibraryHubTab.DOWNLOADS) {
+        downloadsViewModel.topBarSummary.collectAsStateWithLifecycle().value
+    } else {
+        null
+    }
+    val favoritesTopBarSelectionMode = if (uiState.selectedTab == LibraryHubTab.FAVORITES) {
+        val cachedFavorites by favoritesViewModel.uiState.collectAsStateWithLifecycle()
+        val favoritesVisibility by favoritesViewModel.visibility.collectAsStateWithLifecycle(
+            initialValue = favoritesViewModel.currentVisibility(),
+        )
+        resolveVisibleFavoritesState(
+            cached = cachedFavorites,
+            visibility = favoritesVisibility,
+            currentVisibility = favoritesViewModel.currentVisibility(),
+        ).selectionMode
+    } else {
+        null
+    }
+    val onToggleDownloadsSelection = remember(downloadsViewModel) {
+        { downloadsViewModel.toggleSelectionMode() }
+    }
+    val onSyncDownloads = remember(downloadsViewModel) {
+        downloadsViewModel::syncFromDisk
+    }
+    val onToggleFavoritesSelection = remember(favoritesViewModel) {
+        { favoritesViewModel.toggleSelectionMode() }
+    }
     val topBarStates = rememberLibraryHubTopBarStates(
         selectedTab = uiState.selectedTab,
-        downloadsViewModel = downloadsViewModel,
-        favoritesViewModel = favoritesViewModel,
+        downloadsTopBarSummary = downloadsTopBarSummary,
+        favoritesSelectionMode = favoritesTopBarSelectionMode,
+        onToggleDownloadsSelection = onToggleDownloadsSelection,
+        onSyncDownloads = onSyncDownloads,
+        onToggleFavoritesSelection = onToggleFavoritesSelection,
         topBarConfig = LibraryHubTopBarConfig(showBackButton, onBack ?: navigator::navigateBack, title, tabChangedByUser),
     )
     val focusManager = LocalFocusManager.current
@@ -161,23 +192,36 @@ fun LibraryHubScreenContent(
 @Composable
 private fun rememberLibraryHubTopBarStates(
     selectedTab: LibraryHubTab,
-    downloadsViewModel: DownloadsViewModel,
-    favoritesViewModel: FavoritesViewModel,
+    downloadsTopBarSummary: DownloadsTopBarSummary?,
+    favoritesSelectionMode: Boolean?,
+    onToggleDownloadsSelection: () -> Unit,
+    onSyncDownloads: () -> Unit,
+    onToggleFavoritesSelection: () -> Unit,
     topBarConfig: LibraryHubTopBarConfig,
 ): LibraryHubTopBarStates {
-    val downloadsTopBar = downloadsTopBarState(
-        selectedTab = selectedTab,
-        collectState = { downloadsViewModel.uiState.collectAsStateWithLifecycle().value },
-        onToggleSelection = { _ -> downloadsViewModel.toggleSelectionMode() },
-        onSync = downloadsViewModel::syncFromDisk,
-    )
-    val favoritesTopBar = favoritesTopBarState(
-        selectedTab = selectedTab,
-        collectState = { favoritesViewModel.uiState.collectAsStateWithLifecycle().value },
-        collectVisibility = { favoritesViewModel.visibility.collectAsStateWithLifecycle(favoritesViewModel.currentVisibility()).value },
-        currentVisibility = favoritesViewModel::currentVisibility,
-        onToggleSelectionMode = favoritesViewModel::toggleSelectionMode,
-    )
+    val downloadsTopBar = if (selectedTab == LibraryHubTab.DOWNLOADS && downloadsTopBarSummary != null) {
+        remember(downloadsTopBarSummary, onToggleDownloadsSelection, onSyncDownloads) {
+            HubDownloadsTopBarState(
+                isSyncingDisk = downloadsTopBarSummary.isSyncingDisk,
+                selectionMode = downloadsTopBarSummary.selectionMode,
+                hasItems = downloadsTopBarSummary.hasItems,
+                onToggleSelection = onToggleDownloadsSelection,
+                onSync = onSyncDownloads,
+            )
+        }
+    } else {
+        null
+    }
+    val favoritesTopBar = if (selectedTab == LibraryHubTab.FAVORITES && favoritesSelectionMode != null) {
+        remember(favoritesSelectionMode, onToggleFavoritesSelection) {
+            HubFavoritesTopBarState(
+                selectionMode = favoritesSelectionMode,
+                onToggleSelection = onToggleFavoritesSelection,
+            )
+        }
+    } else {
+        null
+    }
     return LibraryHubTopBarStates(
         downloadsTopBar = downloadsTopBar,
         favoritesTopBar = favoritesTopBar,

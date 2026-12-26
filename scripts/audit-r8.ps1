@@ -1,12 +1,23 @@
 # Audits R8/ProGuard configuration and release shrinking assumptions.
-# Usage: pwsh -File .\scripts\audit-r8.ps1
+# Usage:
+#   pwsh -File .\scripts\audit-r8.ps1
+#   pwsh -File .\scripts\audit-r8.ps1 -MergedConfiguration app/build/outputs/mapping/release/configuration.txt
 # CI: fails the build when release minification is disabled or a keep rule is broad
 # enough to make R8 shrinking cosmetic. Run after touching any *.pro or build type.
+param(
+    [string]$MergedConfiguration = ''
+)
+
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location $root
 
 $failures = New-Object System.Collections.Generic.List[string]
+
+function Resolve-RepoPath([string] $path) {
+    if ([System.IO.Path]::IsPathRooted($path)) { return $path }
+    return (Join-Path $root $path)
+}
 
 $appBuild = Get-Content -Raw -Encoding UTF8 -LiteralPath 'app/build.gradle.kts'
 foreach ($required in @('isMinifyEnabled = true', 'isShrinkResources = true')) {
@@ -23,6 +34,17 @@ $dangerousRules = [ordered]@{
     'wildcard-keep'        = '(?m)^\s*-keep(?:classmembers|classeswithmembers)?\s+class\s+\*'
     'broad-raven-keep'     = '(?m)^\s*-keep(?:classmembers|classeswithmembers)?\s+(?:class|interface)\s+com\.raven[\w.]*\*'
     'broad-attributes'     = '(?m)^\s*-keepattributes\s+\*'
+}
+
+# Merged configuration also includes AGP default and third-party consumer rules, where
+# constrained `class * extends/implements ...` rules are expected and must not false-fail.
+# Explicit `tools/site-canary` host.pro class/interface entries do not use package wildcards.
+$mergedDangerousRules = [ordered]@{
+    'disable-obfuscation'  = '^\s*-dontobfuscate\b'
+    'disable-optimization' = '^\s*-dontoptimize\b'
+    'disable-shrinking'    = '^\s*-dontshrink\b'
+    'broad-attributes'     = '^\s*-keepattributes\s+\*'
+    'broad-raven-keep'     = '^\s*-keep(?:classmembers|classeswithmembers|names|classmembernames|classeswithmembernames)?(?:,[\w=,]+)?\s+(?:class|interface|enum)\s+com\.raven[\w.$]*\*'
 }
 
 $proguardFiles = @(Get-ChildItem -LiteralPath $root -Recurse -File -Filter '*.pro' |
@@ -50,6 +72,48 @@ Write-Host "R8 audit: $($proguardFiles.Count) rule file(s), $ruleCount rule line
 $proguardFiles | ForEach-Object {
     $relative = $_.FullName.Substring($root.Length).TrimStart('\', '/').Replace('\', '/')
     Write-Host "  $relative"
+}
+
+if ($MergedConfiguration -ne '') {
+    $mergedPath = Resolve-RepoPath $MergedConfiguration
+    if (-not (Test-Path -LiteralPath $mergedPath -PathType Leaf)) {
+        $failures.Add("Merged R8 configuration not found at $mergedPath.")
+    } else {
+        $mergedText = Get-Content -Raw -Encoding UTF8 -LiteralPath $mergedPath
+        $mergedLines = $mergedText -split "`r?`n"
+        $mergedRuleCount = 0
+        $ravenKeepCount = 0
+        $hostProRuleCount = 0
+        $currentSection = '<unknown>'
+        $mergedHits = New-Object System.Collections.Generic.List[string]
+
+        for ($i = 0; $i -lt $mergedLines.Count; $i++) {
+            $line = $mergedLines[$i]
+            if ($line -match '^# The proguard configuration file for the following section is (.+)$') {
+                $currentSection = $Matches[1].Trim()
+                continue
+            }
+            if ($line -match '^\s*-[a-z]') {
+                $mergedRuleCount += 1
+                if ($currentSection -match '[\\/]host\.pro$') {
+                    $hostProRuleCount += 1
+                }
+            }
+            if ($line -match '^\s*-keep[a-z,]*\s+(?:class|interface|enum)\s+com\.raven\.') {
+                $ravenKeepCount += 1
+            }
+            foreach ($entry in $mergedDangerousRules.GetEnumerator()) {
+                if ([regex]::IsMatch($line, $entry.Value)) {
+                    $mergedHits.Add("$($entry.Key) at line $($i + 1) [$currentSection]: $($line.Trim())")
+                }
+            }
+        }
+
+        Write-Host "Merged R8 config audit ($mergedPath): $mergedRuleCount rule line(s), $ravenKeepCount explicit com.raven keep rule(s), $hostProRuleCount host.pro rule line(s)."
+        foreach ($hit in $mergedHits) {
+            $failures.Add("Merged config contains $hit")
+        }
+    }
 }
 
 if ($failures.Count -gt 0) {

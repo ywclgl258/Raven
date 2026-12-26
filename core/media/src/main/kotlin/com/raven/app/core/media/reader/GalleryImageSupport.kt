@@ -99,7 +99,14 @@ internal fun decodeThumbnailBitmap(bytes: ByteArray, targetSizePx: Int, maxPixel
     val dstW = ImageStructureValidator.computeThumbnailEdge(width, longEdge, targetSizePx)
     val dstH = ImageStructureValidator.computeThumbnailEdge(height, longEdge, targetSizePx)
     if (sampled.width == dstW && sampled.height == dstH) return sampled
-    return sampled.scale(dstW, dstH, true)
+    val scaled = try {
+        sampled.scale(dstW, dstH, true)
+    } catch (error: Throwable) {
+        sampled.recycle()
+        throw error
+    }
+    if (scaled !== sampled) sampled.recycle()
+    return scaled
 }
 
 internal const val MIN_VIEWPORT_DECODE_PIXELS: Long = 1_500_000L

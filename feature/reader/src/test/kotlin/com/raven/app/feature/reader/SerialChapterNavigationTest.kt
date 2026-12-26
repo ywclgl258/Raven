@@ -846,6 +846,62 @@ class SerialChapterNavigationTest {
         }
     }
 
+    @Test
+    fun `repeated identical smooth append failure snackbar increments event id and ignores stale clear`() = runTest(mainDispatcherRule.dispatcher) {
+        val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+        val chapters = chapters()
+        val current = serialDetail(chapters[0], pageCount = 8).copy(chaptersUrl = null)
+        val next = serialDetail(chapters[1], pageCount = 8)
+        val viewModel = reader(
+            harness = harness,
+            detail = current,
+            persistenceScope = backgroundScope,
+            chapterLoader = SerialChapterLoader { _, _ -> chapters },
+            pageLoader = FakeReaderPageLoader(
+                detailLoader = { _, mediaId, _, _ ->
+                    if (mediaId == next.item.id) error("暂时无法加载")
+                    OfflineGallerySnapshot(current, emptyList(), emptyList(), "", false)
+                },
+            ),
+        )
+        advanceUntilIdle()
+        viewModel.setReadingMode(ReaderMode.STRIP)
+
+        viewModel.setSmoothStripScroll(true)
+        viewModel.onStripEndReached()
+        advanceUntilIdle()
+        val firstMessage = viewModel.uiState.value.snackbarMessage
+        val firstEventId = viewModel.uiState.value.snackbarEventId
+        assertEquals("下一话加载失败，连续滚动已暂停", firstMessage)
+        assertTrue(firstEventId > 0L)
+
+        // Emit the exact same message again before the first one is cleared.
+        viewModel.setSmoothStripScroll(true)
+        viewModel.retryAppendNextChapter()
+        advanceUntilIdle()
+        val secondMessage = viewModel.uiState.value.snackbarMessage
+        val secondEventId = viewModel.uiState.value.snackbarEventId
+        assertEquals("下一话加载失败，连续滚动已暂停", secondMessage)
+        assertTrue(secondEventId > firstEventId)
+
+        // Clearing the stale first event must not wipe the newer identical message.
+        viewModel.clearSnackbar(firstEventId)
+        assertEquals("下一话加载失败，连续滚动已暂停", viewModel.uiState.value.snackbarMessage)
+        assertEquals(secondEventId, viewModel.uiState.value.snackbarEventId)
+
+        // Clearing the current event clears the message without resetting the event id.
+        viewModel.clearSnackbar(secondEventId)
+        assertNull(viewModel.uiState.value.snackbarMessage)
+        assertEquals(secondEventId, viewModel.uiState.value.snackbarEventId)
+
+        // A third identical message still receives a strictly higher event id.
+        viewModel.setSmoothStripScroll(true)
+        viewModel.retryAppendNextChapter()
+        advanceUntilIdle()
+        assertEquals("下一话加载失败，连续滚动已暂停", viewModel.uiState.value.snackbarMessage)
+        assertTrue(viewModel.uiState.value.snackbarEventId > secondEventId)
+    }
+
     private fun reader(
         harness: ReaderTestHarness,
         detail: GalleryDetail,

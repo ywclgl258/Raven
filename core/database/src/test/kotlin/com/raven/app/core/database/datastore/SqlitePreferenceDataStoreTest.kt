@@ -7,9 +7,12 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import com.raven.app.core.common.CustomAppDispatchers
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.NativePreferenceValue
 import com.raven.app.core.database.NativeSqliteConnection
+import java.util.concurrent.Executors
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -130,6 +133,36 @@ class SqlitePreferenceDataStoreTest {
             val reloaded = SqlitePreferenceDataStore(connection, clock = { 6L })
             val map = reloaded.data.first().asMap()
             assertEquals(setOf("theme_mode"), map.keys.map { it.name }.toSet())
+        }
+    }
+
+    @Test
+    fun update_data_executes_on_injected_io_dispatcher() = runBlocking {
+        assumeTrue(RustParsers.load())
+        val executor = Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "prefs-io-test") }
+        val dispatcher = executor.asCoroutineDispatcher()
+        try {
+            NativeSqliteConnection.openInMemory().use { connection ->
+                val store = SqlitePreferenceDataStore(
+                    connection = connection,
+                    clock = { 30L },
+                    dispatchers = CustomAppDispatchers(io = dispatcher),
+                )
+                var observedThread: String? = null
+                store.updateData { prefs ->
+                    observedThread = Thread.currentThread().name
+                    val next = prefs.toMutablePreferences()
+                    next[stringPreferencesKey("theme_mode")] = "DARK"
+                    next.toPreferences()
+                }
+                assertTrue(
+                    "Expected thread name starting with 'prefs-io-test', got '$observedThread'",
+                    observedThread?.startsWith("prefs-io-test") == true,
+                )
+                assertEquals("DARK", connection.readPreferences("global", "theme_mode").single().value)
+            }
+        } finally {
+            dispatcher.close()
         }
     }
 }

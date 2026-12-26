@@ -43,7 +43,7 @@ internal fun LocalLibraryLayout(
     actions: LocalLibraryActions,
     navigator: LibraryNavigator,
     embedded: Boolean,
-    scrollFraction: Float,
+    scrollFractionProvider: () -> Float,
     modifier: Modifier,
     content: @Composable (Dp, Modifier) -> Unit,
 ) {
@@ -70,7 +70,9 @@ internal fun LocalLibraryLayout(
         } else {
             fallbackTopPadding
         }
-        val topBarFrostedFraction = if (effectiveSearchExpanded) maxOf(scrollFraction, 1f) else scrollFraction
+        val topBarFrostedFractionProvider: () -> Float = remember(effectiveSearchExpanded, scrollFractionProvider) {
+            { if (effectiveSearchExpanded) 1f else scrollFractionProvider() }
+        }
         Box(modifier = pageModifier) {
             content(gridTopPadding, Modifier.fillMaxSize())
             LocalLibraryStandaloneTopBar(
@@ -80,8 +82,7 @@ internal fun LocalLibraryLayout(
                 navigator = navigator,
                 searchExpanded = effectiveSearchExpanded,
                 onSearchExpandedChange = { searchExpanded = it },
-                frostedFraction = topBarFrostedFraction,
-                collapseFraction = scrollFraction,
+                frostedFractionProvider = topBarFrostedFractionProvider,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .onSizeChanged { topBarHeightPx = it.height },
@@ -110,8 +111,7 @@ private fun LocalLibraryStandaloneTopBar(
     navigator: LibraryNavigator,
     searchExpanded: Boolean,
     onSearchExpandedChange: (Boolean) -> Unit,
-    frostedFraction: Float,
-    collapseFraction: Float,
+    frostedFractionProvider: () -> Float,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
@@ -127,9 +127,8 @@ private fun LocalLibraryStandaloneTopBar(
             searchButtonTestTag = "local_library_search_button",
         ),
         style = RavenSearchTopBarStyle(
-            frostedFraction = frostedFraction,
-            showBottomHairline = frostedFraction > 0.05f,
-            collapseFraction = collapseFraction,
+            frostedFractionProvider = frostedFractionProvider,
+            showBottomHairline = true,
             ambientTint = colors.crimson,
             ambientGlowAlpha = 0.08f,
             navigationIcon = {

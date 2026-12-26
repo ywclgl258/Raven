@@ -1,6 +1,7 @@
 //! Public reads and external HTTPS exchanges. Android selects a direct route or an HTTP tunnel,
 //! ordered addresses and its application trust roots. Redirects are never followed
 //! here: each next hop must go through the host's origin and cookie guards.
+use super::header_policy::public_header;
 use crate::{put_text, wire::Reader};
 use reqwest::{
     header::{HeaderMap, HeaderName, HeaderValue},
@@ -68,36 +69,6 @@ pub struct Read {
     follow: bool,
     retry: bool,
     total_ms: u64,
-}
-
-fn public_header(name: &str) -> bool {
-    matches!(
-        name,
-        "accept"
-            | "accept-language"
-            | "accept-encoding"
-            | "cache-control"
-            | "pragma"
-            | "if-none-match"
-            | "if-modified-since"
-            | "referer"
-            | "origin"
-            | "user-agent"
-            | "sec-fetch-dest"
-            | "sec-fetch-mode"
-            | "sec-fetch-site"
-            | "sec-fetch-user"
-            | "sec-ch-ua"
-            | "sec-ch-ua-mobile"
-            | "sec-ch-ua-platform"
-            | "upgrade-insecure-requests"
-            | "x-requested-with"
-            | "dnt"
-            | "priority"
-            | "range"
-            | "if-range"
-            | "sec-gpc"
-    )
 }
 
 fn parse(input: Reader<'_>) -> Option<Read> {

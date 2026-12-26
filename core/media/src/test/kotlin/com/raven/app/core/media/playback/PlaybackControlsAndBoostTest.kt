@@ -276,6 +276,37 @@ class PlaybackControlsAndBoostTest {
     }
 
     @Test
+    fun `media transport reuses originCalls result across data sources`() {
+        var calls = 0
+        val baseClient = com.raven.app.core.network.RavenHttpClient()
+        val factory = MediaTransportDataSourceFactory(
+            mediaClient = baseClient,
+            originCalls = { client ->
+                calls++
+                client
+            },
+            siteRegistryProvider = { SiteRegistry(emptyList()) },
+        )
+
+        val dataSourceFactory = factory.createFactory()
+        dataSourceFactory.createDataSource()
+        dataSourceFactory.createDataSource()
+        factory.createFactory().createDataSource()
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun `rust media data source caps error body reads at 64 KiB`() {
+        val small = "not found".toByteArray()
+        val readSmall = RustMediaDataSource.readBoundedErrorBody(small.inputStream())
+        assertEquals("not found", readSmall.decodeToString())
+
+        val oversized = ByteArray(RustMediaDataSource.MAX_ERROR_BODY_BYTES + 4096) { 0x2A }
+        val readOversized = RustMediaDataSource.readBoundedErrorBody(oversized.inputStream())
+        assertEquals(RustMediaDataSource.MAX_ERROR_BODY_BYTES, readOversized.size)
+    }
+
+    @Test
     fun `audio repeat mode cycles cleanly and roundtrips ExoPlayer repeat constants`() {
         assertEquals(AudioRepeatMode.REPEAT_ALL, AudioRepeatMode.SEQUENTIAL.next())
         assertEquals(AudioRepeatMode.REPEAT_ONE, AudioRepeatMode.REPEAT_ALL.next())

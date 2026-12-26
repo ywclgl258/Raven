@@ -1,6 +1,6 @@
 //! Public list/search HTML returned by the site's cookie-free transport.
 use super::*;
-use crate::dom::document;
+use crate::dom::{css, document};
 use scraper::{ElementRef, Html, Selector};
 use std::collections::HashSet;
 
@@ -17,23 +17,20 @@ fn field(node: ElementRef<'_>, selector: &Selector) -> Option<String> {
 }
 
 fn cards(doc: &Html, out: &mut Vec<u8>, related: bool) -> Option<()> {
-    let container = Selector::parse(if related {
-        "#related-block .list-col, .related-albums .list-col, .owl-carousel .list-col, #related_list .list-col"
+    let container = if related {
+        css!("#related-block .list-col, .related-albums .list-col, .owl-carousel .list-col, #related_list .list-col")
     } else {
-        ".list-col"
-    }).ok()?;
-    let overlay = Selector::parse(".thumb-overlay-albums, .thumb-overlay").ok()?;
-    let anchor = Selector::parse("a[href]").ok()?;
-    let heading = Selector::parse(".video-title").ok()?;
-    let tags = Selector::parse(".tags a, .label-tags a").ok()?;
-    let author = Selector::parse(
-        r#".title-truncate a[href*="/search/photos" i], .author a, a[data-type="author" i]"#,
-    )
-    .ok()?;
-    let likes =
-        Selector::parse(r#".label-loveicon span, .love-count, span[id^="albim_likes_" i]"#).ok()?;
-    let image = Selector::parse("img").ok()?;
-    for card in doc.select(&container) {
+        css!(".list-col")
+    };
+    let overlay = css!(".thumb-overlay-albums, .thumb-overlay");
+    let anchor = css!("a[href]");
+    let heading = css!(".video-title");
+    let tags = css!(".tags a, .label-tags a");
+    let author =
+        css!(r#".title-truncate a[href*="/search/photos" i], .author a, a[data-type="author" i]"#);
+    let likes = css!(r#".label-loveicon span, .love-count, span[id^="albim_likes_" i]"#);
+    let image = css!("img");
+    for card in doc.select(container) {
         if card
             .ancestors()
             .filter_map(ElementRef::wrap)
@@ -42,17 +39,17 @@ fn cards(doc: &Html, out: &mut Vec<u8>, related: bool) -> Option<()> {
             // Avoid repeating the same subtree for nested card wrappers.
             continue;
         }
-        let Some(layer) = first(card, &overlay) else {
+        let Some(layer) = first(card, overlay) else {
             continue;
         };
-        let Some(link) = first(layer, &anchor) else {
+        let Some(link) = first(layer, anchor) else {
             continue;
         };
-        let title = field(card, &heading)?;
+        let title = field(card, heading)?;
         if title.is_empty() {
             continue;
         }
-        let img = first(layer, &image);
+        let img = first(layer, image);
         let attr = |key| img.and_then(|el| el.attr(key)).unwrap_or_default();
         for value in [
             link.attr("href")?,
@@ -60,14 +57,14 @@ fn cards(doc: &Html, out: &mut Vec<u8>, related: bool) -> Option<()> {
             attr("data-original"),
             attr("data-src"),
             attr("src"),
-            &field(card, &author)?,
-            &field(card, &likes)?,
+            &field(card, author)?,
+            &field(card, likes)?,
         ] {
             put_text(out, value);
         }
         let mut labels = Vec::new();
         let mut seen = HashSet::new();
-        for node in card.select(&tags) {
+        for node in card.select(tags) {
             let text = catalog::clean(&inline_text(node)?);
             let label = text.strip_prefix('#').unwrap_or(&text).trim();
             if !label.is_empty() && seen.insert(label.to_lowercase()) {
@@ -86,15 +83,34 @@ fn cards(doc: &Html, out: &mut Vec<u8>, related: bool) -> Option<()> {
 // title or a script containing a search notice is not an empty result.
 fn empty_notice(doc: &Html, markers: &[&str]) -> Option<bool> {
     let markers: Vec<_> = markers.iter().map(|s| s.to_lowercase()).collect();
-    let card = Selector::parse(".list-col").ok()?;
-    for node in doc.select(&Selector::parse("*").ok()?) {
+    if markers.is_empty() {
+        return Some(false);
+    }
+    let card = css!(".list-col");
+    let mut own = String::new();
+    for raw_node in doc.tree.nodes() {
+        let Some(node) = ElementRef::wrap(raw_node) else {
+            continue;
+        };
         if matches!(node.value().name(), "script" | "style") {
             continue;
         }
-        let mut own = String::new();
+        if !node.children().any(|child| {
+            child.value().as_text().is_some_and(|t| {
+                t.chars()
+                    .any(|ch| !matches!(ch, '\u{200b}' | '\u{ad}') && !ch.is_whitespace())
+            })
+        }) {
+            continue;
+        }
+        own.clear();
         for child in node.children() {
             if let Some(text) = child.value().as_text() {
-                own.push_str(text);
+                for ch in text.chars() {
+                    if !matches!(ch, '\u{200b}' | '\u{ad}') {
+                        own.extend(ch.to_lowercase());
+                    }
+                }
             } else if child.value().as_element().is_some_and(|e| e.name() == "br") {
                 own.push(' ');
             }
@@ -102,7 +118,6 @@ fn empty_notice(doc: &Html, markers: &[&str]) -> Option<bool> {
         if own.is_empty() {
             continue;
         }
-        let own = own.replace(['\u{200b}', '\u{ad}'], "").to_lowercase();
         if markers.iter().any(|m| own.contains(m))
             && !card.matches(&node)
             && !node
@@ -131,8 +146,9 @@ fn listing_page(html: &str, markers: &[&str]) -> Option<Vec<u8>> {
         // Recommendations below a search notice are not search results.
         return Some(vec![0; 4]);
     }
-    let pagination = Selector::parse(".pagination a[href], .pagination option[value]").ok()?;
-    let pages: Vec<_> = doc.select(&pagination).collect();
+    let pages: Vec<_> = doc
+        .select(css!(".pagination a[href], .pagination option[value]"))
+        .collect();
     let mut out = Vec::new();
     put_int(&mut out, pages.len() as i32);
     for node in pages {
@@ -216,18 +232,25 @@ pub(super) fn album_page(mut r: Reader<'_>) -> Option<Vec<u8>> {
     // and must take the same mirror retry path as an unrecognisable album.
     let doc = document(html).unwrap_or_else(|| Html::parse_document(""));
     let root = doc.root_element();
-    let value = |css: &str| field(root, &Selector::parse(css).ok()?);
-    let title = catalog::clean(&value("#book-name")?);
+    let value = |selector: &Selector| field(root, selector);
+    let title = catalog::clean(&value(css!("#book-name"))?);
     let description = doc
-        .select(&Selector::parse(r#"meta[name="description" i]"#).ok()?)
+        .select(css!(r#"meta[name="description" i]"#))
         .next()
         .and_then(|m| m.attr("content"))
         .unwrap_or_default();
-    let likes = value(&format!(r#"#albim_likes_{id}, span[id^="albim_likes_" i]"#))?;
-    let views = value(r#"span[itemprop="interactionCount" i]"#)?;
-    let mut date = value(r#"span[itemprop="dateModified" i]"#)?;
+    let exact_likes_id = format!("albim_likes_{id}");
+    let likes = doc
+        .select(css!(r#"[id^="albim_likes_" i]"#))
+        .find(|el| {
+            el.attr("id") == Some(exact_likes_id.as_str())
+                || el.value().name().eq_ignore_ascii_case("span")
+        })
+        .map_or_else(|| Some(String::new()), inline_text)?;
+    let views = value(css!(r#"span[itemprop="interactionCount" i]"#))?;
+    let mut date = value(css!(r#"span[itemprop="dateModified" i]"#))?;
     if date.trim().is_empty() {
-        date = value(r#"span[itemprop="datePublished" i]"#)?;
+        date = value(css!(r#"span[itemprop="datePublished" i]"#))?;
     }
     let mut out = Vec::new();
     for s in [
@@ -239,29 +262,29 @@ pub(super) fn album_page(mut r: Reader<'_>) -> Option<Vec<u8>> {
     ] {
         put_text(&mut out, s);
     }
-    let images = Selector::parse(r#"img[itemprop="image" i]"#).ok()?;
-    let covers: Vec<_> = doc.select(&images).collect();
+    let covers: Vec<_> = doc.select(css!(r#"img[itemprop="image" i]"#)).collect();
     put_int(&mut out, covers.len() as i32);
     for cover in covers {
         for attr in ["data-original", "data-src", "src"] {
             put_text(&mut out, cover.attr(attr).unwrap_or_default());
         }
     }
-    let menu = Selector::parse(&format!(r#".read-block .reading[data-aid="{id}"]"#)).ok()?;
-    for (index, css) in [
-        "#episode-block .episode a[href]",
-        "a.reading[href]",
-        ".thumb-overlay > a[href]",
+    let has_menu = doc
+        .select(css!(".read-block .reading[data-aid]"))
+        .any(|el| el.attr("data-aid") == Some(id));
+    for (index, selector) in [
+        css!("#episode-block .episode a[href]"),
+        css!("a.reading[href]"),
+        css!(".thumb-overlay > a[href]"),
     ]
     .into_iter()
     .enumerate()
     {
-        if index == 2 && doc.select(&menu).next().is_none() {
+        if index == 2 && !has_menu {
             put_int(&mut out, 0);
             continue;
         }
-        let selector = Selector::parse(css).ok()?;
-        let links: Vec<_> = doc.select(&selector).collect();
+        let links: Vec<_> = doc.select(selector).collect();
         put_int(&mut out, links.len() as i32);
         for a in links {
             put_text(&mut out, a.attr("href")?);
@@ -270,23 +293,24 @@ pub(super) fn album_page(mut r: Reader<'_>) -> Option<Vec<u8>> {
             }
         }
     }
-    for (author, css) in [
+    for (author, selector) in [
         (
             false,
-            r#"span[data-type="tags" i] a, #intro-block .tag-block a, .tag-block a[href*="/search/photos" i], .tags a"#,
+            css!(
+                r#"span[data-type="tags" i] a, #intro-block .tag-block a, .tag-block a[href*="/search/photos" i], .tags a"#
+            ),
         ),
         (
             true,
-            r#"span[data-type="author" i] a, #intro-block .author-block a"#,
+            css!(r#"span[data-type="author" i] a, #intro-block .author-block a"#),
         ),
         (
             false,
-            r#"span[data-type="actor" i] a, span[data-type="works" i] a"#,
+            css!(r#"span[data-type="actor" i] a, span[data-type="works" i] a"#),
         ),
     ] {
-        let selector = Selector::parse(css).ok()?;
         let labels = doc
-            .select(&selector)
+            .select(selector)
             .map(|a| Some(catalog::clean(&inline_text(a)?)))
             .collect::<Option<Vec<_>>>()?;
         write_labels(&mut out, labels, author);
@@ -297,22 +321,21 @@ pub(super) fn album_page(mut r: Reader<'_>) -> Option<Vec<u8>> {
 }
 
 fn write_comments(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
-    let rows = Selector::parse(
-        "#comment-block .timeline-item, .panel-body .comment-item, .comment-list .comment-item",
-    )
-    .ok()?;
-    let content = Selector::parse(".timeline-content, .comment-content, .comment-text, p").ok()?;
-    let author = Selector::parse(".timeline-username, .comment-author, .username, a").ok()?;
-    let date = Selector::parse(".timeline-date, .comment-time, time, .date").ok()?;
+    let rows = css!(
+        "#comment-block .timeline-item, .panel-body .comment-item, .comment-list .comment-item"
+    );
+    let content = css!(".timeline-content, .comment-content, .comment-text, p");
+    let author = css!(".timeline-username, .comment-author, .username, a");
+    let date = css!(".timeline-date, .comment-time, time, .date");
     let start = out.len();
     put_int(out, 0);
     let mut count = 0i32;
-    for (index, row) in doc.select(&rows).enumerate() {
-        let body = catalog::clean(&field(row, &content)?);
+    for (index, row) in doc.select(rows).enumerate() {
+        let body = catalog::clean(&field(row, content)?);
         if body.is_empty() {
             continue;
         }
-        let name = catalog::clean(&field(row, &author)?);
+        let name = catalog::clean(&field(row, author)?);
         let fallback = format!("jm-c-{}", index + 1);
         let id = ["data-cid", "id"]
             .into_iter()
@@ -322,7 +345,7 @@ fn write_comments(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
         put_text(out, id);
         put_text(out, if name.is_empty() { "匿名" } else { &name });
         put_text(out, &body);
-        put_text(out, &catalog::clean(&field(row, &date)?));
+        put_text(out, &catalog::clean(&field(row, date)?));
         count += 1;
     }
     out[start..start + 4].copy_from_slice(&count.to_be_bytes());

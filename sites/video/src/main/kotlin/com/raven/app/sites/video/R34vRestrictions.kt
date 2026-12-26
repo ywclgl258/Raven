@@ -4,6 +4,7 @@ import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteHttpResponse
+import com.raven.app.core.sitespi.isRateLimitHtml as isSharedRateLimitHtml
 
 /**
  * Rule34Video rate-limit / access-denied / login-gate inspection.
@@ -11,22 +12,11 @@ import com.raven.app.core.sitespi.SiteHttpResponse
 internal object R34vRestrictions {
     private val titleTagRegex = Regex("<title[^>]*>([^<]*)</title>", RegexOption.IGNORE_CASE)
 
-    private val rateLimitSignals = listOf(
-        "error 1015",
-        "you are being rate limited",
-        "too many requests",
-        "429 too many",
-        "rate limit exceeded",
-        "rate-limit exceeded",
-        "rate limited",
-        "request limit",
+    // R34v-specific phrases beyond shared SiteChallengeMarkers.RATE_LIMIT_MARKERS.
+    // Intentionally omits the overly broad "request limit" (now covered by shared "request limit exceeded").
+    private val r34vExtraRateLimitMarkers = listOf(
         "daily limit",
         "exceeded the limit",
-        "too many connections",
-        "temporarily blocked",
-        "ip has been temporarily",
-        "access temporarily restricted",
-        "please slow down",
         "slow down",
         "请求过于频繁",
         "已被限流",
@@ -73,13 +63,12 @@ internal object R34vRestrictions {
     )
 
     fun isRateLimitNotice(text: String): Boolean =
-        text.isNotBlank() && rateLimitSignals.any { text.contains(it, ignoreCase = true) }
+        isSharedRateLimitHtml(text, extraMarkers = r34vExtraRateLimitMarkers)
 
-    fun isRateLimitedHtml(html: String): Boolean {
-        if (html.isBlank()) return false
-        return VideoSiteSupport.isRateLimitHtml(html) ||
-            rateLimitSignals.any { html.contains(it, ignoreCase = true) }
-    }
+    // Callers already gate on `!hasExpectedContent`; avoid passing generic `<main>` chrome markers
+    // because soft HTTP 200 Error 1015 pages wrap the notice in `<main>` alongside the login modal.
+    fun isRateLimitedHtml(html: String): Boolean =
+        isSharedRateLimitHtml(html, extraMarkers = r34vExtraRateLimitMarkers)
 
     fun inspectPageRestriction(
         response: SiteHttpResponse,

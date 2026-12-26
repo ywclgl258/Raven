@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
@@ -116,13 +119,16 @@ internal fun DownloadsContent(
             uiState = uiState,
             activeLayout = activeLayout,
             effectiveSearchExpanded = scrollState.effectiveSearchExpanded,
-            scrollFraction = scrollState.scrollFraction,
-            topBarFrostedFraction = scrollState.topBarFrostedFraction,
+            scrollFractionProvider = scrollState.scrollFractionProvider,
+            topBarFrostedFractionProvider = scrollState.topBarFrostedFractionProvider,
             topBarHeightPx = scrollState.topBarHeightPx,
             controls = controls,
         )
 
         DownloadsSelectionToolbar(actions, uiState, controls)
-        LibraryActionFeedbackHost(actionFeedback, uiState.selectionMode, scrollState.scrollFraction > 0f)
+        val isScrolled by remember(scrollState.scrollFractionProvider) {
+            derivedStateOf { scrollState.scrollFractionProvider() > 0f }
+        }
+        LibraryActionFeedbackHost(actionFeedback, uiState.selectionMode, isScrolled)
     }
 }

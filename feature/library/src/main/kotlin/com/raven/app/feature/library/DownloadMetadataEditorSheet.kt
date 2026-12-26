@@ -27,10 +27,12 @@ internal fun DownloadMetadataEditorSheet(
 ) {
     var tags by remember(state.item.id) { mutableStateOf(state.tags) }
     var author by remember(state.item.id) { mutableStateOf(state.author) }
-    LaunchedEffect(state.isLoading, state.tags, state.author) {
-        if (!state.isLoading) {
+    var hydrated by remember(state.item.id) { mutableStateOf(!state.isLoading) }
+    LaunchedEffect(state.item.id, state.isLoading) {
+        if (!hydrated && !state.isLoading) {
             tags = state.tags
             author = state.author
+            hydrated = true
         }
     }
     RavenBottomSheet(

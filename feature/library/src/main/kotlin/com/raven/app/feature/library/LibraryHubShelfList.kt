@@ -12,7 +12,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -106,10 +108,15 @@ internal fun LibraryShelfList(
 ) {
     val listState = rememberLazyListState()
     LibraryReselectScrollEffect(listState)
-    val scrollFraction by rememberRavenTopBarScrollFraction(listState)
+    val scrollFractionState = rememberRavenTopBarScrollFraction(listState)
     val hubScrollSink = LocalLibraryHubScrollSink.current
-    LaunchedEffect(scrollFraction, hubScrollSink) {
-        hubScrollSink?.invoke(scrollFraction)
+    val latestHubScrollSink by rememberUpdatedState(hubScrollSink)
+    val hasHubScrollSink = hubScrollSink != null
+    LaunchedEffect(scrollFractionState, hasHubScrollSink) {
+        if (!hasHubScrollSink) return@LaunchedEffect
+        snapshotFlow { scrollFractionState.value }
+            .distinctUntilChanged()
+            .collect { latestHubScrollSink?.invoke(it) }
     }
     LazyColumn(
         state = listState,

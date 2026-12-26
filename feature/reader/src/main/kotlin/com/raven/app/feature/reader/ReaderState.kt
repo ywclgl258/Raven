@@ -88,6 +88,7 @@ data class ReaderUiState(
     val challengeRequired: Boolean = false,
     val errorMessage: String? = null,
     val snackbarMessage: String? = null,
+    val snackbarEventId: Long = 0L,
 ) {
     internal fun pageTrim(chapterId: String, pageNumber: Int, bitmap: Bitmap?): NormalizedCropRect {
         if (!preferences.autoTrimMargins) return NormalizedCropRect.NONE

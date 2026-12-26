@@ -162,7 +162,7 @@ internal class GalleryPageCache(
         cacheWrite("Unable to write reading cache entry") {
             writeSavedPage(siteDir(siteId), key, page, bytes, json)
             rememberLink(siteId, galleryUrl, page)
-            disk.trim()
+            disk.onPageStored(siteId, bytes.size.toLong())
         }
     }
 

@@ -119,15 +119,29 @@ class StorageMigrationViewModel(
             var committedResult: StorageMigrationResult? = null
             try {
                 val result = withContext(dispatchers.io) {
+                    var lastEmitNanos = 0L
+                    var lastTotalBytes = -1L
+                    var lastFileName: String? = null
                     migrationExecutor.migrateToShared { doneBytes, totalBytes, fileName ->
-                        _uiState.update { state ->
-                            state.copy(
-                                progress = MigrationProgressState(
-                                    doneBytes = doneBytes,
-                                    totalBytes = totalBytes,
-                                    currentFileName = fileName,
-                                ),
-                            )
+                        val nowNanos = System.nanoTime()
+                        val isInitial = lastEmitNanos == 0L
+                        val isTerminal = totalBytes > 0L && doneBytes >= totalBytes
+                        val isPhaseChange = totalBytes != lastTotalBytes ||
+                            (fileName == COMPLETION_MARKER_NAME && lastFileName != COMPLETION_MARKER_NAME)
+                        val elapsedEnough = (nowNanos - lastEmitNanos) >= PROGRESS_EMIT_INTERVAL_NANOS
+                        if (isInitial || isTerminal || isPhaseChange || elapsedEnough) {
+                            lastEmitNanos = nowNanos
+                            lastTotalBytes = totalBytes
+                            lastFileName = fileName
+                            _uiState.update { state ->
+                                state.copy(
+                                    progress = MigrationProgressState(
+                                        doneBytes = doneBytes,
+                                        totalBytes = totalBytes,
+                                        currentFileName = fileName,
+                                    ),
+                                )
+                            }
                         }
                     }.also { committedResult = it }
                 }
@@ -235,5 +249,10 @@ class StorageMigrationViewModel(
                 }
             }
         }
+    }
+
+    private companion object {
+        const val PROGRESS_EMIT_INTERVAL_NANOS = 100_000_000L
+        const val COMPLETION_MARKER_NAME = "complete"
     }
 }

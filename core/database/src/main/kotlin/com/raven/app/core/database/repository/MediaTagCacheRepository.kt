@@ -2,6 +2,7 @@ package com.raven.app.core.database.repository
 
 import com.raven.app.core.database.Change
 import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.RustConnectionTransactionRunner
 import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.dao.MediaTagCacheDao
@@ -196,12 +197,12 @@ class MediaTagCacheRepository(
     ): List<MediaTagCacheEntity> {
         if (mediaIds.isEmpty()) return emptyList()
         if (mediaIds.size == 1) return listOfNotNull(getRow(siteId, mediaIds.single()))
-        if (libraryQueryDao != null) {
+        if (transactionRunner is RustConnectionTransactionRunner || libraryQueryDao != null) {
             return mediaIds.distinct()
                 .chunked(SQLITE_BIND_CHUNK_SIZE)
                 .flatMap { chunk ->
                     transactionRunner.read(Select.TagRowsByIds, siteId, *chunk.toTypedArray(), native = { tags(it) }) {
-                        libraryQueryDao.getMediaTagsBySiteAndIds(siteId, chunk)
+                        checkNotNull(libraryQueryDao).getMediaTagsBySiteAndIds(siteId, chunk)
                     }
                 }
         }

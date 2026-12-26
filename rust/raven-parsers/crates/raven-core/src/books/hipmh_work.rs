@@ -1,12 +1,12 @@
 use super::*;
-use crate::dom::document;
+use crate::dom::{css, document};
 use reqwest::Url;
 use scraper::{ElementRef, Html, Selector};
 
 fn page_base(doc: &Html, canonical: &str) -> Option<Url> {
     let page = Url::parse(canonical).ok();
     let href = doc
-        .select(&Selector::parse("base[href]").ok()?)
+        .select(css!("base[href]"))
         .next()
         .and_then(|el| el.attr("href"));
     href.and_then(|href| {
@@ -41,38 +41,40 @@ pub(super) fn parse(input: &[u8]) -> Option<Vec<u8>> {
     };
     let doc = document(html)?;
     let base = page_base(&doc, canonical);
-    let first = |pattern: &str| doc.select(&Selector::parse(pattern).ok()?).next();
-    let attr = |pattern: &str, key: &str| {
-        first(pattern)
+    let first = |selector: &Selector| doc.select(selector).next();
+    let attr = |selector: &Selector, key: &str| {
+        first(selector)
             .and_then(|el| el.attr(key))
             .unwrap_or_default()
             .trim()
     };
-    let mut title = attr(r#"meta[property="og:title" i]"#, "content").to_string();
+    let mut title = attr(css!(r#"meta[property="og:title" i]"#), "content").to_string();
     if title.is_empty() {
-        title = first("h1").and_then(inline_text).unwrap_or_default();
+        title = first(css!("h1")).and_then(inline_text).unwrap_or_default();
     }
     if title.is_empty() {
-        let full = first("title").and_then(inline_text).unwrap_or_default();
+        let full = first(css!("title"))
+            .and_then(inline_text)
+            .unwrap_or_default();
         let normalized = full.split_whitespace().collect::<Vec<_>>().join(" ");
         title = normalized.split(" - ").next()?.to_owned();
     }
     if title.is_empty() && !mid.is_empty() {
         title = format!("作品 {mid}");
     }
-    let mut cover = attr(r#"meta[property="og:image" i]"#, "content");
+    let mut cover = attr(css!(r#"meta[property="og:image" i]"#), "content");
     if cover.is_empty() {
-        cover = attr("[data-cover]", "data-cover");
+        cover = attr(css!("[data-cover]"), "data-cover");
     }
-    let status = if first(
-        r#"a[href="/ongoing" i][title="連載中"], a[href="/status/ongoing" i][title="連載中"]"#,
-    )
+    let status = if first(css!(
+        r#"a[href="/ongoing" i][title="連載中"], a[href="/status/ongoing" i][title="連載中"]"#
+    ))
     .is_some()
     {
         "連載中"
-    } else if first(
-        r#"a[href="/completed" i][title="完結"], a[href="/status/completed" i][title="完結"]"#,
-    )
+    } else if first(css!(
+        r#"a[href="/completed" i][title="完結"], a[href="/status/completed" i][title="完結"]"#
+    ))
     .is_some()
     {
         "已完結"
@@ -84,20 +86,20 @@ pub(super) fn parse(input: &[u8]) -> Option<Vec<u8>> {
         &title,
         cover,
         status,
-        attr("#chapters-config[data-mid]", "data-mid"),
+        attr(css!("#chapters-config[data-mid]"), "data-mid"),
     ] {
         put_text(&mut out, value);
     }
-    for (i, s) in [
-        r#"a[href^="/author/" i]"#,
-        r#"#d-tab-info a[href^="/tag/" i], #d-tab-info a[href^="/genre/" i]"#,
-        "[data-alt-title-list] > [title]",
-        "#d-info-content p",
+    for (i, selector) in [
+        css!(r#"a[href^="/author/" i]"#),
+        css!(r#"#d-tab-info a[href^="/tag/" i], #d-tab-info a[href^="/genre/" i]"#),
+        css!("[data-alt-title-list] > [title]"),
+        css!("#d-info-content p"),
     ]
-    .iter()
+    .into_iter()
     .enumerate()
     {
-        let rows: Vec<_> = doc.select(&Selector::parse(s).ok()?).collect();
+        let rows: Vec<_> = doc.select(selector).collect();
         put_int(&mut out, rows.len() as i32);
         for row in rows {
             if i == 2 {
@@ -135,10 +137,7 @@ fn archive_page(kind: &str, html: &str, url: &str, page: i32) -> Option<Vec<u8>>
     };
     let doc = document(html)?;
     let mut out = Vec::new();
-    if let Some(container) = doc
-        .select(&Selector::parse("#manga-list-container").ok()?)
-        .next()
-    {
+    if let Some(container) = doc.select(css!("#manga-list-container")).next() {
         let id = container
             .attr(key)
             .and_then(|v| v.parse::<i32>().ok())
@@ -163,9 +162,7 @@ fn archive_page(kind: &str, html: &str, url: &str, page: i32) -> Option<Vec<u8>>
     }
     let base = page_base(&doc, url);
     put_int(&mut out, 0);
-    let links: Vec<_> = doc
-        .select(&Selector::parse(r#"a[href*="page=" i]"#).ok()?)
-        .collect();
+    let links: Vec<_> = doc.select(css!(r#"a[href*="page=" i]"#)).collect();
     put_int(&mut out, links.len() as i32);
     for link in links {
         put_link(&mut out, base.as_ref(), link.attr("href")?)?;
@@ -192,18 +189,15 @@ fn archive_page(kind: &str, html: &str, url: &str, page: i32) -> Option<Vec<u8>>
 }
 
 fn write_cards(doc: &Html, out: &mut Vec<u8>, author_only: bool) -> Option<()> {
-    let container = Selector::parse(
-        "a.manga-card-link, article, li, .comic-card, .manga-item, .work-card, div",
-    )
-    .ok()?;
-    let heading = Selector::parse("h3, h4, .title, .name").ok()?;
-    let image = Selector::parse("img").ok()?;
+    let container = css!("a.manga-card-link, article, li, .comic-card, .manga-item, .work-card, div");
+    let heading = css!("h3, h4, .title, .name");
+    let image = css!("img");
     let selector = if author_only {
-        r#"a.manga-card-link[href^="/works/" i]"#
+        css!(r#"a.manga-card-link[href^="/works/" i]"#)
     } else {
-        r#"a[href^="/works/" i]"#
+        css!(r#"a[href^="/works/" i]"#)
     };
-    for anchor in doc.select(&Selector::parse(selector).ok()?) {
+    for anchor in doc.select(selector) {
         let block = std::iter::once(anchor)
             .chain(anchor.ancestors().filter_map(ElementRef::wrap))
             .find(|el| container.matches(el))
@@ -214,7 +208,7 @@ fn write_cards(doc: &Html, out: &mut Vec<u8>, author_only: bool) -> Option<()> {
                 let el = if heading.matches(&block) {
                     block
                 } else {
-                    block.select(&heading).next().unwrap_or(anchor)
+                    block.select(heading).next().unwrap_or(anchor)
                 };
                 let name = inline_text(el)?;
                 if name.is_empty() {
@@ -228,7 +222,7 @@ fn write_cards(doc: &Html, out: &mut Vec<u8>, author_only: bool) -> Option<()> {
             continue;
         }
         let cover = block
-            .select(&image)
+            .select(image)
             .next()
             .and_then(|img| {
                 img.attr("data-src")

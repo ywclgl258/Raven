@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.icon.RavenIcons
 
 @Composable
@@ -32,11 +33,8 @@ internal fun PlayerPlaybackActions(
             onClick = onOpenAbLoop,
             modifier = Modifier.weight(1f),
         )
-        QuickActionTile(
-            icon = if (uiState.sleepTimer.isActive) RavenIcons.Filled.Bedtime else RavenIcons.Outlined.Bedtime,
-            label = "睡眠定时",
-            badge = uiState.sleepTimer.formattedRemaining.takeIf { it.isNotEmpty() },
-            highlighted = uiState.sleepTimer.isActive,
+        PlayerSleepTimerTile(
+            fallback = uiState.sleepTimer,
             onClick = onOpenSleepTimer,
             modifier = Modifier.weight(1f),
         )
@@ -173,6 +171,28 @@ internal fun PlayerQueueActions(uiState: PlayerUiState, onOpenQueue: () -> Unit,
             )
         }
     }
+}
+
+@Composable
+private fun PlayerSleepTimerTile(
+    fallback: PlayerSleepTimerState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val sleepTimerFlow = LocalPlayerSleepTimerState.current
+    val sleepTimer = if (sleepTimerFlow != null) {
+        sleepTimerFlow.collectAsStateWithLifecycle().value
+    } else {
+        fallback
+    }
+    QuickActionTile(
+        icon = if (sleepTimer.isActive) RavenIcons.Filled.Bedtime else RavenIcons.Outlined.Bedtime,
+        label = "睡眠定时",
+        badge = sleepTimer.formattedRemaining.takeIf { it.isNotEmpty() },
+        highlighted = sleepTimer.isActive,
+        onClick = onClick,
+        modifier = modifier,
+    )
 }
 
 @Composable

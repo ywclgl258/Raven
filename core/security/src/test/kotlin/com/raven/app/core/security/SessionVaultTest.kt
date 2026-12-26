@@ -306,6 +306,58 @@ class SessionVaultTest {
     }
 
     @Test
+    fun `identical secret write is a no-op and does not persist or bump the epoch`() {
+        val backing = InMemoryVaultStorage()
+        var putCount = 0
+        var removeCount = 0
+        val countingStorage = object : VaultStorage by backing {
+            override fun putString(key: String, value: String) {
+                putCount += 1
+                backing.putString(key, value)
+            }
+
+            override fun remove(key: String) {
+                removeCount += 1
+                backing.remove(key)
+            }
+        }
+        val vault = SessionVault(SoftwareAesGcmVaultCipher(), countingStorage)
+
+        vault.saveSecret(SiteId.IWARA, "refreshToken", "same-secret")
+        val epochAfterInitial = vault.authEpoch(SiteId.IWARA)
+        assertTrue(epochAfterInitial > 0L)
+        assertEquals(1, putCount)
+        assertEquals(0, removeCount)
+
+        // Writing the exact same value must not re-encrypt/persist or bump authEpoch.
+        vault.saveSecret(SiteId.IWARA, "refreshToken", "same-secret")
+        assertEquals(epochAfterInitial, vault.authEpoch(SiteId.IWARA))
+        assertEquals(1, putCount)
+        assertEquals(0, removeCount)
+
+        // Removing a missing key is a no-op.
+        vault.saveSecret(SiteId.IWARA, "missingKey", null)
+        assertEquals(epochAfterInitial, vault.authEpoch(SiteId.IWARA))
+        assertEquals(1, putCount)
+        assertEquals(0, removeCount)
+
+        // Changing the value persists and bumps authEpoch.
+        vault.saveSecret(SiteId.IWARA, "refreshToken", "updated-secret")
+        val epochAfterChange = vault.authEpoch(SiteId.IWARA)
+        assertTrue(epochAfterChange > epochAfterInitial)
+        assertEquals(2, putCount)
+        assertEquals(0, removeCount)
+        assertEquals("updated-secret", vault.getSecret(SiteId.IWARA, "refreshToken"))
+
+        // Removing an existing key persists (removing the now-empty record) and bumps authEpoch.
+        vault.saveSecret(SiteId.IWARA, "refreshToken", null)
+        assertTrue(vault.authEpoch(SiteId.IWARA) > epochAfterChange)
+        assertEquals(2, putCount)
+        assertTrue(removeCount >= 1)
+        assertNull(vault.getSecret(SiteId.IWARA, "refreshToken"))
+    }
+
+    @Test
     fun `legacy per-host ExHentai record is absorbed into and migrated out of the shared account record`() {
         val cipher = SoftwareAesGcmVaultCipher()
         val storage = InMemoryVaultStorage()
@@ -327,5 +379,67 @@ class SessionVaultTest {
         vault.saveCookies(SiteId.EHENTAI, mapOf("igneous" to "fresh"))
         assertNull(storage.getString(VaultKeys.storageKey(SiteId.EXHENTAI)))
         assertNotNull(storage.getString(VaultKeys.storageKey(SiteId.EHENTAI)))
+    }
+
+    @Test
+    fun `negative cache avoids repeated storage reads for empty accounts without polluting cachedAccountIds`() {
+        val backing = InMemoryVaultStorage()
+        var readCount = 0
+        val countingStorage = object : VaultStorage by backing {
+            override fun getString(key: String): String? {
+                readCount += 1
+                return backing.getString(key)
+            }
+        }
+        val cipher = SoftwareAesGcmVaultCipher()
+        val records = SessionVaultRecords(
+            storage = countingStorage,
+            seal = { plaintext, aad ->
+                Base64Codec.encode(cipher.encrypt(plaintext.toByteArray(Charsets.UTF_8), aad.toByteArray(Charsets.UTF_8)))
+            },
+            open = { sealed, aad ->
+                String(cipher.decrypt(Base64Codec.decode(sealed), aad.toByteArray(Charsets.UTF_8)), Charsets.UTF_8)
+            },
+        )
+
+        // First read probes storage; subsequent reads hit negative cache and never pollute cachedAccountIds.
+        assertTrue(records.read(SiteId.IWARA).isEmpty)
+        val afterFirstRead = readCount
+        assertTrue(afterFirstRead > 0)
+        assertTrue(records.read(SiteId.IWARA).isEmpty)
+        assertFalse(records.hasAny(SiteId.IWARA))
+        assertEquals(afterFirstRead, readCount)
+        assertTrue(records.cachedAccountIds().isEmpty())
+
+        // Writing a non-empty record clears the negative cache and populates cachedAccountIds.
+        records.write(SiteId.IWARA, SiteVaultRecord(bearerToken = "tok"))
+        assertEquals("tok", records.read(SiteId.IWARA).bearerToken)
+        assertEquals(setOf(SiteId.IWARA.accountId), records.cachedAccountIds())
+        assertEquals(afterFirstRead, readCount)
+
+        // Durable removal puts the account back into the negative cache without extra storage reads.
+        records.removeAllDurably(SiteId.IWARA)
+        assertTrue(records.cachedAccountIds().isEmpty())
+        assertTrue(records.read(SiteId.IWARA).isEmpty)
+        assertEquals(afterFirstRead, readCount)
+
+        // Writing an empty record also maintains the negative cache.
+        records.write(SiteId.R34V, SiteVaultRecord())
+        assertTrue(records.read(SiteId.R34V).isEmpty)
+        assertEquals(afterFirstRead, readCount)
+        assertTrue(records.cachedAccountIds().isEmpty())
+
+        // Evicting clears the negative cache so newly persisted storage entries become visible.
+        val seeded = Base64Codec.encode(
+            cipher.encrypt(
+                """{"bearerToken":"reloaded"}""".toByteArray(Charsets.UTF_8),
+                VaultKeys.aadFor(SiteId.IWARA).toByteArray(Charsets.UTF_8),
+            ),
+        )
+        backing.putString(VaultKeys.storageKey(SiteId.IWARA), seeded)
+        assertTrue(records.read(SiteId.IWARA).isEmpty)
+        records.evict()
+        assertEquals("reloaded", records.read(SiteId.IWARA).bearerToken)
+        assertTrue(readCount > afterFirstRead)
     }
 }

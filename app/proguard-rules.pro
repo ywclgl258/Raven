@@ -5,12 +5,17 @@
 -keep class com.raven.app.core.common.RustParsers {
     native <methods>;
 }
+-keep class com.raven.app.core.common.NativeHttpBridge {
+    native <methods>;
+}
 -keep class com.raven.app.core.network.NativeSiteExchange { *; }
 -keep class com.raven.app.core.network.NativePublicHttp { *; }
 -keep class com.raven.app.core.media.NativeMediaCommands { *; }
--keep class com.raven.app.core.database.NativeRoomTransaction { *; }
 -keep class com.raven.app.core.database.NativeWriter { *; }
 -keep class com.raven.app.core.media.reader.NativeImageStructure {
+    native <methods>;
+}
+-keep class com.raven.app.core.media.reader.NcnnImageUpscalerBridge {
     native <methods>;
 }
 -keep class com.raven.app.core.media.cast.NativeLanHttp {

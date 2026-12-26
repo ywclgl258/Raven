@@ -21,7 +21,6 @@ dependencies {
     api(project(":core:site-spi"))
     implementation(project(":core:common"))
 
-    implementation(libs.jsoup)
     compileOnly(libs.jspecify)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
@@ -29,5 +28,6 @@ dependencies {
     implementation(libs.koin.core)
 
     testImplementation(libs.junit)
+    testImplementation(libs.jsoup)
     testImplementation(libs.kotlinx.coroutines.test)
 }

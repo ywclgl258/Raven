@@ -206,26 +206,32 @@ fn manwa_detail(data: &Value) -> Option<Vec<u8>> {
 }
 
 pub(super) fn manwa_html(mut input: Reader<'_>) -> Option<Vec<u8>> {
-    use scraper::{ElementRef, Selector};
+    use crate::dom::css;
+    use scraper::ElementRef;
     let next = input.int()?.checked_add(1)?;
     let doc = crate::dom::document(input.text()?)?;
     input.finish()?;
-    let more = Selector::parse(&format!(
-        r#"a[href*="page={next}" i], li.next:not(.disabled)"#
-    ))
-    .ok()?;
-    let image = Selector::parse("img").ok()?;
-    let heading = Selector::parse("h3, h4, p, .title, .name").ok()?;
+    let next_marker = format!("page={next}");
+    let has_more = doc
+        .select(css!(r#"a[href*="page=" i], li.next:not(.disabled)"#))
+        .any(|el| {
+            el.value().name().eq_ignore_ascii_case("li")
+                || el
+                    .attr("href")
+                    .is_some_and(|href| href.to_ascii_lowercase().contains(&next_marker))
+        });
+    let image = css!("img");
+    let heading = css!("h3, h4, p, .title, .name");
     let mut out = Vec::new();
-    put_int(&mut out, doc.select(&more).next().is_some().into());
+    put_int(&mut out, has_more.into());
     // An image may be adjacent to a title link. Avoid rescanning one parent for every link.
     let mut adjacent = std::collections::HashMap::new();
-    for anchor in doc.select(&Selector::parse(r#"a[href*="/comic/" i]"#).ok()?) {
-        let img = anchor.select(&image).next().or_else(|| {
+    for anchor in doc.select(css!(r#"a[href*="/comic/" i]"#)) {
+        let img = anchor.select(image).next().or_else(|| {
             let parent = anchor.parent().and_then(ElementRef::wrap)?;
             *adjacent
                 .entry(parent.id())
-                .or_insert_with(|| parent.select(&image).next())
+                .or_insert_with(|| parent.select(image).next())
         });
         let cover = img
             .and_then(|node| {
@@ -239,7 +245,7 @@ pub(super) fn manwa_html(mut input: Reader<'_>) -> Option<Vec<u8>> {
             None => inline_text(if heading.matches(&anchor) {
                 anchor
             } else {
-                anchor.select(&heading).next().unwrap_or(anchor)
+                anchor.select(heading).next().unwrap_or(anchor)
             })?,
         };
         put_text(&mut out, anchor.attr("href")?);

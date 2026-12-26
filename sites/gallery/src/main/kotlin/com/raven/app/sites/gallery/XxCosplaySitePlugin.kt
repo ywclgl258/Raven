@@ -30,6 +30,7 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.getHtmlPage
 import com.raven.app.core.sitespi.filterDirectory
+import com.raven.app.core.sitespi.throwIfNotSuccessful
 
 class XxCosplaySitePlugin(
     private val httpClient: HttpClientAdapter,
@@ -139,21 +140,28 @@ class XxCosplaySitePlugin(
         val response = httpClient.getHtmlPage(url, descriptor, allowCache = allowCache)
         val body = response.bodyText()
         val challenged = GalleryUrlUtils.isChallengeHtml(body, response.header("cf-mitigated"))
-        if (challenged || response.code == 403) {
+        if (challenged) {
             throw SiteException.Forbidden(
-                isChallenge = challenged,
-                message = if (challenged) "XXCosplay 触发浏览器验证" else "XXCosplay 访问被拒绝 (HTTP 403)",
+                isChallenge = true,
+                message = "XXCosplay 触发浏览器验证",
                 siteId = id,
             )
         }
-        if (!response.isSuccessful) {
-            throw when (response.code) {
-                401 -> SiteException.AuthRequired("XXCosplay 需要登录 (HTTP 401)", id)
-                404 -> SiteException.NotFound("XXCosplay 页面不存在 (HTTP 404)", id)
-                429 -> SiteException.RateLimited(response.retryAfterSeconds, "XXCosplay 请求过于频繁 (HTTP 429)", id)
-                else -> SiteException.Network("XXCosplay 请求失败 (HTTP ${response.code})", id)
-            }
-        }
+        response.throwIfNotSuccessful(
+            siteId = id,
+            displayName = "XXCosplay",
+            bodyText = body,
+            challengeDetector = { _, _ -> false },
+            customError = { code, resp, _ ->
+                when (code) {
+                    401 -> SiteException.AuthRequired("XXCosplay 需要登录 (HTTP 401)", id)
+                    403 -> SiteException.Forbidden(isChallenge = false, message = "XXCosplay 访问被拒绝 (HTTP 403)", siteId = id)
+                    404 -> SiteException.NotFound("XXCosplay 页面不存在 (HTTP 404)", id)
+                    429 -> SiteException.RateLimited(resp.retryAfterSeconds, "XXCosplay 请求过于频繁 (HTTP 429)", id)
+                    else -> SiteException.Network("XXCosplay 请求失败 (HTTP $code)", id)
+                }
+            },
+        )
         val finalUrl = response.finalUrl.ifBlank { url }
         if (XxCosplayRoutes.siteUri(finalUrl) == null) {
             throw SiteException.ParseError("XXCosplay 返回了无法识别的页面地址", id)

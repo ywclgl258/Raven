@@ -13,7 +13,7 @@ import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartShelf
-import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.SiteLinkPreview
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -34,12 +34,7 @@ data class SmartShelfSummary(
     val siteLabel: String?,
 )
 
-data class ResolvedLinkPreview(
-    val siteId: SiteId,
-    val siteLabel: String,
-    val kindLabel: String,
-    val link: ResolvedLink,
-)
+typealias ResolvedLinkPreview = SiteLinkPreview
 
 data class LocalImportState(
     val isImporting: Boolean = false,

@@ -7,8 +7,10 @@ import android.util.Size
 import androidx.annotation.RequiresApi
 import androidx.core.graphics.createBitmap
 import com.raven.app.core.common.log.RavenLog
+import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
+import java.util.concurrent.Semaphore
 import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import okio.BufferedSource
@@ -23,7 +25,7 @@ object AvifBitmapDecoder {
     private const val FTYP = 0x66747970
     private const val AVIF = 0x61766966
     private const val AVIS = 0x61766973
-    private val decodeLock = Any()
+    private val softwareDecodeSemaphore = Semaphore(2)
 
     data class Result(val bitmap: Bitmap, val isSampled: Boolean)
 
@@ -45,39 +47,72 @@ object AvifBitmapDecoder {
         return false
     }
 
-    // Read streams outside the decode lock so slow I/O never stalls other callers; serialize native decoding only.
+    // Platform ImageDecoder (API 31+) runs concurrently; libavif software decoding is bounded by Semaphore(2).
     fun decode(
         bytes: ByteArray,
         maxPixels: Long,
+        allowHardware: Boolean = false,
         requestedSize: (Int, Int) -> Size = ::Size,
     ): Result? {
         if (bytes.size.toLong() !in 1..MAX_ENCODED_BYTES) return null
-        return synchronized(decodeLock) {
-            decodeLocked(ByteBuffer.wrap(bytes), maxPixels, requestedSize)
-        }
+        return decodeBuffer(ByteBuffer.wrap(bytes), maxPixels, allowHardware, requestedSize)
     }
 
     fun decode(
         source: BufferedSource,
         maxBytes: Long,
         maxPixels: Long,
+        allowHardware: Boolean = false,
         requestedSize: (Int, Int) -> Size,
     ): Result? {
         val encoded = readEncoded(source, maxBytes) ?: return null
-        return synchronized(decodeLock) {
-            decodeLocked(encoded, maxPixels, requestedSize)
+        return decodeBuffer(encoded, maxPixels, allowHardware, requestedSize)
+    }
+
+    fun decode(
+        file: File,
+        maxBytes: Long,
+        maxPixels: Long,
+        allowHardware: Boolean = false,
+        requestedSize: (Int, Int) -> Size = ::Size,
+    ): Result? {
+        require(maxPixels > 0)
+        val limit = minOf(maxBytes, MAX_ENCODED_BYTES)
+        if (limit <= 0L || file.length() !in 1L..limit) return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val platformResult = try {
+                Platform.decode(
+                    source = ImageDecoder.createSource(file),
+                    allowHardware = allowHardware,
+                    outputSize = boundedOutputSize(maxPixels, MAX_PLATFORM_SOURCE_PIXELS, requestedSize),
+                )
+            } catch (_: InvalidSourceSize) {
+                RavenLog.d("AvifBitmapDecoder", "Rejected invalid AVIF dimensions")
+                return null
+            }
+            if (platformResult != null) return platformResult
+        }
+        val encoded = readFileToDirectBuffer(file, limit) ?: return null
+        return try {
+            decodeSoftware(
+                encoded = encoded,
+                outputSize = boundedOutputSize(maxPixels, MAX_SOFTWARE_SOURCE_PIXELS, requestedSize),
+            )
+        } catch (_: InvalidSourceSize) {
+            RavenLog.d("AvifBitmapDecoder", "Rejected invalid AVIF dimensions")
+            null
         }
     }
 
     fun hasValidHeader(bytes: ByteArray): Boolean {
         if (bytes.size.toLong() !in 1..MAX_ENCODED_BYTES) return false
         val direct = ByteBuffer.wrap(bytes).toDirect()
-        return synchronized(decodeLock) { readInfo(direct) != null }
+        return withSoftwarePermit { readInfo(direct) != null }
     }
 
     fun hasValidHeader(source: BufferedSource, maxBytes: Long): Boolean {
-        val encoded = readEncoded(source, maxBytes) ?: return null.let { false }
-        return synchronized(decodeLock) { readInfo(encoded) != null }
+        val encoded = readEncoded(source, maxBytes) ?: return false
+        return withSoftwarePermit { readInfo(encoded) != null }
     }
 
     private fun readEncoded(source: BufferedSource, maxBytes: Long): ByteBuffer? {
@@ -93,25 +128,77 @@ object AvifBitmapDecoder {
         return encoded
     }
 
-    private fun decodeLocked(encoded: ByteBuffer, maxPixels: Long, requestedSize: (Int, Int) -> Size): Result? {
-        require(maxPixels > 0)
-        fun boundedOutputSize(sourceLimit: Long): (Int, Int) -> Size = { width, height ->
-            if (width <= 0 || height <= 0 || width.toLong() * height > sourceLimit) {
-                throw InvalidSourceSize()
+    private fun readFileToDirectBuffer(file: File, limit: Long): ByteBuffer? = try {
+        file.inputStream().use { input ->
+            val channel = input.channel
+            val size = channel.size()
+            if (size !in 1L..limit) return null
+            val encoded = ByteBuffer.allocateDirect(size.toInt())
+            while (encoded.hasRemaining()) {
+                if (channel.read(encoded) <= 0) return null
             }
-            val requested = requestedSize(width, height)
-            fitPixelBudget(requested.width.coerceIn(1, width), requested.height.coerceIn(1, height), maxPixels)
+            encoded.rewind()
+            encoded
+        }
+    } catch (_: IOException) {
+        RavenLog.d("AvifBitmapDecoder", "Failed to read AVIF file for software fallback")
+        null
+    }
+
+    private fun boundedOutputSize(
+        maxPixels: Long,
+        sourceLimit: Long,
+        requestedSize: (Int, Int) -> Size,
+    ): (Int, Int) -> Size = { width, height ->
+        if (width <= 0 || height <= 0 || width.toLong() * height > sourceLimit) {
+            throw InvalidSourceSize()
+        }
+        val requested = requestedSize(width, height)
+        fitPixelBudget(requested.width.coerceIn(1, width), requested.height.coerceIn(1, height), maxPixels)
+    }
+
+    private fun decodeBuffer(
+        encoded: ByteBuffer,
+        maxPixels: Long,
+        allowHardware: Boolean,
+        requestedSize: (Int, Int) -> Size,
+    ): Result? {
+        require(maxPixels > 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val platformResult = try {
+                Platform.decode(
+                    source = ImageDecoder.createSource(encoded.duplicate()),
+                    allowHardware = allowHardware,
+                    outputSize = boundedOutputSize(maxPixels, MAX_PLATFORM_SOURCE_PIXELS, requestedSize),
+                )
+            } catch (_: InvalidSourceSize) {
+                RavenLog.d("AvifBitmapDecoder", "Rejected invalid AVIF dimensions")
+                return null
+            }
+            if (platformResult != null) return platformResult
         }
         return try {
-            val platformResult = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Platform.decode(encoded.duplicate(), boundedOutputSize(MAX_PLATFORM_SOURCE_PIXELS))
-            } else {
-                null
-            }
-            platformResult ?: decodeSoftware(encoded.toDirect(), boundedOutputSize(MAX_SOFTWARE_SOURCE_PIXELS))
+            decodeSoftware(
+                encoded = encoded.toDirect(),
+                outputSize = boundedOutputSize(maxPixels, MAX_SOFTWARE_SOURCE_PIXELS, requestedSize),
+            )
         } catch (_: InvalidSourceSize) {
             RavenLog.d("AvifBitmapDecoder", "Rejected invalid AVIF dimensions")
             null
+        }
+    }
+
+    private inline fun <T> withSoftwarePermit(block: () -> T): T {
+        try {
+            softwareDecodeSemaphore.acquire()
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw CancellationException("AVIF software decode interrupted", e)
+        }
+        try {
+            return block()
+        } finally {
+            softwareDecodeSemaphore.release()
         }
     }
 
@@ -133,29 +220,38 @@ object AvifBitmapDecoder {
         AvifDecoder.getInfo(encoded, encoded.remaining(), info) && info.width > 0 && info.height > 0
     }
 
-    private fun decodeSoftware(encoded: ByteBuffer, outputSize: (Int, Int) -> Size): Result? {
-        val info = readInfo(encoded) ?: return null
-        val target = outputSize(info.width, info.height)
-        val bitmap = createBitmap(target.width, target.height)
-        var decoded = false
-        try {
-            decoded = AvifDecoder.decode(encoded, encoded.remaining(), bitmap, 1)
-            return if (decoded) Result(bitmap, target.width != info.width || target.height != info.height) else null
-        } finally {
-            if (!decoded) bitmap.recycle()
+    private fun decodeSoftware(encoded: ByteBuffer, outputSize: (Int, Int) -> Size): Result? =
+        withSoftwarePermit {
+            val info = readInfo(encoded) ?: return@withSoftwarePermit null
+            val target = outputSize(info.width, info.height)
+            val bitmap = createBitmap(target.width, target.height)
+            var decoded = false
+            try {
+                decoded = AvifDecoder.decode(encoded, encoded.remaining(), bitmap, 1)
+                if (decoded) Result(bitmap, target.width != info.width || target.height != info.height) else null
+            } finally {
+                if (!decoded) bitmap.recycle()
+            }
         }
-    }
 
     private class InvalidSourceSize : RuntimeException()
 
     @RequiresApi(Build.VERSION_CODES.S)
     private object Platform {
-        fun decode(encoded: ByteBuffer, outputSize: (Int, Int) -> Size): Result? = try {
+        fun decode(
+            source: ImageDecoder.Source,
+            allowHardware: Boolean,
+            outputSize: (Int, Int) -> Size,
+        ): Result? = try {
             var sampled = false
-            val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(encoded)) { decoder, info, _ ->
+            val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 val target = outputSize(info.size.width, info.size.height)
                 sampled = target != info.size
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.allocator = if (allowHardware) {
+                    ImageDecoder.ALLOCATOR_HARDWARE
+                } else {
+                    ImageDecoder.ALLOCATOR_SOFTWARE
+                }
                 if (sampled) decoder.setTargetSize(target.width, target.height)
             }
             Result(bitmap, sampled)

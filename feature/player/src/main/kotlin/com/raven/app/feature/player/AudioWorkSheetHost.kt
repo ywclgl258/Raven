@@ -7,6 +7,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
@@ -16,6 +17,8 @@ import com.raven.app.core.designsystem.component.RavenShelfOption
 import com.raven.app.core.designsystem.component.RavenShelfPickerSheet
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.media.download.PlaybackQueueSession
+import com.raven.app.core.media.playback.AudioSleepTimerState
+import kotlinx.coroutines.flow.StateFlow
 
 internal enum class AudioWorkSheet {
     Playlist,
@@ -42,6 +45,7 @@ internal fun AudioWorkSheetHost(
     onChooseDownloadTrack: (AudioDownloadTrack) -> Unit,
     onOpenSheet: (AudioWorkSheet) -> Unit,
     onDismiss: () -> Unit,
+    sleepTimerState: StateFlow<AudioSleepTimerState>? = null,
 ) {
     when (activeSheet) {
         null -> Unit
@@ -62,6 +66,7 @@ internal fun AudioWorkSheetHost(
             ui = ui,
             actions = actions,
             queue = queue,
+            sleepTimerState = sleepTimerState,
             onOpenSheet = onOpenSheet,
             onDismiss = onDismiss,
         )
@@ -72,6 +77,7 @@ internal fun AudioWorkSheetHost(
             ui = ui,
             actions = actions,
             queue = queue,
+            sleepTimerState = sleepTimerState,
             onOpenSheet = onOpenSheet,
             onDismiss = onDismiss,
         )
@@ -84,6 +90,7 @@ private fun AudioPlaybackSheets(
     ui: AudioWorkUiState,
     actions: AudioWorkActions,
     queue: PlaybackQueueSession?,
+    sleepTimerState: StateFlow<AudioSleepTimerState>?,
     onOpenSheet: (AudioWorkSheet) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -112,13 +119,20 @@ private fun AudioPlaybackSheets(
             onRemove = actions.queue.removeQueueItem,
             onDismiss = onDismiss,
         )
-        AudioWorkSheet.SleepTimer -> AudioSleepTimerSheet(
-            sleepTimer = ui.sleepTimer,
-            onDismiss = onDismiss,
-            onSetMinutes = actions.playback.setSleepTimerMinutes,
-            onSetAfterCurrentTrack = actions.playback.setSleepAfterCurrentTrack,
-            onCancelTimer = actions.playback.cancelSleepTimer,
-        )
+        AudioWorkSheet.SleepTimer -> {
+            val sleepTimer = if (sleepTimerState != null) {
+                sleepTimerState.collectAsStateWithLifecycle().value
+            } else {
+                ui.sleepTimer
+            }
+            AudioSleepTimerSheet(
+                sleepTimer = sleepTimer,
+                onDismiss = onDismiss,
+                onSetMinutes = actions.playback.setSleepTimerMinutes,
+                onSetAfterCurrentTrack = actions.playback.setSleepAfterCurrentTrack,
+                onCancelTimer = actions.playback.cancelSleepTimer,
+            )
+        }
         AudioWorkSheet.Speed -> AudioSpeedSheet(
             currentSpeed = ui.effectiveSpeed,
             seekStepSeconds = ui.audioSeekStepSeconds,
@@ -144,6 +158,7 @@ private fun AudioWorkActionSheets(
     ui: AudioWorkUiState,
     actions: AudioWorkActions,
     queue: PlaybackQueueSession?,
+    sleepTimerState: StateFlow<AudioSleepTimerState>?,
     onOpenSheet: (AudioWorkSheet) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -173,6 +188,7 @@ private fun AudioWorkActionSheets(
         AudioWorkSheet.MoreActions -> AudioWorkMoreSheet(
             ui = ui,
             queueCount = queue?.items?.size,
+            sleepTimerState = sleepTimerState,
             onOpenShelf = { onOpenSheet(AudioWorkSheet.ShelfPicker) },
             onOpenEqualizer = { onOpenSheet(AudioWorkSheet.Equalizer) },
             onOpenLyrics = actions.transport.openLyrics,
@@ -191,6 +207,7 @@ private fun AudioWorkActionSheets(
 private fun AudioWorkMoreSheet(
     ui: AudioWorkUiState,
     queueCount: Int?,
+    sleepTimerState: StateFlow<AudioSleepTimerState>?,
     onOpenShelf: () -> Unit,
     onOpenEqualizer: () -> Unit,
     onOpenLyrics: () -> Unit,
@@ -218,6 +235,7 @@ private fun AudioWorkMoreSheet(
             AudioMoreAudioSection(
                 ui = ui,
                 hasSubtitles = hasSubtitles,
+                sleepTimerState = sleepTimerState,
                 onOpenEqualizer = onOpenEqualizer,
                 onOpenLyrics = onOpenLyrics,
                 onOpenSpeed = onOpenSpeed,
@@ -241,6 +259,7 @@ private fun AudioWorkMoreSheet(
 private fun AudioMoreAudioSection(
     ui: AudioWorkUiState,
     hasSubtitles: Boolean,
+    sleepTimerState: StateFlow<AudioSleepTimerState>?,
     onOpenEqualizer: () -> Unit,
     onOpenLyrics: () -> Unit,
     onOpenSpeed: () -> Unit,
@@ -273,14 +292,32 @@ private fun AudioMoreAudioSection(
             onClick = { onDismiss(); onOpenSpeed() },
         )
         RavenGroupedDivider(insetWithIcon = true)
-        RavenGroupedRow(
-            title = "睡眠定时",
-            value = if (ui.sleepTimer.isActive) ui.sleepTimer.formattedRemaining else "关闭",
-            icon = RavenIcons.Outlined.Bedtime,
-            showChevron = true,
+        AudioSleepTimerRow(
+            fallback = ui.sleepTimer,
+            sleepTimerState = sleepTimerState,
             onClick = { onDismiss(); onOpenSleepTimer() },
         )
     }
+}
+
+@Composable
+private fun AudioSleepTimerRow(
+    fallback: AudioSleepTimerState,
+    sleepTimerState: StateFlow<AudioSleepTimerState>?,
+    onClick: () -> Unit,
+) {
+    val sleepTimer = if (sleepTimerState != null) {
+        sleepTimerState.collectAsStateWithLifecycle().value
+    } else {
+        fallback
+    }
+    RavenGroupedRow(
+        title = "睡眠定时",
+        value = if (sleepTimer.isActive) sleepTimer.formattedRemaining else "关闭",
+        icon = RavenIcons.Outlined.Bedtime,
+        showChevron = true,
+        onClick = onClick,
+    )
 }
 
 @Composable

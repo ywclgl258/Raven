@@ -43,25 +43,34 @@ class AndroidKeyStoreVaultCipher(
     private val keyAlias: String = DEFAULT_KEY_ALIAS,
 ) : VaultCipher {
     private val keyLock = Any()
+    @Volatile private var cachedKey: SecretKey? = null
 
-    private fun getOrCreateKey(): SecretKey = synchronized(keyLock) {
-        try {
-            val store = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-            (store.getKey(keyAlias, null) as? SecretKey)?.let { return it }
-            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-            val spec = KeyGenParameterSpec.Builder(
-                keyAlias,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-            )
-                .setKeySize(KEY_SIZE_BITS)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setRandomizedEncryptionRequired(true)
-                .build()
-            generator.init(spec)
-            generator.generateKey()
-        } catch (e: Exception) {
-            throw SessionVaultException("Failed to initialize AndroidKeyStore AES-256-GCM key", e)
+    private fun getOrCreateKey(): SecretKey {
+        cachedKey?.let { return it }
+        return synchronized(keyLock) {
+            cachedKey?.let { return@synchronized it }
+            try {
+                val store = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+                (store.getKey(keyAlias, null) as? SecretKey)?.let {
+                    cachedKey = it
+                    return@synchronized it
+                }
+                val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+                val spec = KeyGenParameterSpec.Builder(
+                    keyAlias,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                    .setKeySize(KEY_SIZE_BITS)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setRandomizedEncryptionRequired(true)
+                    .build()
+                generator.init(spec)
+                generator.generateKey().also { cachedKey = it }
+            } catch (e: Exception) {
+                cachedKey = null
+                throw SessionVaultException("Failed to initialize AndroidKeyStore AES-256-GCM key", e)
+            }
         }
     }
 
@@ -81,6 +90,7 @@ class AndroidKeyStoreVaultCipher(
         } catch (e: SessionVaultException) {
             throw e
         } catch (e: GeneralSecurityException) {
+            cachedKey = null
             throw SessionVaultException("AndroidKeyStore AES-256-GCM encryption failed", e)
         } catch (e: Exception) {
             throw SessionVaultException("Unexpected error during vault encryption", e)
@@ -104,6 +114,15 @@ class AndroidKeyStoreVaultCipher(
             }
             return cipher.doFinal(ciphertext, VaultCipher.IV_LENGTH_BYTES, ciphertext.size - VaultCipher.IV_LENGTH_BYTES)
         } catch (e: GeneralSecurityException) {
+            val hadCached = cachedKey != null
+            cachedKey = null
+            if (hadCached) {
+                try {
+                    getOrCreateKey()
+                } catch (reinit: SessionVaultException) {
+                    e.addSuppressed(reinit)
+                }
+            }
             throw SessionVaultException("Vault data authentication failed (tampered or key mismatch)", e)
         } catch (e: Exception) {
             throw SessionVaultException("Unexpected error during vault decryption", e)

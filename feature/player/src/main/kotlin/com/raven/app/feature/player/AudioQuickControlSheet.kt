@@ -54,6 +54,9 @@ import com.raven.app.core.media.playback.AudioRepeatMode
 import com.raven.app.core.media.playback.AudioSleepTimerState
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import org.koin.compose.koinInject
 import kotlin.math.roundToInt
 import com.raven.app.core.media.playback.toggleShuffleMode
@@ -80,32 +83,48 @@ fun AudioQuickControlSheet(
 ) {
     val controller = koinInject<AudioPlaybackController>()
     val siteRegistry = koinInject<SiteRegistry>()
-    val playback by controller.state.collectAsStateWithLifecycle()
+    val structuralPlaybackFlow = remember(controller) {
+        controller.state
+            .map { current ->
+                if (current == null || current.positionMs == 0L) current else current.copy(positionMs = 0L)
+            }
+            .distinctUntilChanged()
+    }
+    val initialStructural = remember(controller) {
+        controller.state.value?.let { current ->
+            if (current.positionMs == 0L) current else current.copy(positionMs = 0L)
+        }
+    }
+    val playback by structuralPlaybackFlow.collectAsStateWithLifecycle(initialValue = initialStructural)
     val repeatMode by controller.repeatMode.collectAsStateWithLifecycle()
-    val sleepTimer by controller.sleepTimer.collectAsStateWithLifecycle()
     val state = playback
     if (state == null) {
         LaunchedEffect(Unit) { onDismiss() }
         return
     }
-    val siteName = siteRegistry.get(state.siteId)?.descriptor?.displayName.orEmpty()
+    val siteName = remember(siteRegistry, state.siteId) {
+        siteRegistry.get(state.siteId)?.descriptor?.displayName.orEmpty()
+    }
     val windowHeight = rememberRavenWindowSize().heightDp
     var overlaySheet by rememberSaveable { mutableStateOf<AudioWorkSheet?>(null) }
     val route = remember(state.compositeKey) { state.toAudioWorkRoute() }
+    val sheetStyle = remember {
+        RavenBottomSheetStyle(
+            tier = RavenMaterialTier.ULTRA_THICK,
+            enableWindowBlur = true,
+        )
+    }
 
     RavenBottomSheet(
         onDismissRequest = onDismiss,
         detent = RavenSheetDetent.Fixed((windowHeight * AUDIO_QUICK_SHEET_HEIGHT_FRACTION).roundToInt().dp),
-        style = RavenBottomSheetStyle(
-            tier = RavenMaterialTier.ULTRA_THICK,
-            enableWindowBlur = true,
-        ),
+        style = sheetStyle,
     ) {
         AudioQuickSheetContent(
             state = state,
             siteName = siteName,
             repeatMode = repeatMode,
-            sleepTimer = sleepTimer,
+            sleepTimerFlow = controller.sleepTimer,
             controller = controller,
             onOpenOverlay = { overlaySheet = it },
             onOpenDetail = {
@@ -122,7 +141,7 @@ fun AudioQuickControlSheet(
     AudioQuickOverlaySheets(
         activeSheet = overlaySheet,
         state = state,
-        sleepTimer = sleepTimer,
+        sleepTimerFlow = controller.sleepTimer,
         controller = controller,
         onDismiss = { overlaySheet = null },
     )
@@ -133,7 +152,7 @@ private fun AudioQuickSheetContent(
     state: AudioPlaybackState,
     siteName: String,
     repeatMode: AudioRepeatMode,
-    sleepTimer: AudioSleepTimerState,
+    sleepTimerFlow: StateFlow<AudioSleepTimerState>,
     controller: AudioPlaybackController,
     onOpenOverlay: (AudioWorkSheet) -> Unit,
     onOpenDetail: () -> Unit,
@@ -142,47 +161,22 @@ private fun AudioQuickSheetContent(
     Column(modifier = Modifier.fillMaxSize()) {
         AudioQuickHeaderRow(state = state, siteName = siteName, onStop = onStop)
         Spacer(modifier = Modifier.height(10.dp))
-        AudioProgressBar(
-            active = true,
-            positionMs = state.positionMs,
-            durationMs = state.durationMs,
-            onSeekTo = controller::seekTo,
-        )
+        AudioQuickProgressSection(controller = controller)
         Spacer(modifier = Modifier.height(2.dp))
-        AudioTransportRow(
-            active = true,
-            isPlaying = state.isPlaying,
-            isBuffering = state.isBuffering,
-            isEnded = state.isEnded,
-            hasStreams = true,
-            capabilities = AudioTransportCapabilities(
-                canSeekBack = state.durationMs > 0L || state.positionMs > 0L,
-                canSeekForward = state.durationMs > 0L,
-                multiTrack = state.trackLabels.size > 1,
-                canPrev = state.trackLabels.size > 1 &&
-                    (state.currentTrackIndex > 0 || repeatMode == AudioRepeatMode.REPEAT_ALL),
-                canNext = state.trackLabels.size > 1,
-            ),
-            seekStepMs = controller.seekStepMs,
-            onPrimaryPlayPause = controller::togglePlayPause,
-            onSeekBy = controller::seekBy,
-            onPrev = { controller.seekToTrack((state.currentTrackIndex - 1).coerceAtLeast(0)) },
-            onNext = {
-                controller.seekToTrack((state.currentTrackIndex + 1).coerceAtMost(state.trackLabels.lastIndex))
-            },
+        AudioQuickTransportSection(
+            state = state,
+            repeatMode = repeatMode,
+            controller = controller,
         )
         Spacer(modifier = Modifier.height(6.dp))
-        AudioPanelFooterRow(
+        AudioQuickFooterSection(
             repeatMode = repeatMode,
             shuffleMode = state.shuffleMode,
             speed = state.speed,
-            sleepTimer = sleepTimer,
+            sleepTimerFlow = sleepTimerFlow,
             trackCount = state.trackLabels.size,
-            onCycleRepeatMode = { controller.cycleRepeatMode() },
-            onToggleShuffle = { controller.toggleShuffleMode() },
-            onOpenSpeedSheet = { onOpenOverlay(AudioWorkSheet.Speed) },
-            onOpenSleepTimerSheet = { onOpenOverlay(AudioWorkSheet.SleepTimer) },
-            onOpenPlaylist = { onOpenOverlay(AudioWorkSheet.Playlist) },
+            controller = controller,
+            onOpenOverlay = onOpenOverlay,
         )
         Spacer(modifier = Modifier.height(10.dp))
         if (state.trackLabels.size > 1) {
@@ -202,6 +196,97 @@ private fun AudioQuickSheetContent(
             onOpenDetail = onOpenDetail,
         )
     }
+}
+
+@Composable
+private fun AudioQuickProgressSection(controller: AudioPlaybackController) {
+    val progressFlow = remember(controller) {
+        controller.state
+            .map { current ->
+                if (current == null) {
+                    AudioProgressSnapshot()
+                } else {
+                    AudioProgressSnapshot(positionMs = current.positionMs, durationMs = current.durationMs)
+                }
+            }
+            .distinctUntilChanged()
+    }
+    val initialProgress = remember(controller) {
+        controller.state.value?.let { current ->
+            AudioProgressSnapshot(positionMs = current.positionMs, durationMs = current.durationMs)
+        } ?: AudioProgressSnapshot()
+    }
+    val progress by progressFlow.collectAsStateWithLifecycle(initialValue = initialProgress)
+    AudioProgressBar(
+        active = true,
+        positionMs = progress.positionMs,
+        durationMs = progress.durationMs,
+        onSeekTo = controller::seekTo,
+    )
+}
+
+@Composable
+private fun AudioQuickTransportSection(
+    state: AudioPlaybackState,
+    repeatMode: AudioRepeatMode,
+    controller: AudioPlaybackController,
+) {
+    val canSeekBackFlow = remember(controller) {
+        controller.state
+            .map { current -> (current?.durationMs ?: 0L) > 0L || (current?.positionMs ?: 0L) > 0L }
+            .distinctUntilChanged()
+    }
+    val initialCanSeekBack = remember(controller) {
+        controller.state.value?.let { it.durationMs > 0L || it.positionMs > 0L } ?: false
+    }
+    val canSeekBack by canSeekBackFlow.collectAsStateWithLifecycle(initialValue = initialCanSeekBack)
+    AudioTransportRow(
+        active = true,
+        isPlaying = state.isPlaying,
+        isBuffering = state.isBuffering,
+        isEnded = state.isEnded,
+        hasStreams = true,
+        capabilities = AudioTransportCapabilities(
+            canSeekBack = canSeekBack,
+            canSeekForward = state.durationMs > 0L,
+            multiTrack = state.trackLabels.size > 1,
+            canPrev = state.trackLabels.size > 1 &&
+                (state.currentTrackIndex > 0 || repeatMode == AudioRepeatMode.REPEAT_ALL),
+            canNext = state.trackLabels.size > 1,
+        ),
+        seekStepMs = controller.seekStepMs,
+        onPrimaryPlayPause = controller::togglePlayPause,
+        onSeekBy = controller::seekBy,
+        onPrev = { controller.seekToTrack((state.currentTrackIndex - 1).coerceAtLeast(0)) },
+        onNext = {
+            controller.seekToTrack((state.currentTrackIndex + 1).coerceAtMost(state.trackLabels.lastIndex))
+        },
+    )
+}
+
+@Composable
+private fun AudioQuickFooterSection(
+    repeatMode: AudioRepeatMode,
+    shuffleMode: Boolean,
+    speed: Float,
+    sleepTimerFlow: StateFlow<AudioSleepTimerState>,
+    trackCount: Int,
+    controller: AudioPlaybackController,
+    onOpenOverlay: (AudioWorkSheet) -> Unit,
+) {
+    val sleepTimer by sleepTimerFlow.collectAsStateWithLifecycle()
+    AudioPanelFooterRow(
+        repeatMode = repeatMode,
+        shuffleMode = shuffleMode,
+        speed = speed,
+        sleepTimer = sleepTimer,
+        trackCount = trackCount,
+        onCycleRepeatMode = { controller.cycleRepeatMode() },
+        onToggleShuffle = { controller.toggleShuffleMode() },
+        onOpenSpeedSheet = { onOpenOverlay(AudioWorkSheet.Speed) },
+        onOpenSleepTimerSheet = { onOpenOverlay(AudioWorkSheet.SleepTimer) },
+        onOpenPlaylist = { onOpenOverlay(AudioWorkSheet.Playlist) },
+    )
 }
 
 internal fun quickSheetSubtitle(siteName: String): String = when {
@@ -234,7 +319,7 @@ internal fun AudioPlaybackController.selectQuickTrack(index: Int, isPlaying: Boo
 private fun AudioQuickOverlaySheets(
     activeSheet: AudioWorkSheet?,
     state: AudioPlaybackState,
-    sleepTimer: AudioSleepTimerState,
+    sleepTimerFlow: StateFlow<AudioSleepTimerState>,
     controller: AudioPlaybackController,
     onDismiss: () -> Unit,
 ) {
@@ -246,13 +331,16 @@ private fun AudioQuickOverlaySheets(
             onSelectSpeed = controller::setSpeed,
             onSelectSeekStep = controller::setSeekStepSeconds,
         )
-        AudioWorkSheet.SleepTimer -> AudioSleepTimerSheet(
-            sleepTimer = sleepTimer,
-            onDismiss = onDismiss,
-            onSetMinutes = { minutes -> controller.setSleepTimerMinutes(minutes) },
-            onSetAfterCurrentTrack = { controller.setSleepAfterCurrentTrack() },
-            onCancelTimer = { controller.cancelSleepTimer() },
-        )
+        AudioWorkSheet.SleepTimer -> {
+            val sleepTimer by sleepTimerFlow.collectAsStateWithLifecycle()
+            AudioSleepTimerSheet(
+                sleepTimer = sleepTimer,
+                onDismiss = onDismiss,
+                onSetMinutes = { minutes -> controller.setSleepTimerMinutes(minutes) },
+                onSetAfterCurrentTrack = { controller.setSleepAfterCurrentTrack() },
+                onCancelTimer = { controller.cancelSleepTimer() },
+            )
+        }
         AudioWorkSheet.Playlist -> AudioQuickPlaylistSheet(
             state = state,
             onDismiss = onDismiss,

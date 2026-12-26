@@ -95,7 +95,12 @@ class VideoDownloadEngine(
 
     internal fun isNotificationPrivacySensitive(): Boolean = notificationPrivacyProvider()
 
-    val manager: DownloadManager by lazy {
+    private val requirementsLock = Any()
+    @Volatile
+    private var latestRequirements: Requirements? = null
+    private var managerReady: Boolean = false
+
+    private val managerLazy: Lazy<DownloadManager> = lazy {
         val downloaderFactory = HlsDownloadSupport.createDownloaderFactory(
             cache = downloadCaches.downloadCache(),
             upstreamFactoryProvider = { request ->
@@ -112,23 +117,53 @@ class VideoDownloadEngine(
         DownloadManager(appContext, DefaultDownloadIndex(downloadCaches.databaseProvider), downloaderFactory).apply {
             maxParallelDownloads = MAX_PARALLEL_DOWNLOADS
             minRetryCount = MIN_RETRY_COUNT
+            val initialRequirements = synchronized(requirementsLock) {
+                managerReady = true
+                latestRequirements
+            }
+            initialRequirements?.let { requirements = it }
             addListener(observer)
         }
     }
 
+    val manager: DownloadManager
+        get() = managerLazy.value
+
+    internal suspend fun ensureManager(): DownloadManager {
+        if (!managerLazy.isInitialized()) {
+            withContext(dispatchers.io) {
+                downloadCaches.downloadCache()
+                downloadCaches.databaseProvider
+            }
+        }
+        return withContext(dispatchers.main) { managerLazy.value }
+    }
+
     fun setRequirements(requirements: Requirements) {
-        applicationScope.launch(dispatchers.main) { manager.requirements = requirements }
+        val shouldApply = synchronized(requirementsLock) {
+            latestRequirements = requirements
+            managerReady
+        }
+        if (!shouldApply) return
+        applicationScope.launch(dispatchers.main) {
+            latestRequirements?.let { manager.requirements = it }
+        }
     }
 
     fun pauseAllForTimeout() = pauseAll()
 
     fun pauseAll() {
+        if (!managerLazy.isInitialized()) return
         applicationScope.launch(dispatchers.main) { manager.pauseDownloads() }
     }
 
-    suspend fun pauseAllAndWait() = withContext(dispatchers.main) { manager.pauseDownloads() }
+    suspend fun pauseAllAndWait() {
+        if (!managerLazy.isInitialized()) return
+        withContext(dispatchers.main) { manager.pauseDownloads() }
+    }
 
     suspend fun awaitWriteQuiescence(timeoutMs: Long = 5_000L) {
+        if (!managerLazy.isInitialized()) return
         val idle = withTimeoutOrNull(timeoutMs) {
             withContext(dispatchers.main) {
                 // An idle manager has acknowledged pause and has no active cache writers.
@@ -140,7 +175,7 @@ class VideoDownloadEngine(
 
     fun resumeAll() {
         storageRootManager.checkDownloadsAllowed()
-        applicationScope.launch(dispatchers.main) { manager.resumeDownloads() }
+        applicationScope.launch(dispatchers.main) { ensureManager().resumeDownloads() }
     }
 
     fun enqueue(
@@ -177,7 +212,10 @@ class VideoDownloadEngine(
 
     internal suspend fun <T> withMutationLock(block: suspend () -> T): T = mutationLock.withLock { block() }
 
-    suspend fun projectAllToRepository() = withContext(dispatchers.io) { projection.projectAll() }
+    suspend fun projectAllToRepository() {
+        ensureManager()
+        withContext(dispatchers.io) { projection.projectAll() }
+    }
 
     fun shutdown() {
         downloaderExecutor.shutdown()

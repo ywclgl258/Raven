@@ -1,6 +1,17 @@
 //! Bounded document parsing and Jsoup-compatible text for plain elements.
 use scraper::{ElementRef, Html};
 
+/// Compiles a static CSS selector once on first use and caches it for the process lifetime.
+macro_rules! css {
+    ($expr:expr) => {{
+        static SELECTOR: std::sync::LazyLock<scraper::Selector> = std::sync::LazyLock::new(|| {
+            scraper::Selector::parse($expr).expect("valid static CSS selector")
+        });
+        &*SELECTOR
+    }};
+}
+pub(crate) use css;
+
 pub(crate) fn document(html: &str) -> Option<Html> {
     // Avoid expensive DOM expansion on malformed tag floods.
     if html.bytes().filter(|&c| c == b'<').count() > 80_000 {

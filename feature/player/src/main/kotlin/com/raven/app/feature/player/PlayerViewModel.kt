@@ -93,6 +93,7 @@ class PlayerViewModel internal constructor(
     val uiState = flows.uiState
     val progressState = flows.progressState
     val structuralUiState = flows.structuralUiState
+    val sleepTimerState: StateFlow<PlayerSleepTimerState> = flows.sleepTimerState
 
     init {
         session.bindScope(viewModelScope)

@@ -5,6 +5,7 @@ import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.network.executeExternalPublicGet
+import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -78,7 +79,7 @@ class EhTagTranslationSyncer(
                 val settings = preferencesRepository.currentSettings()
                 val storedEtag = settings.tagDictEtag.trim()
                 val storedReleaseTag = settings.tagDictReleaseTag.trim()
-                val existingStats = runCatching { tagDictionaryRepository.observeStats().first() }.getOrNull()
+                val existingStats = suspendRunCatching { tagDictionaryRepository.observeStats().first() }.getOrNull()
                 val existingCommunityCount = existingStats?.communityCount ?: 0
 
                 val latestUrl = "$releasesBaseUrl/latest"

@@ -6,6 +6,7 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRequestKind
+import com.raven.app.core.sitespi.throwIfNotSuccessful as throwIfNotSuccessfulShared
 import com.raven.app.sites.comic.HitomiProtocol.MAX_INDEX_BYTES
 import kotlinx.coroutines.CancellationException
 
@@ -48,24 +49,29 @@ internal suspend fun HitomiSitePlugin.fetchBinary(
     if (allowMissing && response.code in setOf(404, 416)) {
         return HitomiSitePlugin.BinaryPayload(ByteArray(0), 0L)
     }
-    when (response.code) {
-        429 -> throw SiteException.RateLimited(
-            retryAfterSeconds = response.retryAfterSeconds,
-            message = "Hitomi 请求频率已受限，请稍后重试",
-            siteId = SiteId.HITOMI,
-        )
-        403 -> throw SiteException.Forbidden(
-            message = "Hitomi 暂时拒绝访问，请检查网络或重试此页",
-            siteId = SiteId.HITOMI,
-        )
-        404 -> throw SiteException.NotFound(
-            message = "Hitomi 画廊或索引不存在，请刷新后重试",
-            siteId = SiteId.HITOMI,
-        )
-    }
-    if (!response.isSuccessful) {
-        throw SiteException.Network("Hitomi 读取失败：HTTP ${response.code}", siteId = SiteId.HITOMI)
-    }
+    response.throwIfNotSuccessfulShared(
+        siteId = SiteId.HITOMI,
+        displayName = "Hitomi",
+        challengeDetector = { _, _ -> false },
+        customError = { code, resp, _ ->
+            when (code) {
+                429 -> SiteException.RateLimited(
+                    retryAfterSeconds = resp.retryAfterSeconds,
+                    message = "Hitomi 请求频率已受限，请稍后重试",
+                    siteId = SiteId.HITOMI,
+                )
+                403 -> SiteException.Forbidden(
+                    message = "Hitomi 暂时拒绝访问，请检查网络或重试此页",
+                    siteId = SiteId.HITOMI,
+                )
+                404 -> SiteException.NotFound(
+                    message = "Hitomi 画廊或索引不存在，请刷新后重试",
+                    siteId = SiteId.HITOMI,
+                )
+                else -> SiteException.Network("Hitomi 读取失败：HTTP $code", siteId = SiteId.HITOMI)
+            }
+        },
+    )
 
     val bytes = response.body
     if (bytes.size > maxBytes) {

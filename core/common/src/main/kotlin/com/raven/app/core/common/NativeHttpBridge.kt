@@ -59,6 +59,9 @@ object NativeHttpBridge {
     @Volatile
     private var cachedDefaultRoots: ByteArray? = null
 
+    @Volatile
+    private var defaultRootsInstalled: Boolean = false
+
     fun currentGeneration(): Long = generation.get()
 
     fun evictIdle(): Long {
@@ -200,6 +203,27 @@ object NativeHttpBridge {
         }
     }
 
+    /**
+     * Returns [EMPTY_BYTES] once platform default root certificates have been registered in Rust
+     * via [installDefaultRootsV2], avoiding repeated JNI copies and DER decoding. Falls back to
+     * [defaultTrustAnchorsDer] when native loading or installation is unavailable.
+     */
+    fun defaultTrustAnchorsForNative(): ByteArray {
+        if (defaultRootsInstalled) return EMPTY_BYTES
+        if (!RustParsers.available) return defaultTrustAnchorsDer()
+        val roots = defaultTrustAnchorsDer()
+        return synchronized(this) {
+            if (defaultRootsInstalled) {
+                EMPTY_BYTES
+            } else if (RustParsers.available && installDefaultRootsV2(roots)) {
+                defaultRootsInstalled = true
+                EMPTY_BYTES
+            } else {
+                roots
+            }
+        }
+    }
+
     fun encodeTrustAnchors(trustManager: X509TrustManager): ByteArray {
         val roots = trustManager.acceptedIssuers
         val bytes = ByteArrayOutputStream()
@@ -226,6 +250,9 @@ object NativeHttpBridge {
     }
 
     val EMPTY_BYTES: ByteArray = ByteArray(0)
+
+    @JvmStatic
+    private external fun installDefaultRootsV2(roots: ByteArray): Boolean
 
     @JvmStatic
     private external fun openTransportV2(packet: ByteArray, roots: ByteArray, body: ByteArray): Long

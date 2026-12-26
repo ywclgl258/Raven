@@ -92,8 +92,15 @@ internal class PlaybackDataSources(
     ): DataSource.Factory {
         val http = network(siteId, extraHeaders)
         val base = hlsSeek?.wrapUpstream(http) ?: http
-        val streamCache = temporary.streamingCache(cacheStreaming) ?: return base
-        return cacheLayer(streamCache, cacheKeys, base, write = cacheStreaming)
+        return DataSource.Factory {
+            val streamCache = temporary.streamingCache(cacheStreaming)
+            val factory = if (streamCache != null) {
+                cacheLayer(streamCache, cacheKeys, base, write = cacheStreaming)
+            } else {
+                base
+            }
+            factory.createDataSource()
+        }
     }
 
     private fun network(siteId: SiteId?, headers: Map<String, String>): DataSource.Factory {

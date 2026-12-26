@@ -58,8 +58,11 @@ class LocalLibraryCatalog(
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
+    private data class CachedManifest(val lastModified: Long, val length: Long, val book: LocalBook)
+
     val root: File get() = rootDir.apply { mkdirs() }
     private val metadata = ConcurrentHashMap<String, LocalMediaMetadata>()
+    private val manifestCache = ConcurrentHashMap<String, CachedManifest>()
     private val _books = MutableStateFlow<List<LocalBook>>(emptyList())
     val books: StateFlow<List<LocalBook>> = _books.asStateFlow()
 
@@ -97,11 +100,33 @@ class LocalLibraryCatalog(
         val dir = bookFolder(id)
         val manifest = File(dir, "book.json")
         if (!StorageRootManager.directChild(root, dir) || !StorageRootManager.directChild(dir, manifest) ||
-            !manifest.isFile || manifest.length() !in 1L..MAX_MANIFEST_BYTES
-        ) return null
-        val book = json.decodeFromString(LocalBook.serializer(), manifest.readText())
-        if (book.id != id || book.title.isBlank() || book.files.size !in 1..MAX_PAGES) return null
-        if (book.files.any { !StorageRootManager.directChild(dir, File(dir, it)) } || !hasExpectedFiles(book, dir)) return null
+            !manifest.isFile
+        ) {
+            manifestCache.remove(id)
+            return null
+        }
+        val length = manifest.length()
+        if (length !in 1L..MAX_MANIFEST_BYTES) {
+            manifestCache.remove(id)
+            return null
+        }
+        val lastModified = manifest.lastModified()
+        val cached = manifestCache[id]?.takeIf { it.lastModified == lastModified && it.length == length }
+        val book = if (cached != null) {
+            cached.book
+        } else {
+            val decoded = json.decodeFromString(LocalBook.serializer(), manifest.readText())
+            if (decoded.id != id || decoded.title.isBlank() || decoded.files.size !in 1..MAX_PAGES) {
+                manifestCache.remove(id)
+                return null
+            }
+            if (decoded.files.any { !StorageRootManager.directChild(dir, File(dir, it)) } || !hasExpectedFiles(decoded, dir)) {
+                manifestCache.remove(id)
+                return null
+            }
+            manifestCache[id] = CachedManifest(lastModified, length, decoded)
+            decoded
+        }
         val info = metadata[id]
         book.copy(title = info?.title ?: book.title, metadata = info)
     }.onFailure { RavenLog.w("LocalLibraryCatalog", "Unable to read local library manifest", it) }.getOrNull()
@@ -203,6 +228,7 @@ class LocalLibraryCatalog(
         deleteFolder(bookFolder(id))
         metadataDao?.deleteById(id)
         metadata.remove(id)
+        manifestCache.remove(id)
         return refresh()
     }
 
@@ -231,10 +257,13 @@ class LocalLibraryCatalog(
     fun deleteFolder(dir: File) {
         check(StorageRootManager.directChild(root, dir)) { "禁止删除非本地库目录" }
         check(!dir.exists() || dir.deleteRecursively()) { "本地文件无法移除，请重试" }
+        manifestCache.remove(dir.name)
     }
 
-    fun writeManifest(staging: File, book: LocalBook) =
+    fun writeManifest(staging: File, book: LocalBook) {
         File(staging, "book.json").writeText(json.encodeToString(LocalBook.serializer(), book))
+        manifestCache.remove(book.id)
+    }
 
     private fun children(): Array<out File> {
         val dir = root

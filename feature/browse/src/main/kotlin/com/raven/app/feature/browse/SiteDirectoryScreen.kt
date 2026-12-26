@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -51,7 +52,7 @@ internal fun SiteDirectoryHeader(
     onFilterQueryChange: (String) -> Unit,
     onSubmitRemoteFilter: () -> Unit,
     activeSectionTitle: String,
-    topBarScrollFraction: Float,
+    frostedFractionProvider: () -> Float,
     effectiveSearchExpanded: Boolean,
     userExpanded: MutableState<Boolean>,
 ) {
@@ -69,7 +70,7 @@ internal fun SiteDirectoryHeader(
             onSearch = { onSubmitRemoteFilter() },
         ),
         style = RavenSearchTopBarStyle(
-            frostedFraction = topBarScrollFraction,
+            frostedFractionProvider = frostedFractionProvider,
             showBottomHairline = false,
             navigationIcon = {
                 RavenBackAction(
@@ -137,7 +138,8 @@ fun SiteDirectoryScreenContent(
     }
     val colors = LocalRavenColors.current
     val listState = rememberLazyListState()
-    val topBarScrollFraction by rememberRavenTopBarScrollFraction(listState, thresholdDp = 56.dp)
+    val scrollFractionState = rememberRavenTopBarScrollFraction(listState, thresholdDp = 56.dp)
+    val frostedFractionProvider: () -> Float = remember(scrollFractionState) { { scrollFractionState.value } }
     val userExpanded = rememberSaveable { mutableStateOf(false) }
     val effectiveSearchExpanded = userExpanded.value || uiState.filterQuery.isNotBlank()
 
@@ -170,7 +172,7 @@ fun SiteDirectoryScreenContent(
     ) {
         SiteDirectoryHeader(
             uiState, navigator, onSelectSection, onFilterQueryChange, onSubmitRemoteFilter,
-            activeSectionTitle, topBarScrollFraction, effectiveSearchExpanded, userExpanded,
+            activeSectionTitle, frostedFractionProvider, effectiveSearchExpanded, userExpanded,
         )
 
         HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)

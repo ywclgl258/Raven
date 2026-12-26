@@ -1,6 +1,7 @@
 package com.raven.app.core.network
 
 import com.raven.app.core.common.CustomAppDispatchers
+import com.raven.app.core.common.NativeHttpBridge
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.model.MediaKind
@@ -788,24 +789,31 @@ class SiteHttpClientTest {
         val stack = buildTestStack()
         val monitor = stack.networkMonitor
         assertEquals(0L, monitor.routeEpoch.value)
+        val gen0 = NativeHttpBridge.currentGeneration()
         val key0 = monitor.currentRouteKey(listOf("https://www.iwara.tv"))
 
         monitor.onDefaultNetworkAvailable(networkHandle = 1001L, metered = true)
         assertEquals(1L, monitor.routeEpoch.value)
+        assertTrue(NativeHttpBridge.currentGeneration() > gen0)
         assertTrue(monitor.isMetered.value)
         assertTrue(monitor.isConnected.value)
         val key1 = monitor.currentRouteKey(listOf("https://www.iwara.tv"))
         assertNotEquals(key0, key1)
+        val gen1 = NativeHttpBridge.currentGeneration()
 
         monitor.onCapabilitiesChanged(networkHandle = 1001L, metered = false)
         assertFalse(monitor.isMetered.value)
         assertEquals(1L, monitor.routeEpoch.value)
+        assertEquals(gen1, NativeHttpBridge.currentGeneration())
 
         monitor.onProxyChanged()
         assertEquals(2L, monitor.routeEpoch.value)
+        assertTrue(NativeHttpBridge.currentGeneration() > gen1)
+        val gen2 = NativeHttpBridge.currentGeneration()
 
         monitor.onDefaultNetworkLost(networkHandle = 1001L)
         assertEquals(3L, monitor.routeEpoch.value)
+        assertTrue(NativeHttpBridge.currentGeneration() > gen2)
         assertFalse(monitor.isConnected.value)
     }
 
@@ -1193,5 +1201,80 @@ class SiteHttpClientTest {
             bridged.header(SiteImageHeadersInterceptor.INTERNAL_SITE_ID_HEADER),
         )
         assertEquals(SiteId.IWARA, bridged.tag(SiteRequestTag::class.java)?.siteId)
+    }
+
+    @Test
+    fun `dispatchExecutor is bounded and enforces per-host concurrency cap`() {
+        val executor = RavenHttpClient.dispatchExecutor
+        assertEquals(8, executor.corePoolSize)
+        assertEquals(64, executor.maximumPoolSize)
+        assertTrue(executor.allowsCoreThreadTimeOut())
+
+        val sameHostCount = 12
+        val startedEight = java.util.concurrent.CountDownLatch(8)
+        val otherHostStarted = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val allDone = java.util.concurrent.CountDownLatch(sameHostCount + 1)
+        val activeSameHost = java.util.concurrent.atomic.AtomicInteger(0)
+        val peakSameHost = java.util.concurrent.atomic.AtomicInteger(0)
+
+        repeat(sameHostCount) {
+            RavenHttpClient.submitDispatch("cap-test.example.com") {
+                try {
+                    val running = activeSameHost.incrementAndGet()
+                    peakSameHost.accumulateAndGet(running, ::maxOf)
+                    startedEight.countDown()
+                    release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                } finally {
+                    activeSameHost.decrementAndGet()
+                    allDone.countDown()
+                }
+            }
+        }
+        assertTrue(startedEight.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        RavenHttpClient.submitDispatch("other-host.example.com") {
+            otherHostStarted.countDown()
+            allDone.countDown()
+        }
+        assertTrue(
+            "Requests to a different host must proceed while another host is capped at 8",
+            otherHostStarted.await(5, java.util.concurrent.TimeUnit.SECONDS),
+        )
+        assertEquals(8, peakSameHost.get())
+        release.countDown()
+        assertTrue(allDone.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertEquals(8, peakSameHost.get())
+    }
+
+    @Test
+    fun `RustCoilNetworkClient cancels underlying RavenHttpCall when coroutine is cancelled`() = runBlocking {
+        val started = java.util.concurrent.CountDownLatch(1)
+        val released = java.util.concurrent.CountDownLatch(1)
+        val observedCall = java.util.concurrent.atomic.AtomicReference<RavenHttpCall>()
+        val probeClient = object : RavenHttpClient() {
+            override fun executeCall(call: RavenHttpCall): okhttp3.Response {
+                observedCall.set(call)
+                started.countDown()
+                released.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                if (call.isCanceled()) throw java.io.InterruptedIOException("cancelled")
+                return okhttp3.Response.Builder()
+                    .request(call.originalRequest)
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(okhttp3.ResponseBody.create(null, ByteArray(0)))
+                    .build()
+            }
+        }
+        val coilClient = RustCoilNetworkClient { probeClient }
+        val job = launch(Dispatchers.Default) {
+            coilClient.executeRequest(coil3.network.NetworkRequest(url = "https://cdn.example.com/slow.jpg")) { }
+        }
+        assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        job.cancel()
+        val call = requireNotNull(observedCall.get())
+        assertTrue("Cancelling coroutine must cancel underlying RavenHttpCall", call.isCanceled())
+        released.countDown()
+        job.join()
     }
 }

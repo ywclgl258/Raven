@@ -1,9 +1,8 @@
 use crate::{
-    dom::{document, rich_text, whole_text},
+    dom::{css, document, rich_text, whole_text},
     put_int, put_text,
 };
 use scraper::{ElementRef, Html, Selector};
-use std::sync::LazyLock;
 
 pub fn top_request(mut r: crate::wire::Reader<'_>) -> Option<Vec<u8>> {
     let section = r.text()?;
@@ -94,8 +93,8 @@ fn chapter<'a>(href: &'a str, prefix: &str) -> Option<&'a str> {
     (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then_some(id)
 }
 
-fn first_text(doc: &Html, selector: &str) -> Option<String> {
-    match doc.select(&Selector::parse(selector).ok()?).next() {
+fn first_text(doc: &Html, selector: &Selector) -> Option<String> {
+    match doc.select(selector).next() {
         Some(node) => rich_text(node),
         None => Some(String::new()),
     }
@@ -106,13 +105,13 @@ pub fn fragment(input: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let doc = document(std::str::from_utf8(input).ok()?)?;
-    let mut title = first_text(&doc, "h1")?;
+    let mut title = first_text(&doc, css!("h1"))?;
     if title.is_empty() {
-        title = first_text(&doc, "div.mlfy_main_sz h1")?;
+        title = first_text(&doc, css!("div.mlfy_main_sz h1"))?;
     }
     let mut prev = None;
     let mut next = None;
-    for link in doc.select(&Selector::parse("div.mlfy_page a[href]").ok()?) {
+    for link in doc.select(css!("div.mlfy_page a[href]")) {
         let text = rich_text(link)?;
         if prev.is_none() && text.contains("上一") {
             prev = link.attr("href");
@@ -125,10 +124,10 @@ pub fn fragment(input: &[u8]) -> Option<Vec<u8>> {
     put_text(&mut out, &title);
     put_text(&mut out, prev.unwrap_or_default());
     put_text(&mut out, next.unwrap_or_default());
-    let Some(root) = doc.select(&Selector::parse("div#TextContent").ok()?).next() else {
+    let Some(root) = doc.select(css!("div#TextContent")).next() else {
         return Some(out);
     };
-    let img = Selector::parse("img").ok()?;
+    let img = css!("img");
     fn add_image(out: &mut Vec<u8>, item: ElementRef<'_>) {
         let src = image(item);
         if !src.is_empty() {
@@ -139,7 +138,7 @@ pub fn fragment(input: &[u8]) -> Option<Vec<u8>> {
     for node in root.child_elements() {
         match node.value().name() {
             "p" => {
-                if let Some(picture) = node.select(&img).next() {
+                if let Some(picture) = node.select(img).next() {
                     add_image(&mut out, picture);
                 }
                 let text = rich_text(node)?;
@@ -161,7 +160,7 @@ pub fn fragment(input: &[u8]) -> Option<Vec<u8>> {
                 {
                     continue;
                 }
-                for picture in node.select(&img) {
+                for picture in node.select(img) {
                     add_image(&mut out, picture);
                 }
             }
@@ -173,19 +172,20 @@ pub fn fragment(input: &[u8]) -> Option<Vec<u8>> {
 fn pagination(doc: &Html, page: i32) -> Option<i32> {
     static PAGE: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"/([0-9]+)\.html(?:[?#].*)?$").unwrap());
-    for css in [
-        "div.pages",
-        "div.page",
-        "div.pagination",
-        "ul.pagination",
-        "div#page",
-        "div.pagelist",
-        "div.page_box",
+    let anchor_selector = css!("a[href]");
+    for selector in [
+        css!("div.pages"),
+        css!("div.page"),
+        css!("div.pagination"),
+        css!("ul.pagination"),
+        css!("div#page"),
+        css!("div.pagelist"),
+        css!("div.page_box"),
     ] {
-        let Some(container) = doc.select(&Selector::parse(css).ok()?).next() else {
+        let Some(container) = doc.select(selector).next() else {
             continue;
         };
-        for anchor in container.select(&Selector::parse("a[href]").ok()?) {
+        for anchor in container.select(anchor_selector) {
             let text = rich_text(anchor)?;
             let current = PAGE
                 .captures(anchor.attr("href")?)
@@ -215,12 +215,12 @@ fn ranking_rows(html: &str, page: i32) -> Option<Vec<u8>> {
     let doc = document(html)?;
     let mut out = Vec::new();
     put_int(&mut out, pagination(&doc, page)?);
-    let card = Selector::parse("div.rank_d_list").ok()?;
-    let name = Selector::parse("div.rank_d_b_name a[href]").ok()?;
-    let img = Selector::parse("div.rank_d_book_img img").ok()?;
-    let label = Selector::parse("div.rank_d_b_cate a").ok()?;
-    let info = Selector::parse("div.rank_d_b_info").ok()?;
-    for item in doc.select(&card) {
+    let card = css!("div.rank_d_list");
+    let name = css!("div.rank_d_b_name a[href]");
+    let img = css!("div.rank_d_book_img img");
+    let label = css!("div.rank_d_b_cate a");
+    let info = css!("div.rank_d_b_info");
+    for item in doc.select(card) {
         if item
             .ancestors()
             .filter_map(ElementRef::wrap)
@@ -228,7 +228,7 @@ fn ranking_rows(html: &str, page: i32) -> Option<Vec<u8>> {
         {
             return None;
         }
-        let Some(link) = item.select(&name).next() else {
+        let Some(link) = item.select(name).next() else {
             continue;
         };
         let Some(id) = chapter(link.attr("href")?, "/novel/") else {
@@ -238,13 +238,13 @@ fn ranking_rows(html: &str, page: i32) -> Option<Vec<u8>> {
         if title.is_empty() {
             continue;
         }
-        let cover = item.select(&img).next().map(image).unwrap_or_default();
-        let mut labels = item.select(&label);
+        let cover = item.select(img).next().map(image).unwrap_or_default();
+        let mut labels = item.select(label);
         let author = match labels.next() {
             Some(a) => rich_text(a)?,
             None => String::new(),
         };
-        let summary = match item.select(&info).next() {
+        let summary = match item.select(info).next() {
             Some(el) => rich_text(el)?,
             None => String::new(),
         };
@@ -336,32 +336,29 @@ fn top_list_uses_first_pagination_and_author() {
 pub fn detail(input: &[u8]) -> Option<Vec<u8>> {
     let doc = document(std::str::from_utf8(input).ok()?)?;
     let meta = |field: &str| -> Option<&str> {
-        let selector = Selector::parse(&format!(r#"meta[property="og:novel:{field}"]"#)).ok()?;
-        doc.select(&selector)
-            .next()
+        let property = format!("og:novel:{field}");
+        doc.select(css!(r#"meta[property^="og:novel:"]"#))
+            .find(|node| node.attr("property") == Some(property.as_str()))
             .map(|node| node.attr("content").unwrap_or_default().trim())
     };
-    let title = first_text(&doc, "h1.book-name")?;
+    let title = first_text(&doc, css!("h1.book-name"))?;
     let title = if title.is_empty() {
         meta("book_name").unwrap_or_default()
     } else {
         title.as_str()
     };
     let cover = doc
-        .select(&Selector::parse("div.book-img img").ok()?)
+        .select(css!("div.book-img img"))
         .next()
         .map(image)
         .unwrap_or_default();
-    let status = match doc
-        .select(&Selector::parse("div.book-label a.state").ok()?)
-        .next()
-    {
+    let status = match doc.select(css!("div.book-label a.state")).next() {
         Some(state) => rich_text(state)?,
         None => meta("status").unwrap_or_default().to_owned(),
     };
-    let imprint = first_text(&doc, "div.book-label a.label")?;
+    let imprint = first_text(&doc, css!("div.book-label a.label"))?;
     let mut paragraphs = Vec::new();
-    for p in doc.select(&Selector::parse("div.book-dec p").ok()?) {
+    for p in doc.select(css!("div.book-dec p")) {
         if p.value()
             .classes()
             .any(|class| class.eq_ignore_ascii_case("backupname"))
@@ -383,7 +380,7 @@ pub fn detail(input: &[u8]) -> Option<Vec<u8>> {
         put_text(&mut out, text);
     }
     let mut seen = std::collections::HashSet::new();
-    for tag in doc.select(&Selector::parse("div.book-label span a").ok()?) {
+    for tag in doc.select(css!("div.book-label span a")) {
         let name = rich_text(tag)?;
         if !name.is_empty() && seen.insert(name.clone()) {
             put_text(&mut out, &name);
@@ -443,19 +440,13 @@ pub fn catalog(input: &[u8], novel: i64) -> Option<Vec<u8>> {
     }
     let html = std::str::from_utf8(input).ok()?;
     let doc = document(html)?;
-    static VOLUMES: LazyLock<Selector> = LazyLock::new(|| {
-        Selector::parse("div#volume-list div.volume").expect("valid catalog selector")
-    });
-    static HEADING: LazyLock<Selector> =
-        LazyLock::new(|| Selector::parse("h2.v-line").expect("valid catalog selector"));
-    static COVER: LazyLock<Selector> =
-        LazyLock::new(|| Selector::parse("a.volume-cover img").expect("valid catalog selector"));
-    static LINKS: LazyLock<Selector> = LazyLock::new(|| {
-        Selector::parse("ul.chapter-list li a[href]").expect("valid catalog selector")
-    });
+    let volumes = css!("div#volume-list div.volume");
+    let heading = css!("h2.v-line");
+    let cover = css!("a.volume-cover img");
+    let links = css!("ul.chapter-list li a[href]");
     let prefix = format!("/novel/{novel}/");
     let mut out = Vec::with_capacity(input.len() / 3);
-    for volume in doc.select(&VOLUMES) {
+    for volume in doc.select(volumes) {
         // Nested volumes would repeatedly expand the same chapters in the frame.
         if volume
             .ancestors()
@@ -467,18 +458,18 @@ pub fn catalog(input: &[u8], novel: i64) -> Option<Vec<u8>> {
         {
             return None;
         }
-        let title = match volume.select(&HEADING).next() {
+        let title = match volume.select(heading).next() {
             Some(h) => rich_text(h)?,
             None => String::new(),
         };
-        let img = volume.select(&COVER).next().map(image).unwrap_or_default();
+        let img = volume.select(cover).next().map(image).unwrap_or_default();
         let start = out.len();
         put_text(&mut out, &title);
         put_text(&mut out, img);
         let count_pos = out.len();
         put_int(&mut out, 0);
         let mut count = 0i32;
-        for link in volume.select(&LINKS) {
+        for link in volume.select(links) {
             let Some(id) = chapter(link.attr("href")?, &prefix) else {
                 continue;
             };

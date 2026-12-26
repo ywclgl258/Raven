@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -129,15 +130,16 @@ internal fun ReaderThumbnailCell(
         pageMeta?.thumbUrl?.takeIf(String::isNotBlank) ?: pageMeta?.imageUrl.orEmpty()
     }
 
-    var localThumb by remember(siteId, pageNumber, loadedBitmap, remoteThumbUrl, offlineOnly) {
-        mutableStateOf<Bitmap?>(loadedBitmap)
+    val hasLoadedBitmap = loadedBitmap != null
+    val shouldLoadFallback = !hasLoadedBitmap && remoteThumbUrl.isBlank()
+    val currentOnLoadThumbnail by rememberUpdatedState(onLoadThumbnailBitmap)
+    var fallbackThumb by remember(siteId, pageNumber, remoteThumbUrl, offlineOnly) {
+        mutableStateOf<Bitmap?>(null)
     }
 
-    LaunchedEffect(siteId, pageNumber, remoteThumbUrl, loadedBitmap, offlineOnly) {
-        if (loadedBitmap != null) {
-            localThumb = loadedBitmap
-        } else if (remoteThumbUrl.isBlank()) {
-            localThumb = onLoadThumbnailBitmap(pageNumber, 320)
+    LaunchedEffect(siteId, pageNumber, remoteThumbUrl, offlineOnly, hasLoadedBitmap) {
+        if (shouldLoadFallback && fallbackThumb == null) {
+            fallbackThumb = currentOnLoadThumbnail(pageNumber, 320)
         }
     }
 
@@ -157,7 +159,7 @@ internal fun ReaderThumbnailCell(
             .ravenSpringPress()
             .clickable(role = Role.Button, onClick = onClick),
     ) {
-        val activeBitmap = localThumb
+        val activeBitmap = loadedBitmap ?: fallbackThumb
         when {
             activeBitmap != null -> {
                 ReaderPreviewBitmap(activeBitmap, contentDescription = "第 $pageNumber 页")

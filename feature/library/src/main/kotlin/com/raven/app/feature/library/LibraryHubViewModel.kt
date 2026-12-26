@@ -13,7 +13,7 @@ import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartShelfFilterSpec
 import com.raven.app.core.model.SmartShelfRule
-import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.resolveLinkPreview
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -184,18 +184,10 @@ class LibraryHubViewModel(
     }
 
     fun resolveLinkText(rawText: String): ResolvedLinkPreview? {
-        val (plugin, link) = siteRegistry.resolveLinkFromText(rawText) ?: return null
+        val preview = siteRegistry.resolveLinkPreview(rawText) ?: return null
         val policy = privateLibrary?.snapshot(includeUnlocked = true)
-        if (policy != null && !policy.allowsSite(plugin.id)) return null
-        val kindLabel = when (link) {
-            is ResolvedLink.Video -> "视频"
-            is ResolvedLink.Audio -> "音声"
-            is ResolvedLink.Gallery -> if (link.pageIndex != null) "图集 · 第 ${link.pageIndex} 页" else "漫画 / 图集"
-            is ResolvedLink.Feed -> "站点列表 / 标签"
-            is ResolvedLink.Directory -> "站点目录"
-            is ResolvedLink.Novel -> if (link.chapterId != null) "轻小说 · 章节" else "轻小说"
-        }
-        return ResolvedLinkPreview(plugin.id, plugin.descriptor.displayName, kindLabel, link)
+        if (policy != null && !policy.allowsSite(preview.siteId)) return null
+        return preview
     }
 
     fun importArchive(uri: Uri) = imports.importArchive(uri)

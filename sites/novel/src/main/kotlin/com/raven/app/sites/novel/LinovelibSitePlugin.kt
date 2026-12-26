@@ -25,7 +25,9 @@ import com.raven.app.core.sitespi.NovelSource
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.WorkFeatures
+import com.raven.app.core.sitespi.isChallengeHtml as isSharedChallengeHtml
 import com.raven.app.core.sitespi.suspendRunCatching
+import com.raven.app.core.sitespi.throwIfNotSuccessful
 import java.net.URI
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -236,24 +238,30 @@ class LinovelibSitePlugin(
             ),
         )
         val html = response.bodyText()
-        val challenge = response.header("cf-mitigated") != null || isChallengeHtml(html)
-        if (!response.isSuccessful) {
-            throw when (response.code) {
-                403 -> SiteException.Forbidden(
-                    isChallenge = challenge,
-                    message = "哔哩轻小说拒绝访问 (HTTP 403)",
-                    siteId = SiteId.LINOVELIB,
-                )
-                404 -> SiteException.NotFound("轻小说页面不存在 (HTTP 404)", siteId = SiteId.LINOVELIB)
-                429 -> SiteException.RateLimited(
-                    retryAfterSeconds = response.retryAfterSeconds,
-                    message = "哔哩轻小说请求过于频繁 (HTTP 429)",
-                    siteId = SiteId.LINOVELIB,
-                )
-                503 -> SiteException.Network("哔哩轻小说服务暂不可用 (HTTP 503)", siteId = SiteId.LINOVELIB)
-                else -> SiteException.Network("哔哩轻小说请求失败 (HTTP ${response.code})", siteId = SiteId.LINOVELIB)
-            }
-        }
+        val challenge = response.header("cf-mitigated") != null || isSharedChallengeHtml(html)
+        response.throwIfNotSuccessful(
+            siteId = SiteId.LINOVELIB,
+            displayName = "哔哩轻小说",
+            bodyText = html,
+            challengeDetector = { _, _ -> challenge },
+            customError = { code, resp, _ ->
+                when (code) {
+                    403 -> SiteException.Forbidden(
+                        isChallenge = challenge,
+                        message = "哔哩轻小说拒绝访问 (HTTP 403)",
+                        siteId = SiteId.LINOVELIB,
+                    )
+                    404 -> SiteException.NotFound("轻小说页面不存在 (HTTP 404)", siteId = SiteId.LINOVELIB)
+                    429 -> SiteException.RateLimited(
+                        retryAfterSeconds = resp.retryAfterSeconds,
+                        message = "哔哩轻小说请求过于频繁 (HTTP 429)",
+                        siteId = SiteId.LINOVELIB,
+                    )
+                    503 -> SiteException.Network("哔哩轻小说服务暂不可用 (HTTP 503)", siteId = SiteId.LINOVELIB)
+                    else -> SiteException.Network("哔哩轻小说请求失败 (HTTP $code)", siteId = SiteId.LINOVELIB)
+                }
+            },
+        )
         if (challenge) {
             throw SiteException.Forbidden(
                 isChallenge = true,
@@ -263,11 +271,6 @@ class LinovelibSitePlugin(
         }
         return html
     }
-
-    private fun isChallengeHtml(html: String): Boolean =
-        html.contains("Just a moment", ignoreCase = true) ||
-            html.contains("Checking your browser", ignoreCase = true) ||
-            html.contains("cf-mitigated", ignoreCase = true)
 
     private companion object {
         const val PAGE_THRESHOLD = 20

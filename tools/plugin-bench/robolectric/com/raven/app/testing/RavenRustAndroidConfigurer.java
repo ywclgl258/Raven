@@ -23,7 +23,14 @@ public class RavenRustAndroidConfigurer extends AndroidConfigurer {
         builder.doNotAcquireClass("com.raven.app.core.common.RustParsers$Frame");
         builder.doNotAcquireClass("com.raven.app.core.common.RustParsers$ContractFrame");
         builder.doNotAcquireClass("com.raven.app.core.common.RustParsers$PacketTooLarge");
+        builder.doNotAcquireClass("com.raven.app.core.common.NativeHttpBridge");
+        builder.doNotAcquireClass("com.raven.app.core.common.ResponseStreams");
+        builder.doNotAcquireClass("com.raven.app.core.network.NativePublicHttp");
         builder.doNotAcquireClass("com.raven.app.core.network.NativePublicRead");
+        builder.doNotAcquireClass("com.raven.app.core.network.NativeSiteExchange");
+        builder.doNotAcquireClass("com.raven.app.core.database.NativeWriter");
+        builder.doNotAcquireClass("com.raven.app.core.media.NativeMediaCommands");
+        builder.doNotAcquireClass("com.raven.app.core.media.cast.NativeLanHttp");
         builder.doNotAcquireClass("com.raven.app.core.media.reader.NativeImageStructure");
     }
 }

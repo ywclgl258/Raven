@@ -2,6 +2,7 @@ package com.raven.app.feature.player
 
 import com.raven.app.core.media.playback.AudioPlaybackState
 import com.raven.app.core.media.playback.AudioRepeatMode
+import com.raven.app.core.media.playback.AudioSleepTimerState
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -64,7 +65,7 @@ class AudioWorkViewModelTest {
 
     private fun createVm(
         harness: PlayerTestHarness,
-        fakeAudio: FakeAudioWorkPlaybackPort,
+        fakeAudio: AudioWorkPlaybackPort,
         detail: VideoDetail = sampleAudioDetail(),
         queueToken: String? = null,
     ): AudioWorkViewModel {
@@ -456,5 +457,106 @@ class AudioWorkViewModelTest {
 
         collectStructural.cancel()
         collectProgress.cancel()
+    }
+
+    @Test
+    fun structuralUiStateIgnoresSleepTimerCountdownTicksWhileLiveFlowsUpdate() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val fakeAudio = FakeAudioWorkPlaybackPort()
+        val liveSleepTimer = kotlinx.coroutines.flow.MutableStateFlow(
+            AudioSleepTimerState(remainingMs = 120_000L, durationMinutes = 2),
+        )
+        val port = object : AudioWorkPlaybackPort by fakeAudio {
+            override val sleepTimer: kotlinx.coroutines.flow.StateFlow<AudioSleepTimerState> = liveSleepTimer
+        }
+        val vm = createVm(harness, port)
+        val structuralStates = mutableListOf<AudioWorkUiState>()
+        val collectStructural = launch { vm.structuralUiState.collect { structuralStates += it } }
+        val collectSleep = launch { vm.sleepTimerState.collect {} }
+        val collectUi = launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+        val baselineCount = structuralStates.size
+
+        liveSleepTimer.value = AudioSleepTimerState(remainingMs = 119_500L, durationMinutes = 2)
+        advanceUntilIdle()
+        liveSleepTimer.value = AudioSleepTimerState(remainingMs = 119_000L, durationMinutes = 2)
+        advanceUntilIdle()
+
+        assertEquals(baselineCount, structuralStates.size)
+        assertEquals(0L, vm.structuralUiState.value.sleepTimer.remainingMs)
+        assertEquals(119_000L, vm.sleepTimerState.value.remainingMs)
+        assertEquals(119_000L, vm.uiState.value.sleepTimer.remainingMs)
+
+        collectStructural.cancel()
+        collectSleep.cancel()
+        collectUi.cancel()
+    }
+
+    @Test
+    fun incognitoCheckFailsClosedAndSkipsTagCachingWhenSettingsReadFails() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        var failReads = false
+        val togglingDataStore = object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
+            override val data = kotlinx.coroutines.flow.flow {
+                if (failReads) throw IllegalStateException("settings unavailable")
+                emit(androidx.datastore.preferences.core.emptyPreferences())
+            }
+            override suspend fun updateData(
+                transform: suspend (t: androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences,
+            ) = transform(androidx.datastore.preferences.core.emptyPreferences())
+        }
+        val prefsRepo = com.raven.app.core.database.repository.PreferencesRepository(
+            com.raven.app.core.database.datastore.SettingsDataStore(togglingDataStore),
+            harness.playbackPrefsDao,
+            harness.readerPrefsDao,
+        )
+        val detail = sampleAudioDetail(id = "RJ_FAIL_CLOSED")
+        var currentDetail = detail.copy(
+            tags = emptyList(),
+            item = detail.item.copy(tags = emptyList()),
+        )
+        val plugin = FakeVideoSitePlugin(
+            descriptor = sampleVideoDescriptor(testAudioSite, "AudioDemo"),
+            detailHandler = { currentDetail },
+        )
+        val vm = AudioWorkViewModel(
+            route = RavenRoute.AudioWork(
+                siteId = testAudioSite.value,
+                mediaId = detail.item.id,
+                url = detail.item.url,
+                title = detail.item.title,
+                coverUrl = detail.item.coverUrl,
+            ),
+            siteRegistry = SiteRegistry(listOf(plugin)),
+            playbackPort = FakeAudioWorkPlaybackPort(),
+            dispatchers = harness.dispatchers,
+            repositories = AudioWorkRepositories(
+                favoriteRepository = harness.favoriteRepository,
+                shelfRepository = harness.shelfRepository,
+                historyRepository = harness.historyRepository,
+                mediaTagCacheRepository = harness.mediaTagCacheRepository,
+                preferencesRepository = prefsRepo,
+            ),
+            clockMs = harness.clock,
+            queueStore = harness.playbackQueueStore,
+        )
+        advanceUntilIdle()
+
+        currentDetail = detail
+        failReads = true
+        vm.reload()
+        advanceUntilIdle()
+        assertTrue(
+            "Tag cache must not be written when incognito setting read fails",
+            harness.mediaTagCacheRepository.getTags(testAudioSite, detail.item.id).isEmpty(),
+        )
+
+        failReads = false
+        vm.reload()
+        advanceUntilIdle()
+        assertEquals(
+            listOf("whisper"),
+            harness.mediaTagCacheRepository.getTags(testAudioSite, detail.item.id).map { it.slug },
+        )
     }
 }

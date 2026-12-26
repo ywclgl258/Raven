@@ -36,11 +36,11 @@ val expectedReleaseCertSha256: String = releaseMetadata.getProperty("releaseCert
     ?.takeIf { it.matches(Regex("^[0-9A-F]{64}$")) }
     ?: throw GradleException("release.properties must define valid 64-hex releaseCertificate")
 
-val signingHomeDir: File = System.getenv("RAVEN_SIGNING_HOME")
+val signingHomeDir: File = providers.environmentVariable("RAVEN_SIGNING_HOME").orNull
     ?.trim()
     ?.takeIf { it.isNotEmpty() }
     ?.let(::File)
-    ?: File(System.getProperty("user.home"), ".raven/signing")
+    ?: File(providers.systemProperty("user.home").get(), ".raven/signing")
 
 val signingPropsFile: File = File(signingHomeDir, "signing.properties")
 
@@ -409,7 +409,6 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
     implementation(libs.coil.compose)
-    implementation(libs.coil.network.okhttp)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.profileinstaller)
     implementation(libs.kotlinx.coroutines.android)
@@ -424,10 +423,7 @@ dependencies {
     testImplementation(libs.turbine)
     testImplementation(libs.koin.test)
     testImplementation(libs.okhttp.mockwebserver)
-    testImplementation(libs.robolectric)
-    testImplementation(libs.androidx.test.core)
     testImplementation(platform(libs.androidx.compose.bom))
-    testImplementation(libs.androidx.compose.ui.test.junit4)
 
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
@@ -438,7 +434,6 @@ dependencies {
     androidTestImplementation(libs.okhttp.mockwebserver)
     androidTestImplementation("com.squareup.okhttp3:okhttp-tls:${libs.versions.okhttp.get()}")
     androidTestImplementation(libs.androidx.test.espresso.core)
-    debugImplementation(libs.androidx.compose.ui.test.manifest)
     // Compose Preview tooling: only in the debug variant, previews live in src/debug.
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

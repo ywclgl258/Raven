@@ -154,7 +154,11 @@ private suspend fun AudioWorkViewModel.resolveAudioWorkDetail(
 private suspend fun AudioWorkViewModel.isIncognitoNow(): Boolean {
     if (latestAppSettings.value.isIncognitoForSite(siteId)) return true
     val repo = preferencesRepository ?: return false
-    return runCatching { repo.currentSettings().isIncognitoForSite(siteId) }.getOrDefault(false)
+    return runCatchingCancellable { repo.currentSettings().isIncognitoForSite(siteId) }
+        .onFailure {
+            RavenLog.w("AudioWorkVM", "Failed to read incognito setting; failing closed (${it.javaClass.simpleName})", it)
+        }
+        .getOrDefault(true)
 }
 
 private fun AudioWorkViewModel.cacheDetailTagsIfAllowed(resolvedMediaId: String, detail: VideoDetail) {
@@ -164,7 +168,10 @@ private fun AudioWorkViewModel.cacheDetailTagsIfAllowed(resolvedMediaId: String,
     if (allTags.isEmpty()) return
     viewModelScope.launch(dispatchers.io) {
         if (!isIncognitoNow()) {
-            runCatching { repo.upsertTags(siteId, resolvedMediaId, allTags) }
+            runCatchingCancellable { repo.upsertTags(siteId, resolvedMediaId, allTags) }
+                .onFailure {
+                    RavenLog.w("AudioWorkVM", "Failed to cache audio detail tags (${it.javaClass.simpleName})", it)
+                }
         }
     }
 }

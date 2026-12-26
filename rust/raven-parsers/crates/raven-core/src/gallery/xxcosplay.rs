@@ -1,8 +1,11 @@
 //! XXCosplay feed and directory frames. URL resolution and site-domain checks
 //! are shared with the compatibility parser at the Android boundary.
 use super::wordpress::{dimension, image_groups, inline, selector};
-use crate::{dom::document, put_int, put_text, MAX_BYTES};
-use scraper::{ElementRef, Html, Selector};
+use crate::{
+    dom::{css, document},
+    put_int, put_text, MAX_BYTES,
+};
+use scraper::{ElementRef, Html};
 
 fn count(label: Option<&str>) -> Option<i32> {
     let label = label?.split(' ').next()?.replace(',', "");
@@ -40,12 +43,11 @@ fn detail(doc: &Html, header: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
         put_text(out, "");
     }
     let og = doc
-        .select(&Selector::parse(r#"meta[property="og:image" i]"#).ok()?)
+        .select(css!(r#"meta[property="og:image" i]"#))
         .next()
         .and_then(|el| el.attr("content"));
     put_text(out, og.unwrap_or(""));
-    let reference_css = Selector::parse("a[href]").ok()?;
-    let refs = header.select(&reference_css).collect::<Vec<_>>();
+    let refs = header.select(css!("a[href]")).collect::<Vec<_>>();
     put_int(out, refs.len() as i32);
     for item in refs {
         put_text(out, item.attr("href")?);
@@ -53,12 +55,12 @@ fn detail(doc: &Html, header: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
     }
     let photo_css = selector("main article > [data-controller=lightbox] a[data-src]")?;
     let photos = doc.select(&photo_css).collect::<Vec<_>>();
-    let img = Selector::parse("img").ok()?;
+    let img = css!("img");
     put_int(out, photos.len() as i32);
     for link in photos {
         put_text(out, link.attr("data-src")?);
         put_text(out, link.attr("href").unwrap_or(""));
-        let thumb = link.select(&img).next();
+        let thumb = link.select(img).next();
         for key in ["width", "height"] {
             let n = thumb
                 .and_then(|el| el.attr(key))
@@ -72,8 +74,8 @@ fn detail(doc: &Html, header: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
         }
     }
     let player_css = selector("main article [data-controller=video-player], main article video")?;
-    let poster_css = Selector::parse("img[src]").ok()?;
-    let source_css = Selector::parse("source[src]").ok()?;
+    let poster_css = css!("img[src]");
+    let source_css = css!("source[src]");
     let players = doc.select(&player_css).collect::<Vec<_>>();
     put_int(out, players.len() as i32);
     for node in players {
@@ -81,7 +83,7 @@ fn detail(doc: &Html, header: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
             (node.attr("data-video-player-src-value"), None, Some(node))
         } else {
             let src = node
-                .select(&source_css)
+                .select(source_css)
                 .next()
                 .and_then(|source| source.attr("src"))
                 .filter(|s| !s.trim().is_empty())
@@ -93,7 +95,7 @@ fn detail(doc: &Html, header: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
             )
         };
         let secondary = container
-            .and_then(|el| el.select(&poster_css).next())
+            .and_then(|el| el.select(poster_css).next())
             .and_then(|img| img.attr("src"));
         for value in [src, poster, secondary] {
             put_text(out, value.unwrap_or(""));
@@ -120,9 +122,9 @@ pub(super) fn parse(kind: i32, source: &str) -> Option<Vec<u8>> {
         put_text(&mut out, base);
     }
     let (row, title) = match kind {
-        219 => ("main a.break-inside-avoid[href]", "h3"),
-        220 => ("main article a.break-inside-avoid[href]", "p"),
-        221 => ("main article .grid a[href]", "p"),
+        219 => (css!("main a.break-inside-avoid[href]"), css!("h3")),
+        220 => (css!("main article a.break-inside-avoid[href]"), css!("p")),
+        221 => (css!("main article .grid a[href]"), css!("p")),
         224 => {
             // An empty title terminates the frame before any media rows.
             let header = doc.select(&selector("main article > header")?).next();
@@ -138,34 +140,37 @@ pub(super) fn parse(kind: i32, source: &str) -> Option<Vec<u8>> {
                 return Some(out);
             }
             detail(&doc, header, &mut out)?;
-            ("main article > section a.break-inside-avoid[href]", "h3")
+            (
+                css!("main article > section a.break-inside-avoid[href]"),
+                css!("h3"),
+            )
         }
         _ => return None,
     };
     if kind == 219 {
-        let h1 = doc.select(&Selector::parse("main h1").ok()?).next();
+        let h1 = doc.select(css!("main h1")).next();
         put_int(&mut out, i32::from(h1.is_some()));
         if let Some(h1) = h1 {
             put_text(&mut out, &inline(h1)?);
         }
         let empty = h1.is_some() || doc.select(&selector("main > p")?).any(no_results);
         put_int(&mut out, i32::from(empty));
-        let nav = Selector::parse("main nav.pagy.series-nav a[href]").ok()?;
-        let links: Vec<_> = doc.select(&nav).filter_map(|a| a.attr("href")).collect();
+        let links: Vec<_> = doc
+            .select(css!("main nav.pagy.series-nav a[href]"))
+            .filter_map(|a| a.attr("href"))
+            .collect();
         put_int(&mut out, links.len() as i32);
         for href in links {
             put_text(&mut out, href);
         }
     }
-    let row = Selector::parse(row).ok()?;
-    let title = Selector::parse(title).ok()?;
-    let img = Selector::parse("img").ok()?;
+    let img = css!("img");
     let images = selector("span[aria-label$=images], span[aria-label$=image]")?;
     let video = selector("span[aria-label$=videos], span[aria-label$=video]")?;
-    let albums = Selector::parse("span, p + p").ok()?;
+    let albums = css!("span, p + p");
     let mut found = !directory;
-    for card in doc.select(&row) {
-        let Some(heading) = card.select(&title).next() else {
+    for card in doc.select(row) {
+        let Some(heading) = card.select(title).next() else {
             continue;
         };
         let label = inline(heading)?;
@@ -180,7 +185,7 @@ pub(super) fn parse(kind: i32, source: &str) -> Option<Vec<u8>> {
         put_text(&mut out, href);
         put_text(&mut out, &label);
         if !directory {
-            let image = card.select(&img).next();
+            let image = card.select(img).next();
             image_groups(image, &mut out)?;
             let photo_label = card
                 .select(&images)
@@ -204,8 +209,8 @@ pub(super) fn parse(kind: i32, source: &str) -> Option<Vec<u8>> {
                 put_int(&mut out, n);
             }
         } else {
-            image_groups(card.select(&img).next(), &mut out)?;
-            let items = match card.select(&albums).next() {
+            image_groups(card.select(img).next(), &mut out)?;
+            let items = match card.select(albums).next() {
                 Some(node) => count(Some(&inline(node)?)),
                 None => None,
             };
