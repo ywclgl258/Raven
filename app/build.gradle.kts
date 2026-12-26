@@ -257,6 +257,7 @@ if (rustPlugins) {
         inputs.property("sqliteFeature", rustSqlite)
         inputs.property("abis", abis)
         environment("ANDROID_NDK_HOME", ndk.asFile.absolutePath)
+        environment("ANDROID_NDK_ROOT", ndk.asFile.absolutePath)
         commandLine("cargo", "ndk")
         abis.forEach { abi -> args("-t", abi) }
         args("--platform", "24", "-o", jniDir.absolutePath, "build", "--release", "--locked", "-p", "raven-parsers")
