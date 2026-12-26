@@ -25,8 +25,8 @@
 
 ```
 pwsh -File .\scripts\audit-stats.ps1 -Verify
-  [FAIL] JVM 测试统计应为 3,759 处注解、716 个文件：README.md 未匹配 /\b3,759 处 JVM `@Test`(?:\*\*)?（716 个文件）/ 
-  [FAIL] Android 测试统计应为 210 处注解、77 个文件：README.md 未匹配 /\b210 处 `androidTest` `@Test`(?:\*\*)?（77 个文件）/ 
+  [FAIL] JVM 测试统计应为 3,759 处注解、716 个文件：README.md 未匹配 /\b3,759 处 JVM `@Test`(?:\*\*)?（716 个文件）/
+  [FAIL] Android 测试统计应为 210 处注解、77 个文件：README.md 未匹配 /\b210 处 `androidTest` `@Test`(?:\*\*)?（77 个文件）/
   [FAIL] JVM 测试统计应为 3,759 处注解、716 个文件：docs/ONBOARDING.md 未匹配 ...
   [FAIL] Android 测试统计应为 210 处注解、77 个文件：docs/ONBOARDING.md 未匹配 ...
 ```

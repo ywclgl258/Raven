@@ -61,7 +61,9 @@ function Get-MatchCount($Files, [string]$Pattern) {
 
 # 1. 模块与代码量（模块清单来自 settings.gradle.kts）
 $settings = Get-Content -Raw -LiteralPath "settings.gradle.kts"
-$modules = [regex]::Matches($settings, '"(:[^"]+)"') |
+# 文档基线对应默认 Android 构建，只统计顶层 include，排除 raven.v2 条件块。
+$modules = [regex]::Matches($settings, '(?m)^include\s*\(([^)]*)\)') |
+    ForEach-Object { [regex]::Matches($_.Groups[1].Value, '"(:[^"]+)"') } |
     ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
 
 $moduleSources = foreach ($module in $modules) {
