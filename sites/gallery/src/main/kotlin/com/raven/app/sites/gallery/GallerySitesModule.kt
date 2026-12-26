@@ -11,7 +11,7 @@ import org.koin.dsl.module
  */
 val gallerySitesModule: Module = module {
     single { FourKhdSitePlugin(get()) } bind SitePlugin::class
-    single { EveriaSitePlugin(get()) } bind SitePlugin::class
+    single { EveriaSitePlugin(httpClient = get()) } bind SitePlugin::class
     single { FourKupSitePlugin(get()) } bind SitePlugin::class
     single { GalleryEpicSitePlugin(get()) } bind SitePlugin::class
     single { CosplayteleSitePlugin(get()) } bind SitePlugin::class

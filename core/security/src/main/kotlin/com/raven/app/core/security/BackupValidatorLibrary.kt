@@ -1,21 +1,14 @@
 package com.raven.app.core.security
 
-import com.raven.app.core.model.BlockedTerm
-import com.raven.app.core.model.PlaybackPreferences
 import com.raven.app.core.model.PlayerGestureLimits
-import com.raven.app.core.model.ReaderPreferences
-import com.raven.app.core.model.SavedSearch
-import com.raven.app.core.model.SearchHistoryEntry
-import com.raven.app.core.model.SeriesFollow
+import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.TagSubscription
-import com.raven.app.core.model.TagTranslationEntry
 
 /** Tag subscription / series follow / saved search / inbox / settings-adjacent collection rules. */
 
-internal fun BackupValidationContext.validateSubscriptions(items: List<TagSubscription>) {
+internal fun BackupValidationContext.validateSubscriptions(): Int {
     val countBySite = HashMap<SiteId, Int>()
-    for (sub in items) {
+    return validateRecords(RavenBackupPayload::tagSubscriptions) { sub ->
         validateSite(sub.siteId)
         val count = (countBySite[sub.siteId] ?: 0) + 1
         checkRule(count <= BackupValidator.MAX_SUBSCRIPTIONS_PER_SITE) {
@@ -27,9 +20,9 @@ internal fun BackupValidationContext.validateSubscriptions(items: List<TagSubscr
     }
 }
 
-internal fun BackupValidationContext.validateSeriesFollows(items: List<SeriesFollow>) {
+internal fun BackupValidationContext.validateSeriesFollows(): Int {
     val countBySite = HashMap<SiteId, Int>()
-    for (follow in items) {
+    return validateRecords(RavenBackupPayload::seriesFollows) { follow ->
         validateSite(follow.siteId)
         val count = (countBySite[follow.siteId] ?: 0) + 1
         checkRule(count <= BackupValidator.MAX_SUBSCRIPTIONS_PER_SITE) {
@@ -47,10 +40,9 @@ internal fun BackupValidationContext.validateSeriesFollows(items: List<SeriesFol
     }
 }
 
-internal fun BackupValidationContext.validateSavedSearches(items: List<SavedSearch>) {
-    checkRule(items.size <= BackupValidator.MAX_SAVED_SEARCHES) { "保存的搜索超过上限 (${BackupValidator.MAX_SAVED_SEARCHES})" }
-    val ids = HashSet<String>(items.size)
-    for (search in items) {
+internal fun BackupValidationContext.validateSavedSearches(): Int {
+    val ids = HashSet<String>()
+    return validateRecords(RavenBackupPayload::savedSearches, BackupValidator.MAX_SAVED_SEARCHES, "保存的搜索") { search ->
         checkRule(search.id.isNotBlank() && search.id.length <= BackupValidator.MAX_ID_LENGTH) { "保存的搜索 ID 无效" }
         checkRule(ids.add(search.id)) { "备份包含重复搜索 ID：${search.id}" }
         checkRule(search.name.length in 1..BackupValidator.MAX_NAME_LENGTH) { "保存的搜索名称无效" }
@@ -66,10 +58,10 @@ internal fun BackupValidationContext.validateSavedSearches(items: List<SavedSear
     }
 }
 
-internal fun BackupValidationContext.validateBlockedTerms(items: List<BlockedTerm>) {
+internal fun BackupValidationContext.validateBlockedTerms(): Int {
     // Allows SiteId.GLOBAL "*" in addition to live/local/retired sites.
     val countBySite = HashMap<SiteId, Int>()
-    for (term in items) {
+    return validateRecords(RavenBackupPayload::blockedTerms) { term ->
         if (!term.siteId.isGlobal) {
             validateSite(term.siteId)
         }
@@ -82,11 +74,11 @@ internal fun BackupValidationContext.validateBlockedTerms(items: List<BlockedTer
     }
 }
 
-internal fun BackupValidationContext.validateSearchHistory(items: List<SearchHistoryEntry>) {
+internal fun BackupValidationContext.validateSearchHistory(): Int {
     // Cross-site searches are recorded under SiteId.GLOBAL "*", exactly like global blocked terms;
     // every other record type stays restricted to real sites.
     val countBySite = HashMap<SiteId, Int>()
-    for (entry in items) {
+    return validateRecords(RavenBackupPayload::searchHistory) { entry ->
         if (!entry.siteId.isGlobal) {
             validateSite(entry.siteId)
         }
@@ -99,8 +91,8 @@ internal fun BackupValidationContext.validateSearchHistory(items: List<SearchHis
     }
 }
 
-internal fun BackupValidationContext.validatePlaybackPreferences(items: List<PlaybackPreferences>) {
-    for (pref in items) {
+internal fun BackupValidationContext.validatePlaybackPreferences() {
+    validateRecords(RavenBackupPayload::playbackPreferences) { pref ->
         pref.siteId?.let(::validateSite)
         checkRule(pref.defaultSpeed in 0.25f..3.0f) { "默认播放倍速超出范围：${pref.defaultSpeed}" }
         checkRule(pref.longPressSpeed in 1.0f..4.0f) { "长按倍速超出范围：${pref.longPressSpeed}" }
@@ -111,19 +103,20 @@ internal fun BackupValidationContext.validatePlaybackPreferences(items: List<Pla
     }
 }
 
-internal fun BackupValidationContext.validateReaderPreferences(items: List<ReaderPreferences>) {
-    for (pref in items) {
+internal fun BackupValidationContext.validateReaderPreferences() {
+    validateRecords(RavenBackupPayload::readerPreferences) { pref ->
         pref.siteId?.let(::validateSite)
         checkRule(pref.cropPercent in 0..20) { "裁边比例超出范围：${pref.cropPercent}" }
         checkRule(pref.brightnessPercent in -1..100) { "阅读亮度超出范围：${pref.brightnessPercent}" }
     }
 }
 
-internal fun BackupValidationContext.validateCustomTags(items: List<TagTranslationEntry>) {
-    checkRule(items.size <= BackupValidator.MAX_CUSTOM_TAG_TRANSLATIONS) {
-        "自定义标签词条超过上限 (${BackupValidator.MAX_CUSTOM_TAG_TRANSLATIONS})"
-    }
-    for (entry in items) {
+internal fun BackupValidationContext.validateCustomTags(): Int {
+    return validateRecords(
+        RavenBackupPayload::customTagTranslations,
+        BackupValidator.MAX_CUSTOM_TAG_TRANSLATIONS,
+        "自定义标签词条",
+    ) { entry ->
         checkRule(entry.namespace.length <= BackupValidator.MAX_NAMESPACE_LENGTH) { "自定义标签命名空间过长" }
         checkRule(entry.rawSlug.isNotBlank() && entry.rawSlug.length <= BackupValidator.MAX_TAG_LENGTH) {
             "自定义标签英文词条无效"

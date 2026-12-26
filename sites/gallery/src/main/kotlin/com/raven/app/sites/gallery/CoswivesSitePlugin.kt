@@ -1,8 +1,8 @@
 package com.raven.app.sites.gallery
 
-import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.SearchScriptHint
+import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSection
@@ -23,6 +23,7 @@ import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.pageUriOrNull
 
@@ -71,7 +72,7 @@ class CoswivesSitePlugin(
         val url = resolveFeedUrl(normalized)
             ?: throw SiteException.Unsupported("CosWives 不支持该列表路由", id)
         val source = try {
-            fetchGalleryPage(http, DESCRIPTOR, url)
+            fetchGalleryPage(http, DESCRIPTOR, url, parser = SitePageParser(225))
         } catch (error: SiteException.NotFound) {
             if (isSearchLike(normalized)) return FeedPage(items = emptyList(), title = feedTitle(normalized))
             throw error

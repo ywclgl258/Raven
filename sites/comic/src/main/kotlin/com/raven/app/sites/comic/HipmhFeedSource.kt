@@ -96,8 +96,8 @@ internal class HipmhFeedSource(
         val url = site.archiveUrl(request) ?: throw SiteException.Unsupported("嬉皮漫畫分类地址无效", site.id)
         val kind = request.section ?: throw SiteException.Unsupported("嬉皮漫畫分类地址无效", site.id)
         val page = request.page
-        val html = site.fetchHtml(url, verifyArchive = true)
-        return when (val archive = site.parser.parseArchive(html, url, kind, page)) {
+        val result = site.fetchHtml(url, site.parser.archiveParser(url, kind, page), verifyArchive = true)
+        return when (val archive = site.parser.parseArchive(result.response.bodyText(), url, kind, page, result.parsedFrame)) {
             is HipmhParser.Archive.Author -> {
                 if (archive.items.isEmpty()) return numberedFeedPage(emptyList(), page, null, request.query)
                 val total = archive.links.mapNotNull {
@@ -115,8 +115,9 @@ internal class HipmhFeedSource(
     }
 
     private suspend fun loadList(url: String, page: Int, title: String): FeedPage {
-        val body = site.fetchApi(url)
-        site.parser.rustListing(body, page, title, HipmhParser.Listing.CATALOG)?.let { return it }
+        val result = site.fetchApiPage(url, HipmhParser.Listing.CATALOG.parser)
+        val body = result.response.bodyText()
+        site.parser.rustListing(body, page, title, HipmhParser.Listing.CATALOG, result.parsedFrame)?.let { return it }
         val root = runCatching { site.json.parseToJsonElement(body).jsonObject }.getOrNull()
             ?: throw SiteException.ParseError("嬉皮漫畫列表数据格式异常", siteId = SiteId.HIPMH)
         val data = root.safeObject("data")

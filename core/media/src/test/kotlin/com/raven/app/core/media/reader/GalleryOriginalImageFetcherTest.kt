@@ -12,15 +12,24 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.RavenHttpClient
+import com.raven.app.core.sitespi.CbcImageTransportHook
 import com.raven.app.core.sitespi.GallerySource
+import com.raven.app.core.sitespi.ImageUnscrambler
 import com.raven.app.core.sitespi.SiteOriginalImage
 import com.raven.app.core.sitespi.SiteOriginalImageSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import java.io.File
 import java.net.InetAddress
 import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.Dns
@@ -296,12 +305,141 @@ class GalleryOriginalImageFetcherTest {
         assertFalse(originalResult.fellBackFromOriginal)
     }
 
-    private fun fetcher(bytes: ByteArray, status: Int = 200): GalleryImageFetcher {
+    @Test
+    fun nativePlainAndOriginalResponsesKeepTheValidatedFileThroughPublication() = runTest {
+        val source = object : GallerySource by OriginalSource({ error("No original hook") }) {
+            override val originalImageSource: SiteOriginalImageSource? = null
+        }
+        for (original in listOf(false, true)) {
+            val bytes = TestMediaFixtures.validPng("direct-$original")
+            val folder = tempFolder.newFolder()
+            val staged = stageGalleryPage(folder)
+            val (resolved, result) = fetcher(bytes).fetchWithReload(
+                SiteId.EHENTAI, page, source, original, null, original, ImageUnscrambler.None, staged,
+            )
+            check(result is GalleryImageResponse.Staged)
+            assertSame(staged, result.file)
+            assertEquals(bytes.size.toLong(), result.length)
+            val key = downloadPageFileKey(resolved.pageUrl, resolved.index)
+            publishSavedPage(folder, key, resolved, result, Json)
+            assertFalse(staged.exists())
+            val saved = checkNotNull(readDownloadedPage(folder, page.pageUrl, 1, Json, quality = null))
+            assertTrue(saved.isValid(requireAndroidDecoder = false))
+            assertArrayEquals(bytes, saved.file.readBytes())
+        }
+        assertEquals(listOf("/display.png", "/fullimg.php?gid=42&page=1&key=fixture"), requests.map { it.path })
+        assertTrue(requests.all { it.getHeader("Cookie") == null })
+    }
+
+    @Test
+    fun cancellationOrChangedStagingLengthCannotReplaceAnExistingPage() = runTest {
+        val folder = tempFolder.newFolder()
+        val key = downloadPageFileKey(page.pageUrl, 1)
+        val previous = TestMediaFixtures.validPng("before")
+        writeSavedPage(folder, key, page, previous, Json)
+        val staged = stageGalleryPage(folder).apply { writeBytes(TestMediaFixtures.validPng("after")) }
+        val pending = GalleryImageResponse.Staged(staged, staged.length())
+        val job = launch {
+            cancel()
+            publishSavedPage(folder, key, page, pending, Json)
+        }
+        job.join()
+        assertTrue(job.isCancelled)
+        assertTrue(staged.exists())
+        staged.appendBytes(byteArrayOf(0))
+        val failure = runCatching { publishSavedPage(folder, key, page, pending, Json) }.exceptionOrNull()
+        assertTrue(failure is GalleryStorageException)
+        val saved = checkNotNull(readDownloadedPage(folder, page.pageUrl, 1, Json, quality = null))
+        assertTrue(saved.isValid(requireAndroidDecoder = false))
+        assertArrayEquals(previous, saved.file.readBytes())
+    }
+
+    @Test
+    fun cbcDownloadStagesPlaintextAndClearsTheRequestKeyWithoutCallingTheBufferHook() = runTest {
+        val plain = TestMediaFixtures.validPng("cbc")
+        val key = ByteArray(32) { (it + 1).toByte() }
+        val iv = ByteArray(16) { (it + 2).toByte() }
+        val encrypted = iv + Cipher.getInstance("AES/CBC/PKCS5Padding").run {
+            init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+            doFinal(plain)
+        }
+        val source = OriginalSource { error("No original") }
+        val plugin = object : SitePlugin {
+            override val descriptor = SiteDescriptor(
+                id = SiteId.EHENTAI, displayName = "Example Gallery", primaryKind = MediaKind.COMIC, defaultHost = "e-hentai.org",
+            )
+            override val gallerySource = source
+            override val mediaTransportHook = object : CbcImageTransportHook {
+                override fun requiresFullResponseUnwrap(url: String) = true
+                override fun imageDrainKey(url: String): ByteArray = key
+                override fun unwrapMediaBytes(url: String, bytes: ByteArray) = error("Plaintext was read back into the JVM")
+            }
+        }
+        val staged = stageGalleryPage(tempFolder.newFolder())
+        val (_, result) = fetcher(encrypted, registry = SiteRegistry(listOf(plugin))).fetchWithReload(
+            SiteId.EHENTAI, page, source, false, null, false, ImageUnscrambler.None, staged,
+        )
+        check(result is GalleryImageResponse.Staged)
+        assertEquals(plain.size.toLong(), result.length)
+        assertArrayEquals(plain, staged.readBytes())
+        assertTrue(key.all { it == 0.toByte() })
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun invalidPageLeavesPreviousFileIntactAndReloadPublishesOnceUnderTheOriginalLink() = runTest {
+        val site = SiteId.EHENTAI
+        val item = MediaItem(site, "42", "https://e-hentai.org/g/42/test/", MediaKind.COMIC, "Gallery")
+        val detail = GalleryDetail(item, pageCount = 1, pages = listOf(page))
+        val replacement = TestMediaFixtures.validPng("replacement")
+        var recover = false
+        val plugin = object : SitePlugin {
+            override val descriptor = SiteDescriptor(
+                id = site, displayName = "Example Gallery", primaryKind = MediaKind.COMIC, defaultHost = "e-hentai.org",
+            )
+            override val gallerySource = object : GallerySource by OriginalSource({ error("No original") }) {
+                override fun reloadUrlOnError(cause: SiteException, page: GalleryPage): String? =
+                    if (recover && cause is SiteException.Network) page.pageUrl else null
+
+                override suspend fun resolvePageImage(pageUrl: String, preferOriginal: Boolean, forceReload: Boolean): GalleryPage {
+                    assertTrue(forceReload)
+                    responseBytes = replacement
+                    return page.copy(pageUrl = "$pageUrl&refresh=1", imageUrl = page.imageUrl.replace("display.png", "fresh.png"))
+                }
+            }
+        }
+        val repo = GalleryPageRepository(
+            context = null,
+            imageClient = testClient(),
+            storageRootManager = StorageRootManager(null, null, privateRootOverride = tempFolder.newFolder()),
+            localLibraryImporter = LocalLibraryImporter(null, tempFolder.newFolder()),
+            siteRegistryProvider = { SiteRegistry(listOf(plugin)) },
+            dispatchers = CustomAppDispatchers(StandardTestDispatcher(testScheduler)),
+            options = GalleryPageOptions(cacheRootOverride = tempFolder.newFolder(), requireAndroidImageDecoder = false),
+        )
+        val folder = repo.bookFolder(site, item.id, repo.downloadLayout()).apply { mkdirs() }
+        val previous = TestMediaFixtures.validPng("previous")
+        val target = File(folder, "${downloadPageFileKey(page.pageUrl, 1)}.image").apply { writeBytes(previous) }
+        responseBytes = TestMediaFixtures.truncatedPng()
+        assertTrue(runCatching { repo.downloadPage(detail, 1) }.exceptionOrNull() is SiteException.Network)
+        assertArrayEquals(previous, target.readBytes())
+        assertTrue(folder.listFiles().orEmpty().none { it.extension == "part" })
+        recover = true
+        val saved = repo.downloadPage(detail, 1)
+        assertEquals(page.pageUrl, saved.first.pageUrl)
+        assertEquals(replacement.size.toLong(), saved.second)
+        assertArrayEquals(replacement, target.readBytes())
+        assertTrue(folder.listFiles().orEmpty().none { it.extension == "part" })
+        assertEquals(saved, repo.downloadPage(detail, 1))
+        assertEquals(listOf("/display.png", "/display.png", "/fresh.png"), requests.map { it.path })
+    }
+
+    private fun fetcher(bytes: ByteArray, status: Int = 200, registry: SiteRegistry = SiteRegistry(emptyList())): GalleryImageFetcher {
         responseBytes = bytes
         responseStatus = status
         return GalleryImageFetcher(
             imageClient = testClient(),
-            siteRegistryProvider = { SiteRegistry(emptyList()) },
+            siteRegistryProvider = { registry },
             unscrambler = JmcomicBitmapUnscrambler(),
             requireAndroidImageDecoder = false,
             hostPacer = null,

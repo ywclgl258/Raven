@@ -1,6 +1,5 @@
 package com.raven.app.sites.comic
 
-import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
@@ -8,6 +7,7 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SitePageParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -97,8 +97,8 @@ internal suspend fun Manwa2SitePlugin.loadChapterImages(chapterId: String, force
     var emptyRetries = 0
     while (page <= totalPages && page <= Manwa2SitePlugin.MAX_IMAGE_PAGES) {
         val url = "https://$host/api/comic/image/$chapterId?page=$page&page_size=${Manwa2SitePlugin.IMAGE_PAGE_SIZE}"
-        val body = fetchApiBody(url, host, allowCache = false)
-        val (declaredPages, imgs) = parseImagePage(body)
+        val result = fetchApiPage(url, host, allowCache = false, parser = SitePageParser(386))
+        val (declaredPages, imgs) = parseImagePage(result.response.bodyText(), result.parsedFrame)
         totalPages = maxOf(totalPages, declaredPages)
         if (imgs.isEmpty()) {
             if (emptyRetries < Manwa2SitePlugin.MAX_EMPTY_PAGE_RETRIES) {
@@ -123,8 +123,8 @@ internal suspend fun Manwa2SitePlugin.loadChapterImages(chapterId: String, force
     return collected
 }
 
-private fun parseImagePage(body: String): Pair<Int, List<String>> {
-    val imagePage = RustParsers.parseText(386, body) {
+private fun parseImagePage(body: String, frame: ByteArray?): Pair<Int, List<String>> {
+    val imagePage = SitePageParser(386).decode(body, frame) {
         int() to buildList { while (hasRemaining()) add(text().also { require(it.isNotBlank()) }) }
     }
     if (imagePage == null) throw SiteException.ParseError("漫蛙2章节图页格式异常", siteId = SiteId.MANWA2)

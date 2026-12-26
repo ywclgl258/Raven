@@ -1,6 +1,5 @@
 package com.raven.app.sites.comic
 
-import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.GalleryDetail
@@ -10,6 +9,7 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SitePageParser
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -43,12 +43,14 @@ internal class HitomiParser(
 
     private val galleryDetailParser = HitomiGalleryDetailParser(descriptor)
 
-    fun parseGalleryInfoScript(script: String, expectedId: String): HitomiGalleryInfo {
-        val match = GALLERY_INFO_REGEX.matchEntire(script)
-            ?: throw SiteException.ParseError("Hitomi 画廊信息格式已变化", siteId = SiteId.HITOMI)
-        val rawJson = match.groupValues[1].trim().removeSuffix(";")
-        val info = RustParsers.parseText(368, rawJson.ifEmpty { " " }) {
-            if (!hasRemaining()) return@parseText ComicResponse.rejected(368)
+    fun parseGalleryInfoScript(script: String, expectedId: String, frame: ByteArray? = null): HitomiGalleryInfo {
+        val rawJson = if (frame == null) {
+            val match = GALLERY_INFO_REGEX.matchEntire(script)
+                ?: throw SiteException.ParseError("Hitomi 画廊信息格式已变化", siteId = SiteId.HITOMI)
+            match.groupValues[1].trim().removeSuffix(";")
+        } else ""
+        val info = SitePageParser(368).decode(rawJson.ifEmpty { " " }, frame) {
+            if (!hasRemaining()) return@decode ComicResponse.rejected(368)
             val id = text()
             val title = text()
             val japaneseTitle = text()

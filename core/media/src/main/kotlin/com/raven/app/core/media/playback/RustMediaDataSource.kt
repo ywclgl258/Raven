@@ -13,6 +13,7 @@ import androidx.media3.datasource.HttpUtil
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.network.RavenHttpCall
 import com.raven.app.core.network.RavenHttpClient
+import com.raven.app.core.network.drainToCast
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -44,6 +45,20 @@ internal class RustMediaDataSource(
     private var bytesRead = 0L
 
     override fun getUri(): Uri? = response?.request?.url?.toString()?.let(Uri::parse) ?: dataSpec?.uri
+
+    fun drainToCast(requestId: Long): Boolean = response?.body?.drainToCast(requestId) == true
+
+    val allowsFileResume: Boolean
+        get() = defaultHeaders.keys.none { it.equals("Range", true) || it.equals("If-Range", true) }
+
+    /** Keep the upstream status intact for native 200/206/416 reconciliation. */
+    fun downloadCall(spec: DataSpec, offset: Long): RavenHttpCall {
+        val request = buildRequest(spec).newBuilder()
+            .header("Accept-Encoding", "identity")
+            .apply { if (offset > 0L) header("Range", "bytes=$offset-") }
+            .build()
+        return client.open(request)
+    }
 
     override fun open(dataSpec: DataSpec): Long {
         this.dataSpec = dataSpec

@@ -33,6 +33,10 @@ data class ClassifiedDownloadFailure(
     val retryAtEpochMs: Long? = null,
 )
 
+internal class DownloadRetryWait(val failure: ClassifiedDownloadFailure) : Exception(failure.message)
+
+internal class DownloadStopped(val failure: ClassifiedDownloadFailure, cause: Throwable) : Exception(failure.message, cause)
+
 /**
  * Maps typed [SiteException] and I/O/TLS/Storage errors into [DownloadErrorCategory],
  * retryability, backoff intervals, and `Retry-After` `RETRY_WAIT` deadlines.
@@ -61,6 +65,7 @@ object DownloadErrorClassifier {
         stage: DownloadStage = DownloadStage.DOWNLOADING_PAGE,
         nowMs: Long = System.currentTimeMillis(),
     ): ClassifiedDownloadFailure {
+        if (error is DownloadStopped) return error.failure
         val facts = facts(error, stage)
         return checkNotNull(facts.native(nowMs)) { "Rust op 720 unavailable" }
     }
@@ -81,6 +86,36 @@ object DownloadErrorClassifier {
         private val retrySeconds get() = (error as? SiteException.RateLimited)?.retryAfterSeconds
 
         fun native(now: Long): ClassifiedDownloadFailure? = RustParsers.request(720, {
+            writeFacts(now, MAX_RETRY_AFTER_MS)
+        }) { readFailure() }
+
+        fun retry(file: Boolean, now: Long, attempt: Int): DownloadRetry.Inline {
+            val result = checkNotNull(RustParsers.request(858, {
+                text(if (file) "FILE_ERROR" else "GALLERY_ERROR")
+                int(attempt)
+                writeFacts(now, null)
+            }) {
+                val failure = readFailure()
+                when (text()) {
+                    "FAIL" -> DownloadRetry.Stop(failure)
+                    "DEFER" -> DownloadRetry.Defer(failure.also { require(it.retryAtEpochMs != null) })
+                    "RETRY" -> DownloadRetry.Inline(
+                        failure,
+                        int().also { require(it > attempt) },
+                        long().also { require(it >= 0) },
+                        flag(),
+                    )
+                    else -> throw IllegalArgumentException("Invalid download retry action")
+                }
+            }) { "Rust download retry (op 858) unavailable" }
+            return when (result) {
+                is DownloadRetry.Stop -> throw DownloadStopped(result.failure, error)
+                is DownloadRetry.Defer -> throw DownloadRetryWait(result.failure)
+                is DownloadRetry.Inline -> result
+            }
+        }
+
+        private fun RustParsers.Packet.writeFacts(now: Long, maxWaitMs: Long?) {
             text(cause.name)
             flag(original)
             flag(commit)
@@ -88,16 +123,18 @@ object DownloadErrorClassifier {
             flag(security)
             flag(interrupted)
             long(now)
-            long(MAX_RETRY_AFTER_MS)
+            maxWaitMs?.let(::long)
             flag(retrySeconds != null)
             retrySeconds?.let(::long)
-        }) {
+        }
+
+        private fun RustParsers.Frame.readFailure(): ClassifiedDownloadFailure {
             val category = DownloadErrorCategory.valueOf(text())
             val retry = flag()
             val deadline = if (flag()) long() else null
             require(!retry || !original && !nonRetryable(category))
             require(deadline == null || retry && cause == Cause.LIMIT)
-            result(category, retry, deadline)
+            return result(category, retry, deadline)
         }
 
         private fun nonRetryable(category: DownloadErrorCategory) =

@@ -4,7 +4,6 @@ import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.sitespi.SiteRequestKind
 
 internal suspend fun BaozimhSitePlugin.loadChapterPages(
     comicId: String,
@@ -43,8 +42,8 @@ internal suspend fun BaozimhSitePlugin.resolveChapterPage(pageUrl: String, force
     }
     // The local offset includes a repeated seam image even though the continuous index skips it.
     val image = withChapterMirror(comicId, file) { url, host ->
-        val body = executeTextChecked(url, host, SiteRequestKind.PAGE)
-        parser.parseChapterPage(body, url).images.getOrNull(offset) ?: throw IncompleteChapter("子页图片缺失")
+        val result = fetchParsedPage(url, host, 360)
+        parser.parseChapterPage(result.response.bodyText(), url, result.parsedFrame).images.getOrNull(offset) ?: throw IncompleteChapter("子页图片缺失")
     }
     return GalleryPage(index = index, pageUrl = pageUrl, imageUrl = applyImageCdn(image, cdn))
 }
@@ -88,8 +87,8 @@ private suspend fun BaozimhSitePlugin.fetchAllChapterSubPages(
     repeat(BaozimhSitePlugin.MAX_SUB_PAGES) {
         val file = currentUrl.substringBefore('?').substringBefore('#').substringAfterLast('/').removeSuffix(".html")
         if (!visited.add(file)) throw IncompleteChapter("分页出现循环")
-        val body = executeTextChecked(currentUrl, host, SiteRequestKind.PAGE)
-        val (images, nextHref) = parser.parseChapterPage(body, currentUrl)
+        val result = fetchParsedPage(currentUrl, host, 360)
+        val (images, nextHref) = parser.parseChapterPage(result.response.bodyText(), currentUrl, result.parsedFrame)
         if (images.isEmpty()) throw IncompleteChapter("第 ${visited.size} 段图片缺失")
         parts.add(BaoziChapterPart(file, images))
         if (nextHref == null) {

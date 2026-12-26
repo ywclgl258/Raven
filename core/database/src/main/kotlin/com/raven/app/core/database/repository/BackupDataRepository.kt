@@ -1,15 +1,21 @@
 package com.raven.app.core.database.repository
 
+import com.raven.app.core.common.NativeBackupPreview
+import com.raven.app.core.common.PortableSiteIds
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.RustConnectionTransactionRunner
 import com.raven.app.core.database.dao.BackupRestoreJournalDao
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.domain.BackupMerger
+import com.raven.app.core.database.domain.mergePortableSettings
 import com.raven.app.core.database.model.BackupSummary
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -42,6 +48,7 @@ class BackupDataRepository(
     private val privateLibrary: PrivateLibraryAccess? = null,
 ) {
     private val backupMutex = Mutex()
+    val supportsNativeRestore: Boolean get() = transactionRunner is RustConnectionTransactionRunner
 
     private val snapshotReader = BackupSnapshotReader(daos, transactionRunner)
 
@@ -107,14 +114,26 @@ class BackupDataRepository(
     suspend fun applyBackup(
         incoming: RavenBackupPayload,
         appVersion: String = "",
+    ): BackupSummary = restore(incoming, appVersion, null)
+
+    suspend fun applyBackup(incoming: NativeBackupPreview, appVersion: String = ""): BackupSummary {
+        check(supportsNativeRestore) { "Native preview requires a Rust database" }
+        return restore(incoming.metadata, appVersion, incoming)
+    }
+
+    private suspend fun restore(
+        incoming: RavenBackupPayload,
+        appVersion: String,
+        preview: NativeBackupPreview?,
     ): BackupSummary {
         require(incoming.schemaVersion == RavenBackupPayload.CURRENT_SCHEMA_VERSION) {
             "Unsupported backup schemaVersion: ${incoming.schemaVersion}"
         }
+        PortableSiteIds.requireValid(incoming.settings)
         return backupMutex.withLock {
             // Finish any restore interrupted on a previous run before merging on top of it.
             recoverPendingSettingsLocked()
-            val apply = suspend { applyBackupLocked(incoming, appVersion) }
+            val apply = suspend { applyBackupLocked(incoming, appVersion, preview) }
             privateLibrary?.duringRestore(apply) ?: apply()
         }
     }
@@ -122,24 +141,44 @@ class BackupDataRepository(
     private suspend fun applyBackupLocked(
         incoming: RavenBackupPayload,
         appVersion: String,
+        preview: NativeBackupPreview?,
     ): BackupSummary {
         val now = clock()
         val (appSettings, portableSettings) = settingsDataStore.readPortableSettingsSnapshot()
 
-        val (merged, restoreId) = transactionRunner.runWithoutFtsTriggers {
-            val local = snapshotReader.readLocalSnapshot(
-                appVersion = appVersion,
-                now = now,
-                siteLanguages = appSettings.siteLanguages,
-                portableSettings = portableSettings,
-            )
-            val combined = BackupMerger.merge(local = local, incoming = incoming, now = now)
-            payloadWriter.writePayloadToDatabase(combined, local.favorites)
-            combined to journalStore.writeRestoreJournal(combined, now)
+        val (merged, summary, restoreId) = transactionRunner.runWithoutFtsTriggers {
+            val combined: RavenBackupPayload
+            val result: BackupSummary
+            if (transactionRunner is RustConnectionTransactionRunner) {
+                combined = RavenBackupPayload(
+                    exportedAt = maxOf(now, incoming.exportedAt),
+                    appVersion = appVersion.ifBlank { incoming.appVersion },
+                    siteLanguages = appSettings.siteLanguages + incoming.siteLanguages,
+                    settings = mergePortableSettings(portableSettings, incoming.settings),
+                )
+                result = if (preview != null) {
+                    currentCoroutineContext().ensureActive()
+                    transactionRunner.connection.mergeBackup(preview, combined, now)
+                } else {
+                    transactionRunner.connection.mergeBackup(incoming, combined, now)
+                }
+            } else {
+                val local = snapshotReader.readLocalSnapshot(
+                    appVersion = appVersion,
+                    now = now,
+                    siteLanguages = appSettings.siteLanguages,
+                    portableSettings = portableSettings,
+                )
+                combined = BackupMerger.merge(local = local, incoming = incoming, now = now)
+                payloadWriter.writePayloadToDatabase(combined, local.favorites)
+                result = BackupMerger.summarize(combined)
+            }
+            currentCoroutineContext().ensureActive()
+            Triple(combined, result, journalStore.writeRestoreJournal(combined, now))
         }
 
         completeRestore(restoreId, reportPartialRestore = true) { merged.settings to merged.siteLanguages }
-        return BackupMerger.summarize(merged)
+        return summary
     }
 
     /** Replays a committed Room restore before startup, export or the next restore. */

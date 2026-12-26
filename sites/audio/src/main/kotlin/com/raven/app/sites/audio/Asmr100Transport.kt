@@ -4,6 +4,7 @@ import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.SiteHttpMethod
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRequestKind
@@ -20,11 +21,13 @@ private const val EMPTY_SEARCH_RESPONSE: String = """{"works":[],"pagination":{"
 
 // ---- transport ----
 
-internal suspend fun Asmr100SitePlugin.getApiJson(url: String): String =
-    requestJson(url, body = null, allowCache = true)
+internal data class AudioJson(val text: String, val frame: ByteArray? = null)
+
+internal suspend fun Asmr100SitePlugin.getApiPage(url: String, parser: SitePageParser? = null): AudioJson =
+    requestJson(url, body = null, allowCache = true, parser = parser)
 
 internal suspend fun Asmr100SitePlugin.postApiJson(path: String, body: String, allowCache: Boolean): String =
-    requestJson(path, body.encodeToByteArray(), allowCache)
+    requestJson(path, body.encodeToByteArray(), allowCache).text
 
 private fun nextOrigin(preferred: Int, attempt: Int, search: Boolean, error: SiteException?): Int {
     val count = Asmr100Constants.API_BASE_CANDIDATES.size
@@ -44,7 +47,9 @@ private fun nextOrigin(preferred: Int, attempt: Int, search: Boolean, error: Sit
     return checkNotNull(origin) { "Rust op 34 unavailable" }
 }
 
-private suspend fun Asmr100SitePlugin.requestJson(target: String, body: ByteArray?, allowCache: Boolean): String {
+private suspend fun Asmr100SitePlugin.requestJson(
+    target: String, body: ByteArray?, allowCache: Boolean, parser: SitePageParser? = null,
+): AudioJson {
     val hosts = Asmr100Constants.API_BASE_CANDIDATES
     val preferred = hosts.indexOf(preferredApiBase).coerceAtLeast(0)
     val search = body != null && target == "/api/search/"
@@ -58,16 +63,18 @@ private suspend fun Asmr100SitePlugin.requestJson(target: String, body: ByteArra
     var lastError: SiteException? = null
     for (attempt in 0..hosts.size) {
         val index = nextOrigin(preferred, attempt, search, lastError)
-        if (index == -2 && search && lastError is SiteException.NotFound) return EMPTY_SEARCH_RESPONSE
+        if (index == -2 && search && lastError is SiteException.NotFound) return AudioJson(EMPTY_SEARCH_RESPONSE)
         val host = hosts.getOrNull(index) ?: break
         val url = template.url.replaceFirst(Asmr100Constants.API_BASE, host)
         lastError = try {
-            val response = http.execute(template.copy(url = url))
+            val request = template.copy(url = url)
+            val result = parser?.fetch(http, request)
+            val response = result?.response ?: http.execute(request)
             if (response.isSuccessful) {
                 val text = response.bodyText()
-                if (Asmr100SitePlugin.looksLikeJson(text)) {
+                if (result?.parsedFrame != null || Asmr100SitePlugin.looksLikeJson(text)) {
                     preferredApiBase = host
-                    return text
+                    return AudioJson(text, result?.parsedFrame)
                 }
                 RavenLog.w("Asmr100", "non-JSON API response from $host")
                 SiteException.ParseError("音声 API 节点 $host 返回了非 JSON 内容", siteId = id)

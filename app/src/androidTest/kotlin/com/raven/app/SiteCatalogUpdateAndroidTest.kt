@@ -11,6 +11,7 @@ import com.raven.app.core.security.SessionVault
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.feature.settings.SiteCatalogEndpoints
 import com.raven.app.feature.settings.SiteCatalogSyncer
 import com.raven.app.feature.settings.SiteCodeBundle
 import java.io.File
@@ -44,8 +45,8 @@ private class DeviceChannel(
     var manifest: String = ""
     val corrupt: MutableSet<String> = mutableSetOf()
 
-    fun publish(revision: Long, entries: String) {
-        manifest = "{\"schemaVersion\":2,\"revision\":$revision,\"workerSha256\":\"" +
+    fun publish(revision: Long, entries: String, schema: Int = 2) {
+        manifest = "{\"schemaVersion\":$schema,\"revision\":$revision,\"workerSha256\":\"" +
             sha256(packages.getValue("worker.dex")) + "\",\"entries\":[$entries]}"
     }
 
@@ -109,6 +110,82 @@ class SiteCatalogUpdateAndroidTest {
         "mangacopy" -> "com.raven.app.sites.comic.MangacopySitePlugin"
         "copynovel" -> "com.raven.app.sites.novel.CopynovelSitePlugin"
         else -> "com.raven.app.sites.video.HanimeSitePlugin"
+    }
+
+    @Test
+    fun signedGalleryRulesLoadThroughTheBundledBridgeAndRestoreAtomically() = runBlocking {
+        val koin = GlobalContext.get()
+        val bootstrap = koin.get<SiteBootstrap>()
+        kotlinx.coroutines.withTimeout(60_000) { bootstrap.awaitNavigation() }
+        val base = koin.get<SiteRegistry>().builtIns
+        val registry = SiteRegistry(base)
+        val store = IsolatedTestPreferences()
+        val jsonId = SiteId("jsonphoto")
+        val wordpress = """{"engine":"wordpress-photo-v1","host":"everia.club","name":"Everia",
+            "archive":"div.archive","item":"div.changed","link":"h3 a","thumb":"img",
+            "container":"div.album","image":"figure img","contentPager":"div.chapters a"}""".encodeToByteArray()
+        val json = """{"engine":"json-photo-v1","host":"photos.example","name":"Photos",
+            "item":"data.posts","title":"label","link":"url","container":"album.images"}"""
+        val next = json.replace("Photos", "Changed").encodeToByteArray()
+        val folder = packageDir()
+        val packages = mapOf(
+            "worker.dex" to File(folder, "worker.dex").readBytes(),
+            "everia" to wordpress, "json" to json.encodeToByteArray(), "next" to next,
+        )
+        val channel = DeviceChannel(MockWebServer(), keyPair(), keyPair(), packages)
+        channel.server.dispatcher = channel.dispatcher()
+        channel.server.start()
+        try {
+            fun sync(target: SiteRegistry) = SiteCatalogSyncer(
+                client, HostPacer(delayFn = {}), store, target, { channel.manifestKey.public.encoded },
+                loadRule = { _, _ -> error("Unexpected legacy rules") },
+                endpoint = channel.server.url("/legacy/index.json").toString(),
+                endpoints = SiteCatalogEndpoints(signed = channel.server.url("/v3/index.json").toString()),
+                codeKey = { channel.codeKey.public.encoded },
+                loadCode = { _, _ -> error("Disabled package loaded") },
+                inspect = { _, _ -> error("Disabled package inspected") },
+                loadRustRule = bootstrap::loadRustRule,
+                hostVersion = BuildConfig.VERSION_CODE.toLong(),
+            )
+            val disabled = DeviceChannel.sha256(File(folder, "mangacopy.dex").readBytes())
+            val wpHash = DeviceChannel.sha256(wordpress)
+            fun publish(revision: Long, file: String) {
+                val digest = DeviceChannel.sha256(packages.getValue(file))
+                channel.publish(revision, """
+                    {"id":"mangacopy","entry":"${entryClass("mangacopy")}","version":1,"status":"disabled","sha256":"$disabled"},
+                    {"id":"${SiteId.EVERIA.value}","engine":"rust-rules","version":1,"status":"active","sha256":"$wpHash"},
+                    {"id":"${jsonId.value}","engine":"rust-rules","version":$revision,"status":"active","sha256":"$digest"}
+                """.trimIndent(), schema = 3)
+            }
+            fun verify(target: SiteRegistry) {
+                val sources = target.catalog.value.sources
+                assertEquals("rust-rules", sources[SiteId.EVERIA]?.engine)
+                assertEquals(wpHash, sources[SiteId.EVERIA]?.digest)
+                assertEquals("rust-rules", sources[jsonId]?.engine)
+                assertEquals(1L, target.version(jsonId))
+                assertEquals("Photos", target.get(jsonId)?.descriptor?.displayName)
+                assertNotNull(target.get(jsonId)?.gallerySource)
+                assertEquals(registry.builtIns.single { it.id == SiteId.EVERIA }.descriptor, target.get(SiteId.EVERIA)?.descriptor)
+            }
+            val syncer = sync(registry)
+            publish(1, "json")
+            syncer.refresh()
+            verify(registry)
+            val previous = registry.catalog.value
+            channel.corrupt.add(DeviceChannel.sha256(next))
+            publish(2, "next")
+            try {
+                syncer.refresh()
+                throw AssertionError("Modified JSON package accepted")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(previous === registry.catalog.value)
+            }
+            val restarted = SiteRegistry(base)
+            sync(restarted).restore()
+            verify(restarted)
+        } finally {
+            channel.server.shutdown()
+        }
     }
 
     @Test

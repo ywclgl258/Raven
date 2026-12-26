@@ -8,6 +8,7 @@ import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
@@ -263,7 +264,8 @@ data class PhotoSiteConfig(
         if (!restrictMediaHosts) return true
         val uri = GalleryUrlUtils.parseUri(url) ?: return false
         val host = uri.host ?: return false
+        val policy = if (descriptor.id == SiteId.EVERIA) EVERIA_RULE_MEDIA else descriptor
         return uri.scheme == "https" && uri.rawUserInfo == null && (uri.port == -1 || uri.port == 443) &&
-            descriptor.matchesMediaHost(host)
+            policy.matchesMediaHost(host)
     }
 }

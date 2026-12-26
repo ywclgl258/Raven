@@ -574,3 +574,74 @@ fn migrated_v1_to_v20_media_tag_cache_queries_return_v20_column_order() {
         }
     }
 }
+
+#[test]
+fn stats_filters_before_grouping_and_uses_utc_windows() {
+    let db = create_schema(20);
+    let frame = run(570, &1_i32.to_be_bytes()).expect("stats template");
+    let sql = Reader(&frame).text().unwrap();
+    assert!(run(570, &[0]).is_none());
+    let rows = |cutoff: i64, reveal: i32| {
+        db.prepare(sql)
+            .unwrap()
+            .query_map(
+                rusqlite::params![cutoff, reveal, r#"["private"]"#, 0],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, i64>(3)?,
+                        r.get::<_, i64>(4)?,
+                        r.get::<_, i64>(5)?,
+                    ))
+                },
+            )
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+    };
+    assert_eq!(rows(0, 0), [("meta".into(), "".into(), "".into(), 0, 0, 0)]);
+    db.execute_batch("INSERT INTO watch_progress VALUES
+        ('a','w','','','',40001,60001,86400000,0,NULL),
+        ('a','song','','','',100,100,86399999,0,'track:1'),
+        ('private','w','','','',100,100,86400001,1,NULL);
+        INSERT INTO reading_progress VALUES
+        ('a','b:1','','','','SERIAL_COMIC',4,4,0,86400000,1,NULL,NULL,NULL),
+        ('a','b:2','','','','SERIAL_COMIC',5,5,0,86400001,1,'b',NULL,NULL);
+        INSERT INTO favorites VALUES ('a','VIDEO','w','','','',86400000,'{}');
+        INSERT INTO media_tag_cache VALUES ('a','w','[]','[]',1);
+        INSERT INTO download_items VALUES
+        ('d','a','w','','','','PHOTO','COMPLETED',NULL,'',1,1,1,10,NULL,'',NULL,NULL,NULL,0,'',NULL,0,86400001,0,NULL,'[]');").unwrap();
+    let day = rows(86_400_000, 0);
+    let has = |ty: &str, k: &str, v: &str, n, amount, done| {
+        assert!(
+            day.contains(&(ty.into(), k.into(), v.into(), n, amount, done)),
+            "{day:?}"
+        );
+    };
+    has("site", "a", "watch", 1, 40001, 1);
+    has("site", "a", "read", 1, 9, 0);
+    has("site", "a", "download", 1, 10, 0);
+    has("kind", "a", "watch", 1, 0, 0);
+    has("day", "", "", 4, 86400000, 0);
+    has("tag", "a", "w", 1, 0, 0);
+    assert!(!day.iter().any(|r| r.1 == "private"));
+    for days in [7, 30] {
+        assert_eq!(
+            rows(86_400_000 - (days - 1) * 86_400_000, 0),
+            rows(i64::MIN, 0)
+        );
+    }
+    assert!(rows(0, 0)
+        .iter()
+        .any(|r| r.2 == "watch" && r.0 == "site" && r.3 == 2 && r.5 == 1));
+    db.execute_batch(
+        "INSERT INTO shelves VALUES ('s','','',0,0,NULL,0,1,1);
+        INSERT INTO shelf_items VALUES ('s','a','b:1','','COMIC','','',0,0,0,NULL,NULL,NULL);",
+    )
+    .unwrap();
+    assert!(!rows(0, 0).iter().any(|r| r.2 == "read"));
+    assert!(rows(0, 1).iter().any(|r| r.2 == "read"));
+    assert!(rows(0, 1).iter().any(|r| r.1 == "private"));
+}

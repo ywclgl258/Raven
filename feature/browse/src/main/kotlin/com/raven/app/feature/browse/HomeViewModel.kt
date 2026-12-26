@@ -110,6 +110,7 @@ class HomeViewModel(
     private val loader = HomeFeedLoader(
         viewModelScope, dispatchers, siteRegistry, sites, preferencesRepository, sessionStore,
         dependencies.networkConnected, dependencies.snapshotStore, privateLibrary,
+        routeEpoch = dependencies.routeEpoch,
     )
     private val positions = HomeBrowsePosition(viewModelScope, browsePositionRepository)
     private val showSiteSwitchTutorial = MutableStateFlow(false)

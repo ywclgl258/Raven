@@ -14,6 +14,32 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CosblaySitePluginTest {
+    @Test
+    fun jsonRulesProjectNestedFieldsAndRestrictMedia() = runTest {
+        val id = SiteId("jsonphoto")
+        val config = """{"engine":"json-photo-v1","host":"photos.example","name":"Photos",
+            "item":"data.posts","title":"label","link":"url","thumb":"cover.src","pager":"next",
+            "container":"album.images","image":"src"}"""
+        val http = FakeHttpClientAdapter().apply {
+            stubHtml("https://photos.example/", """{"data":{"posts":[
+                {"url":"/31.html","label":"Spring","cover":{"src":"/spring.jpg"}},
+                {"url":"//foreign.example/2.html","label":"Other"}
+            ]},"next":["/page/2/"]}""")
+            stubHtml("https://photos.example/31.html", """{"label":"Spring","album":{"images":[
+                {"src":"/spring.jpg"},{"src":"https://foreign.example/a.jpg"},{"src":"/spring.jpg"}
+            ]}}""")
+        }
+        val plugin = rustPhotoRulePlugin(id, config.encodeToByteArray(), http)
+        val item = requireNotNull(plugin.feedSource).loadFeed(FeedRequest(id)).items.single()
+        assertEquals("Spring", item.title)
+        assertEquals("https://photos.example/spring.jpg", item.coverUrl)
+        val detail = requireNotNull(plugin.gallerySource).loadGalleryDetail(item.url)
+        assertEquals("Spring", detail.item.title)
+        assertEquals(listOf(item.coverUrl), detail.pages.map { it.imageUrl })
+        assertTrue(http.recordedRequests.all { !it.allowCookies && !it.followRedirects })
+        assertTrue(runCatching { rustPhotoRulePlugin(id, config.replace("data.posts", "data[*]").encodeToByteArray(), http) }.isFailure)
+    }
+
 
     @Test
     fun signedRulesCanChangeFeedSelectorsOrAddAnIndependentPhotoSite() = runTest {

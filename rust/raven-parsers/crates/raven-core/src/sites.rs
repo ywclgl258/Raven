@@ -1,3 +1,5 @@
+pub(crate) mod catalog_sync;
+
 use crate::{
     put_int, put_text,
     wire::{indices, Reader},

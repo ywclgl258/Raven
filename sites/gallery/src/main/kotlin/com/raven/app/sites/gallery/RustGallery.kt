@@ -1,6 +1,7 @@
 package com.raven.app.sites.gallery
 
 import com.raven.app.core.common.RustParsers
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 
@@ -45,14 +46,15 @@ internal class GalleryMediaNode(val anchor: String?, val original: Boolean, val 
 
 internal class GalleryMediaDocument(val current: Int, val heading: String, val nodes: List<GalleryMediaNode>)
 
+internal fun imageNodeParser(spec: ImageExtractionSpec.DomImages, mode: Int, indexed: Boolean = false) =
+    SitePageParser(223) { imageRequest(spec, mode, indexed) }
+
 internal fun GalleryHttpPage.rustImageNodes(
     spec: ImageExtractionSpec.DomImages,
     mode: Int,
     indexed: Boolean = false,
-): GalleryMediaDocument? = RustParsers.request(223, {
-    imageRequest(spec, mode, indexed)
-    text(html)
-}) { mediaNodes(location) }
+): GalleryMediaDocument? =
+    imageNodeParser(spec, mode, indexed).decode(html, parsedFrame) { mediaNodes(location) }
 
 internal fun RustParsers.Packet.imageRequest(
     spec: ImageExtractionSpec.DomImages, mode: Int, indexed: Boolean = false,

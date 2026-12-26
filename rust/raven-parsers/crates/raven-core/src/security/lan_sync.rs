@@ -7,7 +7,7 @@ use crate::wire::Reader;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use flate2::Compression;
-use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
+use ring::aead::{Aad, LessSafeKey, Nonce, Tag, UnboundKey, AES_256_GCM};
 #[allow(deprecated)]
 use ring::constant_time;
 use ring::digest;
@@ -15,13 +15,20 @@ use ring::hmac;
 use std::io::{Read, Write};
 
 const KEY_BYTES: usize = 32;
-const IV_BYTES: usize = 12;
-const GCM_TAG_BYTES: usize = 16;
+pub(crate) const IV_BYTES: usize = 12;
+pub(crate) const GCM_TAG_BYTES: usize = 16;
 const HKDF_DOMAIN: &str = "raven-lan-sync/v2";
 
 const DIGEST_SHA256: i32 = 0;
 const DIGEST_DEVICE_FINGERPRINT: i32 = 1;
 const DIGEST_CONSTANT_TIME_EQUALS: i32 = 2;
+
+pub(crate) fn valid_device_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+}
 
 fn push_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
     put_int(out, bytes.len() as i32);
@@ -73,6 +80,16 @@ pub fn derive_session_keys(mut r: Reader<'_>) -> Option<Vec<u8>> {
         _ => return None,
     };
     r.finish()?;
+    derive_keys(salt, key_material, transcript, mode, issue_trust)
+}
+
+pub(crate) fn derive_keys(
+    salt: &[u8],
+    key_material: &[u8],
+    transcript: &[u8],
+    mode: &str,
+    issue_trust: bool,
+) -> Option<Vec<u8>> {
     if transcript.len() != KEY_BYTES {
         return None;
     }
@@ -103,6 +120,34 @@ pub fn derive_session_keys(mut r: Reader<'_>) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Shared by individual control frames and streaming media. A caller must supply
+/// a fresh IV per seal and the protocol's exact identity/sequence AAD.
+pub(crate) struct FrameKey(LessSafeKey);
+
+impl FrameKey {
+    pub(crate) fn new(key: &[u8]) -> Option<Self> {
+        let key = UnboundKey::new(&AES_256_GCM, key).ok()?;
+        Some(Self(LessSafeKey::new(key)))
+    }
+
+    pub(crate) fn seal(&self, iv: &[u8], aad: &[u8], buffer: &mut [u8]) -> Option<Tag> {
+        let nonce = Nonce::try_assume_unique_for_key(iv).ok()?;
+        self.0
+            .seal_in_place_separate_tag(nonce, Aad::from(aad), buffer)
+            .ok()
+    }
+
+    pub(crate) fn open<'a>(
+        &self,
+        iv: &[u8],
+        aad: &[u8],
+        buffer: &'a mut [u8],
+    ) -> Option<&'a mut [u8]> {
+        let nonce = Nonce::try_assume_unique_for_key(iv).ok()?;
+        self.0.open_in_place(nonce, Aad::from(aad), buffer).ok()
+    }
+}
+
 /// Op 766: `(session_key, iv, aad, plaintext)`.
 /// Result: `(ok = 1, ciphertext_with_tag)` or `(ok = 0, message)`.
 pub fn encrypt_frame(mut r: Reader<'_>) -> Option<Vec<u8>> {
@@ -118,23 +163,19 @@ pub fn encrypt_frame(mut r: Reader<'_>) -> Option<Vec<u8>> {
         return Some(error("GCM IV must be 12 bytes"));
     }
 
-    let mut key_copy = key.to_vec();
-    let sealed = (|| -> Option<Vec<u8>> {
-        let unbound = UnboundKey::new(&AES_256_GCM, &key_copy).ok()?;
-        let sealing = LessSafeKey::new(unbound);
-        let nonce = Nonce::assume_unique_for_key(iv.try_into().ok()?);
-        let mut buffer = plaintext.to_vec();
-        sealing
-            .seal_in_place_append_tag(nonce, Aad::from(aad), &mut buffer)
-            .ok()?;
-        Some(buffer)
-    })();
-    zeroize_bytes(&mut key_copy);
-
-    Some(match sealed {
-        Some(ciphertext) => ok_bytes(&ciphertext),
-        None => error("Frame encryption failed"),
-    })
+    let mut buffer = plaintext.to_vec();
+    Some(
+        match FrameKey::new(key).and_then(|key| key.seal(iv, aad, &mut buffer)) {
+            Some(tag) => {
+                buffer.extend_from_slice(tag.as_ref());
+                ok_bytes(&buffer)
+            }
+            None => {
+                zeroize_bytes(&mut buffer);
+                error("Frame encryption failed")
+            }
+        },
+    )
 }
 
 /// Op 767: `(session_key, iv, aad, ciphertext_with_tag)`.
@@ -155,24 +196,12 @@ pub fn decrypt_frame(mut r: Reader<'_>) -> Option<Vec<u8>> {
         return Some(error("Ciphertext too short"));
     }
 
-    let mut key_copy = key.to_vec();
     let mut sealed = ciphertext.to_vec();
-    let opened = (|| -> Option<Vec<u8>> {
-        let unbound = UnboundKey::new(&AES_256_GCM, &key_copy).ok()?;
-        let opening = LessSafeKey::new(unbound);
-        let nonce = Nonce::assume_unique_for_key(iv.try_into().ok()?);
-        let plaintext = opening
-            .open_in_place(nonce, Aad::from(aad), &mut sealed)
-            .ok()?;
-        Some(plaintext.to_vec())
-    })();
-    zeroize_bytes(&mut key_copy);
+    let opened = FrameKey::new(key)
+        .and_then(|key| key.open(iv, aad, &mut sealed))
+        .map(|plain| ok_bytes(plain));
     zeroize_bytes(&mut sealed);
-
-    Some(match opened {
-        Some(plaintext) => ok_bytes(&plaintext),
-        None => error("Frame authentication failed"),
-    })
+    Some(opened.unwrap_or_else(|| error("Frame authentication failed")))
 }
 
 /// Op 768: `(plaintext)`.
@@ -180,12 +209,16 @@ pub fn decrypt_frame(mut r: Reader<'_>) -> Option<Vec<u8>> {
 pub fn gzip_compress(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let plaintext = r.bytes()?;
     r.finish()?;
-    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
-    let compressed = encoder.write_all(plaintext).and_then(|()| encoder.finish());
-    Some(match compressed {
+    Some(match compress(plaintext) {
         Ok(compressed) => ok_bytes(&compressed),
         Err(_) => error("GZIP compression failed"),
     })
+}
+
+pub(crate) fn compress(plaintext: &[u8]) -> std::io::Result<Vec<u8>> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(plaintext)?;
+    encoder.finish()
 }
 
 /// Op 769: `(max_plain_bytes, compressed)`.
@@ -199,6 +232,17 @@ pub fn gzip_decompress_bounded(mut r: Reader<'_>) -> Option<Vec<u8>> {
     }
     let max_plain_bytes = max_plain_bytes as usize;
 
+    Some(match decompress(compressed, max_plain_bytes) {
+        Ok(mut plain) => {
+            let result = ok_bytes(&plain);
+            zeroize_bytes(&mut plain);
+            result
+        }
+        Err(message) => error(&message),
+    })
+}
+
+pub(crate) fn decompress(compressed: &[u8], max_plain_bytes: usize) -> Result<Vec<u8>, String> {
     let mut decoder = GzDecoder::new(compressed);
     let mut plaintext = Vec::new();
     let mut buffer = [0u8; 8 * 1024];
@@ -207,16 +251,20 @@ pub fn gzip_decompress_bounded(mut r: Reader<'_>) -> Option<Vec<u8>> {
             Ok(0) => break,
             Ok(read) => {
                 if plaintext.len() + read > max_plain_bytes {
-                    return Some(error(&format!(
+                    zeroize_bytes(&mut plaintext);
+                    return Err(format!(
                         "Decompressed sync snapshot exceeds size limit ({max_plain_bytes} bytes)"
-                    )));
+                    ));
                 }
                 plaintext.extend_from_slice(&buffer[..read]);
             }
-            Err(_) => return Some(error("Invalid GZIP stream")),
+            Err(_) => {
+                zeroize_bytes(&mut plaintext);
+                return Err("Invalid GZIP stream".to_owned());
+            }
         }
     }
-    Some(ok_bytes(&plaintext))
+    Ok(plaintext)
 }
 
 /// Op 770: mode 0 `(chunk_count, chunks...)`, mode 1 `(device_id)`, mode 2 `(a, b)`.

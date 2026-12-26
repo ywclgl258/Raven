@@ -5,8 +5,31 @@
 //! modules. Every function only forwards to the existing implementation, so the
 //! wire contract stays identical to the Android JNI entry points.
 
+pub use crate::lansync::discovery::{
+    discover as lansync_discover, start as lansync_discovery_start, stop as lansync_discovery_stop,
+};
+pub use crate::lansync::{
+    authenticated as lansync_authenticated, connect as lansync_connect,
+    poll_event as lansync_poll_event, receive as lansync_receive, send as lansync_send,
+    start as lansync_start, stop as lansync_stop,
+};
 use crate::network::https::Failure;
 use crate::network::transport_v2;
+
+/// Platform-independent host scheduling. C and JNI bind the same queues and windows.
+pub mod scheduling {
+    #[cfg(feature = "sqlite")]
+    pub use crate::media::file_execution::{
+        close_file, probe_file, save_file, start_file, Window, MAX_NAME_BYTES, MAX_UNITS,
+    };
+    pub use crate::media::file_slots::{
+        acquire_file, file_ready, release_file, reserve_file, return_file,
+    };
+    pub use crate::orchestration::{
+        accept_page, begin_scoped, close, enter, leave, subscription, Epochs, PageOutcome,
+        PageResponse,
+    };
+}
 
 /// ABI version exported to foreign hosts.
 pub const ABI_VERSION: u32 = 1;

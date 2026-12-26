@@ -477,9 +477,8 @@ pub(super) fn detail(input: &[u8]) -> Option<Vec<u8>> {
         });
     }
     let mut status = "";
-    let info = css!(
-        ".comic-info, .detail-info, .comic-meta, .cinema-info .meta, .mobile-comic-hero-info"
-    );
+    let info =
+        css!(".comic-info, .detail-info, .comic-meta, .cinema-info .meta, .mobile-comic-hero-info");
     for node in doc.select(info) {
         for text in node.text() {
             if text.contains("已完结") || text.contains("已完結") {

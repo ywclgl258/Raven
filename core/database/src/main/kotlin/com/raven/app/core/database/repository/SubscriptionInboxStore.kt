@@ -3,6 +3,7 @@ package com.raven.app.core.database.repository
 import com.raven.app.core.database.Change
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.RustConnectionTransactionRunner
 import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.InboxDismissedDao
 import com.raven.app.core.database.dao.LibraryQueryDao
@@ -220,7 +221,7 @@ internal class SubscriptionInboxStore(
      * same item as "newly discovered".
      */
     suspend fun dismissInboxItem(entry: UpdateInboxItem) {
-        val dao = inboxDismissedDao ?: run {
+        if (transactionRunner !is RustConnectionTransactionRunner && inboxDismissedDao == null) {
             deleteInboxItem(entry.id)
             return
         }
@@ -238,6 +239,7 @@ internal class SubscriptionInboxStore(
                 Change.DismissInbox, row.entryKey, row.sourceKind.name, row.sourceId, row.itemKey, row.dismissedAt, limit,
             )
             if (written == null) {
+                val dao = checkNotNull(inboxDismissedDao)
                 dao.upsert(row)
                 dao.prune(limit)
             }
@@ -245,11 +247,9 @@ internal class SubscriptionInboxStore(
     }
 
     suspend fun dismissedInboxKeys(sourceKind: InboxSourceKind, sourceId: String): Set<String> =
-        inboxDismissedDao?.let { dao ->
-            transactionRunner.read(Select.DismissedKeys, sourceKind.name, sourceId, native = { entryKeys(it) }) {
-                dao.itemKeysForSource(sourceKind, sourceId)
-            }.toSet()
-        }.orEmpty()
+        transactionRunner.read(Select.DismissedKeys, sourceKind.name, sourceId, native = { entryKeys(it) }) {
+            inboxDismissedDao?.itemKeysForSource(sourceKind, sourceId).orEmpty()
+        }.toSet()
 
     suspend fun clearInboxBySource(sourceKind: InboxSourceKind, sourceId: String) {
         transactionRunner.write(Change.DeleteSource, sourceKind.name, sourceId)

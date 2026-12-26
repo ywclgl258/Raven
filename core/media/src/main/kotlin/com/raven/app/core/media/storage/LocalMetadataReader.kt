@@ -22,7 +22,7 @@ import org.xml.sax.helpers.DefaultHandler
 internal object LocalMetadataReader {
     const val COMIC_INFO = "ComicInfo.xml"
     const val INFO_JSON = "info.json"
-    private const val MAX_BYTES = 256 * 1024
+    const val MAX_BYTES = 256 * 1024
     private val dtdPattern = Regex("""<!\s*(DOCTYPE|ENTITY)\b""", RegexOption.IGNORE_CASE)
 
     fun isMetadata(name: String): Boolean {

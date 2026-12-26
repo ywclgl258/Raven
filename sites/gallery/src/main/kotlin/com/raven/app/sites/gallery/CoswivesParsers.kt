@@ -9,6 +9,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.pageUriOrNull
 import org.jsoup.nodes.Document
 
@@ -65,7 +66,7 @@ internal object CoswivesParsers {
 
     fun listing(page: GalleryHttpPage, descriptor: SiteDescriptor): Pair<List<MediaItem>, Int?> {
         val error = "CosWives 列表结构不可识别"
-        val listing = RustParsers.parseText(225, page.html) {
+        val listing = SitePageParser(225).decode(page.html, page.parsedFrame) {
             if (!flag()) parseError(error, descriptor)
             val total = int().takeIf { it > 1 }
             cards(descriptor) to total
@@ -76,7 +77,7 @@ internal object CoswivesParsers {
 
     fun post(page: GalleryHttpPage, descriptor: SiteDescriptor): Pair<CoswivesDetailData, List<MediaItem>> {
         val error = "CosWives 未找到可浏览的图片内容"
-        val post = RustParsers.parseText(226, page.html) {
+        val post = SitePageParser(226).decode(page.html, page.parsedFrame) {
             if (!flag()) parseError(error, descriptor)
             val heading = GalleryUrlUtils.cleanHtmlText(text())
             val alternate = GalleryUrlUtils.cleanHtmlText(text())
@@ -93,7 +94,7 @@ internal object CoswivesParsers {
                     if (image.isEmpty()) break
                     if (isCdnImage(image)) add(image)
                 }
-            }.ifEmpty { extractImagesFromSource(page.html) }
+            }.ifEmpty { if (page.parsedFrame == null) extractImagesFromSource(page.html) else emptyList() }
             val related = cards(descriptor)
             CoswivesDetailData(
                 title, images, cover ?: images.firstOrNull().orEmpty(), authors, tags, categories, characters,
@@ -169,8 +170,8 @@ internal object CoswivesParsers {
         return extractImagesFromSource(doc.outerHtml())
     }
 
-    fun extractImagesFromSource(html: String): List<String> =
-        RustParsers.parseText(209, html) {
+    fun extractImagesFromSource(html: String, frame: ByteArray? = null): List<String> =
+        SitePageParser(209).decode(html, frame) {
             buildList<String> {
                 while (hasRemaining()) {
                     val image = text()

@@ -174,6 +174,8 @@ internal enum class Change(val operation: Int, val columns: Int) {
     DeleteMediaFavorites(699, 2),
     DeleteMediaImages(700, 2),
     DeleteMediaShelves(701, 2),
+    CompleteFile(702, 7),
+    UpdateFileRun(703, 8),
 }
 
 /**

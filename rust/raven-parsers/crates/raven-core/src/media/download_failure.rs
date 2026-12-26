@@ -3,8 +3,43 @@
 use super::flag;
 use crate::{put_int, put_text, wire::Reader};
 
+const MAX_ATTEMPTS: i32 = 3;
 const MAX_AUTO_WAIT_MS: i64 = 30_000;
 const MAX_RETRY_AFTER_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
+
+pub(super) enum Retry {
+    Stop,
+    Defer,
+    Inline { next: i32, wait: i64 },
+}
+
+fn backoff(attempt: i32) -> i64 {
+    1_000_i64 << (attempt.clamp(1, 3) - 1)
+}
+
+pub(super) fn retry(
+    attempt: i32,
+    max: i32,
+    allowed: bool,
+    now: i64,
+    limit: i64,
+    deadline: Option<i64>,
+) -> Retry {
+    if !allowed || attempt < 1 || max < 1 || limit < 0 {
+        return Retry::Stop;
+    }
+    let wait = deadline.map(|t| t.saturating_sub(now).max(0));
+    if wait.is_some_and(|ms| ms > limit) {
+        return Retry::Defer;
+    }
+    if attempt >= max {
+        return Retry::Stop;
+    }
+    Retry::Inline {
+        next: attempt + 1,
+        wait: wait.unwrap_or_else(|| backoff(attempt)),
+    }
+}
 
 fn seconds_ms(seconds: i64, limit: i64) -> i64 {
     seconds.clamp(0, limit / 1_000) * 1_000
@@ -14,12 +49,12 @@ pub(super) fn timing(command: &str, r: &mut Reader<'_>) -> Option<Vec<u8>> {
     let ms = match command {
         "LIMITS" => {
             let mut out = Vec::new();
-            put_int(&mut out, 3);
+            put_int(&mut out, MAX_ATTEMPTS);
             out.extend(MAX_AUTO_WAIT_MS.to_be_bytes());
             out.extend(MAX_RETRY_AFTER_MS.to_be_bytes());
             return Some(out);
         }
-        "BACKOFF" => 1_000_i64 << (r.int()?.clamp(1, 3) - 1),
+        "BACKOFF" => backoff(r.int()?),
         "INLINE" => {
             let allowed = flag(r)?;
             let now = r.long()?;
@@ -49,6 +84,18 @@ pub(super) fn timing(command: &str, r: &mut Reader<'_>) -> Option<Vec<u8>> {
 }
 
 pub(super) fn classify(r: &mut Reader<'_>) -> Option<Vec<u8>> {
+    decide(r, None)
+}
+
+pub(super) fn classify_and_retry(r: &mut Reader<'_>, file: bool) -> Option<Vec<u8>> {
+    let attempt = r.int()?;
+    if !(1..=MAX_ATTEMPTS).contains(&attempt) {
+        return None;
+    }
+    decide(r, Some((attempt, file)))
+}
+
+fn decide(r: &mut Reader<'_>, transfer: Option<(i32, bool)>) -> Option<Vec<u8>> {
     let cause = r.text()?;
     let original = flag(r)?;
     let commit = flag(r)?;
@@ -56,7 +103,11 @@ pub(super) fn classify(r: &mut Reader<'_>) -> Option<Vec<u8>> {
     let security = flag(r)?;
     let interrupted = flag(r)?;
     let now = r.long()?;
-    let max_wait = r.long()?;
+    let max_wait = if transfer.is_some() {
+        MAX_RETRY_AFTER_MS
+    } else {
+        r.long()?
+    };
     if max_wait < 0 {
         return None;
     }
@@ -81,16 +132,38 @@ pub(super) fn classify(r: &mut Reader<'_>) -> Option<Vec<u8>> {
         _ => return None,
     };
     // A failed original-image request may already have consumed quota.
-    let retry = !original && matches!(category, "RATE_LIMITED" | "NETWORK");
+    let retryable = !original && matches!(category, "RATE_LIMITED" | "NETWORK");
     let deadline = retry_seconds
-        .filter(|_| retry && cause == "LIMIT")
+        .filter(|_| retryable && cause == "LIMIT")
         .map(|seconds| now.saturating_add(seconds_ms(seconds, max_wait)));
     let mut out = Vec::new();
     put_text(&mut out, category);
-    put_int(&mut out, i32::from(retry));
+    put_int(&mut out, i32::from(retryable));
     put_int(&mut out, i32::from(deadline.is_some()));
     if let Some(t) = deadline {
         out.extend(t.to_be_bytes());
+    }
+    if let Some((attempt, file)) = transfer {
+        // A raw IO error from a file source may be a local write failure. Only the
+        // explicit network/limit signals from that source authorize a replay.
+        let allowed = retryable && (!file || matches!(cause, "NETWORK" | "LIMIT"));
+        match retry(
+            attempt,
+            MAX_ATTEMPTS,
+            allowed,
+            now,
+            MAX_AUTO_WAIT_MS,
+            deadline,
+        ) {
+            Retry::Stop => put_text(&mut out, "FAIL"),
+            Retry::Defer => put_text(&mut out, "DEFER"),
+            Retry::Inline { next, wait } => {
+                put_text(&mut out, "RETRY");
+                put_int(&mut out, next);
+                out.extend(wait.to_be_bytes());
+                put_int(&mut out, i32::from(category == "RATE_LIMITED"));
+            }
+        }
     }
     Some(out)
 }

@@ -1,6 +1,5 @@
 package com.raven.app.sites.gallery
 
-import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.common.log.LogRedactor
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.ComicLanguage
@@ -13,8 +12,9 @@ import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
-import com.raven.app.core.sitespi.numberedFeedPage
+import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.filterDirectory
+import com.raven.app.core.sitespi.numberedFeedPage
 
 /** Home, feed, and search loading for [WordPressPhotoEngine]. */
 
@@ -72,7 +72,7 @@ private suspend fun WordPressPhotoEngine.loadFeedDocument(request: FeedRequest):
     } else request
     val url = resolveFeedUrl(target)
     val timeout = if (request.query.isNullOrBlank()) null else 40_000L
-    val source = fetchPage(url, timeoutMs = timeout)
+    val source = fetchPage(url, timeoutMs = timeout, parser = cardParser.feedParser(request))
     if (timeout != null) {
         val valid = if (epic) sameEpicPath(url, source.location) else sameListedFeed(resolve(url), resolve(source.location))
         if (!valid) throw SiteException.ParseError("${descriptor.displayName} 搜索结果跳转到了其他列表", descriptor.id)
@@ -97,7 +97,7 @@ private suspend fun WordPressPhotoEngine.resolveEpicWorkFeed(request: FeedReques
         else -> return request
     }
     if (scope == SearchScope.CHARACTER && request.page > 1) return null
-    val source = fetchPage(lookup, timeoutMs = 40_000L)
+    val source = fetchPage(lookup, timeoutMs = 40_000L, parser = epicDirectoryParser(lookup))
     if (!sameEpicPath(lookup, source.location)) {
         throw SiteException.ParseError("GalleryEpic 目录跳转到了其他列表", descriptor.id)
     }
@@ -160,7 +160,7 @@ internal suspend fun WordPressPhotoEngine.searchFeed(request: FeedRequest): Feed
     if (useDirectorySearch) {
         val url = resolveFeedUrl(normalized)
         val source = try {
-            fetchPage(url)
+            fetchPage(url, parser = epicDirectoryParser(url))
         } catch (error: SiteException.NotFound) {
             if (page > 1) return FeedPage(items = emptyList(), title = feedTitle(normalized))
             throw error

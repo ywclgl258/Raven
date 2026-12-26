@@ -20,8 +20,8 @@ internal class HipmhGallerySource(
         val mid = extractWorkSlug(url)
             ?: throw SiteException.ParseError("无法识别嬉皮漫畫地址：$url", siteId = SiteId.HIPMH)
         val canonical = "${site.descriptor.baseUrl}/works/$mid"
-        val html = site.fetchHtml(canonical)
-        val parsedWork = site.parser.parseWorkDetail(html, canonical, mid)
+        val page = site.fetchHtml(canonical, site.parser.detailParser(canonical, mid))
+        val parsedWork = site.parser.parseWorkDetail(page.response.bodyText(), canonical, mid, page.parsedFrame)
 
         val chapters = site.loadChapters(mid = mid, configMid = parsedWork.configMid, throwOnError = false)
         val firstHid = chapters.firstOrNull()?.hid

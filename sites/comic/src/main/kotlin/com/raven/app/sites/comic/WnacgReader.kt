@@ -1,9 +1,9 @@
 package com.raven.app.sites.comic
 
-import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.JsExtractor
+import com.raven.app.core.sitespi.SitePageParser
 
 internal suspend fun WnacgSitePlugin.loadGalleryImageUrls(
     canonical: String,
@@ -14,15 +14,16 @@ internal suspend fun WnacgSitePlugin.loadGalleryImageUrls(
     val aid = chapter?.groupValues?.get(1) ?: extractGalleryId(canonical)
     val useSlides = slides ?: if (chapter != null) {
         val parent = "${descriptor.baseUrl}/photos-index-aid-${chapter.groupValues[2]}.html"
-        if (readMetadata(fetchDesktopHtml(parent, allowCache = !forceReload), parent).chapters.none { it.url == canonical }) {
+        if (fetchMetadata(parent, allowCache = !forceReload).chapters.none { it.url == canonical }) {
             throw SiteException.ParseError("WNACG 章节与当前作品不匹配", SiteId.WNACG)
         }
         true
-    } else readMetadata(fetchDesktopHtml(canonical, allowCache = !forceReload), canonical).useSlides
+    } else fetchMetadata(canonical, allowCache = !forceReload).useSlides
     val route = if (useSlides) "item" else "gallery"
     val readerUrl = "${descriptor.baseUrl}/photos-$route-aid-$aid.html"
-    val body = fetchDesktopHtml(readerUrl, allowCache = !forceReload)
-    val urls = if (useSlides) slideImageUrls(body) else legacyImageUrls(body)
+    val result = fetchDesktopHtml(readerUrl, SitePageParser(if (useSlides) 370 else 324), allowCache = !forceReload)
+    val body = result.response.bodyText()
+    val urls = if (useSlides) slideImageUrls(body, result.parsedFrame) else legacyImageUrls(body, result.parsedFrame)
     if (urls.isEmpty()) throw SiteException.ParseError("WNACG 图页列表为空", SiteId.WNACG)
     val base = ComicUrl.requireParse(readerUrl, SiteId.WNACG)
     return urls.map { raw ->
@@ -38,17 +39,17 @@ internal suspend fun WnacgSitePlugin.loadGalleryImageUrls(
 internal fun nativeSlideImageUrls(body: String): List<String>? =
     slideResult(body)?.getOrNull()?.takeIf { it.isNotEmpty() }
 
-private fun slideImageUrls(body: String): List<String> {
-    val result = slideResult(body)
+private fun slideImageUrls(body: String, frame: ByteArray?): List<String> {
+    val result = slideResult(body, frame)
     if (result == null) throw SiteException.ParseError("WNACG 未返回阅读数据", SiteId.WNACG)
     return result.getOrThrow()
 }
 
-private fun slideResult(body: String): Result<List<String>>? =
-    RustParsers.parseText(370, body) {
+private fun slideResult(body: String, frame: ByteArray? = null): Result<List<String>>? =
+    SitePageParser(370).decode(body, frame) {
         val count = int()
         if (count >= 0) {
-            require(count <= body.length)
+            require(count <= (frame?.size?.div(Int.SIZE_BYTES) ?: body.length))
             Result.success(buildList<String> { repeat(count) { add(text()) } })
         } else {
             val message = when (count) {
@@ -61,14 +62,14 @@ private fun slideResult(body: String): Result<List<String>>? =
         }
     }
 
-internal fun nativeLegacyImageUrls(body: String): List<String>? =
-    RustParsers.parseText(324, body.ifEmpty { " " }) {
-        if (!hasRemaining()) return@parseText ComicResponse.rejected(324)
+internal fun nativeLegacyImageUrls(body: String, frame: ByteArray? = null): List<String>? =
+    SitePageParser(324).decode(body.ifEmpty { " " }, frame) {
+        if (!hasRemaining()) return@decode ComicResponse.rejected(324)
         ComicResponse(buildList<String> { while (hasRemaining()) add(text()) })
     }?.value
 
-private fun WnacgSitePlugin.legacyImageUrls(body: String): List<String> {
-    nativeLegacyImageUrls(body)?.let { return it }
+private fun WnacgSitePlugin.legacyImageUrls(body: String, frame: ByteArray?): List<String> {
+    nativeLegacyImageUrls(body, frame)?.let { return it }
     val unpackedScript = unpackDocumentWriteln(body) ?: body
     val arrayLiteral = extractImgListArray(unpackedScript)
         ?: throw SiteException.ParseError("WNACG 未返回可识别的图页列表", siteId = SiteId.WNACG)

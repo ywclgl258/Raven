@@ -231,13 +231,13 @@ internal fun mergeUpdateInbox(local: List<UpdateInboxItem>, incoming: List<Updat
         buildList<UpdateInboxItem> {
             while (hasRemaining()) add(source(rows).copy(isRead = flag()))
         }
-    }) { "Rust inbox merge (op 61) unavailable" }.assignInboxIds()
+    }) { "Rust inbox merge (op 61) unavailable" }.assignInboxIds(first)
 }
 
-private fun List<UpdateInboxItem>.assignInboxIds(): List<UpdateInboxItem> {
-    val usedIds = mutableSetOf<String>()
+private fun List<UpdateInboxItem>.assignInboxIds(local: List<UpdateInboxItem>): List<UpdateInboxItem> {
+    val resolveId = resolveBackupIds(local, { "${it.sourceKind.name}:${it.sourceId}:${it.item.compositeKey}" }, UpdateInboxItem::id)
     return map { entry ->
-        val safeId = entry.id.uniqueBackupId(usedIds)
+        val safeId = resolveId(entry)
         if (safeId == entry.id) entry else entry.copy(id = safeId)
     }
 }

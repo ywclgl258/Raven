@@ -143,6 +143,29 @@ class NovelImportParsersTest {
     }
 
     @Test
+    fun `epub refuses truncated directories missing opf oversized entries and unsafe metadata`() {
+        val good = buildEpub("content.opf", "book", "", listOf("chapter.xhtml" to "<p>Hello</p>"))
+        fun reject(bytes: ByteArray, message: String) {
+            val error = runCatching { EpubNovelParser().parse(bytes.inputStream()) }.exceptionOrNull()
+            assertTrue("Expected $message, got $error", error?.message?.contains(message) == true)
+        }
+        reject(good.copyOf(good.size - 22), "ZIP")
+        fun withContainer(xml: String): ByteArray {
+            val out = ByteArrayOutputStream()
+            ZipOutputStream(out).use { zip ->
+                zip.putNextEntry(ZipEntry("META-INF/container.xml"))
+                zip.write(xml.toByteArray())
+            }
+            return out.toByteArray()
+        }
+        val container = """<container><rootfiles><rootfile full-path="missing.opf"/></rootfiles></container>"""
+        reject(withContainer(container), "OPF")
+        reject(withContainer(" ".repeat(1024) + """<!DOCTYPE x [<!ENTITY e SYSTEM "file:///bad">]>""" + container), "DOCTYPE")
+        reject(buildEpub("content.opf", "book", "", listOf("chapter.xhtml" to "<p>ok</p>"),
+            listOf("unused" to "x".repeat(NovelImportLimits.MAX_ENTRY_BYTES.toInt() + 1))), "超过上限")
+    }
+
+    @Test
     fun `epub parser rejects an archive without container`() {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zip ->

@@ -1,3 +1,4 @@
+use crate::sitespi::{flight, unescape, whitespace};
 use crate::{put_int, put_text, wire::Reader, MAX_BYTES};
 use regex::Regex;
 use std::{collections::HashSet, sync::LazyLock};
@@ -20,11 +21,6 @@ fn score(descriptor: &str) -> f64 {
 pub(super) fn ranked_srcset(source: &str) -> Option<Vec<(&str, f64)>> {
     // Embedded image groups are decoded by Frame.imageSources with a 65536-row limit.
     rank(source, 65536)
-}
-
-fn whitespace(c: char) -> bool {
-    // Kotlin Char.isWhitespace combines Java isWhitespace and isSpaceChar.
-    (c.is_whitespace() && c != '\u{85}') || matches!(c, '\u{1c}'..='\u{1f}')
 }
 
 fn rank(mut source: &str, limit: usize) -> Option<Vec<(&str, f64)>> {
@@ -59,73 +55,6 @@ pub(super) fn srcset(source: &str) -> Option<Vec<u8>> {
         put_text(&mut out, url);
     }
     Some(out)
-}
-
-// Match JsExtractor's JS escapes, including UTF-16 surrogate pairs. Invalid
-// hex escapes retain their backslash, unknown escapes drop it.
-fn unescape(raw: &str) -> String {
-    if !raw.contains('\\') {
-        return raw.to_owned();
-    }
-    let mut out = Vec::with_capacity(raw.len());
-    let mut chars = raw.chars();
-    while let Some(mut c) = chars.next() {
-        if c == '\\' {
-            c = match chars.next() {
-                Some(kind @ ('x' | 'u')) => {
-                    let len = if kind == 'x' { 2 } else { 4 };
-                    let mut tail = chars.as_str();
-                    if let Some(hex) = tail
-                        .get(..len)
-                        .filter(|s| s.bytes().all(|b| b.is_ascii_hexdigit()))
-                    {
-                        if let Ok(unit) = u16::from_str_radix(hex, 16) {
-                            out.push(unit);
-                            tail = &tail[len..];
-                            chars = tail.chars();
-                            continue;
-                        }
-                    }
-                    out.push(b'\\' as u16);
-                    kind
-                }
-                Some('n') => '\n',
-                Some('r') => '\r',
-                Some('t') => '\t',
-                Some('b') => '\x08',
-                Some('f') => '\x0c',
-                Some(other) => other,
-                None => '\\',
-            };
-        }
-        out.extend_from_slice(c.encode_utf16(&mut [0; 2]));
-    }
-    String::from_utf16_lossy(&out)
-}
-
-fn flight(mut source: &str) -> String {
-    let mut parts = String::new();
-    while let Some((_, tail)) = source.split_once("self.__next_f.push([1,") {
-        source = tail.trim_start();
-        let Some(body) = source.strip_prefix('"') else {
-            continue;
-        };
-        let mut bytes = body.bytes().enumerate();
-        while let Some((i, b)) = bytes.next() {
-            match b {
-                b'\\' => {
-                    bytes.next();
-                }
-                b'"' => {
-                    parts.push_str(&unescape(&body[..i]));
-                    break;
-                }
-                _ => {}
-            }
-        }
-        source = &body[body.len() - bytes.len()..];
-    }
-    parts
 }
 
 fn array<'a>(mut source: &'a str, key: &str) -> Option<&'a str> {

@@ -9,10 +9,13 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 
-const FAILURE_TIMEOUT: i32 = 0;
+pub(crate) const FAILURE_TIMEOUT: i32 = 0;
 pub(super) const FAILURE_CANCELLED: i32 = 1;
 pub(super) const FAILURE_LIMIT: i32 = 2;
-const FAILURE_TRANSPORT: i32 = 3;
+pub(crate) const FAILURE_TRANSPORT: i32 = 3;
+// Keep disk errors distinguishable inside the pump. The original 630/636 wire
+// contract reports these in the general transport category.
+pub(crate) const FAILURE_WRITE: i32 = 6;
 const FAILURE_TLS: i32 = 4;
 pub(super) const FAILURE_SETUP: i32 = 5;
 
@@ -42,7 +45,7 @@ pub(super) fn failure_message(failure: Failure) -> &'static str {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(super) fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     let mut out = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
@@ -94,7 +97,15 @@ impl Drop for TempFileGuard {
     }
 }
 
-pub(super) fn run(mut r: Reader<'_>) -> Option<Vec<u8>> {
+pub(super) fn run(r: Reader<'_>) -> Option<Vec<u8>> {
+    request(r, false)
+}
+
+pub(super) fn decrypt(r: Reader<'_>) -> Option<Vec<u8>> {
+    request(r, true)
+}
+
+fn request(mut r: Reader<'_>, encrypted: bool) -> Option<Vec<u8>> {
     let handle = r.long()?;
     let temp_path = r.text()?.to_owned();
     let max_bytes = r.long()?;
@@ -103,6 +114,17 @@ pub(super) fn run(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let compute_sha256 = super::flag(&mut r)?;
     let allow_empty = super::flag(&mut r)?;
     let wait_ms = r.int()?;
+    let key = if encrypted {
+        let key = r.bytes()?;
+        if key.len() != 32 || max_bytes <= 0 {
+            return None;
+        }
+        Some(key)
+    } else {
+        None
+    };
+    // Older drains and foreground reader/cache requests carry no pacing flag.
+    let offline = !r.0.is_empty() && super::flag(&mut r)?;
     r.finish()?;
     if temp_path.is_empty() {
         return None;
@@ -132,12 +154,15 @@ pub(super) fn run(mut r: Reader<'_>) -> Option<Vec<u8>> {
         compute_sha256,
         allow_empty,
         wait,
+        key,
+        offline,
     );
     // The drain consumes the body stream; always release the handle before returning.
     https::close_stream(u64::try_from(handle).unwrap_or(0));
     Some(frame)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn drain(
     handle: i64,
     temp_path: &str,
@@ -146,13 +171,20 @@ fn drain(
     compute_sha256: bool,
     allow_empty: bool,
     wait_ms: u64,
+    key: Option<&[u8]>,
+    offline: bool,
 ) -> Vec<u8> {
     let path = PathBuf::from(temp_path);
+    let disk_failure = if offline {
+        FAILURE_WRITE
+    } else {
+        FAILURE_TRANSPORT
+    };
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             if let Err(error) = fs::create_dir_all(parent) {
                 return failure_frame(
-                    FAILURE_TRANSPORT,
+                    disk_failure,
                     &format!("Cannot create temp directory: {error}"),
                 );
             }
@@ -162,14 +194,11 @@ fn drain(
     let file = match File::create(&path) {
         Ok(file) => file,
         Err(error) => {
-            return failure_frame(
-                FAILURE_TRANSPORT,
-                &format!("Cannot create temp file: {error}"),
-            );
+            return failure_frame(disk_failure, &format!("Cannot create temp file: {error}"));
         }
     };
     let writer = BufWriter::with_capacity(WRITE_BUFFER_BYTES, file);
-    match drain_stream(handle, writer, limit, compute_sha256, wait_ms) {
+    match drain_stream(handle, writer, limit, compute_sha256, wait_ms, key, offline) {
         Ok((written, sha256_hex)) => {
             if !allow_empty && written == 0 {
                 return failure_frame(FAILURE_TRANSPORT, "Empty response body");
@@ -185,63 +214,85 @@ fn drain(
             guard.commit();
             success_frame(written, &sha256_hex)
         }
+        Err((FAILURE_WRITE, message)) => failure_frame(disk_failure, &message),
         Err((code, message)) => failure_frame(code, &message),
     }
 }
 
-fn drain_stream(
+pub(crate) fn drain_stream(
     handle: i64,
     mut writer: BufWriter<File>,
     limit: Option<u64>,
     compute_sha256: bool,
     wait_ms: u64,
+    key: Option<&[u8]>,
+    offline: bool,
 ) -> Result<(u64, String), (i32, String)> {
     let stream_id = u64::try_from(handle).unwrap_or(0);
+    let runtime = https::runtime()
+        .map_err(|failure| (failure_code(failure), failure_message(failure).to_owned()))?;
+    let mut pump = super::file_flow::Pump::take(stream_id)
+        .ok_or_else(|| (FAILURE_CANCELLED, "Stream closed or cancelled".to_owned()))?;
     let mut hasher = compute_sha256.then(|| Context::new(&SHA256));
     let mut written: u64 = 0;
-    loop {
-        match https::next_event(stream_id, wait_ms) {
-            Some(Event::Pending) => continue,
-            Some(Event::Chunk(bytes)) => {
-                if let Some(limit) = limit {
-                    if written.saturating_add(bytes.len() as u64) > limit {
+    let mut stream = key.map(crate::security::aes_cbc::ImageStream::new);
+    let mut received = 0u64;
+    let invalid = || (FAILURE_TRANSPORT, "Invalid image envelope".to_owned());
+    let mut emit = |bytes: &[u8]| -> Result<(), (i32, String)> {
+        writer.write_all(bytes).map_err(|error| {
+            (
+                FAILURE_WRITE,
+                format!("Failed to write response body: {error}"),
+            )
+        })?;
+        if let Some(hash) = hasher.as_mut() {
+            hash.update(bytes);
+        }
+        written += bytes.len() as u64;
+        Ok(())
+    };
+    // A single Tokio future runs on the calling I/O thread. Blocking file writes
+    // never run on the socket workers, and no per-chunk runtime entry is needed.
+    runtime.block_on(async {
+        loop {
+            match pump.next(wait_ms, offline).await {
+                Event::Pending => continue,
+                Event::Chunk(bytes) => {
+                    received = received.saturating_add(bytes.len() as u64);
+                    if limit.is_some_and(|limit| received > limit) {
                         return Err((FAILURE_LIMIT, "Response exceeded size limit".to_owned()));
                     }
+                    if let Some(stream) = stream.as_mut() {
+                        emit(&stream.push(bytes).ok_or_else(invalid)?)?;
+                    } else {
+                        emit(&bytes)?;
+                    }
                 }
-                writer.write_all(&bytes).map_err(|error| {
-                    (
-                        FAILURE_TRANSPORT,
-                        format!("Failed to write response body: {error}"),
-                    )
-                })?;
-                if let Some(hasher) = hasher.as_mut() {
-                    hasher.update(&bytes);
+                Event::Done => {
+                    if let Some(stream) = stream.take() {
+                        emit(&stream.finish().ok_or_else(invalid)?)?;
+                    }
+                    break;
                 }
-                written = written.saturating_add(bytes.len() as u64);
-            }
-            Some(Event::Done) => {
-                writer.flush().map_err(|error| {
-                    (
-                        FAILURE_TRANSPORT,
-                        format!("Failed to flush response body: {error}"),
-                    )
-                })?;
-                break;
-            }
-            Some(Event::Failed(failure)) => {
-                return Err((failure_code(failure), failure_message(failure).to_owned()));
-            }
-            None => {
-                return Err((FAILURE_CANCELLED, "Stream closed or cancelled".to_owned()));
-            }
-            Some(Event::Head { .. } | Event::HeadV2 { .. }) => {
-                return Err((
-                    FAILURE_SETUP,
-                    "Unexpected head event before body drain".to_owned(),
-                ));
+                Event::Failed(failure) => {
+                    return Err((failure_code(failure), failure_message(failure).to_owned()));
+                }
+                Event::Head { .. } | Event::HeadV2 { .. } => {
+                    return Err((
+                        FAILURE_SETUP,
+                        "Unexpected head event before body drain".to_owned(),
+                    ));
+                }
             }
         }
-    }
+        Ok(())
+    })?;
+    writer.flush().map_err(|error| {
+        (
+            FAILURE_WRITE,
+            format!("Failed to flush response body: {error}"),
+        )
+    })?;
     let sha256_hex = match hasher {
         Some(context) => hex(context.finish().as_ref()),
         None => String::new(),
@@ -397,6 +448,50 @@ mod tests {
         let root = std::env::temp_dir().join(format!("raven-drain-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         root
+    }
+
+    #[test]
+    fn encrypted_drain_hashes_plaintext_and_removes_failed_outputs() {
+        use aes::cipher::{block_padding::Pkcs7, BlockModeEncrypt, KeyIvInit};
+        let key = [5u8; 32];
+        let iv = [7u8; 16];
+        let mut plain = vec![8; 180001];
+        plain[..4].copy_from_slice(b"GIF8");
+        let mut buf = plain.clone();
+        buf.resize(plain.len() + 16, 0);
+        let ciphertext = cbc::Encryptor::<aes::Aes256>::new(&key.into(), &iv.into())
+            .encrypt_padded::<Pkcs7>(&mut buf, plain.len())
+            .unwrap();
+        let mut body = iv.to_vec();
+        body.extend_from_slice(ciphertext);
+        let root = temp_root("encrypted");
+        let path = root.join("tmp");
+        let drain_image = |bytes| {
+            let handle = open_body_stream(serve_body(bytes), "/image");
+            let mut input = drain_packet(
+                handle as i64,
+                path.to_str().unwrap(),
+                200000,
+                None,
+                true,
+                false,
+                100,
+            );
+            put_int(&mut input, 32);
+            input.extend_from_slice(&key);
+            decode_outcome(&crate::run_operation(636, &mut input, 0, 0, false).unwrap())
+        };
+        let expected = Outcome::Ok {
+            bytes: plain.len() as i64,
+            sha256: sha256_hex(&plain),
+        };
+        assert_eq!(drain_image(body.clone()), expected);
+        assert_eq!(fs::read(&path).unwrap(), plain);
+        assert_eq!(drain_image(plain), expected);
+        body.pop();
+        assert!(matches!(drain_image(body), Outcome::Failed { .. }));
+        assert!(!path.exists());
+        let _ = fs::remove_dir(root);
     }
 
     #[test]

@@ -21,6 +21,7 @@ import kotlinx.coroutines.ensureActive
 
 internal const val LOCAL_IMPORT_TITLE_LIMIT = 160
 internal typealias LocalPageConsumer = suspend (label: String, input: InputStream) -> Unit
+private typealias StagePage = suspend (label: String, write: suspend (File) -> Unit) -> Unit
 
 /** Copies private staging files and publishes a verified book under its existing content ID scheme. */
 internal class LocalImportWriter(
@@ -39,18 +40,52 @@ internal class LocalImportWriter(
         maxBookBytes: Long,
         onProgress: (String) -> Unit,
         produce: suspend (LocalPageConsumer) -> Unit,
+    ): LocalBook = writePages(title, maxPages, maxPageBytes, onProgress) { stage ->
+        var total = 0L
+        produce { label, input ->
+            stage(label) { target ->
+                copyInto(input, target, buffer = ByteArray(64 * 1024)) { pageBytes, chunkSize ->
+                    total += chunkSize
+                    check(pageBytes <= maxPageBytes && total <= maxBookBytes && hasFreeSpace(MIN_FREE_SPACE_BOOK_BYTES)) {
+                        "导入空间不足或文件超过上限（单页 50 MiB，整本 1 GiB）"
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun writeArchive(
+        title: String,
+        archive: File,
+        pages: List<IndexedEntry>,
+        maxPages: Int,
+        maxPageBytes: Long,
+        onProgress: (String) -> Unit,
+    ): LocalBook = writePages(title, maxPages, maxPageBytes, onProgress) { stage ->
+        check(pages.size <= maxPages) { "单本最多导入 $maxPages 页" }
+        for (page in pages) {
+            stage(page.name) { target ->
+                check(hasFreeSpace(MIN_FREE_SPACE_BOOK_BYTES + page.size)) { "导入空间不足" }
+                page.extract(archive, target)
+            }
+        }
+    }
+
+    private suspend fun writePages(
+        title: String,
+        maxPages: Int,
+        maxPageBytes: Long,
+        onProgress: (String) -> Unit,
+        produce: suspend (StagePage) -> Unit,
     ): LocalBook = withStaging("无法创建导入临时目录") { staging ->
         val files = mutableListOf<Pair<String, File>>()
         var totalBytes = 0L
-        produce { label, input ->
+        produce { label, write ->
+            currentCoroutineContext().ensureActive()
             check(files.size < maxPages) { "单本最多导入 $maxPages 页" }
             val target = File(staging, "${files.size}.image")
-            copyInto(input, target, buffer = ByteArray(64 * 1024)) { pageBytes, chunkSize ->
-                totalBytes += chunkSize
-                check(pageBytes <= maxPageBytes && totalBytes <= maxBookBytes && hasFreeSpace(MIN_FREE_SPACE_BOOK_BYTES)) {
-                    "导入空间不足或文件超过上限（单页 50 MiB，整本 1 GiB）"
-                }
-            }
+            write(target)
+            totalBytes += target.length()
             check(ImageStructureValidator.isValidImageFile(target, maxPageBytes, requireAndroidImageDecoder)) {
                 "$label 不是有效的完整图片"
             }

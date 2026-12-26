@@ -4,6 +4,7 @@ import com.raven.app.core.common.NativeDrainableResponseBody
 import com.raven.app.core.common.NativeFileDrainResult
 import com.raven.app.core.common.NativeHttpBridge
 import com.raven.app.core.common.ResponseLimitExceeded
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
@@ -495,7 +496,7 @@ open class RavenHttpClient(
         return built
     }
 
-    private data class PreparedNativePacket(
+    internal data class PreparedNativePacket(
         val packet: ByteArray,
         val rootsDer: ByteArray,
         val proxied: Boolean,
@@ -507,11 +508,18 @@ open class RavenHttpClient(
         readMs: Int,
         deadlineNanos: Long?,
         allowRedirects: Boolean,
+        publicProbe: Boolean = false,
     ): PreparedNativePacket {
         val url = request.url
         val isHttps = url.isHttps
         val selectedProxy = when {
             signedOriginGuard || directRouteOnly || lanMode -> null
+            publicProbe -> when (val route = proxy ?: proxySelector.select(url.toUri()).firstOrNull()) {
+                null, Proxy.NO_PROXY -> null
+                else -> if (route.type() == Proxy.Type.HTTP) route else {
+                    throw SiteException.Network("镜像探测不支持当前代理类型", request.tag(SiteRequestTag::class.java)?.siteId)
+                }
+            }
             proxy != null -> proxy.takeIf { it.type() == Proxy.Type.HTTP }
             else -> proxySelector.select(url.toUri())
                 ?.firstOrNull { it.type() == Proxy.Type.HTTP }
@@ -526,7 +534,7 @@ open class RavenHttpClient(
             emptyList()
         } else {
             val resolved = dns.lookup(url.host)
-            val filtered = if (signedOriginGuard) resolved.filter(::isPublicAddress) else resolved
+            val filtered = if (signedOriginGuard || publicProbe) resolved.filter(::isPublicAddress) else resolved
             filtered.mapNotNull { it.hostAddress }.ifEmpty { throw UnknownHostException(url.host) }
         }
         val mode = when {
@@ -539,7 +547,7 @@ open class RavenHttpClient(
             }
             signedOriginGuard -> NativeHttpBridge.MODE_SIGNED_ORIGIN_ISOLATED
             lanMode -> NativeHttpBridge.MODE_LAN_OR_LOOPBACK_HTTP
-            publicOnly -> NativeHttpBridge.MODE_PUBLIC_HTTPS
+            publicOnly || publicProbe -> NativeHttpBridge.MODE_PUBLIC_HTTPS
             else -> NativeHttpBridge.MODE_SITE_AUTH_HTTPS
         }
         val remainingMs = deadlineNanos?.let {
@@ -597,6 +605,20 @@ open class RavenHttpClient(
             NativeHttpBridge.EMPTY_BYTES
         }
         return PreparedNativePacket(out.toByteArray(), roots, proxyText.isNotEmpty())
+    }
+
+    internal fun preparePublicProbe(request: Request, timeoutMs: Long): PreparedNativePacket? {
+        if (cookieJar !== CookieJar.NO_COOKIES || cache != null || followRedirects || retryOnConnectionFailure ||
+            signedOriginGuard || lanMode || directRouteOnly || defaultKind != SiteRequestKind.PROBE
+        ) return null
+        val policy = request.tag(SiteRequestTag::class.java)?.siteRequest ?: return null
+        val (prepared, readMs) = prepareRequestHeaders(request)
+        val outgoing = applyHopGuards(prepared, prepared, prepared.method, cookieJar)
+        if (!policy.allowsPublicRead(outgoing) || !outgoing.cacheControl.noStore) return null
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(
+            timeoutMs.takeIf { it > 0 } ?: callTimeoutMillis.toLong(),
+        )
+        return buildNativePacket(outgoing, NativeHttpBridge.EMPTY_BYTES, readMs, deadline, false, publicProbe = true)
     }
 
     /** Executes one public GET and parses its body inside Rust (`op 635`) without copying the body across JNI. */
@@ -680,21 +702,7 @@ open class RavenHttpClient(
         val peer = String(event, buffer.position(), peerLen, Charsets.UTF_8)
         buffer.position(buffer.position() + peerLen)
         if (peer.isNotBlank()) peerTracker?.record(peer, proxied)
-        val headersBuilder = Headers.Builder()
-        while (buffer.hasRemaining()) {
-            if (buffer.remaining() < Int.SIZE_BYTES) throw IOException("Truncated response headers")
-            val kLen = buffer.int
-            if (kLen !in 0..buffer.remaining()) throw IOException("Invalid header key length")
-            val key = String(event, buffer.position(), kLen, Charsets.UTF_8)
-            buffer.position(buffer.position() + kLen)
-            if (buffer.remaining() < Int.SIZE_BYTES) throw IOException("Truncated response header value")
-            val vLen = buffer.int
-            if (vLen !in 0..buffer.remaining()) throw IOException("Invalid header value length")
-            val value = String(event, buffer.position(), vLen, Charsets.UTF_8)
-            buffer.position(buffer.position() + vLen)
-            headersBuilder.addUnsafeNonAscii(key, value)
-        }
-        val headers = headersBuilder.build()
+        val headers = decodeNativeHeaders(buffer)
         val type = headers["Content-Type"]?.toMediaTypeOrNull()
         val encoding = headers["Content-Encoding"]?.trim()
         val length = if (encoding.isNullOrEmpty() || encoding.equals("identity", ignoreCase = true)) {
@@ -903,7 +911,7 @@ open class RavenHttpClient(
         }
 
         private class QueuedDispatch(
-            val host: String,
+            val hosts: Set<String>,
             val task: () -> Unit,
         )
 
@@ -937,10 +945,14 @@ open class RavenHttpClient(
         private val runningByHost = HashMap<String, Int>()
         private var runningDispatches: Int = 0
 
-        internal fun submitDispatch(host: String, task: () -> Unit) {
-            val normalizedHost = host.lowercase(Locale.ROOT)
+        internal fun submitDispatch(host: String, task: () -> Unit) =
+            submitDispatch(setOf(host.lowercase(Locale.ROOT)), task)
+
+        // A native probe may switch origin without another host callback.
+        // Keep one dispatcher slot and reserve capacity for each candidate.
+        internal fun submitDispatch(hosts: Set<String>, task: () -> Unit) {
             val toStart = synchronized(dispatchLock) {
-                readyDispatches.addLast(QueuedDispatch(normalizedHost, task))
+                readyDispatches.addLast(QueuedDispatch(hosts, task))
                 pollNextEligibleLocked()
             }
             if (toStart != null) {
@@ -956,7 +968,8 @@ open class RavenHttpClient(
                     item.task()
                 } finally {
                     current = synchronized(dispatchLock) {
-                        finishHostLocked(item.host)
+                        runningDispatches--
+                        item.hosts.forEach(::finishHostLocked)
                         pollNextEligibleLocked()
                     }
                 }
@@ -968,11 +981,10 @@ open class RavenHttpClient(
             val iterator = readyDispatches.iterator()
             while (iterator.hasNext()) {
                 val candidate = iterator.next()
-                val hostRunning = runningByHost[candidate.host] ?: 0
-                if (hostRunning < MAX_DISPATCH_PER_HOST) {
+                if (candidate.hosts.all { (runningByHost[it] ?: 0) < MAX_DISPATCH_PER_HOST }) {
                     iterator.remove()
                     runningDispatches++
-                    runningByHost[candidate.host] = hostRunning + 1
+                    candidate.hosts.forEach { runningByHost[it] = (runningByHost[it] ?: 0) + 1 }
                     return candidate
                 }
             }
@@ -980,15 +992,16 @@ open class RavenHttpClient(
         }
 
         private fun finishHostLocked(host: String) {
-            runningDispatches = (runningDispatches - 1).coerceAtLeast(0)
             val count = runningByHost[host] ?: return
             if (count <= 1) runningByHost.remove(host) else runningByHost[host] = count - 1
         }
 
         private val activeCalls = ConcurrentHashMap.newKeySet<RavenHttpCall>()
+        internal val activeProbes = ConcurrentHashMap.newKeySet<NativeHttpBridge.MirrorCall>()
 
         fun cancelAll() {
             activeCalls.forEach { it.cancel() }
+            activeProbes.forEach { it.cancel() }
         }
 
         internal fun register(call: RavenHttpCall) {
@@ -999,6 +1012,20 @@ open class RavenHttpClient(
             activeCalls.remove(call)
         }
     }
+}
+
+internal fun decodeNativeHeaders(buffer: ByteBuffer): Headers {
+    fun field(): String {
+        if (buffer.remaining() < Int.SIZE_BYTES) throw IOException("Truncated response headers")
+        val length = buffer.int
+        if (length !in 0..buffer.remaining()) throw IOException("Invalid response header length")
+        val value = String(buffer.array(), buffer.arrayOffset() + buffer.position(), length, Charsets.UTF_8)
+        buffer.position(buffer.position() + length)
+        return value
+    }
+    val headers = Headers.Builder()
+    while (buffer.hasRemaining()) headers.addUnsafeNonAscii(field(), field())
+    return headers.build()
 }
 
 private const val STREAM_READ_POLL_MS: Int = 50
@@ -1085,7 +1112,11 @@ class RavenHttpCall internal constructor(
     }
 }
 
-private class RavenHttpBody(
+/** An Android unwrap or an upstream that ignored Range may already have consumed bytes. */
+fun ResponseBody.drainToCast(requestId: Long): Boolean =
+    this is RavenHttpBody && drainCastStream(requestId)
+
+internal class RavenHttpBody(
     private val call: RavenHttpCall,
     private val handle: Long,
     private val type: MediaType?,
@@ -1103,12 +1134,38 @@ private class RavenHttpBody(
     override val canDrainDirectly: Boolean
         get() = !stream.started && !stream.closed && !drainStarted.get()
 
+    fun drainCastStream(requestId: Long): Boolean {
+        if (!canDrainDirectly) return false
+        return consumeNative { handle ->
+            val result = RustParsers.request(824, {
+                long(requestId)
+                long(handle)
+            }) { flag() }
+            if (result == null) throw IOException("Native cast drain unavailable")
+            true
+        }
+    }
+
+    fun <T> consumeNative(consume: (Long) -> T): T {
+        check(canDrainDirectly && drainStarted.compareAndSet(false, true))
+        return try {
+            consume(handle)
+        } finally {
+            closeNativeHandle()
+        }
+    }
+
+    fun parsePublicStream(parser: PublicStreamParser, maxBytes: Long): ByteArray =
+        consumeNative { parser.consume(it, maxBytes) }
+
     override fun drainToFile(
         tempFile: File,
         maxBytes: Long,
         expectedBytes: Long?,
         computeSha256: Boolean,
         allowEmpty: Boolean,
+        imageKey: ByteArray?,
+        offlineDownload: Boolean,
     ): NativeFileDrainResult {
         check(canDrainDirectly) { "Response body has already been consumed" }
         check(drainStarted.compareAndSet(false, true)) { "Response body drain already started" }
@@ -1120,6 +1177,8 @@ private class RavenHttpBody(
                 expectedBytes = expectedBytes,
                 computeSha256 = computeSha256,
                 allowEmpty = allowEmpty,
+                imageKey = imageKey,
+                offlineDownload = offlineDownload,
             )
         } finally {
             closeNativeHandle()

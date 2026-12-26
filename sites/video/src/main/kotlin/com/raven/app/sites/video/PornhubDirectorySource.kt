@@ -31,14 +31,15 @@ internal fun buildPornhubDirectorySource(
         }
         val entries = cache.getOrPutSuspend(section) {
             val url = "${PornhubSitePlugin.BASE_URL}/$section"
-            val (_, html) = VideoSiteSupport.fetchHtml(
+            val (_, html, frame) = VideoSiteHttp.fetchHtml(
                 http = http,
+                parser = PublicVideoDirectory.Pornhub.parser(segment),
                 siteId = SiteId.PORNHUB,
                 url = url,
                 rateLimitBackoffMs = rateLimitBackoffMs,
                 recognizesPage = PornhubParser::recognizesPage,
             )
-            PublicVideoDirectory.Pornhub.parse(html, url, kind, segment, label).orEmpty().take(400)
+            PublicVideoDirectory.Pornhub.parse(html, url, kind, segment, label, frame = frame).orEmpty().take(400)
         }
         return entries.filterDirectory(query)
     }

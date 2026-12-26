@@ -23,18 +23,23 @@ internal object R34vDirectoryParser {
         }
     }
 
-    fun parseStandardDirectory(html: String, segment: String, baseUrl: String = R34vSitePlugin.BASE_URL): List<DirectoryEntry> {
-        val kind = when (segment) {
-            "tags" -> SearchScope.TAG
-            "models" -> SearchScope.AUTHOR
+    class Page(section: String) {
+        private val provider = when {
+            section == "works" -> PublicVideoDirectory.R34vWorks
+            section == "artists" || section.startsWith("work:") -> PublicVideoDirectory.R34vRanking
+            else -> PublicVideoDirectory.R34v
+        }
+        private val segment = if (provider == PublicVideoDirectory.R34v) "/$section/" else ""
+        private val kind = when (segment) {
+            "" -> SearchScope.CHARACTER
+            "/tags/" -> SearchScope.TAG
+            "/models/" -> SearchScope.AUTHOR
             else -> SearchScope.ALL
         }
-        return PublicVideoDirectory.R34v.parse(html, baseUrl, kind, "/$segment/").orEmpty()
+
+        val parser = provider.parser(segment)
+
+        fun parse(html: String, baseUrl: String, frame: ByteArray? = null): List<DirectoryEntry> =
+            provider.parse(html, baseUrl, kind, segment, frame = frame).orEmpty()
     }
-
-    fun parseWorksDirectory(html: String, baseUrl: String = R34vSitePlugin.BASE_URL): List<DirectoryEntry> =
-        PublicVideoDirectory.R34vWorks.parse(html, baseUrl, SearchScope.CHARACTER).orEmpty()
-
-    fun parseRankingDirectory(html: String, baseUrl: String = R34vSitePlugin.BASE_URL): List<DirectoryEntry> =
-        PublicVideoDirectory.R34vRanking.parse(html, baseUrl, SearchScope.CHARACTER).orEmpty()
 }

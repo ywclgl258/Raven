@@ -1,8 +1,8 @@
 package com.raven.app.sites.gallery
 
-import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.SearchScriptHint
+import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -26,10 +26,11 @@ import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource
-import com.raven.app.core.sitespi.getHtmlPage
 import com.raven.app.core.sitespi.filterDirectory
+import com.raven.app.core.sitespi.htmlPageRequest
 import com.raven.app.core.sitespi.throwIfNotSuccessful
 
 class XxCosplaySitePlugin(
@@ -64,7 +65,7 @@ class XxCosplaySitePlugin(
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val url = XxCosplayRoutes.feedUrl(request)
             ?: throw SiteException.Unsupported("XXCosplay 列表路由不可用", id)
-        return XxCosplayParser.feed(fetchPage(url), request)
+        return XxCosplayParser.feed(fetchPage(url, parser = XxCosplayParser.feedParser), request)
     }
 
     override suspend fun search(request: FeedRequest): FeedPage {
@@ -85,7 +86,7 @@ class XxCosplaySitePlugin(
         val url = XxCosplayRoutes.directoryUrl(section, page)
             ?: throw SiteException.Unsupported("XXCosplay 目录分区不可用", id)
         val source = try {
-            fetchPage(url)
+            fetchPage(url, parser = XxCosplayParser.directoryParser(section))
         } catch (error: SiteException.NotFound) {
             if (page > 1) return emptyList()
             throw error
@@ -136,8 +137,13 @@ class XxCosplaySitePlugin(
         (linkResolver.resolve(url) as? ResolvedLink.Gallery)
             ?: throw SiteException.ParseError("无法识别 XXCosplay 图集地址", id)
 
-    internal suspend fun fetchPage(url: String, allowCache: Boolean = true): XxArchivePage {
-        val response = httpClient.getHtmlPage(url, descriptor, allowCache = allowCache)
+    internal suspend fun fetchPage(
+        url: String,
+        allowCache: Boolean = true,
+        parser: SitePageParser = XxCosplayParser.albumParser,
+    ): XxArchivePage {
+        val result = parser.fetch(httpClient, htmlPageRequest(url, descriptor, allowCache = allowCache))
+        val response = result.response
         val body = response.bodyText()
         val challenged = GalleryUrlUtils.isChallengeHtml(body, response.header("cf-mitigated"))
         if (challenged) {
@@ -166,7 +172,7 @@ class XxCosplaySitePlugin(
         if (XxCosplayRoutes.siteUri(finalUrl) == null) {
             throw SiteException.ParseError("XXCosplay 返回了无法识别的页面地址", id)
         }
-        return XxArchivePage(body, finalUrl, response.fromCache)
+        return XxArchivePage(body, finalUrl, response.fromCache, result.parsedFrame)
     }
 
     companion object {

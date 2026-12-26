@@ -16,10 +16,12 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagSubscription
 import com.raven.app.core.model.UpdateInboxItem
+import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.SitePlugin
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -700,6 +702,56 @@ class SubscriptionsViewModelTest {
 
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun staleRouteCannotEstablishATagBaselineOrWriteTheInbox() = runTest {
+        val route = MutableStateFlow(0L)
+        val plugin = FakeLibrarySitePlugin(
+            descriptor = SiteDescriptor(SiteId.R34V, "Video", primaryKind = MediaKind.VIDEO, defaultHost = "video.test"),
+            searchHandler = {
+                route.value++
+                FeedPage(listOf(sampleMedia(SiteId.R34V, "late")))
+            },
+        )
+        val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder(), plugins = listOf(plugin))
+        val repo = harness.subscriptionRepository
+        val tag = TagSubscription(siteId = plugin.id, slug = "term", label = "Term", url = "", scope = SearchScope.TAG)
+        repo.subscribe(tag)
+        val runner = SubscriptionSyncRunner(
+            repo, harness.preferencesRepository, harness.siteRegistry, harness.dispatchers,
+            seriesFollowRunner = SeriesFollowSyncRunner(repo, harness.siteRegistry, harness.dispatchers, routeEpoch = route),
+        )
+        assertTrue(runner.syncSingleTag(tag).skipped)
+        assertEquals(1L, route.value)
+        assertNull(repo.observeAllSubscriptions().first().single().lastCheckedAt)
+        val source = SubscriptionSyncRunner.subscriptionSourceId(tag)
+        assertTrue(repo.observeInboxBySource(InboxSourceKind.TAG_SUBSCRIPTION, source).first().isEmpty())
+    }
+
+    @Test
+    fun savedSearchRechecksEarlierSitesBeforeWriting() = runTest {
+        val sessions = InMemorySiteSessionStore()
+        val previous = eligibleSubscriptionPlugin(
+            SiteId.R34V, "Video", MediaKind.VIDEO, "video.test", listOf(sampleMedia(SiteId.R34V, "late")),
+        )
+        val current = FakeLibrarySitePlugin(
+            descriptor = SiteDescriptor(SiteId.NHENTAI, "Comic", primaryKind = MediaKind.COMIC, defaultHost = "comic.test"),
+            searchHandler = {
+                sessions.saveCookies(previous.id, mapOf("session" to "changed"))
+                FeedPage(listOf(sampleMedia(SiteId.NHENTAI, "current", MediaKind.COMIC)))
+            },
+        )
+        val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder(), plugins = listOf(previous, current))
+        val repo = harness.subscriptionRepository
+        val saved = repo.saveSavedSearch(SavedSearch("saved", "Search", query = "term", siteIds = listOf(previous.id, current.id)))
+        val runner = SubscriptionSyncRunner(
+            repo, harness.preferencesRepository, harness.siteRegistry, harness.dispatchers,
+            seriesFollowRunner = SeriesFollowSyncRunner(repo, harness.siteRegistry, harness.dispatchers, sessionStore = sessions),
+        )
+        runner.syncAll()
+        val entries = repo.observeInboxBySource(InboxSourceKind.SAVED_SEARCH, saved.id).first()
+        assertEquals(listOf("current"), entries.map { it.item.id })
     }
 
     @Test

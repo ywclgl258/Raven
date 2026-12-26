@@ -132,8 +132,8 @@ class GalleryDownloadEngine(
 
     suspend fun resumePending(): Boolean = withContext(dispatchers.io) {
         val pending = queueSnapshot()
-        pending.retries.forEach { retry.schedule(it) }
-        if (canRun && pending.runnableCount > 0) resumeForegroundWorker() else true
+        val due = pending.retries.count { retry.schedule(it) }
+        if (pending.runnableCount == 0 && due == 0) true else canRun && resumeForegroundWorker()
     }
 
     suspend fun pauseForTimeout() = withContext(dispatchers.io + NonCancellable) {

@@ -22,8 +22,8 @@ internal object RouvideoParser {
             .distinctBy { it.id }
             .ifEmpty { RouvideoCatalog.cards(doc, baseUrl) }
 
-    fun browse(html: String, location: String): VideoBrowsePage? =
-        VideoBrowse.Rouvideo.parse(html, location, ::nativeCard)
+    fun browse(html: String, location: String, frame: ByteArray? = null): VideoBrowsePage? =
+        VideoBrowse.Rouvideo.parse(html, location, frame, ::nativeCard)
 
     fun nativeFields(page: VideoHtmlPage): PublicVideoDetail? {
         val html = page.html

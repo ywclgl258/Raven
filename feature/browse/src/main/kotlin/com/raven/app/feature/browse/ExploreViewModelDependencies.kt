@@ -7,6 +7,7 @@ import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.network.SiteConnectionWarmer
 import com.raven.app.core.sitespi.SiteSessionStore
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * [ExploreViewModel] 的可选依赖。
@@ -25,4 +26,5 @@ data class ExploreViewModelDependencies(
     val discoveryHome: DiscoveryHomeFeed? = null,
     val connectionWarmer: SiteConnectionWarmer? = null,
     val snapshotStore: FeedPageSnapshotStore? = null,
+    val routeEpoch: StateFlow<Long>? = null,
 )

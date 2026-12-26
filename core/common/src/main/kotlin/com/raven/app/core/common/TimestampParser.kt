@@ -1,5 +1,11 @@
 package com.raven.app.core.common
 
+internal fun nativeTimeValue(operation: Int, input: String, nowEpochDay: Long? = null): Long? =
+    RustParsers.request(operation, {
+        nowEpochDay?.let { long(it) }
+        text(input)
+    }) { if (flag()) long() else Long.MIN_VALUE }?.takeUnless { it == Long.MIN_VALUE }
+
 data class TimestampSpan(
     val start: Int,
     val end: Int,
@@ -11,10 +17,6 @@ data class TimestampSpan(
  * Parses clickable `HH:MM:SS` / `MM:SS` timestamps from descriptions/comments and formats durations.
  */
 object TimestampParser {
-    private val timestampRegex = Regex("(?<![\\d:])(?:(\\d{1,2}):)?([0-5]?\\d):([0-5]\\d)(?![\\d:])")
-    private val isoDurationRegex = Regex("^PT(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?$", RegexOption.IGNORE_CASE)
-    private val cjkDurationRegex = Regex("(?:(\\d+)\\s*[小]?[時时])?(?:(\\d+)\\s*分[鐘钟]?)?(?:(\\d+)\\s*秒)?")
-
     /**
      * Finds all timestamp spans in [text]. If [maxDurationMs] is supplied, timestamps exceeding
      * [maxDurationMs] (or when [maxDurationMs] <= 0) are excluded.
@@ -22,22 +24,21 @@ object TimestampParser {
     fun parseSpans(text: String, maxDurationMs: Long? = null): List<TimestampSpan> {
         if (text.isBlank()) return emptyList()
         if (maxDurationMs != null && maxDurationMs <= 0L) return emptyList()
-        return timestampRegex.findAll(text).mapNotNull { match ->
-            val hours = match.groupValues[1].toLongOrNull() ?: 0L
-            val minutes = match.groupValues[2].toLongOrNull() ?: return@mapNotNull null
-            val seconds = match.groupValues[3].toLongOrNull() ?: return@mapNotNull null
-            val totalMs = (hours * 3600L + minutes * 60L + seconds) * 1000L
-            if (maxDurationMs != null && totalMs > maxDurationMs) {
-                null
-            } else {
-                TimestampSpan(
-                    start = match.range.first,
-                    end = match.range.last + 1,
-                    positionMs = totalMs,
-                    matchedText = match.value,
-                )
+        return buildList {
+            text.forEachNativeTextWindow(16) { value, offset, from, limit ->
+                checkNotNull(RustParsers.request(843, { bytes(value.toByteArray()) }) {
+                    repeat(count(16)) {
+                        val start = int()
+                        val end = int()
+                        val position = long()
+                        require(start >= 0 && end in start..value.length)
+                        if (start in from until limit && (maxDurationMs == null || position <= maxDurationMs)) {
+                            add(TimestampSpan(offset + start, offset + end, position, value.substring(start, end)))
+                        }
+                    }
+                }) { "Timestamp spans unavailable" }
             }
-        }.toList()
+        }
     }
 
     /**
@@ -46,34 +47,7 @@ object TimestampParser {
     fun parseDurationToMs(raw: String): Long? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return null
-
-        timestampRegex.matchEntire(trimmed)?.let { m ->
-            val h = m.groupValues[1].toLongOrNull() ?: 0L
-            val min = m.groupValues[2].toLong()
-            val sec = m.groupValues[3].toLong()
-            return (h * 3600L + min * 60L + sec) * 1000L
-        }
-
-        isoDurationRegex.matchEntire(trimmed)?.let { m ->
-            val h = m.groupValues[1].toLongOrNull() ?: 0L
-            val min = m.groupValues[2].toLongOrNull() ?: 0L
-            val sec = m.groupValues[3].toLongOrNull() ?: 0L
-            if (m.groupValues[1].isEmpty() && m.groupValues[2].isEmpty() && m.groupValues[3].isEmpty()) return null
-            return (h * 3600L + min * 60L + sec) * 1000L
-        }
-
-        if (trimmed.any { it in setOf('時', '时', '分', '秒') }) {
-            cjkDurationRegex.matchEntire(trimmed)?.let { m ->
-                val h = m.groupValues[1].toLongOrNull() ?: 0L
-                val min = m.groupValues[2].toLongOrNull() ?: 0L
-                val sec = m.groupValues[3].toLongOrNull() ?: 0L
-                if (m.groupValues[1].isNotEmpty() || m.groupValues[2].isNotEmpty() || m.groupValues[3].isNotEmpty()) {
-                    return (h * 3600L + min * 60L + sec) * 1000L
-                }
-            }
-        }
-
-        return trimmed.toLongOrNull()?.takeIf { it >= 0L }?.let { it * 1000L }
+        return nativeTimeValue(842, trimmed)
     }
 
     /**

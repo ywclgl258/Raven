@@ -1,6 +1,5 @@
 package com.raven.app.core.database.repository
 
-import com.raven.app.core.common.ChineseScriptNormalizer
 import com.raven.app.core.common.NativeTagDictionary
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.TagDictionary
@@ -318,12 +317,9 @@ private fun String.decodeCommunityKey(): String {
 private class CommunityPacketRow(val entry: TagTranslationEntry) {
     val namespace = entry.namespace.communityBytes()
     val slug = entry.rawSlug.communityBytes()
-    val simplified = ChineseScriptNormalizer.toSimplified(entry.rawSlug).let {
-        if (it === entry.rawSlug) byteArrayOf() else it.communityBytes()
-    }
 
     // Timestamp, validity flag and three length-prefixed UTF-8 strings.
-    val size = Long.SIZE_BYTES + 4 * Int.SIZE_BYTES + namespace.size.toLong() + slug.size + simplified.size
+    val size = Long.SIZE_BYTES + 4 * Int.SIZE_BYTES + namespace.size.toLong() + slug.size
 }
 
 /** Resolve duplicate keys across JNI batches before entering the single Room transaction. */
@@ -341,7 +337,7 @@ internal fun prepareCommunityEntries(entries: List<TagTranslationEntry>, now: Lo
                 flag(row.entry.chineseName.isNotBlank())
                 bytes(row.namespace)
                 bytes(row.slug)
-                bytes(row.simplified)
+                int(0) // Keep the legacy converted field empty.
             }
         }) {
             buildList<TagTranslationEntity> {

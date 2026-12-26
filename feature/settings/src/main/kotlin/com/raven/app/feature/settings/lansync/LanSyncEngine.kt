@@ -8,10 +8,7 @@ import com.raven.app.core.security.BackupSummary as SecurityBackupSummary
 import com.raven.app.core.security.BackupValidator
 import com.raven.app.core.security.LanSyncSessionKeys
 import com.raven.app.core.security.LanSyncTrustStore
-import java.io.BufferedInputStream
-import java.io.BufferedOutputStream
 import java.io.IOException
-import java.net.Socket
 import java.security.SecureRandom
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -66,7 +63,7 @@ class LanSyncServer(
     private val random: SecureRandom = SecureRandom(),
     private val media: LanMediaCatalog? = null,
 ) {
-    private val listener = LanSyncListener(dispatchers.io)
+    private val listener = LanSyncListener(dispatchers.io, allowLoopback = allowLoopbackForTest)
     private val pairingCodes = LanSyncPairingCodes(random)
 
     fun isRunning(): Boolean = listener.isRunning()
@@ -96,37 +93,33 @@ class LanSyncServer(
     fun stop() = listener.stop()
 
     private suspend fun handleConnection(
-        socket: Socket,
+        socket: LanPeer,
         deadline: LanSyncHandshakeDeadline,
         pairingOwner: Any,
         onIncomingEvent: (LanSyncIncomingEvent) -> Unit,
     ) {
-        val remoteIp = socket.inetAddress.hostAddress.orEmpty()
+        val remoteIp = socket.host
         if (!LanSyncAddressValidator.isAllowedLanIpv4(remoteIp, allowLoopbackForTest)) return
 
-        val input = BufferedInputStream(socket.getInputStream())
-        val output = BufferedOutputStream(socket.getOutputStream())
         var sessionKeys: LanSyncSessionKeys? = null
         try {
-            val (hello, serverDeviceId, keys) = LanSyncHandshake(input, output, deadline, random).accept(
+            val (hello, serverDeviceId, keys) = LanSyncHandshake(socket, deadline, random).accept(
                 trustStore, defaultDeviceName, appVersion, pairingCodes, pairingOwner, remoteIp, clock,
             )
             sessionKeys = keys
             currentCoroutineContext().ensureActive()
-            socket.soTimeout = if (hello.syncMode == LanSyncMode.MEDIA_TRANSFER) MEDIA_TIMEOUT_MS
-                else LanSyncConstants.SOCKET_READ_TIMEOUT_MS
-            val channel = LanSyncSnapshotChannel(input, output, keys.sessionKey, hello.clientDeviceId, serverDeviceId, random)
-            executeServerTransfer(hello, remoteIp, channel, output, onIncomingEvent)
+            val channel = LanSyncSnapshotChannel(socket, keys.sessionKey, hello.clientDeviceId, serverDeviceId, random)
+            executeServerTransfer(hello, remoteIp, channel, socket, onIncomingEvent)
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: LanSyncException) {
             if (!socket.isClosed) {
-                sendError(output, failure.errorCode ?: LanSyncErrorCode.INTERNAL_ERROR, failure.message ?: "同步失败")
+                sendError(socket, failure.errorCode ?: LanSyncErrorCode.INTERNAL_ERROR, failure.message ?: "同步失败")
             }
         } catch (failure: IOException) {
             throw failure
         } catch (_: Exception) {
-            if (!socket.isClosed) sendError(output, LanSyncErrorCode.INTERNAL_ERROR, "局域网同步服务异常")
+            if (!socket.isClosed) sendError(socket, LanSyncErrorCode.INTERNAL_ERROR, "局域网同步服务异常")
         } finally {
             sessionKeys?.wipe()
         }
@@ -136,7 +129,7 @@ class LanSyncServer(
         hello: HelloPayload,
         remoteIp: String,
         channel: LanSyncSnapshotChannel,
-        output: BufferedOutputStream,
+        output: LanFrames,
         onIncomingEvent: (LanSyncIncomingEvent) -> Unit,
     ) {
         val mode = hello.syncMode
@@ -161,7 +154,7 @@ class LanSyncServer(
     private suspend fun applyClientSnapshot(
         mode: LanSyncMode,
         channel: LanSyncSnapshotChannel,
-        output: BufferedOutputStream,
+        output: LanFrames,
     ): DatabaseBackupSummary? {
         val payload = channel.receiveClientSnapshot(backupValidator)
         if (payload == null) {
@@ -180,9 +173,9 @@ class LanSyncServer(
         return mergedSummary
     }
 
-    private fun sendError(output: BufferedOutputStream, code: LanSyncErrorCode, message: String) {
+    private fun sendError(output: LanFrames, code: LanSyncErrorCode, message: String) {
         val bytes = LanSyncJson.codec.encodeToString(ErrorPayload(code = code, message = message))
             .toByteArray(Charsets.UTF_8)
-        LanSyncFrameCodec.writeFrame(output, LanSyncFrameCodec.FRAME_ERROR, bytes)
+        output.send(LanSyncFrameCodec.FRAME_ERROR, bytes)
     }
 }

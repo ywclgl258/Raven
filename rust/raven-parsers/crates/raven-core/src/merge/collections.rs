@@ -315,9 +315,10 @@ fn shelves(mut r: Reader<'_>, limit: usize) -> Option<Vec<u8>> {
     r.finish()?;
     rows.sort_by_key(|v| (!v.pinned, Reverse(v.modified)));
     if rows.len() > limit {
-        // Keep all local shelves and the system watch-later entry. A failed
-        // reservation returns control to the host's existing validation error.
-        let (mut required, extra): (Vec<_>, Vec<_>) = rows.into_iter().partition(|v| v.required);
+        // A favorite or history entry may rely solely on membership in an
+        // imported hidden shelf for its privacy. Never discard that shelf.
+        let (mut required, extra): (Vec<_>, Vec<_>) =
+            rows.into_iter().partition(|v| v.required || v.hidden);
         let budget = limit.checked_sub(required.len())?;
         required.extend(extra.into_iter().take(budget));
         required.sort_by_key(|v| (!v.pinned, Reverse(v.modified)));

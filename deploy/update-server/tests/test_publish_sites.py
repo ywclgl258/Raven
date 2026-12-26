@@ -12,6 +12,59 @@ import publish_sites as sites
 
 
 class SitePublisherTests(unittest.TestCase):
+    def test_everia_archive_stays_on_its_native_dated_template(self):
+        rule = dict(engine="wordpress-photo-v1", host="everia.club", name="Everia",
+                    archive="main#results", item="article.post", link="h3 a", thumb="img.cover",
+                    container="div.gallery", image="figure img", contentPager="div.pages a", pager="a.next")
+        row = dict(id="everia", status="active", version=1, engine="rust-rules", minHostVersion=60)
+        body = json.dumps(rule).encode()
+        asset = self.root / "everia.json"
+        asset.write_bytes(body)
+        self.source.write_text(json.dumps(dict(schemaVersion=1, revision=1, entries=[row])))
+        sites.prepare(self.source, self.index)
+        manifest = sites.parse_index(self.index.read_bytes())
+        self.assertEqual(hashlib.sha256(body).hexdigest(), manifest["entries"][0]["sha256"])
+        self.assertNotIn("workerSha256", manifest)
+        for key in ("engine", "minHostVersion"):
+            with self.assertRaises(ValueError):
+                sites.rule(self.root, "everia", {k: v for k, v in row.items() if k != key})
+        for patch in [dict(host="cdn.everia.club"), dict(engine="json-photo-v1"), dict(search="s"),
+                      dict(archive="a."), dict(archive="main div b a span b"), dict(contentPager="a[href]"),
+                      dict(image="img" * 33), dict(mediaHost="extra.example")]:
+            asset.write_text(json.dumps({**rule, **patch}))
+            with self.assertRaises(ValueError, msg=str(patch)):
+                sites.prepare(self.source, self.index)
+        asset.write_bytes(body + b" " * (4097 - len(body)))
+        with self.assertRaises(ValueError):
+            sites.prepare(self.source, self.index)
+        self.rule.write_text(json.dumps(dict(rule, host="photos.example")))
+        with self.assertRaises(ValueError):
+            sites.rule(self.root, "newphoto", dict(row, id="newphoto"))
+        self.rule.write_text(json.dumps(dict(engine="wordpress-photo-v1", host="everia.club", name="Alias")))
+        with self.assertRaises(ValueError):
+            sites.rule(self.root, "newphoto", dict(row, id="newphoto"))
+
+    def test_json_rules_are_data_only_and_require_an_explicit_host_floor(self):
+        rule = dict(engine="json-photo-v1", host="photos.example", name="Photos",
+                    item="data.posts", title="label", link="url", container="album.images")
+        self.rule.write_text(json.dumps(rule))
+        draft = json.loads(self.source.read_bytes())
+        row = draft["entries"][1]
+        row["engine"] = "rust-rules"
+        self.source.write_text(json.dumps(draft))
+        with self.assertRaises(ValueError):
+            sites.prepare(self.source, self.index)
+        row["minHostVersion"] = 60
+        self.source.write_text(json.dumps(draft))
+        sites.prepare(self.source, self.index)
+        index = sites.parse_index(self.index.read_bytes())
+        self.assertNotIn("workerSha256", index)
+        self.assertEqual("rust-rules", index["entries"][1]["engine"])
+        for field in ["data.*", "a.b.c.d.e.f", "a[0]", "a..b", "#body"]:
+            self.rule.write_text(json.dumps(dict(rule, item=field)))
+            with self.assertRaises(ValueError):
+                sites.prepare(self.source, self.index)
+
     def test_baseline_is_content_addressed_and_cannot_replace_an_index(self):
         dex = b"dex\n037\x00fixture"
         (self.root / "classes.dex").write_bytes(dex)

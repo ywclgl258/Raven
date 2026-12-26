@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.byteArrayPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
@@ -21,7 +22,6 @@ import com.raven.app.core.sitespi.SiteEngines
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSource
 import com.raven.app.core.sitespi.SiteStatus
-import com.raven.app.core.sitespi.SiteWire
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -31,9 +31,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import com.raven.app.core.network.RavenHttpClient
 
-private val siteSlug = Regex("[a-z0-9][a-z0-9_-]{0,39}")
-private val sha256 = Regex("[0-9a-f]{64}")
-private val entryName = Regex("""com\.raven\.app\.sites\.[a-z]+\.[A-Za-z0-9]+SitePlugin""")
 private val states = SiteStatus.entries.associateBy { it.name.lowercase() }
 
 /** Package engines a host may declare. Absent means the legacy Kotlin DEX engine. */
@@ -52,13 +49,7 @@ private data class CatalogEntry(
     val minHostVersion: Long? = null,
     /** Declared execution engine. Null keeps the legacy Kotlin DEX engine. */
     val engine: String? = null,
-) {
-    fun checkUpgrade(old: CatalogEntry, signedOrigins: Boolean) {
-        require(old.status != "retired" || status == old.status)
-        require(signedOrigins && descriptor != null || descriptor?.defaultHost == old.descriptor?.defaultHost)
-        require(version >= old.version && (version != old.version || copy(status = old.status) == old))
-    }
-}
+)
 
 @Serializable
 private data class Index(
@@ -66,27 +57,24 @@ private data class Index(
     val revision: Long,
     val entries: List<CatalogEntry>,
     val workerSha256: String? = null,
-) {
-    fun validate(previous: Index?) {
-        require(schemaVersion in 1..3 && revision > 0 && entries.size <= 128)
-        require(previous?.schemaVersion != 3 || schemaVersion == 3)
-        require((schemaVersion >= 2) == (workerSha256 != null))
-        require((schemaVersion >= 2) == entries.any { it.entry != null })
-        workerSha256?.let { require(sha256.matches(it)) }
-        val byId = entries.associateBy { it.id }
-        require(entries.size == byId.size)
-        for (entry in entries) {
-            require(siteSlug.matches(entry.id) && entry.status in states)
-            entry.entry?.let { require(entryName.matches(it) && entry.version > 0) }
-            entry.descriptor?.let { require(entry.entry != null && it.id.value == entry.id) }
-            require(if (entry.sha256 == null) entry.version == 0L else entry.version > 0 && sha256.matches(entry.sha256))
-            entry.minHostVersion?.let { require(it > 0) { "minHostVersion must be positive" } }
-            entry.engine?.let { require(it in ENGINES) { "Unknown package engine: $it" } }
-        }
-        // An incomplete upload must never be interpreted as removal or reactivation.
-        previous?.entries?.forEach { old -> requireNotNull(byId[old.id]).checkUpgrade(old, schemaVersion == 3) }
-    }
-}
+)
+
+private enum class Action { IGNORE, BASE, IDENTITY, RULE, CODE, UNCHANGED, ROLLBACK }
+
+private data class Plan(
+    val index: Index,
+    val digest: String,
+    val actions: Map<CatalogEntry, Action>,
+    val selected: Map<String, AcceptedPackage>,
+    val assets: List<CatalogAsset>,
+    val signer: ByteArray?,
+    val writeRequest: RustParsers.Packet.() -> Unit,
+)
+
+private data class CatalogAsset(val hash: String, val extension: String, val limit: Int, val offline: Boolean)
+
+@Serializable
+private data class LoadedIdentity(val host: String, val capabilities: List<String>)
 
 /** The package this host last accepted for one site, with the identity it was accepted under. */
 @Serializable
@@ -99,10 +87,10 @@ private data class AcceptedPackage(
     val capabilities: List<String>,
     /** Plugin class for an executable package, null for a declarative rule package. */
     val entry: String? = null,
-) {
-    /** The package extension the channel serves this package under. */
-    val extension: String get() = if (entry == null) "json" else "dex"
-}
+    val manifest: String? = null,
+    val workerSha256: String? = null,
+    val minHostVersion: Long? = null,
+)
 
 class SiteCodeBundle(
     val entry: String,
@@ -146,24 +134,8 @@ class SiteCatalogSyncer(
     /** Loader for rules interpreted by the Rust core. Absent until that interpreter lands. */
     private val loadRustRule: ((SiteId, ByteArray) -> SitePlugin)? = null,
 ) {
-    /**
-     * A package the host cannot run is refused, never half-applied. A package that declares the
-     * Rust engine also needs a Rust rule loader: without one it must not fall back to the Kotlin
-     * loader, because that would reintroduce Kotlin business logic through an update.
-     */
-    private fun CatalogEntry.supportedByHost(): Boolean {
-        val required = minHostVersion ?: 0L
-        val declared = engine ?: KOTLIN_DEX
-        if (required > hostVersion || declared !in supportedEngines) return false
-        return declared != SiteEngines.RUST_RULES || loadRustRule != null
-    }
     // Compare only after signature checks. A changed worker invalidates all baseline matches.
     private val baseline by lazy { baseIndex?.invoke()?.let { Json.decodeFromString<Index>(it) } }
-
-    private fun Index.inBase(row: CatalogEntry): Boolean {
-        val base = baseline ?: return false
-        return row.descriptor == null && workerSha256 == base.workerSha256 && row in base.entries
-    }
 
     private val sources = SiteSources(client, pacer, endpoints.signed, endpoint, endpoints.signedFallback, endpoints.legacyFallback)
     private val originEndpoints = listOfNotNull(endpoints.signed, endpoints.signedFallback).toSet()
@@ -171,22 +143,26 @@ class SiteCatalogSyncer(
     // The signed history survives a missing package. Only a complete snapshot can use HTTP 304.
     private var history: Index? = null
     private var installedDigest: String? = null
-    // Site id to "hash|version|engine" for the package this host last accepted, so a package the
-    // host refuses later keeps its previous trusted resolution across a process restart.
-    private var accepted: Map<String, AcceptedPackage> = emptyMap()
 
     suspend fun restore() = lock.withLock {
+        // Only a fully revalidated snapshot may authorize the next conditional request.
+        installedDigest = null
         val cached = store.data.first()
         val bytes = cached[BODY] ?: return@withLock
         val key = publicKey() ?: return@withLock
-        val index = verify(bytes, requireNotNull(cached[SIGNATURE]), key, cached)
+        val digest = channelDigest(bytes)
+        require(cached[DIGEST] == digest) { "Cached catalog digest mismatch" }
+        val plan = plan(bytes, requireNotNull(cached[SIGNATURE]), key, cached, digest)
+        val index = plan.index
+        require(index.revision == cached[REVISION]) { "Cached catalog revision mismatch" }
         history = index
-        accepted = decodeAccepted(cached[ACCEPTED])
         try {
-            val proof = verifyCode(index, bytes, key) { requireNotNull(cached[CODE_SIGNATURE]) }
-            val packages = packages(index, cached, proof != null) { _, _ -> throw IllegalArgumentException("Missing or corrupt cached package") }
-            registry.install(build(index, packages, proof != null, restoring = true))
-            installedDigest = cached[DIGEST]
+            verifyCode(plan, bytes, key) { requireNotNull(cached[CODE_SIGNATURE]) }
+            val packages = packages(plan, cached, key) { _, _ -> throw IllegalArgumentException("Missing or corrupt cached package") }
+            val snapshot = build(plan, packages, restoring = true)
+            commit(plan, packages, snapshot, store.data.first())
+            registry.install(snapshot)
+            installedDigest = digest
         } catch (invalid: IllegalArgumentException) {
             if (registry.catalog.value.statuses.isEmpty()) retainSignedRestrictions(index)
             throw invalid
@@ -203,6 +179,11 @@ class SiteCatalogSyncer(
     suspend fun refresh() = lock.withLock {
         val key = publicKey() ?: return@withLock
         val state = store.data.first()
+        // A fresh syncer may refresh before restore. Revalidate signed history before diffing.
+        if (state[DIGEST] != installedDigest || history == null) state[BODY]?.let { previous ->
+            require(channelDigest(previous) == state[DIGEST])
+            history = verifiedIndex(previous, requireNotNull(state[SIGNATURE]), key)
+        }
         sources.firstAvailable { channel -> prepareRefresh(channel, key, state) }?.invoke()
         Unit
     }
@@ -212,8 +193,6 @@ class SiteCatalogSyncer(
         key: ByteArray,
         state: Preferences,
     ): (suspend () -> Unit)? {
-        // The accepted package list survives a refresh, so a refused update can roll back to it.
-        accepted = decodeAccepted(state[ACCEPTED])
         val endpoint = channel.manifestUrl.toString()
         if (history?.schemaVersion == 3 && endpoint !in originEndpoints) return null
         val etag = state[ETAG].takeIf {
@@ -226,35 +205,29 @@ class SiteCatalogSyncer(
             return {}
         }
         val digest = channelDigest(response.bytes)
-        if (digest == installedDigest) return {
-            store.edit { prefs -> saveEtag(prefs, endpoint, response.etag) }
+        if (digest == installedDigest && digest == state[DIGEST]) return {
+            store.edit { prefs -> if (prefs[DIGEST] == digest) saveEtag(prefs, endpoint, response.etag) }
         }
         val signature = channel.download("signatures/$digest.sig", SignedMirrorManifest.MAX_SIGNATURE_BYTES)
-        val index = verify(response.bytes, signature, key, state)
-        require((index.schemaVersion == 3) == (channel.manifestUrl.toString() in originEndpoints))
-        val proof = verifyCode(index, response.bytes, key) { path -> channel.download(path, SignedMirrorManifest.MAX_SIGNATURE_BYTES) }
-        val packages = packages(index, state, proof != null) { path, cap -> channel.download(path, cap) }
-        val snapshot = build(index, packages, proof != null)
+        val plan = plan(response.bytes, signature, key, state, digest)
+        val index = plan.index
+        require((index.schemaVersion == 3) == (endpoint in originEndpoints))
+        val proof = verifyCode(plan, response.bytes, key) { path -> channel.download(path, SignedMirrorManifest.MAX_SIGNATURE_BYTES) }
+        val packages = packages(plan, state, key) { path, cap -> channel.download(path, cap) }
+        val snapshot = build(plan, packages)
         return {
             withContext(NonCancellable) {
                 store.edit { prefs ->
+                    val accepted = commit(plan, packages, snapshot, prefs)
                     prefs.clear()
                     prefs[BODY] = response.bytes
                     prefs[SIGNATURE] = signature
                     proof?.let { prefs[CODE_SIGNATURE] = it }
                     prefs[REVISION] = index.revision
                     prefs[DIGEST] = digest
-                    prefs[ACCEPTED] = Json.encodeToString(accepted)
+                    prefs[ACCEPTED] = accepted
                     saveEtag(prefs, endpoint, response.etag)
                     packages.forEach { (hash, bytes) -> prefs[byteArrayPreferencesKey(hash)] = bytes }
-                    // Keep the package this host last accepted so a refused update can roll back
-                    // to it after a restart.
-                    accepted.values.map { it.hash }.distinct()
-                        .forEach { hash ->
-                            if (hash in packages) return@forEach
-                            val cached = state[byteArrayPreferencesKey(hash)]
-                            if (cached != null) prefs[byteArrayPreferencesKey(hash)] = cached
-                        }
                 }
                 registry.install(snapshot)
                 history = index
@@ -262,10 +235,6 @@ class SiteCatalogSyncer(
             }
         }
     }
-
-    private fun decodeAccepted(text: String?): Map<String, AcceptedPackage> =
-        text?.let { runCatching { Json.decodeFromString<Map<String, AcceptedPackage>>(it) }.getOrNull() }
-            ?: emptyMap()
 
     private fun saveEtag(prefs: MutablePreferences, endpoint: String, etag: String?) {
         if (etag == null) {
@@ -277,82 +246,131 @@ class SiteCatalogSyncer(
         }
     }
 
-    private fun verify(bytes: ByteArray, signature: ByteArray, key: ByteArray, state: Preferences): Index {
+    private fun verifiedIndex(bytes: ByteArray, signature: ByteArray, key: ByteArray): Index {
         require(bytes.size in 1..MAX_INDEX)
         verifyManifestSignature(bytes, signature, key)
-        val index = Json.decodeFromString<Index>(bytes.decodeToString(throwOnInvalidSequence = true))
-        val last = state[REVISION] ?: 0L
-        require(index.revision > last || (index.revision == last && channelDigest(bytes) == state[DIGEST]))
-        index.validate(history)
-        // A package may never go back to an older version than the one this host already
-        // accepted. The check uses the persisted acceptance, so it also holds after a restart.
-        index.entries.filter { it.sha256 != null }.forEach { entry ->
-            val prior = accepted[entry.id]
-            if (prior != null) {
-                require(entry.version >= prior.version) { "Site package version must not go backwards" }
-            }
+        return Json.decodeFromString<Index>(bytes.decodeToString(throwOnInvalidSequence = true))
+    }
+
+    private fun plan(bytes: ByteArray, signature: ByteArray, key: ByteArray, state: Preferences, digest: String): Plan {
+        val index = verifiedIndex(bytes, signature, key)
+        val signer = if (index.workerSha256 != null && loadCode != null) codeKey() else null
+        val engines = if (loadRustRule != null) supportedEngines else supportedEngines - SiteEngines.RUST_RULES
+        // Both calls use the same immutable inputs, including the history prior to restore.
+        val prior = history
+        val installed = installedDigest != null && state[DIGEST] == installedDigest
+        val request: RustParsers.Packet.() -> Unit = {
+            text(Json.encodeToString(index))
+            text(Json.encodeToString(prior))
+            text(Json.encodeToString(baseline))
+            text(state[ACCEPTED] ?: "{}")
+            long(hostVersion)
+            strings(engines)
+            strings((SiteId.RETIRED_HOSTS.keys + SiteId.FROZEN).map { it.value })
+            flag(signer != null)
+            flag(installed)
+            long(state[REVISION] ?: 0L)
+            flag(digest == state[DIGEST])
+            text(state[DIGEST].orEmpty())
+            text(digest)
         }
-        return index
+        val (plan, error) = requireNotNull(RustParsers.request(653, request) {
+            if (!flag()) return@request null to text()
+            val actions = index.entries.associateWith { Action.valueOf(text()) }
+            val selected = Json.decodeFromString<Map<String, AcceptedPackage>>(text())
+            val assets = List(count(16)) { CatalogAsset(text(), text(), int(), flag()) }
+            Plan(index, digest, actions, selected, assets, signer, request) to null
+        }) { "Invalid catalog plan" }
+        return requireNotNull(plan) { error.orEmpty() }
+    }
+
+    private fun commit(
+        plan: Plan,
+        packages: Map<String, ByteArray>,
+        snapshot: SiteCatalog,
+        current: Preferences,
+    ): String {
+        val identities = plan.selected.keys.associateWith { id ->
+            val descriptor = snapshot.identities.getValue(SiteId(id))
+            LoadedIdentity(descriptor.defaultHost, descriptor.capabilities.map { it.name })
+        }
+        val (accepted, result) = requireNotNull(RustParsers.request(655, {
+            plan.writeRequest(this)
+            long(current[REVISION] ?: 0L)
+            text(current[DIGEST].orEmpty())
+            text(Json.encodeToString(identities))
+            int(packages.size)
+            packages.forEach { (name, content) ->
+                text(name)
+                int(content.size)
+                // A loader can retain or mutate its input. Recheck the actual bytes before publish.
+                text(channelDigest(content))
+            }
+        }) { flag() to text() }) { "Invalid catalog commit" }
+        require(accepted) { result }
+        return result
     }
 
     private suspend fun verifyCode(
-        index: Index,
+        plan: Plan,
         bytes: ByteArray,
         key: ByteArray,
         signature: suspend (String) -> ByteArray,
     ): ByteArray? {
-        require(index.schemaVersion != 3 || loadCode != null && inspect != null)
-        if (index.workerSha256 == null || loadCode == null) return null
-        val signer = codeKey()
-        require(index.schemaVersion != 3 || signer != null)
-        signer ?: return null
+        require(plan.index.schemaVersion != 3 || plan.signer != null && inspect != null)
+        val signer = plan.signer ?: return null
         require(!signer.contentEquals(key)) { "Site code requires an independent key" }
-        val proof = signature("signatures/${channelDigest(bytes)}.code.sig")
+        val proof = signature("signatures/${plan.digest}.code.sig")
         verifyManifestSignature(bytes, proof, signer)
         return proof
     }
 
     private suspend fun packages(
-        index: Index,
+        plan: Plan,
         state: Preferences,
-        enableCode: Boolean,
+        key: ByteArray,
         download: suspend (String, Int) -> ByteArray,
     ): Map<String, ByteArray> {
         val assets = linkedMapOf<String, ByteArray>()
         var remaining = 16 * 1024 * 1024
-        suspend fun fetch(hash: String, extension: String, limit: Int) {
+        // Verify each retained generation once, before exposing a package to a loader.
+        val rollback = plan.selected.filterValues { it.manifest != plan.digest }
+        for (generation in rollback.entries.groupBy { it.value.manifest }) {
+            val digest = requireNotNull(generation.key)
+            fun retain(field: Preferences.Key<ByteArray>): ByteArray {
+                val name = "rollback/$digest/${field.name}"
+                val source = if (digest == state[DIGEST]) field else byteArrayPreferencesKey(name)
+                val bytes = requireNotNull(state[source])
+                remaining -= bytes.size
+                require(remaining >= 0)
+                assets[name] = bytes
+                return bytes
+            }
+            val body = retain(BODY)
+            require(channelDigest(body) == digest)
+            val prior = verifiedIndex(body, retain(SIGNATURE), key)
+            if (prior.workerSha256 != null && plan.signer != null) {
+                verifyManifestSignature(body, retain(CODE_SIGNATURE), plan.signer)
+            }
+            val selected = generation.value.associate { it.key to it.value }
+            require(RustParsers.request(654, {
+                text(Json.encodeToString(prior))
+                text(Json.encodeToString(plan.index))
+                text(digest)
+                text(Json.encodeToString(selected))
+            }) { flag() } == true) { "Invalid signed rollback package" }
+        }
+        for ((hash, extension, limit, offline) in plan.assets) {
             val cap = minOf(limit, remaining)
             require(cap > 0)
             val cached = state[byteArrayPreferencesKey(hash)]
             val bytes = if (cached != null && cached.size in 1..cap && channelDigest(cached) == hash) cached
-            else download("packages/$hash.$extension", cap).also { require(channelDigest(it) == hash) }
+            else {
+                require(!offline) { "Missing or corrupt rollback package" }
+                download("packages/$hash.$extension", cap).also { require(channelDigest(it) == hash) }
+            }
             assets[hash] = bytes
             remaining -= bytes.size
-        }
-        val builtIns = registry.builtIns.mapTo(mutableSetOf()) { it.id }
-        val activeCode = index.entries.filter { entry ->
-            entry.entry != null && entry.status == "active" && !index.inBase(entry) &&
-                entry.supportedByHost() &&
-                SiteId(entry.id) !in SiteId.FROZEN &&
-                (SiteId(entry.id) in builtIns || entry.descriptor != null)
-        }
-        if (enableCode && activeCode.isNotEmpty()) {
-            fetch(requireNotNull(index.workerSha256), "dex", SiteWire.MAX_WORKER)
-            activeCode.forEach { fetch(requireNotNull(it.sha256), "dex", SiteWire.MAX_SITE) }
-        }
-        index.entries.filter { it.entry == null && it.supportedByHost() }.mapNotNull { it.sha256 }.distinct().forEach {
-            fetch(it, "json", MAX_RULE)
-        }
-        // The package this host last accepted may still be needed when a newer entry is refused.
-        accepted.values.distinctBy { it.hash }.forEach { accepted ->
-            val hash = accepted.hash
-            if (hash in assets) return@forEach
-            val cap = if (accepted.entry == null) MAX_RULE else SiteWire.MAX_SITE
-            val cached = state[byteArrayPreferencesKey(hash)]
-            if (cached != null && cached.size in 1..cap && channelDigest(cached) == hash) {
-                assets[hash] = cached
-                remaining -= cached.size
-            }
         }
         return assets
     }
@@ -365,130 +383,56 @@ class SiteCatalogSyncer(
     }
 
     private suspend fun build(
-        index: Index,
+        plan: Plan,
         packages: Map<String, ByteArray>,
-        enableCode: Boolean,
         restoring: Boolean = false,
     ): SiteCatalog {
         val plugins = registry.builtIns.associateByTo(linkedMapOf()) { it.id }
-        val previous = registry.catalog.value
         val resolvedSources = registry.builtIns.associate { it.id to SiteSource("base", 0L, null, KOTLIN_DEX) }
             .toMutableMap()
         val versions = mutableMapOf<SiteId, Long>()
         val statuses = mutableMapOf<SiteId, SiteStatus>()
-        val entries = index.entries
-            .filter { enableCode || it.descriptor == null }
-            .filter { it.supportedByHost() }
-            .associateBy { SiteId(it.id) }
-        // A package this host cannot run keeps the previously resolved implementation and state.
-        for (refused in index.entries.filter { (enableCode || it.descriptor == null) && !it.supportedByHost() }) {
-            val id = SiteId(refused.id)
-            // A status change comes from the signed manifest and must not be blocked by the host
-            // gate: a site the operator took down stays down even when its package is refused.
-            statuses[id] = states.getValue(refused.status)
-            val acceptedPackage = accepted[id.value]
-            if (acceptedPackage != null && acceptedPackage.verifiedAgainst(refused)) {
-                val acceptedBytes = packages[acceptedPackage.hash]
-                val restored = if (acceptedBytes == null) {
-                    null
-                } else if (acceptedPackage.entry == null) {
-                    runCatching { loadRule(id, acceptedBytes) }.getOrNull()
-                } else {
-                    // An executable package needs its worker and the host implementation to wrap.
-                    val workerBytes = index.workerSha256?.let { hash -> packages[hash] }
-                    val original = registry.record(id)
-                    if (workerBytes == null || original == null) {
-                        null
-                    } else {
-                        val bundle = SiteCodeBundle(
-                            acceptedPackage.entry,
-                            workerBytes,
-                            acceptedBytes,
-                            false,
-                        )
-                        runCatching { requireNotNull(loadCode)(original, bundle) }.getOrNull()
-                    }
-                }
-                if (restored != null && restored.descriptor.matchesAccepted(acceptedPackage)) {
-                    plugins[id] = restored
-                    versions[id] = acceptedPackage.version
-                    resolvedSources[id] = SiteSource(
-                        "update",
-                        acceptedPackage.version,
-                        acceptedPackage.hash,
-                        acceptedPackage.engine,
-                    )
-                    continue
-                }
-            }
-            val kept = registry.record(id) ?: continue
-            plugins[id] = kept
-            // The kept implementation decides the version: a base implementation is version 0.
-            versions[id] = previous.sources[id]?.version ?: 0L
-            previous.sources[id]?.let { resolvedSources[id] = it }
-        }
-        val worker = if (enableCode) index.workerSha256?.let(packages::get) else null
-        val signedOrigins = if (index.schemaVersion == 3) {
-            entries.filterValues { it.descriptor != null }.keys
-        } else emptySet()
-        for ((id, entry) in entries) {
-            val hash = entry.sha256 ?: continue
+        val signedOrigins = mutableSetOf<SiteId>()
+        val checkOrigins = mutableSetOf<SiteId>()
+        for ((row, action) in plan.actions) {
+            if (action == Action.IGNORE) continue
+            val id = SiteId(row.id)
+            val ownsOrigins = plan.index.schemaVersion == 3 && row.descriptor != null && action != Action.BASE
+            if (ownsOrigins) signedOrigins += id
             val existing = plugins[id]
-            if (id.isFrozen) {
-                // A frozen site keeps the implementation shipped in the base package: it is never
-                // replaced by a signed identity and never fetched as an executable package.
-                continue
+            if (row.descriptor != null && action != Action.BASE) {
+                plugins[id] = codeIdentity(row.descriptor, existing, ownsOrigins)
+                checkOrigins += id
             }
-            if (entry.entry != null) {
-                val original = entry.descriptor?.let { descriptor ->
-                    codeIdentity(descriptor, existing, id in signedOrigins).also { plugins[id] = it }
-                } ?: existing
-                if (original == null) {
-                    // A delisted site keeps its signed identity but ships no implementation any more.
-                    require(id.isRetired) { "Unknown native site identity: ${id.value}" }
-                    continue
-                }
-                if (worker == null || entry.status != "active" || index.inBase(entry)) continue
-                val bundle = SiteCodeBundle(entry.entry, worker, packages.getValue(hash), id in signedOrigins)
-                plugins[id] = loadVerifiedCode(index, entry, original, bundle, restoring)
-                val codeEngine = entry.engine ?: KOTLIN_DEX
-                resolvedSources[id] = SiteSource("update", entry.version, hash, codeEngine)
-                accepted = accepted + (
-                    id.value to AcceptedPackage(
-                        hash = hash,
-                        version = entry.version,
-                        engine = codeEngine,
-                        status = entry.status,
-                        host = plugins.getValue(id).descriptor.defaultHost,
-                        capabilities = plugins.getValue(id).descriptor.capabilities.map { it.name },
-                        entry = entry.entry,
-                    )
-                    )
-                continue
-            }
-            val declaredEngine = entry.engine ?: KOTLIN_DEX
-            val plugin = if (declaredEngine == SiteEngines.RUST_RULES) {
-                requireNotNull(loadRustRule)(id, packages.getValue(hash))
+            if (action == Action.BASE && existing == null) continue
+            statuses[id] = states.getValue(row.status)
+            versions[id] = if (action == Action.BASE) 0L else row.version
+            if (action == Action.BASE || action == Action.IDENTITY) continue
+
+            val selected = plan.selected.getValue(row.id)
+            val hash = selected.hash
+            val engine = selected.engine
+            val entry = selected.entry
+            val bytes = packages.getValue(hash)
+            val plugin = if (entry == null) {
+                checkOrigins += id
+                if (engine == SiteEngines.RUST_RULES) requireNotNull(loadRustRule)(id, bytes) else loadRule(id, bytes)
             } else {
-                loadRule(id, packages.getValue(hash))
+                val original = requireNotNull(plugins[id]) { "Unknown native site identity: ${id.value}" }
+                val worker = packages.getValue(requireNotNull(selected.workerSha256))
+                val bundle = SiteCodeBundle(entry, worker, bytes, ownsOrigins)
+                if (original is CatalogSite && !restoring && action != Action.UNCHANGED) {
+                    val actual = requireNotNull(inspect)(original.descriptor, bundle)
+                    require(actual == original.descriptor) { "Package descriptor differs from signed identity" }
+                }
+                requireNotNull(loadCode)(original, bundle).also { require(it.descriptor == original.descriptor) }
             }
             require(plugin.id == id)
+            versions[id] = selected.version
             plugins[id] = plugin
-            val engine = entry.engine ?: KOTLIN_DEX
-            resolvedSources[id] = SiteSource("update", entry.version, hash, engine)
-            accepted = accepted + (
-                id.value to AcceptedPackage(
-                    hash = hash,
-                    version = entry.version,
-                    engine = engine,
-                    status = entry.status,
-                    host = plugin.descriptor.defaultHost,
-                    capabilities = plugin.descriptor.capabilities.map { it.name },
-                )
-                )
+            resolvedSources[id] = SiteSource("update", selected.version, hash, engine)
         }
-        for ((id, entry) in entries) {
-            if (entry.sha256 == null || (entry.entry != null && entry.descriptor == null)) continue
+        for (id in checkOrigins) {
             val descriptor = plugins.getValue(id).descriptor
             val host = descriptor.defaultHost
             require(sources.hosts.none(descriptor::matchesMediaHost))
@@ -497,33 +441,8 @@ class SiteCatalogSyncer(
                 other.id != id && conflicts(descriptor, other.descriptor)
             }) { "Origin belongs to another site" }
         }
-        val installed = plugins.keys
-        for ((id, entry) in entries) {
-            if (id !in installed) continue
-            statuses[id] = states.getValue(entry.status)
-            versions[id] = if (entry.entry != null && !enableCode) 0L else entry.version
-        }
-        return SiteCatalog(
-            plugins.values,
-            statuses,
-            versions,
-            signedOrigins,
-            resolvedSources.filterKeys { it in installed },
-        )
+        return SiteCatalog(plugins.values, statuses, versions, signedOrigins, resolvedSources)
     }
-
-    /** The signed entry must still be active, at least the accepted version, and keep the identity. */
-    private fun AcceptedPackage.verifiedAgainst(entry: CatalogEntry): Boolean {
-        if (entry.status != status || entry.status != "active") return false
-        if (entry.sha256 == null || entry.version < version) return false
-        val signed = entry.descriptor ?: return true
-        return signed.defaultHost == host &&
-            signed.capabilities.map { it.name }.toSet() == capabilities.toSet()
-    }
-
-    private fun SiteDescriptor.matchesAccepted(accepted: AcceptedPackage): Boolean =
-        defaultHost == accepted.host &&
-            capabilities.map { it.name }.toSet() == accepted.capabilities.toSet()
 
     private fun codeIdentity(descriptor: SiteDescriptor, existing: SitePlugin?, signedOrigins: Boolean): CatalogSite {
         if (!signedOrigins) {
@@ -533,23 +452,6 @@ class SiteCatalogSyncer(
         require(existing == null || existing.authProvider == AuthProvider.None)
         require(existing == null || existing.descriptor.capabilities.none { it.requiresAccountAuthority() })
         return CatalogSite.withSignedOrigins(descriptor)
-    }
-
-    private suspend fun loadVerifiedCode(
-        index: Index,
-        entry: CatalogEntry,
-        original: SitePlugin,
-        bundle: SiteCodeBundle,
-        restoring: Boolean,
-    ): SitePlugin {
-        val old = history.takeIf { installedDigest != null }
-        val unchanged = old?.schemaVersion == index.schemaVersion &&
-            old.workerSha256 == index.workerSha256 && entry in old.entries
-        if (original is CatalogSite && !restoring && !unchanged) {
-            val actual = requireNotNull(inspect)(original.descriptor, bundle)
-            require(actual == original.descriptor) { "Package descriptor differs from signed identity" }
-        }
-        return requireNotNull(loadCode)(original, bundle).also { require(it.descriptor == original.descriptor) }
     }
 
     private fun SiteCapability.requiresAccountAuthority() =
@@ -565,7 +467,6 @@ class SiteCatalogSyncer(
 
     private companion object {
         const val MAX_INDEX = 64 * 1024
-        const val MAX_RULE = 64 * 1024
         val BODY = byteArrayPreferencesKey("index")
         val SIGNATURE = byteArrayPreferencesKey("signature")
         val CODE_SIGNATURE = byteArrayPreferencesKey("code_signature")

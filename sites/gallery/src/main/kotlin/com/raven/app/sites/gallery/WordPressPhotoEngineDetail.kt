@@ -22,7 +22,9 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
         RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} unrecognized gallery URL=${LogRedactor.redactUrl(url)}")
         throw SiteException.ParseError("无法识别 ${descriptor.displayName} 图集地址", descriptor.id)
     }
-    val source = fetchPostPage(canonical, contentPage = 1)
+    val extractor = config.embeddedVideoExtractor
+    val parser = if (extractor == null || extractor === cosplayteleVideoExtractor) articleParser() else null
+    val source = fetchPostPage(canonical, contentPage = 1, parser = parser)
     val native = rustArticle(source, canonical)
     if (native == null) {
         throw SiteException.ParseError("${descriptor.displayName} 未找到可浏览的图片内容", descriptor.id)
@@ -30,7 +32,6 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
     val firstExtracted = native.media
     val title = native.title
     val coverUrl = native.coverUrl
-    val extractor = config.embeddedVideoExtractor
     // Legacy label and description callbacks need only the location. Custom video
     // extractors also receive the document title before site suffix removal.
     val firstDoc by lazy(LazyThreadSafetyMode.NONE) { Document(source.location) }

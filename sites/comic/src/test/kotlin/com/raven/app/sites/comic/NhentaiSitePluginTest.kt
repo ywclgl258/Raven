@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
@@ -9,7 +10,12 @@ import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
+import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteHttpResponse
+import com.raven.app.core.sitespi.SiteParsedResponse
+import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,6 +25,43 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class NhentaiSitePluginTest {
+
+    @Test
+    fun publicListingsReuseFramesAndRetainedBodiesWithoutReplayingRequests() = runTest {
+        org.junit.Assume.assumeTrue(RustParsers.available)
+        var calls = 0
+        val http = object : HttpClientAdapter {
+            override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse = error("Unexpected second GET")
+
+            override suspend fun fetchAndParse(
+                request: SiteHttpRequest, parseOp: Int, bodyMode: Int, parsePrefix: ByteArray, parseSuffix: ByteArray,
+                parseArgument: Long, parseLimit: Int, parseAscending: Boolean,
+            ): SiteParsedResponse {
+                assertEquals(366, parseOp)
+                assertEquals(0, bodyMode)
+                assertEquals(SiteRequestKind.API, request.kind)
+                assertTrue(request.allowCache)
+                return when (++calls) {
+                    1 -> SiteParsedResponse(SiteHttpResponse(200, request.url), RustParsers.encodePacket {
+                        int(0)
+                        int(2)
+                        int(0)
+                    })
+                    2 -> SiteParsedResponse(
+                        SiteHttpResponse(200, request.url, body = """{"num_pages":3,"result":[]}""".toByteArray()), null,
+                    )
+                    else -> SiteParsedResponse(403, mapOf("cf-mitigated" to listOf("challenge")), null)
+                }
+            }
+        }
+        val plugin = NhentaiSitePlugin(http)
+        val url = "${plugin.descriptor.baseUrl}/api/v2/galleries?page="
+        repeat(2) { assertEquals(2, plugin.fetchListing(url + 1).totalPages) }
+        assertEquals(3, plugin.fetchListing(url + 2).totalPages)
+        val error = runCatching { plugin.fetchListing(url + 3) }.exceptionOrNull()
+        assertTrue(error is SiteException.Forbidden && error.isChallenge)
+        assertEquals(3, calls)
+    }
 
     private val cdnJson = """
         {

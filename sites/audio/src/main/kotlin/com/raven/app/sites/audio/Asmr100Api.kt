@@ -41,7 +41,11 @@ internal suspend fun Asmr100SitePlugin.executeFeed(
             items = emptyList(), nextPage = null, hasMore = false, totalCount = 0,
             title = Asmr100SitePlugin.feedTitle(feedRequest), fromCache = false,
         )
-        is Asmr100FeedPlan.WorksGet -> getApiJson(plan.url)
+        is Asmr100FeedPlan.WorksGet -> {
+            val (text, frame) = getApiPage(plan.url, worksParser(page, feedRequest))
+            return nativeWorks(text, feedRequest, page, randomSeed, unfiltered, frame = frame)
+                ?: fromRoot(parseJsonObject(text))
+        }
         is Asmr100FeedPlan.PopularPost -> postApiJson("/api/recommender/popular", plan.body.toString(), allowCache = true)
         is Asmr100FeedPlan.RecommendForUserPost ->
             postApiJson("/api/recommender/recommend-for-user", plan.body.toString(), allowCache = false)

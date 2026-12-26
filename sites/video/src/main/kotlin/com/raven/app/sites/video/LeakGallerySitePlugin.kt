@@ -1,8 +1,8 @@
 package com.raven.app.sites.video
 
-import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.SearchScriptHint
+import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
@@ -23,6 +23,7 @@ import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.numberedFeedPage
@@ -74,7 +75,7 @@ class LeakGallerySitePlugin(private val http: HttpClientAdapter) :
         val link = LeakGalleryParser.videoLink(url)
             ?: throw SiteException.ParseError("无法识别 LeakGallery 作品地址", id)
         val page = try {
-            fetchPage(link.canonicalUrl, allowCache = false)
+            fetchPage(link.canonicalUrl, allowCache = false, parser = LeakGalleryParser.detailParser(link.id))
         } catch (denied: SiteException.Forbidden) {
             if (!denied.isChallenge) throw denied
             return publicDetail(link, denied)
@@ -114,10 +115,12 @@ class LeakGallerySitePlugin(private val http: HttpClientAdapter) :
         return ResolvedLink.Feed(FeedRequest(id, query = query, scope = scope))
     }
 
-    private suspend fun fetchPage(url: String, allowCache: Boolean = true): VideoHtmlPage =
+    private suspend fun fetchPage(
+        url: String, allowCache: Boolean = true, parser: SitePageParser = LeakGalleryParser.feedParser,
+    ): VideoHtmlPage =
         http.fetchVideoPage(
             descriptor, url, allowCache, LeakGalleryParser::recognizesPage,
-            acceptsUrl = { LeakGalleryParser.siteUri(it) != null }, allowCookies = false,
+            acceptsUrl = { LeakGalleryParser.siteUri(it) != null }, allowCookies = false, parser = parser,
         )
 
     private fun feedUrl(request: FeedRequest): String? {

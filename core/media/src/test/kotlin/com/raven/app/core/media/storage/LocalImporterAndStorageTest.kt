@@ -7,6 +7,8 @@ import com.raven.app.core.model.StorageLocation
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
@@ -104,6 +106,37 @@ class LocalImporterAndStorageTest {
             assertEquals(book.id, LocalLibraryImporter.parseLocalBookId("r34local://${book.id}/1"))
             assertNull(LocalLibraryImporter.parseLocalBookId("ravenlocal://not-a-sha256"))
         }
+
+    @Test
+    fun `archive excludes absolute paths and rejects a missing central directory before publishing`() = runTest {
+        val root = tempFolder.newFolder("local-zip")
+        val importer = LocalLibraryImporter(null, root, CustomAppDispatchers(StandardTestDispatcher(testScheduler)),
+            requireAndroidImageDecoder = false, freeSpaceProvider = { Long.MAX_VALUE })
+        val png = TestMediaFixtures.validPng("safe")
+        val archive = buildZip(listOf("/a.png" to png, "C:\\b.png" to png, "ok.png" to png))
+        val bad = runCatching { importer.importArchiveStream("bad", archive.copyOf(archive.size - 22).inputStream()) }
+        assertTrue(bad.isFailure)
+        assertTrue(root.listFiles().orEmpty().isEmpty())
+        assertEquals(1, importer.importArchiveStream("ok", archive.inputStream()).files.size)
+    }
+
+    @Test
+    fun `archive rejects forged size crc and local entry names and cleans partial pages`() = runTest {
+        val root = tempFolder.newFolder("local-corrupt")
+        val importer = LocalLibraryImporter(
+            null, root, CustomAppDispatchers(StandardTestDispatcher(testScheduler)),
+            requireAndroidImageDecoder = false, freeSpaceProvider = { Long.MAX_VALUE },
+        )
+        val valid = buildZip(listOf("page.png" to TestMediaFixtures.validPng("page")))
+        val central = ByteBuffer.wrap(valid).order(ByteOrder.LITTLE_ENDIAN).getInt(valid.size - 6)
+        for (offset in listOf(central + 24, central + 16, 30)) {
+            val corrupt = valid.clone()
+            corrupt[offset] = (corrupt[offset].toInt() xor 1).toByte()
+            val result = runCatching { importer.importArchiveStream("bad", corrupt.inputStream()) }
+            assertTrue(result.isFailure)
+            assertTrue(root.listFiles().orEmpty().isEmpty())
+        }
+    }
 
     @Test
     fun `local importer rejects Zip-Bomb entry count, per-entry size, total unpacked bytes, and deep directories`() =

@@ -12,6 +12,7 @@ import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.SitePageParser
 import java.net.URI
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -57,8 +58,11 @@ internal object LeakGalleryParser {
 
     private class AlbumResult(val cards: List<PublicCard>?)
 
+    val feedParser = SitePageParser(192, suffix = { text("") })
+    fun detailParser(id: String) = SitePageParser(193, suffix = { text(id) })
+
     internal fun nativeFeed(page: VideoHtmlPage): List<PublicCard>? =
-        RustParsers.request(192, { text(page.html); text("") }) {
+        feedParser.decode(page.html, page.frame) {
             val base = readBase(page.location)
             val cards = when (val status = status()) {
                 1 -> {
@@ -98,7 +102,7 @@ internal object LeakGalleryParser {
 
     internal fun nativeDetail(page: VideoHtmlPage, link: ResolvedLink.Video): VideoDetail? {
         if (videoLink(page.location)?.id != link.id) throw parseError("详情跳转到了其他作品")
-        return RustParsers.request(193, { text(page.html); text(link.id) }) {
+        return detailParser(link.id).decode(page.html, page.frame) {
             val base = readBase(page.location)
             val canonical = if (flag()) {
                 videoLink(VideoSiteSupport.resolveAbsolute(base, text()))?.takeIf { it.id == link.id }

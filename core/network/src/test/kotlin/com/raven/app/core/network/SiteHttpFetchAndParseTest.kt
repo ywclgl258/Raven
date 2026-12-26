@@ -21,6 +21,26 @@ import org.junit.Test
 /** Verifies the production [RavenHttpClient.fetchAndParse] + [RustParsers.decodeFrame] op 635 path. */
 class SiteHttpFetchAndParseTest {
     @Test
+    fun onlyPublicPageAndApiGetsMayUseTheStreamParser() {
+        val page = SiteHttpRequest("https://example.invalid/", siteId = SiteId.ASMR100)
+        assertTrue(page.copy(headers = mapOf("Referer" to page.url), timeoutMs = 42L).isPublicParseCandidate())
+        assertTrue(page.copy(kind = SiteRequestKind.API, allowCookies = false).isPublicParseCandidate())
+        listOf(
+            page.copy(url = "https://test@example.invalid/"),
+            page.copy(url = "http://example.invalid/"),
+            page.copy(authEpoch = 0),
+            page.copy(method = com.raven.app.core.sitespi.SiteHttpMethod.POST),
+            page.copy(sessionScope = com.raven.app.core.sitespi.RequestSessionScope.ISOLATED),
+            page.copy(kind = SiteRequestKind.MEDIA),
+            page.copy(body = byteArrayOf(1)),
+            page.copy(rangeHeader = "bytes=0-"),
+        ).forEach { assertTrue(!it.isPublicParseCandidate()) }
+        listOf("Cookie", "authorization", "Range", "X-Api-Key", "X-Token").forEach { header ->
+            assertTrue(!page.copy(headers = mapOf(header to "test")).isPublicParseCandidate())
+        }
+    }
+
+    @Test
     fun ravenHttpClientFetchAndParseRunsOp30InOneNativeCall() {
         assumeTrue(RustParsers.available)
         val json = """[{"name":"sole_female","count":42,"i18n":{"zh-cn":"单女主"}}]""".toByteArray(Charsets.UTF_8)

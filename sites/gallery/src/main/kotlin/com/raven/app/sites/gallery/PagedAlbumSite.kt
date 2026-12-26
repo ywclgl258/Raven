@@ -129,7 +129,7 @@ internal open class PagedAlbumSite(
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val url = linkResolver.requireFeedUrl(request)
-        val source = fetchGalleryPage(http, descriptor, url)
+        val source = fetchGalleryPage(http, descriptor, url, parser = linkResolver.albumParser(detail = false))
         val expected = linkResolver.resolve(url)
         if (expected !is ResolvedLink.Feed || linkResolver.resolve(source.location) != expected) {
             throw SiteException.ParseError("图集列表跳转到其他分区、查询或页码，请重试", id)
@@ -143,9 +143,14 @@ internal open class PagedAlbumSite(
         return numberedFeedPage(items, request.page, last, request.query, source.fromCache)
     }
 
-    private suspend fun albumPage(url: String, canonical: String, reload: Boolean): GalleryHttpPage {
+    private suspend fun albumPage(
+        url: String, canonical: String, reload: Boolean, detail: Boolean = false,
+    ): GalleryHttpPage {
         if (linkResolver.album(url)?.canonicalUrl != canonical) throw SiteException.Unsupported("图集分页地址无效", id)
-        val source = fetchGalleryPage(http, descriptor, url, allowCache = !reload)
+        val source = fetchGalleryPage(
+            http, descriptor, url, allowCache = !reload,
+            parser = if (detail) linkResolver.albumParser(detail = true) else null,
+        )
         if (linkResolver.album(source.location)?.canonicalUrl != canonical ||
             (url != canonical && source.location.substringBefore('#') == canonical)
         ) {
@@ -173,7 +178,8 @@ internal open class PagedAlbumSite(
     override suspend fun loadGalleryDetail(url: String): GalleryDetail {
         val work = linkResolver.album(url) ?: throw SiteException.Unsupported("无效的图集链接", id)
         val canonical = work.canonicalUrl
-        val first = linkResolver.albumDocument(albumPage(canonical, canonical, reload = false), detail = true)
+        val source = albumPage(canonical, canonical, reload = false, detail = true)
+        val first = linkResolver.albumDocument(source, detail = true)
         val title = first.title
         val initial = first.initial
         val indexed = linkResolver.indexedPages(first, canonical, initial)

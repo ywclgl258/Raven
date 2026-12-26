@@ -189,7 +189,8 @@ fn archive_page(kind: &str, html: &str, url: &str, page: i32) -> Option<Vec<u8>>
 }
 
 fn write_cards(doc: &Html, out: &mut Vec<u8>, author_only: bool) -> Option<()> {
-    let container = css!("a.manga-card-link, article, li, .comic-card, .manga-item, .work-card, div");
+    let container =
+        css!("a.manga-card-link, article, li, .comic-card, .manga-item, .work-card, div");
     let heading = css!("h3, h4, .title, .name");
     let image = css!("img");
     let selector = if author_only {

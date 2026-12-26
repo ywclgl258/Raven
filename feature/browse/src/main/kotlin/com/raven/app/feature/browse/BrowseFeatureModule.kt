@@ -54,6 +54,7 @@ val browseFeatureModule: Module = module {
                 privateLibrary = getOrNull(),
                 sessionStore = get(),
                 discoveryHome = get(),
+                routeEpoch = getOrNull<NetworkMonitor>()?.routeEpoch,
                 networkConnected = getOrNull<NetworkMonitor>()?.isConnected,
                 snapshotStore = get(),
                 connectionWarmer = getOrNull<SiteConnectionWarmer>(),
@@ -77,6 +78,7 @@ val browseFeatureModule: Module = module {
                 privateLibrary = getOrNull(),
                 sessionStore = get(),
                 discoveryHome = get(),
+                routeEpoch = getOrNull<NetworkMonitor>()?.routeEpoch,
                 connectionWarmer = getOrNull<SiteConnectionWarmer>(),
                 snapshotStore = get(),
             )
@@ -150,6 +152,7 @@ val browseFeatureModule: Module = module {
             downloadEnqueuer = CoordinatorBrowseDownloadEnqueuer(coordinator = get<com.raven.app.core.media.download.DownloadCoordinator>()),
                 privateLibrary = getOrNull(),
                 sessionStore = get(),
+                routeEpoch = getOrNull<NetworkMonitor>()?.routeEpoch,
                 networkConnected = getOrNull<NetworkMonitor>()?.isConnected,
             )
         )

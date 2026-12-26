@@ -70,6 +70,12 @@ enum Request {
         sql: String,
         params: Vec<SqlValue>,
     },
+    QueryPage {
+        handle: i32,
+        sql: String,
+        params: Vec<SqlValue>,
+        offset: usize,
+    },
     Close(i32),
     TakeChanges(i32),
     Snapshot {
@@ -120,6 +126,15 @@ fn parse(kind: i32, r: &mut Reader<'_>) -> Option<Request> {
         550 => Some(Request::Open(r.text()?.to_owned())),
         565 => Some(Request::OpenCutover(r.text()?.to_owned())),
         566 => Some(Request::BootstrapSchema(r.int()?)),
+        568 => {
+            let (handle, sql, params) = read_request(r)?;
+            Some(Request::QueryPage {
+                handle,
+                sql,
+                params,
+                offset: r.int()?.try_into().ok()?,
+            })
+        }
         551 | 552 => {
             let (handle, sql, params) = read_request(r)?;
             if kind == 551 {
@@ -230,6 +245,12 @@ fn dispatch(request: Request) -> Vec<u8> {
             sql,
             params,
         } => query(handle, &sql, &params),
+        Request::QueryPage {
+            handle,
+            sql,
+            params,
+            offset,
+        } => query_page(handle, &sql, &params, offset),
         Request::Close(handle) => close(handle),
         Request::TakeChanges(handle) => take_changes(handle),
         Request::Snapshot { handle, path } => snapshot(handle, &path),
@@ -254,7 +275,7 @@ fn dispatch(request: Request) -> Vec<u8> {
     }
 }
 
-fn read_value(r: &mut Reader<'_>) -> Option<SqlValue> {
+pub(super) fn read_value(r: &mut Reader<'_>) -> Option<SqlValue> {
     match r.int()? {
         TAG_NULL => Some(SqlValue::Null),
         TAG_INTEGER => Some(SqlValue::Integer(r.long()?)),
@@ -366,7 +387,7 @@ fn open(path: &str, takeover: bool) -> Vec<u8> {
     out
 }
 
-fn connection(handle: i32) -> Option<Arc<Mutex<Connection>>> {
+pub(super) fn connection(handle: i32) -> Option<Arc<Mutex<Connection>>> {
     live()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -417,6 +438,55 @@ fn query(handle: i32, sql: &str, params: &[SqlValue]) -> Vec<u8> {
         Err(error) => fail(&mut out, &error.to_string()),
     }
     out
+}
+
+// The host retains its read lock across pages. Avoid retaining a SQLite cursor
+// after a JNI call, particularly if the host cancels before asking for the rest.
+fn query_page(handle: i32, sql: &str, params: &[SqlValue], offset: usize) -> Vec<u8> {
+    let result = (|| -> rusqlite::Result<Vec<u8>> {
+        let connection = connection(handle).ok_or(rusqlite::Error::InvalidQuery)?;
+        let db = connection.lock().unwrap_or_else(|p| p.into_inner());
+        let mut statement = db.inner.prepare_cached(sql)?;
+        if !statement.readonly() {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        let columns = statement.column_count();
+        let mut rows = statement.query(rusqlite::params_from_iter(params))?;
+        for _ in 0..offset {
+            rows.next()?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+        }
+        let mut out = vec![0; 12];
+        let mut count = 0_i32;
+        while let Some(row) = rows.next()? {
+            if out.len() >= 4 << 20 {
+                out[4..8].copy_from_slice(&1_i32.to_be_bytes());
+                break;
+            }
+            let row_start = out.len();
+            put_int(&mut out, columns as i32);
+            for column in 0..columns {
+                write_value(&mut out, &row.get(column)?);
+            }
+            if out.len() > crate::MAX_BYTES {
+                if count == 0 {
+                    return Err(rusqlite::Error::InvalidQuery);
+                }
+                // Retry the last (large) row by itself in the next page.
+                out.truncate(row_start);
+                out[4..8].copy_from_slice(&1_i32.to_be_bytes());
+                break;
+            }
+            count += 1;
+        }
+        out[..4].copy_from_slice(&1_i32.to_be_bytes());
+        out[8..12].copy_from_slice(&count.to_be_bytes());
+        Ok(out)
+    })();
+    result.unwrap_or_else(|e| {
+        let mut out = Vec::new();
+        fail(&mut out, &e.to_string());
+        out
+    })
 }
 
 fn close(handle: i32) -> Vec<u8> {

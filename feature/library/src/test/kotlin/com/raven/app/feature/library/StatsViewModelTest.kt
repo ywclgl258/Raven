@@ -509,6 +509,15 @@ class StatsViewModelTest {
             assertTrue(unlocked.topTags.any { it.slug == "secret_tag" })
             cancelAndIgnoreRemainingEvents()
         }
+        advanceUntilIdle()
+        privateAccess.lock()
+        vm.uiState.test {
+            var state = awaitItem()
+            while (state.isLoading) state = awaitItem()
+            assertEquals(0, state.totalReadPages)
+            assertFalse(state.topTags.any { it.slug == "secret_tag" })
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     @Test

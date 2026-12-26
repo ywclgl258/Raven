@@ -9,11 +9,11 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.safeArray
 import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeLong
 import com.raven.app.core.sitespi.safeString
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import org.jsoup.nodes.Document
@@ -44,12 +44,11 @@ internal class Manwa2Parser(
         val related: List<MediaItem>,
     )
 
-    fun parseCateHtml(html: String, host: String, page: Int): Pair<List<MediaItem>, Boolean> =
+    fun categoryParser(page: Int) = SitePageParser(392) { int(page) }
+
+    fun parseCateHtml(html: String, host: String, page: Int, frame: ByteArray? = null): Pair<List<MediaItem>, Boolean> =
         checkNotNull(
-            RustParsers.request(392, {
-                int(page)
-                text(html)
-            }) {
+            categoryParser(page).decode(html, frame) {
                 val more = flag()
                 val cards = buildList<MediaItem> {
                     while (hasRemaining()) htmlCard(host, text(), text(), text())?.let(::add)
@@ -83,10 +82,10 @@ internal class Manwa2Parser(
             else -> HtmlUrlCleaner.cleanText(obj.safeString("status")).takeIf { it.isNotBlank() }
         }
 
-    fun rustFeed(body: String, page: Int, heading: String, search: Boolean): FeedPage? {
+    fun rustFeed(body: String, page: Int, heading: String, search: Boolean, frame: ByteArray? = null): FeedPage? {
         val operation = if (search) 352 else 351
-        return RustParsers.parseText(operation, body.ifEmpty { " " }) {
-            if (!hasRemaining()) return@parseText ComicResponse.rejected(operation)
+        return SitePageParser(operation).decode(body.ifEmpty { " " }, frame) {
+            if (!hasRemaining()) return@decode ComicResponse.rejected(operation)
             val reported = int()
             val items = readCards(search)
             val total = reported.takeIf { it >= 0 } ?: items.size
@@ -132,31 +131,32 @@ internal class Manwa2Parser(
         }
     }
 
-    fun rustComicMeta(body: String, comicId: String): ComicMeta? = RustParsers.parseText(385, body.ifEmpty { " " }) {
-        if (!hasRemaining()) return@parseText ComicResponse.rejected(385)
-        val title = HtmlUrlCleaner.cleanText(text().ifBlank { "漫画 $comicId" })
-        val cover = rewriteImageHost(text(), 0)
-        val status = text().ifBlank { null }
-        val date = text().ifBlank { null }
-        val description = text()
-        val views = long().takeIf { it > 0L }
-        val likes = long().takeIf { it > 0L }
-        val authors = buildList {
-            repeat(int().also { require(it >= 0) }) {
-                val name = text()
-                add(AuthorRef(id = name, name = name))
+    fun rustComicMeta(body: String, comicId: String, frame: ByteArray? = null): ComicMeta? =
+        SitePageParser(385).decode(body.ifEmpty { " " }, frame) {
+            if (!hasRemaining()) return@decode ComicResponse.rejected(385)
+            val title = HtmlUrlCleaner.cleanText(text().ifBlank { "漫画 $comicId" })
+            val cover = rewriteImageHost(text(), 0)
+            val status = text().ifBlank { null }
+            val date = text().ifBlank { null }
+            val description = text()
+            val views = long().takeIf { it > 0L }
+            val likes = long().takeIf { it > 0L }
+            val authors = buildList {
+                repeat(int().also { require(it >= 0) }) {
+                    val name = text()
+                    add(AuthorRef(id = name, name = name))
+                }
             }
-        }
-        val tags = buildList {
-            repeat(int().also { require(it >= 0) }) {
-                val label = text()
-                add(TagRef(slug = label, label = label))
+            val tags = buildList {
+                repeat(int().also { require(it >= 0) }) {
+                    val label = text()
+                    add(TagRef(slug = label, label = label))
+                }
             }
-        }
-        val related = readCards(search = false).filterNot { it.id == comicId }.distinctBy { it.id }
-        val meta = ComicMeta(title, cover, authors, tags, statusCategory(status), status, date, description, views, likes, related)
-        ComicResponse(meta)
-    }?.value
+            val related = readCards(search = false).filterNot { it.id == comicId }.distinctBy { it.id }
+            val meta = ComicMeta(title, cover, authors, tags, statusCategory(status), status, date, description, views, likes, related)
+            ComicResponse(meta)
+        }?.value
 
     private fun statusCategory(status: String?): List<TagRef> =
         if (status.isNullOrBlank()) emptyList() else listOf(TagRef(slug = status, label = status, namespace = "status"))

@@ -1,6 +1,7 @@
 package com.raven.app.core.common
 
 import com.raven.app.core.common.log.RavenLog
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.nio.BufferUnderflowException
@@ -13,6 +14,8 @@ import java.util.concurrent.atomic.AtomicInteger
 object RustParsers {
     private const val MAX_INDEX = 16 shl 20
     private const val MAX_CRYPTO_FRAME = 17 shl 20
+    // LAN frame transport adds handle, type and byte count to the encrypted payload.
+    private const val MAX_LAN_PACKET = MAX_CRYPTO_FRAME + 3 * Int.SIZE_BYTES
     private const val MAX_TEXT = 2 shl 20
 
     /** Contract version spoken by the native core. The host refuses a mismatch outright. */
@@ -191,15 +194,33 @@ object RustParsers {
 
     /** Crypto frame up to 17 MiB for allowlisted operations (backup encrypt/decrypt and LAN sync). */
     fun <T> cryptoRequest(operation: Int, write: Packet.() -> Unit, read: Frame.() -> T): T? {
-        if (!isCryptoOperation(operation)) return null
-        val bytes = encodePacket(write, MAX_CRYPTO_FRAME) ?: return null
-        return decode(operation, bytes, 0, 0, false, read)
+        if (!ready || !isCryptoOperation(operation)) return null
+        val limit = if (operation == 804) MAX_LAN_PACKET else MAX_CRYPTO_FRAME
+        val output = SensitivePacketBuffer(limit)
+        val bytes = try {
+            Packet(DataOutputStream(output), limit, sensitive = true).write()
+            output.toByteArray()
+        } catch (_: PacketTooLarge) {
+            RavenLog.d("RustParsers", "Oversize crypto request")
+            return null
+        } catch (_: CharacterCodingException) {
+            RavenLog.d("RustParsers", "Invalid Unicode in crypto request")
+            return null
+        } finally {
+            output.clear()
+        }
+        if (bytes.isEmpty()) return null
+        return try {
+            decode(operation, bytes, 0, 0, false, read)
+        } finally {
+            bytes.fill(0)
+        }
     }
 
     fun encodePacket(write: Packet.() -> Unit): ByteArray? = encodePacket(write, MAX_TEXT)
 
     fun encodePacket(write: Packet.() -> Unit, maxBytes: Int): ByteArray? {
-        if (!ready || maxBytes !in 1..MAX_CRYPTO_FRAME) return null
+        if (!ready || maxBytes !in 1..MAX_LAN_PACKET) return null
         val bytes = try {
             val output = ByteArrayOutputStream()
             Packet(DataOutputStream(output), maxBytes).write()
@@ -229,22 +250,52 @@ object RustParsers {
             operation == 110 || operation == 127 || operation == 342 || operation == 343 ||
             operation == 366 || operation == 367 || operation == 372 || operation == 395 ||
             operation == 396 || operation == 512 || operation == 620 || operation == 621 ||
-            operation == 635 || operation == 701 || operation == 740 || operation == 741
+            operation == 635 || operation == 701 || operation == 740 || operation == 741 ||
+            operation == 779 || operation in 847..849
 
     private fun isCryptoOperation(operation: Int): Boolean =
-        operation in 760..762 || operation in 766..769
+        operation in 760..762 || operation in 765..769 || operation == 772 || operation in 776..778 ||
+            operation == 804 || operation in 810..812 || operation in 814..815 || operation == 817
 
     fun <T> binary(operation: Int, data: ByteArray, argument: Long = 0L, read: Frame.() -> T): T? {
         if (!ready || data.size !in 1..MAX_INDEX) return null
-        if (operation != 63 && operation !in 318..319 && operation != 323 && operation !in 340..341 && operation != 567) return null
+        if (operation != 63 && operation !in 318..319 && operation != 323 &&
+            operation !in 340..341 && operation != 567 && operation != 651
+        ) return null
         return decode(operation, data, argument, 0, false, read)
     }
 
     private class PacketTooLarge : RuntimeException()
 
+    // ByteArrayOutputStream normally abandons the old copy after growing.
+    // Reserve space for the short trailer following a large ciphertext.
+    private class SensitivePacketBuffer(private val limit: Int) : ByteArrayOutputStream(256) {
+        private fun grow(size: Int) {
+            if (size > limit - count) throw PacketTooLarge()
+            if (count + size <= buf.size) return
+            val capacity = maxOf(buf.size * 2, count + size + 512).coerceAtMost(limit)
+            val old = buf
+            buf = old.copyOf(capacity)
+            old.fill(0)
+        }
+
+        override fun write(value: Int) {
+            grow(1)
+            super.write(value)
+        }
+
+        override fun write(bytes: ByteArray, offset: Int, length: Int) {
+            grow(length)
+            super.write(bytes, offset, length)
+        }
+
+        fun clear() = buf.fill(0)
+    }
+
     class Packet internal constructor(
         private val data: DataOutputStream,
         private val maxBytes: Int = MAX_TEXT,
+        private val sensitive: Boolean = false,
     ) {
         private fun reserve(size: Int) {
             if (size > maxBytes - data.size()) throw PacketTooLarge()
@@ -265,9 +316,13 @@ object RustParsers {
         fun text(value: String) {
             reserve(value.length)
             val bytes = value.encodeToByteArray(throwOnInvalidSequence = true)
-            int(bytes.size)
-            reserve(bytes.size)
-            data.write(bytes)
+            try {
+                int(bytes.size)
+                reserve(bytes.size)
+                data.write(bytes)
+            } finally {
+                if (sensitive) bytes.fill(0)
+            }
         }
 
         fun strings(values: Collection<String>) {
@@ -379,11 +434,19 @@ object RustParsers {
     private fun <T> decode(
         kind: Int, bytes: ByteArray, id: Long, limit: Int, ascending: Boolean, read: Frame.() -> T,
     ): T? {
-        val payload = parseV1(kind, bytes, id, limit, ascending) ?: run {
+        val payload = try {
+            parseV1(kind, bytes, id, limit, ascending)
+        } finally {
+            if (kind == 636 || kind == 779 || kind in 867..869) bytes.fill(0)
+        } ?: run {
             noteLegacyExecution(kind)
             return null
         }
-        return decodeFrame(kind, payload, read)
+        return try {
+            decodeFrame(kind, payload, read)
+        } finally {
+            if (kind == 765 || kind == 774 || kind == 778 || kind == 813 || kind == 815 || kind in 868..869) payload.fill(0)
+        }
     }
 
     class Frame internal constructor(private val data: ByteBuffer) {
@@ -409,6 +472,18 @@ object RustParsers {
             val start = data.position()
             data.position(start + size)
             return String(data.array(), start, size, Charsets.UTF_8)
+        }
+
+        /** Read a bounded field in-place. Closing the stream erases its slice of the native reply. */
+        fun sensitiveStream(maxBytes: Int): ByteArrayInputStream {
+            val size = int()
+            require(size in 0..minOf(maxBytes, data.remaining()))
+            val start = data.position()
+            data.position(start + size)
+            val payload = data.array()
+            return object : ByteArrayInputStream(payload, start, size) {
+                override fun close() = payload.fill(0, start, start + size)
+            }
         }
 
         fun bytes(): ByteArray {

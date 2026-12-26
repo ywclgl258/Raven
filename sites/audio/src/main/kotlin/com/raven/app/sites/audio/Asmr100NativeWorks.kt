@@ -10,6 +10,7 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.SitePageParser
 import kotlinx.serialization.json.JsonObject
 
 // Keep a valid absent result distinct from a frame rejected by RustParsers.decode.
@@ -25,6 +26,15 @@ internal fun <T : Any> asmrResponse(read: RustParsers.Frame.() -> T): RustParser
     }
 }
 
+internal fun worksParser(page: Int, request: FeedRequest) = SitePageParser(33, large = true) {
+    val filters = request.advancedFilters
+    int(page)
+    int(Asmr100Constants.PAGE_SIZE)
+    int(filters.minDurationMinutes ?: 0)
+    int(filters.maxDurationMinutes ?: 0)
+    int(filters.minRating ?: 0)
+}
+
 /**
  * The caller handles malformed envelopes and pages beyond the packet budget.
  * Validate personal pagination before publishing any cache changes.
@@ -32,16 +42,9 @@ internal fun <T : Any> asmrResponse(read: RustParsers.Frame.() -> T): RustParser
 internal fun Asmr100SitePlugin.nativeWorks(
     json: String, request: FeedRequest, page: Int, seed: Int?, unfiltered: Boolean,
     personal: JsonObject? = null,
+    frame: ByteArray? = null,
 ): FeedPage? {
-    val filters = request.advancedFilters
-    val decoded = RustParsers.largeRequest(33, {
-        int(page)
-        int(Asmr100Constants.PAGE_SIZE)
-        int(filters.minDurationMinutes ?: 0)
-        int(filters.maxDurationMinutes ?: 0)
-        int(filters.minRating ?: 0)
-        text(json)
-    }, read = asmrResponse {
+    val decoded = worksParser(page, request).decode(json, frame, read = asmrResponse {
         val total = int()
         val pages = int().also { require(it >= page) }
         val cache = mutableListOf<Pair<String, Int>>()
@@ -127,11 +130,10 @@ internal data class Asmr100NativeDetail(
     }) { text() }
 }
 
-internal fun nativeWorkDetail(json: String, currentWorkId: String): Asmr100NativeDetail? =
-    RustParsers.request(44, {
-        text(currentWorkId)
-        text(json)
-    }, read = asmrResponse {
+internal fun workDetailParser(workId: String) = SitePageParser(44) { text(workId) }
+
+internal fun nativeWorkDetail(json: String, currentWorkId: String, frame: ByteArray? = null): Asmr100NativeDetail? =
+    workDetailParser(currentWorkId).decode(json, frame, read = asmrResponse {
         val base = Asmr100Constants.BASE_URL
         val numeric = int()
         val id = text()

@@ -23,6 +23,7 @@ import com.raven.app.core.network.RavenHttpCall
 internal class LanCastMediaOpener private constructor(
     override val rootUri: String,
     override val isHls: Boolean,
+    override val localPath: String? = null,
     private val key: String? = null,
     private val lengthFor: (String) -> Long = { UNKNOWN },
     private val createSource: ((RavenHttpCall) -> Unit) -> DataSource,
@@ -68,6 +69,9 @@ internal class LanCastMediaOpener private constructor(
                 override val totalLength = total
                 override val contentType = header(headers, "Content-Type")
                 override val resolvedUri = source.uri?.toString()
+
+                override fun drainToCast(requestId: Long): Boolean =
+                    (source as? MediaTransportDataSourceFactory.RoutedMediaDataSource)?.drainToCast(requestId) == true
 
                 override fun read(buffer: ByteArray, offset: Int, length: Int): Int = source.read(buffer, offset, length)
 
@@ -118,6 +122,7 @@ internal class LanCastMediaOpener private constructor(
                     ?.use { it.length } ?: UNKNOWN
                 LanCastMediaOpener(
                     rootUri = localUri.toString(),
+                    localPath = file?.absolutePath,
                     isHls = false,
                     lengthFor = { length },
                 ) { factory.createDataSource() }

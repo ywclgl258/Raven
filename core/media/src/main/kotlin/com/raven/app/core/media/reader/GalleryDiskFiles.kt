@@ -77,6 +77,12 @@ internal class DiskBook(
             indices.all { it in 1..detail.pageCount && page(it)?.isValid(requireAndroidDecoder) == true }
 
     fun audit(checkActive: () -> Unit = {}): GalleryAudit {
+        checkActive()
+        nativeAudit(requireAndroidDecoder, checkActive)?.let { return it }
+        return auditFromDisk(checkActive)
+    }
+
+    internal fun auditFromDisk(checkActive: () -> Unit): GalleryAudit {
         val valid = mutableListOf<Int>()
         val missing = mutableListOf<Int>()
         val corrupt = mutableListOf<Int>()

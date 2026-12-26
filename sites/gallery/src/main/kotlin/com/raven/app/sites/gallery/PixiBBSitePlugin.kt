@@ -21,6 +21,7 @@ import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.publicMediaUrl
@@ -158,9 +159,9 @@ internal object PixiBBRoutes : AlbumRoutes(
         }
 
     fun nativeModels(page: GalleryHttpPage): List<DirectoryEntry>? =
-        RustParsers.parseText(234, page.html) { rows(page.location, ::model).distinctBy { it.id } }
+        SitePageParser(234).decode(page.html, page.parsedFrame) { rows(page.location, ::model).distinctBy { it.id } }
 
-    fun nativeVideo(page: GalleryHttpPage, work: ResolvedLink.Video): VideoDetail? = RustParsers.parseText(235, page.html) {
+    fun nativeVideo(page: GalleryHttpPage, work: ResolvedLink.Video): VideoDetail? = SitePageParser(235).decode(page.html, page.parsedFrame) {
         val title = text()
         if (title.isBlank()) throw SiteException.ParseError("未找到 PixiBB 视频标题", descriptor.id)
         val cover = descriptor.publicMediaUrl(page.location, text())
@@ -250,7 +251,7 @@ private class PixiBBArchive(private val client: HttpClientAdapter) :
         if (!query.isNullOrBlank()) return if (page == 1) findModel(query.trim()) else emptyList()
         val url = PixiBBRoutes.directoryUrl(page)
         val source = try {
-            fetchGalleryPage(client, descriptor, url)
+            fetchGalleryPage(client, descriptor, url, parser = SitePageParser(234))
         } catch (error: SiteException.NotFound) {
             if (page == 1) throw error
             RavenLog.w(TAG, "PixiBB 模特目录第 $page 页不存在，按无更多数据返回 (" + error.javaClass.simpleName + ")")
@@ -282,7 +283,7 @@ private class PixiBBArchive(private val client: HttpClientAdapter) :
 
     override suspend fun loadVideoDetail(url: String): VideoDetail {
         val work = linkResolver.resolve(url) as? ResolvedLink.Video ?: throw SiteException.Unsupported("视频地址无效", id)
-        val source = fetchGalleryPage(client, descriptor, work.canonicalUrl, allowCache = false)
+        val source = fetchGalleryPage(client, descriptor, work.canonicalUrl, allowCache = false, parser = SitePageParser(235))
         if (linkResolver.resolve(source.location) != work) throw SiteException.ParseError("视频页跳转到其他作品", id)
         return PixiBBRoutes.nativeVideo(source, work) ?: throw SiteException.ParseError("无法解析 PixiBB 视频页", id)
     }

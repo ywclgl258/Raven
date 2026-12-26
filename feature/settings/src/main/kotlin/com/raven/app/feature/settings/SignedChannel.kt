@@ -1,9 +1,9 @@
 package com.raven.app.feature.settings
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.network.HostPacer
 import com.raven.app.core.network.executeExternalPublicGet
 import java.io.IOException
-import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.CookieJar
@@ -12,19 +12,8 @@ import com.raven.app.core.network.RavenHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
-private val HEX_DIGITS = "0123456789abcdef".toCharArray()
-
-/** Hashes [bytes] in place without copying multi-megabyte package buffers into an intermediate ByteString. */
-internal fun channelDigest(bytes: ByteArray): String {
-    val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
-    val chars = CharArray(hash.size * 2)
-    for (i in hash.indices) {
-        val v = hash[i].toInt() and 0xff
-        chars[i * 2] = HEX_DIGITS[v ushr 4]
-        chars[i * 2 + 1] = HEX_DIGITS[v and 0x0f]
-    }
-    return String(chars)
-}
+internal fun channelDigest(bytes: ByteArray): String =
+    requireNotNull(RustParsers.binary(651, bytes) { text() }) { "Invalid signed channel payload" }
 
 internal const val GITHUB_SITE_ROOT =
     "https://raw.githubusercontent.com/ywclgl258/Raven-Plugins/main/android/v1"

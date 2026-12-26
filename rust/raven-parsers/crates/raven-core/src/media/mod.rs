@@ -1,23 +1,40 @@
 //! Testable decisions for playback, download scheduling and HLS manifests.
-//! No opaque playback token, network callback or active player is retained.
+//! Cast sessions own short-lived listener handles until the host closes them.
+pub(crate) mod archive_import;
 mod audio_playback;
+mod audio_transfer;
+mod cast_discovery;
 mod cast_protocol;
+mod cast_relay;
+#[cfg(test)]
+mod cast_tests;
 mod cbz;
 mod dlsite;
 mod download_batch;
+#[cfg(test)]
+mod download_execution_tests;
 mod download_failure;
 mod download_filter;
+mod download_schedule;
 mod download_sort;
 mod duplicate_scanner;
 mod file_download;
+#[cfg(feature = "sqlite")]
+pub(crate) mod file_execution;
+pub(crate) mod file_slots;
 mod gallery_download;
 mod image_probe;
 pub mod image_structure;
 pub mod lifecycle;
+mod local_catalog;
+pub(crate) mod page_schedule;
+#[cfg(test)]
+mod page_schedule_tests;
 mod range;
 mod service;
 mod stall;
 mod stream;
+pub mod unscramble;
 pub mod video_download;
 use crate::{
     put_int, put_text,
@@ -68,6 +85,17 @@ pub fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
         741 => return cbz::run(Reader(data)),
         742 => return cast_protocol::run(Reader(data)),
         743 => return image_probe::run(Reader(data)),
+        744 => unscramble::run(&mut r)?,
+        745..=747 => return archive_import::run(kind, Reader(data)),
+        748 => return local_catalog::scan(r),
+        749 => return local_catalog::audit(r),
+        820..=824 => return cast_relay::run(kind, r),
+        827..=831 => return cast_discovery::run(kind, r),
+        850 => file_download::scan(&mut r)?,
+        851..=852 => return audio_transfer::run(kind, r),
+        853..=855 | 857 | 859 => return crate::orchestration::run(kind, data),
+        856 => page_schedule::reader(&mut r)?,
+        858 => download_schedule::run(&mut r)?,
         _ => return None,
     };
     r.finish()?;
@@ -120,17 +148,13 @@ fn retry(r: &mut Reader<'_>) -> Option<i64> {
     let now = r.long()?;
     let limit = r.long()?;
     let deadline = if r.int()? != 0 { Some(r.long()?) } else { None };
-    if !allowed || attempt < 1 || max < 1 || limit < 0 {
-        return Some(-1);
-    }
-    let wait = deadline.map(|t| t.saturating_sub(now).max(0));
-    if wait.is_some_and(|ms| ms > limit) {
-        return Some(-2);
-    }
-    if attempt >= max {
-        return Some(-1);
-    }
-    Some(wait.unwrap_or(1000_i64 << (attempt - 1).min(2)))
+    Some(
+        match download_failure::retry(attempt, max, allowed, now, limit, deadline) {
+            download_failure::Retry::Stop => -1,
+            download_failure::Retry::Defer => -2,
+            download_failure::Retry::Inline { wait, .. } => wait,
+        },
+    )
 }
 
 type DownloadKey<'a> = (usize, i32, i64, Option<&'a str>);
@@ -306,4 +330,20 @@ mod tests {
         assert_eq!((r.text(), r.int()), (Some("\n\n"), Some(0)));
         r.finish().unwrap();
     }
+}
+
+#[test]
+fn strip_geometry_matches_the_android_canvas_and_rejects_bad_sizes() {
+    let mut request = Vec::new();
+    for n in [1, 103, 4] {
+        put_int(&mut request, n);
+    }
+    let out = run(744, &request).unwrap();
+    let mut result = Reader(&out);
+    for n in [4, 75, 0, 28, 50, 28, 25, 25, 53, 25, 0, 78, 25] {
+        assert_eq!(result.int(), Some(n));
+    }
+    assert!(result.finish().is_some());
+    request[11] = 1;
+    assert!(run(744, &request).is_none());
 }

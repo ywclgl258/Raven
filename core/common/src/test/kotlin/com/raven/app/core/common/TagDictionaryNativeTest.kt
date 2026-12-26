@@ -12,6 +12,39 @@ import org.junit.Test
  * released and every community lookup answers from the native core.
  */
 class TagDictionaryNativeTest {
+    @Test
+    fun compareCommunityHeapWhenRequested() {
+        if (System.getenv("RAVEN_TAG_HEAP") != "1") return
+        check(RustParsers.available)
+        val dictionary = TagDictionary(emptyMap())
+        val count = 40_000
+        fun heapBytes(): Long = List(3) {
+            System.gc()
+            Runtime.getRuntime().let { it.totalMemory() - it.freeMemory() }
+        }.min()
+
+        fun installJvm() {
+            dictionary.updateCommunityLayer((0 until count).associate { "tag_$it" to "标签$it" })
+        }
+
+        fun installNative() {
+            val entries = List(count) { Triple("", "tag_$it", "标签$it") }
+            dictionary.markCommunityLayerNative(checkNotNull(NativeTagDictionary.load(entries)))
+        }
+
+        repeat(3) { round ->
+            installJvm()
+            assertEquals(count, dictionary.size)
+            assertEquals("标签234", dictionary.translate("tag_234"))
+            val before = heapBytes()
+            installNative()
+            assertEquals(count, dictionary.size)
+            assertEquals("标签234", dictionary.translate("tag_234"))
+            val after = heapBytes()
+            println("RAVEN_TAG_HEAP round=$round rows=$count jvm=$before resident=$after delta=${before - after}")
+        }
+    }
+
 
     @After
     fun tearDown() {

@@ -11,6 +11,7 @@ import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.JsExtractor
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.VideoCardFields
 import java.net.URI
 import org.jsoup.nodes.Document
@@ -49,7 +50,7 @@ internal object HohojParser {
         .mapNotNull(::parseCard)
         .distinctBy { it.id }
 
-    fun browse(html: String, location: String) = VideoBrowse.Hohoj.parse(html, location, ::nativeCard)
+    fun browse(html: String, location: String, frame: ByteArray? = null) = VideoBrowse.Hohoj.parse(html, location, frame, ::nativeCard)
 
     private fun nativeCard(card: VideoBrowseCard): MediaItem? {
         val id = videoId(resolvedSiteUri(card.links.first().href)) ?: return null
@@ -102,8 +103,11 @@ internal object HohojParser {
         val url: String get() = "$BASE_URL/main_ctg?id=$id&name=${HtmlUrlCleaner.encodeQueryParam(name)}"
     }
 
-    fun nativeCategories(html: String): List<DirectoryEntry>? = RustParsers.parseText(134, html) {
-        if (!hasRemaining()) return@parseText NativeVideoResult.invalid(134)
+    val categoriesParser = SitePageParser(134)
+    val streamParser = SitePageParser(198)
+
+    fun nativeCategories(html: String, frame: ByteArray? = null): List<DirectoryEntry>? = categoriesParser.decode(html, frame) {
+        if (!hasRemaining()) return@decode NativeVideoResult.invalid(134)
         NativeVideoResult(categories(List(count(4)) { text() }))
     }?.value
 
@@ -147,7 +151,7 @@ internal object HohojParser {
         return VideoSiteSupport.parseQueryParams(uri)["id"]?.singleOrNull()?.takeIf(numericId::matches)
     }
 
-    fun nativeStream(page: VideoHtmlPage): VideoStream? = RustParsers.parseText(198, page.html) {
+    fun nativeStream(page: VideoHtmlPage): VideoStream? = streamParser.decode(page.html, page.frame) {
         val declared = videoSources()
         val scripts = buildList<String> { while (hasRemaining()) add(text()) }
         declared.firstNotNullOfOrNull { toHls(it.url, it.declaredType) }

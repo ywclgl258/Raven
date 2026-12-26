@@ -1,12 +1,25 @@
 package com.raven.app
 
 import android.database.sqlite.SQLiteConstraintException
+import android.os.Bundle
+import android.os.Debug
+import android.os.SystemClock
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.raven.app.core.common.NativeScheduling
 import com.raven.app.core.common.RustContract
 import com.raven.app.core.common.RustParsers
+import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.database.NativeSqliteConnection
 import com.raven.app.core.database.RavenDatabase
+import com.raven.app.core.database.RustConnectionTransactionRunner
+import com.raven.app.core.database.datastore.SettingsDataStore
+import com.raven.app.core.database.repository.BackupDaos
+import com.raven.app.core.database.repository.BackupDataRepository
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
@@ -18,13 +31,20 @@ import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
+import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.ReadingSession
 import com.raven.app.core.model.ReadingSessionKind
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.StorageLocation
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.WatchProgress
+import com.raven.app.core.security.BackupCodec
+import com.raven.app.core.security.BackupValidator
+import com.raven.app.core.sitespi.SiteRegistry
+import java.io.File
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -35,9 +55,243 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
+internal class IsolatedTestPreferences : DataStore<Preferences> {
+    override val data = MutableStateFlow(emptyPreferences())
+    override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences =
+        transform(data.value).also { data.value = it }
+}
+
 /** Use the host process' actual native library, while keeping all fixture rows off disk. */
 @RunWith(AndroidJUnit4::class)
 class RustDeviceContractTest {
+    private fun isolatedSettings() = SettingsDataStore(IsolatedTestPreferences())
+
+    @Test
+    fun encryptedRestoreComparison() = runBlocking {
+        RustParsers.loadOrThrow()
+        val registry = SiteRegistry(listOf(BrowseFixture()))
+        val codec = BackupCodec(validator = BackupValidator(registry), siteRegistry = registry)
+        val sessions = (1L..6001L).map {
+            ReadingSession(BrowseFixture.SITE_ID, "volume", "COMIC", "合成记录 $it", it, 2000, 1)
+        }
+        val payload = RavenBackupPayload(exportedAt = 1_730_000_000_000L, readingSessions = sessions)
+        val password = java.util.UUID.randomUUID().toString().toCharArray()
+        fun allocated() = checkNotNull(Debug.getRuntimeStat("art.gc.bytes-allocated")).toLong()
+        try {
+            val wire = codec.encode(payload, password)
+            try {
+                suspend fun measure(native: Boolean): Pair<Long, Long> =
+                    NativeSqliteConnection.openInMemory().use { db ->
+                        db.bootstrapSchema()
+                        val repo = BackupDataRepository(BackupDaos(), isolatedSettings(), RustConnectionTransactionRunner(db))
+                        val before = allocated()
+                        val start = SystemClock.elapsedRealtimeNanos()
+                        codec.prepareImport(wire, password, native).use { preview ->
+                            if (native) repo.applyBackup(checkNotNull(preview.source))
+                            else repo.applyBackup(preview.payload)
+                        }
+                        val elapsed = (SystemClock.elapsedRealtimeNanos() - start) / 1000L
+                        val bytes = allocated() - before
+                        assertEquals(sessions.asReversed(), repo.exportPayload().readingSessions)
+                        elapsed to bytes
+                    }
+                repeat(7) { round ->
+                    val first = measure(round % 2 == 1)
+                    val second = measure(round % 2 == 0)
+                    val (eager, paged) = if (round % 2 == 0) first to second else second to first
+                    val line = listOf("backup", round, wire.size, eager.first, paged.first, eager.second, paged.second).joinToString("|")
+                    InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply { putString("ravenPipeline", line) })
+                }
+            } finally {
+                wire.fill(0)
+            }
+        } finally {
+            password.fill('\u0000')
+        }
+    }
+
+    @Test
+    fun authenticatedBackupMergesMultipleBatchesIntoAnIsolatedLibrary() = runBlocking {
+        RustParsers.loadOrThrow()
+        val registry = SiteRegistry(listOf(BrowseFixture()))
+        val codec = BackupCodec(validator = BackupValidator(registry), siteRegistry = registry)
+        val backup = RavenBackupPayload(
+            exportedAt = 1_730_000_000_000L,
+            appVersion = "test",
+            readingSessions = (1L..601L).map {
+                ReadingSession(BrowseFixture.SITE_ID, "book", "COMIC", "书", it, 1000, 1)
+            },
+        )
+        val password = java.util.UUID.randomUUID().toString().toCharArray()
+        val pageSizes = mutableListOf<Int>()
+        val preview = try {
+            val encrypted = codec.encode(backup, password)
+            try {
+                assertEquals(backup, codec.decode(encrypted, password).payload)
+                codec.prepareImport(encrypted, password, native = true, onPage = { name, page ->
+                    if (name == "readingSessions") pageSizes += page.readingSessions.size
+                })
+            } finally {
+                encrypted.fill(0)
+            }
+        } finally {
+            password.fill('\u0000')
+        }
+        preview.use {
+            assertEquals(listOf(150, 150, 150, 150, 1), pageSizes)
+            val source = checkNotNull(it.source)
+            assertTrue(source.metadata.readingSessions.isEmpty())
+            NativeSqliteConnection.openInMemory().use { connection ->
+                connection.bootstrapSchema()
+                val settings = isolatedSettings()
+                val repo = BackupDataRepository(BackupDaos(), settings, RustConnectionTransactionRunner(connection))
+                val before = RustParsers.operationCounts()
+                repeat(2) {
+                    repo.applyBackup(source)
+                    assertFalse(repo.recoverPendingSettings())
+                    assertEquals(backup.readingSessions.reversed(), repo.exportPayload().readingSessions)
+                }
+                if (before != null) {
+                    val after = checkNotNull(RustParsers.operationCounts())
+                    assertEquals(before[777], after[777])
+                    assertEquals(2, after.getValue(778).first - before.getValue(778).first)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun nativeFileRunPublishesVerifiedPrefixAndRejectsLateCompletion() = runBlocking {
+        RustParsers.loadOrThrow()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = File(context.cacheDir, "file-run-" + java.util.UUID.randomUUID())
+        assertTrue(folder.mkdir())
+        val part = File(folder, "chapter")
+        try {
+            NativeSqliteConnection.openInMemory().use { connection ->
+                connection.bootstrapSchema()
+                val downloads = DownloadStateRepository(transactionRunner = RustConnectionTransactionRunner(connection))
+                val id = "fixture"
+                val item = DownloadItem(
+                    id, SiteId.LINOVELIB, "volume", "", "Novel",
+                    kind = DownloadKind.NOVEL, status = DownloadStatus.QUEUED, createdAt = 1L,
+                )
+                downloads.upsert(item)
+                fun start() = NativeScheduling.startFile(id, "NOVEL", 1L, folder.absolutePath, "PRIVATE", 1, 4L)
+                val units = listOf(NativeScheduling.FileUnit(part.name, 4L))
+                val run = start()
+                try {
+                    assertEquals(0, NativeScheduling.probeFile(run, true, units).done)
+                    assertTrue(downloads.saveFileStep(run, 2L))
+                    assertEquals(DownloadStatus.DOWNLOADING, downloads.getById(id)?.status)
+                    part.writeText("test")
+                    assertEquals(1, NativeScheduling.probeFile(run, true, emptyList()).done)
+                    downloads.updateStatus(id, DownloadStatus.PAUSED)
+                    assertFalse(downloads.saveFileStep(run, 3L))
+                    assertNull(downloads.getById(id)?.localPath)
+                } finally {
+                    assertTrue(NativeScheduling.closeFile(run))
+                }
+                downloads.updateStatus(id, DownloadStatus.QUEUED)
+                val replay = start()
+                try {
+                    assertEquals(1, NativeScheduling.probeFile(replay, true, units).done)
+                    assertTrue(downloads.saveFileStep(replay, 4L))
+                    val row = checkNotNull(downloads.getById(id))
+                    assertEquals(DownloadStatus.COMPLETED, row.status)
+                    assertEquals(4L, row.downloadedBytes)
+                    assertEquals(folder.absolutePath, row.localPath)
+                } finally {
+                    assertTrue(NativeScheduling.closeFile(replay))
+                }
+            }
+        } finally {
+            if (part.exists()) assertTrue(part.delete())
+            assertTrue(folder.delete())
+        }
+    }
+
+    @Test
+    fun verifiedFileCompletionIsConditionalAndAtomicOnNativeSqlite() = runBlocking {
+        RustParsers.loadOrThrow()
+        NativeSqliteConnection.openInMemory().use { connection ->
+            connection.bootstrapSchema()
+            val runner = RustConnectionTransactionRunner(connection)
+            val downloads = DownloadStateRepository(transactionRunner = runner)
+            val id = "fixture"
+            downloads.upsert(DownloadItem(
+                id, SiteId.LINOVELIB, "book", "", "Book",
+                kind = DownloadKind.NOVEL, status = DownloadStatus.PAUSED, pinnedKeep = true,
+            ))
+            suspend fun finish() = downloads.completeFile(id, StorageLocation.PRIVATE, "/offline", 3, 900, null)
+            assertFalse(finish())
+            assertNull(downloads.getById(id)?.localPath)
+            downloads.updateStatus(id, DownloadStatus.DOWNLOADING)
+            assertTrue(finish())
+            assertFalse(finish())
+            val completed = checkNotNull(downloads.getById(id))
+            assertEquals(DownloadStatus.COMPLETED, completed.status)
+            assertEquals(3, completed.completedUnits)
+            assertEquals(900L, completed.downloadedBytes)
+            assertNull(completed.totalBytes)
+            assertTrue(completed.pinnedKeep)
+            assertEquals("/offline", completed.localPath)
+        }
+    }
+
+    @Test
+    fun generatedSchedulingRejectsExpiredRoutesAndReleasesTickets() {
+        RustParsers.loadOrThrow()
+        val epochs = NativeScheduling.Epochs(1L, 2L, 3L)
+        val window = NativeScheduling.begin(epochs, 0, null, 1)
+        try {
+            assertEquals(1, window.requested)
+            assertTrue(NativeScheduling.cursorProgress(window.handle, epochs, 1, "a", "b", false))
+            val next = NativeScheduling.advance(window.handle, epochs, 1, 7, more = true, filtered = true)
+            assertEquals(NativeScheduling.Decision.Continue(7), next)
+            assertFalse(NativeScheduling.cursorProgress(window.handle, epochs, 7, "b", "a", false))
+            val result = NativeScheduling.advance(window.handle, epochs.copy(route = 4L), 7, null, false, false)
+            assertEquals(NativeScheduling.Decision.Stale, result)
+        } finally {
+            assertTrue(NativeScheduling.close(window.handle))
+        }
+        val feed = NativeScheduling.begin(epochs, 0, null, 2)
+        try {
+            val next = NativeScheduling.acceptPage(feed.handle, epochs, 1, 7, true, true, "a", "b", false)
+            assertEquals(NativeScheduling.PageResult(true, true, true, 7), next)
+            val duplicate = NativeScheduling.acceptPage(feed.handle, epochs, 1, 9, true, true, "b", "a", false)
+            assertFalse(duplicate.accepted)
+            val cycle = NativeScheduling.acceptPage(feed.handle, epochs, 7, 9, true, true, "b", "a", false)
+            assertEquals(NativeScheduling.PageResult(true, false, false, 7), cycle)
+        } finally {
+            assertTrue(NativeScheduling.close(feed.handle))
+        }
+        val scoped = NativeScheduling.beginScoped(epochs, 0, 1, 3, "起点")
+        try {
+            val step = NativeScheduling.acceptScoped(scoped.handle, epochs, 1, scoped.ticket, 1, true, true, "下页", false)
+            assertTrue(step.continuing)
+            assertEquals("下页", step.cursor)
+            assertFalse(NativeScheduling.acceptScoped(
+                scoped.handle, epochs, 1, scoped.ticket, 1, true, true, "重复", false,
+            ).accepted)
+            assertFalse(NativeScheduling.acceptScoped(
+                scoped.handle, epochs.copy(route = epochs.route + 1), 1, step.ticket, 2, true, true, "过时", true,
+            ).accepted)
+        } finally {
+            assertTrue(NativeScheduling.close(scoped.handle))
+        }
+        val file = NativeScheduling.acquireFile(version = 1)
+        try {
+            assertTrue(file.admitted)
+            assertTrue(NativeScheduling.fileReady(file.ticket))
+        } finally {
+            assertTrue(NativeScheduling.releaseFile(file.ticket))
+        }
+        val link = "https://example.org/path"
+        val shared = ("测".repeat(524_278) + " $link ").repeat(2)
+        assertEquals(listOf(link), UrlSanitizer.extractUrlsFromText(shared, shared.length))
+    }
+
     private fun inMemory(block: suspend (RavenDatabase, TestRoomTransactionRunner) -> Unit) = runBlocking {
         if (BuildConfig.RUST_PLUGINS) {
             withTimeout(15_000) { while (!RustParsers.available) delay(50) }

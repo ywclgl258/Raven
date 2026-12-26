@@ -2,13 +2,15 @@ package com.raven.app.core.media.storage
 
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.novel.EpubNovelParser
-import com.raven.app.core.media.novel.NovelImportBook
+import com.raven.app.core.media.novel.NovelImportChapter
 import com.raven.app.core.media.novel.TxtNovelParser
 import com.raven.app.core.model.MediaKind
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.Locale
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -22,7 +24,7 @@ import kotlinx.serialization.json.Json
  * ```
  *
  * Readers go through [LocalNovelStore], which uses the same `NovelSource` abstraction as site
- * novels. No filesystem extraction of the EPUB archive happens, so zip-slip is impossible.
+ * novels. Only generated chapter and cover names reach the staging directory.
  */
 class LocalNovelImporter(
     private val catalog: LocalLibraryCatalog,
@@ -33,8 +35,16 @@ class LocalNovelImporter(
 
     suspend fun importEpub(title: String, input: InputStream, onProgress: (String) -> Unit): LocalBook {
         onProgress("正在解析 EPUB 结构…")
-        val parsed = epub.parse(input)
-        return write(parsed, title.ifBlank { parsed.title }, onProgress)
+        val context = currentCoroutineContext()
+        return write(title, onProgress) { staging, save ->
+            var cover = ""
+            val metadata = epub.read(input, { context.ensureActive() }, save) { archive, entry, extension ->
+                val ext = extension.takeIf { it.length in 1..5 && it.all(Char::isLetterOrDigit) } ?: "jpg"
+                cover = "cover.$ext"
+                entry.extract(archive, File(staging, cover))
+            }
+            metadata.title to cover
+        }
     }
 
     suspend fun importTxt(title: String, input: InputStream, onProgress: (String) -> Unit): LocalBook {
@@ -42,15 +52,26 @@ class LocalNovelImporter(
         val raw = input.use { it.readBytes() }
         check(raw.size <= MAX_TXT_BYTES) { "TXT 文件超过 64 MiB 上限" }
         val parsed = TxtNovelParser.parseBytes(raw, fallbackTitle = title.ifBlank { "本地小说" })
-        return write(parsed, title.ifBlank { parsed.title }, onProgress)
+        return write(title, onProgress) { _, save ->
+            parsed.chapters.forEach(save)
+            parsed.title to ""
+        }
     }
 
-    private fun write(book: NovelImportBook, title: String, onProgress: (String) -> Unit): LocalBook {
-        val id = bookId(book, title)
+    private suspend fun write(
+        requestedTitle: String,
+        onProgress: (String) -> Unit,
+        prepare: (File, (NovelImportChapter) -> Unit) -> Pair<String, String>,
+    ): LocalBook {
+        val context = currentCoroutineContext()
         val staging = File(catalog.root, "${OrphanedImportStaging.PREFIX}novel_${java.util.UUID.randomUUID()}")
         check(staging.mkdirs()) { "无法创建小说导入临时目录" }
         try {
-            val chapterFiles = book.chapters.mapIndexed { index, chapter ->
+            val chapterFiles = mutableListOf<String>()
+            var characters = 0L
+            val (parsedTitle, coverName) = prepare(staging) { chapter ->
+                context.ensureActive()
+                val index = chapterFiles.size
                 val file = File(staging, "chapter_$index.json")
                 file.writeText(
                     json.encodeToString(
@@ -58,12 +79,13 @@ class LocalNovelImporter(
                         LocalNovelChapter(index, chapter.title.take(80), chapter.paragraphs),
                     ),
                 )
-                file.name
+                chapterFiles += file.name
+                characters += chapter.paragraphs.sumOf(String::length)
+                onProgress("已导入 ${chapterFiles.size} 章")
             }
-            val coverName = book.coverBytes?.let { bytes ->
-                val ext = book.coverExtension.takeIf { it.isNotBlank() && it.length <= 5 } ?: "jpg"
-                File(staging, "cover.$ext").also { it.writeBytes(bytes) }.name
-            }.orEmpty()
+            context.ensureActive()
+            val title = requestedTitle.ifBlank { parsedTitle }
+            val id = bookId(title, chapterFiles.size, characters)
             val bytes = staging.walkTopDown().filter { it.isFile }.sumOf { it.length() }
             val manifest = LocalBook(
                 id = id,
@@ -76,6 +98,7 @@ class LocalNovelImporter(
             )
             catalog.writeManifest(staging, manifest)
             synchronized(this) {
+                context.ensureActive()
                 val existing = catalog.getBook(id)
                 if (existing != null && existing.kind != MediaKind.NOVEL) error("同名本地内容已存在")
                 if (existing != null && catalog.isNovelComplete(id)) return existing
@@ -92,11 +115,11 @@ class LocalNovelImporter(
     }
 
     /** Stable id so re-importing the same title+size does not duplicate the library entry. */
-    private fun bookId(book: NovelImportBook, title: String): String {
+    private fun bookId(title: String, chapterCount: Int, characters: Long): String {
         val digest = MessageDigest.getInstance("SHA-256")
         digest.update(title.trim().lowercase(Locale.ROOT).toByteArray())
-        digest.update(book.chapters.size.toString().toByteArray())
-        digest.update(book.chapters.sumOf { it.paragraphs.sumOf(String::length) }.toString().toByteArray())
+        digest.update(chapterCount.toString().toByteArray())
+        digest.update(characters.toString().toByteArray())
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 

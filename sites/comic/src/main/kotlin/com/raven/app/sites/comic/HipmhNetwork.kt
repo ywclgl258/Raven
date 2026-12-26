@@ -3,15 +3,18 @@ package com.raven.app.sites.comic
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SitePageParser
+import com.raven.app.core.sitespi.SiteParsedResponse
 import com.raven.app.core.sitespi.SiteRequestKind
-import com.raven.app.core.sitespi.getHtmlPage
+import com.raven.app.core.sitespi.htmlPageRequest
+import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.safePrimitiveContent
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
-import com.raven.app.core.sitespi.safeInt
-import com.raven.app.core.sitespi.safeObject
-import com.raven.app.core.sitespi.safeArray
-import com.raven.app.core.sitespi.safePrimitiveContent
 
 /**
  * Network operations and search fallback flow for the 嬉皮漫畫 plugin.
@@ -21,8 +24,9 @@ internal suspend fun HipmhSitePlugin.searchMangas(query: String, page: Int): Fee
     val dedicatedResult = runCatching {
         val url = hipmhRoute(null, page, query, search = true)
             ?: "${HipmhSitePlugin.API_BASE}/v1/search?q=${encode(query)}&page=$page&page_size=${HipmhSitePlugin.SEARCH_PAGE_SIZE}"
-        val body = fetchApi(url)
-        parser.rustListing(body, page, query, HipmhParser.Listing.SEARCH)?.let { return@runCatching it }
+        val result = fetchApiPage(url, HipmhParser.Listing.SEARCH.parser)
+        val body = result.response.bodyText()
+        parser.rustListing(body, page, query, HipmhParser.Listing.SEARCH, result.parsedFrame)?.let { return@runCatching it }
         val root = json.parseToJsonElement(body).jsonObject
         val data = root.safeObject("data") ?: return@runCatching null
         val rawItems = data.safeArray("data") ?: data.safeArray("items") ?: return@runCatching null
@@ -48,8 +52,9 @@ internal suspend fun HipmhSitePlugin.searchMangas(query: String, page: Int): Fee
 
     // Fallback to `/v1/mangas?keyword=...`
     val fallbackUrl = buildListUrl(section = null, page = page, query = query)
-    val body = fetchApi(fallbackUrl)
-    parser.rustListing(body, page, query, HipmhParser.Listing.KEYWORD)?.let { return it }
+    val result = fetchApiPage(fallbackUrl, HipmhParser.Listing.KEYWORD.parser)
+    val body = result.response.bodyText()
+    parser.rustListing(body, page, query, HipmhParser.Listing.KEYWORD, result.parsedFrame)?.let { return it }
     val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
         ?: throw SiteException.ParseError("嬉皮漫畫搜索数据格式异常", siteId = SiteId.HIPMH)
     val data = root.safeObject("data")
@@ -66,9 +71,11 @@ internal suspend fun HipmhSitePlugin.searchMangas(query: String, page: Int): Fee
     )
 }
 
-internal suspend fun HipmhSitePlugin.fetchApi(url: String): String {
-    val response = try {
-        httpClient.getText(
+internal suspend fun HipmhSitePlugin.fetchApi(url: String): String = fetchApiPage(url, null).response.bodyText()
+
+internal suspend fun HipmhSitePlugin.fetchApiPage(url: String, operation: SitePageParser?): SiteParsedResponse {
+    val result = try {
+        val request = SiteHttpRequest(
             url = url,
             siteId = SiteId.HIPMH,
             kind = SiteRequestKind.API,
@@ -77,6 +84,8 @@ internal suspend fun HipmhSitePlugin.fetchApi(url: String): String {
                 "Referer" to "${descriptor.baseUrl}/",
             ),
         )
+        if (operation != null) operation.fetch(httpClient, request)
+        else SiteParsedResponse(httpClient.execute(request), null)
     } catch (e: CancellationException) {
         throw e
     } catch (e: SiteException) {
@@ -88,17 +97,15 @@ internal suspend fun HipmhSitePlugin.fetchApi(url: String): String {
             cause = e,
         )
     }
-    response.throwIfNotSuccessful(SiteId.HIPMH, descriptor.displayName)
-    return response.bodyText()
+    result.response.throwIfNotSuccessful(SiteId.HIPMH, descriptor.displayName)
+    return result
 }
 
-internal suspend fun HipmhSitePlugin.fetchHtml(url: String, verifyArchive: Boolean = false): String {
-    val response = try {
-        httpClient.getHtmlPage(
-            url = url,
-            descriptor = descriptor,
-            acceptLanguage = "zh-TW,zh;q=0.9,en;q=0.8",
-        )
+internal suspend fun HipmhSitePlugin.fetchHtml(
+    url: String, operation: SitePageParser, verifyArchive: Boolean = false,
+): SiteParsedResponse {
+    val result = try {
+        operation.fetch(httpClient, htmlPageRequest(url, descriptor, acceptLanguage = "zh-TW,zh;q=0.9,en;q=0.8"))
     } catch (e: CancellationException) {
         throw e
     } catch (e: SiteException) {
@@ -110,9 +117,10 @@ internal suspend fun HipmhSitePlugin.fetchHtml(url: String, verifyArchive: Boole
             cause = e,
         )
     }
+    val response = result.response
     response.throwIfNotSuccessful(SiteId.HIPMH, descriptor.displayName)
     if (verifyArchive && linkResolver.resolve(response.finalUrl) != linkResolver.resolve(url)) {
         throw SiteException.ParseError("嬉皮漫畫跳转到了其他分类", id)
     }
-    return response.bodyText()
+    return result
 }

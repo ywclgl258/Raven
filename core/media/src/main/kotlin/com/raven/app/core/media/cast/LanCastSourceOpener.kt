@@ -9,6 +9,8 @@ internal interface LanCastByteSource : Closeable {
     val contentType: String?
     val resolvedUri: String?
 
+    fun drainToCast(requestId: Long): Boolean = false
+
     fun read(buffer: ByteArray, offset: Int, length: Int): Int
 
     companion object {
@@ -19,6 +21,7 @@ internal interface LanCastByteSource : Closeable {
 internal interface LanCastSourceOpener : Closeable {
     val rootUri: String
     val isHls: Boolean
+    val localPath: String? get() = null
 
     fun knownLength(uri: String): Long
 

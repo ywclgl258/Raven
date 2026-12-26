@@ -27,6 +27,9 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.WorkFeatures
 import com.raven.app.core.sitespi.isChallengeHtml as isSharedChallengeHtml
 import com.raven.app.core.sitespi.suspendRunCatching
+import com.raven.app.core.sitespi.SitePageParser
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteParsedResponse
 import com.raven.app.core.sitespi.throwIfNotSuccessful
 import java.net.URI
 import kotlinx.coroutines.async
@@ -90,8 +93,8 @@ class LinovelibSitePlugin(
 
         override suspend fun loadFeed(request: FeedRequest): FeedPage {
             val (section, page, path) = nativeTopRequest(request) ?: topRequest(request)
-            val html = getPageText("${LinovelibDescriptor.BASE_URL}$path")
-            val (items, next) = LinovelibParsers.parseTopPage(html, page)
+            val source = getPage("${LinovelibDescriptor.BASE_URL}$path", LinovelibParsers.rankingParser(page))
+            val (items, next) = LinovelibParsers.parseTopPage(source.response.bodyText(), page, source.parsedFrame)
             val hasMore = next ?: (items.size >= PAGE_THRESHOLD)
             return FeedPage(
                 title = section.title,
@@ -109,9 +112,17 @@ class LinovelibSitePlugin(
         override suspend fun loadNovelDetail(url: String): NovelDetail = coroutineScope {
             val novelId = extractNovelId(url)
                 ?: throw SiteException.ParseError("无法解析轻小说 ID：$url", siteId = SiteId.LINOVELIB)
-            val detailDeferred = async { getPageText("${LinovelibDescriptor.BASE_URL}/novel/$novelId.html") }
-            val catalogDeferred = async { getPageText("${LinovelibDescriptor.BASE_URL}/novel/$novelId/catalog") }
-            LinovelibParsers.parseNovelDetail(novelId, detailDeferred.await(), catalogDeferred.await())
+            val base = "${LinovelibDescriptor.BASE_URL}/novel/$novelId"
+            val detailDeferred = async { getPage("$base.html", SitePageParser(320)) }
+            val catalogDeferred = async {
+                val number = novelId.toLongOrNull()?.takeIf { it >= 0 && it.toString() == novelId }
+                getPage("$base/catalog", number?.let { SitePageParser(4) }, number ?: 0)
+            }
+            val detail = detailDeferred.await()
+            val catalog = catalogDeferred.await()
+            LinovelibParsers.parseNovelDetail(
+                novelId, detail.response.bodyText(), catalog.response.bodyText(), detail.parsedFrame, catalog.parsedFrame,
+            )
         }
 
         override suspend fun loadChapterContent(chapterUrl: String): NovelChapterContent {
@@ -132,8 +143,13 @@ class LinovelibSitePlugin(
             val visited = LinkedHashSet<String>()
 
             while (currentPath != null && visited.size < MAX_SUBPAGES && visited.add(currentPath)) {
-                val html = getPageText("${LinovelibDescriptor.BASE_URL}$currentPath")
-                val parsed = LinovelibParsers.chapterStep(html, novelId, chapterId, visited.size == 1)
+                val first = visited.size == 1
+                val source = getPage(
+                    "${LinovelibDescriptor.BASE_URL}$currentPath", LinovelibParsers.chapterParser(novelId, chapterId, first),
+                )
+                val parsed = LinovelibParsers.chapterStep(
+                    source.response.bodyText(), novelId, chapterId, first, source.parsedFrame,
+                )
                 if (chapterTitle.isEmpty()) chapterTitle = parsed.title
                 parsed.prevHref?.let { prevUrl = "${LinovelibDescriptor.BASE_URL}$it" }
                 allBlocks += parsed.blocks
@@ -227,8 +243,8 @@ class LinovelibSitePlugin(
         return LinovelibParsers.parseNovelPath(URI(canonical).rawPath)?.first
     }
 
-    private suspend fun getPageText(url: String): String {
-        val response = http.getText(
+    private suspend fun getPage(url: String, parser: SitePageParser?, argument: Long = 0L): SiteParsedResponse {
+        val request = SiteHttpRequest(
             url = url,
             siteId = SiteId.LINOVELIB,
             headers = mapOf(
@@ -237,6 +253,8 @@ class LinovelibSitePlugin(
                 "Accept-Language" to "zh-CN,zh;q=0.9",
             ),
         )
+        val result = parser?.fetch(http, request, argument) ?: SiteParsedResponse(http.execute(request), null)
+        val response = result.response
         val html = response.bodyText()
         val challenge = response.header("cf-mitigated") != null || isSharedChallengeHtml(html)
         response.throwIfNotSuccessful(
@@ -269,7 +287,7 @@ class LinovelibSitePlugin(
                 siteId = SiteId.LINOVELIB,
             )
         }
-        return html
+        return result
     }
 
     private companion object {

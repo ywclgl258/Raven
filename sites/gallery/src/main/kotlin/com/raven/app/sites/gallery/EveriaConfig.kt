@@ -90,6 +90,12 @@ private val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
     ),
 )
 
+// Signed selectors can move to a different node. They cannot grant that node a
+// new image origin. Keep this policy separate from the built-in CDN discovery.
+internal val EVERIA_RULE_MEDIA = DESCRIPTOR.copy(
+    networkProfile = DESCRIPTOR.networkProfile.copy(mediaDomains = setOf("fujibox.top", "karubox.top", "airibox.top")),
+)
+
 private val postRule = PostUrlRule(
     pathRegex = DATED_POST_PATH_REGEX,
     contentPageGroup = 2,

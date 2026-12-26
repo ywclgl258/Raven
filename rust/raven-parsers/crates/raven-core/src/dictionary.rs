@@ -41,7 +41,7 @@ fn clean(raw: &str) -> &str {
 
 // Kotlin's embedded namespace grammar tests UTF-16 Char values, not Unicode
 // code points. Supplementary characters therefore cannot be namespace letters.
-fn split(raw: &str) -> (String, &str) {
+pub(crate) fn split(raw: &str) -> (String, &str) {
     static NAMESPACE: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"\A[\p{L}\p{Nd}_-]+\z").expect("namespace grammar"));
     let value = clean(raw);
@@ -81,7 +81,7 @@ fn namespace_uses_lowercased_utf16_letters_digits_and_separators() {
 }
 
 // The host's \s expression uses ICU whitespace on Android and ASCII on desktop.
-fn normalized(value: &str, slug: bool) -> Option<String> {
+pub(crate) fn normalized(value: &str, slug: bool) -> Option<String> {
     let mut out = String::with_capacity(value.len());
     let mut gap = false;
     for ch in value.chars() {
@@ -120,8 +120,7 @@ fn normalized(value: &str, slug: bool) -> Option<String> {
 fn key(r: &mut Reader<'_>, split_namespace: bool) -> Option<(String, String)> {
     let raw = r.text()?;
     let simplified = r.text()?;
-    // The app's existing character table handles Traditional Chinese. Avoid
-    // changing an embedded namespace when converting the bare slug.
+    // Older hosts may supply a converted string. Preserve the original namespace.
     let converted = if simplified.is_empty() {
         raw
     } else {
@@ -140,7 +139,12 @@ fn key(r: &mut Reader<'_>, split_namespace: bool) -> Option<(String, String)> {
     } else {
         (String::new(), converted)
     };
-    Some((namespace, normalized(clean(bare), true)?))
+    let key = if simplified.is_empty() {
+        normalized(&crate::text::simplify(clean(bare)), true)?
+    } else {
+        normalized(clean(bare), true)?
+    };
+    Some((namespace, key))
 }
 
 fn community(r: &mut Reader<'_>) -> Option<Vec<u8>> {
@@ -226,7 +230,7 @@ fn reverse(r: &mut Reader<'_>) -> Option<Vec<u8>> {
         if slug.is_empty() || (scoped && excluded.contains(&ns)) {
             continue;
         }
-        let localized = normalized(value.trim(), false)?;
+        let localized = normalized(&crate::text::simplify(value.trim()), false)?;
         if !localized.is_empty() {
             groups.entry(localized).or_default().push(slug);
         }

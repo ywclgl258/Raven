@@ -28,7 +28,7 @@ pub(super) fn select(r: &mut Reader<'_>) -> Option<Vec<u8>> {
         let eligible = match action {
             0 => gallery && (pending || status == "RETRY_WAIT"),
             1 => gallery && status == "PAUSED",
-            2 => file && pending,
+            2 => file && (pending || status == "RETRY_WAIT"),
             3 => file && status == "PAUSED",
             4 => allowed && status == "FAILED",
             5 => gallery && status == "QUEUED",

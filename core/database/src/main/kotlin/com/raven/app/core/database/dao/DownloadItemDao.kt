@@ -117,6 +117,24 @@ interface DownloadItemDao {
     }
 
     @Transaction
+    suspend fun completeFile(
+        id: String,
+        storage: StorageLocation,
+        path: String,
+        units: Int,
+        bytes: Long,
+        totalBytes: Long?,
+        now: Long,
+    ): Boolean {
+        val row = getById(id) ?: return false
+        if (!row.kind.offlineMedia || row.status != DownloadStatus.DOWNLOADING) return false
+        updateProgress(id, 1f, units, units, bytes, totalBytes, now)
+        updateLocalPath(id, storage, path, now)
+        updateStatus(id, DownloadStatus.COMPLETED, null, null, null, now)
+        return true
+    }
+
+    @Transaction
     suspend fun upsertProjections(entities: List<DownloadItemEntity>, libraryQueryDao: LibraryQueryDao? = null) {
         if (entities.isEmpty()) return
         val existing = if (libraryQueryDao == null) {

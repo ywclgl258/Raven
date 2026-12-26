@@ -8,11 +8,14 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagSubscription
 import com.raven.app.core.sitespi.SiteRegistry
+import java.io.InputStream
 import java.util.Locale
-import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.decodeFromStream
 
 /**
- * Lossless decoder & mapper for legacy R34V (`R34VBK01`) JSON backups into Raven's
+ * Compatibility decoder for legacy R34V (`R34VBK01`) backups whose mapped JSON
+ * exceeds the native preview frame. Maps the authenticated original into Raven's
  * [RavenBackupPayload], preserving `watch-later`, site-scoped collections, retired `kbj`/netflav,
  * and `r34local://<sha256>` local URIs.
  *
@@ -49,14 +52,19 @@ internal object LegacyR34vBackupAdapter {
         "cross_search_sites" to "cross_search_site_ids",
     )
 
+    fun decodeToRavenPayload(rawJson: String, registry: SiteRegistry): RavenBackupPayload =
+        rawJson.byteInputStream().use { decodeToRavenPayload(it, registry) }
+
+    @OptIn(ExperimentalSerializationApi::class)
     fun decodeToRavenPayload(
-        rawJson: String,
+        rawJson: InputStream,
         registry: SiteRegistry,
     ): RavenBackupPayload {
         val legacy = try {
-            legacyJson.decodeFromString<LegacyLibraryBackup>(rawJson)
-        } catch (e: Exception) {
-            throw BackupValidationException("旧版 R34V 备份 JSON 解析失败", e)
+            legacyJson.decodeFromStream(LegacyLibraryBackup.serializer(), rawJson)
+        } catch (_: IllegalArgumentException) {
+            // The serializer can include a fragment of the decrypted input in its exception.
+            throw BackupValidationException("旧版 R34V 备份 JSON 解析失败")
         }
 
         if (legacy.schema != 1) {
@@ -64,7 +72,6 @@ internal object LegacyR34vBackupAdapter {
         }
 
         val sites = mapSites(legacy.sites, legacy.at, registry)
-        val personal = mapLegacyPersonal(legacy.personal, legacy.at, registry)
         val settingsOut = LinkedHashMap<String, String>(sites.settingsOut)
         for ((key, value) in legacy.settings) {
             if (key !in legacyBooleanKeys && key !in legacyStringKeys) {
@@ -73,6 +80,7 @@ internal object LegacyR34vBackupAdapter {
             settingsOut[legacyKeyMapping[key] ?: key] = value
         }
 
+        val personal = mapLegacyPersonal(legacy.personal, legacy.at, registry)
         return RavenBackupPayload(
             schemaVersion = RavenBackupPayload.CURRENT_SCHEMA_VERSION,
             exportedAt = legacy.at,
@@ -80,21 +88,21 @@ internal object LegacyR34vBackupAdapter {
             watchProgress = sites.watchProgress,
             readingProgress = sites.readingProgress,
             favorites = sites.favorites,
+            tagSubscriptions = sites.tagSubscriptions,
+            blockedTerms = sites.blockedTerms,
+            searchHistory = sites.searchHistory,
+            siteLanguages = sites.siteLanguages,
+            settings = settingsOut,
             shelves = personal.shelves,
             shelfItems = personal.shelfItems,
             smartShelves = personal.smartShelves,
             pageBookmarks = personal.pageBookmarks,
             timeBookmarks = personal.timeBookmarks,
             imageFavorites = personal.imageFavorites,
-            tagSubscriptions = sites.tagSubscriptions,
             savedSearches = personal.savedSearches,
             updateInbox = personal.updateInbox,
-            blockedTerms = sites.blockedTerms,
-            searchHistory = sites.searchHistory,
             playbackPreferences = personal.playbackPreferences,
             readerPreferences = personal.readerPreferences,
-            siteLanguages = sites.siteLanguages,
-            settings = settingsOut,
         )
     }
 

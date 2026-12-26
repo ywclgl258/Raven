@@ -11,6 +11,7 @@ import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.JsExtractor
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.pageUriOrNull
 import com.raven.app.core.sitespi.publicMediaUrl
 
@@ -25,8 +26,10 @@ internal enum class NativePlayerPage(
     Pornhub(196, SiteId.PORNHUB, PublicVideoListing.Pornhub),
     ;
 
-    fun parse(html: String, target: String, baseUrl: String): VideoDetail? = RustParsers.parseText(operation, html) {
-        if (this@NativePlayerPage == Hanime && !hasRemaining()) return@parseText NativeVideoResult.invalid(operation)
+    val parser = SitePageParser(operation)
+
+    fun parse(html: String, target: String, baseUrl: String, frame: ByteArray? = null): VideoDetail? = parser.decode(html, frame) {
+        if (this@NativePlayerPage == Hanime && !hasRemaining()) return@decode NativeVideoResult.invalid(operation)
         val base = baseUrl.trimEnd('/')
         val schema = if (flag()) VideoJsonLdSupport.readSchema(this).metadata else null
         val heading = text()

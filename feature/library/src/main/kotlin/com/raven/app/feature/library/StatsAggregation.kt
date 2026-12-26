@@ -112,6 +112,7 @@ internal fun buildDailyActivityBuckets(
     nowMs: Long,
     bucketDays: Int,
     readingRows: List<ReadingSessionDailyRow> = emptyList(),
+    dailyCounts: Map<Long, Int> = emptyMap(),
 ): List<StatsDailyActivityPoint> {
     if (bucketDays <= 0) return emptyList()
     val todayDayIndex = Math.floorDiv(nowMs, DAY_MILLIS)
@@ -133,7 +134,7 @@ internal fun buildDailyActivityBuckets(
         StatsDailyActivityPoint(
             dayStartEpochMs = dayStartMs,
             label = "$month/$day",
-            count = counts[index],
+            count = dailyCounts[dayStartMs] ?: counts[index],
             readingDurationMs = readingByDay[dayIndex]?.durationMs ?: 0L,
         )
     }

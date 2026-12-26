@@ -2,6 +2,7 @@ package com.raven.app.core.database.repository
 
 import com.raven.app.core.database.Change
 import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.RustConnectionTransactionRunner
 import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.BackupRestoreJournalDao
 import com.raven.app.core.database.entity.BackupRestoreJournalEntity
@@ -24,18 +25,15 @@ internal class BackupRestoreJournalStore(
     private val dao: BackupRestoreJournalDao?,
     private val transactionRunner: DatabaseTransactionRunner,
 ) {
-    suspend fun pending(): BackupRestoreJournalEntity? {
-        val dao = dao ?: return null
-        return transactionRunner.read(Select.RestoreJournal, native = { journal(it) }) { dao.get() }
-    }
+    suspend fun pending(): BackupRestoreJournalEntity? =
+        transactionRunner.read(Select.RestoreJournal, native = { journal(it) }) { dao?.get() }
 
     suspend fun clear(restoreId: String) {
-        val dao = dao ?: return
-        transactionRunner.write(Change.ClearJournal, restoreId) ?: dao.clear(restoreId)
+        transactionRunner.write(Change.ClearJournal, restoreId) ?: dao?.clear(restoreId)
     }
 
     suspend fun writeRestoreJournal(payload: RavenBackupPayload, now: Long): String? {
-        val dao = dao ?: return null
+        if (transactionRunner !is RustConnectionTransactionRunner && dao == null) return null
         val restoreId = UUID.randomUUID().toString()
         val entry = BackupRestoreJournalEntity(
             restoreId = restoreId,
@@ -50,7 +48,7 @@ internal class BackupRestoreJournalStore(
             ),
         )
         transactionRunner.write(Change.PutJournal, restoreId, now, entry.settingsJson, entry.siteLanguagesJson)
-            ?: dao.put(entry)
+            ?: checkNotNull(dao).put(entry)
         return restoreId
     }
 

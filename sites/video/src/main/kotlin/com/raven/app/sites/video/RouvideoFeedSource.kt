@@ -86,7 +86,7 @@ internal class RouvideoFeedSource(
         val tagFallbackUrl = query.takeIf {
             request.scope == SearchScope.TAG && it.isNotEmpty() && RouvideoModels.seriesIdOnlyRegex.matches(it)
         }?.let { RouvideoRoutes.resolveTagUrl(it, request.page) }
-        val (response, html) = try {
+        val (response, html, frame) = try {
             fetch(url)
         } catch (notFound: SiteException.NotFound) {
             when {
@@ -99,7 +99,7 @@ internal class RouvideoFeedSource(
                 else -> throw notFound
             }
         }
-        val native = RouvideoParser.browse(html, url)
+        val native = RouvideoParser.browse(html, url, frame)
             ?: throw SiteException.ParseError("rou.video 未返回可识别的列表，站点可能已改版", siteId = SiteId.ROUVIDEO)
         val filtered = VideoSiteSupport.applyLocalFilters(
             items = native.items,
@@ -119,12 +119,13 @@ internal class RouvideoFeedSource(
         )
     }
 
-    private suspend fun fetch(url: String) = VideoSiteSupport.fetchHtml(
+    private suspend fun fetch(url: String) = VideoSiteHttp.fetchHtml(
         http = http,
         siteId = SiteId.ROUVIDEO,
         url = url,
         rateLimitBackoffMs = rateLimitBackoffMs,
         recognizesPage = RouvideoRoutes::recognizesPage,
+        parser = VideoBrowse.Rouvideo.listingParser,
     )
 
     private fun emptySearchPage(request: FeedRequest) = FeedPage(

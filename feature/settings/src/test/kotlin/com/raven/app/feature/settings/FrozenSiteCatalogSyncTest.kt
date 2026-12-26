@@ -67,4 +67,28 @@ class FrozenSiteCatalogSyncTest {
             assertTrue(registry.isRetired(frozenId))
         }
     }
+
+    @Test fun frozenRuleIsNotDownloadedOrRestored() = runBlocking {
+        val hash = "rule".encodeUtf8().sha256().hex()
+        val index = """{"schemaVersion":1,"revision":1,"entries":[
+            {"id":"coserslove","status":"active","version":1,"sha256":"$hash"}]}"""
+        MockWebServer().use { server ->
+            val frozen = stubPlugin(frozenId, "Coser", "coserslove.com")
+            val registry = SiteRegistry(listOf(frozen))
+            val sync = SiteCatalogSyncer(
+                client, HostPacer(delayFn = {}), store, registry, { keys.public.encoded },
+                { _, _ -> error("Frozen rule was loaded") }, server.url("/sites/index.json").toString(),
+            )
+            server.enqueue(MockResponse().setBody(index))
+            server.enqueue(MockResponse().setBody(Buffer().write(sign(index, keys.private))))
+            server.enqueue(MockResponse().setResponseCode(404))
+            sync.refresh()
+            sync.restore()
+            assertEquals(2, server.requestCount)
+            assertEquals(0L, registry.version(frozenId))
+            assertSame(frozen, registry.record(frozenId))
+            assertNull(registry.findForHost("coserslove.com"))
+            assertNull(registry.get(frozenId))
+        }
+    }
 }

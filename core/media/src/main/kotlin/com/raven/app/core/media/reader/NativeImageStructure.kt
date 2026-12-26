@@ -29,7 +29,7 @@ internal object NativeImageStructure {
         else -> 3
     }
 
-    private fun decode(code: Int): Result? = if (code in 0 until types.size * 2) Result(code) else null
+    fun decode(code: Int): Result? = if (code in 0 until types.size * 2) Result(code) else null
 
     fun detect(bytes: ByteArray, heifOnly: Boolean): Result? {
         if (!RustParsers.available || bytes.isEmpty()) return null

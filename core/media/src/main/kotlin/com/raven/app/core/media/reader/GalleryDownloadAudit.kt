@@ -1,6 +1,7 @@
 package com.raven.app.core.media.reader
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.media.download.GalleryDownloadQuality
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
@@ -22,6 +23,58 @@ import com.raven.app.core.media.storage.forgetSharedGallery
 import com.raven.app.core.media.storage.galleryRemovalLayouts
 import com.raven.app.core.media.storage.noteSharedGallery
 import com.raven.app.core.media.storage.removeComicSidecar
+
+/** Keep the same link snapshot as selection/commit. Android alone can check actual decoder support. */
+internal fun DiskBook.nativeAudit(requireAndroidDecoder: Boolean, checkActive: () -> Unit): GalleryAudit? {
+    if (!RustParsers.available) return null
+    return RustParsers.request(749, {
+        text(folder.absolutePath)
+        flag(requireAndroidDecoder)
+        text(downloadQuality?.value.orEmpty())
+        int(detail.pageCount)
+        for (index in 1..detail.pageCount) {
+            checkActive()
+            text(links[index].orEmpty())
+        }
+    }) {
+        var bytes = long()
+        require(bytes in 0..detail.pageCount * GalleryPageRepository.MAX_GALLERY_IMAGE_BYTES)
+        require(count(Int.SIZE_BYTES) == detail.pageCount)
+        val valid = mutableListOf<Int>()
+        val missing = mutableListOf<Int>()
+        val corrupt = mutableListOf<Int>()
+        for (index in 1..detail.pageCount) {
+            checkActive()
+            when (int()) {
+                0 -> missing += index
+                -1 -> corrupt += index
+                1 -> if (!requireAndroidDecoder) {
+                    valid += index
+                } else {
+                    val key = text()
+                    require(key.length == 64 && key.all { it in '0'..'9' || it in 'a'..'f' })
+                    val length = long()
+                    require(length in 1..GalleryPageRepository.MAX_GALLERY_IMAGE_BYTES)
+                    val inspected = requireNotNull(NativeImageStructure.decode(int()))
+                    val file = File(folder, "$key.image")
+                    val decodable = StorageRootManager.directChild(folder, file) && ImageStructureValidator.validateImageFile(
+                        file, GalleryPageRepository.MAX_GALLERY_IMAGE_BYTES, true, length, inspected,
+                    )
+                    if (decodable) {
+                        valid += index
+                    } else {
+                        corrupt += index
+                        bytes -= length
+                    }
+                }
+                else -> throw IllegalArgumentException("Invalid gallery audit verdict")
+            }
+        }
+        require(bytes >= 0)
+        checkActive()
+        GalleryAudit(detail.pageCount, valid, missing, corrupt, bytes)
+    }
+}
 
 /** Audits, commits, removes, and recovers downloaded galleries. */
 internal class GalleryDownloadAudit(

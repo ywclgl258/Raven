@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -83,7 +84,10 @@ internal class GalleryDownloadQueue(
 
     suspend fun requeue(id: String, step: GalleryStep): Boolean = mutationLock.withLock {
         val changed = transitionLocked(id, step) != null
-        if (changed) retryTimers.remove(id)?.cancel()
+        if (changed) {
+            val current = currentCoroutineContext()[Job]
+            retryTimers.remove(id)?.takeUnless { it === current }?.cancel()
+        }
         changed
     }
 

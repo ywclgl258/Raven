@@ -7,7 +7,11 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
+mod lansync;
+mod scheduling;
+pub use lansync::*;
 use raven_core::facade;
+pub use scheduling::*;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
 

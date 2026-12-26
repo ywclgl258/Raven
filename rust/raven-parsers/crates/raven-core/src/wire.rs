@@ -1,5 +1,33 @@
 //! The request and result frames use signed big-endian integers and length-prefixed UTF-8.
 use crate::put_int;
+use serde::de::{Deserialize, Deserializer, Error, MapAccess, Visitor};
+use std::collections::HashMap;
+
+/// Reject ambiguous duplicate keys before interpreting a policy or signed rule.
+pub(crate) fn unique_object<'a, V: Deserialize<'a>>(plain: &'a [u8]) -> Option<HashMap<String, V>> {
+    struct Object<T>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for Object<T> {
+        type Value = HashMap<String, T>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("JSON object with unique fields")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut values = HashMap::new();
+            while let Some((key, value)) = map.next_entry()? {
+                if values.insert(key, value).is_some() {
+                    return Err(A::Error::custom("duplicate JSON field"));
+                }
+            }
+            Ok(values)
+        }
+    }
+    let mut parser = serde_json::Deserializer::from_slice(plain);
+    let result = parser
+        .deserialize_map(Object(std::marker::PhantomData))
+        .ok()?;
+    parser.end().ok()?;
+    Some(result)
+}
 
 pub struct Reader<'a>(pub &'a [u8]);
 

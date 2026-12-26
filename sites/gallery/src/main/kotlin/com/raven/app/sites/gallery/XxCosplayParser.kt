@@ -13,6 +13,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.numberedFeedPage
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -38,18 +39,22 @@ internal object XxCosplayParser {
     private val VIDEO_EXTENSIONS = listOf(".mp4", ".m3u8", ".webm", ".mov", ".m4v")
     private val siteId get() = SiteId.XXCOSPLAY
 
+    val feedParser = SitePageParser(219)
+    val albumParser = SitePageParser(224)
+    fun directoryParser(section: String) = SitePageParser(if (section == XxCosplayRoutes.ARTISTS) 220 else 221)
+
     fun feed(page: XxArchivePage, request: FeedRequest): FeedPage =
         rustFeed(page, request) ?: throw SiteException.ParseError("XXCosplay 未找到可识别的作品列表", siteId)
 
     internal fun rustFeed(page: XxArchivePage, request: FeedRequest): FeedPage? =
-        RustParsers.parseText(219, page.html) {
+        feedParser.decode(page.html, page.parsedFrame) {
             val base = page.resolve(text()).ifBlank { page.location }
             val heading = if (flag()) text() else null
             val emptyRecognized = flag()
             val pager = List(rowCount()) { GalleryUrlUtils.resolveAbsoluteUrl(text(), base).orEmpty() }
             val albums = albumRows(base)
             val scoped = !request.query.isNullOrBlank() || !request.category.isNullOrBlank()
-            if (albums.isEmpty() && !(scoped && emptyRecognized)) return@parseText null
+            if (albums.isEmpty() && !(scoped && emptyRecognized)) return@decode null
             val title = if (scoped) heading else "最新作品"
             numberedFeedPage(
                 albums, request.page, lastPage(page.location, pager), title, page.fromCache,
@@ -94,7 +99,7 @@ internal object XxCosplayParser {
 
     internal fun rustAlbum(page: XxArchivePage, album: ResolvedLink.Gallery): XxAlbum? {
         verifyAlbum(page.location, album)
-        return RustParsers.parseText(224, page.html) {
+        return albumParser.decode(page.html, page.parsedFrame) {
             val base = page.resolve(text()).ifBlank { page.location }
             val title = text().takeIf { it.isNotBlank() }
                 ?: throw SiteException.ParseError("XXCosplay 未找到作品标题", siteId)
@@ -240,8 +245,7 @@ internal object XxCosplayParser {
         }.distinctBy { it.src }
 
     fun directory(page: XxArchivePage, section: String): List<DirectoryEntry> {
-        val operation = if (section == XxCosplayRoutes.ARTISTS) 220 else 221
-        return RustParsers.parseText(operation, page.html) {
+        return directoryParser(section).decode(page.html, page.parsedFrame) {
             var base = page.location
             buildList<DirectoryEntry> {
                 while (hasRemaining()) {

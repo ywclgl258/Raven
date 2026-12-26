@@ -82,7 +82,33 @@ fn array(value: &Value) -> &[Value] {
 }
 
 pub(super) fn gallery(input: &[u8]) -> Option<Vec<u8>> {
+    // -1 requests the script wrapper. Do not accept arbitrary JSON on this
+    // route or execute script content. The ordinary 368 input stays JSON-only.
+    if let Some(packet) = input.strip_prefix(&(-1_i32).to_be_bytes()) {
+        let mut r = Reader(packet);
+        let script = r.text()?;
+        r.finish()?;
+        return Some(script_record(script).unwrap_or_default());
+    }
     Some(gallery_record(input).unwrap_or_default())
+}
+
+fn script_record(script: &str) -> Option<Vec<u8>> {
+    let rest = script.trim_ascii().strip_prefix("var")?;
+    if !rest.as_bytes().first()?.is_ascii_whitespace() {
+        return None;
+    }
+    let raw = rest
+        .trim_ascii_start()
+        .strip_prefix("galleryinfo")?
+        .trim_ascii_start()
+        .strip_prefix('=')?
+        .trim_ascii();
+    let json = raw.strip_suffix(';').unwrap_or(raw).trim_ascii_end();
+    if json.len() > crate::MAX_TEXT {
+        return None;
+    }
+    gallery_record(json.as_bytes())
 }
 
 fn gallery_record(input: &[u8]) -> Option<Vec<u8>> {
@@ -227,6 +253,26 @@ mod tests {
             assert_eq!(r.text(), Some(field));
         }
         assert!(r.finish().is_some());
+    }
+
+    #[test]
+    fn script_route_accepts_only_data_assignments_and_respects_blocked_flag() {
+        let wrap = |text: &str| {
+            let mut packet = (-1_i32).to_be_bytes().to_vec();
+            put_text(&mut packet, text);
+            gallery(&packet)
+        };
+        let expected = gallery(GALLERY.as_bytes());
+        assert_eq!(wrap(&format!(" var\tgalleryinfo = {GALLERY};\n")), expected);
+        assert_eq!(wrap(&format!("var galleryinfo={GALLERY}")), expected);
+        for script in [
+            GALLERY.to_string(),
+            format!("vargalleryinfo={GALLERY}"),
+            format!("var galleryinfo={GALLERY};extra()"),
+            format!("var galleryinfo={}", GALLERY.replace("false", "true")),
+        ] {
+            assert_eq!(wrap(&script), Some(Vec::new()));
+        }
     }
 
     #[test]

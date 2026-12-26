@@ -1,6 +1,7 @@
 package com.raven.app.sites.gallery
 
 import com.raven.app.core.common.RustParsers
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.common.log.LogRedactor
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.FeedPage
@@ -30,17 +31,16 @@ internal class WordPressPhotoCardParser(
         WORDPRESS(0), BLOCKS(1), TELE(2), FOAM(3), EPIC(4),
     }
 
-    /** A complete native listing avoids constructing a second DOM on Android. */
-    internal fun rustFeed(page: GalleryHttpPage, request: FeedRequest): FeedPage? {
-        if (!RustParsers.available) return null
+    private val layout = when (siteId) {
+        SiteId.FOURKHD -> Layout.BLOCKS
+        SiteId.COSPLAYTELE -> Layout.TELE
+        SiteId.FOAMGIRL -> Layout.FOAM
+        SiteId.GALLERYEPIC -> Layout.EPIC
+        else -> Layout.WORDPRESS
+    }
+
+    internal fun feedParser(request: FeedRequest): SitePageParser {
         val spec = config.cardSpec
-        val layout = when (siteId) {
-            SiteId.FOURKHD -> Layout.BLOCKS
-            SiteId.COSPLAYTELE -> Layout.TELE
-            SiteId.FOAMGIRL -> Layout.FOAM
-            SiteId.GALLERYEPIC -> Layout.EPIC
-            else -> Layout.WORDPRESS
-        }
         val pager = when (layout) {
             Layout.FOAM -> "nav.navigation.pagination .nav-links a.page-numbers[href]"
             Layout.EPIC -> "a[href]"
@@ -48,7 +48,7 @@ internal class WordPressPhotoCardParser(
             else -> spec.pagerLinkSelector
         }
         val foamSearch = layout == Layout.FOAM && !request.query.isNullOrBlank()
-        return RustParsers.request(222, {
+        return SitePageParser(222) {
             int(if (foamSearch) 5 else layout.code)
             text(spec.primaryContainerSelector.orEmpty())
             strings(spec.itemSelectors)
@@ -57,14 +57,20 @@ internal class WordPressPhotoCardParser(
             int(if (spec.requireThumbMatch) 1 else 0)
             text(spec.dateSelector.orEmpty())
             text(pager)
-            text(page.html)
-        }) {
+        }
+    }
+
+    /** A complete native listing avoids constructing a second DOM on Android. */
+    internal fun rustFeed(page: GalleryHttpPage, request: FeedRequest): FeedPage? {
+        val spec = config.cardSpec
+        val foamSearch = layout == Layout.FOAM && !request.query.isNullOrBlank()
+        return feedParser(request).decode(page.html, page.parsedFrame) {
             val base = page.location.ifBlank { descriptor.baseUrl }
             val current = GalleryUrlUtils.parseUri(base)
             val header = int()
-            if (header == -3) return@request Optional.empty<FeedPage>()
+            if (header == -3) return@decode Optional.empty<FeedPage>()
             if (header == -1 && foamSearch) {
-                return@request Optional.of(FeedPage(emptyList(), title = request.query, fromCache = page.fromCache))
+                return@decode Optional.of(FeedPage(emptyList(), title = request.query, fromCache = page.fromCache))
             }
             val empty = header == EMPTY_GALLERY_LISTING
             val navCount = if (empty) int() else header
@@ -112,7 +118,7 @@ internal class WordPressPhotoCardParser(
                     add(listingItem(id, canonical, title, cover, ratio, count, views, date.ifBlank { extractDatedUrlDate(canonical) }, tags, badge))
                 }
             }.distinctBy { it.id }
-            if (items.isEmpty() && !empty) return@request Optional.empty<FeedPage>()
+            if (items.isEmpty() && !empty) return@decode Optional.empty<FeedPage>()
             Optional.of(numberedFeedPage(
                 items, request.page.coerceAtLeast(1), total, routes.feedTitle(request), page.fromCache,
             ))

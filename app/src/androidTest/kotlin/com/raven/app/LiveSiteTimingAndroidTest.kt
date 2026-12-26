@@ -62,6 +62,15 @@ class LiveSiteTimingAndroidTest {
     private val access by lazy { koin.get<PrivateLibraryAccess>() }
     private val registry by lazy { koin.get<SiteRegistry>() }
 
+    /** Identical responses for both paths, without a live site's cache or network variance. */
+    @Test
+    fun publicPipelineComparison() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("ravenPipelineAB").toBoolean())
+        comparePublicPipeline { line ->
+            instrumentation.sendStatus(2, Bundle().apply { putString("ravenPipeline", line) })
+        }
+    }
+
     @Test
     fun firstAndRepeat() {
         val arguments = InstrumentationRegistry.getArguments()

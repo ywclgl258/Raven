@@ -5,10 +5,6 @@ import com.raven.app.core.database.repository.BackupDataRepository
 import com.raven.app.core.security.BackupValidator
 import com.raven.app.core.security.LanSyncCrypto
 import com.raven.app.core.security.LanSyncTrustStore
-import java.io.BufferedInputStream
-import java.io.BufferedOutputStream
-import java.net.InetSocketAddress
-import java.net.Socket
 import java.security.SecureRandom
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -104,18 +100,13 @@ class LanSyncClient(
             null
         }
 
-        val socket = Socket()
+        val socket = LanPeer.connect(cleanHost, port, allowLoopbackForTest)
         socket.useLanConnection { deadline ->
-            socket.connect(InetSocketAddress(cleanHost, port), LanSyncConstants.SOCKET_CONNECT_TIMEOUT_MS)
-            val input = BufferedInputStream(socket.getInputStream())
-            val output = BufferedOutputStream(socket.getOutputStream())
-            val (helloAck, sessionKeys) = LanSyncHandshake(input, output, deadline, random).connect(
+            val (helloAck, sessionKeys) = LanSyncHandshake(socket, deadline, random).connect(
                 localIdentity, appVersion, mode, expectedId, normalizedPin, trustedPeer, rememberDevice,
             )
             try {
                 currentCoroutineContext().ensureActive()
-                socket.soTimeout = if (mode == LanSyncMode.MEDIA_TRANSFER) MEDIA_TIMEOUT_MS
-                    else LanSyncConstants.SOCKET_READ_TIMEOUT_MS
                 val peer = LanSyncRemotePeer(
                     deviceId = helloAck.serverDeviceId,
                     deviceName = LanSyncTrustStore.normalizeDeviceName(helloAck.serverDeviceName),
@@ -127,7 +118,7 @@ class LanSyncClient(
                 if (newTrustSecret != null) {
                     trustStore.saveTrustedPeer(peer.deviceId, peer.deviceName, newTrustSecret, peer.host, peer.port, clock())
                 }
-                val channel = LanSyncSnapshotChannel(input, output, sessionKeys.sessionKey, localIdentity.localDeviceId, peer.deviceId, random)
+                val channel = LanSyncSnapshotChannel(socket, sessionKeys.sessionKey, localIdentity.localDeviceId, peer.deviceId, random)
                 transfer.execute(mode, channel, peer, newTrustSecret != null, exportedSnapshot, choose)
             } finally {
                 sessionKeys.wipe()

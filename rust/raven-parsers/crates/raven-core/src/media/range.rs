@@ -2,7 +2,7 @@
 use crate::{put_int, wire::Reader};
 
 #[derive(Debug, PartialEq)]
-enum Range {
+pub(super) enum Range {
     Full,
     Unsatisfiable,
     Partial(i64, Option<i64>),
@@ -60,7 +60,7 @@ fn decimal(value: &str) -> Option<i64> {
     })
 }
 
-fn parse(header: &str, total: i64) -> Option<Range> {
+pub(super) fn parse(header: &str, total: i64) -> Option<Range> {
     let (unit, spec) = trim(header).split_once('=')?;
     if !matches_ascii(unit, "bytes") || spec.contains(',') {
         return None;
@@ -159,11 +159,21 @@ pub(super) fn partial_response(r: &mut Reader<'_>) -> Option<Vec<u8>> {
     let start = r.long()?;
     let total = r.long()?;
     let length = r.long()?;
-    let mime = trim(r.text()?.split(';').next()?);
+    let mime = r.text()?;
     if start < 0 {
         return None;
     }
-    let status: i32 = if length == 0 || (total >= 0 && start >= total) {
+    let status = segment_status(start, total, length, mime);
+    let mut out = status.to_be_bytes().to_vec();
+    if status == 206 {
+        out.extend((start + length - 1).to_be_bytes());
+    }
+    Some(out)
+}
+
+pub(super) fn segment_status(start: i64, total: i64, length: i64, content_type: &str) -> i32 {
+    let mime = trim(content_type.split(';').next().unwrap_or_default());
+    if length == 0 || (total >= 0 && start >= total) {
         416
     } else if length < 0
         || start.checked_add(length).is_none()
@@ -173,12 +183,7 @@ pub(super) fn partial_response(r: &mut Reader<'_>) -> Option<Vec<u8>> {
         200
     } else {
         206
-    };
-    let mut out = status.to_be_bytes().to_vec();
-    if status == 206 {
-        out.extend((start + length - 1).to_be_bytes());
     }
-    Some(out)
 }
 
 #[test]

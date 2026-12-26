@@ -11,6 +11,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "raven_scheduling.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -75,6 +76,30 @@ int32_t raven_http_next_v2(int64_t handle,
 
 /* Releases one V2 stream handle. Non-positive handles are ignored. */
 void raven_http_close_v2(int64_t handle);
+
+/* RVNL v2. Status 0 means success. Negative codes are ABI errors.
+ * Positive codes: closed=1 timeout=2 protocol=3 oversize=4 busy=5 transport=6
+ * authentication=7 validation=8 checksum=9 interrupted=10.
+ * IPv4 integers use host order (127.0.0.1 = 0x7f000001). Stop releases all children.
+ * Use authenticated only after verifying the peer proof. Capacity is 1..8.
+ * Scalar output arguments are valid only on success. Free returned byte buffers
+ * with raven_bytes_free. loopback=1 confines the handle to 127.0.0.1. */
+int32_t raven_lansync_start(uint16_t port, uint8_t loopback, uint8_t capacity, uint32_t handshake_ms,
+                            int32_t *listener, uint16_t *bound);
+int32_t raven_lansync_stop(int32_t handle);
+int32_t raven_lansync_connect(uint32_t ipv4, uint16_t port, uint8_t loopback, int32_t *peer);
+int32_t raven_lansync_poll_event(int32_t listener, int32_t *peer, uint32_t *ipv4);
+int32_t raven_lansync_authenticated(int32_t peer, uint32_t timeout_ms);
+int32_t raven_lansync_send(int32_t peer, uint8_t kind, const uint8_t *payload, size_t len);
+int32_t raven_lansync_receive(int32_t peer, size_t limit, uint8_t *kind, uint8_t **data, size_t *len);
+/* Discovery handles have a separate lifetime. Beacon is RVNSYNC1 JSON.
+ * Mode 0 polls for [BE32 host size, IPv4 text, BE32 beacon size, JSON].
+ * Modes 1 and 2 announce or probe+announce on at most 32 private broadcasts. */
+int32_t raven_lansync_discovery_start(uint8_t loopback, const uint8_t *beacon, size_t size,
+                                      int32_t *handle, uint16_t *bound);
+int32_t raven_lansync_discover(int32_t handle, int32_t mode, const uint32_t *targets, size_t count,
+                               uint8_t **data, size_t *len);
+int32_t raven_lansync_discovery_stop(int32_t handle);
 
 /* Advances transport generations and evicts idle clients. */
 void raven_http_evict_v2(void);

@@ -1,5 +1,6 @@
 package com.raven.app.core.sitespi
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
@@ -7,6 +8,14 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 enum class MirrorHostGroup { WEB, API }
+
+/** Snapshot taken under the router's probe mutex after an active lease has been ruled out. */
+class MirrorProbePlan internal constructor(
+    val routeKey: String,
+    val hosts: List<String>,
+    val now: Long,
+    val cooldownUntil: List<Long>,
+)
 
 /**
  * Route-keyed mirror lease router with health fallback (default 10-minute lease).
@@ -65,29 +74,58 @@ class MirrorLeaseRouter(
 
     override fun rewriteUrl(url: String, host: String): String = HostRouter.rewriteUrl(url, host)
 
-    override suspend fun activeHost(routeKey: String): String {
-        val now = clockMs()
+    private class Selection(val active: String?, val ordered: List<String>)
+
+    private fun selectionLocked(routeKey: String, now: Long): Selection {
+        val hosts = candidates
+        val lease = activeLease?.takeIf { it.routeKey == routeKey }
+        return checkNotNull(RustParsers.request(642, {
+            long(now)
+            int(lease?.let { hosts.indexOf(it.host) } ?: -1)
+            long(lease?.expiresAtMs ?: Long.MIN_VALUE)
+            int(hosts.size)
+            hosts.forEach { long(failedUntilMs[it] ?: Long.MIN_VALUE) }
+        }) {
+            val active = int()
+            val order = indices(hosts.size)
+            require(order.size == hosts.size && active in -1..hosts.lastIndex)
+            Selection(hosts.getOrNull(active), order.map(hosts::get))
+        }) { "Rust mirror selection (op 642) unavailable" }
+    }
+
+    override suspend fun activeHost(routeKey: String): String = activeHost(routeKey, null)
+
+    /** A batch returns the attempted indices ending in a validated host, or null before any GET. */
+    suspend fun activeHost(
+        routeKey: String,
+        batchProbe: (suspend (MirrorProbePlan) -> List<Int>?)?,
+    ): String {
         synchronized(stateLock) {
-            val lease = activeLease
-            if (lease != null && lease.routeKey == routeKey && now < lease.expiresAtMs && !isCoolingDownLocked(lease.host, now)) {
-                return lease.host
-            }
+            if (activeLease != null) selectionLocked(routeKey, clockMs()).active?.let { return it }
         }
 
         return probeMutex.withLock {
             val checkTime = clockMs()
-            synchronized(stateLock) {
-                val lease = activeLease
-                if (lease != null && lease.routeKey == routeKey && checkTime < lease.expiresAtMs && !isCoolingDownLocked(lease.host, checkTime)) {
-                    return@withLock lease.host
+            if (batchProbe != null) {
+                val plan = synchronized(stateLock) {
+                    if (activeLease != null) selectionLocked(routeKey, checkTime).active?.let { return@withLock it }
+                    MirrorProbePlan(routeKey, candidates, checkTime, candidates.map { failedUntilMs[it] ?: Long.MIN_VALUE })
+                }
+                batchProbe(plan)?.let { attempts ->
+                    require(attempts.isNotEmpty() && attempts.all { it in plan.hosts.indices })
+                    val selected = plan.hosts[attempts.last()]
+                    synchronized(stateLock) {
+                        val now = clockMs()
+                        attempts.dropLast(1).forEach { markFailureInternal(plan.hosts[it], now) }
+                        failedUntilMs.remove(selected)
+                        selectLeaseLocked(selected, routeKey, now)
+                    }
+                    return@withLock selected
                 }
             }
-
-            val orderedCandidates = synchronized(stateLock) {
-                val healthy = candidates.filter { !isCoolingDownLocked(it, checkTime) }
-                val cooling = candidates.filter { isCoolingDownLocked(it, checkTime) }
-                healthy + cooling
-            }
+            val selection = synchronized(stateLock) { selectionLocked(routeKey, checkTime) }
+            selection.active?.let { return@withLock it }
+            val orderedCandidates = selection.ordered
 
             val probe = probeHost
             val selected = if (probe != null) {
@@ -124,10 +162,10 @@ class MirrorLeaseRouter(
         val normalized = host.trim().lowercase(Locale.ROOT)
         val now = clockMs()
         synchronized(stateLock) {
-            failedUntilMs[normalized] = now + failureCooldownMs
-            if (activeLease?.host == normalized && (routeKey.isEmpty() || activeLease?.routeKey == routeKey)) {
-                activeLease = null
-            }
+            val matches = activeLease?.host == normalized && (routeKey.isEmpty() || activeLease?.routeKey == routeKey)
+            val (until, invalidate) = transition(now, success = false, matches)
+            failedUntilMs[normalized] = until
+            if (invalidate) activeLease = null
         }
     }
 
@@ -181,6 +219,15 @@ class MirrorLeaseRouter(
         }
     }
 
+    private fun transition(now: Long, success: Boolean, matches: Boolean = false): Pair<Long, Boolean> =
+        checkNotNull(RustParsers.request(643, {
+            long(now)
+            long(leaseDurationMs)
+            long(failureCooldownMs)
+            flag(success)
+            flag(matches)
+        }) { long() to flag() }) { "Rust mirror transition (op 643) unavailable" }
+
     private fun selectLeaseLocked(host: String, routeKey: String, now: Long) {
         val previous = lastSelectedHost
         if (previous != null && previous != host) {
@@ -191,22 +238,13 @@ class MirrorLeaseRouter(
             }
         }
         lastSelectedHost = host
-        activeLease = Lease(routeKey, host, now + leaseDurationMs)
+        activeLease = Lease(routeKey, host, transition(now, success = true).first)
     }
 
     private fun markFailureInternal(host: String, now: Long) {
         synchronized(stateLock) {
-            failedUntilMs[host] = now + failureCooldownMs
+            failedUntilMs[host] = transition(now, success = false).first
         }
-    }
-
-    private fun isCoolingDownLocked(host: String, now: Long): Boolean {
-        val until = failedUntilMs[host] ?: return false
-        if (now >= until) {
-            failedUntilMs.remove(host)
-            return false
-        }
-        return true
     }
 
     companion object {

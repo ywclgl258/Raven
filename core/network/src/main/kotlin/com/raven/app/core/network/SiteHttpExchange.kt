@@ -1,5 +1,6 @@
 package com.raven.app.core.network
 
+import com.raven.app.core.common.NativeHttpBridge
 import com.raven.app.core.common.ResponseLimitExceeded
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteId
@@ -18,6 +19,7 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.CacheControl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -115,17 +117,71 @@ internal class NativeSiteExchange(
     }
 }
 
+private val publicPageHeaders = setOf(
+    "accept", "accept-language", "user-agent", "referer", "origin", "x-requested-with", "cache-control",
+)
+
+internal fun SiteHttpRequest.isPublicParseCandidate(): Boolean {
+    if (kind != SiteRequestKind.PAGE && kind != SiteRequestKind.API) return false
+    if (method != SiteHttpMethod.GET || body != null || authEpoch != null || !rangeHeader.isNullOrBlank() ||
+        sessionScope != RequestSessionScope.SITE || headers.keys.any { it.lowercase() !in publicPageHeaders }
+    ) return false
+    val target = url.toHttpUrlOrNull() ?: return false
+    return target.isHttps && target.username.isEmpty() && target.password.isEmpty()
+}
+
+/** One instance per call. The frame is published before the continuation resumes. */
+internal class PublicStreamParser(
+    private val operation: Int,
+    private val mode: Int,
+    private val prefix: ByteArray,
+    private val suffix: ByteArray,
+    private val argument: Long,
+    private val limit: Int,
+    private val ascending: Boolean,
+) {
+    var frame: ByteArray? = null
+        private set
+
+    fun read(response: Response, original: SiteHttpRequest, maxBytes: Long): ByteArray? {
+        val stream = response.body as? RavenHttpBody ?: return null
+        if (!response.isSuccessful || !stream.canDrainDirectly ||
+            response.request.url != original.url.toHttpUrlOrNull() ||
+            !original.allowsPublicRead(response.request) ||
+            response.header("cf-mitigated") != null || response.header("Set-Cookie") != null ||
+            maxBytes > (16L shl 20)
+        ) return null
+        return stream.parsePublicStream(this, maxBytes)
+    }
+
+    fun consume(handle: Long, maxBytes: Long): ByteArray {
+        val result = NativeHttpBridge.fetchAndParse(
+            packet = NativeHttpBridge.EMPTY_BYTES, parseOp = operation, bodyMode = mode,
+            parsePrefix = prefix, parseSuffix = suffix, parseArgument = argument,
+            parseLimit = limit, parseAscending = ascending, maxBodyBytes = maxBytes,
+            openedStream = handle,
+        )
+        frame = result.parsedFrame
+        return result.fallbackBody ?: NativeHttpBridge.EMPTY_BYTES
+    }
+}
+
 internal suspend fun executeSiteCallCancellable(
     pool: RavenOkHttpPool,
     request: SiteHttpRequest,
     url: String,
     sessions: SiteSessionStore,
     signed: Boolean,
+    parser: PublicStreamParser? = null,
 ): SiteHttpResponse = suspendCancellableCoroutine { continuation ->
     NativeSiteExchange(request, url, sessions, signed) { built, route, timeoutMs, limit ->
         val client = if (signed) pool.signedSiteClient else pool.clientFor(request, route)
         val call = client.open(built, timeoutMs.takeIf { it > 0L })
-        call.enqueueResponse(continuation, limit, request)
+        // Recheck the actual queued headers and session after host pacing.
+        val site = request.siteId
+        val eligible = parser != null && !signed && site != null && !sessions.hasSession(site) &&
+            sessions.getChallengeSession(site) == null && request.allowsPublicRead(built)
+        call.enqueueResponse(continuation, limit, request, if (eligible) parser else null)
     }.enqueue()
 }
 
@@ -133,6 +189,7 @@ internal fun RavenHttpCall.enqueueResponse(
     continuation: CancellableContinuation<SiteHttpResponse>,
     maxResponseBytes: Long,
     request: SiteHttpRequest,
+    parser: PublicStreamParser? = null,
 ) {
     continuation.invokeOnCancellation { cancel() }
     if (!continuation.isActive) return
@@ -152,7 +209,8 @@ internal fun RavenHttpCall.enqueueResponse(
                 val result = response.use { res ->
                     val bytes = try {
                         if (res.shouldReadBody(request)) {
-                            readBoundedBytes(res.body, maxResponseBytes, continuation)
+                            parser?.read(res, request, maxResponseBytes)
+                                ?: readBoundedBytes(res.body, maxResponseBytes, continuation)
                         } else ByteArray(0)
                     } catch (failure: IOException) {
                         SiteBodyDiagnostics.record(request, res.code, continuation.isCancelled, call.isCanceled(), failure)
@@ -162,7 +220,7 @@ internal fun RavenHttpCall.enqueueResponse(
                         throw failure
                     }
                     if (!continuation.isActive) return
-                    if (request.kind == SiteRequestKind.API && res.code == 200) {
+                    if (parser?.frame == null && request.kind == SiteRequestKind.API && res.code == 200) {
                         SiteBodyDiagnostics.inspectApi(request, bytes)
                     }
                     val headersMap = LinkedHashMap<String, MutableList<String>>()

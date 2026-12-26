@@ -79,6 +79,25 @@ internal fun String.uniqueBackupId(usedIds: MutableSet<String>): String =
     takeIf { it.isNotBlank() && usedIds.add(it) }
         ?: UUID.randomUUID().toString().also(usedIds::add)
 
+/** Preserve the allocated id on replay when the peer's id belongs to another local item. */
+internal fun <T> resolveBackupIds(
+    local: List<T>,
+    key: (T) -> String,
+    id: (T) -> String,
+): (T) -> String {
+    val owners = local.associate { id(it) to key(it) }
+    val existing = local.associate { key(it) to id(it) }
+    val used = mutableSetOf<String>()
+    return { row ->
+        val requested = id(row)
+        val owner = owners[requested]
+        val preferred = if (requested.isBlank() || (owner != null && owner != key(row))) {
+            existing[key(row)].orEmpty()
+        } else requested
+        preferred.uniqueBackupId(used)
+    }
+}
+
 internal fun Long.isNewerThan(previous: Long, preferOnTie: Boolean): Boolean =
     this > previous || (preferOnTie && this == previous)
 

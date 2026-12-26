@@ -99,16 +99,20 @@ object LanSyncCrypto {
     ): LanSyncSessionKeys {
         require(transcriptHash.size == KEY_BYTES)
         // RFC 5869 extract followed by independent, single-block SHA-256 expansions in Rust.
-        val result = RustParsers.request(765, {
+        val result = RustParsers.cryptoRequest(765, {
             bytes(salt)
             bytes(keyMaterial)
             bytes(transcriptHash)
             text(mode)
             flag(issueTrustSecret)
         }) {
-            NativeSessionKeys(bytes(), bytes(), bytes(), int(), bytes())
+            decodeSessionKeys(this, issueTrustSecret)
         }
-        if (result == null) throw IllegalStateException("Rust LAN sync crypto (op 765) unavailable")
+        return checkNotNull(result) { "Rust LAN sync crypto (op 765) unavailable" }
+    }
+
+    internal fun decodeSessionKeys(frame: RustParsers.Frame, issueTrustSecret: Boolean): LanSyncSessionKeys {
+        val result = with(frame) { NativeSessionKeys(bytes(), bytes(), bytes(), int(), bytes()) }
         require(result.sessionKey.size == KEY_BYTES) { "Invalid session key length" }
         require(result.clientAuthTag.size == KEY_BYTES) { "Invalid client auth tag length" }
         require(result.serverAuthTag.size == KEY_BYTES) { "Invalid server auth tag length" }

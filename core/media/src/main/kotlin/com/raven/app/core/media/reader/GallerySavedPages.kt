@@ -5,9 +5,14 @@ import com.raven.app.core.media.reader.GalleryPageRepository.Companion.MAX_BOOK_
 import com.raven.app.core.media.reader.GalleryPageRepository.Companion.MAX_GALLERY_IMAGE_BYTES
 import com.raven.app.core.media.reader.GalleryPageRepository.Companion.MAX_PAGE_NUMBER
 import com.raven.app.core.media.reader.GalleryPageRepository.Companion.readJsonFile
+import com.raven.app.core.media.storage.AtomicFiles
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.GalleryPage
 import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -37,7 +42,41 @@ private fun legacyPageFileKey(pageUrl: String): String =
 
 internal fun writeSavedPage(folder: File, key: String, page: GalleryPage, bytes: ByteArray, json: Json) {
     writeBytesAtomic(File(folder, "$key.image"), bytes)
-    val meta = SavedPageMeta(page, bytes.size.toLong())
+    writePageMeta(folder, key, page, bytes.size.toLong(), json)
+}
+
+internal fun stageGalleryPage(folder: File): File = try {
+    if (!folder.mkdirs() && !folder.isDirectory) throw IOException("无法创建下载目录")
+    File.createTempFile("raven-page-", ".part", folder)
+} catch (error: IOException) {
+    throw GalleryStorageException("无法创建图页临时文件", error)
+}
+
+internal suspend fun publishSavedPage(
+    folder: File,
+    key: String,
+    page: GalleryPage,
+    staged: GalleryImageResponse.Staged,
+    json: Json,
+) {
+    if (!StorageRootManager.directChild(folder, staged.file) || !staged.file.isFile) {
+        throw GalleryStorageException("图页临时文件无效")
+    }
+    try {
+        RandomAccessFile(staged.file, "rw").use {
+            if (it.length() != staged.length) throw IOException("图页临时文件长度发生变化")
+            it.fd.sync()
+        }
+        currentCoroutineContext().ensureActive()
+        AtomicFiles.publish(staged.file, File(folder, "$key.image"))
+    } catch (error: IOException) {
+        throw GalleryStorageException("无法保存图页文件", error)
+    }
+    writePageMeta(folder, key, page, staged.length, json)
+}
+
+private fun writePageMeta(folder: File, key: String, page: GalleryPage, length: Long, json: Json) {
+    val meta = SavedPageMeta(page, length)
     writeBytesAtomic(File(folder, "$key.page.json"), json.encodeToString(SavedPageMeta.serializer(), meta).toByteArray())
 }
 

@@ -38,6 +38,8 @@ import com.raven.app.core.database.entity.TagTranslationEntity
 import com.raven.app.core.database.entity.TimeBookmarkEntity
 import com.raven.app.core.database.entity.UpdateInboxEntity
 import com.raven.app.core.database.entity.WatchProgressEntity
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 
 /** Carries raw SQL and bind arguments directly to [RustNativeQueries] without losing types. */
@@ -65,6 +67,23 @@ internal class RustNativeQueries(
             ?: error("RustNativeQueries requires RustSqlQuery, got ${query::class.simpleName}")
         val params = normalizeSqlArgs(rustQuery.args)
         return runner.readLocked { connection -> connection.query(rustQuery.sql, params) }
+    }
+
+    // The union of two valid backups can exceed one JNI frame. Hold one read
+    // lock and decode each page directly into entities, including during replay.
+    private suspend fun <T> snapshotRows(query: SupportSQLiteQuery, map: (List<Any?>) -> T): List<T> {
+        require(query is RustSqlQuery)
+        val params = normalizeSqlArgs(query.args)
+        return runner.readLockedSuspend { connection ->
+            buildList {
+                do {
+                    currentCoroutineContext().ensureActive()
+                    val (more, batch) = connection.queryPage(query.sql, params, size, map)
+                    check(!more || batch.isNotEmpty()) { "Empty SQLite continuation page" }
+                    addAll(batch)
+                } while (more)
+            }
+        }
     }
 
     private fun <T> observe(vararg tables: String, map: (List<List<Any?>>) -> T, query: SupportSQLiteQuery): Flow<T> =
@@ -269,13 +288,13 @@ internal class RustNativeQueries(
         rows(query).firstOrNull()?.toSeriesFollow()
 
     override suspend fun loadWatchProgress(query: SupportSQLiteQuery): List<WatchProgressEntity> =
-        rows(query).map { it.toWatchProgress() }
+        snapshotRows(query) { it.toWatchProgress() }
 
     override suspend fun loadReadingProgress(query: SupportSQLiteQuery): List<ReadingProgressEntity> =
-        rows(query).map { it.toReadingProgress() }
+        snapshotRows(query) { it.toReadingProgress() }
 
     override suspend fun loadFavorite(query: SupportSQLiteQuery): List<FavoriteEntity> =
-        rows(query).map { it.toFavorite() }
+        snapshotRows(query) { it.toFavorite() }
 
     override suspend fun favoriteIdentities(query: SupportSQLiteQuery): List<FavoriteIdentity> =
         rows(query).map { it.toFavoriteIdentity() }
@@ -287,55 +306,55 @@ internal class RustNativeQueries(
         rows(query).map { it.toImageIdentity() }
 
     override suspend fun loadShelf(query: SupportSQLiteQuery): List<ShelfEntity> =
-        rows(query).map { it.toShelf() }
+        snapshotRows(query) { it.toShelf() }
 
     override suspend fun loadShelfItem(query: SupportSQLiteQuery): List<ShelfItemEntity> =
-        rows(query).map { it.toShelfItem() }
+        snapshotRows(query) { it.toShelfItem() }
 
     override suspend fun loadSmartShelf(query: SupportSQLiteQuery): List<SmartShelfEntity> =
-        rows(query).map { it.toSmartShelf() }
+        snapshotRows(query) { it.toSmartShelf() }
 
     override suspend fun loadPageBookmark(query: SupportSQLiteQuery): List<PageBookmarkEntity> =
-        rows(query).map { it.toPageBookmark() }
+        snapshotRows(query) { it.toPageBookmark() }
 
     override suspend fun loadTimeBookmark(query: SupportSQLiteQuery): List<TimeBookmarkEntity> =
-        rows(query).map { it.toTimeBookmark() }
+        snapshotRows(query) { it.toTimeBookmark() }
 
     override suspend fun loadImageFavorite(query: SupportSQLiteQuery): List<ImageFavoriteEntity> =
-        rows(query).map { it.toImageFavorite() }
+        snapshotRows(query) { it.toImageFavorite() }
 
     override suspend fun loadTagSubscription(query: SupportSQLiteQuery): List<TagSubscriptionEntity> =
-        rows(query).map { it.toTagSubscription() }
+        snapshotRows(query) { it.toTagSubscription() }
 
     override suspend fun loadSeriesFollow(query: SupportSQLiteQuery): List<SeriesFollowEntity> =
-        rows(query).map { it.toSeriesFollow() }
+        snapshotRows(query) { it.toSeriesFollow() }
 
     override suspend fun loadSavedSearch(query: SupportSQLiteQuery): List<SavedSearchEntity> =
-        rows(query).map { it.toSavedSearch() }
+        snapshotRows(query) { it.toSavedSearch() }
 
     override suspend fun loadUpdateInbox(query: SupportSQLiteQuery): List<UpdateInboxEntity> =
-        rows(query).map { it.toUpdateInbox() }
+        snapshotRows(query) { it.toUpdateInbox() }
 
     override suspend fun loadBlockedTerm(query: SupportSQLiteQuery): List<BlockedTermEntity> =
-        rows(query).map { it.toBlockedTerm() }
+        snapshotRows(query) { it.toBlockedTerm() }
 
     override suspend fun loadSearchHistory(query: SupportSQLiteQuery): List<SearchHistoryEntity> =
-        rows(query).map { it.toSearchHistory() }
+        snapshotRows(query) { it.toSearchHistory() }
 
     override suspend fun loadPlaybackPreferences(query: SupportSQLiteQuery): List<PlaybackPreferencesEntity> =
-        rows(query).map { it.toPlaybackPreferences() }
+        snapshotRows(query) { it.toPlaybackPreferences() }
 
     override suspend fun loadReaderPreferences(query: SupportSQLiteQuery): List<ReaderPreferencesEntity> =
-        rows(query).map { it.toReaderPreferences() }
+        snapshotRows(query) { it.toReaderPreferences() }
 
     override suspend fun loadTagTranslation(query: SupportSQLiteQuery): List<TagTranslationEntity> =
-        rows(query).map { it.toTagTranslation() }
+        snapshotRows(query) { it.toTagTranslation() }
 
     override suspend fun loadNovelAnnotation(query: SupportSQLiteQuery): List<NovelAnnotationEntity> =
-        rows(query).map { it.toNovelAnnotation() }
+        snapshotRows(query) { it.toNovelAnnotation() }
 
     override suspend fun loadReadingSession(query: SupportSQLiteQuery): List<ReadingSessionEntity> =
-        rows(query).map { it.toReadingSession() }
+        snapshotRows(query) { it.toReadingSession() }
 
     override fun playback(query: SupportSQLiteQuery): Flow<PlaybackPreferencesEntity?> =
         observe("playback_preferences", map = { it.firstOrNull()?.toPlaybackPreferences() }, query = query)
@@ -368,7 +387,7 @@ internal class RustNativeQueries(
         observe("favorite_folder_items", map = { r -> r.map { it.toFavoriteFolderItem() } }, query = query)
 
     override suspend fun loadMemberships(query: SupportSQLiteQuery): List<FavoriteFolderItemEntity> =
-        rows(query).map { it.toFavoriteFolderItem() }
+        snapshotRows(query) { it.toFavoriteFolderItem() }
 
     override suspend fun nextFolderPosition(query: SupportSQLiteQuery): Int =
         (rows(query).firstOrNull()?.firstOrNull() as? Number)?.toInt() ?: 0
@@ -398,7 +417,7 @@ internal class RustNativeQueries(
         observe("tag_translations", map = { r -> (r.firstOrNull()?.firstOrNull() as? Number)?.toInt() ?: 0 }, query = query)
 
     override fun translations(query: SupportSQLiteQuery): Flow<List<TagTranslationEntity>> =
-        observe("tag_translations", map = { r -> r.map { it.toTagTranslation() } }, query = query)
+        runner.observeTables(setOf("tag_translations")) { loadTagTranslation(query) }
 
     override fun observeLocal(query: SupportSQLiteQuery): Flow<LocalMediaMetadataEntity?> =
         observe("local_media_metadata", map = { it.firstOrNull()?.toLocalMediaMetadata() }, query = query)

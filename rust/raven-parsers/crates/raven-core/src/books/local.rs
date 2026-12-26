@@ -16,7 +16,7 @@ static HEADING: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
-fn decode(input: &[u8], raw: bool) -> Option<Cow<'_, str>> {
+pub(super) fn decode(input: &[u8], raw: bool) -> Option<Cow<'_, str>> {
     // GB18030 and malformed encodings use Android's existing decoder.
     if !raw {
         return std::str::from_utf8(input).ok().map(Cow::Borrowed);

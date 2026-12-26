@@ -5,7 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.LibraryStatistics
 import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.RustConnectionTransactionRunner
+import com.raven.app.core.database.observeLibraryStatistics
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.domain.CompletionPolicy
 import com.raven.app.core.database.model.ShelfWithSummary
@@ -16,6 +20,7 @@ import com.raven.app.core.database.repository.ReadingSessionRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadStatus
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.latestReadingByWork
@@ -28,7 +33,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 
 private data class ReadingTimeSlice(
@@ -57,6 +62,7 @@ class StatsViewModel(
     private val clock: () -> Long = System::currentTimeMillis,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
     private val privateLibrary: PrivateLibraryAccess? = null,
+    transactionRunner: DatabaseTransactionRunner? = null,
 ) : ViewModel() {
 
     private val selectedRange = MutableStateFlow(StatsTimeRange.ALL)
@@ -76,7 +82,20 @@ class StatsViewModel(
         combine(books, daily) { snapshot, rows -> ReadingTimeSlice(range, snapshot, rows) }
     }
 
-    val uiState: StateFlow<StatsUiState> = combine(
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val uiState: StateFlow<StatsUiState> = (if (transactionRunner is RustConnectionTransactionRunner && privateLibrary != null) {
+        combine(selectedRange, privateLibrary.observe(), ::Pair).flatMapLatest { (range, policy) ->
+            val now = clock()
+            combine(
+                transactionRunner.observeLibraryStatistics(policy, range.startEpochMs(now), range.chartWindowStartEpochMs(now)),
+                mediaTagCacheRepository.observeAllTags(),
+                readingTimes,
+            ) { stats, tags, reading ->
+                if (reading.range != range || privateLibrary.snapshot() != policy) StatsUiState(selectedRange = range)
+                else stats.toUiState(now, reading, policy, tags)
+            }.onStart { emit(StatsUiState(selectedRange = range)) }
+        }.onStart { shelfRepository.ensureWatchLaterShelf() }
+    } else combine(
         combine(
             historyRepository.observeAllWatchProgress(),
             historyRepository.observeAllReadingProgress(),
@@ -184,24 +203,7 @@ class StatsViewModel(
             )
         }.sortedByDescending { it.totalInteractions }
 
-        val tagCounts = HashMap<String, Pair<String, Int>>()
-        for (key in involvedKeys) {
-            if (policy != null && !isTagCacheKeyAllowed(key, policy)) continue
-            val refs = library.cachedTags[key].orEmpty()
-            val seenSlugs = HashSet<String>()
-            for (tag in refs) {
-                val slug = tag.slug.trim().lowercase()
-                if (slug.isEmpty() || !seenSlugs.add(slug)) continue
-                val label = tagDictionary.displayLabel(slug, tag.label.ifBlank { slug })
-                val current = tagCounts[slug]
-                tagCounts[slug] = (current?.first ?: label) to ((current?.second ?: 0) + 1)
-            }
-        }
-        val topTags = tagCounts.entries
-            .map { (slug, pair) -> TagFrequencyStat(slug = slug, label = pair.first, count = pair.second) }
-            .sortedWith(compareByDescending<TagFrequencyStat> { it.count }.thenBy { it.label })
-            .take(16)
-
+        val topTags = topTags(involvedKeys, policy, library.cachedTags)
         val mediaKindShares = buildMediaKindShares(rangedWatches, rangedWorkReadings, rangedFavorites, completedDownloads, siteRegistry)
 
         val activityTimestamps = buildList {
@@ -239,9 +241,82 @@ class StatsViewModel(
             readingDaily = readingDaily,
             readingKindShares = readingKindShares,
         )
-    }.flowOn(dispatchers.default).stateIn(
+    }).flowOn(dispatchers.default).stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
+        // A returning collector must never replay totals from an earlier unlocked session.
+        started = if (privateLibrary != null) SharingStarted.WhileSubscribed(replayExpirationMillis = 0)
+        else SharingStarted.WhileSubscribed(5_000L),
         initialValue = StatsUiState(),
     )
+
+    private fun topTags(
+        involvedKeys: Collection<String>,
+        policy: PrivateLibraryVisibility?,
+        cachedTags: Map<String, List<TagRef>>,
+    ): List<TagFrequencyStat> {
+        val tagCounts = HashMap<String, Pair<String, Int>>()
+        for (key in involvedKeys) {
+            if (policy != null && !isTagCacheKeyAllowed(key, policy)) continue
+            val refs = cachedTags[key].orEmpty()
+            val seenSlugs = HashSet<String>()
+            for (tag in refs) {
+                val slug = tag.slug.trim().lowercase()
+                if (slug.isEmpty() || !seenSlugs.add(slug)) continue
+                val label = tagDictionary.displayLabel(slug, tag.label.ifBlank { slug })
+                val current = tagCounts[slug]
+                tagCounts[slug] = (current?.first ?: label) to ((current?.second ?: 0) + 1)
+            }
+        }
+        return tagCounts.entries
+            .map { (slug, pair) -> TagFrequencyStat(slug = slug, label = pair.first, count = pair.second) }
+            .sortedWith(compareByDescending<TagFrequencyStat> { it.count }.thenBy { it.label })
+            .take(16)
+    }
+
+    private fun LibraryStatistics.toUiState(
+        now: Long,
+        reading: ReadingTimeSlice,
+        policy: PrivateLibraryVisibility,
+        tags: Map<String, List<TagRef>>,
+    ): StatsUiState {
+        val range = reading.range
+        val time = reading.snapshot.visibleTo { policy.allowsMedia(it.siteId, it.mediaId) }
+        val rows = reading.dailyRows.filter { policy.allowsMedia(SiteId.of(it.siteId), it.mediaId) }
+        val totals = kinds.entries.groupBy { (key, _) ->
+            val (site, kind) = key
+            if (kind == "watch") siteRegistry.resolveWatchMediaKind(site)
+            else MediaKind.entries.firstOrNull { it.name == kind && !it.isSerialComic } ?: MediaKind.COMIC
+        }.mapValues { (_, entries) -> entries.sumOf { it.value } }
+        val total = totals.values.sum()
+        val shares = listOf(MediaKind.VIDEO, MediaKind.COMIC, MediaKind.PHOTO, MediaKind.AUDIO, MediaKind.NOVEL)
+            .mapNotNull { kind ->
+                totals[kind]?.let { StatsMediaKindShare(kind, kind.statsLabel(), it, it.toFloat() / total) }
+            }
+        return StatsUiState(
+            isLoading = false,
+            selectedRange = range,
+            hasAnyData = hasData || time.totalDurationMs > 0L,
+            totalWatchDurationMs = sites.sumOf { it.duration },
+            totalWatchedCount = sites.sumOf { it.watches },
+            completedWatchCount = sites.sumOf { it.watchesCompleted },
+            totalReadPages = sites.sumOf { it.pages },
+            totalReadCount = sites.sumOf { it.reads },
+            completedReadCount = sites.sumOf { it.readsCompleted },
+            totalReadingDurationMs = time.totalDurationMs,
+            topReadBooks = time.topBooks,
+            favoriteCount = sites.sumOf { it.favorites },
+            shelfCount = shelves,
+            downloadCompletedCount = sites.sumOf { it.downloads },
+            downloadTotalBytes = sites.sumOf { it.bytes },
+            siteBreakdowns = sites.map {
+                SiteActivityStat(it.site, siteRegistry.displayNameFor(it.site), it.watches, it.duration,
+                    it.reads, it.pages, it.favorites, it.downloads)
+            }.sortedByDescending { it.totalInteractions },
+            topTags = topTags(tagKeys, policy, tags),
+            mediaKindShares = shares,
+            dailyActivity = buildDailyActivityBuckets(emptyList(), now, range.bucketDays, rows, days),
+            readingDaily = buildReadingDailyPoints(rows, now, range.bucketDays),
+            readingKindShares = buildReadingKindShares(time.entries),
+        )
+    }
 }

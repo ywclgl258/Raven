@@ -174,6 +174,68 @@ class GallerySitesPluginsTest {
     // ============================================================================================
 
     @Test
+    fun signedEveriaSelectorsPreserveDatedArchivesSearchAndMultipageReader() = runTest {
+        val origin = "https://everia.club"
+        val canonical = "$origin/2026/11/04/sample-model-photobook-one/"
+        val bundled = EveriaSitePlugin(FakeHttpClientAdapter().apply {
+            stubHtml("$origin/", EVERIA_LIST_HTML)
+            stubHtml(canonical, EVERIA_CONTENT_1_HTML)
+            stubHtml("${canonical}2/", EVERIA_CONTENT_2_HTML)
+        })
+        val listing = EVERIA_LIST_HTML.replace("rt-holder", "changed").replace("rt-grid", "archive")
+            .replace("</body>", """<aside><div class="changed"><h3><a href="/2026/11/06/wrong/">Noise</a></h3></div></aside></body>""")
+        fun article(html: String) = html.replace("entry-content", "album").replace("page-links", "chapters")
+        val http = FakeHttpClientAdapter().apply {
+            stubHtml("$origin/", listing)
+            stubHtml("$origin/?s=sample", listing)
+            stubHtml(canonical, article(EVERIA_CONTENT_1_HTML))
+            stubHtml("${canonical}2/", article(EVERIA_CONTENT_2_HTML))
+        }
+        val rule = """{"engine":"wordpress-photo-v1","host":"everia.club","name":"Everia",
+            "archive":"div.archive","item":"div.changed","link":"h3 a","thumb":"img",
+            "container":"div.album","image":"figure img","contentPager":"div.chapters a"}"""
+        val plugin = rustPhotoRulePlugin(SiteId.EVERIA, rule.encodeToByteArray(), http)
+        assertEquals(bundled.descriptor, plugin.descriptor)
+        assertEquals(bundled.requiresHostAdapter, plugin.requiresHostAdapter)
+        val request = FeedRequest(SiteId.EVERIA)
+        val expected = bundled.feedSource.loadFeed(request)
+        assertEquals(expected, requireNotNull(plugin.feedSource).loadFeed(request))
+        assertEquals(expected.items, requireNotNull(plugin.searchSource).search(request.copy(query = "sample")).items)
+        val gallery = requireNotNull(plugin.gallerySource)
+        val detail = gallery.loadGalleryDetail("${canonical}2/")
+        assertEquals(bundled.gallerySource.loadGalleryDetail(canonical), detail)
+        assertEquals(detail.pages.last().imageUrl, gallery.loadGalleryPage(detail, 4, forceReload = true).imageUrl)
+        val region = "$origin/japan-gallery/page/2/"
+        assertEquals(bundled.linkResolver.resolve(region), requireNotNull(plugin.linkResolver).resolve(region))
+        assertTrue(http.recordedRequests.all { !it.allowCookies && !it.followRedirects })
+    }
+
+    @Test
+    fun signedEveriaRulesCannotExpandPageOrMediaOrigins() = runTest {
+        val rule = """{"engine":"wordpress-photo-v1","host":"everia.club","name":"Everia"}"""
+        val canonical = "https://everia.club/2026/11/04/sample-model-photobook-one/"
+        val http = FakeHttpClientAdapter().apply {
+            stubHtml(canonical, """
+                <title>Entry</title>
+                <div class="entry-content"><figure>
+                  <img src="https://notkarubox.top/image.jpg">
+                  <img src="https://karubox.top.foreign.example/image.jpg">
+                  <img src="https://user@karubox.top/image.jpg">
+                  <img src="https://karubox.top:8443/image.jpg">
+                  <img src="https://miya.fujibox.top/photo.jpg">
+                </figure></div>
+            """.trimIndent())
+        }
+        val plugin = rustPhotoRulePlugin(SiteId.EVERIA, rule.encodeToByteArray(), http)
+        val detail = requireNotNull(plugin.gallerySource).loadGalleryDetail(canonical)
+        assertEquals(listOf("https://miya.fujibox.top/photo.jpg"), detail.pages.map { it.imageUrl })
+        assertTrue(runCatching { photoRulePlugin(SiteId.EVERIA, rule.encodeToByteArray(), http) }.isFailure)
+        assertTrue(runCatching { rustPhotoRulePlugin(SiteId("alias"), rule.encodeToByteArray(), http) }.isFailure)
+        val wrong = rule.replace("everia.club", "other.example")
+        assertTrue(runCatching { rustPhotoRulePlugin(SiteId.EVERIA, wrong.encodeToByteArray(), http) }.isFailure)
+    }
+
+    @Test
     fun everiaAllowsRotatingCdnsExcludesChromeAndFlattensDatedMultiPagePosts() = runTest {
         val fakeHttp = FakeHttpClientAdapter()
         val canonical = "https://everia.club/2026/11/04/sample-model-photobook-one/"

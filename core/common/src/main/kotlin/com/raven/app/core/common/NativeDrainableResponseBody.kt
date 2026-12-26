@@ -22,6 +22,8 @@ interface NativeDrainableResponseBody {
         expectedBytes: Long? = null,
         computeSha256: Boolean = false,
         allowEmpty: Boolean = true,
+        imageKey: ByteArray? = null,
+        offlineDownload: Boolean = false,
     ): NativeFileDrainResult
 
     /** Close the underlying native stream without blocking, aborting an active drain. */

@@ -2,6 +2,8 @@ package com.raven.app.core.network
 
 import com.raven.app.core.common.NativeDrainableResponseBody
 import com.raven.app.core.common.NativeFileDrainResult
+import com.raven.app.core.common.NativeFileWriteException
+import com.raven.app.core.common.NativeHttpBridge
 import com.raven.app.core.common.ResponseLimitExceeded
 import com.raven.app.core.common.RustParsers
 import java.io.File
@@ -31,6 +33,78 @@ import org.junit.rules.TemporaryFolder
 class NativeFileDrainTest {
     @get:Rule
     val temp = TemporaryFolder()
+
+    @Test
+    fun drainsJceImageWithoutReturningCiphertextToTheReader() {
+        assumeTrue(RustParsers.available)
+        val payload = "GIF8".toByteArray() + ByteArray(180_001) { it.toByte() }
+        val key = ByteArray(32) { it.toByte() }
+        val cipher = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"))
+        withResponseServer(cipher.iv + cipher.doFinal(payload)) { url ->
+            RavenHttpClient().open(Request.Builder().url(url).build()).execute().use { response ->
+                val target = File(temp.root, "image.tmp")
+                val result = drainableBody(response.body).drainToFile(target, 200_000L, imageKey = key)
+                assertEquals(payload.size.toLong(), result.bytesWritten)
+                assertArrayEquals(payload, target.readBytes())
+            }
+        }
+    }
+
+    @Test
+    fun offlineDrainDistinguishesAnUnwritableDirectoryFromNetworkFailure() {
+        assumeTrue(RustParsers.available)
+        val target = File(temp.newFile("regular"), "page.tmp")
+        withResponseServer(ByteArray(4096)) { url ->
+            RavenHttpClient().open(Request.Builder().url(url).build()).execute().use { response ->
+                assertThrows(NativeFileWriteException::class.java) {
+                    drainableBody(response.body).drainToFile(target, 4096, offlineDownload = true)
+                }
+                assertFalse(target.exists())
+            }
+        }
+    }
+
+    @Test
+    fun cancellationInterruptsMeteredBudgetWhileForegroundReadBypassesIt() {
+        assumeTrue(RustParsers.available)
+        val executor = Executors.newSingleThreadExecutor()
+        val payload = ByteArray(65_536) { 3 }
+        NativeHttpBridge.setMeteredDownlink(8)
+        try {
+            withResponseServer(payload) { url ->
+                RavenHttpClient().open(Request.Builder().url(url).build()).execute().use { response ->
+                    val target = File(temp.root, "paced.tmp")
+                    val body = drainableBody(response.body)
+                    val draining = executor.submit<NativeFileDrainResult> {
+                        body.drainToFile(target, 65_536, offlineDownload = true)
+                    }
+                    assertThrows(java.util.concurrent.TimeoutException::class.java) {
+                        draining.get(250, TimeUnit.MILLISECONDS)
+                    }
+                    body.cancelNativeDrain()
+                    val failure = assertThrows(ExecutionException::class.java) {
+                        draining.get(3, TimeUnit.SECONDS)
+                    }
+                    assertTrue(failure.cause is InterruptedIOException)
+                    assertFalse(target.exists())
+                }
+            }
+            withResponseServer(payload) { url ->
+                RavenHttpClient().open(Request.Builder().url(url).build()).execute().use { response ->
+                    val target = File(temp.root, "foreground.tmp")
+                    val future = executor.submit<NativeFileDrainResult> {
+                        drainableBody(response.body).drainToFile(target, 65_536)
+                    }
+                    assertEquals(65_536L, future.get(3, TimeUnit.SECONDS).bytesWritten)
+                    assertArrayEquals(payload, target.readBytes())
+                }
+            }
+        } finally {
+            NativeHttpBridge.setMeteredDownlink(0)
+            executor.shutdownNow()
+        }
+    }
 
     @Test
     fun drainsFullBodyToFileWithExactSha256() {

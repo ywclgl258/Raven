@@ -6,6 +6,7 @@ import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.filterDirectory
 import com.raven.app.core.sitespi.throwIfNotSuccessful
 import kotlinx.coroutines.async
@@ -24,19 +25,27 @@ private const val CONTENT_PAGE_BATCH_SIZE = 6
 /** Concurrent in-flight content-page requests (network politeness ceiling). */
 private const val CONTENT_PAGE_CONCURRENCY = 3
 
-internal class GalleryHttpPage(val html: String, val location: String, val fromCache: Boolean)
+internal class GalleryHttpPage(
+    val html: String,
+    val location: String,
+    val fromCache: Boolean,
+    val parsedFrame: ByteArray? = null,
+)
 
 internal suspend fun WordPressPhotoEngine.fetchPage(
     url: String,
     headers: Map<String, String> = emptyMap(),
     allowCache: Boolean = true,
     timeoutMs: Long? = null,
+    parser: SitePageParser? = null,
 ): GalleryHttpPage {
     val siteId = descriptor.id
-    val response = httpClient.execute(
-        SiteHttpRequest(url, siteId, headers = headers, allowCache = allowCache, timeoutMs = timeoutMs,
-            allowCookies = config.allowCookies),
+    val request = SiteHttpRequest(
+        url, siteId, headers = headers, allowCache = allowCache, timeoutMs = timeoutMs,
+        allowCookies = config.allowCookies,
     )
+    val result = parser?.fetch(httpClient, request)
+    val response = result?.response ?: httpClient.execute(request)
     val body = response.bodyText()
     val cfMitigated = response.header("cf-mitigated")
     val safeUrl = LogRedactor.redactUrl(url)
@@ -72,7 +81,7 @@ internal suspend fun WordPressPhotoEngine.fetchPage(
             }
         },
     )
-    return GalleryHttpPage(body, response.finalUrl.ifBlank { url }, response.fromCache)
+    return GalleryHttpPage(body, response.finalUrl.ifBlank { url }, response.fromCache, result?.parsedFrame)
 }
 
 internal suspend fun <T> fetchAlbumPages(contentPageCount: Int, load: suspend (Int) -> T): Map<Int, T> {
@@ -105,7 +114,7 @@ internal suspend fun WordPressPhotoEngine.loadDirectoryEntries(
     val url = dirConfig.urlBuilder(descriptor.baseUrl, section, requestedPage, query)
         ?: return emptyList()
     val source = try {
-        fetchPage(url)
+        fetchPage(url, parser = epicDirectoryParser(url))
     } catch (error: SiteException.NotFound) {
         // Index pages past the last page are simply the end of the directory.
         if (requestedPage > 1) return emptyList()
@@ -125,12 +134,16 @@ internal suspend fun WordPressPhotoEngine.loadDirectoryEntries(
     return entries
 }
 
-internal suspend fun WordPressPhotoEngine.fetchPostPage(canonical: String, contentPage: Int): GalleryHttpPage {
+internal suspend fun WordPressPhotoEngine.fetchPostPage(
+    canonical: String,
+    contentPage: Int,
+    parser: SitePageParser? = null,
+): GalleryHttpPage {
     val siteId = descriptor.id
     val rule = config.postUrlRule
     val url = rule.contentPageUrlBuilder(canonical, contentPage)
     // Only retain article content in the engine cache, after checking the response identity.
-    val page = fetchPage(url, allowCache = false)
+    val page = fetchPage(url, allowCache = false, parser = parser)
     if (!rule.matchesContentPage(page.location, canonical, contentPage, descriptor)) {
         RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${siteId.value} unexpected post or page redirect url=${LogRedactor.redactUrl(url)}")
         throw SiteException.ParseError("${descriptor.displayName} 图集跳转到其他作品或分页", siteId)
@@ -147,11 +160,16 @@ internal suspend fun WordPressPhotoEngine.loadAndCacheContentPage(
     if (!forceReload) {
         contentPageCache.get(key)?.let { return it }
     }
-    val page = fetchPostPage(canonical, contentPage)
-    val extracted = when (val spec = config.imageSpec) {
+    val spec = config.imageSpec
+    val mode = if (descriptor.id == SiteId.FOAMGIRL) 1 else 0
+    val parser = when (spec) {
+        is ImageExtractionSpec.NextJsRscUuidPayload -> articleParser()
+        is ImageExtractionSpec.DomImages -> imageNodeParser(spec, mode)
+    }
+    val page = fetchPostPage(canonical, contentPage, parser)
+    val extracted = when (spec) {
         is ImageExtractionSpec.NextJsRscUuidPayload -> rustArticle(page, canonical)?.media
         is ImageExtractionSpec.DomImages -> {
-            val mode = if (descriptor.id == SiteId.FOAMGIRL) 1 else 0
             val parsed = page.rustImageNodes(spec, mode)
             // A recognized empty footer is valid for exact multiples of the 4KHD block size.
             when {

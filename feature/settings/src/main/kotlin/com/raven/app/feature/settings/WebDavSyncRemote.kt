@@ -11,7 +11,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 
 private val OCTET_STREAM = "application/octet-stream".toMediaType()
-private val CONFLICT_STATUS_CODES = setOf(409, 412)
 
 internal suspend fun WebDavSyncClient.uploadBackup(
     config: WebDavConfig,
@@ -35,7 +34,7 @@ internal suspend fun WebDavSyncClient.uploadBackup(
 
         val uploaded = executeFollowingSafeRedirects(request, origin).use { response ->
             when {
-                remote.hasWritePrecondition && response.code in CONFLICT_STATUS_CODES -> throw RemoteChangedException()
+                remote.isConflict(response.code) -> throw RemoteChangedException()
                 response.code == 401 || response.code == 403 ->
                     throw IOException("WebDAV 认证失败或无写入权限 (HTTP ${response.code})")
                 !response.isSuccessful -> throw IOException("WebDAV 上传失败：HTTP ${response.code}")
@@ -73,8 +72,18 @@ internal suspend fun WebDavSyncClient.readRemoteRevision(config: WebDavConfig): 
     val headRevision = executeFollowingSafeRedirects(head, origin).use { response ->
         if (response.code == 405 || response.code == 501) null else response.toRemoteRevision()
     }
-    return headRevision?.takeIf { !it.exists || it.etag != null }
-        ?: executeFollowingSafeRedirects(fileRequest(config).get().build(), origin).use { it.toRemoteRevision() }
+    if (headRevision != null && (!headRevision.exists || headRevision.etag != null)) return headRevision
+    if (headRevision == null) {
+        // Servers without HEAD can expose a strong validator without transferring the backup.
+        val probe = fileRequest(config).propfind().build()
+        executeFollowingSafeRedirects(probe, origin).use { response ->
+            if (response.code == 207 && response.request.method == "PROPFIND") {
+                val (code, tag) = response.davStatus(directory = false)
+                if (code in 200..299 && tag != null) return WebDavRemoteRevision(response.request.url, true, tag)
+            }
+        }
+    }
+    return executeFollowingSafeRedirects(fileRequest(config).get().build(), origin).use { it.toRemoteRevision() }
 }
 
 /** Some DAV servers return a strong validator on GET only. Verify the just-uploaded bytes. */
@@ -112,10 +121,12 @@ internal suspend fun WebDavSyncClient.matchesLocalFingerprint(
     val preview = pullPreview(config)
     if (preview is WebDavSyncOutcome.Error) throw IOException(preview.message, preview.cause)
     check(preview is WebDavSyncOutcome.PullPreviewReady)
-    if (!state.acknowledgesRemoteVersion(preview.revision.remoteResourceKey, preview.revision.remoteEtag)) {
-        throw RemoteChangedException()
+    return preview.use {
+        if (!state.acknowledgesRemoteVersion(it.revision.remoteResourceKey, it.revision.remoteEtag)) {
+            throw RemoteChangedException()
+        }
+        it.revision.localFingerprint == fingerprint
     }
-    return webDavContentFingerprint(preview.decoded.payload) == fingerprint
 }
 
 internal class TimestampWrite(

@@ -1,6 +1,7 @@
 package com.raven.app.sites.video
 
-import com.raven.app.core.common.RustParsers
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.AdvancedFilterField
@@ -26,8 +27,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.last
 
 // A header without cards is an explicit empty result from op 153.
-private fun parsePornhubListing(html: String): VideoListingPage? =
-    RustParsers.parseText(153, html) {
+private val listingParser = SitePageParser(153)
+
+private fun parsePornhubListing(html: String, frame: ByteArray?): VideoListingPage? =
+    listingParser.decode(html, frame) {
         val page = int().takeIf { it >= 0 }
         val last = int().takeIf { it >= 0 }
         val heading = text().ifBlank { null }
@@ -79,17 +82,16 @@ internal fun buildPornhubFeedSource(
             return loadAuthorFeed(request, current)
         }
         val url = PornhubSitePlugin.resolveFeedUrl(request)
-        val (response, html) = VideoSiteSupport.fetchHtml(
-            http = http,
-            siteId = SiteId.PORNHUB,
-            url = url,
-            rateLimitBackoffMs = rateLimitBackoffMs,
-            recognizesPage = PornhubParser::recognizesPage,
-        )
-        val listing = parsePornhubListing(html)
+        val (response, html, frame) = listing(url)
+        val listing = parsePornhubListing(html, frame)
             ?: throw SiteException.ParseError("Pornhub 未返回可识别的列表，站点可能已改版或要求登录", siteId = SiteId.PORNHUB)
         return listing.toFeedPage(request, current, response.fromCache)
     }
+
+    private suspend fun listing(url: String) = VideoSiteHttp.fetch(
+        http, SiteId.PORNHUB, SiteHttpRequest(url, SiteId.PORNHUB), rateLimitBackoffMs,
+        PornhubParser::recognizesPage, listingParser,
+    )
 
     private fun VideoListingPage.toFeedPage(request: FeedRequest, current: Int, fromCache: Boolean): FeedPage {
         val filtered = VideoSiteSupport.applyLocalFilters(
@@ -114,14 +116,8 @@ internal fun buildPornhubFeedSource(
         val cachedBase = authorBaseCache.get(cacheKey)?.let { appendPageQuery(it, current) }
         val candidates = if (cachedBase != null) listOf(cachedBase) + baseCandidates.filterNot { it == cachedBase } else baseCandidates
         for (candidateUrl in candidates) {
-            val (response, html) = try {
-                VideoSiteSupport.fetchHtml(
-                    http = http,
-                    siteId = SiteId.PORNHUB,
-                    url = candidateUrl,
-                    rateLimitBackoffMs = rateLimitBackoffMs,
-                    recognizesPage = PornhubParser::recognizesPage,
-                )
+            val (response, html, frame) = try {
+                listing(candidateUrl)
             } catch (_: SiteException.NotFound) {
                 continue
             } catch (net: SiteException.Network) {
@@ -130,7 +126,7 @@ internal fun buildPornhubFeedSource(
                 }
                 throw net
             }
-            val listing = parsePornhubListing(html) ?: continue
+            val listing = parsePornhubListing(html, frame) ?: continue
             if (listing.items.isNotEmpty()) {
                 authorBaseCache.put(cacheKey, candidateUrl.substringBefore('?'))
                 return listing.toFeedPage(request, current, response.fromCache)

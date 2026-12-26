@@ -10,8 +10,8 @@
 use super::header_policy::{forbidden_hop_header, public_header};
 use super::https::{
     blocks, close_stream, encode_event, network_error, next_event, runtime, send_event, streams,
-    Event, Failure, Finish, Stream, MAX_BODY, MAX_PACKET, MAX_ROOTS, NEXT_STREAM_ID, ROOTS, STREAM_QUEUE,
-    STREAM_WAIT_LIMIT_MS,
+    Event, Failure, Finish, Stream, MAX_BODY, MAX_PACKET, MAX_ROOTS, NEXT_STREAM_ID, ROOTS,
+    STREAM_QUEUE, STREAM_WAIT_LIMIT_MS,
 };
 use crate::{put_text, wire::Reader};
 use reqwest::{
@@ -35,7 +35,8 @@ const MODE_LAN_OR_LOOPBACK_HTTP: i32 = 4;
 
 static CURRENT_GENERATION_V2: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 static POOL_V2: Mutex<VecDeque<(RouteV2, Client)>> = Mutex::new(VecDeque::new());
-static DEFAULT_ROOTS: RwLock<Option<(u64, Arc<Vec<Vec<u8>>>)>> = RwLock::new(None);
+type RootBundle = (u64, Arc<Vec<Vec<u8>>>);
+static DEFAULT_ROOTS: RwLock<Option<RootBundle>> = RwLock::new(None);
 
 /// Register the platform's default DER root certificates once so callers can omit
 /// re-sending the root bundle on every request.
@@ -65,7 +66,7 @@ pub fn install_default_roots(der_list: &[u8]) -> bool {
     true
 }
 
-fn default_roots() -> Option<(u64, Arc<Vec<Vec<u8>>>)> {
+fn default_roots() -> Option<RootBundle> {
     DEFAULT_ROOTS
         .read()
         .unwrap_or_else(|p| p.into_inner())
@@ -474,10 +475,7 @@ fn encode_response_headers(headers: &HeaderMap) -> Result<Vec<u8>, Failure> {
 async fn produce_reqwest(mut read: ReadV2, tx: &mpsc::Sender<Event>) -> Result<(), Failure> {
     let client = match read.cached_client.take() {
         Some(client) => client,
-        None => client_v2_for(
-            &read.route,
-            read.raw_roots.as_deref().map(Vec::as_slice),
-        )?,
+        None => client_v2_for(&read.route, read.raw_roots.as_deref().map(Vec::as_slice))?,
     };
     let total_ms = read.total_ms;
     let read_ms = read.read_ms;
@@ -819,6 +817,36 @@ fn spawn_v2(read: ReadV2) -> Result<u64, Failure> {
         }),
     );
     Ok(id)
+}
+
+/// Only independently approved public GETs can participate in a mirror plan.
+/// Never replay credentials, range reads, automatic redirects or signed-origin traffic.
+pub(super) fn mirror_request(packet: &[u8]) -> Option<Url> {
+    let mode = Reader(packet).int()?;
+    if !matches!(mode, MODE_PUBLIC_HTTPS | MODE_LAN_OR_LOOPBACK_HTTP) {
+        return None;
+    }
+    let read = parse_v2(Reader(packet), Vec::new(), 0, None)?;
+    if read.method != Method::GET
+        || read.follow
+        || read.retry
+        || read
+            .headers
+            .keys()
+            .any(|key| !public_header(key.as_str()) || matches!(key.as_str(), "range" | "if-range"))
+    {
+        return None;
+    }
+    if mode == MODE_LAN_OR_LOOPBACK_HTTP {
+        if read.url.host_str()? != "127.0.0.1"
+            || !read.route.addresses.iter().all(|a| a.ip().is_loopback())
+        {
+            return None;
+        }
+    } else if !read.route.addresses.iter().all(|a| is_public_ip(a.ip())) {
+        return None;
+    }
+    Some(read.url)
 }
 
 /// Parse one V2 transport packet and start its streaming read. Zero means ineligible.

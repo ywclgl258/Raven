@@ -3,10 +3,16 @@ package com.raven.app.feature.settings
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
+import com.raven.app.core.common.RustParsers
+import com.raven.app.core.database.NativeSqliteConnection
+import com.raven.app.core.database.RustConnectionTransactionRunner
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.entity.FavoriteEntity
+import com.raven.app.core.database.repository.BackupDaos
+import com.raven.app.core.database.repository.BackupDataRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.model.FavoriteKind
+import com.raven.app.core.model.ReadingSession
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.ApplicationScope
 import com.raven.app.core.security.BackupCodec
@@ -100,6 +106,76 @@ class WebDavSyncClientTest {
             block(config, client)
         } finally {
             server.shutdown()
+        }
+    }
+
+    @Test
+    fun nativeConfirmedPullBindsFingerprintAndRollsBackLastTableWithoutReopening() = runTest {
+        RustParsers.loadOrThrow()
+        val db = FakeDatabaseBundle()
+        val registry = createTestSiteRegistry()
+        val validator = BackupValidator(registry)
+        val codec = BackupCodec(validator, registry)
+        db.favoriteDao.upsert(sampleFavorite("777"))
+        val snapshot = db.backupDataRepository.exportPayload().copy(
+            readingSessions = (1L..302L).map { ReadingSession(SiteId.R34V, "item", "COMIC", "书", it, 500, 1) },
+        )
+        val wire = codec.encode(snapshot, baseConfig.backupPassphrase.toCharArray())
+        withHttpsWebDavServer(handler = { bytesMockResponse(wire).setHeader("ETag", "\"v1\"") }) { config, http ->
+            NativeSqliteConnection.openInMemory().use { connection ->
+                connection.bootstrapSchema()
+                val runner = RustConnectionTransactionRunner(connection, dispatchers = mainDispatcherRule.appDispatchers)
+                val repo = BackupDataRepository(BackupDaos(), db.settingsDataStore, runner)
+                val client = WebDavSyncClient(
+                    http, repo, codec, validator, db.preferencesRepository, testAppInfo, mainDispatcherRule.appDispatchers,
+                )
+                val preview = client.pullPreview(config) as WebDavSyncOutcome.PullPreviewReady
+                preview.use {
+                    assertTrue(checkNotNull(it.decoded.source).metadata.readingSessions.isEmpty())
+                    assertEquals(webDavContentFingerprint(snapshot), it.revision.localFingerprint)
+                    assertTrue(repo.exportPayload().favorites.isEmpty())
+                    connection.execute("CREATE TEMP TRIGGER reject_session BEFORE INSERT ON reading_sessions " +
+                        "BEGIN SELECT RAISE(ABORT, 'fixture failure'); END")
+                    assertTrue(client.applyConfirmedPull(it) is WebDavSyncOutcome.Error)
+                    assertTrue(repo.exportPayload().favorites.isEmpty())
+                    assertFalse(repo.recoverPendingSettings())
+                    connection.execute("DROP TRIGGER reject_session")
+                    repeat(2) { _ ->
+                        assertTrue(client.applyConfirmedPull(it) is WebDavSyncOutcome.PullCompleted)
+                        val restored = repo.exportPayload()
+                        assertEquals(snapshot.favorites, restored.favorites)
+                        assertEquals(snapshot.readingSessions.reversed(), restored.readingSessions)
+                    }
+                }
+                assertTrue(client.applyConfirmedPull(preview) is WebDavSyncOutcome.Error)
+            }
+        }
+    }
+
+    @Test
+    fun `DAV multi status checks directory failures and gets strong file revisions when HEAD is unavailable`() = runTest {
+        val registry = createTestSiteRegistry()
+        val validator = BackupValidator(registry)
+        val codec = BackupCodec(validator, registry)
+        withHttpsWebDavServer(handler = { request ->
+            val path = requireNotNull(request.requestUrl).encodedPath
+            when (request.method) {
+                "HEAD" -> emptyMockResponse(405)
+                "PROPFIND" -> {
+                    val status = if (path.endsWith(".rvnbk")) "200 OK" else "403 Forbidden"
+                    xmlMockResponse(207, "Multi-Status").setBody(
+                        """<multistatus xmlns="DAV:"><response><href>$path</href>
+                           <propstat><prop><getetag>&quot;v1&quot;</getetag></prop>
+                           <status>HTTP/1.1 $status</status></propstat></response></multistatus>""",
+                    )
+                }
+                else -> emptyMockResponse(500)
+            }
+        }) { config, http ->
+            val client = newClient(FakeDatabaseBundle(), codec, validator, http)
+            val result = client.testConnection(config)
+            assertTrue(result is WebDavSyncOutcome.Error && result.message.contains("403"))
+            assertEquals("\"v1\"", client.readRemoteRevision(config.copy(remoteFileName = "file.rvnbk")).etag)
         }
     }
 
@@ -212,6 +288,11 @@ class WebDavSyncClientTest {
             assertTrue(applied.syncTimestampSaved)
             assertEquals(1, db.favoriteDao.getAll().size)
             assertEquals("777", db.favoriteDao.getAll().single().targetId)
+            val restored = db.favoriteDao.getAll()
+            val repeated = webDav.applyConfirmedPull(preview)
+            assertTrue(repeated is WebDavSyncOutcome.PullCompleted)
+            assertEquals(applied.mergedSummary, (repeated as WebDavSyncOutcome.PullCompleted).mergedSummary)
+            assertEquals(restored, db.favoriteDao.getAll())
 
             // Dedicated client must carry NO_COOKIES: nothing may ever leak to a third-party DAV host.
             assertTrue(seenCookies.isNotEmpty())

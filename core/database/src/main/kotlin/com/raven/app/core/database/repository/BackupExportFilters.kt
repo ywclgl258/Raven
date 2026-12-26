@@ -4,6 +4,7 @@ import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.datastore.SettingsDataStore
+import com.raven.app.core.database.datastore.SettingsPortableBackup.LEGACY_ORDER_PREFIX
 import com.raven.app.core.database.domain.BackupKeys
 import com.raven.app.core.database.domain.BackupMerger
 import com.raven.app.core.model.FavoriteItem
@@ -20,6 +21,7 @@ import com.raven.app.core.model.SmartShelf
 import com.raven.app.core.model.TimeBookmark
 import com.raven.app.core.model.UpdateInboxItem
 import com.raven.app.core.model.WatchProgress
+import com.raven.app.core.model.workId
 
 internal fun RavenBackupPayload.filterForExport(lockedPolicy: PrivateLibraryVisibility?): RavenBackupPayload {
     if (lockedPolicy != null) return redactForLockedPrivateSpace(lockedPolicy)
@@ -29,11 +31,13 @@ internal fun RavenBackupPayload.filterForExport(lockedPolicy: PrivateLibraryVisi
 private fun RavenBackupPayload.redactForLockedPrivateSpace(
     policy: PrivateLibraryVisibility,
 ): RavenBackupPayload {
-    fun allowsWork(siteId: SiteId, mediaId: String, seriesId: String? = null): Boolean =
-        policy.allowsMedia(siteId, mediaId) && (seriesId.isNullOrBlank() || policy.allowsMedia(siteId, seriesId))
-
     val redactedSettings = buildMap {
         for ((key, value) in settings) {
+            if (key.startsWith(LEGACY_ORDER_PREFIX)) {
+                val site = key.removePrefix(LEGACY_ORDER_PREFIX)
+                if (site.isNotBlank() && policy.allowsSite(SiteId.of(site))) put(key, value)
+                continue
+            }
             when (key) {
                 SettingsDataStore.KEY_HIDDEN_SITE_IDS -> Unit
                 SettingsDataStore.KEY_ACTIVE_SITE_ID,
@@ -55,7 +59,9 @@ private fun RavenBackupPayload.redactForLockedPrivateSpace(
     val selected = nativeLockedExportRows(policy) ?: kotlinLockedExportRows(policy)
     return copy(
         watchProgress = watchProgress.filter { policy.allowsMedia(it.siteId, it.mediaId) },
-        readingProgress = readingProgress.filter { allowsWork(it.siteId, it.mediaId, it.seriesId) },
+        readingProgress = readingProgress.filter {
+            policy.allowsMedia(it.siteId, it.mediaId) && policy.allowsMedia(it.siteId, it.workId)
+        },
         favorites = favorites.filter { policy.allowsMedia(it.siteId, it.targetId) },
         shelves = selected.shelves,
         shelfItems = selected.shelfItems,

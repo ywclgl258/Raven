@@ -1,8 +1,8 @@
 package com.raven.app.sites.comic
 
-import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.SearchScriptHint
+import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSection
@@ -31,7 +31,7 @@ import kotlinx.coroutines.flow.last
 private suspend fun JmcomicSitePlugin.loadAlbum(albumId: String, preferredHost: String? = null) =
     withMirror(preferredHost) { host ->
         val url = canonicalResourceUrl(JmcomicSitePlugin.ResourceIdentity("album", albumId))
-        parseAlbum(fetchPublicPage(url, host), albumId)
+        parseAlbum(fetchPublicPage(url, host, parser = htmlParser.albumParser(albumId)), albumId)
     }
 
 private fun JmcomicSitePlugin.ParsedAlbum.missingChapter(id: String) = GalleryDetail(
@@ -177,6 +177,7 @@ internal fun jmcomicGallerySource(plugin: JmcomicSitePlugin): GallerySource = ob
             ?: detail.item.extra["chapterId"]?.takeIf { it.isNotBlank() }?.let { cid ->
                 val host = plugin.mirrorRouter.activeHost(
                     plugin.httpClient.currentRouteKey(plugin.mirrorProbeUrls),
+                    plugin::probeMirrors,
                 )
                 "https://$host/photo/$cid#$pageIndex"
             }

@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.common.NativeWorkQueue
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
@@ -8,15 +9,13 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 internal class CrossSiteSearchRequests(
     private val dispatchers: AppDispatchers,
     private val sessionStore: SiteSessionStore?,
 ) {
-    private val semaphore = Semaphore(permits = SearchViewModel.MAX_CONCURRENT_CROSS_SITE_SEARCHES)
+    private val semaphore = NativeWorkQueue(SearchViewModel.MAX_CONCURRENT_CROSS_SITE_SEARCHES)
 
     suspend fun page(
         plugin: SitePlugin,

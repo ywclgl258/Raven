@@ -158,7 +158,8 @@ class LocalLibraryImporter(
 
         /** Ignores macOS metadata directories, hidden names, and entries that are not images. */
         fun shouldIncludeArchiveEntry(rawName: String): Boolean {
-            val normalized = rawName.replace('\\', '/').trimStart('/')
+            val normalized = rawName.replace('\\', '/')
+            if (':' in normalized || '\u0000' in normalized) return false
             if (normalized.isEmpty() || normalized.endsWith('/')) return false
             val segments = normalized.split('/')
             if (segments.any { it.isEmpty() || it.startsWith('.') || it.equals("__MACOSX", ignoreCase = true) }) return false

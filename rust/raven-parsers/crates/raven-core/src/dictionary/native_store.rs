@@ -530,7 +530,7 @@ pub fn translate_batch(r: &mut Reader<'_>) -> Option<Vec<u8>> {
     let mut queries = Vec::with_capacity(count);
     for _ in 0..count {
         let ns = r.text()?.to_string();
-        let raw_slug = r.text()?.to_string();
+        let raw_slug = crate::text::simplify(r.text()?);
         queries.push((ns, raw_slug));
     }
     let guard = store().read().ok()?;
@@ -550,7 +550,7 @@ pub fn translate_batch(r: &mut Reader<'_>) -> Option<Vec<u8>> {
 
 /// Op 78: prefix suggestion query ranked `EXACT > SLUG_PREFIX > ZH_PREFIX > CONTAINS`.
 pub fn prefix_suggestion(r: &mut Reader<'_>) -> Option<Vec<u8>> {
-    let raw_query = r.text()?.to_string();
+    let raw_query = crate::text::simplify(r.text()?);
     let limit = r.int()?;
     if !(0..=MAX_SUGGESTIONS as i32).contains(&limit) {
         return None;
@@ -578,7 +578,7 @@ pub fn reverse_english(r: &mut Reader<'_>) -> Option<Vec<u8>> {
             put_int(&mut out, guard.size() as i32);
         }
         1 => {
-            let term = r.text()?.to_string();
+            let term = crate::text::simplify(r.text()?);
             let guard = store().read().ok()?;
             let slugs = guard.canonical_english_slugs(&term);
             put_int(&mut out, slugs.len() as i32);
@@ -597,8 +597,8 @@ fn read_rows(r: &mut Reader<'_>) -> Option<Vec<(String, String, String)>> {
     let mut rows = Vec::with_capacity(count);
     for _ in 0..count {
         let ns = r.text()?.to_string();
-        let raw_slug = r.text()?.to_string();
-        let zh = r.text()?.to_string();
+        let raw_slug = crate::text::simplify(r.text()?);
+        let zh = crate::text::simplify(r.text()?);
         rows.push((ns, raw_slug, zh));
     }
     Some(rows)
@@ -728,6 +728,16 @@ mod tests {
         let mut r = Reader(&out);
         assert_eq!(r.int(), Some(0));
         assert_eq!(size(), 0);
+    }
+
+    #[test]
+    fn resident_normalizes_traditional_rows_and_queries() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        reset();
+        load(&[("", "book", "畫冊"), ("", "漫畫", "漫畫")]);
+        assert_eq!(translate(&[("", "漫画")]), [Some("漫画".into())]);
+        assert_eq!(reverse("畫冊"), ["book"]);
+        assert_eq!(suggest("冊", 1)[0].1, "book");
     }
 
     #[test]

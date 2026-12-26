@@ -11,6 +11,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.SitePageParser
 import java.net.URI
 import java.util.Locale
 import org.jsoup.nodes.Document
@@ -47,8 +48,10 @@ internal object JavMenuParser {
             html.contains("og:url")
     }
 
+    val directoryParser = SitePageParser(135)
+
     fun nativeDirectory(page: VideoHtmlPage, prefix: String): List<DirectoryEntry>? =
-        RustParsers.parseText(135, page.html) {
+        directoryParser.decode(page.html, page.frame) {
             buildList<DirectoryEntry> {
                 while (hasRemaining()) {
                     val url = VideoSiteSupport.resolveAbsolute(page.baseUrl, text())
@@ -198,7 +201,7 @@ internal object JavMenuParser {
     }
 
     fun browse(page: VideoHtmlPage): VideoBrowsePage? =
-        VideoBrowse.JavMenu.parse(page.html, page.baseUrl) { nativeCard(it, page.baseUrl) }
+        VideoBrowse.JavMenu.parse(page.html, page.baseUrl, page.frame) { nativeCard(it, page.baseUrl) }
 
     private fun nativeCard(card: VideoBrowseCard, location: String): MediaItem? {
         val work = card.links.firstNotNullOfOrNull { videoLink(it.href) } ?: return null

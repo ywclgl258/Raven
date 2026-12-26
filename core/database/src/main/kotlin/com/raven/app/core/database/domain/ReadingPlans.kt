@@ -51,7 +51,7 @@ internal fun uniqueChapterIds(ids: List<String>): List<String> {
     }) { "Rust op 82 unavailable" }
 }
 
-internal fun seriesSchedule(
+fun seriesSchedule(
     previousLastCheckedAt: Long?,
     previousAvgIntervalMs: Long?,
     discoveredCount: Int,

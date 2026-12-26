@@ -1,5 +1,6 @@
 package com.raven.app.core.database.datastore
 
+import com.raven.app.core.common.PortableSiteIds
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.converter.RavenTypeConverters
 import com.raven.app.core.database.model.DownloadViewPreferences
@@ -36,17 +37,7 @@ internal object SettingsSerialization {
         if (siteIds.isEmpty()) "[]"
         else json.encodeToString(stringListSerializer, siteIds.map { it.value })
 
-    fun decodeSiteIdList(raw: String?): List<SiteId> {
-        if (raw.isNullOrBlank() || raw == "[]") return emptyList()
-        val trimmed = raw.trim()
-        if (trimmed.startsWith('[')) {
-            return runCatching {
-                json.decodeFromString(stringListSerializer, trimmed).mapNotNull(::decodeSiteId)
-            }.getOrDefault(emptyList())
-        }
-        // Older clients stored comma-separated site IDs.
-        return trimmed.split(',').mapNotNull(::decodeSiteId)
-    }
+    fun decodeSiteIdList(raw: String?): List<SiteId> = PortableSiteIds.decodeOrNull(raw).orEmpty()
 
     fun decodeSiteId(raw: String?): SiteId? = raw?.trim()?.takeIf(String::isNotEmpty)?.let(SiteId::of)
 

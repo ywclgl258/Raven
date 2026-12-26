@@ -234,6 +234,7 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
                 descriptor, url, true,
                 recognizesPage = linkResolver::recognizesPage,
                 acceptsUrl = { linkResolver.acceptsUrl(url, it) },
+                parser = parser.listingParser.takeIf { request.query.isNullOrBlank() },
             )
         } catch (notFound: SiteException.NotFound) {
             if (!request.query.isNullOrBlank()) {
@@ -243,7 +244,7 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
         }
         val query = request.query?.trim().orEmpty()
         val empty = if (query.isNotEmpty()) page.emptyListing(menu = false) else null
-        val native = empty ?: parser.parse(page.html, page.baseUrl) { nativeCard(it, page.baseUrl) }
+        val native = empty ?: parser.parse(page.html, page.baseUrl, page.frame) { nativeCard(it, page.baseUrl) }
         if (native == null) throw SiteException.ParseError("未找到可识别的视频列表", id)
         val section = request.section ?: descriptor.sections.first().id
         val title = request.query ?: descriptor.sections.firstOrNull { it.id == section }?.title

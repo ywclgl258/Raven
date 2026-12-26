@@ -13,6 +13,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.pageUriOrNull
 
 internal object LinovelibParsers {
@@ -37,13 +38,12 @@ internal object LinovelibParsers {
     fun parseTopList(html: String): List<MediaItem> =
         parseTopPage(html, 1).first
 
-    fun parseTopPage(html: String, currentPage: Int): Pair<List<MediaItem>, Boolean?> {
-        val ranking = RustParsers.request(317, {
-            int(currentPage)
-            text(html)
-        }) {
+    fun rankingParser(page: Int) = SitePageParser(317) { int(page) }
+
+    fun parseTopPage(html: String, currentPage: Int, frame: ByteArray? = null): Pair<List<MediaItem>, Boolean?> {
+        val ranking = rankingParser(currentPage).decode(html, frame) {
             val pageState = int()
-            if (pageState == -2) return@request emptyList<MediaItem>() to null
+            if (pageState == -2) return@decode emptyList<MediaItem>() to null
             require(pageState in -1..1)
             val items = buildList {
                 while (hasRemaining()) {
@@ -53,8 +53,7 @@ internal object LinovelibParsers {
                     val cover = resolveImageUrl(text())
                     val author = text()
                     val summary = text()
-                    val count = int()
-                    require(count in 0..html.length)
+                    val count = count(4)
                     val tags = buildList {
                         repeat(count) { add(text().let { TagRef(slug = it, label = it) }) }
                     }
@@ -96,8 +95,11 @@ internal object LinovelibParsers {
         },
     )
 
-    internal fun rustDetail(novelId: String, detailHtml: String, catalogHtml: String): NovelDetail? =
-        RustParsers.parseText(320, detailHtml) {
+    internal fun rustDetail(
+        novelId: String, detailHtml: String, catalogHtml: String,
+        detailFrame: ByteArray? = null, catalogFrame: ByteArray? = null,
+    ): NovelDetail? =
+        SitePageParser(320).decode(detailHtml, detailFrame) {
             val title = text()
             val cover = resolveImageUrl(text())
             val authorName = text()
@@ -108,16 +110,19 @@ internal object LinovelibParsers {
             val tags = buildList {
                 while (hasRemaining()) add(text().let { TagRef(slug = it, label = it) })
             }
-            buildDetail(novelId, catalogHtml, title, cover, authorName, authorUrl, status, imprint, tags, description)
+            buildDetail(novelId, parseCatalog(novelId, catalogHtml, catalogFrame), title, cover, authorName, authorUrl, status, imprint, tags, description)
         }
 
-    fun parseNovelDetail(novelId: String, detailHtml: String, catalogHtml: String): NovelDetail =
-        rustDetail(novelId, detailHtml, catalogHtml)
+    fun parseNovelDetail(
+        novelId: String, detailHtml: String, catalogHtml: String,
+        detailFrame: ByteArray? = null, catalogFrame: ByteArray? = null,
+    ): NovelDetail =
+        rustDetail(novelId, detailHtml, catalogHtml, detailFrame, catalogFrame)
             ?: throw SiteException.ParseError("轻小说详情解析失败", siteId = SiteId.LINOVELIB)
 
     private fun buildDetail(
         novelId: String,
-        catalogHtml: String,
+        volumes: List<NovelVolume>,
         title: String,
         cover: String,
         authorName: String,
@@ -127,7 +132,6 @@ internal object LinovelibParsers {
         tagRefs: List<TagRef>,
         description: String,
     ): NovelDetail {
-        val volumes = parseCatalog(novelId, catalogHtml)
         val canonicalUrl = "${LinovelibDescriptor.BASE_URL}/novel/$novelId.html"
         val safeAuthorUrl = authorUrl
             .let { if (it.startsWith("/")) "${LinovelibDescriptor.BASE_URL}$it" else it }
@@ -158,20 +162,19 @@ internal object LinovelibParsers {
         )
     }
 
-    fun parseCatalog(novelId: String, catalogHtml: String): List<NovelVolume> {
-        if (catalogHtml.isBlank()) return emptyList()
-        return rustCatalog(novelId, catalogHtml)
+    fun parseCatalog(novelId: String, catalogHtml: String, frame: ByteArray? = null): List<NovelVolume> {
+        if (frame == null && catalogHtml.isBlank()) return emptyList()
+        return rustCatalog(novelId, catalogHtml, frame)
             ?: throw SiteException.ParseError("轻小说目录解析失败", siteId = SiteId.LINOVELIB)
     }
 
-    internal fun rustCatalog(novelId: String, html: String): List<NovelVolume>? =
-        RustParsers.catalog(html, novelId) {
+    internal fun rustCatalog(novelId: String, html: String, frame: ByteArray? = null): List<NovelVolume>? {
+        val read: RustParsers.Frame.() -> List<NovelVolume> = {
             buildList {
                 while (hasRemaining()) {
                     val volume = text()
                     val image = resolveImageUrl(text())
-                    val count = int()
-                    require(count in 1..html.length)
+                    val count = count(8).also { require(it > 0) }
                     val chapters = List(count) {
                         val id = text()
                         val url = "${LinovelibDescriptor.BASE_URL}/novel/$novelId/$id.html"
@@ -182,13 +185,19 @@ internal object LinovelibParsers {
             }
         }
 
-    fun chapterStep(html: String, novel: String, chapter: String, first: Boolean): ParsedPageFragment {
-        val result = RustParsers.request(332, {
-            text(novel)
-            text(chapter)
-            flag(first)
-            text(html)
-        }) {
+        return if (frame == null) RustParsers.catalog(html, novelId, read) else RustParsers.decodeFrame(4, frame, read)
+    }
+
+    fun chapterParser(novel: String, chapter: String, first: Boolean) = SitePageParser(332) {
+        text(novel)
+        text(chapter)
+        flag(first)
+    }
+
+    fun chapterStep(
+        html: String, novel: String, chapter: String, first: Boolean, frame: ByteArray? = null,
+    ): ParsedPageFragment {
+        val result = chapterParser(novel, chapter, first).decode(html, frame) {
             val title = text()
             val previous = text().ifEmpty { null }
             val next = text().ifEmpty { null }

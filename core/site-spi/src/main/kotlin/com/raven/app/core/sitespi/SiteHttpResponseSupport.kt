@@ -1,5 +1,6 @@
 package com.raven.app.core.sitespi
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 
@@ -41,6 +42,17 @@ object SiteChallengeMarkers {
     )
 }
 
+private fun nativeMarkers(
+    operation: Int,
+    body: String,
+    extraMarkers: List<String>,
+    validContentMarkers: List<String>,
+): Boolean? = RustParsers.request(operation, {
+    text(body)
+    strings(extraMarkers)
+    strings(validContentMarkers)
+}) { flag() }
+
 /**
  * Returns true if the response header or HTML body indicates a browser verification challenge.
  *
@@ -55,6 +67,7 @@ fun isChallengeHtml(
 ): Boolean {
     if (cfMitigatedHeader.equals("challenge", ignoreCase = true)) return true
     if (body.isBlank()) return false
+    nativeMarkers(644, body, extraMarkers, validContentMarkers)?.let { return it }
     if (SiteChallengeMarkers.STRICT_CHALLENGE_MARKERS.any { body.contains(it, ignoreCase = true) } ||
         extraMarkers.any { body.contains(it, ignoreCase = true) }
     ) {
@@ -77,6 +90,7 @@ fun isRateLimitHtml(
     validContentMarkers: List<String> = emptyList(),
 ): Boolean {
     if (body.isBlank()) return false
+    nativeMarkers(645, body, extraMarkers, validContentMarkers)?.let { return it }
     if (validContentMarkers.isNotEmpty() &&
         validContentMarkers.any { body.contains(it, ignoreCase = true) }
     ) {

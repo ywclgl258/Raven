@@ -36,4 +36,5 @@ data class SearchViewModelDependencies(
     val privateLibrary: PrivateLibraryAccess? = null,
     val sessionStore: SiteSessionStore? = null,
     val networkConnected: StateFlow<Boolean>? = null,
+    val routeEpoch: StateFlow<Long>? = null,
 )

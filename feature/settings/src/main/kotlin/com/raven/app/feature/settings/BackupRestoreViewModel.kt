@@ -100,7 +100,7 @@ class BackupRestoreViewModel(
             scope, _uiState, backupDataRepository, backupCodec, backupValidator, safBridge, appInfo, dispatchers,
         )
         val importer = BackupImportController(
-            scope, _uiState, backupDataRepository, backupCodec, backupValidator, safBridge, appInfo, dispatchers,
+            scope, _uiState, backupDataRepository, backupCodec, safBridge, appInfo, dispatchers,
         )
         private val summary = WebDavBackupSummary(scope, _uiState, dispatchers, backupDataRepository, backupValidator, appInfo)
         val restore = WebDavBackupRestoreController(scope, _uiState, webDavSyncClient, summary)

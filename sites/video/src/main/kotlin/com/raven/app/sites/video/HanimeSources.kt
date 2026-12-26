@@ -1,5 +1,5 @@
 package com.raven.app.sites.video
-
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.common.SearchQueryProfile
@@ -81,18 +81,20 @@ internal fun buildHanimeFeedSource(
             HanimePrivatePage(http, sessionStore)
         } else null
         val url = HanimeSitePlugin.resolveFeedUrl(request, accountUserId = account?.userId)
-        val (response, html) = VideoSiteSupport.fetchHtml(
+        val parser = SitePageParser(150)
+        val (response, html, frame) = VideoSiteHttp.fetch(
             http = account ?: http,
             siteId = SiteId.HANIME1,
-            url = url,
-            allowCache = account == null,
-            authEpoch = account?.authEpoch,
-            rateLimitBackoffMs = rateLimitBackoffMs,
+            request = SiteHttpRequest(
+                url = url, siteId = SiteId.HANIME1, allowCache = account == null, authEpoch = account?.authEpoch,
+            ),
+            backoff = rateLimitBackoffMs,
             recognizesPage = HanimeParser::recognizesPage,
+            parser = parser.takeIf { account == null },
         )
         val listing = if (account == null) {
             // Keep header-only pages, including the empty header for unusable public cards.
-            RustParsers.parseText(150, html.ifEmpty { " " }) { readHanimeListing() }
+            parser.decode(html.ifEmpty { " " }, frame) { readHanimeListing() }
         } else {
             account.verifyResponse(url, response, html)
         }
@@ -220,14 +222,15 @@ internal fun buildHanimeVideoSource(
                 parsed != null && UrlSanitizer.isHttpsUrl(resolved) && descriptor.matchesHost(parsed.host.orEmpty())
             }
             ?: throw SiteException.ParseError("无法识别 Hanime1 视频地址", siteId = SiteId.HANIME1)
-        val (_, html) = VideoSiteSupport.fetchHtml(
+        val (_, html, frame) = VideoSiteHttp.fetchHtml(
             http = http,
+            parser = NativePlayerPage.Hanime.parser,
             siteId = SiteId.HANIME1,
             url = target,
             rateLimitBackoffMs = rateLimitBackoffMs,
             recognizesPage = HanimeParser::recognizesPage,
         )
-        return NativePlayerPage.Hanime.parse(html, target, HanimeSitePlugin.BASE_URL)
+        return NativePlayerPage.Hanime.parse(html, target, HanimeSitePlugin.BASE_URL, frame)
             ?: throw SiteException.ParseError(
                 if (HanimeSitePlugin.videoId(target) == null) "详情页无法识别：缺少视频 ID"
                 else "详情页没有播放地址，可能需要登录或站点已改版",

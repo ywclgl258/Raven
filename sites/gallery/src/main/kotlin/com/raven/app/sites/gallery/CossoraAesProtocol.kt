@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.MediaCbc
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
@@ -86,13 +87,8 @@ internal object CossoraAesProtocol {
             throw SiteException.ParseError("内嵌视频解密密钥长度异常", siteId)
         }
         return runCatching {
-            val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
-            cipher.init(
-                Cipher.DECRYPT_MODE,
-                SecretKeySpec(secret, "AES"),
-                IvParameterSpec(bytes.copyOfRange(0, 16)),
-            )
-            String(cipher.doFinal(bytes.copyOfRange(16, bytes.size)), Charsets.UTF_8)
+            MediaCbc.decrypt(secret, bytes.copyOfRange(0, 16), bytes.copyOfRange(16, bytes.size), padded = true)
+                .toString(Charsets.UTF_8)
         }.getOrElse {
             throw SiteException.ParseError("内嵌视频地址解密失败", siteId, it)
         }

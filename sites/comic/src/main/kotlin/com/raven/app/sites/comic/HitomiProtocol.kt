@@ -3,6 +3,7 @@ package com.raven.app.sites.comic
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SitePageParser
 import java.nio.BufferUnderflowException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -24,8 +25,8 @@ internal object HitomiProtocol {
     )
 
     /** Pure regex-only `gg.js` parser — remote JavaScript is NEVER evaluated. */
-    fun parseGgRouting(script: String): HitomiSitePlugin.RoutingConfig {
-        val routing = RustParsers.parseText(312, script) {
+    fun parseGgRouting(script: String, frame: ByteArray? = null): HitomiSitePlugin.RoutingConfig {
+        val routing = SitePageParser(312).decode(script, frame) {
             val prefix = text()
             val defaultServer = int()
             val overrides = buildMap {

@@ -4,6 +4,7 @@ import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.storage.AtomicFiles
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.NovelChapterContent
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import java.io.File
@@ -31,6 +32,8 @@ class NovelFileDownloadSource(
             true
         } catch (cancel: CancellationException) {
             throw cancel
+        } catch (failure: SiteException) {
+            throw failure
         } catch (error: Exception) {
             RavenLog.w("FileDownload", "Novel chapter download failed", error)
             false

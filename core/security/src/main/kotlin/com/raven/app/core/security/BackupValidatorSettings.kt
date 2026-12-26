@@ -1,5 +1,6 @@
 package com.raven.app.core.security
 
+import com.raven.app.core.common.PortableSiteIds
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.SiteId
 
@@ -59,8 +60,9 @@ internal fun BackupValidationContext.validateSettings(settings: Map<String, Stri
         if (key in SINGLE_SITE_SETTING_KEYS && value.isNotBlank()) {
             validateSite(parseSiteIdOrThrow(value))
         }
-        if (key in BackupValidator.SITE_LIST_SETTINGS_KEYS) {
-            parseSiteIdList(value).forEach(::validateSite)
+        if (key in PortableSiteIds.keys) {
+            val ids = PortableSiteIds.decodeOrNull(value) ?: throw BackupValidationException("备份中的站点列表格式无效")
+            ids.forEach(::validateSite)
         }
     }
 }
@@ -104,18 +106,4 @@ private fun parseSiteIdOrThrow(raw: String): SiteId {
     } catch (error: IllegalArgumentException) {
         throw BackupValidationException(error.message ?: "备份站点 ID 无效：$raw")
     }
-}
-
-private fun parseSiteIdList(raw: String): List<SiteId> {
-    val trimmed = raw.trim()
-    if (trimmed.isEmpty() || trimmed == "[]") return emptyList()
-    val unwrapped = if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-        trimmed.substring(1, trimmed.length - 1)
-    } else {
-        trimmed
-    }
-    return unwrapped.split(',')
-        .map { it.trim().trim('"').trim() }
-        .filter { it.isNotEmpty() }
-        .map(::parseSiteIdOrThrow)
 }

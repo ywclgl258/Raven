@@ -38,11 +38,15 @@ class NativeSuite {
             if (skip) return;
             var after = RustParsers.INSTANCE.rejectedFrames();
             RustParsers.INSTANCE.operationCounts().forEach((id, pair) -> {
-                if (id >= 900) return;
+                // Keep metric 900 (snapshot) out of its own report. LAN and cast
+                // opcodes 800..839 use 901..940 so HTTP/SQL counters stay distinct.
+                if (id == 900 || id > 940) return;
                 var prior = start.getOrDefault(id, new Pair<>(0, 0));
                 int called = pair.getFirst() - prior.getFirst();
                 int misses = pair.getSecond() - prior.getSecond();
-                int declined = after.getOrDefault(id, 0) - rejected.getOrDefault(id, 0);
+                int opcode = id >= 901 ? id - 101 : id;
+                int declined = id >= 800 && id <= 839 ? 0 :
+                        after.getOrDefault(opcode, 0) - rejected.getOrDefault(opcode, 0);
                 if (called + misses + declined == 0) return;
                 var row = counts.computeIfAbsent(id, ignored -> new int[4]);
                 if (called > 0 && misses == 0 && declined == 0) row[0]++;

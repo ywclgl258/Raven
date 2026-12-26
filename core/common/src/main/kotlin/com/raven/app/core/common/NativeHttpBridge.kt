@@ -14,6 +14,8 @@ import javax.net.ssl.X509TrustManager
 /** Outcome of a zero-copy native drain into a local file. [sha256Hex] is empty when not computed. */
 data class NativeFileDrainResult(val bytesWritten: Long, val sha256Hex: String)
 
+class NativeFileWriteException(message: String) : IOException(message)
+
 /** Outcome of one in-Rust fetch-and-parse call (op 635). [parsedFrame] is null for non-2xx heads. */
 data class NativeFetchParseResult(
     val statusCode: Int,
@@ -21,6 +23,7 @@ data class NativeFetchParseResult(
     val peer: String,
     val headersRaw: ByteArray,
     val parsedFrame: ByteArray?,
+    val fallbackBody: ByteArray? = null,
 )
 
 /**
@@ -50,6 +53,7 @@ object NativeHttpBridge {
     const val FAILURE_TRANSPORT: Int = 3
     const val FAILURE_TLS: Int = 4
     const val FAILURE_SETUP: Int = 5
+    private const val FAILURE_WRITE: Int = 6
 
     const val PIPELINE_BODY_RAW: Int = 0
     const val PIPELINE_BODY_LENGTH_PREFIXED: Int = 1
@@ -70,6 +74,14 @@ object NativeHttpBridge {
             evictV2()
         }
         return next
+    }
+
+    /** A zero or unknown estimate disables the shared metered file budget. */
+    fun setMeteredDownlink(kbps: Int) {
+        if (!RustParsers.available) return
+        check(RustParsers.request(637, { int(kbps.coerceAtLeast(0)) }) { flag() } == true) {
+            "Cannot update native download budget"
+        }
     }
 
     fun open(packet: ByteArray, rootsDer: ByteArray = EMPTY_BYTES, body: ByteArray = EMPTY_BYTES): Long {
@@ -106,9 +118,12 @@ object NativeHttpBridge {
         computeSha256: Boolean,
         allowEmpty: Boolean = true,
         waitMs: Int = 250,
+        imageKey: ByteArray? = null,
+        offlineDownload: Boolean = false,
     ): NativeFileDrainResult {
         RustParsers.loadOrThrow()
-        val result = RustParsers.request(630, {
+        require(imageKey == null || (imageKey.size == 32 && maxBytes > 0))
+        val result = RustParsers.request(if (imageKey == null) 630 else 636, {
             long(handle)
             text(tempPath)
             long(maxBytes)
@@ -117,6 +132,8 @@ object NativeHttpBridge {
             flag(computeSha256)
             flag(allowEmpty)
             int(waitMs)
+            imageKey?.let { bytes(it) }
+            if (offlineDownload) flag(true)
         }) {
             val ok = int()
             if (ok == 1) {
@@ -132,7 +149,8 @@ object NativeHttpBridge {
 
     /**
      * Fetch one V2 transport response and run [parseOp] over its body inside Rust (op 635).
-     * The response body never crosses JNI. Non-2xx responses return their status and headers
+     * With [openedStream] the host has already handled the response head. Only a declined
+     * parse returns the original body for fallback. Standalone non-2xx responses return status and headers
      * with a null [NativeFetchParseResult.parsedFrame] without downloading the error body.
      */
     fun fetchAndParse(
@@ -148,44 +166,134 @@ object NativeHttpBridge {
         parseAscending: Boolean = false,
         maxBodyBytes: Long = -1L,
         waitMs: Int = 250,
+        openedStream: Long? = null,
     ): NativeFetchParseResult {
         RustParsers.loadOrThrow()
         val result = RustParsers.largeRequest(635, {
             bytes(packet)
             bytes(rootsDer)
             bytes(reqBody)
-            int(waitMs)
-            long(maxBodyBytes)
-            int(parseOp)
-            int(bodyMode)
-            bytes(parsePrefix)
-            bytes(parseSuffix)
-            long(parseArgument)
-            int(parseLimit)
-            int(if (parseAscending) 1 else 0)
+            writeProjection(waitMs, maxBodyBytes, parseOp, bodyMode, parsePrefix, parseSuffix, parseArgument, parseLimit, parseAscending)
+            openedStream?.let { long(it) }
         }) {
-            val ok = int()
-            if (ok == 1) {
-                val statusCode = int()
-                val h2 = flag()
-                val peer = text()
-                val headersRaw = bytes()
-                val parsedPresent = flag()
-                val parsedFrame = bytes()
-                NativeFetchParseResult(
-                    statusCode = statusCode,
-                    h2 = h2,
-                    peer = peer,
-                    headersRaw = headersRaw,
-                    parsedFrame = if (parsedPresent) parsedFrame else null,
-                )
-            } else {
-                val code = int()
-                throw drainFailure(code, text())
-            }
+            projectionResult(openedStream != null)
         }
         if (result == null) throw IOException("Native fetch-and-parse failed")
         return result
+    }
+
+    class Mirror(val packet: ByteArray, val cooldownUntil: Long = Long.MIN_VALUE)
+    class MirrorProjection(val attempted: List<Int>, val result: NativeFetchParseResult)
+
+    /** The caller owns this token from dispatch until the blocking JNI call returns. */
+    class MirrorCall : AutoCloseable {
+        internal val id = nextProbe.getAndIncrement()
+        private var closed = false
+        private var cancelled = false
+
+        @Synchronized
+        fun cancel() {
+            if (closed || cancelled) return
+            update(true)
+            cancelled = true
+        }
+
+        @Synchronized
+        override fun close() {
+            if (!closed && cancelled) update(false)
+            closed = true
+        }
+
+        private fun update(cancel: Boolean) {
+            check(RustParsers.request(635, {
+                int(-1)
+                int(-1)
+                long(id)
+                flag(cancel)
+            }) { flag() } == true) { "Native probe cancellation unavailable" }
+        }
+
+        private companion object {
+            val nextProbe = java.util.concurrent.atomic.AtomicLong(1)
+        }
+    }
+
+    /** Each packet is an independently resolved public GET. Never attach an account or a signed origin. */
+    fun fetchPublicMirrors(
+        mirrors: List<Mirror>,
+        now: Long,
+        lease: Int,
+        leaseUntil: Long,
+        parseOp: Int,
+        rootsDer: ByteArray = EMPTY_BYTES,
+        maxBodyBytes: Long = -1L,
+        prefix: ByteArray = EMPTY_BYTES,
+        suffix: ByteArray = EMPTY_BYTES,
+        call: MirrorCall = MirrorCall(),
+    ): MirrorProjection {
+        require(mirrors.size in 1..8 && lease in -1..mirrors.lastIndex)
+        RustParsers.loadOrThrow()
+        val selection = checkNotNull(RustParsers.encodePacket {
+            long(now)
+            int(lease)
+            long(leaseUntil)
+            int(mirrors.size)
+            mirrors.forEach { long(it.cooldownUntil) }
+        })
+        val result = RustParsers.largeRequest(635, {
+            int(-1)
+            int(-2)
+            long(call.id)
+            bytes(selection)
+            mirrors.forEach { bytes(it.packet) }
+            bytes(rootsDer)
+            val mode = if (prefix.isEmpty() && suffix.isEmpty()) PIPELINE_BODY_RAW else PIPELINE_BODY_LENGTH_PREFIXED
+            writeProjection(250, maxBodyBytes, parseOp, mode, prefix, suffix, 0, 0, false)
+        }) {
+            val attempts = indices(mirrors.size).toList()
+            require(attempts.isNotEmpty() && attempts.distinct().size == attempts.size)
+            MirrorProjection(attempts, projectionResult(keepBody = true))
+        }
+        if (result == null) throw IOException("Native mirror plan rejected")
+        return result
+    }
+
+    private fun RustParsers.Packet.writeProjection(
+        waitMs: Int, maxBodyBytes: Long, parseOp: Int, bodyMode: Int,
+        parsePrefix: ByteArray, parseSuffix: ByteArray, parseArgument: Long, parseLimit: Int, parseAscending: Boolean,
+    ) {
+        int(waitMs)
+        long(maxBodyBytes)
+        int(parseOp)
+        int(bodyMode)
+        bytes(parsePrefix)
+        bytes(parseSuffix)
+        long(parseArgument)
+        int(parseLimit)
+        int(if (parseAscending) 1 else 0)
+    }
+
+    private fun RustParsers.Frame.projectionResult(keepBody: Boolean): NativeFetchParseResult {
+        val ok = int()
+        return if (ok == 1) {
+            val statusCode = int()
+            val h2 = flag()
+            val peer = text()
+            val headersRaw = bytes()
+            val parsedPresent = flag()
+            val parsedFrame = bytes()
+            NativeFetchParseResult(
+                statusCode = statusCode,
+                h2 = h2,
+                peer = peer,
+                headersRaw = headersRaw,
+                parsedFrame = if (parsedPresent) parsedFrame else null,
+                fallbackBody = if (!parsedPresent && keepBody) bytes() else null,
+            )
+        } else {
+            val code = int()
+            throw drainFailure(code, text())
+        }
     }
 
     private fun drainFailure(code: Int, message: String): IOException = when (code) {
@@ -193,6 +301,7 @@ object NativeHttpBridge {
         FAILURE_CANCELLED -> InterruptedIOException(message)
         FAILURE_LIMIT -> ResponseLimitExceeded(message)
         FAILURE_TLS -> SSLException(message)
+        FAILURE_WRITE -> NativeFileWriteException(message)
         else -> IOException(message)
     }
 

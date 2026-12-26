@@ -90,6 +90,50 @@ pub(super) fn challenge(mut r: Reader<'_>) -> Option<Vec<u8>> {
     Some(i32::from(detected).to_be_bytes().to_vec())
 }
 
+use regex::Regex;
+use std::sync::LazyLock;
+
+static STRICT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new("(?i)cf-challenge|just a moment|checking your browser|cf-mitigated").unwrap()
+});
+static PASSIVE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new("(?i)ddos-guard|challenge-platform|cf-chl").unwrap());
+static RATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        "(?i)error 1015|too many requests|429 too many|rate[ -]limit exceeded|rate limited|",
+        "request limit exceeded|too many connections|temporarily blocked|ip has been temporarily|",
+        "access temporarily restricted|please slow down"
+    ))
+    .unwrap()
+});
+
+pub(super) fn blocked(body: &str) -> bool {
+    STRICT.is_match(body) || PASSIVE.is_match(body) || RATE.is_match(body)
+}
+
+// Extra markers are literal site-specific phrases, never regexes.
+pub(super) fn markers(kind: i32, mut r: Reader<'_>) -> Option<Vec<u8>> {
+    let body = r.text()?;
+    let extra = r.strings()?;
+    let valid = r.strings()?;
+    r.finish()?;
+    let lower = std::cell::OnceCell::new();
+    let any = |markers: &[&str]| {
+        markers.iter().any(|m| {
+            lower
+                .get_or_init(|| body.to_lowercase())
+                .contains(&m.to_lowercase())
+        })
+    };
+    let matched = !body.trim().is_empty()
+        && if kind == 644 {
+            STRICT.is_match(body) || any(&extra) || (PASSIVE.is_match(body) && !any(&valid))
+        } else {
+            (RATE.is_match(body) || any(&extra)) && !any(&valid)
+        };
+    Some(i32::from(matched).to_be_bytes().to_vec())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

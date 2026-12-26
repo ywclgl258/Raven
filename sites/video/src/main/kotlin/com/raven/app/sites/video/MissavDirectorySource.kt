@@ -31,8 +31,9 @@ internal class MissavDirectorySource(
         }
         val baseUrl = MissavSitePlugin.BASE_URL
         val url = if (page > 1) "$baseUrl$path?page=$page" else "$baseUrl$path"
-        val (response, html) = VideoSiteSupport.fetchHtmlWithMirror(
+        val (response, html, frame) = VideoSiteHttp.fetchHtmlWithMirror(
             http = http,
+            parser = PublicVideoDirectory.Missav.parser(segment),
             router = router,
             siteId = SiteId.MISSAV,
             url = url,
@@ -40,7 +41,7 @@ internal class MissavDirectorySource(
             recognizesPage = { body -> body.contains(segment, ignoreCase = true) },
         )
         val assetOrigin = VideoSiteSupport.hostOrigin(response.finalUrl, baseUrl)
-        return PublicVideoDirectory.Missav.parse(html, assetOrigin, kind, segment)
+        return PublicVideoDirectory.Missav.parse(html, assetOrigin, kind, segment, frame = frame)
             .orEmpty()
             .filterDirectory(query)
     }

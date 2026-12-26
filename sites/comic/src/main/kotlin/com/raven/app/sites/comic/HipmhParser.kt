@@ -10,6 +10,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.safeLong
 import com.raven.app.core.sitespi.safeObject
 import com.raven.app.core.sitespi.safeString
@@ -41,15 +42,17 @@ internal class HipmhParser(
     )
 
     enum class Listing(val operation: Int) {
-        CATALOG(354), SEARCH(355), KEYWORD(356),
+        CATALOG(354), SEARCH(355), KEYWORD(356);
+
+        val parser = SitePageParser(operation)
     }
 
     /** Decode a complete page before committing it. Missing fields or a mismatched page
      * use the existing parser so the endpoint's precise errors stay intact. */
-    fun rustListing(body: String, page: Int, title: String, source: Listing): FeedPage? {
+    fun rustListing(body: String, page: Int, title: String, source: Listing, frame: ByteArray? = null): FeedPage? {
         val payload = if (source == Listing.CATALOG && body.isEmpty()) " " else body
-        return RustParsers.parseText(source.operation, payload) {
-            if (!hasRemaining()) return@parseText ComicResponse.rejected(source.operation)
+        return source.parser.decode(payload, frame) {
+            if (!hasRemaining()) return@decode ComicResponse.rejected(source.operation)
             val reportedPage = int()
             val totalPages = int().takeIf { it >= 0 } ?: page.takeUnless { source == Listing.SEARCH }
             val total = int().takeIf { it >= 0 }
@@ -95,7 +98,7 @@ internal class HipmhParser(
                 if (reportedPage >= 0 && reportedPage != page) {
                     throw SiteException.ParseError("嬉皮漫畫返回的页码不符", SiteId.HIPMH)
                 }
-                if (rawCount == 0) return@parseText ComicResponse(FeedPage(emptyList(), title = title))
+                if (rawCount == 0) return@decode ComicResponse(FeedPage(emptyList(), title = title))
                 if (items.isEmpty()) throw SiteException.ParseError("嬉皮漫畫列表结构不可识别", SiteId.HIPMH)
             }
             val more = when {
@@ -142,35 +145,35 @@ internal class HipmhParser(
         )
     }
 
-    fun parseWorkDetail(html: String, canonical: String, mid: String): ParsedWorkDetail {
-        val detail = RustParsers.request(371, {
-            text(canonical)
-            text(mid)
-            text(html)
-        }) {
+    fun detailParser(canonical: String, mid: String) = SitePageParser(371) {
+        text(canonical)
+        text(mid)
+    }
+
+    fun parseWorkDetail(html: String, canonical: String, mid: String, frame: ByteArray? = null): ParsedWorkDetail {
+        val detail = detailParser(canonical, mid).decode(html, frame) {
             val title = text()
             val cover = normalizeCoverUrl(text())
             val status = text().ifBlank { null }
             val configMid = text().ifBlank { null }
             fun href(raw: String): String = ComicUrl.parseStrictHttps(raw)
                 ?.takeIf { descriptor.matchesHost(it.host) }?.toString().orEmpty()
-            fun sizeField(): Int = int().also { require(it in 0..html.length) }
             val authors = buildList<AuthorRef> {
-                repeat(sizeField()) {
+                repeat(count(Int.SIZE_BYTES)) {
                     val name = HtmlUrlCleaner.cleanText(text())
                     val url = href(text())
                     if (name.isNotBlank()) add(AuthorRef(id = name, name = name, url = url))
                 }
             }.distinctBy { it.name }
             val tags = buildList<TagRef> {
-                repeat(sizeField()) {
+                repeat(count(Int.SIZE_BYTES)) {
                     val label = HtmlUrlCleaner.cleanText(text()).removePrefix("#").trim()
                     val url = href(text())
                     if (label.isNotBlank()) add(TagRef(slug = label, label = label, url = url))
                 }
             }.distinctBy { it.label }
             fun textList() = buildList<String> {
-                repeat(sizeField()) { HtmlUrlCleaner.cleanText(text()).takeIf { it.isNotBlank() }?.let(::add) }
+                repeat(count(Int.SIZE_BYTES)) { HtmlUrlCleaner.cleanText(text()).takeIf { it.isNotBlank() }?.let(::add) }
             }
             val aliases = textList()
             val info = textList().joinToString("\n\n")
@@ -224,19 +227,19 @@ internal class HipmhParser(
         data class Author(val items: List<MediaItem>, val links: List<String>) : Archive
     }
 
-    fun parseArchive(html: String, url: String, kind: String, page: Int): Archive {
-        val result = RustParsers.request<ComicResponse<Archive>>(391, {
-            text(kind)
-            text(html)
-            text(url)
-            int(page)
-        }) {
-            if (!hasRemaining()) return@request ComicResponse.rejected(391)
+    fun archiveParser(url: String, kind: String, page: Int) = SitePageParser(391, suffix = {
+        text(url)
+        int(page)
+    }) { text(kind) }
+
+    fun parseArchive(html: String, url: String, kind: String, page: Int, frame: ByteArray? = null): Archive {
+        val result = archiveParser(url, kind, page).decode<ComicResponse<Archive>>(html, frame) {
+            if (!hasRemaining()) return@decode ComicResponse.rejected(391)
             val id = int()
-            if (id > 0) return@request ComicResponse(Archive.Api(id, text()))
+            if (id > 0) return@decode ComicResponse(Archive.Api(id, text()))
             if (id == -1) throw SiteException.ParseError("嬉皮漫畫页面缺少对应的分类编号", descriptor.id)
             require(kind == "author" && id == 0)
-            val links = List(int().also { require(it in 0..html.length) }) { text() }
+            val links = List(count(Int.SIZE_BYTES)) { text() }
             val hasCards = hasRemaining()
             val items = readRelated("")
             if (items.isEmpty() && (hasCards || page != 1)) {

@@ -194,28 +194,33 @@ pub(crate) fn whole_text(root: ElementRef<'_>) -> Option<String> {
 }
 
 /// First complete JavaScript delimited region, ignoring quoted delimiters and escapes.
-pub(crate) fn balanced(source: &str, open: u8, close: u8) -> Option<&str> {
-    let start = source.as_bytes().iter().position(|&c| c == open)?;
+pub(crate) fn balanced(
+    source: &str,
+    open: impl Into<char>,
+    close: impl Into<char>,
+) -> Option<&str> {
+    let (open, close) = (open.into(), close.into());
+    let start = source.find(open)?;
     let mut depth = 0_usize;
     let mut quote = None;
     let mut escaped = false;
-    for (i, c) in source.bytes().enumerate().skip(start) {
+    for (i, c) in source[start..].char_indices() {
         if let Some(q) = quote {
             if escaped {
                 escaped = false;
-            } else if c == b'\\' {
+            } else if c == '\\' {
                 escaped = true;
             } else if c == q {
                 quote = None;
             }
-        } else if matches!(c, b'"' | b'\'' | 96) {
+        } else if matches!(c, '"' | '\'' | '`') {
             quote = Some(c);
         } else if c == open {
             depth += 1;
         } else if c == close {
             depth = depth.checked_sub(1)?;
             if depth == 0 {
-                return source.get(start..=i);
+                return source.get(start..start + i + c.len_utf8());
             }
         }
     }

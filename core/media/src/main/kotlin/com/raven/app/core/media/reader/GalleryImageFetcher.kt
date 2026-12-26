@@ -5,8 +5,10 @@ import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.CbcImageTransportHook
 import com.raven.app.core.network.HostPacer
 import com.raven.app.core.network.NoImageRedirects
+import com.raven.app.core.network.RavenHttpClient
 import com.raven.app.core.network.SiteErrorReporter
 import com.raven.app.core.network.SiteHttpErrorMapper
 import com.raven.app.core.network.SiteRequestTag
@@ -23,14 +25,13 @@ import com.raven.app.core.sitespi.SiteOriginalImageSource
 import com.raven.app.core.sitespi.SitePacingPolicy
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteRegistry
+import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import com.raven.app.core.network.RavenHttpCall
-import com.raven.app.core.network.RavenHttpClient
 import okhttp3.Request
 
 /** Bounded image transport with gallery URL recovery and optional strip reconstruction. */
@@ -82,25 +83,10 @@ internal class GalleryImageFetcher(
         refererHint: String?,
         requireOriginal: Boolean = false,
     ): Pair<GalleryPage, ByteArray> {
-        val (currentPage, rawBytes) = fetchRawImageBytesWithReload(
-            siteId = siteId,
-            initialPage = initialPage,
-            gallerySource = gallerySource,
-            preferOriginal = preferOriginal,
-            refererHint = refererHint,
-            requireOriginal = requireOriginal,
+        val (page, result) = fetchWithReload(
+            siteId, initialPage, gallerySource, preferOriginal, refererHint, requireOriginal, imageUnscrambler,
         )
-
-        val finalBytes = if (unscrambler.needsUnscramble(currentPage, imageUnscrambler)) {
-            unscrambler.unscrambleToBytes(rawBytes, currentPage, imageUnscrambler)
-        } else {
-            rawBytes
-        }
-
-        check(ImageStructureValidator.isValidImageBytes(finalBytes, MAX_GALLERY_IMAGE_BYTES, requireAndroidImageDecoder)) {
-            "图源未返回可识别的完整图片，请重试此页"
-        }
-        return currentPage to finalBytes
+        return page to (result as GalleryImageResponse.Image).bytes
     }
 
     suspend fun fetchRawImageBytesWithReload(
@@ -111,31 +97,59 @@ internal class GalleryImageFetcher(
         refererHint: String?,
         requireOriginal: Boolean = false,
     ): Pair<GalleryPage, ByteArray> {
+        val (page, result) = fetchWithReload(siteId, initialPage, gallerySource, preferOriginal, refererHint, requireOriginal)
+        return page to (result as GalleryImageResponse.Image).bytes
+    }
+
+    suspend fun fetchWithReload(
+        siteId: SiteId,
+        initialPage: GalleryPage,
+        gallerySource: GallerySource,
+        preferOriginal: Boolean,
+        refererHint: String?,
+        requireOriginal: Boolean,
+        imageUnscrambler: ImageUnscrambler? = null,
+        stagedFile: File? = null,
+    ): Pair<GalleryPage, GalleryImageResponse.Payload> {
         var currentPage = initialPage
         val originalSource = if (requireOriginal) gallerySource.originalImageSource else null
-        suspend fun fetchAndValidate(page: GalleryPage): ByteArray {
+        suspend fun fetchAndValidate(page: GalleryPage): GalleryImageResponse.Payload {
             if (requireOriginal && page.originalImageUrl.isNullOrBlank()) {
                 throw SiteException.NotFound("原站没有提供第 ${page.index} 页的原图", siteId = siteId)
             }
             try {
-                val bytes = fetchImageBytes(siteId, page, gallerySource, preferOriginal || requireOriginal, refererHint, originalSource)
-                if (!ImageStructureValidator.isValidImageBytes(bytes, MAX_GALLERY_IMAGE_BYTES, requireAndroidImageDecoder)) {
+                // A refreshed URL can also change the strip plan. Never publish a scrambled source directly.
+                val target = stagedFile?.takeIf {
+                    imageUnscrambler != null && !unscrambler.needsUnscramble(page, imageUnscrambler)
+                }
+                val result = fetchImage(
+                    siteId, page, gallerySource, preferOriginal || requireOriginal, refererHint, originalSource, target,
+                )
+                val valid = when (result) {
+                    is GalleryImageResponse.Image -> ImageStructureValidator.isValidImageBytes(
+                        result.bytes, MAX_GALLERY_IMAGE_BYTES, requireAndroidImageDecoder,
+                    )
+                    is GalleryImageResponse.Staged -> ImageStructureValidator.validateImageFile(
+                        result.file, MAX_GALLERY_IMAGE_BYTES, requireAndroidImageDecoder, result.length, inspected = null,
+                    )
+                }
+                if (!valid) {
                     if (originalSource != null) {
                         throw SiteException.ParseError("原站未返回可识别的完整原图", siteId = siteId)
                     }
                     throw SiteException.Network("图源未返回可识别的完整图片，正在尝试备用线路", siteId = siteId)
                 }
-                return bytes
+                return result
             } catch (cause: SiteException) {
                 if (originalSource == null || cause is SiteException.Cancelled) throw cause
                 throw OriginalImageDownloadFailure(cause)
             } catch (cause: IOException) {
-                if (originalSource == null) throw cause
+                if (originalSource == null || cause is GalleryStorageException) throw cause
                 throw OriginalImageDownloadFailure(SiteHttpErrorMapper.fromThrowable(cause, siteId))
             }
         }
 
-        val rawBytes = try {
+        val raw = try {
             fetchAndValidate(currentPage)
         } catch (ce: CancellationException) {
             throw ce
@@ -148,20 +162,30 @@ internal class GalleryImageFetcher(
             check(currentPage.index == initialPage.index) { "刷新图源返回了错误的图页编号" }
             fetchAndValidate(currentPage)
         }
-        return currentPage to rawBytes
+        if (raw is GalleryImageResponse.Image && imageUnscrambler != null &&
+            unscrambler.needsUnscramble(currentPage, imageUnscrambler)
+        ) {
+            val bytes = unscrambler.unscrambleToBytes(raw.bytes, currentPage, imageUnscrambler)
+            check(ImageStructureValidator.isValidImageBytes(bytes, MAX_GALLERY_IMAGE_BYTES, requireAndroidImageDecoder)) {
+                "图源未返回可识别的完整图片，请重试此页"
+            }
+            return currentPage to GalleryImageResponse.Image(bytes)
+        }
+        return currentPage to raw
     }
 
-    private suspend fun fetchImageBytes(
+    private suspend fun fetchImage(
         siteId: SiteId,
         page: GalleryPage,
         gallerySource: GallerySource,
         preferOriginal: Boolean,
         refererHint: String?,
         originalSource: SiteOriginalImageSource?,
-    ): ByteArray {
+        stagedFile: File?,
+    ): GalleryImageResponse.Payload {
         val original = originalSource?.fetchOriginalImage(page, MAX_GALLERY_IMAGE_BYTES)
         val targetUrl = when (original) {
-            is SiteOriginalImage.Bytes -> return original.bytes
+            is SiteOriginalImage.Bytes -> return GalleryImageResponse.Image(original.bytes)
             is SiteOriginalImage.Location -> original.url
             null -> page.originalImageUrl?.takeIf { preferOriginal && it.isNotBlank() } ?: page.imageUrl
         }
@@ -221,6 +245,8 @@ internal class GalleryImageFetcher(
                     sourceHost = parsedTarget.host,
                     rejectCrossHost = gallerySource.rejectCrossHostImageRedirect,
                     canDrainToFile = unwrapHook == null,
+                    imageKey = { (unwrapHook as? CbcImageTransportHook)?.imageDrainKey(targetUrl) },
+                    stagedFile = stagedFile,
                     coroutineJob = ctx[Job],
                 ) {
                     ctx.ensureActive()
@@ -228,6 +254,7 @@ internal class GalleryImageFetcher(
             }
         }
         val rawBytes = when (result) {
+            is GalleryImageResponse.Staged -> return result
             is GalleryImageResponse.Image -> result.bytes
             GalleryImageResponse.InvalidImage -> ByteArray(0)
             is GalleryImageResponse.Rejected -> {
@@ -239,7 +266,7 @@ internal class GalleryImageFetcher(
             }
         }
 
-        return unwrapHook?.unwrapMediaBytes(targetUrl, rawBytes)?.bytes ?: rawBytes
+        return GalleryImageResponse.Image(unwrapHook?.unwrapMediaBytes(targetUrl, rawBytes)?.bytes ?: rawBytes)
     }
 }
 

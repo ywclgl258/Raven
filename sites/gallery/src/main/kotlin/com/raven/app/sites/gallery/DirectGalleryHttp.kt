@@ -4,6 +4,8 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteRequestKind
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.throwIfNotSuccessful
 
 /** Shared HTML fetch + status mapping for hand-written gallery plugins in this module. */
@@ -12,14 +14,17 @@ internal suspend fun fetchGalleryPage(
     descriptor: SiteDescriptor,
     url: String,
     allowCache: Boolean = true,
+    parser: SitePageParser? = null,
 ): GalleryHttpPage {
-    val response = http.getText(
+    val request = SiteHttpRequest(
         url = url,
         siteId = descriptor.id,
         kind = SiteRequestKind.PAGE,
         headers = mapOf("Referer" to "${descriptor.baseUrl}/"),
         allowCache = allowCache,
     )
+    val result = parser?.fetch(http, request)
+    val response = result?.response ?: http.execute(request)
     val body = response.bodyText()
     if (GalleryUrlUtils.isChallengeHtml(body, response.header("cf-mitigated"))) {
         throw SiteException.Forbidden(
@@ -51,5 +56,5 @@ internal suspend fun fetchGalleryPage(
             }
         },
     )
-    return GalleryHttpPage(body, response.finalUrl.ifBlank { url }, response.fromCache)
+    return GalleryHttpPage(body, response.finalUrl.ifBlank { url }, response.fromCache, result?.parsedFrame)
 }

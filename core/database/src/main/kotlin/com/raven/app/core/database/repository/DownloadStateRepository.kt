@@ -4,6 +4,7 @@ import com.raven.app.core.database.Change
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.GalleryPriorityRow
 import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.RustConnectionTransactionRunner
 import com.raven.app.core.database.Select
 import com.raven.app.core.database.converter.RavenTypeConverters
 import com.raven.app.core.database.dao.DownloadItemDao
@@ -115,6 +116,31 @@ class DownloadStateRepository(
             checkNotNull(downloadItemDao).getById(id)
         }?.toDomain()
 
+    val supportsFileExecutor: Boolean get() = transactionRunner is RustConnectionTransactionRunner
+
+    /** Publish a verified native step through the same invalidation bus as other downloads. */
+    suspend fun saveFileStep(job: Long, now: Long): Boolean {
+        val runner = transactionRunner as RustConnectionTransactionRunner
+        return runner { runner.connection.saveFileStep(job, now) }
+    }
+
+    /** A transport error may arrive after a new task replaced one with the same ID. */
+    suspend fun updateFileRun(
+        item: DownloadItem,
+        status: DownloadStatus,
+        category: DownloadErrorCategory? = null,
+        message: String? = null,
+        retryAt: Long? = null,
+    ): Boolean {
+        if (!supportsFileExecutor) {
+            updateStatus(item.id, status, category, message, retryAt)
+            return true
+        }
+        return transactionRunner.write(
+            Change.UpdateFileRun, item.id, status.name, category?.name, message, retryAt, clock(), item.kind.name, item.createdAt,
+        ) == 1
+    }
+
     suspend fun getByMedia(siteId: SiteId, mediaId: String): List<DownloadItem> =
         transactionRunner.read(Select.DownloadsByMedia, siteId.value, mediaId, native = { downloads(it) }) {
             checkNotNull(downloadItemDao).getByMedia(siteId.value, mediaId)
@@ -199,6 +225,22 @@ class DownloadStateRepository(
             retryAtEpochMs = retryAtEpochMs,
             updatedAt = now,
         )
+    }
+
+    /** Publish a verified offline folder and its final counters together. A pause or deletion wins. */
+    suspend fun completeFile(
+        id: String,
+        storage: StorageLocation,
+        path: String,
+        units: Int,
+        bytes: Long,
+        totalBytes: Long?,
+    ): Boolean {
+        require(path.isNotBlank() && units > 0 && bytes >= 0 && (totalBytes == null || totalBytes >= 0))
+        val now = clock()
+        val changed = transactionRunner.write(Change.CompleteFile, id, storage.name, path, units, bytes, totalBytes, now)
+        return if (changed != null) changed == 1
+        else checkNotNull(downloadItemDao).completeFile(id, storage, path, units, bytes, totalBytes, now)
     }
 
     suspend fun updateProgress(

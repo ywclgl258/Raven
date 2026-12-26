@@ -73,7 +73,7 @@ fn cards(doc: &Html, out: &mut Vec<u8>) -> Option<()> {
     Some(())
 }
 
-fn detail(doc: &Html, source: &str, out: &mut Vec<u8>) -> Option<()> {
+fn detail(doc: &Html, source: &str, require_complete: bool, out: &mut Vec<u8>) -> Option<()> {
     let root = doc.root_element();
     put_text(out, &first_text(root, "h1")?);
     for key in ["og:title", "og:image"] {
@@ -97,19 +97,33 @@ fn detail(doc: &Html, source: &str, out: &mut Vec<u8>) -> Option<()> {
         .map(|node| node.text().collect::<String>())
         .collect::<Vec<_>>()
         .join("\n");
-    let images = images::coswives(&scripts)
-        .filter(|frame| !frame.is_empty())
-        .or_else(|| images::coswives(source).filter(|frame| !frame.is_empty()))?;
+    let images = match images::coswives(&scripts).filter(|frame| !frame.is_empty()) {
+        Some(images) => {
+            // If the host rejects every script URL, it retries op 209 against the
+            // original document. Keep that document when its candidates differ.
+            if require_complete && images::coswives(source).as_ref() != Some(&images) {
+                return None;
+            }
+            images
+        }
+        None => images::coswives(source).filter(|frame| !frame.is_empty())?,
+    };
     out.extend(images);
     put_text(out, "");
     Some(())
 }
 
 pub(super) fn parse(kind: i32, source: &str) -> Option<Vec<u8>> {
-    Some(page(kind, source).unwrap_or_else(|| vec![0; 4]))
+    Some(page(kind, source, false).unwrap_or_else(|| vec![0; 4]))
 }
 
-fn page(kind: i32, source: &str) -> Option<Vec<u8>> {
+pub(super) fn complete_post(mut packet: crate::wire::Reader<'_>) -> Option<Vec<u8>> {
+    let source = packet.text()?;
+    packet.finish()?;
+    page(226, source, true)
+}
+
+fn page(kind: i32, source: &str, require_complete: bool) -> Option<Vec<u8>> {
     let doc = doc_for(source)?;
     let mut out = Vec::new();
     put_int(&mut out, 1);
@@ -124,7 +138,7 @@ fn page(kind: i32, source: &str) -> Option<Vec<u8>> {
         }
         put_int(&mut out, total);
     } else {
-        detail(&doc, source, &mut out)?;
+        detail(&doc, source, require_complete, &mut out)?;
     }
     let start = out.len();
     cards(&doc, &mut out)?;
@@ -179,6 +193,23 @@ mod tests {
         assert_eq!(r.text(), Some("a"));
         assert_eq!(r.text(), Some("b"));
         r.finish().unwrap();
+    }
+
+    #[test]
+    fn complete_post_retains_document_when_script_and_document_disagree() {
+        let project = |source: &str| {
+            let mut input = (-1_i32).to_be_bytes().to_vec();
+            put_text(&mut input, source);
+            crate::gallery::run(226, &input)
+        };
+        let doc = r#"<div>imagesArray=["doc.jpg"]</div>"#;
+        let script = r#"<script>imagesArray=["js.jpg"]</script>"#;
+        for source in [doc, script] {
+            let result = project(source).unwrap();
+            assert_eq!(Some(result), parse(226, source));
+        }
+        assert_eq!(project(&format!("{doc}{script}")), None);
+        assert_eq!(project("<h1>Missing images</h1>"), None);
     }
 
     #[test]

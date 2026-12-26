@@ -4,6 +4,10 @@ import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadStatus
 
+internal val ACTIVE_FILE_DOWNLOAD_STATUSES = listOf(
+    DownloadStatus.QUEUED, DownloadStatus.DOWNLOADING, DownloadStatus.RETRY_WAIT,
+)
+
 /** Only the selection is batched. Each engine rechecks its live task under its own lock. */
 internal enum class DownloadBatch(private val code: Int) {
     PAUSE_GALLERIES(0),
@@ -40,8 +44,7 @@ internal enum class DownloadBatch(private val code: Int) {
             when (this) {
                 PAUSE_GALLERIES -> task.kind.isGallery && task.status in ACTIVE_GALLERY_DOWNLOAD_STATUSES
                 RESUME_GALLERIES -> task.kind.isGallery && task.status == DownloadStatus.PAUSED
-                PENDING_FILES -> task.kind.offlineMedia &&
-                    (task.status == DownloadStatus.QUEUED || task.status == DownloadStatus.DOWNLOADING)
+                PENDING_FILES -> task.kind.offlineMedia && task.status in ACTIVE_FILE_DOWNLOAD_STATUSES
                 RESUME_FILES -> task.kind.offlineMedia && task.status == DownloadStatus.PAUSED
                 RETRY_FAILED -> task.status == DownloadStatus.FAILED && (targets == null || task.id in targets)
                 BLOCKED_GALLERIES -> task.kind.isGallery && task.status == DownloadStatus.QUEUED

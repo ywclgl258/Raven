@@ -1,4 +1,4 @@
-//! Comic catalog, search, and novel parsing. No filesystem or network access.
+//! Comic catalog, search, and novel parsing. EPUB uses a local ZIP index.
 use crate::{
     put_int, put_text,
     wire::{indices, Reader},
@@ -12,6 +12,7 @@ mod copy_feed;
 mod copy_hot;
 mod copy_novel;
 mod eh;
+pub(crate) mod epub;
 mod feeds;
 mod guazi;
 mod hipmh_work;

@@ -22,13 +22,14 @@ internal fun buildPornhubVideoSource(
         val key = PornhubSitePlugin.extractViewKey(url)
             ?: throw SiteException.ParseError("无法识别 Pornhub 视频地址", siteId = SiteId.PORNHUB)
         val target = "${PornhubSitePlugin.BASE_URL}/view_video.php?viewkey=$key"
-        val (_, html) = VideoSiteSupport.fetchHtml(
+        val (_, html, frame) = VideoSiteHttp.fetchHtml(
             http = http,
+            parser = NativePlayerPage.Pornhub.parser,
             siteId = SiteId.PORNHUB,
             url = target,
             rateLimitBackoffMs = rateLimitBackoffMs,
         )
-        val native = NativePlayerPage.Pornhub.parse(html, target, PornhubSitePlugin.BASE_URL)
+        val native = NativePlayerPage.Pornhub.parse(html, target, PornhubSitePlugin.BASE_URL, frame)
             ?: throw SiteException.ParseError("详情页没有播放地址，可能需要登录或站点已改版", siteId = SiteId.PORNHUB)
         if (native.streams.any { !PornhubParser.isGetMediaEndpoint(it.url) }) return native
         val streams = resolveGetMediaEndpoints(http, rateLimitBackoffMs, native.streams, target)

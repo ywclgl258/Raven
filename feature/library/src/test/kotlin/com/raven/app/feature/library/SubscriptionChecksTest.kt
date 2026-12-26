@@ -1,6 +1,8 @@
 package com.raven.app.feature.library
 
 import com.raven.app.core.model.InboxSourceKind
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -14,6 +16,47 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SubscriptionChecksTest {
+    @Test
+    fun accountChangeDoesNotJoinThePreviousAccountsInFlightCheck() = runTest {
+        val sessions = InMemorySiteSessionStore()
+        val checks = SubscriptionChecks(sessions)
+        val site = SiteId.R34V
+        val release = CompletableDeferred<Unit>()
+        val old = async {
+            checks.run(InboxSourceKind.TAG_SUBSCRIPTION, "tag", listOf(site)) { current ->
+                release.await()
+                SourceCheckOutcome("tag", skipped = !current(site))
+            }
+        }
+        runCurrent()
+        sessions.saveCookies(site, mapOf("session" to "changed"))
+        val fresh = async {
+            checks.run(InboxSourceKind.TAG_SUBSCRIPTION, "tag", listOf(site)) { current ->
+                SourceCheckOutcome("tag", newlyDiscovered = if (current(site)) 1 else 0)
+            }
+        }
+        runCurrent()
+        release.complete(Unit)
+        assertEquals(1, fresh.await().newlyDiscovered)
+        assertEquals(true, old.await().skipped)
+    }
+
+    @Test
+    fun cancelledWaitingSourceDoesNotBlockTheNextOne() = runTest {
+        val checks = SubscriptionChecks()
+        val kind = InboxSourceKind.TAG_SUBSCRIPTION
+        val owners = List(3) { id -> async { checks.run(kind, "busy-$id") { awaitCancellation() } } }
+        val cancelled = async { checks.run(kind, "cancelled") { error("Cancelled check ran") } }
+        val next = async { checks.run(kind, "next") { SourceCheckOutcome("next") } }
+        runCurrent()
+        assertFalse(next.isCompleted)
+        cancelled.cancelAndJoin()
+        owners.first().cancelAndJoin()
+        assertEquals("next", next.await().sourceId)
+        owners.drop(1).forEach { it.cancelAndJoin() }
+        assertEquals("again", checks.run(kind, "next") { SourceCheckOutcome("again") }.sourceId)
+    }
+
     @Test
     fun `overlapping passes share a source and a global concurrency budget`() = runTest {
         val checks = SubscriptionChecks()

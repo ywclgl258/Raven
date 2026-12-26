@@ -2,6 +2,7 @@ package com.raven.app.sites.video
 
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.sitespi.SitePageParser
 
 internal data class VideoBrowsePage(val items: List<MediaItem>, val pages: Int?, val links: List<String>)
 internal data class VideoBrowseLink(val href: String, val title: String, val label: String)
@@ -64,23 +65,28 @@ internal enum class VideoBrowse(private val operation: Int, private val detailOp
     JavMenu(175, 199),
     ;
 
-    fun parse(html: String, location: String, map: (VideoBrowseCard) -> MediaItem?): VideoBrowsePage? =
-        RustParsers.parseText(operation, html) {
+    val listingParser = SitePageParser(operation)
+    val detailParser = detailOperation?.let { SitePageParser(it) }
+
+    fun parse(
+        html: String, location: String, frame: ByteArray? = null, map: (VideoBrowseCard) -> MediaItem?,
+    ): VideoBrowsePage? =
+        listingParser.decode(html, frame) {
             val provider = this@VideoBrowse
             if (!hasRemaining() && (provider == Rouvideo || provider == Xasiat || provider == JavMenu)) {
-                return@parseText NativeVideoResult.invalid(operation)
+                return@decode NativeVideoResult.invalid(operation)
             }
             val pages = int().takeIf { it >= 0 }
             val links = strings().mapNotNull { absolute(location, it) }
-            val explicitEmpty = (provider == MxFunsSearch || provider == Rouvideo) && !hasRemaining()
+            val explicitEmpty = !hasRemaining() &&
+                (provider == Hohoj || provider == MxFunsSearch || provider == Rouvideo)
             VideoBrowsePage(cards(location, map), pages, links)
                 .takeIf { explicitEmpty || it.items.isNotEmpty() }
                 ?.let { NativeVideoResult(it) }
         }?.value
 
     fun detail(page: VideoHtmlPage, map: (VideoBrowseCard) -> MediaItem?): PublicVideoDetail? {
-        val kind = detailOperation ?: return null
-        return RustParsers.parseText(kind, page.html) {
+        return detailParser?.decode(page.html, page.frame) {
             val iframe = if (this@VideoBrowse == Hohoj) text() else null
             val menu = if (this@VideoBrowse == JavMenu) {
                 if (flag()) {

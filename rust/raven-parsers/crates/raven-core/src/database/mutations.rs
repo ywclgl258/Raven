@@ -3,6 +3,9 @@
 //! user-controlled identifiers, string interpolation of values, or retained JNI refs.
 use crate::{put_int, wire::Reader};
 
+#[cfg(feature = "sqlite")]
+pub(crate) mod restore;
+
 pub struct Statement {
     pub sql: String,
     pub columns: i32,
@@ -471,6 +474,13 @@ fn mutation(kind: i32, columns: i32) -> Option<Mutation> {
         699 => sql("DELETE FROM favorites WHERE site_id=? AND target_id=? AND kind IN ('VIDEO','COMIC','PHOTO','AUDIO','NOVEL')",2),
         700 => sql("DELETE FROM image_favorites WHERE site_id=? AND media_id=?",2),
         701 => sql("DELETE FROM shelf_items WHERE site_id=? AND media_id=?",2),
+        702 => sql("UPDATE download_items SET storage_location=?2,local_path=?3,
+            progress_fraction=1.0,completed_units=?4,total_units=?4,downloaded_bytes=?5,total_bytes=?6,
+            status='COMPLETED',error_category=NULL,error_message=NULL,retry_at_epoch_ms=NULL,updated_at=?7
+            WHERE id=?1 AND status='DOWNLOADING' AND kind IN ('AUDIO','NOVEL')",7),
+        703 => sql("UPDATE download_items SET status=?2,error_category=?3,error_message=?4,
+            retry_at_epoch_ms=?5,updated_at=?6 WHERE id=?1 AND kind=?7 AND created_at=?8
+            AND kind IN ('AUDIO','NOVEL') AND status IN ('QUEUED','DOWNLOADING','RETRY_WAIT')",8),
         _ => return None,
     };
     let expected = match &op {
@@ -635,7 +645,7 @@ mod tests {
     use super::*;
     #[test]
     fn arity_and_identifiers_fail_before_writes() {
-        for id in (510..=524).chain(550..=701) {
+        for id in (510..=524).chain(550..=703) {
             let count = (0..=27).filter(|&n| mutation(id, n).is_some()).count();
             let expected = match id {
                 599 => 23,

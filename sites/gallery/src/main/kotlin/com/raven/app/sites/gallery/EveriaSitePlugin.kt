@@ -1,7 +1,6 @@
 package com.raven.app.sites.gallery
 
 import com.raven.app.core.model.SiteDescriptor
-import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HttpClientAdapter
@@ -21,14 +20,11 @@ import com.raven.app.core.sitespi.SitePlugin
  *   `SiteNetworkProfile.mediaDomains` and `allowedUrlSubstrings` stay intentionally empty;
  *   scoping images to `figure img` excludes site logos and author avatars cleanly.
  */
-class EveriaSitePlugin(
-    httpClient: HttpClientAdapter,
+class EveriaSitePlugin internal constructor(
+    internal val engine: WordPressPhotoEngine,
 ) : SitePlugin {
 
-    internal val engine: WordPressPhotoEngine = WordPressPhotoEngine(
-        config = buildEveriaConfig(),
-        httpClient = httpClient,
-    )
+    constructor(httpClient: HttpClientAdapter) : this(WordPressPhotoEngine(buildEveriaConfig(), httpClient))
 
     override val requiresHostAdapter = true
     override val descriptor: SiteDescriptor = engine.descriptor

@@ -129,19 +129,25 @@ object ImageStructureValidator {
         file: File,
         maxBytes: Long = DEFAULT_MAX_GALLERY_IMAGE_BYTES,
         requireAndroidDecoder: Boolean = true,
+    ): Boolean = validateImageFile(file, maxBytes, requireAndroidDecoder, null, null)
+
+    internal fun validateImageFile(
+        file: File,
+        maxBytes: Long,
+        requireAndroidDecoder: Boolean,
+        expectedLength: Long?,
+        inspected: NativeImageStructure.Result?,
     ): Boolean = imageFileCheck("Unable to decode image bounds") {
         val length = file.length()
+        if (expectedLength != null && length != expectedLength) return false
         if (!file.isFile || length !in 1L..maxBytes) return false
-        val native = NativeImageStructure.inspect(file, length, declaredMime = null)
+        val native = inspected ?: NativeImageStructure.inspect(file, length, declaredMime = null)
         if (!requireAndroidDecoder) return native?.complete ?: isCompleteImageFileStructure(file, maxBytes)
         if (native?.mime != null && !native.complete) return false
-        if (native == null || native.mime == "image/avif") {
-            file.source().buffer().use { source ->
-                if (native != null || AvifBitmapDecoder.matches(source)) {
-                    return (native?.complete ?: isCompleteImageFileStructure(file, maxBytes)) &&
-                        AvifBitmapDecoder.hasValidHeader(source, maxBytes)
-                }
-            }
+        val avif = if (native != null) native.mime == "image/avif" else file.source().buffer().use(AvifBitmapDecoder::matches)
+        if (avif) {
+            return (native?.complete ?: isCompleteImageFileStructure(file, maxBytes)) &&
+                AvifBitmapDecoder.hasValidHeader(file, maxBytes)
         }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)

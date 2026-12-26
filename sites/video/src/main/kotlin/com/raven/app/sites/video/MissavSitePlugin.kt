@@ -1,6 +1,5 @@
 package com.raven.app.sites.video
 
-import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.AdvancedFilterField
@@ -23,6 +22,7 @@ import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.MirrorLeaseRouter
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.numberedFeedPage
@@ -86,9 +86,11 @@ class MissavSitePlugin @JvmOverloads constructor(
         override suspend fun loadFeed(request: FeedRequest): FeedPage {
             VideoSiteSupport.validateFilters(request.advancedFilters, SiteId.MISSAV)
             val url = resolveFeedUrl(request)
-            val (response, html) = try {
-                VideoSiteSupport.fetchHtmlWithMirror(
+            val parser = SitePageParser(151)
+            val (response, html, frame) = try {
+                VideoSiteHttp.fetchHtmlWithMirror(
                     http = http,
+                    parser = parser,
                     router = hostRouter,
                     siteId = SiteId.MISSAV,
                     url = url,
@@ -108,7 +110,7 @@ class MissavSitePlugin @JvmOverloads constructor(
             val assetOrigin = VideoSiteSupport.hostOrigin(response.finalUrl, BASE_URL)
             val mirrors = hostRouter.candidateHosts()
             // PublicVideoListing.parse drops header-only frames, including Recombee searches.
-            val listing = RustParsers.parseText(151, html) {
+            val listing = parser.decode(html, frame) {
                 val page = int().takeIf { it >= 0 }
                 val last = int().takeIf { it >= 0 }
                 val heading = text().ifBlank { null }

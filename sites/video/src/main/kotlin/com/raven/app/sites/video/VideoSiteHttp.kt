@@ -8,10 +8,15 @@ import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRequestKind
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.retryWithLease
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import java.io.IOException
+
+internal data class ValidatedVideoPage(val response: SiteHttpResponse, val text: String, val frame: ByteArray?) {
+    fun asText() = response to text
+}
 
 internal object VideoSiteHttp {
     suspend fun fetchHtml(
@@ -24,11 +29,12 @@ internal object VideoSiteHttp {
         recognizesPage: ((String) -> Boolean)? = null,
         allowCookies: Boolean = true,
         authEpoch: Long? = null,
-    ): Pair<SiteHttpResponse, String> = fetch(
+        parser: SitePageParser? = null,
+    ): ValidatedVideoPage = fetch(
         http, siteId, SiteHttpRequest(
             url = url, siteId = siteId, kind = SiteRequestKind.PAGE, headers = headers,
             allowCookies = allowCookies, allowCache = allowCache, authEpoch = authEpoch,
-        ), rateLimitBackoffMs, recognizesPage,
+        ), rateLimitBackoffMs, recognizesPage, parser,
     )
 
     internal fun nativeOrigins(hosts: List<String>): List<String>? =
@@ -43,14 +49,15 @@ internal object VideoSiteHttp {
         allowCache: Boolean = true,
         rateLimitBackoffMs: Long = 1_000L,
         recognizesPage: ((String) -> Boolean)? = null,
-    ): Pair<SiteHttpResponse, String> {
+        parser: SitePageParser? = null,
+    ): ValidatedVideoPage {
         val candidates = router.candidateHosts()
         val routeKey = http.currentRouteKey(candidates.map { "https://$it" })
         val preferredHost = router.activeHost(routeKey)
         val hosts = listOf(preferredHost) + candidates
         val orderedHosts = nativeOrigins(hosts) ?: hosts.filter(String::isNotBlank).distinct()
         if (orderedHosts.isEmpty()) {
-            return fetchHtml(http, siteId, url, headers, allowCache, rateLimitBackoffMs, recognizesPage)
+            return fetchHtml(http, siteId, url, headers, allowCache, rateLimitBackoffMs, recognizesPage, parser = parser)
         }
 
         return router.retryWithLease(
@@ -66,7 +73,7 @@ internal object VideoSiteHttp {
             fallbackError = { SiteException.Network("所有镜像节点均不可用", siteId = siteId) },
         ) { host ->
             val targetUrl = router.rewriteUrl(url, host)
-            fetchHtml(http, siteId, targetUrl, headers, allowCache, rateLimitBackoffMs, recognizesPage)
+            fetchHtml(http, siteId, targetUrl, headers, allowCache, rateLimitBackoffMs, recognizesPage, parser = parser)
         }
     }
 
@@ -83,7 +90,7 @@ internal object VideoSiteHttp {
             url = url, siteId = siteId, kind = SiteRequestKind.API, headers = headers,
             allowCache = allowCache, authEpoch = authEpoch,
         ), rateLimitBackoffMs, null,
-    )
+    ).asText()
 
     // A negative decision preserves the upstream error. Zero retries immediately.
     internal fun nativeRetry(attempt: Int, retryAfter: Long?, backoff: Long): Long? =
@@ -93,17 +100,18 @@ internal object VideoSiteHttp {
             long(backoff)
         }) { long().also { require(it >= -1L && (attempt == 1 || it == -1L)) } }
 
-    private suspend fun fetch(
+    internal suspend fun fetch(
         http: HttpClientAdapter,
         siteId: SiteId,
         request: SiteHttpRequest,
         backoff: Long,
         recognizesPage: ((String) -> Boolean)?,
-    ): Pair<SiteHttpResponse, String> {
+        parser: SitePageParser? = null,
+    ): ValidatedVideoPage {
         val api = request.kind == SiteRequestKind.API
         for (attempt in 1..2) {
-            val response = try {
-                http.execute(request)
+            val result = try {
+                parser?.fetch(http, request) ?: com.raven.app.core.sitespi.SiteParsedResponse(http.execute(request), null)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (se: SiteException) {
@@ -112,6 +120,7 @@ internal object VideoSiteHttp {
                 val message = if (api) "API 请求失败" else "网络请求失败"
                 throw SiteException.Network("$message：${io.message.orEmpty()}", siteId = siteId, cause = io)
             }
+            val response = result.response
             if (api && request.authEpoch != null) {
                 if (!request.allowCache && (response.finalUrl != request.url || response.fromCache)) {
                     throw SiteException.ParseError("无法验证账号响应来源", siteId)
@@ -132,9 +141,10 @@ internal object VideoSiteHttp {
                     continue
                 }
             }
-            return response to VideoSiteResponse.ensureSuccess(
+            val text = VideoSiteResponse.ensureSuccess(
                 response, siteId, checkChallenge = !api, recognizesPage = recognizesPage,
             )
+            return ValidatedVideoPage(response, text, result.parsedFrame)
         }
         throw SiteException.RateLimited(
             message = if (api) "API 请求触发限流，建议切换代理路线/节点或稍后重试" else "站点请求触发限流，建议切换代理路线/节点或稍后重试",

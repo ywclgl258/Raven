@@ -58,18 +58,18 @@ class PrivateLibraryAccess(
     private data class Snapshot(val epoch: Long, val policy: PrivateLibraryVisibility)
     private val refreshEpoch = MutableStateFlow(0L)
 
-    private val pendingRestoreId = restoreJournal?.let { journal ->
-        transactionRunner.read(Select.PendingRestore, native = { pendingRestore(it) }) {
-            journal.observeRestoreId()
-        }.distinctUntilChanged()
-    } ?: flowOf(null)
+    // Native SQLite always persists a restore journal, even when Room DAOs are absent.
+    private val hasRestoreJournal = transactionRunner is RustConnectionTransactionRunner || restoreJournal != null
+    private val pendingRestoreId = transactionRunner.read(Select.PendingRestore, native = { pendingRestore(it) }) {
+        restoreJournal?.observeRestoreId() ?: flowOf(null)
+    }.distinctUntilChanged()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val metadata = refreshEpoch.flatMapLatest { epoch ->
         pendingRestoreId.flatMapLatest { pendingId ->
             when {
                 pendingId != null -> flowOf(Snapshot(epoch, RESTORING))
-                epoch == 0L && restoreJournal == null -> observedMetadata.map { Snapshot(epoch, it) }
+                epoch == 0L && !hasRestoreJournal -> observedMetadata.map { Snapshot(epoch, it) }
                 else -> observeCommittedPolicy(epoch)
             }
         }.retryWhen { cause, _ ->
@@ -94,12 +94,10 @@ class PrivateLibraryAccess(
 
     /** Call inside the caller's Room transaction when using the policy with other library rows. */
     internal suspend fun readPersistedPolicy(hiddenSites: Set<SiteId>? = null): PrivateLibraryVisibility {
-        if (restoreJournal != null) {
-            val pending = transactionRunner.read(Select.PendingRestore, native = { restoreId(it) }) {
-                restoreJournal.get()?.restoreId
-            }
-            if (pending != null) return RESTORING
+        val pending = transactionRunner.read(Select.PendingRestore, native = { restoreId(it) }) {
+            restoreJournal?.get()?.restoreId
         }
+        if (pending != null) return RESTORING
         val sites = hiddenSites ?: settings.readPersistedSettings().hiddenSiteIds
         val rows = transactionRunner.read(Select.HiddenLibrary, native = { hidden(it) }) { checkNotNull(dao).readHiddenLibrary() }
         return libraryVisibility(sites, rows)
@@ -136,7 +134,7 @@ class PrivateLibraryAccess(
             val data = metadata.value
             when {
                 current.restoring -> RESTORING
-                data == null -> if (restoreJournal == null) null else RESTORING
+                data == null -> if (hasRestoreJournal) RESTORING else null
                 data.epoch != current.restoreEpoch -> RESTORING
                 else -> data.policy.copy(revealPrivate = includeUnlocked && current.unlocked)
             }

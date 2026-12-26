@@ -1,5 +1,6 @@
 //! Gallery operations accept site-local paths and metadata. Host ownership and
 //! request authorization are checked by the Android transport at the call site.
+use crate::sitespi::{encoded, segment};
 use crate::{put_text, wire::Reader};
 mod article;
 mod coserslove;
@@ -38,6 +39,9 @@ pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
         219..=221 | 224 => xxcosplay::parse(kind, std::str::from_utf8(input).ok()?),
         222 => wordpress::feed(Reader(input)),
         223 | 231 | 236 | 261 => wordpress::detail(Reader(input), kind),
+        226 if input.starts_with(&(-1_i32).to_be_bytes()) => {
+            coswives::complete_post(Reader(&input[4..]))
+        }
         225..=226 => coswives::parse(kind, std::str::from_utf8(input).ok()?),
         227..=230 => paged::parse(kind, Reader(input)),
         232 => directory::route(Reader(input)),
@@ -61,18 +65,6 @@ pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
         266 => coserslove::album_meta(Reader(input)),
         267 => coserslove::album_link(std::str::from_utf8(input).ok()?),
         _ => None,
-    }
-}
-
-fn encoded(value: &str) -> String {
-    form_urlencoded::byte_serialize(value.as_bytes()).collect()
-}
-
-fn segment(value: &str) -> String {
-    match value {
-        "." => "%2E".into(),
-        ".." => "%2E%2E".into(),
-        _ => encoded(value).replace('+', "%20"),
     }
 }
 

@@ -3,6 +3,8 @@ package com.raven.app.feature.browse
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.MediaItem
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
@@ -28,37 +30,61 @@ internal class BrowseFeedPaging(
     var title: String? = null
         private set
 
-    private suspend fun advance(fetch: suspend (Int, String?) -> FeedPage) {
-        val requestedPage = nextPage ?: (page + 1)
-        val result = fetch(requestedPage, cursor)
-        val merged = mergeFeedPage(items, result, requestedPage, cursor)
-        items = merged.items
-        page = requestedPage
-        nextPage = result.nextPage
-        cursor = result.nextCursor
-        hasMore = merged.hasMore
-        if (title == null) title = result.title
+    /** A response stays local until its request epochs and page number are accepted. */
+    suspend fun load(
+        epochs: PageEpochs,
+        current: () -> PageEpochs,
+        fetch: suspend (Int, String?) -> FeedPage?,
+        maxSkips: Int = MAX_AUTO_SKIP_FILTERED_PAGES,
+        filtered: (FeedPage, MergedFeedPage) -> Boolean,
+    ): Boolean {
+        NativePageWindow(page, nextPage, epochs, cursor, maxSkips).use { window ->
+            while (true) {
+                val requested = window.requestedPage
+                val previous = window.requestedCursor
+                val result = fetch(requested, previous) ?: return false
+                currentCoroutineContext().ensureActive()
+                val merged = mergeFeedPage(items, result, requested, previous)
+                val decision = window.accept(
+                    result, merged, merged.items.size > items.size || merged.emptyPageHasNext,
+                    merged.hasMore && filtered(result, merged), current(),
+                )
+                if (!decision.accepted) return false
+                items = merged.items
+                page = requested
+                nextPage = result.nextPage
+                cursor = if (decision.continuing) window.requestedCursor else result.nextCursor
+                hasMore = decision.more
+                if (title == null) title = result.title
+                if (!decision.continuing) return true
+            }
+        }
     }
 
     suspend fun loadFirstVisible(
+        epochs: PageEpochs = UNSCOPED,
+        current: () -> PageEpochs = { epochs },
         fetch: suspend (Int, String?) -> FeedPage,
         isVisible: (List<MediaItem>) -> Boolean = { it.isNotEmpty() },
     ) {
-        repeat(MAX_AUTO_SKIP_FILTERED_PAGES + 1) {
-            advance(fetch)
-            if (!hasMore || (items.isNotEmpty() && isVisible(items))) return
+        load(epochs, current, fetch) { _, merged ->
+            merged.items.isEmpty() || !isVisible(merged.items)
         }
     }
 
     suspend fun append(
+        epochs: PageEpochs = UNSCOPED,
+        current: () -> PageEpochs = { epochs },
         fetch: suspend (Int, String?) -> FeedPage,
         countVisible: (List<MediaItem>) -> Int = { it.size },
     ) {
         val initialCount = countVisible(items)
-        repeat(MAX_AUTO_SKIP_FILTERED_PAGES + 1) {
-            advance(fetch)
-            if (!hasMore || countVisible(items) > initialCount) return
-        }
+        load(epochs, current, fetch) { _, merged -> countVisible(merged.items) <= initialCount }
+    }
+
+    private companion object {
+        // Legacy site feeds validate their full feed key at publication.
+        val UNSCOPED = PageEpochs(0, 0, 0)
     }
 }
 

@@ -11,7 +11,7 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SavedSearch
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagSubscription
-import com.raven.app.core.model.computeSmartUpdateSchedule
+import com.raven.app.core.database.domain.seriesSchedule
 import com.raven.app.core.model.UpdateInboxItem
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SitePlugin
@@ -25,13 +25,15 @@ internal suspend fun SubscriptionSyncRunner.checkTag(
 ): SourceCheckOutcome = seriesFollowRunner.checks.run(
     InboxSourceKind.TAG_SUBSCRIPTION,
     SubscriptionSyncRunner.subscriptionSourceId(sub),
-) {
-    refreshTagSubscription(sub, settings)
+    listOf(sub.siteId),
+) { current ->
+    refreshTagSubscription(sub, settings) { current(sub.siteId) }
 }
 
-internal suspend fun SubscriptionSyncRunner.refreshTagSubscription(
+private suspend fun SubscriptionSyncRunner.refreshTagSubscription(
     sub: TagSubscription,
     settings: AppSettings,
+    current: () -> Boolean,
 ): SourceCheckOutcome {
     val sourceId = SubscriptionSyncRunner.subscriptionSourceId(sub)
     val plugin = siteRegistry.get(sub.siteId) ?: return SourceCheckOutcome(sourceId = sourceId, failed = true)
@@ -46,83 +48,51 @@ internal suspend fun SubscriptionSyncRunner.refreshTagSubscription(
         // Items the user removed stay gone; without this the next sync re-reports them as new.
         knownKeys += dismissedKeys
 
+        if (!current()) return SourceCheckOutcome(sourceId, skipped = true)
         val items = fetchTagItems(plugin, sub, settings)
         val now = clockMs()
 
-        if (isBaseline) {
-            val baselineEntries = items
-                .filter { it.compositeKey !in knownKeys }
-                .mapIndexed { idx, media ->
-                UpdateInboxItem(
-                    id = SubscriptionSyncRunner.inboxEntryId(InboxSourceKind.TAG_SUBSCRIPTION, sourceId, media.compositeKey),
-                    sourceKind = InboxSourceKind.TAG_SUBSCRIPTION,
-                    sourceId = sourceId,
-                    sourceLabel = subscriptionDisplayLabel(sub),
-                    item = media,
-                    discoveredAt = (now - idx).coerceAtLeast(0L),
-                    isRead = true,
-                )
-            }
-            if (baselineEntries.isNotEmpty()) {
-                subscriptionRepository.upsertInboxItems(baselineEntries)
-            }
-            val (nextAvg, nextAfter) = computeSmartUpdateSchedule(
-                previousLastCheckedAt = null,
-                previousAvgIntervalMs = sub.avgUpdateIntervalMs,
-                discoveredCount = 0,
-                nowMs = now,
+        val entries = items.filter { it.compositeKey !in knownKeys }.mapIndexed { idx, media ->
+            UpdateInboxItem(
+                id = SubscriptionSyncRunner.inboxEntryId(InboxSourceKind.TAG_SUBSCRIPTION, sourceId, media.compositeKey),
+                sourceKind = InboxSourceKind.TAG_SUBSCRIPTION,
+                sourceId = sourceId,
+                sourceLabel = subscriptionDisplayLabel(sub),
+                item = media,
+                discoveredAt = (now - idx).coerceAtLeast(0L),
+                isRead = isBaseline,
             )
-            subscriptionRepository.updateTagSubscriptionSchedule(
-                siteId = sub.siteId,
-                slug = sub.slug,
-                scope = sub.scope,
-                lastCheckedAt = now,
-                avgUpdateIntervalMs = nextAvg,
-                nextCheckAfterMs = nextAfter,
-            )
-            SourceCheckOutcome(sourceId = sourceId, newlyDiscovered = 0, establishedBaseline = true)
-        } else {
-            val newlyFound = items.filter { it.compositeKey !in knownKeys }
-            if (newlyFound.isNotEmpty()) {
-                val entries = newlyFound.mapIndexed { idx, media ->
-                    UpdateInboxItem(
-                        id = SubscriptionSyncRunner.inboxEntryId(InboxSourceKind.TAG_SUBSCRIPTION, sourceId, media.compositeKey),
-                        sourceKind = InboxSourceKind.TAG_SUBSCRIPTION,
-                        sourceId = sourceId,
-                        sourceLabel = subscriptionDisplayLabel(sub),
-                        item = media,
-                        discoveredAt = (now - idx).coerceAtLeast(0L),
-                        isRead = false,
-                    )
-                }
-                subscriptionRepository.upsertInboxItems(entries)
-            }
-            val (nextAvg, nextAfter) = computeSmartUpdateSchedule(
-                previousLastCheckedAt = sub.lastCheckedAt,
-                previousAvgIntervalMs = sub.avgUpdateIntervalMs,
-                discoveredCount = newlyFound.size,
-                nowMs = now,
-            )
-            subscriptionRepository.updateTagSubscriptionSchedule(
-                siteId = sub.siteId,
-                slug = sub.slug,
-                scope = sub.scope,
-                lastCheckedAt = now,
-                avgUpdateIntervalMs = nextAvg,
-                nextCheckAfterMs = nextAfter,
-            )
-            SourceCheckOutcome(sourceId = sourceId, newlyDiscovered = newlyFound.size)
         }
+        val discovered = if (isBaseline) 0 else entries.size
+        val (nextAvg, nextAfter) = seriesSchedule(
+            previousLastCheckedAt = sub.lastCheckedAt,
+            previousAvgIntervalMs = sub.avgUpdateIntervalMs,
+            discoveredCount = discovered,
+            nowMs = now,
+        )
+        if (!current()) return SourceCheckOutcome(sourceId, skipped = true)
+        if (entries.isNotEmpty()) subscriptionRepository.upsertInboxItems(entries)
+        if (!current()) return SourceCheckOutcome(sourceId, skipped = true)
+        subscriptionRepository.updateTagSubscriptionSchedule(
+            siteId = sub.siteId,
+            slug = sub.slug,
+            scope = sub.scope,
+            lastCheckedAt = now,
+            avgUpdateIntervalMs = nextAvg,
+            nextCheckAfterMs = nextAfter,
+        )
+        SourceCheckOutcome(sourceId = sourceId, newlyDiscovered = discovered, establishedBaseline = isBaseline)
     } catch (ce: CancellationException) {
         throw ce
-    } catch (_: Throwable) {
-        SourceCheckOutcome(sourceId = sourceId, failed = true)
+    } catch (_: Exception) {
+        if (current()) SourceCheckOutcome(sourceId, failed = true) else SourceCheckOutcome(sourceId, skipped = true)
     }
 }
 
 internal suspend fun SubscriptionSyncRunner.refreshSavedSearch(
     saved: SavedSearch,
     settings: AppSettings,
+    current: (SiteId) -> Boolean,
 ): SourceCheckOutcome {
     val sourceId = saved.id
     return try {
@@ -141,9 +111,9 @@ internal suspend fun SubscriptionSyncRunner.refreshSavedSearch(
         if (nativeSearch == null && query == null && filters.isEmpty && (hasExclusions || saved.query.isNotBlank())) {
             return SourceCheckOutcome(sourceId = sourceId, skipped = true)
         }
-        val collected = linkedMapOf<String, MediaItem>()
-        val succeeded = mutableSetOf<SiteId>()
+        val collected = linkedMapOf<SiteId, List<MediaItem>>()
         for (siteId in saved.siteIds) {
+            if (!current(siteId)) continue
             val plugin = singlePlugin ?: siteRegistry.get(siteId) ?: continue
             try {
                 val request = FeedRequest(
@@ -160,10 +130,7 @@ internal suspend fun SubscriptionSyncRunner.refreshSavedSearch(
                 )
                 val search = nativeSearch ?: plugin.searchSource?.takeIf { !filters.isEmpty }
                 val items = search?.search(request)?.items ?: executePluginQuery(plugin, request)
-                succeeded += siteId
-                for (media in items) {
-                    collected.putIfAbsent(media.compositeKey, media)
-                }
+                collected[siteId] = items
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Exception) {
@@ -171,12 +138,15 @@ internal suspend fun SubscriptionSyncRunner.refreshSavedSearch(
             }
         }
 
-        if (succeeded.isEmpty()) {
-            return SourceCheckOutcome(sourceId = sourceId, failed = true)
+        // Recheck earlier responses too. A session may have changed while another site was loading.
+        val accepted = collected.filterKeys(current)
+        if (accepted.isEmpty()) {
+            val stale = saved.siteIds.any { !current(it) }
+            return SourceCheckOutcome(sourceId = sourceId, failed = !stale, skipped = stale)
         }
 
         val (newCount, established) = subscriptionRepository.recordSavedSearchResults(
-            saved, succeeded, collected.values.toList(), clockMs(),
+            saved, accepted.keys, accepted.values.flatten().distinctBy { it.compositeKey }, clockMs(),
         )
         SourceCheckOutcome(sourceId = sourceId, newlyDiscovered = newCount, establishedBaseline = established)
     } catch (ce: CancellationException) {

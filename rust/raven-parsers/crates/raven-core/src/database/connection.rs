@@ -37,7 +37,8 @@ const PREFERENCE_VALUES_DDL: &str = "CREATE TABLE IF NOT EXISTS preference_value
 )";
 
 pub(crate) struct Connection {
-    inner: RawConnection,
+    pub(super) inner: RawConnection,
+    pub(super) restore: std::cell::RefCell<Option<super::mutations::restore::Pending>>,
     committed: Mutex<Vec<String>>,
 }
 
@@ -52,7 +53,7 @@ fn execute_on(inner: &RawConnection, sql: &str, params: &[SqlValue]) -> Result<u
         .execute(params_from_iter(params.iter()))
 }
 
-fn query_on(
+pub(super) fn query_on(
     inner: &RawConnection,
     sql: &str,
     params: &[SqlValue],
@@ -209,6 +210,7 @@ impl Connection {
         configure(&inner, false)?;
         Ok(Self {
             inner,
+            restore: Default::default(),
             committed: Mutex::new(Vec::new()),
         })
     }
@@ -218,6 +220,7 @@ impl Connection {
         configure(&inner, true)?;
         Ok(Self {
             inner,
+            restore: Default::default(),
             committed: Mutex::new(Vec::new()),
         })
     }
@@ -469,6 +472,8 @@ impl Connection {
         if !self.inner.is_autocommit() {
             return Ok(());
         }
+        // A rollback (including coroutine cancellation) must discard any incomplete collection.
+        self.restore.take();
         let mut names = Vec::new();
         {
             let mut stmt = self

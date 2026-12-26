@@ -3,6 +3,10 @@ package com.raven.app.sites.comic
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.FeedTitles
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteHttpResponse
+import com.raven.app.core.sitespi.SitePageParser
+import com.raven.app.core.sitespi.SiteParsedResponse
 import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.CancellationException
 
@@ -34,18 +38,15 @@ internal suspend fun <T> BaozimhSitePlugin.withMirror(block: suspend (host: Stri
     throw lastError ?: SiteException.Network("包子漫畫所有镜像节点均不可用", siteId = SiteId.BAOZIMH)
 }
 
-internal suspend fun BaozimhSitePlugin.executeTextChecked(
-    url: String,
-    host: String,
-    kind: SiteRequestKind,
-): String {
-    val response = try {
-        httpClient.getText(
-            url = url,
-            siteId = SiteId.BAOZIMH,
-            kind = kind,
-            headers = mapOf("Referer" to "https://$host/"),
-        )
+internal suspend fun BaozimhSitePlugin.fetchParsedPage(url: String, host: String, op: Int): SiteParsedResponse {
+    val request = SiteHttpRequest(
+        url = url,
+        siteId = SiteId.BAOZIMH,
+        kind = SiteRequestKind.PAGE,
+        headers = mapOf("Referer" to "https://$host/"),
+    )
+    val result = try {
+        SitePageParser(op).fetch(httpClient, request)
     } catch (ce: CancellationException) {
         throw ce
     } catch (se: SiteException) {
@@ -57,6 +58,11 @@ internal suspend fun BaozimhSitePlugin.executeTextChecked(
             cause = e,
         )
     }
+    if (!result.isSuccessful) checkedBody(result.response)
+    return result
+}
+
+internal fun BaozimhSitePlugin.checkedBody(response: SiteHttpResponse): String {
     val body = response.bodyText()
     if (response.code == 403) {
         val isGatekeeper = response.header("x-gatekeeper-challenge").equals("required", ignoreCase = true) ||

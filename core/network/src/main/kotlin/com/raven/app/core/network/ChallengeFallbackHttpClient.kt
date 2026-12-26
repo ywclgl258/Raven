@@ -7,6 +7,8 @@ import com.raven.app.core.sitespi.ChallengeHtmlFetch
 import com.raven.app.core.sitespi.ChallengeHtmlTransport
 import com.raven.app.core.sitespi.ChallengeSession
 import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.MirrorProbePlan
+import com.raven.app.core.sitespi.MirrorProbeResponse
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
@@ -39,6 +41,18 @@ class ChallengeFallbackHttpClient(
     private val browserPreferredSession = ConcurrentHashMap<Pair<SiteId, String>, Long>()
 
     override fun currentRouteKey(urls: List<String>): String = delegate.currentRouteKey(urls)
+
+    override suspend fun probePublicMirrors(
+        plan: MirrorProbePlan,
+        requests: List<SiteHttpRequest>,
+        parseOp: Int,
+        prefix: ByteArray,
+        suffix: ByteArray,
+    ): MirrorProbeResponse? {
+        val site = requests.firstOrNull()?.siteId ?: return null
+        if (sessionStore.getChallengeSession(site) != null) return null
+        return delegate.probePublicMirrors(plan, requests, parseOp, prefix, suffix)
+    }
 
     override suspend fun fetchAndParse(
         request: SiteHttpRequest,

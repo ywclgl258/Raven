@@ -9,7 +9,7 @@ import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.security.BackupCodec
 import com.raven.app.core.security.BackupSummary as SecurityBackupSummary
 import com.raven.app.core.security.BackupValidator
-import com.raven.app.core.security.DecodedBackup
+import com.raven.app.core.security.PreparedBackup
 import com.raven.app.core.security.WebDavConfig
 import com.raven.app.core.security.WebDavCredentialStore
 import kotlinx.coroutines.CancellationException
@@ -39,13 +39,15 @@ sealed interface WebDavSyncOutcome {
      */
     data class PullPreviewReady(
         val downloadedBytes: Int,
-        val decoded: DecodedBackup,
+        val decoded: PreparedBackup,
         val summary: SecurityBackupSummary,
         val remoteFileName: String,
         val endpointLabel: String,
         val downloadedAtMs: Long,
         val revision: WebDavAutoSyncState,
-    ) : WebDavSyncOutcome
+    ) : WebDavSyncOutcome, java.io.Closeable {
+        override fun close() = decoded.close()
+    }
 
     data class PullCompleted(
         val mergedSummary: DatabaseBackupSummary,

@@ -1,10 +1,10 @@
 package com.raven.app.sites.comic
 
-import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.CommentTargets
 import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.WorkCommentPage
 import com.raven.app.core.sitespi.WorkCommentSource
 import com.raven.app.core.sitespi.pageUriOrNull
@@ -20,13 +20,16 @@ internal fun NhentaiSitePlugin.galleryComments() = WorkCommentSource { url, offs
     fetchCommentPage(gallery, offset + 1).page
 }
 
-internal fun NhentaiSitePlugin.decodeCommentPage(body: String, gallery: Long, page: Int): WorkCommentPage {
-    val result = RustParsers.request(394, {
-        long(gallery)
-        int(page)
-        text(body)
-    }) {
-        if (!hasRemaining()) return@request ComicResponse.rejected(394)
+internal fun commentParser(gallery: Long, page: Int) = SitePageParser(394) {
+    long(gallery)
+    int(page)
+}
+
+internal fun NhentaiSitePlugin.decodeCommentPage(
+    body: String, gallery: Long, page: Int, frame: ByteArray? = null,
+): WorkCommentPage {
+    val result = commentParser(gallery, page).decode(body, frame) {
+        if (!hasRemaining()) return@decode ComicResponse.rejected(394)
         val next = int().takeIf { it > 0 }
         val total = int().takeIf { it >= 0 }
         val comments = buildList<CommentItem> {

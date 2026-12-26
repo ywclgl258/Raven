@@ -17,6 +17,7 @@ import com.raven.app.core.model.SmartShelfRule
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -104,6 +105,38 @@ class BackupCodecTest {
         siteLanguages = mapOf(SiteId.NHENTAI to ComicLanguage.CHINESE_AND_JAPANESE),
         settings = mapOf("translate_tags" to "true", "default_playback_speed" to "1.25"),
     )
+
+    @Test
+    fun nativePreviewKeepsOnlyMetadataAndValidatesAcrossPageBoundaries() = runBlocking {
+        val fast = BackupCodec(validator, { registry }, pbkdf2Iterations = 10)
+        val sample = sampleNativePayload()
+        val favorite = sample.favorites.single()
+        val payload = sample.copy(favorites = (1..320).map { favorite.copy(targetId = it.toString()) })
+        fun wire(source: RavenBackupPayload) = fast.encryptWireBytes(
+            BackupCodec.RAVEN_MAGIC_BYTES, Json.encodeToString(RavenBackupPayload.serializer(), source).toByteArray(), password,
+        )
+        val encrypted = wire(payload)
+        val pages = mutableListOf<Int>()
+        val preview = fast.prepareImport(encrypted, password, native = true, onPage = { name, page ->
+            if (name == "favorites") pages.add(page.favorites.size)
+        })
+        preview.use {
+            assertTrue(checkNotNull(it.source).metadata.favorites.isEmpty())
+            assertEquals(listOf(150, 150, 20), pages)
+            assertEquals(validator.validate(payload), it.summary)
+            assertEquals(payload, it.payload)
+        }
+        assertThrows(IllegalStateException::class.java) { preview.payload }
+        val bad = wire(payload.copy(favorites = payload.favorites + favorite.copy(url = "https://example.org/private")))
+        repeat(6) {
+            val failure = runCatching { fast.prepareImport(bad, password, native = true).close() }.exceptionOrNull()
+            assertTrue(failure is BackupValidationException)
+            assertFalse(failure?.message.orEmpty().contains("private"))
+        }
+        fast.prepareImport(encrypted, password, native = true).close()
+        assertTrue(runCatching { fast.prepareImport(encrypted, "wrong".toCharArray(), native = true) }.exceptionOrNull() is BackupCodecException)
+        assertTrue(runCatching { fast.prepareImport(encrypted.dropLast(1).toByteArray(), password, native = true) }.exceptionOrNull() is BackupCodecException)
+    }
 
     @Test
     fun `native RVNBK02 encrypts with Argon2id and round-trips`() {
@@ -311,6 +344,13 @@ class BackupCodecTest {
         assertEquals(BackupFormat.LEGACY_R34V_V1, codec.detectFormat(legacyWire))
 
         val decoded = codec.decode(legacyWire, password)
+        runBlocking {
+            codec.prepareImport(legacyWire, password, native = true).use {
+                assertEquals(decoded.format, it.format)
+                assertEquals(decoded.summary, it.summary)
+                assertEquals(decoded.payload, it.payload)
+            }
+        }
         assertEquals(BackupFormat.LEGACY_R34V_V1, decoded.format)
         val payload = decoded.payload
 
@@ -374,6 +414,7 @@ class BackupCodecTest {
         val search = payload.savedSearches.single()
         assertTrue(search.id.isNotBlank())
         val repeated = LegacyR34vBackupAdapter.decodeToRavenPayload(legacyJson, registry)
+        assertEquals(repeated, payload)
         assertEquals(search.id, repeated.savedSearches.single().id)
         assertEquals(SearchScope.AUTHOR, search.scope)
         assertEquals(listOf(SiteId.IWARA, SiteId.RETIRED_KBJ), search.siteIds)
@@ -388,6 +429,72 @@ class BackupCodecTest {
         assertEquals("1.25", payload.settings["default_playback_speed"])
         assertEquals("kbj,r34v,netflav", payload.settings["cross_search_site_ids"])
         assertEquals("INTERLEAVED", payload.settings["legacy_subscription_order_r34v"])
+    }
+
+    @Test
+    fun `legacy personal import preserves generated identities inbox order and sparse preferences`() {
+        val fast = BackupCodec(validator, { registry }, pbkdf2Iterations = 1000)
+        val json = """
+            {"at":150,"personal":{
+              "smartShelves":[{"name":"重复"},{"name":"重复","rule":"UNFINISHED"},{"id":" ","name":"测试","rule":"RECENT"}],
+              "savedSearches":[
+                {"name":"查询","sources":["R34V","iwara"],"languages":{"iwara":"ALL","r34v":"CHINESE_JAPANESE"},
+                 "filter":{"minDurationSec":61,"year":2025},"includeTags":["abc"],"excludeTags":["def"]},
+                {"name":"查询","sources":["R34V","iwara"],"languages":{"r34v":"CHINESE_JAPANESE","iwara":"ALL"},
+                 "filter":{"year":2025,"minDurationSec":61},"includeTags":["abc"],"excludeTags":["def"]},
+                {"id":"s","name":"保存搜索","sources":["4khd"],"category":"photo","filter":{"brand":null}}
+              ],
+              "inboxes":{"r34v":{"entries":[{"video":{"id":"a","url":"/a","duration":"01:02:03","tagSlugs":["a","b"]}}]},
+                         "iwara":{"entries":[{"video":{"id":"b","thumbWidth":300,"thumbHeight":100}}]}},
+              "searchUpdates":{"s":{"entries":[{"video":{"id":"c","site":"4khd","mediaKind":"GALLERY"},"read":true}]},
+                               "gone":{"entries":[{"video":{"id":"d","site":null,"preview":"https://rule34video.com/p"}}]}},
+              "readingBehaviors":{"iwara":{},"nhentai":{"volumeKeys":false}},
+              "readerModes":{"r34v":"strip","iwara":"LEFT_TO_RIGHT"},
+              "readerPreferences":{"nhentai:gallery:series:12":{"start":"last","fit":"original"}},
+              "playbackPreferences":{"r34v":{"defaultRate":null},"iwara":{"seekStepMs":15555}}
+            }}
+        """.trimIndent()
+        val wire = fast.encryptWireBytes(BackupCodec.LEGACY_R34V_MAGIC_BYTES, json.encodeToByteArray(), password)
+        val mapped = fast.decode(wire, password).payload
+        assertEquals(LegacyR34vBackupAdapter.decodeToRavenPayload(json, registry), mapped)
+        assertEquals(mapped, fast.decode(wire, password).payload)
+        assertEquals(listOf("r34v", "iwara", "保存搜索", "gone"), mapped.updateInbox.map { it.sourceLabel })
+        assertEquals(3, mapped.savedSearches.map { it.id }.distinct().size)
+        assertEquals(3, mapped.smartShelves.map { it.id }.distinct().size)
+    }
+
+    @Test
+    fun `authenticated import rejects invalid structure and settings before preview`() {
+        val fastCodec = BackupCodec(validator, { registry }, pbkdf2Iterations = 1000)
+        val history = List(RavenBackupPayload.MAX_SEARCH_HISTORY_PER_SITE + 1) {
+            """{"siteId":"r34v","query":"query","searchedAt":1}"""
+        }.joinToString(",")
+        listOf(
+            """{"exportedAt":1,"searchHistory":[$history]}""",
+            """{"exportedAt":1,"settings":{"account_token":"forbidden"}}""",
+            """{"exportedAt":1,"settings":{"hidden_site_ids":"[nhentai]"}}""",
+            """{"exportedAt":1,"schemaVersion":99}""",
+            """{"exportedAt":1,"shelves":[]}""".dropLast(1),
+        ).forEach { json ->
+            val wire = fastCodec.encryptWireBytes(BackupCodec.RAVEN_MAGIC_BYTES, json.encodeToByteArray(), password)
+            val failure = assertThrows(BackupValidationException::class.java) { fastCodec.decode(wire, password) }
+            assertEquals("备份结构、设置或记录数量无效", failure.message)
+        }
+    }
+
+    @Test
+    fun `malformed encrypted records never expose decrypted fields in errors`() {
+        val fastCodec = BackupCodec(validator, { registry }, pbkdf2Iterations = 1000)
+        val marker = "private-backup-field"
+        listOf(
+            """{"exportedAt":1,"favorites":[{"siteId":"r34v","kind":"$marker"}]}""",
+            """{"exportedAt":1,"settings":{"default_playback_speed":"$marker"}}""",
+        ).forEach { json ->
+            val wire = fastCodec.encryptWireBytes(BackupCodec.RAVEN_MAGIC_BYTES, json.encodeToByteArray(), password)
+            val failure = assertThrows(BackupValidationException::class.java) { fastCodec.decode(wire, password) }
+            assertFalse(failure.stackTraceToString().contains(marker))
+            assertNull(failure.cause)
+        }
     }
 
     @Test

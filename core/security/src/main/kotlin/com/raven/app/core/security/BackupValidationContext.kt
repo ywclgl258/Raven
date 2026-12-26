@@ -2,8 +2,10 @@ package com.raven.app.core.security
 
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
+import kotlin.reflect.KProperty1
 
 /**
  * Mutable validation state and shared invariant helpers for one [BackupValidator.validate] run.
@@ -11,8 +13,30 @@ import com.raven.app.core.sitespi.SiteRegistry
  * `BackupValidatorSettings`; every one of them reports through [checkRule] and registers sites
  * through [validateSite], so the final [BackupSummary] sees the same site set.
  */
-internal class BackupValidationContext(val registry: SiteRegistry) {
+internal class BackupValidationContext(
+    val registry: SiteRegistry,
+    private val pages: (String) -> Sequence<RavenBackupPayload> = { emptySequence() },
+    private val onPage: (String, RavenBackupPayload) -> Unit = { _, _ -> },
+) {
     val sitesPresent = LinkedHashSet<SiteId>()
+
+    /** Keep counters and identity sets local to the collection validator across all its pages. */
+    inline fun <T> validateRecords(
+        field: KProperty1<RavenBackupPayload, List<T>>,
+        maximum: Int = Int.MAX_VALUE,
+        label: String = field.name,
+        validate: (T) -> Unit,
+    ): Int {
+        var count = 0
+        for (page in pages(field.name)) {
+            val records = field.get(page)
+            checkRule(records.size <= maximum - count) { "${label}超过上限 ($maximum)" }
+            records.forEach(validate)
+            count += records.size
+            if (records.isNotEmpty()) onPage(field.name, page)
+        }
+        return count
+    }
 
     inline fun checkRule(condition: Boolean, lazyMessage: () -> String) {
         if (!condition) throw BackupValidationException(lazyMessage())

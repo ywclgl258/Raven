@@ -1,7 +1,19 @@
 //! Instrumented builds only. No payload, identifier, URL, error text or persistent storage.
 use std::sync::atomic::{AtomicU32, Ordering};
 
-// 1..899 are JNI operation IDs, 1000 + mutation ID identifies a particular SQL action.
+// 801..816 already mean HTTP/SQL bridge events in host acceptance reports.
+// Use 901..940 for the LAN and cast operations. SQL mutations start at 1000.
+pub fn record_operation(kind: i32, success: bool) {
+    record(
+        if (800..=839).contains(&kind) {
+            kind + 101
+        } else {
+            kind
+        },
+        success,
+    );
+}
+
 static COUNTS: [[AtomicU32; 2]; 2000] = [const { [AtomicU32::new(0), AtomicU32::new(0)] }; 2000];
 
 pub fn record(kind: i32, success: bool) {

@@ -126,6 +126,7 @@ class ExploreViewModel(
         snapshotStore = dependencies.snapshotStore,
         preferences = preferencesRepository,
         privateLibrary = privateLibrary,
+        routeEpoch = dependencies.routeEpoch,
     )
     private val filters = ExploreFilterEditor(viewModelScope, preferencesRepository, siteRegistry, requests, sessionStore)
     internal val filterEditGuard = filters::editGuard

@@ -641,10 +641,7 @@ pub fn dispatch_frame_mut(dispatcher: &std::sync::Mutex<Dispatcher>, frame: &mut
     };
     // A write whose key was already applied must not run again; check outside DISPATCHER lock.
     if let (Some(key), Some(journal)) = (meta.idempotency.as_deref(), initial_journal.as_ref()) {
-        let already_applied = journal
-            .lock()
-            .map(|j| j.contains(key))
-            .unwrap_or(false);
+        let already_applied = journal.lock().map(|j| j.contains(key)).unwrap_or(false);
         if already_applied {
             if let Ok(mut guard) = dispatcher.lock() {
                 let _ = guard.complete(request_id, Outcome::Ok);

@@ -1,5 +1,7 @@
 package com.raven.app.core.database
 
+import com.raven.app.core.common.NativeBackupPreview
+import com.raven.app.core.common.NativeScheduling
 import com.raven.app.core.common.RustParsers
 import java.io.Closeable
 
@@ -20,6 +22,22 @@ class NativeSqliteConnection private constructor(private val handle: Int) : Clos
             }
         }
 
+    internal fun <T> queryPage(
+        sql: String,
+        params: List<Any?>,
+        offset: Int,
+        map: (List<Any?>) -> T,
+    ): Pair<Boolean, List<T>> = outcome(568, {
+        text(sql)
+        writeParams(params)
+        int(offset)
+    }) {
+        val more = flag()
+        more to List(count(Int.SIZE_BYTES)) {
+            map(List(count(Int.SIZE_BYTES)) { readSqlValue() })
+        }
+    }
+
     fun takeCommittedChanges(): List<String> =
         outcome(554, {}) { List(count(Int.SIZE_BYTES)) { text() } }
 
@@ -31,6 +49,41 @@ class NativeSqliteConnection private constructor(private val handle: Int) : Clos
 
     /** P4 schema bootstrap / upgrade (op 566): create fresh v20 schema or migrate 1..20 -> 20. */
     fun bootstrapSchema(): String = outcome(566, {}) { text() }
+
+    /** Only valid on the connection held by runWithoutFtsTriggers. */
+    internal fun mergePrepared(preview: NativeBackupPreview, now: Long): Map<Int, Int> =
+        preview.mergeInto(handle, now)
+
+    internal fun saveFileStep(job: Long, now: Long): Boolean =
+        NativeScheduling.saveFile(job, handle, now)
+
+    internal fun mergeBackupRows(
+        change: Change,
+        total: Int,
+        offset: Int,
+        rows: List<Array<Any?>>,
+        now: Long,
+        shelfItems: Int,
+    ): Int = checkNotNull(
+        RustParsers.cryptoRequest(777, {
+            int(handle)
+            int(change.operation)
+            int(total)
+            int(offset)
+            if (change == Change.RestoreShelf) {
+                long(now)
+                int(shelfItems)
+            }
+            int(rows.size)
+            rows.forEach { row ->
+                require(row.size == change.columns)
+                writeParams(row.asList())
+            }
+        }) {
+            check(flag()) { "Native restore rejected $change" }
+            int()
+        },
+    ) { "Failed to merge $change at offset $offset" }
 
     fun walCheckpointTruncate(): Triple<Int, Int, Int> =
         outcome(557, {}) { Triple(int(), int(), int()) }
@@ -199,6 +252,10 @@ private fun RustParsers.Packet.writeParams(params: List<Any?>) {
     params.forEach { value ->
         when (value) {
             null -> int(TAG_NULL)
+            is Boolean -> {
+                int(TAG_INTEGER)
+                long(if (value) 1L else 0L)
+            }
             is Int -> {
                 int(TAG_INTEGER)
                 long(value.toLong())

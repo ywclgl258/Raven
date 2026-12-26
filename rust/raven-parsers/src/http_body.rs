@@ -72,12 +72,12 @@ impl ReadSink for JniRead<'_, '_> {
                 &[],
             )
         };
-        if call.is_err() || self.env.exception_check().unwrap_or(true) {
-            #[cfg(feature = "device-metrics")]
+        let failed = call.is_err() || self.env.exception_check().unwrap_or(true);
+        #[cfg(feature = "device-metrics")]
+        if failed {
             crate::device_metrics::record(808, false);
-            return false;
         }
-        true
+        !failed
     }
 
     fn allocate(&mut self, len: i32) -> bool {

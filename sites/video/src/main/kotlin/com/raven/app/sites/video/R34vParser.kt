@@ -11,6 +11,7 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.JsExtractor
+import com.raven.app.core.sitespi.SitePageParser
 import org.jsoup.nodes.Element
 
 internal fun Element?.r34vCleanText(): String = HtmlUrlCleaner.cleanText(this?.text().orEmpty())
@@ -112,13 +113,16 @@ internal object R34vParser {
         }.distinctBy { it.id }
     }
 
+    val feedParser = SitePageParser(152)
+
     fun parseFeed(
         html: String,
         request: FeedRequest,
         baseUrl: String = R34vSitePlugin.BASE_URL,
         fromCache: Boolean = false,
+        frame: ByteArray? = null,
     ): FeedPage {
-        val page = parseNativeFeed(html, baseUrl)
+        val page = parseNativeFeed(html, baseUrl, frame)
         val current = page.page ?: request.page.coerceAtLeast(1)
         val total = if (request.isR34vRecommendation) 1 else maxOf(current, page.lastPage ?: current)
         return FeedPage(
@@ -131,9 +135,9 @@ internal object R34vParser {
         )
     }
 
-    private fun parseNativeFeed(html: String, baseUrl: String): VideoListingPage {
+    private fun parseNativeFeed(html: String, baseUrl: String, frame: ByteArray?): VideoListingPage {
         // The shared listing decoder discards header-only frames.
-        val page = RustParsers.parseText(152, html) {
+        val page = feedParser.decode(html, frame) {
             val current = int().takeIf { it >= 0 }
             val last = int().takeIf { it >= 0 }
             val heading = text().ifBlank { null }

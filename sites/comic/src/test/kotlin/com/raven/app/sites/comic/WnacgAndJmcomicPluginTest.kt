@@ -9,10 +9,15 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
+import com.raven.app.core.sitespi.MirrorProbePlan
+import com.raven.app.core.sitespi.MirrorProbeResponse
 import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
+import com.raven.app.core.sitespi.SiteParsedResponse
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -145,6 +150,62 @@ class WnacgAndJmcomicPluginTest {
     // -------------------------------------------------------------------------
     // JMComic Tests
     // -------------------------------------------------------------------------
+
+    @Test
+    fun batchProbeValidatesTheCatalogueAndStopsOnChallengeOrRateLimit() = runTest {
+        val hosts = JmcomicSitePlugin.ALL_HOSTS
+        val selected = hosts[1]
+        val normal = FakeHttpClientAdapter { request ->
+            assertEquals(SiteRequestKind.PAGE, request.kind)
+            assertTrue(request.url.startsWith("https://$selected/"))
+            FakeHttpClientAdapter.htmlResponse(request.url, jmCatalogueHtml(selected))
+        }
+        var attempts = 0
+        var status = 200
+        val http = object : HttpClientAdapter by normal {
+            override suspend fun probePublicMirrors(
+                plan: MirrorProbePlan,
+                requests: List<SiteHttpRequest>,
+                parseOp: Int,
+                prefix: ByteArray,
+                suffix: ByteArray,
+            ): MirrorProbeResponse {
+                attempts++
+                assertEquals(hosts, plan.hosts)
+                assertEquals(372, parseOp)
+                assertTrue(prefix.contentEquals(ByteArray(4)) && suffix.isEmpty())
+                assertEquals(hosts.map { "https://$it/albums?o=mr" }, requests.map { it.url })
+                requests.forEachIndexed { i, request ->
+                    assertEquals(SiteRequestKind.PROBE, request.kind)
+                    assertEquals(mapOf("Referer" to "https://${hosts[i]}/"), request.headers)
+                    assertTrue(!request.allowCookies && !request.allowCache && !request.allowRetry && !request.followRedirects)
+                }
+                val body = when (status) {
+                    200 -> jmCatalogueHtml(selected)
+                    403 -> "Just a moment"
+                    else -> "Too many requests"
+                }
+                val page = FakeHttpClientAdapter.htmlResponse(requests[1].url, body, code = status)
+                return MirrorProbeResponse(listOf(0, 1), SiteParsedResponse(page, null))
+            }
+        }
+        val plugin = JmcomicSitePlugin(http)
+        val feed = FeedRequest(SiteId.JMCOMIC)
+        repeat(2) { assertEquals("500001", plugin.feedSource.loadFeed(feed).items.single().id) }
+        assertEquals(1, attempts)
+        assertEquals(selected, plugin.hostRouter.diagnostics().activeHost)
+        assertTrue(hosts.first() in plugin.hostRouter.diagnostics().coolingDownHosts)
+        for (code in listOf(403, 429)) {
+            status = code
+            normal.routeKey = "route-$code"
+            val failure = runCatching { plugin.feedSource.loadFeed(feed) }.exceptionOrNull()
+            if (code == 429) assertTrue(failure is SiteException.RateLimited)
+            else assertTrue(failure is SiteException.Forbidden && failure.isChallenge)
+            assertNull(plugin.hostRouter.diagnostics().activeHost)
+        }
+        assertEquals(3, attempts)
+        assertEquals(2, normal.recordedRequests.size)
+    }
 
     @Test
     fun `jmcomic mirror lease router fails over on challenge, caches 10-min lease, and invalidates on route change`() = runTest {

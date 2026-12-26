@@ -14,18 +14,22 @@ pub mod gallery;
 pub mod hitomi;
 pub mod http_body;
 pub mod lan_http;
+pub mod lansync;
 pub mod library;
 pub mod linovelib;
 pub mod media;
 pub mod merge;
 pub mod natural;
 pub mod network;
+pub mod orchestration;
 pub mod progress;
 pub mod reading;
 pub mod recommend;
 pub mod search;
 pub mod security;
 pub mod sites;
+mod sitespi;
+pub mod text;
 pub mod video;
 pub mod wire;
 
@@ -88,14 +92,42 @@ pub fn run_operation(
         300..=317 | 320..=399 => books::run(kind, data),
         400..=419 => merge::run(kind, data),
         500..=599 => database::run(kind, data),
+        636 => {
+            let result = network::run(kind, data);
+            security::zeroize_bytes(data);
+            result
+        }
         600..=699 => network::run(kind, data),
         700..=759 => media::run(kind, data),
         760..=799 => security::run(kind, data),
+        800..=809 => lansync::run(kind, data),
+        810..=812 => {
+            let result = lansync::run(kind, data);
+            security::zeroize_bytes(data);
+            result
+        }
+        814..=817 => {
+            let result = lansync::run(kind, data);
+            security::zeroize_bytes(data);
+            result
+        }
+        813 => lansync::pairing::exchange(data),
+        820..=831 | 850..=859 => media::run(kind, data),
+        840..=846 => text::run(kind, data),
+        847..=849 => sitespi::run(kind, data),
+        867..=869 => {
+            let result = orchestration::run(kind, data);
+            security::zeroize_bytes(data);
+            result
+        }
+        860..=866 | 870..=873 => orchestration::run(kind, data),
         #[cfg(feature = "device-metrics")]
         900 => Some(device_metrics::snapshot()),
         _ => None,
     };
-    let limit = if matches!(kind, 761 | 762 | 766..=769) {
+    let limit = if matches!(kind, 805 | 815) {
+        MAX_CRYPTO_FRAME + 12
+    } else if matches!(kind, 761 | 762 | 766..=769 | 776..=778) {
         MAX_CRYPTO_FRAME
     } else {
         MAX_BYTES

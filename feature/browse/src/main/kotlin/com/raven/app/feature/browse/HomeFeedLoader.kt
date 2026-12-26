@@ -100,6 +100,7 @@ internal class HomeFeedLoader(
     private val snapshotStore: HomeFeedSnapshotStore? = null,
     private val privateLibrary: PrivateLibraryAccess? = null,
     private val clockMs: () -> Long = System::currentTimeMillis,
+    private val routeEpoch: StateFlow<Long>? = null,
 ) {
     private data class RetainedHomeState(
         val state: HomeFeedLoadState,
@@ -179,19 +180,19 @@ internal class HomeFeedLoader(
 
     private fun load(key: HomeFeedKey, isRefresh: Boolean) {
         val (siteId, language) = key
-        val generation = ++requestGeneration
+        val request = PageEpochs(++requestGeneration, key.authEpoch, routeEpoch?.value ?: 0L)
         loadJob?.cancel()
         paginateJob?.cancel()
         unverifiedSnapshotKey = null
         loadJob = scope.launch {
-            if (generation != requestGeneration) return@launch
+            if (request.intent != requestGeneration) return@launch
             val plugin = registry.get(siteId)
             val initial = beginLoad(key, plugin, isRefresh)
             var access = initial.channelAccess
             var showingSnapshot = false
             try {
                 access = channelAccess(plugin, initial)
-                if (!isCurrent(generation, key, plugin)) return@launch
+                if (request != epochs(plugin)) return@launch
                 if (access.requiresAuthGate && !access.isAuthenticated) {
                     state.value = initial.copy(isLoading = false, authGateRequired = true)
                     return@launch
@@ -212,7 +213,7 @@ internal class HomeFeedLoader(
                         snapshotStore.read(key, plugin, isSitePubliclyVisible(siteId), hasAccountSession)
                     }
                     ensureActive()
-                    if (!isCurrent(generation, key, plugin)) return@launch
+                    if (request != epochs(plugin)) return@launch
                     if (snapshot != null) {
                         unverifiedSnapshotKey = key
                         showingSnapshot = true
@@ -221,13 +222,14 @@ internal class HomeFeedLoader(
                     }
                 }
 
+                if (request != epochs(plugin)) return@launch
                 var stageIndex = 0
                 var latestHome: HomeFeed? = null
                 feedSource.homeUpdates(language, key.kind)
                     .flowOn(dispatchers.io)
                     .collect { home ->
                         ensureActive()
-                        if (!isCurrent(generation, key, plugin)) return@collect
+                        if (request != epochs(plugin)) return@collect
                         latestHome = home
                         val previousStage = if (stageIndex > 0) state.value.takeIf { it.loadedKey == key } else null
                         val preview = home.isSectionPreview
@@ -240,7 +242,7 @@ internal class HomeFeedLoader(
                     }
 
                 ensureActive()
-                if (!isCurrent(generation, key, plugin)) return@launch
+                if (request != epochs(plugin)) return@launch
                 val finalHome = latestHome
                 if (finalHome?.isSectionPreview == true) {
                     // A section-only source may complete without a separate paginated stage.
@@ -248,12 +250,11 @@ internal class HomeFeedLoader(
                     state.value = projectHomeFeed(initial, plugin, access, key, finalHome, previousStage = null)
                 }
                 retainCurrentIfEligible(state.value)
-                saveSnapshot(key, plugin, finalHome, hasAccountSession)
+                saveSnapshot(key, plugin, finalHome, hasAccountSession, request)
             } catch (error: CancellationException) {
-                if (generation == requestGeneration) state.update { it.copy(isLoading = false, isRefreshing = false) }
                 throw error
             } catch (error: Throwable) {
-                if (generation != requestGeneration) return@launch
+                if (request != epochs(plugin)) return@launch
                 val failure = error.recordBrowseFailure("Home feed load failed", networkConnected?.value)
                 state.update { current ->
                     val failed = if ((isRefresh || showingSnapshot) && current.loadedKey == key && !failure.authRequired) {
@@ -269,15 +270,20 @@ internal class HomeFeedLoader(
                         connectionIssue = failure.connectionIssue,
                     )
                 }
+            } finally {
+                if (request.intent == requestGeneration) state.update { it.copy(isLoading = false, isRefreshing = false) }
             }
         }
     }
 
-    private suspend fun saveSnapshot(key: HomeFeedKey, plugin: SitePlugin, home: HomeFeed?, hadAccountSession: Boolean) {
+    private suspend fun saveSnapshot(
+        key: HomeFeedKey, plugin: SitePlugin, home: HomeFeed?, hadAccountSession: Boolean, request: PageEpochs,
+    ) {
         if (snapshotStore == null || home == null || key.incognito) return
         val hasSession = hadAccountSession || hasActiveAccountSession(plugin, sessionStore, dispatchers.io)
         withContext(dispatchers.io) {
-            snapshotStore.write(key, plugin, home, isSitePubliclyVisible(key.siteId), hasSession)
+            val visible = isSitePubliclyVisible(key.siteId)
+            if (request == epochs(plugin)) snapshotStore.write(key, plugin, home, visible, hasSession)
         }
     }
 
@@ -302,8 +308,8 @@ internal class HomeFeedLoader(
         return initial
     }
 
-    private fun isCurrent(generation: Long, key: HomeFeedKey, plugin: SitePlugin?) =
-        generation == requestGeneration && key.authEpoch == sessionStore.browseEpoch(plugin)
+    private fun epochs(plugin: SitePlugin?) =
+        PageEpochs(requestGeneration, sessionStore.browseEpoch(plugin), routeEpoch?.value ?: 0L)
 
     private suspend fun channelAccess(plugin: SitePlugin?, initial: HomeFeedLoadState): ChannelAccess {
         val provider = plugin?.authProvider ?: return initial.channelAccess
@@ -357,30 +363,33 @@ internal class HomeFeedLoader(
         if (sites.visible().none { it.id == siteId }) return
         val plugin = registry.get(siteId) ?: return
         val feed = plugin.feedSource ?: return
-        if (key.authEpoch != sessionStore.browseEpoch(plugin)) return
-        val generation = requestGeneration
+        val request = epochs(plugin)
+        if (key.authEpoch != request.session) return
         state.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
         paginateJob = scope.launch {
-            if (generation != requestGeneration) return@launch
+            if (request.intent != requestGeneration) return@launch
             val paging = BrowseFeedPaging(snapshot.rawPrimaryItems, snapshot.currentPage, snapshot.nextPage, snapshot.nextCursor, snapshot.hasMore)
             try {
+                if (request != epochs(plugin)) return@launch
                 val base = snapshot.paginationBaseRequest ?: defaultRequest(key)
                 val filters = base.advancedFilters.withoutTagExclusions()
                 paging.append(
+                    epochs = request, current = { epochs(plugin) },
                     fetch = { page, cursor ->
-                        val request = base.copy(siteId = siteId, language = language, page = page, cursor = cursor, advancedFilters = filters)
-                        withContext(dispatchers.io) { feed.loadFeed(request) }
+                        val pageRequest = base.copy(siteId = siteId, language = language, page = page, cursor = cursor, advancedFilters = filters)
+                        withContext(dispatchers.io) { feed.loadFeed(pageRequest) }
                     },
                 )
                 ensureActive()
-                if (generation == requestGeneration && key.authEpoch == sessionStore.browseEpoch(plugin)) {
+                if (request == epochs(plugin)) {
                     publishAppend(key, paging, null)
                 }
             } catch (error: CancellationException) {
-                if (generation == requestGeneration) state.update { it.copy(isLoadingMore = false) }
                 throw error
             } catch (error: Throwable) {
-                if (generation == requestGeneration) publishAppend(key, paging, error)
+                if (request == epochs(plugin)) publishAppend(key, paging, error)
+            } finally {
+                if (request.intent == requestGeneration) state.update { it.copy(isLoadingMore = false) }
             }
         }
     }

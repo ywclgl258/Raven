@@ -16,7 +16,7 @@ internal fun wnacgSeriesSource(plugin: WnacgSitePlugin): SeriesSource = object :
             throw SiteException.ParseError("WNACG 作品编号无效", SiteId.WNACG)
         }
         val canonical = "${plugin.descriptor.baseUrl}/photos-index-aid-$seriesId.html"
-        return plugin.readMetadata(plugin.fetchDesktopHtml(canonical), canonical).chapters
+        return plugin.fetchMetadata(canonical).chapters
     }
 }
 
@@ -26,7 +26,7 @@ internal fun wnacgGallerySource(plugin: WnacgSitePlugin): GallerySource = object
         val canonical = target?.let { "${plugin.descriptor.baseUrl}/photos-index-aid-${it.groupValues[2]}.html" }
             ?: plugin.canonicalGalleryUrl(url)
             ?: throw SiteException.ParseError("无法识别 WNACG 画廊地址：$url", siteId = SiteId.WNACG)
-        val metadata = plugin.readMetadata(plugin.fetchDesktopHtml(canonical), canonical)
+        val metadata = plugin.fetchMetadata(canonical)
         val chapter = if (target == null) metadata.chapters.firstOrNull() else {
             metadata.chapters.firstOrNull { it.extra["chapterId"] == target.groupValues[1] }
                 ?: throw SiteException.ParseError("WNACG 章节与当前作品不匹配", SiteId.WNACG)

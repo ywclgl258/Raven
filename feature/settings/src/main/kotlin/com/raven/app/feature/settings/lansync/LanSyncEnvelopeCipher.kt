@@ -5,8 +5,6 @@ import com.raven.app.core.security.BackupSummary as SecurityBackupSummary
 import com.raven.app.core.security.BackupValidator
 import com.raven.app.core.security.LanSyncCrypto
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.encodeToString
-import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.SecureRandom
 
@@ -64,7 +62,7 @@ internal object LanSyncEnvelopeCipher {
             LanSyncJson.codec.decodeFromString<EncryptedSnapshotEnvelope>(
                 String(rawEnvelopeBytes, Charsets.UTF_8),
             )
-        } catch (e: Exception) {
+        } catch (e: SerializationException) {
             throw LanSyncException(LanSyncErrorCode.INVALID_PROTOCOL, "无法解析加密数据信封", e)
         }
         val iv = try {
@@ -90,34 +88,10 @@ internal object LanSyncEnvelopeCipher {
         }
     }
 
-    fun encodeCompressedBackup(payload: RavenBackupPayload): ByteArray {
-        val jsonBytes = LanSyncJson.codec.encodeToString(payload).toByteArray(Charsets.UTF_8)
-        return try {
-            if (jsonBytes.size > RavenBackupPayload.MAX_PLAINTEXT_BYTES) {
-                throw LanSyncException(
-                    errorCode = LanSyncErrorCode.PAYLOAD_TOO_LARGE,
-                    message = "本机同步数据超过 16 MiB 上限",
-                )
-            }
-            LanSyncCrypto.gzipCompress(jsonBytes)
-        } finally {
-            jsonBytes.fill(0)
-        }
-    }
-
-    fun decodeCompressedBackup(
-        compressed: ByteArray,
+    fun validateSnapshot(
+        plain: ByteArray,
         validator: BackupValidator,
     ): Pair<RavenBackupPayload, SecurityBackupSummary> {
-        val plain = try {
-            LanSyncCrypto.gzipDecompressBounded(compressed, RavenBackupPayload.MAX_PLAINTEXT_BYTES)
-        } catch (e: IOException) {
-            throw LanSyncException(
-                errorCode = LanSyncErrorCode.PAYLOAD_TOO_LARGE,
-                message = e.message ?: "解压同步快照失败",
-                cause = e,
-            )
-        }
         return try {
             val payload = try {
                 LanSyncJson.codec.decodeFromString<RavenBackupPayload>(String(plain, Charsets.UTF_8))
@@ -130,7 +104,7 @@ internal object LanSyncEnvelopeCipher {
             }
             val summary = try {
                 validator.validate(payload)
-            } catch (e: Exception) {
+            } catch (e: IllegalArgumentException) {
                 throw LanSyncException(
                     errorCode = LanSyncErrorCode.VALIDATION_FAILED,
                     message = e.message ?: "对端快照校验未通过",

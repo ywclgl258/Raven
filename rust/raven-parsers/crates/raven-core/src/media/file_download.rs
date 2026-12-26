@@ -1,11 +1,12 @@
-//! Shared audio track / novel chapter download policy. The host supplies file
-//! lengths and logical keys only. Rust never opens paths or receives headers.
+//! Shared audio track / novel chapter download policy. Only app-selected
+//! folders and simple filenames are accepted for on-disk reconciliation.
 use super::flag;
 use crate::{
     put_int,
     wire::{indices, Reader},
 };
 use std::collections::HashMap;
+use std::{fs, path::Path};
 
 // Last update wins, but a replacement must keep the original chapter position.
 pub(super) fn manifest(r: &mut Reader<'_>) -> Option<Vec<u8>> {
@@ -37,26 +38,71 @@ pub(super) fn manifest(r: &mut Reader<'_>) -> Option<Vec<u8>> {
 // One contiguous verified run becomes one progress write. Never count a later
 // valid chapter across a gap. The first bad unit after a fetch is terminal.
 pub(super) fn inspect(r: &mut Reader<'_>) -> Option<Vec<u8>> {
+    checkpoint(r, None)
+}
+
+pub(super) fn scan(r: &mut Reader<'_>) -> Option<Vec<u8>> {
+    let folder = Path::new(r.text()?);
+    if !folder.is_absolute() || !fs::symlink_metadata(folder).ok()?.is_dir() {
+        return None;
+    }
+    checkpoint(r, Some(folder))
+}
+
+pub(super) fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.contains(['/', '\\', '\0', ':'])
+        && !matches!(name, "." | "..")
+        && !name.eq_ignore_ascii_case("raven-download.json")
+}
+
+pub(super) fn size(dir: &Path, name: &str) -> Option<i64> {
+    match fs::symlink_metadata(dir.join(name)) {
+        Ok(meta) if meta.is_file() => i64::try_from(meta.len()).ok(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(0),
+        _ => None,
+    }
+}
+
+fn checkpoint(r: &mut Reader<'_>, folder: Option<&Path>) -> Option<Vec<u8>> {
     let total = r.int()?;
     let mut done = r.int()?;
     let mut bytes = r.long()?;
     let fetched = flag(r)?;
+    let offline = folder.is_some() && !flag(r)? && !fetched;
     let count = r.count()?;
-    if done < 0 || done >= total || count == 0 || count > (total - done) as usize || bytes < 0 {
+    if done < 0
+        || done >= total
+        || count == 0
+        || count > (total - done) as usize
+        || bytes < 0
+        || folder.is_some() && count > 128
+    {
         return None;
     }
     let before = done;
     let mut gap = false;
     for _ in 0..count {
-        let actual = r.long()?;
-        let expected = if flag(r)? { Some(r.long()?) } else { None };
+        let (actual, expected) = if let Some(dir) = folder {
+            let name = r.text()?;
+            if !valid_name(name) {
+                return None;
+            }
+            let expected = r.long()?;
+            let actual = if gap || offline { 0 } else { size(dir, name)? };
+            (actual, (expected != -1).then_some(expected))
+        } else {
+            (r.long()?, if flag(r)? { Some(r.long()?) } else { None })
+        };
         gap |= actual <= 0 || expected.is_some_and(|n| n != actual);
         if !gap {
             done += 1;
             bytes = bytes.saturating_add(actual);
         }
     }
-    let action = if done == total {
+    let action = if offline {
+        4 // preserve the running checkpoint while network policy disallows a new unit
+    } else if done == total {
         3 // all units verified
     } else if before != done {
         2 // persist verified run, then probe again

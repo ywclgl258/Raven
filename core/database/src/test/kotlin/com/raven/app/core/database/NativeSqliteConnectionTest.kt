@@ -3,6 +3,8 @@ package com.raven.app.core.database
 import com.raven.app.core.common.RustParsers
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -11,6 +13,55 @@ import org.junit.Test
 
 /** P4 step 3: drives the JNI SQLite connection layer (host library built with `sqlite`). */
 class NativeSqliteConnectionTest {
+    @Test
+    fun stats_use_utc_cutoffs_between_local_calendar_days() = runBlocking {
+        assumeTrue(RustParsers.load())
+        NativeSqliteConnection.openInMemory().use { connection ->
+            connection.bootstrapSchema()
+            val runner = RustConnectionTransactionRunner(connection)
+            val policy = PrivateLibraryVisibility(emptySet(), emptySet(), emptyMap())
+            val day = 86_400_000L
+            val midnight = java.time.OffsetDateTime.parse("2026-03-08T08:00:00+08:00").toInstant().toEpochMilli()
+            assertEquals(midnight, java.time.OffsetDateTime.parse("2026-03-07T16:00:00-08:00").toInstant().toEpochMilli())
+            assertEquals(LibraryStatistics(), runner.observeLibraryStatistics(policy, null, 0).first())
+            listOf(-30 * day, -29 * day, -6 * day, -1L, 0L).forEachIndexed { index, delta ->
+                connection.execute(
+                    "INSERT INTO watch_progress (site_id,media_id,url,title,cover_url,position_ms,duration_ms,updated_at,completed) " +
+                        "VALUES ('local',?1,'','','',10,100,?2,0)",
+                    listOf(index.toString(), midnight + delta),
+                )
+            }
+            for ((window, expected) in listOf(1 to 1, 7 to 3, 30 to 4, 0 to 5)) {
+                val start = if (window == 0) null else midnight - (window - 1L) * day
+                val result = runner.observeLibraryStatistics(policy, start, midnight - day).first()
+                assertEquals(expected, result.sites.single().watches)
+                assertEquals(1, result.days[midnight])
+                assertEquals(if (window == 1) null else 1, result.days[midnight - day])
+            }
+        }
+    }
+
+    @Test
+    fun stats_read_the_live_database_and_hide_locked_sites() = runBlocking {
+        assumeTrue(RustParsers.load())
+        NativeSqliteConnection.openInMemory().use { connection ->
+            connection.bootstrapSchema()
+            val runner = RustConnectionTransactionRunner(connection)
+            val site = com.raven.app.core.model.SiteId.of("local")
+            val policy = PrivateLibraryVisibility(setOf(site), emptySet(), emptyMap())
+            connection.execute(
+                "INSERT INTO watch_progress (site_id,media_id,url,title,cover_url,position_ms,duration_ms,updated_at,completed) " +
+                    "VALUES ('local','v','','','',30001,50001,86400000,0)",
+            )
+            val hidden = runner.observeLibraryStatistics(policy, null, 0).first()
+            assertTrue(!hidden.hasData && hidden.sites.isEmpty())
+            val all = runner.observeLibraryStatistics(policy.copy(revealPrivate = true), null, 0).first()
+            assertEquals(1, all.sites.single().watchesCompleted)
+            assertEquals(mapOf(86400000L to 1), all.days)
+            assertEquals(LibraryStatistics(), runner.observeLibraryStatistics(policy.copy(restoring = true), null, 0).first())
+        }
+    }
+
     @Test
     fun memory_connection_round_trips_values_and_reports_commits() {
         assumeTrue(RustParsers.load())

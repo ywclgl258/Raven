@@ -1,6 +1,7 @@
 package com.raven.app.sites.gallery
 
 import com.raven.app.core.common.RustParsers
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
@@ -33,8 +34,7 @@ internal fun AlbumRoutes.albumDocument(page: GalleryHttpPage, detail: Boolean): 
 
 private fun RustParsers.Frame.countRows(): Int = int().also { require(it in 0..80_000) }
 
-internal fun AlbumRoutes.rustAlbumDocument(page: GalleryHttpPage, detail: Boolean): AlbumDocument? {
-    if (!RustParsers.available) return null
+internal fun AlbumRoutes.albumParser(detail: Boolean): SitePageParser {
     val buondua = descriptor.id == SiteId.BUONDUA
     val kind = when {
         buondua && detail -> 230
@@ -42,15 +42,15 @@ internal fun AlbumRoutes.rustAlbumDocument(page: GalleryHttpPage, detail: Boolea
         buondua -> 228
         else -> 227
     }
-    val withBase = page.html.contains("<base", ignoreCase = true)
-    val parsed = RustParsers.request(kind, {
-        text(imageSelector)
-        text(page.html)
-        if (withBase) int(1)
-    }) {
-        val base = if (withBase) {
-            GalleryUrlUtils.resolveAbsoluteUrl(text(), page.location) ?: page.location
-        } else page.location
+    // Always request the optional base href, including for pages without a base element.
+    return SitePageParser(kind, suffix = { int(1) }) { text(imageSelector) }
+}
+
+internal fun AlbumRoutes.rustAlbumDocument(page: GalleryHttpPage, detail: Boolean): AlbumDocument? {
+    val buondua = descriptor.id == SiteId.BUONDUA
+    val parsed = albumParser(detail).decode(page.html, page.parsedFrame) {
+        val base = text().takeIf { it.isNotBlank() }
+            ?.let { GalleryUrlUtils.resolveAbsoluteUrl(it, page.location) } ?: page.location
         fun resolveUrl(href: String): String {
             // URI.resolve("?page=2") drops the last segment. Jsoup retains the current document path.
             val value = href.trim()

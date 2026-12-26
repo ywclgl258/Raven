@@ -1,62 +1,26 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.sitespi.ImageUnscrambler
 import com.raven.app.core.sitespi.StripSlice
-import java.security.MessageDigest
 
-/**
- * Pure-Kotlin JMComic Canvas strip-count and slice-geometry calculator (`jquery.photo-0.4.js` parity).
- *
- * Strip rules:
- * - `chapterId < scrambleId` -> `0` (unscrambled)
- * - `chapterId < 268850` -> `10`
- * - Otherwise `MD5("$chapterId$filenameStem")`: take lowest hex digit `lastHex` (`'0'..'9'`, `'a'..'f'`),
- *   take its ASCII code `lastHex.code`:
- *   - `chapterId < 421926`: `((lastHex.code % 10) * 2) + 2` (range `{2, 4, ..., 20}`)
- *   - `chapterId >= 421926`: `((lastHex.code % 8) * 2) + 2` (range `{2, 4, ..., 16}`)
- *
- * Geometry rules:
- * - `stripHeight = imageHeight / stripCount`, `remainder = imageHeight % stripCount`
- * - Bottom-to-top strip order; `remainder` is attached to `index == 0` (bottom of source -> top of destination).
- */
 internal object JmcomicStripMath : ImageUnscrambler {
-    const val LEGACY_FIXED_TEN_THRESHOLD: Long = 268_850L
-    const val MOD_EIGHT_THRESHOLD: Long = 421_926L
-    const val MIN_STRIPS: Int = 2
-    const val MAX_STRIPS: Int = 20
-
-    private const val HEX_DIGITS = "0123456789abcdef"
-
-    override fun computeStripCount(chapterId: Long, scrambleId: Long, filenameStem: String): Int {
-        if (chapterId < scrambleId) return 0
-        if (chapterId < LEGACY_FIXED_TEN_THRESHOLD) return 10
-        val digest = MessageDigest.getInstance("MD5")
-            .digest("$chapterId$filenameStem".toByteArray(Charsets.UTF_8))
-        val lastByte = digest.last().toInt()
-        val lastHex = HEX_DIGITS[lastByte and 0x0F]
-        val modulus = if (chapterId < MOD_EIGHT_THRESHOLD) 10 else 8
-        return ((lastHex.code % modulus) * 2) + 2
-    }
+    override fun computeStripCount(chapterId: Long, scrambleId: Long, filenameStem: String): Int =
+        checkNotNull(RustParsers.request(744, {
+            int(0)
+            long(chapterId)
+            long(scrambleId)
+            text(filenameStem)
+        }) { int() }) { "Strip count unavailable" }
 
     override fun computeSlicePlan(imageHeight: Int, stripCount: Int): List<StripSlice> {
-        require(imageHeight > 0) { "imageHeight must be positive: $imageHeight" }
-        if (stripCount == 0) {
-            return listOf(StripSlice(sourceTop = 0, destinationTop = 0, height = imageHeight))
-        }
-        require(stripCount in MIN_STRIPS..minOf(imageHeight, MAX_STRIPS)) {
-            "stripCount ($stripCount) must be within $MIN_STRIPS..${minOf(imageHeight, MAX_STRIPS)}"
-        }
-        val stripHeight = imageHeight / stripCount
-        val remainder = imageHeight % stripCount
-        var destinationTop = 0
-        return List(stripCount) { index ->
-            val sourceTop = imageHeight - (index + 1) * stripHeight - remainder
-            val sliceHeight = stripHeight + if (index == 0) remainder else 0
-            StripSlice(
-                sourceTop = sourceTop,
-                destinationTop = destinationTop,
-                height = sliceHeight,
-            ).also { destinationTop += sliceHeight }
-        }
+        require(imageHeight > 0 && (stripCount == 0 || stripCount in 2..minOf(imageHeight, 20)))
+        return checkNotNull(RustParsers.request(744, {
+            int(1)
+            int(imageHeight)
+            int(stripCount)
+        }) {
+            List(count(3 * Int.SIZE_BYTES)) { StripSlice(int(), int(), int()) }
+        }) { "Strip layout unavailable" }
     }
 }

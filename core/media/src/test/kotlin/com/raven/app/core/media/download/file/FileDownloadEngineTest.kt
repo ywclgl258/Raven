@@ -1,6 +1,11 @@
 package com.raven.app.core.media.download.file
 
+import com.raven.app.core.common.CustomAppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.common.NativeScheduling
+import com.raven.app.core.common.RustParsers
+import com.raven.app.core.database.NativeSqliteConnection
+import com.raven.app.core.database.RustConnectionTransactionRunner
 import com.raven.app.core.database.dao.DownloadItemDao
 import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.database.repository.DownloadStateRepository
@@ -9,8 +14,10 @@ import com.raven.app.core.media.download.toGalleryMediaItem
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.DownloadErrorCategory
+import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
 import com.raven.app.core.model.TagRef
@@ -19,18 +26,24 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -38,6 +51,333 @@ import org.junit.rules.TemporaryFolder
 class FileDownloadEngineTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun waitingWritersRespectPriorityPauseAndReleasedBackoffPermits() = runTest {
+        val dao = FakeDao()
+        val events = mutableListOf<String>()
+        val source = object : FileDownloadSource {
+            override fun supports(kind: DownloadKind) = kind == DownloadKind.AUDIO
+            override suspend fun fetch(siteId: SiteId, unit: FileUnit, target: File): Boolean {
+                events += unit.key
+                when (unit.key) {
+                    "held", "held-too", "cancelled" -> awaitCancellation()
+                    "retry" -> if (events.count { it == unit.key } == 1) throw SiteException.Network("reset")
+                }
+                target.writeText("audio")
+                return true
+            }
+        }
+        val engine = FileDownloadEngine(
+            storage(), DownloadStateRepository(dao), this, listOf(source),
+            dispatchers = CustomAppDispatchers(StandardTestDispatcher(testScheduler)),
+            clockMs = { 10_000L + testScheduler.currentTime },
+        )
+        suspend fun submit(key: String, priority: Int = 0) = engine.enqueue(
+            FileDownloadSpec(SiteId.ASMR100, key, DownloadKind.AUDIO, key, units = listOf(FileUnit(key, "a.mp3"))),
+            priority,
+        ).id
+        val first = submit("held")
+        val second = submit("held-too")
+        val last = submit("last")
+        val retry = submit("retry", 1)
+        val cancelled = submit("cancelled", 2)
+        testScheduler.runCurrent()
+        assertEquals(listOf("held", "held-too"), events)
+        engine.pause(cancelled)
+        engine.pause(first)
+        testScheduler.runCurrent()
+        assertEquals(listOf("held", "held-too", "retry", "last"), events)
+        assertEquals(DownloadStatus.COMPLETED, dao.rows[last]?.status)
+        assertEquals(DownloadStatus.PAUSED, dao.rows[cancelled]?.status)
+        assertEquals(0L, testScheduler.currentTime)
+        testScheduler.advanceTimeBy(1000L)
+        testScheduler.runCurrent()
+        assertEquals(DownloadStatus.COMPLETED, dao.rows[retry]?.status)
+        assertEquals(2, events.count { it == "retry" })
+        engine.pause(second)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aChangedDeadlineCannotBeOverwrittenByTheOldTimer() = runTest {
+        val dao = FakeDao()
+        val repo = DownloadStateRepository(dao)
+        val source = RecordingSource(DownloadKind.AUDIO)
+        var allowed = false
+        val engine = FileDownloadEngine(
+            storage(), repo, this, listOf(source),
+            dispatchers = CustomAppDispatchers(StandardTestDispatcher(testScheduler)),
+            networkAllowed = { allowed },
+            clockMs = { 10_000L + testScheduler.currentTime },
+        )
+        val item = engine.enqueue(
+            FileDownloadSpec(SiteId.ASMR100, "track", DownloadKind.AUDIO, "track", units = listOf(FileUnit("1", "a.mp3"))),
+        )
+        repo.updateStatus(item.id, DownloadStatus.RETRY_WAIT, retryAtEpochMs = 11_000L)
+        allowed = true
+        engine.onNetworkChanged(true)
+        testScheduler.runCurrent()
+        repo.updateStatus(item.id, DownloadStatus.RETRY_WAIT, retryAtEpochMs = 12_000L)
+        testScheduler.advanceTimeBy(1000L)
+        testScheduler.runCurrent()
+        assertTrue(source.written.isEmpty())
+        assertEquals(12_000L, dao.rows[item.id]?.retryAtEpochMs)
+        assertFalse(engine.resumeFromWakeup(item.id, policyAllowed = true))
+        testScheduler.advanceTimeBy(1000L)
+        assertTrue(engine.resumeFromWakeup(item.id, policyAllowed = true))
+        assertEquals(listOf("a.mp3"), source.written)
+        assertEquals(DownloadStatus.COMPLETED, dao.rows[item.id]?.status)
+    }
+
+    @Test
+    fun fileWakeupRetriesWhenBlockedAndWaitsForOnlyTheDueFile() = runBlocking {
+        val dao = FakeDao()
+        val repo = DownloadStateRepository(dao)
+        val storage = storage()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val source = object : FileDownloadSource {
+            override fun supports(kind: DownloadKind) = kind == DownloadKind.AUDIO
+            override suspend fun fetch(siteId: SiteId, unit: FileUnit, target: File): Boolean {
+                check(unit.key == "due")
+                entered.complete(Unit)
+                release.await()
+                target.writeText("audio")
+                return true
+            }
+        }
+        try {
+            val initial = FileDownloadEngine(storage, repo, scope, listOf(source), networkAllowed = { false })
+            suspend fun queued(key: String, at: Long): String {
+                val item = initial.enqueue(
+                    FileDownloadSpec(SiteId.ASMR100, key, DownloadKind.AUDIO, key, units = listOf(FileUnit(key, "a.mp3"))),
+                )
+                repo.updateStatus(item.id, DownloadStatus.RETRY_WAIT, retryAtEpochMs = at)
+                return item.id
+            }
+            val due = queued("due", 1_000L)
+            val future = queued("future", 5_000L)
+            val unrelated = queued("other", 800L)
+            val engine = FileDownloadEngine(storage, repo, scope, listOf(source), clockMs = { 1_000L })
+            assertFalse(engine.resumeFromWakeup(due, policyAllowed = false))
+            assertFalse(engine.resumeFromWakeup(future, policyAllowed = true))
+            storage.beginMigration()
+            try {
+                assertFalse(engine.resumeFromWakeup(due, policyAllowed = true))
+            } finally {
+                storage.endMigration()
+            }
+            assertFalse(entered.isCompleted)
+            assertEquals(1_000L, dao.rows[due]?.retryAtEpochMs)
+            val worker = async { engine.resumeFromWakeup(due, policyAllowed = true) }
+            withTimeout(5_000) { entered.await() }
+            assertFalse(worker.isCompleted)
+            assertEquals(DownloadStatus.DOWNLOADING, dao.rows[due]?.status)
+            assertEquals(DownloadStatus.RETRY_WAIT, dao.rows[unrelated]?.status)
+            release.complete(Unit)
+            assertTrue(withTimeout(5_000) { worker.await() })
+            assertEquals(DownloadStatus.COMPLETED, dao.rows[due]?.status)
+            engine.pause(future)
+            assertTrue(engine.resumeFromWakeup(future, policyAllowed = false))
+            assertTrue(engine.resumeFromWakeup("removed", policyAllowed = false))
+            assertEquals(DownloadStatus.PAUSED, dao.rows[future]?.status)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun fileWakeupKeepsRetryWhenActiveDownloadLosesItsNetwork() = runBlocking {
+        val dao = FakeDao()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val entered = CompletableDeferred<Unit>()
+        val source = object : FileDownloadSource {
+            override fun supports(kind: DownloadKind) = kind == DownloadKind.AUDIO
+            override suspend fun fetch(siteId: SiteId, unit: FileUnit, target: File): Boolean {
+                entered.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        try {
+            val allowed = AtomicBoolean(true)
+            val engine = FileDownloadEngine(
+                storage(), DownloadStateRepository(dao), scope, listOf(source), networkAllowed = allowed::get,
+            )
+            val task = engine.enqueue(
+                FileDownloadSpec(SiteId.ASMR100, "active", DownloadKind.AUDIO, "active", units = listOf(FileUnit("1", "a.mp3"))),
+            )
+            withTimeout(5_000) { entered.await() }
+            val worker = async { engine.resumeFromWakeup(task.id, policyAllowed = true) }
+            withTimeout(5_000) {
+                allowed.set(false)
+                engine.onNetworkChanged(false)
+                assertFalse(worker.await())
+            }
+            assertEquals(DownloadStatus.QUEUED, dao.rows[task.id]?.status)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun delayedRetrySurvivesNetworkChangesAndHonorsManualPause() = runBlocking {
+        val dao = FakeDao()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val scheduled = CompletableDeferred<Long>()
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val source = object : FileDownloadSource {
+            override fun supports(kind: DownloadKind) = kind == DownloadKind.AUDIO
+            override suspend fun fetch(siteId: SiteId, unit: FileUnit, target: File): Boolean {
+                when (calls.incrementAndGet()) {
+                    1 -> throw SiteException.RateLimited(0)
+                    2 -> throw SiteException.RateLimited(120)
+                    else -> throw SiteException.AuthRequired()
+                }
+            }
+        }
+        val engine = FileDownloadEngine(
+            storage(), DownloadStateRepository(dao), scope, listOf(source),
+            clockMs = { 10_000L }, scheduleRetry = { _, wait -> scheduled.complete(wait) },
+        )
+        try {
+            val item = engine.enqueue(
+                FileDownloadSpec(SiteId.ASMR100, "retry", DownloadKind.AUDIO, "audio", units = listOf(FileUnit("1", "a.mp3"))),
+            )
+            assertEquals(120_000L, withTimeout(5_000) { scheduled.await() })
+            assertEquals(DownloadStatus.RETRY_WAIT, dao.rows[item.id]?.status)
+            engine.onNetworkChanged(false)
+            assertEquals(130_000L, dao.rows[item.id]?.retryAtEpochMs)
+            engine.onNetworkChanged(true)
+            engine.pause(item.id)
+            assertEquals(DownloadStatus.PAUSED, dao.rows[item.id]?.status)
+            assertEquals(2, calls.get())
+            assertTrue(engine.resume(item.id))
+            waitFor { dao.rows[item.id]?.status == DownloadStatus.FAILED }
+            assertEquals(DownloadErrorCategory.AUTH_REQUIRED, dao.rows[item.id]?.errorCategory)
+            assertEquals(3, calls.get())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun nativeExecutionChecksContiguousRunsAcrossWindowsAndPublishesOnlyVerifiedFiles() = runBlocking {
+        assumeTrue(RustParsers.load())
+        NativeSqliteConnection.openInMemory().use { db ->
+            db.bootstrapSchema()
+            val repository = DownloadStateRepository(transactionRunner = RustConnectionTransactionRunner(db))
+            val storage = storage()
+            val source = RecordingSource(DownloadKind.NOVEL)
+            val completed = CompletableDeferred<DownloadItem>()
+            val engine = FileDownloadEngine(storage, repository, this, listOf(source), onCompleted = { completed.complete(it) })
+            val site = SiteId.LINOVELIB
+            val folder = engine.folderFor(site, "volume", DownloadKind.NOVEL, storage.ensure(StorageLocation.PRIVATE))
+            folder.mkdirs()
+            val gaps = setOf(0, 4, 127, 130)
+            val units = List(131) { index ->
+                val name = "chapter-$index.json"
+                val data = "data:$index"
+                if (index !in gaps) File(folder, name).writeText(data)
+                FileUnit(index.toString(), name, expectedBytes = data.length.toLong())
+            }
+            val spec = FileDownloadSpec(site, "volume", DownloadKind.NOVEL, "volume", units = units)
+            val item = engine.enqueue(spec)
+            val result = withTimeout(10_000) { completed.await() }
+            assertEquals(gaps.map { units[it].fileName }, source.written)
+            assertEquals(result, repository.getById(item.id))
+            assertEquals(DownloadStatus.COMPLETED, result.status)
+            assertEquals(131, result.completedUnits)
+            assertEquals(1f, result.progressFraction)
+            assertEquals(units.sumOf { requireNotNull(it.expectedBytes) }, result.downloadedBytes)
+            File(folder, units[4].fileName).writeText("short")
+            engine.enqueue(spec.copy(units = units.mapIndexed { i, unit ->
+                if (i == 4) unit.copy(expectedBytes = 100L) else unit
+            }))
+            val failed = withTimeout(10_000) {
+                repository.observeById(item.id).first { it?.status == DownloadStatus.FAILED }
+            }
+            assertEquals(4, failed?.completedUnits)
+        }
+    }
+
+    @Test
+    fun busyFileRunsYieldTheirTransferPermitAndWakeWhenCapacityReturns() = runBlocking {
+        assumeTrue(RustParsers.load())
+        val folder = tempFolder.newFolder()
+        val permit = FilePermit(0, 1)
+        fun open() = NativeScheduling.startFile("fixture", "NOVEL", 1L, folder.absolutePath, "PRIVATE", 1, 1L)
+        val runs = List(64) { open() }.toMutableList()
+        try {
+            assertTrue(runs.all { it > 0 })
+            permit.acquire()
+            val waiting = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { permit.startExecution(::open) }
+            assertFalse(waiting.isCompleted)
+            val other = FilePermit(0, 2)
+            val third = FilePermit(0, 3)
+            try {
+                withTimeout(2000) { other.acquire(); third.acquire() }
+            } finally {
+                other.release()
+                third.release()
+            }
+            permit.closeExecution(runs.removeAt(0))
+            val resumed = withTimeout(2000) { waiting.await() }
+            runs.add(resumed)
+            assertTrue(resumed > 0)
+        } finally {
+            runs.forEach { permit.closeExecution(it) }
+            permit.release()
+        }
+    }
+
+    @Test
+    fun nativeLateFileResultCannotReclaimAPausedDeletedOrReplacedTask() = runBlocking {
+        assumeTrue(RustParsers.load())
+        NativeSqliteConnection.openInMemory().use { db ->
+            db.bootstrapSchema()
+            val repository = DownloadStateRepository(transactionRunner = RustConnectionTransactionRunner(db))
+            val folder = tempFolder.newFolder()
+            val unit = NativeScheduling.FileUnit("page", 1L)
+            File(folder, unit.name).writeText("x")
+            val item = DownloadItem(
+                "item", SiteId.LINOVELIB, "volume", "", "Novel",
+                kind = DownloadKind.NOVEL, status = DownloadStatus.QUEUED, createdAt = 10L,
+            )
+            for (replacement in listOf(item.copy(status = DownloadStatus.PAUSED), item.copy(createdAt = 11L), null)) {
+                repository.upsert(item)
+                val run = NativeScheduling.startFile(item.id, item.kind.name, 10L, folder.absolutePath, "PRIVATE", 1, 1L)
+                try {
+                    val next = NativeScheduling.probeFile(run, true, listOf(unit))
+                    assertEquals(FileAction.COMPLETE.ordinal, next.action)
+                    if (replacement != null) repository.upsert(replacement) else repository.delete(item.id)
+                    val before = repository.getById(item.id)
+                    assertFalse(repository.saveFileStep(run, 20L))
+                    assertFalse(repository.updateFileRun(item, DownloadStatus.FAILED))
+                    assertEquals(before, repository.getById(item.id))
+                } finally {
+                    assertTrue(NativeScheduling.closeFile(run))
+                }
+            }
+            assertTrue(File(folder, unit.name).delete())
+            val prior = item.copy(completedUnits = 7, totalUnits = 10, progressFraction = .7f, downloadedBytes = 7L)
+            for (online in listOf(false, true)) {
+                repository.upsert(prior)
+                val run = NativeScheduling.startFile(item.id, item.kind.name, 10L, folder.absolutePath, "PRIVATE", 10, 10L)
+                try {
+                    NativeScheduling.probeFile(run, online, listOf(unit))
+                    assertTrue(repository.saveFileStep(run, 20L))
+                    val current = checkNotNull(repository.getById(item.id))
+                    assertEquals(if (online) 0 else 7, current.completedUnits)
+                    assertEquals(if (online) 0L else 7L, current.downloadedBytes)
+                } finally {
+                    assertTrue(NativeScheduling.closeFile(run))
+                }
+            }
+        }
+    }
 
     @Test
     fun audioDownloadWritesEveryUnitAndCompletes() = runBlocking {

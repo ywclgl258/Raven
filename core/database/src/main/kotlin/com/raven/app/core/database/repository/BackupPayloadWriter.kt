@@ -4,6 +4,7 @@ import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.Change
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.FavoriteIdentity
+import com.raven.app.core.database.RustConnectionTransactionRunner
 import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.FavoriteDao
 import com.raven.app.core.database.domain.BackupKeys
@@ -16,7 +17,7 @@ import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.TagTranslationSource
 
-/** Replaces the local Room library with the merged payload inside one transaction. */
+/** Replaces the local library with the merged payload inside one transaction. */
 internal class BackupPayloadWriter(
     private val daos: BackupDaos,
     private val transactionRunner: DatabaseTransactionRunner,
@@ -60,8 +61,8 @@ internal class BackupPayloadWriter(
             transactionRunner.write(Change.ClearSubscriptions) ?: checkNotNull(dao).deleteAll()
             restore(payload.tagSubscriptions, Change.RestoreSubscription, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
-        daos.seriesFollowDao?.let { dao ->
-            transactionRunner.write(Change.ClearSeries) ?: dao.deleteAll()
+        withOptionalDao(daos.seriesFollowDao) { dao ->
+            transactionRunner.write(Change.ClearSeries) ?: checkNotNull(dao).deleteAll()
             restore(payload.seriesFollows, Change.RestoreFollow, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
         daos.savedSearchDao.let { dao ->
@@ -88,19 +89,24 @@ internal class BackupPayloadWriter(
             transactionRunner.write(Change.ClearReaders) ?: checkNotNull(dao).deleteAll()
             restore(payload.readerPreferences, Change.RestoreReader, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
-        daos.tagTranslationDao?.let { dao ->
+        withOptionalDao(daos.tagTranslationDao) { dao ->
             val source = TagTranslationSource.USER_CUSTOM
-            transactionRunner.write(Change.RemoveTranslations, source.name) ?: dao.deleteBySource(source)
+            transactionRunner.write(Change.RemoveTranslations, source.name) ?: checkNotNull(dao).deleteBySource(source)
             restore(payload.customTagTranslations, Change.RestoreTranslation, { checkNotNull(dao).upsertAll(it) }, { it.copy(source = source).toEntity() }) { it.arguments() }
         }
-        daos.novelAnnotationDao?.let { dao ->
-            transactionRunner.write(Change.ClearAnnotations) ?: dao.deleteAll()
+        withOptionalDao(daos.novelAnnotationDao) { dao ->
+            transactionRunner.write(Change.ClearAnnotations) ?: checkNotNull(dao).deleteAll()
             restore(payload.novelAnnotations, Change.SaveAnnotation, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
-        daos.readingSessionDao?.let { dao ->
-            transactionRunner.write(Change.ClearSessions) ?: dao.deleteAll()
+        withOptionalDao(daos.readingSessionDao) { dao ->
+            transactionRunner.write(Change.ClearSessions) ?: checkNotNull(dao).deleteAll()
             restore(payload.readingSessions, Change.SaveSession, { checkNotNull(dao).upsertAll(it) }, { it.toEntity() }) { it.arguments() }
         }
+    }
+
+    // A missing DAO means an unwired feature only on the compatibility path.
+    private inline fun <D> withOptionalDao(dao: D?, block: (D?) -> Unit) {
+        if (transactionRunner is RustConnectionTransactionRunner || dao != null) block(dao)
     }
 
     // Keep the temporary JSON bindings and row arrays bounded even for a very large backup.

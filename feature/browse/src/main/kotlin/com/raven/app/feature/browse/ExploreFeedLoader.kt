@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -62,6 +63,7 @@ internal class ExploreFeedLoader(
     private val preferences: PreferencesRepository? = null,
     private val privateLibrary: PrivateLibraryAccess? = null,
     private val clockMs: () -> Long = System::currentTimeMillis,
+    private val routeEpoch: StateFlow<Long>? = null,
 ) {
     private data class RetainedExploreState(
         val state: ExploreLoadState,
@@ -122,12 +124,12 @@ internal class ExploreFeedLoader(
     }
 
     fun load(key: ExploreLoadKey, isRefresh: Boolean) {
-        val generation = ++requestGeneration
+        val request = PageEpochs(++requestGeneration, key.authEpoch, routeEpoch?.value ?: 0L)
         loadJob?.cancel()
         paginateJob?.cancel()
         unverifiedSnapshotKey = null
         loadJob = scope.launch {
-            if (!isCurrent(generation, key)) return@launch
+            if (request.intent != requestGeneration || !matchesSession(key)) return@launch
             val plugin = registry.get(key.siteId)
             val feedSource = plugin?.feedSource
             if (plugin == null || feedSource == null) {
@@ -144,7 +146,7 @@ internal class ExploreFeedLoader(
             var showingSnapshot = false
             val firstRequest = requests.build(plugin, key.siteId, key.filter, 1, null, key.kind)
             try {
-                if (!checkAccess(generation, key, plugin)) return@launch
+                if (!checkAccess(request, key, plugin)) return@launch
                 val eligible = snapshotStore != null && canSnapshot(key, plugin)
                 if (eligible && !isRefresh) {
                     val diskPage = withContext(dispatchers.io) {
@@ -157,7 +159,7 @@ internal class ExploreFeedLoader(
                         )
                     }
                     ensureActive()
-                    if (!isCurrent(generation, key)) return@launch
+                    if (request != epochs(key)) return@launch
                     if (diskPage != null) {
                         unverifiedSnapshotKey = key
                         showingSnapshot = true
@@ -174,11 +176,13 @@ internal class ExploreFeedLoader(
                         )
                     }
                 }
+                if (request != epochs(key)) return@launch
                 val paging = BrowseFeedPaging(emptyList(), 1, 1, null, false)
                 paging.loadFirstVisible(
+                    epochs = request, current = { epochs(key) },
                     fetch = { page, cursor ->
-                        val request = requests.build(plugin, key.siteId, key.filter, page, cursor, key.kind)
-                        withContext(dispatchers.io) { feedSource.loadFeed(request) }
+                        val pageRequest = requests.build(plugin, key.siteId, key.filter, page, cursor, key.kind)
+                        withContext(dispatchers.io) { feedSource.loadFeed(pageRequest) }
                     },
                     isVisible = { items ->
                         val filters = key.filter.advancedFilters
@@ -186,7 +190,7 @@ internal class ExploreFeedLoader(
                     },
                 )
                 ensureActive()
-                if (!isCurrent(generation, key)) return@launch
+                if (request != epochs(key)) return@launch
                 val loaded = ExploreLoadState(
                     loadedKey = key,
                     isLoading = false,
@@ -201,8 +205,9 @@ internal class ExploreFeedLoader(
                 showingSnapshot = false
                 state.value = loaded
                 retainCurrentIfEligible(loaded)
-                if (eligible && canSnapshot(key, plugin) && isCurrent(generation, key)) {
+                if (eligible && canSnapshot(key, plugin) && request == epochs(key)) {
                     withContext(dispatchers.io) {
+                        if (request != epochs(key)) return@withContext
                         snapshotStore.write(
                             scope = FeedPageSnapshotStore.SCOPE_EXPLORE,
                             request = firstRequest,
@@ -214,10 +219,9 @@ internal class ExploreFeedLoader(
                     }
                 }
             } catch (error: CancellationException) {
-                if (isCurrent(generation, key)) state.update { it.copy(isLoading = false, isRefreshing = false) }
                 throw error
             } catch (error: Throwable) {
-                if (!isCurrent(generation, key)) return@launch
+                if (request != epochs(key)) return@launch
                 val failure = error.feedFailure("ExploreFeed", requests.requestedSection(plugin, key.filter, key.kind))
                 state.update { current ->
                     if ((isRefresh || showingSnapshot) && current.loadedKey == key && current.rawItems.isNotEmpty() && !failure.authRequired) {
@@ -229,6 +233,8 @@ internal class ExploreFeedLoader(
                         )
                     }
                 }
+            } finally {
+                if (request.intent == requestGeneration) state.update { it.copy(isLoading = false, isRefreshing = false) }
             }
         }
     }
@@ -242,10 +248,10 @@ internal class ExploreFeedLoader(
             !hasActiveAccountSession(plugin, sessionStore, dispatchers.io)
     }
 
-    private suspend fun checkAccess(generation: Long, key: ExploreLoadKey, plugin: SitePlugin): Boolean {
+    private suspend fun checkAccess(request: PageEpochs, key: ExploreLoadKey, plugin: SitePlugin): Boolean {
         if (!key.requiresAuth) return true
         val auth = sessionStore.feedAuth(plugin, dispatchers.io)
-        if (!isCurrent(generation, key)) return false
+        if (request != epochs(key)) return false
         if (auth.isAuthenticated) return true
         state.value = ExploreLoadState(
             loadedKey = key, isLoading = false, authGateRequired = true,
@@ -263,31 +269,35 @@ internal class ExploreFeedLoader(
         val plugin = registry.get(key.siteId) ?: return
         if (key.authEpoch != sessionStore.browseEpoch(plugin)) return
         val feedSource = plugin.feedSource ?: return
-        val generation = requestGeneration
+        val request = PageEpochs(requestGeneration, key.authEpoch, routeEpoch?.value ?: 0L)
         state.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
         paginateJob = scope.launch {
-            if (!isCurrent(generation, key)) return@launch
+            if (request.intent != requestGeneration) return@launch
             val paging = BrowseFeedPaging(snapshot.rawItems, snapshot.currentPage, snapshot.nextPage, snapshot.nextCursor, snapshot.hasMore)
             try {
+                if (request != epochs(key)) return@launch
                 paging.append(
+                    epochs = request, current = { epochs(key) },
                     fetch = { page, cursor ->
-                        val request = requests.build(plugin, key.siteId, key.filter, page, cursor, key.kind)
-                        withContext(dispatchers.io) { feedSource.loadFeed(request) }
+                        val pageRequest = requests.build(plugin, key.siteId, key.filter, page, cursor, key.kind)
+                        withContext(dispatchers.io) { feedSource.loadFeed(pageRequest) }
                     },
                     countVisible = { items -> countVisible(items, key.filter.advancedFilters) },
                 )
                 ensureActive()
-                if (isCurrent(generation, key)) publishAppend(key, paging, null)
+                if (request == epochs(key)) publishAppend(key, paging, null)
             } catch (error: CancellationException) {
-                if (isCurrent(generation, key)) state.update { it.copy(isLoadingMore = false) }
                 throw error
             } catch (error: Throwable) {
-                if (isCurrent(generation, key)) publishAppend(key, paging, error)
+                if (request == epochs(key)) publishAppend(key, paging, error)
+            } finally {
+                if (request.intent == requestGeneration) state.update { it.copy(isLoadingMore = false) }
             }
         }
     }
 
-    private fun isCurrent(generation: Long, key: ExploreLoadKey) = generation == requestGeneration && matchesSession(key)
+    private fun epochs(key: ExploreLoadKey) =
+        PageEpochs(requestGeneration, sessionStore.browseEpoch(registry.get(key.siteId)), routeEpoch?.value ?: 0L)
 
     private fun matchesSession(key: ExploreLoadKey) = key.authEpoch == sessionStore.browseEpoch(registry.get(key.siteId))
 

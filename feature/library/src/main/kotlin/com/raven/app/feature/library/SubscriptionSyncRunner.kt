@@ -14,7 +14,7 @@ import com.raven.app.core.database.repository.observeSavedSearches
 import com.raven.app.core.database.repository.observeSeriesFollows
 
 /**
- * Reusable bounded-concurrency runner (`Semaphore(3)`) for refreshing [TagSubscription] and
+ * Reusable bounded-concurrency runner (three concurrent checks) for refreshing [TagSubscription] and
  * [SavedSearch] updates into [SubscriptionRepository], shared by [SubscriptionsViewModel] and
  * `:app` background maintenance workers.
  */
@@ -90,8 +90,8 @@ open class SubscriptionSyncRunner(
             }
             allSaved.forEach { saved ->
                 add(saved.id to {
-                    seriesFollowRunner.checks.run(InboxSourceKind.SAVED_SEARCH, saved.id) {
-                        refreshSavedSearch(saved, settings)
+                    seriesFollowRunner.checks.run(InboxSourceKind.SAVED_SEARCH, saved.id, saved.siteIds) { current ->
+                        refreshSavedSearch(saved, settings, current)
                     }
                 })
             }

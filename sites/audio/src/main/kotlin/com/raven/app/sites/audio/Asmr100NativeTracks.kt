@@ -4,18 +4,22 @@ import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.StreamSubtitle
 import com.raven.app.core.model.VideoStream
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.stringOrNull
 
 internal data class Asmr100Tracks(val summary: Asmr100TrackSummary, val imageOnly: Boolean)
 
-internal fun Asmr100SitePlugin.parseTracks(json: String): Asmr100Tracks {
-    nativeTrackTree(json)?.let { return it }
+private val trackParser = SitePageParser(46)
+
+internal suspend fun Asmr100SitePlugin.loadTracks(numericId: Int): Asmr100Tracks {
+    val (json, frame) = getApiPage("${Asmr100SitePlugin.API_BASE}/api/tracks/$numericId?v=2", trackParser)
+    nativeTrackTree(json, frame)?.let { return it }
     val nodes = parseJsonNodes(json)
     val summary = Asmr100Parsers.parseTrackTree(nodes)
     return Asmr100Tracks(summary, summary.imageCount > 0 && nodes.all { it.stringOrNull("type") == "image" })
 }
 
-internal fun nativeTrackTree(json: String): Asmr100Tracks? = RustParsers.parseText(46, json, read = asmrResponse {
+internal fun nativeTrackTree(json: String, frame: ByteArray? = null): Asmr100Tracks? = trackParser.decode(json, frame, read = asmrResponse {
     val imageOnly = flag()
     val subtitleCount = int().also { require(it >= 0) }
     val scriptCount = int().also { require(it >= 0) }

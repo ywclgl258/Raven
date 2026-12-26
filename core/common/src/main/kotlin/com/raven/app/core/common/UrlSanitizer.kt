@@ -4,17 +4,11 @@ import java.net.URI
 import java.util.Locale
 
 /**
- * Pure-JVM URL validation, host matching, and incoming share-text extraction utilities.
+ * URL validation, host matching, and incoming share-text extraction utilities.
  */
 object UrlSanitizer {
     const val MAX_URL_LENGTH: Int = 4096
     const val MAX_SHARE_TEXT_LENGTH: Int = 16_384
-
-    private val urlInTextRegex = Regex(
-        "https?://[^\\s<>\"'（）【】《》「」『』，。！？；：、]+",
-        RegexOption.IGNORE_CASE,
-    )
-    private val trailingPunctuation = charArrayOf('.', ',', '。', ')', '）', ']', '】', '>', '!', '！', ';', '；')
 
     fun parseUriOrNull(raw: String): URI? {
         val trimmed = raw.trim()
@@ -44,12 +38,10 @@ object UrlSanitizer {
         if (scheme != "http" && scheme != "https") return null
         val host = uri.host?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() } ?: return null
         if (!uri.rawUserInfo.isNullOrEmpty()) return null
-        val portPart = if (uri.port > 0 && uri.port != 443 && uri.port != 80) ":${uri.port}" else ""
-        val pathPart = uri.rawPath.orEmpty().ifEmpty { "/" }
-        val queryPart = uri.rawQuery?.let { "?$it" }.orEmpty()
-        val fragmentPart = if (preserveFragment) uri.rawFragment?.let { "#$it" }.orEmpty() else ""
-        val result = "https://$host$portPart$pathPart$queryPart$fragmentPart"
-        return result.takeIf { it.length <= MAX_URL_LENGTH }
+        return RustParsers.request(845, {
+            flag(preserveFragment)
+            text(raw.trim())
+        }) { text() }?.takeIf { it.isNotEmpty() && extractHost(it) == host }
     }
 
     fun extractHost(raw: String): String? = parseUriOrNull(raw)?.host?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
@@ -106,10 +98,21 @@ object UrlSanitizer {
      */
     fun extractUrlsFromText(text: String, maxInputLength: Int = MAX_SHARE_TEXT_LENGTH): List<String> {
         require(text.length <= maxInputLength) { "Shared text exceeds maximum allowed length ($maxInputLength)" }
-        return urlInTextRegex.findAll(text)
-            .map { match -> match.value.trimEnd(*trailingPunctuation) }
-            .filter { isSafeHttpUrl(it, allowHttp = true) }
-            .distinct()
-            .toList()
+        return buildSet {
+            text.forEachNativeTextWindow(MAX_URL_LENGTH + 1) { value, _, from, until ->
+                checkNotNull(RustParsers.request(846, {
+                    bytes(value.toByteArray())
+                    if (value.length != text.length) {
+                        int(from)
+                        int(until)
+                    }
+                }) {
+                    repeat(count(Int.SIZE_BYTES)) {
+                        val link = text()
+                        if (isSafeHttpUrl(link, allowHttp = true)) add(link)
+                    }
+                }) { "Shared URL extraction unavailable" }
+            }
+        }.toList()
     }
 }

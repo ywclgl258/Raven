@@ -5,6 +5,9 @@ import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SitePageParser
+import com.raven.app.core.sitespi.SiteParsedResponse
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.throwIfNotSuccessful as throwIfNotSuccessfulShared
 import com.raven.app.sites.comic.HitomiProtocol.MAX_INDEX_BYTES
@@ -20,20 +23,23 @@ internal suspend fun HitomiSitePlugin.fetchBinary(
     length: Int = 0,
     allowMissing: Boolean = false,
     forceRefresh: Boolean = false,
+    parser: SitePageParser? = null,
 ): HitomiSitePlugin.BinaryPayload {
     val maxBytes = if (offset != null) length else MAX_INDEX_BYTES
     if (maxBytes !in 1..MAX_INDEX_BYTES || (offset != null && offset !in 0L..HitomiSitePlugin.MAX_RANGE_OFFSET)) {
         throw SiteException.ParseError("Hitomi 索引请求范围无效", siteId = SiteId.HITOMI)
     }
     val rangeHeader = offset?.let { "bytes=$it-${it + length - 1}" }
-    val response = try {
-        httpClient.getBytes(
+    val result = try {
+        val request = SiteHttpRequest(
             url = url,
             siteId = SiteId.HITOMI,
             kind = SiteRequestKind.API,
             rangeHeader = rangeHeader,
             allowCache = !forceRefresh && rangeHeader == null,
         )
+        if (parser != null && rangeHeader == null) parser.fetch(httpClient, request)
+        else SiteParsedResponse(httpClient.execute(request), null)
     } catch (e: CancellationException) {
         throw e
     } catch (e: SiteException) {
@@ -46,6 +52,7 @@ internal suspend fun HitomiSitePlugin.fetchBinary(
         )
     }
 
+    val response = result.response
     if (allowMissing && response.code in setOf(404, 416)) {
         return HitomiSitePlugin.BinaryPayload(ByteArray(0), 0L)
     }
@@ -94,20 +101,20 @@ internal suspend fun HitomiSitePlugin.fetchBinary(
     }
 
     val totalBytes = contentRangeMatch?.groupValues?.get(3)?.toLongOrNull() ?: bytes.size.toLong()
-    return HitomiSitePlugin.BinaryPayload(bytes, totalBytes)
+    return HitomiSitePlugin.BinaryPayload(bytes, totalBytes, result.parsedFrame)
 }
 
 internal suspend fun HitomiSitePlugin.fetchRouting(forceRefresh: Boolean): HitomiSitePlugin.RoutingConfig {
     return routingCache.getOrPutSuspend(HitomiSitePlugin.ROUTING_CACHE_KEY, forceRefresh) {
-        val script = fetchBinary("${HitomiSitePlugin.CDN_BASE}/gg.js", forceRefresh = forceRefresh).bytes.toString(Charsets.UTF_8)
-        HitomiSitePlugin.parseGgRouting(script)
+        val script = fetchBinary("${HitomiSitePlugin.CDN_BASE}/gg.js", forceRefresh = forceRefresh, parser = SitePageParser(312))
+        HitomiProtocol.parseGgRouting(script.bytes.toString(Charsets.UTF_8), script.parsedFrame)
     }
 }
 
 internal suspend fun HitomiSitePlugin.fetchGalleryInfo(id: String, forceRefresh: Boolean): HitomiGalleryInfo {
     return detailCache.getOrPutSuspend(id, forceRefresh) {
-        val script = fetchBinary("${HitomiSitePlugin.CDN_BASE}/galleries/$id.js", forceRefresh = forceRefresh).bytes.toString(Charsets.UTF_8)
-        parseGalleryInfoScript(script, id)
+        val script = fetchBinary("${HitomiSitePlugin.CDN_BASE}/galleries/$id.js", forceRefresh = forceRefresh, parser = SitePageParser(368) { int(-1) })
+        parser.parseGalleryInfoScript(script.bytes.toString(Charsets.UTF_8), id, script.parsedFrame)
     }
 }
 

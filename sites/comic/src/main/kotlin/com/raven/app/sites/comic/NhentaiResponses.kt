@@ -4,6 +4,7 @@ import com.raven.app.core.common.RustContract
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SitePageParser
 import kotlinx.serialization.json.JsonElement
 
 /** Cached independently of CDN choice so retries can rotate servers without another API request. */
@@ -63,8 +64,11 @@ private fun RustParsers.Frame.readStatus(rootError: String) {
     throw SiteException.ParseError(message, siteId = SiteId.NHENTAI)
 }
 
-internal fun NhentaiSitePlugin.decodeListing(body: String): NhentaiListing =
-    checkNotNull(RustParsers.largeText(366, body.ifEmpty { " " }) {
+internal val listingParser = SitePageParser(366, large = true)
+internal val galleryParser = SitePageParser(367, large = true)
+
+internal fun NhentaiSitePlugin.decodeListing(body: String, frame: ByteArray? = null): NhentaiListing =
+    checkNotNull(listingParser.decode(body.ifEmpty { " " }, frame) {
         readStatus("nhentai 列表响应格式无效")
         val total = int().also { require(it > 0) }
         val rawCount = int().also { require(it >= 0) }
@@ -73,8 +77,8 @@ internal fun NhentaiSitePlugin.decodeListing(body: String): NhentaiListing =
         NhentaiListing(cards, total, rawCount)
     }) { "Rust op 366 unavailable" }
 
-internal fun NhentaiSitePlugin.decodeGallery(body: String): NhentaiGallery =
-    checkNotNull(RustParsers.largeText(367, body.ifEmpty { " " }) {
+internal fun NhentaiSitePlugin.decodeGallery(body: String, frame: ByteArray? = null): NhentaiGallery =
+    checkNotNull(galleryParser.decode(body.ifEmpty { " " }, frame) {
         readStatus("nhentai 画廊详情格式无效")
         val card = readCard()
         val pages = if (flag()) {

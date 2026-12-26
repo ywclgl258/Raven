@@ -23,12 +23,9 @@ gradle.projectsEvaluated {
     def build = root.tasks.register('buildRustNativeSuiteHost', Exec) {
         workingDir crate
         commandLine 'cargo', 'build', '--locked', '-p', 'raven-parsers'
-        // The host library used by nativeRegression also carries the P4 SQLite connection ops
-        // (550..557) so NativeSqliteConnectionTest can reach them without the Android build.
-        args '--features', 'sqlite'
-        if (root.hasProperty('raven.nativeAudit') || root.hasProperty('raven.nativeCoverage')) {
-            args '--features', 'device-metrics'
-        }
+        // The desktop contract tests assert dispatch counts even without a coverage report.
+        // Match buildRustHost so replacing the shared test DLL never drops SQLite or telemetry.
+        args '--features', 'sqlite,device-metrics'
         if (offline) args '--offline'
     }
     def canary = root.project(':tools:site-canary')
@@ -55,9 +52,9 @@ gradle.projectsEvaluated {
         ':core:media': '.*',
         ':feature:player': '.*(AudioFolderAndDlsite|DlsiteRawResponseToCompleteResult)Test',
         ':feature:reader': '.*(GalleryCandidates|FrozenSiteSimilarDiscovery|GalleryDetailFastReload|ReaderWave3Upgrades)Test',
-        ':feature:settings': '.*(EhTagTranslationSyncer|WebDavSyncClient|RavenUpdater|LanMediaPackageValidation|LanMediaResume)Test',
-        ':feature:library': '.*(ProfileViewModel|DownloadsViewModel|DownloadsTagSnapshot)Test',
-        ':feature:browse': '.*(SearchResultIsolation|SingleSiteSearchCancellation|SearchUiStateFactory|BrowseMapping|WaveBBatch1BFixes|ExploreRecommendationRanking|ExploreInterests|BrowseRefinement)Test'
+        ':feature:settings': '.*(EhTagTranslationSyncer|WebDavSyncClient|WebDavPreviewFingerprint|BackupRestoreViewModel|RavenUpdater|LanMediaPackageValidation|LanMediaResume|LanSyncEngine|LanSyncListener|LanSyncUdpDiscovery|SiteCatalogSyncer|FrozenSiteCatalogSync)Test',
+        ':feature:library': '.*(ProfileViewModel|DownloadsViewModel|DownloadsTagSnapshot|StatsViewModel|SubscriptionChecks)Test',
+        ':feature:browse': '.*(SearchResultIsolation|SingleSiteSearchCancellation|SearchUiStateFactory|BrowseMapping|WaveBBatch1BFixes|ExploreRecommendationRanking|ExploreInterests|BrowseRefinement|NativePageWindow)Test'
     ]
     modules.each { path ->
         def target = root.project(path)

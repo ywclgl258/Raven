@@ -60,6 +60,23 @@ class BackupValidatorTest {
     private val validator = BackupValidator(testRegistry())
 
     @Test
+    fun `site lists must be JSON string arrays or legacy CSV`() {
+        fun validate(value: String) = validator.validate(
+            RavenBackupPayload(exportedAt = 1L, settings = mapOf("hidden_site_ids" to value)),
+        )
+
+        for (bad in listOf("[iwara]", "[null]", "[42]", """["iwara",]""", """["iwara"]x""", "iwara]", """["iwara,r34v"]""")) {
+            val failure = assertThrows(BackupValidationException::class.java) { validate(bad) }
+            assertEquals("备份中的站点列表格式无效", failure.message)
+        }
+        for (raw in listOf("""["iwara","R34V"," "]""", " Iwara, r34v, ,", "\"iwara\",\"r34v\"")) {
+            assertEquals(setOf(SiteId.IWARA, SiteId.R34V), validate(raw).siteIdsPresent)
+        }
+        assertEquals(setOf(SiteId.IWARA), validate("""["iw\u0061ra"]""").siteIdsPresent)
+        assertTrue(validate("[]").siteIdsPresent.isEmpty())
+    }
+
+    @Test
     fun `validates well-formed payload with live retired and local records and builds BackupSummary`() {
         val localHash = "a".repeat(64)
         val retiredPhoto = SiteId.RETIRED_COSERTV

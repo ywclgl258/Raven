@@ -24,15 +24,20 @@ internal fun mergeShelvesAndItems(
     require(required <= limit) {
         "本地片单和“稍后看”总数超过备份上限（$limit 个），无法合并备份"
     }
+    val newHidden = incomingById.values.count { it.isHidden && it.id !in localById && it.id != Shelf.WATCH_LATER_ID }
+    require(required + newHidden <= limit) {
+        "合并后无法保留所有私密片单，片单数量上限为 $limit 个"
+    }
     val boundedShelves = nativeShelves(localById, incomingById, now)
-    val retainedIds = boundedShelves.mapTo(HashSet(boundedShelves.size)) { it.id }
-    val localByShelf = localItems.filter { it.shelfId in retainedIds && it.mediaId.isNotBlank() }.groupBy { it.shelfId }
-    val incomingByShelf = incomingItems.filter { it.shelfId in retainedIds && it.mediaId.isNotBlank() }.groupBy { it.shelfId }
+    val retained = boundedShelves.associateBy { it.id }
+    val localByShelf = localItems.filter { it.shelfId in retained && it.mediaId.isNotBlank() }.groupBy { it.shelfId }
+    val incomingByShelf = incomingItems.filter { it.shelfId in retained && it.mediaId.isNotBlank() }.groupBy { it.shelfId }
 
-    val items = shelfIds.filter { it in retainedIds }.flatMap { id ->
+    val items = shelfIds.filter { it in retained }.flatMap { id ->
         mergeShelfItems(
             local = localByShelf[id].orEmpty(),
             incoming = incomingByShelf[id].orEmpty(),
+            hidden = retained.getValue(id).isHidden,
             localShelfModifiedAt = localById[id]?.modifiedAt ?: 0L,
             incomingShelfModifiedAt = incomingById[id]?.modifiedAt ?: 0L,
         )
@@ -96,23 +101,30 @@ private fun Shelf.isPristineWatchLater() = id == Shelf.WATCH_LATER_ID && note.is
 private fun mergeShelfItems(
     local: List<ShelfItem>,
     incoming: List<ShelfItem>,
+    hidden: Boolean,
     localShelfModifiedAt: Long,
     incomingShelfModifiedAt: Long,
 ): List<ShelfItem> {
     val rows = local + incoming
     if (rows.isEmpty()) return emptyList()
+    val limit = RavenBackupPayload.MAX_ITEMS_PER_SHELF
+    fun checkCapacity(count: Int) {
+        require(!hidden || count <= limit) { "合并后私密片单的作品数量超过上限（$limit 条），无法保留全部私密作品" }
+    }
     // Three header ints, two shelf timestamps and an optional completion timestamp per item.
     val packetBytes = 28L + 24L * rows.size + 8L * rows.count { it.completionChangedAt != null }
     if (packetBytes <= MAX_DATABASE_PACKET_BYTES) {
         return checkNotNull(RustParsers.request(65, {
             val keys = BackupKeys<String>()
-            int(RavenBackupPayload.MAX_ITEMS_PER_SHELF)
+            int(limit)
             int(local.size)
             int(rows.size)
             long(localShelfModifiedAt)
             long(incomingShelfModifiedAt)
             rows.forEach { item ->
-                int(keys[item.compositeKey])
+                val key = keys[item.compositeKey]
+                checkCapacity(key + 1)
+                int(key)
                 int(item.position)
                 long(item.addedAt)
                 flag(item.completed)
@@ -145,8 +157,10 @@ private fun mergeShelfItems(
     }
     val localByKey = local.byOrderedKey()
     val incomingByKey = incoming.byOrderedKey()
-    return (localByKey.keys + incomingByKey.keys).asSequence()
-        .take(RavenBackupPayload.MAX_ITEMS_PER_SHELF)
+    val keys = localByKey.keys + incomingByKey.keys
+    checkCapacity(keys.size)
+    return keys.asSequence()
+        .take(limit)
         .mapIndexed { position, key ->
             val localItem = localByKey[key]
             val incomingItem = incomingByKey[key]

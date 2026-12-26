@@ -1,6 +1,7 @@
 package com.raven.app.sites.gallery
 
 import com.raven.app.core.common.RustParsers
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.MediaItem
@@ -28,21 +29,25 @@ internal class WordPressArticle(
     val aiEnhanced: Boolean?,
 )
 
-internal fun WordPressPhotoEngine.rustArticle(page: GalleryHttpPage, canonical: String): WordPressArticle? {
-    if (!RustParsers.available || config.metadataSpec.dateExtractor != null) return null
-    val spec = config.imageSpec
-    val dom = spec as? ImageExtractionSpec.DomImages
-    val base = page.location
+internal fun WordPressPhotoEngine.articleParser(): SitePageParser {
     val site = descriptor.id
-    return RustParsers.request(if (site == SiteId.COSPLAYTELE) 261 else 236, {
+    val dom = config.imageSpec as? ImageExtractionSpec.DomImages
+    return SitePageParser(if (site == SiteId.COSPLAYTELE) 261 else 236) {
         text(site.value)
         text(dom?.contentPageLinkSelector.orEmpty())
         strings(ImageExtractionSpec.DEFAULT_EXCLUDED_CONTAINERS)
         imageRequest(dom ?: ImageExtractionSpec.DomImages(emptyList()), if (site == SiteId.FOAMGIRL) 1 else 0)
-        text(page.html)
-    }) {
+    }
+}
+
+internal fun WordPressPhotoEngine.rustArticle(page: GalleryHttpPage, canonical: String): WordPressArticle? {
+    if (!RustParsers.available || config.metadataSpec.dateExtractor != null) return null
+    val spec = config.imageSpec
+    val base = page.location
+    val site = descriptor.id
+    return articleParser().decode(page.html, page.parsedFrame) {
         val pages = int().also { require(it >= 0) }
-        if (pages == 0) return@request Optional.empty<WordPressArticle>()
+        if (pages == 0) return@decode Optional.empty<WordPressArticle>()
         val documentTitle = text()
         val title = detailParser.extractDetailTitle(documentTitle, text(), text())
         val cover = text()
@@ -53,13 +58,13 @@ internal fun WordPressPhotoEngine.rustArticle(page: GalleryHttpPage, canonical: 
         val metadata = when (site) {
             SiteId.COSPLAYTELE, SiteId.GALLERYEPIC -> customMetadata(descriptor, base)
             SiteId.FOAMGIRL -> ExtractedGalleryMetadata()
-            else -> standardMetadata(base, documentTitle)
+            else -> standardMetadata(base, documentTitle, config)
         }
         val embeds = if (site == SiteId.COSPLAYTELE) List(rowCount(4)) {
             checkedCossoraEmbed(text())
         }.filterNotNull().distinctBy { it.id } else null
         val related = relatedItems(this@rustArticle, base, canonical)
-        val comments = articleComments(base)
+        val comments = articleComments(base, config)
         val ratio: Float?
         val media: ExtractedImages
         when (spec) {
@@ -69,11 +74,11 @@ internal fun WordPressPhotoEngine.rustArticle(page: GalleryHttpPage, canonical: 
                 val parsed = mediaNodes(base)
                 media = if (parsed.nodes.isEmpty() && !embeds.isNullOrEmpty()) {
                     ExtractedImages(emptyList(), emptyList())
-                } else detailParser.readImages(spec, parsed) ?: return@request Optional.empty<WordPressArticle>()
+                } else detailParser.readImages(spec, parsed) ?: return@decode Optional.empty<WordPressArticle>()
             }
             is ImageExtractionSpec.NextJsRscUuidPayload -> {
                 val urls = buildList { while (hasRemaining()) add(spec.cdnPrefix + text()) }
-                if (urls.isEmpty()) return@request Optional.empty<WordPressArticle>()
+                if (urls.isEmpty()) return@decode Optional.empty<WordPressArticle>()
                 media = ExtractedImages(urls, List(urls.size) { null })
                 ratio = config.metadataSpec.defaultAspectRatio ?: config.cardSpec.defaultAspectRatio
             }
@@ -150,12 +155,13 @@ private fun RustParsers.Frame.aspectRatio(): Float? {
     return if (width > 0 && height > 0) width.toFloat() / height else null
 }
 
-private fun RustParsers.Frame.standardMetadata(base: String, title: String): ExtractedGalleryMetadata {
+private fun RustParsers.Frame.standardMetadata(base: String, title: String, config: PhotoSiteConfig): ExtractedGalleryMetadata {
     fun refs(namespace: String) = List(rowCount(8)) {
         val href = GalleryUrlUtils.resolveAbsoluteUrl(text(), base).orEmpty()
         val label = GalleryUrlUtils.cleanHtmlText(text())
         val slug = WordPressMetadataParsers.slugFromUrlOrText(href, label)
-        TagRef(slug, label, namespace, href)
+        val url = href.takeIf { !config.restrictMediaHosts || config.descriptor.pageUriOrNull(it) != null }
+        TagRef(slug, label, namespace, url.orEmpty())
     }.filter { it.label.isNotBlank() }
     val categories = refs("category").distinctBy { it.slug.lowercase() }
     val tags = refs("tag").filter { tag ->
@@ -184,7 +190,9 @@ private fun RustParsers.Frame.relatedItems(
         val date = text()
         val count = int().takeIf { it > 0 }
         val ratio = aspectRatio()
-        val cover = imageSources(base).firstOrNull { !GalleryUrlUtils.isLikelyAdOrIconUrl(it) }.orEmpty()
+        val cover = imageSources(base).firstOrNull {
+            engine.config.allowsMedia(it) && !GalleryUrlUtils.isLikelyAdOrIconUrl(it)
+        }.orEmpty()
         if (href == null || title.isBlank() || (descriptor.id == SiteId.GALLERYEPIC && cover.isBlank())) return@List null
         val match = rule.matchPost(href, descriptor) ?: return@List null
         val url = rule.canonicalBuilder(descriptor.baseUrl, match)
@@ -204,14 +212,16 @@ private fun RustParsers.Frame.relatedItems(
 internal fun GalleryHttpPage.rustComments(): List<CommentItem>? =
     RustParsers.parseText(260, html) { articleComments(location) }
 
-private fun RustParsers.Frame.articleComments(base: String): List<CommentItem> =
+private fun RustParsers.Frame.articleComments(base: String, config: PhotoSiteConfig? = null): List<CommentItem> =
     List(rowCount(24)) {
         val raw = text().removePrefix("comment-").removePrefix("li-comment-").trim()
         val body = GalleryUrlUtils.cleanHtmlText(text())
         val author = GalleryUrlUtils.cleanHtmlText(text()).ifBlank { "匿名" }
         val stamp = text().trim().take(16).replace('T', ' ')
         val time = GalleryUrlUtils.cleanHtmlText(text())
-        val avatar = imageSources(base).firstOrNull { !GalleryUrlUtils.isLikelyAdOrIconUrl(it) }.orEmpty()
+        val avatar = imageSources(base).firstOrNull {
+            config?.allowsMedia(it) != false && !GalleryUrlUtils.isLikelyAdOrIconUrl(it)
+        }.orEmpty()
         if (body.isBlank()) return@List null
         CommentItem(
             id = raw.ifBlank { "${author.hashCode()}-${body.hashCode()}" },

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
@@ -17,7 +18,7 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
 /**
- * WorkManager wake-up worker guaranteeing `RETRY_WAIT` gallery downloads recover after Android Doze
+ * WorkManager wake-up worker for `RETRY_WAIT` gallery and file downloads after Android Doze
  * or app process termination once network connectivity is available.
  */
 class GalleryRetryWakeupWorker(
@@ -30,15 +31,18 @@ class GalleryRetryWakeupWorker(
 
     override suspend fun doWork(): Result {
         val resumed = try {
-            downloadCoordinator.syncFromDisk()
-            // resumePending reports false only when a runnable task exists but the foreground
-            // service could not be started (e.g. API 31+ background FGS denial). Never report
-            // success in that case or the retry timer is permanently lost.
-            galleryDownloadEngine.resumePending()
+            val fileId = inputData.getString(FILE_TASK_ID)
+            if (fileId != null) {
+                downloadCoordinator.resumeFileFromWakeup(fileId)
+            } else {
+                // Existing gallery requests have no file identifier.
+                downloadCoordinator.syncFromDisk()
+                galleryDownloadEngine.resumePending()
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            RavenLog.w("GalleryRetryWakeup", "Unable to resume gallery downloads", failure)
+            RavenLog.w("GalleryRetryWakeup", "Unable to resume download", failure)
             false
         }
         val retry = checkNotNull(RustParsers.request(727, {
@@ -50,8 +54,9 @@ class GalleryRetryWakeupWorker(
 
     companion object {
         private const val UNIQUE_WORK_NAME: String = "raven-gallery-retry-wakeup"
+        private const val FILE_TASK_ID = "fileTaskId"
 
-        fun schedule(context: Context, taskId: String, delayMs: Long) {
+        fun schedule(context: Context, taskId: String, delayMs: Long, file: Boolean = false) {
             val (request, policy) = checkNotNull(RustParsers.request(727, {
                 text("WAKEUP")
                 long(delayMs)
@@ -62,6 +67,9 @@ class GalleryRetryWakeupWorker(
                     .setRequiresBatteryNotLow(flag())
                     .build()
                 OneTimeWorkRequestBuilder<GalleryRetryWakeupWorker>()
+                    .apply {
+                        if (file) setInputData(Data.Builder().putString(FILE_TASK_ID, taskId).build())
+                    }
                     .setInitialDelay(intervalMs, TimeUnit.MILLISECONDS)
                     .setConstraints(constraints)
                     .setBackoffCriteria(BackoffPolicy.valueOf(text()), long(), TimeUnit.MILLISECONDS)

@@ -117,7 +117,7 @@ class R34vSitePlugin @JvmOverloads constructor(
             val scoped = query.isNotEmpty() && request.scope in setOf(
                 SearchScope.TAG, SearchScope.AUTHOR, SearchScope.CHARACTER,
             )
-            val (response, html) = try {
+            val (response, html, frame) = try {
                 fetchFeedHtml(url)
             } catch (error: SiteException) {
                 when {
@@ -134,11 +134,12 @@ class R34vSitePlugin @JvmOverloads constructor(
             inspectPageRestriction(
                 response = response,
                 html = html,
-                hasExpectedContent = html.contains("class=\"thumb") ||
+                // Op 635 retains the document unless one of these markers is present.
+                hasExpectedContent = frame != null || html.contains("class=\"thumb") ||
                     html.contains("list-videos") || html.contains("empty-content"),
                 authRequiredMessage = "此页面需要登录，请在设置中登录",
             )?.let { throw it }
-            val parsed = parseFeed(html, request, baseUrl = BASE_URL, fromCache = response.fromCache)
+            val parsed = R34vParser.parseFeed(html, request, BASE_URL, response.fromCache, frame)
             val filtered = VideoSiteSupport.applyLocalFilters(
                 items = parsed.items,
                 filters = request.advancedFilters,
@@ -151,8 +152,9 @@ class R34vSitePlugin @JvmOverloads constructor(
         override fun supportedSorts(request: FeedRequest): List<FeedSort> =
             if (request.section in R34vRoutes.accountPaths) listOf(FeedSort.NEWEST) else descriptor.feedSorts
 
-        private suspend fun fetchFeedHtml(url: String) = VideoSiteSupport.fetchHtml(
+        private suspend fun fetchFeedHtml(url: String) = VideoSiteHttp.fetchHtml(
             http = http,
+            parser = R34vParser.feedParser,
             siteId = SiteId.R34V,
             url = url,
             rateLimitBackoffMs = rateLimitBackoffMs,
@@ -191,18 +193,16 @@ class R34vSitePlugin @JvmOverloads constructor(
             query: String?,
         ): List<DirectoryEntry> {
             val url = directoryUrl(section, page) ?: return emptyList()
-            val (response, html) = VideoSiteSupport.fetchHtml(
+            val directory = R34vDirectoryParser.Page(section)
+            val (response, html, frame) = VideoSiteHttp.fetchHtml(
                 http = http,
+                parser = directory.parser,
                 siteId = SiteId.R34V,
                 url = url,
                 rateLimitBackoffMs = rateLimitBackoffMs,
                 recognizesPage = R34vParser::recognizesPage,
             )
-            val entries = when {
-                section == "works" -> parseWorksDirectory(html, BASE_URL)
-                section == "artists" || section.startsWith("work:") -> parseRankingDirectory(html, BASE_URL)
-                else -> parseStandardDirectory(html, section, BASE_URL)
-            }
+            val entries = directory.parse(html, BASE_URL, frame)
             if (entries.isEmpty()) {
                 inspectPageRestriction(
                     response = response,
@@ -271,12 +271,12 @@ class R34vSitePlugin @JvmOverloads constructor(
             R34vParser.parseDetail(html, fallbackUrl, baseUrl)
 
         fun parseStandardDirectory(html: String, segment: String, baseUrl: String = BASE_URL): List<DirectoryEntry> =
-            R34vDirectoryParser.parseStandardDirectory(html, segment, baseUrl)
+            R34vDirectoryParser.Page(segment).parse(html, baseUrl)
 
         fun parseWorksDirectory(html: String, baseUrl: String = BASE_URL): List<DirectoryEntry> =
-            R34vDirectoryParser.parseWorksDirectory(html, baseUrl)
+            R34vDirectoryParser.Page("works").parse(html, baseUrl)
 
         fun parseRankingDirectory(html: String, baseUrl: String = BASE_URL): List<DirectoryEntry> =
-            R34vDirectoryParser.parseRankingDirectory(html, baseUrl)
+            R34vDirectoryParser.Page("artists").parse(html, baseUrl)
     }
 }

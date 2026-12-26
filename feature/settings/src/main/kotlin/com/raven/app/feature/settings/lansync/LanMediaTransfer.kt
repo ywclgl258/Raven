@@ -1,14 +1,9 @@
 package com.raven.app.feature.settings.lansync
 
-import com.raven.app.core.common.ResponseStreams
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.SiteId
 import java.io.File
-import java.io.RandomAccessFile
-import java.nio.ByteBuffer
-import java.security.DigestInputStream
-import java.security.MessageDigest
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
@@ -47,15 +42,11 @@ internal data class LanMediaFileEntry(val relativePath: String, val sizeBytes: L
 internal data class LanMediaHeader(val offer: LanMediaOffer, val bytes: Long, val sha256: String)
 
 internal const val MEDIA_TIMEOUT_MS = 300_000
-internal const val MEDIA_CHUNK_BYTES = 1024 * 1024
 internal const val MAX_MEDIA_BYTES = 64L * 1024 * 1024 * 1024
 internal const val MAX_MEDIA_OFFERS = 4096
-private const val CHUNK_OFFSET_BYTES = Long.SIZE_BYTES
 private const val CATALOG: Byte = 8
 private const val SELECTION: Byte = 9
 private const val BEGIN: Byte = 10
-internal const val RESUME: Byte = 11
-internal const val MEDIA_CHUNK_FRAME: Byte = 12
 private const val COMMITTED: Byte = 13
 
 /** Closing the package removes the temporary export. */
@@ -90,26 +81,11 @@ internal suspend fun sendMedia(channel: LanMediaChannel, source: LanMediaSource)
 }
 
 private suspend fun sendMediaPayload(channel: LanMediaChannel, offer: LanMediaOffer, file: File) {
-    val bytes = file.length()
-    requireMedia(bytes in 1..MAX_MEDIA_BYTES, "媒体包大小无效")
-    channel.send(BEGIN, LanMediaHeader(offer, bytes, mediaSha256(file)))
-    val start = channel.receive<Long>(RESUME)
-    requireMedia(validResumeOffset(start, bytes), "断点位置无效")
-    RandomAccessFile(file, "r").use { input ->
-        input.seek(start)
-        var offset = start
-        val chunk = ByteArray(CHUNK_OFFSET_BYTES + MEDIA_CHUNK_BYTES)
-        val header = ByteBuffer.wrap(chunk)
-        while (offset < bytes) {
-            currentCoroutineContext().ensureActive()
-            val size = minOf(MEDIA_CHUNK_BYTES.toLong(), bytes - offset).toInt()
-            header.putLong(0, offset)
-            input.readFully(chunk, CHUNK_OFFSET_BYTES, size)
-            val frame = if (size == MEDIA_CHUNK_BYTES) chunk else chunk.copyOf(CHUNK_OFFSET_BYTES + size)
-            channel.write(MEDIA_CHUNK_FRAME, frame)
-            offset += size
-        }
-    }
+    val header = channel.describe(offer, file)
+    currentCoroutineContext().ensureActive()
+    channel.send(BEGIN, header)
+    channel.sendFile(file, header.bytes)
+    currentCoroutineContext().ensureActive()
     requireMedia(channel.receive<String>(COMMITTED) == offer.offerId, "对端媒体保存确认无效")
 }
 
@@ -150,47 +126,17 @@ private fun indexValidatedOffers(offers: List<LanMediaOffer>, knownSource: (Site
 internal suspend fun receiveMediaPayload(channel: LanMediaChannel, header: LanMediaHeader, staging: File) {
     val parent = staging.parentFile ?: throw LanSyncException(LanSyncErrorCode.VALIDATION_FAILED, "媒体暂存目录无效")
     val prefixFile = File(parent, "${staging.name}.sha256")
-    requireMedia(StorageRootManager.directChild(parent, prefixFile), "媒体暂存目录无效")
-    val tag = StorageRootManager.sha256Hex(LanSyncJson.codec.encodeToString(header))
-    RandomAccessFile(staging, "rw").use { output ->
-        val samePayload = prefixFile.isFile && prefixFile.length() == tag.length.toLong() && prefixFile.readText() == tag
-        var offset = if (samePayload && output.length() <= header.bytes) output.length() else 0L
-        if (offset != header.bytes) offset -= offset % MEDIA_CHUNK_BYTES
-        output.setLength(offset)
-        if (!samePayload) prefixFile.writeText(tag)
-        output.seek(offset)
-        channel.send(RESUME, offset)
-        while (offset < header.bytes) {
-            currentCoroutineContext().ensureActive()
-            val expected = minOf(MEDIA_CHUNK_BYTES.toLong(), header.bytes - offset).toInt()
-            val chunk = channel.read(MEDIA_CHUNK_FRAME, CHUNK_OFFSET_BYTES + expected)
-            requireMedia(chunk.size == CHUNK_OFFSET_BYTES + expected && ByteBuffer.wrap(chunk).long == offset, "媒体分块长度或偏移无效")
-            output.write(chunk, CHUNK_OFFSET_BYTES, expected)
-            output.fd.sync()
-            offset += expected
-        }
-    }
-    if (mediaSha256(staging) != header.sha256) {
-        staging.delete()
-        prefixFile.delete()
-        throw LanSyncException(LanSyncErrorCode.CHECKSUM_MISMATCH, "整包 SHA-256 校验失败，已丢弃接收数据")
-    }
+    requireMedia(
+        StorageRootManager.directChild(parent, staging) && StorageRootManager.directChild(parent, prefixFile),
+        "媒体暂存目录无效",
+    )
+    currentCoroutineContext().ensureActive()
+    channel.receiveFile(staging, header)
+    currentCoroutineContext().ensureActive()
 }
-
-private fun validResumeOffset(offset: Long, bytes: Long): Boolean =
-    offset in 0..bytes && (offset == bytes || offset % MEDIA_CHUNK_BYTES == 0L)
 
 internal fun requireMedia(condition: Boolean, message: String) {
     if (!condition) throw LanSyncException(LanSyncErrorCode.VALIDATION_FAILED, message)
 }
 
 internal fun String.isSha256(): Boolean = length == 64 && all { it in '0'..'9' || it in 'a'..'f' }
-
-internal suspend fun mediaSha256(file: File): String {
-    val digest = MessageDigest.getInstance("SHA-256")
-    val context = currentCoroutineContext()
-    file.inputStream().use { input ->
-        ResponseStreams.transfer(DigestInputStream(input, digest), null, Long.MAX_VALUE, { context.ensureActive() })
-    }
-    return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
-}

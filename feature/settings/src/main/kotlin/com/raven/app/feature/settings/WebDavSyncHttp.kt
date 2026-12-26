@@ -19,8 +19,22 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
-private val PROPFIND_BODY = "".toRequestBody("application/xml".toMediaType())
+private val PROPFIND_BODY = """<propfind xmlns="DAV:"><prop><resourcetype/><getetag/></prop></propfind>"""
+    .toRequestBody("application/xml".toMediaType())
 private const val MAX_REDIRECTS = 5
+private const val MAX_DAV_XML_BYTES = 256 * 1024
+
+internal fun Request.Builder.propfind(): Request.Builder =
+    method("PROPFIND", PROPFIND_BODY).header("Depth", "0")
+
+internal suspend fun Response.davStatus(directory: Boolean): Pair<Int, String?> {
+    val xml = readBoundedBytes(body.byteStream(), MAX_DAV_XML_BYTES)
+    return checkNotNull(RustParsers.request(638, {
+        flag(directory)
+        text(request.url.toString())
+        bytes(xml)
+    }) { int() to text().ifEmpty { null } }) { "无法解析 WebDAV 响应" }
+}
 
 internal suspend fun WebDavSyncClient.testConnection(rawConfig: WebDavConfig): WebDavSyncOutcome =
     withContext(dispatchers.io) {
@@ -29,14 +43,21 @@ internal suspend fun WebDavSyncClient.testConnection(rawConfig: WebDavConfig): W
             val origin = originOf(config)
             val request = Request.Builder()
                 .url(directoryUrl(config))
-                .method("PROPFIND", PROPFIND_BODY)
-                .header("Depth", "0")
+                .propfind()
                 .header("Authorization", Credentials.basic(config.username, config.password, Charsets.UTF_8))
                 .header("User-Agent", userAgent())
                 .build()
 
             executeFollowingSafeRedirects(request, origin).use { response ->
                 when {
+                    response.code == 207 -> {
+                        val (status, _) = response.davStatus(directory = true)
+                        when (status) {
+                            in 200..299 -> WebDavSyncOutcome.Connected("WebDAV 服务连接正常 (HTTP 207)")
+                            0 -> WebDavSyncOutcome.Error("WebDAV 多状态响应无效")
+                            else -> WebDavSyncOutcome.Error("WebDAV 目录不可访问 (HTTP $status)")
+                        }
+                    }
                     response.code in 200..299 ->
                         WebDavSyncOutcome.Connected("WebDAV 服务连接正常 (HTTP ${response.code})")
                     response.code == 401 || response.code == 403 ->

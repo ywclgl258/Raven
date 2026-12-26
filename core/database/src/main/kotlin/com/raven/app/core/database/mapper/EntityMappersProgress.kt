@@ -50,7 +50,7 @@ fun ReadingProgress.toEntity(): ReadingProgressEntity = ReadingProgressEntity(
     scrollOffsetPx = scrollOffsetPx,
     updatedAt = updatedAt,
     completed = completed,
-    seriesId = seriesId ?: workId.takeIf { it != mediaId },
+    seriesId = seriesId?.takeIf(String::isNotBlank) ?: workId.takeIf { it != mediaId },
     seriesTitle = seriesTitle,
     seriesUrl = seriesUrl,
 )

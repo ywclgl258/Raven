@@ -11,7 +11,7 @@ import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagTranslationSource
 
-/** Reads the full local Room library into a [RavenBackupPayload] snapshot. */
+/** Reads the full local library into a [RavenBackupPayload] snapshot. */
 internal class BackupSnapshotReader(
     private val daos: BackupDaos,
     private val transactionRunner: DatabaseTransactionRunner,
@@ -84,11 +84,10 @@ internal class BackupSnapshotReader(
                 transactionRunner.read(Select.Subscriptions, native = { loadTagSubscription(it) }) {
                     checkNotNull(daos.tagSubscriptionDao).getAll()
                 }.map { it.toDomain() },
-            seriesFollows = daos.seriesFollowDao?.let { dao ->
+            seriesFollows =
                 transactionRunner.read(Select.Series, native = { loadSeriesFollow(it) }) {
-                    dao.getAll()
-                }.map { it.toDomain() }
-            }.orEmpty(),
+                    daos.seriesFollowDao?.getAll().orEmpty()
+                }.map { it.toDomain() },
             savedSearches =
                 transactionRunner.read(Select.SavedSearches, native = { loadSavedSearch(it) }) {
                     checkNotNull(daos.savedSearchDao).getAll()
@@ -115,21 +114,18 @@ internal class BackupSnapshotReader(
                 }.map { it.toDomain() },
             siteLanguages = siteLanguages,
             settings = portableSettings,
-            customTagTranslations = daos.tagTranslationDao?.let { dao ->
+            customTagTranslations =
                 transactionRunner.read(Select.Translations, TagTranslationSource.USER_CUSTOM.name, native = { loadTagTranslation(it) }) {
-                    dao.getBySource(TagTranslationSource.USER_CUSTOM)
-                }.map { it.toDomain() }
-            }.orEmpty(),
-            novelAnnotations = daos.novelAnnotationDao?.let { dao ->
+                    daos.tagTranslationDao?.getBySource(TagTranslationSource.USER_CUSTOM).orEmpty()
+                }.map { it.toDomain() },
+            novelAnnotations =
                 transactionRunner.read(Select.Annotations, native = { loadNovelAnnotation(it) }) {
-                    dao.getAll()
-                }.map { it.toDomain() }
-            }.orEmpty(),
-            readingSessions = daos.readingSessionDao?.let { dao ->
+                    daos.novelAnnotationDao?.getAll().orEmpty()
+                }.map { it.toDomain() },
+            readingSessions =
                 transactionRunner.read(Select.Sessions, native = { loadReadingSession(it) }) {
-                    dao.getAll()
-                }.map { it.toDomain() }
-            }.orEmpty(),
+                    daos.readingSessionDao?.getAll().orEmpty()
+                }.map { it.toDomain() },
         )
     }
 }

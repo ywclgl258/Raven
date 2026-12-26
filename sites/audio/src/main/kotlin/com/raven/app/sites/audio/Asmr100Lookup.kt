@@ -4,6 +4,7 @@ import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.sitespi.suspendRunCatching
+import com.raven.app.core.sitespi.SitePageParser
 import kotlinx.serialization.json.JsonObject
 import java.util.Locale
 import com.raven.app.core.sitespi.safeInt
@@ -20,29 +21,15 @@ internal suspend fun Asmr100SitePlugin.loadAllDirectoryEntries(section: String):
     }
     return directoryCache.getOrPutSuspend(section) {
         val parseOp = if (section == Asmr100QueryBuilder.DIR_TAGS) 30 else Asmr100DirectoryParsers.authorOpFor(section)
-        if (parseOp != null && RustParsers.available) {
-            val piped = suspendRunCatching {
-                http.fetchAndParse(
-                    request = com.raven.app.core.sitespi.SiteHttpRequest(
-                        url = "$preferredApiBase$path",
-                        siteId = id,
-                        kind = com.raven.app.core.sitespi.SiteRequestKind.API,
-                        allowCache = false,
-                    ),
-                    parseOp = parseOp,
-                )
-            }.getOrNull()
-            val frame = piped?.takeIf { it.isSuccessful }?.parsedFrame
-            if (frame != null) {
-                val decoded = if (section == Asmr100QueryBuilder.DIR_TAGS) {
-                    Asmr100DirectoryParsers.decodeRustTagsFrame(frame)
-                } else {
-                    Asmr100DirectoryParsers.decodeRustAuthorsFrame(section, frame)
-                }
-                if (decoded != null) return@getOrPutSuspend decoded
+        val (text, frame) = getApiPage("${Asmr100SitePlugin.API_BASE}$path", parseOp?.let { SitePageParser(it) })
+        if (frame != null) {
+            val decoded = if (section == Asmr100QueryBuilder.DIR_TAGS) {
+                Asmr100DirectoryParsers.decodeRustTagsFrame(frame)
+            } else {
+                Asmr100DirectoryParsers.decodeRustAuthorsFrame(section, frame)
             }
+            if (decoded != null) return@getOrPutSuspend decoded
         }
-        val text = this.getApiJson("${Asmr100SitePlugin.API_BASE}$path")
         val native = if (section == Asmr100QueryBuilder.DIR_TAGS) {
             Asmr100DirectoryParsers.rustTags(text)
         } else {

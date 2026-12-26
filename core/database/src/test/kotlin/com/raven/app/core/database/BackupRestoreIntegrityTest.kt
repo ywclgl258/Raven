@@ -7,6 +7,7 @@ import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.dao.PrivateLibraryDao
 import com.raven.app.core.database.dao.PrivateLibraryIdentity
 import com.raven.app.core.database.datastore.SettingsDataStore
+import com.raven.app.core.database.entity.BackupRestoreJournalEntity
 import com.raven.app.core.database.mapper.toEntity
 import com.raven.app.core.database.repository.BackupDaos
 import com.raven.app.core.database.repository.BackupDataRepository
@@ -86,6 +87,10 @@ class BackupRestoreIntegrityTest {
 
         val payload = RavenBackupPayload(
             exportedAt = 42L,
+            settings = mapOf(
+                "legacy_subscription_order_HIDDEN" to "TITLE",
+                "legacy_subscription_order_visible" to "INTERLEAVED",
+            ),
             shelves = listOf(
                 first, first.copy(id = "second"), first.copy(id = "protected"),
                 first.copy(id = "marked", isHidden = true), first.copy(id = "blank", coverCompositeKey = " "),
@@ -114,6 +119,8 @@ class BackupRestoreIntegrityTest {
         val fallback = payload.kotlinLockedExportRows(policy)
         assertEquals(fallback.takeIf { RustParsers.available }, payload.nativeLockedExportRows(policy))
         val exported = payload.filterForExport(policy)
+        assertEquals(mapOf("legacy_subscription_order_visible" to "INTERLEAVED"), exported.settings)
+        assertEquals(payload.settings, payload.filterForExport(null).settings)
         assertEquals(listOf(first, first.copy(id = "second", coverCompositeKey = null), payload.shelves.last()), exported.shelves)
         assertEquals(listOf(book), exported.shelfItems)
         assertEquals(listOf(smart), exported.smartShelves)
@@ -376,6 +383,53 @@ class BackupRestoreIntegrityTest {
         assertEquals("if-local", row.id)
         assertEquals(fileImage, row.imageUrl)
         assertEquals(2, row.pageIndex)
+    }
+
+    @Test
+    fun `direct restore rejects invalid hidden site lists before any transaction`() = runTest {
+        val db = FakeRavenDb()
+        val settings = SettingsDataStore(InMemoryPreferencesDataStore())
+        val runner = object : DatabaseTransactionRunner {
+            override suspend fun <R> invoke(block: suspend () -> R): R = error("Invalid backup entered a transaction")
+        }
+        val repository = repo(db, settingsStore = settings, transactionRunner = runner)
+        for (bad in listOf("[nhentai]", """["nhentai",]""", "[null]", "[42]", "nhentai]")) {
+            val incoming = RavenBackupPayload(
+                exportedAt = 1L,
+                settings = mapOf(SettingsDataStore.KEY_HIDDEN_SITE_IDS to bad),
+                favorites = listOf(FavoriteItem(SiteId.NHENTAI, "id", FavoriteKind.COMIC, "Private", "", addedAt = 1L)),
+            )
+            val failure = runCatching { repository.applyBackup(incoming) }.exceptionOrNull()
+            assertTrue(failure is IllegalArgumentException)
+            assertFalse(failure?.message.orEmpty().contains(bad))
+            assertNull(db.backupRestoreJournal.get())
+            assertTrue(db.favorites.getAll().isEmpty())
+        }
+
+        val valid = repo(db, settingsStore = settings)
+        for (raw in listOf(" NHENTAI, ,", """["iw\u0061ra"]""")) {
+            valid.applyBackup(RavenBackupPayload(exportedAt = 1L, settings = mapOf(SettingsDataStore.KEY_HIDDEN_SITE_IDS to raw)))
+        }
+        assertEquals(setOf(SiteId.NHENTAI, SiteId.IWARA), settings.readPersistedSettings().hiddenSiteIds)
+    }
+
+    @Test
+    fun `invalid legacy privacy journal stays pending without committing settings`() = runTest {
+        val db = FakeRavenDb()
+        val settings = SettingsDataStore(InMemoryPreferencesDataStore())
+        val before = settings.readPersistedSettings()
+        val journal = BackupRestoreJournalEntity(
+            restoreId = "corrupt-list",
+            createdAt = 1L,
+            settingsJson = """{"hidden_site_ids":"[nhentai]","preferred_quality":"1080p"}""",
+            siteLanguagesJson = "{}",
+        )
+        db.backupRestoreJournal.put(journal)
+        val failure = runCatching { repo(db, settingsStore = settings).recoverPendingSettings() }.exceptionOrNull()
+        assertTrue(failure is IllegalArgumentException)
+        assertEquals("备份中的站点列表格式无效，已暂停恢复以保护片库隐私", failure?.message)
+        assertEquals(journal, db.backupRestoreJournal.get())
+        assertEquals(before, settings.readPersistedSettings())
     }
 
     @Test

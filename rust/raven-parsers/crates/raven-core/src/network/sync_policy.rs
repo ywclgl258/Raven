@@ -1,9 +1,78 @@
 //! Release selection policy and WebDAV redirect safety decisions.
 use super::flag;
 use crate::{put_int, put_text, wire::Reader};
+use ring::digest::{self, SHA256};
 use std::cmp::Ordering;
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::Path;
 
 const KNOWN_ABIS: [&str; 4] = ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"];
+
+// Raw bytes avoid a second Java byte array for the worker (up to 8 MiB).
+pub(super) fn channel_digest(data: &[u8]) -> Option<Vec<u8>> {
+    if data.is_empty() || data.len() > 8 << 20 {
+        return None;
+    }
+    let mut out = Vec::new();
+    put_text(
+        &mut out,
+        &super::stream_file::hex(digest::digest(&SHA256, data).as_ref()),
+    );
+    Some(out)
+}
+
+/// Check the actual bytes on disk. A staged APK is promoted only after Android's
+/// package and certificate verification. A failed rename must leave the old file intact.
+pub(super) fn apk(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    let path = Path::new(r.text()?);
+    let size = u64::try_from(r.long()?).ok()?;
+    let expected = r.text()?;
+    let publish = flag(&mut r)?;
+    r.finish()?;
+    let name = path.file_name()?.to_str()?;
+    if !(1..=512 << 20).contains(&size)
+        || expected.len() != 64
+        || !expected
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        || (publish && !(name.starts_with("download-") && name.ends_with(".apk")))
+        || (!publish && name.strip_suffix(".apk") != Some(expected))
+    {
+        return None;
+    }
+    let status = match check_apk(path, size, expected, publish) {
+        Ok(true) => 1_i32,
+        Ok(false) => 0,
+        Err(_) => -1,
+    };
+    Some(status.to_be_bytes().to_vec())
+}
+
+fn check_apk(path: &Path, size: u64, expected: &str, publish: bool) -> std::io::Result<bool> {
+    let metadata = fs::symlink_metadata(path)?;
+    if !metadata.is_file() || metadata.len() != size {
+        return Ok(false);
+    }
+    let mut file = File::open(path)?.take(size + 1);
+    let mut digest = digest::Context::new(&SHA256);
+    let mut buffer = vec![0; 64 * 1024];
+    loop {
+        let n = file.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        digest.update(&buffer[..n]);
+    }
+    if file.limit() != 1 || super::stream_file::hex(digest.finish().as_ref()) != expected {
+        return Ok(false);
+    }
+    drop(file);
+    if publish {
+        fs::rename(path, path.with_file_name(format!("{expected}.apk")))?;
+    }
+    Ok(true)
+}
 
 pub fn update(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let mode = r.int()?;
@@ -306,6 +375,39 @@ fn redirect_decision(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn apk_publish_checks_disk_bytes_and_never_removes_the_previous_file_on_failure() {
+        let root = std::env::temp_dir().join(format!("raven-apk-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let temp = root.join("download-1.apk");
+        let digest = super::super::run(651, b"abc").unwrap();
+        let hash = Reader(&digest).text().unwrap();
+        assert_eq!(
+            hash,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        let target = root.join(format!("{hash}.apk"));
+        let run = |path: &Path, publish: bool| {
+            let mut request = Vec::new();
+            put_text(&mut request, path.to_str().unwrap());
+            request.extend(3_i64.to_be_bytes());
+            put_text(&mut request, hash);
+            put_int(&mut request, publish.into());
+            super::super::run(652, &request).and_then(|out| Reader(&out).int())
+        };
+        fs::write(&target, b"old").unwrap();
+        fs::write(&temp, b"bad").unwrap();
+        assert_eq!(run(&temp, true), Some(0));
+        assert_eq!(fs::read(&target).unwrap(), b"old");
+        assert_eq!(run(&target, true), None);
+        fs::write(&temp, b"abc").unwrap();
+        assert_eq!(run(&temp, true), Some(1));
+        assert_eq!(run(&target, false), Some(1));
+        assert!(!temp.exists());
+        fs::remove_file(target).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
 
     fn newer(remote: &str, current: &str) -> bool {
         let mut data = Vec::new();

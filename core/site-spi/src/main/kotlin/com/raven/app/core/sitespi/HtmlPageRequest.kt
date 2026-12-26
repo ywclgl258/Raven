@@ -11,7 +11,15 @@ suspend fun HttpClientAdapter.getHtmlPage(
     acceptLanguage: String = DEFAULT_ACCEPT_LANGUAGE,
     userAgent: String? = null,
     allowCache: Boolean = true,
-): SiteHttpResponse = getText(
+): SiteHttpResponse = execute(htmlPageRequest(url, descriptor, acceptLanguage, userAgent, allowCache))
+
+fun htmlPageRequest(
+    url: String,
+    descriptor: SiteDescriptor,
+    acceptLanguage: String = DEFAULT_ACCEPT_LANGUAGE,
+    userAgent: String? = null,
+    allowCache: Boolean = true,
+): SiteHttpRequest = SiteHttpRequest(
     url = url,
     siteId = descriptor.id,
     kind = SiteRequestKind.PAGE,

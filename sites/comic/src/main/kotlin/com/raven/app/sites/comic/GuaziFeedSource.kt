@@ -97,10 +97,10 @@ internal class GuaziFeedSource(
         val page = request.page.coerceAtLeast(1)
         val query = request.query?.trim().orEmpty()
         val url = routing.resolveFeedUrl(request, page, query)
-        val html = api.fetchHtml(url)
         val rank = request.section in guaziRanks
+        val result = api.fetchHtml(url, parser.listingParser(url, rank))
         val title = query.ifEmpty { routing.sectionTitle(request.section) }
-        val listing = parser.parseListing(html, url, rank)
+        val listing = parser.parseListing(result.response.bodyText(), url, rank, result.parsedFrame)
             ?: throw SiteException.ParseError("瓜子漫画列表结构不可识别（$url）", siteId = SiteId.GUAZIMANHUA)
         val hasMore = !rank && routing.hasNextPage(listing.links.asSequence(), url, page)
         return FeedPage(

@@ -22,7 +22,7 @@ class LanSyncPake(
         require(LanSyncCrypto.isPairingPin(pin))
         RustParsers.loadOrThrow()
         myId = participantId(role, deviceId, nonce)
-        val started = RustParsers.request(772, {
+        val started = RustParsers.cryptoRequest(772, {
             text(myId)
             text(pin)
         }) {
@@ -94,6 +94,33 @@ class LanSyncPake(
         } finally {
             secret.fill(0)
         }
+    }
+
+    /** The native peer determines round ordering and binds both messages to the transcript. */
+    fun exchangeOnConnection(
+        peer: Int,
+        peerDeviceId: String,
+        peerNonce: ByteArray,
+        peerRound1: ByteArray,
+        hello: ByteArray,
+        ack: ByteArray,
+    ): LanSyncSessionKeys {
+        check(handle > 0) { "J-PAKE 会话已关闭" }
+        val peerRole = if (role == Role.CLIENT) Role.SERVER else Role.CLIENT
+        val result = RustParsers.request(813, {
+            int(peer)
+            int(handle)
+            text(participantId(peerRole, peerDeviceId, peerNonce))
+            bytes(peerRound1)
+            bytes(hello)
+            bytes(ack)
+        }) {
+            if (int() == 0) LanSyncCrypto.decodeSessionKeys(this, true) else null
+        }
+        if (result == null) throw IllegalArgumentException("J-PAKE 对端证明无效或连接中断")
+        handle = 0
+        cachedRound1 = null
+        return result
     }
 
     override fun close() {

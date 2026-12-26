@@ -6,9 +6,12 @@ import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.SitePageParser
 import org.jsoup.nodes.Document
 
 /** Chapter (reader) parsing extracted from [JmcomicHtmlParser]. */
+internal val jmChapterParser = SitePageParser(395, large = true) { int(-2) }
+
 internal class JmcomicChapterParser(
     private val parseIdentity: (ComicUrl) -> JmcomicSitePlugin.ResourceIdentity?,
     private val validateMediaUrl: (ComicUrl, String) -> ComicUrl?,
@@ -28,10 +31,7 @@ internal class JmcomicChapterParser(
 
     fun nativeChapter(page: JmPublicPage, chapterId: String, strict: Boolean): JmcomicSitePlugin.ParsedChapter? {
         val base = chapterBase(page.location, chapterId)
-        return RustParsers.largeRequest(395, {
-            int(-2) // Reader rows with raw data-page values, in document order.
-            text(page.body)
-        }) {
+        return jmChapterParser.decode(page.body, page.parsedFrame) {
             val title = text()
             val aid = if (flag()) text() else null
             val speed = flag()
@@ -41,7 +41,7 @@ internal class JmcomicChapterParser(
             }
             if (images.isEmpty() && strict) checkPaymentNotice(page, base)
             if (!strict && (title.isBlank() || images.isEmpty() || images.any { (it.index ?: -1) < 0 })) {
-                return@largeRequest null
+                return@decode null
             }
             assemble(base, chapterId, title, aid, speed, displayId, images)
         }

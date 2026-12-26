@@ -10,6 +10,8 @@ mod backup;
 #[allow(dead_code)]
 pub mod connection;
 #[cfg(feature = "sqlite")]
+mod file_transfer;
+#[cfg(feature = "sqlite")]
 mod live;
 pub mod mutations;
 mod open_counts;
@@ -20,6 +22,7 @@ mod search_pages;
 mod shelves;
 #[cfg(all(test, feature = "sqlite"))]
 mod sqlite_schema_tests;
+mod stats;
 mod subscriptions;
 pub mod transaction;
 
@@ -368,7 +371,10 @@ const HIDDEN_LIBRARY_CTE: &str = "WITH hidden_members AS (
     FROM shelf_items AS items JOIN shelves ON shelves.id = items.shelf_id
     WHERE shelves.is_hidden = 1
 ), reading_works AS (
-    SELECT site_id, media_id, COALESCE(NULLIF(series_id, ''), CASE
+    -- Older backups could persist a blank series id. Match Kotlin isBlank before deriving the parent.
+    SELECT site_id, media_id, COALESCE(CASE
+        WHEN length(trim(series_id, char(9,10,11,12,13,28,29,30,31,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288))) > 0
+            THEN series_id END, CASE
         WHEN kind = 'SERIAL_COMIC' AND instr(media_id, ':') > 1
             THEN substr(media_id, 1, instr(media_id, ':') - 1)
         ELSE media_id END) AS work_id
@@ -503,8 +509,9 @@ pub fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
         512 => search_pages::next(r),
         513 => subscriptions::saved_search(r),
         #[cfg(feature = "sqlite")]
-        550..=566 => live::run(kind, data),
+        550..=566 | 568 => live::run(kind, data),
         567 => preferences_pb::run(data),
+        570 if data == 1_i32.to_be_bytes() => Some(stats::template()),
         _ => None,
     }
 }

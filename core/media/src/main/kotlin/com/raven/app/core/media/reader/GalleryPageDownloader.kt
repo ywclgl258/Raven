@@ -2,7 +2,6 @@ package com.raven.app.core.media.reader
 
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.download.GalleryDownloadQuality
-import com.raven.app.core.media.reader.GalleryPageRepository.Companion.MAX_GALLERY_IMAGE_BYTES
 import com.raven.app.core.media.reader.GalleryPageRepository.Companion.MAX_PAGE_NUMBER
 import com.raven.app.core.media.storage.StorageLayout
 import com.raven.app.core.media.storage.StorageRootManager
@@ -15,6 +14,8 @@ import com.raven.app.core.model.StorageLocation
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.SiteRegistry
 import java.io.File
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 import com.raven.app.core.media.storage.noteSharedGallery
 
@@ -103,21 +104,38 @@ internal class GalleryPageDownloader(
             readSavedPage(File(cache.baseDir, siteId.value), link, pageIndex, json, useOriginal)
                 ?.readOriginal(requireAndroidImageDecoder)
         }
-        val (finalPage, bytes) = if (cached != null) {
-            cached.page to cached.bytes
-        } else {
-            val resolved = inline?.takeIf { it.imageUrl.isNotBlank() && (!requireOriginal || !it.originalImageUrl.isNullOrBlank()) }
-                ?: imageFetcher.resolveOnlineGalleryPage(detail, pageIndex, existingLink, source, useOriginal, forceReload = false)
-            imageFetcher.fetchAndUnscrambleWithReload(
-                siteId, resolved, source, plugin.imageUnscrambler, useOriginal, item.extra["imageReferer"], requireOriginal,
-            )
+        val staged = if (cached == null) stageGalleryPage(folder) else null
+        try {
+            val (finalPage, payload) = if (cached != null) {
+                cached.page to GalleryImageResponse.Image(cached.bytes)
+            } else {
+                val resolved = inline?.takeIf { it.imageUrl.isNotBlank() && (!requireOriginal || !it.originalImageUrl.isNullOrBlank()) }
+                    ?: imageFetcher.resolveOnlineGalleryPage(detail, pageIndex, existingLink, source, useOriginal, forceReload = false)
+                imageFetcher.fetchWithReload(
+                    siteId, resolved, source, useOriginal, item.extra["imageReferer"], requireOriginal, plugin.imageUnscrambler, staged,
+                )
+            }
+            currentCoroutineContext().ensureActive()
+            val normalized = if (existingLink == null || existingLink == finalPage.pageUrl) finalPage
+                else finalPage.copy(pageUrl = existingLink)
+            val key = downloadPageFileKey(normalized.pageUrl, normalized.index, quality)
+            val size = when (payload) {
+                is GalleryImageResponse.Image -> {
+                    writeSavedPage(folder, key, normalized, payload.bytes, json)
+                    payload.bytes.size.toLong()
+                }
+                is GalleryImageResponse.Staged -> {
+                    publishSavedPage(folder, key, normalized, payload, json)
+                    payload.length
+                }
+            }
+            if (session != null) session.remember(normalized) else rememberLink(folder, normalized)
+            return normalized to size
+        } finally {
+            if (staged != null && staged.exists() && !staged.delete() && staged.exists()) {
+                RavenLog.w("GalleryPageDownloader", "Unable to remove staged gallery page")
+            }
         }
-        val normalized = if (existingLink == null || existingLink == finalPage.pageUrl) finalPage
-            else finalPage.copy(pageUrl = existingLink)
-        val key = downloadPageFileKey(normalized.pageUrl, normalized.index, quality)
-        writeSavedPage(folder, key, normalized, bytes, json)
-        if (session != null) session.remember(normalized) else rememberLink(folder, normalized)
-        return normalized to bytes.size.toLong()
     }
 
     @Synchronized

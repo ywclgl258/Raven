@@ -3,28 +3,33 @@ package com.raven.app.sites.comic
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.MirrorLeaseRouter
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SitePageParser
+import com.raven.app.core.sitespi.SiteParsedResponse
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.retryWithLease
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeString
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonObject
-import com.raven.app.core.sitespi.safeString
-import com.raven.app.core.sitespi.safeInt
 
-internal suspend fun Manwa2SitePlugin.fetchApiBody(
+internal suspend fun Manwa2SitePlugin.fetchApiPage(
     url: String,
     host: String,
     allowCache: Boolean = true,
-): String {
-    val response = try {
-        httpClient.getText(
+    parser: SitePageParser? = null,
+): SiteParsedResponse {
+    val result = try {
+        val request = SiteHttpRequest(
             url = url,
             siteId = SiteId.MANWA2,
             kind = SiteRequestKind.API,
             headers = apiHeaders(host),
             allowCache = allowCache,
         )
+        parser?.fetch(httpClient, request) ?: SiteParsedResponse(httpClient.execute(request), null)
     } catch (ce: CancellationException) {
         throw ce
     } catch (se: SiteException) {
@@ -36,8 +41,8 @@ internal suspend fun Manwa2SitePlugin.fetchApiBody(
             cause = e,
         )
     }
-    response.throwIfNotSuccessful(SiteId.MANWA2, descriptor.displayName)
-    return response.bodyText()
+    result.response.throwIfNotSuccessful(SiteId.MANWA2, descriptor.displayName)
+    return result
 }
 
 internal fun Manwa2SitePlugin.parseApiData(body: String): JsonElement {

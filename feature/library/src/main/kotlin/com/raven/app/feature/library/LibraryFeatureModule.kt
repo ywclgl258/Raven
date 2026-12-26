@@ -1,6 +1,7 @@
 package com.raven.app.feature.library
 
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.network.NetworkMonitor
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
@@ -51,6 +52,8 @@ val libraryFeatureModule: Module = module {
             siteRegistry = get(),
             dispatchers = get(),
             catalogStatus = get(),
+            sessionStore = get(),
+            routeEpoch = get<NetworkMonitor>().routeEpoch,
         )
     }
 
@@ -82,6 +85,7 @@ val libraryFeatureModule: Module = module {
 
     viewModel {
         StatsViewModel(
+            transactionRunner = get(),
             historyRepository = get(),
             favoriteRepository = get(),
             shelfRepository = get(),

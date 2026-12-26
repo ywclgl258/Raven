@@ -6,28 +6,34 @@ import com.raven.app.core.security.BackupSummary as SecurityBackupSummary
 import com.raven.app.core.security.BackupValidator
 import com.raven.app.feature.settings.lansync.LanSyncFrameCodec.FRAME_DATA_SNAPSHOT
 import com.raven.app.feature.settings.lansync.LanSyncFrameCodec.FRAME_SYNC_ACK
-import java.io.InputStream
-import java.io.OutputStream
 import java.security.SecureRandom
 
 /** Carries snapshot and acknowledgement frames once the peer and session key are authenticated. */
 internal class LanSyncSnapshotChannel(
-    private val input: InputStream,
-    private val output: OutputStream,
+    private val frames: LanPeer,
     private val sessionKey: ByteArray,
     private val clientDeviceId: String,
     private val serverDeviceId: String,
     private val random: SecureRandom,
 ) {
     fun sendSnapshot(sequence: Int, payload: RavenBackupPayload) {
-        val compressed = LanSyncEnvelopeCipher.encodeCompressedBackup(payload)
-        sendEncrypted(FRAME_DATA_SNAPSHOT, sequence, compressed)
+        val json = LanSyncJson.codec.encodeToString(payload).toByteArray(Charsets.UTF_8)
+        try {
+            if (json.size > RavenBackupPayload.MAX_PLAINTEXT_BYTES) {
+                throw LanSyncException(LanSyncErrorCode.PAYLOAD_TOO_LARGE, "本机同步数据超过 16 MiB 上限")
+            }
+            NativeLanSync.sendSnapshot(
+                frames.handle, sessionKey, clientDeviceId, serverDeviceId, sequence, json,
+            ).requireValue()
+        } finally {
+            json.fill(0)
+        }
     }
 
     fun receiveClientSnapshot(validator: BackupValidator): RavenBackupPayload? {
-        val frame = LanSyncFrameCodec.readFrame(input, LanSyncConstants.MAX_ENCRYPTED_FRAME_BYTES)
+        val frame = receiveSnapshot(sequence = 1)
         if (frame.type != FRAME_DATA_SNAPSHOT) return null
-        return decodeSnapshot(frame, sequence = 1, validator = validator).first
+        return LanSyncEnvelopeCipher.validateSnapshot(frame.payload, validator).first
     }
 
     fun receiveServerSnapshot(
@@ -35,11 +41,11 @@ internal class LanSyncSnapshotChannel(
         validator: BackupValidator,
         expectedSnapshotMessage: String,
     ): Pair<RavenBackupPayload, SecurityBackupSummary> {
-        val frame = readNonErrorFrame(input, LanSyncConstants.MAX_ENCRYPTED_FRAME_BYTES)
+        val frame = receiveSnapshot(sequence).requireNonError()
         if (frame.type != FRAME_DATA_SNAPSHOT) {
             throw LanSyncException(LanSyncErrorCode.INVALID_PROTOCOL, expectedSnapshotMessage)
         }
-        return decodeSnapshot(frame, sequence, validator)
+        return LanSyncEnvelopeCipher.validateSnapshot(frame.payload, validator)
     }
 
     fun sendPushAck(summary: DatabaseBackupSummary) {
@@ -49,7 +55,7 @@ internal class LanSyncSnapshotChannel(
     }
 
     fun receivePushAck(): SyncAckPayload {
-        val frame = readNonErrorFrame(input, LanSyncConstants.MAX_HANDSHAKE_FRAME_BYTES)
+        val frame = readNonErrorFrame(frames, LanSyncConstants.MAX_HANDSHAKE_FRAME_BYTES)
         if (frame.type != FRAME_SYNC_ACK) {
             throw LanSyncException(LanSyncErrorCode.INVALID_PROTOCOL, "对端未返回推送确认")
         }
@@ -57,21 +63,19 @@ internal class LanSyncSnapshotChannel(
         return LanSyncJson.codec.decodeFromString(String(plain, Charsets.UTF_8))
     }
 
-    fun openMediaChannel(): LanMediaChannel = LanMediaChannel(input, output, sessionKey, clientDeviceId, serverDeviceId)
+    fun openMediaChannel(): LanMediaChannel = LanMediaChannel(frames, sessionKey, clientDeviceId, serverDeviceId)
 
     private fun sendEncrypted(frameType: Byte, sequence: Int, plaintext: ByteArray) {
         val envelope = LanSyncEnvelopeCipher.encryptJsonPayload(
             sessionKey, frameType, sequence, clientDeviceId, serverDeviceId, plaintext, random,
         )
-        LanSyncFrameCodec.writeFrame(output, frameType, envelope)
+        frames.send(frameType, envelope)
     }
 
-    private fun decodeSnapshot(
-        frame: LanSyncFrameCodec.Frame,
-        sequence: Int,
-        validator: BackupValidator,
-    ): Pair<RavenBackupPayload, SecurityBackupSummary> =
-        LanSyncEnvelopeCipher.decodeCompressedBackup(decrypt(frame, sequence), validator)
+    private fun receiveSnapshot(sequence: Int): LanSyncFrameCodec.Frame =
+        NativeLanSync.receiveSnapshot(
+            frames.handle, sessionKey, clientDeviceId, serverDeviceId, sequence,
+        ).requireValue()
 
     private fun decrypt(frame: LanSyncFrameCodec.Frame, sequence: Int): ByteArray =
         LanSyncEnvelopeCipher.decryptEnvelope(sessionKey, frame.type, sequence, clientDeviceId, serverDeviceId, frame.payload)

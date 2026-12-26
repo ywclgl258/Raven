@@ -2,15 +2,11 @@ package com.raven.app.core.media.download
 
 import android.content.Context
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.DownloadItem
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-internal class GalleryRetryWait(val failure: ClassifiedDownloadFailure) : Exception(failure.message)
 
 /** Shares the existing in-process backoff and WorkManager wakeup with the gallery worker. */
 internal class GalleryDownloadRetry(
@@ -22,71 +18,52 @@ internal class GalleryDownloadRetry(
     private val canRun: () -> Boolean,
     private val startForeground: () -> Boolean,
 ) {
-    suspend fun <T> retryTransient(taskId: String, stage: DownloadStage, action: suspend () -> T): T {
-        for (attempt in 1..DownloadErrorClassifier.MAX_ATTEMPTS) {
-            try {
-                return action()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                waitBeforeRetry(taskId, stage, attempt, error)
-            }
-        }
-        error("Unreachable retry loop termination")
-    }
-
-    private suspend fun waitBeforeRetry(taskId: String, stage: DownloadStage, attempt: Int, error: Exception) {
-        val now = clockMs()
-        val failure = DownloadErrorClassifier.classify(error, stage, now)
-            .also { DownloadFailureLedger.record(it.category) }
-        val waitMs = inlineWait(failure, now, attempt) ?: throw error
+    suspend fun <T> retryTransient(
+        taskId: String,
+        stage: DownloadStage,
+        onRateLimited: (Long) -> Unit = {},
+        action: suspend () -> T,
+    ): T = retryDownload(file = false, stage, clockMs, onRetry = { retry ->
+        if (retry.rateLimited) onRateLimited(retry.waitMs)
         queue.updateDownloading(taskId) { current ->
             current.copy(
-                errorCategory = failure.category,
-                errorMessage = "${failure.message}；将自动重试 ${attempt + 1} / ${DownloadErrorClassifier.MAX_ATTEMPTS}",
+                errorCategory = retry.failure.category,
+                errorMessage = retry.message,
                 updatedAt = clockMs(),
             )
         }
-        delay(waitMs)
-    }
+        delay(retry.waitMs)
+    }) { action() }
 
-    private fun inlineWait(failure: ClassifiedDownloadFailure, now: Long, attempt: Int): Long? {
-        val decision = checkNotNull(RustParsers.request(703, {
-            int(attempt)
-            int(DownloadErrorClassifier.MAX_ATTEMPTS)
-            flag(failure.retryable)
-            long(now)
-            long(DownloadErrorClassifier.MAX_AUTO_WAIT_MS)
-            flag(failure.retryAtEpochMs != null)
-            failure.retryAtEpochMs?.let(::long)
-        }) { long() }) { "Rust gallery retry delay (op 703) unavailable" }
-        return when (decision) {
-            -2L -> throw GalleryRetryWait(failure)
-            -1L -> null
-            else -> decision
-        }
-    }
-
-    suspend fun schedule(task: DownloadItem) {
-        val targetRetryAt = task.retryAtEpochMs ?: return
-        val delayMs = checkNotNull(RustParsers.request(727, {
-            text("TIMER")
-            long(targetRetryAt)
-            long(clockMs())
-        }) { long() }) { "Rust op 727 unavailable" }
+    /** Return a due row to the caller before WorkManager reports foreground startup success. */
+    suspend fun schedule(task: DownloadItem): Boolean {
+        val targetRetryAt = task.retryAtEpochMs ?: return false
+        val due = GalleryStep.RetryDue(targetRetryAt)
+        fun DownloadItem.timer() = scheduleDownload(
+            ScheduleEvent.TIMER, clockMs(), active = false, online = canRun(), writable = true,
+            expectedDeadline = targetRetryAt,
+        )
+        val first = task.timer()
+        if (first.action == ScheduleAction.QUEUE) return queue.requeue(task.id, due)
+        if (first.action != ScheduleAction.WAIT) return false
         val timer = applicationScope.launch(dispatchers.io, start = CoroutineStart.LAZY) {
-            delay(delayMs)
-            val requeued = queue.transition(task.id, GalleryStep.RetryDue(targetRetryAt))
-            if (requeued != null && canRun()) startForeground()
+            var plan = first
+            while (plan.action == ScheduleAction.WAIT) {
+                delay(plan.waitMs)
+                plan = queue.getTask(task.id)?.timer() ?: return@launch
+            }
+            if (plan.action == ScheduleAction.QUEUE && queue.requeue(task.id, due) && canRun()) {
+                startForeground()
+            }
         }
         try {
             if (!queue.registerRetryTimer(task.id, targetRetryAt, timer)) {
                 timer.cancel()
-                return
+                return false
             }
             context?.let { appContext ->
                 withDownloadFallback("GalleryDownloadEngine", "Unable to schedule gallery retry wakeup", Unit) {
-                    GalleryRetryWakeupWorker.schedule(appContext, task.id, delayMs)
+                    GalleryRetryWakeupWorker.schedule(appContext, task.id, first.waitMs)
                 }
             }
             timer.start()
@@ -94,5 +71,6 @@ internal class GalleryDownloadRetry(
             timer.cancel()
             throw failure
         }
+        return false
     }
 }

@@ -18,7 +18,11 @@ pub(super) fn parse(input: &[u8]) -> Option<Vec<u8>> {
         let doc = document(r.text()?)?;
         r.finish()?;
         let mut out = Vec::new();
-        if doc.select(css!(r#"img[id^="album_photo" i]"#)).next().is_none() {
+        if doc
+            .select(css!(r#"img[id^="album_photo" i]"#))
+            .next()
+            .is_none()
+        {
             for link in doc.select(css!(".scramble-page.thewayhome a[href]")) {
                 put_text(&mut out, link.attr("href")?);
             }

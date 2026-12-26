@@ -9,9 +9,7 @@ import com.raven.app.core.media.storage.LocalLibraryImporter.Companion.MAX_SINGL
 import com.raven.app.core.media.storage.LocalLibraryImporter.Companion.shouldIncludeArchiveEntry
 import com.raven.app.core.model.LocalMediaMetadata
 import java.io.File
-import java.io.FilterInputStream
 import java.io.InputStream
-import java.util.zip.ZipInputStream
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -26,29 +24,26 @@ internal class LocalComicSources(private val writer: LocalImportWriter, private 
         maxBookBytes: Long = MAX_BOOK_BYTES,
         onProgress: (String) -> Unit,
     ): LocalBook {
-        var metadata: LocalMediaMetadata? = null
-        val book = writer.writeComic(title, maxPages, maxSingleImageBytes, maxBookBytes, onProgress) { addPage ->
-            val quota = ArchiveQuota(maxEntries, maxSingleImageBytes, maxBookBytes)
-            val drainBuffer = ByteArray(64 * 1024)
-            ZipInputStream(input.buffered()).use { zip ->
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val entry = zip.nextEntry ?: break
-                    val stream = quota.trackEntry(zip)
-                    if (!entry.isDirectory && shouldIncludeArchiveEntry(entry.name)) {
-                        addPage(entry.name, stream)
-                    } else {
-                        if (!entry.isDirectory && LocalMetadataReader.isMetadata(entry.name)) {
-                            val value = LocalMetadataReader.readOptional(stream, entry.name)
-                            if (value != null && (metadata == null || LocalMetadataReader.isComicInfo(entry.name))) metadata = value
-                        }
-                        while (stream.read(drainBuffer) >= 0) currentCoroutineContext().ensureActive()
-                    }
-                    zip.closeEntry()
+        val context = currentCoroutineContext()
+        return withIndexedArchive(input, maxBookBytes.coerceAtMost(MAX_BOOK_BYTES), { context.ensureActive() }) { archive ->
+            val entries = archive.archiveOperation(746, {
+                int(maxEntries)
+                long(maxSingleImageBytes)
+                long(maxBookBytes)
+            }) { List(count(20)) { archiveEntry() } }
+            var metadata: LocalMediaMetadata? = null
+            for (entry in entries) {
+                if (!LocalMetadataReader.isMetadata(entry.name) || entry.size > LocalMetadataReader.MAX_BYTES) continue
+                context.ensureActive()
+                val value = entry.read(archive) { file ->
+                    file.inputStream().use { LocalMetadataReader.readOptional(it, entry.name) }
                 }
+                if (value != null && (metadata == null || LocalMetadataReader.isComicInfo(entry.name))) metadata = value
             }
+            val pages = entries.filter { shouldIncludeArchiveEntry(it.name) }
+            val book = writer.writeArchive(title, archive, pages, maxPages, maxSingleImageBytes, onProgress)
+            catalog.applyImportedMetadata(book, metadata)
         }
-        return catalog.applyImportedMetadata(book, metadata)
     }
 
     suspend fun importDirectory(directory: File, title: String, onProgress: (String) -> Unit): LocalBook {
@@ -87,31 +82,5 @@ internal class LocalComicSources(private val writer: LocalImportWriter, private 
         }
         walk(root, "", 0)
         return entries
-    }
-}
-
-/** Counts unpacked bytes even when an archive entry is ignored or contains optional metadata. */
-private class ArchiveQuota(private val maxEntries: Int, private val maxEntryBytes: Long, private val maxBytes: Long) {
-    private var visited = 0
-    private var total = 0L
-
-    fun trackEntry(zip: ZipInputStream): InputStream {
-        visited += 1
-        check(visited <= maxEntries) { "压缩包条目过多（上限 $maxEntries）" }
-        return object : FilterInputStream(zip) {
-            private var entry = 0L
-
-            private fun track(count: Int) {
-                if (count <= 0) return
-                entry += count
-                total += count
-                check(entry <= maxEntryBytes && total <= maxBytes) {
-                    "压缩包解压大小超过上限（单页 ${maxEntryBytes / (1024 * 1024)} MiB，整本 ${maxBytes / (1024 * 1024)} MiB）"
-                }
-            }
-
-            override fun read(): Int = super.read().also { if (it >= 0) track(1) }
-            override fun read(b: ByteArray, off: Int, len: Int): Int = zip.read(b, off, len).also(::track)
-        }
     }
 }

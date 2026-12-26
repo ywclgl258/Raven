@@ -10,7 +10,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.io.Closeable
 import java.io.IOException
-import java.net.Socket
 import java.util.concurrent.atomic.AtomicReference
 
 internal class LanSyncHandshakeDeadline(startNanos: Long, timeoutMs: Long) {
@@ -30,7 +29,7 @@ internal class LanSyncHandshakeDeadline(startNanos: Long, timeoutMs: Long) {
         check()
     }
 
-    suspend fun closeIfExpired(socket: Socket) {
+    suspend fun closeIfExpired(socket: Closeable) {
         var remaining = remainingNanos()
         while (remaining > 0) {
             delay((remaining + 999_999L) / 1_000_000L)
@@ -47,7 +46,7 @@ internal class LanSyncHandshakeDeadline(startNanos: Long, timeoutMs: Long) {
 }
 
 /** Closing the socket interrupts blocking reads and writes on expiry or owner cancellation. */
-internal suspend fun <T> Socket.useLanConnection(
+internal suspend fun <T> LanPeer.useLanConnection(
     startNanos: Long = System.nanoTime(),
     timeoutMs: Long = LanSyncConstants.HANDSHAKE_TIMEOUT_MS,
     block: suspend (LanSyncHandshakeDeadline) -> T,

@@ -41,8 +41,8 @@ object NativeTagDictionary {
                 int(batch.size)
                 batch.forEach { (namespace, slug, name) ->
                     text(namespace)
-                    text(ChineseScriptNormalizer.toSimplified(slug))
-                    text(ChineseScriptNormalizer.toSimplified(name))
+                    text(slug)
+                    text(name)
                 }
             }) { int() }
             if (result == null) {
@@ -61,7 +61,7 @@ object NativeTagDictionary {
             int(queries.size)
             queries.forEach { (namespace, slug) ->
                 text(namespace)
-                text(ChineseScriptNormalizer.toSimplified(slug))
+                text(slug)
             }
         }) {
             val count = count(Int.SIZE_BYTES)
@@ -77,7 +77,7 @@ object NativeTagDictionary {
     fun suggest(rawQuery: String, limit: Int): List<NativeTagSuggestion>? {
         if (limit <= 0) return emptyList()
         return RustParsers.request(78, {
-            text(ChineseScriptNormalizer.toSimplified(rawQuery))
+            text(rawQuery)
             int(limit.coerceAtMost(MAX_SUGGESTIONS))
         }) {
             val count = count(3 * Int.SIZE_BYTES)
@@ -98,7 +98,7 @@ object NativeTagDictionary {
     fun canonicalEnglishSlugs(term: String): List<String>? =
         RustParsers.request(79, {
             int(1)
-            text(ChineseScriptNormalizer.toSimplified(term))
+            text(term)
         }) {
             val count = count(Int.SIZE_BYTES)
             buildList(count) { repeat(count) { add(text()) } }

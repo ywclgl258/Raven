@@ -67,6 +67,10 @@ class MediaTransportDataSourceFactory(
         siteId: SiteId? = null,
         extraHeaders: Map<String, String> = emptyMap(),
     ): DataSource.Factory = DataSource.Factory {
+        routedSource(siteId, extraHeaders)
+    }
+
+    internal fun routedSource(siteId: SiteId?, extraHeaders: Map<String, String>): RoutedMediaDataSource =
         RoutedMediaDataSource(
             mediaClient = resolvedMediaClient,
             siteId = siteId,
@@ -74,7 +78,6 @@ class MediaTransportDataSourceFactory(
             pluginResolver = ::resolvePlugin,
             signedOriginCheck = ::usesSignedOrigins,
         )
-    }
 
     /** Keeps the playback transport and unwrap hook while isolating cast requests from site sessions. */
     internal fun createLanCastDataSource(
@@ -126,7 +129,7 @@ class MediaTransportDataSourceFactory(
         }
     }
 
-    private class RoutedMediaDataSource(
+    internal class RoutedMediaDataSource(
         private val mediaClient: RavenHttpClient,
         private val siteId: SiteId?,
         private val extraHeaders: Map<String, String>,
@@ -135,6 +138,9 @@ class MediaTransportDataSourceFactory(
         private val onCastCall: ((RavenHttpCall) -> Unit)? = null,
     ) : DataSource {
         private var delegate: DataSource? = null
+
+        fun drainToCast(requestId: Long): Boolean =
+            (delegate as? RustMediaDataSource)?.drainToCast(requestId) == true
         private val listeners = mutableListOf<TransferListener>()
 
         override fun addTransferListener(transferListener: TransferListener) {
@@ -143,6 +149,13 @@ class MediaTransportDataSourceFactory(
         }
 
         override fun open(dataSpec: DataSpec): Long {
+            val wrapped = resolve(dataSpec)
+            delegate = wrapped
+            listeners.forEach(wrapped::addTransferListener)
+            return wrapped.open(dataSpec)
+        }
+
+        internal fun resolve(dataSpec: DataSpec): DataSource {
             val url = dataSpec.uri.toString()
             val plugin = pluginResolver(siteId, url, dataSpec.key)
             val resolvedSiteId = siteId ?: plugin?.id
@@ -185,14 +198,11 @@ class MediaTransportDataSourceFactory(
                 onCall = onCastCall,
             )
 
-            val wrapped: DataSource = if (hook.requiresFullResponseUnwrap(url)) {
+            return if (hook.requiresFullResponseUnwrap(url)) {
                 UnwrappingMediaDataSource(rustSource, hook)
             } else {
                 rustSource
             }
-            delegate = wrapped
-            listeners.forEach(wrapped::addTransferListener)
-            return wrapped.open(dataSpec)
         }
 
         private fun allowedHeader(name: String): Boolean = if (onCastCall == null) {

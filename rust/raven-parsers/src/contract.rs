@@ -82,8 +82,8 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_setEpochsV2(
     session_epoch: jlong,
     route_epoch: jlong,
 ) -> jboolean {
-    let ok = catch_unwind(AssertUnwindSafe(|| set_epochs(session_epoch, route_epoch)))
-        .unwrap_or(false);
+    let ok =
+        catch_unwind(AssertUnwindSafe(|| set_epochs(session_epoch, route_epoch))).unwrap_or(false);
     jboolean::from(ok)
 }
 

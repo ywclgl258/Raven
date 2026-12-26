@@ -1,5 +1,6 @@
 package com.raven.app.feature.library
 
+import com.raven.app.core.common.NativeScheduling
 import com.raven.app.core.model.TagSubscription
 
 /**
@@ -63,12 +64,15 @@ internal fun shouldSkipTagSubscription(
     hasUnread: Boolean,
     nowMs: Long,
     forceRefresh: Boolean,
-): Boolean {
-    if (forceRefresh) return false
-    // Never skip a brand-new subscription that has not established its persistent baseline yet.
-    if (sub.lastCheckedAt == null) return false
-    if (hasUnread) return true
-    val nextAfter = sub.nextCheckAfterMs
-    if (nextAfter != null && nowMs < nextAfter) return true
-    return false
-}
+): Boolean = shouldSkipSubscription(
+    if (sub.lastCheckedAt == null) 0 else 1, hasUnread, nowMs, forceRefresh, sub.nextCheckAfterMs,
+)
+
+internal fun shouldSkipSubscription(
+    kind: Int,
+    hasUnread: Boolean,
+    nowMs: Long,
+    forceRefresh: Boolean,
+    nextCheckAfterMs: Long?,
+    title: String = "",
+): Boolean = NativeScheduling.subscription(kind, hasUnread, forceRefresh, nowMs, nextCheckAfterMs, title)

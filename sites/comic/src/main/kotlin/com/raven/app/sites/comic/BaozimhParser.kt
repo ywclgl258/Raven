@@ -3,20 +3,21 @@ package com.raven.app.sites.comic
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.FeedPage
-import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.SitePageParser
+import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.safePrimitiveContent
+import com.raven.app.core.sitespi.safeString
+import java.util.Optional
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.jsoup.nodes.Document
-import java.util.Optional
-import com.raven.app.core.sitespi.safeString
-import com.raven.app.core.sitespi.safeArray
-import com.raven.app.core.sitespi.safePrimitiveContent
 
 /**
  * Pure HTML & JSON parsers for [BaozimhSitePlugin] (AMP listings, cards, comic detail,
@@ -45,11 +46,11 @@ internal class BaozimhParser(
         val related: List<MediaItem>,
     )
 
-    fun parseCardElements(html: String, host: String): List<MediaItem> =
-        nativeCards(html, host) ?: throw SiteException.ParseError("未能识别漫画列表", SiteId.BAOZIMH)
+    fun parseCardElements(html: String, host: String, frame: ByteArray? = null): List<MediaItem> =
+        nativeCards(html, host, frame) ?: throw SiteException.ParseError("未能识别漫画列表", SiteId.BAOZIMH)
 
-    fun nativeCards(html: String, host: String): List<MediaItem>? =
-        RustParsers.parseText(358, html) { readCards(host) }
+    fun nativeCards(html: String, host: String, frame: ByteArray? = null): List<MediaItem>? =
+        SitePageParser(358).decode(html, frame) { readCards(host) }
 
     private fun RustParsers.Frame.readCards(host: String): List<MediaItem> = buildList {
         val seen = hashSetOf<String>()
@@ -173,15 +174,15 @@ internal class BaozimhParser(
         )
     }
 
-    fun nativeDetail(html: String, comicId: String, host: String): ParsedComicDetail? =
-        RustParsers.parseText(359, html) {
-            if (!flag()) return@parseText Optional.empty<ParsedComicDetail>()
+    fun nativeDetail(html: String, comicId: String, host: String, frame: ByteArray? = null): ParsedComicDetail? =
+        SitePageParser(359).decode(html, frame) {
+            if (!flag()) return@decode Optional.empty<ParsedComicDetail>()
             val heading = HtmlUrlCleaner.cleanText(text())
             val fallback = HtmlUrlCleaner.cleanText(text())
             val title = heading.ifBlank { fallback }.ifBlank { comicId }
             val cover = text()
             val names = text()
-            val labels = List(int().also { require(it in 0..html.length) }) { HtmlUrlCleaner.cleanText(text()) }
+            val labels = List(count(Int.SIZE_BYTES)) { HtmlUrlCleaner.cleanText(text()) }
             val date = text().ifEmpty { null }
             val brief = HtmlUrlCleaner.cleanText(text())
             val chapters = buildList<ChapterEntry> {
@@ -194,8 +195,8 @@ internal class BaozimhParser(
             Optional.of(comicDetail(comicId, title, cover, names, labels, date, brief, chapters, related))
         }?.orElse(null)
 
-    fun parseComicDetail(html: String, comicId: String, host: String): ParsedComicDetail =
-        nativeDetail(html, comicId, host)
+    fun parseComicDetail(html: String, comicId: String, host: String, frame: ByteArray? = null): ParsedComicDetail =
+        nativeDetail(html, comicId, host, frame)
             ?: throw SiteException.ParseError("未能识别章节目录，请刷新作品详情", siteId = SiteId.BAOZIMH)
 
     fun parseComicDetail(doc: Document, comicId: String, host: String): ParsedComicDetail {
@@ -314,8 +315,8 @@ internal class BaozimhParser(
 
     data class ChapterPage(val images: List<String>, val nextHref: String?)
 
-    fun nativeChapterPage(html: String): ChapterPage? =
-        RustParsers.parseText(360, html) {
+    fun nativeChapterPage(html: String, frame: ByteArray? = null): ChapterPage? =
+        SitePageParser(360).decode(html, frame) {
             val next = if (int() == 1) text() else null
             val images = buildList<String> {
                 while (hasRemaining()) add(text().also { require(isValidChapterImageUrl(it)) })
@@ -324,8 +325,8 @@ internal class BaozimhParser(
         }
 
     @Suppress("UNUSED_PARAMETER")
-    fun parseChapterPage(html: String, url: String): ChapterPage =
-        nativeChapterPage(html) ?: throw SiteException.ParseError("未能识别章节图片", SiteId.BAOZIMH)
+    fun parseChapterPage(html: String, url: String, frame: ByteArray? = null): ChapterPage =
+        nativeChapterPage(html, frame) ?: throw SiteException.ParseError("未能识别章节图片", SiteId.BAOZIMH)
 
     fun normalizeCoverUrl(raw: String): String {
         val trimmed = raw.trim()

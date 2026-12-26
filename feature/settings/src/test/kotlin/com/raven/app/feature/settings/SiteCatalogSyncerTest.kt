@@ -1,15 +1,20 @@
 package com.raven.app.feature.settings
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.byteArrayPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.HostPacer
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSource
+import java.io.IOException
 import java.security.KeyPairGenerator
 import java.security.Signature
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import com.raven.app.core.network.RavenHttpClient
@@ -30,8 +35,12 @@ class SiteCatalogSyncerTest {
     private val extra = SiteId("newphoto")
     private val client = RavenHttpClient()
 
-    private fun syncer(server: MockWebServer, registry: SiteRegistry) = SiteCatalogSyncer(
-        client, HostPacer(delayFn = {}), store, registry, { keys.public.encoded },
+    private fun syncer(
+        server: MockWebServer,
+        registry: SiteRegistry,
+        target: DataStore<Preferences> = store,
+    ) = SiteCatalogSyncer(
+        client, HostPacer(delayFn = {}), target, registry, { keys.public.encoded },
         { id, bytes -> stubPlugin(id, bytes.decodeToString(), "photo.example") },
         server.url("/sites/index.json").toString(),
     )
@@ -51,6 +60,106 @@ class SiteCatalogSyncerTest {
             sign()
         }
         enqueue(MockResponse().setBody(Buffer().write(signature)))
+    }
+
+    @Test fun failedPersistenceKeepsPreviousSnapshotAndSignedReplayCanRetry() = runBlocking {
+        MockWebServer().use { server ->
+            val registry = SiteRegistry(listOf(base))
+            server.publish(index(1, "First"))
+            server.enqueue(MockResponse().setBody("First"))
+            syncer(server, registry).refresh()
+            val initial = registry.catalog.value
+            val persisted = store.data.first()
+            val failing = object : DataStore<Preferences> by store {
+                override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+                    transform(store.data.first())
+                    throw IOException("Fixture atomic publish failed")
+                }
+            }
+            val second = index(2, "Second", "active", 2)
+            server.publish(second)
+            server.enqueue(MockResponse().setBody("Second"))
+            assertTrue(runCatching { syncer(server, registry, failing).refresh() }.exceptionOrNull() is IOException)
+            assertSame(initial, registry.catalog.value)
+            assertSame(persisted, store.data.first())
+            server.publish(second)
+            server.enqueue(MockResponse().setBody("Second"))
+            syncer(server, registry).refresh()
+            val restarted = SiteRegistry(listOf(base))
+            syncer(server, restarted).restore()
+            assertEquals("Second", restarted.require(extra).descriptor.displayName)
+            assertEquals(2L, restarted.version(extra))
+            assertEquals(9, server.requestCount)
+        }
+    }
+
+    @Test fun olderStagedCommitCannotReplaceANewerPublication() = runBlocking {
+        MockWebServer().use { server ->
+            val registry = SiteRegistry(listOf(base))
+            val winner = syncer(server, registry)
+            val racing = object : DataStore<Preferences> by store {
+                override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+                    winner.refresh()
+                    return store.updateData(transform)
+                }
+            }
+            server.publish(index(1, "First"))
+            server.enqueue(MockResponse().setBody("First"))
+            server.publish(index(2, "Second", "active", 2))
+            server.enqueue(MockResponse().setBody("Second"))
+            val stale = runCatching { syncer(server, registry, racing).refresh() }.exceptionOrNull()
+            assertEquals("Catalog changed while staging", stale?.message)
+            assertEquals(2L, registry.version(extra))
+            val restarted = SiteRegistry(listOf(base))
+            syncer(server, restarted).restore()
+            assertEquals("Second", restarted.require(extra).descriptor.displayName)
+            assertEquals(6, server.requestCount)
+        }
+    }
+
+    @Test fun loaderCannotPublishAnAssetModifiedAfterDownloadVerification() = runBlocking {
+        MockWebServer().use { server ->
+            val registry = SiteRegistry(listOf(base))
+            val initial = registry.catalog.value
+            val sync = SiteCatalogSyncer(
+                client, HostPacer(delayFn = {}), store, registry, { keys.public.encoded },
+                { id, bytes ->
+                    bytes.fill(0)
+                    stubPlugin(id, "Modified", "photo.example")
+                },
+                server.url("/sites/index.json").toString(),
+            )
+            server.publish(index(1, "First"))
+            server.enqueue(MockResponse().setBody("First"))
+            val error = runCatching { sync.refresh() }.exceptionOrNull()
+            assertEquals("Invalid staged catalog asset", error?.message)
+            assertSame(initial, registry.catalog.value)
+            assertTrue(store.data.first().asMap().isEmpty())
+        }
+    }
+
+    @Test fun failedRestoreDisablesConditionalFetchUntilTheSameRevisionIsRepaired() = runBlocking {
+        MockWebServer().use { server ->
+            val registry = SiteRegistry(listOf(base))
+            val sync = syncer(server, registry)
+            val body = index(1, "First")
+            server.publish(body)
+            server.enqueue(MockResponse().setBody("First"))
+            sync.refresh()
+            repeat(3) { server.takeRequest() }
+            val installed = registry.catalog.value
+            store.edit { it.remove(byteArrayPreferencesKey("First".encodeUtf8().sha256().hex())) }
+            assertTrue(runCatching { sync.restore() }.isFailure)
+            assertSame(installed, registry.catalog.value)
+            server.publish(body)
+            server.enqueue(MockResponse().setBody("First"))
+            sync.refresh()
+            assertNull(server.takeRequest().getHeader("If-None-Match"))
+            assertEquals(6, server.requestCount)
+            val restarted = SiteRegistry(listOf(base))
+            syncer(server, restarted).restore()
+            assertEquals("First", restarted.require(extra).descriptor.displayName)
+        }
     }
 
     @Test fun defaultCatalogUsesGitHubBeforeVps() = runBlocking {
@@ -175,6 +284,95 @@ class SiteCatalogSyncerTest {
             store.edit { it[byteArrayPreferencesKey(code.encodeUtf8().sha256().hex())] = "modified".encodeToByteArray() }
             assertTrue(runCatching { sync().restore() }.isFailure)
             assertEquals(3, opened)
+        }
+    }
+
+    @Test fun blockedDexRetainsItsSignedWorkerAndProofAcrossRestart() = runBlocking {
+        val signer = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        MockWebServer().use { server ->
+            fun publishCode(version: Int, minHost: Int): String {
+                val worker = (if (version == 1) "worker" else "new-worker").encodeUtf8().sha256().hex()
+                val digest = "code$version".encodeUtf8().sha256().hex()
+                val index = """{"schemaVersion":2,"revision":$version,"workerSha256":"$worker",
+                    "entries":[{"id":"iwara","entry":"com.raven.app.sites.video.IwaraSitePlugin",
+                    "version":$version,"status":"active","minHostVersion":$minHost,"sha256":"$digest"}]}"""
+                server.publish(index)
+                val signature = Signature.getInstance("SHA256withRSA").run {
+                    initSign(signer.private)
+                    update(index.encodeToByteArray())
+                    sign()
+                }
+                server.enqueue(MockResponse().setBody(Buffer().write(signature)))
+                return index.encodeUtf8().sha256().hex()
+            }
+            var loaded = 0
+            fun sync(registry: SiteRegistry) = SiteCatalogSyncer(
+                client, HostPacer(delayFn = {}), store, registry, { keys.public.encoded },
+                { _, _ -> error("Unexpected rule") }, server.url("/sites/index.json").toString(),
+                codeKey = { signer.public.encoded }, hostVersion = 10L,
+                loadCode = { original, bundle ->
+                    assertEquals("worker", bundle.worker.decodeToString())
+                    assertEquals("code1", bundle.site.decodeToString())
+                    loaded++
+                    original
+                },
+            )
+            val registry = SiteRegistry(listOf(base))
+            val first = publishCode(1, 10)
+            val codeHash = "code1".encodeUtf8().sha256().hex()
+            server.enqueue(MockResponse().setBody("worker"))
+            server.enqueue(MockResponse().setBody("code1"))
+            sync(registry).refresh()
+            // Simulate acceptance metadata written by an older host without a manifest reference.
+            store.edit {
+                it[stringPreferencesKey("accepted")] = """{"iwara":{
+                    "hash":"$codeHash","version":1,"engine":"kotlin-dex","status":"active",
+                    "host":"base.example","capabilities":["FEED"],"entry":"com.raven.app.sites.video.IwaraSitePlugin"}}"""
+            }
+            publishCode(2, 11)
+            sync(registry).refresh()
+            publishCode(3, 12)
+            sync(registry).refresh()
+            assertEquals(11, server.requestCount)
+            val restarted = SiteRegistry(listOf(base))
+            sync(restarted).restore()
+            assertEquals(1L, restarted.version(base.id))
+            assertEquals(4, loaded)
+            store.edit { it[byteArrayPreferencesKey("rollback/$first/code_signature")] = ByteArray(256) }
+            assertTrue(runCatching { sync(restarted).restore() }.isFailure)
+            assertEquals(4, loaded)
+            assertEquals(1L, restarted.version(base.id))
+        }
+    }
+
+    @Test fun refusedRustRuleRestoresWithItsOwnEngineAndNeverUsesLegacyLoader() = runBlocking {
+        MockWebServer().use { server ->
+            val payload = "rules-v1"
+            val hash = payload.encodeUtf8().sha256().hex()
+            fun index(version: Int) = """{"schemaVersion":1,"revision":$version,"entries":[{
+                "id":"iwara","version":$version,"engine":"rust-rules","minHostVersion":$version,
+                "status":"active","sha256":"$hash"}]}"""
+            var opened = 0
+            fun sync(target: SiteRegistry) = SiteCatalogSyncer(
+                client, HostPacer(delayFn = {}), store, target, { keys.public.encoded },
+                { _, _ -> error("Unexpected legacy loader") }, server.url("/sites/index.json").toString(),
+                hostVersion = 1,
+                loadRustRule = { id, bytes ->
+                    opened++
+                    stubPlugin(id, bytes.decodeToString(), "base.example")
+                },
+            )
+            val registry = SiteRegistry(listOf(base))
+            server.publish(index(1))
+            server.enqueue(MockResponse().setBody(payload))
+            sync(registry).refresh()
+            server.publish(index(2))
+            sync(registry).refresh()
+            val restarted = SiteRegistry(listOf(base))
+            sync(restarted).restore()
+            assertEquals(3, opened)
+            assertEquals(SiteSource("update", 1L, hash, "rust-rules"), restarted.catalog.value.sources[base.id])
+            assertEquals(5, server.requestCount)
         }
     }
 

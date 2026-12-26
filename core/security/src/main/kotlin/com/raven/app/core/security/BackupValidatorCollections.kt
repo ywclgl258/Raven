@@ -1,24 +1,15 @@
 package com.raven.app.core.security
 
 import com.raven.app.core.common.UrlSanitizer
-import com.raven.app.core.model.FavoriteItem
-import com.raven.app.core.model.ImageFavorite
-import com.raven.app.core.model.PageBookmark
-import com.raven.app.core.model.ReadingProgress
-import com.raven.app.core.model.Shelf
-import com.raven.app.core.model.ShelfItem
+import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.SmartShelf
-import com.raven.app.core.model.TimeBookmark
-import com.raven.app.core.model.UpdateInboxItem
-import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.model.workId
 
 /** Watch / reading / favorite / shelf / bookmark collection rules. */
 
-internal fun BackupValidationContext.validateWatchProgress(items: List<WatchProgress>) {
+internal fun BackupValidationContext.validateWatchProgress(): Int {
     val countBySite = HashMap<SiteId, Int>()
-    for (watch in items) {
+    return validateRecords(RavenBackupPayload::watchProgress) { watch ->
         validateSite(watch.siteId)
         val count = (countBySite[watch.siteId] ?: 0) + 1
         checkRule(count <= BackupValidator.MAX_HISTORY_PER_SITE) {
@@ -32,17 +23,14 @@ internal fun BackupValidationContext.validateWatchProgress(items: List<WatchProg
     }
 }
 
-internal fun BackupValidationContext.validateReadingProgress(items: List<ReadingProgress>) {
+internal fun BackupValidationContext.validateReadingProgress(): Int {
     val worksBySite = HashMap<SiteId, MutableSet<String>>()
-    for (reading in items) {
+    validateRecords(RavenBackupPayload::readingProgress) { reading ->
         validateSite(reading.siteId)
-        val works = worksBySite.getOrPut(reading.siteId) { linkedSetOf() }
-        val workId = reading.workId
-        if (workId !in works) {
-            checkRule(works.size < BackupValidator.MAX_HISTORY_PER_SITE) {
-                "站点 ${reading.siteId.value} 阅读记录超过上限 (${BackupValidator.MAX_HISTORY_PER_SITE})"
-            }
-            works.add(workId)
+        val works = worksBySite.getOrPut(reading.siteId) { HashSet() }
+        works.add(reading.workId)
+        checkRule(works.size <= BackupValidator.MAX_HISTORY_PER_SITE) {
+            "站点 ${reading.siteId.value} 阅读记录超过上限 (${BackupValidator.MAX_HISTORY_PER_SITE})"
         }
         checkRule(reading.mediaId.isNotBlank() && reading.mediaId.length <= BackupValidator.MAX_ID_LENGTH) { "阅读记录作品 ID 无效" }
         checkRule(reading.currentPage in 1..BackupValidator.MAX_PAGE_INDEX) { "阅读页码超出范围：${reading.currentPage}" }
@@ -59,11 +47,12 @@ internal fun BackupValidationContext.validateReadingProgress(items: List<Reading
             validateSiteUrl(seriesUrl, reading.siteId, allowBlank = true, allowRelative = true)
         }
     }
+    return worksBySite.values.sumOf { it.size }
 }
 
-internal fun BackupValidationContext.validateFavorites(items: List<FavoriteItem>) {
+internal fun BackupValidationContext.validateFavorites(): Int {
     val countBySite = HashMap<SiteId, Int>()
-    for (fav in items) {
+    return validateRecords(RavenBackupPayload::favorites) { fav ->
         validateSite(fav.siteId)
         val count = (countBySite[fav.siteId] ?: 0) + 1
         checkRule(count <= BackupValidator.MAX_FAVORITES_PER_SITE) {
@@ -76,48 +65,44 @@ internal fun BackupValidationContext.validateFavorites(items: List<FavoriteItem>
     }
 }
 
-internal fun BackupValidationContext.validateShelves(shelves: List<Shelf>, items: List<ShelfItem>) {
-    checkRule(shelves.size <= BackupValidator.MAX_SHELVES) { "片单数量超过上限 (${BackupValidator.MAX_SHELVES})" }
-    val shelfIds = HashSet<String>(shelves.size)
-    for (shelf in shelves) {
+internal fun BackupValidationContext.validateShelves(): Pair<Int, Int> {
+    val itemsPerShelf = HashMap<String, Int>()
+    val pendingCovers = LinkedHashMap<String, String>()
+    val shelfCount = validateRecords(RavenBackupPayload::shelves, BackupValidator.MAX_SHELVES, "片单数量") { shelf ->
         checkRule(shelf.id.isNotBlank() && shelf.id.length <= BackupValidator.MAX_ID_LENGTH) { "片单 ID 无效" }
-        checkRule(shelfIds.add(shelf.id)) { "备份包含重复片单 ID：${shelf.id}" }
+        checkRule(itemsPerShelf.put(shelf.id, 0) == null) { "备份包含重复片单 ID：${shelf.id}" }
         checkRule(shelf.name.length in 1..BackupValidator.MAX_NAME_LENGTH) {
             "片单名称长度必须在 1..${BackupValidator.MAX_NAME_LENGTH} 之间"
         }
         checkRule(shelf.note.length <= BackupValidator.MAX_NOTE_LENGTH) { "片单备注超过上限 (${BackupValidator.MAX_NOTE_LENGTH})" }
         checkRule(shelf.createdAt >= 0L && shelf.modifiedAt >= 0L) { "片单时间戳无效" }
+        val coverKey = shelf.coverCompositeKey
+        if (!coverKey.isNullOrBlank()) pendingCovers[shelf.id] = coverKey
     }
-    val itemsPerShelf = HashMap<String, Int>()
-    val itemKeysPerShelf = HashMap<String, MutableSet<String>>()
-    for (item in items) {
-        checkRule(item.shelfId in shelfIds) { "片单条目引用了不存在的片单：${item.shelfId}" }
-        val count = (itemsPerShelf[item.shelfId] ?: 0) + 1
-        checkRule(count <= BackupValidator.MAX_ITEMS_PER_SHELF) {
+    val itemCount = validateRecords(RavenBackupPayload::shelfItems) { item ->
+        val count = itemsPerShelf[item.shelfId]
+            ?: throw BackupValidationException("片单条目引用了不存在的片单：${item.shelfId}")
+        checkRule(count < BackupValidator.MAX_ITEMS_PER_SHELF) {
             "片单 ${item.shelfId} 条目数超过上限 (${BackupValidator.MAX_ITEMS_PER_SHELF})"
         }
-        itemsPerShelf[item.shelfId] = count
+        itemsPerShelf[item.shelfId] = count + 1
         validateSite(item.siteId)
         checkRule(item.mediaId.isNotBlank() && item.mediaId.length <= BackupValidator.MAX_ID_LENGTH) { "片单作品 ID 无效" }
         validateSiteUrl(item.url, item.siteId, allowBlank = true, allowRelative = true)
         validateOptionalImageUrl(item.coverUrl, item.siteId)
-        itemKeysPerShelf.getOrPut(item.shelfId) { HashSet() }.add(item.compositeKey)
+        val coverKey = pendingCovers[item.shelfId]
+        if (coverKey != null && coverKey == item.compositeKey) pendingCovers.remove(item.shelfId)
     }
-    for (shelf in shelves) {
-        val coverKey = shelf.coverCompositeKey
-        if (!coverKey.isNullOrBlank()) {
-            val validKeys = itemKeysPerShelf[shelf.id].orEmpty()
-            checkRule(coverKey in validKeys) {
-                "片单 ${shelf.id} 的封面条目 ($coverKey) 不在片单内容中"
-            }
-        }
+    checkRule(pendingCovers.isEmpty()) {
+        val (shelfId, coverKey) = pendingCovers.entries.first()
+        "片单 $shelfId 的封面条目 ($coverKey) 不在片单内容中"
     }
+    return shelfCount to itemCount
 }
 
-internal fun BackupValidationContext.validateSmartShelves(items: List<SmartShelf>) {
-    checkRule(items.size <= BackupValidator.MAX_SMART_SHELVES) { "智能片单超过上限 (${BackupValidator.MAX_SMART_SHELVES})" }
-    val ids = HashSet<String>(items.size)
-    for (smart in items) {
+internal fun BackupValidationContext.validateSmartShelves(): Int {
+    val ids = HashSet<String>()
+    return validateRecords(RavenBackupPayload::smartShelves, BackupValidator.MAX_SMART_SHELVES, "智能片单") { smart ->
         checkRule(smart.id.isNotBlank() && smart.id.length <= BackupValidator.MAX_ID_LENGTH) { "智能片单 ID 无效" }
         checkRule(ids.add(smart.id)) { "备份包含重复智能片单 ID：${smart.id}" }
         checkRule(smart.name.length in 1..BackupValidator.MAX_NAME_LENGTH) { "智能片单名称无效" }
@@ -135,9 +120,8 @@ internal fun BackupValidationContext.validateSmartShelves(items: List<SmartShelf
     }
 }
 
-internal fun BackupValidationContext.validatePageBookmarks(items: List<PageBookmark>) {
-    checkRule(items.size <= BackupValidator.MAX_PAGE_BOOKMARKS) { "页码书签超过上限 (${BackupValidator.MAX_PAGE_BOOKMARKS})" }
-    for (mark in items) {
+internal fun BackupValidationContext.validatePageBookmarks(): Int {
+    return validateRecords(RavenBackupPayload::pageBookmarks, BackupValidator.MAX_PAGE_BOOKMARKS, "页码书签") { mark ->
         validateSite(mark.siteId)
         checkRule(mark.id.isNotBlank() && mark.id.length <= BackupValidator.MAX_ID_LENGTH) { "页码书签 ID 无效" }
         checkRule(mark.mediaId.isNotBlank() && mark.mediaId.length <= BackupValidator.MAX_ID_LENGTH) { "页码书签作品 ID 无效" }
@@ -151,10 +135,9 @@ internal fun BackupValidationContext.validatePageBookmarks(items: List<PageBookm
     }
 }
 
-internal fun BackupValidationContext.validateTimeBookmarks(items: List<TimeBookmark>) {
-    checkRule(items.size <= BackupValidator.MAX_TIME_BOOKMARKS) { "时间书签超过上限 (${BackupValidator.MAX_TIME_BOOKMARKS})" }
-    val ids = HashSet<String>(items.size)
-    for (mark in items) {
+internal fun BackupValidationContext.validateTimeBookmarks(): Int {
+    val ids = HashSet<String>()
+    return validateRecords(RavenBackupPayload::timeBookmarks, BackupValidator.MAX_TIME_BOOKMARKS, "时间书签") { mark ->
         validateSite(mark.siteId)
         checkRule(mark.id.isNotBlank() && mark.id.length <= BackupValidator.MAX_ID_LENGTH) { "时间书签 ID 无效" }
         checkRule(ids.add(mark.id)) { "备份包含重复时间书签 ID：${mark.id}" }
@@ -168,10 +151,9 @@ internal fun BackupValidationContext.validateTimeBookmarks(items: List<TimeBookm
     }
 }
 
-internal fun BackupValidationContext.validateImageFavorites(items: List<ImageFavorite>) {
-    checkRule(items.size <= BackupValidator.MAX_IMAGE_FAVORITES) { "单图收藏超过上限 (${BackupValidator.MAX_IMAGE_FAVORITES})" }
-    val ids = HashSet<String>(items.size)
-    for (fav in items) {
+internal fun BackupValidationContext.validateImageFavorites(): Int {
+    val ids = HashSet<String>()
+    return validateRecords(RavenBackupPayload::imageFavorites, BackupValidator.MAX_IMAGE_FAVORITES, "单图收藏") { fav ->
         validateSite(fav.siteId)
         checkRule(fav.id.isNotBlank() && fav.id.length <= BackupValidator.MAX_ID_LENGTH) { "单图收藏 ID 无效" }
         checkRule(ids.add(fav.id)) { "备份包含重复单图收藏 ID：${fav.id}" }
@@ -194,9 +176,8 @@ internal fun BackupValidationContext.validateImageFavorites(items: List<ImageFav
     }
 }
 
-internal fun BackupValidationContext.validateUpdateInbox(items: List<UpdateInboxItem>) {
-    checkRule(items.size <= BackupValidator.MAX_INBOX_ITEMS) { "订阅更新超过上限 (${BackupValidator.MAX_INBOX_ITEMS})" }
-    for (inboxItem in items) {
+internal fun BackupValidationContext.validateUpdateInbox(): Int {
+    return validateRecords(RavenBackupPayload::updateInbox, BackupValidator.MAX_INBOX_ITEMS, "订阅更新") { inboxItem ->
         checkRule(inboxItem.id.isNotBlank() && inboxItem.id.length <= BackupValidator.MAX_ID_LENGTH) { "收件箱条目 ID 无效" }
         validateMediaItem(inboxItem.item)
     }

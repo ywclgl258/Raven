@@ -27,8 +27,8 @@ internal class GuaziGallerySource(
         val comicId = routing.extractComicId(url)
             ?: throw SiteException.ParseError("无法识别瓜子漫画地址：$url", siteId = SiteId.GUAZIMANHUA)
         val canonical = "${descriptor.baseUrl}/comic.php?id=$comicId"
-        val html = api.fetchHtml(canonical)
-        val detail = parser.parseDetail(html, canonical)
+        val page = api.fetchHtml(canonical, parser.detailParser(canonical))
+        val detail = parser.parseDetail(page.response.bodyText(), canonical, page.parsedFrame)
         val title = HtmlUrlCleaner.cleanText(detail.title)
             .ifBlank { "漫画 $comicId" }
         val rawCover = detail.rawCover

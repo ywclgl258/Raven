@@ -6,19 +6,18 @@ import com.raven.app.feature.settings.lansync.LanMediaChannel
 import com.raven.app.feature.settings.lansync.LanMediaHeader
 import com.raven.app.feature.settings.lansync.LanMediaOffer
 import com.raven.app.feature.settings.lansync.LanMediaStaging
+import com.raven.app.feature.settings.lansync.LanPeer
 import com.raven.app.feature.settings.lansync.LanSyncErrorCode
 import com.raven.app.feature.settings.lansync.LanSyncException
-import com.raven.app.feature.settings.lansync.MEDIA_CHUNK_BYTES
-import com.raven.app.feature.settings.lansync.MEDIA_CHUNK_FRAME
-import com.raven.app.feature.settings.lansync.RESUME
 import com.raven.app.feature.settings.lansync.mediaOfferId
-import com.raven.app.feature.settings.lansync.mediaSha256
 import com.raven.app.feature.settings.lansync.receiveMediaPayload
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.io.EOFException
 import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
+import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertThrows
@@ -28,6 +27,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+
+private const val MEDIA_CHUNK_BYTES = 1024 * 1024
+private const val RESUME: Byte = 11
+private const val MEDIA_CHUNK_FRAME: Byte = 12
 
 class LanMediaResumeTest {
     @get:Rule val temporary = TemporaryFolder()
@@ -48,21 +51,22 @@ class LanMediaResumeTest {
 
     @Test fun stagingWithoutParentReturnsValidationErrorBeforeReadingOrWriting() = runBlocking {
         val header = LanMediaHeader(offer, 1L, "a".repeat(64))
-        val out = ByteArrayOutputStream()
-        try {
-            receiveMediaPayload(channel(byteArrayOf(), out), header, File("no-parent.part"))
-            fail("Expected staging validation to reject a parentless path")
-        } catch (error: LanSyncException) {
-            assertEquals(LanSyncErrorCode.VALIDATION_FAILED, error.errorCode)
-            assertEquals(0, out.size())
+        withLanTestPeers { client, server ->
+            try {
+                receiveMediaPayload(channel(client), header, File("no-parent.part"))
+                fail("Expected staging validation to reject a parentless path")
+            } catch (error: LanSyncException) {
+                assertEquals(LanSyncErrorCode.VALIDATION_FAILED, error.errorCode)
+                client.send(1, byteArrayOf())
+                assertEquals(1, server.receive(0).type.toInt())
+            }
         }
     }
 
     @Test fun reconnectUsesOnlyTheSamePeersVerifiedPrefix() = runBlocking {
         val dir = temporary.newFolder()
         val content = ByteArray(MEDIA_CHUNK_BYTES + 13) { it.toByte() }
-        val source = temporary.newFile().also { it.writeBytes(content) }
-        val header = LanMediaHeader(offer, source.length(), mediaSha256(source))
+        val header = LanMediaHeader(offer, content.size.toLong(), sha256(content))
         val first = frames(0, content.copyOf(MEDIA_CHUNK_BYTES))
         assertEquals(0L, receive(dir, "peer A", header, first))
         assertEquals(0L, receive(dir, "peer B", header, byteArrayOf()))
@@ -110,30 +114,57 @@ class LanMediaResumeTest {
         assertFalse(oldFiles.any(File::exists))
     }
 
-    private fun frames(offset: Int, chunk: ByteArray): ByteArray {
-        val out = ByteArrayOutputStream()
-        val channel = channel(byteArrayOf(), out)
-        channel.send(RESUME, offset.toLong())
-        out.reset()
-        channel.write(MEDIA_CHUNK_FRAME, ByteBuffer.allocate(8 + chunk.size).putLong(offset.toLong()).put(chunk).array())
-        return out.toByteArray()
+    @Test fun nativeSendAndReceivePreserveControlFrameSequence() = runBlocking {
+        val content = ByteArray(MEDIA_CHUNK_BYTES * 2 + 17) { (it * 31).toByte() }
+        val source = temporary.newFile().also { it.writeBytes(content) }
+        val target = temporary.newFile()
+        withLanTestPeers { client, server ->
+            val sender = channel(server)
+            val receiver = channel(client)
+            val header = sender.describe(offer, source)
+            assertEquals(sha256(content), header.sha256)
+            val task = async(Dispatchers.IO) {
+                sender.send(10, header)
+                sender.sendFile(source, header.bytes)
+                sender.receive<String>(13)
+            }
+            assertEquals(header, receiver.receive<LanMediaHeader>(10))
+            receiveMediaPayload(receiver, header, target)
+            assertArrayEquals(content, target.readBytes())
+            receiver.send(13, offer.offerId)
+            assertEquals(offer.offerId, task.await())
+        }
     }
+
+    private fun sha256(content: ByteArray) =
+        MessageDigest.getInstance("SHA-256").digest(content).joinToString("") { "%02x".format(it) }
+
+    private fun frames(offset: Int, chunk: ByteArray): ByteArray =
+        ByteBuffer.allocate(8 + chunk.size).putLong(offset.toLong()).put(chunk).array()
 
     private suspend fun receive(
         dir: File, peer: String, header: LanMediaHeader, frames: ByteArray, expected: ByteArray? = null,
-    ): Long {
-        val out = ByteArrayOutputStream()
-        try {
-            LanMediaStaging.receive(dir, peer, offer) { staging ->
-                receiveMediaPayload(channel(frames, out), header, staging)
-                assertArrayEquals(requireNotNull(expected), staging.readBytes())
+    ): Long = coroutineScope {
+        withLanTestPeers { client, server ->
+            val remote = async(Dispatchers.IO) {
+                server.use {
+                    val legacy = channel(server)
+                    val offset = legacy.receive<Long>(RESUME)
+                    if (frames.isNotEmpty()) legacy.write(MEDIA_CHUNK_FRAME, frames)
+                    offset
+                }
             }
-        } catch (error: EOFException) {
-            if (expected != null) throw error
+            try {
+                LanMediaStaging.receive(dir, peer, offer) { staging ->
+                    receiveMediaPayload(channel(client), header, staging)
+                    assertArrayEquals(requireNotNull(expected), staging.readBytes())
+                }
+            } catch (error: IOException) {
+                if (expected != null || error is LanSyncException) throw error
+            }
+            remote.await()
         }
-        return channel(out.toByteArray(), ByteArrayOutputStream()).receive(RESUME)
     }
 
-    private fun channel(incoming: ByteArray, out: ByteArrayOutputStream) =
-        LanMediaChannel(ByteArrayInputStream(incoming), out, key, "client", "server")
+    private fun channel(peer: LanPeer) = LanMediaChannel(peer, key, "client", "server")
 }

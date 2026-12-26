@@ -369,6 +369,29 @@ class NativeLibraryDatabaseTest {
     }
 
     @Test
+    fun verifiedFileCompletionPublishesAllFieldsTogetherAndCannotRevivePausedRows() = database {
+        write(
+            Change.ProjectDownload, "d", "site", "media", "", "Title", "", "AUDIO", "PAUSED", null, "mine",
+            0f, 0, 2, 0L, null, "[]", "NETWORK", "previous", 500L, 1, "PRIVATE", null, 1L, 2L, 1, null, "[]",
+        )
+        fun finish() = write(Change.CompleteFile, "d", "SHARED", "/verified", 2, 123L, null, 55L)
+        assertEquals(0, finish())
+        assertEquals(listOf("PAUSED"), values(Select.Download, "status", "d"))
+        assertNull(values(Select.Download, "local_path", "d").single())
+        write(Change.DownloadStatus, "d", "DOWNLOADING", "NETWORK", "previous", 500L, 3L)
+        assertEquals(1, finish())
+        assertEquals(0, finish())
+        mapOf(
+            "status" to "COMPLETED", "local_path" to "/verified", "storage_location" to "SHARED",
+            "completed_units" to "2", "total_units" to "2", "progress_fraction" to "1.0",
+            "downloaded_bytes" to "123", "updated_at" to "55", "group_name" to "mine", "pinned_keep" to "1",
+        ).forEach { (column, expected) -> assertEquals(listOf(expected), values(Select.Download, column, "d")) }
+        listOf("total_bytes", "retry_at_epoch_ms", "error_category", "error_message").forEach {
+            assertNull(values(Select.Download, it, "d").single())
+        }
+    }
+
+    @Test
     fun retainedDownloadFieldsSurviveRefreshAndProgressClampsWithoutLosingNulls() = database {
         fun project(op: Change, group: String, keep: Int) = write(
             op, "d", "site", "media", "", "Title", "", "COMIC", "QUEUED", null, group,

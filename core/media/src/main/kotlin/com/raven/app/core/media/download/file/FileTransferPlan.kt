@@ -35,7 +35,7 @@ internal data class FileManifestPlan(val order: List<Int>, val expectedBytes: Lo
     }
 }
 
-internal enum class FileAction { FETCH, FAILED, ADVANCE, COMPLETE }
+internal enum class FileAction { FETCH, FAILED, ADVANCE, COMPLETE, QUEUE }
 
 internal data class FileCheckpoint(
     val action: FileAction,
@@ -80,6 +80,7 @@ internal data class FileInspection(
             FileAction.FAILED -> count == done && fetched
             FileAction.ADVANCE -> count > done && count < total
             FileAction.COMPLETE -> count == total
+            FileAction.QUEUE -> false
         })
         FileCheckpoint(action, count, written, fraction)
     }
@@ -100,19 +101,32 @@ internal data class FileInspection(
 private fun Long.addBytes(delta: Long): Long = this + delta.coerceIn(0L, Long.MAX_VALUE - this)
 
 // Bound filesystem work between cancellation points, without limiting the number of units.
-private const val PROBE_WINDOW = 128
+internal const val PROBE_WINDOW = 128
 
-internal fun List<FileUnit>.inspectFiles(folder: File, previous: FileCheckpoint?): FileCheckpoint {
+internal fun List<FileUnit>.inspectFiles(
+    folder: File,
+    previous: FileCheckpoint?,
+    networkAllowed: Boolean,
+): FileCheckpoint {
     val start = previous?.done ?: 0
-    val observations = buildList {
-        for (offset in 0 until minOf(PROBE_WINDOW, this@inspectFiles.size - start)) {
-            val unit = this@inspectFiles[start + offset]
-            val file = File(folder, unit.fileName)
-            val length = if (file.isFile) file.length() else 0L
-            add(FileProbe(length, unit.expectedBytes))
-            if (length == 0L) break
+    val window = subList(start, start + minOf(PROBE_WINDOW, size - start))
+    return checkNotNull(RustParsers.request(850, {
+        text(folder.absolutePath)
+        int(this@inspectFiles.size)
+        int(start)
+        long(previous?.bytes ?: 0L)
+        flag(previous?.action == FileAction.FETCH)
+        flag(networkAllowed)
+        int(window.size)
+        window.forEach {
+            text(it.fileName)
+            long(it.expectedBytes ?: -1L)
         }
-    }
-    val inspection = FileInspection(size, start, previous?.bytes ?: 0L, previous?.action == FileAction.FETCH, observations)
-    return inspection.native() ?: inspection.local()
+    }) {
+        val action = requireNotNull(FileAction.entries.getOrNull(int()))
+        val done = int().also { require(it in start..(start + window.size)) }
+        val bytes = long().also { require(it >= 0L) }
+        val fraction = Float.fromBits(int()).also { require(it in 0f..1f) }
+        FileCheckpoint(action, done, bytes, fraction)
+    }) { "无法核对下载目录和文件清单" }
 }

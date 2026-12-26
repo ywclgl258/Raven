@@ -3,6 +3,9 @@ package com.raven.app.sites.comic
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SitePageParser
+import com.raven.app.core.sitespi.SiteParsedResponse
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.isChallengeResponse
 import com.raven.app.core.sitespi.throwIfNotSuccessful as throwIfNotSuccessfulShared
@@ -17,10 +20,10 @@ internal suspend fun NhentaiSitePlugin.fetchCdn(forceRefresh: Boolean): NhentaiS
 }
 
 internal suspend fun NhentaiSitePlugin.fetchGalleryInfo(id: String, forceRefresh: Boolean): NhentaiGallery =
-    cachedResponse("${descriptor.baseUrl}/api/v2/galleries/$id", forceRefresh) { decodeGallery(it) }
+    cachedResponse("${descriptor.baseUrl}/api/v2/galleries/$id", forceRefresh, galleryParser) { body, frame -> decodeGallery(body, frame) }
 
 internal suspend fun NhentaiSitePlugin.fetchListing(url: String): NhentaiListing =
-    cachedResponse(url, false) { decodeListing(it) }
+    cachedResponse(url, false, listingParser) { body, frame -> decodeListing(body, frame) }
 
 internal suspend fun NhentaiSitePlugin.fetchRelatedOrNull(id: String): NhentaiListing? =
     runCatching { fetchListing("${descriptor.baseUrl}/api/v2/galleries/$id/related") }
@@ -36,29 +39,31 @@ internal fun NhentaiSitePlugin.parseRelatedGalleries(
 }.filter { it.id != id }.distinctBy { it.id }
 
 internal suspend fun NhentaiSitePlugin.fetchJson(url: String, forceRefresh: Boolean = false): JsonElement =
-    cachedResponse(url, forceRefresh) { NhentaiRaw(parseApiJson(it)) }.element
+    cachedResponse(url, forceRefresh) { body, _ -> NhentaiRaw(parseApiJson(body)) }.element
 
 internal suspend fun NhentaiSitePlugin.fetchCommentPage(gallery: Long, page: Int): NhentaiDiscussion =
-    cachedResponse("${descriptor.baseUrl}/api/v2/galleries/$gallery/comments?page=$page", true) {
-        NhentaiDiscussion(decodeCommentPage(it, gallery, page))
+    cachedResponse("${descriptor.baseUrl}/api/v2/galleries/$gallery/comments?page=$page", true, commentParser(gallery, page)) { body, frame ->
+        NhentaiDiscussion(decodeCommentPage(body, gallery, page, frame))
     }
 
 private suspend inline fun <reified T : NhentaiResponse> NhentaiSitePlugin.cachedResponse(
     url: String,
     forceRefresh: Boolean,
-    crossinline decode: (String) -> T,
+    parser: SitePageParser? = null,
+    crossinline decode: (String, ByteArray?) -> T,
 ): T = apiResponseCache.getOrPutSuspend(T::class.java.name + ":" + url, forceRefresh) {
-    decode(requestBody(url, forceRefresh))
+    val result = requestPage(url, forceRefresh, parser)
+    decode(result.response.bodyText(), result.parsedFrame)
 } as T
 
-private suspend fun NhentaiSitePlugin.requestBody(url: String, forceRefresh: Boolean): String {
-    val response = try {
-        httpClient.getText(
-            url = url,
-            siteId = SiteId.NHENTAI,
-            kind = SiteRequestKind.API,
-            allowCache = !forceRefresh,
-        )
+private suspend fun NhentaiSitePlugin.requestPage(
+    url: String,
+    forceRefresh: Boolean,
+    parser: SitePageParser?,
+): SiteParsedResponse {
+    val request = SiteHttpRequest(url = url, siteId = SiteId.NHENTAI, kind = SiteRequestKind.API, allowCache = !forceRefresh)
+    val result = try {
+        parser?.fetch(httpClient, request) ?: SiteParsedResponse(httpClient.execute(request), null)
     } catch (e: CancellationException) {
         throw e
     } catch (e: SiteException) {
@@ -71,7 +76,7 @@ private suspend fun NhentaiSitePlugin.requestBody(url: String, forceRefresh: Boo
         )
     }
 
-    response.throwIfNotSuccessfulShared(
+    result.response.throwIfNotSuccessfulShared(
         siteId = SiteId.NHENTAI,
         displayName = "nhentai",
         customError = { code, resp, body ->
@@ -96,7 +101,7 @@ private suspend fun NhentaiSitePlugin.requestBody(url: String, forceRefresh: Boo
             }
         },
     )
-    return response.bodyText()
+    return result
 }
 
 internal fun NhentaiSitePlugin.parseApiJson(body: String): JsonElement {

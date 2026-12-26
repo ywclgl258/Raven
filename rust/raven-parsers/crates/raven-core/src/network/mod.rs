@@ -5,17 +5,20 @@ mod cookies;
 mod dns;
 pub mod exchange;
 mod failure;
+mod file_flow;
 mod header_policy;
 mod headers;
+mod host_router;
 mod http_cache;
 pub mod https;
 mod pipeline;
 mod recovery;
 mod redirect_cache;
 mod response;
-mod stream_file;
+pub(crate) mod stream_file;
 mod sync_policy;
 pub mod transport_v2;
+mod webdav;
 
 pub fn flag(r: &mut Reader<'_>) -> Option<bool> {
     match r.int()? {
@@ -213,13 +216,68 @@ pub fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
         630 => stream_file::run(Reader(data)),
         631 => sync_policy::update(Reader(data)),
         632 => sync_policy::webdav_redirect(Reader(data)),
+        635 if data.starts_with(&(-1_i32).to_be_bytes()) => host_router::fetch(Reader(&data[4..])),
         635 => pipeline::run(Reader(data)),
+        636 => stream_file::decrypt(Reader(data)),
+        637 => file_flow::configure(Reader(data)),
+        638..=640 => webdav::run(kind, Reader(data)),
+        642 => host_router::select(Reader(data)),
+        643 => host_router::transition(Reader(data)),
+        644..=645 => response::markers(kind, Reader(data)),
+        650 | 653..=655 => crate::sites::catalog_sync::run(kind, Reader(data)),
+        651 => sync_policy::channel_digest(data),
+        652 => sync_policy::apk(Reader(data)),
         _ => None,
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn host_selection_expires_at_boundary_and_preserves_order() {
+        let mut packet = 100i64.to_be_bytes().to_vec();
+        put_int(&mut packet, 1);
+        packet.extend(100i64.to_be_bytes());
+        put_int(&mut packet, 4);
+        for until in [101_i64, 0, 100, 140] {
+            packet.extend(until.to_be_bytes());
+        }
+        let result = run(642, &packet).expect("selection");
+        let mut r = Reader(&result);
+        assert_eq!(r.int(), Some(-1));
+        assert_eq!(r.int(), Some(4));
+        for index in [1, 2, 0, 3] {
+            assert_eq!(r.int(), Some(index));
+        }
+        r.finish().unwrap();
+        packet[19] = 105;
+        let result = run(642, &packet).unwrap();
+        assert_eq!(Reader(&result).int(), Some(1));
+        packet.pop();
+        assert!(run(642, &packet).is_none());
+    }
+
+    #[test]
+    fn response_markers_honor_extra_and_valid_content() {
+        for (op, body, expected) in [
+            (644, "DDoS-Guard", 1),
+            (644, "DDoS-Guard valid", 0),
+            (644, "Just a moment valid", 1),
+            (644, "CUSTOM valid", 1),
+            (645, "CUSTOM valid", 0),
+            (645, "429 TOO MANY", 1),
+            (645, "rate limit exceeded valid", 0),
+        ] {
+            let mut packet = vec![];
+            put_text(&mut packet, body);
+            put_int(&mut packet, 1);
+            put_text(&mut packet, "custom");
+            put_int(&mut packet, 1);
+            put_text(&mut packet, "valid");
+            assert_eq!(run(op, &packet), Some(i32::to_be_bytes(expected).to_vec()));
+        }
+    }
+
     #[test]
     fn every_isolated_route_uses_a_cookie_free_transport() {
         for kind in ["PAGE", "API", "IMAGE", "MEDIA", "PROBE"] {

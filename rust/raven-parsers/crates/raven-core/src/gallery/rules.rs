@@ -3,11 +3,23 @@ use regex::Regex;
 use reqwest::Url;
 use scraper::{ElementRef, Html, Selector};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{HashMap, HashSet},
     sync::LazyLock,
 };
 
 const SELECTORS: [&str; 6] = ["item", "link", "thumb", "container", "image", "pager"];
+const MAX_RULE_BYTES: usize = 4096;
+
+fn valid_path(path: &str) -> bool {
+    path.len() <= 96
+        && path.split('.').count() <= 5
+        && path.split('.').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        })
+}
 
 // Mirror SiteOrigin.validatedOriginHost without URL normalization of signed input.
 fn valid_host(host: &str) -> bool {
@@ -46,12 +58,21 @@ pub(super) fn photo(input: &[u8]) -> Option<Vec<u8>> {
     } else {
         std::str::from_utf8(input).ok()?
     };
-    let mut fields: BTreeMap<String, String> = serde_json::from_str(json).ok()?;
+    if json.len() > MAX_RULE_BYTES {
+        return None;
+    }
+    let mut fields: HashMap<String, String> = crate::wire::unique_object(json.as_bytes())?;
     let host = fields.remove("host")?;
     let name = fields.remove("name")?;
     let search = fields.remove("search");
-    if fields.remove("engine")? != "wordpress-photo-v1"
-        || !valid_host(&host)
+    let is_json = match fields.remove("engine")?.as_str() {
+        "wordpress-photo-v1" => false,
+        "json-photo-v1" => true,
+        _ => return None,
+    };
+    let dated = host == "everia.club";
+    if !valid_host(&host)
+        || dated && (is_json || search.is_some())
         || name.trim().is_empty()
         || name.encode_utf16().count() > 48
         || name.chars().any(char::is_control)
@@ -64,12 +85,36 @@ pub(super) fn photo(input: &[u8]) -> Option<Vec<u8>> {
     put_text(&mut out, &host);
     put_text(&mut out, &name);
     put_int(&mut out, i32::from(search.is_some()));
-    for key in SELECTORS {
+    if is_json
+        && !["item", "link", "container", "title"]
+            .iter()
+            .all(|key| fields.contains_key(*key))
+    {
+        return None;
+    }
+    for key in SELECTORS.into_iter().chain(is_json.then_some("title")) {
         let selector = fields.remove(key);
         if let Some(css) = &selector {
-            valid_selector(css)?;
+            if is_json {
+                if !valid_path(css) {
+                    return None;
+                }
+            } else {
+                valid_selector(css)?;
+            }
         }
         put_text(&mut out, selector.as_deref().unwrap_or_default());
+    }
+    if dated {
+        // Keep the six-selector and JSON title layouts stable for existing hosts.
+        put_text(&mut out, "");
+        for key in ["archive", "contentPager"] {
+            let selector = fields.remove(key);
+            if let Some(css) = &selector {
+                valid_selector(css)?;
+            }
+            put_text(&mut out, selector.as_deref().unwrap_or_default());
+        }
     }
     fields.is_empty().then_some(out)
 }
@@ -167,6 +212,97 @@ fn rows<const N: usize>(
     Some(())
 }
 
+fn field<'a>(value: &'a serde_json::Value, path: &str) -> Option<&'a serde_json::Value> {
+    if path.is_empty() {
+        return None;
+    }
+    path.split('.')
+        .try_fold(value, |node, part| node.as_object()?.get(part))
+}
+
+/// Data-only projections. No scripts, recursion, wildcard expansion or URL templates.
+fn json_page(mode: i32, base: &Url, body: &str, mut input: Reader<'_>) -> Option<Vec<u8>> {
+    let document: serde_json::Value = serde_json::from_str(body).ok()?;
+    let root = input.text()?;
+    let title = input.text()?;
+    if !valid_path(root) || !valid_path(title) {
+        return None;
+    }
+    let entries = field(&document, root)?.as_array()?;
+    if entries.len() > 4096 {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    if mode == 2 {
+        let link = input.text()?;
+        let thumb = input.text()?;
+        let pager = input.text()?;
+        input.finish()?;
+        if !valid_path(link)
+            || [thumb, pager]
+                .iter()
+                .any(|p| !p.is_empty() && !valid_path(p))
+        {
+            return None;
+        }
+        rows(
+            &mut out,
+            entries.iter().filter_map(|entry| {
+                let href = rule_url(base, field(entry, link)?.as_str()?, None)?;
+                let label = clean_text(field(entry, title)?.as_str()?);
+                if label.is_empty() || !seen.insert(href.clone()) {
+                    return None;
+                }
+                let cover = field(entry, thumb).and_then(|v| rule_url(base, v.as_str()?, None));
+                Some([
+                    href.into(),
+                    label,
+                    cover.map(String::from).unwrap_or_default(),
+                ])
+            }),
+        )?;
+        let pages = field(&document, pager)
+            .and_then(|p| p.as_array())
+            .map_or(&[][..], Vec::as_slice);
+        if pages.len() > 4096 {
+            return None;
+        }
+        rows(
+            &mut out,
+            pages
+                .iter()
+                .filter_map(|page| Some([rule_url(base, page.as_str()?, None)?.into()])),
+        )?;
+    } else {
+        let image = input.text()?;
+        input.finish()?;
+        if !image.is_empty() && !valid_path(image) {
+            return None;
+        }
+        put_text(
+            &mut out,
+            &field(&document, title)
+                .and_then(|v| v.as_str())
+                .map(clean_text)
+                .unwrap_or_default(),
+        );
+        rows(
+            &mut out,
+            entries.iter().filter_map(|entry| {
+                let src = if image.is_empty() {
+                    entry
+                } else {
+                    field(entry, image)?
+                };
+                let url = rule_url(base, src.as_str()?, base.host_str())?;
+                seen.insert(url.clone()).then(|| [url.into()])
+            }),
+        )?;
+    }
+    Some(out)
+}
+
 /// FEED returns (href, title, cover) rows followed by pager URLs. DETAIL returns image URLs.
 pub(super) fn execute(mut input: Reader<'_>) -> Option<Vec<u8>> {
     let mode = input.int()?;
@@ -188,6 +324,9 @@ pub(super) fn execute(mut input: Reader<'_>) -> Option<Vec<u8>> {
         return None;
     }
     let html = input.text()?;
+    if matches!(mode, 2 | 3) {
+        return json_page(mode, &base, html, input);
+    }
     let root = valid_selector(input.text()?)?;
     let target = valid_selector(input.text()?)?;
     let mut out = Vec::new();
@@ -315,6 +454,52 @@ mod tests {
             put_text(&mut packet, value);
         }
         packet
+    }
+
+    #[test]
+    fn dated_archive_overrides_are_bounded_and_bound_to_the_template() {
+        let json = r#"{"engine":"wordpress-photo-v1","host":"everia.club","name":"Everia","archive":"main.list","contentPager":"div.pages a"}"#;
+        let frame = photo(json.as_bytes()).unwrap();
+        let mut r = Reader(&frame);
+        assert_eq!(r.text(), Some("everia.club"));
+        assert_eq!(r.text(), Some("Everia"));
+        assert_eq!(r.int(), Some(0));
+        for _ in SELECTORS {
+            assert_eq!(r.text(), Some(""));
+        }
+        assert_eq!(r.text(), Some(""));
+        assert_eq!(r.text(), Some("main.list"));
+        assert_eq!(r.text(), Some("div.pages a"));
+        r.finish().unwrap();
+        for invalid in [
+            json.replace("everia.club", "photos.example"),
+            json.replace("main.list", "main a b c d e"),
+            json.replace("div.pages a", "//foreign.example"),
+            json.replace("div.pages a", "a[href]"),
+            json.replace('}', r#","search":"s"}"#),
+            json.replace('}', r#","mediaHost":"foreign.example"}"#),
+            json.replace('}', r#","\u0061rchive":"main"}"#),
+            format!("{}{}", RULE, " ".repeat(4097 - RULE.len())),
+        ] {
+            assert!(photo(invalid.as_bytes()).is_none(), "{invalid}");
+        }
+        assert!(photo(format!("{}{}", RULE, " ".repeat(4096 - RULE.len())).as_bytes()).is_some());
+    }
+
+    #[test]
+    fn json_paths_are_bounded_and_data_only() {
+        let rule = r#"{"engine":"json-photo-v1","host":"photos.example","name":"Photo","item":"data.items","link":"url","title":"title","container":"images"}"#;
+        assert!(photo(rule.as_bytes()).is_some());
+        for path in ["a.b.c.d.e.f", "a..b", "a[*]", "$", "/", ""] {
+            assert!(photo(rule.replace("data.items", path).as_bytes()).is_none());
+        }
+        let detail = r#"{"title":" Test ","images":["/a.jpg","/a.jpg","//evil.example/b.jpg","http://photos.example/c"]}"#;
+        let bytes = execute(Reader(&request(3, BASE, detail, &["images", "title", ""]))).unwrap();
+        let mut r = Reader(&bytes);
+        assert_eq!(r.text(), Some("Test"));
+        assert_eq!(r.strings().unwrap(), ["https://photos.example/a.jpg"]);
+        r.finish().unwrap();
+        assert!(execute(Reader(&request(3, BASE, "{}", &["images", "title", ""]))).is_none());
     }
 
     #[test]

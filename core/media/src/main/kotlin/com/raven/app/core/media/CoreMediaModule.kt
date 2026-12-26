@@ -239,6 +239,9 @@ val coreMediaModule: Module = module {
     single {
         FileDownloadEngine(
             networkAllowed = { get<DownloadPolicyController>().isNetworkAllowed },
+            scheduleRetry = { id, wait ->
+                com.raven.app.core.media.download.GalleryRetryWakeupWorker.schedule(androidContext(), id, wait, file = true)
+            },
             storage = get(),
             repository = get(),
             scope = get(NetworkQualifiers.APPLICATION_SCOPE),

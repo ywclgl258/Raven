@@ -9,14 +9,15 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.safeBoolOrNull
 import com.raven.app.core.sitespi.safePrimitiveContent
 import com.raven.app.core.sitespi.safeString
+import java.util.Optional
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import org.jsoup.nodes.Document
-import java.util.Optional
 
 /**
  * DOM and JSON-LD parsing for the 瓜子漫画 plugin.
@@ -29,14 +30,14 @@ internal class GuaziParser(
 
     data class Listing(val items: List<MediaItem>, val links: List<String>)
 
-    fun parseListing(html: String, url: String, rank: Boolean): Listing? =
-        RustParsers.request(363, {
-            flag(rank)
-            strings(guaziEmptyStateMarkers)
-            text(html)
-            text(url)
-        }) {
-            if (!flag()) return@request Optional.empty<Listing>()
+    fun listingParser(url: String, rank: Boolean) = SitePageParser(363, suffix = { text(url) }) {
+        flag(rank)
+        strings(guaziEmptyStateMarkers)
+    }
+
+    fun parseListing(html: String, url: String, rank: Boolean, frame: ByteArray? = null): Listing? =
+        listingParser(url, rank).decode(html, frame) {
+            if (!flag()) return@decode Optional.empty<Listing>()
             val hasRows = hasRemaining()
             Optional.ofNullable(readListing(url).takeIf { !hasRows || it.items.isNotEmpty() })
         }?.orElse(null)
@@ -75,14 +76,13 @@ internal class GuaziParser(
         val related: List<MediaItem>,
     )
 
-    fun parseDetail(html: String, url: String): Detail =
-        nativeDetail(html, url)
+    fun parseDetail(html: String, url: String, frame: ByteArray? = null): Detail =
+        nativeDetail(html, url, frame)
             ?: throw SiteException.ParseError("瓜子漫画详情结构不可识别（$url）", siteId = descriptor.id)
 
-    fun nativeDetail(html: String, url: String): Detail? = RustParsers.request(387, {
-        text(html)
-        text(url)
-    }) {
+    fun detailParser(url: String) = SitePageParser(387, suffix = { text(url) })
+
+    fun nativeDetail(html: String, url: String, frame: ByteArray? = null): Detail? = detailParser(url).decode(html, frame) {
         val title = text()
         val cover = text()
         val status = text().ifEmpty { null }
@@ -163,12 +163,12 @@ internal class GuaziParser(
         return TagRef(category?.id ?: label, label, url = url.orEmpty())
     }
 
-    fun parseChapterEntries(html: String, canonical: String, strict: Boolean): List<ChapterEntry> =
-        nativeChapterEntries(html, strict)
+    fun parseChapterEntries(html: String, canonical: String, strict: Boolean, frame: ByteArray? = null): List<ChapterEntry> =
+        nativeChapterEntries(html, strict, frame)
             ?: throw SiteException.ParseError("瓜子漫画章节目录不可识别（$canonical）", siteId = descriptor.id)
 
-    fun nativeChapterEntries(html: String, strict: Boolean): List<ChapterEntry>? =
-        RustParsers.parseText(364, html) {
+    fun nativeChapterEntries(html: String, strict: Boolean, frame: ByteArray? = null): List<ChapterEntry>? =
+        SitePageParser(364).decode(html, frame) {
             checkCatalog(strict, flag())
             buildList<ChapterEntry> {
                 while (hasRemaining()) {

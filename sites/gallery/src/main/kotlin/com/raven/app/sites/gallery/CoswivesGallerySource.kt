@@ -9,6 +9,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LruCache
+import com.raven.app.core.sitespi.SitePageParser
 
 /** Gallery reader for CosWives, reading the full RSC `imagesArray`. */
 internal class CoswivesGallerySource(
@@ -87,10 +88,10 @@ internal class CoswivesGallerySource(
         CoswivesParsers.postId(url, descriptor)?.let { "${CoswivesParsers.BASE_URL}/post/$it" }
 
     private suspend fun fetchImages(canonical: String): List<String> =
-        CoswivesParsers.extractImagesFromSource(loadPost(canonical).html)
+        loadPost(canonical, SitePageParser(209)).let { CoswivesParsers.extractImagesFromSource(it.html, it.parsedFrame) }
 
-    private suspend fun loadPost(canonical: String): GalleryHttpPage {
-        val source = fetchGalleryPage(http, descriptor, canonical)
+    private suspend fun loadPost(canonical: String, parser: SitePageParser = SitePageParser(226) { int(-1) }): GalleryHttpPage {
+        val source = fetchGalleryPage(http, descriptor, canonical, parser = parser)
         if (canonicalize(source.location) != canonical) throw SiteException.ParseError("CosWives 返回了其他作品", id)
         return source
     }

@@ -132,9 +132,9 @@ internal fun mergePageBookmarks(local: List<PageBookmark>, incoming: List<PageBo
     ) { winner, note, cover, _, total ->
         winner.copy(note = note.note, coverUrl = cover.coverUrl, totalPages = total.toInt())
     } ?: resolvePageBookmarks(local, incoming)
-    val usedIds = mutableSetOf<String>()
+    val resolveId = resolveBackupIds(local, { "${it.siteId.value}:${it.mediaId}:${it.page}" }, PageBookmark::id)
     val merged = resolved.sortedByDescending { it.createdAt }.map { mark ->
-        val safeId = mark.id.uniqueBackupId(usedIds)
+        val safeId = resolveId(mark)
         if (safeId == mark.id) mark else mark.copy(id = safeId)
     }
     return keepLocalFirst(merged, local, RavenBackupPayload.MAX_PAGE_BOOKMARKS) { it.id }

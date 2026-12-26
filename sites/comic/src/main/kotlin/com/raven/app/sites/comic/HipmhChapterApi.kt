@@ -1,6 +1,5 @@
 package com.raven.app.sites.comic
 
-import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
@@ -9,6 +8,7 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.SitePageParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -58,10 +58,12 @@ private suspend fun HipmhSitePlugin.fetchChapterPage(
     seen: MutableMap<String, ChapterEntry>,
     throwOnError: Boolean,
 ): ChapterPageStats? {
-    val body = try {
-        fetchApi(
+    val operation = SitePageParser(306) { int(page) }
+    val response = try {
+        fetchApiPage(
             "${HipmhSitePlugin.API_BASE}/v1/manga/chapters?mid=${encode(shortMid)}" +
                 "&page=$page&per_page=${HipmhSitePlugin.CHAPTER_PAGE_SIZE}&order=asc",
+            operation,
         )
     } catch (ce: CancellationException) {
         throw ce
@@ -69,12 +71,9 @@ private suspend fun HipmhSitePlugin.fetchChapterPage(
         if (throwOnError) throw error
         return null
     }
-    val result = RustParsers.request(306, {
-        int(page)
-        text(body)
-    }) {
+    val result = operation.decode(response.response.bodyText(), response.parsedFrame) {
         val status = int()
-        if (status == -1) return@request ChapterBatch(null, emptyList())
+        if (status == -1) return@decode ChapterBatch(null, emptyList())
         require(status in 0..1)
         val stats = ChapterPageStats(int(), int(), int())
         val entries = buildList {

@@ -26,7 +26,7 @@ class DownloadPlanningTest {
         )
         assertEquals(emptyList<DownloadItem>(), DownloadBatch.RETRY_FAILED.select(tasks, emptyList()))
         assertEquals(6, DownloadBatch.PAUSE_GALLERIES.select(tasks).size)
-        assertEquals(4, DownloadBatch.PENDING_FILES.select(tasks).size)
+        assertEquals(6, DownloadBatch.PENDING_FILES.select(tasks).size)
         for (batch in DownloadBatch.entries) {
             val ids = if (batch == DownloadBatch.RETRY_FAILED) requested else null
             assertEquals(if (RustParsers.available) batch.local(tasks, ids) else null, batch.native(tasks, ids))

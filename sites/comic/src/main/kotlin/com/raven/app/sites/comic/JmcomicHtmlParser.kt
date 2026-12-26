@@ -12,6 +12,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.SitePageParser
 import org.jsoup.nodes.Document
 
 /** DOM reference for JVM parity tests only. Network paths consume the raw page. */
@@ -44,14 +45,17 @@ internal class JmcomicHtmlParser(
         val likes: Long? = null,
     )
 
+    fun feedParser(search: Boolean) = SitePageParser(372, large = true) {
+        strings(if (search) EMPTY_SEARCH_MARKERS else emptyList())
+    }
+
+    fun albumParser(expectedId: String) = SitePageParser(396, large = true) { text(expectedId) }
+
     fun nativeFeed(page: JmPublicPage, request: FeedRequest, heading: String): FeedPage? {
         val base = ComicUrl.requireParse(page.location, SiteId.JMCOMIC)
         val search = base.encodedPath == SEARCH_PATH
-        return RustParsers.largeRequest(372, {
-            strings(if (search) EMPTY_SEARCH_MARKERS else emptyList())
-            text(page.body)
-        }) {
-            if (!hasRemaining()) return@largeRequest ComicResponse.rejected(372)
+        return feedParser(search).decode(page.body, page.parsedFrame) {
+            if (!hasRemaining()) return@decode ComicResponse.rejected(372)
             val links = List(count(4)) { text() }
             val cards = readCards(base)
             ComicResponse(assembleFeed(base, request, heading, cards, search && cards.isEmpty(), links.asSequence()))
@@ -293,10 +297,7 @@ internal class JmcomicHtmlParser(
         fun chapter(href: String): String? =
             base.resolve(href)?.let(parseIdentity)?.takeIf { it.kind == "photo" }?.id
 
-        return RustParsers.largeRequest(396, {
-            text(expectedId)
-            text(page.body)
-        }) {
+        return albumParser(expectedId).decode(page.body, page.parsedFrame) {
             val title = text()
             if (strict) validateAlbum(base, identity, title)
             val description = text()
@@ -328,9 +329,9 @@ internal class JmcomicHtmlParser(
             val characters = List(count(4)) { jmTag(descriptor, text(), namespace = "character", mainTag = "0") }
             val comments = List(count(16)) { CommentItem(text(), text(), text(), text()) }
             val related = readCards(base)
-            if (!strict && (title.isBlank() || parseIdentity(base) != identity)) return@largeRequest null
+            if (!strict && (title.isBlank() || parseIdentity(base) != identity)) return@decode null
             if (readingId == null) {
-                if (!strict) return@largeRequest null
+                if (!strict) return@decode null
                 throw SiteException.ParseError("禁漫天堂未提供公开阅读入口", siteId = SiteId.JMCOMIC)
             }
             assembleAlbum(

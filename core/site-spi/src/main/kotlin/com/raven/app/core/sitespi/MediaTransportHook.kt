@@ -40,4 +40,9 @@ interface MediaTransportHook {
     data object None : MediaTransportHook
 }
 
+/** Optional capability. The caller owns and clears the returned per-request key. */
+interface CbcImageTransportHook : MediaTransportHook {
+    fun imageDrainKey(url: String): ByteArray?
+}
+
 private const val DEFAULT_BUFFERABLE_RESPONSE_BYTES = 8L * 1024L * 1024L

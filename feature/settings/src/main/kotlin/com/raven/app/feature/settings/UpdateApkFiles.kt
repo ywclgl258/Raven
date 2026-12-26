@@ -2,13 +2,13 @@ package com.raven.app.feature.settings
 
 import com.raven.app.core.common.ResponseLimitExceeded
 import com.raven.app.core.common.ResponseStreams
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.network.executeExternalPublicGet
 import java.io.File
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.security.DigestInputStream
 import java.security.DigestOutputStream
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
@@ -85,12 +85,10 @@ internal class UpdateApkFiles(
             signatureVerifier.verify(tempFile, release.tagName)
             currentCoroutineContext().ensureActive()
 
-            val finalFile = File(targetDir, "$actualHash.apk")
-            if (!tempFile.renameTo(finalFile)) {
-                if (finalFile.exists()) finalFile.delete()
-                check(tempFile.renameTo(finalFile)) { "无法保存已校验的安装包" }
+            if (!verifyFile(tempFile, asset.sizeBytes, actualHash, publish = true)) {
+                throw UpdateVerificationException("安装包落盘后 SHA-256 摘要校验不一致，已中止安装")
             }
-            return finalFile
+            return File(targetDir, "$actualHash.apk")
         } finally {
             if (tempFile.exists()) tempFile.delete()
         }
@@ -150,8 +148,9 @@ internal class UpdateApkFiles(
             }
             if (file.length() != asset.sizeBytes) return@firstOrNull false
             runCatching {
-                val actual = sha256File(file) { coroutineCtx.ensureActive() }
-                if (!actual.equals(hashName, ignoreCase = true)) return@firstOrNull false
+                coroutineCtx.ensureActive()
+                if (!verifyFile(file, asset.sizeBytes, hashName, publish = false)) return@firstOrNull false
+                coroutineCtx.ensureActive()
                 signatureVerifier.verify(file, releaseTag)
                 true
             }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
@@ -186,10 +185,14 @@ internal class UpdateApkFiles(
     }
 }
 
-private fun sha256File(file: File, checkActive: () -> Unit): String {
-    val digest = MessageDigest.getInstance("SHA-256")
-    file.inputStream().use { input ->
-        ResponseStreams.transfer(DigestInputStream(input, digest), null, Long.MAX_VALUE, checkActive)
+private fun verifyFile(file: File, size: Long, hash: String, publish: Boolean): Boolean =
+    when (RustParsers.request(652, {
+        text(file.absolutePath)
+        long(size)
+        text(hash)
+        flag(publish)
+    }) { int() }) {
+        1 -> true
+        0 -> false
+        else -> throw IOException("无法校验或保存更新缓存")
     }
-    return updateDigestHex(digest.digest())
-}

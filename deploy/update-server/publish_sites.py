@@ -51,6 +51,15 @@ def parse_index(body, *, draft=False):
         if entry.get("status") not in ("active", "maintenance", "disabled", "retired"):
             raise ValueError(f"Unsupported status for {site}")
         fields = {"id", "status"}
+        if "engine" in entry:
+            if ("version" not in entry or entry["engine"] not in ("rust-rules", "kotlin-dex")
+                    or ("entry" in entry) != (entry["engine"] == "kotlin-dex")):
+                raise ValueError("Engine does not match the package type")
+            fields.add("engine")
+        if "minHostVersion" in entry:
+            if "version" not in entry or not positive(entry["minHostVersion"]):
+                raise ValueError("Invalid host version")
+            fields.add("minHostVersion")
         if "entry" in entry:
             fields.add("entry")
             name = entry["entry"]
@@ -99,14 +108,14 @@ def assets(folder, data):
             continue
         site = row["id"]
         native = "entry" in row
-        body = dex(folder, site, 1 << 20) if native else rule(folder, site)
+        body = dex(folder, site, 1 << 20) if native else rule(folder, site, row)
         size += len(body)
         if size > 16 << 20:
             raise ValueError("Site packages exceed cache budget")
         yield row, "sha256", "dex" if native else "json", body
 
 
-TEMPLATES = {"cosblay": "cosblay.com", "4khd": "www.4khd.com", "4kup": "4kup.net"}
+TEMPLATES = {"cosblay": "cosblay.com", "4khd": "www.4khd.com", "4kup": "4kup.net", "everia": "everia.club"}
 
 
 def check_host(host):
@@ -167,25 +176,40 @@ def check_descriptor(site, info, *, signed_origins=False):
                 raise ValueError("Unrelated host")
 
 
-def rule(folder, site):
+def rule(folder, site, row):
     body = bounded(folder / f"{site}.json", 4096)
     data = json.loads(body.decode(), object_pairs_hook=unique_pairs)
-    if not isinstance(data, dict) or data.get("engine") != "wordpress-photo-v1":
+    if not isinstance(data, dict) or data.get("engine") not in ("wordpress-photo-v1", "json-photo-v1"):
         raise ValueError("Unknown rule engine")
     host = data.get("host")
     check_host(host)
     if site in TEMPLATES and host != TEMPLATES[site]:
         raise ValueError("Invalid template origin")
+    if site == "everia":
+        if row.get("engine") != "rust-rules" or "minHostVersion" not in row:
+            raise ValueError("The dated archive requires rust-rules and an explicit host floor")
+    elif host.removeprefix("www.") == TEMPLATES["everia"]:
+        raise ValueError("The dated archive belongs to the built-in site")
     name = data.get("name")
     if not isinstance(name, str) or not name.strip() or len(name.encode("utf-16-le")) > 96 or not name.isprintable():
         raise ValueError("Invalid name")
     if "search" in data and (site in TEMPLATES or data["search"] != "s"):
         raise ValueError("Unsupported search mode")
+    is_json = data["engine"] == "json-photo-v1"
+    if is_json and (site in TEMPLATES or row.get("engine") != "rust-rules"
+                    or "minHostVersion" not in row or not {"item", "title", "link", "container"} <= data.keys()):
+        raise ValueError("JSON rules require an independent site, field paths and an explicit host floor")
+    selectors = {"item", "link", "thumb", "container", "image", "pager"}
+    if site == "everia":
+        selectors.update({"archive", "contentPager"})
+    if is_json:
+        selectors.add("title")
+    identifier = r"(?:[A-Za-z_]|-[A-Za-z_-])[A-Za-z0-9_-]*"
+    segment = rf"[.#]?{identifier}(?:[.#]{identifier})*"
+    pattern = r"[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+){0,4}" if is_json else rf"{segment}(?: {segment}){{0,4}}"
     for key in data.keys() - {"engine", "name", "host", "search"}:
         value = data[key]
-        if (key not in {"item", "link", "thumb", "container", "image", "pager"}
-                or not isinstance(value, str) or len(value) > 96
-                or not re.fullmatch(r"[a-zA-Z0-9_.#-]+(?: [a-zA-Z0-9_.#-]+){0,4}", value)):
+        if key not in selectors or not isinstance(value, str) or len(value) > 96 or not re.fullmatch(pattern, value):
             raise ValueError("Invalid photo selector")
     return body
 
@@ -213,7 +237,7 @@ def check_upgrade(old, new):
             raise ValueError("A standalone identity cannot move to a different origin")
         if row.get("version", 0) < previous.get("version", 0) or (
                 row.get("version") == previous.get("version") and
-                any(row.get(key) != previous.get(key) for key in ("sha256", "entry", "descriptor"))):
+                any(row.get(key) != previous.get(key) for key in ("sha256", "entry", "descriptor", "engine", "minHostVersion"))):
             raise ValueError("A changed package requires a higher version")
 
 

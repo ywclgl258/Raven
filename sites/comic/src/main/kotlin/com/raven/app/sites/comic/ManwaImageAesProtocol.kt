@@ -1,10 +1,9 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.MediaCbc
+import com.raven.app.core.sitespi.CbcImageTransportHook
 import com.raven.app.core.sitespi.MediaTransportHook
 import com.raven.app.core.sitespi.UnwrappedMedia
-import javax.crypto.Cipher
-import javax.crypto.spec.IvParameterSpec
-import javax.crypto.spec.SecretKeySpec
 
 /**
  * Manwa2 image response compatibility exposed through [MediaTransportHook].
@@ -66,16 +65,20 @@ internal object ManwaImageAesProtocol {
         return null
     }
 
+    private fun imageKey(aesKey: String) =
+        aesKey.trim().ifEmpty { DEFAULT_AES_KEY }.toByteArray(Charsets.UTF_8).copyOf(AES_256_KEY_BYTES)
+
     fun decryptImage(bytes: ByteArray, aesKey: String = DEFAULT_AES_KEY): ByteArray? {
         if (bytes.size <= IV_SIZE || isPlainImageBytes(bytes)) return null
-        val normalizedKey = aesKey.trim().ifEmpty { DEFAULT_AES_KEY }
         return runCatching {
-            val keyBytes = normalizedKey.toByteArray(Charsets.UTF_8).copyOf(AES_256_KEY_BYTES)
             val iv = bytes.copyOfRange(0, IV_SIZE)
             val cipherText = bytes.copyOfRange(IV_SIZE, bytes.size)
-            val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), IvParameterSpec(iv))
-            val plain = cipher.doFinal(cipherText)
+            val key = imageKey(aesKey)
+            val plain = try {
+                MediaCbc.decrypt(key, iv, cipherText, padded = true)
+            } finally {
+                key.fill(0)
+            }
             plain.takeIf(::isPlainImageBytes)
         }.getOrNull()
     }
@@ -84,24 +87,13 @@ internal object ManwaImageAesProtocol {
         if (bytes.size < 16 || bytes.size % 16 != 0 || isPlainImageBytes(bytes)) return null
         return runCatching {
             val keyBytes = LEGACY_2022_KEY.toByteArray(Charsets.UTF_8)
-            val cipher = Cipher.getInstance("AES/CBC/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), IvParameterSpec(keyBytes))
-            val plain = cipher.doFinal(bytes)
+            val plain = try {
+                MediaCbc.decrypt(keyBytes, keyBytes, bytes, padded = false)
+            } finally {
+                keyBytes.fill(0)
+            }
             plain.takeIf(::isPlainImageBytes)
         }.getOrNull()
-    }
-
-    fun encryptForTest(
-        plain: ByteArray,
-        aesKey: String = DEFAULT_AES_KEY,
-        iv: ByteArray = ByteArray(IV_SIZE) { (it + 1).toByte() },
-    ): ByteArray {
-        require(iv.size == IV_SIZE) { "IV must be $IV_SIZE bytes" }
-        val keyBytes = aesKey.toByteArray(Charsets.UTF_8).copyOf(AES_256_KEY_BYTES)
-        val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(keyBytes, "AES"), IvParameterSpec(iv))
-        val encrypted = cipher.doFinal(plain)
-        return iv + encrypted
     }
 
     fun extractAesKeyFromJs(js: String): String? =
@@ -110,8 +102,11 @@ internal object ManwaImageAesProtocol {
     fun createTransportHook(
         keyProvider: () -> String,
         urlMatcher: (String) -> Boolean,
-    ): MediaTransportHook = object : MediaTransportHook {
+    ): MediaTransportHook = object : CbcImageTransportHook {
         override fun requiresFullResponseUnwrap(url: String): Boolean = urlMatcher(url)
+
+        override fun imageDrainKey(url: String): ByteArray? =
+            if (!urlMatcher(url) || url.contains("v=20220724", ignoreCase = true)) null else imageKey(keyProvider())
 
         override fun unwrapMediaBytes(url: String, bytes: ByteArray): UnwrappedMedia? {
             if (isPlainImageBytes(bytes)) return null

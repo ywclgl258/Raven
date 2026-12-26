@@ -8,7 +8,7 @@ use serde::{
 use std::{collections::HashMap, fmt, marker::PhantomData};
 
 #[derive(Default)]
-struct Fields<T>(Vec<(String, T)>);
+pub(super) struct Fields<T>(pub(super) Vec<(String, T)>);
 
 impl<T: Serialize> Serialize for Fields<T> {
     fn serialize<S: Serializer>(&self, output: S) -> Result<S::Ok, S::Error> {
@@ -54,7 +54,7 @@ impl<T> Fields<T> {
     }
 }
 
-fn trimmed(raw: &str) -> &str {
+pub(super) fn trimmed(raw: &str) -> &str {
     raw.trim_matches(|c: char| {
         matches!(c, '\u{1c}'..='\u{1f}') || (c.is_whitespace() && c != '\u{85}')
     })

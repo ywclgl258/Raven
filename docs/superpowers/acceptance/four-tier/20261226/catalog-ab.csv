@@ -1,0 +1,17 @@
+round,engine,cache,elapsed_ns,jvm_thread_bytes
+0,native,cold,384348600,732056
+0,native,warm,3797200,59336
+0,kotlin,cold,5772480800,25806576
+0,kotlin,warm,66205400,210664
+1,kotlin,cold,4894075400,25026552
+1,kotlin,warm,52608100,210168
+1,native,cold,247064500,732056
+1,native,warm,1840700,59336
+2,native,cold,250600200,732056
+2,native,warm,1846400,59336
+2,kotlin,cold,4437952200,25026552
+2,kotlin,warm,45885000,210168
+3,kotlin,cold,4446761500,25026552
+3,kotlin,warm,53643700,210168
+3,native,cold,279560400,732056
+3,native,warm,2005100,59336

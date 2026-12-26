@@ -55,7 +55,7 @@ internal object VideoSiteSupport {
         authEpoch: Long? = null,
     ): Pair<SiteHttpResponse, String> = VideoSiteHttp.fetchHtml(
         http, siteId, url, headers, allowCache, rateLimitBackoffMs, recognizesPage, allowCookies, authEpoch,
-    )
+    ).asText()
 
     suspend fun fetchHtmlWithMirror(
         http: HttpClientAdapter,
@@ -68,7 +68,7 @@ internal object VideoSiteSupport {
         recognizesPage: ((String) -> Boolean)? = null,
     ): Pair<SiteHttpResponse, String> = VideoSiteHttp.fetchHtmlWithMirror(
         http, router, siteId, url, headers, allowCache, rateLimitBackoffMs, recognizesPage,
-    )
+    ).asText()
 
     suspend fun fetchApiText(
         http: HttpClientAdapter,

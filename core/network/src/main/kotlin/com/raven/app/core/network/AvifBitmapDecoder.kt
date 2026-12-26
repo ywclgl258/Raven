@@ -115,6 +115,12 @@ object AvifBitmapDecoder {
         return withSoftwarePermit { readInfo(encoded) != null }
     }
 
+    /** libavif needs contiguous input. Read directly into its buffer under the decoder limit. */
+    fun hasValidHeader(file: File, maxBytes: Long): Boolean = withSoftwarePermit {
+        val encoded = readFileToDirectBuffer(file, minOf(maxBytes, MAX_ENCODED_BYTES)) ?: return@withSoftwarePermit false
+        readInfo(encoded) != null
+    }
+
     private fun readEncoded(source: BufferedSource, maxBytes: Long): ByteBuffer? {
         val limit = minOf(maxBytes, MAX_ENCODED_BYTES)
         if (limit <= 0 || source.request(limit + 1)) return null

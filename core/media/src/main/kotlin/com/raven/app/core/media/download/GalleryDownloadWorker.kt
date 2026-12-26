@@ -17,7 +17,6 @@ import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -60,7 +59,7 @@ internal class GalleryDownloadWorker(
                 transfer.terminate(operation, GalleryOutcome.CANCELLED, cancelled)
             }
             throw cancelled
-        } catch (wait: GalleryRetryWait) {
+        } catch (wait: DownloadRetryWait) {
             transfer.terminate(operation, GalleryOutcome.WAIT, wait)
         } catch (error: Exception) {
             transfer.terminate(operation, GalleryOutcome.ERROR, error)
@@ -134,7 +133,7 @@ internal class GalleryDownloadWorker(
             }
             when (next) {
                 REQUEUE -> restoreQueueAfterCancellation(task.id)
-                RETRY -> waitForRetry(task.id, (cause as GalleryRetryWait).failure)
+                RETRY -> waitForRetry(task.id, (cause as DownloadRetryWait).failure)
                 FAIL -> fail(task, stage, cause)
                 else -> error("Unexpected gallery termination $next")
             }
@@ -150,27 +149,34 @@ internal class GalleryDownloadWorker(
         quality: GalleryDownloadQuality?,
         linkSession: DownloadLinkSession,
     ) = coroutineScope {
-        val nextIndex = AtomicInteger(0)
+        val schedule = GalleryPageSchedule(plan)
         val progressLock = Mutex()
         var sessionBytes = 0L
-        plan.workerDelays.map { delayMs ->
+        plan.workerDelays.mapIndexed { worker, delayMs ->
             async {
                 if (delayMs > 0) delay(delayMs)
                 while (true) {
                     currentCoroutineContext().ensureActive()
-                    val pageIndex = plan.pages.getOrNull(nextIndex.getAndIncrement()) ?: break
-                    val (_, pageBytes) = retries.retryTransient(id, DownloadStage.DOWNLOADING_PAGE) {
-                        pages.downloadPageInSession(detail, pageIndex, layout, preferOriginal, quality, linkSession)
+                    val (index, pageBytes) = retries.retryTransient(
+                        id, DownloadStage.DOWNLOADING_PAGE,
+                        onRateLimited = { wait -> schedule.rateLimited(worker, wait) },
+                    ) {
+                        val index = schedule.next(worker) ?: return@retryTransient null
+                        val (_, size) = pages.downloadPageInSession(
+                            detail, plan.pages[index], layout, preferOriginal, quality, linkSession,
+                        )
+                        index to size
+                    } ?: break
+                    progressLock.withLock {
+                        currentCoroutineContext().ensureActive()
+                        val saved = queue.transition(id, GalleryStep.Page(sessionBytes, pageBytes))
+                        schedule.saved(worker, index, saved != null)
+                        if (saved != null) sessionBytes = saved.sessionBytes
                     }
-                    val saved = progressLock.withLock {
-                        queue.transition(id, GalleryStep.Page(sessionBytes, pageBytes))
-                            ?.also { sessionBytes = it.sessionBytes }
-                    }
-                    if (saved == null) return@async false
                 }
-                true
             }
-        }.awaitAll().all { it }
+        }.awaitAll()
+        schedule.complete
     }
 
     private fun notifyCompletion(completed: DownloadItem, audit: GalleryAudit) {
@@ -187,6 +193,7 @@ internal class GalleryDownloadWorker(
     }
 
     private suspend fun waitForRetry(id: String, failure: ClassifiedDownloadFailure) {
+        DownloadFailureLedger.record(failure.category)
         val waiting = queue.transition(id, GalleryStep.Wait(failure))?.task ?: return
         retries.schedule(waiting)
     }

@@ -6,6 +6,9 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteParsedResponse
 import com.raven.app.core.sitespi.SiteHttpResponse
 import kotlinx.coroutines.test.runTest
 import org.jsoup.Jsoup
@@ -15,6 +18,42 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WordPressPhotoEngineTest {
+
+    @Test
+    fun nativeSearchUsesTheSameResponseForFramesChallengesAndRateLimits() = runTest {
+        org.junit.Assume.assumeTrue(RustParsers.available)
+        var calls = 0
+        val http = object : HttpClientAdapter {
+            override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse = error("Unexpected second GET")
+
+            override suspend fun fetchAndParse(
+                request: SiteHttpRequest, parseOp: Int, bodyMode: Int, parsePrefix: ByteArray, parseSuffix: ByteArray,
+                parseArgument: Long, parseLimit: Int, parseAscending: Boolean,
+            ): SiteParsedResponse {
+                assertEquals(222, parseOp)
+                assertEquals(1, bodyMode)
+                assertTrue(parsePrefix.isNotEmpty())
+                assertFalse(request.allowCookies)
+                assertEquals(40_000L, request.timeoutMs)
+                return when (++calls) {
+                    1 -> SiteParsedResponse(
+                        SiteHttpResponse(200, request.url),
+                        RustParsers.encodePacket { int(EMPTY_GALLERY_LISTING); int(0) },
+                    )
+                    2 -> SiteParsedResponse(SiteHttpResponse(200, request.url, body = "Just a moment".toByteArray()), null)
+                    else -> SiteParsedResponse(429, mapOf("Retry-After" to listOf("12")), null)
+                }
+            }
+        }
+        val plugin = EveriaSitePlugin(http)
+        val query = FeedRequest(SiteId.EVERIA, query = "test")
+        assertTrue(plugin.feedSource.loadFeed(query).items.isEmpty())
+        val blocked = runCatching { plugin.feedSource.loadFeed(query) }.exceptionOrNull()
+        assertTrue(blocked is SiteException.Forbidden && blocked.isChallenge)
+        val limited = runCatching { plugin.feedSource.loadFeed(query) }.exceptionOrNull()
+        assertTrue(limited is SiteException.RateLimited && limited.retryAfterSeconds == 12L)
+        assertEquals(3, calls)
+    }
 
     @Test
     fun lazyLoadAttributesSrcsetAndHighResAnchorFallbackWorkInPriorityOrder() = runTest {

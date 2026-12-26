@@ -368,7 +368,7 @@ fn sql(op: i32, n: usize) -> Option<String> {
         (585, 0) => format!("SELECT {READER_PREFERENCES_COLS} FROM reader_preferences"),
         (586, 2) => format!("SELECT {READER_PREFERENCES_COLS} FROM reader_preferences WHERE site_id=? AND media_id=?"),
         (587, 3) => format!("SELECT {READER_PREFERENCES_COLS} FROM reader_preferences WHERE (site_id=? AND media_id IN (?,'')) OR (site_id='*' AND media_id='') ORDER BY (site_id=?) DESC, (media_id<>'') DESC LIMIT 1"),
-        (588, 1) => format!("SELECT {TAG_TRANSLATIONS_COLS} FROM tag_translations WHERE source=? ORDER BY updated_at DESC,raw_slug ASC"),
+        (588, 1) => format!("SELECT {TAG_TRANSLATIONS_COLS} FROM tag_translations WHERE source=? ORDER BY updated_at DESC,raw_slug ASC,namespace ASC"),
         (589, 0) => format!("SELECT {NOVEL_ANNOTATIONS_COLS} FROM novel_annotations ORDER BY created_at DESC"),
         (590, 2) => format!("SELECT {NOVEL_ANNOTATIONS_COLS} FROM novel_annotations WHERE site_id=? AND media_id=? ORDER BY chapter_index ASC,block_index ASC,start_offset ASC,created_at ASC"),
         (591, 2) => format!("SELECT {NOVEL_ANNOTATIONS_COLS} FROM novel_annotations WHERE site_id=? AND media_id=? ORDER BY created_at DESC"),

@@ -12,6 +12,7 @@ import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.numberedFeedPage
 import com.raven.app.core.sitespi.pageUriOrNull
@@ -31,13 +32,14 @@ class MxFunsSitePlugin(http: HttpClientAdapter) : SitePlugin by MxFuns(http) {
         internal fun normalizeSearch(raw: String): String =
             raw.trim().lowercase(Locale.ROOT).replace(whitespaceRegex, " ").replace(" ", "-").trim('-')
 
-        internal fun nativePlayerUrl(html: String, link: AnimeLink): String? =
-            RustParsers.request(138, {
-                text(link.series)
-                text(link.source)
-                int(link.episode)
-                text(html)
-            }) {
+        internal fun playerParser(link: AnimeLink) = SitePageParser(138) {
+            text(link.series)
+            text(link.source)
+            int(link.episode)
+        }
+
+        internal fun nativePlayerUrl(html: String, link: AnimeLink, frame: ByteArray? = null): String? =
+            playerParser(link).decode(html, frame) {
                 if (hasRemaining()) NativeVideoResult(text()) else NativeVideoResult.invalid(138)
             }?.value
 
@@ -133,11 +135,12 @@ private class MxFuns(http: HttpClientAdapter) : AnimeSite(
             MxFunsSitePlugin.normalizeSearch(expectedQuery) == MxFunsSitePlugin.normalizeSearch(actualQuery)
     }
 
-    private suspend fun page(url: String, cache: Boolean = true): VideoHtmlPage =
+    private suspend fun page(url: String, cache: Boolean = true, parser: SitePageParser? = null): VideoHtmlPage =
         http.fetchVideoPage(
             descriptor, url, cache,
             recognizesPage = MxFunsSitePlugin::recognizesPage,
             acceptsUrl = { actual -> acceptsUrl(url, actual) },
+            parser = parser,
         ).also { page ->
             if (page.html.contains("<title", ignoreCase = true) && page.snippet(15) { flag() } == true) {
                 throw SiteException.Forbidden(true, "MX动漫需要访问验证", id)
@@ -146,11 +149,11 @@ private class MxFuns(http: HttpClientAdapter) : AnimeSite(
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val url = requireFeedUrl(request)
-        val response = page(url)
-        val cached = response.fromCache
         val query = request.query?.trim().orEmpty()
         val parser = if (query.isEmpty()) VideoBrowse.MxFuns else VideoBrowse.MxFunsSearch
-        val native = parser.parse(response.html, response.baseUrl) { card ->
+        val response = page(url, parser = parser.listingParser)
+        val cached = response.fromCache
+        val native = parser.parse(response.html, response.baseUrl, response.frame) { card ->
             val uri = descriptor.pageUriOrNull(card.links.first().href) ?: return@parse null
             val link = videoLink(uri)?.takeIf { it.source.isEmpty() } ?: return@parse null
             val title = card.title.ifBlank { card.fallback }.ifBlank { return@parse null }
@@ -168,8 +171,9 @@ private class MxFuns(http: HttpClientAdapter) : AnimeSite(
 
     override suspend fun series(key: String): AnimeSeries {
         val url = videoUrl(AnimeLink(key))
-        val page = page(url)
-        val series = RustParsers.parseText(185, page.html) {
+        val parser = SitePageParser(185)
+        val page = page(url, parser = parser)
+        val series = parser.decode(page.html, page.frame) {
             val title = text()
             val poster = descriptor.publicMediaUrl(base, text()).orEmpty()
             val description = text()
@@ -209,8 +213,8 @@ private class MxFuns(http: HttpClientAdapter) : AnimeSite(
     }
 
     override suspend fun stream(link: AnimeLink): VideoStream? {
-        val response = page(videoUrl(link), cache = false)
-        val url = MxFunsSitePlugin.nativePlayerUrl(response.html, link)
+        val response = page(videoUrl(link), cache = false, parser = MxFunsSitePlugin.playerParser(link))
+        val url = MxFunsSitePlugin.nativePlayerUrl(response.html, link, response.frame)
         return if (url.isNullOrEmpty()) null else media(url)
     }
 }

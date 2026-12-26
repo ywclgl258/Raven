@@ -1,6 +1,8 @@
 //! Pure Rust key derivation and encrypted backup wire format. Passwords, derived
 //! keys and intermediate blocks are wiped with volatile writes before returning.
+pub(crate) mod aes_cbc;
 pub mod backup_crypto;
+pub(crate) mod backup_import;
 pub mod jpake;
 pub mod kdf;
 pub mod lan_sync;
@@ -34,9 +36,43 @@ pub fn run(kind: i32, data: &mut [u8]) -> Option<Vec<u8>> {
         773 => jpake::accept_round1(Reader(data)),
         774 => jpake::derive_keying_material(Reader(data)),
         775 => jpake::close_session(Reader(data)),
+        779 => aes_cbc::run(Reader(data)),
+        776 => backup_import::import(Reader(data)),
+        #[cfg(feature = "sqlite")]
+        777 => crate::database::mutations::restore::run(Reader(data)),
+        #[cfg(feature = "sqlite")]
+        778 => backup_import::prepared::run(Reader(data)),
         _ => None,
     };
     // The JNI input buffer holds passwords and plaintext; wipe it after dispatch.
     zeroize_bytes(data);
     output
+}
+
+#[test]
+fn cbc_interop_accepts_jce_lengths_and_rejects_truncation() {
+    use crate::{put_int, wire::Reader};
+    use aes::cipher::{block_padding::Pkcs7, BlockModeEncrypt, KeyIvInit};
+    let key = [7u8; 32];
+    let iv = [42u8; 16];
+    let mut data = [0u8; 48];
+    data[..17].copy_from_slice(b"media-stream-test");
+    let ct = cbc::Encryptor::<aes::Aes256>::new(&key.into(), &iv.into())
+        .encrypt_padded::<Pkcs7>(&mut data, 17)
+        .unwrap();
+    let decode = |bytes: &[u8]| {
+        let mut req = Vec::new();
+        put_int(&mut req, 1);
+        for part in [key.as_slice(), iv.as_slice(), bytes] {
+            put_int(&mut req, part.len() as i32);
+            req.extend_from_slice(part);
+        }
+        let out = run(779, &mut req).unwrap();
+        assert!(req.iter().all(|b| *b == 0));
+        Reader(&out).bytes().unwrap().to_vec()
+    };
+    assert_eq!(decode(ct), b"media-stream-test");
+    assert!(decode(&ct[1..]).is_empty());
+    data[15] ^= 15;
+    assert!(decode(&data[..32]).is_empty());
 }

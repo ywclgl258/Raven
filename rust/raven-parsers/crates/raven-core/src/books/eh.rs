@@ -283,7 +283,9 @@ fn detail_facts(html: &str, last_preview: i32, url: Option<Url>) -> Option<Vec<u
         put_text(&mut out, cover);
         put_text(&mut out, &catalog::clean(&text(dom::css!("#gdn a"))?));
         put_text(&mut out, &archive_url(&doc, &url).unwrap_or_default());
-        put_links(&mut out, &doc, &url, dom::css!("#taglist a[href]"), |_| true)?;
+        put_links(&mut out, &doc, &url, dom::css!("#taglist a[href]"), |_| {
+            true
+        })?;
     }
     Some(out)
 }

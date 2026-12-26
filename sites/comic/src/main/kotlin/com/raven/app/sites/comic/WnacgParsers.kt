@@ -9,22 +9,24 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.SitePageParser
 
 internal data class WnacgCards(val entries: List<MediaItem>, val nextLinks: List<String>, val lastPage: Int?)
 
 private data class CardResponse(val page: WnacgCards?)
 
-internal fun WnacgSitePlugin.rustCards(body: String, base: ComicUrl): WnacgCards? =
-    RustParsers.request(321, {
-        flag(isSearchFeedPath(base.encodedPath))
-        flag(WnacgSitePlugin.TAG_PATH_REGEX.matches(base.encodedPath))
-        strings(WnacgSitePlugin.EMPTY_STATE_MARKERS)
-        text(body)
-    }) {
+internal fun WnacgSitePlugin.cardsParser(base: ComicUrl) = SitePageParser(321) {
+    flag(isSearchFeedPath(base.encodedPath))
+    flag(WnacgSitePlugin.TAG_PATH_REGEX.matches(base.encodedPath))
+    strings(WnacgSitePlugin.EMPTY_STATE_MARKERS)
+}
+
+internal fun WnacgSitePlugin.rustCards(body: String, base: ComicUrl, frame: ByteArray? = null): WnacgCards? =
+    cardsParser(base).decode(body, frame) {
         val maxPage = int()
         if (maxPage == -1) {
             check(!RustContract.legacyViolation()) { "WNACG 未返回可识别的画廊列表" }
-            return@request CardResponse(null)
+            return@decode CardResponse(null)
         }
         require(maxPage >= 0)
         val lastPage = maxPage.takeIf { it > 0 }
@@ -55,11 +57,12 @@ internal fun WnacgSitePlugin.parseFeed(
     url: String,
     request: FeedRequest,
     heading: String,
+    frame: ByteArray? = null,
 ): FeedPage {
     val base = ComicUrl.requireParse(url, SiteId.WNACG)
     val isSearchPath = isSearchFeedPath(base.encodedPath)
     val currentPage = request.page
-    val (entries, nextLinks, lastPage) = rustCards(body, base)
+    val (entries, nextLinks, lastPage) = rustCards(body, base, frame)
         ?: throw SiteException.ParseError("WNACG 未返回可识别的画廊列表", siteId = SiteId.WNACG)
 
     val nextPage = if (currentPage < Int.MAX_VALUE) currentPage + 1 else null

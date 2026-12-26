@@ -310,14 +310,11 @@ class LanSyncEngineTest {
         val random = SecureRandom()
         val sessionKey = random.generateSeed(32)
         val summary = BackupSummarySnapshot(favoritesCount = 2, shelvesCount = 1)
-        val output = ByteArrayOutputStream()
-        val channel = LanSyncSnapshotChannel(
-            ByteArrayInputStream(byteArrayOf()), output, sessionKey, "client", "server", random,
-        )
-        channel.sendPushAck(summary.toDatabaseSummary(1L, "0.9.5"))
-        val frame = LanSyncFrameCodec.readFrame(
-            ByteArrayInputStream(output.toByteArray()), LanSyncConstants.MAX_HANDSHAKE_FRAME_BYTES,
-        )
+        val frame = withLanTestPeers { client, server ->
+            val channel = LanSyncSnapshotChannel(server, sessionKey, "client", "server", random)
+            channel.sendPushAck(summary.toDatabaseSummary(1L, "0.9.5"))
+            client.receive(LanSyncConstants.MAX_HANDSHAKE_FRAME_BYTES)
+        }
         assertEquals(LanSyncFrameCodec.FRAME_SYNC_ACK, frame.type)
         val plain = LanSyncEnvelopeCipher.decryptEnvelope(
             sessionKey, LanSyncFrameCodec.FRAME_SYNC_ACK, 2, "client", "server", frame.payload,

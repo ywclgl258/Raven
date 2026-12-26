@@ -4,7 +4,6 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
-import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SearchSource
@@ -40,6 +39,7 @@ internal class CrossSiteSearchRunner(
     private val networkConnected: StateFlow<Boolean>?,
     private val onFallback: (SiteId) -> Unit,
     tagDictionary: TagDictionary = TagDictionary.default,
+    private val routeEpoch: StateFlow<Long>? = null,
 ) {
     private val fuzzyFallback = AdaptiveSearchFallback(tagDictionary)
     private val _state = MutableStateFlow(CrossSiteResultState())
@@ -88,33 +88,36 @@ internal class CrossSiteSearchRunner(
         val generation = currentGeneration()
         val epoch = existing.authEpoch
         if (!isCurrent(plugin, generation, epoch)) return
-        launchSite(plugin, generation, epoch) {
+        launchSite(plugin, generation, epoch) { route ->
             updateBucket(existing.copy(isLoadingMore = true, errorMessage = null))
-            val nextPage = existing.nextPage ?: (existing.currentPage + 1)
+            val paging = BrowseFeedPaging(
+                existing.items, existing.currentPage, existing.nextPage, existing.nextCursor, existing.hasMore,
+            )
             try {
-                val page = requests.page(
-                    plugin, effectiveInput, epoch,
-                    defaultLanguage = submittedSiteLanguages[plugin.id] ?: ComicLanguage.ALL,
-                    page = nextPage, cursor = existing.nextCursor,
-                )
-                if (page == null) {
-                    // Epoch mismatch mid-flight: clear the optimistic spinner so the bucket stays retryable.
-                    markBucketIdle(siteId)
-                    return@launchSite
-                }
+                val accepted = paging.load(
+                    PageEpochs(generation, epoch, route),
+                    current = { epochs(plugin) },
+                    fetch = { page, token ->
+                        requests.page(
+                            plugin, effectiveInput, epoch,
+                            defaultLanguage = submittedSiteLanguages[plugin.id] ?: ComicLanguage.ALL,
+                            page = page, cursor = token,
+                        )
+                    },
+                    maxSkips = 0,
+                ) { _, _ -> false }
                 ensureActive()
-                if (!isCurrent(plugin, generation, epoch)) {
+                if (!accepted || !isCurrent(plugin, generation, epoch, route)) {
                     markBucketIdle(siteId)
                     return@launchSite
                 }
-                val merged = mergeFeedPage(existing.items, page, nextPage, existing.nextCursor)
                 val bucket = existing.copy(
-                    status = if (merged.items.isEmpty()) CrossSiteStatus.EMPTY else CrossSiteStatus.SUCCESS,
-                    items = merged.items,
-                    currentPage = nextPage,
-                    nextPage = page.nextPage,
-                    nextCursor = page.nextCursor,
-                    hasMore = merged.hasMore,
+                    status = if (paging.items.isEmpty()) CrossSiteStatus.EMPTY else CrossSiteStatus.SUCCESS,
+                    items = paging.items,
+                    currentPage = paging.page,
+                    nextPage = paging.nextPage,
+                    nextCursor = paging.cursor,
+                    hasMore = paging.hasMore,
                     isLoadingMore = false,
                     errorMessage = null,
                 )
@@ -123,7 +126,7 @@ internal class CrossSiteSearchRunner(
                 throw cancelled
             } catch (error: Throwable) {
                 ensureActive()
-                if (!isCurrent(plugin, generation, epoch)) return@launchSite
+                if (!isCurrent(plugin, generation, epoch, route)) return@launchSite
                 updateBucket(existing.copy(
                     isLoadingMore = false, errorMessage = error.toBrowseFailure(networkConnected?.value).message,
                 ))
@@ -171,14 +174,14 @@ internal class CrossSiteSearchRunner(
     ) {
         val source = plugin.searchSource ?: return
         val epoch = initial.authEpoch
-        launchSite(plugin, generation, epoch) {
+        launchSite(plugin, generation, epoch) { route ->
             val bucket = try {
-                collectFirstPages(plugin, source, input, initial, epoch, generation) ?: return@launchSite
+                collectFirstPages(plugin, source, input, initial, epoch, generation, route) ?: return@launchSite
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
                 ensureActive()
-                if (!isCurrent(plugin, generation, epoch)) return@launchSite
+                if (!isCurrent(plugin, generation, epoch, route)) return@launchSite
                 val failure = error.recordBrowseFailure("Cross-site search failed", networkConnected?.value)
                 initial.copy(
                     status = if (failure.authRequired) CrossSiteStatus.AUTH_REQUIRED else CrossSiteStatus.ERROR,
@@ -187,7 +190,7 @@ internal class CrossSiteSearchRunner(
                 )
             }
             ensureActive()
-            if (!isCurrent(plugin, generation, epoch)) return@launchSite
+            if (!isCurrent(plugin, generation, epoch, route)) return@launchSite
             updateBucket(bucket, appendOnly = false)
             if (bucket.failed && fallback != null && fallback !in _state.value.bucketsBySite) onFallback(fallback)
         }
@@ -201,51 +204,38 @@ internal class CrossSiteSearchRunner(
         initial: CrossSiteBucketState,
         epoch: Long,
         generation: Long,
+        route: Long,
     ): CrossSiteBucketState? {
         val defaultLang = submittedSiteLanguages[plugin.id] ?: ComicLanguage.ALL
         val primaryScope = source.crossSitePreferredScope()
         val siteInput = input.copy(scope = primaryScope)
-        var currentItems = emptyList<MediaItem>()
-        var currentPageNum = 1
-        var nextPageNum: Int? = 1
-        var nextCursor: String? = null
-        var hasMore = false
-        var autoSkipped = 0
-
-        while (true) {
-            val pageToLoad = nextPageNum ?: (currentPageNum + 1)
-            val page = requests.page(
-                plugin, siteInput, epoch, defaultLanguage = defaultLang,
-                page = pageToLoad, cursor = nextCursor, checkAuthentication = pageToLoad == 1,
-            ) ?: return null
-            ensureActive()
-            if (!isCurrent(plugin, generation, epoch)) return null
-
-            val merged = mergeFeedPage(currentItems, page, pageToLoad, nextCursor)
-            val dateFilteredEmpty = input.advancedFilters.hasDateFilter && merged.items.isNotEmpty() &&
+        val paging = BrowseFeedPaging(emptyList(), 1, 1, null, false)
+        val accepted = paging.load(
+            PageEpochs(generation, epoch, route),
+            current = { epochs(plugin) },
+            fetch = { page, token ->
+                requests.page(
+                    plugin, siteInput, epoch, defaultLanguage = defaultLang,
+                    page = page, cursor = token, checkAuthentication = page == 1,
+                )
+            },
+        ) { _, merged ->
+            input.advancedFilters.hasDateFilter && merged.items.isNotEmpty() &&
                 merged.items.filterSearchDates(input.advancedFilters).isEmpty()
-            val canSkip = merged.hasMore && autoSkipped < MAX_AUTO_SKIP_FILTERED_PAGES && dateFilteredEmpty
-            currentItems = merged.items
-            currentPageNum = pageToLoad
-            nextPageNum = page.nextPage
-            nextCursor = page.nextCursor
-            hasMore = merged.hasMore
-            if (!canSkip) break
-            autoSkipped++
         }
-
-        if (currentItems.isEmpty() && !hasMore) {
-            fallbackBucket(plugin, source, input, defaultLang, initial, epoch, generation)?.let { return it }
+        if (!accepted) return null
+        if (paging.items.isEmpty() && !paging.hasMore) {
+            fallbackBucket(plugin, source, input, defaultLang, initial, epoch, generation, route)?.let { return it }
         }
 
         return initial.copy(
-            status = if (currentItems.isEmpty()) CrossSiteStatus.EMPTY else CrossSiteStatus.SUCCESS,
-            isDirectorySearch = resolveDirectoryResults(source, source.resolveSearchScope(primaryScope), currentItems),
-            items = currentItems,
-            currentPage = currentPageNum,
-            nextPage = nextPageNum,
-            nextCursor = nextCursor,
-            hasMore = hasMore,
+            status = if (paging.items.isEmpty()) CrossSiteStatus.EMPTY else CrossSiteStatus.SUCCESS,
+            isDirectorySearch = resolveDirectoryResults(source, source.resolveSearchScope(primaryScope), paging.items),
+            items = paging.items,
+            currentPage = paging.page,
+            nextPage = paging.nextPage,
+            nextCursor = paging.cursor,
+            hasMore = paging.hasMore,
         )
     }
 
@@ -262,6 +252,7 @@ internal class CrossSiteSearchRunner(
         initial: CrossSiteBucketState,
         epoch: Long,
         generation: Long,
+        route: Long,
     ): CrossSiteBucketState? {
         coroutineContext.ensureActive()
         val keywordScope = source.crossSiteKeywordScope()
@@ -274,7 +265,7 @@ internal class CrossSiteSearchRunner(
             source, baseRequest, profile, SearchFallbackMode.CROSS_SITE,
         ) { fallbackSource, request -> requests.execute(plugin, fallbackSource, request, epoch) }
         coroutineContext.ensureActive()
-        if (!isCurrent(plugin, generation, epoch)) return null
+        if (!isCurrent(plugin, generation, epoch, route)) return null
         val attempt = fallback.outcome
         if (attempt != null) {
             return fallbackBucketState(
@@ -294,7 +285,7 @@ internal class CrossSiteSearchRunner(
         if (canRetryOriginal) {
             val page = requests.execute(plugin, source, baseRequest, epoch) ?: return null
             coroutineContext.ensureActive()
-            if (!isCurrent(plugin, generation, epoch)) return null
+            if (!isCurrent(plugin, generation, epoch, route)) return null
             if (page.items.isNotEmpty() || page.hasMore) {
                 return fallbackBucketState(
                     source = source,
@@ -333,23 +324,32 @@ internal class CrossSiteSearchRunner(
         plugin: SitePlugin,
         generation: Long,
         epoch: Long,
-        load: suspend CoroutineScope.() -> Unit,
+        load: suspend CoroutineScope.(Long) -> Unit,
     ) {
+        val route = currentRoute()
         perSiteJobs[plugin.id]?.cancel()
         perSiteJobs[plugin.id] = scope.launch {
-            if (isCurrent(plugin, generation, epoch)) load()
+            if (isCurrent(plugin, generation, epoch, route)) load(route)
+            ensureActive()
+            if (generation == currentGeneration() && !isCurrent(plugin, generation, epoch, route)) {
+                markBucketIdle(plugin.id)
+            }
         }
     }
 
-    private fun isCurrent(plugin: SitePlugin, generation: Long, epoch: Long): Boolean =
-        generation == currentGeneration() && epoch == sessionStore.browseEpoch(plugin)
+    private fun currentRoute(): Long = routeEpoch?.value ?: 0L
 
-    /** Flips only the loading flag so an abandoned request cannot regress a newer bucket snapshot. */
+    private fun epochs(plugin: SitePlugin) = PageEpochs(currentGeneration(), sessionStore.browseEpoch(plugin), currentRoute())
+
+    private fun isCurrent(plugin: SitePlugin, generation: Long, epoch: Long, route: Long = currentRoute()): Boolean =
+        generation == currentGeneration() && epoch == sessionStore.browseEpoch(plugin) && route == currentRoute()
+
+    /** Clear only the pending state, retaining cards from earlier accepted pages. */
     private fun markBucketIdle(siteId: SiteId) {
         _state.update { current ->
             val bucket = current.bucketsBySite[siteId] ?: return@update current
-            if (!bucket.isLoadingMore) return@update current
-            current.copy(bucketsBySite = current.bucketsBySite + (siteId to bucket.copy(isLoadingMore = false)))
+            val status = if (bucket.status == CrossSiteStatus.LOADING) CrossSiteStatus.IDLE else bucket.status
+            current.copy(bucketsBySite = current.bucketsBySite + (siteId to bucket.copy(status = status, isLoadingMore = false)))
         }
     }
 

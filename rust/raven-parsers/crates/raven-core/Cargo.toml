@@ -13,10 +13,15 @@ device-metrics = []
 sqlite = ["dep:rusqlite"]
 
 [dependencies]
+aes = { version = "=0.9.4", features = ["zeroize"] }
+base64 = "=0.22.1"
 bytemuck = "=1.25.2"
+cbc = { version = "=0.2.1", features = ["zeroize"] }
 crc32fast = "=1.5.6"
 flate2 = "=1.1.11"
 form_urlencoded = "=1.2.3"
+md5 = "=0.8.1"
+quick-xml = { version = "=0.43.0", default-features = false }
 regex = { version = "=1.13.2", default-features = false, features = ["std", "perf", "unicode-case", "unicode-gencat", "unicode-perl"] }
 reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls-manual-roots", "gzip", "http2"] }
 ring = "=0.17.14"
@@ -25,8 +30,9 @@ rustls = { version = "=0.23.49", default-features = false, features = ["ring", "
 rustls-pki-types = "=1.16.0"
 scraper = { version = "=0.23.1", default-features = false }
 serde = { version = "=1.0.230", features = ["derive"] }
-serde_json = "=1.0.157"
-tokio = { version = "=1.54.2", features = ["rt-multi-thread", "time", "sync", "net"] }
+serde_json = { version = "=1.0.157", features = ["raw_value"] }
+socket2 = "=0.6.7"
+tokio = { version = "=1.54.2", features = ["rt-multi-thread", "time", "sync", "net", "io-util", "fs"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 http-body-util = "=0.1.5"

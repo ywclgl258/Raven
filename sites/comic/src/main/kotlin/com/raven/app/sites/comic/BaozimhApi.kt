@@ -6,14 +6,13 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
 internal suspend fun BaozimhSitePlugin.loadNewReleasesFeed(): FeedPage = withMirror { host ->
-    val html = executeTextChecked("https://$host/list/new", host, SiteRequestKind.PAGE)
-    val items = parser.parseCardElements(html, host)
+    val page = fetchParsedPage("https://$host/list/new", host, 358)
+    val items = parser.parseCardElements(page.response.bodyText(), host, page.parsedFrame)
     if (items.isEmpty()) {
         throw SiteException.ParseError("包子漫畫最新上架列表为空", siteId = SiteId.BAOZIMH)
     }
@@ -21,8 +20,8 @@ internal suspend fun BaozimhSitePlugin.loadNewReleasesFeed(): FeedPage = withMir
 }
 
 internal suspend fun BaozimhSitePlugin.loadCategoryList(slug: String): FeedPage = withMirror { host ->
-    val html = executeTextChecked("https://$host/list/$slug", host, SiteRequestKind.PAGE)
-    val items = parser.parseCardElements(html, host)
+    val page = fetchParsedPage("https://$host/list/$slug", host, 358)
+    val items = parser.parseCardElements(page.response.bodyText(), host, page.parsedFrame)
     FeedPage(
         items = items,
         hasMore = false,
@@ -35,8 +34,8 @@ internal suspend fun BaozimhSitePlugin.searchComics(query: String): FeedPage = w
     val url = ComicUrl.requireParse("https://$host/search", siteId = SiteId.BAOZIMH)
         .addQueryParameter("q", query)
         .toString()
-    val html = executeTextChecked(url, host, SiteRequestKind.PAGE)
-    val items = parser.parseCardElements(html, host)
+    val page = fetchParsedPage(url, host, 358)
+    val items = parser.parseCardElements(page.response.bodyText(), host, page.parsedFrame)
     FeedPage(items = items, hasMore = false, nextPage = null, title = query)
 }
 
@@ -47,8 +46,8 @@ internal suspend fun BaozimhSitePlugin.fetchComicDetail(
     return detailCache.getOrPutSuspend(comicId, forceRefresh) {
         withMirror { host ->
             val url = "https://$host/comic/$comicId"
-            val html = executeTextChecked(url, host, SiteRequestKind.PAGE)
-            parser.parseComicDetail(html, comicId, host)
+            val page = fetchParsedPage(url, host, 359)
+            parser.parseComicDetail(page.response.bodyText(), comicId, host, page.parsedFrame)
         }
     }
 }

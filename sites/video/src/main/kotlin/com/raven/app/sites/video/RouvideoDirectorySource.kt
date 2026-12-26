@@ -9,6 +9,7 @@ import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LruCache
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.filterDirectory
 
 /**
@@ -40,21 +41,24 @@ internal class RouvideoDirectorySource(
     private suspend fun fetchCatalog(): Pair<List<DirectoryEntry>, List<DirectoryEntry>> {
         val base = RouvideoSitePlugin.BASE_URL
         val url = "$base/cat"
-        val (_, html) = VideoSiteSupport.fetchHtml(
+        val (_, html, frame) = VideoSiteHttp.fetchHtml(
             http = http,
             siteId = SiteId.ROUVIDEO,
             url = url,
             rateLimitBackoffMs = rateLimitBackoffMs,
             recognizesPage = RouvideoRoutes::recognizesPage,
+            parser = catalogParser,
         )
-        return parseCatalog(html)
+        return parseCatalog(html, frame)
     }
 
     internal fun nativeCatalog(html: String): Pair<List<DirectoryEntry>, List<DirectoryEntry>>? =
         RustParsers.parseText(139, html) { readCatalog() }
 
-    internal fun parseCatalog(html: String): Pair<List<DirectoryEntry>, List<DirectoryEntry>> =
-        checkNotNull(RustParsers.parseText(428, html.ifEmpty { " " }) { readCatalog() }) { "Rust op 428 unavailable" }
+    private val catalogParser = SitePageParser(428)
+
+    internal fun parseCatalog(html: String, frame: ByteArray? = null): Pair<List<DirectoryEntry>, List<DirectoryEntry>> =
+        checkNotNull(catalogParser.decode(html.ifEmpty { " " }, frame) { readCatalog() }) { "Rust op 428 unavailable" }
 
     private fun RustParsers.Frame.readCatalog(): Pair<List<DirectoryEntry>, List<DirectoryEntry>> {
         val base = RouvideoSitePlugin.BASE_URL

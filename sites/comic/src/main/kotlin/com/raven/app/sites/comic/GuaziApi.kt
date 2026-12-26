@@ -10,7 +10,9 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LruCache
-import com.raven.app.core.sitespi.getHtmlPage
+import com.raven.app.core.sitespi.SitePageParser
+import com.raven.app.core.sitespi.SiteParsedResponse
+import com.raven.app.core.sitespi.htmlPageRequest
 import kotlinx.coroutines.CancellationException
 import org.jsoup.nodes.Document
 
@@ -30,8 +32,8 @@ internal class GuaziApi(
         val chapterId = parsed.queryParameter("id")?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
             ?: throw SiteException.ParseError("无法识别瓜子漫画章节地址：$url", siteId = SiteId.GUAZIMANHUA)
         val canonicalChapterUrl = "${descriptor.baseUrl}/chapter.php?id=$chapterId"
-        val html = fetchHtml(canonicalChapterUrl)
-        val chapter = parseGuaziChapter(html, canonicalChapterUrl, descriptor)
+        val page = fetchHtml(canonicalChapterUrl, SitePageParser(365))
+        val chapter = parseGuaziChapter(page.response.bodyText(), canonicalChapterUrl, descriptor, frame = page.parsedFrame)
         val comicId = chapter.comicId
         val title = chapter.title.ifBlank { "章节 $chapterId" }
         val pages = cacheChapterPages(chapterId, chapter.pages, allowEmpty = false)
@@ -66,8 +68,9 @@ internal class GuaziApi(
         if (allowCache && preloadedHtml == null && preloadedDoc == null) {
             chapterPagesCache.get(chapterId)?.let { return it }
         }
-        val html = preloadedHtml ?: fetchHtml(url, allowCache = allowCache)
-        val pages = parseGuaziChapter(html, url, descriptor, preloadedDoc).pages
+        val page = if (preloadedHtml == null) fetchHtml(url, SitePageParser(365), allowCache) else null
+        val html = preloadedHtml ?: requireNotNull(page).response.bodyText()
+        val pages = parseGuaziChapter(html, url, descriptor, preloadedDoc, page?.parsedFrame).pages
         return cacheChapterPages(chapterId, pages, allowEmpty)
     }
 
@@ -83,8 +86,8 @@ internal class GuaziApi(
 
     suspend fun buildChapterFeed(comicId: String, forSync: Boolean = false): FeedPage {
         val canonical = "${descriptor.baseUrl}/comic.php?id=$comicId"
-        val html = fetchHtml(canonical, allowCache = !forSync)
-        val chapters = parser.parseChapterEntries(html, canonical, strict = forSync)
+        val page = fetchHtml(canonical, SitePageParser(364), allowCache = !forSync)
+        val chapters = parser.parseChapterEntries(page.response.bodyText(), canonical, strict = forSync, frame = page.parsedFrame)
         val items = chapters.map { chapter ->
             MediaItem(
                 siteId = SiteId.GUAZIMANHUA,
@@ -102,13 +105,9 @@ internal class GuaziApi(
         return FeedPage(items = items, hasMore = false, title = "全部章节")
     }
 
-    suspend fun fetchHtml(url: String, allowCache: Boolean = true): String {
-        val response = try {
-            httpClient.getHtmlPage(
-                url = url,
-                descriptor = descriptor,
-                allowCache = allowCache,
-            )
+    suspend fun fetchHtml(url: String, operation: SitePageParser, allowCache: Boolean = true): SiteParsedResponse {
+        val result = try {
+            operation.fetch(httpClient, htmlPageRequest(url, descriptor, allowCache = allowCache))
         } catch (e: CancellationException) {
             throw e
         } catch (e: SiteException) {
@@ -120,7 +119,7 @@ internal class GuaziApi(
                 cause = e,
             )
         }
-        response.throwIfNotSuccessful(SiteId.GUAZIMANHUA, descriptor.displayName)
-        return response.bodyText()
+        result.response.throwIfNotSuccessful(SiteId.GUAZIMANHUA, descriptor.displayName)
+        return result
     }
 }

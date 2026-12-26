@@ -87,6 +87,29 @@ class ReaderCoreTest {
     private data class FakeBitmapPage(val page: Int, val bytes: Long, val ratio: Float = 0.75f)
 
     @Test
+    fun changingWindowDropsQueuedPagesBeforeDecodeAndPreservesSparseReadingOrder() = runTest {
+        val blocked = CompletableDeferred<Unit>()
+        val loads = mutableListOf<Int>()
+        val buffer = ReaderBuffer(
+            pageNumbers = listOf(2, 4, 8, 11, 13, 22, 30),
+            scope = this, byteSizeOf = { 1L }, maxConcurrency = 1, prefetchAhead = 1,
+        ) { page, _ ->
+            loads += page
+            if (page == 2) blocked.await()
+            page
+        }
+        buffer.updateWindow(2, setOf(2, 4, 8))
+        testScheduler.runCurrent()
+        assertEquals(setOf(2), buffer.state.value.loadingPages)
+        buffer.updateWindow(22)
+        advanceUntilIdle()
+        assertEquals(listOf(2, 22, 13, 30), loads)
+        assertEquals(setOf(13, 22, 30), buffer.currentPages().keys)
+        assertTrue(buffer.state.value.loadingPages.isEmpty())
+        buffer.close()
+    }
+
+    @Test
     fun `reader buffer prefetches current-1 to current+3 and enforces 24MiB offscreen budget evicting farthest first`() =
         runTest {
             val pages = (1..10).toList()

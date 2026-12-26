@@ -15,6 +15,9 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SitePageParser
+import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.progressiveHomeFeed
 import kotlinx.coroutines.CancellationException
@@ -96,25 +99,17 @@ internal fun baozimhFeedSource(plugin: BaozimhSitePlugin): FeedSource = object :
                 .addQueryParameter("__amp_source_origin", "https://$host")
                 .toString()
             val title = plugin.sectionTitle(section)
-            if (com.raven.app.core.common.RustParsers.available) {
-                val piped = com.raven.app.core.sitespi.suspendRunCatching {
-                    plugin.httpClient.fetchAndParse(
-                        request = com.raven.app.core.sitespi.SiteHttpRequest(
-                            url = url,
-                            siteId = SiteId.BAOZIMH,
-                            kind = com.raven.app.core.sitespi.SiteRequestKind.API,
-                            headers = mapOf("Referer" to "https://$host/"),
-                            allowCache = false,
-                        ),
-                        parseOp = 357,
-                    )
-                }.getOrNull()
-                val frame = piped?.takeIf { it.isSuccessful }?.parsedFrame
-                if (frame != null) {
-                    plugin.parser.decodeAmpFeedFrame(frame, page, title)?.let { return@withMirror it }
-                }
+            val result = SitePageParser(357).fetch(
+                plugin.httpClient,
+                SiteHttpRequest(
+                    url = url, siteId = SiteId.BAOZIMH, kind = SiteRequestKind.API,
+                    headers = mapOf("Referer" to "https://$host/"),
+                ),
+            )
+            val resp = plugin.checkedBody(result.response)
+            result.parsedFrame?.let { frame ->
+                plugin.parser.decodeAmpFeedFrame(frame, page, title)?.let { return@withMirror it }
             }
-            val resp = plugin.executeTextChecked(url, host, com.raven.app.core.sitespi.SiteRequestKind.API)
             plugin.parser.rustAmpFeed(resp, page, title)?.let { return@withMirror it }
             val root = runCatching { plugin.json.parseToJsonElement(resp).jsonObject }.getOrNull()
                 ?: throw SiteException.ParseError("包子漫畫列表 JSON 格式异常", siteId = SiteId.BAOZIMH)

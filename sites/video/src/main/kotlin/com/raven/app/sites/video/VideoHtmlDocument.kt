@@ -4,8 +4,9 @@ import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.SitePageParser
 
-internal class VideoHtmlPage(val html: String, val location: String, val fromCache: Boolean) {
+internal class VideoHtmlPage(val html: String, val location: String, val fromCache: Boolean, val frame: ByteArray? = null) {
     val baseUrl: String by lazy(LazyThreadSafetyMode.NONE) {
         if (!html.contains("<base", ignoreCase = true)) return@lazy location
         val href = checkNotNull(snippet(10) { text() }) { "Rust video base URL unavailable" }
@@ -40,14 +41,15 @@ internal suspend fun HttpClientAdapter.fetchVideoPage(
     recognizesPage: ((String) -> Boolean)? = null,
     acceptsUrl: (String) -> Boolean,
     allowCookies: Boolean = true,
+    parser: SitePageParser? = null,
 ): VideoHtmlPage {
-    val (response, html) = VideoSiteSupport.fetchHtml(
+    val (response, html, frame) = VideoSiteHttp.fetchHtml(
         this, descriptor.id, url, allowCache = allowCache,
-        recognizesPage = recognizesPage, allowCookies = allowCookies,
+        recognizesPage = recognizesPage, allowCookies = allowCookies, parser = parser,
     )
     val finalUrl = response.finalUrl.ifBlank { url }
     if (!acceptsUrl(finalUrl)) {
         throw SiteException.ParseError("${descriptor.displayName} 页面跳转到了站外", descriptor.id)
     }
-    return VideoHtmlPage(html, finalUrl, response.fromCache)
+    return VideoHtmlPage(html, finalUrl, response.fromCache, frame)
 }

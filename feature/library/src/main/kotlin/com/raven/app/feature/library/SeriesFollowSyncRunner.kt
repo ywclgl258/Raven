@@ -1,5 +1,6 @@
 package com.raven.app.feature.library
 
+import com.raven.app.core.common.NativeWorkQueue
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.SubscriptionRepository
@@ -8,10 +9,10 @@ import com.raven.app.core.model.SeriesFollow
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.network.SiteHttpClient
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import com.raven.app.core.database.repository.observeSeriesFollows
 import com.raven.app.core.database.repository.SeriesSyncOutcome
@@ -40,9 +41,11 @@ class SeriesFollowSyncRunner(
     private val dispatchers: AppDispatchers,
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val catalogStatus: SeriesCatalogStatus = SeriesCatalogStatus(),
+    sessionStore: SiteSessionStore? = null,
+    routeEpoch: StateFlow<Long>? = null,
 ) {
-    internal val checks = SubscriptionChecks()
-    private val cataloguePermits = Semaphore(2)
+    internal val checks = SubscriptionChecks(sessionStore, routeEpoch)
+    private val cataloguePermits = NativeWorkQueue(2)
 
     suspend fun syncAll(forceRefresh: Boolean = false): SeriesFollowSyncSummary = withContext(dispatchers.io) {
         val follows = subscriptionRepository.observeSeriesFollows().first()
@@ -81,12 +84,13 @@ class SeriesFollowSyncRunner(
         }
         // The generation is part of the key: a check for a cancelled follow must not be shared
         // with (or reported as) the follow a user just re-added.
-        return checks.run(InboxSourceKind.SERIES_FOLLOW, "$sid#${follow.createdAt}") {
-            cataloguePermits.withPermit { checkFollow(follow, sid) }
+        return checks.run(InboxSourceKind.SERIES_FOLLOW, "$sid#${follow.createdAt}", listOf(follow.siteId)) { current ->
+            cataloguePermits.withPermit { checkFollow(follow, sid) { current(follow.siteId) } }
         }
     }
 
-    private suspend fun checkFollow(follow: SeriesFollow, sourceId: String): SourceCheckOutcome {
+    private suspend fun checkFollow(follow: SeriesFollow, sourceId: String, current: () -> Boolean): SourceCheckOutcome {
+        if (!current()) return SourceCheckOutcome(sourceId, skipped = true)
         val sourceKey = seriesFollowSourceKey(follow.siteId.value, follow.seriesId)
         val plugin = siteRegistry.get(follow.siteId)
             ?: return failureOutcome(follow, sourceKey, sourceId)
@@ -94,6 +98,7 @@ class SeriesFollowSyncRunner(
             ?: return failureOutcome(follow, sourceKey, sourceId)
         return try {
             val chapters = source.loadChapters(follow.seriesId)
+            if (!current()) return SourceCheckOutcome(sourceId, skipped = true)
             // The store re-reads the follow and judges the catalogue against that row inside one
             // transaction, so a chapter read or a cancel/re-follow during the request wins.
             when (val result = subscriptionRepository.syncSeries(follow, chapters)) {
@@ -122,6 +127,7 @@ class SeriesFollowSyncRunner(
             // A late answer for a follow that was cancelled or re-added must not touch the new
             // follow's mark, summary or inbox.
             if (!isSameGeneration(follow)) return SourceCheckOutcome(sourceId = sourceId)
+            if (!current()) return SourceCheckOutcome(sourceId, skipped = true)
             // A site that admits its catalogue is incomplete is not a plain failure: keep the
             // baseline and let the next check retry it.
             if (error is SiteException.TruncatedCatalog) {
@@ -171,23 +177,8 @@ class SeriesFollowSyncRunner(
             hasUnread: Boolean,
             nowMs: Long,
             forceRefresh: Boolean,
-        ): Boolean {
-            if (forceRefresh) return false
-            if (hasUnread) return true
-            if (isCompletedSeriesTitle(follow.title)) return true
-            val nextAfter = follow.nextCheckAfterMs
-            if (nextAfter != null && nowMs < nextAfter) return true
-            return false
-        }
-
-        private fun isCompletedSeriesTitle(title: String): Boolean {
-            val normalized = title.trim().lowercase()
-            return normalized.contains("已完结") ||
-                normalized.contains("[完结]") ||
-                normalized.contains("【完结】") ||
-                normalized.contains("(完)") ||
-                normalized.contains("（完）") ||
-                normalized.contains("[completed]")
-        }
+        ): Boolean = shouldSkipSubscription(
+            2, hasUnread, nowMs, forceRefresh, follow.nextCheckAfterMs, follow.title,
+        )
     }
 }

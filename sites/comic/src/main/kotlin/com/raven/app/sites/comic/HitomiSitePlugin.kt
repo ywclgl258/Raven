@@ -99,7 +99,7 @@ class HitomiSitePlugin @JvmOverloads constructor(
         val value: String,
     )
 
-    internal data class BinaryPayload(val bytes: ByteArray, val totalBytes: Long)
+    internal data class BinaryPayload(val bytes: ByteArray, val totalBytes: Long, val parsedFrame: ByteArray? = null)
 
     companion object {
         const val CDN_BASE: String = "https://ltn.gold-usergeneratedcontent.net"

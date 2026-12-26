@@ -243,6 +243,12 @@ class DownloadCoordinator(
 
     suspend fun syncFromDisk(): List<DownloadItem> = withContext(dispatchers.io) { diskReconciliation.sync() }
 
+    internal suspend fun resumeFileFromWakeup(id: String): Boolean {
+        downloadPolicyController.start()
+        downloadPolicyController.awaitInitialPolicy()
+        return engines.file.resumeFromWakeup(id, downloadPolicyController.isNetworkAllowed)
+    }
+
     suspend fun isOfflineReady(siteId: SiteId, mediaId: String, kind: MediaKind): Boolean =
         findOfflineHandle(siteId, mediaId, kind) != null
 

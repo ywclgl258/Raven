@@ -61,8 +61,7 @@ private fun Map<String, String>.forEachLayerKey(
                 int(batch.size)
                 batch.forEach { (raw, _) ->
                     text(raw)
-                    val simplified = ChineseScriptNormalizer.toSimplified(raw)
-                    text(if (simplified === raw) "" else simplified)
+                    text("") // Keep the legacy converted field empty.
                 }
             }) {
                 buildList<LayerKey> {
@@ -197,7 +196,7 @@ internal fun buildReverseIndex(
                     int(batch.size)
                     batch.forEach { (slug, zh) ->
                         text(slug)
-                        text(ChineseScriptNormalizer.toSimplified(zh))
+                        text(zh)
                     }
                 }) {
                     buildList<Pair<String, List<String>>> {

@@ -23,15 +23,11 @@ internal fun asmrVideoSource(plugin: Asmr100SitePlugin): VideoSource = object : 
                 siteId = Asmr100SitePlugin.SITE_ID,
             )
         val workDeferred = async {
-            plugin.getApiJson("${Asmr100SitePlugin.API_BASE}/api/work/$numericId")
+            plugin.getApiPage("${Asmr100SitePlugin.API_BASE}/api/work/$numericId", workDetailParser(workId))
         }
-        val tracksDeferred = async {
-            plugin.parseTracks(
-                plugin.getApiJson("${Asmr100SitePlugin.API_BASE}/api/tracks/$numericId?v=2"),
-            )
-        }
-        val work = workDeferred.await()
-        val native = nativeWorkDetail(work, workId)
+        val tracksDeferred = async { plugin.loadTracks(numericId) }
+        val (work, frame) = workDeferred.await()
+        val native = nativeWorkDetail(work, workId, frame)
         val workJson by lazy(LazyThreadSafetyMode.NONE) { plugin.parseJsonObject(work) }
         val authors = native?.authors ?: Asmr100Parsers.voiceActorsFrom(workJson)
         val parsedItem = native?.item ?: Asmr100Parsers.workItemFromJson(workJson, preferMainCover = true)
@@ -123,9 +119,7 @@ internal fun asmrVideoSource(plugin: Asmr100SitePlugin): VideoSource = object : 
             ?: throw SiteException.ParseError("无法识别音声作品地址：$url", siteId = Asmr100SitePlugin.SITE_ID)
         val numericId = plugin.resolveNumericWorkId(workId)
             ?: throw SiteException.ParseError("未找到音声作品 $workId", siteId = Asmr100SitePlugin.SITE_ID)
-        return plugin.parseTracks(
-            plugin.getApiJson("${Asmr100SitePlugin.API_BASE}/api/tracks/$numericId?v=2"),
-        ).summary
+        return plugin.loadTracks(numericId).summary
     }
 }
 

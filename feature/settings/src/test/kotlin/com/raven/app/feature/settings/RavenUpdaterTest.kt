@@ -380,6 +380,28 @@ class RavenUpdaterTest {
     }
 
     @Test
+    fun `disk tamper after certificate check cannot replace an existing APK`() = runTest {
+        MockWebServer().use { server ->
+            val bytes = "verified".encodeToByteArray()
+            val hash = updateDigestHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+            val root = tempFolder.newFolder("publish")
+            val release = releaseWithSize(bytes.size.toLong())
+            val dir = release.asset.cacheDirectory(root).apply { mkdirs() }
+            val prior = File(dir, "$hash.apk").apply { writeBytes(bytes) }
+            val files = UpdateApkFiles(RavenHttpClient(), "1", root, object : ApkSignatureVerifier {
+                override fun verify(apkFile: File, releaseTag: String) {
+                    apkFile.writeBytes(ByteArray(bytes.size))
+                }
+            }) { Long.MAX_VALUE }
+            server.enqueue(MockResponse().setBody(Buffer().write(bytes)))
+            val failure = runCatching { files.downloadVerified(release, server.url("/download").toString()) {} }
+            assertTrue(failure.exceptionOrNull() is UpdateVerificationException)
+            assertEquals(listOf(prior), dir.listFiles().orEmpty().toList())
+            assertTrue(prior.readBytes().contentEquals(bytes))
+        }
+    }
+
+    @Test
     fun `rejects tampered APK signature or digest and cleans temporary file`() = runTest {
         val server = MockWebServer()
         val fakeApkBytes = ByteArray(2048) { 9 }

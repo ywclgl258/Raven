@@ -40,7 +40,9 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_parseV1(
         if env.exception_check().ok()? {
             return None;
         }
-        let max = if matches!(kind, 761 | 762 | 766..=769) {
+        let max = if kind == 804 {
+            MAX_CRYPTO_FRAME + 12
+        } else if matches!(kind, 761 | 762 | 766..=769 | 776..=778 | 810..=812 | 814) {
             MAX_CRYPTO_FRAME
         } else if matches!(
             kind,
@@ -70,9 +72,12 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_parseV1(
                 | 620
                 | 621
                 | 635
+                | 651
                 | 701
                 | 740
                 | 741
+                | 779
+                | 847..=849
         ) {
             MAX_BYTES
         } else {
@@ -94,14 +99,19 @@ pub extern "system" fn Java_com_raven_app_core_common_RustParsers_parseV1(
             return None;
         }
         let output = raven_core::run_operation(kind, &mut data, argument, limit, ascending != 0);
-        let output = output?;
-        let bytes = env.byte_array_from_slice(&output).ok()?;
+        let mut output = output?;
+        let bytes = env.byte_array_from_slice(&output);
+        if matches!(kind, 778 | 815 | 868..=869) {
+            output.fill(0);
+            std::hint::black_box(&output);
+        }
+        let bytes = bytes.ok()?;
         (!env.exception_check().ok()?).then(|| bytes.into_raw())
     }))
     .ok()
     .flatten()
     .unwrap_or(null_mut());
     #[cfg(feature = "device-metrics")]
-    device_metrics::record(kind, !result.is_null());
+    device_metrics::record_operation(kind, !result.is_null());
     result
 }

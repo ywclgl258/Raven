@@ -1,5 +1,9 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.sitespi.SiteRequestKind
+
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -90,12 +94,16 @@ internal class Huazi(http: HttpClientAdapter) : AnimeSite(
         return json
     }
 
-    private suspend fun catalog(path: String): Pair<String, Boolean> {
-        val (reply, body) = VideoSiteSupport.fetchApiText(http, id, "$base/api/catalog/$path")
+    private suspend fun catalog(path: String, operation: Int): ValidatedVideoPage {
+        val result = VideoSiteHttp.fetch(
+            http, id, SiteHttpRequest("$base/api/catalog/$path", id, kind = SiteRequestKind.API),
+            backoff = 1_000L, recognizesPage = null, parser = SitePageParser(operation),
+        )
+        val reply = result.response
         if (reply.finalUrl.isNotBlank() && descriptor.pageUriOrNull(reply.finalUrl) == null) {
             throw SiteException.ParseError("花子动漫接口跳转到了站外", id)
         }
-        return body to reply.fromCache
+        return result
     }
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
@@ -107,8 +115,8 @@ internal class Huazi(http: HttpClientAdapter) : AnimeSite(
             val type = section?.id?.toIntOrNull()
             if (type == null) "items?" else "items?typeId=$type&"
         }
-        val (body, cached) = catalog("${route}page=$page&pageSize=24")
-        val feed = RustParsers.parseText(176, body.ifEmpty { " " }) {
+        val (reply, body, frame) = catalog("${route}page=$page&pageSize=24", 176)
+        val feed = SitePageParser(176).decode(body.ifEmpty { " " }, frame) {
             val pages = int()
             if (pages == 0) invalidFeed(body)
             val items = buildList {
@@ -121,7 +129,7 @@ internal class Huazi(http: HttpClientAdapter) : AnimeSite(
                     add(item(key, title, poster, subject, label))
                 }
             }
-            numberedFeedPage(items, page, pages, query.ifBlank { section?.title }, cached)
+            numberedFeedPage(items, page, pages, query.ifBlank { section?.title }, reply.fromCache)
         }
         if (feed == null) invalidFeed(body)
         return feed
@@ -150,8 +158,8 @@ internal class Huazi(http: HttpClientAdapter) : AnimeSite(
         )
     }
 
-    internal fun nativeSeries(body: String, key: String): AnimeSeries? =
-        RustParsers.parseText(420, body) {
+    internal fun nativeSeries(body: String, key: String, frame: ByteArray? = null): AnimeSeries? =
+        SitePageParser(420).decode(body, frame) {
             require(int().toString() == key)
             val title = text()
             val poster = text()
@@ -161,8 +169,8 @@ internal class Huazi(http: HttpClientAdapter) : AnimeSite(
         }
 
     override suspend fun series(key: String): AnimeSeries {
-        val body = catalog("item/$key").first
-        nativeSeries(body, key)?.let { return it }
+        val (_, body, frame) = catalog("item/$key", 420)
+        nativeSeries(body, key, frame)?.let { return it }
         val data = response(body).safeObject("data") ?: throw SiteException.NotFound("未找到番剧", id)
         val item = card(data)?.takeIf { it.id == key } ?: throw SiteException.ParseError("番剧详情不匹配", id)
         val sources = data.safeArray("playSources").orEmpty().filterIsInstance<JsonObject>()

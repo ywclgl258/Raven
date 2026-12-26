@@ -173,7 +173,7 @@ fn parse_duration_ms(mut r: Reader<'_>) -> Option<Vec<u8>> {
     Some(parse_time_result(xml, &TRACK_DURATION))
 }
 
-fn extension_for(uri: &str) -> Option<String> {
+pub(super) fn extension_for(uri: &str) -> Option<String> {
     let without_query = uri.split(['?', '#']).next().unwrap_or("");
     let segment = without_query.rsplit('/').next().unwrap_or("");
     let ext = match segment.rsplit_once('.') {
@@ -184,7 +184,7 @@ fn extension_for(uri: &str) -> Option<String> {
     KNOWN_EXTENSIONS.contains(&ext.as_str()).then_some(ext)
 }
 
-fn mime_for(ext: Option<&str>) -> &'static str {
+pub(super) fn mime_for(ext: Option<&str>) -> &'static str {
     match ext {
         Some("m3u8") => "application/vnd.apple.mpegurl",
         Some("ts") => "video/mp2t",

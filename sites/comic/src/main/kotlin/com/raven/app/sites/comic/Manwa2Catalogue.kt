@@ -6,14 +6,16 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.FeedTitles
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.SiteRequestKind
+import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.safeString
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
-import com.raven.app.core.sitespi.safeString
-import com.raven.app.core.sitespi.safeInt
-import com.raven.app.core.sitespi.safeObject
-import com.raven.app.core.sitespi.safeArray
 
 // -------------------------------------------------------------------------
 // Internal API, Redirect Host Resolution & HTML Fallback
@@ -82,14 +84,16 @@ internal suspend fun Manwa2SitePlugin.loadCategoryFeed(
     }
 
     // HTML fallback: `/cate?page=<N>`
-    val htmlResp = httpClient.getText(
+    val request = SiteHttpRequest(
         url = "https://$actualHost/cate?page=$page",
         siteId = SiteId.MANWA2,
         kind = SiteRequestKind.PAGE,
         headers = mapOf("Referer" to "https://$actualHost/"),
     )
+    val result = parser.categoryParser(page).fetch(httpClient, request)
+    val htmlResp = result.response
     htmlResp.throwIfNotSuccessful(SiteId.MANWA2, descriptor.displayName)
-    val (items, hasNext) = parser.parseCateHtml(htmlResp.bodyText(), actualHost, page)
+    val (items, hasNext) = parser.parseCateHtml(htmlResp.bodyText(), actualHost, page, result.parsedFrame)
     if (items.isEmpty()) {
         throw SiteException.ParseError("漫蛙2列表结构不可识别", siteId = SiteId.MANWA2)
     }
@@ -110,8 +114,9 @@ internal suspend fun Manwa2SitePlugin.searchComics(query: String, page: Int): Fe
         .addQueryParameter("keyword", query)
         .toString()
     // code==200 且 data 为 null / 数组 / 缺失都是真实空结果；仅对象形状异常才报结构错误。
-    val body = fetchApiBody(url, actualHost)
-    parser.rustFeed(body, page, query, search = true)?.let { return it }
+    val result = fetchApiPage(url, actualHost, parser = SitePageParser(352))
+    val body = result.response.bodyText()
+    parser.rustFeed(body, page, query, search = true, frame = result.parsedFrame)?.let { return it }
     val data = parseApiData(body) as? JsonObject
         ?: return FeedPage(items = emptyList(), hasMore = false, nextPage = null, totalCount = 0, title = query)
     val items = data.safeArray("list").orEmpty().mapNotNull { (it as? JsonObject)?.let(parser::parseSearchComic) }
@@ -128,8 +133,9 @@ internal suspend fun Manwa2SitePlugin.searchComics(query: String, page: Int): Fe
 internal suspend fun Manwa2SitePlugin.fetchComicDetail(comicId: String): Manwa2Parser.ComicMeta =
     detailCache.getOrPutSuspend(comicId) {
         val host = resolveActualHost()
-        val body = fetchApiBody("https://$host/api/comic/$comicId", host)
-        parser.rustComicMeta(body, comicId) ?: run {
+        val result = fetchApiPage("https://$host/api/comic/$comicId", host, parser = SitePageParser(385))
+        val body = result.response.bodyText()
+        parser.rustComicMeta(body, comicId, result.parsedFrame) ?: run {
             val data = parseApiData(body) as? JsonObject
                 ?: throw SiteException.ParseError("漫蛙2详情数据格式异常", siteId = SiteId.MANWA2)
             parser.parseComicMeta(data, comicId)
@@ -144,8 +150,9 @@ internal suspend fun Manwa2SitePlugin.fetchChapters(
         chapterListCache.get(comicId)?.let { return it }
     }
     val host = resolveActualHost()
-    val body = fetchApiBody("https://$host/api/comic/$comicId/chapters", host)
-    val chapters = RustParsers.parseText(353, body) {
+    val operation = SitePageParser(353)
+    val result = fetchApiPage("https://$host/api/comic/$comicId/chapters", host, parser = operation)
+    val chapters = operation.decode(result.response.bodyText(), result.parsedFrame) {
         buildList<Manwa2Parser.ChapterEntry> {
             while (hasRemaining()) {
                 add(Manwa2Parser.ChapterEntry(

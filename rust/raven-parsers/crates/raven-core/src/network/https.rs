@@ -471,7 +471,7 @@ async fn exchange(client: Client, read: Read) -> Result<Response, Failure> {
     })
 }
 
-pub(super) fn runtime() -> Result<&'static Runtime, Failure> {
+pub(crate) fn runtime() -> Result<&'static Runtime, Failure> {
     RUNTIME
         .get_or_init(|| {
             Builder::new_multi_thread()
@@ -682,13 +682,22 @@ fn pull(stream: &Stream, wait_ms: u64) -> Event {
     let Some(receiver) = guard.as_mut() else {
         return Event::Failed(Failure::Cancelled);
     };
-    match runtime.block_on(async {
-        tokio::time::timeout(Duration::from_millis(wait_ms), receiver.recv()).await
-    }) {
+    let event = runtime.block_on(receive(stream, receiver, wait_ms));
+    if event.terminal() {
+        *guard = None;
+    }
+    event
+}
+
+pub(super) async fn receive(
+    stream: &Stream,
+    receiver: &mut mpsc::Receiver<Event>,
+    wait_ms: u64,
+) -> Event {
+    match tokio::time::timeout(Duration::from_millis(wait_ms), receiver.recv()).await {
         Err(_) => Event::Pending,
         Ok(Some(event)) => event,
         Ok(None) => {
-            *guard = None;
             // The producer stores its outcome outside the queue, so a full queue cannot hide it.
             stream
                 .terminal

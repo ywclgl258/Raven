@@ -12,7 +12,12 @@ import org.jsoup.nodes.Document
 internal suspend fun JmcomicSitePlugin.executeFeed(request: FeedRequest): FeedPage {
     val canonicalUrl = resolveFeedUrl(request)
     return withMirror { host ->
-        val page = fetchPublicPage(canonicalUrl, host)
+        val operation = if (isChaptersRequest(request)) {
+            extractChaptersAlbumId(request)?.let(htmlParser::albumParser)
+        } else {
+            htmlParser.feedParser(ComicUrl.parse(canonicalUrl)?.encodedPath == JmcomicSitePlugin.SEARCH_PATH)
+        }
+        val page = fetchPublicPage(canonicalUrl, host, parser = operation)
         val redirectedAlbumId = searchRedirectAlbumId(request, page.location)
         when {
             isChaptersRequest(request) -> {
@@ -48,7 +53,7 @@ internal suspend fun JmcomicSitePlugin.loadChapter(
         val cacheKey = "$routeKey|$host|$chapterId"
         chapterCache.getOrPutSuspend(cacheKey, forceReload) {
             val canonical = canonicalResourceUrl(JmcomicSitePlugin.ResourceIdentity("photo", chapterId))
-            val page = fetchPublicPage(canonical, host)
+            val page = fetchPublicPage(canonical, host, parser = jmChapterParser)
             htmlParser.nativeChapter(page, chapterId, strict = true)
                 ?: throw SiteException.ParseError("禁漫天堂未返回可识别的公开图页", siteId = SiteId.JMCOMIC)
         }

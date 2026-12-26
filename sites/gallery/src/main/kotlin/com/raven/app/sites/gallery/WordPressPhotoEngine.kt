@@ -120,7 +120,7 @@ class WordPressPhotoEngine internal constructor(
             throw SiteException.ParseError("搜索结果跳转到了其他列表", id)
         }
         val spec = config.cardSpec
-        val result = RustRuleEngine.extractFeed(
+        val result = if (rule.jsonTitle != null) RustRuleEngine.jsonFeed(source, rule, id) else RustRuleEngine.extractFeed(
             source, spec.itemSelectors.first(), spec.linkSelectors.first().removeSuffix("[href]"),
             rule.thumb ?: "img", rule.pager ?: "a.page-numbers",
         )
@@ -143,13 +143,17 @@ class WordPressPhotoEngine internal constructor(
 
     // ---- GallerySource ----
 
-    private fun ruleImages(source: GalleryHttpPage, rule: PhotoRule): List<String> {
+    private fun ruleAlbum(source: GalleryHttpPage, rule: PhotoRule): RustRuleEngine.Album {
         val spec = config.imageSpec as ImageExtractionSpec.DomImages
         // Built-in templates also use external CDNs checked by config.allowsMedia below.
         val allowedHost = if (id.isKnown) "" else rule.host
-        return RustRuleEngine.extractDetail(source, spec.containerSelectors.first(), rule.image ?: "img", allowedHost)
+        val album = if (rule.jsonTitle != null) RustRuleEngine.jsonAlbum(source, rule, id) else RustRuleEngine.Album(
+            null, RustRuleEngine.extractDetail(source, spec.containerSelectors.first(), rule.image ?: "img", allowedHost),
+        )
+        val filtered = album.images
             .filter { config.allowsMedia(it) && !GalleryUrlUtils.isLikelyAdOrIconUrl(it) }
             .ifEmpty { throw SiteException.ParseError("图集未找到可浏览的图片内容", id) }
+        return album.copy(images = filtered)
     }
 
     override suspend fun loadGalleryDetail(url: String): GalleryDetail {
@@ -157,12 +161,13 @@ class WordPressPhotoEngine internal constructor(
         val canonical = canonicalizePostUrl(url) ?: throw SiteException.ParseError("无法识别图集地址", id)
         val postId = extractPostId(canonical) ?: throw SiteException.ParseError("无法解析作品编号", id)
         val source = fetchPostPage(canonical, 1)
-        val first = ruleImages(source, rule)
+        val album = ruleAlbum(source, rule)
+        val first = album.images
         // The native WordPress article projection supplies metadata and content pagination only.
-        val article = rustArticle(source, canonical)
+        val article = if (rule.jsonTitle == null) rustArticle(source, canonical) else null
         val count = article?.pageCount ?: 1
         if (count !in 1..MAX_CONTENT_PAGES) throw SiteException.ParseError("图集分页超出加载范围", id)
-        val blocks = mapOf(1 to first) + fetchAlbumPages(count) { ruleImages(fetchPostPage(canonical, it), rule) }
+        val blocks = mapOf(1 to first) + fetchAlbumPages(count) { ruleAlbum(fetchPostPage(canonical, it), rule).images }
         val pages = PhotoPageAddress.buildPages(
             (1..count).map { blocks.getValue(it).size },
             { config.postUrlRule.contentPageUrlBuilder(canonical, it) }, blocks,
@@ -170,7 +175,7 @@ class WordPressPhotoEngine internal constructor(
         val metadata = article?.metadata ?: ExtractedGalleryMetadata()
         val item = MediaItem(
             siteId = id, id = postId, url = canonical, kind = descriptor.primaryKind,
-            title = article?.title ?: postId, coverUrl = first.first(), pageCount = pages.size,
+            title = album.title ?: article?.title ?: postId, coverUrl = first.first(), pageCount = pages.size,
             coverAspectRatio = article?.ratio, dateLabel = article?.date?.takeIf(String::isNotBlank),
             author = metadata.authors.firstOrNull(), tags = metadata.tags,
         )
@@ -200,7 +205,7 @@ class WordPressPhotoEngine internal constructor(
         val rule = rustRule ?: return resolvePageImageImpl(pageUrl, preferOriginal, forceReload)
         val identity = decodePageIdentity(pageUrl) ?: throw SiteException.ParseError("无法识别图片页地址", id)
         return PhotoPageAddress.resolveImage(identity, pageUrl, id) { canonical, page ->
-            ruleImages(fetchPostPage(canonical, page), rule)
+            ruleAlbum(fetchPostPage(canonical, page), rule).images
         }
     }
 

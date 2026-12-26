@@ -1,6 +1,5 @@
 package com.raven.app.core.database.repository
 
-import com.raven.app.core.common.ChineseScriptNormalizer
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.converter.RavenTypeConverters
@@ -10,8 +9,7 @@ internal data class TagUpdate(val existing: List<TagRef>, val incoming: Collecti
 
 private fun RustParsers.Packet.slug(value: String) {
     text(value)
-    val converted = ChineseScriptNormalizer.toSimplified(value)
-    text(if (converted === value) "" else converted)
+    text("") // Keep the legacy converted field empty.
 }
 
 internal fun List<TagUpdate>.nativeTagUpdates(): List<String?>? = RustParsers.request(74, {

@@ -397,3 +397,80 @@ fn http_next_close_and_evict_are_clean() {
     unsafe { raven_http_close_v2(999_999) };
     unsafe { raven_http_evict_v2() };
 }
+
+#[test]
+fn lansync_loopback_releases_listener_and_rejects_stale_handles() {
+    let mut start = Vec::new();
+    for value in [0i32, 1, 8, 12000] {
+        start.extend(value.to_be_bytes());
+    }
+    let (code, reply) = run_op(800, &start, 0, 0, false);
+    assert_eq!(code, RAVEN_OK);
+    assert_eq!(reply.len(), 12);
+    assert_eq!(&reply[..4], &[0; 4]);
+    let port = i32::from_be_bytes(reply[8..12].try_into().unwrap()) as u16;
+    assert!(port >= 1024);
+    let handle = &reply[4..8];
+    assert_eq!(run_op(801, handle, 0, 0, false).1, [0; 4]);
+    assert_ne!(run_op(803, handle, 0, 0, false).1, [0; 4]);
+    let _new_listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+}
+
+#[test]
+fn typed_lan_transport_uses_no_numbered_operations() {
+    let mut listener = 0;
+    let mut port = 0;
+    let mut peer = 0;
+    let mut ip = 0;
+    let mut client = 0;
+    let mut kind = 0;
+    let mut payload = std::ptr::null_mut();
+    let mut size = 0;
+    unsafe {
+        assert_eq!(
+            raven_lansync_start(0, 1, 8, 12000, &mut listener, &mut port),
+            RAVEN_OK
+        );
+        assert_eq!(
+            raven_lansync_connect(0x7f000001, port, 1, &mut client),
+            RAVEN_OK
+        );
+        assert_eq!(
+            raven_lansync_poll_event(listener, &mut peer, &mut ip),
+            RAVEN_OK
+        );
+        assert_eq!(ip, 0x7f000001);
+        assert_eq!(
+            raven_lansync_send(client, 1, std::ptr::null(), 4),
+            RAVEN_INVALID_ARG
+        );
+        assert_eq!(raven_lansync_send(client, 1, b"ping".as_ptr(), 4), RAVEN_OK);
+        assert_eq!(
+            raven_lansync_receive(peer, 4, &mut kind, &mut payload, &mut size),
+            RAVEN_OK
+        );
+        assert_eq!(kind, 1);
+        assert_eq!(std::slice::from_raw_parts(payload, size), b"ping");
+        raven_bytes_free(payload, size);
+        assert_eq!(raven_lansync_stop(listener), RAVEN_OK);
+        assert_eq!(raven_lansync_stop(client), RAVEN_OK);
+        let beacon = br#"{"version":2,"deviceId":"test","deviceName":"test","tcpPort":23567}"#;
+        assert_eq!(
+            raven_lansync_discovery_start(
+                1,
+                beacon.as_ptr(),
+                beacon.len(),
+                &mut listener,
+                &mut port
+            ),
+            RAVEN_OK
+        );
+        assert_eq!(
+            raven_lansync_discover(listener, 0, std::ptr::null(), 0, &mut payload, &mut size),
+            2
+        );
+        assert!(payload.is_null());
+        assert_eq!(size, 0);
+        assert_eq!(raven_lansync_discovery_stop(listener), RAVEN_OK);
+    }
+}

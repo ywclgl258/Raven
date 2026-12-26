@@ -30,6 +30,9 @@ import java.io.File
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.security.cert.CertPathValidatorException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.SSLHandshakeException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -868,6 +871,9 @@ class DownloadCoordinationTest {
                     ),
                 )
                 val now = 10_000L
+                val clock = AtomicLong(now)
+                val online = AtomicBoolean(true)
+                val starts = AtomicInteger()
                 val engine = GalleryDownloadEngine(
                     context = null,
                     galleryPageRepository = pageRepo,
@@ -875,8 +881,9 @@ class DownloadCoordinationTest {
                     downloadStateRepository = DownloadStateRepository(FakeDownloadItemDao()),
                     applicationScope = engineScope,
                     dispatchers = appDispatchers,
-                    serviceStarter = {},
-                    clockMs = { now },
+                    networkAllowedProvider = online::get,
+                    serviceStarter = { starts.incrementAndGet() },
+                    clockMs = clock::get,
                 )
 
                 val queued = engine.enqueue(item)
@@ -892,6 +899,20 @@ class DownloadCoordinationTest {
                 val paused = engine.getTask(queued.id)!!
                 assertEquals(DownloadStatus.PAUSED, paused.status)
                 assertNull(paused.retryAtEpochMs)
+
+                assertTrue(engine.resume(queued.id))
+                checkNotNull(engine.launchNext(engineScope)).join()
+                val before = starts.get()
+                clock.addAndGet(120_000L)
+                online.set(false)
+                assertFalse(engine.resumePending())
+                assertEquals(DownloadStatus.QUEUED, engine.getTask(queued.id)?.status)
+                assertEquals(before, starts.get())
+                online.set(true)
+                assertTrue(engine.resumePending())
+                assertEquals(before + 1, starts.get())
+                checkNotNull(engine.launchNext(engineScope)).join()
+                assertEquals(clock.get() + 120_000L, engine.getTask(queued.id)?.retryAtEpochMs)
             } finally {
                 engineScope.cancel()
             }

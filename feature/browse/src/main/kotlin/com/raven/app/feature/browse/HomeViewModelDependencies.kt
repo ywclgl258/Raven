@@ -22,4 +22,5 @@ data class HomeViewModelDependencies(
     val networkConnected: StateFlow<Boolean>? = null,
     val snapshotStore: HomeFeedSnapshotStore? = null,
     val connectionWarmer: SiteConnectionWarmer? = null,
+    val routeEpoch: StateFlow<Long>? = null,
 )

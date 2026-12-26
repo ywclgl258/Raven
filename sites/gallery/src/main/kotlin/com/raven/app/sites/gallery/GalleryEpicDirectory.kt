@@ -4,6 +4,7 @@ import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.sitespi.SitePageParser
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
@@ -99,6 +100,10 @@ internal data class EpicDirectory(
     val explicitlyEmpty: Boolean = false,
 )
 
+internal fun epicDirectoryParser(url: String) = SitePageParser(233) {
+    text(GalleryUrlUtils.parseUri(url)?.rawPath.orEmpty())
+}
+
 internal fun GalleryHttpPage.rustDirectory(descriptor: SiteDescriptor): EpicDirectory? {
     if (descriptor.id != GALLERY_EPIC_DESCRIPTOR.id || !RustParsers.available) return null
     val base = location.ifBlank { descriptor.baseUrl }
@@ -109,10 +114,7 @@ internal fun GalleryHttpPage.rustDirectory(descriptor: SiteDescriptor): EpicDire
             SearchScope.CHARACTER to GALLERY_EPIC_CHARACTER_LINK_REGEX
         else -> SearchScope.AUTHOR to GALLERY_EPIC_COSER_LINK_REGEX
     }
-    return RustParsers.request(233, {
-        text(path)
-        text(html)
-    }) {
+    return epicDirectoryParser(base).decode(html, parsedFrame) {
         val header = int()
         val empty = header == EMPTY_GALLERY_LISTING
         val size = if (empty) count(4) else header

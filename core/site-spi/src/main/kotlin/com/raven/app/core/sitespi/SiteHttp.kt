@@ -1,5 +1,6 @@
 package com.raven.app.core.sitespi
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteId
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -71,14 +72,76 @@ class SiteAuthCancelledException(
  * [parsedFrame] is null when the HTTP status is non-2xx or Rust declined to parse the body.
  */
 class SiteParsedResponse(
-    val code: Int,
-    val headers: Map<String, List<String>>,
+    val response: SiteHttpResponse,
     val parsedFrame: ByteArray?,
 ) {
-    val isSuccessful: Boolean get() = code in 200..299
-    val retryAfterSeconds: Long?
-        get() = headers.entries.firstOrNull { it.key.equals("Retry-After", ignoreCase = true) }
-            ?.value?.firstOrNull()?.trim()?.toLongOrNull()
+    constructor(code: Int, headers: Map<String, List<String>>, parsedFrame: ByteArray?) :
+        this(SiteHttpResponse(code, "", headers), parsedFrame)
+
+    val code: Int get() = response.code
+    val headers: Map<String, List<String>> get() = response.headers
+    val isSuccessful: Boolean get() = response.isSuccessful
+    val retryAfterSeconds: Long? get() = response.retryAfterSeconds
+}
+
+class MirrorProbeResponse(val attempted: List<Int>, val page: SiteParsedResponse)
+
+/**
+ * A public page parser and its optional request prefix. Both paths use the same
+ * frame decoder. Cache hits, redirects, challenges and HTTP errors keep their
+ * original response, so a declined parse never replays an upstream GET.
+ */
+class SitePageParser(
+    private val operation: Int,
+    private val large: Boolean = false,
+    private val suffix: (RustParsers.Packet.() -> Unit)? = null,
+    private val prefix: (RustParsers.Packet.() -> Unit)? = null,
+) {
+    private fun encodePart(part: (RustParsers.Packet.() -> Unit)?): ByteArray? =
+        if (part == null) ByteArray(0) else RustParsers.encodePacket(part)
+
+    suspend fun probeMirrors(
+        http: HttpClientAdapter,
+        plan: MirrorProbePlan,
+        requests: List<SiteHttpRequest>,
+    ): MirrorProbeResponse? {
+        if (!RustParsers.available) return null
+        val encoded = encodePart(prefix)
+        val tail = encodePart(suffix)
+        if (encoded == null || tail == null) return null
+        return http.probePublicMirrors(plan, requests, operation, encoded, tail)
+    }
+
+    suspend fun fetch(http: HttpClientAdapter, request: SiteHttpRequest, argument: Long = 0L): SiteParsedResponse {
+        val encoded = encodePart(prefix)
+        val tail = encodePart(suffix)
+        if (encoded != null && tail != null && RustParsers.available) {
+            http.fetchAndParse(
+                request, operation, bodyMode = if (prefix == null && suffix == null) 0 else 1,
+                parsePrefix = encoded, parseSuffix = tail, parseArgument = argument,
+            )?.let { return it }
+        }
+        return SiteParsedResponse(http.execute(request), null)
+    }
+
+    fun <T> decode(
+        html: String,
+        parsedFrame: ByteArray?,
+        read: RustParsers.Frame.() -> T,
+    ): T? = when {
+        parsedFrame != null -> RustParsers.decodeFrame(operation, parsedFrame, read)
+        large && prefix == null && suffix == null -> RustParsers.largeText(operation, html, read)
+        prefix == null && suffix == null -> RustParsers.parseText(operation, html, read)
+        else -> {
+            val write: RustParsers.Packet.() -> Unit = {
+                prefix?.invoke(this)
+                text(html)
+                suffix?.invoke(this)
+            }
+            if (large) RustParsers.largeRequest(operation, write, read)
+            else RustParsers.request(operation, write, read)
+        }
+    }
 }
 
 /**
@@ -87,6 +150,15 @@ class SiteParsedResponse(
  */
 interface HttpClientAdapter {
     suspend fun execute(request: SiteHttpRequest): SiteHttpResponse
+
+    /** Optional anonymous PROBE batch. Null is allowed only before any request has been sent. */
+    suspend fun probePublicMirrors(
+        plan: MirrorProbePlan,
+        requests: List<SiteHttpRequest>,
+        parseOp: Int,
+        prefix: ByteArray,
+        suffix: ByteArray,
+    ): MirrorProbeResponse? = null
 
     /**
      * Optional zero-copy public GET + in-Rust parse pipeline (`op 635`).

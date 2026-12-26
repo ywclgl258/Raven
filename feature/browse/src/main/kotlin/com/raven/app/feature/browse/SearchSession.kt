@@ -33,6 +33,7 @@ internal class SearchSession(
     networkConnected: StateFlow<Boolean>?,
     private val homeSearch: HomeSearchContext? = null,
     private val tagDictionary: TagDictionary = TagDictionary.default,
+    routeEpoch: StateFlow<Long>? = null,
 ) {
     val input = MutableStateFlow(
         SearchInputState(
@@ -46,7 +47,7 @@ internal class SearchSession(
     private var submitJob: Job? = null
     val single = SingleSiteSearchRunner(
         scope, dispatchers, registry, currentGeneration = { generation }, sessionStore = sessionStore,
-        networkConnected = networkConnected,
+        networkConnected = networkConnected, routeEpoch = routeEpoch,
         onDiscoveryFallback = {
             // Exclude-only query on a site without exclude support returns to discovery: drop the
             // stale submitted query so the search field no longer claims a search ran.
@@ -59,7 +60,7 @@ internal class SearchSession(
     )
     val cross = CrossSiteSearchRunner(
         scope, dispatchers, registry, currentGeneration = { generation },
-        sessionStore = sessionStore, networkConnected = networkConnected,
+        sessionStore = sessionStore, networkConnected = networkConnected, routeEpoch = routeEpoch,
         onFallback = ::retryCrossSite, tagDictionary = tagDictionary,
     )
 

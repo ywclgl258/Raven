@@ -1,6 +1,7 @@
 package com.raven.app.core.media.reader
 
 import android.content.Context
+import com.raven.app.core.common.RustParsers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -31,7 +32,10 @@ class ReaderBuffer<T : Any>(
     private val pageErrors = LinkedHashMap<Int, String>()
     private val activeJobs = LinkedHashMap<Int, Job>()
     private val evictedInCurrentAnchor = LinkedHashSet<Int>()
-    private val permits = Semaphore(maxConcurrency.coerceAtLeast(1))
+    private val cancelledLoads = LinkedHashSet<Int>()
+    private val capacity = maxConcurrency.coerceAtLeast(1)
+    // A cancelled decoder can still be unwinding after its page leaves the native window.
+    private val permits = Semaphore(capacity)
     private val effectivePrefetchAhead = prefetchAhead.coerceIn(0, MAX_PREFETCH_AHEAD)
     private var anchorPage = pageNumbers.firstOrNull() ?: 0
     private var visiblePages: Set<Int> = emptySet()
@@ -52,8 +56,9 @@ class ReaderBuffer<T : Any>(
             val index = pageNumbers.binarySearch(page)
             if (index < 0) return
             if (anchorPage != page) evictedInCurrentAnchor.clear()
+            cancelledLoads.clear()
             anchorPage = page
-            visiblePages = visible.toSet()
+            visiblePages = visible.filterTo(linkedSetOf()) { pageNumbers.binarySearch(it) >= 0 }
             refreshWindowLocked(index, toCancel)
         }
         toCancel.forEach { it.cancel() }
@@ -68,7 +73,8 @@ class ReaderBuffer<T : Any>(
             loadedPages.remove(pageNumber)
             pageErrors.remove(pageNumber)
             evictedInCurrentAnchor.remove(pageNumber)
-            scheduleLocked(pageNumber, force = true, prefetch = false).also { emitSnapshotLocked() }
+            cancelledLoads.remove(pageNumber)
+            scheduleLocked(pageNumber, force = true).also { emitSnapshotLocked() }
         }
         previousJob?.cancel()
         jobToStart?.start()
@@ -80,17 +86,7 @@ class ReaderBuffer<T : Any>(
         loadedPages[pageNumber] = value
         pageErrors.remove(pageNumber)
         val anchorIndex = pageNumbers.binarySearch(anchorPage)
-        if (anchorIndex >= 0) {
-            lastOffscreenBytes = evictOffscreenPages(
-                loadedPages = loadedPages,
-                pageNumbers = pageNumbers,
-                anchorIndex = anchorIndex,
-                visiblePages = visiblePages,
-                offscreenBudgetBytes = offscreenBudgetBytes,
-                evictedPages = evictedInCurrentAnchor,
-                byteSizeOf = byteSizeOf,
-            )
-        }
+        if (anchorIndex >= 0) planWindowLocked(anchorIndex, slots = 0)
         emitSnapshotLocked()
         true
     }
@@ -104,6 +100,7 @@ class ReaderBuffer<T : Any>(
             loadedPages.clear()
             pageErrors.clear()
             evictedInCurrentAnchor.clear()
+            cancelledLoads.clear()
             lastOffscreenBytes = 0L
             emitSnapshotLocked()
             jobs
@@ -111,35 +108,66 @@ class ReaderBuffer<T : Any>(
         toCancel.forEach { it.cancel() }
     }
 
-    private fun refreshWindowLocked(anchorIndex: Int, toCancel: MutableList<Job>): List<Job> {
+    private data class Window(
+        val keep: Set<Int>,
+        val requests: List<Int>,
+        val evictions: List<Int>,
+        val offscreenBytes: Long,
+    )
+
+    /** Send a bounded slice in reading order, never the full book or any bitmap payload. */
+    private fun planWindowLocked(anchorIndex: Int, slots: Int): Window {
         val start = (anchorIndex - PREFETCH_BEHIND).coerceAtLeast(0)
-        val end = minOf(pageNumbers.size, anchorIndex + effectivePrefetchAhead + 1)
-        val window = pageNumbers.subList(start, end)
-        val keep = visiblePages + window
+        val end = minOf(pageNumbers.size, anchorIndex + maxOf(1, effectivePrefetchAhead) + 1)
+        val window = checkNotNull(RustParsers.request(856, {
+            int(anchorIndex - start)
+            int(PREFETCH_BEHIND)
+            int(effectivePrefetchAhead)
+            int(slots)
+            long(offscreenBudgetBytes)
+            fun pages(numbers: Collection<Int>) {
+                int(numbers.size)
+                numbers.forEach(::int)
+            }
+            pages(pageNumbers.subList(start, end))
+            pages(visiblePages)
+            pages(activeJobs.keys)
+            pages(cancelledLoads)
+            pages(pageErrors.keys)
+            pages(evictedInCurrentAnchor)
+            int(loadedPages.size)
+            loadedPages.forEach { (number, value) ->
+                int(number)
+                int(pageNumbers.binarySearch(number) - anchorIndex)
+                long(if (number == anchorPage || number in visiblePages) 0L else byteSizeOf(value))
+            }
+        }) {
+            val used = long()
+            val keep = List(count(4)) { int() }.toSet()
+            val evict = List(count(4)) { int() }
+            val requests = List(count(4)) { int() }
+            require(used >= 0 && requests.size <= slots && requests.all { it in keep })
+            Window(keep, requests, evict, used)
+        }) { "Reader window planning unavailable" }
+        lastOffscreenBytes = window.offscreenBytes
+        // Drop references only. RenderThread may still be drawing the bitmap.
+        window.evictions.forEach { loadedPages.remove(it) }
+        evictedInCurrentAnchor.addAll(window.evictions)
+        return window
+    }
+
+    private fun refreshWindowLocked(anchorIndex: Int, toCancel: MutableList<Job>): List<Job> {
+        val (keep, requests) = planWindowLocked(anchorIndex, capacity)
         activeJobs.entries.removeAll { (page, job) -> (page !in keep).also { if (it) toCancel += job } }
         loadedPages.keys.retainAll(keep)
         pageErrors.keys.retainAll(keep)
-
-        val toStart = buildList {
-            scheduleLocked(anchorPage, force = false, prefetch = false)?.let(::add)
-            for (page in visiblePages) scheduleLocked(page, force = false, prefetch = false)?.let(::add)
-            // Wait until the anchor either loads or reports an error before fetching neighbors.
-            if (anchorPage in loadedPages || anchorPage in pageErrors) {
-                for (page in window) scheduleLocked(page, force = false, prefetch = true)?.let(::add)
-            }
-        }
-        lastOffscreenBytes = evictOffscreenPages(
-            loadedPages, pageNumbers, anchorIndex, visiblePages, offscreenBudgetBytes, evictedInCurrentAnchor, byteSizeOf,
-        )
+        val toStart = requests.mapNotNull { scheduleLocked(it, force = false) }
         emitSnapshotLocked()
         return toStart
     }
 
-    private fun scheduleLocked(number: Int, force: Boolean, prefetch: Boolean): Job? {
+    private fun scheduleLocked(number: Int, force: Boolean): Job? {
         if (!scope.isActive || number in activeJobs) return null
-        if (!force && (number in loadedPages || number in pageErrors || (prefetch && number in evictedInCurrentAnchor))) {
-            return null
-        }
         pageErrors.remove(number)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val load = coroutineContext[Job]
@@ -175,9 +203,7 @@ class ReaderBuffer<T : Any>(
             if (activeJobs[number] !== load || disposed) return
             activeJobs.remove(number)
             if (number !in loadedPages && number !in pageErrors) {
-                // A cancellation clears loading state without starting the same load again.
-                emitSnapshotLocked()
-                return
+                cancelledLoads.add(number)
             }
             refreshWindowLocked(pageNumbers.binarySearch(anchorPage), toCancel)
         }

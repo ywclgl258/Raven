@@ -48,7 +48,7 @@ class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource
             throw SiteException.Unsupported("FoamGirl 仅支持最新写真和关键词搜索", id)
         }
         val url = foamGirlArchiveUrl(request.page, request.query)
-        val source = engine.fetchPage(url)
+        val source = engine.fetchPage(url, parser = engine.cardParser.feedParser(request))
         if (foamArchive(source.location) != foamArchive(url)) {
             throw SiteException.ParseError("FoamGirl 返回了其他搜索条件或页码", id)
         }

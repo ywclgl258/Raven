@@ -1,15 +1,17 @@
 package com.raven.app.core.security
 
 import com.raven.app.core.model.NovelAnnotation
+import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.ReadingSession
 
 /** v18 novel annotations + reading-time sessions. Text is already clamped by the writer. */
 
-internal fun BackupValidationContext.validateNovelAnnotations(items: List<NovelAnnotation>) {
-    checkRule(items.size <= BackupValidator.MAX_NOVEL_ANNOTATIONS) {
-        "小说书签/笔记超过上限 (${BackupValidator.MAX_NOVEL_ANNOTATIONS})"
-    }
-    for (annotation in items) {
+internal fun BackupValidationContext.validateNovelAnnotations() {
+    validateRecords(
+        RavenBackupPayload::novelAnnotations,
+        BackupValidator.MAX_NOVEL_ANNOTATIONS,
+        "小说书签/笔记",
+    ) { annotation ->
         validateSite(annotation.siteId)
         checkRule(annotation.mediaId.isNotBlank() && annotation.mediaId.length <= BackupValidator.MAX_ID_LENGTH) {
             "小说书签作品 ID 无效"
@@ -28,12 +30,9 @@ internal fun BackupValidationContext.validateNovelAnnotations(items: List<NovelA
     }
 }
 
-internal fun BackupValidationContext.validateReadingSessions(items: List<ReadingSession>) {
-    checkRule(items.size <= BackupValidator.MAX_READING_SESSIONS) {
-        "阅读时长记录超过上限 (${BackupValidator.MAX_READING_SESSIONS})"
-    }
+internal fun BackupValidationContext.validateReadingSessions() {
     val sessionKinds = setOf("COMIC", "SERIAL_COMIC", "NOVEL")
-    for (session in items) {
+    validateRecords(RavenBackupPayload::readingSessions, BackupValidator.MAX_READING_SESSIONS, "阅读时长记录") { session ->
         validateSite(session.siteId)
         checkRule(session.mediaId.isNotBlank() && session.mediaId.length <= BackupValidator.MAX_ID_LENGTH) {
             "阅读时长作品 ID 无效"

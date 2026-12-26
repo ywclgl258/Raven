@@ -67,6 +67,20 @@ class LocalNovelImportTest {
     }
 
     @Test
+    fun `epub cancellation after a staged chapter leaves no partial novel`() = runTest {
+        val root = tempFolder.newFolder("epub-cancel")
+        val importer = LocalNovelImporter(catalog(root)) { 1_000L }
+        val cancelled = kotlinx.coroutines.CancellationException("cancelled after first chapter")
+        val result = runCatching {
+            importer.importEpub("", sampleEpub().inputStream()) { message ->
+                if (message.contains("1 章")) throw cancelled
+            }
+        }
+        assertTrue(result.exceptionOrNull() === cancelled)
+        assertTrue(root.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
     fun `local novel urls round-trip through the library uri parser`() {
         val id = "a".repeat(64)
         val store = LocalNovelStore(catalog(tempFolder.newFolder("empty")))

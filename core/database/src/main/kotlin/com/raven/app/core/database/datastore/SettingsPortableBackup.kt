@@ -2,6 +2,7 @@ package com.raven.app.core.database.datastore
 
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
+import com.raven.app.core.common.PortableSiteIds
 import com.raven.app.core.database.datastore.SettingsKeys as Keys
 import com.raven.app.core.database.datastore.SettingsSerialization.decodeDownloadView
 import com.raven.app.core.database.datastore.SettingsSerialization.decodeLegacyPortableSettings
@@ -22,7 +23,7 @@ import com.raven.app.core.model.SiteId
 /** Exports the portable settings and applies them within the caller's DataStore edit. */
 internal object SettingsPortableBackup {
     private const val LEGACY_AUTO_DOWNLOAD = "auto_download"
-    private const val LEGACY_ORDER_PREFIX = "legacy_subscription_order_"
+    const val LEGACY_ORDER_PREFIX = "legacy_subscription_order_"
     private val legacyOrders = setOf("SUBSCRIBED", "INTERLEAVED", "TITLE")
 
     val keys: Set<String> = setOf(
@@ -87,6 +88,7 @@ internal object SettingsPortableBackup {
         if (restoreId != null && prefs[Keys.APPLIED_RESTORE_ID] == restoreId) return
 
         val (settingsMap, siteLanguages) = snapshot()
+        PortableSiteIds.requireValid(settingsMap)
         applyPortableEntries(prefs, settingsMap)
         applyLegacyPortableEntries(prefs, settingsMap)
         settingsMap[Keys.KEY_HIDDEN_SITE_IDS]?.let { prefs.mergeHiddenSites(decodeSiteIdList(it)) }

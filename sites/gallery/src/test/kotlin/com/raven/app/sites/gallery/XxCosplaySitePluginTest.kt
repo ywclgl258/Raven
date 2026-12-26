@@ -1,11 +1,16 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteHttpResponse
+import com.raven.app.core.sitespi.SiteParsedResponse
 import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -15,6 +20,42 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class XxCosplaySitePluginTest {
+    @Test
+    fun publicSearchConsumesFramesAndValidatesTheOriginalResponse() = runTest {
+        org.junit.Assume.assumeTrue(RustParsers.available)
+        var calls = 0
+        val http = object : HttpClientAdapter {
+            override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse = error("Unexpected second GET")
+
+            override suspend fun fetchAndParse(
+                request: SiteHttpRequest, parseOp: Int, bodyMode: Int, parsePrefix: ByteArray, parseSuffix: ByteArray,
+                parseArgument: Long, parseLimit: Int, parseAscending: Boolean,
+            ): SiteParsedResponse {
+                assertEquals(219, parseOp)
+                assertEquals(0, bodyMode)
+                assertEquals(SiteRequestKind.PAGE, request.kind)
+                assertEquals("$ORIGIN/", request.headers["Referer"])
+                return when (++calls) {
+                    1 -> SiteParsedResponse(SiteHttpResponse(200, request.url), RustParsers.encodePacket {
+                        text("")
+                        flag(false)
+                        flag(true)
+                        int(0)
+                    })
+                    2 -> SiteParsedResponse(SiteHttpResponse(200, "https://other.example/"), null)
+                    else -> SiteParsedResponse(403, mapOf("cf-mitigated" to listOf("challenge")), null)
+                }
+            }
+        }
+        val plugin = XxCosplaySitePlugin(http)
+        val query = FeedRequest(SiteId.XXCOSPLAY, query = "book")
+        assertTrue(plugin.loadFeed(query).items.isEmpty())
+        assertTrue(runCatching { plugin.loadFeed(query) }.exceptionOrNull() is SiteException.ParseError)
+        val error = runCatching { plugin.loadFeed(query) }.exceptionOrNull()
+        assertTrue(error is SiteException.Forbidden && error.isChallenge)
+        assertEquals(3, calls)
+    }
+
     @Test
     fun photoCardsStayUniqueAndClipIdsMatchRoutesAcrossAlbums() = runTest {
         val secondAlbum = "$ORIGIN/albums/another-work"

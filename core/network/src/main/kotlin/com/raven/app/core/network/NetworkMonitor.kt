@@ -98,12 +98,12 @@ class NetworkMonitor(
                     val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull()
                     val metered = caps?.let { !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
                         ?: true
-                    onDefaultNetworkAvailable(network.networkHandle, metered)
+                    onDefaultNetworkAvailable(network.networkHandle, metered, caps?.linkDownstreamBandwidthKbps ?: 0)
                 }
 
                 override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                     val metered = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-                    onCapabilitiesChanged(network.networkHandle, metered)
+                    onCapabilitiesChanged(network.networkHandle, metered, capabilities.linkDownstreamBandwidthKbps)
                 }
 
                 override fun onLost(network: Network) {
@@ -141,6 +141,7 @@ class NetworkMonitor(
     fun stop() {
         val appContext = context?.applicationContext ?: return
         if (!started.compareAndSet(true, false)) return
+        NativeHttpBridge.setMeteredDownlink(0)
         val cm = runCatching { appContext.getSystemService(ConnectivityManager::class.java) }.getOrNull()
         copyNetwork.stop(cm)
         networkCallback?.let { cb ->
@@ -184,10 +185,11 @@ class NetworkMonitor(
         invalidationListeners.forEach { listener -> runCatching { listener() } }
     }
 
-    internal fun onDefaultNetworkAvailable(networkHandle: Long?, metered: Boolean) {
+    internal fun onDefaultNetworkAvailable(networkHandle: Long?, metered: Boolean, downlinkKbps: Int = 0) {
         val changed = synchronized(stateLock) {
             val routeChanged = networkHandle == null || networkHandle != activeNetworkHandle
             activeNetworkHandle = networkHandle
+            NativeHttpBridge.setMeteredDownlink(if (metered) downlinkKbps else 0)
             _connectivity.value = NetworkConnectivity(isConnected = true, isMetered = metered)
             routeChanged
         }
@@ -196,9 +198,10 @@ class NetworkMonitor(
         }
     }
 
-    internal fun onCapabilitiesChanged(networkHandle: Long?, metered: Boolean) {
+    internal fun onCapabilitiesChanged(networkHandle: Long?, metered: Boolean, downlinkKbps: Int = 0) {
         synchronized(stateLock) {
             if (networkHandle == activeNetworkHandle && _connectivity.value.isConnected) {
+                NativeHttpBridge.setMeteredDownlink(if (metered) downlinkKbps else 0)
                 _connectivity.value = NetworkConnectivity(isConnected = true, isMetered = metered)
             }
         }
@@ -210,6 +213,7 @@ class NetworkMonitor(
                 false
             } else {
                 activeNetworkHandle = null
+                NativeHttpBridge.setMeteredDownlink(0)
                 _connectivity.value = _connectivity.value.copy(isConnected = false)
                 true
             }
@@ -232,6 +236,7 @@ class NetworkMonitor(
             val metered = caps?.let { !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
                 ?: cm.isActiveNetworkMetered
             activeNetworkHandle = active?.networkHandle
+            NativeHttpBridge.setMeteredDownlink(if (metered) caps?.linkDownstreamBandwidthKbps ?: 0 else 0)
             _connectivity.value = NetworkConnectivity(isConnected = active != null, isMetered = metered)
         }
     }

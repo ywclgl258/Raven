@@ -1,10 +1,10 @@
 package com.raven.app.sites.comic
 
-import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.SitePageParser
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
@@ -16,8 +16,9 @@ internal fun parseGuaziChapter(
     site: SiteDescriptor,
     // GuaziApi forwards this argument for compatibility. The raw HTML includes legacy script URLs.
     @Suppress("UNUSED_PARAMETER") preloadedDoc: Document? = null,
+    frame: ByteArray? = null,
 ): GuaziChapter {
-    val chapter = RustParsers.parseText(365, html) {
+    val chapter = SitePageParser(365).decode(html, frame) {
         val comicId = text().also { require(it.all(Char::isDigit)) }
         val title = HtmlUrlCleaner.cleanText(text())
         val images = buildList<String> {

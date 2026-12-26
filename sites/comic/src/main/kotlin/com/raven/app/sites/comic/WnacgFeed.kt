@@ -13,8 +13,10 @@ import com.raven.app.core.sitespi.DualCursor
 import com.raven.app.core.sitespi.DualLanguageMerger
 import com.raven.app.core.sitespi.DualMergeStrategy
 import com.raven.app.core.sitespi.FeedTitles
+import com.raven.app.core.sitespi.SitePageParser
+import com.raven.app.core.sitespi.SiteParsedResponse
 import com.raven.app.core.sitespi.StreamSlice
-import com.raven.app.core.sitespi.getHtmlPage
+import com.raven.app.core.sitespi.htmlPageRequest
 import kotlinx.coroutines.CancellationException
 
 internal suspend fun WnacgSitePlugin.executeFeed(request: FeedRequest): FeedPage {
@@ -31,8 +33,10 @@ internal suspend fun WnacgSitePlugin.executeFeed(request: FeedRequest): FeedPage
     }
     val initialUrl = resolveFeedUrl(request)
     var url = initialUrl
-    val html = try {
-        fetchDesktopHtml(initialUrl)
+    suspend fun fetchCards(target: String) =
+        fetchDesktopHtml(target, cardsParser(ComicUrl.requireParse(target, SiteId.WNACG)))
+    val page = try {
+        fetchCards(initialUrl)
     } catch (error: SiteException.NotFound) {
         val initialPath = ComicUrl.parse(initialUrl)?.encodedPath.orEmpty()
         if (isSearchFeedPath(initialPath)) {
@@ -41,12 +45,12 @@ internal suspend fun WnacgSitePlugin.executeFeed(request: FeedRequest): FeedPage
         if (request.scope != SearchScope.TAG && !query.contains('/')) throw error
         url = resolveSearchFeedUrl(request)
         try {
-            fetchDesktopHtml(url)
+            fetchCards(url)
         } catch (_: SiteException.NotFound) {
             return emptyFeedPage(request)
         }
     }
-    val result = parseFeed(html, url, request, feedHeading(request))
+    val result = parseFeed(page.response.bodyText(), url, request, feedHeading(request), page.parsedFrame)
     val category = resolveBaseCategory(request)
     val language = if (query.isEmpty()) categoryLanguage(resolveEffectiveCategory(request)) else null
     return if (language == null) result else result.copy(
@@ -183,14 +187,14 @@ internal fun WnacgSitePlugin.resolveEffectiveCategory(request: FeedRequest): Str
     }
 }
 
-internal suspend fun WnacgSitePlugin.fetchDesktopHtml(url: String, allowCache: Boolean = true): String {
-    val response = try {
-        httpClient.getHtmlPage(
-            url = url,
-            descriptor = descriptor,
-            userAgent = SiteNetworkProfile.DESKTOP_WINDOWS_UA,
-            allowCache = allowCache,
+internal suspend fun WnacgSitePlugin.fetchDesktopHtml(
+    url: String, parser: SitePageParser, allowCache: Boolean = true,
+): SiteParsedResponse {
+    val result = try {
+        val request = htmlPageRequest(
+            url, descriptor, userAgent = SiteNetworkProfile.DESKTOP_WINDOWS_UA, allowCache = allowCache,
         )
+        parser.fetch(httpClient, request)
     } catch (e: CancellationException) {
         throw e
     } catch (e: SiteException) {
@@ -202,6 +206,7 @@ internal suspend fun WnacgSitePlugin.fetchDesktopHtml(url: String, allowCache: B
             cause = e,
         )
     }
+    val response = result.response
     response.throwIfNotSuccessful(SiteId.WNACG, descriptor.displayName)
     if (url.contains("/photos-") && response.finalUrl != url) {
         val target = ComicUrl.parseStrictHttps(response.finalUrl)
@@ -209,7 +214,7 @@ internal suspend fun WnacgSitePlugin.fetchDesktopHtml(url: String, allowCache: B
             throw SiteException.ParseError("WNACG 未返回所选作品", SiteId.WNACG)
         }
     }
-    return response.bodyText()
+    return result
 }
 
 internal fun WnacgSitePlugin.feedHeading(request: FeedRequest): String {

@@ -1,10 +1,10 @@
 package com.raven.app.sites.video
 
-import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.SitePageParser
 import com.raven.app.core.sitespi.pageUriOrNull
 
 /** Rust extracts directory fields. Final URLs still follow the host's origin and mirror policy. */
@@ -16,18 +16,18 @@ internal enum class PublicVideoDirectory(private val operation: Int, private val
     R34vRanking(146, SiteId.R34V),
     ;
 
+    fun parser(segment: String) = SitePageParser(operation) { text(segment) }
+
     fun parse(
         html: String,
         base: String,
         kind: SearchScope,
         segment: String = "",
         label: String = "",
-    ): List<DirectoryEntry>? = RustParsers.request(operation, {
-        text(segment)
-        text(html)
-    }) {
+        frame: ByteArray? = null,
+    ): List<DirectoryEntry>? = parser(segment).decode(html, frame) {
         val provider = this@PublicVideoDirectory
-        if (provider == Pornhub && !flag()) return@request NativeVideoResult.invalid(operation)
+        if (provider == Pornhub && !flag()) return@decode NativeVideoResult.invalid(operation)
         val entries = buildList {
             while (hasRemaining()) {
                 val href = text()

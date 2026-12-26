@@ -22,13 +22,13 @@ pub const ARGON2_PARALLELISM: u32 = 1;
 
 const FORMAT_RAVEN_V2: i32 = 0;
 const FORMAT_RAVEN_V1: i32 = 1;
-const FORMAT_LEGACY_R34V: i32 = 2;
+pub(super) const FORMAT_LEGACY_R34V: i32 = 2;
 
 const ERR_FORMAT: i32 = 1;
 const ERR_AUTH: i32 = 2;
 const ERR_OVERSIZED: i32 = 3;
 
-fn error(code: i32) -> Vec<u8> {
+pub(super) fn error(code: i32) -> Vec<u8> {
     let mut out = Vec::with_capacity(8);
     put_int(&mut out, 0);
     put_int(&mut out, code);
@@ -131,7 +131,23 @@ pub fn encrypt(mut r: Reader<'_>) -> Option<Vec<u8>> {
 
 /// Op 762: decrypt `(wire_bytes, iterations, password)`.
 /// Result: `(ok = 1, format_id, plaintext)` or `(ok = 0, error_code)`.
-pub fn decrypt(mut r: Reader<'_>) -> Option<Vec<u8>> {
+pub fn decrypt(r: Reader<'_>) -> Option<Vec<u8>> {
+    decrypt_with(r, frame)
+}
+
+pub(super) fn frame(format: i32, plaintext: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(12 + plaintext.len());
+    put_int(&mut out, 1);
+    put_int(&mut out, format);
+    put_int(&mut out, plaintext.len() as i32);
+    out.extend_from_slice(plaintext);
+    out
+}
+
+pub(super) fn decrypt_with(
+    mut r: Reader<'_>,
+    authenticated: impl FnOnce(i32, &[u8]) -> Vec<u8>,
+) -> Option<Vec<u8>> {
     let wire = r.bytes()?;
     let pbkdf2_iterations = r.int()?;
     let password = r.bytes()?;
@@ -153,35 +169,22 @@ pub fn decrypt(mut r: Reader<'_>) -> Option<Vec<u8>> {
         None => return Some(error(ERR_FORMAT)),
     };
     let mut sealed = wire[HEADER_BYTES..].to_vec();
-    let opened = (|| -> Option<Vec<u8>> {
+    let opened = (|| -> Option<usize> {
         let unbound = UnboundKey::new(&AES_256_GCM, &key).ok()?;
         let opening = LessSafeKey::new(unbound);
         let nonce = Nonce::assume_unique_for_key(iv.try_into().ok()?);
         let plaintext = opening
             .open_in_place(nonce, Aad::from(header), &mut sealed)
             .ok()?;
-        Some(plaintext.to_vec())
+        Some(plaintext.len())
     })();
     zeroize_bytes(&mut key);
-    zeroize_bytes(&mut sealed);
-
     let out = match opened {
-        Some(mut plaintext) => {
-            let out = if plaintext.len() > MAX_PLAINTEXT_BYTES {
-                error(ERR_OVERSIZED)
-            } else {
-                let mut frame = Vec::with_capacity(12 + plaintext.len());
-                put_int(&mut frame, 1);
-                put_int(&mut frame, format);
-                put_int(&mut frame, plaintext.len() as i32);
-                frame.extend_from_slice(&plaintext);
-                frame
-            };
-            zeroize_bytes(&mut plaintext);
-            out
-        }
+        Some(n) if n > MAX_PLAINTEXT_BYTES => error(ERR_OVERSIZED),
+        Some(n) => authenticated(format, &sealed[..n]),
         None => error(ERR_AUTH),
     };
+    zeroize_bytes(&mut sealed);
     Some(out)
 }
 

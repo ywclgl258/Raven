@@ -1,6 +1,5 @@
 package com.raven.app.sites.comic
 
-import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.GalleryDetail
@@ -12,6 +11,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.SitePageParser
 
 internal class WnacgMetadata(
     val title: String,
@@ -27,9 +27,9 @@ internal class WnacgMetadata(
     val chapters: List<MediaItem>,
 )
 
-internal fun WnacgSitePlugin.nativeMetadata(body: String, canonical: String): WnacgMetadata? {
+internal fun WnacgSitePlugin.nativeMetadata(body: String, canonical: String, frame: ByteArray? = null): WnacgMetadata? {
     val base = ComicUrl.requireParse(canonical, SiteId.WNACG)
-    return RustParsers.parseText(369, body) {
+    return SitePageParser(369).decode(body, frame) {
         val title = HtmlUrlCleaner.cleanText(text())
         val uploader = HtmlUrlCleaner.cleanText(text())
         val cover = validateMediaUrl(base, text(), WnacgSitePlugin.COVER_HOSTS, WnacgSitePlugin.COVER_HOST_REGEX).orEmpty()
@@ -44,7 +44,8 @@ internal fun WnacgSitePlugin.nativeMetadata(body: String, canonical: String): Wn
             int()
         } else header
         val links = buildList<String> {
-            repeat(linkCount.also { require(it in 0..body.length) }) { add(text()) }
+            require(linkCount in 0..(frame?.size?.div(Int.SIZE_BYTES) ?: body.length))
+            repeat(linkCount) { add(text()) }
         }
         val useSlides = links.any { canonicalGalleryUrl(anchor.attr("href", it).absUrl("href")) == canonical }
         val chapters = buildList<MediaItem> {
@@ -53,14 +54,19 @@ internal fun WnacgSitePlugin.nativeMetadata(body: String, canonical: String): Wn
             }
         }
         val tags = buildList<Pair<String, String>> {
-            repeat(int().also { require(it in 0..body.length) }) { add(text() to text()) }
+            repeat(count(2 * Int.SIZE_BYTES)) { add(text() to text()) }
         }
         WnacgMetadata(title, uploader, cover, category, date, description, declared, useSlides, tags, readGalleryCards(this, base), chapters)
     }
 }
 
-internal fun WnacgSitePlugin.readMetadata(body: String, canonical: String): WnacgMetadata =
-    nativeMetadata(body, canonical)
+internal suspend fun WnacgSitePlugin.fetchMetadata(canonical: String, allowCache: Boolean = true): WnacgMetadata {
+    val page = fetchDesktopHtml(canonical, SitePageParser(369), allowCache)
+    return readMetadata(page.response.bodyText(), canonical, page.parsedFrame)
+}
+
+internal fun WnacgSitePlugin.readMetadata(body: String, canonical: String, frame: ByteArray? = null): WnacgMetadata =
+    nativeMetadata(body, canonical, frame)
         ?: throw SiteException.ParseError("WNACG 未返回画廊详情", siteId = SiteId.WNACG)
 
 internal val WN_CHAPTER =

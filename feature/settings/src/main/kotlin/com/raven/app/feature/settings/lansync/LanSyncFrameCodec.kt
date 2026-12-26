@@ -108,16 +108,18 @@ object LanSyncFrameCodec {
     }
 }
 
-internal fun readNonErrorFrame(input: InputStream, maxBytes: Int): LanSyncFrameCodec.Frame {
-    val frame = LanSyncFrameCodec.readFrame(input, maxBytes)
-    if (frame.type == LanSyncFrameCodec.FRAME_ERROR) {
+internal fun readNonErrorFrame(frames: LanFrames, maxBytes: Int): LanSyncFrameCodec.Frame =
+    frames.receive(maxBytes).requireNonError()
+
+internal fun LanSyncFrameCodec.Frame.requireNonError(): LanSyncFrameCodec.Frame {
+    if (type == LanSyncFrameCodec.FRAME_ERROR) {
         val error = runCatching {
-            LanSyncJson.codec.decodeFromString<ErrorPayload>(frame.payload.toString(Charsets.UTF_8))
+            LanSyncJson.codec.decodeFromString<ErrorPayload>(payload.toString(Charsets.UTF_8))
         }.getOrNull()
         throw LanSyncException(
             errorCode = error?.code ?: LanSyncErrorCode.INTERNAL_ERROR,
             message = error?.message ?: "对端拒绝了同步请求",
         )
     }
-    return frame
+    return this
 }

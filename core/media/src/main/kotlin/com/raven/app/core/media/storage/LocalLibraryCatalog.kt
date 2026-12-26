@@ -1,5 +1,6 @@
 package com.raven.app.core.media.storage
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.dao.LocalMediaMetadataDao
 import com.raven.app.core.database.mapper.toDomain
@@ -90,10 +91,66 @@ class LocalLibraryCatalog(
 
     fun refresh(): List<LocalBook> = listBooks().also { _books.value = it }
 
-    fun listBooks(): List<LocalBook> = children()
+    internal fun listBooksFromDisk(): List<LocalBook> = children()
         .filter { it.isDirectory && !it.name.startsWith(OrphanedImportStaging.PREFIX) }
         .mapNotNull { getBook(it.name) }
         .sortedByDescending { it.importedAt }
+
+    fun listBooks(): List<LocalBook> {
+        val cached = HashMap(manifestCache)
+        // A stamp costs 84 bytes. Libraries larger than a packet use per-book reads.
+        if (cached.size > 24_000) return listBooksFromDisk()
+        val (size, rows) = checkNotNull(RustParsers.request(748, {
+            text(root.absolutePath)
+            int(cached.size)
+            cached.forEach { (id, entry) ->
+                text(id)
+                long(entry.length)
+                long(entry.lastModified)
+            }
+        }) {
+            val size = int()
+            require(size in -2..((16 shl 20) / 76))
+            size to List(size.coerceAtLeast(0)) {
+                val id = text()
+                val length = long()
+                if (length == 0L) {
+                    requireNotNull(cached[id])
+                } else {
+                    require(length in 1..MAX_MANIFEST_BYTES && LOCAL_BOOK_ID.matches(id))
+                    val modified = long()
+                    val title = text()
+                    val bytes = long()
+                    val importedAt = long()
+                    val kind = MediaKind.valueOf(text())
+                    val thumb = text()
+                    val files = List(count(4).also { require(it in 1..MAX_PAGES) }) { text() }
+                    CachedManifest(modified, length, LocalBook(id, title, files, bytes, importedAt, kind, thumb))
+                }
+            }
+        }) { "Invalid library scan result" }
+        if (size == -1) return listBooksFromDisk()
+        if (size == -2) {
+            RavenLog.w("LocalLibraryCatalog", "Unable to list local library")
+            return emptyList()
+        }
+
+        // Publish only a fully decoded frame. Avoid overwriting a newer single-book read.
+        val present = rows.mapTo(HashSet()) { it.book.id }
+        cached.forEach { (id, entry) -> if (id !in present) manifestCache.remove(id, entry) }
+        return rows.map { entry ->
+            val id = entry.book.id
+            val old = cached[id]
+            if (old == null) manifestCache.putIfAbsent(id, entry)
+            else if (old !== entry) manifestCache.replace(id, old, entry)
+            withMetadata(entry.book)
+        }.sortedByDescending { it.importedAt }
+    }
+
+    private fun withMetadata(book: LocalBook): LocalBook {
+        val info = metadata[book.id]
+        return book.copy(title = info?.title ?: book.title, metadata = info)
+    }
 
     fun getBook(id: String): LocalBook? = suspendRunCatching {
         if (!LOCAL_BOOK_ID.matches(id)) return null
@@ -127,8 +184,7 @@ class LocalLibraryCatalog(
             manifestCache[id] = CachedManifest(lastModified, length, decoded)
             decoded
         }
-        val info = metadata[id]
-        book.copy(title = info?.title ?: book.title, metadata = info)
+        withMetadata(book)
     }.onFailure { RavenLog.w("LocalLibraryCatalog", "Unable to read local library manifest", it) }.getOrNull()
 
     private fun hasExpectedFiles(book: LocalBook, dir: File): Boolean {

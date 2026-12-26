@@ -203,7 +203,7 @@ Android 客户端优先读取 [Raven-Plugins 的 `android/v1/`](https://github.c
 - `revision` 每次发布严格递增。清单最多 128 行，签名原文最多 64 KiB。
 - 仅切换内置站点状态时只填 `id` 和 `status`。可用值为 `active`、`maintenance`、`disabled`、`retired`。后三种状态从在线目录移除，保留离线身份。只有 `retired` 禁止恢复。短期故障优先使用 `maintenance`。
 - 有 `version` 的条目须提供同目录下的 `<id>.json`（包括停用和退役条目）。修改规则字节必须递增该站版本，回滚也需用更高版本重发旧内容。站点 ID、原站域名和作品 ID 语义保持稳定。新站 ID 使用 1 到 40 个小写字母、数字、下划线或短横线，以字母或数字开头，避开所有现役、退役、特殊来源及现有站点域名。
-- 每份规则最多 4096 字节，使用 UTF-8 无 BOM。现有站点允许覆盖 `cosblay`、`4khd`、`4kup`，沿用各自的域名、名称、栏目和搜索能力。下例是同目录下的 `cosblay.json`。
+- 每份规则最多 4096 字节，使用 UTF-8 无 BOM。字段名解码后不允许重复。现有站点允许覆盖 `cosblay`、`4khd`、`4kup`，以及下方有宿主版本要求的 `everia`，沿用各自的域名、名称、栏目和搜索能力。下例是同目录下的 `cosblay.json`。
 
 ```json
 {
@@ -218,6 +218,24 @@ Android 客户端优先读取 [Raven-Plugins 的 `android/v1/`](https://github.c
 
 新站仅支持与 CosBlay 路由相同的匿名 WordPress 写真站，文章形如 `/<数字>.html`，列表翻页为 `/page/2/`，图片限原站或其子域。新站可加 `"search": "s"` 开启 `/?s=关键词` 搜索。规则站页面请求固定 HTTPS，不携带站点会话，不跟随重定向。
 必填 `engine`、`name` 和不带协议、端口或路径的 `host`。可选 `item`、`link`、`thumb`、`pager`、`container`、`image` 依次选择列表卡片、详情链接、封面、翻页链接、正文容器和图片。只支持简单标签、类、ID 和空格分隔的后代选择器，最多 5 段、96 字符。未填字段沿用模板。发布前用目标站页面样本验证解析结果，验签无法验证网页结构是否匹配。
+
+### Everia 日期路径模板
+
+`everia` 的清单条目必须指定 `"engine": "rust-rules"` 和 `minHostVersion`，版本码取首次提供此模板的正式宿主版本。包名为 `everia.json`，沿用目录签名及摘要验证，无需站点 DEX。仅当页面布局变化时才覆盖对应选择器。省略选择器会保留内置站点在首页、地区分类和搜索页的多种布局。
+
+```json
+{
+  "engine": "wordpress-photo-v1",
+  "host": "everia.club",
+  "name": "Everia",
+  "archive": "main",
+  "container": "div.entry-content",
+  "image": "figure img",
+  "contentPager": "div.page-links a.post-page-numbers"
+}
+```
+
+`archive` 选择列表主栏，`contentPager` 选择正文翻页链接，`pager` 仍指列表翻页链接。沿用内置日期路径、作品 ID、搜索和多页阅读地址。页面请求仅限 `https://everia.club`，图片限原站及宿主内置的 `fujibox.top`、`karubox.top`、`airibox.top` 域及其子域。规则无法增加域名或更换搜索协议。
 
 ### 生成和发布
 
@@ -266,6 +284,29 @@ python3 -B deploy/update-server/publish_sites.py prepare "$folder/draft.json" "$
 在一次性模拟器安装两个 Debug 包后，运行 `adb shell am instrument -w -e class com.raven.app.SiteIsolationTest com.raven.app.debug.test/androidx.test.runner.AndroidJUnitRunner`。若测试资源目录中存在 `index.code.sig`，测试使用 APK 内的两把公钥和实际清单签名。否则使用临时密钥与测试签名。通过模拟响应同步全部包、重新打开磁盘缓存、逐站校验隔离进程返回的描述，并检查列表、视频详情、小说正文、7 个密码登录流程以及登录失败后原账号的状态。未注入测试资源时跳过。
 
 独立联网探测使用 `.\gradlew.bat :tools:site-canary:run --args="build/reports/live.json"`。可在输出路径后加空格和本机 HTTP 代理端口。探测使用 JVM 适配器、匿名公开请求，报告区分通过、失败和跳过。漫画站明确拒绝单字符探测词时，工具会换用完整关键词，成功时记录 `alternate-query`。仅提供资料、图片附件或付费提示的样本不会计为播放或阅读通过。该命令不验证设备上的 DEX 执行或真实账号登录。
+
+### JSON 图集规则
+
+独立图集站可在 schema 1 清单的站点行使用 `"engine": "rust-rules"`。行内必须指定正整数 `minHostVersion`，取首次包含该解析器的正式宿主版本码。只打包 UTF-8 的 `<id>.json`（最多 4096 字节），沿用清单签名和文件摘要校验。不要附加 DEX、脚本或原生库。已有 WordPress 模板站不能改用此引擎。
+
+以下为离线测试示例。
+
+```json
+{
+  "engine": "json-photo-v1",
+  "host": "photos.example",
+  "name": "示例图集",
+  "item": "data.posts",
+  "link": "url",
+  "title": "label",
+  "thumb": "cover",
+  "pager": "data.pages",
+  "container": "album.images",
+  "image": "src"
+}
+```
+
+`item` 和 `container` 分别从列表和详情根对象选取数组。每个列表项读取 `link`、`title` 和可选的 `thumb`，详情从根对象读取同一路径的标题。可选的 `pager` 指向列表根对象中的分页 URL 数组。图片数组直接存放 URL 字符串时省略 `image`。列表链接沿用站点的数字 ID 详情路径，使用同源 HTTPS。路径只允许以点分隔的字母、数字、下划线和短横线，最多 5 段、总长最多 96 个字符。数组上限为 4096 项。修改引擎或版本门槛也要递增该站点版本。
 
 ### 离线签名与发布
 

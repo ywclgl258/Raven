@@ -32,7 +32,7 @@ internal class WebDavBackupRestoreController(
                 )
             }
             when (val pull = client.pullPreview(state.value.toWebDavConfig())) {
-                is WebDavSyncOutcome.PullPreviewReady -> applyPreview(client, pull, smartMerge = true)
+                is WebDavSyncOutcome.PullPreviewReady -> pull.use { applyPreview(client, it, smartMerge = true) }
                 is WebDavSyncOutcome.Error -> reportError(pull.message)
                 else -> state.update { it.copy(isWebDavBusy = false) }
             }
@@ -43,6 +43,7 @@ internal class WebDavBackupRestoreController(
     fun pullAndPreview() {
         val client = client ?: return
         if (state.value.isWebDavBusy) return
+        discardPreview()
         scope.launch {
             state.update {
                 it.copy(
@@ -132,6 +133,7 @@ internal class WebDavBackupRestoreController(
     }
 
     fun discardPreview() {
+        cachedPreview?.close()
         cachedPreview = null
     }
 

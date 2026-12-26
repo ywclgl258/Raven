@@ -1,6 +1,8 @@
 package com.raven.app.core.media.cast
 
 import com.raven.app.core.common.RustParsers
+import com.raven.app.core.network.RavenHttpClient
+import com.raven.app.core.network.drainToCast
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.Inet4Address
@@ -8,6 +10,10 @@ import java.net.InetAddress
 import java.net.Proxy
 import java.net.URI
 import kotlinx.coroutines.Dispatchers
+import okhttp3.Request
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okio.Buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,6 +21,49 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LanCastHttpProxyTest {
+    @Test
+    fun nativeTransportBodyReachesRendererWithoutMedia3Reads() {
+        val bytes = ByteArray(260_000) { it.toByte() }
+        val loopback = ipv4(127, 0, 0, 1)
+        MockWebServer().use { origin ->
+            origin.start(loopback, 0)
+            origin.enqueue(MockResponse().setBody(Buffer().write(bytes)))
+            val client = RavenHttpClient(proxy = Proxy.NO_PROXY)
+            val opener = object : LanCastSourceOpener {
+                override val rootUri = "http://127.0.0.1:${origin.port}/movie.mp4"
+                override val isHls = false
+                override fun knownLength(uri: String) = bytes.size.toLong()
+                override fun close() = Unit
+                override fun open(uri: String, position: Long, length: Long): LanCastByteSource {
+                    val response = client.open(Request.Builder().url(uri).build()).execute()
+                    return object : LanCastByteSource {
+                        override val availableLength = response.body.contentLength()
+                        override val totalLength = availableLength
+                        override val contentType = "video/mp4"
+                        override val resolvedUri = uri
+                        override fun drainToCast(requestId: Long) = response.body.drainToCast(requestId)
+                        override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+                            error("The V2 body must stay in Rust")
+                        override fun close() = response.close()
+                    }
+                }
+            }
+            LanCastHttpProxy(Dispatchers.IO) { loopback }.start(opener, null, loopback).use { session ->
+                assertArrayEquals(bytes, get(session.url).body)
+                assertEquals(1, origin.requestCount)
+            }
+        }
+    }
+
+    @Test
+    fun rejectsUnsafeHlsResourceSchemesCredentialsAndDowngrades() {
+        val root = "https://origin.example/list.m3u8"
+        for (uri in listOf("file:///hidden", "http://cdn.example/seg.ts", "https://user:pass@cdn.example/key")) {
+            val source = MemorySource(root, true, mapOf(root to "#EXTM3U\n$uri\n".toByteArray()))
+            start(source).use { assertEquals(502, get(it.url).status) }
+        }
+    }
+
     @Test
     fun manifestPlansPreserveVariantContextAndNeverReplayCallbackFailures() {
         val playlist = "\uFEFF#EXTM3U\r\n#EXT-X-STREAM-INF:BANDWIDTH=42\r#memo\n?next=1\n" +
@@ -96,7 +145,7 @@ class LanCastHttpProxyTest {
             val token = URI(session.url).path.split('/')[2]
             assertEquals(32, token.length)
             val altered = (if (token[0] == '0') '1' else '0') + token.drop(1)
-            assertEquals(404, get(session.url.replace(token, altered)).status)
+            assertEquals(403, get(session.url.replace(token, altered)).status)
             assertEquals(404, get(session.url.substringBeforeLast('/') + "/%2e%2e/media.mp4").status)
             assertEquals(405, get(session.url, method = "POST").status)
         }

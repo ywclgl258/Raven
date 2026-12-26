@@ -60,7 +60,7 @@ class RemoteMirrorConfigSyncer internal constructor(
     private fun restore(state: Preferences, key: ByteArray): SignedMirrorManifest? {
         val bytes = state[BODY] ?: return null
         val signature = state[SIGNATURE] ?: return null
-        if (channelDigest(bytes) != state[DIGEST]) return null
+        if (bytes.size !in 1..SignedMirrorManifest.MAX_BYTES || channelDigest(bytes) != state[DIGEST]) return null
         return try {
             verify(bytes, signature, key).takeIf { it.publishedAt == state[PUBLISHED] }
         } catch (error: IllegalArgumentException) {

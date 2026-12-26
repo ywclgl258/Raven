@@ -1,8 +1,7 @@
 package com.raven.app.core.security
 
+import com.raven.app.core.common.PortableSiteIds
 import com.raven.app.core.model.RavenBackupPayload
-import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.workId
 import com.raven.app.core.sitespi.SiteRegistry
 
 /**
@@ -21,62 +20,69 @@ class BackupValidator(
     fun validate(
         payload: RavenBackupPayload,
         registryOverride: SiteRegistry? = null,
-    ): BackupSummary {
-        val context = BackupValidationContext(registryOverride ?: siteRegistryProvider())
+    ): BackupSummary = validatePages(
+        metadata = payload,
+        registry = registryOverride ?: siteRegistryProvider(),
+        pages = { sequenceOf(payload) },
+    )
 
-        context.checkRule(payload.schemaVersion == RavenBackupPayload.CURRENT_SCHEMA_VERSION) {
-            "不支持的备份版本：${payload.schemaVersion}"
+    /** Consume each list once in wire order so WebDAV can fingerprint the same pages during validation. */
+    internal fun validatePages(
+        metadata: RavenBackupPayload,
+        registry: SiteRegistry,
+        pages: (String) -> Sequence<RavenBackupPayload>,
+        onPage: (String, RavenBackupPayload) -> Unit = { _, _ -> },
+    ): BackupSummary = with(BackupValidationContext(registry, pages, onPage)) {
+        checkRule(metadata.schemaVersion == RavenBackupPayload.CURRENT_SCHEMA_VERSION) {
+            "不支持的备份版本：${metadata.schemaVersion}"
         }
-        context.checkRule(payload.exportedAt >= 0L) { "备份导出时间戳无效" }
-        context.checkRule(payload.appVersion.length <= 128) { "应用版本字段过长" }
+        checkRule(metadata.exportedAt >= 0L) { "备份导出时间戳无效" }
+        checkRule(metadata.appVersion.length <= 128) { "应用版本字段过长" }
 
-        with(context) {
-            validateWatchProgress(payload.watchProgress)
-            validateReadingProgress(payload.readingProgress)
-            validateFavorites(payload.favorites)
-            validateShelves(payload.shelves, payload.shelfItems)
-            validateSmartShelves(payload.smartShelves)
-            validatePageBookmarks(payload.pageBookmarks)
-            validateTimeBookmarks(payload.timeBookmarks)
-            validateImageFavorites(payload.imageFavorites)
-            validateSubscriptions(payload.tagSubscriptions)
-            validateSeriesFollows(payload.seriesFollows)
-            validateSavedSearches(payload.savedSearches)
-            validateUpdateInbox(payload.updateInbox)
-            validateBlockedTerms(payload.blockedTerms)
-            validateSearchHistory(payload.searchHistory)
-            validatePlaybackPreferences(payload.playbackPreferences)
-            validateReaderPreferences(payload.readerPreferences)
-            payload.siteLanguages.keys.forEach(::validateSite)
-            validateSettings(payload.settings)
-            validateCustomTags(payload.customTagTranslations)
-            validateNovelAnnotations(payload.novelAnnotations)
-            validateReadingSessions(payload.readingSessions)
-        }
+        val watchProgressCount = validateWatchProgress()
+        val readingProgressCount = validateReadingProgress()
+        val favoritesCount = validateFavorites()
+        val (shelvesCount, shelfItemsCount) = validateShelves()
+        val smartShelvesCount = validateSmartShelves()
+        val pageBookmarksCount = validatePageBookmarks()
+        val timeBookmarksCount = validateTimeBookmarks()
+        val imageFavoritesCount = validateImageFavorites()
+        val tagSubscriptionsCount = validateSubscriptions()
+        val seriesFollowsCount = validateSeriesFollows()
+        val savedSearchesCount = validateSavedSearches()
+        val updateInboxCount = validateUpdateInbox()
+        val blockedTermsCount = validateBlockedTerms()
+        val searchHistoryCount = validateSearchHistory()
+        validatePlaybackPreferences()
+        validateReaderPreferences()
+        metadata.siteLanguages.keys.forEach(::validateSite)
+        validateSettings(metadata.settings)
+        val customTagTranslationsCount = validateCustomTags()
+        validateNovelAnnotations()
+        validateReadingSessions()
 
-        val retiredPresent = context.sitesPresent.filterTo(LinkedHashSet(), context.registry::isRetired)
-        return BackupSummary(
-            schemaVersion = payload.schemaVersion,
-            exportedAt = payload.exportedAt,
-            appVersion = payload.appVersion,
-            watchProgressCount = payload.watchProgress.size,
-            readingProgressCount = payload.readingProgress.map { it.siteId to it.workId }.distinct().size,
-            favoritesCount = payload.favorites.size,
-            shelvesCount = payload.shelves.size,
-            shelfItemsCount = payload.shelfItems.size,
-            smartShelvesCount = payload.smartShelves.size,
-            pageBookmarksCount = payload.pageBookmarks.size,
-            timeBookmarksCount = payload.timeBookmarks.size,
-            imageFavoritesCount = payload.imageFavorites.size,
-            tagSubscriptionsCount = payload.tagSubscriptions.size,
-            seriesFollowsCount = payload.seriesFollows.size,
-            savedSearchesCount = payload.savedSearches.size,
-            updateInboxCount = payload.updateInbox.size,
-            blockedTermsCount = payload.blockedTerms.size,
-            searchHistoryCount = payload.searchHistory.size,
-            siteIdsPresent = context.sitesPresent.toSet(),
-            retiredSiteIdsPresent = retiredPresent,
-            customTagTranslationsCount = payload.customTagTranslations.size,
+        BackupSummary(
+            schemaVersion = metadata.schemaVersion,
+            exportedAt = metadata.exportedAt,
+            appVersion = metadata.appVersion,
+            watchProgressCount = watchProgressCount,
+            readingProgressCount = readingProgressCount,
+            favoritesCount = favoritesCount,
+            shelvesCount = shelvesCount,
+            shelfItemsCount = shelfItemsCount,
+            smartShelvesCount = smartShelvesCount,
+            pageBookmarksCount = pageBookmarksCount,
+            timeBookmarksCount = timeBookmarksCount,
+            imageFavoritesCount = imageFavoritesCount,
+            tagSubscriptionsCount = tagSubscriptionsCount,
+            seriesFollowsCount = seriesFollowsCount,
+            savedSearchesCount = savedSearchesCount,
+            updateInboxCount = updateInboxCount,
+            blockedTermsCount = blockedTermsCount,
+            searchHistoryCount = searchHistoryCount,
+            siteIdsPresent = sitesPresent.toSet(),
+            retiredSiteIdsPresent = sitesPresent.filterTo(LinkedHashSet(), registry::isRetired),
+            customTagTranslationsCount = customTagTranslationsCount,
         )
     }
 
@@ -147,15 +153,7 @@ class BackupValidator(
             "audio_equalizer_enabled",
         )
 
-        internal val SITE_LIST_SETTINGS_KEYS = setOf(
-            "pinned_site_ids",
-            "cross_search_site_ids",
-            "cross_search_sites",
-            "hidden_site_ids",
-            "incognito_site_ids",
-        )
-
-        val STRING_SETTINGS_KEYS: Set<String> = SITE_LIST_SETTINGS_KEYS + setOf(
+        val STRING_SETTINGS_KEYS: Set<String> = PortableSiteIds.keys + setOf(
             "active_site_id",
             "startup_default_site_id",
             "preferred_quality",

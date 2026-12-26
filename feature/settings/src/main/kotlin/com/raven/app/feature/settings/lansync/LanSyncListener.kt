@@ -2,10 +2,6 @@ package com.raven.app.feature.settings.lansync
 
 import com.raven.app.core.common.log.RavenLog
 import java.io.IOException
-import java.net.InetSocketAddress
-import java.net.ServerSocket
-import java.net.Socket
-import java.net.SocketTimeoutException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -20,9 +16,16 @@ import kotlinx.coroutines.withContext
 /** Owns the listening socket and accepted connections for one active LAN session. */
 internal class LanSyncListener(
     private val dispatcher: CoroutineDispatcher,
-    private val maxConnections: Int = 8,
+    maxConnections: Int = 8,
     private val handshakeTimeoutMs: Long = LanSyncConstants.HANDSHAKE_TIMEOUT_MS,
-    private val openSocket: () -> ServerSocket = ::openListener,
+    allowLoopback: Boolean = false,
+    private val openSocket: () -> LanBinding = {
+        try {
+            LanBinding.bind(LanSyncConstants.DEFAULT_TCP_PORT, allowLoopback, maxConnections, handshakeTimeoutMs)
+        } catch (_: IOException) {
+            LanBinding.bind(0, allowLoopback, maxConnections, handshakeTimeoutMs)
+        }
+    },
 ) {
     private val lock = Any()
     private var generation = 0L
@@ -36,13 +39,13 @@ internal class LanSyncListener(
         scope: CoroutineScope,
         onBound: () -> Unit = {},
         onClosed: () -> Unit = {},
-        handle: suspend (Socket, LanSyncHandshakeDeadline) -> Unit,
+        handle: suspend (LanPeer, LanSyncHandshakeDeadline) -> Unit,
     ): Int {
         val (request, previous) = synchronized(lock) {
             ++generation to active.also { active = null }
         }
         previous?.stop()
-        var unownedSocket: ServerSocket? = null
+        var unownedSocket: LanBinding? = null
         try {
             withContext(dispatcher) {
                 ensureActive()
@@ -78,24 +81,22 @@ internal class LanSyncListener(
         previous?.stop()
     }
 
-    private inner class Session(val socket: ServerSocket, private val onClosed: () -> Unit) {
-        private val connections = mutableSetOf<Socket>()
+    private inner class Session(val socket: LanBinding, private val onClosed: () -> Unit) {
+        private val connections = mutableSetOf<LanPeer>()
         private var closed = false
         lateinit var job: Job
 
-        suspend fun accept(handle: suspend (Socket, LanSyncHandshakeDeadline) -> Unit) = coroutineScope {
+        suspend fun accept(handle: suspend (LanPeer, LanSyncHandshakeDeadline) -> Unit) = coroutineScope {
             try {
                 while (isActive) {
                     val client = try {
-                        socket.accept()
-                    } catch (_: SocketTimeoutException) {
-                        continue
+                        socket.accept() ?: continue
                     } catch (_: IOException) {
                         break
                     }
                     val acceptedAtNanos = System.nanoTime()
                     val registered = synchronized(connections) {
-                        !closed && isActive && connections.size < maxConnections && connections.add(client)
+                        !closed && isActive && connections.add(client)
                     }
                     if (!registered) {
                         client.closeQuietly()
@@ -135,25 +136,5 @@ internal class LanSyncListener(
             }
             onClosed()
         }
-    }
-}
-
-private fun openListener(): ServerSocket = try {
-    bindListener(LanSyncConstants.DEFAULT_TCP_PORT)
-} catch (_: IOException) {
-    bindListener(0)
-}
-
-private fun bindListener(port: Int): ServerSocket {
-    val socket = ServerSocket()
-    try {
-        socket.reuseAddress = true
-        // An owner that cancels without explicitly calling stop still wakes a blocked accept.
-        socket.soTimeout = 1_000
-        socket.bind(InetSocketAddress(port))
-        return socket
-    } catch (failure: Throwable) {
-        socket.closeQuietly()
-        throw failure
     }
 }
