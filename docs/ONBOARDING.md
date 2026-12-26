@@ -143,7 +143,7 @@ flowchart TB
 
 ### 2.2 全部 21 模块清册
 
-> 默认 Android 构建的源码静态计数为 **3,936 处 JVM `@Test`**（736 个文件）和 **219 处 `androidTest` `@Test`**（80 个文件）（`:app` 151 处、`:core:database` 41 处、`:core:media` 21 处、`:core:security` 6 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 17 个 Koin 模块（宿主 `allRavenKoinModules` 装配 `10` 个）。
+> 默认 Android 构建的源码静态计数为 **3,960 处 JVM `@Test`**（738 个文件）和 **220 处 `androidTest` `@Test`**（80 个文件）（`:app` 152 处、`:core:database` 41 处、`:core:media` 21 处、`:core:security` 6 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 17 个 Koin 模块（宿主 `allRavenKoinModules` 装配 `10` 个）。
 
 | # | 模块 | 类型 | 包名 / Namespace | Koin 模块 | 核心源码入口文件 | 单模块测试命令 |
 |---|---|---|---|---|---|---|
