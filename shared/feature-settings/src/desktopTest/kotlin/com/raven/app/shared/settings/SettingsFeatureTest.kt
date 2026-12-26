@@ -11,6 +11,7 @@ import com.raven.app.shared.settings.model.StorageRootMode
 import com.raven.app.shared.settings.state.SettingsStateHolder
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.UUID
 import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -145,7 +146,7 @@ class SettingsFeatureTest {
                 }
                 assertFalse(imported.toString().contains(passphrase))
 
-                val webDavSecret = "super-secret-webdav-token-99"
+                val webDavSecret = UUID.randomUUID().toString()
                 holder.saveWebDavConfig("https://dav.example.test/raven", "raven-user", webDavSecret)
                 val savedDav = withTimeout(5_000) {
                     holder.state.first { it.webDav.hasSavedSecret }
