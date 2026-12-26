@@ -1,6 +1,7 @@
 package com.raven.app
 
 import android.graphics.Bitmap
+import android.os.Build
 import androidx.test.platform.app.InstrumentationRegistry
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.media.reader.GalleryPageOptions
@@ -63,7 +64,11 @@ class FourKhdReaderAndroidTest {
         val requests = mutableListOf<String>()
         val imgBytes = ByteArrayOutputStream().apply {
             val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
-            check(bitmap.compress(Bitmap.CompressFormat.WEBP, 90, this))
+            val webp = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else {
+                @Suppress("DEPRECATION") // API 24–29 has only the original WebP encoder.
+                Bitmap.CompressFormat.WEBP
+            }
+            check(bitmap.compress(webp, 90, this))
         }.toByteArray()
         val cert = HeldCertificate.Builder()
             .addSubjectAlternativeName("i0.wp.com")

@@ -177,7 +177,7 @@ class VideoDownloadQueueAndroidTest {
                         socket.use { s ->
                             val reader = s.getInputStream().bufferedReader()
                             val path = reader.readLine()?.split(' ')?.getOrNull(1).orEmpty()
-                            while (reader.readLine().orEmpty().isNotEmpty()) Unit
+                            reader.lineSequence().firstOrNull(String::isEmpty)
                             val gate = when (path) {
                                 "/active-1" -> first
                                 "/active-2" -> second

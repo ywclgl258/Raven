@@ -53,3 +53,9 @@ pub enum MediaUtilsError {
     #[error("invalid input: {0}")]
     InvalidInput(String),
 }
+
+impl From<zip::result::ZipError> for MediaUtilsError {
+    fn from(error: zip::result::ZipError) -> Self {
+        Self::ArchiveError(error.to_string())
+    }
+}

@@ -21,10 +21,10 @@ private val offline = object : HttpClientAdapter {
 }
 
 fun main(args: Array<String>) {
-    checkNotNull(System.getProperty("raven.workerModule")) { "Use :tools:site-canary:bundleSites" }
+    val module = File(checkNotNull(System.getProperty("raven.workerModule")) { "Use :tools:site-canary:bundleSites" })
     val sdk = File(requireNotNull(System.getenv("ANDROID_HOME")))
     val classpath = System.getProperty("java.class.path").split(File.pathSeparator).map(::File)
-    bundleSites(args, classpath, sdk.resolve("platforms/android-37.1/android.jar")) { command ->
+    bundleSites(args, classpath, sdk.resolve("platforms/android-37.1/android.jar"), module) { command ->
         ProcessBuilder(command).inheritIO().start().waitFor()
     }
 }
@@ -33,6 +33,7 @@ internal fun bundleSites(
     args: Array<String>,
     classpath: List<File>,
     android: File,
+    module: File,
     runCompiler: (List<String>) -> Int,
 ) {
     require(args.size in 4..5) { "Expected output directory, site ID, compiler, extra plugins and optional signed-origin IDs" }
@@ -64,14 +65,12 @@ internal fun bundleSites(
     val worker = output.resolve("worker.jar")
     extractEntry(source, worker, "SiteWorker")
     val dex = DexCompiler(compiler, android, output, runCompiler)
-    val module = System.getProperty("raven.workerModule")?.let { path ->
-        val channels = all.associate { plugin ->
-            plugin.id.value to (plugin.feedSections() + plugin.directorySections())
-                .filterNot { it.requiresAuth || it.accountList != null }
-        }
-        buildSiteModuleClass(File(path), output, Json.encodeToString(channels))
+    val channels = all.associate { plugin ->
+        plugin.id.value to (plugin.feedSections() + plugin.directorySections())
+            .filterNot { it.requiresAuth || it.accountList != null }
     }
-    dex.compile("worker", runtime + worker + listOfNotNull(module))
+    val moduleClass = buildSiteModuleClass(module, output, Json.encodeToString(channels))
+    dex.compile("worker", runtime + worker + moduleClass)
     check(output.resolve("worker.dex").length() <= SiteWire.MAX_WORKER) { "Worker exceeds the wire limit" }
     val entries = sites.map { plugin ->
         val entry = plugin.javaClass
@@ -84,7 +83,7 @@ internal fun bundleSites(
             put("id", id)
             put("status", "active")
             put("version", 1)
-            if (module != null) put("minHostVersion", 61)
+            put("minHostVersion", 61)
             put("entry", entry.name)
             if (!plugin.id.isKnown || id in signed) put("descriptor", Json.encodeToJsonElement(plugin.descriptor))
         }

@@ -32,6 +32,7 @@ import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.ResponseBody.Companion.toResponseBody
 import com.raven.app.core.sitespi.SiteCatalog
 import okhttp3.Dispatcher
 import okhttp3.Dns
@@ -1183,7 +1184,7 @@ class SiteHttpClientTest {
                     .protocol(okhttp3.Protocol.HTTP_1_1)
                     .code(200)
                     .message("OK")
-                    .body(okhttp3.ResponseBody.create(null, ByteArray(0)))
+                    .body(ByteArray(0).toResponseBody())
                     .build()
             }
         }
@@ -1262,7 +1263,7 @@ class SiteHttpClientTest {
                     .protocol(okhttp3.Protocol.HTTP_1_1)
                     .code(200)
                     .message("OK")
-                    .body(okhttp3.ResponseBody.create(null, ByteArray(0)))
+                    .body(ByteArray(0).toResponseBody())
                     .build()
             }
         }

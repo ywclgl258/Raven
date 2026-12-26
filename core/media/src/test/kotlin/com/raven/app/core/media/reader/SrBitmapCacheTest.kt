@@ -31,6 +31,7 @@ class SrBitmapCacheTest {
 
     @Test
     fun trimActiveMemoryIsSafeWhenNoInstanceRegistered() {
+        @Suppress("DEPRECATION") // Older Android versions still deliver this memory pressure level.
         SrBitmapCache.trimActiveMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
         SrBitmapCache.trimActiveMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
     }

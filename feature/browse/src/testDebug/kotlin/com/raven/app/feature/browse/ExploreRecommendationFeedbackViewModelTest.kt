@@ -233,16 +233,19 @@ class ExploreRecommendationFeedbackViewModelTest {
     }
 
     /** A DAO stub that answers reads without touching Room. */
-    private fun <T> noOpDao(type: Class<T>): T = Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, _ ->
-        when (method.returnType) {
-            Flow::class.java -> emptyFlow<Any>()
-            List::class.java -> emptyList<Any>()
-            Boolean::class.javaPrimitiveType -> false
-            Int::class.javaPrimitiveType -> 0
-            Long::class.javaPrimitiveType -> 0L
-            else -> null
+    private fun <T : Any> noOpDao(type: Class<T>): T {
+        val proxy = Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, _ ->
+            when (method.returnType) {
+                Flow::class.java -> emptyFlow<Any>()
+                List::class.java -> emptyList<Any>()
+                Boolean::class.javaPrimitiveType -> false
+                Int::class.javaPrimitiveType -> 0
+                Long::class.javaPrimitiveType -> 0L
+                else -> null
+            }
         }
-    } as T
+        return checkNotNull(type.cast(proxy))
+    }
 
     private class InMemoryPreferencesDataStore : DataStore<Preferences> {
         private val state = MutableStateFlow(emptyPreferences())

@@ -356,7 +356,7 @@ class SiteIsolationTest {
                         val reader = s.getInputStream().bufferedReader()
                         val reqLine = reader.readLine() ?: return@use
                         val rawPath = reqLine.split(' ').getOrNull(1).orEmpty()
-                        while (reader.readLine().orEmpty().isNotEmpty()) Unit
+                        reader.lineSequence().firstOrNull(String::isEmpty)
                         val path = rawPath.substringAfterLast('/')
                         paths.add(path)
                         val data = when (path) {

@@ -253,8 +253,7 @@ pub fn inspect_cbz_with_limits(
     limits: CbzLimits,
 ) -> Result<CbzMetadata, MediaUtilsError> {
     let file = File::open(path)?;
-    let mut archive =
-        ZipArchive::new(file).map_err(|e| MediaUtilsError::ArchiveError(e.to_string()))?;
+    let mut archive = ZipArchive::new(file)?;
 
     if archive.len() > limits.max_entries {
         return Err(MediaUtilsError::ArchiveLimitExceeded {
@@ -271,14 +270,11 @@ pub fn inspect_cbz_with_limits(
     let mut buf = vec![0u8; COPY_BUF_SIZE];
 
     for index in 0..archive.len() {
-        let entry = archive
-            .by_index(index)
-            .map_err(|e| MediaUtilsError::ArchiveError(e.to_string()))?;
+        let entry = archive.by_index(index)?;
         if entry.is_dir() {
             continue;
         }
-        let raw_name = entry.name().to_owned();
-        let normalized = validate_archive_entry_path(&raw_name)?;
+        let normalized = validate_archive_entry_path(&entry.name()?)?;
         if !should_include_image_entry(&normalized) {
             continue;
         }
@@ -349,8 +345,7 @@ pub fn extract_cbz_with_limits(
     limits: CbzLimits,
 ) -> Result<CbzExtractResult, MediaUtilsError> {
     let file = File::open(path)?;
-    let mut archive =
-        ZipArchive::new(file).map_err(|e| MediaUtilsError::ArchiveError(e.to_string()))?;
+    let mut archive = ZipArchive::new(file)?;
 
     if archive.len() > limits.max_entries {
         return Err(MediaUtilsError::ArchiveLimitExceeded {
@@ -364,13 +359,11 @@ pub fn extract_cbz_with_limits(
 
     let mut candidates: Vec<(usize, String)> = Vec::new();
     for index in 0..archive.len() {
-        let entry = archive
-            .by_index(index)
-            .map_err(|e| MediaUtilsError::ArchiveError(e.to_string()))?;
+        let entry = archive.by_index(index)?;
         if entry.is_dir() {
             continue;
         }
-        let normalized = validate_archive_entry_path(entry.name())?;
+        let normalized = validate_archive_entry_path(&entry.name()?)?;
         if !should_include_image_entry(&normalized) {
             continue;
         }
@@ -397,9 +390,7 @@ pub fn extract_cbz_with_limits(
     let pad_width = candidates.len().to_string().len().max(4);
 
     for (order_idx, (zip_idx, normalized)) in candidates.into_iter().enumerate() {
-        let entry = archive
-            .by_index(zip_idx)
-            .map_err(|e| MediaUtilsError::ArchiveError(e.to_string()))?;
+        let entry = archive.by_index(zip_idx)?;
 
         let ext = normalized
             .rsplit_once('.')
@@ -498,8 +489,7 @@ pub fn export_cbz(pages: &[CbzExportPage], dest_path: &Path) -> Result<CbzMetada
     let mut buf = vec![0u8; COPY_BUF_SIZE];
 
     for (entry_name, src_path) in ordered {
-        zip.start_file(&entry_name, options)
-            .map_err(|e| MediaUtilsError::ArchiveError(e.to_string()))?;
+        zip.start_file(&entry_name, options)?;
         let mut src = File::open(src_path)?;
         let mut page_hasher = Sha256::new();
         let mut page_bytes = 0u64;
@@ -538,8 +528,7 @@ pub fn export_cbz(pages: &[CbzExportPage], dest_path: &Path) -> Result<CbzMetada
         });
     }
 
-    zip.finish()
-        .map_err(|e| MediaUtilsError::ArchiveError(e.to_string()))?;
+    zip.finish()?;
 
     Ok(CbzMetadata {
         page_count: page_infos.len(),
@@ -795,6 +784,33 @@ mod tests {
         assert_eq!(meta.pages[1].entry_path, "page10.png");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn inspect_and_extract_agree_on_utf8_names_and_reject_invalid_archives() {
+        let dir = unique_tmp_dir("utf8");
+        let path = dir.join("book.cbz");
+        let pages = dir.join("pages");
+        write_zip_entries(
+            &path,
+            &[("第一卷/第02页.png", b"page", CompressionMethod::Deflated)],
+        );
+        let metadata = inspect_cbz(&path).unwrap();
+        assert_eq!(metadata.pages[0].entry_path, "第一卷/第02页.png");
+        let extracted = extract_cbz(&path, &pages).unwrap();
+        assert_eq!(extracted.metadata, metadata);
+        assert_eq!(fs::read(&extracted.extracted_files[0]).unwrap(), b"page");
+
+        fs::write(&path, b"not a zip archive").unwrap();
+        assert!(matches!(
+            inspect_cbz(&path),
+            Err(MediaUtilsError::ArchiveError(_))
+        ));
+        assert!(matches!(
+            extract_cbz(&path, &dir.join("invalid")),
+            Err(MediaUtilsError::ArchiveError(_))
+        ));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

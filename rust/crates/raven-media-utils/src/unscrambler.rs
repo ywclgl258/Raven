@@ -283,7 +283,7 @@ pub fn read_dimensions_checked(
             "image dimensions must be positive: {width}x{height}"
         )));
     }
-    let pixels = (width as u64).checked_mul(height as u64).unwrap_or(u64::MAX);
+    let pixels = (width as u64).saturating_mul(height as u64);
     if pixels > max_pixels {
         return Err(MediaUtilsError::PixelBudgetExceeded {
             width,
@@ -356,13 +356,13 @@ mod tests {
         // Between 268_850 and 421_926 -> even in 2..=20
         for cid in [268_850, 350_000, 421_925] {
             let n = compute_strip_count(cid, "00001");
-            assert!((2..=20).contains(&n) && n % 2 == 0, "cid={cid}, got {n}");
+            assert!((2..=20).contains(&n) && n.is_multiple_of(2), "cid={cid}, got {n}");
         }
 
         // >= 421_926 -> even in 2..=16
         for cid in [421_926, 500_000, 999_999] {
             let n = compute_strip_count(cid, "00001");
-            assert!((2..=16).contains(&n) && n % 2 == 0, "cid={cid}, got {n}");
+            assert!((2..=16).contains(&n) && n.is_multiple_of(2), "cid={cid}, got {n}");
         }
 
         // Cross-check exact MD5 formula for known input ("35000000001" and "50000000001")

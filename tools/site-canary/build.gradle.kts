@@ -56,7 +56,7 @@ val rustHostLibDir = rootProject.layout.projectDirectory.dir("rust/raven-parsers
 val workerCrate = rootProject.file("rust/raven-parsers/crates/site-worker")
 val workerTarget = rootProject.file("rust/raven-parsers/target/site-worker")
 val workerModule = workerTarget.resolve("wasm32-unknown-unknown/release/raven_site_worker.wasm")
-val buildSiteModule by tasks.registering(Exec::class) {
+val buildSiteModule = tasks.register<Exec>("buildSiteModule") {
     workingDir(workerCrate)
     environment("CARGO_TARGET_DIR", workerTarget)
     commandLine("cargo", "build", "--locked", "--release", "--target", "wasm32-unknown-unknown")
@@ -66,7 +66,7 @@ val buildSiteModule by tasks.registering(Exec::class) {
     outputs.file(workerModule)
 }
 
-val workerTest by tasks.registering(Test::class) {
+val workerTest = tasks.register<Test>("workerTest") {
     dependsOn(buildSiteModule, ":buildRustHost")
     inputs.file(workerModule)
     systemProperty("raven.workerModule", workerModule.absolutePath)

@@ -47,7 +47,7 @@ class UpscaleModelManagerAndroidTest {
                         val reader = s.getInputStream().bufferedReader()
                         val line = reader.readLine() ?: return@use
                         val path = line.split(' ').getOrNull(1).orEmpty()
-                        while (reader.readLine().orEmpty().isNotEmpty()) Unit
+                        reader.lineSequence().firstOrNull(String::isEmpty)
                         val data = payloadsByPath[path]
                         val out = s.getOutputStream()
                         if (data == null) {

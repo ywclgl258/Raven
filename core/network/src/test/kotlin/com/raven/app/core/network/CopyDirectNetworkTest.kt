@@ -78,8 +78,8 @@ class CopyDirectNetworkTest {
         assertEquals(0, ethernet)
         assertEquals(1, wifi)
         assertEquals(2, cellular)
-        assertTrue("ethernet must win over Wi-Fi", ethernet!! < wifi!!)
-        assertTrue("Wi-Fi must win over mobile", wifi!! < cellular!!)
+        assertTrue("ethernet must win over Wi-Fi", requireNotNull(ethernet) < requireNotNull(wifi))
+        assertTrue("Wi-Fi must win over mobile", wifi < requireNotNull(cellular))
     }
 
     @Test

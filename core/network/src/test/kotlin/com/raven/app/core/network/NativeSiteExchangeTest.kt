@@ -817,7 +817,7 @@ class NativeSiteExchangeTest {
             val (_, response) = openLive(publicRead(server.port, "/paced"), probe)
             response.use { res ->
                 assertEquals(200, res.code)
-                val input = res.body!!.byteStream()
+                val input = res.body.byteStream()
                 assertEquals("first-part", input.readExactly(10).decodeToString())
                 assertFalse(
                     "the server already wrote the rest: the body was buffered as a whole",
@@ -840,7 +840,7 @@ class NativeSiteExchangeTest {
             val probe = exchangeProbe(sessions, followRedirects = false)
             val (call, response) = openLive(publicRead(server.port, "/paced"), probe)
             response.use { res ->
-                val input = res.body!!.byteStream()
+                val input = res.body.byteStream()
                 assertEquals("first-part", input.readExactly(10).decodeToString())
                 var failure: Throwable? = null
                 val reader = Thread(Runnable {
@@ -982,7 +982,7 @@ class NativeSiteExchangeTest {
             )
             val (call, response) = openLive(request, probe)
             response.use { res ->
-                val input = res.body!!.byteStream()
+                val input = res.body.byteStream()
                 val buffer = ByteArray(4096)
                 assertTrue("the first block must arrive", input.read(buffer) > 0)
                 call.cancel()
@@ -1015,7 +1015,7 @@ class NativeSiteExchangeTest {
             val started = System.nanoTime()
             val (_, response) = openLive(publicRead(server.port, "/paced", timeoutMs = 800L), probe)
             response.use { res ->
-                val input = res.body!!.byteStream()
+                val input = res.body.byteStream()
                 assertEquals("first-part", input.readExactly(10).decodeToString())
                 assertThrows(IOException::class.java) { input.readBytes() }
             }
