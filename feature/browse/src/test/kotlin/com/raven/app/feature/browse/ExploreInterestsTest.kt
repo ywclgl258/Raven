@@ -183,7 +183,7 @@ class ExploreInterestsTest {
             sections = listOf(SiteSectionSpec("videos", "Videos"), photos),
         )
         val plugin = FakeSitePlugin(site, feedHandler = { FeedPage(works) })
-        val home = DiscoveryHomeFeed().apply { publish(HomeUiState(activeSite = site, isLoading = false, heroItems = works.take(1)), null) }
+        val home = DiscoveryHomeFeed().apply { publish(HomeUiState(activeSite = site, isLoading = false, primaryItems = works.take(1)), null) }
         val vm = ExploreViewModel(
             SiteRegistry(listOf(plugin)), harness.preferencesRepository, harness.historyRepository,
             harness.shelfRepository, harness.dispatchers,

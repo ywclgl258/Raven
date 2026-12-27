@@ -5,12 +5,8 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -314,28 +310,6 @@ class HanimeOriginInteractionTest {
         }
         assertEquals(1, source.searchRequests.size)
         assertEquals(if (crossSite) 1 else 0, ordinary.searchRequests.size)
-    }
-
-    @Test
-    fun cinemaHeroIdentifiesLocalActionBeforeAndAfterClick() {
-        body = card
-        val item = runBlocking { plugin.feedSource.loadFeed(com.raven.app.core.model.FeedRequest(plugin.id)).items.single() }
-        val saved = androidx.compose.runtime.mutableStateOf(false)
-        val actions = HomeFeedActions({}, {}, {}, {}, {}, {}, { _, _, _ -> }, {}, { saved.value = !saved.value })
-        compose.setContent {
-            RavenTheme(uiSoundEffectsEnabled = false) {
-                val index = remember { mutableIntStateOf(0) }
-                val ui = HomeUiState(activeSite = plugin.descriptor, heroItems = listOf(item),
-                    watchLaterKeys = if (saved.value) setOf(item.compositeKey) else emptySet())
-                LazyColumn { cinemaHero(actions, ui, navigator, index, false, Color.Transparent, true) }
-            }
-        }
-        capture("hero")
-        compose.onNodeWithText("本地稍后看").performClick()
-        compose.onNodeWithText("已加入本地稍后看").assertIsDisplayed()
-        capture("hero-saved")
-        assertTrue(saved.value)
-        assertEquals(1, requests.size)
     }
 
     private fun capture(name: String, sheetTag: String? = null) {

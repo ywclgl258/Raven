@@ -89,7 +89,7 @@ flowchart LR
 
 | 序号 | 接口名 | 默认值 | 核心方法 / 属性 | 典型用途 |
 |---:|---|---|---|---|
-| 1 | `FeedSource` | `null` | `supportedHomeKinds`, `loadHome(language)`, `loadHome(language, mediaKind)`, `loadFeed(request)`, `supportedSorts(request)` | 首页 Hero/榜单/主列表及分页、分区、排序加载 |
+| 1 | `FeedSource` | `null` | `supportedHomeKinds`, `loadHome(language)`, `loadHome(language, mediaKind)`, `loadFeed(request)`, `supportedSorts(request)` | 首页榜单和主列表、分页、分区与排序。仅返回推荐作品时，首页按普通卡片展示 |
 | 2 | `VideoSource` | `null` | `playbackDetails(url)`, `loadVideoDetail(url)`, `retryPlaybackSource(url, sourceId)`, `refreshStreams(url)`, `refreshDownloadStreams(url)` | 播放时可分批返回可用线路。完整详情、播放及下载地址刷新仍一次返回 |
 | 3 | `GallerySource` | `null` | `loadGalleryDetail(url)`, `loadGalleryPage(detail, pageIndex, forceReload)`, `resolvePageImage(pageUrl, preferOriginal, forceReload)`, `reloadUrlOnError(cause, page)`, `rejectCrossHostImageRedirect` | 漫画/写真详情、按页解析、原图切换、跨站重定向拒收与错误换线自愈（EH `?nl=`） |
 | 4 | `SearchSource` | `null` | `search(request)`, `supportedMediaKinds`, `supportedScopes`, `supportedFilters`, `supportsExcludeTags`, `isDirectorySearch` | 关键字/标签/作者/角色搜索、高级筛选与目录式搜索（GalleryEpic） |

@@ -55,7 +55,6 @@ internal data class HomeFeedLoadState(
     val errorMessage: String? = null,
     val connectionIssue: Boolean = false,
     val paginationErrorMessage: String? = null,
-    val rawHeroItems: List<MediaItem> = emptyList(),
     val rawSections: List<FeedSection> = emptyList(),
     val rawPrimaryItems: List<MediaItem> = emptyList(),
     val paginationBaseRequest: FeedRequest? = null,
@@ -174,7 +173,8 @@ internal class HomeFeedLoader(
             if (before != null && key != before) return@launch
             retainedStates.remove(key)
             val current = state.value
-            load(key, current.loadedKey == key && (current.rawPrimaryItems.isNotEmpty() || current.rawHeroItems.isNotEmpty()))
+            val hasContent = current.rawPrimaryItems.isNotEmpty() || current.rawSections.any { it.items.isNotEmpty() }
+            load(key, current.loadedKey == key && hasContent)
         }
     }
 
@@ -337,19 +337,21 @@ internal class HomeFeedLoader(
     ): HomeFeedLoadState {
         val primary = home.primaryFeedPage
         val sections = home.sections.map { it.copy(items = it.items.distinctBy(MediaItem::browseKey)) }
-        val items = primary?.items?.distinctBy(MediaItem::browseKey)
+        val primaryItems = primary?.items?.distinctBy(MediaItem::browseKey)
             ?: sections.lastOrNull { !it.isRanked }?.items.orEmpty()
+        // Some plugins can still supply recommendations when their normal shelves fail.
+        val items = if (primaryItems.isEmpty() && sections.none { it.items.isNotEmpty() }) {
+            home.heroItems.distinctBy(MediaItem::browseKey)
+        } else primaryItems
         val paginationBaseRequest = home.primaryFeedRequest
             ?: home.sections.lastOrNull { !it.isRanked && it.seeAllRequest != null }?.seeAllRequest
             ?: defaultRequest(key)
-        val heroes = home.heroItems.distinctBy(MediaItem::browseKey)
         val keepPagination = previousStage != null && previousStage.currentPage > 1
         return initial.copy(
             channelAccess = access,
             featuredSections = initial.withRankedChannels(plugin, sections),
             isLoading = false,
             isRefreshing = false,
-            rawHeroItems = heroes,
             rawSections = sections,
             rawPrimaryItems = if (keepPagination) previousStage.rawPrimaryItems else items,
             paginationBaseRequest = if (keepPagination) previousStage.paginationBaseRequest else paginationBaseRequest,

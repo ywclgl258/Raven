@@ -221,7 +221,7 @@ class LiveSiteTimingAndroidTest {
 
     private suspend fun homeSample(state: HomeUiState, site: SiteId): Sample {
         val policy = access.current(includeUnlocked = false)
-        val cards = state.primaryItems + state.sections.flatMap { it.items } + state.heroItems
+        val cards = state.primaryItems + state.sections.flatMap { it.items }
         val item = cards.firstOrNull { it.siteId == site && it.url.isNotBlank() && policy.allowsMedia(site, it.id) }
         if (item != null) return Sample(if (state.fromCache) "snapshot" else "ok", item)
         return Sample(if (state.authGateRequired) "auth" else reason(state.errorMessage))

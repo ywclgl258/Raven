@@ -1,21 +1,8 @@
 package com.raven.app.core.designsystem.theme
 
-import androidx.compose.runtime.Immutable
 import androidx.compose.ui.unit.dp
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
-
-/**
- * Computed artwork parallax offset, subtle zoom scale, and foreground copy alpha for a single
- * page inside a Hero carousel pager.
- */
-@Immutable
-data class RavenHeroPageTransform(
-    val parallaxFraction: Float,
-    val artworkScale: Float,
-    val contentAlpha: Float,
-)
 
 internal fun resolveRavenMaterialSpec(tier: RavenMaterialTier): RavenMaterialSpec = when (tier) {
     RavenMaterialTier.ULTRA_THIN -> RavenMaterialSpec(
@@ -122,25 +109,4 @@ internal fun computeTabSlideDirectionValue(fromIndex: Int?, toIndex: Int?): Int 
 internal fun computeTabSlideOffsetPx(fullWidth: Int, direction: Int): Int {
     if (fullWidth <= 0 || direction == 0) return 0
     return (fullWidth * RavenMotion.TAB_SLIDE_OFFSET_FRACTION * direction).roundToInt()
-}
-
-internal fun computeHeroPageTransformValue(
-    pageOffset: Float,
-    motionReduced: Boolean = false,
-): RavenHeroPageTransform {
-    if (motionReduced || !pageOffset.isFinite()) {
-        return RavenHeroPageTransform(
-            parallaxFraction = 0f,
-            artworkScale = 1f,
-            contentAlpha = 1f,
-        )
-    }
-    val clamped = pageOffset.coerceIn(-1f, 1f)
-    val absOffset = abs(clamped)
-    val rawParallax = -clamped * RavenMotion.HERO_PARALLAX_FACTOR
-    return RavenHeroPageTransform(
-        parallaxFraction = if (rawParallax == 0f) 0f else rawParallax,
-        artworkScale = 1f + (absOffset * RavenMotion.HERO_MAX_EXTRA_SCALE),
-        contentAlpha = (1f - absOffset * 0.65f).coerceIn(0.35f, 1f),
-    )
 }

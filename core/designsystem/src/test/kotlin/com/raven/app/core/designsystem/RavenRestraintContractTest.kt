@@ -3,8 +3,6 @@ package com.raven.app.core.designsystem
 import com.raven.app.core.designsystem.component.RAVEN_DEFAULT_COLLAPSED_TAG_COUNT
 import com.raven.app.core.designsystem.component.RavenTopBannerItem
 import com.raven.app.core.designsystem.component.buildMediaMetadataLine
-import com.raven.app.core.designsystem.component.heroMetadata
-import com.raven.app.core.designsystem.component.resolveHeroMaxPills
 import com.raven.app.core.designsystem.component.selectTopBanner
 import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.model.AuthorRef
@@ -19,7 +17,7 @@ import org.junit.Test
 
 /**
  * Verifies v3.2 visual restraint invariants: spacing hierarchy, tag collapse budget,
- * hero/card metadata caps, and single-banner arbitration.
+ * card metadata caps, and single-banner arbitration.
  */
 class RavenRestraintContractTest {
     @Test
@@ -47,11 +45,7 @@ class RavenRestraintContractTest {
     }
 
     @Test
-    fun heroMaxPillsAndMetadataRemainCompact() {
-        assertEquals(3, resolveHeroMaxPills(fontScale = 1.0f, screenHeightDp = 840))
-        assertEquals(2, resolveHeroMaxPills(fontScale = 1.5f, screenHeightDp = 840))
-        assertEquals(2, resolveHeroMaxPills(fontScale = 1.0f, screenHeightDp = 500))
-
+    fun cardMetadataRemainsCompact() {
         val richItem = MediaItem(
             siteId = SiteId("demo"),
             id = "1",
@@ -66,10 +60,6 @@ class RavenRestraintContractTest {
             author = AuthorRef(id = "a1", name = "Author"),
             tags = listOf(TagRef("tag1"), TagRef("tag2"), TagRef("tag3")),
         )
-        val heroPills = heroMetadata(richItem).take(resolveHeroMaxPills(1.0f, 840))
-        assertEquals(3, heroPills.size)
-        assertEquals(listOf("01:35", "4.8★", "Author"), heroPills)
-
         val cardSegments = buildMediaMetadataLine(richItem).split(" · ")
         assertTrue("Card metadata should contain at most 2 segments", cardSegments.size <= 2)
         assertEquals(listOf("Author", "12.5K 次"), cardSegments)

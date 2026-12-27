@@ -6,7 +6,7 @@
 ![Compose](https://img.shields.io/badge/Jetpack%20Compose-BOM%202026.11.01-blue)
 
 > 原生 Android 多源媒体客户端 · 视频、漫画、连载漫画、写真、音声与轻小说 · 跨站搜索、离线下载、加密备份  
-> **包名**：`com.raven.app`（Debug: `com.raven.app.debug`）· **当前版本**：`1.2.5`（`versionCode = 62`），以 [release.properties](release.properties) 为唯一版本元数据来源。
+> **包名**：`com.raven.app`（Debug: `com.raven.app.debug`）· **当前版本**：`1.2.6`（`versionCode = 63`），以 [release.properties](release.properties) 为唯一版本元数据来源。
 
 Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原生 Android 多源媒体应用，面向 **Android 7.0+（minSdk 24）**，目标 SDK 36，编译 SDK API 37.1，JDK 17。它把视频、漫画、连载漫画、写真、音声、轻小说与本地媒体库整合进一个客户端：跨站搜索想看的作品，接着上次的进度播放或阅读，把喜欢的内容收进“鸦巢”并下载到设备，留到离线时慢慢看。
 
@@ -17,6 +17,12 @@ Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原�
 ## Rust 迁移
 
 五个站点模块已接入默认开启的 ARM64 Rust 核心（Debug 与 Release 默认仅打包 `arm64-v8a`；本地 `x86_64` 模拟器按需传入 `"-Praven.rustAbis=x86_64"`）。39 个活跃站点均有解析或路由在 Rust 执行；Rust 已负责公共匿名 HTTPS 流式读取、局域网投屏 TCP 与文件传输、数据库 v1 到 v20 原生建库/升级与读写独占、偏好独立存储、全文检索、订阅合并及部分下载与播放调度。直接运行 `./gradlew :app:assembleDebug` 即构建带同版本地站点基础包与 Rust 核心的开发版（如需回退对照可显式传入 `"-Praven.rustPlugins=false"`）。各模块的迁移范围和 Kotlin 剩余职责见[工程架构](docs/ARCHITECTURE.md)，真机复测见[性能记录](docs/PERFORMANCE.md)。
+
+## [v1.2.6 更新说明](https://github.com/ywclgl258/Raven/releases/tag/v1.2.6)
+
+- 移除所有站点首页的自动轮播和大图占位，打开首页即可看到账号入口、频道和作品列表。
+- 调整手机和平板的首页布局，让首行内容避开顶部栏，恢复浏览位置时对准原来的作品。
+- 站点暂时只返回推荐作品时，首页会将它们显示为普通卡片，避免页面空白。
 
 ## [v1.2.5 更新说明](https://github.com/ywclgl258/Raven/releases/tag/v1.2.5)
 
@@ -127,7 +133,7 @@ Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原�
 | 核心 | :core:model / :core:common / :core:site-spi / :core:security / :core:network / :core:database / :core:designsystem / :core:media | 领域模型、站点 SPI、加密会话库、OkHttp 连接池、Room 35 表（Schema v20）、设计系统令牌、Media3 播放与下载引擎 |
 | 工具 | :tools:site-canary | 无登录态站点首页、搜索与详情可用性探测 |
 
-核心依赖包括 Kotlin `2.4.21`、AGP `9.5.3`、Compose BOM `2026.11.01`、Room `2.8.5`、Media3 `1.11.1`、Koin `4.2.2`、Coil 3 `3.6.3`、Glance `1.2.0`、DataStore `1.3.0`。源码含 3,988 处 JVM `@Test`（741 个文件）与 223 处 `androidTest` `@Test`（80 个文件）。JVM 注解统计涵盖默认 Android 构建各模块的 src/test 与 src/testDebug。Roborazzi 截图基线由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。
+核心依赖包括 Kotlin `2.4.21`、AGP `9.5.3`、Compose BOM `2026.11.01`、Room `2.8.5`、Media3 `1.11.1`、Koin `4.2.2`、Coil 3 `3.6.3`、Glance `1.2.0`、DataStore `1.3.0`。源码含 3,979 处 JVM `@Test`（739 个文件）与 224 处 `androidTest` `@Test`（80 个文件）。JVM 注解统计涵盖默认 Android 构建各模块的 src/test 与 src/testDebug。Roborazzi 截图基线由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。
 
 ---
 

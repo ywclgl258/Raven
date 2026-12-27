@@ -280,30 +280,7 @@ class RavenDesignTokensTest {
     }
 
     @Test
-    fun `hero parallax and navigation transition math stay bounded and gap-free`() {
-        val rest = RavenMotion.computeHeroPageTransform(0f)
-        assertEquals(0f, rest.parallaxFraction, 0.0001f)
-        assertEquals(1f, rest.artworkScale, 0.0001f)
-        assertEquals(1f, rest.contentAlpha, 0.0001f)
-
-        // Non-finite inputs safely fall back to rest transform
-        assertEquals(rest, RavenMotion.computeHeroPageTransform(Float.NaN))
-        assertEquals(rest, RavenMotion.computeHeroPageTransform(Float.POSITIVE_INFINITY))
-        assertEquals(rest, RavenMotion.computeHeroPageTransform(Float.NEGATIVE_INFINITY))
-
-        // Swiping left (pageOffset = -0.5) lags artwork slightly right (+parallax) without exposing edges
-        val leftHalf = RavenMotion.computeHeroPageTransform(-0.5f)
-        assertEquals(0.11f, leftHalf.parallaxFraction, 0.0001f)
-        assertTrue(kotlin.math.abs(leftHalf.parallaxFraction) < 0.5f)
-        assertEquals(1.0225f, leftHalf.artworkScale, 0.0001f)
-        assertEquals(0.675f, leftHalf.contentAlpha, 0.0001f)
-
-        // Incoming right page (pageOffset = +1.0, or overscrolled +2.5 clamped to +1.0)
-        val rightFull = RavenMotion.computeHeroPageTransform(2.5f)
-        assertEquals(-RavenMotion.HERO_PARALLAX_FACTOR, rightFull.parallaxFraction, 0.0001f)
-        assertEquals(1f + RavenMotion.HERO_MAX_EXTRA_SCALE, rightFull.artworkScale, 0.0001f)
-        assertEquals(0.35f, rightFull.contentAlpha, 0.0001f)
-
+    fun `navigation transition offsets stay bounded and gap-free`() {
         // iOS parallax navigation offsets (-18% push parent exit, -20% pop parent enter)
         assertEquals(-180, RavenMotion.computeNavPushParentExitOffset(1000))
         assertEquals(0, RavenMotion.computeNavPushParentExitOffset(0))

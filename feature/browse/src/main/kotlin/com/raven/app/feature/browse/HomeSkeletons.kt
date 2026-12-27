@@ -9,14 +9,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenGalleryCardSkeleton
-import com.raven.app.core.designsystem.component.RavenHeroSkeleton
 import com.raven.app.core.designsystem.component.RavenSkeletonBox
 import com.raven.app.core.designsystem.component.RavenVideoCardSkeleton
 import com.raven.app.core.designsystem.component.rememberRavenShimmerProgress
@@ -26,21 +23,17 @@ import com.raven.app.core.model.SiteId
 /** 首页加载骨架屏：影院式与瀑布流两套骨架。 */
 
 @Composable
-internal fun CinemaHomeSkeleton(siteId: SiteId, channels: @Composable () -> Unit) {
+internal fun CinemaHomeSkeleton(siteId: SiteId) {
     val progress = rememberRavenShimmerProgress()
-    BoxWithConstraints(Modifier.fillMaxSize().testTag("cinema_home_skeleton")) {
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag("cinema_home_skeleton")) {
         val columns = computeVideoGridColumns(maxWidth.value.toInt())
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(RavenSpacing.Section),
+            Modifier.padding(horizontal = RavenSpacing.ScreenHorizontal, vertical = RavenSpacing.Item),
+            verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
         ) {
-            RavenHeroSkeleton(progress = progress)
-            channels()
-            Column(Modifier.padding(horizontal = RavenSpacing.ScreenHorizontal), verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item)) {
-                RavenSkeletonBox(progress = progress, modifier = Modifier.width(120.dp).height(18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Item)) {
-                    repeat(columns) { RavenVideoCardSkeleton(progress = progress, modifier = Modifier.weight(1f), siteId = siteId) }
-                }
+            RavenSkeletonBox(progress = progress, modifier = Modifier.width(120.dp).height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Item)) {
+                repeat(columns) { RavenVideoCardSkeleton(progress = progress, modifier = Modifier.weight(1f), siteId = siteId) }
             }
         }
     }

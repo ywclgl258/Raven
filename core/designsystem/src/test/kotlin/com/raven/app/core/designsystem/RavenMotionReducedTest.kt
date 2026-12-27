@@ -9,10 +9,8 @@ import com.raven.app.core.designsystem.component.RavenAmbientGlowRenderMode
 import com.raven.app.core.designsystem.component.RavenAmbientIntensity
 import com.raven.app.core.designsystem.component.resolveAmbientGlowRenderMode
 import com.raven.app.core.designsystem.theme.RavenColors
-import com.raven.app.core.designsystem.theme.RavenHeroPageTransform
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.ambientHeroGlowBrush
-import com.raven.app.core.designsystem.theme.ambientHeroGlowCenterXFraction
 import com.raven.app.core.designsystem.theme.isAnySystemAnimationScaleDisabled
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,26 +35,16 @@ class RavenMotionReducedTest {
     }
 
     @Test
-    fun `navigation push pop and hero parallax all collapse to zero under reduced motion`() {
+    fun `navigation push and pop offsets collapse to zero under reduced motion`() {
         assertEquals(-180, RavenMotion.computeNavPushParentExitOffset(1000, motionReduced = false))
         assertEquals(0, RavenMotion.computeNavPushParentExitOffset(1000, motionReduced = true))
 
         assertEquals(-200, RavenMotion.computeNavPopParentEnterOffset(1000, motionReduced = false))
         assertEquals(0, RavenMotion.computeNavPopParentEnterOffset(1000, motionReduced = true))
-
-        val normalHero = RavenMotion.computeHeroPageTransform(pageOffset = 0.5f, motionReduced = false)
-        assertNotEquals(0f, normalHero.parallaxFraction)
-        assertTrue(normalHero.artworkScale > 1f)
-        assertTrue(normalHero.contentAlpha < 1f)
-
-        val identity = RavenHeroPageTransform(parallaxFraction = 0f, artworkScale = 1f, contentAlpha = 1f)
-        assertEquals(identity, RavenMotion.computeHeroPageTransform(pageOffset = 0.5f, motionReduced = true))
-        assertEquals(identity, RavenMotion.computeHeroPageTransform(pageOffset = -0.75f, motionReduced = true))
-        assertEquals(identity, RavenMotion.computeHeroPageTransform(pageOffset = 1f, motionReduced = true))
     }
 
     @Test
-    fun `ambient hero glow disables under reduced motion and shifts center X by pageIndex`() {
+    fun `ambient artwork glow respects reduced motion`() {
         val size = Size(width = 1080f, height = 640f)
         val tint = RavenColors.Crimson
 
@@ -67,7 +55,6 @@ class RavenMotionReducedTest {
                 alpha = 0.14f,
                 reduceTransparency = false,
                 motionReduced = true,
-                pageIndex = 0,
             ),
         )
         assertNotNull(
@@ -77,21 +64,8 @@ class RavenMotionReducedTest {
                 alpha = 0.14f,
                 reduceTransparency = false,
                 motionReduced = false,
-                pageIndex = 0,
             ),
         )
-
-        assertEquals(0.60f, ambientHeroGlowCenterXFraction(0), 1e-5f)
-        assertEquals(0.68f, ambientHeroGlowCenterXFraction(1), 1e-5f)
-        assertEquals(0.76f, ambientHeroGlowCenterXFraction(2), 1e-5f)
-        assertEquals(0.60f, ambientHeroGlowCenterXFraction(3), 1e-5f)
-        assertEquals(0.76f, ambientHeroGlowCenterXFraction(-1), 1e-5f)
-
-        val brushPage0 = ambientHeroGlowBrush(size, tint, 0.14f, reduceTransparency = false, pageIndex = 0)
-        val brushPage1 = ambientHeroGlowBrush(size, tint, 0.14f, reduceTransparency = false, pageIndex = 1)
-        val brushPage2 = ambientHeroGlowBrush(size, tint, 0.14f, reduceTransparency = false, pageIndex = 2)
-        assertNotEquals(brushPage0, brushPage1)
-        assertNotEquals(brushPage1, brushPage2)
     }
 
     @Test

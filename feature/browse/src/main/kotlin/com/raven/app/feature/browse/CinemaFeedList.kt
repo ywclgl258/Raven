@@ -5,17 +5,15 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.designsystem.component.RavenContentCrossfade
@@ -32,10 +30,9 @@ internal fun CinemaFeedList(
     activeSite: SiteDescriptor,
     navigator: BrowseNavigator,
     listState: LazyListState,
-    activeHeroIndex: MutableIntState,
     showSiteSwitchCard: Boolean,
     isAudioSite: Boolean,
-    heroAmbientTint: Color,
+    topInset: Dp,
     onRestore: (BrowsePosition, Int) -> Unit,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -43,20 +40,15 @@ internal fun CinemaFeedList(
         val primaryRows = remember(uiState.primaryItems, gridColumns) {
             uiState.primaryItems.chunked(gridColumns)
         }
-        val hasHero = uiState.heroItems.isNotEmpty()
 
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(bottom = RavenSpacing.PageBottom + 72.dp),
+            contentPadding = PaddingValues(top = topInset + RavenSpacing.Item, bottom = RavenSpacing.PageBottom + 72.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("cinema_home_list"),
         ) {
-            cinemaHero(
-                actions, uiState, navigator, activeHeroIndex, isAudioSite, heroAmbientTint, hasHero,
-            )
-
             cinemaNotices(actions, uiState, showSiteSwitchCard, onRestore, gridColumns)
 
             if (uiState.hasAccountShortcuts) {
@@ -87,17 +79,16 @@ internal fun CinemaStream(
     activeSite: SiteDescriptor,
     navigator: BrowseNavigator,
     listState: LazyListState,
-    activeHeroIndex: MutableIntState,
     showSiteSwitchCard: Boolean,
     isAudioSite: Boolean,
-    heroAmbientTint: Color,
+    topInset: Dp,
     onRestore: (BrowsePosition, Int) -> Unit,
 ) {
     RavenPullToRefreshBox(
         isRefreshing = uiState.isRefreshing,
         onRefresh = actions.onRefresh,
-        applyStatusBarsPadding = true,
-        indicatorTopPadding = 56.dp,
+        applyStatusBarsPadding = false,
+        indicatorTopPadding = topInset,
         modifier = Modifier.fillMaxSize(),
     ) {
         val streamStage = uiState.homeStreamStage(uiState.isEmpty)
@@ -106,10 +97,10 @@ internal fun CinemaStream(
             modifier = Modifier.fillMaxSize(),
             label = "cinemaHomeStageCrossfade",
         ) { stage ->
-            HomeChannelStage(stage, uiState, activeSite, navigator, actions.onRefresh, Modifier.statusBarsPadding().padding(top = 64.dp)) {
+            HomeChannelStage(stage, uiState, activeSite, navigator, actions.onRefresh, Modifier.padding(top = topInset)) {
                 CinemaFeedList(
-                    actions, uiState, activeSite, navigator, listState, activeHeroIndex,
-                    showSiteSwitchCard, isAudioSite, heroAmbientTint, onRestore,
+                    actions, uiState, activeSite, navigator, listState,
+                    showSiteSwitchCard, isAudioSite, topInset, onRestore,
                 )
             }
         }

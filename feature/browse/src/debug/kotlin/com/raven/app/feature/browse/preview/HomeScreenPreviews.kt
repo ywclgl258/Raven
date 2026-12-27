@@ -52,7 +52,6 @@ private fun PreviewHomeContent() {
             onItemLongClick = {},
             onSaveBrowsePosition = { _, _, _ -> },
             onSelectLanguage = {},
-            onToggleWatchLater = {},
         ),
         showSiteSwitcher = rememberSaveable { mutableStateOf(false) },
         actionTargetItem = remember { mutableStateOf<MediaItem?>(null) },

@@ -26,7 +26,6 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.raven.app.core.designsystem.component.RAVEN_SKELETON_DELAY_MS
 import com.raven.app.core.designsystem.component.RavenDetailSkeleton
 import com.raven.app.core.designsystem.component.RavenDownloadListSkeleton
-import com.raven.app.core.designsystem.component.RavenHeroSkeleton
 import com.raven.app.core.designsystem.component.RavenSearchResultSkeleton
 import com.raven.app.core.designsystem.component.RavenSettingsSkeleton
 import com.raven.app.core.designsystem.component.RavenShelfSkeleton
@@ -121,9 +120,6 @@ class RavenDesignSystemV31ScreenshotTest {
     fun downloadContinueRegular360() = captureBoard("ds-download-continue-360dp", widthDp = 360) {
         DownloadAndContinueFixture()
     }
-
-    @Test
-    fun skeletonHero() = captureBoard("ds-skeleton-hero", padded = false) { RavenHeroSkeleton() }
 
     @Test
     fun skeletonDetailCompact() = captureBoard("ds-skeleton-detail-compact", widthDp = 360, padded = false) {

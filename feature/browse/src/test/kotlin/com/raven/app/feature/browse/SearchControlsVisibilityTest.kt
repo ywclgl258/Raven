@@ -57,6 +57,7 @@ class SearchControlsVisibilityTest {
             hasFeaturedSections = true,
             sectionCount = 2,
         )
+        assertEquals(8, baseCinema)
         assertEquals(baseCinema + 1, guidedCinema)
 
         val baseGallery = resolveGalleryRestoreTargetIndex(
@@ -75,6 +76,7 @@ class SearchControlsVisibilityTest {
             hasFeaturedSections = false,
             sectionCount = 1,
         )
+        assertEquals(9, baseGallery)
         assertEquals(baseGallery + 1, guidedGallery)
     }
 }

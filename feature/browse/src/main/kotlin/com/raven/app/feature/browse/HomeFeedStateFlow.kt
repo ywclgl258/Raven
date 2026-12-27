@@ -57,12 +57,11 @@ internal class HomeFeedStateFlow(
         val translateTagsFlow = settings.map { it.translateTags }.distinctUntilChanged()
         val localizedFeed = flow {
             var lastInput: FeedTranslationInput? = null
-            var lastOutput: Triple<List<MediaItem>, List<MediaItem>, List<FeedSection>>? = null
+            var lastOutput: LocalizedFeedSnapshot? = null
             combine(feed, translateTagsFlow, revision, ::Triple).collect { (network, translateTags, rev) ->
                 val input = FeedTranslationInput(
                     loadedKey = network.loadedKey,
                     rawPrimaryItems = network.rawPrimaryItems,
-                    rawHeroItems = network.rawHeroItems,
                     rawSections = network.rawSections,
                     translateTags = translateTags,
                     revision = rev,
@@ -72,23 +71,22 @@ internal class HomeFeedStateFlow(
                 val sameContent = previous != null && cached != null &&
                     previous.loadedKey == input.loadedKey &&
                     previous.rawPrimaryItems === input.rawPrimaryItems &&
-                    previous.rawHeroItems === input.rawHeroItems &&
                     previous.rawSections === input.rawSections &&
                     previous.translateTags == input.translateTags &&
                     previous.revision == input.revision
                 val translated = if (sameContent) {
-                    cached
+                    cached.copy(network = network)
                 } else {
-                    Triple(
+                    LocalizedFeedSnapshot(
+                        network,
                         network.rawPrimaryItems.withLocalizedTags(dictionary, translateTags),
-                        network.rawHeroItems.withLocalizedTags(dictionary, translateTags),
                         network.visibleSections(translateTags),
                     ).also {
                         lastInput = input
                         lastOutput = it
                     }
                 }
-                emit(LocalizedFeedSnapshot(network, translated.first, translated.second, translated.third))
+                emit(translated)
             }
         }
         val local = siteKey.flatMapLatest { key ->
@@ -152,8 +150,6 @@ internal class HomeFeedStateFlow(
         val translateTags = settings.translateTags
         val primary = if (aligned) localized.primaryItems else emptyList()
         val sections = if (aligned) settings.sortSectionsByUsage(siteId, localized.sections) { it.id } else emptyList()
-        val rawHeroes = if (aligned) localized.heroItems else emptyList()
-        val heroes = if ((kind ?: descriptor?.primaryKind) == MediaKind.VIDEO && rawHeroes.isEmpty()) primary.take(5) else rawHeroes
         val restored = local.browsePosition?.takeIf { it.throughPage > 1 && it.positionKey !in dismissedKeys }
         return HomeUiState(
             activeSite = descriptor,
@@ -176,7 +172,6 @@ internal class HomeFeedStateFlow(
             errorMessage = if (aligned) network.errorMessage else null,
             connectionIssue = aligned && network.connectionIssue,
             paginationErrorMessage = if (aligned) network.paginationErrorMessage else null,
-            heroItems = heroes,
             sections = sections,
             primaryItems = primary,
             hasMore = aligned && network.hasMore,
@@ -213,7 +208,6 @@ internal class HomeFeedStateFlow(
     private data class FeedTranslationInput(
         val loadedKey: HomeFeedKey?,
         val rawPrimaryItems: List<MediaItem>,
-        val rawHeroItems: List<MediaItem>,
         val rawSections: List<FeedSection>,
         val translateTags: Boolean,
         val revision: Long,
@@ -222,7 +216,6 @@ internal class HomeFeedStateFlow(
     private data class LocalizedFeedSnapshot(
         val network: HomeFeedLoadState,
         val primaryItems: List<MediaItem>,
-        val heroItems: List<MediaItem>,
         val sections: List<FeedSection>,
     )
 }

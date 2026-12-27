@@ -432,7 +432,6 @@ class RavenDesignSystemRulesTest {
         val bareM3BridgePrefixes = listOf(
             "RavenBottomSheet",
             "RavenButton",
-            "RavenHeroActions",
             "RavenPrimaryButton",
             "RavenSectionHeader",
             "RavenShelfPickerSheet",

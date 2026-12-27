@@ -24,7 +24,7 @@ internal fun GalleryStream(
     showSiteSwitchCard: Boolean,
     galleryStage: HomeStreamStage,
     aspectRatioCache: MutableMap<String, Float>,
-    chrome: GalleryChromeState,
+    chrome: HomeChromeState,
     onRestore: (BrowsePosition, Int) -> Unit,
     sections: List<FeedSection>,
 ) {

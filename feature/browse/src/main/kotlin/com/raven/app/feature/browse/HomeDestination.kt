@@ -114,7 +114,6 @@ data class HomeFeedActions(
     val onItemLongClick: (MediaItem) -> Unit,
     val onSaveBrowsePosition: (workId: String, throughPage: Int, shelfId: String) -> Unit,
     val onSelectLanguage: (ComicLanguage) -> Unit,
-    val onToggleWatchLater: (MediaItem) -> Unit,
     val onSelectMediaKind: (MediaKind) -> Unit = {},
     val onCompleteHomeTutorial: () -> Unit = {},
     val onSkipAllTutorials: () -> Unit = {},

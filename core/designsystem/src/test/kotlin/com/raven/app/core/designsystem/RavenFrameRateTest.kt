@@ -2,12 +2,8 @@ package com.raven.app.core.designsystem
 
 import androidx.compose.ui.Modifier
 import com.raven.app.core.designsystem.motion.AmbientFrameGate
-import com.raven.app.core.designsystem.motion.RAVEN_STEPPED_PROGRESS_STEPS
 import com.raven.app.core.designsystem.motion.ambientPingPong
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
-import com.raven.app.core.designsystem.motion.runSteppedProgress
-import com.raven.app.core.designsystem.motion.steppedProgress
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
@@ -67,23 +63,6 @@ class RavenFrameRateTest {
         assertEquals(0f, ambientPingPong(4f, 2f, linear), 1e-4f)
         assertEquals(0f, ambientPingPong(Float.NaN, 2f, linear), 0f)
         assertEquals(0f, ambientPingPong(1f, 0f, linear), 0f)
-    }
-
-    @Test
-    fun `stepped progress is monotonic and ends exactly at one`() {
-        assertEquals(180, RAVEN_STEPPED_PROGRESS_STEPS)
-        assertEquals(0f, steppedProgress(0, 180), 0f)
-        assertEquals(0.5f, steppedProgress(90, 180), 1e-6f)
-        assertEquals(1f, steppedProgress(180, 180), 0f)
-        assertEquals(1f, steppedProgress(200, 180), 0f)
-        assertEquals(1f, steppedProgress(3, 0), 0f)
-
-        val values = mutableListOf<Float>()
-        runBlocking { runSteppedProgress(totalMillis = 160L, steps = 10) { values += it } }
-        assertEquals(11, values.size)
-        assertEquals(0f, values.first(), 0f)
-        assertEquals(1f, values.last(), 0f)
-        assertTrue(values.zipWithNext().all { (a, b) -> b > a })
     }
 
     @Test

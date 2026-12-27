@@ -7,7 +7,7 @@ import androidx.compose.ui.graphics.Color
 /** Non-linear stop positions for >= 5 stop eased gradients, avoiding OLED banding. */
 val RAVEN_EASED_GRADIENT_STOPS: List<Float> = listOf(0f, 0.16f, 0.42f, 0.72f, 1f)
 
-/** Factories for >= 5 stop eased gradients used across glass, scrims and hero bottom fades. */
+/** Factories for >= 5 stop eased gradients used across glass and scrims. */
 object RavenEasedGradient {
     /** Resamples [palette] onto the 5 non-linear stops in [RAVEN_EASED_GRADIENT_STOPS]. */
     fun sample(palette: List<Color>): List<Color> {
@@ -41,17 +41,6 @@ object RavenEasedGradient {
 
     fun linear(palette: List<Color>, from: Offset, to: Offset): Brush =
         Brush.linearGradient(colorStops = stops(palette), start = from, end = to)
-
-    /** Bottom fade scrim for Hero banners/cards, fading transparent to [scrimBottom] with eased stops. */
-    fun heroBottomFade(scrimTop: Color, scrimBottom: Color): Brush = vertical(
-        listOf(
-            scrimTop,
-            scrimBottom.copy(alpha = 0.22f),
-            scrimBottom.copy(alpha = 0.56f),
-            scrimBottom.copy(alpha = 0.88f),
-            scrimBottom,
-        ),
-    )
 
     private fun lerpColor(start: Color, end: Color, fraction: Float): Color {
         val f = fraction.coerceIn(0f, 1f)

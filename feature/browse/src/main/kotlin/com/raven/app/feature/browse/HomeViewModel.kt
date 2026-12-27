@@ -61,7 +61,6 @@ data class HomeUiState(
     val authGateRequired: Boolean = false,
     val errorMessage: String? = null,
     val paginationErrorMessage: String? = null,
-    val heroItems: List<MediaItem> = emptyList(),
     val sections: List<FeedSection> = emptyList(),
     val primaryItems: List<MediaItem> = emptyList(),
     val hasMore: Boolean = false,
@@ -90,7 +89,7 @@ data class HomeUiState(
     val hasAccountShortcuts: Boolean
         get() = accountSections.isNotEmpty() || accountFolder != null ||
             activeSite?.hasCapability(SiteCapability.AUTH) == true || activeSite?.hasCapability(SiteCapability.COOKIE_IMPORT) == true
-    val isEmpty: Boolean get() = heroItems.isEmpty() && sections.isEmpty() && primaryItems.isEmpty()
+    val isEmpty: Boolean get() = sections.isEmpty() && primaryItems.isEmpty()
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

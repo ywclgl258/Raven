@@ -30,7 +30,7 @@ fun resolveTopBarFrostedFraction(
 /**
  * Resolves the effective ambient glow alpha (`0f..[RavenMotion.AMBIENT_GLOW_MAX_ALPHA]`) for
  * [RavenTopBar]. In continuous [frostedFraction] mode, scales smoothly with the frosted fraction
- * so transparent Hero overlays never double-stack ambient glow.
+ * to avoid stacking the ambient glow over transparent content.
  */
 fun resolveTopBarAmbientAlpha(
     ambientTintPresent: Boolean,

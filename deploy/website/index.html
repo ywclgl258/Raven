@@ -503,7 +503,7 @@
   <main id="main" class="wrap" tabindex="-1">
     <section class="hero" aria-labelledby="title">
       <div class="hero-copy">
-        <div class="version">ANDROID&nbsp; / &nbsp;v1.2.5</div>
+        <div class="version">ANDROID&nbsp; / &nbsp;v1.2.6</div>
         <h1 id="title"><span class="wordmark">Raven</span><span class="zh">渡鸦</span></h1>
         <p class="hero-line">一个 App，浏览视频、番剧、漫画、图集、音声与轻小说</p>
         <p class="lede">跨站搜索想看的作品，接着上次的进度播放或阅读。把喜欢的内容收进鸦巢，也能下载到设备，留到离线时慢慢看。</p>
@@ -639,15 +639,15 @@
     <section id="download" class="section" aria-labelledby="download-title">
       <div class="download-panel" data-reveal>
         <div>
-          <div class="version">v1.2.5 · 正式版</div>
+          <div class="version">v1.2.6 · 正式版</div>
           <h2 id="download-title">下载 Raven</h2>
-          <p class="download-meta">Android 7.0+ · ARM64 · APK 26.88 MiB · <code>com.raven.app</code></p>
+          <p class="download-meta">Android 7.0+ · ARM64 · APK 26.85 MiB · <code>com.raven.app</code></p>
           <p class="download-meta">首次打开需联网下载约 3.36 MiB 的站点基础包。校验通过后保存在设备上。</p>
         </div>
         <div>
           <div class="actions">
-            <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.2.5/Raven-v1.2.5-release.apk">GitHub 下载</a>
-            <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v1.2.5-release.apk" download>VPS 镜像下载</a>
+            <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.2.6/Raven-v1.2.6-release.apk">GitHub 下载</a>
+            <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v1.2.6-release.apk" download>VPS 镜像下载</a>
           </div>
           <p class="download-channel-note">两个下载通道分发同一份官方签名 APK，SHA-256 摘要完全一致，可随时互相覆盖升级。</p>
         </div>
@@ -664,11 +664,11 @@
             <summary>查看 APK 文件 SHA-256</summary>
             <p>两个下载渠道的安装包摘要相同，可用下方数值核对下载文件。</p>
             <div class="hash-row">
-              <code class="hash" id="apk-sha256">9494cd47c98fa694281889b747755d961ba0d82031003b570506a281eb3e69e3</code>
+              <code class="hash" id="apk-sha256">e813d1408883f5d595f623a18175d5f931f33a6dd704f4b9e8c1c1bba29b8f97</code>
               <button type="button" class="btn-inline" id="copy-sha256">复制 SHA-256</button>
               <span class="copy-status" id="copy-sha256-status" aria-live="polite"></span>
             </div>
-            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v1.2.5/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
+            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v1.2.6/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
           </details>
         </div>
       </div>
@@ -684,7 +684,18 @@
       </div>
       <div class="releases">
         <details class="release" data-reveal open>
-          <summary><span class="release-head"><span class="version release-version">v1.2.5</span><span class="badge">最新</span></span><span class="label">放大作品封面，集中展示站点账号入口，支持单独删除离线下载</span><time datetime="2026-12-27">2026-12-27</time></summary>
+          <summary><span class="release-head"><span class="version release-version">v1.2.6</span><span class="badge">最新</span></span><span class="label">移除首页轮播，优先展示账号、频道和作品</span><time datetime="2026-12-27">2026-12-27</time></summary>
+          <div class="release-content">
+            <ul>
+              <li>移除所有站点首页的自动轮播和大图占位，打开首页即可看到账号入口、频道和作品列表。</li>
+              <li>调整手机和平板的首页布局，让首行内容避开顶部栏，恢复浏览位置时对准原来的作品。</li>
+              <li>站点暂时只返回推荐作品时，首页会将它们显示为普通卡片，避免页面空白。</li>
+            </ul>
+            <a href="https://github.com/ywclgl258/Raven/releases/tag/v1.2.6">查看 v1.2.6 发布详情</a>
+          </div>
+        </details>
+        <details class="release" data-reveal>
+          <summary><span class="release-head"><span class="version release-version">v1.2.5</span></span><span class="label">放大作品封面，集中展示站点账号入口，支持单独删除离线下载</span><time datetime="2026-12-27">2026-12-27</time></summary>
           <div class="release-content">
             <ul>
               <li>作品详情页放大封面，标题移到封面下方，长标题可换行完整显示。</li>

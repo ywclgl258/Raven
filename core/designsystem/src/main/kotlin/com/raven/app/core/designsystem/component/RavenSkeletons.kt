@@ -2,7 +2,6 @@ package com.raven.app.core.designsystem.component
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,11 +17,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -30,50 +26,8 @@ import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
 import kotlin.math.roundToInt
 
-private val HeroDefaultHeight = 430.dp
 private val ShelfCardWidth = 204.dp
 private val SettingsRowHeight = 56.dp
-
-/** Hero banner shimmer placeholder matching [RavenHeroBanner] height (`430dp`, clamped on `SHORT`). */
-@Composable
-fun RavenHeroSkeleton(
-    modifier: Modifier = Modifier,
-    bannerHeight: Dp = HeroDefaultHeight,
-    progress: State<Float> = rememberRavenShimmerProgress(),
-) {
-    val colors = LocalRavenColors.current
-    val height = heroBannerHeight(bannerHeight, rememberRavenWindowSize().heightDp)
-    Box(modifier = modifier.fillMaxWidth().height(height).background(colors.canvas)) {
-        RavenSkeletonBox(shape = RavenShapes.MicroShape, progress = progress, modifier = Modifier.fillMaxSize())
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(height * 0.72f)
-                .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to colors.scrimTop,
-                        0.45f to colors.canvas.copy(alpha = 0.52f),
-                        1.0f to colors.scrimBottom,
-                    ),
-                ),
-        )
-        Column(
-            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                RavenSkeletonBox(shape = RavenShapes.PillShape, progress = progress, modifier = Modifier.width(58.dp).height(20.dp))
-                RavenSkeletonBox(shape = RavenShapes.PillShape, progress = progress, modifier = Modifier.width(74.dp).height(20.dp))
-            }
-            RavenSkeletonBox(progress = progress, modifier = Modifier.fillMaxWidth(0.76f).height(26.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                RavenSkeletonBox(shape = RavenShapes.ButtonShape, progress = progress, modifier = Modifier.width(120.dp).height(48.dp))
-                RavenSkeletonBox(shape = RavenShapes.ButtonShape, progress = progress, modifier = Modifier.width(108.dp).height(48.dp))
-            }
-        }
-    }
-}
 
 /** Adaptive 1- or 2-pane detail skeleton aligned with [RavenListDetailLayout] geometry. */
 @Composable

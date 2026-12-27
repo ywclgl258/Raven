@@ -32,7 +32,7 @@ internal fun resolveRetainedCoverTint(
 /**
  * Samples a visible cover for the ambient layer. Within the same [scopeKey] and [siteId], switching
  * between non-blank [coverUrl] values retains the last valid sampled color until the new cover
- * resolves so Hero carousels do not flash fallback crimson between pages.
+ * resolves.
  */
 @Composable
 fun rememberRavenCoverTint(

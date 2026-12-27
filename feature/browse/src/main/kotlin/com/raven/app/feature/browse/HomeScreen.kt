@@ -79,7 +79,6 @@ fun HomeScreen(
             onSaveBrowsePosition = { work, page, shelf -> viewModel.saveBrowsePosition(work, page, shelf) },
             onSelectLanguage = { language -> viewModel.selectComicLanguage(language) },
             onSelectMediaKind = viewModel::selectMediaKind,
-            onToggleWatchLater = viewModel::toggleWatchLater,
             onCompleteHomeTutorial = viewModel::completeHomeTutorial,
             onSkipAllTutorials = viewModel::skipAllTutorials,
         )

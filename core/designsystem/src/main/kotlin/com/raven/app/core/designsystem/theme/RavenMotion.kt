@@ -100,10 +100,6 @@ object RavenMotion {
     const val PUSH_EXIT_ALPHA: Float = 0.72f
     const val POP_ENTER_PARALLAX_DIVISOR: Int = 5
 
-    /** Hero pager parallax tuning constants. */
-    const val HERO_PARALLAX_FACTOR: Float = 0.22f
-    const val HERO_MAX_EXTRA_SCALE: Float = 0.045f
-
     /** Toolbars and transient controls over video and reading surfaces. */
     fun mediaChromeEnter(motionReduced: Boolean): EnterTransition = ravenMediaChromeEnter(motionReduced)
     fun mediaChromeExit(motionReduced: Boolean): ExitTransition = ravenMediaChromeExit(motionReduced)
@@ -202,8 +198,4 @@ object RavenMotion {
 
     /** Computes subtle pixel slide distance for directional top-level tab switching. */
     fun computeTabSlideOffset(fullWidth: Int, direction: Int): Int = computeTabSlideOffsetPx(fullWidth, direction)
-
-    /** Computes Hero carousel artwork parallax fraction, subtle zoom scale, and foreground alpha (identity under reduced motion). */
-    fun computeHeroPageTransform(pageOffset: Float, motionReduced: Boolean = false): RavenHeroPageTransform =
-        computeHeroPageTransformValue(pageOffset, motionReduced)
 }

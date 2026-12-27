@@ -39,7 +39,6 @@ class DiscoveryHomeFeed {
         if (home.isLoading) return
         val restricted = site.sections.filter { it.requiresAuth }.mapTo(mutableSetOf()) { it.id }
         recent.value = buildList {
-            if (restricted.isEmpty()) addAll(home.heroItems.map(::DiscoveryCandidate))
             home.sections.asSequence().filter { it.seeAllRequest?.section !in restricted }.take(8).forEach { section ->
                 section.items.take(16).forEach { add(DiscoveryCandidate(it, section.seeAllRequest?.section)) }
             }

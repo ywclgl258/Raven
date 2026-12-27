@@ -40,9 +40,6 @@ const val RAVEN_AMBIENT_MICRO_TARGET_FPS: Int = 30
 /** Window that keeps the High frame-rate vote alive after a navigation/content transition starts. */
 const val RAVEN_MOTION_BOOST_WINDOW_MS: Long = 520L
 
-/** Long linear progress bars (e.g. hero auto-advance) redraw in at most this many discrete steps. */
-const val RAVEN_STEPPED_PROGRESS_STEPS: Int = 180
-
 /**
  * Votes [FrameRateCategory.High] for this subtree while [active] is true (Android 15+ only).
  *

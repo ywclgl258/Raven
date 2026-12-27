@@ -370,18 +370,14 @@ private fun Modifier.opticalBorder(
 fun Modifier.ambientHeroGlow(
     tint: Color = LocalRavenColors.current.crimson,
     alpha: Float = 0.14f,
-    pageIndex: Int = 0,
 ): Modifier {
     val reduceTransparency = LocalReduceTransparency.current
     val motionReduced = LocalMotionReduced.current
     return drawWithCache {
-        val glowBrush = ambientHeroGlowBrush(size, tint, alpha, reduceTransparency, motionReduced, pageIndex)
+        val glowBrush = ambientHeroGlowBrush(size, tint, alpha, reduceTransparency, motionReduced)
         onDrawBehind { glowBrush?.let { drawRect(brush = it) } }
     }
 }
-
-internal fun ambientHeroGlowCenterXFraction(pageIndex: Int): Float =
-    0.68f + ((pageIndex % 3 + 3) % 3 - 1) * 0.08f
 
 internal fun ambientHeroGlowBrush(
     size: Size,
@@ -389,13 +385,12 @@ internal fun ambientHeroGlowBrush(
     alpha: Float,
     reduceTransparency: Boolean,
     motionReduced: Boolean = false,
-    pageIndex: Int = 0,
 ): Brush? {
     val clampedAlpha = RavenMotion.clampAmbientGlowAlpha(alpha)
     if (reduceTransparency || motionReduced || tint == null || clampedAlpha <= 0f) return null
     return Brush.radialGradient(
         colors = listOf(tint.copy(alpha = clampedAlpha), tint.copy(alpha = clampedAlpha * 0.35f), Color.Transparent),
-        center = Offset(x = size.width * ambientHeroGlowCenterXFraction(pageIndex), y = size.height * 0.18f),
+        center = Offset(x = size.width * 0.60f, y = size.height * 0.18f),
         radius = maxOf(size.width, size.height).coerceAtLeast(1f) * 0.85f,
     )
 }

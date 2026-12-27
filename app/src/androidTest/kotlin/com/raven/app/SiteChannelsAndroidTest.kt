@@ -178,6 +178,36 @@ class SiteChannelsAndroidTest {
     }
 
     @Test
+    fun accountShortcutsFollowTheMediaSelectorWhileLoadingAndInBothHomeLayouts() {
+        val site = GlobalContext.get().get<SiteRegistry>().require(SiteId.IWARA).descriptor
+        val navigator = ChannelNavigator()
+        var state by mutableStateOf(
+            HomeUiState(
+                activeSite = site,
+                allSites = listOf(site),
+                mediaKind = MediaKind.VIDEO,
+                mediaKinds = listOf(MediaKind.VIDEO, MediaKind.PHOTO),
+            ),
+        )
+        compose.setContent { RavenTheme { homeContent(state, navigator) } }
+
+        fun checkFirstRow() {
+            val selector = compose.onNodeWithText("图库").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val account = compose.onNodeWithTag("home_site_account").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue("selector=$selector, account=$account", account.top in selector.bottom..(selector.bottom + selector.height))
+        }
+
+        compose.onNodeWithTag("cinema_home_skeleton").assertIsDisplayed()
+        checkFirstRow()
+        val work = MediaItem(site.id, "work", "https://example.test/work", MediaKind.VIDEO, "Sample work")
+        for (kind in listOf(MediaKind.VIDEO, MediaKind.PHOTO)) {
+            compose.runOnIdle { state = state.copy(isLoading = false, mediaKind = kind, primaryItems = listOf(work.copy(kind = kind))) }
+            compose.onNodeWithTag(if (kind == MediaKind.VIDEO) "cinema_home_list" else "gallery_masonry_grid").assertIsDisplayed()
+            checkFirstRow()
+        }
+    }
+
+    @Test
     fun audioHomeKeepsAccountListsReachableDuringFeedFailure() {
         val plugin = GlobalContext.get().get<SiteRegistry>().require(SiteId.ASMR100)
         val site = plugin.descriptor
@@ -258,7 +288,6 @@ class SiteChannelsAndroidTest {
                 onItemLongClick = { actionTarget.value = it },
                 onSaveBrowsePosition = { _, _, _ -> },
                 onSelectLanguage = {},
-                onToggleWatchLater = {},
             ),
             showSiteSwitcher = rememberSaveable { mutableStateOf(false) },
             actionTargetItem = actionTarget,

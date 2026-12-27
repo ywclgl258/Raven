@@ -2,6 +2,7 @@ package com.raven.app.feature.browse
 
 import app.cash.turbine.test
 import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedSection
 import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.ReadingProgress
@@ -27,6 +28,51 @@ class HomeFeedProjectionTest {
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
+
+    @Test
+    fun standaloneRecommendationsFallBackToOrdinaryCardsOnlyWhenOtherListsAreEmpty() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val site = SiteId.MANGACOPY
+        val fallback = sampleMediaItem(site, "fallback", MediaKind.COMIC)
+        val latest = sampleMediaItem(site, "latest", MediaKind.COMIC)
+        var feed = HomeFeed(
+            siteId = site,
+            heroItems = listOf(fallback, fallback),
+            sections = listOf(FeedSection(id = "empty", title = "Empty", items = emptyList())),
+        )
+        val plugin = FakeSitePlugin(
+            descriptor = SiteDescriptor(site, "Comics", primaryKind = MediaKind.COMIC, defaultHost = "example.org"),
+            homeHandler = { feed },
+        )
+        harness.settingsDataStore.sites.setActiveSiteId(site)
+        val vm = HomeViewModel(
+            SiteRegistry(listOf(plugin)), harness.preferencesRepository, harness.historyRepository,
+            harness.favoriteRepository, harness.shelfRepository, harness.browsePositionRepository, harness.dispatchers,
+        )
+        vm.uiState.test {
+            advanceUntilIdle()
+            val initial = expectMostRecentItem()
+            assertEquals(listOf(fallback), initial.primaryItems)
+            assertFalse(initial.isEmpty)
+            assertFalse(initial.hasMore)
+
+            feed = feed.copy(primaryFeedPage = FeedPage(listOf(latest)))
+            vm.refresh()
+            advanceUntilIdle()
+            assertEquals(listOf(latest), expectMostRecentItem().primaryItems)
+
+            feed = feed.copy(
+                primaryFeedPage = FeedPage(emptyList()),
+                sections = listOf(FeedSection(id = "top", title = "Top", items = listOf(latest), isRanked = true)),
+            )
+            vm.refresh()
+            advanceUntilIdle()
+            val ranked = expectMostRecentItem()
+            assertTrue(ranked.primaryItems.isEmpty())
+            assertEquals(listOf(latest), ranked.sections.single().items)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 
     @Test
     fun progressMapsAreReusedAcrossTwentyShelfChangesAndPagingThenUpdatedIndependently() = runTest {
@@ -188,8 +234,6 @@ class HomeFeedProjectionTest {
             val initial = expectMostRecentItem()
             assertEquals(200, initial.primaryItems.size)
             assertEquals("金发", initial.primaryItems.first().tags.single().label)
-            // Video home without explicit hero items derives top 5 from primaryItems.
-            assertEquals(5, initial.heroItems.size)
             val afterInitialCount = tagIterCount.get()
             assertTrue("Expected initial translation traversals > 0, was $afterInitialCount", afterInitialCount > 0)
 
