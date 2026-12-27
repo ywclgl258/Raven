@@ -142,9 +142,12 @@ run_instrumentation() {
     echo "Retrying failed device tests once: $retry_classes" | tee -a "$output"
     local retry_output="$report_dir/$report-retry.txt"
     local retry_raw="$report_dir/$report-retry.raw"
+    local retry_args=(-e class "$retry_classes")
+    # Retain method selectors and their required instrumentation flags, including ravenRequirePin.
+    if [[ "$*" == *"#"* ]]; then retry_args=("$@"); fi
     rc=0
     set +e
-    timeout --signal=TERM --kill-after=15 420 adb shell am instrument -w -r -e timeout_msec 180000 -e class "$retry_classes" "$runner" < /dev/null > "$retry_raw" 2>&1
+    timeout --signal=TERM --kill-after=15 420 adb shell am instrument -w -r -e timeout_msec 180000 "${retry_args[@]}" "$runner" < /dev/null > "$retry_raw" 2>&1
     rc=$?
     set -e
     tr -d '\r' < "$retry_raw" | tee "$retry_output"
@@ -160,21 +163,33 @@ run_instrumentation() {
     return 1
 }
 
-# Every top-level instrumentation class of :app, derived from the sources so the batch list
-# can never drift away from the declared test classes.
+# A file can declare several tests or just helpers. Only emit top-level test classes.
 app_test_classes() {
-    # 仪器化 runner 需要全限定类名，只给简单名会报 ClassNotFoundException。
-    find app/src/androidTest/kotlin -name '*.kt' -type f | while read -r file; do
-        pkg=$(grep -m1 '^package ' "$file" | cut -d' ' -f2)
-        grep -oE '^(internal |public |open |final )*class [A-Za-z0-9_]+' "$file" | awk -v pkg="$pkg" '{print pkg "." $NF}'
-    done | sort -u
+    find app/src/androidTest/kotlin -type f -name '*.kt' -exec awk '
+        FNR == 1 { pkg = "" }
+        /^package[[:space:]]+/ { pkg = $2; sub(/\r$/, "", pkg) }
+        /^(internal |public |open |final )*class[[:space:]]+/ {
+            name = $0
+            sub(/^(internal |public |open |final )*class[[:space:]]+/, "", name)
+            sub(/[^A-Za-z0-9_].*$/, "", name)
+            if (name ~ /Test$/) {
+                if (!pkg) exit 1
+                print pkg "." name
+            }
+        }
+    ' {} + | sort -u
 }
 
 run_app_batches() {
     local package="$1"
     local batch=()
     local index=0
-    local cls
+    local cls classes
+    classes=$(app_test_classes) || return 1
+    if [ -z "$classes" ]; then
+        echo "No app instrumentation tests found" >&2
+        return 1
+    fi
     while IFS= read -r cls; do
         [ -z "$cls" ] && continue
         batch+=("$cls")
@@ -183,7 +198,7 @@ run_app_batches() {
             run_instrumentation "app-batch-$index" "$package" -e class "$(IFS=,; echo "${batch[*]}")" || return 1
             batch=()
         fi
-    done < <(app_test_classes)
+    done <<< "$classes"
     if [ "${#batch[@]}" -gt 0 ]; then
         index=$((index + 1))
         run_instrumentation "app-batch-$index" "$package" -e class "$(IFS=,; echo "${batch[*]}")" || return 1

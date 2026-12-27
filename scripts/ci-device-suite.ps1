@@ -140,7 +140,7 @@ function Get-AppTestClasses {
         # 仪器化 runner 需要全限定类名，只给简单名会报 ClassNotFoundException。
         $package = (Select-String -Path $_.FullName -Pattern '^package +([A-Za-z0-9_.]+)' |
             Select-Object -First 1).Matches[0].Groups[1].Value
-        Select-String -Path $_.FullName -Pattern '^(?:(?:internal|public|open|final)\s+)*class\s+([A-Za-z0-9_]+)' |
+        Select-String -Path $_.FullName -Pattern '^(?:(?:internal|public|open|final)\s+)*class\s+([A-Za-z0-9_]+Test)\b' |
             ForEach-Object { "$package.$($_.Matches[0].Groups[1].Value)" }
     } | Sort-Object -Unique
 }
@@ -216,7 +216,12 @@ function Invoke-Instrumentation {
     Write-Host "Retrying failed device tests once: $retryList"
 
     $retryOutput = Join-Path $reportPath "$Report-retry.txt"
-    $retryArguments = @('shell', 'am', 'instrument', '-w', '-r', '-e', 'timeout_msec', '180000', '-e', 'class', $retryList, $runner)
+    # Preserve method selectors and the flags those tests require on retry.
+    $retryArguments = if ($ExtraArgs -match '#') {
+        $arguments
+    } else {
+        @('shell', 'am', 'instrument', '-w', '-r', '-e', 'timeout_msec', '180000', '-e', 'class', $retryList, $runner)
+    }
     $retryRc = Invoke-AdbCapture @retryArguments -OutputPath $retryOutput
     if ($retryRc -eq 124 -or $retryRc -eq 137) {
         Write-HangDiagnostics "$Report-retry"
@@ -282,7 +287,9 @@ switch ($Suite) {
             # 因此按类分组执行，保证「声明了但从未执行」的用例不再出现。
             $batch = @()
             $index = 0
-            foreach ($cls in (Get-AppTestClasses)) {
+            $classes = @(Get-AppTestClasses)
+            if ($classes.Count -eq 0) { throw 'No app instrumentation tests found' }
+            foreach ($cls in $classes) {
                 $batch += $cls
                 if ($batch.Count -ge $AppBatchSize) {
                     $index++
