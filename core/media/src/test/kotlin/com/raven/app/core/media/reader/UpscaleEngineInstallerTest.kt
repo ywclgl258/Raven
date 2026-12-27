@@ -2,6 +2,8 @@ package com.raven.app.core.media.reader
 
 import java.io.File
 import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -68,18 +70,26 @@ class UpscaleEngineInstallerTest {
     @Test
     fun `rejects an engine whose digest does not match`() = runBlocking {
         val payload = ByteArray(2048) { 7 }
-        val entry = engine(abi = "arm64-v8a", sha256 = "00".repeat(32), sizeBytes = payload.size.toLong())
+        val entry = engine(abi = "arm64-v8a", sha256 = sha256Hex(payload), sizeBytes = payload.size.toLong())
         val server = MockWebServer()
-        server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(payload)))
+        server.enqueue(MockResponse().setBody(Buffer().write(ByteArray(payload.size))))
+        server.enqueue(MockResponse().setBody(Buffer().write(payload)))
         server.start()
         try {
             val installer = installer(entry, server.url("/libncnn.so").toString())
-            installer.download()
-            val state = withTimeout(10_000L) {
-                installer.state.first { it is UpscaleEngineState.Ready || it is UpscaleEngineState.Failed }
+            withTimeout(10_000L) {
+                val retry = async(Dispatchers.Unconfined) {
+                    val failed = installer.state.first { it is UpscaleEngineState.Failed }
+                    assertTrue((failed as UpscaleEngineState.Failed).message.contains("SHA-256"))
+                    assertNull(installer.installedPath())
+                    installer.download()
+                }
+                installer.download()
+                retry.await()
             }
-            assertTrue("state=$state", state is UpscaleEngineState.Failed)
-            assertNull(installer.installedPath())
+            withTimeout(10_000L) { installer.state.first { it is UpscaleEngineState.Ready } }
+            assertEquals(2, server.requestCount)
+            assertArrayEquals(payload, File(requireNotNull(installer.verifiedPathForLoad())).readBytes())
         } finally {
             server.shutdown()
         }

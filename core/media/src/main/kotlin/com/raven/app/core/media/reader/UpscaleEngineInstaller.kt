@@ -12,6 +12,7 @@ import java.io.File
 import java.io.IOException
 import java.security.DigestOutputStream
 import java.security.MessageDigest
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +72,7 @@ class UpscaleEngineInstaller internal constructor(
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
         if (downloadJob?.isActive == true) return
         _state.value = if (installedPath() != null) UpscaleEngineState.Ready else UpscaleEngineState.NotInstalled
@@ -99,6 +101,7 @@ class UpscaleEngineInstaller internal constructor(
         return null
     }
 
+    @Synchronized
     fun download() {
         val artifact = entry ?: return
         if (downloadJob?.isActive == true) return
@@ -106,9 +109,21 @@ class UpscaleEngineInstaller internal constructor(
             refresh()
             return
         }
-        downloadJob = scope.launch { install(artifact) }
+        downloadJob = scope.launch {
+            val result = try {
+                install(artifact)
+                UpscaleEngineState.Ready
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                RavenLog.w(TAG, "Unable to install AI upscale engine", error)
+                UpscaleEngineState.Failed(error.message ?: "引擎下载失败")
+            }
+            publish(result, currentCoroutineContext())
+        }
     }
 
+    @Synchronized
     fun delete() {
         downloadJob?.cancel()
         downloadJob = null
@@ -116,40 +131,45 @@ class UpscaleEngineInstaller internal constructor(
         _state.value = UpscaleEngineState.NotInstalled
     }
 
+    @Synchronized
+    private fun publish(state: UpscaleEngineState, context: CoroutineContext) {
+        context.ensureActive()
+        // A StateFlow collector can retry inline before this coroutine returns.
+        if (state is UpscaleEngineState.Ready || state is UpscaleEngineState.Failed) downloadJob = null
+        _state.value = state
+    }
+
     private suspend fun install(artifact: UpscaleEngineEntry) {
         val total = artifact.sizeBytes.coerceAtLeast(1L)
-        _state.value = UpscaleEngineState.Downloading(0L, total)
-        val temp = File(cacheDir, "${artifact.libName}.part")
+        val context = currentCoroutineContext()
+        publish(UpscaleEngineState.Downloading(0L, total), context)
         cacheDir.mkdirs()
+        val temp = File.createTempFile("raven-engine-", ".part", cacheDir)
         try {
             check(artifact.urls.isNotEmpty()) { "No engine download URL configured" }
-            var lastError: Throwable? = null
+            var lastError: Exception? = null
             for (url in artifact.urls) {
+                context.ensureActive()
                 try {
                     downloadAndVerify(url, artifact, temp)
                     lastError = null
                     break
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (error: Throwable) {
+                } catch (error: Exception) {
                     lastError = error
                     RavenLog.w(TAG, "Engine download failed", error)
                 }
             }
             if (lastError != null) throw lastError
             val target = installedFile(artifact)
-            target.parentFile?.mkdirs()
-            currentCoroutineContext().ensureActive()
             check(upscaleEngineFileMatches(temp, artifact)) { "Downloaded engine size mismatch" }
-            AtomicFiles.publish(temp, target)
-            check(upscaleEngineFileMatches(target, artifact)) { "Installed engine size mismatch" }
-            _state.value = UpscaleEngineState.Ready
+            synchronized(this) {
+                context.ensureActive()
+                AtomicFiles.publish(temp, target)
+                check(upscaleEngineFileMatches(target, artifact)) { "Installed engine size mismatch" }
+            }
             RavenLog.i(TAG, "AI upscale engine ready: ${artifact.libName} (${artifact.abi})")
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Throwable) {
-            RavenLog.w(TAG, "Unable to install AI upscale engine", error)
-            _state.value = UpscaleEngineState.Failed(error.message ?: "引擎下载失败")
         } finally {
             temp.delete()
         }
@@ -176,7 +196,7 @@ class UpscaleEngineInstaller internal constructor(
                 } finally {
                     lifetime.complete()
                 }
-                _state.value = UpscaleEngineState.Downloading(result.bytesWritten, total)
+                publish(UpscaleEngineState.Downloading(result.bytesWritten, total), context)
                 check(result.sha256Hex.equals(artifact.sha256, ignoreCase = true)) {
                     "SHA-256 mismatch: expected ${artifact.sha256}, got ${result.sha256Hex}"
                 }
@@ -187,7 +207,7 @@ class UpscaleEngineInstaller internal constructor(
                 temp.outputStream().use { output ->
                     ResponseStreams.transfer(
                         input, DigestOutputStream(output, digest), Long.MAX_VALUE, { context.ensureActive() },
-                    ) { bytes -> _state.value = UpscaleEngineState.Downloading(bytes, total) }
+                    ) { bytes -> publish(UpscaleEngineState.Downloading(bytes, total), context) }
                 }
             }
             val actual = digest.digest().toDigestHex()

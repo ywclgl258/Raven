@@ -121,6 +121,8 @@ class UpscaleModelManager internal constructor(
     private fun publish(state: UpscaleModelState, context: CoroutineContext) {
         synchronized(this) {
             context.ensureActive()
+            // A StateFlow collector can retry inline before this coroutine returns.
+            if (state is UpscaleModelState.Ready || state is UpscaleModelState.Failed) downloadJob = null
             _state.value = state
         }
     }

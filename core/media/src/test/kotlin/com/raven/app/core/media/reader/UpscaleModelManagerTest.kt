@@ -4,6 +4,8 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -46,13 +48,18 @@ class UpscaleModelManagerTest {
             assertEquals((two.size + four.size).toLong(), manager.packageSizeBytes)
             server.enqueue(MockResponse().setBody(Buffer().write(two)))
             server.enqueue(MockResponse().setBody(Buffer().write(four.clone().also { it[0] = 0 })))
-            manager.download()
-            val failed = withTimeout(10_000L) { manager.state.first { it is UpscaleModelState.Failed } }
-            assertTrue((failed as UpscaleModelState.Failed).message.contains("SHA-256"))
-            assertNull(manager.readyModel(4))
-
             server.enqueue(MockResponse().setBody(Buffer().write(four)))
-            manager.download()
+            withTimeout(10_000L) {
+                // Retry inline when the failure is published, before the failed coroutine can return.
+                val retry = async(Dispatchers.Unconfined) {
+                    val failed = manager.state.first { it is UpscaleModelState.Failed }
+                    assertTrue((failed as UpscaleModelState.Failed).message.contains("SHA-256"))
+                    assertNull(manager.readyModel(4))
+                    manager.download()
+                }
+                manager.download()
+                retry.await()
+            }
             withTimeout(10_000L) { manager.state.first { it is UpscaleModelState.Ready } }
             assertEquals(3, server.requestCount)
             for (scale in listOf(2, 4)) {
