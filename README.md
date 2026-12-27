@@ -6,7 +6,7 @@
 ![Compose](https://img.shields.io/badge/Jetpack%20Compose-BOM%202026.11.01-blue)
 
 > 原生 Android 多源媒体客户端 · 视频、漫画、连载漫画、写真、音声与轻小说 · 跨站搜索、离线下载、加密备份  
-> **包名**：`com.raven.app`（Debug: `com.raven.app.debug`）· **当前版本**：`1.2.4`（`versionCode = 61`），以 [release.properties](release.properties) 为唯一版本元数据来源。
+> **包名**：`com.raven.app`（Debug: `com.raven.app.debug`）· **当前版本**：`1.2.5`（`versionCode = 62`），以 [release.properties](release.properties) 为唯一版本元数据来源。
 
 Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原生 Android 多源媒体应用，面向 **Android 7.0+（minSdk 24）**，目标 SDK 36，编译 SDK API 37.1，JDK 17。它把视频、漫画、连载漫画、写真、音声、轻小说与本地媒体库整合进一个客户端：跨站搜索想看的作品，接着上次的进度播放或阅读，把喜欢的内容收进“鸦巢”并下载到设备，留到离线时慢慢看。
 
@@ -17,6 +17,14 @@ Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原�
 ## Rust 迁移
 
 五个站点模块已接入默认开启的 ARM64 Rust 核心（Debug 与 Release 默认仅打包 `arm64-v8a`；本地 `x86_64` 模拟器按需传入 `"-Praven.rustAbis=x86_64"`）。39 个活跃站点均有解析或路由在 Rust 执行；Rust 已负责公共匿名 HTTPS 流式读取、局域网投屏 TCP 与文件传输、数据库 v1 到 v20 原生建库/升级与读写独占、偏好独立存储、全文检索、订阅合并及部分下载与播放调度。直接运行 `./gradlew :app:assembleDebug` 即构建带同版本地站点基础包与 Rust 核心的开发版（如需回退对照可显式传入 `"-Praven.rustPlugins=false"`）。各模块的迁移范围和 Kotlin 剩余职责见[工程架构](docs/ARCHITECTURE.md)，真机复测见[性能记录](docs/PERFORMANCE.md)。
+
+## [v1.2.5 更新说明](https://github.com/ywclgl258/Raven/releases/tag/v1.2.5)
+
+- 作品详情页放大封面，标题移到封面下方，长标题可换行完整显示。
+- 站点首页集中展示账号入口，移除继续观看和收听卡片。ASMR-100 登录后可直接查看收藏、听单和收听进度。
+- 修复部分漫画和图集的图页预览不显示缩略图的问题，优化平板上的阅读和翻页体验。
+- 在作品详情页点「已下载」，确认后即可单独删除这部作品的离线文件。
+- 修复超分模型和引擎下载失败后立即重试无响应的问题。
 
 ## [v1.2.4 更新说明](https://github.com/ywclgl258/Raven/releases/tag/v1.2.4)
 
@@ -52,7 +60,7 @@ Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原�
 
 ## 支持的 39 个在线站点（+ 本地库）
 
-从 v1.1.1 起，首次打开应用需联网下载约 3.25 MiB 的站点基础包。APK 固定基础包的 SHA-256，校验通过后缓存在设备上。下载失败可以重试或先打开离线片库。Android 10 及以上还会获取经过双签名验证的独立站点更新包。[发布与维护](deploy/update-server/README.md#11-站点基础包)
+从 v1.1.1 起，首次打开应用需联网下载约 3.36 MiB 的站点基础包。APK 固定基础包的 SHA-256，校验通过后缓存在设备上。下载失败可以重试或先打开离线片库。Android 10 及以上还会获取经过双签名验证的独立站点更新包。[发布与维护](deploy/update-server/README.md#11-站点基础包)
 
 | 类别 | 数量 | 站点列表 |
 |---|---:|---|
