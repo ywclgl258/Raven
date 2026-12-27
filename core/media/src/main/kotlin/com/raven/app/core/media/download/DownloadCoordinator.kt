@@ -198,6 +198,17 @@ class DownloadCoordinator(
         }
     }
 
+    fun observeCompletedFile(siteId: SiteId, mediaId: String, kind: DownloadKind): Flow<DownloadItem?> =
+        observeByMedia(siteId, mediaId).map { rows ->
+            rows.filter { it.kind == kind && it.status == DownloadStatus.COMPLETED }.maxByOrNull { it.updatedAt }
+        }.distinctUntilChanged()
+
+    /** A sheet may outlive a retry, a pin change or a replacement download with the same id. */
+    suspend fun deleteCompleted(expected: DownloadItem): Boolean =
+        downloadRemoval.deleteIfEligible(expected.id) { current ->
+            current == expected && current.status == DownloadStatus.COMPLETED && !current.siteId.isLocal
+        }
+
     suspend fun delete(id: String, sourceRoot: String = "") = downloadRemoval.delete(id, sourceRoot)
 
     suspend fun movePriority(id: String, delta: Int) = withContext(dispatchers.io) {

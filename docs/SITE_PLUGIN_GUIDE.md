@@ -152,6 +152,28 @@ APK 固定 39 站基础包的索引和摘要。`SiteBootstrap` 通过 `SiteBaseC
 - 公开频道随共享运行库发布。更新及离线恢复时，宿主按已验签的运行库摘要各读取一次频道表，保留账号入口，拒绝重名覆盖。带完整签名描述的站点按其签名描述处理。目录项可指定同站列表目标。受挑战会话、强制登录、年龄确认或专用宿主适配器限制的路径继续使用原有处理流程。
 - 纯站点维护保持 `release.properties`、`app/site-base.sha256` 和宿主兼容下限不变。执行 `:tools:site-canary:workerTest`，为改动添加不依赖宿主解析回退的样例，再按[双清单步骤](../deploy/update-server/README.md#同时准备常规和-v3-清单)验证完整更新。确实需要新系统权限、账号授权或播放协议时，另列宿主需求并说明原因。
 
+#### 账号列表和听单的独立更新
+
+宿主使用随 APK 构建的 `account-reads.json` 授权原站只读请求。授权包含已有账号列表、请求路径、可选筛选参数和默认菜单。首次接入的 ASMR 使用原有收藏状态接口和听单目录，旧基础包也能读取全部收藏与全部听单。
+
+- 已支持此协议的宿主在更新和离线恢复时，向已验签的隔离插件发送 `inspect / account-menu-v1`。插件可用 `AccountReadMenu` 调整入口名称、列表类型、排列和筛选值。老插件没有菜单时沿用 APK 默认值。使用独立签名来源的站点不会继承原站账号权限。
+- 仅宿主侧的原站适配器读取会话、发起请求并解析私有响应。列表可以省略筛选值，或者使用长度不超过 64 的字母、数字、下划线和连字符。插件不能通过该协议指定域名、路径、请求头、分页参数名或写入操作。听单内容继续通过当前账号的临时分组标识访问。
+- 发布前运行 `:tools:site-canary:workerTest` 和账号列表契约测试。设备脚本先核对 Debug APK 内的 DEX、摘要和构建输出。`compatibility` 套件另用 `app/site-base.sha256` 校验正式版基础包，在隔离类加载器下检查收藏、分组、退出登录与冻结记录。离线运行可预先将同摘要 DEX 放在 `build/device-site-base/<摘要>.dex`。
+
+设备端的 `runtime` 套件使用真实隔离运行库和四个站点 DEX，测试服务器仅监听设备本机。CI 自动准备这些测试文件。Windows 开发环境已安装 `wasm32-unknown-unknown` 目标时，可在仓库根目录运行以下命令复现。
+
+```powershell
+.\gradlew.bat :tools:site-canary:bundleSites '-Psite=mangacopy,copynovel,hanime1,asmr100'
+$fixtures = New-Item -ItemType Directory -Force -Path build/device-site-fixtures
+foreach ($name in 'worker','mangacopy','copynovel','hanime1','asmr100') {
+    Copy-Item -LiteralPath "tools/site-canary/build/site-plugins/$name.dex" -Destination $fixtures.FullName
+}
+.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest :core:media:assembleDebugAndroidTest '-Praven.siteTestAssets=../build/device-site-fixtures'
+pwsh -File .\scripts\ci-device-suite.ps1 -Suite runtime
+```
+
+上述按站点选择的构建只生成测试子集。准备完整插件清单前，按发布手册重新执行全量构建。
+
 ### 1.6 作品详情和阅读设置
 
 站点只需提供 `commentSource` 即可使用宿主默认的漫画、图集和小说评论入口。若需要调整模块，覆盖 `workFeatures()` 并返回宿主支持的标识。以下示例让小说先展示标签，再展示简介，把主题设置放到一级工具栏，按指定顺序排列「更多设置」。

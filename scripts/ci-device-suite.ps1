@@ -9,7 +9,7 @@
       runtime       -> :app 全部仪器化类（分批，每批 <= AppBatchSize）+ :core:media 仪器化
       security      -> :core:security 仪器化
       media         -> :core:media 仪器化
-      compatibility -> 两个必须在旧/新 API 上保持绿的 :app 类
+      compatibility -> 在旧/新 API 上验证 :app 与正式版站点基础包
 
     失败类只重试一次；重试通过记为 flaky，再次失败即判失败。
     本脚本不启动模拟器，也不写入、不读取任何凭据；客机内存需 >= 4GB（与 CI 一致）。
@@ -247,16 +247,20 @@ if ($displayState -match 'mCurrentFocus=.*Application Not Responding: com[.]goog
 
 Invoke-Adb install -r -t 'app/build/outputs/apk/debug/app-debug.apk' | Out-Null
 Invoke-Adb install -r -t 'app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk' | Out-Null
-# Seed only the debug application's private cache, including when the emulator starts offline.
-$base = 'tools/site-canary/build/site-base/classes.dex'
-$pin = (Get-Content -LiteralPath app/site-base.sha256 -Raw).Trim()
-if ((Get-FileHash -LiteralPath $base).Hash -ne $pin) { throw 'Site baseline digest mismatch' }
-$stage = "/data/local/tmp/raven-$pin.dex"
-Invoke-Adb push $base $stage | Out-Null
-try {
-    Invoke-Adb shell "run-as com.raven.app.debug sh -c 'mkdir -p no_backup/site-base && cd no_backup/site-base && cat > seed.tmp && chmod 400 seed.tmp && mv -f seed.tmp $pin.dex' < $stage"
-} finally {
-    Invoke-Adb shell rm -f $stage
+# The debug APK loads its own verified assets. Only compatibility also needs the release pin.
+$verifyArgs = @('scripts/verify-device-sites.py')
+if ($Suite -eq 'compatibility') { $verifyArgs += '--compatibility' }
+$base = & python @verifyArgs
+if ($LASTEXITCODE -ne 0) { throw 'Site baseline verification failed' }
+if ($Suite -eq 'compatibility') {
+    $pin = [IO.Path]::GetFileNameWithoutExtension($base)
+    $stage = "/data/local/tmp/raven-$pin.dex"
+    Invoke-Adb push $base $stage | Out-Null
+    try {
+        Invoke-Adb shell "run-as com.raven.app.debug sh -c 'mkdir -p no_backup/site-base && cd no_backup/site-base && cat > seed.tmp && chmod 400 seed.tmp && mv -f seed.tmp $pin.dex' < $stage"
+    } finally {
+        Invoke-Adb shell rm -f $stage
+    }
 }
 if ($module) {
     Invoke-Adb install -r -t "core/$module/build/outputs/apk/androidTest/debug/$module-debug-androidTest.apk" | Out-Null
@@ -265,6 +269,7 @@ if ($module) {
 $failed = $false
 switch ($Suite) {
     'compatibility' {
+        if (-not (Invoke-Instrumentation 'pinned-base' $appTestPackage @('-e', 'ravenRequirePin', 'true', '-e', 'class', 'com.raven.app.RustTransportAndroidTest#pinnedBasePreservesFrozenVideoRecords,com.raven.app.RustTransportAndroidTest#pinnedAccountReadsUseHostSession'))) { $failed = $true }
         if (-not (Invoke-Instrumentation 'apk-verification' $appTestPackage @('-e', 'class', 'com.raven.app.RavenApkVerificationAndroidTest'))) { $failed = $true }
         if (-not (Invoke-Instrumentation 'offline-gallery' $appTestPackage @('-e', 'class', 'com.raven.app.LanGalleryImportAndroidTest'))) { $failed = $true }
     }

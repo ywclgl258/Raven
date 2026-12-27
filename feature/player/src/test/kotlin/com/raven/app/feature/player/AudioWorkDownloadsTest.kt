@@ -46,6 +46,21 @@ class AudioWorkDownloadsTest {
     }
 
     @Test
+    fun `library avoids collisions for identical and sanitized track names without reordering`() {
+        val labels = listOf("Disc/Opening", "Disc/Opening", "disc_Opening", "Ending")
+        val tracks = labels.mapIndexed { i, label ->
+            val stream = native.copy(label = label, url = "https://media.example.org/download/$i")
+            requireNotNull(audioDownloadTrack(stream, site))
+        }
+        val units = audioLibraryUnits(tracks, "Work")
+        assertEquals(labels, units.map { it.label })
+        assertEquals(tracks.map { it.stream.url }, units.map { it.url })
+        assertEquals(4, units.distinctBy { it.fileName.lowercase() }.size)
+        assertEquals("Ending.flac", units.last().fileName)
+        assertEquals(units.reversed(), audioLibraryUnits(tracks.reversed(), "Work"))
+    }
+
+    @Test
     fun `signed link refresh preserves the selected track and audio format`() {
         val selected = requireNotNull(audioDownloadTrack(native, site))
         val renewed = native.copy(url = "https://audio.example.org/download/23?signature=new")

@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.net.Uri
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -114,7 +115,10 @@ class GalleryDetailScreenshotTest : RavenScreenshotTest() {
             capture("gallery-detail", viewport, ReaderTestTags.GALLERY_DETAIL_PRIMARY_CTA, {
                 compose.onNodeWithTag("gallery_open_position").assertIsDisplayed()
                 val loaded = compose.onAllNodesWithTag("raven_image_ready", useUnmergedTree = true)
-                val visible = if (viewport.fontScale > 1f) 1 else 1 + sample.pages.size
+                // Only the cover and previews actually inside this viewport must finish decoding.
+                val visible = 1 + sample.pages.count { page ->
+                    compose.onNodeWithContentDescription("第 ${page.index} 页", useUnmergedTree = true).isDisplayed()
+                }
                 compose.waitUntil(5_000) { loaded.fetchSemanticsNodes().size >= visible }
             }) {
                 CompositionLocalProvider(

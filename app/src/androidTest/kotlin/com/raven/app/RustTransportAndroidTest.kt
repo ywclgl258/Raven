@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.HostPacer
@@ -52,16 +53,81 @@ import org.koin.core.context.GlobalContext
 class RustTransportAndroidTest {
     private val koin get() = GlobalContext.get()
 
-    @Test
-    fun pinnedBasePreservesFrozenVideoRecords() = runBlocking {
+    private suspend fun pinnedLoader(): DexClassLoader {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val cache = SiteBaseCache(
             koin.get<RavenOkHttpPool>().externalDownloadClient, koin.get(),
             context.noBackupFilesDir.resolve("site-base"), BuildConfig.SITE_BASE_SHA256,
         )
-        assumeTrue("Requires the verified pinned base in the debug cache", cache.file.isFile)
+        if (InstrumentationRegistry.getArguments().getString("ravenRequirePin").toBoolean()) {
+            check(cache.file.isFile) { "CI did not stage the pinned site DEX" }
+        } else assumeTrue("Requires the verified pinned base in the debug cache", cache.file.isFile)
         val verified = cache.verifiedFile()
-        val loader = DexClassLoader(verified.path, context.codeCacheDir.path, null, context.classLoader)
+        // Instrumentation also packages current site fixtures. Keep the host ABI but make
+        // the verified DEX the sole source of site classes, as in the installed application.
+        val host = object : ClassLoader(context.classLoader) {
+            override fun loadClass(name: String, resolve: Boolean): Class<*> {
+                if (name.startsWith("com.raven.app.sites.") || name.startsWith("org.jsoup.")) {
+                    throw ClassNotFoundException(name)
+                }
+                return super.loadClass(name, resolve)
+            }
+        }
+        return DexClassLoader(verified.path, context.codeCacheDir.path, null, host)
+    }
+
+    @Test
+    fun pinnedAccountReadsUseHostSession() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val loader = pinnedLoader()
+        val bridge = loader.loadClass("com.raven.app.tools.sitecanary.SiteBase")
+        check(bridge.classLoader === loader)
+        val store = InMemorySiteSessionStore()
+        val id = SiteId.ASMR100
+        val calls = mutableListOf<String>()
+        val http = object : HttpClientAdapter {
+            override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
+                check(request.siteId == id && request.authEpoch == store.authEpoch(id))
+                check(!request.allowCache && !request.followRedirects && !request.allowCookies)
+                check(request.headers["Authorization"] == "Bearer fixture")
+                calls.add(request.url)
+                val data = if ("/get-playlists?" in request.url) {
+                    """{"playlists":[{"id":8,"name":"Saved"}],"pagination":{"pageSize":12,"currentPage":1,"totalCount":1}}"""
+                } else {
+                    """{"works":[{"id":2,"title":"Review"}],"pagination":{"currentPage":1,"pageSize":12,"totalCount":13}}"""
+                }
+                return SiteHttpResponse(200, request.url, body = data.toByteArray())
+            }
+        }
+        val base = verifiedBasePlugins(bridge, http, store).single { it.id == id }
+        check(base.javaClass.classLoader === loader) { "Test plugin shadowed the pinned ASMR implementation" }
+        val plugin = context.installAccountReads(listOf(base)).single()
+        check(plugin.descriptor.sections.single { it.id == "favourites" }.requiresAuth)
+        val feed = requireNotNull(plugin.feedSource)
+        val request = FeedRequest(id, section = "favourites")
+        assertTrue(runCatching { feed.loadFeed(request) }.exceptionOrNull() is SiteException.AuthRequired)
+        assertTrue(calls.isEmpty())
+        store.saveBearerToken(id, "fixture")
+        val saved = feed.loadFeed(request)
+        assertEquals("Review", saved.items.single().title)
+        assertEquals(2, saved.nextPage)
+        assertTrue(calls.last().endsWith("/api/review?order=updated_at&sort=desc&page=1"))
+        feed.loadFeed(request.copy(section = "progress-listened"))
+        assertTrue(calls.last().endsWith("page=1&filter=listened"))
+        val folders = requireNotNull(plugin.accountFolders)
+        val entry = folders.list(1).folders.single()
+        assertTrue(calls.last().endsWith("page=1&pageSize=12&filterBy=all"))
+        assertEquals("Saved", entry.title)
+        folders.load(request.copy(section = folders.section.id, category = entry.id))
+        assertTrue(calls.last().endsWith("get-playlist-works?id=8&page=1&pageSize=12"))
+        store.clearSite(id)
+        assertTrue(runCatching { folders.list(1) }.exceptionOrNull() is SiteException.AuthRequired)
+        assertEquals(4, calls.size)
+    }
+
+    @Test
+    fun pinnedBasePreservesFrozenVideoRecords() = runBlocking {
+        val loader = pinnedLoader()
         val bridge = loader.loadClass("com.raven.app.tools.sitecanary.SiteBase")
         check(bridge.classLoader === loader)
         val plugins = verifiedBasePlugins(bridge, object : HttpClientAdapter {

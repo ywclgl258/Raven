@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.Flow
  * video download enqueueing, and local imported video resolution.
  */
 interface PlayerOfflinePort {
+    suspend fun deleteCompleted(item: DownloadItem): Boolean
+
     fun observeDownloadsByMedia(siteId: SiteId, mediaId: String): Flow<List<DownloadItem>>
 
     suspend fun findOfflineHandle(siteId: SiteId, mediaId: String, kind: MediaKind): OfflineMediaHandle?
@@ -48,6 +50,8 @@ class CoordinatorPlayerOfflinePort(
     private val downloadCoordinator: DownloadCoordinator,
     private val localLibraryImporter: LocalLibraryImporter,
 ) : PlayerOfflinePort {
+    override suspend fun deleteCompleted(item: DownloadItem): Boolean = downloadCoordinator.deleteCompleted(item)
+
     override fun observeDownloadsByMedia(siteId: SiteId, mediaId: String): Flow<List<DownloadItem>> =
         downloadCoordinator.observeByMedia(siteId, mediaId)
 

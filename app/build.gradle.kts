@@ -173,6 +173,9 @@ android {
         }
     }
 
+    sourceSets.named("main") {
+        assets.directories.add(rootProject.file("tools/site-canary/build/site-base/assets").path)
+    }
     if (rustPlugins) {
         sourceSets.named("debug") {
             jniLibs.directories.add(rustJni.get().asFile.absolutePath)
@@ -311,8 +314,7 @@ kotlin {
 
 // Release and minified smoke builds need the host rules. Offline device tests need the separate DEX.
 tasks.matching {
-    it.name == "preReleaseBuild" || it.name == "preDebugAndroidTestBuild" ||
-        (it.name == "preDebugBuild" && providers.gradleProperty("raven.r8Smoke").orNull == "true")
+    it.name in setOf("preReleaseBuild", "preDebugBuild", "preDebugAndroidTestBuild", "mergeDebugAssets", "mergeReleaseAssets")
 }.configureEach {
     dependsOn(":tools:site-canary:bundleSiteBase")
 }

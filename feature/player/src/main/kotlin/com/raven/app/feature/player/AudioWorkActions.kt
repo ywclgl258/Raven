@@ -127,11 +127,12 @@ internal fun AudioWorkDetailActionBar(
     val hasSubtitles = ui.playbackStreams.any { it.subtitles.isNotEmpty() }
     val actions = buildList {
         add(ravenFavoriteAction(ui.isFavorite, onToggleFavorite))
-        if (canDownloadAudio) {
+        if (canDownloadAudio || ui.completedDownload != null) {
             add(
                 RavenDetailActionItem(
                     id = "download",
-                    label = "下载",
+                    label = if (ui.completedDownload != null) "已下载" else "下载",
+                    active = ui.completedDownload != null,
                     icon = RavenIcons.Outlined.Download,
                     onClick = { onOpenSheet(AudioWorkSheet.Downloads) },
                 ),

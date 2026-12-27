@@ -148,7 +148,10 @@ class BrowseDownloadControlsAndroidTest {
                     up()
                 }
                 compose.waitUntil(10_000) { compose.onNodeWithText("已选 2").isDisplayed() }
-                compose.onNodeWithTag("selection_exit_button").performClick()
+                val exit = compose.onNodeWithTag("selection_exit_button").assertIsDisplayed()
+                val dock = compose.onNodeWithTag("nav_explore").getUnclippedBoundsInRoot()
+                assertTrue("Selection actions must be above the dock", exit.getUnclippedBoundsInRoot().bottom <= dock.top)
+                exit.performClick()
                 compose.waitUntil(10_000) {
                     compose.onAllNodesWithText("已选 ", substring = true).fetchSemanticsNodes().isEmpty()
                 }

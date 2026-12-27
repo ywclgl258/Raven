@@ -9,6 +9,8 @@ import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.media.download.OfflineMediaHandle
 import com.raven.app.core.media.storage.DetailCacheAccess
+import com.raven.app.core.model.DownloadItem
+import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.MediaItem
@@ -35,6 +37,7 @@ import kotlinx.coroutines.withContext
 
 data class NovelDetailUiState(
     val isLoading: Boolean = true,
+    val offlineCopyDeleted: Boolean = false,
     val detail: NovelDetail? = null,
     val errorMessage: String? = null,
     val isFavorite: Boolean = false,
@@ -48,6 +51,7 @@ data class NovelDetailUiState(
     val cachingLabel: String? = null,
     val actionMessage: String? = null,
     val offlineOnly: Boolean = false,
+    val completedDownload: DownloadItem? = null,
 ) {
     private val historyChapterId = history?.let { record ->
         record.seriesId?.let { id -> record.mediaId.takeIf { it.startsWith("$id:") }?.removePrefix("$id:") }
@@ -89,6 +93,7 @@ class NovelDetailViewModel(
     val uiState: StateFlow<NovelDetailUiState> = _uiState.asStateFlow()
     internal var cacheJob: Job? = null
     private var loadJob: Job? = null
+    private var localStateJob: Job? = null
     internal var detailAccess: DetailCacheAccess? = null
         private set
     private val volumeLoadJobs = mutableMapOf<String, Job>()
@@ -98,6 +103,15 @@ class NovelDetailViewModel(
         observeFavorite()
         observeProgress()
         showNotice(route.notice)
+        if (downloadCoordinator != null && !siteId.isLocal) {
+            viewModelScope.launch {
+                downloadCoordinator.observeCompletedFile(siteId, route.mediaId, DownloadKind.NOVEL).collect { item ->
+                    val previous = _uiState.value.completedDownload
+                    _uiState.update { it.copy(completedDownload = item) }
+                    if (previous != item) refreshLocalState()
+                }
+            }
+        }
     }
 
     fun load() = load(forceRefresh = false)
@@ -230,7 +244,8 @@ class NovelDetailViewModel(
     }
 
     fun refreshLocalState() {
-        viewModelScope.launch {
+        localStateJob?.cancel()
+        localStateJob = viewModelScope.launch {
             val (cached, progress) = withContext(dispatchers.io) {
                 novelChapterCache.cachedChapterIds(siteId, route.mediaId) to novelChapterCache.readProgressMap(siteId, route.mediaId)
             }
@@ -255,25 +270,31 @@ class NovelDetailViewModel(
             try {
                 val source = if (siteId.isLocal) localNovelSource() else siteRegistry.require(siteId).novelSource
                 if (source == null) error("无法读取轻小说章节")
-                val pending = resolveChaptersForCache(source, volumeIndices).filter { it.id !in _uiState.value.cachedChapterIds }
+                val chapters = resolveChaptersForCache(source, volumeIndices).distinctBy { it.id }
+                if (chapters.isEmpty()) error("所选目录暂无可缓存的章节")
+                val coordinator = downloadCoordinator?.takeIf { !siteId.isLocal }
+                val pending = if (coordinator != null) {
+                    withContext(dispatchers.io) {
+                        val offline = coordinator.findOfflineHandle(siteId, route.mediaId, MediaKind.NOVEL)
+                        chaptersForDownload(chapters, offline as? OfflineMediaHandle.OfflineNovel)
+                    }
+                } else {
+                    chapters.filterNot { it.id in _uiState.value.cachedChapterIds }
+                }
                 if (pending.isEmpty()) {
                     _uiState.update { it.copy(actionMessage = "所选章节已全部缓存") }
                     return@launch
                 }
-                // Local EPUB/TXT books are already fully on disk; nothing to download.
-                val coordinator = downloadCoordinator?.takeIf { !siteId.isLocal }
                 if (coordinator != null) {
-                    val detail = _uiState.value.detail
-                    val item = detail?.item
-                    if (item != null) {
-                        val workTags = WorkTagSnapshot.distinctByIdentity(detail.tags + item.tags)
-                        withContext(dispatchers.io) {
-                            enqueueNovelDownload(
-                                coordinator, siteId, route.mediaId, item.title, item.coverUrl, item.url, workTags, pending,
-                                workAuthors = detail.authors.ifEmpty { listOfNotNull(item.author) },
-                                workDescription = detail.description,
-                            )
-                        }
+                    val detail = _uiState.value.detail ?: error("无法读取小说详情")
+                    val item = detail.item
+                    val workTags = WorkTagSnapshot.distinctByIdentity(detail.tags + item.tags)
+                    withContext(dispatchers.io) {
+                        enqueueNovelDownload(
+                            coordinator, siteId, route.mediaId, item.title, item.coverUrl, item.url, workTags, pending,
+                            workAuthors = detail.authors.ifEmpty { listOfNotNull(item.author) },
+                            workDescription = detail.description,
+                        )
                     }
                     _uiState.update { it.copy(cachingLabel = null, actionMessage = "已加入离线下载 ${pending.size} 章，可在「资料库 · 下载」查看进度") }
                     return@launch
@@ -309,11 +330,34 @@ class NovelDetailViewModel(
         _uiState.update { it.copy(cachingLabel = null, actionMessage = "已停止缓存") }
     }
 
+    fun deleteDownload(item: DownloadItem) {
+        val coordinator = downloadCoordinator ?: return
+        val state = uiState.value
+        if (item != state.completedDownload || state.cachingLabel != null) return
+        viewModelScope.launch {
+            val removed = suspendRunCatching { coordinator.deleteCompleted(item) }.getOrElse {
+                showNotice(it.message ?: "删除离线下载失败")
+                return@launch
+            }
+            if (!removed) {
+                showNotice("下载状态已变化，请重新确认")
+                return@launch
+            }
+            if (route.offlineOnly) {
+                _uiState.update { it.copy(detail = null, offlineCopyDeleted = true) }
+            } else {
+                refreshLocalState()
+                showNotice("已删除离线下载")
+            }
+        }
+    }
+
     fun clearCache() {
         cancelCaching()
         viewModelScope.launch {
             withContext(dispatchers.io) { novelChapterCache.clearNovelCache(siteId, route.mediaId) }
-            _uiState.update { it.copy(cachedChapterIds = emptySet(), actionMessage = "已清理本书缓存") }
+            refreshLocalState()
+            showNotice("已清理本书缓存")
         }
     }
 

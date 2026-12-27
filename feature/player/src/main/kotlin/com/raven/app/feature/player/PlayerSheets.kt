@@ -148,6 +148,10 @@ private fun PlayerLibrarySheetHost(
             uiState = uiState,
             hasVideoDownloadSource = uiState.url.isNotBlank() && actions.sheets.hasVideoDownloadSource(uiState.siteId),
             onDismiss = overlay::dismiss,
+            onDelete = { item ->
+                actions.sheets.deleteDownload(item)
+                overlay.dismiss()
+            },
             onEnqueue = { stream, group ->
                 actions.sheets.enqueueDownload(stream, group)
                 overlay.dismiss()

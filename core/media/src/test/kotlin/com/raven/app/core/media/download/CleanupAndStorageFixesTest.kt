@@ -32,6 +32,7 @@ import com.raven.app.core.database.entity.ShelfItemEntity
 import com.raven.app.core.database.entity.SmartShelfEntity
 import com.raven.app.core.database.entity.TimeBookmarkEntity
 import com.raven.app.core.database.entity.WatchProgressEntity
+import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.model.OfflineAutoCleanupPolicy
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.FavoriteRepository
@@ -190,7 +191,8 @@ class CleanupAndStorageFixesTest {
         val video = comicDownload("video:720p", "video", 2L, "/original").copy(kind = DownloadKind.VIDEO)
         val latePin = comicDownload("pin", "pinned", 3L, "/original")
         val moved = comicDownload("moved", "moved", 4L, "/original")
-        val dao = InMemoryDownloadDao(listOf(comic, video, latePin, moved), emptyList())
+        val audio = comicDownload("audio", "tracks", 5L, "/original").copy(kind = DownloadKind.AUDIO)
+        val dao = InMemoryDownloadDao(listOf(comic, video, latePin, moved, audio), emptyList())
         val readers = ActiveReaderSessions()
         val attempts = mutableListOf<Pair<String, String>>()
         val playing = mutableSetOf<String>()
@@ -207,6 +209,7 @@ class CleanupAndStorageFixesTest {
 
         val closeReader = readers.register { setOf("${comic.siteId}:${comic.mediaId}") }
         playing += "${video.siteId}:${video.mediaId}"
+        playing += "${audio.siteId}:${audio.mediaId}"
         dao.setPinnedKeep(latePin.id, true)
         dao.upsert(moved.copy(localPath = "/migrated"))
 
@@ -214,9 +217,16 @@ class CleanupAndStorageFixesTest {
             assertFalse(cleanup.deleteManually(comic.id, includePinned = true))
             assertFalse(cleanup.deleteManually(video.id, includePinned = true))
             assertFalse(cleanup.deleteManually(latePin.id, includePinned = false))
+            assertFalse(cleanup.deleteManually(audio.id, includePinned = false, expected = audio.toDomain()))
+            playing.clear()
+            val replacement = audio.copy(createdAt = 6L, updatedAt = 6L)
+            dao.upsert(replacement)
+            assertFalse(cleanup.deleteManually(audio.id, includePinned = false, expected = audio.toDomain()))
+            assertFalse(cleanup.deleteManually(moved.id, includePinned = false, expected = moved.toDomain()))
+            assertTrue(cleanup.deleteManually(audio.id, includePinned = false, expected = replacement.toDomain()))
             assertTrue(cleanup.deleteManually(moved.id, includePinned = false))
             assertTrue(cleanup.deleteManually(latePin.id, includePinned = true))
-            assertEquals(listOf(moved.id to "/migrated", latePin.id to "/original"), attempts)
+            assertEquals(listOf(audio.id to "/original", moved.id to "/migrated", latePin.id to "/original"), attempts)
         } finally {
             closeReader()
         }

@@ -211,6 +211,7 @@ sealed interface RavenRoute {
     @Serializable
     data class SiteAccount(
         val siteId: String,
+        val openFolders: Boolean = false,
     ) : RavenRoute
 
     /** Preserves the destination ID for back stacks saved by the former blocked terms screen. */

@@ -24,6 +24,12 @@ class AccountFolders(
     val section = accountSection(SECTION, title, SiteAccountList.PLAYLISTS, media)
     private val choices = LruCache<String, Pair<Long, String>>(maxEntries = 100)
 
+    internal fun filteredIndex(filter: AccountQueryFilter) = AccountFolders(
+        site, store, section.title, requireNotNull(section.mediaKind),
+        index = { page, epoch -> kotlinx.coroutines.withContext(filter) { index(page, epoch) } },
+        contents = contents,
+    )
+
     suspend fun list(page: Int): AccountFolderPage = store.readAccount(site) { epoch ->
         if (page < 1) throw SiteException.ParseError("分组页码无效", site)
         val result = index(page, epoch)
@@ -37,11 +43,14 @@ class AccountFolders(
         })
     }
 
+    class SelectionExpired(site: SiteId) : SiteException.ParseError("请返回账号页重新选择分组", site)
+
     suspend fun load(request: FeedRequest): FeedPage = store.readAccount(site) { epoch ->
-        val choice = request.category?.let(choices::get)
-        if (choice == null || choice.first != epoch || request.siteId != site || request.section?.trim() != SECTION || request.page < 1) {
-            throw SiteException.ParseError("请返回账号页重新选择分组", site)
+        if (request.siteId != site || request.section?.trim() != SECTION || request.page < 1) {
+            throw SiteException.ParseError("分组请求无效", site)
         }
+        val choice = request.category?.let(choices::get)
+        if (choice == null || choice.first != epoch) throw SelectionExpired(site)
         contents(choice.second, request, epoch)
     }
 

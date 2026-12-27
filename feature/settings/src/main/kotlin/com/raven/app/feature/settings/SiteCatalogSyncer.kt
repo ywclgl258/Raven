@@ -10,6 +10,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.sitespi.AccountReadMenu
+import com.raven.app.core.sitespi.AccountReadPlugin
 import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
@@ -160,6 +162,7 @@ class SiteCatalogSyncer(
     private val supportedEngines: Set<String> = ENGINES,
     /** Loader for rules interpreted by the Rust core. Absent until that interpreter lands. */
     private val loadRustRule: ((SiteId, ByteArray) -> SitePlugin)? = null,
+    private val inspectAccountMenu: (suspend (SiteDescriptor, SiteCodeBundle) -> AccountReadMenu?)? = null,
     private val inspectChannels: (suspend (SiteDescriptor, SiteCodeBundle) -> Map<String, List<SiteSectionSpec>>)? = null,
 ) {
     // Compare only after signature checks. A changed worker invalidates all baseline matches.
@@ -456,14 +459,19 @@ class SiteCatalogSyncer(
                 }
                 // A signed origin change must never inherit an adapter for another host.
                 val adapter = existing?.takeIf { ownsOrigins && it.descriptor == original.descriptor } ?: original
-                val channels = if (row.descriptor == null && inspectChannels != null &&
-                    (selected.minHostVersion ?: 0) >= 61 && !adapter.requiresHostAdapter
-                ) {
+                val supportsMenus = row.descriptor == null && (selected.minHostVersion ?: 0) >= 61 && !adapter.requiresHostAdapter
+                val channels = if (supportsMenus && inspectChannels != null) {
                     menus.getOrPut(requireNotNull(selected.workerSha256)) {
                         inspectChannels(original.descriptor, bundle)
                     }[id.value]
                 } else null
-                val host = channels?.let(adapter::withPublicChannels) ?: adapter
+                val accountHost = if (supportsMenus && adapter is AccountReadPlugin && inspectAccountMenu != null) {
+                    // A removed private alias must not become a public channel in the same update.
+                    val reserved = adapter.descriptor.sections.filter { it.requiresAuth }.map { it.id }.toSet()
+                    require(channels.orEmpty().none { it.id in reserved })
+                    inspectAccountMenu(original.descriptor, bundle)?.let(adapter::withMenu) ?: adapter
+                } else adapter
+                val host = channels?.let(accountHost::withPublicChannels) ?: accountHost
                 requireNotNull(loadCode)(host, bundle).also { require(it.descriptor == host.descriptor) }
             }
             require(plugin.id == id)

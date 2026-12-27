@@ -17,11 +17,10 @@ import com.raven.app.core.model.FeedSection
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
-import com.raven.app.core.model.ReadingProgress
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
-import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,10 +66,7 @@ data class HomeUiState(
     val primaryItems: List<MediaItem> = emptyList(),
     val hasMore: Boolean = false,
     val currentPage: Int = 1,
-    val continueWatching: List<WatchProgress> = emptyList(),
     val followedUpdates: List<MediaItem> = emptyList(),
-    val resumeReading: ReadingProgress? = null,
-    val continueReading: List<ReadingProgress> = emptyList(),
     val watchProgressMap: Map<String, Float> = emptyMap(),
     val readingProgressMap: Map<String, Float> = emptyMap(),
     val watchLaterKeys: Set<String> = emptySet(),
@@ -79,6 +75,8 @@ data class HomeUiState(
     val restoredPosition: BrowsePosition? = null,
     internal val browsePositionLoaded: Boolean = false,
     val fromCache: Boolean = false,
+    val accountSections: List<SiteSectionSpec> = emptyList(),
+    val accountFolder: SiteSectionSpec? = null,
     val featuredSections: List<SiteSectionSpec> = emptyList(),
     val channelAccess: ChannelAccess = ChannelAccess(),
     val isIncognito: Boolean = false,
@@ -89,6 +87,9 @@ data class HomeUiState(
     val isAudioHome: Boolean get() = (mediaKind ?: activeSite?.primaryKind) == MediaKind.AUDIO
     val isGalleryHome: Boolean get() = (mediaKind ?: activeSite?.primaryKind)?.isGallery == true
     val usesCinemaLayout: Boolean get() = isVideoHome
+    val hasAccountShortcuts: Boolean
+        get() = accountSections.isNotEmpty() || accountFolder != null ||
+            activeSite?.hasCapability(SiteCapability.AUTH) == true || activeSite?.hasCapability(SiteCapability.COOKIE_IMPORT) == true
     val isEmpty: Boolean get() = heroItems.isEmpty() && sections.isEmpty() && primaryItems.isEmpty()
 }
 
@@ -255,8 +256,6 @@ class HomeViewModel(
     fun dismissRestoredPosition(origin: HomeUiState = uiState.value) = positions.dismiss(origin)
 
     companion object {
-        const val CONTINUE_READING_LIMIT: Int = 12
-
         fun homePositionKey(siteId: SiteId, language: ComicLanguage, alternateKind: MediaKind? = null): String =
             "home:${siteId.value}:${language.name}" + (alternateKind?.let { ":${it.name}" } ?: "")
     }

@@ -180,6 +180,9 @@ class DownloadsScreenActionsTest {
 
             actions.item.delete(sampleDownload(id = "c1"))
             advanceUntilIdle()
+            assertTrue(harness.downloadGateway.deletedIds.isEmpty())
+            actions.item.delete(requireNotNull(harness.downloadStateRepository.getById("c1")))
+            advanceUntilIdle()
             assertEquals(listOf("c1"), harness.downloadGateway.deletedIds)
             cancelAndIgnoreRemainingEvents()
         }

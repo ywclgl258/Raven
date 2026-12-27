@@ -87,13 +87,15 @@ class Asmr100SitePlugin @JvmOverloads constructor(
     @Volatile
     internal var preferredApiBase: String = API_BASE
 
+    override val accountReads = asmrAccountReads
     override val feedSource: FeedSource = asmrFeedSource(this).withAccountLists(descriptor, ::accountPage)
 
     private suspend fun accountPage(section: SiteSectionSpec, request: FeedRequest): FeedPage =
         sessionStore.readAccount(id) { epoch ->
-            val filter = section.id.removePrefix("progress-")
-            require(filter in listeningStates)
-            val path = "/api/review?order=updated_at&sort=desc&page=${request.page}&filter=$filter"
+            val query = accountReads.listQuery
+            val value = accountReads.defaults.lists.single { it.id == section.id }.filter
+            val filter = value?.let { "&${query.parameter}=$it" }.orEmpty()
+            val path = "${query.path}?order=updated_at&sort=desc&page=${request.page}$filter"
             parseFeedResponse(accountData(path, epoch), request, request.page, null, false, personal = true)
         }
 
@@ -108,7 +110,8 @@ class Asmr100SitePlugin @JvmOverloads constructor(
     }
 
     private suspend fun playlists(page: Int, epoch: Long): AccountFolderPage {
-        val data = accountData("/api/playlist/get-playlists?page=$page&pageSize=12&filterBy=owned", epoch)
+        val query = requireNotNull(accountReads.folderQuery)
+        val data = accountData("${query.path}?page=$page&pageSize=12&${query.parameter}=${accountReads.defaults.folderFilter}", epoch)
         val rows = data.safeArray("playlists") ?: throw SiteException.ParseError("未能读取我的听单", id)
         val folders = rows.map { row ->
             val entry = row as? JsonObject ?: throw SiteException.ParseError("听单格式异常", id)

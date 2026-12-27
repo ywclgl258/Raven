@@ -59,7 +59,11 @@ internal fun CinemaFeedList(
 
             cinemaNotices(actions, uiState, showSiteSwitchCard, onRestore, gridColumns)
 
-            continueWatchingShelf(actions, uiState, navigator)
+            if (uiState.hasAccountShortcuts) {
+                item(key = "home_site_account", contentType = "site_account") {
+                    HomeAccountShortcuts(activeSite.id, uiState, navigator)
+                }
+            }
 
             if (uiState.featuredSections.isNotEmpty()) {
                 item(key = "home_site_channels", contentType = "site_channels") {

@@ -398,6 +398,12 @@ class FileDownloadEngineTest {
         assertEquals(listOf("01.mp3", "02.mp3"), source.written)
         assertEquals(2, dao.rows[item.id]?.completedUnits)
         assertTrue(File(requireNotNull(dao.rows[item.id]?.localPath), "01.mp3").isFile)
+        val refreshed = spec.units.reversed().map { it.copy(key = "new-${it.key}") }
+        engine.enqueue(spec.copy(units = refreshed))
+        waitFor { dao.rows[item.id]?.status == DownloadStatus.COMPLETED }
+        val manifest = readOfflineFileManifest(repo.getById(item.id)?.localPath)
+        assertEquals(listOf("new-t2", "new-t1"), manifest?.units?.map { it.key })
+        assertEquals(listOf("01.mp3", "02.mp3"), source.written)
         scope.cancel()
     }
 
@@ -434,7 +440,13 @@ class FileDownloadEngineTest {
         )
         waitFor { dao.rows[item.id]?.status == DownloadStatus.COMPLETED }
         val folder = File(requireNotNull(dao.rows[item.id]?.localPath))
-        engine.delete(item.id)
+        val confirmed = requireNotNull(repo.getById(item.id))
+        val replacement = confirmed.copy(createdAt = confirmed.createdAt + 1, updatedAt = confirmed.updatedAt + 1)
+        repo.upsert(replacement)
+        assertFalse(engine.deleteIfEligible(item.id) { it == confirmed })
+        assertTrue(folder.exists())
+        assertEquals(replacement, repo.getById(item.id))
+        assertTrue(engine.deleteIfEligible(item.id) { it == replacement })
         assertFalse(folder.exists())
         assertTrue(dao.rows.isEmpty())
         scope.cancel()
@@ -611,7 +623,8 @@ class FileDownloadEngineTest {
         val dao = FakeDao()
         val repo = DownloadStateRepository(dao)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val engine = FileDownloadEngine(storage(), repo, scope, listOf(RecordingSource(DownloadKind.NOVEL)))
+        val source = RecordingSource(DownloadKind.NOVEL)
+        val engine = FileDownloadEngine(storage(), repo, scope, listOf(source))
         val siteId = SiteId.of("copynovel")
         val first = engine.enqueue(
             FileDownloadSpec(
@@ -641,6 +654,19 @@ class FileDownloadEngineTest {
         val folder = File(requireNotNull(repo.getById(second.id)?.localPath))
         assertTrue(File(folder, "ch_c1.json").isFile)
         assertTrue(File(folder, "ch_c2.json").isFile)
+        val full = engine.enqueue(
+            FileDownloadSpec(
+                siteId = siteId,
+                mediaId = "multi-volume",
+                kind = DownloadKind.NOVEL,
+                title = "多卷小说",
+                units = (0..2).map { FileUnit("c$it", "ch_c$it.json") },
+            ),
+        )
+        waitFor { dao.rows[full.id]?.status == DownloadStatus.COMPLETED }
+        val ordered = readOfflineFileManifest(repo.getById(full.id)?.localPath)
+        assertEquals(listOf("c0", "c1", "c2"), ordered?.units?.map { it.key })
+        assertEquals(listOf("ch_c1.json", "ch_c2.json", "ch_c0.json"), source.written)
         scope.cancel()
     }
 

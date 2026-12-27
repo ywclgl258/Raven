@@ -7,6 +7,16 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.SiteAccountList
+import com.raven.app.core.model.accountSection
+import com.raven.app.core.sitespi.AccountFilterSlot
+import com.raven.app.core.sitespi.AccountListFilter
+import com.raven.app.core.sitespi.AccountReadMenu
+import com.raven.app.core.sitespi.AccountReadPlugin
+import com.raven.app.core.sitespi.AccountReadSpec
+import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.SitePlugin
@@ -243,19 +253,33 @@ class SiteCatalogSyncerTest {
             "entries":[{"id":"iwara","entry":"com.raven.app.sites.video.IwaraSitePlugin",
             "version":5,"status":"active","minHostVersion":61,"sha256":"${code.encodeUtf8().sha256().hex()}"}]}"""
         MockWebServer().use { server ->
-            val registry = SiteRegistry(listOf(base))
+            val saved = accountSection("saved", "Saved", SiteAccountList.FAVORITES)
+            val fixture = object : SitePlugin by base {
+                override val descriptor = base.descriptor.copy(sections = listOf(saved))
+                override val feedSource = object : FeedSource {
+                    override suspend fun loadHome(language: ComicLanguage) = error("No home read during install")
+                    override suspend fun loadFeed(request: FeedRequest) = error("No private read during install")
+                }
+            }
+            val preset = AccountListFilter(saved.id, saved.title, SiteAccountList.FAVORITES, null)
+            val policy = AccountReadSpec(saved.id, AccountFilterSlot("/saved", "filter"), defaults = AccountReadMenu(listOf(preset)))
+            val registry = SiteRegistry(listOf(AccountReadPlugin(fixture, policy)))
             var opened = 0
             fun sync(baseline: Boolean = false) = SiteCatalogSyncer(
                 client, HostPacer(delayFn = {}), store, registry, { keys.public.encoded },
                 { _, _ -> error("Not a rule") }, server.url("/sites/index.json").toString(),
                 baseIndex = if (baseline) ({ index }) else null,
                 codeKey = { signer.public.encoded },
+                inspectAccountMenu = { _, bundle ->
+                    AccountReadMenu(listOf(preset.copy(title = "Saved " + bundle.site.decodeToString())))
+                },
                 inspectChannels = { _, bundle ->
                     mapOf(base.id.value to listOf(SiteSectionSpec("latest", bundle.site.decodeToString())))
                 },
                 loadCode = { original, bundle ->
                     assertEquals(base.id, original.id)
-                    assertEquals(code, original.descriptor.sections.single().title)
+                    assertEquals(code, original.descriptor.sections.single { !it.requiresAuth }.title)
+                    assertEquals("Saved $code", original.descriptor.sections.single { it.requiresAuth }.title)
                     assertEquals(worker, bundle.worker.decodeToString())
                     assertEquals(code, bundle.site.decodeToString())
                     opened++
@@ -302,7 +326,8 @@ class SiteCatalogSyncerTest {
             assertEquals(listOf("/sites/packages/${code.encodeUtf8().sha256().hex()}.dex"),
                 changed.filter { it?.endsWith(".dex") == true })
             assertEquals(6L, registry.version(base.id))
-            assertEquals("updated", registry.require(base.id).descriptor.sections.single().title)
+            assertEquals("updated", registry.require(base.id).descriptor.sections.single { !it.requiresAuth }.title)
+            assertEquals("Saved updated", registry.require(base.id).descriptor.sections.single { it.requiresAuth }.title)
             assertEquals(3, opened)
             store.edit { it[byteArrayPreferencesKey(code.encodeUtf8().sha256().hex())] = "modified".encodeToByteArray() }
             assertTrue(runCatching { sync().restore() }.isFailure)

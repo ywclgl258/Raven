@@ -7,6 +7,7 @@ import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.AccountReadMenu
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
@@ -75,6 +76,17 @@ class PortableWorkerTest {
             val reply = invoke(plugin, "inspect", "")
             assertEquals(plugin.descriptor, Json.decodeFromString<SiteDescriptor>(reply))
         }
+    }
+
+    @Test fun accountMenusExposeOnlyFiltersAndLabelsWithoutNetworkOrCredentials() {
+        val plugin = plugins.getValue(SiteId.ASMR100)
+        val reply = invoke(plugin, "inspect", "account-menu-v1")
+        assertEquals("account-menu-v1", reply.substringBefore('\n'))
+        val menu = Json.decodeFromString<AccountReadMenu>(reply.substringAfter('\n'))
+        assertEquals(requireNotNull(plugin.accountReads).defaults, menu)
+        assertEquals("all", menu.folderFilter)
+        assertEquals(null, menu.lists.single { it.id == "favourites" }.filter)
+        assertEquals("account-menu-v1\nnull", invoke(plugins.getValue(SiteId.JAVMENU), "inspect", "account-menu-v1"))
     }
 
     @Test fun directoryCarriesTheWorkerResolvedDestination() {

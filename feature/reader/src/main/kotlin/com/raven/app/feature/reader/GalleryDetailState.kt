@@ -63,6 +63,7 @@ data class GalleryDetailUiState(
     val siteDisplayName: String = siteId.value,
     val isLocal: Boolean = siteId.isLocal,
     val isLoading: Boolean = true,
+    val offlineCopyDeleted: Boolean = false,
     val detail: GalleryDetail? = null,
     val downloadedPages: List<Int> = emptyList(),
     val isOfflineComplete: Boolean = false,
@@ -249,6 +250,12 @@ data class GalleryDetailUiState(
                 coverUrl = progress.coverUrl,
                 pageCount = progress.totalPages.takeIf { it > 0 },
             )
+        }
+
+    val completedDownload: DownloadItem?
+        get() = activeDownload?.takeIf {
+            !isLocal && it.kind.isGallery && it.status == DownloadStatus.COMPLETED &&
+                it.siteId == siteId && it.mediaId == detail?.item?.id
         }
 
     val canOpenOffline: Boolean

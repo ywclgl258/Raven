@@ -9,6 +9,7 @@ import com.raven.app.core.media.playback.MediaTrackOption
 import com.raven.app.core.media.playback.VideoLoopRange
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.CommentItem
+import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.ExternalPlayerLink
 import com.raven.app.core.model.MediaItem
@@ -135,6 +136,8 @@ data class PlayerUiState(
     val isLiked: Boolean = false,
     val downloadStatus: DownloadStatus? = null,
     val downloadProgress: Float = 0f,
+    val playingDownloadId: String? = null,
+    val completedDownloads: List<DownloadItem> = emptyList(),
     val isOfflineDownloaded: Boolean = false,
     val authors: List<AuthorRef> = emptyList(),
     val tags: List<PlayerTagDisplay> = emptyList(),

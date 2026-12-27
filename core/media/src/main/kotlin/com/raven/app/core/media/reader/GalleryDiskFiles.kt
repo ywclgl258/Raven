@@ -118,6 +118,7 @@ internal fun readBookDisk(
     expectedMediaId: String? = null,
     json: Json,
     requireAndroidDecoder: Boolean,
+    readIndex: (File, Json) -> KnownPageLinks = ::readPageIndex,
 ): DiskBook? {
     val detail = GalleryPageRepository.readJsonFile(
         File(folder, "book.json"),
@@ -148,7 +149,7 @@ internal fun readBookDisk(
     return DiskBook(
         folder = folder,
         detail = detail,
-        pageIndex = readPageIndex(folder, json),
+        pageIndex = readIndex(folder, json),
         selection = selection,
         hasCompleteMarker = markerCount == detail.pageCount,
         json = json,

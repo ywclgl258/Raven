@@ -182,8 +182,12 @@ private class RavenBrowseNavigator(
         openSearchRoute(RavenRoute.Search(initialQuery, crossSite, sourceSiteId?.value))
     }
 
-    override fun openSiteAccount(siteId: SiteId) {
-        navController.navigate(RavenRoute.SiteAccount(siteId = siteId.value)) {
+    override fun openSiteAccount(siteId: SiteId) = openAccount(siteId, openFolders = false)
+
+    override fun openSiteAccountFolders(siteId: SiteId) = openAccount(siteId, openFolders = true)
+
+    private fun openAccount(siteId: SiteId, openFolders: Boolean) {
+        navController.navigate(RavenRoute.SiteAccount(siteId = siteId.value, openFolders = openFolders)) {
             launchSingleTop = true
         }
     }

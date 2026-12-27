@@ -89,6 +89,25 @@ class HanimePrivateFeedTest {
     }
 
     @Test
+    fun expiredIdentityCannotOpenPrivateListsEvenWhenCredentialsRemain() = runTest(main.dispatcher) {
+        signIn("111")
+        val expired = object : SitePlugin by plugin {
+            override val authProvider = object : AuthProvider by plugin.authProvider {
+                override suspend fun currentAuthState() = AuthState(isAuthenticated = true, sessionExpired = true)
+            }
+        }
+        assertFalse(expired.authProvider.channelAuthState().isAuthenticated)
+        feed(source = expired).uiState.test {
+            advanceUntilIdle()
+            val state = expectMostRecentItem()
+            assertTrue(state.authGateRequired)
+            assertEquals(EXPIRED_SESSION_MESSAGE, state.errorMessage)
+            assertTrue(requests.isEmpty())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun expiredFirstPageRequestsAnotherLoginInsteadOfShowingTheGuestGate() = runTest(main.dispatcher) {
         val vm = feed()
         vm.uiState.test {

@@ -45,8 +45,13 @@ internal fun SiteSessionStore?.watchLaterFeed(
     return AccountWatchLaterFeed(plugin.id, epoch, empty).takeIf { browseEpoch(plugin) == expectedEpoch }
 }
 
+internal suspend fun AuthProvider.currentChannelAuth(): AuthState {
+    val auth = currentAuthState()
+    return if (auth.sessionExpired) auth.copy(isAuthenticated = false, username = null) else auth
+}
+
 internal suspend fun SiteSessionStore?.feedAuth(plugin: SitePlugin, io: CoroutineDispatcher): AuthState =
-    if (this == null) AuthState(isAuthenticated = false) else withContext(io) { plugin.authProvider.currentAuthState() }
+    if (this == null) AuthState(isAuthenticated = false) else withContext(io) { plugin.authProvider.currentChannelAuth() }
 
 internal const val EXPIRED_SESSION_MESSAGE = "登录状态已失效，请重新登录"
 
@@ -58,7 +63,7 @@ internal fun Throwable.feedFailure(operation: String, section: SiteSectionSpec?)
 }
 
 internal suspend fun AuthProvider.channelAuthState(): AuthState = try {
-    currentAuthState()
+    currentChannelAuth()
 } catch (cancelled: CancellationException) {
     throw cancelled
 } catch (error: Exception) {

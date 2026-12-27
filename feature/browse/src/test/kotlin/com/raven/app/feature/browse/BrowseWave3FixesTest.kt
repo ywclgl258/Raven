@@ -607,10 +607,7 @@ class BrowseWave3FixesTest {
         }
 
     @Test
-    fun `Phase 3 formatters compute remaining minutes, exclude syntax tokens, and kind-aware sort labels`() {
-        assertEquals("剩余 10 分钟", formatContinueWatchingSubtitle(positionMs = 60_000L, durationMs = 660_000L))
-        assertEquals("剩余不足 1 分钟", formatContinueWatchingSubtitle(positionMs = 580_000L, durationMs = 600_000L))
-        assertEquals("10:00", formatContinueWatchingSubtitle(positionMs = 600_000L, durationMs = 0L))
+    fun `Phase 3 formatters compute exclude syntax tokens, and kind-aware sort labels`() {
 
         assertEquals("-", appendExcludeTagToken(""))
         assertEquals("blonde -", appendExcludeTagToken("blonde"))

@@ -74,8 +74,9 @@ class SiteAccountListsAndroidTest {
             MangacopySitePlugin(http, sessions) to shelves,
             RelamanhuaSitePlugin(http, sessions) to shelves,
             CopynovelSitePlugin(http, sessions) to shelves,
-            Asmr100SitePlugin(http, sessions) to listOf("marked", "listening", "listened", "replay", "postponed")
-                .map { "progress-$it" },
+            Asmr100SitePlugin(http, sessions) to listOf(
+                "favourites", "progress-marked", "progress-listening", "progress-listened", "progress-replay", "progress-postponed",
+            ),
         )
         for ((plugin, ids) in cases) {
             val signedIn = account(plugin)

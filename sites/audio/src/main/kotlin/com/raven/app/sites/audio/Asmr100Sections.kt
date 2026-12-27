@@ -10,6 +10,10 @@ import com.raven.app.sites.audio.Asmr100QueryBuilder.DIR_VAS
 import com.raven.app.sites.audio.Asmr100QueryBuilder.SECTION_ALL_AGES
 import com.raven.app.sites.audio.Asmr100QueryBuilder.SECTION_BINAURAL
 import com.raven.app.sites.audio.Asmr100QueryBuilder.SECTION_CHINESE
+import com.raven.app.core.sitespi.AccountFilterSlot
+import com.raven.app.core.sitespi.AccountListFilter
+import com.raven.app.core.sitespi.AccountReadMenu
+import com.raven.app.core.sitespi.AccountReadSpec
 import com.raven.app.sites.audio.Asmr100QueryBuilder.SECTION_EAR_CLEANING
 import com.raven.app.sites.audio.Asmr100QueryBuilder.SECTION_LATEST
 import com.raven.app.sites.audio.Asmr100QueryBuilder.SECTION_POPULAR
@@ -31,6 +35,17 @@ private const val THEME_GROUP = "主题"
 internal val listeningStates = mapOf(
     "marked" to "想听", "listening" to "在听", "listened" to "听完",
     "replay" to "重听", "postponed" to "搁置",
+)
+
+internal val asmrAccountReads = AccountReadSpec(
+    sourceSection = "progress-marked",
+    listQuery = AccountFilterSlot("/api/review", "filter"),
+    folderQuery = AccountFilterSlot("/api/playlist/get-playlists", "filterBy"),
+    defaults = AccountReadMenu(
+        lists = listOf(AccountListFilter("favourites", "我的收藏", SiteAccountList.FAVORITES, null)) +
+            listeningStates.map { (state, title) -> AccountListFilter("progress-$state", title, SiteAccountList.PLAYLISTS, state) },
+        folderFilter = "all",
+    ),
 )
 
 internal val asmr100Sections: List<SiteSectionSpec> = listOf(
@@ -67,9 +82,7 @@ internal val asmr100Sections: List<SiteSectionSpec> = listOf(
         category = SECTION_WHISPER, defaultSort = FeedSort.POPULAR, groupTitle = THEME_GROUP,
     ),
     SiteSectionSpec(SECTION_RANDOM, "手气不错", subtitle = "随机发现音声", defaultSort = FeedSort.RANDOM),
-    *listeningStates.map { (state, title) ->
-        accountSection("progress-$state", title, SiteAccountList.PLAYLISTS)
-    }.toTypedArray(),
+    *asmrAccountReads.defaults.lists.map { accountSection(it.id, it.title, it.kind) }.toTypedArray(),
     SiteSectionSpec(DIR_TAGS, "标签目录", subtitle = "按作品数浏览全部标签", isDirectory = true),
     SiteSectionSpec(DIR_VAS, "声优 / CV 目录", subtitle = "按作品数浏览声优", isDirectory = true),
     SiteSectionSpec(DIR_CIRCLES, "社团目录", subtitle = "按作品数浏览社团", isDirectory = true),

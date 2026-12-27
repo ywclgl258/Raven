@@ -9,6 +9,7 @@ import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.AccountFolders
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.CancellationException
@@ -39,6 +40,7 @@ internal data class SiteFeedNetworkState(
     val nextPage: Int? = null,
     val nextCursor: String? = null,
     val hasMore: Boolean = false,
+    val folderSelectionExpired: Boolean = false,
 )
 
 internal class SiteFeedLoader(
@@ -180,6 +182,8 @@ internal class SiteFeedLoader(
                 )
                 state.value = loadedState
                 storePage(generation, key, cacheKey, loadedState, paging)
+            } catch (_: AccountFolders.SelectionExpired) {
+                expireFolderSelection(generation, key)
             } catch (error: CancellationException) {
                 if (isCurrent(generation, key)) state.update { it.copy(isLoading = false, isRefreshing = false) }
                 throw error
@@ -274,6 +278,8 @@ internal class SiteFeedLoader(
                 )
                 ensureActive()
                 if (isCurrent(generation, key)) publishAppend(paging, null)
+            } catch (_: AccountFolders.SelectionExpired) {
+                expireFolderSelection(generation, key)
             } catch (error: CancellationException) {
                 if (isCurrent(generation, key)) state.update { it.copy(isLoadingMore = false) }
                 throw error
@@ -289,6 +295,11 @@ internal class SiteFeedLoader(
                 }
             }
         }
+    }
+
+    private fun expireFolderSelection(generation: Long, key: SiteFeedKey) {
+        if (!isCurrent(generation, key)) return
+        state.value = SiteFeedNetworkState(loadedKey = key, isLoading = false, folderSelectionExpired = true)
     }
 
     private fun isCurrent(generation: Long, key: SiteFeedKey) = generation == requestGeneration && matchesSession(key)

@@ -267,7 +267,7 @@ class HomeMediaStreamsTest {
         vm.uiState.test {
             advanceUntilIdle()
             val preview = expectMostRecentItem()
-            val section = preview.featuredSections.single()
+            val section = preview.accountSections.single()
             assertTrue(section.requiresAuth)
             assertFalse(preview.channelAccess.isLocked(section))
             search.isAuthenticated = false

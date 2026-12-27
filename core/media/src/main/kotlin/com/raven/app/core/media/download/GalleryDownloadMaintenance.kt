@@ -24,8 +24,8 @@ internal class GalleryDownloadMaintenance(
 ) {
     private val lock = Mutex()
 
-    suspend fun remove(id: String, sourceRoot: String) = lock.withLock {
-        queue.remove(id) { task ->
+    suspend fun remove(id: String, sourceRoot: String, expected: DownloadItem? = null) = lock.withLock {
+        queue.remove(id, expected) { task ->
             pages.removeDownload(task.siteId, task.mediaId, sourceRoot = sourceRoot, knownRoot = task.localPath.orEmpty())
         }
     }

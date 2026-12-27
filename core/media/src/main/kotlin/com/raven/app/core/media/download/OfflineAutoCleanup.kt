@@ -114,10 +114,12 @@ class OfflineAutoCleanup internal constructor(
         id: String,
         includePinned: Boolean,
         completedOnly: Boolean = false,
+        expected: DownloadItem? = null,
     ): Boolean = lock.withLock {
         fun eligible(item: DownloadItem): Boolean =
             (includePinned || !item.pinnedKeep) &&
                 (!completedOnly || item.status == DownloadStatus.COMPLETED) &&
+                (expected == null || expected.matchesConfirmation(item)) &&
                 !isActive(item.siteId.value, item.mediaId)
 
         if (deleteAction == null) return@withLock downloads.downloadRemoval.deleteIfEligible(id, ::eligible)
@@ -125,6 +127,19 @@ class OfflineAutoCleanup internal constructor(
         if (!eligible(current.toDomain())) return@withLock false
         deleteAction.invoke(id, current.localPath.orEmpty())
         true
+    }
+
+    private fun DownloadItem.matchesConfirmation(current: DownloadItem): Boolean {
+        if (status != DownloadStatus.DOWNLOADING) return this == current
+        // Progress ticks should not invalidate a confirmation for the same transfer.
+        return copy(
+            updatedAt = current.updatedAt,
+            progressFraction = current.progressFraction,
+            completedUnits = current.completedUnits,
+            totalUnits = current.totalUnits,
+            downloadedBytes = current.downloadedBytes,
+            totalBytes = current.totalBytes,
+        ) == current
     }
 
     suspend fun run(): Unit = lock.withLock {

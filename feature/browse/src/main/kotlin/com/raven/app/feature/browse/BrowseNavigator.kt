@@ -91,6 +91,7 @@ interface BrowseNavigator {
     fun openHomeSearch(sourceSiteId: SiteId?, mediaKind: MediaKind?, initialQuery: String? = null) =
         openSearch(initialQuery, sourceSiteId = sourceSiteId)
     fun openSiteAccount(siteId: SiteId)
+    fun openSiteAccountFolders(siteId: SiteId) = openSiteAccount(siteId)
 
     /** Strategy C1: opens visible human challenge verification for sites declaring `CHALLENGE_VERIFICATION`. */
     fun openSiteChallenge(siteId: SiteId, targetUrl: String? = null) {}

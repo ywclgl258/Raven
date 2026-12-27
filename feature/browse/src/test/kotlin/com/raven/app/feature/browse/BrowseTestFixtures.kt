@@ -343,7 +343,9 @@ internal class InMemoryWatchProgressDao : WatchProgressDao {
     override suspend fun upsert(entity: WatchProgressEntity) {
         rows.update { list -> list.filterNot { it.siteId == entity.siteId && it.mediaId == entity.mediaId } + entity }
     }
-    override suspend fun upsertAll(entities: List<WatchProgressEntity>) = entities.forEach { upsert(it) }
+    override suspend fun upsertAll(entities: List<WatchProgressEntity>) {
+        rows.update { previous -> (previous + entities).associateBy { it.siteId to it.mediaId }.values.toList() }
+    }
     override suspend fun delete(siteId: String, mediaId: String) {
         rows.update { list -> list.filterNot { it.siteId == siteId && it.mediaId == mediaId } }
     }
@@ -375,7 +377,9 @@ internal class InMemoryReadingProgressDao : ReadingProgressDao {
     override suspend fun upsert(entity: ReadingProgressEntity) {
         rows.update { list -> list.filterNot { it.siteId == entity.siteId && it.mediaId == entity.mediaId } + entity }
     }
-    override suspend fun upsertAll(entities: List<ReadingProgressEntity>) = entities.forEach { upsert(it) }
+    override suspend fun upsertAll(entities: List<ReadingProgressEntity>) {
+        rows.update { previous -> (previous + entities).associateBy { it.siteId to it.mediaId }.values.toList() }
+    }
     override suspend fun delete(siteId: String, mediaId: String) {
         rows.update { list -> list.filterNot { it.siteId == siteId && it.mediaId == mediaId } }
     }

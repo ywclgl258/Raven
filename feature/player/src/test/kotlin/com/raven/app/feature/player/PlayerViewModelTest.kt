@@ -5,6 +5,9 @@ import androidx.media3.common.PlaybackException
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.download.OfflineMediaHandle
 import com.raven.app.core.media.playback.VideoLoopRange
+import com.raven.app.core.model.DownloadItem
+import com.raven.app.core.model.DownloadKind
+import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.PlaybackPreferences
 import com.raven.app.core.model.SiteException
@@ -14,6 +17,7 @@ import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -185,6 +189,89 @@ class PlayerViewModelTest {
             assertNull(state.local.resumedFromMs)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun deleteOfflineVideoTargetsOnlyConfirmedQualityAndReleasesPlayback() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val (registry, _) = buildRegistry()
+        val args = PlayerLaunchArgs(SiteId.R34V, "v-off", "https://r34v.example/video/v-off", offlineOnly = true)
+        val completed = DownloadItem(
+            "r34v:v-off:720p", args.siteId, args.mediaId, args.url, "Video",
+            kind = DownloadKind.VIDEO, status = DownloadStatus.COMPLETED, quality = "720p",
+        )
+        val other = completed.copy(id = "r34v:v-off:480p", quality = "480p")
+        val queued = completed.copy(id = "queued", status = DownloadStatus.QUEUED)
+        harness.offlinePort.downloadsFlow.value = listOf(queued, completed, other)
+        harness.offlinePort.handles["r34v:v-off"] = OfflineMediaHandle.OfflineVideo(
+            cacheKey = completed.id, sourceRoot = "/storage/raven", quality = "720p",
+        )
+        val vm = harness.createViewModel(registry, initialArgs = args)
+        val effects = mutableListOf<PlayerSideEffect>()
+        val collector = launch { vm.structuralUiState.collect {} }
+        val sideEffects = launch { vm.sideEffects.collect { effects += it } }
+        advanceUntilIdle()
+        assertEquals(listOf(completed, other), vm.uiState.value.completedDownloads)
+        harness.playbackPort.simulatePosition(32_000L)
+        vm.deleteDownload(queued)
+        vm.deleteDownload(other)
+        advanceUntilIdle()
+        assertFalse(harness.playbackPort.released)
+        assertEquals(completed.id, harness.playbackPort.state.value.offlineDownloadId)
+        assertFalse(PlayerSideEffect.CloseAfterRemoval in effects)
+        vm.deleteDownload(completed)
+        advanceUntilIdle()
+        assertTrue(harness.playbackPort.released)
+        assertTrue(PlayerSideEffect.CloseAfterRemoval in effects)
+        assertEquals(listOf(other, completed), harness.offlinePort.removed)
+        assertEquals(32_000L, harness.historyRepository.getWatchProgress(args.siteId, args.mediaId)?.positionMs)
+        collector.cancel()
+        sideEffects.cancel()
+    }
+
+    @Test
+    fun failedVideoRemovalRestoresPositionAndRejectsDuplicateRequests() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val (registry, _) = buildRegistry()
+        val args = PlayerLaunchArgs(SiteId.R34V, "cached", "https://r34v.example/video/cached", autoplay = false, offlineOnly = true)
+        val item = DownloadItem(
+            "r34v:cached:720p", args.siteId, args.mediaId, args.url, "Video",
+            kind = DownloadKind.VIDEO, status = DownloadStatus.COMPLETED, quality = "720p",
+        )
+        harness.offlinePort.downloadsFlow.value = listOf(item)
+        harness.offlinePort.handles[args.compositeKey] = OfflineMediaHandle.OfflineVideo(
+            cacheKey = item.id, sourceRoot = "/storage/raven", quality = "720p",
+        )
+        val blocked = CompletableDeferred<Boolean>()
+        var attempts = 0
+        harness.offlinePort.onDelete = { attempts++; blocked.await() }
+        val vm = harness.createViewModel(registry, initialArgs = args)
+        val effects = mutableListOf<PlayerSideEffect>()
+        val collector = launch { vm.structuralUiState.collect {} }
+        val sideEffects = launch { vm.sideEffects.collect { effects += it } }
+        advanceUntilIdle()
+        harness.playbackPort.simulatePosition(24_000L)
+        vm.deleteDownload(item)
+        runCurrent()
+        vm.deleteDownload(item)
+        blocked.complete(false)
+        advanceUntilIdle()
+        assertEquals(1, attempts)
+        assertTrue(harness.playbackPort.state.value.isInitialized)
+        assertFalse(harness.playbackPort.state.value.isPlaying)
+        assertEquals(24_000L, harness.playbackPort.state.value.positionMs)
+        assertTrue(PlayerSideEffect.ShowMessage("下载状态已变化，请重新确认") in effects)
+
+        harness.offlinePort.onDelete = { throw java.io.IOException("存储不可用") }
+        harness.playbackPort.simulatePosition(42_000L)
+        vm.deleteDownload(item)
+        advanceUntilIdle()
+        assertEquals(item.id, harness.playbackPort.state.value.offlineDownloadId)
+        assertEquals(42_000L, harness.playbackPort.state.value.positionMs)
+        assertTrue(PlayerSideEffect.ShowMessage("存储不可用") in effects)
+        assertFalse(PlayerSideEffect.CloseAfterRemoval in effects)
+        collector.cancel()
+        sideEffects.cancel()
     }
 
     @Test

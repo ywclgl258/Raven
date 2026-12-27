@@ -75,6 +75,7 @@ data class PlayerEngineState(
     val activeBufferPlan: BufferPlan? = null,
     val loopRange: VideoLoopRange = VideoLoopRange.NONE,
     val isOffline: Boolean = false,
+    val offlineDownloadId: String? = null,
     val isLocal: Boolean = false,
     val hasRefreshedExpiredStream: Boolean = false,
     val autoDowngradeCount: Int = 0,

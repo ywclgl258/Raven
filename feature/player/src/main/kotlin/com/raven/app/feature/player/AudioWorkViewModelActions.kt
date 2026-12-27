@@ -108,7 +108,7 @@ private suspend fun AudioWorkViewModel.publishLoadedAudioDetail(detail: VideoDet
     cacheDetailTagsIfAllowed(resolvedMediaId, detail)
     historyRepository?.observeWatchProgress(siteId, resolvedMediaId)?.collect { progress ->
         contentState.update {
-            it.copy(savedResume = AudioWorkViewModel.resolveAudioResumeTarget(progress, it.editedStreams ?: detail.streams))
+            it.copy(savedResume = AudioWorkViewModel.resolveAudioResumeTarget(progress, it.editedStreams ?: it.detail?.streams.orEmpty()))
         }
     }
 }
@@ -409,11 +409,14 @@ internal class AudioWorkLibraryDownload(
 
     /** Swaps online track URLs for completed offline files when this work was downloaded. */
     suspend fun offlineDetail(detail: VideoDetail, siteId: SiteId): VideoDetail {
-        val coordinator = coordinatorProvider?.invoke() ?: return detail
-        val handle = coordinator.findOfflineHandle(siteId, detail.item.id, MediaKind.AUDIO)
-            as? OfflineMediaHandle.OfflineAudio ?: return detail
-        if (handle.files.isEmpty()) return detail
-        return detail.copy(streams = offlineAudioStreams(handle))
+        val local = offlineStreams(siteId, detail.item.id)
+        return if (local.isEmpty()) detail else detail.copy(streams = local)
+    }
+
+    suspend fun offlineStreams(siteId: SiteId, mediaId: String): List<VideoStream> {
+        val handle = coordinatorProvider?.invoke()?.findOfflineHandle(siteId, mediaId, MediaKind.AUDIO)
+            as? OfflineMediaHandle.OfflineAudio ?: return emptyList()
+        return offlineAudioStreams(handle)
     }
 
     /** Builds the work detail from persisted download metadata when no site request is possible. */

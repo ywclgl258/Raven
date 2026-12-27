@@ -66,7 +66,9 @@ suspend fun SiteSessionStore.accountJson(
     headers: Map<String, String>,
 ): JsonObject {
     // Only transport failures may retry on another built-in API origin.
-    val response = urls.firstNotNullOfOrNull { url ->
+    val filter = currentCoroutineContext()[AccountQueryFilter]?.takeIf { it.site == site }
+    val targets = filter?.let { urls.map(it::applyTo) } ?: urls
+    val response = targets.firstNotNullOfOrNull { url ->
         if (authEpoch(site) != epoch) throw SiteException.Cancelled(siteId = site)
         val result = try {
             http.execute(SiteHttpRequest(
@@ -74,7 +76,7 @@ suspend fun SiteSessionStore.accountJson(
                 authEpoch = epoch, allowCache = false, allowCookies = false, followRedirects = false, allowRetry = false,
             ))
         } catch (error: SiteException.Network) {
-            if (url == urls.last()) throw error
+            if (url == targets.last()) throw error
             return@firstNotNullOfOrNull null
         }
         if (authEpoch(site) != epoch) throw SiteException.Cancelled(siteId = site)

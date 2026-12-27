@@ -28,8 +28,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenLinearProgress
+import com.raven.app.core.designsystem.component.RavenRemoveDownloadButton
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.network.RavenOkHttpPool
 import org.koin.compose.koinInject
 
@@ -60,6 +62,9 @@ internal fun AudioWorkDownloadSheet(
     downloads: AudioWorkDownloads,
     onChooseTrack: (AudioDownloadTrack) -> Unit,
     onDownloadToLibrary: () -> Unit,
+    completedDownload: DownloadItem?,
+    stopPlayback: Boolean,
+    onDelete: (DownloadItem) -> Unit,
     canDownloadToLibrary: Boolean,
     onDismiss: () -> Unit,
 ) {
@@ -72,7 +77,9 @@ internal fun AudioWorkDownloadSheet(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AudioDownloadStatusContent(status, tracks.isNotEmpty(), downloads::cancel)
-            if (canDownloadToLibrary) {
+            if (completedDownload != null) {
+                RavenRemoveDownloadButton(completedDownload, onDelete, stopPlayback = stopPlayback, enabled = !isBusy)
+            } else if (canDownloadToLibrary) {
                 RavenGroupedRow(
                     title = "下载到资料库",
                     subtitle = "整部音轨加入统一离线下载，可在「资料库 · 下载」查看进度",

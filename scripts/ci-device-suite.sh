@@ -8,7 +8,7 @@ set -euo pipefail
 #   runtime       -> every :app instrumentation class (batched) + :core:media instrumentation
 #   security      -> :core:security instrumentation
 #   media         -> :core:media instrumentation
-#   compatibility -> the two :app classes that must stay green on old/new API levels
+#   compatibility -> the :app classes that must stay green on old/new API levels
 suite="${1:-}"
 module=''
 app_mode='none'
@@ -57,19 +57,19 @@ fi
 adb start-server >/dev/null 2>&1 || true
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-# The offline emulator cannot fetch the APK-pinned baseline on first launch.
-base=tools/site-canary/build/site-base/classes.dex
-pin=$(tr -d '\r\n' < app/site-base.sha256)
-if [[ ! "$pin" =~ ^[a-f0-9]{64}$ || "$(sha256sum "$base" | cut -d' ' -f1)" != "$pin" ]]; then
-    echo "Site baseline digest mismatch" >&2
-    exit 1
+# Debug verifies its own bundled DEX offline. Exercise the release pin independently.
+if [ "$suite" = compatibility ]; then
+    base=$(python3 scripts/verify-device-sites.py --compatibility)
+    pin=$(basename "$base" .dex)
+    stage="/data/local/tmp/raven-$pin.dex"
+    adb push "$base" "$stage"
+    trap 'adb shell rm -f "$stage"' EXIT
+    adb shell "run-as com.raven.app.debug sh -c 'mkdir -p no_backup/site-base && cd no_backup/site-base && cat > seed.tmp && chmod 400 seed.tmp && mv -f seed.tmp $pin.dex' < $stage"
+    adb shell rm -f "$stage"
+    trap - EXIT
+else
+    python3 scripts/verify-device-sites.py
 fi
-stage="/data/local/tmp/raven-$pin.dex"
-adb push "$base" "$stage"
-trap 'adb shell rm -f "$stage"' EXIT
-adb shell "run-as com.raven.app.debug sh -c 'mkdir -p no_backup/site-base && cd no_backup/site-base && cat > seed.tmp && chmod 400 seed.tmp && mv -f seed.tmp $pin.dex' < $stage"
-adb shell rm -f "$stage"
-trap - EXIT
 if [ -n "$module" ]; then
     adb install -r -t "core/$module/build/outputs/apk/androidTest/debug/$module-debug-androidTest.apk"
 fi
@@ -205,6 +205,7 @@ trap dump_raven_diagnostics EXIT
 started=$(timeout 10 adb shell date +%s.%3N 2>/dev/null | tr -d '\r' || true)
 app_test_package=com.raven.app.debug.test
 if [ "$suite" = "compatibility" ]; then
+    run_instrumentation pinned-base "$app_test_package" -e ravenRequirePin true -e class com.raven.app.RustTransportAndroidTest#pinnedBasePreservesFrozenVideoRecords,com.raven.app.RustTransportAndroidTest#pinnedAccountReadsUseHostSession
     run_instrumentation apk-verification "$app_test_package" -e class com.raven.app.RavenApkVerificationAndroidTest
     run_instrumentation offline-gallery "$app_test_package" -e class com.raven.app.LanGalleryImportAndroidTest
 else

@@ -29,11 +29,14 @@ internal fun GalleryDetailContent(
     val pagesByIndex = remember(detail.pages) { detail.pages.associateBy { it.index } }
     val bookmarkedPages = remember(uiState.pageBookmarks) { uiState.pageBookmarks.mapTo(hashSetOf()) { it.page } }
     val pageIndex = GalleryPreviewPageIndex(pagesByIndex, bookmarkedPages)
-    val totalPages = detail.pageCount.coerceAtLeast(detail.pages.size)
+    val savedPages = uiState.downloadedPages.takeIf { uiState.offlineOnly }
+    val totalPages = savedPages?.size ?: detail.pageCount.coerceAtLeast(detail.pages.size)
     val isSerialComic = !detail.chaptersUrl.isNullOrBlank()
     val previewCount = if (showAllPreviewPages) totalPages else minOf(totalPages, INITIAL_PREVIEW_PAGE_LIMIT)
     val gridColumns = galleryPreviewColumns(layout.bodyWidth)
-    val previewRows = remember(previewCount, gridColumns) { (1..previewCount).chunked(gridColumns) }
+    val previewRows = remember(savedPages, previewCount, gridColumns) {
+        savedPages?.take(previewCount)?.chunked(gridColumns) ?: (1..previewCount).chunked(gridColumns)
+    }
     val showAllCommentsState = rememberSaveable(uiState.siteId.value, uiState.mediaId) { mutableStateOf(false) }
 
     RavenWorkDetailList(
@@ -69,7 +72,7 @@ internal fun GalleryDetailContent(
             WorkSection.PREVIEWS to {
                 galleryPreviewItems(
                     uiState, detail, showAllPreviewPages, onExpandAllPages, navigation::openReader,
-                    pageIndex, totalPages, isSerialComic, gridColumns, previewRows,
+                    pageIndex, totalPages, isSerialComic, gridColumns, previewRows, actions.loadActions.loadPreview,
                 )
             },
             WorkSection.COMMENTS to { galleryCommentItems(detail, showAllCommentsState, actions.work) },

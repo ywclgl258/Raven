@@ -98,9 +98,12 @@ class GalleryDownloadEngine(
         resumed
     }
 
-    suspend fun remove(id: String, sourceRoot: String = "") = withContext(dispatchers.io + NonCancellable) {
-        maintenance.remove(id, sourceRoot)
+    suspend fun remove(id: String, sourceRoot: String = "") {
+        removeIfUnchanged(id, sourceRoot, expected = null)
     }
+
+    internal suspend fun removeIfUnchanged(id: String, sourceRoot: String, expected: DownloadItem?): Boolean =
+        withContext(dispatchers.io + NonCancellable) { maintenance.remove(id, sourceRoot, expected) }
 
     suspend fun movePriority(id: String, delta: Int) = withContext(dispatchers.io) {
         if (delta == 0) return@withContext

@@ -5,6 +5,7 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.network.SiteHttpErrorMapper
 import com.raven.app.core.sitespi.SiteRegistry
 import java.io.InterruptedIOException
@@ -107,6 +108,7 @@ class BrowseErrorFormattingTest {
                     primaryKind = MediaKind.VIDEO,
                     supportedKinds = setOf(MediaKind.VIDEO),
                     defaultHost = "rule34video.com",
+                    sections = listOf(SiteSectionSpec("private", "我的收藏", requiresAuth = true)),
                 ),
                 homeHandler = { throw nextError },
             )
@@ -127,6 +129,7 @@ class BrowseErrorFormattingTest {
                 advanceUntilIdle()
                 val rateLimitedState = expectMostRecentItem()
                 assertFalse("RateLimited must not show auth gate", rateLimitedState.authGateRequired)
+                assertTrue(rateLimitedState.channelAccess.isAuthenticated)
                 assertNotNull(rateLimitedState.errorMessage)
                 assertTrue(rateLimitedState.errorMessage!!.contains("限流"))
                 assertTrue(rateLimitedState.errorMessage.contains("20 秒"))
@@ -159,6 +162,7 @@ class BrowseErrorFormattingTest {
                 advanceUntilIdle()
                 val authState = expectMostRecentItem()
                 assertTrue("AuthRequired must show auth gate", authState.authGateRequired)
+                assertTrue(authState.channelAccess.isLocked(authState.accountSections.single()))
 
                 cancelAndIgnoreRemainingEvents()
             }

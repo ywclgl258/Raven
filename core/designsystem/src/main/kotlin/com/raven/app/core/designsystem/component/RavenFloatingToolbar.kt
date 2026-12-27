@@ -12,9 +12,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,7 +73,12 @@ fun RavenFloatingToolbar(
     showLabels: Boolean = true,
 ) {
     val colors = LocalRavenColors.current
-    RavenFloatingToolbar(modifier = modifier) {
+    val placement = if (onClearSelection != null || selectedCount != null) {
+        modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+            .padding(bottom = LocalRavenSnackbarBottomClearance.current)
+    } else modifier
+    RavenFloatingToolbar(modifier = placement) {
         if (selectedCount != null || onClearSelection != null) {
             Row(
                 modifier = Modifier

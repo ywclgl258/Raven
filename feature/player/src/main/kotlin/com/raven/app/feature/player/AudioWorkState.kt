@@ -19,6 +19,7 @@ import com.raven.app.core.media.playback.setShuffleMode
 import com.raven.app.core.media.playback.setSleepAfterCurrentTrack
 import com.raven.app.core.media.playback.setSleepTimerMinutes
 import com.raven.app.core.media.playback.setSpeed
+import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.StateFlow
 data class AudioWorkUiState(
     val route: RavenRoute.AudioWork,
     val isLoading: Boolean = true,
+    val offlineCopyDeleted: Boolean = false,
     val detail: VideoDetail? = null,
     val loadError: String? = null,
     val playback: AudioPlaybackState? = null,
@@ -45,6 +47,7 @@ data class AudioWorkUiState(
     val audioEqualizerBands: List<Int> = List(5) { 0 },
     val autoContinueQueue: Boolean = false,
     val isFavorite: Boolean = false,
+    val completedDownload: DownloadItem? = null,
     val shelves: List<ShelfWithSummary> = emptyList(),
     val containingShelfIds: Set<String> = emptySet(),
     val tracks: List<AudioTrackEntry> = emptyList(),
@@ -79,6 +82,9 @@ data class AudioWorkUiState(
 
     internal val canControlPlayback: Boolean
         get() = isLoadedWorkActive || tracks.isNotEmpty()
+
+    internal fun usesDownloadedAudio(active: AudioPlaybackState?): Boolean =
+        active?.isOffline == true && matchesPlayback(active)
 
     internal fun matchesPlayback(active: AudioPlaybackState?): Boolean {
         if (active == null) return false
@@ -328,6 +334,7 @@ internal class AudioWorkLibraryActions(
     val createShelfAndAdd: (String) -> Unit,
     val toggleFavorite: () -> Unit,
     val downloadToLibrary: () -> Unit,
+    val deleteDownload: (DownloadItem) -> Unit,
 )
 
 internal class AudioWorkEqualizerActions(
@@ -379,6 +386,7 @@ internal fun audioWorkActions(viewModel: AudioWorkViewModel) = AudioWorkActions(
         createShelfAndAdd = viewModel::createShelfAndAdd,
         toggleFavorite = viewModel::toggleFavorite,
         downloadToLibrary = viewModel::downloadToLibrary,
+        deleteDownload = viewModel::deleteDownload,
     ),
     equalizer = AudioWorkEqualizerActions(
         setEqualizerEnabled = viewModel::setEqualizerEnabled,

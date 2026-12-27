@@ -224,6 +224,7 @@ internal class FakePlayerPlaybackPort(
                 availableStreams = streams,
                 loopRange = if (isNewMedia) VideoLoopRange.NONE else it.loopRange,
                 isOffline = false,
+                offlineDownloadId = null,
                 isLocal = false,
                 hasRefreshedExpiredStream = if (isNewMedia) false else it.hasRefreshedExpiredStream,
                 autoDowngradeCount = if (isNewMedia) 0 else it.autoDowngradeCount,
@@ -266,6 +267,7 @@ internal class FakePlayerPlaybackPort(
                 availableStreams = listOf(stream),
                 loopRange = VideoLoopRange.NONE,
                 isOffline = true,
+                offlineDownloadId = cacheKey,
                 isLocal = false,
                 hasRefreshedExpiredStream = false,
                 errorMessage = null,
@@ -519,6 +521,10 @@ internal class FakePlayerPlaybackPort(
 }
 
 internal class FakePlayerOfflinePort : PlayerOfflinePort {
+    val removed = mutableListOf<DownloadItem>()
+    var onDelete: suspend (DownloadItem) -> Boolean = { removed.add(it) }
+    override suspend fun deleteCompleted(item: DownloadItem): Boolean = onDelete(item)
+
     val handles = mutableMapOf<String, OfflineMediaHandle>()
     val localBooks = mutableMapOf<String, LocalBook>()
     val localVideoFiles = mutableMapOf<String, File>()

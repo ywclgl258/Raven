@@ -59,34 +59,37 @@ internal class DownloadRemoval(
      */
     val galleryGuard = DeletionGenerationGuard()
 
-    suspend fun delete(id: String, sourceRoot: String): Unit = withContext(dispatchers.io) {
-        val item = downloadStateRepository.getById(id)
-        deleteResolved(id, item, sourceRoot)
+    suspend fun delete(id: String, sourceRoot: String) = withContext<Unit>(dispatchers.io) {
+        deleteResolved(id, downloadStateRepository.getById(id), sourceRoot)
     }
 
     suspend fun deleteIfEligible(id: String, canDelete: (DownloadItem) -> Boolean): Boolean =
         withContext(dispatchers.io) {
             val item = downloadStateRepository.getById(id) ?: return@withContext false
             if (!canDelete(item)) return@withContext false
-            deleteResolved(id, item, item.localPath.orEmpty())
-            true
+            deleteResolved(id, item, item.localPath.orEmpty(), expected = item)
         }
 
-    private suspend fun deleteResolved(id: String, item: DownloadItem?, sourceRoot: String) {
-        val isVideo = item?.kind == DownloadKind.VIDEO
-        if (item?.kind == DownloadKind.AUDIO || item?.kind == DownloadKind.NOVEL) {
-            fileDownloadEngine.delete(id, sourceRoot)
-            return
+    private suspend fun deleteResolved(
+        id: String,
+        item: DownloadItem?,
+        sourceRoot: String,
+        expected: DownloadItem? = null,
+    ): Boolean {
+        // Recheck under the queue lock because enqueue can reuse the same id.
+        if (item?.kind?.offlineMedia == true) {
+            return fileDownloadEngine.deleteIfEligible(id, sourceRoot) { expected == null || it == expected }
         }
-        // Video and gallery download ids never collide (`site:media` vs `site:media:quality`), so an
-        // unknown row is guarded too: a folder snapshot from a concurrent scan must not resurrect it.
-        val removal = if (isVideo) null else galleryGuard.beginRemoval(id)
+        val isVideo = item?.kind == DownloadKind.VIDEO
+        // An unknown row is guarded too: a concurrent scan must not resurrect a deleted book.
+        val removal = if (isVideo) null else galleryGuard.beginRemoval(id) ?: return false
         try {
             when {
                 item == null -> videoDownloadEngine.remove(id, sourceRoot)
                 isVideo -> videoDownloadEngine.remove(id, sourceRoot.ifBlank { item.localPath.orEmpty() })
-                else -> galleryDownloadEngine.remove(id, sourceRoot = sourceRoot)
+                else -> return galleryDownloadEngine.removeIfUnchanged(id, sourceRoot, expected)
             }
+            return true
         } finally {
             if (removal != null) galleryGuard.completeRemoval(id, removal)
         }

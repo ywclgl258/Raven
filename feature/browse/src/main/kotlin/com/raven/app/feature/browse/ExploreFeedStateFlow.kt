@@ -13,8 +13,6 @@ import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
-import com.raven.app.core.model.latestReadingByWork
-import com.raven.app.core.model.workId
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.directorySections
@@ -46,19 +44,13 @@ internal class ExploreFeedStateFlow(
     ): Flow<ExploreUiState> {
         val revision = dictionary?.observeRevision() ?: flowOf(0L)
         val local = loadKey.map { it.siteId }.distinctUntilChanged().flatMapLatest { siteId ->
-            val reading = history.observeReadingProgressBySite(siteId).map { raw ->
-                buildMap {
-                    raw.forEach { put(it.mediaId, it.progressFraction) }
-                    raw.latestReadingByWork().forEach { put(it.workId, it.progressFraction) }
-                }
-            }
             combine(
-                history.observeWatchProgressBySite(siteId),
-                reading,
+                history.observeWatchMarkers(siteId),
+                history.observeReadingMarkers(siteId),
                 shelves.observeShelfItemKeys(Shelf.WATCH_LATER_ID),
                 revision,
             ) { watches, readingMap, watchLater, rev ->
-                LocalContext(siteId, watches.associate { it.mediaId to it.progressFraction }, readingMap, watchLater, rev)
+                LocalContext(siteId, watches, readingMap, watchLater, rev)
             }.onStart { emit(LocalContext(siteId)) }
         }
         return combine(settings, sites.visibility, loadKey, local, loadState, ::build)

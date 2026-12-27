@@ -35,8 +35,7 @@ internal fun buildAudioMediaSource(
                 .build(),
         )
         .build()
-    val localFile = stream.url.toUri().scheme?.lowercase() == "file"
-    val factory = if (localFile) DefaultDataSource.Factory(context) else transportFactory.createFactory(request.siteId, stream.headers)
+    val factory = if (stream.isLocalAudioFile) DefaultDataSource.Factory(context) else transportFactory.createFactory(request.siteId, stream.headers)
     val isHls = stream.isHls || mimeHint == MimeTypes.APPLICATION_M3U8
     return if (isHls) {
         HlsMediaSource.Factory(factory)

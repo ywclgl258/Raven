@@ -201,8 +201,16 @@ class FileDownloadEngine(
         resumeLocked(item, ScheduleEvent.RETRY)
     }
 
-    suspend fun delete(id: String, sourceRoot: String = "") = mutate {
-        val item = repository.getById(id)?.takeIf { it.kind.offlineMedia } ?: return@mutate
+    suspend fun delete(id: String, sourceRoot: String = "") {
+        deleteIfEligible(id, sourceRoot) { true }
+    }
+
+    internal suspend fun deleteIfEligible(
+        id: String,
+        sourceRoot: String = "",
+        canDelete: (DownloadItem) -> Boolean,
+    ): Boolean = mutate {
+        val item = repository.getById(id)?.takeIf { it.kind.offlineMedia && canDelete(it) } ?: return@mutate false
         jobs[id]?.cancelAndJoin()
         val layout = if (sourceRoot.isBlank() || sourceRoot == item.localPath) {
             storage.layoutOf(item.storageLocation)
@@ -212,6 +220,7 @@ class FileDownloadEngine(
         val folder = folderFor(item.siteId, item.mediaId, item.kind, layout)
         check(!folder.exists() || folder.deleteRecursively()) { "离线文件未能完整删除，请重试" }
         repository.delete(id)
+        true
     }
 
     fun cancelAll() = jobs.values.forEach { it.cancel() }
@@ -416,7 +425,12 @@ class FileDownloadEngine(
         val existing = decodeDownloadManifest(file)?.takeIf {
             it.siteId == spec.siteId.value && it.mediaId == spec.mediaId && it.kind == spec.kind.name
         }
-        val old = existing?.units.orEmpty().filter { validName(it.fileName) }
+        val previous = existing?.units.orEmpty().filter { validName(it.fileName) }
+        // A full catalog restores chapter order even if a later volume was downloaded first.
+        val old = if (spec.kind == DownloadKind.NOVEL && previous.isNotEmpty()) {
+            val requested = spec.units.mapTo(hashSetOf()) { it.key }
+            previous.takeUnless { units -> units.all { it.key in requested } }.orEmpty()
+        } else emptyList() // Audio submissions contain the complete queue, including refreshed signed URLs.
         val plan = FileManifestPlan.resolve(old, spec.units)
         val manifest = OfflineFileManifest(
             siteId = spec.siteId.value,

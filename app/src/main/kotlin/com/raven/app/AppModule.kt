@@ -100,6 +100,7 @@ val appModule: Module = module {
             inspect = if (android.os.Build.VERSION.SDK_INT >= 29 && runner != null) { descriptor, bundle ->
                 Json.decodeFromString<SiteDescriptor>(runner.call(descriptor, bundle, "inspect", ""))
             } else null,
+            inspectAccountMenu = if (android.os.Build.VERSION.SDK_INT >= 29 && runner != null) runner::accountMenu else null,
             inspectChannels = if (android.os.Build.VERSION.SDK_INT >= 29 && runner != null) { descriptor, bundle ->
                 val reply = runner.call(descriptor, bundle, "inspect", "channels-v1")
                 if (reply.startsWith("channels-v1\n")) {

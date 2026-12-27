@@ -2,6 +2,7 @@ package com.raven.app.feature.player
 
 import com.raven.app.core.media.cast.LanCastDevice
 import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
@@ -70,6 +71,7 @@ internal class PlayerSheetActions(
     val selectStream: (VideoStream, Boolean) -> Unit,
     val retryPlaybackSource: (String) -> Unit,
     val hasVideoDownloadSource: (SiteId?) -> Boolean,
+    val deleteDownload: (DownloadItem) -> Unit,
     val enqueueDownload: (VideoStream?, String) -> Unit,
     val launchSystemExternalPlayer: () -> Boolean,
     val setLocked: (Boolean) -> Unit,
@@ -209,6 +211,7 @@ internal fun playerModalActions(viewModel: PlayerViewModel) = PlayerModalActions
         selectStream = viewModel::selectStream,
         retryPlaybackSource = viewModel.mediaLoader::retryPlaybackSource,
         hasVideoDownloadSource = viewModel::hasVideoDownloadSource,
+        deleteDownload = viewModel::deleteDownload,
         enqueueDownload = viewModel::enqueueDownload,
         launchSystemExternalPlayer = viewModel::launchSystemExternalPlayer,
         setLocked = viewModel::setLocked,

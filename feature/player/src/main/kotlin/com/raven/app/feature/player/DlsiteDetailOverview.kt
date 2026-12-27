@@ -57,8 +57,6 @@ internal fun DlsiteHero(detail: DlsiteWorkDetail, fallbackCoverUrl: String) {
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.inkPrimary,
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis,
             )
             detail.circle?.let { circle ->
                 Text(

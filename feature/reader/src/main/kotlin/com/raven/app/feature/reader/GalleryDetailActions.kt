@@ -1,10 +1,12 @@
 package com.raven.app.feature.reader
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.runtime.Stable
 import com.raven.app.core.media.reader.PreparedExport
 import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.TagRef
 import kotlinx.coroutines.flow.StateFlow
@@ -14,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 internal class GalleryLoadActions(
     val pendingCommands: StateFlow<List<ReaderPendingCommand<GalleryDetailEvent.RequestSaveDocument>>>,
     val loadDetail: () -> Unit,
+    val loadPreview: suspend (Int) -> Bitmap?,
     val clearSnackbar: (Long?) -> Unit,
     val completeSafExport: (PreparedExport, Uri?, Context) -> Unit,
     val handleCommand: suspend (Long, suspend (GalleryDetailEvent.RequestSaveDocument) -> Unit) -> Unit,
@@ -62,6 +65,7 @@ internal class GalleryDownloadActions(
     val setDownloadAll: (Boolean) -> Unit,
     val setDownloadPreferOriginal: (Boolean?) -> Unit,
     val updateDownloadRangeInput: (String) -> Unit,
+    val deleteDownload: (DownloadItem) -> Unit,
     val confirmDownload: () -> Unit,
     val exportCbz: () -> Unit,
 )
@@ -93,6 +97,7 @@ internal fun galleryDetailActions(viewModel: GalleryDetailViewModel, work: Reade
     work = work,
     loadActions = GalleryLoadActions(
         pendingCommands = viewModel.pendingCommands,
+        loadPreview = viewModel::loadPreview,
         loadDetail = { viewModel.loadDetail(forceRefresh = true) },
         clearSnackbar = viewModel::clearSnackbar,
         completeSafExport = { prepared, uri, context ->
@@ -132,6 +137,7 @@ internal fun galleryDetailActions(viewModel: GalleryDetailViewModel, work: Reade
         setDownloadAll = viewModel::setDownloadAll,
         setDownloadPreferOriginal = viewModel::setDownloadPreferOriginal,
         updateDownloadRangeInput = viewModel::updateDownloadRangeInput,
+        deleteDownload = viewModel.downloadPlanner::deleteDownload,
         confirmDownload = viewModel::confirmDownload,
         exportCbz = { viewModel.exportCbz() },
     ),

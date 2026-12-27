@@ -1,6 +1,9 @@
 package com.raven.app.feature.library
 
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -9,10 +12,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.raven.app.core.designsystem.component.LocalRavenSnackbarBottomClearance
 import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -109,6 +114,11 @@ internal fun BoxScope.LibraryActionFeedbackEventHost(
     LibrarySnackbarHost(hostState = host, selectionMode = selectionMode, scrolled = scrolled)
 }
 
+/** Leave the last selectable row above the toolbar, app dock and system navigation. */
+@Composable
+internal fun librarySelectionBottomPadding(): Dp =
+    96.dp + LocalRavenSnackbarBottomClearance.current + WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+
 @Composable
 private fun BoxScope.LibrarySnackbarHost(
     hostState: SnackbarHostState,
@@ -120,7 +130,7 @@ private fun BoxScope.LibrarySnackbarHost(
         modifier = Modifier.align(Alignment.BottomCenter),
         // Keep both the selection toolbar and the scroll-to-top button reachable.
         bottomClearance = when {
-            selectionMode -> 76.dp
+            selectionMode -> 76.dp + LocalRavenSnackbarBottomClearance.current
             scrolled -> 60.dp
             else -> 0.dp
         },

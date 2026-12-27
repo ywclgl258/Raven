@@ -116,7 +116,7 @@ internal fun DownloadsWaterfallContent(
                 start = RavenSpacing.ScreenHorizontal,
                 end = RavenSpacing.ScreenHorizontal,
                 top = contentTopPadding,
-                bottom = if (uiState.selectionMode) 96.dp else 104.dp,
+                bottom = if (uiState.selectionMode) librarySelectionBottomPadding() else 104.dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
             verticalItemSpacing = RavenSpacing.GridRow,

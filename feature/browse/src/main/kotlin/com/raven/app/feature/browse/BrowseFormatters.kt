@@ -13,15 +13,6 @@ internal const val MAX_AUTO_SKIP_FILTERED_PAGES: Int = 3
 internal const val ASPECT_RATIO_CACHE_MAX_ENTRIES: Int = 300
 internal const val ASPECT_RATIO_CHANGE_EPSILON: Float = 0.04f
 
-internal fun formatContinueWatchingSubtitle(positionMs: Long, durationMs: Long): String {
-    if (durationMs > 0L && durationMs > positionMs) {
-        val remainingMs = (durationMs - positionMs).coerceAtLeast(0L)
-        val remainingMins = (remainingMs + 30_000L) / 60_000L
-        return if (remainingMins <= 0L) "剩余不足 1 分钟" else "剩余 $remainingMins 分钟"
-    }
-    return com.raven.app.core.designsystem.component.RavenFormatters.formatDurationMs(positionMs)
-}
-
 internal fun appendExcludeTagToken(query: String, tag: String = ""): String {
     val cleanTag = tag.trim().removePrefix("-")
     val trimmedEnd = query.trimEnd()

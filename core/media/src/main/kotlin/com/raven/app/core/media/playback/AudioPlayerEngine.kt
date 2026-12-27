@@ -186,6 +186,7 @@ internal class AudioPlayerEngine(
             isEnded = tick.ended,
             queueToken = work.queueToken,
             shuffleMode = exo.shuffleModeEnabled,
+            isOffline = work.streams.getOrNull(tick.track)?.isLocalAudioFile == true,
         )
         _state.value = snapshot
         if (tick.history != AudioHistoryAction.SKIP && allowProgress(snapshot)) {

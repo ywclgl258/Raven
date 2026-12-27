@@ -216,9 +216,15 @@ class DownloadsViewModelTest {
             assertEquals("待补全", updated.groupName)
             assertTrue(updated.priority >= 3)
 
+            vm.delete(comic)
+            advanceUntilIdle()
+            assertEquals(updated, harness.downloadStateRepository.getById("c-audit"))
+            assertTrue(feedback.last().contains("状态已变化"))
+
             vm.delete(updated)
             advanceUntilIdle()
             assertNull(harness.downloadStateRepository.getById("c-audit"))
+            assertTrue(feedback.last().contains("已删除"))
             cancelAndIgnoreRemainingEvents()
         }
     }

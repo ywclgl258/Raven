@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import com.raven.app.core.designsystem.component.RavenContentCrossfade
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenPullToRefreshBox
@@ -27,6 +28,17 @@ internal fun ColumnScope.SiteFeedStream(
     onSaveBrowsePosition: (workId: String, throughPage: Int) -> Unit,
     actionTargetItem: MutableState<MediaItem?>,
 ) {
+    val site = uiState.site
+    if (site != null && uiState.folderSelectionExpired) {
+        RavenEmptyState(
+            title = stringResource(R.string.browse_folder_selection_expired),
+            message = stringResource(R.string.browse_folder_selection_expired_note),
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            actionLabel = stringResource(R.string.browse_folder_reselect),
+            onActionClick = { navigator.openSiteAccountFolders(site.id) },
+        )
+        return
+    }
     RavenPullToRefreshBox(
         isRefreshing = uiState.isRefreshing,
         onRefresh = onRefresh,
@@ -34,7 +46,6 @@ internal fun ColumnScope.SiteFeedStream(
             .weight(1f)
             .fillMaxWidth(),
     ) {
-        val site = uiState.site
         val isDirectoryFeed = uiState.items.isNotEmpty() && uiState.items.all { it.isDirectoryEntryItem() }
         val feedStage = when {
             site == null -> SiteFeedStage.NoSite

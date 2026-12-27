@@ -85,8 +85,13 @@ fun RavenWorkDetailScaffold(
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = maxWidth >= RavenLayout.BREAKPOINT_LG_DP.dp && maxHeight >= RavenLayout.HEIGHT_SHORT_MAX_DP.dp
         val leadingWidth = if (wide) (maxWidth * 0.4f).coerceIn(336.dp, 420.dp) else 0.dp
-        val headerWidth = (if (wide) leadingWidth else maxWidth) - RavenSpacing.ScreenHorizontal * 2
-        val threshold = if (item?.coverUrl.isNullOrBlank() || !stackWorkCover(headerWidth, density.fontScale)) 96.dp else 176.dp
+        val threshold = if (item == null || item.coverUrl.isBlank()) {
+            96.dp
+        } else {
+            val headerWidth = (if (wide) leadingWidth else maxWidth) - RavenSpacing.ScreenHorizontal * 2
+            val coverHeight = minOf(workCoverHeightLimit(maxHeight), headerWidth / workCoverRatio(item.coverAspectRatio))
+            coverHeight.coerceAtLeast(96.dp) + RavenSpacing.Section
+        }
         val thresholdPx = with(density) { threshold.toPx() }
         val fraction = rememberRavenTopBarScrollFraction(listState, threshold)
         val scroll = remember(wide, fraction, overviewScroll, thresholdPx) {

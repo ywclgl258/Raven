@@ -104,11 +104,10 @@ internal fun GalleryFeedGrid(
         ) {
             galleryHeroBanner(actions, uiState, navigator)
             galleryTopBanner(actions, uiState, showSiteSwitchCard, onRestore)
-            if (uiState.isAudioHome) {
-                continueListeningShelf(actions, uiState, navigator)
-            } else {
-                resumeReadingCard(uiState, navigator)
-                continueReadingShelf(actions, uiState, navigator)
+            if (uiState.hasAccountShortcuts) {
+                galleryShelf(key = "home_site_account", contentType = "site_account") {
+                    HomeAccountShortcuts(siteId, uiState, navigator)
+                }
             }
             if (uiState.featuredSections.isNotEmpty()) {
                 galleryShelf(key = "home_site_channels", contentType = "site_channels") {

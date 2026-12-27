@@ -77,13 +77,11 @@ internal fun GalleryMasonryHome(
     val onRestore = rememberHomePositionRestore(uiState, restoring, snackbarHostState, actions.onLoadNextPage,
         scrollTo = { if (motionReduced) gridState.scrollToItem(it) else gridState.animateScrollToItem(it) },
     ) { index, _ ->
-        val hasReadingResume = if (uiState.isAudioHome) uiState.continueWatching.isNotEmpty()
-            else uiState.resumeReading != null || uiState.continueReading.size > 1
         resolveGalleryRestoreTargetIndex(
             itemIndex = index,
             hasTopBanner = showSiteSwitchCard || uiState.restoredPosition != null,
             showHomeInlineGuide = uiState.showHomeInlineGuide,
-            hasReadingResume = hasReadingResume,
+            hasAccountShortcuts = uiState.hasAccountShortcuts,
             hasFeaturedSections = uiState.featuredSections.isNotEmpty(),
             sectionCount = sectionPreviews.size,
             hasHero = uiState.heroItems.isNotEmpty(),
@@ -225,7 +223,7 @@ internal fun resolveGalleryRestoreTargetIndex(
     itemIndex: Int,
     hasTopBanner: Boolean,
     showHomeInlineGuide: Boolean,
-    hasReadingResume: Boolean,
+    hasAccountShortcuts: Boolean,
     hasFeaturedSections: Boolean,
     sectionCount: Int,
     hasHero: Boolean = false,
@@ -234,7 +232,7 @@ internal fun resolveGalleryRestoreTargetIndex(
         hasHero,
         hasTopBanner,
         showHomeInlineGuide,
-        hasReadingResume,
+        hasAccountShortcuts,
         hasFeaturedSections,
     ).count { it }
     return itemIndex + headers + sectionCount

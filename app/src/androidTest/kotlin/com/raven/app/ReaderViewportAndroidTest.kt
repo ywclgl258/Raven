@@ -6,17 +6,25 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -24,10 +32,21 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.model.NovelReadingDirection
 import com.raven.app.core.database.model.NovelTypographySettings
+import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.NovelPreferencesRepository
 import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.media.reader.GalleryPageRepository
+import com.raven.app.core.media.reader.commitDownload
+import com.raven.app.core.media.reader.removeDownload
 import com.raven.app.core.media.storage.LocalLibraryImporter
+import com.raven.app.core.model.DownloadItem
+import com.raven.app.core.model.DownloadKind
+import com.raven.app.core.model.DownloadStatus
+import com.raven.app.core.model.GalleryDetail
+import com.raven.app.core.model.GalleryPage
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.FeatureTutorialIds
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReaderMode
@@ -41,6 +60,8 @@ import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,6 +70,88 @@ import org.koin.core.context.GlobalContext
 @RunWith(AndroidJUnit4::class)
 class ReaderViewportAndroidTest {
     @get:Rule val compose = createEmptyComposeRule()
+
+    @Test
+    fun selectedOfflinePreviewsSurviveRotationAndRemovalNeedsConfirmation() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val pages = GlobalContext.get().get<GalleryPageRepository>()
+        val downloads = GlobalContext.get().get<DownloadStateRepository>()
+        val id = UUID.randomUUID().toString()
+        val site = SiteId.NHENTAI
+        val item = MediaItem(
+            site, id, "https://example.test/$id", MediaKind.COMIC, "长标题图集 · 只有第三十和第三十二页可供离线阅读",
+            coverUrl = "android.resource://android/${android.R.drawable.ic_menu_gallery}",
+        )
+        val selected = setOf(30, 32)
+        val detail = GalleryDetail(item, pageCount = 32, pages = (1..32).map { GalleryPage(it, "${item.url}/$it") })
+        val layout = pages.downloadLayout()
+        val folder = pages.bookFolder(site, id, layout)
+        val row = DownloadItem(
+            "${site.value}:$id", site, id, item.url, item.title, item.coverUrl, DownloadKind.COMIC,
+            DownloadStatus.COMPLETED, selectedPages = selected.toList(), completedUnits = 2, totalUnits = 2,
+            localPath = layout.root.absolutePath, updatedAt = System.currentTimeMillis(),
+        )
+        check(folder.mkdirs()) { "Could not create unique gallery fixture" }
+        try {
+            writeGalleryFixture(folder, detail, selected)
+            runBlocking {
+                pages.commitDownload(site, id, layout, selected)
+                downloads.upsert(row)
+            }
+            val route = RavenRoute.GalleryDetail(site.value, id, item.url, offlineOnly = true)
+            val intent = MainActivityIntentContract.createNavigateIntent(app, route)
+            ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+                await("offline gallery loaded", 15_000L) {
+                    compose.onAllNodesWithText("已下载").fetchSemanticsNodes().isNotEmpty()
+                }
+                verifyPreviews()
+                val landscape = app.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                scenario.onActivity {
+                    it.requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                }
+                await("gallery rotated", 8_000L) {
+                    val bounds = compose.onNodeWithTag(ReaderTestTags.GALLERY_DETAIL_SCREEN).fetchSemanticsNode().boundsInRoot
+                    (app.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) != landscape &&
+                        (bounds.width > bounds.height) != landscape
+                }
+                verifyPreviews()
+                compose.onNode(hasScrollToNodeAction()).performScrollToIndex(0)
+                compose.onNodeWithText("已下载").performScrollTo().performClick()
+                compose.onNodeWithText("删除离线下载").performClick()
+                compose.onNodeWithText("取消").performClick()
+                assertTrue(folder.isDirectory)
+                assertTrue(runBlocking { downloads.getById(row.id) } != null)
+                compose.onNodeWithText("删除离线下载").performClick()
+                compose.onNodeWithText("确认删除").performClick()
+                await("offline gallery closed after removal", 15_000L) {
+                    compose.onAllNodesWithTag(ReaderTestTags.GALLERY_DETAIL_SCREEN)
+                        .fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty()
+                }
+                assertTrue("Gallery directory was not removed", !folder.exists())
+                assertNull(runBlocking { downloads.getById(row.id) })
+            }
+        } finally {
+            runBlocking {
+                downloads.delete(row.id)
+                if (folder.exists()) pages.removeDownload(site, id, layout.root.absolutePath)
+            }
+        }
+    }
+
+    private fun verifyPreviews() {
+        val header = hasTestTag(ReaderTestTags.GALLERY_DETAIL_THUMBNAILS)
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(header)
+        compose.onNodeWithText("已下载 2 / 32 页").performScrollTo().assertIsDisplayed()
+        for (page in listOf(30, 32)) {
+            val description = "第 $page 页"
+            compose.waitUntil(10_000L) {
+                compose.onAllNodesWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithContentDescription(description, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        }
+        compose.onNodeWithContentDescription("第 1 页", useUnmergedTree = true).assertDoesNotExist()
+    }
 
     @Test
     fun localPagesAndChromeSurviveRotation() {

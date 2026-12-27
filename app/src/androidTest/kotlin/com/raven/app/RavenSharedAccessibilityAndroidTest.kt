@@ -18,7 +18,6 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -72,8 +71,7 @@ class RavenSharedAccessibilityAndroidTest {
                 },
             )
         }
-        val field = compose.onNode(hasSetTextAction()).assertIsDisplayed()
-            .assertTouchHeightIsEqualTo(48.dp).assertWidthIsAtLeast(48.dp)
+        val field = compose.onNode(hasSetTextAction()).assertTargetSize()
         val fieldId = field.fetchSemanticsNode().id
         val placeholder = compose.onNodeWithText(hint, useUnmergedTree = true).assertIsDisplayed()
         placeholder.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))

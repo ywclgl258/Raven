@@ -19,6 +19,7 @@ class AudioWorkOfflineDetailTest {
         try {
             val first = File(folder, "01.mp3").apply { writeText("x") }
             val second = File(folder, "02.ogg").apply { writeText("x") }
+            val stale = File(folder, "old.mp3").apply { writeText("x") }
             val manifest = OfflineFileManifest(
                 siteId = "asmr100",
                 mediaId = "w1",
@@ -36,7 +37,7 @@ class AudioWorkOfflineDetailTest {
             )
             val handle = OfflineMediaHandle.OfflineAudio(
                 sourceRoot = folder.absolutePath,
-                files = listOf(first.absolutePath, second.absolutePath),
+                files = listOf(stale.absolutePath, second.absolutePath, first.absolutePath),
                 manifest = manifest,
             )
 

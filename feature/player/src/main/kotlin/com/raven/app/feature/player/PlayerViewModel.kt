@@ -10,11 +10,14 @@ import com.raven.app.core.database.repository.SeriesSkipRuleRepository
 import com.raven.app.core.media.cast.LanCastDevice
 import com.raven.app.core.media.cast.LanCastManager
 import com.raven.app.core.media.download.PlaybackQueueStore
+import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.TimeBookmark
 import com.raven.app.core.model.VideoStream
+import com.raven.app.core.sitespi.suspendRunCatching
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -121,6 +124,46 @@ class PlayerViewModel internal constructor(
     fun pause() = transport.pause()
     fun togglePlayPause() = transport.togglePlayPause()
     fun seekBy(deltaMs: Long) = transport.seekBy(deltaMs)
+
+    private var removalJob: Job? = null
+
+    internal fun deleteDownload(item: DownloadItem) {
+        if (removalJob?.isActive == true) {
+            showMessage("正在删除离线下载，请稍后再试")
+            return
+        }
+        val target = activeTarget.value ?: return
+        if (item !in uiState.value.completedDownloads || target.siteId != item.siteId || target.mediaId != item.mediaId) return
+        removalJob = viewModelScope.launch {
+            val engine = playback.state.value
+            val restore = if (engine.isOffline && engine.offlineDownloadId == item.id) {
+                target.copy(
+                    startPositionMs = progressPolicy.currentPlaybackPositionMs(),
+                    autoplay = engine.isPlaying || engine.playWhenReady,
+                )
+            } else null
+            val result = suspendRunCatching {
+                if (restore != null) {
+                    progressPolicy.persistAsync(target)
+                    playback.release()
+                }
+                library.offline.deleteCompleted(item)
+            }
+            // A queue change or manual retry may have started a new session while Media3 removed the file.
+            val releasedTarget = restore?.takeIf { activeTarget.value == target && !playback.state.value.isInitialized }
+            if (result.getOrNull() != true) {
+                if (releasedTarget != null) opening.open(releasedTarget, forceReload = true)
+                val message = if (result.isFailure) result.exceptionOrNull()?.message ?: "删除离线下载失败"
+                else "下载状态已变化，请重新确认"
+                showMessage(message)
+            } else if (releasedTarget != null) {
+                session.sideEffects.emit(PlayerSideEffect.CloseAfterRemoval)
+            } else {
+                showMessage("已删除离线下载")
+            }
+        }
+    }
+
     fun showMessage(message: String) {
         session.sideEffects.tryEmit(PlayerSideEffect.ShowMessage(message))
     }

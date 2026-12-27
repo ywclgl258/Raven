@@ -16,6 +16,8 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.media3.datasource.cache.ContentMetadataMutations
@@ -119,6 +121,15 @@ class CompletedDownloadPlaybackAndroidTest {
             }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             awaitTag("downloads_screen")
+            awaitTag("download_card_${item.id}").performClick()
+            awaitTag(PlayerTestTags.PLAYER_DETAIL_PANE)
+            compose.waitUntil(10_000L) { controller.state.value.offlineDownloadId == item.id }
+            compose.onNodeWithTag(PlayerTestTags.PLAYER_ACTION_DOWNLOAD).performScrollTo().performClick()
+            compose.onNodeWithText("删除离线下载").performClick()
+            compose.onNodeWithText("确认删除").performClick()
+            awaitTag("downloads_screen")
+            assertFalse(caches.isCached(item.id))
+            assertTrue(runBlocking { rows.getById(item.id) } == null)
         } finally {
             try {
                 // The player checkpoints history on stop and on ViewModel clearance.

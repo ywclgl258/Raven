@@ -13,6 +13,7 @@ import androidx.media3.datasource.HttpDataSource
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.common.WorkTagSnapshot
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.media.download.file.FileUnit
 import com.raven.app.core.media.playback.MediaTransportDataSourceFactory
 import com.raven.app.core.media.reader.GalleryExporter
 import com.raven.app.core.media.storage.StorageRootManager
@@ -50,6 +51,23 @@ internal data class AudioDownloadTrack(val stream: VideoStream, val extension: S
 
     fun fileName(workTitle: String): String =
         "${GalleryExporter.safeFileBaseName(stream.label.ifBlank { workTitle })}.$extension"
+}
+
+internal fun audioLibraryUnits(tracks: List<AudioDownloadTrack>, workTitle: String): List<FileUnit> {
+    val names = tracks.map { it.fileName(workTitle) }
+    val counts = names.groupingBy { it.lowercase(Locale.ROOT) }.eachCount()
+    return tracks.mapIndexed { index, track ->
+        val name = names[index]
+        // Even the first ambiguous name may refer to a different track from an older partial download.
+        val fileName = if (counts[name.lowercase(Locale.ROOT)] == 1) name else "track-${track.listKey}.${track.extension}"
+        FileUnit(
+            key = track.listKey,
+            fileName = fileName,
+            url = track.stream.url,
+            headers = track.stream.headers,
+            label = track.stream.label,
+        )
+    }
 }
 
 internal sealed interface AudioDownloadStatus {
@@ -145,15 +163,7 @@ internal class AudioWorkDownloads(
             tags = workTags,
             authors = work.authors.ifEmpty { listOfNotNull(work.item.author) },
             description = work.description,
-            units = tracks.map { track ->
-                com.raven.app.core.media.download.file.FileUnit(
-                    key = track.listKey,
-                    fileName = track.fileName(work.item.title),
-                    url = track.stream.url,
-                    headers = track.stream.headers,
-                    label = track.stream.label,
-                )
-            },
+            units = audioLibraryUnits(tracks, work.item.title),
         )
     }
 

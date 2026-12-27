@@ -64,6 +64,7 @@ fun RavenImage(
     showErrorIcon: Boolean = true,
     onAspectRatioResolved: ((Float) -> Unit)? = null,
     allowPrivacyBlur: Boolean = true,
+    errorContent: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
     val platformContext = LocalPlatformContext.current
@@ -105,12 +106,14 @@ fun RavenImage(
         RavenImageLayer(
             url = url,
             request = request,
-            contentDescription = contentDescription,
+            contentDescription = contentDescription.takeUnless { errorContent != null && isErrorState.value },
             contentScale = contentScale,
             safeVisualMode = safeVisualMode,
             isSuccess = isSuccessState,
             onState = { state -> applyRavenImageState(state, isSuccessState, isErrorState, currentRatioCallback) },
         )
+
+        if (errorContent != null && isErrorState.value && !safeCoverMode) errorContent()
 
         RavenSafeCoverVeil(
             mode = safeVisualMode,
@@ -118,7 +121,7 @@ fun RavenImage(
         )
 
         RavenImageErrorIcon(
-            showErrorIcon = showErrorIcon,
+            showErrorIcon = showErrorIcon && errorContent == null,
             safeVisualMode = safeVisualMode,
             url = url,
             isError = isErrorState,

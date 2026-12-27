@@ -4,6 +4,7 @@ import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.media.playback.AudioRepeatMode
 import com.raven.app.core.media.playback.AudioWorkPlayback
+import com.raven.app.core.media.playback.isLocalAudioFile
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.VideoDetail
 import kotlinx.coroutines.flow.update
@@ -137,7 +138,8 @@ fun AudioWorkViewModel.selectTrack(index: Int) {
     val trackCount = state.tracks.size
     if (trackCount <= 0) return
     val target = index.coerceIn(0, trackCount - 1)
-    if (!state.isLoadedWorkActive) {
+    val switchToDownload = state.playback?.isOffline == false && state.playbackStreams.getOrNull(target)?.isLocalAudioFile == true
+    if (!state.isLoadedWorkActive || switchToDownload) {
         startPlayback(state.detail, startTrackIndex = target, startPositionMs = 0L)
         return
     }

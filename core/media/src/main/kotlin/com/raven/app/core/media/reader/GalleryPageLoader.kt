@@ -25,8 +25,8 @@ internal class GalleryPageLoader(
 
     fun cachedPageUrl(siteId: SiteId, mediaId: String, galleryUrl: String, pageIndex: Int, sourceRoot: String): String? {
         if (siteId.isLocal) return offline.localPageUrl(LocalLibraryImporter.parseLocalBookId(galleryUrl) ?: mediaId, pageIndex)
-        val resolvedRoot = sourceRoot.ifBlank { offline.resolveReadingRoot(siteId, mediaId) }
-        return offline.cachedLink(siteId, mediaId, pageIndex, resolvedRoot) ?: cache.cachedLink(siteId, galleryUrl, pageIndex)
+        val downloaded = if (mediaId.isBlank()) null else offline.pageLocation(siteId, mediaId, pageIndex, sourceRoot)
+        return downloaded?.pageUrl ?: cache.cachedLink(siteId, galleryUrl, pageIndex)
     }
 
     suspend fun resolveReaderPageLink(detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean): GalleryPage {
@@ -49,10 +49,10 @@ internal class GalleryPageLoader(
         val item = detail.item
         if (item.siteId.isLocal) return offline.localOriginal(item, pageIndex)
         val incognito = cache.isPrivate(item.siteId)
-        val resolvedRoot = sourceRoot.ifBlank { offline.resolveReadingRoot(item.siteId, item.id) }
-        val knownPageUrl = knownPageUrl(detail, pageIndex, resolvedRoot)
+        val location = locatePage(detail, pageIndex, sourceRoot)
+        val knownPageUrl = location.pageUrl
         if (!forceReload || offlineOnly) {
-            offline.downloadedOriginal(item, pageIndex, knownPageUrl, resolvedRoot, offlineOnly)?.let { return it }
+            offline.downloadedOriginal(location, offlineOnly)?.let { return it }
         }
         check(!offlineOnly) { "下载图页缺失，请在下载中心重新下载；离线阅读不会连接网络" }
 
@@ -94,18 +94,23 @@ internal class GalleryPageLoader(
                 null
             }
         }
-        val incognito = cache.isPrivate(item.siteId)
-        val root = sourceRoot.ifBlank { offline.resolveReadingRoot(item.siteId, item.id) }
-        return readThumbnailPage(item, root, knownPageUrl(detail, pageIndex, root), pageIndex, preferOriginal, incognito, offlineOnly)
+        val location = locatePage(detail, pageIndex, sourceRoot)
+        return readThumbnailPage(item, location, preferOriginal, cache.isPrivate(item.siteId), offlineOnly)
     }
 
     suspend fun fetchForThumbnail(
-        detail: GalleryDetail, pageIndex: Int, resolvedRoot: String, knownPageUrl: String?, preferOriginal: Boolean,
+        detail: GalleryDetail, pageIndex: Int, sourceRoot: String, preferOriginal: Boolean,
     ): OriginalGalleryPage {
         val item = detail.item
         val incognito = cache.isPrivate(item.siteId)
+        val location = locatePage(detail, pageIndex, sourceRoot)
+        val knownPageUrl = location.pageUrl
+        readThumbnailPage(item, location, preferOriginal, incognito, offlineOnly = false)?.let { return it }
         return thumbnailPermits.withPermit {
-            readThumbnailPage(item, resolvedRoot, knownPageUrl, pageIndex, preferOriginal, incognito)?.let { return@withPermit it }
+            // A preceding fetch may have filled the reading cache while this request was queued.
+            if (!knownPageUrl.isNullOrBlank()) {
+                cache.readPage(item.siteId, knownPageUrl, pageIndex, preferOriginal, incognito)?.let { return@withPermit it }
+            }
             val plugin = registry().require(item.siteId)
             val source = readingSource(plugin, "站点 ${item.siteId.value} 不支持图集读取")
             // Thumbnail self-healing retries link resolution only. Transport handles its own retries.
@@ -116,25 +121,27 @@ internal class GalleryPageLoader(
         }
     }
 
-    fun readThumbnailPage(
+    private fun readThumbnailPage(
         item: MediaItem,
-        root: String,
-        url: String?,
-        pageIndex: Int,
+        location: DownloadedPageLocation,
         preferOriginal: Boolean,
-        incognito: Boolean = cache.isPrivate(item.siteId),
-        offlineOnly: Boolean = false,
+        incognito: Boolean,
+        offlineOnly: Boolean,
     ): OriginalGalleryPage? {
+        val url = location.pageUrl
         if (url.isNullOrBlank()) return null
-        val downloaded = offline.downloadedOriginal(item, pageIndex, url, root, offlineOnly = false)
+        val downloaded = offline.downloadedOriginal(location, offlineOnly = false)
         if (downloaded != null || offlineOnly) return downloaded
-        return cache.readPage(item.siteId, url, pageIndex, preferOriginal, incognito)
+        return cache.readPage(item.siteId, url, location.pageIndex, preferOriginal, incognito)
     }
 
-    private fun knownPageUrl(detail: GalleryDetail, pageIndex: Int, root: String): String? {
+    private fun locatePage(detail: GalleryDetail, pageIndex: Int, sourceRoot: String): DownloadedPageLocation {
         val item = detail.item
-        return cachedPageUrl(item.siteId, item.id, item.url, pageIndex, root)
+        val location = offline.pageLocation(item.siteId, item.id, pageIndex, sourceRoot)
+        if (location.pageUrl != null) return location
+        val url = cache.cachedLink(item.siteId, item.url, pageIndex)
             ?: detail.pages.firstOrNull { it.index == pageIndex }?.pageUrl
+        return location.copy(pageUrl = url)
     }
 
     private fun readingSource(plugin: SitePlugin, message: String): GallerySource = plugin.gallerySource

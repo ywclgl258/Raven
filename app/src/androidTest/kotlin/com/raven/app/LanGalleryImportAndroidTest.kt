@@ -59,24 +59,7 @@ class LanGalleryImportAndroidTest {
                 LanMediaCatalog(downloads, store, GlobalContext.get().get(), repos[i], File(store.privateRoot, "temp"))
             }
             val source = repos[0].bookFolder(item.siteId, item.id, storage[0].ensure()).apply { mkdirs() }
-            File(source, "book.json").writeText(Json.encodeToString(GalleryDetail.serializer(), detail))
-            val links = JSONObject()
-            val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
-            try {
-                for (index in listOf(1, 3)) {
-                    val page = pages[index - 1]
-                    val key = StorageRootManager.sha256Hex("${page.pageUrl}#$index")
-                    val image = File(source, "$key.image")
-                    image.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-                    val meta = JSONObject().put("page", JSONObject(Json.encodeToString(GalleryPage.serializer(), page)))
-                        .put("encodedBytes", image.length())
-                    File(source, "$key.page.json").writeText(meta.toString())
-                    links.put(index.toString(), page.pageUrl)
-                }
-            } finally {
-                bitmap.recycle()
-            }
-            File(source, "links.json").writeText(JSONObject().put("links", links).toString())
+            writeGalleryFixture(source, detail, setOf(1, 3))
             repos[0].commitDownload(item.siteId, item.id, storage[0].layout(), setOf(1, 3))
             val offer = catalogs[0].listOffers().single()
             val id = "${item.siteId.value}:${item.id}"
@@ -108,4 +91,26 @@ class LanGalleryImportAndroidTest {
             root.deleteRecursively()
         }
     }
+}
+
+internal fun writeGalleryFixture(source: File, detail: GalleryDetail, selected: Set<Int>) {
+    File(source, "book.json").writeText(Json.encodeToString(GalleryDetail.serializer(), detail))
+    val links = JSONObject()
+    val bitmap = Bitmap.createBitmap(96, 128, Bitmap.Config.ARGB_8888)
+    try {
+        for (index in selected) {
+            val page = detail.pages.single { it.index == index }
+            bitmap.eraseColor(android.graphics.Color.rgb(70 + index % 120, 95, 150))
+            val key = StorageRootManager.sha256Hex("${page.pageUrl}#$index")
+            val image = File(source, "$key.image")
+            image.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            val meta = JSONObject().put("page", JSONObject(Json.encodeToString(GalleryPage.serializer(), page)))
+                .put("encodedBytes", image.length())
+            File(source, "$key.page.json").writeText(meta.toString())
+            links.put(index.toString(), page.pageUrl)
+        }
+    } finally {
+        bitmap.recycle()
+    }
+    File(source, "links.json").writeText(JSONObject().put("links", links).toString())
 }

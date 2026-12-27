@@ -4,6 +4,7 @@ import app.cash.turbine.test
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
@@ -16,6 +17,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -25,6 +27,68 @@ class HomeFeedProjectionTest {
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
+
+    @Test
+    fun progressMapsAreReusedAcrossTwentyShelfChangesAndPagingThenUpdatedIndependently() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val site = SiteId.IWARA
+        val video = sampleMediaItem(site, "video")
+        val gallery = sampleMediaItem(site, "gallery", MediaKind.PHOTO)
+        val plugin = FakeSitePlugin(
+            descriptor = SiteDescriptor(site, "Iwara", primaryKind = MediaKind.VIDEO, defaultHost = "example.org"),
+            homeHandler = { HomeFeed(siteId = site, primaryFeedPage = FeedPage(listOf(video), nextPage = 2, hasMore = true)) },
+            feedHandler = { FeedPage(items = listOf(sampleMediaItem(site, "second"))) },
+        )
+        val watch = WatchProgress(site, video.id, video.url, video.title, positionMs = 15_000, durationMs = 60_000, updatedAt = 1)
+        val reading = ReadingProgress(
+            site, gallery.id, gallery.url, gallery.title, kind = MediaKind.PHOTO, currentPage = 1, totalPages = 4, updatedAt = 1,
+        )
+        harness.settingsDataStore.sites.setActiveSiteId(site)
+        harness.historyRepository.saveWatchProgress(watch)
+        harness.historyRepository.saveReadingProgress(reading)
+        val watchedRow = harness.watchDao.getAll().single()
+        val readRow = harness.readingDao.getAll().single()
+        harness.watchDao.upsertAll((1 until 5_000).map { watchedRow.copy(mediaId = "watched-$it") })
+        harness.readingDao.upsertAll((1 until 5_000).map { readRow.copy(mediaId = "read-$it") })
+        val vm = HomeViewModel(
+            SiteRegistry(listOf(plugin)), harness.preferencesRepository, harness.historyRepository,
+            harness.favoriteRepository, harness.shelfRepository, harness.browsePositionRepository, harness.dispatchers,
+        )
+        vm.uiState.test {
+            advanceUntilIdle()
+            val initial = expectMostRecentItem()
+            assertEquals(5_000, initial.watchProgressMap.size)
+            assertEquals(5_000, initial.readingProgressMap.size)
+            assertEquals(0.25f, initial.watchProgressMap[video.id])
+            assertEquals(0.25f, initial.readingProgressMap[gallery.id])
+            repeat(20) { i ->
+                vm.toggleWatchLater(video)
+                advanceUntilIdle()
+                val next = expectMostRecentItem()
+                assertEquals(i % 2 == 0, video.compositeKey in next.watchLaterKeys)
+                assertSame(initial.watchProgressMap, next.watchProgressMap)
+                assertSame(initial.readingProgressMap, next.readingProgressMap)
+            }
+            vm.loadNextPage()
+            advanceUntilIdle()
+            val paged = expectMostRecentItem()
+            assertEquals(2, paged.primaryItems.size)
+            assertSame(initial.watchProgressMap, paged.watchProgressMap)
+            assertSame(initial.readingProgressMap, paged.readingProgressMap)
+
+            harness.historyRepository.saveWatchProgress(watch.copy(positionMs = 30_000, updatedAt = 2))
+            advanceUntilIdle()
+            val watched = expectMostRecentItem()
+            assertEquals(0.5f, watched.watchProgressMap[video.id])
+            assertSame(initial.readingProgressMap, watched.readingProgressMap)
+            harness.historyRepository.saveReadingProgress(reading.copy(currentPage = 2, updatedAt = 2))
+            advanceUntilIdle()
+            val read = expectMostRecentItem()
+            assertEquals(0.5f, read.readingProgressMap[gallery.id])
+            assertSame(watched.watchProgressMap, read.watchProgressMap)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 
     private class CountingTagList(
         private val delegate: List<TagRef>,

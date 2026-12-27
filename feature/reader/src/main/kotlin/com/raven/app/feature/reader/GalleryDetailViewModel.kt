@@ -33,6 +33,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /** [GalleryDetailViewModel] 的网关式依赖（页面加载、下载与导出网关）。 */
 data class GalleryDetailViewModelDependencies(
@@ -107,6 +109,8 @@ class GalleryDetailViewModel(
 
     private val siteRegistry = dependencies.siteRegistry
     private val pageLoader = dependencies.pageLoader
+    // Cached and local pages also hold their original bytes until thumbnail decoding finishes.
+    private val previewPermits = Semaphore(2)
     private val localLibraryImporter = dependencies.localLibraryImporter
     private val downloadGateway = dependencies.downloadGateway
     private val exportGateway = dependencies.exportGateway
@@ -135,6 +139,24 @@ class GalleryDetailViewModel(
     internal val commands = ReaderPendingCommands<GalleryDetailEvent.RequestSaveDocument>()
     internal val pendingCommands = commands.state
     internal fun state() = _uiState.value
+
+    internal suspend fun loadPreview(page: Int): android.graphics.Bitmap? {
+        val state = state()
+        val detail = state.detail ?: return null
+        if (page !in 1..maxOf(detail.pageCount, detail.pages.size)) return null
+        if (state.offlineOnly && page !in state.downloadedPages) return null
+        return previewPermits.withPermit {
+            pageLoader.loadThumbnailBitmap(
+                detail = detail,
+                pageIndex = page,
+                targetSizePx = 360,
+                preferOriginal = false,
+                offlineOnly = state.offlineOnly || state.isLocal,
+                sourceRoot = state.sourceRoot,
+            )
+        }
+    }
+
     internal fun update(transform: (GalleryDetailUiState) -> GalleryDetailUiState) = _uiState.update(transform)
     private fun emitSnackbar(message: String) = update {
         it.copy(

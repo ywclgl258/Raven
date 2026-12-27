@@ -87,6 +87,7 @@ internal fun noopAudioWorkActions(onReload: () -> Unit = {}): AudioWorkActions =
         createShelfAndAdd = {},
         toggleFavorite = {},
         downloadToLibrary = {},
+        deleteDownload = {},
     ),
     equalizer = AudioWorkEqualizerActions(
         setEqualizerEnabled = {},

@@ -1,6 +1,7 @@
 package com.raven.app.tools.sitecanary
 
 import java.io.File
+import kotlinx.serialization.json.Json
 import java.security.MessageDigest
 
 fun main(args: Array<String>) {
@@ -35,6 +36,11 @@ fun main(args: Array<String>) {
             host.flatMap { listOf("--target", it.path) },
     )
     keepSiteCallbacks(folder.resolve("host.pro"))
+    val reads = productionPlugins(offline).mapNotNull { plugin ->
+        plugin.accountReads?.let { plugin.id.value to it }
+    }.toMap()
+    val assets = folder.resolve("assets").apply { mkdirs() }
+    assets.resolve("account-reads.json").writeText(Json.encodeToString(reads))
     val digest = MessageDigest.getInstance("SHA-256").digest(dex.readBytes()).toHexString()
     folder.resolve("sha256.txt").writeText(digest + "\n")
 }

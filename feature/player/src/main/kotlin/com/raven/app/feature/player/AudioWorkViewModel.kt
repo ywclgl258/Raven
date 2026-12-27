@@ -17,11 +17,15 @@ import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.media.playback.AudioPlaybackState
 import com.raven.app.core.media.playback.AudioSleepTimerState
 import com.raven.app.core.media.playback.decodeAudioEqualizerBands
+import com.raven.app.core.media.playback.isLocalAudioFile
+import com.raven.app.core.model.DownloadItem
+import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -30,6 +34,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -38,6 +43,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 音声（ASMR）作品详情与播放控制。
@@ -123,6 +129,27 @@ class AudioWorkViewModel internal constructor(
     )
     val canDownloadAudio: Boolean get() = libraryDownload.available
     fun downloadToLibrary() = libraryDownload.enqueue()
+
+    private var removalJob: Job? = null
+
+    internal fun deleteDownload(item: DownloadItem) {
+        if (removalJob?.isActive == true) return
+        val coordinator = downloadCoordinatorProvider?.invoke() ?: return
+        val state = uiState.value
+        if (item != state.completedDownload || item.mediaId != state.resolvedMediaId || item.siteId != siteId) return
+        removalJob = viewModelScope.launch {
+            val removed = suspendRunCatching { coordinator.deleteCompleted(item) }.getOrElse {
+                _messages.emit(it.message ?: "删除离线下载失败")
+                return@launch
+            }
+            if (!removed) {
+                _messages.emit("下载状态已变化，请重新确认")
+                return@launch
+            }
+            if (state.usesDownloadedAudio(playbackPort.state.value)) playbackPort.stop()
+            _messages.emit("已删除离线下载")
+        }
+    }
 
     internal var loadJob: Job? = null
     internal var playlist = AudioWorkPlaylist()
@@ -264,6 +291,63 @@ class AudioWorkViewModel internal constructor(
     init {
         loadContent()
         loadStoredPlaybackSpeed()
+        val coordinator = downloadCoordinatorProvider?.invoke()
+        if (coordinator != null && !siteId.isLocal) {
+            viewModelScope.launch {
+                contentState.map { state ->
+                    state.resolvedMediaId.takeIf { state.detail != null && !state.isLoading }
+                }.distinctUntilChanged().collectLatest { id ->
+                    if (id == null) return@collectLatest
+                    coordinator.observeCompletedFile(siteId, id, DownloadKind.AUDIO).collectLatest { item ->
+                        val local = if (item == null) emptyList() else suspendRunCatching {
+                            withContext(dispatchers.io) { libraryDownload.offlineStreams(siteId, id) }
+                        }.getOrElse {
+                            _messages.emit(it.message ?: "读取离线音轨失败")
+                            emptyList()
+                        }
+                        if (contentState.value.resolvedMediaId == id) applyAudioDownload(item, local)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Update the queue for the next start without restarting an active player. */
+    internal fun applyAudioDownload(item: DownloadItem?, local: List<VideoStream>) {
+        val current = contentState.value
+        val detail = current.detail ?: return
+        if (item == null && (route.offlineOnly || detail.streams.any { it.isLocalAudioFile })) {
+            loadJob?.cancel()
+            contentState.update {
+                it.copy(
+                    detail = null, editedStreams = null, editedTrackLabels = null, completedDownload = null,
+                    isLoading = !route.offlineOnly, offlineCopyDeleted = route.offlineOnly, loadError = null,
+                )
+            }
+            if (!route.offlineOnly) loadContent()
+            return
+        }
+        contentState.update { state ->
+            if (local.isEmpty() || detail.streams == local) {
+                state.copy(completedDownload = item)
+            } else {
+                val replacements = if (state.editedStreams != null || state.savedResume != null) {
+                    localAudioReplacements(detail.streams, local)
+                } else emptyMap()
+                val edited = state.editedStreams?.map { track -> replacements[track] ?: track }
+                val resume = state.savedResume?.let { saved ->
+                    if (edited != null) saved else {
+                        val previous = detail.streams.getOrNull(saved.trackIndex)
+                        previous?.let(replacements::get)?.let { saved.copy(trackIndex = local.indexOf(it)) }
+                    }
+                }
+                state.copy(
+                    completedDownload = item, detail = detail.copy(streams = local), editedStreams = edited,
+                    editedTrackLabels = edited?.map { it.label },
+                    savedResume = resume, loadError = null,
+                )
+            }
+        }
     }
 
     /** Seeds pre-play speed and equalizer controls from persisted AppSettings values. */

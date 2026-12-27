@@ -84,7 +84,7 @@ internal fun CinemaVideoHome(
             columns = columns,
             hasTopBanner = showSiteSwitchCard || uiState.restoredPosition != null,
             showHomeInlineGuide = uiState.showHomeInlineGuide,
-            hasContinueWatching = uiState.continueWatching.isNotEmpty(),
+            hasAccountShortcuts = uiState.hasAccountShortcuts,
             hasFeaturedSections = uiState.featuredSections.isNotEmpty(),
             sectionCount = uiState.sections.size,
         )
@@ -201,7 +201,7 @@ internal fun resolveCinemaRestoreTargetIndex(
     columns: Int,
     hasTopBanner: Boolean,
     showHomeInlineGuide: Boolean,
-    hasContinueWatching: Boolean,
+    hasAccountShortcuts: Boolean,
     hasFeaturedSections: Boolean,
     sectionCount: Int,
 ): Int {
@@ -209,7 +209,7 @@ internal fun resolveCinemaRestoreTargetIndex(
     val headers = listOf(
         hasTopBanner,
         showHomeInlineGuide,
-        hasContinueWatching,
+        hasAccountShortcuts,
         hasFeaturedSections,
     ).count { it }
     return 2 + headers + sectionCount + itemIndex / safeCols

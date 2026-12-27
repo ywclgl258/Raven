@@ -78,8 +78,11 @@ internal class DownloadsTransferActions(
     }
 
     fun delete(item: DownloadItem) = runAction("删除失败") {
-        downloadGateway.delete(item.id, item.localPath.orEmpty())
-        feedback.show("已删除「${item.title}」")
+        if (downloadGateway.delete(item)) {
+            feedback.show("已删除「${item.title}」")
+        } else {
+            feedback.show("下载正在使用或状态已变化，请停止播放、关闭阅读页或刷新后重试")
+        }
     }
 
     private fun runAction(errorFallback: String, action: suspend () -> Unit) {

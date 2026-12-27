@@ -69,6 +69,10 @@ fun AudioWorkScreen(
     onOpenAuthorSearch: (AuthorRef, Boolean) -> Unit = { author, _ -> onOpenAuthor(author) },
 ) {
     val ui by viewModel.structuralUiState.collectAsStateWithLifecycle()
+    if (ui.offlineCopyDeleted) {
+        LaunchedEffect(Unit) { onBack() }
+        return
+    }
     val queue by viewModel.queue.collectAsStateWithLifecycle(initialValue = null)
     val actions = remember(viewModel) { audioWorkActions(viewModel) }
     AudioQueuePlaybackEffects(

@@ -177,7 +177,7 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `video cinema home loads hero, ranked shelf, continue watching, tag translation, and watch later toggle`() =
+    fun `video cinema home loads hero, ranked shelf, progress markers, tag translation, and watch later toggle`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
             // Pre-populate unfinished + completed watch progress
@@ -227,8 +227,7 @@ class HomeViewModelTest {
                 assertEquals("金发", loaded.heroItems.first().tags.first().label)
                 assertEquals(1, loaded.sections.size)
                 assertTrue(loaded.sections.first().isRanked)
-                // Continue watching includes unfinished only
-                assertEquals(listOf("cw1"), loaded.continueWatching.map { it.mediaId })
+                assertEquals(0.2f, loaded.watchProgressMap.getValue("cw1"), 0.001f)
                 // Tutorial NOT shown because user already has watch history
                 assertFalse(loaded.showSiteSwitchTutorial)
 
@@ -294,7 +293,7 @@ class HomeViewModelTest {
                 assertFalse(comicAll.isVideoHome)
                 assertTrue(comicAll.supportsLanguageFilter)
                 assertEquals(ComicLanguage.ALL, comicAll.comicLanguage)
-                assertEquals("book99", comicAll.resumeReading?.mediaId)
+                assertEquals(0.3f, comicAll.readingProgressMap.getValue("book99"), 0.001f)
                 assertEquals(listOf("c_ALL_1", "c_ALL_2"), comicAll.primaryItems.map { it.id })
 
                 // Switch comic language to CHINESE
@@ -687,7 +686,7 @@ class HomeViewModelTest {
         }
 
     @Test
-    fun `continue reading skips completed works and resumes the newest of twelve recent works`() =
+    fun `reading markers remain available beyond the former twelve item history shelf`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
             (1..14).forEach { index ->
@@ -735,17 +734,15 @@ class HomeViewModelTest {
                 advanceUntilIdle()
                 val comic = expectMostRecentItem()
 
-                assertEquals((14 downTo 3).map { "book$it" }, comic.continueReading.map { it.mediaId })
-                assertEquals(12, comic.continueReading.size)
-                assertEquals("book14", comic.resumeReading?.mediaId)
-                assertEquals(comic.continueReading.first(), comic.resumeReading)
-                assertFalse(comic.continueReading.any { it.mediaId == "done_book" })
+                assertEquals(15, comic.readingProgressMap.size)
+                assertEquals(3f / 40f, comic.readingProgressMap.getValue("book1"), 0.001f)
+                assertEquals(1f, comic.readingProgressMap.getValue("done_book"), 0.001f)
                 cancelAndIgnoreRemainingEvents()
             }
         }
 
     @Test
-    fun `serial chapters collapse into one continuation and a completed chapter does not complete the work`() =
+    fun `serial progress markers retain all chapters and use the latest chapter for the work`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
             harness.historyRepository.saveReadingProgress(
@@ -807,19 +804,6 @@ class HomeViewModelTest {
                 vm.selectSite(SiteId.NHENTAI)
                 advanceUntilIdle()
                 val comic = expectMostRecentItem()
-
-                assertEquals(
-                    listOf("work-42-chapter-2", "one-shot-7"),
-                    comic.continueReading.map { it.mediaId },
-                )
-                val serial = requireNotNull(comic.resumeReading)
-                assertEquals("work-42", serial.workId)
-                assertEquals("Serial Work", serial.workTitle)
-                assertEquals("Chapter 2", serial.title)
-                assertEquals("work-42-chapter-2", serial.mediaId)
-                assertEquals("https://nhentai.example/g/work-42/chapter-2", serial.url)
-                assertEquals(7, serial.currentPage)
-                assertEquals(30, serial.totalPages)
 
                 // Raw chapter markers stay available; the work key mirrors the latest chapter.
                 assertEquals(1f, comic.readingProgressMap["work-42-chapter-1"] ?: -1f, 0.0001f)

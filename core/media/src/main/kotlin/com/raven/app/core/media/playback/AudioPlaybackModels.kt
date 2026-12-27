@@ -4,6 +4,8 @@ import androidx.media3.common.Player
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoStream
 
+val VideoStream.isLocalAudioFile: Boolean get() = url.startsWith("file:", ignoreCase = true)
+
 /** 一次音声播放请求：作品元信息 + 全部音轨（多文件作品按顺序连播）。 */
 data class AudioWorkPlayback(
     val siteId: SiteId,
@@ -92,6 +94,7 @@ data class AudioPlaybackState(
     val queueToken: String? = null,
     /** 与循环模式正交的随机播放开关（保留原始索引，关闭后按原序播放）。 */
     val shuffleMode: Boolean = false,
+    val isOffline: Boolean = false,
 ) {
     val compositeKey: String get() = "${siteId.value}:$mediaId"
     val currentTrackLabel: String

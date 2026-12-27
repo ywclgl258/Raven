@@ -128,12 +128,12 @@ internal fun LazyListScope.accountLists(
             title = stringResource(R.string.site_account_lists),
             footer = stringResource(R.string.site_account_lists_note),
         ) {
+            AccountFolderRows(uiState, onOpen, onFolders)
             sections.forEachIndexed { index, section ->
-                AccountLinkRow(section.title, "account_list_${section.id}", index > 0) {
+                AccountLinkRow(section.title, "account_list_${section.id}", uiState.folderSection != null || index > 0) {
                     onOpen(section.toSiteFeedRoute(siteId))
                 }
             }
-            AccountFolderRows(uiState, onOpen, onFolders)
         }
     }
 }
@@ -150,7 +150,7 @@ private fun AccountFolderRows(
     val errorPage = state.folderErrorPage
     val expanded = page != null || loadingPage != null || errorPage != null
     val title = if (expanded) "收起${section.title}" else section.title
-    AccountLinkRow(title, "account_folders") { onFolders(if (expanded) 0 else 1) }
+    AccountLinkRow(title, "account_folders", divider = false) { onFolders(if (expanded) 0 else 1) }
     if (page != null) {
         page.folders.forEachIndexed { index, folder ->
             AccountLinkRow(folder.title, "account_folder_$index") {

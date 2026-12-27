@@ -45,6 +45,7 @@ sealed interface PlayerSideEffect {
         val offlineOnly: Boolean,
         val queueToken: String,
     ) : QueueNavigation
+    data object CloseAfterRemoval : PlayerSideEffect
     data object SuppressAutoPipOnce : PlayerSideEffect
 }
 

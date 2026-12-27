@@ -42,7 +42,7 @@ interface LibraryDownloadGateway {
     suspend fun resumeAll()
     suspend fun retryFailed(id: String): Boolean
     suspend fun retryAllFailed(ids: Collection<String>? = null): Int
-    suspend fun delete(id: String, sourceRoot: String = "")
+    suspend fun delete(item: DownloadItem): Boolean
     suspend fun deleteForCleanup(id: String, includePinned: Boolean, completedOnly: Boolean): Boolean
     suspend fun movePriority(id: String, delta: Int)
     suspend fun prioritize(id: String)
@@ -99,7 +99,8 @@ class DownloadCoordinatorGateway(
 
     override suspend fun retryAllFailed(ids: Collection<String>?): Int = coordinator.retryAllFailed(ids)
 
-    override suspend fun delete(id: String, sourceRoot: String) = coordinator.delete(id, sourceRoot)
+    override suspend fun delete(item: DownloadItem): Boolean =
+        offlineCleanup.deleteManually(item.id, includePinned = item.pinnedKeep, expected = item)
 
     override suspend fun deleteForCleanup(id: String, includePinned: Boolean, completedOnly: Boolean): Boolean =
         offlineCleanup.deleteManually(id, includePinned, completedOnly)

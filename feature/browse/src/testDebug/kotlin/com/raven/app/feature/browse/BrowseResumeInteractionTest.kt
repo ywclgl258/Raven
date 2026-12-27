@@ -1,9 +1,9 @@
 package com.raven.app.feature.browse
 
 import android.app.Application
-import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -15,7 +15,10 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
-import com.raven.app.core.model.WatchProgress
+import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SiteAccountList
+import com.raven.app.core.model.accountSection
+import com.raven.app.core.sitespi.AccountFolders
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -29,31 +32,59 @@ class BrowseResumeInteractionTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun listeningShelfNeedsLocalHistoryAndOpensTheWorkWithoutStartingPlayback() {
+    fun expiredFolderOffersNewSelectionInsteadOfRetryingTheStaleRoute() {
         val site = SiteDescriptor(SiteId.ASMR100, "音声", primaryKind = MediaKind.AUDIO, defaultHost = "audio.invalid")
-        val saved = WatchProgress(site.id, "work", "work-url", "作品名\n夜间 · 01", positionMs = 35000,
-            durationMs = 90000, updatedAt = 1, quality = "track:2")
-        val state = mutableStateOf(HomeUiState(activeSite = site))
-        var destination: String? = null
+        val state = SiteFeedUiState(site = site, isLoading = false, folderSelectionExpired = true)
+        val opened = mutableListOf<SiteId>()
+        val actions = mutableStateOf<MediaItem?>(null)
         val navigator = object : BrowseNavigator by ScreenshotBrowseNavigator {
-            override fun openMedia(item: com.raven.app.core.model.MediaItem) {
-                destination = "${item.kind}/${item.id}/${item.title}"
-            }
+            override fun openSiteAccountFolders(siteId: SiteId) { opened += siteId }
         }
-        val actions = HomeFeedActions({}, {}, {}, {}, {}, {}, { _, _, _ -> }, {}, {})
         compose.setContent {
-            RavenTheme(uiSoundEffectsEnabled = false) {
-                LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Fixed(2)) {
-                    continueListeningShelf(actions, state.value, navigator)
+            RavenTheme(reduceMotion = true) {
+                Column {
+                    SiteFeedStream(state, null, navigator, { error("stale retry") }, {}, { _, _ -> }, actions)
                 }
             }
         }
-        compose.onNodeWithTag("home_continue_listening_shelf").assertDoesNotExist()
-        compose.runOnIdle { state.value = state.value.copy(continueWatching = listOf(saved)) }
-        compose.onNodeWithText("继续收听").assertIsDisplayed()
-        compose.onNodeWithText(saved.listeningSubtitle(), useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("作品名", useUnmergedTree = true).performClick()
-        compose.runOnIdle { assertEquals("AUDIO/work/作品名", destination) }
+        compose.onNodeWithText("重新选择分组").assertIsDisplayed().performClick()
+        assertEquals(listOf(site.id), opened)
+    }
+
+    @Test
+    fun audioAccountOpensFavoritesAndFoldersWithoutPlaybackHistory() {
+        val site = SiteDescriptor(SiteId.ASMR100, "音声", primaryKind = MediaKind.AUDIO, defaultHost = "audio.invalid")
+        val state = HomeUiState(
+            activeSite = site,
+            accountSections = listOf(accountSection("favourites", "我的收藏", SiteAccountList.FAVORITES)),
+            accountFolder = accountSection(AccountFolders.SECTION, "我的听单", SiteAccountList.PLAYLISTS),
+            channelAccess = ChannelAccess(isAuthenticated = true),
+        )
+        var destination: RavenRoute.SiteFeed? = null
+        var account: SiteId? = null
+        var folders: SiteId? = null
+        val navigator = object : BrowseNavigator by ScreenshotBrowseNavigator {
+            override fun openSiteFeed(route: RavenRoute.SiteFeed) { destination = route }
+            override fun openSiteAccount(siteId: SiteId) { account = siteId }
+            override fun openSiteAccountFolders(siteId: SiteId) { folders = siteId }
+        }
+        val stage = mutableStateOf(HomeStreamStage.LOADING)
+        compose.setContent {
+            RavenTheme(reduceMotion = true) {
+                HomeChannelStage(stage.value, state, site, navigator, {}, Modifier) { error("Unexpected feed content") }
+            }
+        }
+        compose.onNodeWithText("站点账号").assertIsDisplayed().performClick()
+        compose.runOnIdle { stage.value = HomeStreamStage.ERROR }
+        compose.onNodeWithText("我的收藏").assertIsDisplayed().performClick()
+        compose.runOnIdle { stage.value = HomeStreamStage.EMPTY }
+        compose.onNodeWithText("我的听单").assertIsDisplayed().performClick()
+        compose.runOnIdle { stage.value = HomeStreamStage.AUTH_GATE }
+        compose.onNodeWithTag("home_site_account").assertIsDisplayed()
+        assertEquals(site.id, account)
+        assertEquals(site.id, folders)
+        assertEquals("favourites", destination?.section)
+        assertEquals(site.id.value, destination?.siteId)
     }
 
     @Test

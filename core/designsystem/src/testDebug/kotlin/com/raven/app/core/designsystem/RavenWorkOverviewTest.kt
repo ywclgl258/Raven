@@ -10,7 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -24,9 +24,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.raven.app.core.designsystem.component.RavenDetailDescription
 import com.raven.app.core.designsystem.component.RavenDetailTag
 import com.raven.app.core.designsystem.component.RavenDetailTitle
@@ -47,6 +50,7 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.model.WorkSection
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -97,17 +101,19 @@ class RavenWorkOverviewTest {
     }
 
     @Test
-    fun compactOverviewKeepsCoverAndTitleSideBySide() = checkOverview(320, stacked = false)
+    @Config(qualifiers = "w360dp-h800dp")
+    fun portraitCoverIsEnlargedAndCenteredAboveFullWidthTitle() = checkOverview(320, null)
 
     @Test
-    fun narrowOverviewStacksCoverAndTitleWithoutPushingReadActionOffscreen() = checkOverview(272, stacked = true)
+    @Config(qualifiers = "w320dp-h480dp")
+    fun landscapeCoverUsesAvailableWidthOnNarrowScreens() = checkOverview(272, 1.6f)
 
-    private fun checkOverview(width: Int, stacked: Boolean) {
+    private fun checkOverview(width: Int, ratio: Float?) {
         compose.setContent {
             RavenTheme {
                 RavenWorkOverview(
                     title = "作品", description = "", modifier = Modifier.width(width.dp).testTag("overview"),
-                    cover = { Box(Modifier.fillMaxSize().testTag("poster")) },
+                    cover = { Box(Modifier.fillMaxSize().testTag("poster")) }, coverAspectRatio = ratio,
                     metadata = {}, primaryAction = { Text("开始阅读") }, actions = {},
                 )
             }
@@ -116,13 +122,11 @@ class RavenWorkOverviewTest {
         val overview = compose.onNodeWithTag("overview").fetchSemanticsNode().boundsInRoot
         val title = compose.onNodeWithText("作品").fetchSemanticsNode().boundsInRoot
         val action = compose.onNodeWithText("开始阅读").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue(poster.width > 0 && poster.width < overview.width * 0.6f)
-        assertTrue(action.top >= maxOf(poster.bottom, title.bottom))
-        if (stacked) {
-            assertTrue(poster.bottom <= title.top)
-        } else {
-            assertTrue(poster.right <= title.left && poster.bottom > title.top)
-        }
+        assertEquals(overview.center.x, poster.center.x, 1f)
+        assertEquals(ratio ?: 0.75f, poster.width / poster.height, 0.01f)
+        assertEquals(if (ratio == null) 0.75f else 1f, poster.width / overview.width, 0.01f)
+        assertEquals(overview.width, title.width, 1f)
+        assertTrue(poster.bottom < title.top && title.bottom < action.top)
     }
 
     @Test
@@ -193,7 +197,7 @@ class RavenWorkOverviewTest {
     }
 
     @Test
-    fun longTitleCanExpandWithoutTurningShortDescriptionIntoAButton() {
+    fun longTitleIsFullyVisibleWithoutExpanding() {
         val heading = "第一行\n第二行\n第三行\n第四行"
         compose.setContent {
             RavenTheme(reduceMotion = true) {
@@ -203,12 +207,14 @@ class RavenWorkOverviewTest {
                 }
             }
         }
-        val title = compose.onNodeWithText(heading).assertHasClickAction()
-        val collapsed = title.fetchSemanticsNode().size.height
-        title.performClick()
-        assertTrue(title.fetchSemanticsNode().size.height > collapsed)
-        title.performClick()
-        assertEquals(collapsed, title.fetchSemanticsNode().size.height)
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(heading).assertHasNoClickAction()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { get -> assertTrue(get(layouts)) }
+        val layout = layouts.single()
+        assertEquals(20.sp, layout.layoutInput.style.fontSize)
+        assertEquals(4, layout.lineCount)
+        assertEquals(heading.length, layout.getLineEnd(layout.lineCount - 1))
+        assertFalse(layout.isLineEllipsized(layout.lineCount - 1))
         compose.onNodeWithText("短简介").assertHasNoClickAction()
     }
 }

@@ -8,6 +8,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.raven.app.core.designsystem.theme.RavenTheme
+import com.raven.app.core.model.DownloadItem
+import com.raven.app.core.model.DownloadKind
+import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.NovelChapterRef
@@ -27,6 +30,31 @@ class NovelReadingActionTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
+    fun offlineBookCanBeRemovedWithoutClearingChapterCache() {
+        val item = MediaItem(SiteId.COPYNOVEL, "book", "", MediaKind.NOVEL, "夜行列车")
+        val book = NovelDetail(item, volumes = emptyList())
+        val row = DownloadItem(
+            "novel", item.siteId, item.id, "", item.title,
+            kind = DownloadKind.NOVEL, status = DownloadStatus.COMPLETED,
+        )
+        val state = NovelDetailUiState(isLoading = false, detail = book, offlineOnly = true, completedDownload = row)
+        val removed = mutableListOf<DownloadItem>()
+        val actions = NovelDetailActions(
+            onOpenChapter = {}, onCoverClick = {}, onOpenBrowser = {},
+            onAuthorClick = null, onTagClick = null, onToggleFavorite = {}, onToggleOrder = {},
+            onCacheAll = {}, onCancelCaching = {}, onClearCache = { error("Unrelated cache") },
+            onDeleteDownload = { removed += it }, onCacheVolume = {}, onEnsureVolumeLoaded = {},
+        )
+        compose.setContent {
+            RavenTheme(reduceMotion = true) { NovelDetailOverview(book, state, actions) {} }
+        }
+        compose.onNodeWithText("已下载").performClick()
+        compose.onNodeWithText("删除离线下载").performClick()
+        compose.onNodeWithText("确认删除").performClick()
+        assertEquals(listOf(row), removed)
+    }
+
+    @Test
     fun lazyCatalogCanBeRetriedAndThenOpensItsFirstChapter() {
         val volume = NovelVolume("上卷", id = "v1", lazyChapters = true, detailUrl = "volume")
         val detail = NovelDetail(MediaItem(SiteId.COPYNOVEL, "book", "", MediaKind.NOVEL, "夜行列车"), volumes = listOf(volume))
@@ -37,7 +65,7 @@ class NovelReadingActionTest {
         val actions = NovelDetailActions(
             onOpenChapter = { opened += it }, onCoverClick = {}, onOpenBrowser = {},
             onAuthorClick = null, onTagClick = null, onToggleFavorite = {}, onToggleOrder = {},
-            onCacheAll = {}, onCancelCaching = {}, onClearCache = {}, onCacheVolume = {},
+            onCacheAll = {}, onCancelCaching = {}, onClearCache = {}, onDeleteDownload = {}, onCacheVolume = {},
             onEnsureVolumeLoaded = { requests += it },
         )
         compose.setContent {

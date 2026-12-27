@@ -16,6 +16,7 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.feature.settings.auth.SiteAuthPolicy
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,6 +56,7 @@ class SiteAccountViewModel(
     private var firstResume = true
     private var refreshJob: Job? = null
     private var folderJob: Job? = null
+    private var pendingFolderPage = 1.takeIf { route.openFolders }
 
     init { refreshAuthState() }
 
@@ -112,6 +114,7 @@ class SiteAccountViewModel(
                     isLoading = false,
                 )
             }
+            pendingFolderPage?.let(::loadFolders)
         }
     }
 
@@ -130,6 +133,7 @@ class SiteAccountViewModel(
 
     fun loadFolders(page: Int) {
         if (page == 0) {
+            pendingFolderPage = null
             cancelFolderLoad()
             _uiState.update {
                 it.copy(folderPage = null, folderLoadingPage = null, folderErrorPage = null, folderErrorMessage = null)
@@ -140,21 +144,25 @@ class SiteAccountViewModel(
         val folders = target.accountFolders ?: return
         val current = _uiState.value
         if (page < 0 || !current.canStartFolderLoad()) return
+        pendingFolderPage = null
         val expectedEpoch = current.authState.epoch
         _uiState.update { it.copy(folderLoadingPage = page, folderErrorPage = null, folderErrorMessage = null) }
-        folderJob = viewModelScope.launch {
+        // Install the owner before dispatch, even when Main.immediate can complete the whole load inline.
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
                 val outcome = fetchFolderOutcome(target, folders, page, expectedEpoch, current.authState)
-                _uiState.update { state -> applyFolderOutcome(state, page, expectedEpoch, outcome) }
+                if (folderJob === coroutineContext[Job]) {
+                    _uiState.update { state -> applyFolderOutcome(state, page, expectedEpoch, outcome) }
+                }
             } finally {
-                if (folderJob === coroutineContext[Job]) folderJob = null
-                _uiState.update { state ->
-                    if (state.folderLoadingPage == page && state.authState.epoch == expectedEpoch) {
-                        state.copy(folderLoadingPage = null)
-                    } else state
+                if (folderJob === coroutineContext[Job]) {
+                    folderJob = null
+                    _uiState.update { it.copy(folderLoadingPage = null) }
                 }
             }
         }
+        folderJob = job
+        job.start()
     }
 
     private fun SiteAccountUiState.canStartFolderLoad(): Boolean =
@@ -425,6 +433,7 @@ class SiteAccountViewModel(
 
     fun logout() {
         val provider = plugin?.authProvider ?: return
+        pendingFolderPage = null
         submitAuth(
             current = _uiState.value,
             request = {
@@ -469,6 +478,7 @@ class SiteAccountViewModel(
             try {
                 val state = withContext(dispatchers.io) { request() }
                 _uiState.update { it.onSuccess(state).copy(isSubmitting = false) }
+                pendingFolderPage?.let(::loadFolders)
             } catch (cancelled: CancellationException) {
                 _uiState.update { it.copy(isSubmitting = false) }
                 throw cancelled

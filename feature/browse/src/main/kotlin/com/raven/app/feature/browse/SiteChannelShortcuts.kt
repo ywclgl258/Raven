@@ -1,7 +1,10 @@
 package com.raven.app.feature.browse
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -33,6 +36,62 @@ internal fun BrowseNavigator.openChannel(siteId: SiteId, section: SiteSectionSpe
 }
 
 @Composable
+internal fun HomeAccountShortcuts(siteId: SiteId, uiState: HomeUiState, navigator: BrowseNavigator) {
+    val signIn = stringResource(R.string.browse_site_channel_sign_in)
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("home_site_account"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        RavenFilterChip(
+            label = stringResource(R.string.browse_site_account),
+            leadingIcon = RavenIcons.Outlined.ManageAccounts,
+            selected = false,
+            onClick = { navigator.openSiteAccount(siteId) },
+        )
+        uiState.accountFolder?.let { folder ->
+            val locked = uiState.channelAccess.isLocked(folder)
+            RavenFilterChip(
+                label = folder.title,
+                leadingIcon = if (locked) RavenIcons.Outlined.Lock else RavenIcons.Outlined.FolderOpen,
+                selected = false,
+                modifier = Modifier.testTag("home_account_folders").semantics {
+                    if (locked) stateDescription = signIn
+                },
+                onClick = { navigator.openSiteAccountFolders(siteId) },
+            )
+        }
+        uiState.accountSections.forEach { section ->
+            key(section.channelKey) {
+                HomeChannelChip(section, section.title, uiState.channelAccess, signIn) {
+                    navigator.openChannel(siteId, section)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeChannelChip(
+    section: SiteSectionSpec,
+    label: String,
+    access: ChannelAccess,
+    signIn: String,
+    onClick: () -> Unit,
+) {
+    val locked = access.isLocked(section)
+    RavenFilterChip(
+        label = label,
+        selected = false,
+        leadingIcon = section.channelIcon(locked),
+        onClick = onClick,
+        modifier = Modifier.testTag("home_channel_${section.id}").semantics {
+            if (locked) stateDescription = signIn
+        },
+    )
+}
+
+@Composable
 internal fun HomeChannelShortcuts(
     siteId: SiteId,
     uiState: HomeUiState,
@@ -57,16 +116,9 @@ internal fun HomeChannelShortcuts(
                 )
             }
             items(uiState.featuredSections, key = { it.channelKey }, contentType = { "channel" }) { section ->
-                val locked = uiState.channelAccess.isLocked(section)
-                RavenFilterChip(
-                    label = section.channelLabel,
-                    selected = false,
-                    leadingIcon = section.channelIcon(locked),
-                    onClick = { navigator.openChannel(siteId, section) },
-                    modifier = Modifier.testTag("home_channel_${section.id}").semantics {
-                        if (locked) stateDescription = signIn
-                    },
-                )
+                HomeChannelChip(section, section.channelLabel, uiState.channelAccess, signIn) {
+                    navigator.openChannel(siteId, section)
+                }
             }
         }
     }

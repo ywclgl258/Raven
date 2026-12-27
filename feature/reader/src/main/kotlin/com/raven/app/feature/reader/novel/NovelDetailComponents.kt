@@ -28,6 +28,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenMetadataPill
 import com.raven.app.core.designsystem.component.RavenMetadataRow
+import com.raven.app.core.designsystem.component.RavenRemoveDownloadButton
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenWorkCover
 import com.raven.app.core.designsystem.component.RavenWorkOverview
@@ -151,17 +152,29 @@ private fun NovelDetailActionBar(detail: NovelDetail, state: NovelDetailUiState,
     var showMore by rememberSaveable(detail.item.compositeKey) { mutableStateOf(false) }
     val web = !state.offlineOnly && !detail.item.siteId.isLocal && UrlSanitizer.isSafeHttpUrl(detail.item.url, allowHttp = true)
     val caching = state.cachingLabel != null
+    val download = state.completedDownload
+    var manageDownload by rememberSaveable(download?.id) { mutableStateOf(false) }
     val canClear = !caching && state.cachedChapterIds.isNotEmpty()
     val items = buildList {
         add(ravenFavoriteAction(state.isFavorite, actions.onToggleFavorite))
-        if (!state.offlineOnly) {
+        if (!state.offlineOnly || download != null) {
             add(
                 RavenDetailActionItem(
                     id = "cache",
-                    label = if (caching) "停止" else "缓存全书",
+                    label = when {
+                        caching -> "停止"
+                        download != null -> "已下载"
+                        else -> "缓存全书"
+                    },
                     icon = if (caching) RavenIcons.Outlined.StopCircle else RavenIcons.Outlined.Download,
-                    active = caching,
-                    onClick = if (caching) actions.onCancelCaching else actions.onCacheAll,
+                    active = caching || download != null,
+                    onClick = {
+                        when {
+                            caching -> actions.onCancelCaching()
+                            download != null -> manageDownload = true
+                            else -> actions.onCacheAll()
+                        }
+                    },
                 ),
             )
         }
@@ -172,6 +185,21 @@ private fun NovelDetailActionBar(detail: NovelDetail, state: NovelDetailUiState,
     RavenDetailActionBar(actions = items)
     AccountActionButton(detail.item)
     state.cachingLabel?.let { Text(it, style = MaterialTheme.typography.labelMedium.tabular(), color = LocalRavenColors.current.crimsonText) }
+    if (manageDownload && download != null) {
+        RavenBottomSheet(title = "管理离线下载", onDismissRequest = { manageDownload = false }) {
+            RavenRemoveDownloadButton(download, onDelete = {
+                manageDownload = false
+                actions.onDeleteDownload(it)
+            })
+            if (!state.offlineOnly) {
+                RavenGroupedRow(
+                    title = "缓存全书",
+                    icon = RavenIcons.Outlined.Download,
+                    onClick = { manageDownload = false; actions.onCacheAll() },
+                )
+            }
+        }
+    }
     if (!showMore || (!web && !canClear)) return
     RavenBottomSheet(title = stringResource(R.string.novel_more_actions), onDismissRequest = { showMore = false }) {
         RavenGroupedSection {

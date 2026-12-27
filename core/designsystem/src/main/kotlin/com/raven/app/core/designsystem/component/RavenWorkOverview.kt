@@ -8,14 +8,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
@@ -30,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -61,7 +58,10 @@ import com.raven.app.core.model.WorkSection
 
 private const val WorkCoverRatio = 0.75f
 
-internal fun stackWorkCover(width: Dp, fontScale: Float) = width < 304.dp * fontScale.coerceAtLeast(1f)
+internal fun workCoverRatio(ratio: Float?): Float =
+    ratio?.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.65f, 2f) ?: WorkCoverRatio
+
+internal fun workCoverHeightLimit(windowHeight: Dp): Dp = (windowHeight * 0.4f).coerceIn(144.dp, 360.dp)
 
 /** Common reading/listening order, independent of the source and its catalog. */
 @Composable
@@ -106,39 +106,20 @@ fun RavenWorkSummary(
     coverAspectRatio: Float? = null,
     info: @Composable () -> Unit,
 ) {
-    val viewport = rememberRavenWindowSize()
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val stack = stackWorkCover(maxWidth, LocalDensity.current.fontScale)
-        val ratio = coverAspectRatio?.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.65f, 2f) ?: WorkCoverRatio
-        val heightLimit = (viewport.heightDp.dp * 0.32f).coerceIn(144.dp, if (stack) 176.dp else 264.dp)
-        val width = if (stack) maxWidth else (maxWidth * 0.34f).coerceAtMost(236.dp)
-        val poster = @Composable {
-            Box(Modifier.width(minOf(width, heightLimit * ratio)).aspectRatio(ratio)) { cover?.invoke() }
-        }
-        val text = @Composable {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(RavenSpacing.Inline)) {
-                info()
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
+    ) {
+        if (cover != null) {
+            val ratio = workCoverRatio(coverAspectRatio)
+            val maxHeight = workCoverHeightLimit(rememberRavenWindowSize().heightDp.dp)
+            Box(Modifier.widthIn(max = maxHeight * ratio).fillMaxWidth().aspectRatio(ratio)) {
+                cover()
             }
         }
-        if (cover == null) {
-            text()
-        } else if (stack) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
-            ) {
-                poster()
-                text()
-            }
-        } else {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(RavenSpacing.GridRow),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                poster()
-                Box(Modifier.weight(1f)) { text() }
-            }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(RavenSpacing.Inline)) {
+            info()
         }
     }
 }
@@ -179,23 +160,11 @@ fun RavenWorkCover(
 
 @Composable
 fun RavenDetailTitle(title: String, modifier: Modifier = Modifier) {
-    val label = title.ifBlank { stringResource(R.string.raven_detail_unknown_title) }
-    var expanded by rememberSaveable(label) { mutableStateOf(false) }
-    var overflow by remember(label) { mutableStateOf(false) }
-    val toggle = if (expanded || overflow) {
-        val action = if (expanded) R.string.raven_detail_title_collapse else R.string.raven_detail_title_expand
-        Modifier.clickable(onClickLabel = stringResource(action)) { expanded = !expanded }
-    } else Modifier
     Text(
-        text = label,
-        modifier = modifier.semantics { heading() }.then(toggle).animateContentSize(
-            animationSpec = if (LocalMotionReduced.current) snap() else RavenMotion.interactiveSpringSpec(),
-        ),
-        style = MaterialTheme.typography.headlineLarge.copy(lineBreak = LineBreak.Heading),
+        text = title.ifBlank { stringResource(R.string.raven_detail_unknown_title) },
+        modifier = modifier.fillMaxWidth().semantics { heading() },
+        style = MaterialTheme.typography.headlineSmall.copy(lineBreak = LineBreak.Heading),
         color = LocalRavenColors.current.inkPrimary,
-        maxLines = if (expanded) Int.MAX_VALUE else 3,
-        overflow = TextOverflow.Ellipsis,
-        onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow },
     )
 }
 

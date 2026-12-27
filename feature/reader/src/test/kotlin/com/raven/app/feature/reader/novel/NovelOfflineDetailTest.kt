@@ -1,16 +1,40 @@
 package com.raven.app.feature.reader.novel
 
+import com.raven.app.core.media.download.OfflineMediaHandle
 import com.raven.app.core.media.download.file.OfflineFileManifest
 import com.raven.app.core.media.download.file.OfflineFileUnit
 import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.NovelChapterRef
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class NovelOfflineDetailTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @Test
+    fun fullBookRequiresDurableFilesForReadChaptersAndRetainsCatalogOrder() {
+        val chapters = (1..3).map { NovelChapterRef("c$it", "第${it}章", "https://example/ch/$it") }
+        val folder = tempFolder.newFolder()
+        val units = chapters.map { OfflineFileUnit(it.id, "ch_${it.id}.json") }
+        val manifest = OfflineFileManifest("copynovel", "book", "NOVEL", "书", units = units)
+        val offline = OfflineMediaHandle.OfflineNovel(folder.path, folder.path, manifest)
+        units.drop(1).forEach { File(folder, it.fileName).writeText("downloaded") }
+
+        assertEquals(chapters, chaptersForDownload(chapters, null))
+        assertEquals(chapters, chaptersForDownload(chapters, offline))
+        File(folder, units.first().fileName).writeText("downloaded")
+        assertEquals(chapters, chaptersForDownload(chapters, offline.copy(manifest = manifest.copy(units = units.drop(1)))))
+        assertTrue(chaptersForDownload(chapters, offline).isEmpty())
+    }
+
     @Test
     fun `rebuilds novel detail and chapter titles from the offline manifest`() {
         val manifest = OfflineFileManifest(

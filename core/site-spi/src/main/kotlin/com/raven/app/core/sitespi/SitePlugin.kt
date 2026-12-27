@@ -32,6 +32,8 @@ interface SitePlugin {
     val requiresHostAdapter: Boolean get() = false
     val id: SiteId get() = descriptor.id
 
+    /** Read only when packaging a trusted baseline or inspecting a signed worker. */
+    val accountReads: AccountReadSpec? get() = null
     val accountWriter: AccountWriter? get() = null
     val accountFolders: AccountFolders? get() = null
     val feedSource: FeedSource? get() = null

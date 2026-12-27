@@ -54,6 +54,9 @@ internal fun AudioWorkSheetHost(
             downloads = downloads,
             onChooseTrack = onChooseDownloadTrack,
             onDownloadToLibrary = actions.library.downloadToLibrary,
+            completedDownload = ui.completedDownload,
+            stopPlayback = ui.usesDownloadedAudio(ui.playback),
+            onDelete = { actions.library.deleteDownload(it); onDismiss() },
             canDownloadToLibrary = canDownloadToLibrary,
             onDismiss = onDismiss,
         )

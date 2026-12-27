@@ -5,6 +5,7 @@ import com.raven.app.core.media.download.GalleryDownloadQuality
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.media.storage.StorageLayout
 import com.raven.app.core.media.storage.StorageRootManager
+import com.raven.app.core.media.storage.noteSharedGallery
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
@@ -15,7 +16,14 @@ import java.io.File
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
-import com.raven.app.core.media.storage.noteSharedGallery
+
+/** Keep only this page's information, never the book-wide index across requests. */
+internal data class DownloadedPageLocation(
+    val folder: File,
+    val pageIndex: Int,
+    val pageUrl: String?,
+    val quality: GalleryDownloadQuality?,
+)
 
 /** Resolves gallery folders and reads already downloaded or locally imported content. */
 internal class GalleryOfflineBooks(
@@ -23,6 +31,7 @@ internal class GalleryOfflineBooks(
     private val localLibrary: LocalLibraryImporter,
     private val json: Json,
     private val requireAndroidDecoder: Boolean,
+    private val readIndex: (File, Json) -> KnownPageLinks = ::readPageIndex,
 ) {
     fun bookFolder(siteId: SiteId, mediaId: String, layout: StorageLayout): File {
         require(mediaId.isNotBlank()) { "mediaId must not be blank" }
@@ -38,6 +47,10 @@ internal class GalleryOfflineBooks(
 
     fun resolveReadingRoot(siteId: SiteId, mediaId: String): String {
         if (siteId.isLocal) return localLibrary.libraryRoot.absolutePath
+        return readingSource(siteId, mediaId).first.root.absolutePath
+    }
+
+    private fun readingSource(siteId: SiteId, mediaId: String): Pair<StorageLayout, DiskBook?> {
         val active = storage.layout()
         val ordered = storage.readableLayouts().sortedBy { it.root.canonicalPath != active.root.canonicalPath }
         val found = ordered.mapNotNull { layout ->
@@ -45,11 +58,10 @@ internal class GalleryOfflineBooks(
             if (layout.location == StorageLocation.SHARED) storage.noteSharedGallery("${siteId.value}/${book.folder.name}")
             layout to book
         }
-        val best = found.firstOrNull { it.second.hasCompleteManifest() }?.first
-            ?: found.firstOrNull { it.second.hasSelectionManifest() }?.first
-            ?: found.firstOrNull()?.first
-            ?: active
-        return best.root.absolutePath
+        return found.firstOrNull { it.second.hasCompleteManifest() }
+            ?: found.firstOrNull { it.second.hasSelectionManifest() }
+            ?: found.firstOrNull()
+            ?: (active to null)
     }
 
     fun isDownloaded(siteId: SiteId, mediaId: String, sourceRoot: String, quality: GalleryDownloadQuality?): Boolean {
@@ -66,28 +78,31 @@ internal class GalleryOfflineBooks(
     }
 
     fun readDiskBook(folder: File, expectedSiteId: SiteId? = null, expectedMediaId: String? = null): DiskBook? =
-        readBookDisk(folder, expectedSiteId, expectedMediaId, json, requireAndroidDecoder)
+        readBookDisk(folder, expectedSiteId, expectedMediaId, json, requireAndroidDecoder, readIndex)
 
     fun openBook(siteId: SiteId, mediaId: String, resolvedRoot: String): DiskBook? {
         val folder = bookFolder(siteId, mediaId, storage.resolveSourceLayout(resolvedRoot))
         return readDiskBook(folder, siteId, mediaId)
     }
 
-    fun cachedLink(siteId: SiteId, mediaId: String, pageIndex: Int, resolvedRoot: String): String? {
-        val layout = storage.resolveSourceLayout(resolvedRoot)
-        val folder = findFolder(siteId, mediaId, layout) ?: return null
-        return readPageIndex(folder, json).links[pageIndex]?.takeIf(String::isNotBlank)
+    fun pageLocation(siteId: SiteId, mediaId: String, pageIndex: Int, sourceRoot: String): DownloadedPageLocation {
+        val (layout, book) = if (sourceRoot.isBlank()) {
+            readingSource(siteId, mediaId)
+        } else {
+            storage.resolveSourceLayout(sourceRoot) to null
+        }
+        val folder = book?.folder ?: bookFolder(siteId, mediaId, layout)
+        val index = book?.pageIndex ?: readIndex(folder, json)
+        return DownloadedPageLocation(
+            folder, pageIndex, index.links[pageIndex]?.takeIf(String::isNotBlank),
+            GalleryDownloadQuality.fromValue(index.downloadQuality),
+        )
     }
 
-    fun downloadedOriginal(
-        item: MediaItem, pageIndex: Int, knownPageUrl: String?, resolvedRoot: String, offlineOnly: Boolean,
-    ): OriginalGalleryPage? {
-        val dir = bookFolder(item.siteId, item.id, storage.resolveSourceLayout(resolvedRoot))
-        val index = readPageIndex(dir, json)
-        val pageUrl = index.links[pageIndex] ?: knownPageUrl
+    fun downloadedOriginal(location: DownloadedPageLocation, offlineOnly: Boolean): OriginalGalleryPage? {
+        val pageUrl = location.pageUrl
         if (pageUrl.isNullOrBlank()) return null
-        val quality = GalleryDownloadQuality.fromValue(index.downloadQuality)
-        val saved = readDownloadedPage(dir, pageUrl, pageIndex, json, quality) ?: return null
+        val saved = readDownloadedPage(location.folder, pageUrl, location.pageIndex, json, location.quality) ?: return null
         val original = saved.readOriginal(requireAndroidDecoder)
         check(!offlineOnly || original != null) { "下载图页已损坏，请在下载中心检查并修复" }
         return original

@@ -2,6 +2,8 @@ package com.raven.app.feature.browse
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.raven.app.core.designsystem.component.RavenEmptyState
@@ -19,6 +21,7 @@ internal fun HomeChannelStage(
     content: @Composable () -> Unit,
 ) {
     val channels: @Composable () -> Unit = {
+        if (uiState.hasAccountShortcuts) HomeAccountShortcuts(site.id, uiState, navigator)
         if (uiState.featuredSections.isNotEmpty()) HomeChannelShortcuts(site.id, uiState, navigator)
     }
     if (stage == HomeStreamStage.LOADING && uiState.usesCinemaLayout) {
@@ -26,7 +29,8 @@ internal fun HomeChannelStage(
         return
     }
     val showChannels = stage != HomeStreamStage.CONTENT
-    Column(if (showChannels) modifier.fillMaxSize() else Modifier.fillMaxSize()) {
+    val stageModifier = if (showChannels) modifier.fillMaxSize().verticalScroll(rememberScrollState()) else Modifier.fillMaxSize()
+    Column(stageModifier) {
         if (showChannels) channels()
         when (stage) {
             HomeStreamStage.AUTH_GATE -> BrowseAuthGateCard(

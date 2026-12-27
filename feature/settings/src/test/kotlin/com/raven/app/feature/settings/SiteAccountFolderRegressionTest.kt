@@ -20,14 +20,19 @@ import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.AccountFolder
 import com.raven.app.core.sitespi.AccountFolderPage
 import com.raven.app.core.sitespi.AccountFolders
+import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -46,6 +51,117 @@ class SiteAccountFolderRegressionTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun homeShortcutLoadsFoldersOnlyForSignedInSessions() = runTest {
+        val store = InMemorySiteSessionStore()
+        val original = createTestSiteRegistry().require(SiteId.IWARA)
+        val requests = mutableListOf<Int>()
+        val plugin = folderPlugin(original, store, list = { page ->
+            requests += page
+            AccountFolderPage(listOf(AccountFolder("f-$page", "Page $page")), page, more = false)
+        })
+        fun open() = SiteAccountViewModel(
+            RavenRoute.SiteAccount(plugin.id.value, openFolders = true), SiteRegistry(listOf(plugin)), mainDispatcherRule.appDispatchers,
+        )
+        open()
+        advanceUntilIdle()
+        assertTrue(requests.isEmpty())
+        store.saveBearerToken(original.id, "fixture", "A")
+        val signedIn = open()
+        advanceUntilIdle()
+        assertEquals(listOf(1), requests)
+        assertTrue(signedIn.uiState.value.folderPage != null)
+    }
+
+    @Test
+    fun shortcutWaitsForCredentialLoginAndDoesNotReopenAfterCollapse() = runTest {
+        val store = InMemorySiteSessionStore()
+        val original = createTestSiteRegistry().require(SiteId.IWARA)
+        val requests = mutableListOf<Int>()
+        val plugin = folderPlugin(original, store, list = { page ->
+            requests += page
+            AccountFolderPage(emptyList(), page, more = false)
+        })
+        val vm = SiteAccountViewModel(
+            RavenRoute.SiteAccount(plugin.id.value, openFolders = true), SiteRegistry(listOf(plugin)), mainDispatcherRule.appDispatchers,
+        )
+        vm.onScreenResumed()
+        advanceUntilIdle()
+        assertTrue(requests.isEmpty())
+        vm.updateUsername("A")
+        vm.updatePassword("fixture")
+        vm.loginWithCredentials()
+        advanceUntilIdle()
+        assertEquals(listOf(1), requests)
+        assertEquals(1, vm.uiState.value.folderPage?.page)
+        vm.loadFolders(0)
+        vm.onScreenResumed()
+        advanceUntilIdle()
+        assertEquals(listOf(1), requests)
+        assertEquals(null, vm.uiState.value.folderPage)
+    }
+
+    @Test
+    fun shortcutWaitsForExternalLoginAndIsConsumedOnceOnResume() = runTest {
+        val store = InMemorySiteSessionStore()
+        val original = createTestSiteRegistry().require(SiteId.IWARA)
+        val requests = mutableListOf<Int>()
+        val plugin = folderPlugin(original, store, list = { page ->
+            requests += page
+            AccountFolderPage(emptyList(), page, more = false)
+        })
+        val vm = SiteAccountViewModel(
+            RavenRoute.SiteAccount(plugin.id.value, openFolders = true), SiteRegistry(listOf(plugin)), mainDispatcherRule.appDispatchers,
+        )
+        vm.onScreenResumed()
+        advanceUntilIdle()
+        assertTrue(requests.isEmpty())
+        store.saveBearerToken(original.id, "fixture", "A")
+        vm.onScreenResumed()
+        advanceUntilIdle()
+        assertEquals(1, vm.uiState.value.folderPage?.page)
+        vm.onScreenResumed()
+        advanceUntilIdle()
+        assertEquals(listOf(1), requests)
+    }
+
+    @Test
+    fun lateCancellationCannotClearReopenedPageForSameSession() = runTest {
+        val store = InMemorySiteSessionStore()
+        val original = createTestSiteRegistry().require(SiteId.IWARA)
+        store.saveBearerToken(original.id, "fixture", "A")
+        val cleanup = CompletableDeferred<Unit>()
+        val response = CompletableDeferred<Unit>()
+        var calls = 0
+        val plugin = folderPlugin(original, store, list = { page ->
+            if (++calls == 1) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    withContext(NonCancellable) { cleanup.await() }
+                }
+            }
+            response.await()
+            AccountFolderPage(listOf(AccountFolder("new", "New")), page, more = false)
+        })
+        val vm = SiteAccountViewModel(
+            RavenRoute.SiteAccount(plugin.id.value, openFolders = true), SiteRegistry(listOf(plugin)), mainDispatcherRule.appDispatchers,
+        )
+        advanceUntilIdle()
+        assertEquals(1, calls)
+        vm.loadFolders(0)
+        vm.loadFolders(1)
+        advanceUntilIdle()
+        assertEquals(2, calls)
+        cleanup.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, vm.uiState.value.folderLoadingPage)
+        response.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("New", vm.uiState.value.folderPage?.folders?.single()?.title)
+        assertEquals(null, vm.uiState.value.folderLoadingPage)
+    }
 
     @Test
     fun cancellingWhileListingFoldersRethrowsInsteadOfReportingFailure() = runTest {
@@ -201,6 +317,13 @@ class SiteAccountFolderRegressionTest {
     ): SitePlugin = object : SitePlugin by original {
         override val descriptor = original.descriptor.copy(sections = folderSections)
         override val authProvider = object : AuthProvider by original.authProvider {
+            override val mode = AuthMode.JwtBearer
+
+            override suspend fun loginWithCredentials(username: String, password: String): AuthState {
+                store.saveBearerToken(id, "fixture", username)
+                return currentAuthState()
+            }
+
             override suspend fun currentAuthState(): AuthState {
                 onAuthRead()
                 return AuthState(

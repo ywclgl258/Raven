@@ -194,7 +194,11 @@ internal class HomeFeedLoader(
                 access = channelAccess(plugin, initial)
                 if (request != epochs(plugin)) return@launch
                 if (access.requiresAuthGate && !access.isAuthenticated) {
-                    state.value = initial.copy(isLoading = false, authGateRequired = true)
+                    state.value = initial.copy(
+                        isLoading = false,
+                        authGateRequired = true,
+                        errorMessage = EXPIRED_SESSION_MESSAGE.takeIf { sessionStore?.sessionExpired(siteId) == true },
+                    )
                     return@launch
                 }
                 state.update { it.copy(channelAccess = access) }
@@ -265,6 +269,7 @@ internal class HomeFeedLoader(
                     failed.copy(
                         isLoading = false,
                         isRefreshing = false,
+                        channelAccess = if (failure.authRequired) access.copy(isAuthenticated = false) else failed.channelAccess,
                         authGateRequired = failure.authRequired,
                         errorMessage = failure.message,
                         connectionIssue = failure.connectionIssue,
@@ -313,9 +318,11 @@ internal class HomeFeedLoader(
 
     private suspend fun channelAccess(plugin: SitePlugin?, initial: HomeFeedLoadState): ChannelAccess {
         val provider = plugin?.authProvider ?: return initial.channelAccess
-        if (!provider.requiresAuthGate && initial.featuredSections.none { it.requiresAuth }) return initial.channelAccess
+        if (!provider.requiresAuthGate && plugin.accountFolders == null &&
+            plugin.descriptor.sections.none { it.requiresAuth } && initial.featuredSections.none { it.requiresAuth }
+        ) return initial.channelAccess
         val auth = withContext(dispatchers.io) {
-            if (provider.requiresAuthGate) provider.currentAuthState() else provider.channelAuthState()
+            if (provider.requiresAuthGate) provider.currentChannelAuth() else provider.channelAuthState()
         }
         return initial.channelAccess.copy(isAuthenticated = auth.isAuthenticated)
     }

@@ -77,6 +77,8 @@ internal fun GalleryDetailModals(
             totalPages = activeDetail.pageCount,
             resumePage = uiState.readingProgress?.currentPage,
             sheetState = uiState.downloadSheet,
+            completedDownload = uiState.completedDownload,
+            onDelete = actions.downloadActions.deleteDownload,
             supportsOriginal = uiState.supportsOriginalDownloads,
             archiveDetail = activeDetail.takeIf {
                 uiState.siteDescriptor?.hasCapability(SiteCapability.NATIVE_GALLERY_ARCHIVES) == true

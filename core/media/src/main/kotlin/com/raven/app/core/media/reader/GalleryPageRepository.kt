@@ -238,11 +238,7 @@ class GalleryPageRepository(
         val original = if (item.siteId.isLocal || offlineOnly) {
             pages.loadOriginal(detail, pageIndex, preferOriginal, false, offlineOnly, sourceRoot, null)
         } else {
-            val root = sourceRoot.ifBlank { resolveReadingRoot(item.siteId, item.id) }
-            val link = cachedPageUrl(item.siteId, item.id, item.url, pageIndex, root)
-                ?: detail.pages.firstOrNull { it.index == pageIndex }?.pageUrl
-            pages.readThumbnailPage(item, root, link, pageIndex, preferOriginal)
-                ?: fetchAndCacheThumbnailOriginal(detail, pageIndex, root, link, preferOriginal)
+            fetchAndCacheThumbnailOriginal(detail, pageIndex, sourceRoot, preferOriginal)
         }
         val budget = decodePixelBudget
         val bitmap = decodeThumbnailBitmap(original.bytes, targetSizePx, budget) ?: decodeSampledBitmap(original.bytes, budget)
@@ -252,11 +248,9 @@ class GalleryPageRepository(
     internal suspend fun fetchAndCacheThumbnailOriginal(
         detail: GalleryDetail,
         pageIndex: Int,
-        resolvedRoot: String = resolveReadingRoot(detail.item.siteId, detail.item.id),
-        knownPageUrl: String? = cachedPageUrl(detail.item.siteId, detail.item.id, detail.item.url, pageIndex, resolvedRoot)
-            ?: detail.pages.firstOrNull { it.index == pageIndex }?.pageUrl,
+        sourceRoot: String = "",
         preferOriginal: Boolean = false,
-    ): OriginalGalleryPage = pages.fetchForThumbnail(detail, pageIndex, resolvedRoot, knownPageUrl, preferOriginal)
+    ): OriginalGalleryPage = pages.fetchForThumbnail(detail, pageIndex, sourceRoot, preferOriginal)
 
     internal fun resolveNewDownloadQuality(item: MediaItem, requested: GalleryDownloadQuality?): GalleryDownloadQuality? =
         downloads.resolveQuality(item, requested)

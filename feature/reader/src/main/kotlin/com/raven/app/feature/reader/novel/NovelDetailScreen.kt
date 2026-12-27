@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.Intent
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.res.stringResource
+import com.raven.app.core.model.DownloadItem
 import kotlinx.coroutines.launch
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
@@ -87,6 +89,10 @@ fun NovelDetailScreen(
     onTagSearch: ((TagRef, Boolean) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    if (uiState.offlineCopyDeleted) {
+        LaunchedEffect(Unit) { onBack() }
+        return
+    }
     val work by viewModel.work.collectAsStateWithLifecycle()
     val detail = uiState.detail
     val context = LocalContext.current
@@ -135,6 +141,7 @@ fun NovelDetailScreen(
                     onCacheAll = viewModel::cacheAll,
                     onCancelCaching = viewModel::cancelCaching,
                     onClearCache = viewModel::clearCache,
+                    onDeleteDownload = viewModel::deleteDownload,
                     onEnsureVolumeLoaded = viewModel::ensureVolumeLoaded,
                     onCacheVolume = viewModel::cacheVolume,
                 ),
@@ -236,6 +243,7 @@ internal data class NovelDetailActions(
     val onCacheAll: () -> Unit,
     val onCancelCaching: () -> Unit,
     val onClearCache: () -> Unit,
+    val onDeleteDownload: (DownloadItem) -> Unit,
     val onEnsureVolumeLoaded: (Int) -> Unit,
     val onCacheVolume: (Int) -> Unit,
     val workLayout: WorkLayout = WorkLayout.Default,

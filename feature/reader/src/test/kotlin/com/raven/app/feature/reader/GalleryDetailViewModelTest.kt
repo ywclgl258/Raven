@@ -8,6 +8,10 @@ import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.DownloadItem
+import com.raven.app.core.model.DownloadKind
+import com.raven.app.core.model.DownloadStatus
+import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.RavenRoute
@@ -19,9 +23,12 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.SiteRegistry
 import java.io.File
 import java.util.zip.ZipFile
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import com.raven.app.core.network.RavenHttpClient
 import org.junit.Assert.assertEquals
@@ -41,6 +48,50 @@ class GalleryDetailViewModelTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    @Test
+    fun tabletPreviewLimitsConcurrentDecodesAndReleasesPermitsOnCancellation() = runTest(mainDispatcherRule.dispatcher) {
+        val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+        val detail = sampleGalleryDetail(SiteId.MANGACOPY)
+        val started = mutableListOf<Int>()
+        val pending = CompletableDeferred<Unit>()
+        val loader = FakeReaderPageLoader(
+            detailLoader = { _, _, _, _ -> OfflineGallerySnapshot(detail, emptyList(), emptyList(), "", false) },
+            thumbnailHandler = { page ->
+                started += page
+                pending.await()
+                null
+            },
+        )
+        val model = serialGalleryViewModel(harness, detail, loader, serialChapterFeed { FeedPage(emptyList()) })
+        advanceUntilIdle()
+        val jobs = (1..6).map { page -> launch { model.loadPreview(page) } }
+        runCurrent()
+        assertEquals(listOf(1, 2), started)
+        jobs.first().cancel()
+        runCurrent()
+        assertEquals(listOf(1, 2, 3), started)
+        pending.complete(Unit)
+        advanceUntilIdle()
+        assertEquals((1..6).toList(), started)
+    }
+
+    @Test
+    fun offlinePreviewOnlyRequestsDownloadedPageNumbers() = runTest(mainDispatcherRule.dispatcher) {
+        val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+        val detail = sampleGalleryDetail(SiteId.MANGACOPY, pageCount = 32)
+        val saved = listOf(30, 32)
+        val calls = mutableListOf<Int>()
+        val loader = FakeReaderPageLoader(
+            detailLoader = { _, _, _, _ -> OfflineGallerySnapshot(detail, saved, saved, "", false) },
+            thumbnailHandler = { page -> calls += page; null },
+        )
+        val model = serialGalleryViewModel(harness, detail, loader, serialChapterFeed { FeedPage(emptyList()) })
+        advanceUntilIdle()
+        model.update { it.copy(offlineOnly = true) }
+        (1..32).forEach { model.loadPreview(it) }
+        assertEquals(saved, calls)
+    }
 
     @Test
     fun `serial work resume follows the newest chapter instead of the chapter on screen`() = runTest(mainDispatcherRule.dispatcher) {
@@ -392,6 +443,37 @@ class GalleryDetailViewModelTest {
         advanceUntilIdle()
         assertEquals(2, downloadGateway.calls.size)
         assertNull(downloadGateway.calls.last().selectedPages)
+    }
+
+    @Test
+    fun deletingFinishedGalleryClearsOnlyItsOfflineState() = runTest(mainDispatcherRule.dispatcher) {
+        val gateway = FakeGalleryDownloadGateway()
+        val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+        val detail = sampleGalleryDetail(SiteId.EHENTAI, pageCount = 3)
+        val item = detail.item
+        val completed = DownloadItem(
+            "one", item.siteId, item.id, item.url, item.title,
+            kind = DownloadKind.COMIC, status = DownloadStatus.COMPLETED, pinnedKeep = true,
+        )
+        var state = GalleryDetailUiState(
+            item.siteId, item.id, item.url, detail = detail, activeDownload = completed, isFavorite = true,
+            downloadedPages = listOf(1, 2, 3), sourceRoot = "offline", isOfflineComplete = true,
+        )
+        val planner = GalleryDownloadPlanner(this, harness.dispatchers, gateway, { false }, { state }, { state = it(state) }, {})
+        planner.openDownloadSheet()
+        planner.deleteDownload(completed.copy(mediaId = "other"))
+        planner.deleteDownload(completed.copy(status = DownloadStatus.DOWNLOADING))
+        advanceUntilIdle()
+        assertTrue(gateway.removed.isEmpty())
+        planner.deleteDownload(completed)
+        planner.deleteDownload(completed)
+        advanceUntilIdle()
+        assertEquals(listOf(completed), gateway.removed)
+        assertFalse(state.canOpenOffline)
+        assertFalse(state.downloadSheet.visible)
+        assertTrue(state.isFavorite)
+        assertEquals(detail, state.detail)
+        assertEquals("", state.sourceRoot)
     }
 
     @Test

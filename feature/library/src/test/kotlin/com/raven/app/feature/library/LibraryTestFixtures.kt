@@ -264,9 +264,11 @@ internal class FakeLibraryDownloadGateway(
         return failed.size
     }
 
-    override suspend fun delete(id: String, sourceRoot: String) {
-        deletedIds += id
-        downloadStateRepository.delete(id)
+    override suspend fun delete(item: DownloadItem): Boolean {
+        if (downloadStateRepository.getById(item.id) != item) return false
+        deletedIds += item.id
+        downloadStateRepository.delete(item.id)
+        return true
     }
 
     override suspend fun deleteForCleanup(id: String, includePinned: Boolean, completedOnly: Boolean): Boolean {
@@ -274,8 +276,7 @@ internal class FakeLibraryDownloadGateway(
         if ((!includePinned && current.pinnedKeep) || (completedOnly && current.status != DownloadStatus.COMPLETED)) {
             return false
         }
-        delete(id, current.localPath.orEmpty())
-        return true
+        return delete(current)
     }
 
     override suspend fun movePriority(id: String, delta: Int) {

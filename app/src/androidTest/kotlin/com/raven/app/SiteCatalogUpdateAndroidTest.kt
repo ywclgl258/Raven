@@ -21,6 +21,9 @@ import java.security.Signature
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import com.raven.app.core.network.RavenHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -29,6 +32,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -97,10 +101,10 @@ class SiteCatalogUpdateAndroidTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
     private val client = RavenHttpClient()
 
-    private fun packageDir(): File {
+    private fun packageBytes(name: String): ByteArray {
         val path = InstrumentationRegistry.getArguments().getString("ravenUpdatePackages")
-        require(!path.isNullOrBlank()) { "Missing ravenUpdatePackages argument" }
-        return File(path)
+        if (!path.isNullOrBlank()) return File(path, name).readBytes()
+        return InstrumentationRegistry.getInstrumentation().context.assets.open(name).use { it.readBytes() }
     }
 
     private fun keyPair(): KeyPair =
@@ -109,7 +113,9 @@ class SiteCatalogUpdateAndroidTest {
     private fun entryClass(id: String): String = when (id) {
         "mangacopy" -> "com.raven.app.sites.comic.MangacopySitePlugin"
         "copynovel" -> "com.raven.app.sites.novel.CopynovelSitePlugin"
-        else -> "com.raven.app.sites.video.HanimeSitePlugin"
+        "asmr100" -> "com.raven.app.sites.audio.Asmr100SitePlugin"
+        "hanime1" -> "com.raven.app.sites.video.HanimeSitePlugin"
+        else -> error("Unknown test entry")
     }
 
     @Test
@@ -127,9 +133,8 @@ class SiteCatalogUpdateAndroidTest {
         val json = """{"engine":"json-photo-v1","host":"photos.example","name":"Photos",
             "item":"data.posts","title":"label","link":"url","container":"album.images"}"""
         val next = json.replace("Photos", "Changed").encodeToByteArray()
-        val folder = packageDir()
         val packages = mapOf(
-            "worker.dex" to File(folder, "worker.dex").readBytes(),
+            "worker.dex" to packageBytes("worker.dex"),
             "everia" to wordpress, "json" to json.encodeToByteArray(), "next" to next,
         )
         val channel = DeviceChannel(MockWebServer(), keyPair(), keyPair(), packages)
@@ -147,7 +152,7 @@ class SiteCatalogUpdateAndroidTest {
                 loadRustRule = bootstrap::loadRustRule,
                 hostVersion = BuildConfig.VERSION_CODE.toLong(),
             )
-            val disabled = DeviceChannel.sha256(File(folder, "mangacopy.dex").readBytes())
+            val disabled = DeviceChannel.sha256(packageBytes("mangacopy.dex"))
             val wpHash = DeviceChannel.sha256(wordpress)
             fun publish(revision: Long, file: String) {
                 val digest = DeviceChannel.sha256(packages.getValue(file))
@@ -201,13 +206,10 @@ class SiteCatalogUpdateAndroidTest {
         val basePlugins = appRegistry.builtIns
         assertTrue("The base package must provide the built-in sites", basePlugins.isNotEmpty())
 
-        val files = packageDir()
-        val packages = mutableMapOf<String, ByteArray>()
-        for (name in listOf("worker.dex", "mangacopy.dex", "copynovel.dex", "hanime1.dex")) {
-            val file = File(files, name)
-            assertTrue("Missing package $name", file.isFile)
-            packages[name] = file.readBytes()
-        }
+        val packages = listOf("worker.dex", "mangacopy.dex", "copynovel.dex", "hanime1.dex", "asmr100.dex")
+            .associateWith(::packageBytes).toMutableMap()
+        val tamperedBytes = packages.getValue("copynovel.dex") + "!".encodeToByteArray()
+        packages["candidate.dex"] = tamperedBytes
 
         val channel = DeviceChannel(
             MockWebServer(),
@@ -217,31 +219,31 @@ class SiteCatalogUpdateAndroidTest {
         )
         channel.server.dispatcher = channel.dispatcher()
         channel.server.start()
+        val sessions = koin.get<SessionVault>()
+        val runner = IsolatedSiteRunner(context, koin.get<HttpClientAdapter>(), sessions)
         try {
             val entry = { id: String, version: Long, file: String, sha: String? ->
                 "{\"id\":\"" + id + "\",\"status\":\"active\",\"version\":" + version +
                     ",\"entry\":\"" + entryClass(id) + "\",\"sha256\":\"" +
                     (sha ?: DeviceChannel.sha256(packages.getValue(file))) + "\"}"
             }
+            val asmrEntry = entry("asmr100", 99L, "asmr100.dex", null).dropLast(1) + ",\"minHostVersion\":61}"
             val entries = { version: Long ->
                 listOf(
                     entry("mangacopy", version, "mangacopy.dex", null),
                     entry("copynovel", version, "copynovel.dex", null),
                     entry("hanime1", version, "hanime1.dex", null),
+                    asmrEntry,
                 ).joinToString(",")
             }
-            channel.publish(1, entries(99))
+            val baseIndex = context.assets.open("site-base-index.json").bufferedReader().use { it.readText() }
+            val baseRevision = Json.parseToJsonElement(baseIndex).jsonObject.getValue("revision").jsonPrimitive.long
+            channel.publish(baseRevision + 1, entries(99))
 
-            // Each run starts from an empty channel state, so revisions begin at 1 again.
             val storeFile = context.noBackupFilesDir.resolve("site_catalog_device_test.preferences_pb")
             storeFile.delete()
             val store = PreferenceDataStoreFactory.create { storeFile }
             val registry = SiteRegistry(basePlugins)
-            val http = koin.get<HttpClientAdapter>()
-            val sessions = koin.get<SessionVault>()
-            val runner = IsolatedSiteRunner(context, http, sessions)
-            val baseIndex = context.assets.open("site-base-index.json").bufferedReader().use { it.readText() }
-
             fun codeLoader(original: SitePlugin, bundle: SiteCodeBundle): SitePlugin {
                 val auth = original.authProvider
                 val provider = if (original.id.isLive && auth.credentialEndpoints.isNotEmpty()) {
@@ -262,6 +264,7 @@ class SiteCatalogUpdateAndroidTest {
                 }
             }
 
+            var menuReads = 0
             fun syncer(target: SiteRegistry) = SiteCatalogSyncer(
                 client = client,
                 pacer = HostPacer(delayFn = {}),
@@ -272,6 +275,13 @@ class SiteCatalogUpdateAndroidTest {
                 endpoint = channel.server.url("/sites/index.json").toString(),
                 codeKey = { channel.codeKey.public.encoded },
                 loadCode = { original, bundle -> codeLoader(original, bundle) },
+                inspectAccountMenu = { descriptor, bundle ->
+                    val menu = requireNotNull(runner.accountMenu(descriptor, bundle))
+                    assertEquals("all", menu.folderFilter)
+                    assertNull(menu.lists.single { it.id == "favourites" }.filter)
+                    menuReads++
+                    menu
+                },
                 inspect = { descriptor, bundle ->
                     Json.decodeFromString<SiteDescriptor>(runner.call(descriptor, bundle, "inspect", ""))
                 },
@@ -321,6 +331,8 @@ class SiteCatalogUpdateAndroidTest {
 
             // The signed channel switches the three sites to the served packages without a reinstall.
             syncer.refresh()
+            assertEquals(1, menuReads)
+            assertEquals("update", registry.catalog.value.sources[SiteId.ASMR100]?.origin)
             android.util.Log.i("RavenUpdate", "refresh finished")
             val switched = registry.catalog.value.sources[SiteId.MANGACOPY]
             assertNotNull("mangacopy must resolve to the update", switched)
@@ -349,15 +361,15 @@ class SiteCatalogUpdateAndroidTest {
             android.util.Log.i("RavenUpdate", "switch verified")
             // A tampered package changes nothing: the switch is atomic. The channel announces the
             // digest of a new package but serves different bytes under it.
-            val tamperedBytes = packages.getValue("copynovel.dex") + "!".encodeToByteArray()
             val tamperedDigest = DeviceChannel.sha256(tamperedBytes)
             channel.corrupt.add(tamperedDigest)
             channel.publish(
-                2,
+                baseRevision + 2,
                 listOf(
                     entry("mangacopy", 100, "mangacopy.dex", null),
                     entry("copynovel", 100, "copynovel.dex", tamperedDigest),
                     entry("hanime1", 100, "hanime1.dex", null),
+                    asmrEntry,
                 ).joinToString(","),
             )
             val failure = runCatching { syncer.refresh() }.exceptionOrNull()
@@ -376,8 +388,9 @@ class SiteCatalogUpdateAndroidTest {
                 ),
                 entry("copynovel", 101, "copynovel.dex", null),
                 entry("hanime1", 101, "hanime1.dex", null),
+                asmrEntry,
             ).joinToString(",")
-            channel.publish(3, blocked)
+            channel.publish(baseRevision + 3, blocked)
             syncer.refresh()
             assertEquals(99L, registry.version(SiteId.MANGACOPY))
             assertEquals("update", registry.catalog.value.sources[SiteId.MANGACOPY]?.origin)
@@ -386,10 +399,13 @@ class SiteCatalogUpdateAndroidTest {
             // A restart reads the persisted state and keeps the same trusted resolution.
             val restarted = SiteRegistry(basePlugins)
             syncer(restarted).restore()
+            assertTrue(menuReads >= 2)
+            assertTrue(restarted.require(SiteId.ASMR100).descriptor.sections.single { it.id == "favourites" }.requiresAuth)
             android.util.Log.i("RavenUpdate", "restart verified")
             assertEquals(99L, restarted.version(SiteId.MANGACOPY))
             assertEquals("update", restarted.catalog.value.sources[SiteId.MANGACOPY]?.origin)
         } finally {
+            runner.close()
             channel.server.shutdown()
         }
     }

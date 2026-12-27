@@ -5,6 +5,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,10 @@ fun GalleryDetailScreen(
     parent: RavenRoute.ReaderParent? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    if (uiState.offlineCopyDeleted) {
+        LaunchedEffect(Unit) { navigator.navigateBack() }
+        return
+    }
     val work by viewModel.work.collectAsStateWithLifecycle()
     val actions = remember(viewModel, work) { galleryDetailActions(viewModel, work) }
     val context = LocalContext.current

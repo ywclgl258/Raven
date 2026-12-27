@@ -6,6 +6,8 @@ import com.raven.app.core.database.datastore.atomicPreferencesDataStore
 import com.raven.app.core.media.storage.AtomicFiles
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.HostPacer
+import com.raven.app.core.sitespi.AccountReadPlugin
+import com.raven.app.core.sitespi.AccountReadSpec
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
@@ -14,6 +16,7 @@ import com.raven.app.core.sitespi.suspendRunCatching
 import com.raven.app.feature.settings.SiteBaseCache
 import com.raven.app.feature.settings.SiteCatalogSyncer
 import dalvik.system.DexClassLoader
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -81,7 +84,7 @@ internal class SiteBootstrap(
         val loader = DexClassLoader(verified.path, context.codeCacheDir.path, null, context.classLoader)
         bridge = loader.loadClass("com.raven.app.tools.sitecanary.SiteBase")
         check(bridge.classLoader === loader)
-        val plugins = verifiedBasePlugins(bridge, http, sessions)
+        val plugins = context.installAccountReads(verifiedBasePlugins(bridge, http, sessions))
         plugins.forEach { plugin ->
             plugin.gallerySource?.imageCounts?.let { counts ->
                 attachAlbumCounts(counts, plugin.id, declarations) { isPrivate(plugin.id) }
@@ -102,6 +105,16 @@ internal class SiteBootstrap(
             throw IllegalStateException("Pinned site base does not support rust-rules", error)
         }
         return method.invoke(null, id.value, bytes, http) as SitePlugin
+    }
+}
+
+/** Only the signed APK can introduce a new private endpoint or filter parameter. */
+internal fun Context.installAccountReads(plugins: List<SitePlugin>): List<SitePlugin> {
+    val reads = assets.open("account-reads.json").bufferedReader().use {
+        Json.decodeFromString<Map<String, AccountReadSpec>>(it.readText())
+    }
+    return plugins.map { plugin ->
+        reads[plugin.id.value]?.takeIf { plugin.id.isLive }?.let { AccountReadPlugin(plugin, it) } ?: plugin
     }
 }
 

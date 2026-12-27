@@ -96,6 +96,9 @@ object SiteWorker {
     private suspend fun SitePlugin.inspect(payload: String, signed: Boolean): String {
         if (signed) CatalogSite.withSignedOrigins(descriptor).verifyImplementation(this)
         else if (!id.isKnown) CatalogSite(descriptor).verifyImplementation(this)
+        if (!signed && payload == "account-menu-v1") {
+            return "account-menu-v1\n" + Json.encodeToString(accountReads?.defaults)
+        }
         if (payload == "channels-v1") {
             val module = Class.forName("com.raven.app.tools.sitecanary.SiteModule")
             return "channels-v1\n" + (module.getMethod("channels").invoke(null) as String)

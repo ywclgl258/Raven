@@ -39,6 +39,7 @@ internal fun LazyListScope.galleryPreviewItems(
     isSerialComic: Boolean,
     gridColumns: Int,
     previewRows: List<List<Int>>,
+    loadPreview: suspend (Int) -> android.graphics.Bitmap?,
 ) {
     val pagesByIndex = pageIndex.pagesByIndex
     val bookmarkedPages = pageIndex.bookmarkedPages
@@ -46,14 +47,18 @@ internal fun LazyListScope.galleryPreviewItems(
         item(key = "thumbs_header") {
             RavenSectionHeader(
                 title = "图页预览",
-                subtitle = "共 $totalPages 页",
+                subtitle = if (uiState.offlineOnly && totalPages < detail.pageCount) {
+                    "已下载 $totalPages / ${detail.pageCount} 页"
+                } else {
+                    "共 $totalPages 页"
+                },
                 modifier = Modifier.testTag(ReaderTestTags.GALLERY_DETAIL_THUMBNAILS),
             )
         }
 
         items(
             items = previewRows,
-            key = { row -> "thumb_row_${row.first()}" },
+            key = { row -> "thumb_row_${detail.item.siteId.value}:${detail.item.id}:${row.first()}" },
         ) { rowPages ->
             Row(
                 modifier = Modifier
@@ -67,9 +72,11 @@ internal fun LazyListScope.galleryPreviewItems(
                         siteId = detail.item.siteId,
                         pageNumber = pageNumber,
                         page = pageInfo,
+                        offlineOnly = uiState.isLocal || uiState.offlineOnly,
+                        loadPreview = loadPreview,
                         isCurrentPage = uiState.readingProgress?.currentPage == pageNumber,
                         isBookmarked = pageNumber in bookmarkedPages,
-                        onClick = { onOpenReader(pageNumber, uiState.isLocal) },
+                        onClick = { onOpenReader(pageNumber, uiState.isLocal || uiState.offlineOnly) },
                         modifier = Modifier.weight(1f),
                     )
                 }

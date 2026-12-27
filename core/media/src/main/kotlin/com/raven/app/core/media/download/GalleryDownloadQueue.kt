@@ -107,10 +107,15 @@ internal class GalleryDownloadQueue(
         }
     }
 
-    suspend fun remove(id: String, removeFiles: suspend (DownloadItem) -> Unit) {
+    suspend fun remove(
+        id: String,
+        expected: DownloadItem?,
+        removeFiles: suspend (DownloadItem) -> Unit,
+    ): Boolean {
         val (task, job) = mutationLock.withLock {
-            val current = getTask(id) ?: return
-            removingIds.add(id)
+            val current = getTask(id) ?: return false
+            if (expected != null && current != expected) return false
+            if (!removingIds.add(id)) return false
             retryTimers.remove(id)?.cancel()
             current to activeJobs[id]
         }
@@ -119,6 +124,7 @@ internal class GalleryDownloadQueue(
             removeFiles(task)
             repository.delete(id)
             notifyChange()
+            return true
         } finally {
             mutationLock.withLock { removingIds.remove(id) }
         }

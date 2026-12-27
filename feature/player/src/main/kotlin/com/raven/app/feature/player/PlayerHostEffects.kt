@@ -80,6 +80,7 @@ internal fun PlayerHostEffects(
                     }
                 }
                 is PlayerSideEffect.QueueNavigation -> Unit
+                PlayerSideEffect.CloseAfterRemoval -> navigator.onClose()
                 PlayerSideEffect.SuppressAutoPipOnce -> {
                     navigator.suppressAutoPipAndBackgroundOnce()
                 }

@@ -3,6 +3,7 @@ package com.raven.app.feature.reader
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.PageSelectionParser
 import com.raven.app.core.media.download.GalleryDownloadQuality
+import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -30,7 +31,7 @@ internal class GalleryDownloadPlanner(
             snackbar("本地导入作品已在设备本地保存")
             return
         }
-        if (detail.pageCount <= 0 && detail.pages.isEmpty()) {
+        if (detail.pageCount <= 0 && detail.pages.isEmpty() && uiState().completedDownload == null) {
             snackbar("该作品暂无可下载图页")
             return
         }
@@ -52,6 +53,41 @@ internal class GalleryDownloadPlanner(
                     qualityLocked = existing != null,
                 ),
             )
+        }
+    }
+
+    fun deleteDownload(item: DownloadItem) {
+        val state = uiState()
+        if (state.completedDownload != item || state.downloadSheet.isSubmitting || !state.downloadSheet.visible) return
+        dismissDownloadSheet()
+        scope.launch(dispatchers.main) {
+            val removed = try {
+                gateway.deleteCompleted(item)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                snackbar(error.message ?: "删除离线下载失败")
+                return@launch
+            }
+            if (!removed) {
+                snackbar("下载状态已变化，请重新确认")
+                return@launch
+            }
+            update { current ->
+                if (current.detail?.item?.id != item.mediaId || current.activeDownload?.let { it != item } == true) {
+                    return@update current
+                }
+                current.copy(
+                    activeDownload = null,
+                    downloadedPages = emptyList(),
+                    isOfflineComplete = false,
+                    sourceRoot = "",
+                    localSizeLabel = null,
+                    detail = current.detail.takeUnless { current.offlineOnly },
+                    offlineCopyDeleted = current.offlineOnly,
+                )
+            }
+            snackbar("已删除离线下载")
         }
     }
 

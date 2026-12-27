@@ -280,6 +280,9 @@ internal class FakeGallerySitePlugin(
 }
 
 internal class FakeGalleryDownloadGateway : GalleryDownloadGateway {
+    val removed = mutableListOf<DownloadItem>()
+    override suspend fun deleteCompleted(item: DownloadItem): Boolean = removed.add(item)
+
     data class EnqueueCall(
         val item: MediaItem,
         val selectedPages: List<Int>?,

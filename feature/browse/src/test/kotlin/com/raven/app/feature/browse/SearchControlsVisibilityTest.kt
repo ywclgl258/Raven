@@ -44,7 +44,7 @@ class SearchControlsVisibilityTest {
             columns = 2,
             hasTopBanner = true,
             showHomeInlineGuide = false,
-            hasContinueWatching = true,
+            hasAccountShortcuts = true,
             hasFeaturedSections = true,
             sectionCount = 2,
         )
@@ -53,7 +53,7 @@ class SearchControlsVisibilityTest {
             columns = 2,
             hasTopBanner = true,
             showHomeInlineGuide = true,
-            hasContinueWatching = true,
+            hasAccountShortcuts = true,
             hasFeaturedSections = true,
             sectionCount = 2,
         )
@@ -63,7 +63,7 @@ class SearchControlsVisibilityTest {
             itemIndex = 6,
             hasTopBanner = true,
             showHomeInlineGuide = false,
-            hasReadingResume = true,
+            hasAccountShortcuts = true,
             hasFeaturedSections = false,
             sectionCount = 1,
         )
@@ -71,7 +71,7 @@ class SearchControlsVisibilityTest {
             itemIndex = 6,
             hasTopBanner = true,
             showHomeInlineGuide = true,
-            hasReadingResume = true,
+            hasAccountShortcuts = true,
             hasFeaturedSections = false,
             sectionCount = 1,
         )

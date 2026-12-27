@@ -2,6 +2,7 @@ package com.raven.app
 
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.SiteException
+import com.raven.app.core.sitespi.AccountReadPlugin
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.SiteHttpMethod
@@ -120,6 +121,9 @@ class AccountListsContractTest {
     @Test fun listeningListsRespectStatusPaginationAndStaleRejections() = runTest {
         val plugin = Asmr100SitePlugin(http, store)
         store.saveBearerToken(plugin.id, "first", "A")
+        reply("""{"works":[{"id":2,"title":"Review"}],"pagination":{"currentPage":1,"pageSize":12,"totalCount":1}}""")
+        assertEquals("Review", plugin.page("favourites").items.single().title)
+        assertTrue(calls.last().url.endsWith("/api/review?order=updated_at&sort=desc&page=1"))
         for (tag in listOf("marked", "listening", "listened", "replay", "postponed")) {
             reply("""{"works":[{"id":1,"title":"Audio"}],"pagination":{"currentPage":1,"pageSize":12,"totalCount":13}}""")
             val result = plugin.page("progress-$tag")
@@ -192,6 +196,48 @@ class AccountListsContractTest {
         assertEquals(3, calls.size)
     }
 
+    @Test fun signedFiltersReusePrivateRoutesAndDoNotChangeOtherReads() = runTest {
+        val builtIn = Asmr100SitePlugin(http, store)
+        val host = AccountReadPlugin(builtIn, builtIn.accountReads)
+        val menu = host.accountReads.defaults
+        val extra = menu.lists.first().copy(id = "new-filter", title = "New", filter = "later")
+        val adjusted = host.withMenu(menu.copy(lists = menu.lists + extra, folderFilter = "owned"))
+        val updated = PublicSitePlugin(adjusted, needsHost = { false }) { _, _ -> error("No private data in worker") }
+        assertTrue(updated.descriptor.sections.single { it.id == extra.id }.requiresAuth)
+        assertTrue(runCatching { updated.page(extra.id) }.exceptionOrNull() is SiteException.AuthRequired)
+        assertTrue(calls.isEmpty())
+        store.saveBearerToken(host.id, "fixture")
+        reply("""{"works":[{"id":2,"title":"Saved"}],"pagination":{"currentPage":2,"pageSize":12,"totalCount":13}}""")
+        updated.page(extra.id, 2)
+        assertTrue(calls.last().url.endsWith("/api/review?order=updated_at&sort=desc&page=2&filter=later"))
+        host.page("favourites", 2)
+        assertTrue(calls.last().url.endsWith("desc&page=2"))
+        reply("""{"playlists":[],"pagination":{"pageSize":12,"currentPage":1,"totalCount":0}}""")
+        requireNotNull(updated.accountFolders).list(1)
+        assertTrue(calls.last().url.endsWith("filterBy=owned"))
+        requireNotNull(host.accountFolders).list(1)
+        assertTrue(calls.last().url.endsWith("filterBy=all"))
+        assertTrue(calls.all { !it.allowCookies && !it.followRedirects && it.headers["Authorization"] == "Bearer fixture" })
+    }
+
+    @Test fun accountFilterDeclarationsCannotInjectUrlsOrReplacePublicChannels() {
+        val builtIn = Asmr100SitePlugin(http, store)
+        val host = AccountReadPlugin(builtIn, builtIn.accountReads)
+        val menu = host.accountReads.defaults
+        val original = menu.lists.first()
+        val publicId = host.descriptor.sections.first { !it.requiresAuth }.id
+        for (invalid in listOf(
+            menu.copy(folderFilter = "all&page=42"),
+            menu.copy(lists = listOf(original.copy(filter = "x%26y"))),
+            menu.copy(lists = listOf(original.copy(id = publicId))),
+            menu.copy(lists = listOf(original.copy(id = "account-folder"))),
+            menu.copy(lists = listOf(original, original)),
+        )) {
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { host.withMenu(invalid) }
+        }
+        assertTrue(calls.isEmpty())
+    }
+
     @Test fun listeningFoldersOnlyFailOverOnTransportErrors() = runTest {
         val plugin = Asmr100SitePlugin(http, store)
         store.saveBearerToken(plugin.id, "first")
@@ -205,7 +251,7 @@ class AccountListsContractTest {
         assertFalse(page.more)
         assertEquals("My list", page.folders.single().title)
         assertEquals(2, calls.map { it.url }.distinct().size)
-        assertTrue(calls.all { it.url.endsWith("get-playlists?page=2&pageSize=12&filterBy=owned") })
+        assertTrue(calls.all { it.url.endsWith("get-playlists?page=2&pageSize=12&filterBy=all") })
         val request = FeedRequest(plugin.id, section = groups.section.id, category = page.folders.single().id)
         reply("""{"works":[{"id":1,"title":"Audio"}],"pagination":{"currentPage":1,"pageSize":12,"totalCount":1}}""")
         assertEquals("Audio", groups.load(request).items.single().title)

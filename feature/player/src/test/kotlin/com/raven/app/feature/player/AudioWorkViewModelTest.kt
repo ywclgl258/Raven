@@ -3,7 +3,11 @@ package com.raven.app.feature.player
 import com.raven.app.core.media.playback.AudioPlaybackState
 import com.raven.app.core.media.playback.AudioRepeatMode
 import com.raven.app.core.media.playback.AudioSleepTimerState
+import com.raven.app.core.media.playback.isLocalAudioFile
 import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.DownloadItem
+import com.raven.app.core.model.DownloadKind
+import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
@@ -293,6 +297,95 @@ class AudioWorkViewModelTest {
         assertNull(AudioWorkViewModel.resolveAudioResumeTarget(saved.copy(title = "Legacy"), streams.take(1)))
         assertNull(AudioWorkViewModel.resolveAudioResumeTarget(saved.copy(completed = true), streams))
         collectUi.cancel()
+    }
+
+    @Test
+    fun completedDownloadOnOpenDetailUsesLocalFilesWithoutAutoplayAndKeepsEditedOrder() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val fakeAudio = FakeAudioWorkPlaybackPort()
+        val detail = sampleAudioDetail(
+            streams = listOf(
+                VideoStream("mp3", "Disc · Intro.mp3 [字幕] (01:30)", "https://audio.example/1.mp3"),
+                VideoStream("mp3", "Disc · Main.mp3", "https://audio.example/2.mp3"),
+                VideoStream("mp3", "Disc · Intro.mp3 [字幕] (01:30)", "https://audio.example/3.mp3"),
+            ),
+        )
+        val vm = createVm(harness, fakeAudio, detail)
+        val collector = launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+        vm.movePlaybackTrack(2, 0)
+        advanceUntilIdle()
+        val download = DownloadItem(
+            id = "audio", siteId = testAudioSite, mediaId = detail.item.id, url = detail.item.url,
+            title = detail.item.title, kind = DownloadKind.AUDIO, status = DownloadStatus.COMPLETED,
+        )
+        val local = detail.streams.mapIndexed { index, stream ->
+            stream.copy(label = stream.label.substringBeforeLast('.'), url = "file:///tracks/$index.mp3")
+        }
+        vm.applyAudioDownload(download, local)
+        advanceUntilIdle()
+        assertEquals(download, vm.uiState.value.completedDownload)
+        assertTrue(fakeAudio.playCalls.isEmpty())
+        vm.selectTrack(1)
+        advanceUntilIdle()
+        val playback = fakeAudio.playCalls.single()
+        assertEquals(listOf(local[2], local[0], local[1]), playback.streams)
+        assertEquals(1, playback.startTrackIndex)
+        assertTrue(playback.streams.all { it.isLocalAudioFile })
+
+        fakeAudio.stop()
+        vm.applyAudioDownload(null, emptyList())
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.completedDownload)
+        assertEquals(detail.streams, vm.uiState.value.playbackStreams)
+        collector.cancel()
+    }
+
+    @Test
+    fun activeOnlinePlaybackKeepsPlayingUntilUserChoosesAnotherDownloadedTrack() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val fakeAudio = FakeAudioWorkPlaybackPort()
+        val detail = sampleAudioDetail()
+        val vm = createVm(harness, fakeAudio, detail)
+        val collector = launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+        vm.playPrimaryAction()
+        advanceUntilIdle()
+        val download = DownloadItem(
+            id = "audio", siteId = testAudioSite, mediaId = detail.item.id, url = detail.item.url,
+            title = detail.item.title, kind = DownloadKind.AUDIO, status = DownloadStatus.COMPLETED,
+        )
+        val local = detail.streams.mapIndexed { index, stream -> stream.copy(url = "file:///tracks/$index.mp3") }
+        vm.applyAudioDownload(download, local)
+        advanceUntilIdle()
+        assertEquals(detail.streams, fakeAudio.playCalls.single().streams)
+        assertEquals(0, fakeAudio.stopCalls)
+        vm.selectTrack(2)
+        advanceUntilIdle()
+        assertEquals(local, fakeAudio.playCalls.last().streams)
+        assertEquals(2, fakeAudio.playCalls.last().startTrackIndex)
+        assertTrue(fakeAudio.seekTrackCalls.isEmpty())
+        collector.cancel()
+    }
+
+    @Test
+    fun removingAudioStopsOnlyTheMatchingOfflineSession() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val fakeAudio = FakeAudioWorkPlaybackPort()
+        val vm = createVm(harness, fakeAudio)
+        val collector = launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+        vm.playPrimaryAction()
+        advanceUntilIdle()
+        val state = vm.uiState.value
+        val playback = requireNotNull(fakeAudio.state.value)
+        val stream = state.playbackStreams.first()
+        assertFalse(state.usesDownloadedAudio(playback.copy(isOffline = stream.isLocalAudioFile)))
+        val downloaded = playback.copy(isOffline = stream.copy(url = "file:///audio/track.mp3").isLocalAudioFile)
+        assertTrue(state.usesDownloadedAudio(downloaded))
+        assertFalse(state.usesDownloadedAudio(downloaded.copy(mediaId = "other")))
+        assertFalse(state.usesDownloadedAudio(null))
+        collector.cancel()
     }
 
     @Test

@@ -11,7 +11,7 @@ import com.raven.app.core.media.playback.PlayerEngineState
 import com.raven.app.core.media.playback.PlayerSessionController
 import com.raven.app.core.media.playback.VideoLoopRange
 import com.raven.app.core.model.AuthorRef
-import com.raven.app.core.model.DownloadItem
+import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.LikedTagWeight
 import com.raven.app.core.model.MediaItem
@@ -50,9 +50,12 @@ internal fun buildPlayerUiState(
     val mapTags: (List<TagRef>) -> List<PlayerTagDisplay> = { source ->
         mapPlayerTags(source, appSettings, tagDictionary, personal)
     }
-    val downloadSlice = downloadSlice(personal)
-    val primaryDownload = downloadSlice.primary
-    val isDownloaded = downloadSlice.isDownloaded
+    val downloads = personal.downloads.filter {
+        target != null && !target.siteId.isLocal && it.kind == DownloadKind.VIDEO &&
+            it.siteId == target.siteId && it.mediaId == target.mediaId && it.status != DownloadStatus.CANCELLED
+    }.sortedByDescending { it.updatedAt }
+    val primaryDownload = downloads.firstOrNull()
+    val completed = downloads.filter { it.status == DownloadStatus.COMPLETED }
 
     val activeQueue = buildPlayerQueueUiState(target, queueSession, local, appSettings)
 
@@ -152,7 +155,9 @@ internal fun buildPlayerUiState(
         isLiked = personal.isLiked,
         downloadStatus = primaryDownload?.status,
         downloadProgress = primaryDownload?.progressFraction ?: 0f,
-        isOfflineDownloaded = isDownloaded || engineOffline,
+        playingDownloadId = engine.offlineDownloadId.takeIf { engineOffline },
+        completedDownloads = completed,
+        isOfflineDownloaded = completed.isNotEmpty() || engineOffline,
         authors = authors,
         tags = mapTags(detail?.tags.orEmpty()),
         characters = mapTags(detail?.characters.orEmpty()),
@@ -242,16 +247,6 @@ private fun mapPlayerTags(
         isSubscribed = slug in personal.subscribedTagSlugs,
     )
 }
-
-/** Most recent non-cancelled download plus whether any download completed. */
-private class DownloadSlice(val primary: DownloadItem?, val isDownloaded: Boolean)
-
-private fun downloadSlice(personal: PlayerPersonalBindings): DownloadSlice = DownloadSlice(
-    primary = personal.downloads
-        .sortedByDescending { it.updatedAt }
-        .firstOrNull { it.status != DownloadStatus.CANCELLED },
-    isDownloaded = personal.downloads.any { it.status == DownloadStatus.COMPLETED },
-)
 
 /** Returns [this] only while [active], otherwise the neutral [fallback]. */
 private fun <T> T.takeIfActive(active: Boolean, fallback: T): T = if (active) this else fallback

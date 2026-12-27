@@ -143,7 +143,7 @@ internal fun ImageFavoritesGrid(
                 start = 16.dp,
                 top = 10.dp,
                 end = 16.dp,
-                bottom = if (selection.active) 96.dp else 28.dp,
+                bottom = if (selection.active) librarySelectionBottomPadding() else 28.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),

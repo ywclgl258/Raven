@@ -126,6 +126,7 @@ class HanimeChannelAccessTest {
             RavenTheme(uiSoundEffectsEnabled = false) {
                 Column(Modifier.background(LocalRavenColors.current.canvas)) {
                     val state by home.uiState.collectAsState()
+                    HomeAccountShortcuts(hanime.id, state, ScreenshotBrowseNavigator)
                     HomeChannelShortcuts(hanime.id, state, ScreenshotBrowseNavigator)
                     SiteFunctionsScreen(channels.route, ScreenshotBrowseNavigator, viewModel = channels)
                 }
@@ -138,14 +139,15 @@ class HanimeChannelAccessTest {
             val state = home.uiState.value
             assertEquals(signedIn, channels.uiState.value.authState.isAuthenticated)
             assertEquals(signedIn, state.channelAccess.isAuthenticated)
-            assertEquals(listOf("recent", "today") + privateIds, state.featuredSections.map { it.id })
+            assertEquals(listOf("recent", "today"), state.featuredSections.map { it.id })
+            assertEquals(privateIds, state.accountSections.map { it.id }.toSet())
             val needsLogin = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "需登录")
             val signInLabel = hasText("需登录")
             compose.onNodeWithText("原站账号").assertIsDisplayed()
-            for (section in state.featuredSections) {
+            for (section in state.featuredSections + state.accountSections) {
                 val locked = !signedIn && section.id in privateIds
                 if (section.id in privateIds) {
-                    compose.onNodeWithTag("home_channel_${section.id}").assert(hasText("原站账号 · ${section.title}"))
+                    compose.onNodeWithTag("home_channel_${section.id}").assert(hasText(section.title))
                 }
                 compose.onNodeWithTag("home_channel_${section.id}").assertIsDisplayed()
                     .assert(if (locked) needsLogin else !needsLogin)

@@ -11,14 +11,11 @@ import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.latestReadingByWork
-import com.raven.app.core.model.workId
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 
 internal class SiteFeedStateFlow(
     private val route: RavenRoute.SiteFeed,
@@ -46,24 +43,14 @@ internal class SiteFeedStateFlow(
         } else {
             flowOf(false)
         }
-        val reading = if (siteId != null) {
-            history.observeReadingProgressBySite(siteId).map { raw ->
-                buildMap {
-                    raw.forEach { put(it.mediaId, it.progressFraction) }
-                    raw.latestReadingByWork().forEach { put(it.workId, it.progressFraction) }
-                }
-            }
-        } else {
-            flowOf(emptyMap())
-        }
         val local = combine(
-            siteId?.let { history.observeWatchProgressBySite(it) } ?: flowOf(emptyList()),
-            reading,
+            siteId?.let(history::observeWatchMarkers) ?: flowOf(emptyMap()),
+            siteId?.let(history::observeReadingMarkers) ?: flowOf(emptyMap()),
             shelves.observeShelfItemKeys(Shelf.WATCH_LATER_ID),
             subscribed,
             dictionary?.observeRevision() ?: flowOf(0L),
         ) { watches, readingMap, watchLater, isSubscribed, revision ->
-            LocalData(watches.associate { it.mediaId to it.progressFraction }, readingMap, watchLater, isSubscribed, revision)
+            LocalData(watches, readingMap, watchLater, isSubscribed, revision)
         }
         return combine(settings, key, local, network, ::build)
     }
@@ -117,6 +104,7 @@ internal class SiteFeedStateFlow(
             isRefreshing = net.isRefreshing,
             isLoadingMore = net.isLoadingMore,
             authGateRequired = net.authGateRequired,
+            folderSelectionExpired = net.folderSelectionExpired,
             errorMessage = net.errorMessage,
             connectionIssue = net.connectionIssue,
             paginationErrorMessage = net.paginationErrorMessage,

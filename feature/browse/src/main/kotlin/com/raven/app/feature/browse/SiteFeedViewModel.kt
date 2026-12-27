@@ -63,6 +63,7 @@ data class SiteFeedUiState(
     val isIncognito: Boolean = false,
     val privateFeedEpoch: Long? = null,
     val watchLaterFeed: AccountWatchLaterFeed? = null,
+    val folderSelectionExpired: Boolean = false,
 )
 
 class SiteFeedViewModel(

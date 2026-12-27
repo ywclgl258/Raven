@@ -34,6 +34,7 @@ import com.raven.app.core.sitespi.directorySections
 import com.raven.app.core.sitespi.feedSections
 import com.raven.app.feature.browse.BrowseCardBundle
 import com.raven.app.feature.browse.BrowseNavigator
+import com.raven.app.feature.browse.ChannelAccess
 import com.raven.app.feature.browse.HomeFeedActions
 import com.raven.app.feature.browse.HomeScreenContent
 import com.raven.app.feature.browse.HomeUiState
@@ -177,6 +178,35 @@ class SiteChannelsAndroidTest {
     }
 
     @Test
+    fun audioHomeKeepsAccountListsReachableDuringFeedFailure() {
+        val plugin = GlobalContext.get().get<SiteRegistry>().require(SiteId.ASMR100)
+        val site = plugin.descriptor
+        val navigator = ChannelNavigator()
+        var state by mutableStateOf(
+            HomeUiState(
+                activeSite = site, allSites = listOf(site), isLoading = true,
+                accountSections = site.sections.filter { it.requiresAuth && !it.isDirectory },
+                accountFolder = plugin.accountFolders?.section,
+                channelAccess = ChannelAccess(isAuthenticated = true),
+            ),
+        )
+        compose.setContent { RavenTheme { homeContent(state, navigator) } }
+        compose.onNodeWithTag("home_channel_favourites").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            val route = navigator.last as RavenRoute.SiteFeed
+            assertEquals(site.id.value, route.siteId)
+            assertEquals("favourites", route.section)
+            state = state.copy(isLoading = false, errorMessage = "网络连接失败")
+        }
+        compose.onNodeWithTag("home_account_folders").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(RavenRoute.SiteAccount(site.id.value, openFolders = true), navigator.last)
+        }
+        compose.onNodeWithTag("home_channel_progress-listened").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("progress-listened", (navigator.last as RavenRoute.SiteFeed).section) }
+    }
+
+    @Test
     fun homeErrorStillRoutesLoginAgeConfirmationAndSiteChallenge() {
         val site = SiteDescriptor(SiteId.of("browse-access-test"), "Access test", primaryKind = MediaKind.COMIC, defaultHost = "example.test")
         var state by mutableStateOf(HomeUiState(activeSite = site, allSites = listOf(site), isLoading = false, authGateRequired = true))
@@ -263,6 +293,7 @@ class SiteChannelsAndroidTest {
         override fun openReader(siteId: SiteId, mediaId: String, url: String, startPage: Int, offlineOnly: Boolean) = unexpected()
         override fun openSiteFunctions(siteId: SiteId) = unexpected()
         override fun openSiteAccount(siteId: SiteId) { last = RavenRoute.SiteAccount(siteId.value) }
+        override fun openSiteAccountFolders(siteId: SiteId) { last = RavenRoute.SiteAccount(siteId.value, openFolders = true) }
         override fun openSiteChallenge(siteId: SiteId, targetUrl: String?) { challengeSite = siteId }
         override fun openFavorites(siteId: SiteId?) = unexpected()
         override fun openHistory() = unexpected()

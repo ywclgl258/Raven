@@ -16,7 +16,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 
-private val offline = object : HttpClientAdapter {
+internal val offline = object : HttpClientAdapter {
     override suspend fun execute(request: SiteHttpRequest) = error("No network while packaging")
 }
 
@@ -54,8 +54,9 @@ internal fun bundleSites(
     }
     val all = productionPlugins(offline) + additions
     require(all.distinctBy { it.id }.size == all.size) { "Duplicate site ID" }
-    val sites = all.filter { args[1].isBlank() || args[1] == it.id.value }
-    require(sites.isNotEmpty() && signed.all { id -> sites.any { it.id.value == id } }) { "Unknown site" }
+    val requested = args[1].split(',').filter(String::isNotBlank).toSet()
+    val sites = all.filter { requested.isEmpty() || it.id.value in requested }
+    require(sites.isNotEmpty() && sites.map { it.id.value }.containsAll(requested + signed)) { "Unknown site" }
     val runtime = classpath.filter { jar ->
         jar.name in setOf("common.jar", "model.jar", "site-spi.jar") ||
             listOf("kotlin-stdlib-", "kotlinx-coroutines-core-jvm-", "kotlinx-serialization-", "jsoup-")

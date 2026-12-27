@@ -16,6 +16,7 @@ import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.AccountReadMenu
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.PublicVideoIndex
 import com.raven.app.core.sitespi.SiteHttpMethod
@@ -284,6 +285,12 @@ internal class IsolatedSiteRunner(
         isKeyValid = { key -> key.authEpoch == null || sessions?.authEpoch(key.siteId) == key.authEpoch },
         onDestroy = { it.destroy() },
     )
+
+    suspend fun accountMenu(site: SiteDescriptor, bundle: SiteCodeBundle): AccountReadMenu? {
+        val reply = call(site, bundle, "inspect", "account-menu-v1")
+        if (!reply.startsWith("account-menu-v1\n")) return null // Legacy workers return the site descriptor.
+        return kotlinx.serialization.json.Json.decodeFromString<AccountReadMenu?>(reply.substringAfter('\n'))
+    }
 
     suspend fun call(
         site: SiteDescriptor,

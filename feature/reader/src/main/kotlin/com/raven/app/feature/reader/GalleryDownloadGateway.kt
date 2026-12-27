@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.Flow
  * Abstraction over [DownloadCoordinator] for observing and enqueueing gallery downloads.
  */
 interface GalleryDownloadGateway {
+    suspend fun deleteCompleted(item: DownloadItem): Boolean
+
     fun observeByMedia(siteId: SiteId, mediaId: String): Flow<List<DownloadItem>>
 
     /** Site-wide download rows; used for per-chapter badges and the 已下载 filter. */
@@ -30,6 +32,8 @@ interface GalleryDownloadGateway {
 class CoordinatorGalleryDownloadGateway(
     private val coordinator: DownloadCoordinator,
 ) : GalleryDownloadGateway {
+    override suspend fun deleteCompleted(item: DownloadItem): Boolean = coordinator.deleteCompleted(item)
+
     override fun observeByMedia(siteId: SiteId, mediaId: String): Flow<List<DownloadItem>> =
         coordinator.observeByMedia(siteId, mediaId)
 

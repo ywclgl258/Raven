@@ -29,11 +29,13 @@ import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenRadioButton
+import com.raven.app.core.designsystem.component.RavenRemoveDownloadButton
 import com.raven.app.core.designsystem.component.RavenTextField
 import com.raven.app.core.designsystem.component.RavenTextFieldOptions
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.GalleryDetail
 
 private val downloadQualityOptions = listOf(
@@ -125,6 +127,8 @@ internal fun SelectiveDownloadBottomSheet(
     totalPages: Int,
     resumePage: Int?,
     sheetState: DownloadSheetState,
+    completedDownload: DownloadItem?,
+    onDelete: (DownloadItem) -> Unit,
     supportsOriginal: Boolean,
     archiveDetail: GalleryDetail?,
     onDismiss: () -> Unit,
@@ -137,7 +141,7 @@ internal fun SelectiveDownloadBottomSheet(
 
     RavenBottomSheet(
         onDismissRequest = onDismiss,
-        title = "选择下载页码",
+        title = if (completedDownload == null) "选择下载页码" else "管理离线下载",
         subtitle = "共 $totalPages 页 · 支持整本或自定义页码范围",
         modifier = Modifier.testTag(ReaderTestTags.GALLERY_DOWNLOAD_SHEET),
     ) {
@@ -145,6 +149,10 @@ internal fun SelectiveDownloadBottomSheet(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (completedDownload != null) {
+                RavenRemoveDownloadButton(completedDownload, onDelete, enabled = !sheetState.isSubmitting)
+                if (totalPages <= 0) return@Column
+            }
             GalleryDownloadPageSelection(totalPages, resumePage, sheetState, onSelectAll, onRangeChange, onConfirm)
 
             if (supportsOriginal) {

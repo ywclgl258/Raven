@@ -9,6 +9,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.RavenTheme
+import com.raven.app.core.model.DownloadItem
+import com.raven.app.core.model.DownloadKind
+import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.SiteId
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -26,6 +29,26 @@ class AudioWorkHeroTest {
 
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun completedAudioKeepsDownloadManagementAvailableWithoutExportTracks() {
+        val state = audioWorkState()
+        val row = DownloadItem(
+            "audio", state.siteId, state.resolvedMediaId, "", "音声",
+            kind = DownloadKind.AUDIO, status = DownloadStatus.COMPLETED,
+        )
+        var opened: AudioWorkSheet? = null
+        compose.setContent {
+            RavenTheme {
+                AudioWorkDetailActionBar(
+                    state.copy(completedDownload = row), canDownloadAudio = false,
+                    onOpenSheet = { opened = it }, onOpenLyrics = {}, onToggleFavorite = {},
+                )
+            }
+        }
+        compose.onNodeWithText("已下载").performClick()
+        assertEquals(AudioWorkSheet.Downloads, opened)
+    }
 
     @Test
     fun `cover toggles playback when tapped`() {
