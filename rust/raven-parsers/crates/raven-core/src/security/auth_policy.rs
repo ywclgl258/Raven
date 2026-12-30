@@ -60,7 +60,10 @@ fn build_auth_document_policy(
         captcha
     );
     let form_source = if allows_form { "'self'" } else { "'none'" };
-    let media_source: String = media_hosts.iter().map(|h| format!(" https://{h}")).collect();
+    let media_source: String = media_hosts
+        .iter()
+        .map(|h| format!(" https://{h}"))
+        .collect();
     format!(
         "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'{challenge_source}; style-src 'self' 'unsafe-inline'{captcha}; frame-src 'self'{challenge_source}; connect-src 'self'{challenge_source}; worker-src blob:; img-src 'self' data: blob:{media_source}; font-src 'self' data:; form-action {form_source}"
     )
@@ -88,7 +91,10 @@ pub(super) fn run(mut r: Reader<'_>) -> Option<Vec<u8>> {
             let is_target_url = flag(&mut r)?;
             let accepts_page = flag(&mut r)?;
             r.finish()?;
-            put_int(&mut out, eval_main_frame_nav(phase, is_target_url, accepts_page)?);
+            put_int(
+                &mut out,
+                eval_main_frame_nav(phase, is_target_url, accepts_page)?,
+            );
         }
         "ALLOWS_MAIN_FRAME_REQUEST" => {
             let phase = r.text()?;
@@ -358,7 +364,10 @@ mod tests {
 
     fn call_int(mut req: Vec<u8>) -> Option<i32> {
         let out = security::run(783, &mut req)?;
-        assert!(req.iter().all(|&b| b == 0), "request buffer must be zeroized");
+        assert!(
+            req.iter().all(|&b| b == 0),
+            "request buffer must be zeroized"
+        );
         let mut r = Reader(&out);
         let value = r.int()?;
         r.finish()?;
@@ -370,7 +379,9 @@ mod tests {
         assert!(req.iter().all(|&b| b == 0));
         let mut r = Reader(&out);
         let count = r.count()?;
-        let items = (0..count).map(|_| Some(r.text()?.to_owned())).collect::<Option<Vec<_>>>()?;
+        let items = (0..count)
+            .map(|_| Some(r.text()?.to_owned()))
+            .collect::<Option<Vec<_>>>()?;
         r.finish()?;
         Some(items)
     }
@@ -379,8 +390,14 @@ mod tests {
     fn session_alternatives_and_main_frame_policies() {
         let mut req = packet("SESSION_ALTERNATIVES");
         push_strings(&mut req, &["hanime1_session"]);
-        push_strings(&mut req, &["cf_clearance", "laravel_session", "PHPSESSID", "PHPSESSID"]);
-        assert_eq!(call_strings(req), Some(vec!["laravel_session".to_owned(), "PHPSESSID".to_owned()]));
+        push_strings(
+            &mut req,
+            &["cf_clearance", "laravel_session", "PHPSESSID", "PHPSESSID"],
+        );
+        assert_eq!(
+            call_strings(req),
+            Some(vec!["laravel_session".to_owned(), "PHPSESSID".to_owned()])
+        );
 
         let mut req_none = packet("SESSION_ALTERNATIVES");
         push_strings(&mut req_none, &["ipb_member_id", "ipb_pass_hash"]);
@@ -470,13 +487,22 @@ mod tests {
         assert_eq!(call_int(unsafe_val), Some(0));
 
         let mut parse = packet("PARSE_FILTER_COOKIES");
-        push_strings(&mut parse, &["Cookie: ipb_member_id=12; skip=1\nipb_pass_hash=bad;val", "ipb_pass_hash=0123456789abcdef"]);
+        push_strings(
+            &mut parse,
+            &[
+                "Cookie: ipb_member_id=12; skip=1\nipb_pass_hash=bad;val",
+                "ipb_pass_hash=0123456789abcdef",
+            ],
+        );
         push_strings(&mut parse, &["ipb_member_id", "ipb_pass_hash"]);
         let out = security::run(783, &mut parse).unwrap();
         let mut r = Reader(&out);
         assert_eq!(r.int(), Some(2));
         assert_eq!((r.text(), r.text()), (Some("ipb_member_id"), Some("12")));
-        assert_eq!((r.text(), r.text()), (Some("ipb_pass_hash"), Some("0123456789abcdef")));
+        assert_eq!(
+            (r.text(), r.text()),
+            (Some("ipb_pass_hash"), Some("0123456789abcdef"))
+        );
         r.finish().unwrap();
 
         let mut val_ok = packet("VALIDATE_REQUIRED_COOKIES");
@@ -527,11 +553,50 @@ mod tests {
             call_int(req)
         };
         assert_eq!(allow_res("get", "about:srcdoc", None, true, false), Some(1));
-        assert_eq!(allow_res("POST", "about:srcdoc", None, true, false), Some(0));
-        assert_eq!(allow_res("GET", "https://img.example/a.png", Some("img.example"), false, false), Some(1));
-        assert_eq!(allow_res("POST", "https://img.example/a.png", Some("img.example"), false, false), Some(0));
-        assert_eq!(allow_res("POST", "https://api.hcaptcha.com/check", Some("api.hcaptcha.com"), true, true), Some(1));
-        assert_eq!(allow_res("GET", "https://cdn.example/x.js", Some("cdn.example"), true, true), Some(0));
+        assert_eq!(
+            allow_res("POST", "about:srcdoc", None, true, false),
+            Some(0)
+        );
+        assert_eq!(
+            allow_res(
+                "GET",
+                "https://img.example/a.png",
+                Some("img.example"),
+                false,
+                false
+            ),
+            Some(1)
+        );
+        assert_eq!(
+            allow_res(
+                "POST",
+                "https://img.example/a.png",
+                Some("img.example"),
+                false,
+                false
+            ),
+            Some(0)
+        );
+        assert_eq!(
+            allow_res(
+                "POST",
+                "https://api.hcaptcha.com/check",
+                Some("api.hcaptcha.com"),
+                true,
+                true
+            ),
+            Some(1)
+        );
+        assert_eq!(
+            allow_res(
+                "GET",
+                "https://cdn.example/x.js",
+                Some("cdn.example"),
+                true,
+                true
+            ),
+            Some(0)
+        );
 
         let mut csp = packet("AUTH_DOCUMENT_POLICIES");
         push_strings(&mut csp, &["login.example", "target.example"]);

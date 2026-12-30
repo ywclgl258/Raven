@@ -816,7 +816,10 @@ mod tests {
         let mut parse_bad = Vec::new();
         put_int(&mut parse_bad, 2);
         put_text(&mut parse_bad, "not-a-version");
-        assert_eq!(update(Reader(&parse_bad)), Some(0_i32.to_be_bytes().to_vec()));
+        assert_eq!(
+            update(Reader(&parse_bad)),
+            Some(0_i32.to_be_bytes().to_vec())
+        );
 
         let mut cmp = Vec::new();
         put_int(&mut cmp, 3);

@@ -118,11 +118,23 @@ pub(super) fn run(mut r: Reader<'_>) -> Option<Vec<u8>> {
             ) else {
                 continue;
             };
-            if accepts_jar_cookie(&domain, &name, &value, expires, now_sec, &allowed_names, &allowed_hosts) {
+            if accepts_jar_cookie(
+                &domain,
+                &name,
+                &value,
+                expires,
+                now_sec,
+                &allowed_names,
+                &allowed_hosts,
+            ) {
                 cookies.insert(name, value);
             }
         }
-    } else if text.starts_with('#') || text.lines().any(|line| line.bytes().filter(|&b| b == b'\t').count() >= 6) {
+    } else if text.starts_with('#')
+        || text
+            .lines()
+            .any(|line| line.bytes().filter(|&b| b == b'\t').count() >= 6)
+    {
         for line in text.lines() {
             let stripped = line.strip_prefix("#HttpOnly_").unwrap_or(line);
             let fields: Vec<&str> = stripped.splitn(7, '\t').collect();
@@ -132,7 +144,15 @@ pub(super) fn run(mut r: Reader<'_>) -> Option<Vec<u8>> {
             let Ok(expires) = fields[4].parse::<i64>() else {
                 continue;
             };
-            if accepts_jar_cookie(fields[0], fields[5], fields[6], expires, now_sec, &allowed_names, &allowed_hosts) {
+            if accepts_jar_cookie(
+                fields[0],
+                fields[5],
+                fields[6],
+                expires,
+                now_sec,
+                &allowed_names,
+                &allowed_hosts,
+            ) {
                 cookies.insert(fields[5].to_owned(), fields[6].to_owned());
             }
         }
@@ -167,7 +187,13 @@ mod tests {
     use super::*;
     use crate::security;
 
-    fn run_import(raw: &str, from_file: bool, now: i64, names: &[&str], hosts: &[&str]) -> (i32, Vec<(String, String)>) {
+    fn run_import(
+        raw: &str,
+        from_file: bool,
+        now: i64,
+        names: &[&str],
+        hosts: &[&str],
+    ) -> (i32, Vec<(String, String)>) {
         let mut req = Vec::new();
         put_text(&mut req, raw);
         put_int(&mut req, i32::from(from_file));
@@ -223,8 +249,14 @@ mod tests {
 
         let wrapped = format!(r#"{{"cookies":{json}}}"#);
         assert_eq!(run_import(&wrapped, true, 1000, &names, &hosts).1.len(), 3);
-        assert_eq!(run_import("{bad json", true, 1000, &names, &hosts), (1, vec![]));
-        assert_eq!(run_import(r#"{"not":"array"}"#, true, 1000, &names, &hosts), (2, vec![]));
+        assert_eq!(
+            run_import("{bad json", true, 1000, &names, &hosts),
+            (1, vec![])
+        );
+        assert_eq!(
+            run_import(r#"{"not":"array"}"#, true, 1000, &names, &hosts),
+            (2, vec![])
+        );
     }
 
     #[test]

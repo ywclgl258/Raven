@@ -361,7 +361,8 @@ mod tests {
         for connected in [0, 1] {
             for metered in [0, 1] {
                 for unmetered_only in [0, 1] {
-                    let expected = i32::from(connected == 1 && (unmetered_only == 0 || metered == 0));
+                    let expected =
+                        i32::from(connected == 1 && (unmetered_only == 0 || metered == 0));
                     assert_eq!(
                         update_request("DOWNLOAD_NETWORK", &[connected, metered, unmetered_only]),
                         Some(expected.to_be_bytes().to_vec()),

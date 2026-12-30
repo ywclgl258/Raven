@@ -31,7 +31,10 @@ pub(crate) fn startup(data: &[u8]) -> Option<Vec<u8>> {
     );
     let mut out = Vec::new();
     put_text(&mut out, plan.selected.unwrap_or_default());
-    put_int(&mut out, i32::from(plan.selected.is_some_and(|id| id != active)));
+    put_int(
+        &mut out,
+        i32::from(plan.selected.is_some_and(|id| id != active)),
+    );
     put_text(&mut out, plan.warm.unwrap_or_default());
     Some(out)
 }

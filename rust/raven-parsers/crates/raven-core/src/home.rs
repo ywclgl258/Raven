@@ -192,7 +192,12 @@ fn decision(mut r: Reader<'_>, action: &str) -> Option<Vec<u8>> {
             let auth_gate = flag(&mut r)?;
             let has_more = flag(&mut r)?;
             let query_matches = flag(&mut r)?;
-            !is_loading && !is_refreshing && !is_loading_more && !auth_gate && has_more && query_matches
+            !is_loading
+                && !is_refreshing
+                && !is_loading_more
+                && !auth_gate
+                && has_more
+                && query_matches
         }
         "SITE_DIR_BEGIN_REFRESH" => {
             let is_refresh = flag(&mut r)?;
@@ -238,13 +243,23 @@ fn site_dir_project(mut r: Reader<'_>) -> Option<Vec<u8>> {
         let subtitle = r.text()?;
         let has_translated = flag(&mut r)?;
         let translated = r.text()?;
-        entries.push((idx, id, title, subtitle, has_translated.then_some(translated)));
+        entries.push((
+            idx,
+            id,
+            title,
+            subtitle,
+            has_translated.then_some(translated),
+        ));
     }
     r.finish()?;
 
     let current_query = {
         let trimmed = raw_query.trim();
-        if trimmed.is_empty() { None } else { Some(trimmed) }
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed)
+        }
     };
     let loaded_opt = has_loaded_query.then_some(loaded_query);
     let matches_loaded_query = current_query == loaded_opt;
@@ -270,14 +285,20 @@ fn site_dir_project(mut r: Reader<'_>) -> Option<Vec<u8>> {
             parts.push(subtitle);
         }
         let joined = parts.join(" · ");
-        let caption = if joined.trim().is_empty() { None } else { Some(joined) };
+        let caption = if joined.trim().is_empty() {
+            None
+        } else {
+            Some(joined)
+        };
         let keep = match needle {
             None => true,
             Some(ref n) => {
                 display_title.to_lowercase().contains(n)
                     || title_lower.contains(n)
                     || id.to_lowercase().contains(n)
-                    || caption.as_deref().is_some_and(|c| c.to_lowercase().contains(n))
+                    || caption
+                        .as_deref()
+                        .is_some_and(|c| c.to_lowercase().contains(n))
             }
         };
         if keep {
@@ -574,10 +595,22 @@ mod tests {
     #[test]
     fn page_snapshot_blocks_every_guard_and_restricted_section_or_category() {
         let clean = [true, false, false, false, false, false];
-        expect_decision(&page_snapshot_frame(clean, "latest", "", &["private"], &["nsfw"]), true);
-        expect_decision(&page_snapshot_frame(clean, "latest", "safe", &["private"], &["nsfw"]), true);
-        expect_decision(&page_snapshot_frame(clean, "private", "", &["private"], &[]), false);
-        expect_decision(&page_snapshot_frame(clean, "latest", "nsfw", &[], &["nsfw"]), false);
+        expect_decision(
+            &page_snapshot_frame(clean, "latest", "", &["private"], &["nsfw"]),
+            true,
+        );
+        expect_decision(
+            &page_snapshot_frame(clean, "latest", "safe", &["private"], &["nsfw"]),
+            true,
+        );
+        expect_decision(
+            &page_snapshot_frame(clean, "private", "", &["private"], &[]),
+            false,
+        );
+        expect_decision(
+            &page_snapshot_frame(clean, "latest", "nsfw", &[], &["nsfw"]),
+            false,
+        );
         for bit in 0..6 {
             let mut flags = clean;
             flags[bit] = bit != 0;
@@ -590,7 +623,8 @@ mod tests {
         trailing.push(0);
         assert_eq!(run(&trailing), None);
         let mut bad_flag = page_snapshot_frame(clean, "latest", "", &[], &[]);
-        bad_flag[4 + "PAGE_SNAPSHOT".len()..4 + "PAGE_SNAPSHOT".len() + 4].copy_from_slice(&2_i32.to_be_bytes());
+        bad_flag[4 + "PAGE_SNAPSHOT".len()..4 + "PAGE_SNAPSHOT".len() + 4]
+            .copy_from_slice(&2_i32.to_be_bytes());
         assert_eq!(run(&bad_flag), None);
     }
 
@@ -604,11 +638,7 @@ mod tests {
         expect_decision(&frame, true);
         for bit in 0..9 {
             let mut flags = clean;
-            if flags[bit] {
-                flags[bit] = false;
-            } else {
-                flags[bit] = true;
-            }
+            flags[bit] = !flags[bit];
             let mut blocked = packet("EXPLORE_RETAIN");
             for flag_val in flags.iter().copied() {
                 put_int(&mut blocked, i32::from(flag_val));
@@ -640,7 +670,8 @@ mod tests {
             for flag_val in [refresh, snapshot, same_key, has_items, auth_required] {
                 put_int(&mut data, i32::from(flag_val));
             }
-            let expected = i32::from((refresh || snapshot) && same_key && has_items && !auth_required);
+            let expected =
+                i32::from((refresh || snapshot) && same_key && has_items && !auth_required);
             expect_decision(&data, expected == 1);
         }
 
@@ -709,15 +740,27 @@ mod tests {
             let auth_required = mask & 16 != 0;
             let expected = (refresh || snapshot) && same_key && has_items && !auth_required;
             expect_decision(
-                &flag_frame("SITE_FEED_FAILED", &[refresh, snapshot, same_key, has_items, auth_required]),
+                &flag_frame(
+                    "SITE_FEED_FAILED",
+                    &[refresh, snapshot, same_key, has_items, auth_required],
+                ),
                 expected,
             );
         }
         // Flipping either OR clause alone keeps the decision true.
-        expect_decision(&flag_frame("SITE_FEED_FAILED", &[false, true, true, true, false]), true);
-        expect_decision(&flag_frame("SITE_FEED_FAILED", &[true, false, true, true, false]), true);
+        expect_decision(
+            &flag_frame("SITE_FEED_FAILED", &[false, true, true, true, false]),
+            true,
+        );
+        expect_decision(
+            &flag_frame("SITE_FEED_FAILED", &[true, false, true, true, false]),
+            true,
+        );
         // Flipping both OR clauses becomes false.
-        expect_decision(&flag_frame("SITE_FEED_FAILED", &[false, false, true, true, false]), false);
+        expect_decision(
+            &flag_frame("SITE_FEED_FAILED", &[false, false, true, true, false]),
+            false,
+        );
         assert_flag_rejections("SITE_FEED_FAILED", &[true, false, true, true, false]);
     }
 
@@ -748,9 +791,18 @@ mod tests {
         expect_decision(&flag_frame("SITE_DIR_BEGIN_REFRESH", &[false, true]), false);
         expect_decision(&flag_frame("SITE_DIR_BEGIN_REFRESH", &[true, false]), false);
 
-        expect_decision(&flag_frame("SITE_DIR_FAILED_KEEP", &[true, true, false]), true);
-        expect_decision(&flag_frame("SITE_DIR_FAILED_KEEP", &[true, true, true]), false);
-        expect_decision(&flag_frame("SITE_DIR_FAILED_KEEP", &[false, true, false]), false);
+        expect_decision(
+            &flag_frame("SITE_DIR_FAILED_KEEP", &[true, true, false]),
+            true,
+        );
+        expect_decision(
+            &flag_frame("SITE_DIR_FAILED_KEEP", &[true, true, true]),
+            false,
+        );
+        expect_decision(
+            &flag_frame("SITE_DIR_FAILED_KEEP", &[false, true, false]),
+            false,
+        );
 
         let mut dedup = packet("SITE_DIR_DEDUP");
         push_strings(&mut dedup, &["a:1", "b:2"]);

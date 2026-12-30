@@ -125,8 +125,14 @@ mod tests {
 
     #[test]
     fn server_sort_handles_empty_default_exact_and_all_fallback_chains() {
-        assert_eq!(read_text(run(&server_frame("DEFAULT", &[])).unwrap()), "RELEVANCE");
-        assert_eq!(read_text(run(&server_frame("LIKES", &[])).unwrap()), "LIKES");
+        assert_eq!(
+            read_text(run(&server_frame("DEFAULT", &[])).unwrap()),
+            "RELEVANCE"
+        );
+        assert_eq!(
+            read_text(run(&server_frame("LIKES", &[])).unwrap()),
+            "LIKES"
+        );
         assert_eq!(
             read_text(run(&server_frame("DEFAULT", &["POPULAR", "NEWEST"])).unwrap()),
             "POPULAR",
@@ -144,7 +150,11 @@ mod tests {
             ("RATING", &["POPULAR", "LIKES"], "LIKES"),
             ("VIEWS", &["LIKES", "TRENDING", "POPULAR"], "POPULAR"),
             ("VIEWS", &["LIKES", "TRENDING"], "TRENDING"),
-            ("POPULAR", &["RATING", "LIKES", "TRENDING", "VIEWS"], "VIEWS"),
+            (
+                "POPULAR",
+                &["RATING", "LIKES", "TRENDING", "VIEWS"],
+                "VIEWS",
+            ),
             ("POPULAR", &["RATING", "LIKES"], "LIKES"),
             ("TRENDING", &["NEWEST", "VIEWS", "POPULAR"], "POPULAR"),
             ("DURATION", &["NEWEST", "RELEVANCE"], "RELEVANCE"),

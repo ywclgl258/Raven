@@ -240,9 +240,9 @@ fn next_unread_chapter(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let result = if chapters.is_empty() {
         -1
     } else {
-        let cur = chapters
-            .iter()
-            .position(|(id, url, _)| serial_chapter_matches(id, url, current_id, current_url, &hints));
+        let cur = chapters.iter().position(|(id, url, _)| {
+            serial_chapter_matches(id, url, current_id, current_url, &hints)
+        });
         let start = cur.map_or(0, |i| i + 1);
         if start >= chapters.len() {
             -1
@@ -275,7 +275,11 @@ pub(super) fn run(mut r: Reader<'_>) -> Option<Vec<u8>> {
             r.finish()?;
             let chosen = {
                 let s = slug.trim();
-                if !s.is_empty() { s } else { label.trim() }
+                if !s.is_empty() {
+                    s
+                } else {
+                    label.trim()
+                }
             };
             let mut out = Vec::new();
             put_text(&mut out, chosen);
@@ -345,7 +349,14 @@ mod tests {
 
     #[test]
     fn spread_layout_keeps_cover_and_wide_pages_solo_with_shift_restarts() {
-        let entries = [(1, false), (2, false), (3, true), (4, false), (5, false), (6, false)];
+        let entries = [
+            (1, false),
+            (2, false),
+            (3, true),
+            (4, false),
+            (5, false),
+            (6, false),
+        ];
         assert_eq!(
             read_sheets(reading::run(89, &spread_frame(false, false, &entries)).unwrap()),
             vec![vec![1], vec![2], vec![3], vec![4, 5], vec![6]],
@@ -355,7 +366,17 @@ mod tests {
             vec![vec![1], vec![2], vec![3], vec![4], vec![5, 6]],
         );
         assert_eq!(
-            read_sheets(reading::run(89, &spread_frame(true, false, &[(1, false), (2, false), (5, true), (7, false)])).unwrap()),
+            read_sheets(
+                reading::run(
+                    89,
+                    &spread_frame(
+                        true,
+                        false,
+                        &[(1, false), (2, false), (5, true), (7, false)]
+                    )
+                )
+                .unwrap()
+            ),
             vec![vec![1, 2], vec![5], vec![7]],
         );
     }
@@ -393,9 +414,15 @@ mod tests {
         assert_eq!(read_single(initial(4, "LAST", true, false, 5).unwrap()), 5);
         assert_eq!(read_single(initial(0, "LAST", false, false, 0).unwrap()), 8);
         assert_eq!(read_single(initial(0, "FIRST", true, false, 5).unwrap()), 2);
-        assert_eq!(read_single(initial(0, "RESUME", true, false, 5).unwrap()), 5);
+        assert_eq!(
+            read_single(initial(0, "RESUME", true, false, 5).unwrap()),
+            5
+        );
         assert_eq!(read_single(initial(0, "RESUME", true, true, 5).unwrap()), 2);
-        assert_eq!(read_single(initial(0, "RESUME", true, false, 6).unwrap()), 2);
+        assert_eq!(
+            read_single(initial(0, "RESUME", true, false, 6).unwrap()),
+            2
+        );
         assert_eq!(initial(0, "INVALID", false, false, 0), None);
     }
 

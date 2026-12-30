@@ -1,6 +1,6 @@
 //! Android app-lock decisions. Platform credentials and biometric prompts never cross this wire.
-use crate::{put_int, put_text};
 use crate::wire::{flag, Reader};
+use crate::{put_int, put_text};
 
 pub(super) fn run(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let mut out = Vec::new();
@@ -203,25 +203,39 @@ mod tests {
 
     #[test]
     fn biometric_prompt_policy_can_offer_and_error_filter() {
-        for (sdk, expected_mode, expected_mask) in [
-            (27, 0, 0),
-            (28, 1, 0),
-            (29, 2, 0),
-            (30, 3, 1),
-            (36, 3, 1),
-        ] {
+        for (sdk, expected_mode, expected_mask) in
+            [(27, 0, 0), (28, 1, 0), (29, 2, 0), (30, 3, 1), (36, 3, 1)]
+        {
             let mut expected = Vec::new();
             put_int(&mut expected, expected_mode);
             put_int(&mut expected, expected_mask);
             assert_eq!(policy(&[10, sdk]), Some(expected));
         }
 
-        assert_eq!(policy(&[11, 27, 1, 1, 0, 0]), Some(0_i32.to_be_bytes().to_vec()));
-        assert_eq!(policy(&[11, 28, 0, 0, 9, 0]), Some(1_i32.to_be_bytes().to_vec()));
-        assert_eq!(policy(&[11, 29, 1, 1, 0, 0]), Some(1_i32.to_be_bytes().to_vec()));
-        assert_eq!(policy(&[11, 29, 1, 0, 0, 0]), Some(0_i32.to_be_bytes().to_vec()));
-        assert_eq!(policy(&[11, 30, 1, 1, 11, 0]), Some(0_i32.to_be_bytes().to_vec()));
-        assert_eq!(policy(&[11, 30, 0, 1, 0, 0]), Some(0_i32.to_be_bytes().to_vec()));
+        assert_eq!(
+            policy(&[11, 27, 1, 1, 0, 0]),
+            Some(0_i32.to_be_bytes().to_vec())
+        );
+        assert_eq!(
+            policy(&[11, 28, 0, 0, 9, 0]),
+            Some(1_i32.to_be_bytes().to_vec())
+        );
+        assert_eq!(
+            policy(&[11, 29, 1, 1, 0, 0]),
+            Some(1_i32.to_be_bytes().to_vec())
+        );
+        assert_eq!(
+            policy(&[11, 29, 1, 0, 0, 0]),
+            Some(0_i32.to_be_bytes().to_vec())
+        );
+        assert_eq!(
+            policy(&[11, 30, 1, 1, 11, 0]),
+            Some(0_i32.to_be_bytes().to_vec())
+        );
+        assert_eq!(
+            policy(&[11, 30, 0, 1, 0, 0]),
+            Some(0_i32.to_be_bytes().to_vec())
+        );
         assert_eq!(policy(&[11, 30, 2, 1, 0, 0]), None);
 
         assert_eq!(policy(&[12, 10, 10, 5]), Some(0_i32.to_be_bytes().to_vec()));
@@ -260,12 +274,54 @@ mod tests {
             let out = run(Reader(&req)).unwrap();
             Reader(&out).int().unwrap() == 1
         };
-        assert!(route(true, true, false, false, "RJ1", "https://example.invalid/1"));
-        assert!(!route(false, true, false, false, "RJ1", "https://example.invalid/1"));
-        assert!(!route(true, false, false, false, "RJ1", "https://example.invalid/1"));
-        assert!(!route(true, true, true, false, "RJ1", "https://example.invalid/1"));
-        assert!(!route(true, true, false, true, "RJ1", "https://example.invalid/1"));
-        assert!(!route(true, true, false, false, "  ", "https://example.invalid/1"));
+        assert!(route(
+            true,
+            true,
+            false,
+            false,
+            "RJ1",
+            "https://example.invalid/1"
+        ));
+        assert!(!route(
+            false,
+            true,
+            false,
+            false,
+            "RJ1",
+            "https://example.invalid/1"
+        ));
+        assert!(!route(
+            true,
+            false,
+            false,
+            false,
+            "RJ1",
+            "https://example.invalid/1"
+        ));
+        assert!(!route(
+            true,
+            true,
+            true,
+            false,
+            "RJ1",
+            "https://example.invalid/1"
+        ));
+        assert!(!route(
+            true,
+            true,
+            false,
+            true,
+            "RJ1",
+            "https://example.invalid/1"
+        ));
+        assert!(!route(
+            true,
+            true,
+            false,
+            false,
+            "  ",
+            "https://example.invalid/1"
+        ));
         assert!(!route(true, true, false, false, "RJ1", ""));
 
         let mut trailing = Vec::new();

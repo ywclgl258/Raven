@@ -102,15 +102,10 @@ fn queue_can_advance(r: &mut Reader<'_>) -> Option<Vec<u8>> {
         return None;
     }
     let shuffle = flag(r)?;
-    let allowed = if repeat_mode == "ONE" {
-        false
-    } else if shuffle && count > 1 {
-        true
-    } else if current.saturating_add(1) < count {
-        true
-    } else {
-        repeat_mode == "ALL" && count > 1
-    };
+    let allowed = repeat_mode != "ONE"
+        && ((shuffle && count > 1)
+            || current.saturating_add(1) < count
+            || (repeat_mode == "ALL" && count > 1));
     let mut out = Vec::new();
     put_int(&mut out, i32::from(allowed));
     Some(out)
@@ -151,7 +146,15 @@ const AUDIO_FORMAT_FOLDER_NAMES: &[&str] = &[
 ];
 
 const BASE_AUDIO_FOLDER_NAMES: &[&str] = &[
-    "本編", "本篇", "本篇音声", "基础音频", "基礎音聲", "基础音声", "base", "main", "本编",
+    "本編",
+    "本篇",
+    "本篇音声",
+    "基础音频",
+    "基礎音聲",
+    "基础音声",
+    "base",
+    "main",
+    "本编",
 ];
 
 fn normalize_audio_folder_path_str(raw: &str) -> Option<String> {
@@ -217,7 +220,11 @@ fn audio_default_folder(r: &mut Reader<'_>) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn parse_audio_track_entry_parts(index: i32, raw_label: &str, quality: &str) -> (String, Option<String>, String) {
+fn parse_audio_track_entry_parts(
+    index: i32,
+    raw_label: &str,
+    quality: &str,
+) -> (String, Option<String>, String) {
     let trimmed = raw_label.trim();
     let separator = " · ";
     let (folder, raw_title) = match trimmed.rfind(separator) {
@@ -285,8 +292,9 @@ fn audio_local_replacements(r: &mut Reader<'_>) -> Option<Vec<u8>> {
         local.push((r.text()?, r.text()?, r.text()?));
     }
 
+    type TrackIdentity = (Option<String>, String);
     let mut by_label: HashMap<&str, Vec<usize>> = HashMap::new();
-    let mut by_identity: HashMap<(Option<String>, String), Vec<usize>> = HashMap::new();
+    let mut by_identity: HashMap<TrackIdentity, Vec<usize>> = HashMap::new();
     for (li, (label, quality, _)) in local.iter().enumerate() {
         by_label.entry(*label).or_default().push(li);
         by_identity
@@ -295,8 +303,8 @@ fn audio_local_replacements(r: &mut Reader<'_>) -> Option<Vec<u8>> {
             .push(li);
     }
 
-    let mut orig_groups: Vec<((Option<String>, String), Vec<usize>)> = Vec::new();
-    let mut orig_group_pos: HashMap<(Option<String>, String), usize> = HashMap::new();
+    let mut orig_groups: Vec<(TrackIdentity, Vec<usize>)> = Vec::new();
+    let mut orig_group_pos: HashMap<TrackIdentity, usize> = HashMap::new();
     for (oi, (label, quality)) in original.iter().enumerate() {
         let key = audio_track_identity(label, quality);
         if let Some(&pos) = orig_group_pos.get(&key) {
@@ -353,27 +361,19 @@ fn progress_should_save(r: &mut Reader<'_>) -> Option<Vec<u8>> {
     let last_saved_pos = r.long()?;
     let delta_threshold = r.long()?;
     let should_save = if !completed && effective_pos <= 0 {
-        if !force || (!reached_ready && !user_seeked) {
-            false
-        } else if has_resumed_from
-            && resumed_from_ms > 0
-            && !user_seeked
-            && !is_video_frame_ready
-            && !is_playing
-        {
-            false
-        } else {
-            true
-        }
-    } else if !force
-        && !completed
-        && same_last_key
-        && last_completed == completed
-        && effective_pos.abs_diff(last_saved_pos) < delta_threshold.max(0) as u64
-    {
-        false
+        force
+            && (reached_ready || user_seeked)
+            && !(has_resumed_from
+                && resumed_from_ms > 0
+                && !user_seeked
+                && !is_video_frame_ready
+                && !is_playing)
     } else {
-        true
+        force
+            || completed
+            || !same_last_key
+            || last_completed != completed
+            || effective_pos.abs_diff(last_saved_pos) >= delta_threshold.max(0) as u64
     };
     let mut out = Vec::new();
     put_int(&mut out, i32::from(should_save));
@@ -449,13 +449,31 @@ mod tests {
             media::run(731, &data).unwrap()
         };
         let mut r_intro = Reader(&eval(true, 15_000, 300_000, false, false));
-        assert_eq!((r_intro.int(), r_intro.long(), r_intro.long(), r_intro.int()), (Some(1), Some(90_000), Some(75_000), Some(1)));
+        assert_eq!(
+            (r_intro.int(), r_intro.long(), r_intro.long(), r_intro.int()),
+            (Some(1), Some(90_000), Some(75_000), Some(1))
+        );
         let mut r_outro = Reader(&eval(true, 275_000, 300_000, false, false));
-        assert_eq!((r_outro.int(), r_outro.long(), r_outro.long(), r_outro.int()), (Some(2), Some(299_500), Some(25_000), Some(1)));
-        assert_eq!(Reader(&eval(true, 15_000, 300_000, true, false)).int(), Some(0));
-        assert_eq!(Reader(&eval(false, 15_000, 300_000, false, false)).int(), Some(0));
-        assert_eq!(Reader(&eval(true, 299_500, 300_000, false, false)).int(), Some(0));
-        assert_eq!(Reader(&eval(true, 15_000, 30_000, false, false)).int(), Some(0));
+        assert_eq!(
+            (r_outro.int(), r_outro.long(), r_outro.long(), r_outro.int()),
+            (Some(2), Some(299_500), Some(25_000), Some(1))
+        );
+        assert_eq!(
+            Reader(&eval(true, 15_000, 300_000, true, false)).int(),
+            Some(0)
+        );
+        assert_eq!(
+            Reader(&eval(false, 15_000, 300_000, false, false)).int(),
+            Some(0)
+        );
+        assert_eq!(
+            Reader(&eval(true, 299_500, 300_000, false, false)).int(),
+            Some(0)
+        );
+        assert_eq!(
+            Reader(&eval(true, 15_000, 30_000, false, false)).int(),
+            Some(0)
+        );
     }
 
     #[test]
@@ -484,13 +502,34 @@ mod tests {
         assert_eq!(can(0, 1, "ALL", true), Some(0_i32.to_be_bytes().to_vec()));
         assert_eq!(can(0, 3, "BAD", false), None);
 
-        assert_eq!(next(1, 3, "OFF", false, 0), Some(2_i32.to_be_bytes().to_vec()));
-        assert_eq!(next(2, 3, "ALL", false, 0), Some(0_i32.to_be_bytes().to_vec()));
-        assert_eq!(next(2, 3, "OFF", false, 0), Some((-1_i32).to_be_bytes().to_vec()));
-        assert_eq!(next(1, 3, "OFF", true, 1), Some(2_i32.to_be_bytes().to_vec()));
-        assert_eq!(next(1, 3, "OFF", true, 0), Some(0_i32.to_be_bytes().to_vec()));
-        assert_eq!(next(0, 3, "ONE", true, 0), Some((-1_i32).to_be_bytes().to_vec()));
-        assert_eq!(next(0, 0, "ALL", false, 0), Some((-1_i32).to_be_bytes().to_vec()));
+        assert_eq!(
+            next(1, 3, "OFF", false, 0),
+            Some(2_i32.to_be_bytes().to_vec())
+        );
+        assert_eq!(
+            next(2, 3, "ALL", false, 0),
+            Some(0_i32.to_be_bytes().to_vec())
+        );
+        assert_eq!(
+            next(2, 3, "OFF", false, 0),
+            Some((-1_i32).to_be_bytes().to_vec())
+        );
+        assert_eq!(
+            next(1, 3, "OFF", true, 1),
+            Some(2_i32.to_be_bytes().to_vec())
+        );
+        assert_eq!(
+            next(1, 3, "OFF", true, 0),
+            Some(0_i32.to_be_bytes().to_vec())
+        );
+        assert_eq!(
+            next(0, 3, "ONE", true, 0),
+            Some((-1_i32).to_be_bytes().to_vec())
+        );
+        assert_eq!(
+            next(0, 0, "ALL", false, 0),
+            Some((-1_i32).to_be_bytes().to_vec())
+        );
         assert_eq!(media::run(731, &packet("UNKNOWN")), None);
         let mut trailing = packet("QUEUE_CAN_ADVANCE");
         put_int(&mut trailing, 0);
@@ -540,8 +579,14 @@ mod tests {
         };
         assert_eq!(default_folder(&[]), None);
         assert_eq!(default_folder(&["SE有"]), None);
-        assert_eq!(default_folder(&["SE有", "Main", "本編"]), Some("本編".to_owned()));
-        assert_eq!(default_folder(&["Extra", "Bonus"]), Some("Extra".to_owned()));
+        assert_eq!(
+            default_folder(&["SE有", "Main", "本編"]),
+            Some("本編".to_owned())
+        );
+        assert_eq!(
+            default_folder(&["Extra", "Bonus"]),
+            Some("Extra".to_owned())
+        );
 
         let mut entry = packet("AUDIO_TRACK_ENTRY");
         put_int(&mut entry, 2);
@@ -673,15 +718,62 @@ mod tests {
             req.extend(delta.to_be_bytes());
             media::run(731, &req).map(|b| Reader(&b).int().unwrap() == 1)
         };
-        assert_eq!(eval(false, false, 0, true, true, false, 0, true, true, false, false, 0, 5_000), Some(false));
-        assert_eq!(eval(true, false, 0, false, false, false, 0, false, false, false, false, 0, 5_000), Some(false));
-        assert_eq!(eval(true, false, 0, true, false, true, 12_000, false, false, false, false, 0, 5_000), Some(false));
-        assert_eq!(eval(true, false, 0, false, true, true, 12_000, false, false, false, false, 0, 5_000), Some(true));
-        assert_eq!(eval(false, false, 12_000, true, false, false, 0, true, true, true, false, 10_000, 5_000), Some(false));
-        assert_eq!(eval(false, false, 15_000, true, false, false, 0, true, true, true, false, 10_000, 5_000), Some(true));
-        assert_eq!(eval(true, false, 12_000, true, false, false, 0, true, true, true, false, 10_000, 5_000), Some(true));
-        assert_eq!(eval(false, true, 0, false, false, false, 0, false, false, true, false, 0, 5_000), Some(true));
-        assert_eq!(eval(false, false, i64::MAX, true, false, false, 0, true, true, true, false, i64::MIN, 5_000), Some(true));
+        assert_eq!(
+            eval(false, false, 0, true, true, false, 0, true, true, false, false, 0, 5_000),
+            Some(false)
+        );
+        assert_eq!(
+            eval(true, false, 0, false, false, false, 0, false, false, false, false, 0, 5_000),
+            Some(false)
+        );
+        assert_eq!(
+            eval(true, false, 0, true, false, true, 12_000, false, false, false, false, 0, 5_000),
+            Some(false)
+        );
+        assert_eq!(
+            eval(true, false, 0, false, true, true, 12_000, false, false, false, false, 0, 5_000),
+            Some(true)
+        );
+        assert_eq!(
+            eval(
+                false, false, 12_000, true, false, false, 0, true, true, true, false, 10_000, 5_000
+            ),
+            Some(false)
+        );
+        assert_eq!(
+            eval(
+                false, false, 15_000, true, false, false, 0, true, true, true, false, 10_000, 5_000
+            ),
+            Some(true)
+        );
+        assert_eq!(
+            eval(
+                true, false, 12_000, true, false, false, 0, true, true, true, false, 10_000, 5_000
+            ),
+            Some(true)
+        );
+        assert_eq!(
+            eval(false, true, 0, false, false, false, 0, false, false, true, false, 0, 5_000),
+            Some(true)
+        );
+        assert_eq!(
+            eval(
+                false,
+                false,
+                i64::MAX,
+                true,
+                false,
+                false,
+                0,
+                true,
+                true,
+                true,
+                false,
+                i64::MIN,
+                5_000
+            ),
+            Some(true)
+        );
 
         let mut bad = packet("PROGRESS_SHOULD_SAVE");
         put_int(&mut bad, 2);

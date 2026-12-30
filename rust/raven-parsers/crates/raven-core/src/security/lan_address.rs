@@ -34,7 +34,11 @@ fn is_allowed_lan_ipv4(host: &str, allow_loopback: bool) -> bool {
     a == 10 || (a == 172 && (16..=31).contains(&b)) || (a == 192 && b == 168)
 }
 
-fn parse_manual_endpoint(raw: &str, default_port: i32, allow_loopback: bool) -> Option<(String, i32)> {
+fn parse_manual_endpoint(
+    raw: &str,
+    default_port: i32,
+    allow_loopback: bool,
+) -> Option<(String, i32)> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.contains("://") || trimmed.chars().any(char::is_whitespace) {
         return None;
@@ -66,7 +70,10 @@ pub(super) fn run(mut r: Reader<'_>) -> Option<Vec<u8>> {
             let host = r.text()?;
             let allow_loopback = flag(&mut r)?;
             r.finish()?;
-            put_int(&mut out, i32::from(is_allowed_lan_ipv4(host, allow_loopback)));
+            put_int(
+                &mut out,
+                i32::from(is_allowed_lan_ipv4(host, allow_loopback)),
+            );
         }
         "PARSE_MANUAL_ENDPOINT" => {
             let raw = r.text()?;
@@ -112,7 +119,14 @@ mod tests {
             value == 1
         };
 
-        for valid in ["10.0.0.1", "10.255.255.254", "172.16.0.1", "172.31.255.1", "192.168.1.42", " 192.168.0.1 "] {
+        for valid in [
+            "10.0.0.1",
+            "10.255.255.254",
+            "172.16.0.1",
+            "172.31.255.1",
+            "192.168.1.42",
+            " 192.168.0.1 ",
+        ] {
             assert!(check(valid, false), "expected valid LAN IP: {valid}");
         }
         for invalid in [
@@ -151,10 +165,22 @@ mod tests {
             res
         };
 
-        assert_eq!(parse("192.168.1.5", 45678, false), Some(("192.168.1.5".to_owned(), 45678)));
-        assert_eq!(parse("10.0.0.2:1024", 45678, false), Some(("10.0.0.2".to_owned(), 1024)));
-        assert_eq!(parse("172.20.1.3:65535", 45678, false), Some(("172.20.1.3".to_owned(), 65535)));
-        assert_eq!(parse("127.0.0.1:45678", 40000, true), Some(("127.0.0.1".to_owned(), 45678)));
+        assert_eq!(
+            parse("192.168.1.5", 45678, false),
+            Some(("192.168.1.5".to_owned(), 45678))
+        );
+        assert_eq!(
+            parse("10.0.0.2:1024", 45678, false),
+            Some(("10.0.0.2".to_owned(), 1024))
+        );
+        assert_eq!(
+            parse("172.20.1.3:65535", 45678, false),
+            Some(("172.20.1.3".to_owned(), 65535))
+        );
+        assert_eq!(
+            parse("127.0.0.1:45678", 40000, true),
+            Some(("127.0.0.1".to_owned(), 45678))
+        );
         for bad in [
             "",
             "http://192.168.1.5:45678",
@@ -166,7 +192,11 @@ mod tests {
             "8.8.8.8:45678",
             "127.0.0.1:45678",
         ] {
-            assert_eq!(parse(bad, 45678, false), None, "expected rejected endpoint: {bad}");
+            assert_eq!(
+                parse(bad, 45678, false),
+                None,
+                "expected rejected endpoint: {bad}"
+            );
         }
 
         let mut bad_flag = packet("IS_LAN_IPV4");

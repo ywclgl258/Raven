@@ -4,11 +4,9 @@ use crate::{put_int, put_text, wire::Reader};
 use regex::Regex;
 use std::sync::LazyLock;
 
+mod backup;
 #[cfg(feature = "sqlite")]
 mod catalog;
-#[cfg(feature = "sqlite")]
-mod startup;
-mod backup;
 #[cfg(feature = "sqlite")]
 #[allow(dead_code)]
 pub mod connection;
@@ -27,6 +25,8 @@ mod search_pages;
 mod shelves;
 #[cfg(all(test, feature = "sqlite"))]
 mod sqlite_schema_tests;
+#[cfg(feature = "sqlite")]
+mod startup;
 mod stats;
 mod subscriptions;
 pub mod transaction;
@@ -519,7 +519,7 @@ pub fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
         #[cfg(feature = "sqlite")]
         569 => cutover::run(r),
         #[cfg(feature = "sqlite")]
-        571..=573 => catalog::run(kind,r),
+        571..=573 => catalog::run(kind, r),
         #[cfg(feature = "sqlite")]
         574 | 575 => startup::run(kind, r),
         570 if data == 1_i32.to_be_bytes() => Some(stats::template()),

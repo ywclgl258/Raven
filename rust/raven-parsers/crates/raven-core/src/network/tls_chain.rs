@@ -15,7 +15,10 @@ use reqwest::{Client, Url};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::client::WebPkiServerVerifier;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use rustls::{CertificateError, ClientConfig, DigitallySignedStruct, Error as RustlsError, RootCertStore, SignatureScheme};
+use rustls::{
+    CertificateError, ClientConfig, DigitallySignedStruct, Error as RustlsError, RootCertStore,
+    SignatureScheme,
+};
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, LazyLock, Mutex, RwLock};
@@ -40,8 +43,9 @@ const OID_CA_ISSUERS: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x30, 0x02];
 static INTERMEDIATE_CACHE: LazyLock<RwLock<VecDeque<CertificateDer<'static>>>> =
     LazyLock::new(|| RwLock::new(VecDeque::new()));
 
-static AIA_HINTS: LazyLock<Mutex<VecDeque<(String, Vec<String>)>>> =
-    LazyLock::new(|| Mutex::new(VecDeque::new()));
+type AiaHintQueue = VecDeque<(String, Vec<String>)>;
+
+static AIA_HINTS: LazyLock<Mutex<AiaHintQueue>> = LazyLock::new(|| Mutex::new(VecDeque::new()));
 
 static AIA_FETCH_LOCK: LazyLock<tokio::sync::Mutex<()>> =
     LazyLock::new(|| tokio::sync::Mutex::new(()));
@@ -56,7 +60,9 @@ fn record_intermediates(certs: &[CertificateDer<'_>]) {
     if certs.is_empty() {
         return;
     }
-    let mut cache = INTERMEDIATE_CACHE.write().unwrap_or_else(|p| p.into_inner());
+    let mut cache = INTERMEDIATE_CACHE
+        .write()
+        .unwrap_or_else(|p| p.into_inner());
     for cert in certs {
         let raw = cert.as_ref();
         if raw.is_empty() || raw.len() > MAX_CERT_BYTES {
@@ -156,10 +162,13 @@ impl ServerCertVerifier for ChainHealingVerifier {
         ocsp_response: &[u8],
         now: UnixTime,
     ) -> Result<ServerCertVerified, RustlsError> {
-        match self
-            .inner
-            .verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now)
-        {
+        match self.inner.verify_server_cert(
+            end_entity,
+            intermediates,
+            server_name,
+            ocsp_response,
+            now,
+        ) {
             Ok(verified) => {
                 if !intermediates.is_empty() {
                     record_intermediates(intermediates);
@@ -353,7 +362,9 @@ pub(super) async fn fetch_aia_intermediates(
                 continue;
             }
         } else {
-            let resolved = tokio::time::timeout(hop_timeout, tokio::net::lookup_host((host_clean, port))).await;
+            let resolved =
+                tokio::time::timeout(hop_timeout, tokio::net::lookup_host((host_clean, port)))
+                    .await;
             let public_addrs: Vec<SocketAddr> = match resolved {
                 Ok(Ok(addrs)) => addrs
                     .filter(|a| super::transport_v2::is_public_ip(a.ip()))
@@ -699,7 +710,10 @@ mod tests {
 
     #[test]
     fn parse_aia_cert_body_accepts_der_and_pem_and_rejects_garbage() {
-        let der = synthetic_cert(&[access_desc(OID_CA_ISSUERS, "http://ye1.i.lencr.org/")], false);
+        let der = synthetic_cert(
+            &[access_desc(OID_CA_ISSUERS, "http://ye1.i.lencr.org/")],
+            false,
+        );
         assert_eq!(parse_aia_cert_body(&der), Some(der.clone()));
 
         let mut trailing = der.clone();

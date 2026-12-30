@@ -4,6 +4,7 @@ import app.cash.turbine.test
 import com.raven.app.core.common.TagDictionary
 import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPOutputStream
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -90,7 +91,7 @@ class TagDictionaryViewModelTest {
                     dispatchers = mainDispatcherRule.appDispatchers,
                 )
 
-                vm.uiState.test {
+                vm.uiState.test(timeout = 15.seconds) {
                     advanceUntilIdle()
                     val initial = expectMostRecentItem()
                     assertEquals(1, initial.stats.builtInCount)
@@ -106,9 +107,10 @@ class TagDictionaryViewModelTest {
                     // Sync community pack (real OkHttp async callback against MockWebServer)
                     vm.syncCommunityNow()
                     var synced = awaitItem()
-                    while (synced.isSyncing || synced.stats.communityCount != 2 || synced.releaseTag != "2026.06.10") {
+                    while (synced.isSyncing || (!synced.syncStatusIsError && (synced.stats.communityCount != 2 || synced.releaseTag != "2026.06.10"))) {
                         synced = awaitItem()
                     }
+                    assertFalse("Community sync failed: ${synced.syncStatusMessage}", synced.syncStatusIsError)
                     assertEquals(2, synced.stats.communityCount)
                     assertEquals("2026.06.10", synced.releaseTag)
                     assertFalse(synced.isSyncing)

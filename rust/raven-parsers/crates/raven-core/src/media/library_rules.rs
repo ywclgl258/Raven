@@ -139,7 +139,9 @@ fn subscription_groups(r: &mut Reader<'_>) -> Option<Vec<u8>> {
             }
             let coverage = if site_ids.len() <= 1 {
                 0
-            } else if eligible_sites.len() > 1 && eligible_sites.iter().all(|s| site_ids.contains(s)) {
+            } else if eligible_sites.len() > 1
+                && eligible_sites.iter().all(|s| site_ids.contains(s))
+            {
                 2
             } else {
                 1
@@ -171,7 +173,11 @@ fn subscription_groups(r: &mut Reader<'_>) -> Option<Vec<u8>> {
     groups.sort_by(|a, b| {
         a.min_sort_order
             .cmp(&b.min_sort_order)
-            .then_with(|| a.label_lower.encode_utf16().cmp(b.label_lower.encode_utf16()))
+            .then_with(|| {
+                a.label_lower
+                    .encode_utf16()
+                    .cmp(b.label_lower.encode_utf16())
+            })
             .then_with(|| a.scope.encode_utf16().cmp(b.scope.encode_utf16()))
             .then_with(|| a.slug.encode_utf16().cmp(b.slug.encode_utf16()))
     });
@@ -270,7 +276,9 @@ fn stats_daily_activity(r: &mut Reader<'_>) -> Option<Vec<u8>> {
         let day_start_ms = r.long()?;
         let duration_ms = r.long()?;
         let _pages_read = r.int()?;
-        *reading_by_day.entry(day_start_ms.div_euclid(DAY_MS)).or_default() += duration_ms;
+        *reading_by_day
+            .entry(day_start_ms.div_euclid(DAY_MS))
+            .or_default() += duration_ms;
     }
     let daily_count = r.count()?;
     let mut daily_counts: HashMap<i64, i32> = HashMap::with_capacity(daily_count);
@@ -303,7 +311,10 @@ fn stats_daily_activity(r: &mut Reader<'_>) -> Option<Vec<u8>> {
         let day_idx = start_day + index as i64;
         let day_start_ms = day_idx * DAY_MS;
         let (month, day) = civil_month_day_from_utc_days(day_idx);
-        let count = daily_counts.get(&day_start_ms).copied().unwrap_or(bucket_count);
+        let count = daily_counts
+            .get(&day_start_ms)
+            .copied()
+            .unwrap_or(bucket_count);
         let duration = reading_by_day.get(&day_idx).copied().unwrap_or(0);
         out.extend(day_start_ms.to_be_bytes());
         put_text(&mut out, &format!("{month}/{day}"));
@@ -322,7 +333,9 @@ fn stats_reading_daily(r: &mut Reader<'_>) -> Option<Vec<u8>> {
         let day_start_ms = r.long()?;
         let duration_ms = r.long()?;
         let pages_read = r.int()?;
-        let entry = totals_by_day.entry(day_start_ms.div_euclid(DAY_MS)).or_default();
+        let entry = totals_by_day
+            .entry(day_start_ms.div_euclid(DAY_MS))
+            .or_default();
         entry.0 += duration_ms;
         entry.1 += pages_read;
     }
@@ -388,7 +401,12 @@ fn series_follow_rows(r: &mut Reader<'_>) -> Option<Vec<u8>> {
         let has_last_checked = flag(r)?;
         let last_checked_at = r.long()?;
         let created_at = r.long()?;
-        follows.push((idx, source_key, has_last_checked.then_some(last_checked_at), created_at));
+        follows.push((
+            idx,
+            source_key,
+            has_last_checked.then_some(last_checked_at),
+            created_at,
+        ));
     }
     let inbox_count = r.count()?;
     let mut unread_by_source: HashMap<&str, Vec<(usize, i64)>> = HashMap::new();
@@ -398,7 +416,10 @@ fn series_follow_rows(r: &mut Reader<'_>) -> Option<Vec<u8>> {
         let source_id = r.text()?;
         let discovered_at = r.long()?;
         if is_series_follow && !is_read {
-            unread_by_source.entry(source_id).or_default().push((idx, discovered_at));
+            unread_by_source
+                .entry(source_id)
+                .or_default()
+                .push((idx, discovered_at));
         }
     }
 
@@ -591,10 +612,8 @@ fn image_favorites_filter(r: &mut Reader<'_>) -> Option<Vec<u8>> {
         });
     }
 
-    let mut tag_options: Vec<(&str, &str, &str)> = tag_map
-        .into_iter()
-        .map(|(k, (l, ns))| (k, l, ns))
-        .collect();
+    let mut tag_options: Vec<(&str, &str, &str)> =
+        tag_map.into_iter().map(|(k, (l, ns))| (k, l, ns)).collect();
     tag_options.sort_by(|a, b| {
         a.1.encode_utf16()
             .cmp(b.1.encode_utf16())
@@ -707,7 +726,7 @@ fn shelf_detail_filter_sort(r: &mut Reader<'_>) -> Option<Vec<u8>> {
         .collect();
     match view_sort {
         "MANUAL" => filtered.sort_by_key(|e| e.position),
-        "NEWEST" => filtered.sort_by(|a, b| b.added_at.cmp(&a.added_at)),
+        "NEWEST" => filtered.sort_by_key(|e| std::cmp::Reverse(e.added_at)),
         "OLDEST" => filtered.sort_by_key(|e| e.added_at),
         "TITLE_AZ" => {}
         _ => return None,
@@ -820,9 +839,36 @@ mod tests {
         put_int(&mut req, 4);
         let subs = [
             ("TAG", "x", "b", 2, "", "", "slug-x", "sub:TAG:b:x"),
-            ("TAG", "x", "a", 1, "raw-x", "disp-x", "slug-x", "sub:TAG:a:x"),
-            ("TAG", "x", "a", 3, "raw-x2", "disp-x2", "slug-x", "sub:TAG:a:x"),
-            ("AUTHOR", "y", "a", 0, " ", "slug-y", "slug-y", "sub:AUTHOR:a:y"),
+            (
+                "TAG",
+                "x",
+                "a",
+                1,
+                "raw-x",
+                "disp-x",
+                "slug-x",
+                "sub:TAG:a:x",
+            ),
+            (
+                "TAG",
+                "x",
+                "a",
+                3,
+                "raw-x2",
+                "disp-x2",
+                "slug-x",
+                "sub:TAG:a:x",
+            ),
+            (
+                "AUTHOR",
+                "y",
+                "a",
+                0,
+                " ",
+                "slug-y",
+                "slug-y",
+                "sub:AUTHOR:a:y",
+            ),
         ];
         for (scope, slug, site, order, raw_label, disp_label, slug_disp, src) in subs {
             put_text(&mut req, scope);
@@ -862,7 +908,10 @@ mod tests {
     #[test]
     fn civil_month_day_handles_epoch_known_date_and_leap_year() {
         assert_eq!(civil_month_day_from_utc_days(0), (1, 1));
-        assert_eq!(civil_month_day_from_utc_days(1_700_000_000_000_i64.div_euclid(DAY_MS)), (11, 14));
+        assert_eq!(
+            civil_month_day_from_utc_days(1_700_000_000_000_i64.div_euclid(DAY_MS)),
+            (11, 14)
+        );
         // 2024-02-29 is day 19782 since 1970-01-01.
         assert_eq!(civil_month_day_from_utc_days(19_782), (2, 29));
     }
@@ -951,9 +1000,18 @@ mod tests {
         let out = media::run(733, &req).unwrap();
         let mut r = Reader(&out);
         assert_eq!(r.int(), Some(3));
-        assert_eq!((r.long(), r.text(), r.int(), r.long()), (Some(today - 2 * DAY_MS), Some("11/12"), Some(0), Some(60)));
-        assert_eq!((r.long(), r.text(), r.int(), r.long()), (Some(today - DAY_MS), Some("11/13"), Some(9), Some(0)));
-        assert_eq!((r.long(), r.text(), r.int(), r.long()), (Some(today), Some("11/14"), Some(1), Some(120)));
+        assert_eq!(
+            (r.long(), r.text(), r.int(), r.long()),
+            (Some(today - 2 * DAY_MS), Some("11/12"), Some(0), Some(60))
+        );
+        assert_eq!(
+            (r.long(), r.text(), r.int(), r.long()),
+            (Some(today - DAY_MS), Some("11/13"), Some(9), Some(0))
+        );
+        assert_eq!(
+            (r.long(), r.text(), r.int(), r.long()),
+            (Some(today), Some("11/14"), Some(1), Some(120))
+        );
         r.finish().unwrap();
 
         let mut rd = packet("STATS_READING_DAILY");
@@ -969,8 +1027,14 @@ mod tests {
         let out = media::run(733, &rd).unwrap();
         let mut r = Reader(&out);
         assert_eq!(r.int(), Some(2));
-        assert_eq!((r.long(), r.text(), r.long(), r.int()), (Some(today - DAY_MS), Some("11/13"), Some(50), Some(6)));
-        assert_eq!((r.long(), r.text(), r.long(), r.int()), (Some(today), Some("11/14"), Some(0), Some(0)));
+        assert_eq!(
+            (r.long(), r.text(), r.long(), r.int()),
+            (Some(today - DAY_MS), Some("11/13"), Some(50), Some(6))
+        );
+        assert_eq!(
+            (r.long(), r.text(), r.long(), r.int()),
+            (Some(today), Some("11/14"), Some(0), Some(0))
+        );
         r.finish().unwrap();
     }
 
@@ -1050,8 +1114,14 @@ mod tests {
         let out = media::run(733, &ti).unwrap();
         let mut r = Reader(&out);
         assert_eq!(r.int(), Some(2));
-        assert_eq!((r.text(), r.text(), r.int()), (Some("general:cat"), Some("猫"), Some(2)));
-        assert_eq!((r.text(), r.text(), r.int()), (Some("general:dog"), Some("dog"), Some(1)));
+        assert_eq!(
+            (r.text(), r.text(), r.int()),
+            (Some("general:cat"), Some("猫"), Some(2))
+        );
+        assert_eq!(
+            (r.text(), r.text(), r.int()),
+            (Some("general:dog"), Some("dog"), Some(1))
+        );
         assert_eq!(r.int(), Some(2));
         assert_eq!(read_indices(&mut r), vec![1]);
         assert_eq!(read_indices(&mut r), vec![0, 1]);
@@ -1105,7 +1175,10 @@ mod tests {
         let out = media::run(733, &img).unwrap();
         let mut r = Reader(&out);
         assert_eq!(r.int(), Some(1));
-        assert_eq!((r.text(), r.text(), r.text()), (Some("g:night"), Some("Night"), Some("g")));
+        assert_eq!(
+            (r.text(), r.text(), r.text()),
+            (Some("g:night"), Some("Night"), Some("g"))
+        );
         assert_eq!(r.int(), Some(0));
         assert_eq!(read_indices(&mut r), vec![0]);
         r.finish().unwrap();

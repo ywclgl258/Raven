@@ -70,8 +70,10 @@ mod tests {
         }
         let out = crate::network::run(657, &input)?;
         Some(
-            out.chunks_exact(4)
-                .map(|b| i32::from_be_bytes(b.try_into().unwrap()))
+            out.as_chunks::<4>()
+                .0
+                .iter()
+                .map(|&b| i32::from_be_bytes(b))
                 .collect(),
         )
     }
